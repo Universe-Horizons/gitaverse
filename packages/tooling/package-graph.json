@@ -1,0 +1,197 @@
+{
+  "$comment": "Single source of truth for package edges and per-package lint policy (architecture.md section 4). Read by eslint.config.js, .dependency-cruiser.cjs and vitest.shared.ts. Scaffold-owned; changed only by the lead.",
+  "testPackages": ["testing", "git-fixtures", "application-testing"],
+  "packages": [
+    {
+      "dir": "kernel",
+      "project": "kernel",
+      "layer": "L0",
+      "kind": "prod",
+      "mayImport": [],
+      "node": "none",
+      "impureGlobals": false,
+      "pure": true,
+      "coverage": "core"
+    },
+    {
+      "dir": "domain",
+      "project": "domain",
+      "layer": "L1",
+      "kind": "prod",
+      "mayImport": ["kernel"],
+      "node": "none",
+      "impureGlobals": false,
+      "pure": true,
+      "noThrow": true,
+      "coverage": "core",
+      "modules": ["model", "graph", "text", "patch"]
+    },
+    {
+      "dir": "ports",
+      "project": "ports",
+      "layer": "L2",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain"],
+      "node": "none",
+      "impureGlobals": false,
+      "pure": true,
+      "noThrow": true,
+      "coverage": "core"
+    },
+    {
+      "dir": "application",
+      "project": "application",
+      "layer": "L3",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "none",
+      "impureGlobals": false,
+      "pure": true,
+      "coverage": "application",
+      "modules": ["session", "appstate", "queries", "commands", "local", "signing"]
+    },
+    {
+      "dir": "git-cli-parsers",
+      "project": "parsers",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain"],
+      "node": "none",
+      "impureGlobals": false,
+      "pure": true,
+      "noThrow": true,
+      "coverage": "core"
+    },
+    {
+      "dir": "git-cli-exec",
+      "project": "exec",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "all",
+      "impureGlobals": false,
+      "spawnGit": true,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "git-cli-engine",
+      "project": "engine",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports", "git-cli-parsers", "git-cli-exec"],
+      "node": "all",
+      "impureGlobals": false,
+      "coverage": "adapters",
+      "modules": ["read", "write"]
+    },
+    {
+      "dir": "adapter-node",
+      "project": "adapter-node",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "ports"],
+      "node": "all",
+      "impureGlobals": true,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-gpg",
+      "project": "adapter-gpg",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "all",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "api",
+      "project": "api",
+      "layer": "L5",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports", "application"],
+      "node": "worker-threads-types",
+      "impureGlobals": false,
+      "coverage": "boundary"
+    },
+    {
+      "dir": "api-local",
+      "project": "api-local",
+      "layer": "L5",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports", "application", "api"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "boundary"
+    },
+    {
+      "dir": "host-node",
+      "project": "host-node",
+      "layer": "L6",
+      "kind": "prod",
+      "mayImport": [
+        "kernel",
+        "domain",
+        "ports",
+        "application",
+        "git-cli-parsers",
+        "git-cli-exec",
+        "git-cli-engine",
+        "adapter-node",
+        "adapter-gpg",
+        "api",
+        "api-local"
+      ],
+      "node": "all",
+      "impureGlobals": true,
+      "coverage": "boundary"
+    },
+    {
+      "dir": "testing",
+      "project": "testing",
+      "layer": "test",
+      "kind": "test",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "all",
+      "impureGlobals": true,
+      "coverage": "none"
+    },
+    {
+      "dir": "git-fixtures",
+      "project": "git-fixtures",
+      "layer": "test",
+      "kind": "test",
+      "mayImport": ["kernel", "domain"],
+      "node": "all",
+      "impureGlobals": true,
+      "spawnGit": true,
+      "coverage": "none"
+    },
+    {
+      "dir": "application-testing",
+      "project": "application-testing",
+      "layer": "test",
+      "kind": "test",
+      "mayImport": ["kernel", "domain", "ports", "application", "testing", "git-fixtures"],
+      "node": "all",
+      "impureGlobals": true,
+      "coverage": "none"
+    },
+    {
+      "dir": "tooling",
+      "project": "tooling",
+      "layer": "tooling",
+      "kind": "tooling",
+      "mayImport": [],
+      "node": "all",
+      "impureGlobals": true,
+      "coverage": "none"
+    }
+  ],
+  "coverageGroups": {
+    "core": { "lines": 95, "branches": 90 },
+    "application": { "lines": 90, "branches": 85 },
+    "adapters": { "lines": 85, "branches": 75 },
+    "boundary": { "lines": 85, "branches": 75 }
+  }
+}

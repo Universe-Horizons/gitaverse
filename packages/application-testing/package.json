@@ -1,0 +1,40 @@
+{
+  "name": "@git-averse/application-testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test package: createTestSession, scenario() DSL with run/undo/redo/state helpers, journal fixtures",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@git-averse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@git-averse/application": "*",
+    "@git-averse/domain": "*",
+    "@git-averse/git-fixtures": "*",
+    "@git-averse/kernel": "*",
+    "@git-averse/ports": "*",
+    "@git-averse/testing": "*"
+  },
+  "peerDependencies": {
+    "vitest": "^3.2.0"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "@git-averse/testing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test package: fakes for OS ports, ControllableProcessSpawner, FakeClock, InMemoryReadModel (read ports from data), scriptedPort stubs for write ports, defineContract harness, fast-check arbitraries, golden helpers, eventually, interleave",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@git-averse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./arb": {
+      "@git-averse/source": "./src/arb/index.ts",
+      "types": "./dist/arb/index.d.ts",
+      "default": "./dist/arb/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@git-averse/domain": "*",
+    "@git-averse/kernel": "*",
+    "@git-averse/ports": "*",
+    "fast-check": "^4.10.2"
+  },
+  "devDependencies": {
+    "@git-averse/git-fixtures": "*"
+  },
+  "peerDependencies": {
+    "vitest": "^3.2.0"
+  }
+}

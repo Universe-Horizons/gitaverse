@@ -1,0 +1,53 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/kernel"
+    },
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/ports"
+    },
+    {
+      "path": "packages/application"
+    },
+    {
+      "path": "packages/git-cli-parsers"
+    },
+    {
+      "path": "packages/git-cli-exec"
+    },
+    {
+      "path": "packages/git-cli-engine"
+    },
+    {
+      "path": "packages/adapter-node"
+    },
+    {
+      "path": "packages/adapter-gpg"
+    },
+    {
+      "path": "packages/api"
+    },
+    {
+      "path": "packages/api-local"
+    },
+    {
+      "path": "packages/host-node"
+    },
+    {
+      "path": "packages/testing"
+    },
+    {
+      "path": "packages/git-fixtures"
+    },
+    {
+      "path": "packages/application-testing"
+    },
+    {
+      "path": "packages/tooling"
+    }
+  ]
+}

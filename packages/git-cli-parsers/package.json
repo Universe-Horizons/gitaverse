@@ -1,0 +1,38 @@
+{
+  "name": "@git-averse/git-cli-parsers",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pure, byte-level, chunk-safe streaming parsers from git porcelain output to domain records plus the FormatSpec builder; no node:* imports",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@git-averse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "coverage": "vitest run --coverage",
+    "mutation": "cd ../.. && stryker run --mutate \"packages/git-cli-parsers/src/**/*.ts,!**/*.test.ts,!**/*.bench.ts,!**/*.contract.ts,!**/__golden__/**\""
+  },
+  "dependencies": {
+    "@git-averse/domain": "*",
+    "@git-averse/kernel": "*"
+  },
+  "devDependencies": {
+    "@git-averse/git-fixtures": "*",
+    "@git-averse/testing": "*"
+  }
+}

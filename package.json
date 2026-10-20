@@ -1,0 +1,55 @@
+{
+  "name": "git-averse",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Free and open-source Git GUI client (headless core).",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "npm run typecheck --workspaces && tsc -p tsconfig.tools.json",
+    "typecheck:dir": "tsx packages/tooling/scripts/typecheck-dir.ts",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "depcruise": "depcruise packages --config .dependency-cruiser.cjs",
+    "check:boundaries": "npm run depcruise",
+    "check:traceability": "tsx packages/tooling/scripts/check-traceability.ts --strict",
+    "check": "run-s build typecheck lint format:check depcruise check:traceability",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "test:watch": "vitest --project \"!*:int\"",
+    "coverage": "vitest run --coverage",
+    "bench": "vitest bench --run --project \"!*:int\"",
+    "mutation": "stryker run",
+    "golden:record": "tsx packages/tooling/scripts/golden-record.ts",
+    "clean": "rimraf --glob \"packages/*/dist\" \"packages/*/*.tsbuildinfo\" coverage reports .stryker-tmp"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@stryker-mutator/core": "^8.7.1",
+    "@stryker-mutator/vitest-runner": "^8.7.1",
+    "@types/node": "^18.19.130",
+    "@vitest/coverage-v8": "^3.2.7",
+    "dependency-cruiser": "^16.10.4",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-boundaries": "^5.4.0",
+    "eslint-plugin-import-x": "^4.17.1",
+    "fast-check": "^4.10.2",
+    "npm-run-all2": "^7.0.2",
+    "prettier": "^3.9.10",
+    "rimraf": "^5.0.10",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.0",
+    "vitest": "^3.2.7"
+  }
+}

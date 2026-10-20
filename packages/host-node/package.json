@@ -1,0 +1,48 @@
+{
+  "name": "@git-averse/host-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Composition root createCore() wiring locator \u2192 executor \u2192 engines \u2192 registry \u2192 services \u2192 api, dev CLI git-averse-core (doctor, open <path> graph|refs|status|diff|history|details --json), graceful shutdown",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@git-averse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@git-averse/adapter-gpg": "*",
+    "@git-averse/adapter-node": "*",
+    "@git-averse/api": "*",
+    "@git-averse/api-local": "*",
+    "@git-averse/application": "*",
+    "@git-averse/domain": "*",
+    "@git-averse/git-cli-engine": "*",
+    "@git-averse/git-cli-exec": "*",
+    "@git-averse/git-cli-parsers": "*",
+    "@git-averse/kernel": "*",
+    "@git-averse/ports": "*",
+    "commander": "^12.1.0"
+  },
+  "devDependencies": {
+    "@git-averse/application-testing": "*",
+    "@git-averse/git-fixtures": "*",
+    "@git-averse/testing": "*"
+  }
+}
