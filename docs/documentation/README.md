@@ -1,0 +1,11 @@
+# Documentation
+
+| Doc | Purpose |
+|---|---|
+| [`features.md`](features.md) | Feature catalogue for Git-Averse (target parity with GitKraken) |
+| [`architecture.md`](architecture.md) | Headless-core architecture: layering, package map, patterns, data flows, concurrency, errors, extension points |
+| [`coding-standards.md`](coding-standards.md) | Coding standards, error-handling rules, naming, lint rules, commit conventions, definition of done |
+| [`testing.md`](testing.md) | How to write and run tests: layers, fixture DSL, contract tests, golden files, property tests, coverage, CI matrix |
+| [`contributing.md`](contributing.md) | How to contribute |
+
+Related: [ADR-0002 core architecture](../management/decisions/0002-core-architecture.md), [ADR-0003 testing strategy](../management/decisions/0003-testing-strategy.md), [implementation plan](../management/implementation-plan.md).
