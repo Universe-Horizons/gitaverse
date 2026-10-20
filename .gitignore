@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vitest-cache/
+reports/
+.stryker-tmp/
+*.log
+.DS_Store
