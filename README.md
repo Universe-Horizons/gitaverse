@@ -34,9 +34,19 @@ All project management lives in [`docs/`](docs/README.md) (Markdown only):
 | Documentation | [docs/documentation](docs/documentation/README.md) |
 | Infrastructure | [docs/infrastructure](docs/infrastructure/README.md) |
 
-## Getting started
+## Development
 
-_Build instructions will be added once the tech stack is decided ([ADR-0001](docs/management/decisions/0001-tech-stack.md))._
+The headless core lives in npm workspaces under [`packages/`](packages/) (TypeScript, ESM, Vitest). Requirements: Node 22 via [nvm](https://github.com/nvm-sh/nvm) (the code also supports the Node 18.20 floor), npm 10, and git ≥ 2.39 for integration tests.
+
+```sh
+nvm install && nvm use   # Node 22 from .nvmrc
+npm install              # install all workspaces
+npm test                 # unit, property, golden and contract tests
+npm run test:int         # integration and end-to-end tests against real git
+npm run check            # build, typecheck, lint, format, boundaries, traceability
+```
+
+Packages are consumed from source (no build needed). Per-module commands and the workspace conventions are in [contributing.md](docs/documentation/contributing.md).
 
 ## Contributing
 

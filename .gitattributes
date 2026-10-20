@@ -1,0 +1,13 @@
+# Normalise text to LF in the repository and the working tree on every OS.
+* text=auto eol=lf
+
+# Golden inputs are raw bytes exactly as git wrote them (CRLF, NUL, invalid UTF-8): never convert.
+**/__golden__/** -text
+**/__golden__/**/*.expected.json text eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.woff2 binary

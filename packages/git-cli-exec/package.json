@@ -1,0 +1,38 @@
+{
+  "name": "@git-averse/git-cli-exec",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GitLocator, GitCommandBuilder (hardened argv/env), GitExecutor (run/stream), StderrClassifier, ProcessScheduler (priority classes), CatFileBatchPool",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@git-averse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@git-averse/domain": "*",
+    "@git-averse/kernel": "*",
+    "@git-averse/ports": "*"
+  },
+  "devDependencies": {
+    "@git-averse/git-fixtures": "*",
+    "@git-averse/testing": "*"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@git-averse/git-fixtures",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Test package: RepoFixture builder over real git, makeIsolatedGitEnv (pinned config and dates), scenario catalogue, observableState, LargeRepoGenerator (fast-import), withExternalGit, skip helpers; uses node:child_process directly",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@git-averse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@git-averse/domain": "*",
+    "@git-averse/kernel": "*"
+  },
+  "peerDependencies": {
+    "vitest": "^3.2.0"
+  }
+}

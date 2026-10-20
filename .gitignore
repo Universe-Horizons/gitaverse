@@ -4,6 +4,9 @@ coverage/
 *.tsbuildinfo
 .vitest-cache/
 reports/
-.stryker-tmp/
+.stryker-tmp*/
 *.log
 .DS_Store
+.cache/
+.eslintcache
+*.tgz
