@@ -1,0 +1,113 @@
+{
+  "repository": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "name": "app",
+    "url": "https://dev.azure.com/acme/11111111-1111-4111-8111-111111111111/_apis/git/repositories/22222222-2222-4222-8222-222222222222",
+    "project": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Web",
+      "description": "The web project",
+      "url": "https://dev.azure.com/acme/_apis/projects/11111111-1111-4111-8111-111111111111",
+      "state": "wellFormed",
+      "revision": 42,
+      "visibility": "private",
+      "lastUpdateTime": "2024-02-20T12:00:00.5Z"
+    },
+    "defaultBranch": "refs/heads/main",
+    "size": 2048,
+    "remoteUrl": "https://acme@dev.azure.com/acme/Web/_git/app",
+    "sshUrl": "git@ssh.dev.azure.com:v3/acme/Web/app",
+    "webUrl": "https://dev.azure.com/acme/Web/_git/app",
+    "isDisabled": false,
+    "isInMaintenance": false
+  },
+  "pullRequestId": 1234,
+  "codeReviewId": 1234,
+  "status": "active",
+  "createdBy": {
+    "displayName": "Ada Lovelace",
+    "url": "https://spsprodweu1.vssps.visualstudio.com/Aa1/_apis/Identities/55555555-5555-4555-8555-555555555555",
+    "_links": {
+      "avatar": {
+        "href": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.x"
+      }
+    },
+    "id": "55555555-5555-4555-8555-555555555555",
+    "uniqueName": "ada@example.com",
+    "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.55555555-5555-4555-8555-555555555555",
+    "descriptor": "aad.x"
+  },
+  "creationDate": "2024-01-15T09:30:00.1234567Z",
+  "title": "Add login page",
+  "description": "Implements #12\n\nWith **bold** text and ünïcödé.",
+  "sourceRefName": "refs/heads/feature/login",
+  "targetRefName": "refs/heads/main",
+  "mergeStatus": "succeeded",
+  "isDraft": false,
+  "mergeId": "aa",
+  "lastMergeSourceCommit": {
+    "commitId": "1111111111111111111111111111111111111111",
+    "url": "x"
+  },
+  "lastMergeTargetCommit": {
+    "commitId": "2222222222222222222222222222222222222222",
+    "url": "x"
+  },
+  "lastMergeCommit": {
+    "commitId": "3333333333333333333333333333333333333333"
+  },
+  "reviewers": [
+    {
+      "displayName": "Grace Hopper",
+      "url": "https://spsprodweu1.vssps.visualstudio.com/Aa1/_apis/Identities/66666666-6666-4666-8666-666666666666",
+      "_links": {
+        "avatar": {
+          "href": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.x"
+        }
+      },
+      "id": "66666666-6666-4666-8666-666666666666",
+      "uniqueName": "grace@example.com",
+      "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.66666666-6666-4666-8666-666666666666",
+      "descriptor": "aad.x",
+      "vote": 10,
+      "isRequired": true,
+      "hasDeclined": false
+    },
+    {
+      "displayName": "Alan Turing",
+      "url": "https://spsprodweu1.vssps.visualstudio.com/Aa1/_apis/Identities/77777777-7777-4777-8777-777777777777",
+      "_links": {
+        "avatar": {
+          "href": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.x"
+        }
+      },
+      "id": "77777777-7777-4777-8777-777777777777",
+      "uniqueName": "alan@example.com",
+      "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.77777777-7777-4777-8777-777777777777",
+      "descriptor": "aad.x",
+      "vote": 0
+    },
+    {
+      "displayName": "[Web]\\Web Team",
+      "id": "88888888-8888-4888-8888-888888888888",
+      "isContainer": true,
+      "vote": 0,
+      "uniqueName": "vstfs:///Classification/TeamProject/x"
+    }
+  ],
+  "labels": [
+    {
+      "id": "l1",
+      "name": "ui",
+      "active": true
+    },
+    {
+      "id": "l2",
+      "name": "old",
+      "active": false
+    }
+  ],
+  "supportsIterations": true,
+  "artifactId": "vstfs:///Git/PullRequestId/x%2fy%2f1234",
+  "url": "https://dev.azure.com/acme/x/_apis/git/repositories/y/pullRequests/1234"
+}

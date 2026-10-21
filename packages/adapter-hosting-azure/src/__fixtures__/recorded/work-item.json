@@ -1,0 +1,43 @@
+{
+  "id": 12,
+  "rev": 4,
+  "fields": {
+    "System.AreaPath": "Web",
+    "System.TeamProject": "Web",
+    "System.WorkItemType": "Issue",
+    "System.State": "To Do",
+    "System.StateCategory": "Proposed",
+    "System.CreatedDate": "2024-01-10T08:00:00.123Z",
+    "System.CreatedBy": {
+      "displayName": "Ada Lovelace",
+      "url": "https://spsprodweu1.vssps.visualstudio.com/Aa1/_apis/Identities/55555555-5555-4555-8555-555555555555",
+      "_links": {
+        "avatar": {
+          "href": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.x"
+        }
+      },
+      "id": "55555555-5555-4555-8555-555555555555",
+      "uniqueName": "ada@example.com",
+      "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.55555555-5555-4555-8555-555555555555",
+      "descriptor": "aad.x"
+    },
+    "System.ChangedDate": "2024-01-12T08:00:00Z",
+    "System.Title": "Crash on start",
+    "System.Description": "<div>It <b>crashes</b><br>always &amp; ever</div><div>Second&nbsp;para</div>",
+    "System.Tags": "bug; urgent;  ; bug",
+    "System.AssignedTo": {
+      "displayName": "Grace Hopper",
+      "url": "https://spsprodweu1.vssps.visualstudio.com/Aa1/_apis/Identities/66666666-6666-4666-8666-666666666666",
+      "_links": {
+        "avatar": {
+          "href": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.x"
+        }
+      },
+      "id": "66666666-6666-4666-8666-666666666666",
+      "uniqueName": "grace@example.com",
+      "imageUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.66666666-6666-4666-8666-666666666666",
+      "descriptor": "aad.x"
+    }
+  },
+  "url": "https://dev.azure.com/acme/_apis/wit/workItems/12"
+}

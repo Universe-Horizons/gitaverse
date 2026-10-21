@@ -1,0 +1,20 @@
+{
+  "id": {
+    "host": "dev.azure.com",
+    "owner": "acme/Other Project",
+    "name": "app-fork"
+  },
+  "description": "The web project",
+  "private": false,
+  "fork": true,
+  "parent": {
+    "host": "dev.azure.com",
+    "owner": "acme/Web",
+    "name": "app"
+  },
+  "defaultBranch": null,
+  "webUrl": "https://dev.azure.com/acme/Other%20Project/_git/app-fork",
+  "httpsCloneUrl": "https://dev.azure.com/acme/Other%20Project/_git/app-fork",
+  "sshCloneUrl": "git@ssh.dev.azure.com:v3/acme/Other%20Project/app-fork",
+  "updatedAt": 1708430400
+}

@@ -1,0 +1,47 @@
+{
+  "number": 1300,
+  "title": "Add login page",
+  "body": "",
+  "state": "merged",
+  "draft": true,
+  "author": {
+    "login": "ada@example.com",
+    "name": "Ada Lovelace",
+    "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.55555555-5555-4555-8555-555555555555"
+  },
+  "webUrl": "https://dev.azure.com/acme/Web/_git/app/pullrequest/1300",
+  "head": {
+    "ref": "feature/login",
+    "sha": "1111111111111111111111111111111111111111",
+    "repo": {
+      "host": "dev.azure.com",
+      "owner": "acme/Other Project",
+      "name": "app-fork"
+    },
+    "cloneUrl": "https://dev.azure.com/acme/Other%20Project/_git/app-fork"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "2222222222222222222222222222222222222222",
+    "repo": {
+      "host": "dev.azure.com",
+      "owner": "acme/Web",
+      "name": "app"
+    },
+    "cloneUrl": "https://dev.azure.com/acme/Web/_git/app"
+  },
+  "labels": [],
+  "assignees": [],
+  "reviewers": [
+    {
+      "login": "grace@example.com",
+      "name": "Grace Hopper",
+      "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.66666666-6666-4666-8666-666666666666"
+    }
+  ],
+  "reviewState": "changesRequested",
+  "mergeable": null,
+  "createdAt": 1705311000,
+  "updatedAt": 1709287200,
+  "mergedAt": 1709287200
+}

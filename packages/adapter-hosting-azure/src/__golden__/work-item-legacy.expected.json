@@ -1,0 +1,21 @@
+{
+  "number": 13,
+  "key": "#13",
+  "title": "Legacy payload",
+  "body": "",
+  "state": "closed",
+  "author": {
+    "login": "ada@example.com",
+    "name": "Ada Lovelace"
+  },
+  "webUrl": "https://dev.azure.com/acme/Web/_workitems/edit/13",
+  "labels": [],
+  "assignees": [
+    {
+      "login": "grace@example.com",
+      "name": "Grace Hopper"
+    }
+  ],
+  "createdAt": 0,
+  "updatedAt": 0
+}

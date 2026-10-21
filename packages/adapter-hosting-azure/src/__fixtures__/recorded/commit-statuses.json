@@ -1,0 +1,40 @@
+{
+  "count": 4,
+  "value": [
+    {
+      "id": 3,
+      "state": "failed",
+      "description": "2 tests failed",
+      "context": {
+        "name": "unit",
+        "genre": "ci"
+      },
+      "targetUrl": "https://ci.example.com/3"
+    },
+    {
+      "id": 2,
+      "state": "succeeded",
+      "description": "ok",
+      "context": {
+        "name": "lint",
+        "genre": "ci"
+      },
+      "targetUrl": "https://ci.example.com/2"
+    },
+    {
+      "id": 1,
+      "state": "succeeded",
+      "context": {
+        "name": "unit",
+        "genre": "ci"
+      }
+    },
+    {
+      "id": 0,
+      "state": "notApplicable",
+      "context": {
+        "name": "na"
+      }
+    }
+  ]
+}

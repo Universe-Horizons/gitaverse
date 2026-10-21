@@ -1,0 +1,43 @@
+{
+  "checks": [
+    {
+      "name": "ci/unit",
+      "state": "failure",
+      "url": "https://ci.example.com/3",
+      "description": "2 tests failed"
+    },
+    {
+      "name": "ci/lint",
+      "state": "success",
+      "url": "https://ci.example.com/2",
+      "description": "ok"
+    },
+    {
+      "name": "ci/unit",
+      "state": "success",
+      "url": null
+    },
+    null
+  ],
+  "builds": [
+    {
+      "name": "build/CI",
+      "state": "success",
+      "url": "https://dev.azure.com/acme/Web/_build/results?buildId=9",
+      "description": "Build 20240115.2"
+    },
+    {
+      "name": "build/Deploy",
+      "state": "pending",
+      "url": null,
+      "description": "Build 20240115.1"
+    },
+    {
+      "name": "build/Nightly",
+      "state": "error",
+      "url": null,
+      "description": "Build x"
+    }
+  ],
+  "combined": "failure"
+}

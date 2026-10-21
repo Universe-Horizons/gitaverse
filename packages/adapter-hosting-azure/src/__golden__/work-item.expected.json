@@ -1,0 +1,26 @@
+{
+  "number": 12,
+  "key": "#12",
+  "title": "Crash on start",
+  "body": "It crashes\nalways & ever\nSecond para",
+  "state": "open",
+  "author": {
+    "login": "ada@example.com",
+    "name": "Ada Lovelace",
+    "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.55555555-5555-4555-8555-555555555555"
+  },
+  "webUrl": "https://dev.azure.com/acme/Web/_workitems/edit/12",
+  "labels": [
+    "bug",
+    "urgent"
+  ],
+  "assignees": [
+    {
+      "login": "grace@example.com",
+      "name": "Grace Hopper",
+      "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.66666666-6666-4666-8666-666666666666"
+    }
+  ],
+  "createdAt": 1704873600,
+  "updatedAt": 1705046400
+}
