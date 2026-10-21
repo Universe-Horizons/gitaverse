@@ -1,0 +1,11 @@
+[
+  { "action": "label", "label": "onto" },
+  { "action": "reset", "label": "onto" },
+  { "action": "pick", "oid": "f6b2f965519d6a15d8b7075b19430cd1ffe2470a", "subject": "Add b" },
+  { "action": "label", "label": "branch-point" },
+  { "action": "pick", "oid": "e846f28303f85b1b74745721491244aa143ed578", "subject": "Add c # hash" },
+  { "action": "label", "label": "side" },
+  { "action": "reset", "label": "branch-point" },
+  { "action": "merge", "heads": ["side"], "original": "e69a1cfedc2daa27c6c16ca9971cc8adf879fdfa" },
+  { "action": "pick", "oid": "fd68284a3622f92b718cdd273b20094a01e525f8", "subject": "Add d ✓" }
+]
