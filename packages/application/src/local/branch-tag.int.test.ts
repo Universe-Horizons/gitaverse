@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { openLocalStack, type LocalStack } from '@git-averse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -16,7 +17,6 @@ import {
 } from '@git-averse/git-fixtures';
 
 import { expectErr, expectOk, roundTrip } from './__fixtures__/checks.js';
-import { openLocal, type LocalStack } from './__fixtures__/int-harness.js';
 
 let env: IsolatedGitEnv;
 beforeAll(async () => {
@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 async function open() {
-  const s = await openLocal(
+  const s = await openLocalStack(
     RepoFixture.in(env)
       .commit('a', { files: { 'README.md': 'hello\n', 'shared.txt': 'base\n' } })
       .branch('feature', { checkout: true })

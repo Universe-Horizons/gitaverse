@@ -78,6 +78,13 @@ interface Cached {
   entries: readonly JournalEntry[];
 }
 
+/**
+ * Cache key of a session's journal: its id and its git dir. Linked worktrees share the
+ * repository id (derived from the common dir), and an id freed by a closed session is reused
+ * by the next worktree opened, so the id alone could hand one worktree another's journal.
+ */
+const cacheKey = (session: RepositorySession): string => `${session.id}\0${session.info.gitDir}`;
+
 const segmentName = (loc: Location, n: number): string =>
   `undo-journal/${loc.identity}/${loc.worktree}/${String(n)}.jsonl`;
 
@@ -147,7 +154,7 @@ export class UndoJournal {
 
   /** Entries of the session's worktree, oldest first, as last loaded (empty before `load`). */
   entries(session: RepositorySession): readonly JournalEntry[] {
-    return this.#cache.get(session.id)?.entries ?? [];
+    return this.#cache.get(cacheKey(session))?.entries ?? [];
   }
 
   /** Additive: (re)reads the session's journal from the store. */
@@ -418,7 +425,7 @@ export class UndoJournal {
 
   /** Additive: forgets the cached entries of `session` (e.g. when it closes). */
   forget(session: RepositorySession): void {
-    this.#cache.delete(session.id);
+    this.#cache.delete(cacheKey(session));
   }
 
   /**
@@ -547,7 +554,7 @@ export class UndoJournal {
   }
 
   async #location(session: RepositorySession, o?: CallOptions): AsyncResult<Location> {
-    const cached = this.#cache.get(session.id);
+    const cached = this.#cache.get(cacheKey(session));
     if (cached !== undefined) return ok(cached.loc);
     const identity = await readIdentity(this.#fs, session.info, o);
     if (!identity.ok) return identity;
@@ -590,7 +597,7 @@ export class UndoJournal {
   }
 
   #setCache(session: RepositorySession, loc: Location, entries: readonly JournalEntry[]): void {
-    this.#cache.set(session.id, { loc, entries });
+    this.#cache.set(cacheKey(session), { loc, entries });
   }
 }
 

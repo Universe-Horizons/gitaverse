@@ -1,6 +1,7 @@
 /**
  * Integration tests of the command pipeline on real temporary repositories (isolated git
- * environment from `@git-averse/git-fixtures`), through a test CLI engine.
+ * environment from `@git-averse/git-fixtures`), through the real git CLI engine
+ * (`realGitEngineFactory` of `@git-averse/application-testing`).
  */
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -12,6 +13,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   createTestSession,
   nodeFileSystem,
+  realClock,
+  realGitEngineFactory,
   type TestSession,
 } from '@git-averse/application-testing';
 import {
@@ -23,9 +26,7 @@ import {
   type ObservableState,
   type Repo,
 } from '@git-averse/git-fixtures';
-import type { ClockPort } from '@git-averse/ports';
 
-import { cliEngine } from './__fixtures__/cli-engine.js';
 import { FileDocumentStore } from './__fixtures__/file-store.js';
 import { sampleHandlers } from './__fixtures__/sample-handlers.js';
 import { UndoBackupStrategy } from './backup.js';
@@ -36,27 +37,6 @@ import { UndoJournal } from './journal.js';
 import { CommandRegistry } from './registry.js';
 import { SnapshotStore, undoRefName } from './snapshot-store.js';
 import type { CommandContext, CommandKind } from './types.js';
-
-const realClock: ClockPort = {
-  now: () => Date.now(),
-  monotonic: () => performance.now(),
-  setTimeout: (fn, ms) => {
-    const t = setTimeout(fn, ms);
-    return {
-      release: () => {
-        clearTimeout(t);
-      },
-    };
-  },
-  setInterval: (fn, ms) => {
-    const t = setInterval(fn, ms);
-    return {
-      release: () => {
-        clearInterval(t);
-      },
-    };
-  },
-};
 
 let env: IsolatedGitEnv;
 beforeAll(async () => {
@@ -112,9 +92,11 @@ async function open(
     .branch('feature', { at: 'a' });
   const repo = await (build === undefined ? base : build(base)).build();
   const storeDir = await mkdtemp(join(tmpdir(), 'git-averse-journal-'));
-  const session = await createTestSession({ engine: cliEngine(repo), repo });
+  const engines = await realGitEngineFactory(repo);
+  const session = await createTestSession({ engineFactory: engines, repo });
   cleanups.push(async () => {
     await session.dispose();
+    await engines.dispose();
     await repo.dispose();
     await removeWithRetry(storeDir);
   });

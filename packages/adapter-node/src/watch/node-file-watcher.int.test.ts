@@ -33,7 +33,7 @@ function collector(): {
   };
 }
 
-/** Writes until the watcher reports it: the first write may race the watch becoming ready. */
+/** Writes until the watcher reports it (the first write of a test, right after the watch starts). */
 async function writeUntilSeen(path: string, seen: () => boolean): Promise<void> {
   let n = 0;
   await eventually(
@@ -130,24 +130,50 @@ describe.each(['parcel', 'fs'] as const)('worktree watching (%s backend)', (back
     expect(c.batches.length).toBe(count);
   });
 
-  // Known upstream race: @parcel/watcher 2.6.0 (inotify) misses about 5% of directories created
-  // by a recursive mkdir right after the watch starts and never watches them afterwards (reproduced
-  // without this adapter). Until the adapter compensates (rescan on directory creation), the parcel
-  // variant retries; the 'fs' backend has no retry.
-  it(
-    'sees files in directories created after the watch started',
-    { retry: backend === 'parcel' ? 2 : 0 },
-    async () => {
-      const watcher = new NodeFileWatcher(recordingLogger().logger, { preferBackend: backend });
-      const c = collector();
-      const r = await watcher.watchWorktree(tmp.path, { ignore: [] }, c.cb);
-      if (!r.ok) throw new Error('watch failed');
-      releases.push(r.value);
-      await mkdir(join(tmp.path, 'later', 'deeper'), { recursive: true });
-      const file = join(tmp.path, 'later', 'deeper', 'x.txt');
-      await writeUntilSeen(file, () => c.has(file));
-    },
-  );
+  // On Linux, @parcel/watcher (inotify) watches a new directory only after it saw it being
+  // created, so a subdirectory made in between was missed (about 5 % of `mkdir -p` runs) and
+  // never watched. The adapter covers that gap; each round below writes exactly once per file,
+  // so a missed directory or a lost event fails the test instead of being retried away.
+  it('sees every write in nested directories created after the watch started', async () => {
+    const watcher = new NodeFileWatcher(recordingLogger().logger, {
+      preferBackend: backend,
+      coalesceMs: 10,
+    });
+    const c = collector();
+    const r = await watcher.watchWorktree(tmp.path, { ignore: [] }, c.cb);
+    if (!r.ok) throw new Error('watch failed');
+    releases.push(r.value);
+    expect(watcher.backend).toBe(backend);
+    const rounds = 25;
+    for (let i = 0; i < rounds; i++) {
+      const deepest = join(tmp.path, `later${String(i)}`, 'deeper', 'deepest');
+      await mkdir(deepest, { recursive: true });
+      // Written at once: it may land before any watch on `deepest` exists.
+      const early = join(deepest, 'early.txt');
+      await writeFile(early, 'early\n');
+      await eventually(() => c.has(early), {
+        timeoutMs: 3000,
+        message: `round ${String(i)}: no event for ${early}`,
+      });
+      // `deepest` must be watched for good now: a later write is reported too.
+      const late = join(deepest, 'late.txt');
+      await writeFile(late, 'late\n');
+      await eventually(() => c.has(late), {
+        timeoutMs: 3000,
+        message: `round ${String(i)}: no event for ${late}`,
+      });
+      // So is a directory created inside it afterwards.
+      const inner = join(deepest, 'inner');
+      await mkdir(inner);
+      const innerFile = join(inner, 'f.txt');
+      await writeFile(innerFile, 'f\n');
+      await eventually(() => c.has(innerFile), {
+        timeoutMs: 3000,
+        message: `round ${String(i)}: no event for ${innerFile}`,
+      });
+    }
+    expect(watcher.backend).toBe(backend);
+  });
 });
 
 describe('git dir watching on a real repository', () => {

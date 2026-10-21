@@ -27,10 +27,23 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@git-averse/adapter-credentials": "*",
+    "@git-averse/adapter-git-bundled": "*",
     "@git-averse/adapter-gpg": "*",
+    "@git-averse/adapter-hosting-azure": "*",
+    "@git-averse/adapter-hosting-bitbucket-cloud": "*",
+    "@git-averse/adapter-hosting-bitbucket-dc": "*",
+    "@git-averse/adapter-hosting-gitea": "*",
+    "@git-averse/adapter-hosting-github": "*",
+    "@git-averse/adapter-hosting-gitlab": "*",
     "@git-averse/adapter-node": "*",
+    "@git-averse/adapter-pty": "*",
     "@git-averse/api": "*",
+    "@git-averse/api-hosting": "*",
     "@git-averse/api-local": "*",
+    "@git-averse/api-productivity": "*",
+    "@git-averse/api-remote": "*",
+    "@git-averse/api-rewrite": "*",
     "@git-averse/application": "*",
     "@git-averse/domain": "*",
     "@git-averse/git-cli-engine": "*",
@@ -38,11 +51,13 @@
     "@git-averse/git-cli-parsers": "*",
     "@git-averse/kernel": "*",
     "@git-averse/ports": "*",
-    "commander": "^12.1.0"
+    "commander": "^12.1.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@git-averse/application-testing": "*",
     "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*"
+    "@git-averse/testing": "*",
+    "undici": "^6.29.1"
   }
 }

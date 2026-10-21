@@ -260,5 +260,12 @@
     "params": {
       "name": "X"
     }
+  },
+  "validate 43": {
+    "key": "error.gitCommand.traceRedact",
+    "fallback": "Git tracing requires GIT_TRACE_REDACT={value}.",
+    "params": {
+      "value": "1"
+    }
   }
 }

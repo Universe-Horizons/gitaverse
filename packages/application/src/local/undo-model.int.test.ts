@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { openLocalStack, type LocalStack } from '@git-averse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -27,7 +28,6 @@ import type { Result } from '@git-averse/kernel';
 
 import type { CommandResult } from '../commands/index.js';
 
-import { openLocal, type LocalStack } from './__fixtures__/int-harness.js';
 import type { LocalCommandKind, LocalCommandParams } from './types.js';
 
 let env: IsolatedGitEnv;
@@ -227,7 +227,7 @@ async function runAction(s: LocalStack, a: Step): Promise<Result<CommandResult>>
 }
 
 async function play(actions: readonly Action[]): Promise<void> {
-  const s = await openLocal(
+  const s = await openLocalStack(
     RepoFixture.in(env)
       .commit('a', { files: { 'a.txt': 'a\n', 'b.txt': 'b\n', 'dir/c.txt': 'c\n' } })
       .commit('b', { files: { 'a.txt': 'a2\n' } })

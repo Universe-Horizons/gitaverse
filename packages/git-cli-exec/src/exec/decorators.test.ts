@@ -80,6 +80,32 @@ describe('LoggingGitExecutor', () => {
     expect(failed[0]?.fields).toMatchObject({ code: 'UnknownRevision', exitCode: 128 });
   });
 
+  it('never logs environment values (proxy credentials, askpass, SSH command)', async () => {
+    const values = {
+      HTTPS_PROXY: 'http://proxyuser:fake-proxy-pass@proxy.invalid:3128',
+      GIT_SSH_COMMAND: 'ssh -i /home/u/.ssh/fake_key_marker',
+      GIT_ASKPASS: '/opt/fake-askpass-marker',
+      GNUPGHOME: '/home/u/.fake-gnupg-marker',
+    };
+    const spawner = new FakeProcessSpawner();
+    spawner.on(['status']).exit(0);
+    spawner.on(['fetch']).stderr('fatal: unable to access remote\n').exit(128);
+    const { executor, logger: inner } = makeExecutor(spawner);
+    const logger = new RecordingLogger();
+    const logged = new LoggingGitExecutor(executor, logger);
+    const inst = fakeInstallation({ env: { PATH: '/usr/bin', ...values } });
+    const status = GitCommandBuilder.for(fakeRepo(), inst).sub('status').build();
+    const fetch = GitCommandBuilder.for(fakeRepo(), inst).sub('fetch').build();
+    expect(status.env).toMatchObject(values);
+    await logged.run(status);
+    const failed = await logged.run(fetch);
+    expect(failed.ok).toBe(false);
+    await settle();
+    const text = JSON.stringify([logger.records, inner.records, failed.ok ? null : failed.error]);
+    for (const v of Object.values(values)) expect(text).not.toContain(v);
+    expect(text).not.toContain('fake-proxy-pass');
+  });
+
   it('logs cancellations at debug', async () => {
     const spawner = new FakeProcessSpawner();
     const { executor } = makeExecutor(spawner);

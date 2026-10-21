@@ -306,7 +306,7 @@ export default tseslint.config(
       ecmaVersion: 2022,
       sourceType: 'module',
       parserOptions: {
-        project: ['./packages/*/tsconfig.test.json', './tsconfig.tools.json'],
+        project: ['./tsconfig.eslint.json', './tsconfig.tools.json'],
         tsconfigRootDir: rootDir,
       },
     },

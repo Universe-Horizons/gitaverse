@@ -179,8 +179,19 @@ describe('stash.*', () => {
     expect(listed.map((s) => s.index)).toEqual([0, 1]);
 
     await roundTrip(rig, () => client.call('stash.apply', { repoId, index: 1 }));
-    await roundTrip(rig, () =>
-      client.call('stash.rename', { repoId, index: 0, message: 'renamed' }),
+    // A rename keeps the stash commit (only the reflog message changes, which the observable
+    // state does not include), so check the message instead.
+    const messages = async () =>
+      must(await client.call('stash.list', { repoId })).stashes.map((s) => s.message);
+    await roundTrip(
+      rig,
+      () => client.call('stash.rename', { repoId, index: 0, message: 'renamed' }),
+      {
+        changes: false,
+        check: async () => {
+          expect(await messages()).toEqual(['renamed', 'On main: wip']);
+        },
+      },
     );
     await roundTrip(rig, () => client.call('stash.pop', { repoId, index: 0 }));
     await roundTrip(rig, () => client.call('stash.drop', { repoId, indices: [0] }));

@@ -55,6 +55,14 @@
  *    `filterInheritedEnv`, `isGitSubcommand`, `isAllowedConfigKey`, `allowedConfigKeys`,
  *    `gitSubcommands`, `defaultStderrMatchers`, `validateCommand`, `wellKnownGitPaths`,
  *    `commitGraphChunkIds`, `priorities` and the option/result types named in signatures.
+ * 12. Environment allowlist per the ADR-0002 amendment of 2026-10-21 (Round 1 issue #4): the
+ *    inherited allowlist adds signing (`GNUPGHOME`), SSH (`GIT_SSH`, `GIT_SSH_COMMAND`,
+ *    `GIT_SSH_VARIANT`, `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`), `GIT_ASKPASS`, display/keyring
+ *    (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`)
+ *    and TLS trust (`GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`)
+ *    variables. `GIT_TRACE*` is inherited only with the additive opt-in
+ *    `GitLocatorDeps.envPolicy = { inheritTrace: true }`, which pins `GIT_TRACE_REDACT=1`; the
+ *    installation records it (`GitInstallation.envPolicy`) and commands carry `inheritTrace`.
  *
  * Test notes:
  *
@@ -85,7 +93,12 @@ export {
   isAllowedConfigKey,
   type AllowedConfigKey,
 } from './command/config-keys.js';
-export { filterInheritedEnv, inheritedEnvAllowlist } from './command/env.js';
+export {
+  filterInheritedEnv,
+  inheritedEnvAllowlist,
+  traceEnv,
+  type EnvPolicy,
+} from './command/env.js';
 export {
   StderrClassifier,
   defaultStderrMatchers,

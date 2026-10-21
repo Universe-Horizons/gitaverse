@@ -90,6 +90,24 @@ describe('rewriteStashList', () => {
     ]);
   });
 
+  it('treats an entry with the same commit but another message as different (rename undo)', async () => {
+    const c = await withStashes([entry(0, '3'), entry(1, '2'), entry(2, '1')]);
+    c.write.stash.expectCall('drop').returns(done).persist();
+    c.write.stash.expectCall('store').returns(done).persist();
+    expectOk(
+      await rewriteStashList(c.ctx, [
+        { oid: o('3'), message: 'm3' },
+        { oid: o('2'), message: 'renamed' },
+        { oid: o('1'), message: 'm1' },
+      ]),
+    );
+    expect(c.write.stash.callsTo('drop').map((x) => x[1])).toEqual([0, 0]);
+    expect(c.write.stash.callsTo('store').map((x) => [x[1], x[2]])).toEqual([
+      [o('2'), 'renamed'],
+      [o('3'), 'm3'],
+    ]);
+  });
+
   it('does nothing when the list already matches', async () => {
     const c = await withStashes([entry(0, '1')]);
     expectOk(await rewriteStashList(c.ctx, [{ oid: o('1'), message: 'm1' }]));

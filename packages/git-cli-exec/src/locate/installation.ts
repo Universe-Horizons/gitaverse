@@ -5,6 +5,8 @@
 import { AppError, err, ok, type Result } from '@git-averse/kernel';
 import type { GitCapabilities, GitVersion, Platform } from '@git-averse/ports';
 
+import type { EnvPolicy } from '../command/env.js';
+
 /** The oldest git the core supports. */
 export const minimumGitVersion: GitVersion = Object.freeze({
   major: 2,
@@ -26,6 +28,11 @@ export interface GitInstallation {
   readonly env: Readonly<Record<string, string>>;
   /** Additive: the host platform (environment names are case-insensitive on Windows). */
   readonly platform: Platform;
+  /**
+   * Additive: how `env` was filtered (the builder re-applies it and pins `traceEnv` when the
+   * trace opt-in is on). Absent: the default policy (no `GIT_TRACE*`).
+   */
+  readonly envPolicy?: EnvPolicy;
 }
 
 /** Per-repository facts probed by `GitLocator.probeRepo`. */

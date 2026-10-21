@@ -49,6 +49,45 @@
     },
     {
       "path": "../api-local"
+    },
+    {
+      "path": "../adapter-credentials"
+    },
+    {
+      "path": "../adapter-hosting-github"
+    },
+    {
+      "path": "../adapter-hosting-gitlab"
+    },
+    {
+      "path": "../adapter-hosting-bitbucket-cloud"
+    },
+    {
+      "path": "../adapter-hosting-bitbucket-dc"
+    },
+    {
+      "path": "../adapter-hosting-azure"
+    },
+    {
+      "path": "../adapter-hosting-gitea"
+    },
+    {
+      "path": "../adapter-pty"
+    },
+    {
+      "path": "../adapter-git-bundled"
+    },
+    {
+      "path": "../api-remote"
+    },
+    {
+      "path": "../api-rewrite"
+    },
+    {
+      "path": "../api-hosting"
+    },
+    {
+      "path": "../api-productivity"
     }
   ]
 }

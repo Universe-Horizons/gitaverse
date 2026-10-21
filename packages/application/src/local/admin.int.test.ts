@@ -9,7 +9,13 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { nodeFileSystem } from '@git-averse/application-testing';
+import {
+  nodeFileSystem,
+  openLocalStack,
+  realClock,
+  realGitEngineFactory,
+  type LocalStack,
+} from '@git-averse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -18,8 +24,6 @@ import {
 } from '@git-averse/git-fixtures';
 
 import { expectErr, expectOk, roundTrip } from './__fixtures__/checks.js';
-import { cliEngine } from './__fixtures__/cli-engine.js';
-import { openLocal, realClock, runnerOf, type LocalStack } from './__fixtures__/int-harness.js';
 import { InitService } from './init-service.js';
 import { initTemplates } from './init-templates.js';
 
@@ -42,7 +46,7 @@ async function open(
   const base = RepoFixture.in(env)
     .commit('a', { files: { 'README.md': 'hello\n', 'src/a.ts': 'a\n' } })
     .branch('feature');
-  const s = await openLocal(build === undefined ? base : build(base));
+  const s = await openLocalStack(build === undefined ? base : build(base));
   cleanups.push(() => s.dispose());
   return s;
 }
@@ -370,7 +374,9 @@ describe('init', () => {
   it('creates a repository with .gitignore, licence and README from the catalogue', async () => {
     const lib = await RepoFixture.in(env).commit('x', { allowEmpty: true }).build();
     cleanups.push(() => lib.dispose());
-    const engine = cliEngine(runnerOf(lib));
+    const engines = await realGitEngineFactory(lib);
+    cleanups.push(() => engines.dispose());
+    const engine = engines.engine();
     const service = new InitService({
       discovery: engine.discovery,
       fs: nodeFileSystem,
@@ -403,7 +409,9 @@ describe('init', () => {
   it('keeps existing files and creates bare repositories without files', async () => {
     const lib = await RepoFixture.in(env).commit('x', { allowEmpty: true }).build();
     cleanups.push(() => lib.dispose());
-    const engine = cliEngine(runnerOf(lib));
+    const engines = await realGitEngineFactory(lib);
+    cleanups.push(() => engines.dispose());
+    const engine = engines.engine();
     const service = new InitService({
       discovery: engine.discovery,
       fs: nodeFileSystem,

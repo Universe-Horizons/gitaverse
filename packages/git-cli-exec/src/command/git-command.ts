@@ -5,7 +5,7 @@
 import { AppError, REDACTED, err, ok, redact, type Result, type Secret } from '@git-averse/kernel';
 
 import { isAllowedConfigKey, pinnedConfig } from './config-keys.js';
-import { isAllowlistedEnvKey, pinnedEnv, readOnlyEnv } from './env.js';
+import { isAllowlistedEnvKey, pinnedEnv, readOnlyEnv, traceEnv } from './env.js';
 import {
   forbiddenOptionsFor,
   isGitSubcommand,
@@ -58,6 +58,11 @@ export interface GitCommand {
   readonly progress: boolean;
   /** Additive: names of the variables explicitly passed with `env()` (they bypass the allowlist). */
   readonly extraEnvKeys: readonly string[];
+  /**
+   * Additive: the installation's trace opt-in was on, so inherited `GIT_TRACE*` variables may
+   * be present and `GIT_TRACE_REDACT=1` must be.
+   */
+  readonly inheritTrace?: boolean;
   /** Additive: `git --version` text of the installation, copied into error details. */
   readonly gitVersion?: string;
   /** Additive: set when the builder refused a value; the executor returns it without spawning. */
@@ -95,7 +100,8 @@ const pinnedConfigText: ReadonlySet<string> = new Set(pinnedConfig.map(([k, v]) 
  * Re-checks a command at run time (it is an interface: anyone can construct one): it must not
  * be `rejected`; the subcommand must be allowlisted and present in `args`; every `-c` before it
  * pinned or allowlisted; no NUL anywhere; no credential in argv or in extra env values; env
- * keys only from the allowlist, the pinned set or the declared extras.
+ * keys only from the allowlist, the pinned set or the declared extras; `GIT_TRACE*` only with
+ * the trace opt-in, which also requires `GIT_TRACE_REDACT=1`.
  *
  * @returns Err with `InvalidArgument` naming the first violation.
  */
@@ -160,11 +166,19 @@ export function validateCommand(cmd: GitCommand): Result<GitCommand> {
     }
   }
   const extras = new Set(cmd.extraEnvKeys);
+  const trace = cmd.inheritTrace === true;
+  if (trace && cmd.env['GIT_TRACE_REDACT'] !== traceEnv['GIT_TRACE_REDACT']) {
+    return err(
+      invalidCommand('traceRedact', 'Git tracing requires GIT_TRACE_REDACT={value}.', {
+        value: traceEnv['GIT_TRACE_REDACT'] ?? '1',
+      }),
+    );
+  }
   for (const [k, v] of Object.entries(cmd.env)) {
     if (k.includes('\0') || k.includes('=') || v.includes('\0')) {
       return err(invalidCommand('envSyntax', 'An environment variable for git is malformed.'));
     }
-    const pinned = k in pinnedEnv || k in readOnlyEnv;
+    const pinned = k in pinnedEnv || k in readOnlyEnv || (trace && k in traceEnv);
     if (extras.has(k)) {
       if (containsSecret(v)) {
         return err(
@@ -181,7 +195,12 @@ export function validateCommand(cmd: GitCommand): Result<GitCommand> {
     }
     // The command does not record its platform; a name allowed on either rule set is accepted
     // (Windows matching is the case-insensitive superset of the POSIX one).
-    if (!pinned && !isAllowlistedEnvKey(k, 'linux') && !isAllowlistedEnvKey(k, 'win32')) {
+    const policy = { inheritTrace: trace };
+    if (
+      !pinned &&
+      !isAllowlistedEnvKey(k, 'linux', policy) &&
+      !isAllowlistedEnvKey(k, 'win32', policy)
+    ) {
       return err(
         invalidCommand('envKey', 'The environment variable {name} may not be passed to git.', {
           name: k,
