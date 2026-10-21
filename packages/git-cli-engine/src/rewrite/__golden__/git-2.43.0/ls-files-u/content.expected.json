@@ -1,0 +1,20 @@
+[
+  {
+    "path": "f.txt",
+    "pathLossy": false,
+    "kind": "bothModified",
+    "type": "file",
+    "base": {
+      "mode": "100644",
+      "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+    },
+    "ours": {
+      "mode": "100644",
+      "oid": "3b4a04e7d66f65474c0bb9b51eaa691e7c0e521a"
+    },
+    "theirs": {
+      "mode": "100644",
+      "oid": "cc6e4a8e7e54e3f55677c73434707fb6e1c399ad"
+    }
+  }
+]

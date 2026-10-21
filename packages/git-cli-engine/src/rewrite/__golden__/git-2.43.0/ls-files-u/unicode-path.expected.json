@@ -1,0 +1,20 @@
+[
+  {
+    "path": "dír/ñame with space.txt",
+    "pathLossy": false,
+    "kind": "bothModified",
+    "type": "file",
+    "base": {
+      "mode": "100644",
+      "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+    },
+    "ours": {
+      "mode": "100644",
+      "oid": "73e8e582d2ea3f18b680cbb4c26b85ec4ea0673a"
+    },
+    "theirs": {
+      "mode": "100644",
+      "oid": "397d1503039d6e561f248ce39804ebb8426b5174"
+    }
+  }
+]

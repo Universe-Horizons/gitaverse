@@ -1,0 +1,35 @@
+{
+  "tree": "561d42260b3f38ca5c9ea2c6d8ecb85cd94379fb",
+  "conflicts": [
+    {
+      "path": "new.txt",
+      "pathLossy": false,
+      "kind": "bothAdded",
+      "type": "file",
+      "ours": {
+        "mode": "100644",
+        "oid": "b19a1e93bec1317dc6097229e12afaffbfa74dc2"
+      },
+      "theirs": {
+        "mode": "100644",
+        "oid": "950b81b7eee953d050aa05a641f8e056c85dd1bd"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "paths": [
+        "new.txt"
+      ],
+      "type": "Auto-merging",
+      "message": "Auto-merging new.txt"
+    },
+    {
+      "paths": [
+        "new.txt"
+      ],
+      "type": "CONFLICT (contents)",
+      "message": "CONFLICT (add/add): Merge conflict in new.txt"
+    }
+  ]
+}

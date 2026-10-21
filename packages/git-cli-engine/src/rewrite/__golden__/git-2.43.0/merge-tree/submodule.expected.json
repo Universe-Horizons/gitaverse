@@ -1,0 +1,44 @@
+{
+  "tree": "6a38987df6e98c000897f985282d278c051c4b0d",
+  "conflicts": [
+    {
+      "path": "sub",
+      "pathLossy": false,
+      "kind": "bothModified",
+      "type": "submodule",
+      "base": {
+        "mode": "160000",
+        "oid": "1111111111111111111111111111111111111111"
+      },
+      "ours": {
+        "mode": "160000",
+        "oid": "2222222222222222222222222222222222222222"
+      },
+      "theirs": {
+        "mode": "160000",
+        "oid": "3333333333333333333333333333333333333333"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "paths": [
+        "sub"
+      ],
+      "type": "CONFLICT (submodule not initialized)",
+      "message": "Failed to merge submodule sub (not checked out)"
+    },
+    {
+      "paths": [
+        "sub"
+      ],
+      "type": "CONFLICT (contents)",
+      "message": "CONFLICT (submodule): Merge conflict in sub"
+    },
+    {
+      "paths": [],
+      "type": "note",
+      "message": "Recursive merging with submodules currently only supports trivial cases.\nPlease manually handle the merging of each conflicted submodule.\nThis can be accomplished with the following steps:\n - come back to superproject and run:\n\n      git add sub\n\n   to record the above merge or update\n - resolve any other conflicts in the superproject\n - commit the resulting index in the superproject"
+    }
+  ]
+}

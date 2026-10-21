@@ -1,0 +1,29 @@
+{
+  "tree": "152f9a4d7a805a783edbb50830a174f6736ee27b",
+  "conflicts": [
+    {
+      "path": "moved.txt",
+      "pathLossy": false,
+      "kind": "deletedByThem",
+      "type": "file",
+      "base": {
+        "mode": "100644",
+        "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+      },
+      "ours": {
+        "mode": "100644",
+        "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "paths": [
+        "moved.txt",
+        "f.txt"
+      ],
+      "type": "CONFLICT (rename/delete)",
+      "message": "CONFLICT (rename/delete): f.txt renamed to moved.txt in main, but deleted in theirs."
+    }
+  ]
+}

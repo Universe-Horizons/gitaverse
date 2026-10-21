@@ -1,0 +1,16 @@
+[
+  {
+    "path": "f.txt",
+    "pathLossy": false,
+    "kind": "deletedByUs",
+    "type": "file",
+    "base": {
+      "mode": "100644",
+      "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+    },
+    "theirs": {
+      "mode": "100644",
+      "oid": "dba534cea7adf03759ea70dbdb08bcd277ced156"
+    }
+  }
+]

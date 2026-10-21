@@ -1,0 +1,16 @@
+[
+  {
+    "path": "new.txt",
+    "pathLossy": false,
+    "kind": "bothAdded",
+    "type": "file",
+    "ours": {
+      "mode": "100644",
+      "oid": "b19a1e93bec1317dc6097229e12afaffbfa74dc2"
+    },
+    "theirs": {
+      "mode": "100644",
+      "oid": "950b81b7eee953d050aa05a641f8e056c85dd1bd"
+    }
+  }
+]
