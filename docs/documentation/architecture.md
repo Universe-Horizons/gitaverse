@@ -57,7 +57,7 @@ Runtime policy for the core (ADR-0002): the production ABI is the Node bundled w
  only place where an adapter instance meets an application service.
 ```
 
-Test-only packages sit beside the layers: `testing` (fakes, contract harness, arbitraries, golden helpers) depends on L0–L2; `git-fixtures` (real temporary repositories) depends on L0–L1 and `node:child_process`; `application-testing` (scenario DSL) depends on L3 and both.
+Test-only packages sit beside the layers: `testing` (fakes, contract harness, arbitraries, golden helpers) depends on L0–L2; `git-fixtures` (real temporary repositories) depends on L0–L1 and `node:child_process`; `application-testing` (scenario DSL, shared real-git test stack) depends on L3, both, and — for tests only — the L4 packages `git-cli-exec`, `git-cli-engine` and `adapter-node`, which it composes into the one real git engine of the application-level integration tests (see §4).
 
 ## 4. Package map and dependency rules
 
@@ -87,6 +87,20 @@ graph TD
   application --> appTesting[application-testing]
   testing --> appTesting
   fixtures --> appTesting
+  engine -. tests only .-> appTesting
+  exec -. tests only .-> appTesting
+  adapterNode -. tests only .-> appTesting
+  ports --> adapterCred[adapter-credentials]
+  ports --> adapterHosting[adapter-hosting-*]
+  ports --> adapterPty[adapter-pty]
+  exec --> adapterBundled[adapter-git-bundled]
+  api --> apiR2[api-remote / api-rewrite / api-hosting / api-productivity]
+  application --> apiR2
+  adapterCred --> host
+  adapterHosting --> host
+  adapterPty --> host
+  adapterBundled --> host
+  apiR2 --> host
 ```
 
 | Package | Layer | Purpose | May import (workspace) | Runtime npm deps |
@@ -97,23 +111,35 @@ graph TD
 | `@git-averse/application` | L3 | Use cases: `session/` (registry, lock, refresh, caches, governor, composite engine), `queries/`, `commands/` (pipeline, journal, undo), `local/`, `signing/`, `appstate/`; later `remote/`, `rewrite/`, `integrations/`, … | kernel, domain, ports | zod (persisted documents only) |
 | `@git-averse/git-cli-parsers` | L4 (pure) | Byte-level streaming parsers from git porcelain output to domain records; no `node:*` imports | kernel, domain | none |
 | `@git-averse/git-cli-exec` | L4 | `GitLocator`, `GitCommandBuilder`, `GitExecutor`, `StderrClassifier`, `ProcessScheduler`, `CatFileBatchPool` | kernel, domain, ports | none |
-| `@git-averse/git-cli-engine` | L4 | Port implementations composed from exec + parsers: `read/`, `write/`, later `remote/`, `rewrite/`; `createGitCliEngine()` | kernel, domain, ports, git-cli-parsers, git-cli-exec | none |
+| `@git-averse/git-cli-engine` | L4 | Port implementations composed from exec + parsers: `read/`, `write/`, `remote/`, `rewrite/`, `blame/` (Round 2); `createGitCliEngine()` | kernel, domain, ports, git-cli-parsers, git-cli-exec | none |
 | `@git-averse/adapter-node` | L4 | Node implementations of OS ports: spawner, file system, two-level watcher, clock, env, JSON document store, HTTP client, logger sinks | kernel, ports | @parcel/watcher, pino, undici |
 | `@git-averse/adapter-gpg` | L4 | `GpgPort` over `ProcessSpawnerPort` (`gpg --with-colons`) | kernel, domain, ports | none |
 | `@git-averse/api` | L5 | zod schemas (source of truth for wire types), DTO mappers, `ApiServer`, `ApiClient`, `InProcessTransport`, `MessagePortTransport`, read + app-state method groups | kernel, domain, ports, application | zod |
 | `@git-averse/api-local` | L5 | Method group for local operations and undo | kernel, domain, ports, application, api | zod |
+| `@git-averse/adapter-credentials` | L4 | 0.3: `CredentialStorePort` over `git credential fill/approve/reject`, in-memory session store, remembered hosts; `SshKeyService` | kernel, domain, ports | none |
+| `@git-averse/adapter-hosting-github`, `-gitlab`, `-bitbucket-cloud`, `-bitbucket-dc`, `-azure`, `-gitea` | L4 | 0.5: one `HostingProviderPort` per provider, over `HttpClientPort` (no `node:*` in production code) | kernel, domain, ports | none (`undici` dev-only, for `MockAgent` in tests) |
+| `@git-averse/adapter-pty` | L4 | 0.6: `PtyPort` over node-pty | kernel, ports | node-pty |
+| `@git-averse/adapter-git-bundled` | L4 | 1.0: bundled-git locator strategy with a system-git toggle (no git binary is downloaded at install time) | kernel, ports, git-cli-exec | none |
+| `@git-averse/api-remote` | L5 | 0.3 method group: remotes, fetch, pull, push, clone, credentials, LFS | kernel, domain, ports, application, api | zod |
+| `@git-averse/api-rewrite` | L5 | 0.4 method group: merge, rebase, interactive plan, cherry-pick, conflicts, sequencer | kernel, domain, ports, application, api | zod |
+| `@git-averse/api-hosting` | L5 | 0.5 method group: accounts, OAuth flow events, PRs, issues, forks, CI status | kernel, domain, ports, application, api | zod |
+| `@git-averse/api-productivity` | L5 | 0.6 method group: blame, search, settings, profiles, workspaces, files, terminal, notifications | kernel, domain, ports, application, api | zod |
 | `@git-averse/host-node` | L6 | Composition root `createCore()`, dev CLI `git-averse-core`, graceful shutdown | all of the above | commander |
 | `@git-averse/testing` | test | Fakes for OS ports, `ControllableProcessSpawner`, `FakeClock`, `InMemoryReadModel`, scripted write-port stubs, `defineContract`, arbitraries, golden helpers, `eventually`, interleaving helpers | kernel, domain, ports | fast-check, vitest (peer) |
 | `@git-averse/git-fixtures` | test | `RepoFixture` builder over real git, `makeIsolatedGitEnv`, `observableState`, `LargeRepoGenerator` (`fast-import`) | kernel, domain | none (uses `node:child_process`) |
-| `@git-averse/application-testing` | test | Scenario DSL, `createTestSession`, journal fixtures | kernel, domain, ports, application, testing, git-fixtures | — |
+| `@git-averse/application-testing` | test | Scenario DSL, `createTestSession`, journal fixtures, `realGitEngineFactory` and `openLocalStack` (the real git engine and local-operations stack for integration tests) | kernel, domain, ports, application, git-cli-exec, git-cli-engine, adapter-node, testing, git-fixtures | — |
 
 Rules, enforced by `dependency-cruiser` and `eslint-plugin-boundaries` in CI (see [coding standards](coding-standards.md)):
 
 - An arrow in the table is the only allowed direction. No package imports a higher layer. No cycles, including through type-only imports.
 - `kernel`, `domain`, `ports`, `application` and `git-cli-parsers` never import `node:*`, `electron` or any npm runtime package (the single exception is zod in `application` for persisted-document schemas and in `api`).
 - Adapters never import `application`, `api` or hosts. They talk to the core only through port interfaces.
-- Production code never imports a test package. Test files (`*.test.ts`) may import any test package. Because `application` may not import `git-cli-engine`, its integration tests drive real git through test-only CLI engines in `__fixtures__/`, and the read/write port contract suites live with the engine (`git-cli-engine/src/{read,write}/contracts`) rather than in `ports` (as built in Round 1).
-- Later packages follow the same template: `adapter-credentials`, `adapter-hosting-*`, `adapter-pty`, `adapter-gix` (L4); `api-remote`, `api-rewrite`, `api-hosting`, `api-productivity` (L5); `host-electron` (L6).
+- Production code never imports a test package. Test files (`*.test.ts`) may import any test package. `application` and `api-local` still may not import `git-cli-engine`, but their tests may import `application-testing`, which is allowed to compose the production engine (`git-cli-exec` + `git-cli-engine` + `adapter-node`) for tests: `realGitEngineFactory(repo)` and `openLocalStack(builder)`. Their integration tests therefore run on the real engine in the fixture's isolated git environment; there are no hand-written test-only git engines (Round 2, replacing the three `__fixtures__/cli-engine.ts` copies of Round 1). No production package depends on `application-testing`, so this edge cannot leak into shipped code. The read/write port contract suites live with the engine (`git-cli-engine/src/{read,write}/contracts`) rather than in `ports`.
+- Round 2 packages follow the same template and are in the table above. `adapter-gix` (L4, conditional 1.0) and `host-electron` (L6) are not scaffolded yet. `host-node` may import every production package. `createCore()` wires the Round 2 adapters, services and method groups through `host-node/src/features.ts` and serves the groups in this order: read, app-state, local, remote, rewrite, hosting, productivity, maintenance, then caller-supplied groups.
+- **As built in Round 2** (see the [Round 2 report](../management/round-2-report.md), §5):
+  - The port-extension step was not done. The Round 2 port interfaces live with their first implementer: `RemotePort` in `git-cli-engine/src/remote/types.ts`; the merge, rebase, cherry-pick, sequencer, conflict and mergetool ports in `git-cli-engine/src/rewrite/types.ts`; `BlamePort` in `git-cli-engine/src/blame`; `CredentialStorePort` in `adapter-credentials`; `PtyPort` in `adapter-pty`; `HostingProviderPort` and its contract suite in `application/src/integrations/ports.ts`. The application declares structurally identical ports of its own (`application/src/remote/ports.ts`, `application/src/rewrite`), and each hosting adapter keeps a copy of the hosting port types and contract suite, pinned by a drift test. `GitEngine` and `createCompositeEngine` have no remote or rewrite members; `createCore` passes those engines to the services directly. Moving all of these into `@git-averse/ports` is the first step of the next round.
+  - The maintenance and diagnostics methods (`maintenance.capabilities`, `maintenance.run`, `diagnostics.export`) are served by `host-node/src/maintenance-methods.ts`, because no API package owns M-49.
+  - `host-node/src/methods.ts` exports `HostMethods` / `HostEvents`, the typed client surface of every group, for the future UI host.
 - Module ownership inside a package is by directory (see the [implementation plan](../management/implementation-plan.md)); a module edits only its own directory, and package barrels are updated at the lead's integration step.
 
 ## 5. Patterns catalogue
@@ -239,7 +265,7 @@ Every cached read records the generations it depends on at start and stores its 
 
 ### 9.5 Watching
 
-Two-level `FileWatcherPort`: **git-dir watching** uses shallow `fs.watch` on a handful of directories (cheap on any backend); **worktree watching** uses `@parcel/watcher` (native, recursive, ignore globs applied natively; N-API, so no Electron rebuild). On Linux, hitting `max_user_watches` degrades to "re-status on focus/interval" with a diagnostic. Known Round 1 gap: on Linux, `@parcel/watcher` 2.6 occasionally never watches a nested directory created right after the watch starts (an upstream race), so the adapter is to add shallow watches or a rescan for new subtrees (see the [Round 1 report](../management/round-1-report.md)). Without `@parcel/watcher` the worktree backend is `fs.watch`: recursive on Windows and macOS, and one shallow watcher per non-ignored directory on Linux. Ignore lists come from `.git/**` plus the top-level ignored directories from one `git ls-files -o -i --directory --exclude-standard` at open. `core.fsmonitor` is preferred where `fsmonitorBuiltin` is available and the user opted in.
+Two-level `FileWatcherPort`: **git-dir watching** uses shallow `fs.watch` on a handful of directories (cheap on any backend); **worktree watching** uses `@parcel/watcher` (native, recursive, ignore globs applied natively; N-API, so no Electron rebuild). On Linux, hitting `max_user_watches` degrades to "re-status on focus/interval" with a diagnostic. On Linux, `@parcel/watcher` (inotify) adds the watch for a new directory only after it sees that directory created, so entries made in it before then raise no event and such subdirectories are never watched. This is an upstream race: a plain `mkdir -p a/b` loses about 5–10 % of the time, at any point after the watch starts. The adapter closes the gap. It lists every directory that parcel reports as created and reports its entries. Subdirectories that parcel has not confirmed get shallow `fs.watch` watchers (each one is watched before it is listed). Those watchers count against `maxWatchedDirs` and are dropped once a parcel event shows that parcel watches the directory, or when the directory is deleted. The [Round 1 report](../management/round-1-report.md), §7 item 1, has the background. Without `@parcel/watcher` the worktree backend is `fs.watch`: recursive on Windows and macOS, and one shallow watcher per non-ignored directory on Linux. Ignore lists come from `.git/**` plus the top-level ignored directories from one `git ls-files -o -i --directory --exclude-standard` at open. `core.fsmonitor` is preferred where `fsmonitorBuiltin` is available and the user opted in.
 
 ### 9.6 Event-loop hygiene
 
@@ -270,7 +296,16 @@ The core is single-threaded. Lane layout and large-buffer parser loops yield eve
 `GitCommandBuilder.build()` produces `{ executable, args, cwd, env, stdin, timeoutMs, expectedExit }` with:
 
 - argv: `--no-pager`, `-c core.quotepath=false`, `-c color.ui=never`, `-c i18n.logOutputEncoding=UTF-8`, `--literal-pathspecs` (per-call opt-out via a typed `Pathspec` with `magic: 'glob' | 'exclude'`), `--end-of-options` before user-supplied revisions, revisions rejected when they start with `-`, pathspecs always after `--`, `-c` keys from an allowlist, a `Secret` brand that the builder refuses to put in argv (secrets travel through stdin or askpass only);
-- env built from an **allowlist** (`PATH`, `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `SystemRoot`, `TEMP`/`TMP`/`TMPDIR`, `LANG`, `SSH_AUTH_SOCK`, `XDG_CONFIG_HOME`, `*_proxy`, explicitly passed extras) plus `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, `GIT_FLUSH=1`, `GIT_OPTIONAL_LOCKS=0` for reads (as built in Round 1; `GNUPGHOME`, `GIT_SSH_COMMAND`/`GIT_SSH` and display variables are not inherited yet, which is to be decided with the 0.3 port extension); `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG*`, `GIT_EXEC_PATH`, `GIT_TRACE*`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_CEILING_DIRECTORIES`, `GIT_NAMESPACE` are never inherited (a command sets `GIT_INDEX_FILE` explicitly only for the undo backup);
+- env built from an **allowlist** (ADR-0002 amendment 2026-10-21, `git-cli-exec/src/command/env.ts`). Inherited variables pass in these groups:
+  - process basics: `PATH`, `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `SystemRoot`, `TEMP`/`TMP`/`TMPDIR`, `LANG`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`;
+  - signing: `GNUPGHOME`;
+  - SSH: `SSH_AUTH_SOCK`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT`, `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`;
+  - askpass: `GIT_ASKPASS`;
+  - display and keyring: `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS`;
+  - TLS trust: `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`;
+  - proxies: `*_proxy`, in any case.
+
+  Explicitly passed extras come next and replace an inherited variable with the same name. The builder then pins `GIT_TERMINAL_PROMPT=0`, `LC_ALL=C`, `GIT_FLUSH=1`, and `GIT_OPTIONAL_LOCKS=0` for reads. `GIT_TRACE*` is inherited only with the host's opt-in (`GitLocatorDeps.envPolicy`, `CoreOptions.inheritGitTrace`), which also pins `GIT_TRACE_REDACT=1`. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG*`, `GIT_EXEC_PATH`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_OBJECT_DIRECTORY`, `GIT_COMMON_DIR`, `GIT_CEILING_DIRECTORIES` and `GIT_NAMESPACE` are never inherited. A command sets `GIT_INDEX_FILE` explicitly only for the undo backup. Every other variable is dropped. The child environment is never logged or put in error details: only the redacted argv and the redacted stderr tail are. As built in Round 2; Round 1 issue #4 is resolved;
 - spawn without a shell, `windowsHide`, process-group kill on POSIX and `taskkill /T` on Windows, stdout/stderr as async iterables with back-pressure.
 
 Format strings are produced by one `FormatSpec` builder from the capability set: log records start with a `%x1e` sentinel and have a fixed field count per variant (asserted; mismatch → `ParseError`), `for-each-ref` records end with `%00%1e` so `%(worktreepath)` may contain LF, and C-quoted paths in patch headers go through `unquoteCPath()`.
@@ -284,7 +319,7 @@ Capabilities (minimum git **2.39**; see ADR-0002): `aheadBehindFormat` (2.41), `
 | Logging | Kernel `Logger` (structured, child loggers with `repoId`/`correlationId`); sinks in `adapter-node` (pino async destination, console, ring buffer for diagnostics). Never per record in parsing hot paths; counters and sampling instead |
 | Metrics | `Metrics` interface in kernel (counters, histograms); lock hold time, scheduler queue depth/wait, refresh durations, cache hit ratios, spawn cost; exported by `doctor` |
 | Configuration | Git config through `ConfigPort` (read with `--show-scope --show-origin`, writes scoped); app state through `DocumentStorePort` (JSON documents, zod schemas, numbered migrations, atomic writes, external-change watch) |
-| Secrets | `Secret` brand; redaction at `AppError.create`; credential storage behind `CredentialStorePort` (0.3) using the user's git credential helper, never argv |
+| Secrets | `Secret` brand; redaction at `AppError.create` (URL userinfo is redacted, except a bare SSH login such as `ssh://git@host:7999/x`, which is not a credential); credential storage behind `CredentialStorePort` (0.3) using the user's git credential helpers, never argv. As built in Round 2, `createCore` uses `GitCredentialStore` for both git credentials and hosting tokens; there is no OS-keychain store yet and plaintext helpers (`store`) are not refused |
 | Internationalisation | `Message { key, fallback, params }` on every user-facing string; hosts translate |
 | Cancellation and timeouts | `AbortSignal` only; linked signals (request, session, host); per-command `cancellable: 'queued-only' \| 'cooperative' \| 'kill'`; local writes are `queued-only`, network commands `kill` |
 | Stale `index.lock` | Never deleted silently; removed only when created by our own child after our spawn and that process tree is gone; otherwise `ErrorCode.IndexLocked` with guidance |
@@ -313,7 +348,7 @@ Capabilities (minimum git **2.39**; see ADR-0002): `aheadBehindFormat` (2.41), `
 | Storage | `DocumentStorePort` | JSON files today; a different store (e.g. SQLite) later without touching services |
 | Logging and metrics | `LoggerSink`, `Metrics` | Hosts choose sinks |
 | Transports | `Transport` interface | In-process and MessagePort now; stdio JSON-RPC (MCP server, companion CLI) later with the same envelope round-trip tests |
-| Credential and SSH handling (0.3) | `CredentialStorePort`, `AskpassBridge` | Session store, git credential helpers, OS keychains |
+| Credential and SSH handling (0.3) | `CredentialStorePort`, `AskpassBridge` | Session store, git credential helpers; OS keychains later (not built in Round 2) |
 
 ## 15. Glossary
 

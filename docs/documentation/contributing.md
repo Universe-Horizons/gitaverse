@@ -25,6 +25,7 @@ package.json               npm workspaces (packages/*), root scripts, all dev to
 tsconfig.base.json         strict compiler options shared by every package
 tsconfig.json              solution file: project references to every package (tsc -b)
 tsconfig.tools.json        type-checks the root vitest.*.ts files
+tsconfig.eslint.json       type information for ESLint: one program over every package (src, tests, scripts)
 vitest.config.ts           root Vitest run: two projects per package (see section 5)
 vitest.shared.ts           project/alias/coverage builders shared by the root and package configs
 vitest.setup.ts            FC_SEED / FC_NUM_RUNS for fast-check
@@ -32,6 +33,7 @@ eslint.config.js           flat config; per-package import, global and syntax re
 .dependency-cruiser.cjs    package edges, no cycles, no orphans, no test packages in production
 stryker.config.json        mutation testing scope (parsers, domain/patch, domain/graph, kernel, application/commands)
 packages/tooling/package-graph.json   single source of truth for package edges and lint policy
+.github/CODEOWNERS         one entry per package and per module directory
 packages/<name>/
   package.json             name, exports (see section 3), workspace + runtime dependencies
   tsconfig.json            composite build config (src only, tests excluded), references = may-import list

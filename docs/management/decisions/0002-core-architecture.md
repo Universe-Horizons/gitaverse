@@ -119,3 +119,66 @@ Rejected or modified, with reasons:
 - ADR-0003 fixes the testing strategy that enforces these boundaries.
 - A later ADR picks the UI framework and the `host-electron` layout; another decides whether `adapter-gix` ships, measured against the `GraphSourcePort` contract and benchmarks.
 - The licence decision (README) is still open; every dependency chosen here is MIT, Apache-2.0 or ISC, so any OSI licence remains possible.
+
+## Amendment 2026-10-21: environment passed to git
+
+- **Status:** Accepted (2026-10-21). Resolves Round 1 open issue #4 ([round-1-report.md](../round-1-report.md) §7, item 5).
+- **Amends:** decision 8 (git invocation) and architecture.md §11.
+
+### Context
+
+Round 1 passed git only a narrow allowlist of inherited variables. That broke two things:
+
+- Signing failed for anyone with a non-default GnuPG home, because `GNUPGHOME` was dropped before git ran `gpg.program`.
+- The 0.3 remotes work could not honour the user's SSH setup: `GIT_SSH_COMMAND`, `GIT_SSH`, askpass programs and display variables never reached git. The 0.3 plan promises that the core "never overrides `GIT_SSH_COMMAND`".
+
+The original goal still holds. A variable that redirects git to another repository, index, configuration or executable must never leak in from the parent process, and no secret may reach a log.
+
+### Decision
+
+The child environment of every git process is built in one place: `git-cli-exec/src/command/env.ts`, applied by `GitLocator` and `GitCommandBuilder`, and re-checked by `validateCommand`. It is the union of four sets, in increasing precedence:
+
+1. **Inherited, allowlisted.** These variables are copied from the parent process when present. On Windows, names are compared case-insensitively and keep their original spelling.
+
+   | Group | Variables | Why |
+   |---|---|---|
+   | Process basics | `PATH`, `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `SystemRoot`, `TEMP`, `TMP`, `TMPDIR`, `LANG`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR` | Find programs, the global config and temporary directories. `XDG_RUNTIME_DIR` locates agent and Wayland sockets. |
+   | Signing | `GNUPGHOME` | The keyring that `gpg.program` uses. |
+   | SSH | `SSH_AUTH_SOCK`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_SSH_VARIANT`, `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE` | The user's SSH client, keys and agent. |
+   | Credential prompts | `GIT_ASKPASS` | The user's askpass program. An askpass extra set by the core (0.3 `CredentialStorePort`) replaces it per command. |
+   | Display and keyring | `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS` | Graphical askpass and pinentry, and the libsecret credential helper. |
+   | TLS trust | `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR` | Corporate certificate authorities. |
+   | Proxies | `http_proxy`, `https_proxy`, `ftp_proxy`, `all_proxy`, `no_proxy`, in any letter case | Proxy setup, matched by the pattern `^(http\|https\|ftp\|all\|no)_proxy$` with the `i` flag. |
+
+   These variables come from the user's own environment, so they carry the same trust as `PATH`. Some of them name programs that git runs. Variables that name programs are still refused when they come from the core's own input: as `-c` keys (`core.sshCommand`, `core.askPass`, `gpg.program` and the rest stay off the `-c` allowlist), and as argv options.
+
+2. **Trace variables, opt-in only.** `GIT_TRACE` and every other `GIT_TRACE*` variable (`GIT_TRACE2*`, `GIT_TRACE_CURL`, `GIT_TRACE_PACKET` and so on) are inherited only when the host turns on the `EnvPolicy { inheritTrace: true }` opt-in. The opt-in is set through `GitLocatorDeps.envPolicy`, which `host-node` exposes as `CoreOptions.inheritGitTrace`. It is off by default. When it is on, `GIT_TRACE_REDACT=1` is **pinned**: it is never inherited, an extra cannot override it, and `validateCommand` refuses a traced command without it.
+
+3. **Explicit extras.** These are the variables a command passes with `GitCommandBuilder.env()`, for example `GIT_INDEX_FILE` for the undo backup or an askpass program in 0.3. An extra replaces an inherited variable with the same name. Extra values that contain a registered `Secret` or a credential pattern are refused.
+
+4. **Pinned.** These are always set and cannot be overridden:
+   - `GIT_TERMINAL_PROMPT=0`: git never waits on a terminal.
+   - `LC_ALL=C`: stable, untranslated output for the stderr classifier and the parsers. It overrides any inherited `LANG`.
+   - `GIT_FLUSH=1`.
+   - `GIT_OPTIONAL_LOCKS=0` for read-only commands.
+   - `GIT_TRACE_REDACT=1` when tracing is on.
+
+**Never inherited.** These names are dropped whatever the other rules say: `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG*`, `GIT_EXEC_PATH`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_OBJECT_DIRECTORY`, `GIT_NAMESPACE`, `GIT_COMMON_DIR` and `GIT_CEILING_DIRECTORIES`. Without the opt-in, `GIT_TRACE*` is dropped too. Any variable that is not listed above is also dropped. That includes `GIT_SSL_NO_VERIFY`, `GIT_PROXY_COMMAND`, `GIT_EDITOR`, `EDITOR` and tokens such as `GITHUB_TOKEN`.
+
+**Secrets stay out of logs.**
+
+- The child environment is never logged and never placed in error details. Logs and errors carry `redactedArgv` and, for failures, the stderr tail. Both pass through the kernel's redacting `AppError` constructor and logger. Inherited values such as proxy URLs with credentials, askpass paths and SSH commands are therefore passed to git but never recorded.
+- Extra values are checked with `redact()`. A value that redaction would change is refused, so a `Secret` cannot travel through the environment. Secrets travel only on stdin or through askpass.
+- With tracing on, git itself redacts `Authorization` headers and cookies, because `GIT_TRACE_REDACT=1` is pinned. Users should point the trace at a file path rather than `1`. A trace sent to stderr ends up in the redacted stderr tail and can confuse error classification.
+- Adding a variable to the allowlist is a security review. `allowlists.test.ts` pins the exact lists, so any change shows up as a test diff.
+
+### Tests
+
+- Unit tests: `git-cli-exec/src/command/{allowlists,git-command}.test.ts` cover the lists, the case rules, the trace opt-in, pinning, the precedence of extras and `validateCommand`. `locate/git-locator.test.ts` covers the locator policy. `exec/decorators.test.ts` checks that no env value appears in log records or error details. `host-node/src/core.test.ts` covers `inheritGitTrace`.
+- Integration test: `git-cli-exec/src/command/env.int.test.ts` runs real git with local stand-in programs and no network. `GIT_SSH_COMMAND` reaches git. The SSH child sees `GNUPGHOME` and the pinned variables, but not a non-allowlisted variable, `GIT_SSL_NO_VERIFY`, `EDITOR` or a non-opted-in `GIT_TRACE`. `commit.gpgsign` runs `gpg.program` with the inherited `GNUPGHOME`. `GIT_TRACE` takes effect only with the opt-in.
+
+### Consequences
+
+- Signing works with a non-default GnuPG home. The 0.3 remotes work can rely on the user's SSH and askpass setup, and can override askpass per command.
+- More of the parent environment can influence git, but only through variables the user controls and that git documents for this purpose. Variables that redirect repositories or configuration remain blocked.
+- `GitInstallation` gains the optional `envPolicy`, and `GitCommand` gains the optional `inheritTrace`. Both are additive.

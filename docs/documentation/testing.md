@@ -143,7 +143,7 @@ Replay a failure with `FC_SEED=<seed> npx vitest run <file>`; the seed is printe
 - `scriptedPort<T>()` — recording stub for write ports: `expectCall('commit', matcher).returns(ok(oid))`, `.verifyNoUnexpectedCalls()`.
 - `eventually(predicate, { timeoutMs = 5000, clock? })` and `interleave(fc, tasks)` built on `fc.scheduler()`.
 
-`@git-averse/application-testing` adds `createTestSession({ readModel, spawner?, clock?, watcher?, store? })` and the `scenario()` DSL used by command-pipeline and service tests:
+`@git-averse/application-testing` adds `createTestSession({ readModel, spawner?, clock?, watcher?, store?, engineFactory? })`, the `scenario()` DSL used by command-pipeline and service tests, and the shared real engine of §8.1:
 
 ```ts
 const s = await scenario().repo('basic').open();
@@ -161,6 +161,24 @@ expect(await s.state()).toEqual(s.stateBefore);
 - Chaos: `withExternalGit(repo, async (git) => { ... })` runs commits, checkouts and `gc --prune=now` from a separate process while our session reads; the test asserts no stale cache and no crash.
 - E2E flows live in `api/src/__e2e__/` and are parametrised over transports: open → graph.open → graph.rows → write file → `repo.changed` → status.get; commands.run(commit) → journal → undo → state restored.
 - Skip, do not fail, when a capability is missing on the runner (`skipUnlessGit('>=2.45')`, `skipUnlessOs('win32')`); the matrix job treats an unexpected skip as a failure.
+
+### 8.1 Shared real engine
+
+There is one git engine for integration tests above the adapters: the production one. `@git-averse/application-testing` composes it, so packages that may not import `git-cli-engine` themselves (`application`, `api-local`, `api`) still test against real git through it. Hand-written test-only git engines are not allowed; extend the shared stack instead.
+
+- `realGitEngineFactory(repo)` builds `GitLocator` → `GitExecutor` (with `ProcessScheduler`, `StderrClassifier`) → `createGitCliReadEngine` + `createGitCliWriteEngine` → `createCompositeEngine`, over `adapter-node`'s `NodeProcessSpawner`, `NodeFileSystem` and `SystemClock`, the way `host-node`'s `createCore` does. The installation's environment is always the fixture's (`repo.env`: temporary HOME, pinned global config, no system config), so git never sees the developer's configuration, credential helpers, keychain, agents or GnuPG home. The result is an `EngineFactory` for `createTestSession({ engineFactory, repo })`; `engine()` returns a standalone engine; `dispose()` closes every engine it made.
+- `openLocalStack(builder)` wires a session on that engine with the full command pipeline (`CommandRegistry` with `localHandlers`, `SnapshotStore`, `UndoJournal`, `CommandExecutor`) and `createLocalServices`, plus `run`/`undo`/`redo`, `state()` (observable state without `refs/git-averse/*`), `openAt(path)` for a linked worktree and `dispose()`. `application/src/local` and `api-local` integration tests use it; `realClock` and `visibleState` are exported beside it.
+
+```ts
+const s = await openLocalStack(RepoFixture.in(env).commit('a', { files: { 'a.txt': 'a\n' } }));
+expectOk(await s.services.branch.create(s.session, { name: 'feature' }));
+expectOk(await s.undo());
+await s.dispose();
+```
+
+Why the boundary allows it: `package-graph.json` lets the test package `application-testing` import `git-cli-exec`, `git-cli-engine` and `adapter-node`. Production code never imports a test package (`not-to-test-packages`), so the edge is test-only by construction, and there is no cycle (none of those packages depends on `application` or on `application-testing`).
+
+What stays on fakes: unit tests (`*.test.ts`) keep `createTestSession({ readModel })`, `InMemoryReadModel`, `FakeGit` and `scriptedPort`; the session watcher integration tests and the `api` e2e flows still serve real repositories through the in-memory read model.
 
 ## 9. Benchmarks
 

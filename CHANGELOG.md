@@ -41,4 +41,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Test support: test doubles, an isolated git environment and fixtures, and an application scenario harness. There are 6,110 tests with 99.3 % line coverage.
 - Monorepo tooling: TypeScript project references, Vitest projects, ESLint with boundaries, dependency-cruiser, Prettier, Stryker, a traceability check, and CI (`check.yml`, `mutation.yml`).
 - Round 1 report (`docs/management/round-1-report.md`).
+- Headless core Round 2 (modules M-25 to M-50): 13 more workspace packages (29 in total), still with no UI and no Electron. This reaches the 0.3 to 0.6 core milestones.
+  - Remotes (0.3): remote engine (fetch, push with force-with-lease, clone variants, progress, askpass bridge, kill-safe cancellation); credential store over `git credential` with a session store and SSH key service; remote, fetch, auto-fetch, pull, push, clone, proxy and LFS-detection services; `api-remote`.
+  - Rewrite (0.4): merge, rebase (including interactive plans), cherry-pick, sequencer, conflict and mergetool engine; the conflict-marker model (merge, diff3, zdiff3); rewrite services with undo; `api-rewrite`.
+  - Hosting (0.5): integration core (accounts, OAuth with PKCE and device flow, pull requests, issues, decorations, circuit breaker); adapters for GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Azure DevOps and Gitea; `api-hosting`.
+  - Productivity (0.6): blame, search index, settings and profiles, workspaces and the workspace inbox, working files, pty adapter and terminal service; `api-productivity`.
+  - 1.0 backend: maintenance and diagnostics export; bundled-git locator with a system-git toggle.
+  - `createCore()` wires every new group, with a typed `HostMethods` client and 46 end-to-end flows through both transports. Tests run on mocked HTTP and local bare repositories only. There are 12,028 tests with 99.2 % line coverage.
+- ADR-0002 amendment (2026-10-21): the environment passed to git (`GNUPGHOME`, SSH, askpass, display, TLS trust, opt-in trace).
+- A shared real-git test stack in `@git-averse/application-testing`, and `.github/CODEOWNERS`.
+- Round 2 report (`docs/management/round-2-report.md`).
+
+### Fixed
+- File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.
+- Signing with a non-default `GNUPGHOME`, and the user's `GIT_SSH_COMMAND` and askpass programs, now reach git.
+- Undo journal: linked worktrees could share another worktree's cached journal entries.
+- Undo of a stash rename could restore the wrong stash slot.
+- Remote URLs of the form `ssh://git@host:port/…` (needed for custom SSH ports) were refused as if the user name were a credential.
+- GitLab adapter: the delay between 502/503/504 retries now grows with each attempt.
 
