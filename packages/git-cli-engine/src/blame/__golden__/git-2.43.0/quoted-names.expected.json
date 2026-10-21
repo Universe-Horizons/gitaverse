@@ -1,0 +1,55 @@
+[
+  {
+    "oid": "2564a103bd83e7d6fa3571c2db77758053a49afe",
+    "finalStart": 1,
+    "lineCount": 2,
+    "origStart": 1,
+    "path": "d q/we\"ird\\name é.txt",
+    "author": {
+      "name": "Ann",
+      "email": "ann@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Ann",
+      "email": "ann@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "summary": "one",
+    "boundary": true,
+    "lines": [
+      "x",
+      "y"
+    ]
+  },
+  {
+    "oid": "77696e3fec28c8c07c8abd79c39ad65263b31105",
+    "finalStart": 3,
+    "lineCount": 1,
+    "origStart": 3,
+    "path": "d q/tab\tname.txt",
+    "author": {
+      "name": "Bob",
+      "email": "bob@example.com",
+      "time": 1700000200,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Bob",
+      "email": "bob@example.com",
+      "time": 1700000200,
+      "offsetMinutes": 0
+    },
+    "summary": "two",
+    "previous": {
+      "oid": "2564a103bd83e7d6fa3571c2db77758053a49afe",
+      "path": "d q/we\"ird\\name é.txt"
+    },
+    "boundary": false,
+    "lines": [
+      "z"
+    ]
+  }
+]

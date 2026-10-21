@@ -1,0 +1,43 @@
+bcb13d61029d6f7c7171236c6ea41e00d9e40ebe 1 1 1
+author Ann
+author-mail <ann@example.com>
+author-time 1700000100
+author-tz +0000
+committer Ann
+committer-mail <ann@example.com>
+committer-time 1700000100
+committer-tz +0000
+summary first
+boundary
+filename f.txt
+	alpha
+39c8ad669e3fa4605f46284ae4c12cc77e277252 2 2 1
+author Bob Builder
+author-mail <bob@example.com>
+author-time 1700000200
+author-tz +0000
+committer Bob Builder
+committer-mail <bob@example.com>
+committer-time 1700000200
+committer-tz +0000
+summary second: change beta
+previous bcb13d61029d6f7c7171236c6ea41e00d9e40ebe f.txt
+filename f.txt
+	BETA
+bcb13d61029d6f7c7171236c6ea41e00d9e40ebe 3 3 1
+	gamma
+eb308014cec652c9b3a27d79fae545047ef7b28d 4 4 1
+author Ann
+author-mail <ann@example.com>
+author-time 1700000300
+author-tz +0000
+committer Ann
+committer-mail <ann@example.com>
+committer-time 1700000300
+committer-tz +0000
+summary third
+previous 39c8ad669e3fa4605f46284ae4c12cc77e277252 f.txt
+filename f.txt
+	DELTA
+39c8ad669e3fa4605f46284ae4c12cc77e277252 5 5 1
+	epsilon
