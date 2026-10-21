@@ -1,0 +1,101 @@
+[
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "enumerating",
+    "title": "Enumerating objects",
+    "current": 12,
+    "total": null,
+    "percent": null,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 6,
+    "total": 12,
+    "percent": 50,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 12,
+    "total": 12,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 12,
+    "total": 12,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 8,
+    "total": 8,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "message",
+    "source": "remote",
+    "text": "Total 12 (delta 2), reused 0 (delta 0), pack-reused 0"
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "unpacking",
+    "title": "Unpacking objects",
+    "current": 6,
+    "total": 12,
+    "percent": 50,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "unpacking",
+    "title": "Unpacking objects",
+    "current": 12,
+    "total": 12,
+    "percent": 100,
+    "bytes": 1075,
+    "bytesPerSecond": 550912,
+    "done": true
+  },
+  {
+    "kind": "message",
+    "source": "local",
+    "text": "From https://example.com/team/ünïcødé.git"
+  },
+  {
+    "kind": "message",
+    "source": "local",
+    "text": " * [new branch]      main       -> origin/main"
+  }
+]
