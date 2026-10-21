@@ -1,0 +1,12 @@
+a
+<<<<<<< HEAD
+B ours
+c
+||||||| f992145
+b
+c
+=======
+B theirs
+C theirs
+>>>>>>> theirs
+d

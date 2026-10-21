@@ -1,0 +1,107 @@
+{
+  "style": "zdiff3",
+  "markerSize": 7,
+  "eol": "lf",
+  "segments": [
+    {
+      "kind": "context",
+      "startLine": 0,
+      "text": "theirs 1\nline 2\nline 3\nline 4\n"
+    },
+    {
+      "kind": "conflict",
+      "index": 0,
+      "startLine": 4,
+      "endLine": 11,
+      "labels": {
+        "ours": "HEAD",
+        "base": "7245126",
+        "theirs": "theirs"
+      },
+      "markers": {
+        "open": "<<<<<<< HEAD\n",
+        "base": "||||||| 7245126\n",
+        "separator": "=======\n",
+        "close": ">>>>>>> theirs\n"
+      },
+      "ours": "ours 5\n",
+      "base": "line 5\n",
+      "theirs": "theirs 5\n"
+    },
+    {
+      "kind": "context",
+      "startLine": 11,
+      "text": "line 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\n"
+    },
+    {
+      "kind": "conflict",
+      "index": 1,
+      "startLine": 20,
+      "endLine": 27,
+      "labels": {
+        "ours": "HEAD",
+        "base": "7245126",
+        "theirs": "theirs"
+      },
+      "markers": {
+        "open": "<<<<<<< HEAD\n",
+        "base": "||||||| 7245126\n",
+        "separator": "=======\n",
+        "close": ">>>>>>> theirs\n"
+      },
+      "ours": "ours 15\nours 15b\n",
+      "base": "line 15\n",
+      "theirs": ""
+    },
+    {
+      "kind": "context",
+      "startLine": 27,
+      "text": "line 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\n"
+    },
+    {
+      "kind": "conflict",
+      "index": 2,
+      "startLine": 41,
+      "endLine": 50,
+      "labels": {
+        "ours": "HEAD",
+        "base": "7245126",
+        "theirs": "theirs"
+      },
+      "markers": {
+        "open": "<<<<<<< HEAD\n",
+        "base": "||||||| 7245126\n",
+        "separator": "=======\n",
+        "close": ">>>>>>> theirs\n"
+      },
+      "ours": "line 30\n",
+      "base": "line 30\nline 31\n",
+      "theirs": "theirs 30\nline 31\n"
+    },
+    {
+      "kind": "context",
+      "startLine": 50,
+      "text": "line 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\ntheirs 40\n"
+    }
+  ],
+  "sideLabels": {
+    "ours": {
+      "kind": "head",
+      "ref": "HEAD",
+      "raw": "HEAD",
+      "display": "HEAD"
+    },
+    "base": {
+      "kind": "commit",
+      "commit": "7245126",
+      "raw": "7245126",
+      "display": "7245126"
+    },
+    "theirs": {
+      "kind": "ref",
+      "ref": "theirs",
+      "raw": "theirs",
+      "display": "theirs"
+    }
+  }
+}

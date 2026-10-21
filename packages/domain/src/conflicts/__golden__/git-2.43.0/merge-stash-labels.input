@@ -1,0 +1,14 @@
+line 1
+line 2
+line 3
+line 4
+X
+<<<<<<< Updated upstream
+ours a
+ours b
+=======
+theirs a
+>>>>>>> Stashed changes
+line 8
+line 9
+line 10

@@ -1,0 +1,15 @@
+1
+<<<<<<< HEAD
+BA
+||||||| merged common ancestors
+<<<<<<<<< Temporary merge branch 1
+A
+||||||||| c34e5cc
+2
+=========
+B
+>>>>>>>>> Temporary merge branch 2
+=======
+AB
+>>>>>>> main
+3

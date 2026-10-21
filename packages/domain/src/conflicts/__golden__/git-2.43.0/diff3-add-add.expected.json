@@ -1,0 +1,47 @@
+{
+  "style": "diff3",
+  "markerSize": 7,
+  "eol": "lf",
+  "segments": [
+    {
+      "kind": "conflict",
+      "index": 0,
+      "startLine": 0,
+      "endLine": 8,
+      "labels": {
+        "ours": "HEAD",
+        "base": "96fc22c",
+        "theirs": "theirs"
+      },
+      "markers": {
+        "open": "<<<<<<< HEAD\n",
+        "base": "||||||| 96fc22c\n",
+        "separator": "=======\n",
+        "close": ">>>>>>> theirs\n"
+      },
+      "ours": "shared\nours\n",
+      "base": "",
+      "theirs": "shared\ntheirs\n"
+    }
+  ],
+  "sideLabels": {
+    "ours": {
+      "kind": "head",
+      "ref": "HEAD",
+      "raw": "HEAD",
+      "display": "HEAD"
+    },
+    "base": {
+      "kind": "commit",
+      "commit": "96fc22c",
+      "raw": "96fc22c",
+      "display": "96fc22c"
+    },
+    "theirs": {
+      "kind": "ref",
+      "ref": "theirs",
+      "raw": "theirs",
+      "display": "theirs"
+    }
+  }
+}

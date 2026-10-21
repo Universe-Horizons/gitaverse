@@ -1,0 +1,7 @@
+a
+b
+<<<<<<< HEAD
+end ours
+=======
+end theirs
+>>>>>>> theirs
