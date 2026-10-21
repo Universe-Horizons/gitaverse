@@ -407,6 +407,68 @@ describe.each(Object.keys(transports) as TransportKind[])('a UI session over %s'
   });
 });
 
+describe('history over the real engine', () => {
+  it('soft and mixed resets, the pushed-commit warning, and checking out a tag (detached), each undone', async () => {
+    // a and b are pushed to origin; c and d are local only. Tag v1 points at b.
+    const ui = await open(
+      RepoFixture.in(iso)
+        .commit('a', { files: { 'README.md': 'hello\n' } })
+        .commit('b', { files: { 'b.txt': 'b\n' } })
+        .remote('origin')
+        .tag('v1', { at: 'b' })
+        .commit('c', { files: { 'c.txt': 'c\n' } })
+        .commit('d', { files: { 'd.txt': 'd\n' } }),
+    );
+    const { client, repoId, repo } = ui;
+    const start = await ui.state();
+
+    // Soft reset over a local-only commit: no warning, d's change stays staged.
+    const soft = must(
+      await client.call('history.reset', { repoId, target: repo.oid('c'), mode: 'soft' }),
+    );
+    expect(soft.warnings).toEqual([]);
+    expect(await ui.git(['rev-parse', 'HEAD'])).toBe(repo.oid('c'));
+    expect(
+      must(await client.call('status.get', { repoId })).entries.map((e) => [e.path, e.index]),
+    ).toEqual([['d.txt', 'A']]);
+    must(await client.call('undo.undo', { repoId }));
+    expect(await ui.state()).toEqual(start);
+
+    // Mixed reset below the pushed b, with unpublished commits on top: HEAD itself is not
+    // published, so the warning comes from the dropped-commit listing (log.search a range).
+    const mixed = must(
+      await client.call('history.reset', { repoId, target: repo.oid('a'), mode: 'mixed' }),
+    );
+    expect(mixed.warnings.map((w) => w.code)).toEqual(['reset.dropsPublished']);
+    expect(String(mixed.warnings[0]?.details?.['commits'])).toContain(repo.oid('b'));
+    expect(await ui.git(['rev-parse', 'HEAD'])).toBe(repo.oid('a'));
+    expect(
+      must(await client.call('status.get', { repoId })).entries.map((e) => [
+        e.path,
+        e.index,
+        e.worktree,
+      ]),
+    ).toEqual([
+      ['b.txt', '?', '?'],
+      ['c.txt', '?', '?'],
+      ['d.txt', '?', '?'],
+    ]);
+    must(await client.call('undo.undo', { repoId }));
+    expect(await ui.state()).toEqual(start);
+
+    // Checking out a tag detaches HEAD at its commit; undo returns to main.
+    const detached = must(await client.call('branch.checkout', { repoId, target: 'v1' }));
+    expect(detached.value).toMatchObject({ head: { kind: 'detached', oid: repo.oid('b') } });
+    expect(await ui.git(['rev-parse', 'HEAD'])).toBe(repo.oid('b'));
+    expect((await ui.state()).head.ref).toBeUndefined();
+    await expect(ui.text('d.txt')).rejects.toThrow();
+    must(await client.call('undo.undo', { repoId }));
+    expect(await ui.state()).toEqual(start);
+    must(await client.call('undo.redo', { repoId }));
+    expect(await ui.git(['rev-parse', 'HEAD'])).toBe(repo.oid('b'));
+  });
+});
+
 describe('error paths', () => {
   it('opening a directory that is not a repository answers NotARepository', async () => {
     const ui = await open(scenarios.basic(RepoFixture.in(iso)));

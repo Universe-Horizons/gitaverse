@@ -432,9 +432,12 @@ describe('CommandExecutor journal and refresh', () => {
         }),
       ],
     });
+    const refresh = vi.spyOn(h.session.refresh, 'forceRefresh');
     const r = await h.executor.run(h.session, spec());
     expect(r.ok ? undefined : r.error.code).toBe('HookRejected');
     expect(await h.journal.load(h.session)).toEqual({ ok: true, value: [] });
+    // A failed write may have changed the repository part-way: the touched areas are refreshed.
+    expect(refresh).toHaveBeenCalledTimes(1);
     expect(h.events.at(-1)?.[1]).toMatchObject({
       result: 'error',
       error: { code: 'HookRejected' },

@@ -221,8 +221,9 @@ describe('GitCommandBuilder safety properties', () => {
           for (const f of flags) b = b.flag(`-${f}`);
           const cmd = b.build();
           if (cmd.rejected !== undefined) return;
-          const dd = cmd.args.lastIndexOf('--');
-          expect(dd).toBe(cmd.args.length - specs.length - 1);
+          // A pathspec may itself be '--': locate the separator by position, not by search.
+          const dd = cmd.args.length - specs.length - 1;
+          expect(cmd.args[dd]).toBe('--');
           expect(cmd.args.slice(dd + 1)).toEqual(specs.map((p) => p.path));
           expect(cmd.args).toContain('--literal-pathspecs');
         },

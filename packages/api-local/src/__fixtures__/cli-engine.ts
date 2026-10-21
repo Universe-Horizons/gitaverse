@@ -40,7 +40,14 @@ import {
   type Worktree,
 } from '@git-averse/domain';
 import type { GitCallResult } from '@git-averse/git-fixtures';
-import { AppError, err, ok, type ErrorCode, type Result } from '@git-averse/kernel';
+import {
+  AppError,
+  createResultStream,
+  err,
+  ok,
+  type ErrorCode,
+  type Result,
+} from '@git-averse/kernel';
 import type {
   BlobPort,
   BranchPort,
@@ -390,9 +397,30 @@ export function cliEngine(run: GitRunner): GitEngine & { readonly calls: string[
       return ok(c);
     },
     commits: () => Promise.resolve(fail('Unsupported', 'commits')),
-    search: () => {
-      throw new Error('search is not used by the local services');
-    },
+    // Only `refs` and `limit` (what the reset precondition uses), like `git log --date-order`.
+    search: (repo, q, o) =>
+      createResultStream(
+        async (push) => {
+          const revs = q.refs === undefined || q.refs === 'all' ? ['HEAD'] : [...q.refs];
+          const limit = q.limit === undefined ? [] : [`--max-count=${String(q.limit)}`];
+          const r = await git(repo, ['log', '--date-order', '--format=%H %P', ...limit, ...revs]);
+          if (r.code !== 0) return fail('UnknownRevision', 'log', r.stderr);
+          let count = 0;
+          for (const line of out(r).split('\n')) {
+            if (line === '') continue;
+            const [oid = '', ...parents] = line.split(' ');
+            await push({
+              oid: oid as Oid,
+              parents: parents.filter((x) => x !== '') as Oid[],
+              author: parseSignature(''),
+              subject: '',
+            });
+            count++;
+          }
+          return ok({ count, partial: false });
+        },
+        o?.signal === undefined ? {} : { signal: o.signal },
+      ),
     async revParse(repo, rev, o) {
       const bad = aborted(o?.signal);
       if (bad) return bad;
