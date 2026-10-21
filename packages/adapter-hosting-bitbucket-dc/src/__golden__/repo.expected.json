@@ -1,0 +1,12 @@
+{
+  "id": { "host": "git.corp.example:8443", "owner": "~JDOE", "name": "my-app" },
+  "description": "Service für Müller 日本",
+  "private": true,
+  "fork": true,
+  "parent": { "host": "git.corp.example:8443", "owner": "OPS", "name": "upstream" },
+  "defaultBranch": null,
+  "webUrl": "https://git.corp.example:8443/stash/users/jdoe/repos/my-app",
+  "httpsCloneUrl": "https://git.corp.example:8443/stash/scm/~jdoe/my-app.git",
+  "sshCloneUrl": "ssh://git.corp.example:7999/~jdoe/my-app.git",
+  "updatedAt": 0
+}

@@ -1,0 +1,81 @@
+{
+  "id": 42,
+  "version": 3,
+  "title": "Fix the thing",
+  "description": "Line 1\r\nLine 2 ✓",
+  "state": "OPEN",
+  "open": true,
+  "closed": false,
+  "createdDate": 1700000000999,
+  "updatedDate": 1700003600000,
+  "fromRef": {
+    "id": "refs/heads/feature/fix-thing",
+    "displayId": "feature/fix-thing",
+    "latestCommit": "1111111111111111111111111111111111111111",
+    "type": "BRANCH",
+    "repository": {
+      "slug": "my-app",
+      "id": 85,
+      "name": "my-app",
+      "public": false,
+      "project": { "key": "~BOB", "type": "PERSONAL" },
+      "links": {
+        "clone": [
+          { "href": "https://bob@git.corp.example:8443/stash/scm/~bob/my-app.git", "name": "http" }
+        ]
+      }
+    }
+  },
+  "toRef": {
+    "id": "refs/heads/main",
+    "displayId": "main",
+    "latestCommit": "2222222222222222222222222222222222222222",
+    "repository": {
+      "slug": "my-app",
+      "id": 84,
+      "name": "my-app",
+      "public": false,
+      "project": { "key": "PRJ" },
+      "links": {
+        "clone": [
+          { "href": "https://git.corp.example:8443/stash/scm/prj/my-app.git", "name": "http" }
+        ]
+      }
+    }
+  },
+  "author": {
+    "user": {
+      "name": "bob",
+      "slug": "bob",
+      "displayName": "Bob Builder",
+      "emailAddress": "bob@example.test"
+    },
+    "role": "AUTHOR",
+    "approved": false,
+    "status": "UNAPPROVED"
+  },
+  "reviewers": [
+    {
+      "user": { "name": "ann", "slug": "ann", "displayName": "Ann" },
+      "role": "REVIEWER",
+      "approved": true,
+      "status": "APPROVED"
+    },
+    {
+      "user": { "name": "cy", "slug": "cy", "displayName": "Cy" },
+      "role": "REVIEWER",
+      "approved": false,
+      "status": "UNAPPROVED"
+    }
+  ],
+  "properties": {
+    "mergeResult": { "outcome": "CLEAN", "current": true },
+    "commentCount": 2,
+    "openTaskCount": 0
+  },
+  "links": {
+    "self": [
+      { "href": "https://git.corp.example:8443/stash/projects/PRJ/repos/my-app/pull-requests/42" }
+    ]
+  }
+}

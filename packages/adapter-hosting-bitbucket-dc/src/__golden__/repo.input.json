@@ -1,0 +1,36 @@
+{
+  "slug": "my-app",
+  "id": 84,
+  "name": "My App",
+  "description": "Service für Müller 日本",
+  "hierarchyId": "e3c939f9ef4a7fae272e",
+  "scmId": "git",
+  "state": "AVAILABLE",
+  "statusMessage": "Available",
+  "forkable": true,
+  "origin": {
+    "slug": "upstream",
+    "id": 12,
+    "name": "upstream",
+    "scmId": "git",
+    "state": "AVAILABLE",
+    "forkable": true,
+    "public": false,
+    "project": { "key": "OPS", "id": 3, "name": "Operations", "public": false, "type": "NORMAL" }
+  },
+  "project": {
+    "key": "~JDOE",
+    "id": 9,
+    "name": "John Doe",
+    "type": "PERSONAL",
+    "owner": { "name": "jdoe", "slug": "jdoe" }
+  },
+  "public": false,
+  "links": {
+    "clone": [
+      { "href": "https://jdoe@git.corp.example:8443/stash/scm/~jdoe/my-app.git", "name": "http" },
+      { "href": "ssh://git@git.corp.example:7999/~jdoe/my-app.git", "name": "ssh" }
+    ],
+    "self": [{ "href": "https://git.corp.example:8443/stash/users/jdoe/repos/my-app/browse" }]
+  }
+}

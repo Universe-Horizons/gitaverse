@@ -1,0 +1,33 @@
+{
+  "number": 42,
+  "title": "Fix the thing",
+  "body": "Line 1\r\nLine 2 ✓",
+  "state": "open",
+  "draft": false,
+  "author": { "login": "bob", "name": "Bob Builder" },
+  "webUrl": "https://git.corp.example:8443/stash/projects/PRJ/repos/my-app/pull-requests/42",
+  "head": {
+    "ref": "feature/fix-thing",
+    "sha": "1111111111111111111111111111111111111111",
+    "repo": { "host": "git.corp.example:8443", "owner": "~BOB", "name": "my-app" },
+    "cloneUrl": "https://git.corp.example:8443/stash/scm/~bob/my-app.git"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "2222222222222222222222222222222222222222",
+    "repo": { "host": "git.corp.example:8443", "owner": "PRJ", "name": "my-app" },
+    "cloneUrl": "https://git.corp.example:8443/stash/scm/prj/my-app.git"
+  },
+  "checkoutRef": "refs/pull-requests/42/from",
+  "labels": [],
+  "assignees": [],
+  "reviewers": [
+    { "login": "ann", "name": "Ann" },
+    { "login": "cy", "name": "Cy" }
+  ],
+  "reviewState": "reviewRequired",
+  "mergeable": true,
+  "createdAt": 1700000000,
+  "updatedAt": 1700003600,
+  "mergedAt": null
+}
