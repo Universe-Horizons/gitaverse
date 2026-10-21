@@ -322,6 +322,19 @@ describe('options and defaults', () => {
     });
   });
 
+  it('GIT_TRACE* reaches git only with inheritGitTrace; GNUPGHOME always does', async () => {
+    const vars = { PATH: '/usr/bin', GNUPGHOME: '/home/u/.gnupg', GIT_TRACE: '/tmp/t.log' };
+    const plain = await start(fakeHost({ vars }));
+    expect(plain.core.deps.installation.env).toEqual({
+      PATH: '/usr/bin',
+      GNUPGHOME: '/home/u/.gnupg',
+    });
+    const traced = await start(fakeHost({ vars }, { inheritGitTrace: true }));
+    expect(traced.core.deps.installation.env['GIT_TRACE']).toBe('/tmp/t.log');
+    expect(traced.core.deps.installation.envPolicy).toEqual({ inheritTrace: true });
+    expect(traced.host.spawner.calls[0]?.spec.env['GIT_TRACE_REDACT']).toBe('1');
+  });
+
   it('the log level defaults to GIT_AVERSE_LOG, else warn', async () => {
     const quiet = fakeHost({}, {}, null);
     const { core } = await start(quiet);

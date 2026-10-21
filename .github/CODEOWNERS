@@ -1,0 +1,141 @@
+# CODEOWNERS: one entry per module directory (implementation-plan.md; architecture.md section 4).
+# Scaffold-owned files (package.json, tsconfig*.json, vitest.config.ts, package barrels, root
+# configuration, packages/tooling) belong to the lead: the package-wide entries below. The last
+# matching pattern wins, so module directories come after the package-wide entries.
+# Replace @Jose082 with the module owner's handle or team when ownership is assigned.
+
+*  @Jose082
+/docs/  @Jose082
+
+# Package-wide (scaffold/lead-owned files)
+/packages/kernel/  @Jose082
+/packages/domain/  @Jose082
+/packages/ports/  @Jose082
+/packages/application/  @Jose082
+/packages/git-cli-parsers/  @Jose082
+/packages/git-cli-exec/  @Jose082
+/packages/git-cli-engine/  @Jose082
+/packages/adapter-node/  @Jose082
+/packages/adapter-gpg/  @Jose082
+/packages/api/  @Jose082
+/packages/api-local/  @Jose082
+/packages/host-node/  @Jose082
+/packages/testing/  @Jose082
+/packages/git-fixtures/  @Jose082
+/packages/application-testing/  @Jose082
+/packages/tooling/  @Jose082
+/packages/adapter-credentials/  @Jose082
+/packages/api-remote/  @Jose082
+/packages/api-rewrite/  @Jose082
+/packages/adapter-hosting-github/  @Jose082
+/packages/adapter-hosting-gitlab/  @Jose082
+/packages/adapter-hosting-bitbucket-cloud/  @Jose082
+/packages/adapter-hosting-bitbucket-dc/  @Jose082
+/packages/adapter-hosting-azure/  @Jose082
+/packages/adapter-hosting-gitea/  @Jose082
+/packages/api-hosting/  @Jose082
+/packages/adapter-pty/  @Jose082
+/packages/api-productivity/  @Jose082
+/packages/adapter-git-bundled/  @Jose082
+
+# Module directories
+# M-01 kernel
+/packages/kernel/src/  @Jose082
+# M-02 domain-model
+/packages/domain/src/model/  @Jose082
+# M-03 git-fixtures
+/packages/git-fixtures/src/  @Jose082
+# M-04 ports
+/packages/ports/src/  @Jose082
+# M-05 git-cli-parsers
+/packages/git-cli-parsers/src/  @Jose082
+# M-06 graph-engine
+/packages/domain/src/graph/  @Jose082
+# M-07 text-codecs
+/packages/domain/src/text/  @Jose082
+# M-08 patch-algebra
+/packages/domain/src/patch/  @Jose082
+# M-09 test-doubles
+/packages/testing/src/  @Jose082
+# M-10 adapter-node
+/packages/adapter-node/src/  @Jose082
+# M-11 git-cli-exec
+/packages/git-cli-exec/src/  @Jose082
+# M-12 repo-session
+/packages/application/src/session/  @Jose082
+# M-13 git-cli-read-engine
+/packages/git-cli-engine/src/read/  @Jose082
+# M-14 git-cli-write-engine
+/packages/git-cli-engine/src/write/  @Jose082
+# M-15 app-state
+/packages/application/src/appstate/  @Jose082
+# M-16 application-testing
+/packages/application-testing/src/  @Jose082
+# M-17 query-services
+/packages/application/src/queries/  @Jose082
+# M-18 command-pipeline
+/packages/application/src/commands/  @Jose082
+# M-19 api
+/packages/api/src/  @Jose082
+# M-20 local-services
+/packages/application/src/local/  @Jose082
+# M-21 signing-service
+/packages/application/src/signing/  @Jose082
+# M-22 adapter-gpg
+/packages/adapter-gpg/src/  @Jose082
+# M-23 host-node
+/packages/host-node/src/  @Jose082
+# M-24 api-local
+/packages/api-local/src/  @Jose082
+# M-25 git-cli-remote-engine
+/packages/git-cli-engine/src/remote/  @Jose082
+# M-26 adapter-credentials
+/packages/adapter-credentials/src/  @Jose082
+# M-27 remote-services
+/packages/application/src/remote/  @Jose082
+# M-28 api-remote
+/packages/api-remote/src/  @Jose082
+# M-29 git-cli-rewrite-engine
+/packages/git-cli-engine/src/rewrite/  @Jose082
+# M-30 conflict-model
+/packages/domain/src/conflicts/  @Jose082
+# M-31 rewrite-services
+/packages/application/src/rewrite/  @Jose082
+# M-32 api-rewrite
+/packages/api-rewrite/src/  @Jose082
+# M-33 integration-core
+/packages/application/src/integrations/  @Jose082
+# M-34 adapter-hosting-github
+/packages/adapter-hosting-github/src/  @Jose082
+# M-35 adapter-hosting-gitlab
+/packages/adapter-hosting-gitlab/src/  @Jose082
+# M-36 adapter-hosting-bitbucket-cloud
+/packages/adapter-hosting-bitbucket-cloud/src/  @Jose082
+# M-37 adapter-hosting-bitbucket-dc
+/packages/adapter-hosting-bitbucket-dc/src/  @Jose082
+# M-38 adapter-hosting-azure
+/packages/adapter-hosting-azure/src/  @Jose082
+# M-39 adapter-hosting-gitea
+/packages/adapter-hosting-gitea/src/  @Jose082
+# M-40 api-hosting
+/packages/api-hosting/src/  @Jose082
+# M-41 blame
+/packages/git-cli-engine/src/blame/  @Jose082
+# M-42 search-index
+/packages/application/src/search/  @Jose082
+# M-43 settings-profiles
+/packages/application/src/settings/  @Jose082
+# M-44 workspaces
+/packages/application/src/workspaces/  @Jose082
+# M-45 working-files
+/packages/application/src/files/  @Jose082
+# M-46 adapter-pty
+/packages/adapter-pty/src/  @Jose082
+# M-47 terminal-service
+/packages/application/src/terminal/  @Jose082
+# M-48 api-productivity
+/packages/api-productivity/src/  @Jose082
+# M-49 maintenance-diagnostics
+/packages/application/src/maintenance/  @Jose082
+# M-50 adapter-git-bundled
+/packages/adapter-git-bundled/src/  @Jose082

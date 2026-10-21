@@ -24,6 +24,7 @@ import {
   neverInherited,
   pinnedEnv,
   readOnlyEnv,
+  traceEnv,
 } from './env.js';
 import { validateCommand, type GitCommand } from './git-command.js';
 import {
@@ -282,8 +283,24 @@ describe('allowlists (pinned for review)', () => {
       'TMP',
       'TMPDIR',
       'LANG',
-      'SSH_AUTH_SOCK',
       'XDG_CONFIG_HOME',
+      'XDG_RUNTIME_DIR',
+      'GNUPGHOME',
+      'SSH_AUTH_SOCK',
+      'GIT_SSH',
+      'GIT_SSH_COMMAND',
+      'GIT_SSH_VARIANT',
+      'SSH_ASKPASS',
+      'SSH_ASKPASS_REQUIRE',
+      'GIT_ASKPASS',
+      'DISPLAY',
+      'WAYLAND_DISPLAY',
+      'XAUTHORITY',
+      'DBUS_SESSION_BUS_ADDRESS',
+      'GIT_SSL_CAINFO',
+      'GIT_SSL_CAPATH',
+      'SSL_CERT_FILE',
+      'SSL_CERT_DIR',
     ]);
     expect([...neverInherited]).toEqual([
       'GIT_DIR',
@@ -300,6 +317,11 @@ describe('allowlists (pinned for review)', () => {
     ]);
     expect(pinnedEnv).toEqual({ GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C', GIT_FLUSH: '1' });
     expect(readOnlyEnv).toEqual({ GIT_OPTIONAL_LOCKS: '0' });
+    expect(traceEnv).toEqual({ GIT_TRACE_REDACT: '1' });
+    // Never inherited, not even by accident: TLS verification off, config redirection.
+    for (const k of ['GIT_SSL_NO_VERIFY', 'GIT_CONFIG_GLOBAL', 'GIT_EXEC_PATH', 'EDITOR']) {
+      expect(isAllowlistedEnvKey(k), k).toBe(false);
+    }
     // Exact names match exactly; starred names by prefix.
     expect(isNeverInherited('GIT_DIRX')).toBe(false);
     expect(isNeverInherited('GIT_CONFIGX')).toBe(true);
@@ -401,6 +423,7 @@ describe('command-layer messages', () => {
     { ...valid, env: { 'A=': 'x' } },
     { ...valid, env: { EDITOR: 'x' } },
     { ...valid, env: { X: s }, extraEnvKeys: ['X'] },
+    { ...valid, inheritTrace: true },
   ];
 
   it('every rejection carries a complete, translatable message', () => {

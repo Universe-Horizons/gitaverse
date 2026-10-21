@@ -174,9 +174,14 @@ export interface StashSlot {
   readonly message: string;
 }
 
+/** Same commit and same reflog subject (a rename keeps the commit but changes the subject). */
+function sameSlot(a: StashSlot | undefined, b: StashSlot | undefined): boolean {
+  return a !== undefined && a.oid === b?.oid && a.message === b.message;
+}
+
 /**
  * Makes the stash list exactly `desired` (index 0 first): entries above the longest common tail
- * are dropped and the missing ones stored back bottom-up (`git stash store`), so restored entries
+ * (same commit and message) are dropped and the missing ones stored back bottom-up (`git stash store`), so restored entries
  * keep their object ids and positions. Dropped stash commits stay in the object database, so a
  * failure part-way loses no data (the error names the entries still to store).
  */
@@ -193,7 +198,7 @@ export async function rewriteStashList(
   while (
     common < cur.length &&
     common < desired.length &&
-    cur[cur.length - 1 - common]?.oid === desired[desired.length - 1 - common]?.oid
+    sameSlot(cur[cur.length - 1 - common], desired[desired.length - 1 - common])
   ) {
     common++;
   }

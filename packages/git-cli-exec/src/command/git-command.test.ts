@@ -10,7 +10,10 @@ import {
   filterInheritedEnv,
   isAllowlistedEnvKey,
   isNeverInherited,
+  isTraceEnvKey,
   isValidEnvName,
+  pinnedEnv,
+  pinnedEnvFor,
 } from './env.js';
 import { containsSecret, redactArg, validateCommand, type GitCommand } from './git-command.js';
 import {
@@ -233,7 +236,73 @@ describe('environment helpers', () => {
     expect(isNeverInherited('git_trace', 'win32')).toBe(true);
     expect(isNeverInherited('git_trace', 'linux')).toBe(false);
     expect(isNeverInherited('GIT_SSH_COMMAND')).toBe(false);
-    expect(isAllowlistedEnvKey('GIT_SSH_COMMAND')).toBe(false);
+    expect(isAllowlistedEnvKey('GIT_SSH_COMMAND')).toBe(true);
+  });
+
+  it('passes the signing, SSH, askpass, display and TLS variables (ADR-0002 amendment)', () => {
+    for (const k of [
+      'GNUPGHOME',
+      'GIT_SSH',
+      'GIT_SSH_COMMAND',
+      'GIT_SSH_VARIANT',
+      'SSH_AUTH_SOCK',
+      'SSH_ASKPASS',
+      'GIT_ASKPASS',
+      'DISPLAY',
+      'WAYLAND_DISPLAY',
+      'XDG_RUNTIME_DIR',
+      'GIT_SSL_CAINFO',
+      'SSL_CERT_FILE',
+      'NO_PROXY',
+      'no_proxy',
+      'HTTPS_PROXY',
+    ]) {
+      expect(isAllowlistedEnvKey(k), k).toBe(true);
+    }
+    expect(isAllowlistedEnvKey('gnupghome')).toBe(false);
+    expect(isAllowlistedEnvKey('gnupghome', 'win32')).toBe(true);
+    for (const k of ['GIT_SSL_NO_VERIFY', 'GIT_PROXY_COMMAND', 'GIT_EDITOR', 'GITHUB_TOKEN']) {
+      expect(isAllowlistedEnvKey(k), k).toBe(false);
+    }
+  });
+
+  it('GIT_TRACE* is inherited only with the opt-in, and never GIT_TRACE_REDACT', () => {
+    const vars = {
+      GIT_TRACE: '/tmp/t',
+      GIT_TRACE2_EVENT: '/tmp/e',
+      GIT_TRACE_CURL: '1',
+      GIT_TRACE_REDACT: '0',
+      PATH: '/bin',
+    };
+    expect(filterInheritedEnv(vars)).toEqual({ PATH: '/bin' });
+    expect(filterInheritedEnv(vars, 'linux', { inheritTrace: false })).toEqual({ PATH: '/bin' });
+    expect(filterInheritedEnv(vars, 'linux', { inheritTrace: true })).toEqual({
+      GIT_TRACE: '/tmp/t',
+      GIT_TRACE2_EVENT: '/tmp/e',
+      GIT_TRACE_CURL: '1',
+      PATH: '/bin',
+    });
+    expect(
+      filterInheritedEnv({ git_trace_redact: '0', git_trace: '1' }, 'win32', {
+        inheritTrace: true,
+      }),
+    ).toEqual({ git_trace: '1' });
+    expect(isTraceEnvKey('GIT_TRACE_PACKET')).toBe(true);
+    expect(isTraceEnvKey('GIT_TRACER')).toBe(true);
+    expect(isTraceEnvKey('XGIT_TRACE')).toBe(false);
+    // The opt-in never opens the other never-inherited names.
+    expect(isAllowlistedEnvKey('GIT_DIR', 'linux', { inheritTrace: true })).toBe(false);
+    expect(isAllowlistedEnvKey('GIT_CONFIG_GLOBAL', 'linux', { inheritTrace: true })).toBe(false);
+  });
+
+  it('pinnedEnvFor combines hardening, read-only and trace variables', () => {
+    expect(pinnedEnvFor(false)).toEqual(pinnedEnv);
+    expect(pinnedEnvFor(true)).toEqual({ ...pinnedEnv, GIT_OPTIONAL_LOCKS: '0' });
+    expect(pinnedEnvFor(false, { inheritTrace: true })).toEqual({
+      ...pinnedEnv,
+      GIT_TRACE_REDACT: '1',
+    });
+    expect(Object.isFrozen(pinnedEnvFor(true))).toBe(true);
   });
 
   it('filterInheritedEnv keeps spelling and freezes', () => {
@@ -258,5 +327,80 @@ describe('secret helpers', () => {
     expect(containsSecret('https://u:p@host/r.git')).toBe(true);
     expect(containsSecret('plain text')).toBe(false);
     expect(redactArg(`a ${s}`)).toBe('a [REDACTED]');
+  });
+});
+
+describe('environment of built commands (ADR-0002 amendment 2026-10-21)', () => {
+  const inherited = {
+    PATH: '/usr/bin',
+    HOME: '/home/u',
+    GNUPGHOME: '/home/u/.gnupg-work',
+    GIT_SSH_COMMAND: 'ssh -o IdentitiesOnly=yes',
+    GIT_ASKPASS: '/usr/lib/ssh/x11-ssh-askpass',
+    GIT_TRACE: '/tmp/trace.log',
+    GIT_TRACE_REDACT: '0',
+    LC_ALL: 'de_DE.UTF-8',
+    GIT_TERMINAL_PROMPT: '1',
+    SECRET_TOKEN: 'fake-token-not-real',
+  };
+  const build = (
+    opts: { readonly trace?: boolean; readonly extra?: Readonly<Record<string, string>> } = {},
+  ): GitCommand => {
+    const inst = {
+      ...fakeInstallation({
+        env: filterInheritedEnv(inherited, 'linux', { inheritTrace: opts.trace === true }),
+      }),
+      ...(opts.trace === true ? { envPolicy: { inheritTrace: true } } : {}),
+    };
+    return GitCommandBuilder.for(fakeRepo(), inst)
+      .sub('fetch')
+      .env(opts.extra ?? {})
+      .build();
+  };
+
+  it('passes signing and SSH variables, forces the pinned ones, drops the rest', () => {
+    const cmd = build();
+    expect(cmd.rejected).toBeUndefined();
+    expect(cmd.env).toEqual({
+      PATH: '/usr/bin',
+      HOME: '/home/u',
+      GNUPGHOME: '/home/u/.gnupg-work',
+      GIT_SSH_COMMAND: 'ssh -o IdentitiesOnly=yes',
+      GIT_ASKPASS: '/usr/lib/ssh/x11-ssh-askpass',
+      ...pinnedEnv,
+    });
+    expect(cmd.inheritTrace).toBeUndefined();
+    expect(validateCommand(cmd).ok).toBe(true);
+  });
+
+  it('an explicit askpass extra replaces the inherited one', () => {
+    const cmd = build({ extra: { GIT_ASKPASS: '/opt/git-averse/askpass' } });
+    expect(cmd.env['GIT_ASKPASS']).toBe('/opt/git-averse/askpass');
+    expect(validateCommand(cmd).ok).toBe(true);
+  });
+
+  it('with the trace opt-in, GIT_TRACE* is inherited and GIT_TRACE_REDACT=1 is pinned', () => {
+    const cmd = build({ trace: true });
+    expect(cmd.env['GIT_TRACE']).toBe('/tmp/trace.log');
+    expect(cmd.env['GIT_TRACE_REDACT']).toBe('1');
+    expect(cmd.inheritTrace).toBe(true);
+    expect(validateCommand(cmd).ok).toBe(true);
+    expect(build({ trace: true, extra: { GIT_TRACE_REDACT: '0' } }).rejected?.message.key).toBe(
+      'error.gitCommand.envPinned',
+    );
+    expect(build({ extra: { GIT_TRACE_REDACT: '0' } }).rejected?.message.key).toBe(
+      'error.gitCommand.envPinned',
+    );
+  });
+
+  it('validateCommand refuses trace variables without the opt-in and unredacted traces', () => {
+    const plain = build();
+    const traced = build({ trace: true });
+    const smuggled = { ...plain, env: { ...plain.env, GIT_TRACE_CURL: '1' } };
+    expect(unwrapErr(validateCommand(smuggled)).message.key).toBe('error.gitCommand.envKey');
+    const unredacted = { ...traced, env: { ...traced.env, GIT_TRACE_REDACT: '0' } };
+    expect(unwrapErr(validateCommand(unredacted)).message.key).toBe('error.gitCommand.traceRedact');
+    const notListed = { ...plain, env: { ...plain.env, SECRET_TOKEN: 'fake-token-not-real' } };
+    expect(unwrapErr(validateCommand(notListed)).message.key).toBe('error.gitCommand.envKey');
   });
 });

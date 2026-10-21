@@ -1,0 +1,9 @@
+{
+  "$comment": "Type information for ESLint: one program over every package's source, tests and scripts (the union of packages/*/tsconfig.test.json). One program instead of one per package keeps lint memory flat as packages are added. Type-checking itself still runs per package (npm run typecheck).",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["packages/*/src", "packages/*/vitest.config.ts", "packages/tooling/scripts"]
+}

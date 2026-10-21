@@ -31,7 +31,13 @@ describe('redact strings', () => {
   it.each([
     ['https://user:pw@github.com/o/r.git', `https://${REDACTED}@github.com/o/r.git`],
     ['http://ghp_token@host:8080/x', `http://${REDACTED}@host:8080/x`],
-    ['ssh://git@host/x', `ssh://${REDACTED}@host/x`],
+    ['ssh://git@host/x', 'ssh://git@host/x'],
+    ['ssh://git@host:7999/p/r.git', 'ssh://git@host:7999/p/r.git'],
+    ['git+ssh://git@host/x', 'git+ssh://git@host/x'],
+    ['SSH+GIT://git@host/x', 'SSH+GIT://git@host/x'],
+    ['ssh://git:pw@host/x', `ssh://${REDACTED}@host/x`],
+    ['sshx://git@host/x', `sshx://${REDACTED}@host/x`],
+    ['https://git@host/x', `https://${REDACTED}@host/x`],
     [
       "fatal: unable to access 'https://u:p@h.example/': 403",
       `fatal: unable to access 'https://${REDACTED}@h.example/': 403`,

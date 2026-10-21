@@ -33,9 +33,9 @@
  * 7. `DomainGraphLayout` is constructed per store (`new DomainGraphLayout(store, opts, clock)`
  *    or `DomainGraphLayout.factory(clock)`), matching the `layout: (store, opts) => ...` dep.
  *
- * Integration tests run on real repositories (git-fixtures) whose snapshots are served by the
- * in-memory read model: the application package may not import `@git-averse/git-cli-engine`,
- * not even in tests (package-graph.json), so the CLI engine itself is not exercised here.
+ * Integration tests run on real repositories (git-fixtures) through the real git CLI engine,
+ * composed by `realGitEngineFactory` of `@git-averse/application-testing` (the application
+ * package itself still may not import `@git-averse/git-cli-engine`).
  */
 export { DomainGraphLayout, type GraphLayoutFactory } from './domain-graph-layout.js';
 export {

@@ -70,6 +70,48 @@ describe('GitLocator.locate', () => {
     expect(probe?.stdin).toBe('ignore');
   });
 
+  it('keeps GNUPGHOME and GIT_SSH_COMMAND; GIT_TRACE* only with the trace opt-in', async () => {
+    const vars = {
+      PATH: '/usr/bin',
+      GNUPGHOME: '/home/u/.gnupg-work',
+      GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
+      GIT_TRACE: '/tmp/trace.log',
+      GIT_TRACE_REDACT: '0',
+    };
+    const fs = new InMemoryFileSystem();
+    fs.seed({ '/usr/bin/git': 'bin' });
+    const plainSpawner = new FakeProcessSpawner();
+    versionOf(plainSpawner, '/usr/bin/git', 'git version 2.43.0\n');
+    const env = new FakeEnv({ platform: 'linux', vars });
+    const plain = unwrap(await locator(env, fs, plainSpawner).locate());
+    expect(plain.env).toEqual({
+      PATH: '/usr/bin',
+      GNUPGHOME: '/home/u/.gnupg-work',
+      GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
+    });
+    expect(plain.envPolicy).toBeUndefined();
+    expect(plainSpawner.calls[0]?.spec.env['GIT_TRACE']).toBeUndefined();
+
+    const traceSpawner = new FakeProcessSpawner();
+    versionOf(traceSpawner, '/usr/bin/git', 'git version 2.43.0\n');
+    const traced = unwrap(
+      await new GitLocator({
+        env,
+        fs,
+        spawner: traceSpawner,
+        logger: new RecordingLogger(),
+        envPolicy: { inheritTrace: true },
+      }).locate(),
+    );
+    expect(traced.env['GIT_TRACE']).toBe('/tmp/trace.log');
+    expect(traced.env['GIT_TRACE_REDACT']).toBeUndefined();
+    expect(traced.envPolicy).toEqual({ inheritTrace: true });
+    expect(traceSpawner.calls[0]?.spec.env).toMatchObject({
+      GIT_TRACE: '/tmp/trace.log',
+      GIT_TRACE_REDACT: '1',
+    });
+  });
+
   it('skips directories, missing files and broken candidates', async () => {
     const env = new FakeEnv({ vars: { PATH: '/a:/b:/c:/d' } });
     const fs = new InMemoryFileSystem();

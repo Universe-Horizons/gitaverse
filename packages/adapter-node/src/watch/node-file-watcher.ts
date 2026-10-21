@@ -4,7 +4,7 @@
  * degradation to `'none'` when the OS runs out of watch resources.
  */
 import { readdir, stat } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 import {
   AppError,
@@ -19,7 +19,7 @@ import {
 import type { FileWatcherPort, Platform, WatchBatch, WatcherBackend } from '@git-averse/ports';
 
 import { unrefTimers } from '../internal/call-scope.js';
-import { compileIgnore, type IgnoreMatcher } from '../internal/ignore-matcher.js';
+import { compileIgnore } from '../internal/ignore-matcher.js';
 import { errnoCode, fsError } from '../internal/node-errors.js';
 
 import { BatchCoalescer } from './batch-coalescer.js';
@@ -30,12 +30,19 @@ import {
   liveFsWatch,
   type FsWatchFn,
 } from './fs-watch.js';
+import { ShallowTree } from './shallow-tree.js';
+
+/** One `@parcel/watcher` event; a missing `type` is treated like `'create'`. */
+export interface ParcelEventLike {
+  readonly path: string;
+  readonly type?: 'create' | 'update' | 'delete';
+}
 
 /** The part of `@parcel/watcher` the adapter uses. */
 export interface ParcelLike {
   subscribe(
     dir: string,
-    fn: (error: Error | null, events: readonly { readonly path: string }[]) => unknown,
+    fn: (error: Error | null, events: readonly ParcelEventLike[]) => unknown,
     opts?: { ignore?: string[] },
   ): Promise<{ unsubscribe(): Promise<void> }>;
 }
@@ -50,8 +57,9 @@ export interface NodeFileWatcherOptions {
   readonly maxBatchPaths?: number;
   /**
    * Directories one watch may hold before it reports `overflow` instead: the `'fs'` worktree
-   * backend on Linux (default 20 000) and, capped at {@link maxRefDirs}, the `refs/` tree of a
-   * git dir.
+   * backend on Linux (default 20 000), the shallow watchers covering directories the parcel
+   * backend missed on Linux (same default), and, capped at {@link maxRefDirs}, the `refs/` tree
+   * of a git dir.
    */
   readonly maxWatchedDirs?: number;
   /** Test seam: the `@parcel/watcher` module, or `null` to simulate that it cannot load. */
@@ -139,7 +147,13 @@ function loadParcel(): Promise<ParcelLike | null> {
  *
  * Worktree (`watchWorktree`): `@parcel/watcher` with `.git` and `ignore` applied natively; with
  * the `'fs'` backend, recursive `fs.watch` on Windows and macOS and one shallow watcher per
- * non-ignored directory on Linux.
+ * non-ignored directory on Linux. On Linux, `@parcel/watcher` (inotify) watches a new directory
+ * only after it saw its creation, so entries created in it before that (`mkdir -p a/b`, an
+ * extracted archive, a checkout) raise no event, and such subdirectories are never watched. The
+ * adapter therefore lists every directory parcel reports as created, reports its entries, and
+ * covers subdirectories parcel has not confirmed with shallow `fs.watch` watchers
+ * ({@link ShallowTree}). Any later parcel event in such a directory proves parcel watches it,
+ * and the extra watcher is dropped.
  *
  * Batches are coalesced per watch (`coalesceMs`) and flagged `overflow` when the backend reports
  * lost events or a batch exceeds `maxBatchPaths`. When the OS refuses more watches (`ENOSPC`,
@@ -318,11 +332,16 @@ export class NodeFileWatcher implements FileWatcherPort {
       { windowMs: this.#coalesceMs, maxPaths: this.#maxBatchPaths },
       this.#logger,
     );
+    const matcher = compileIgnore(ignore);
+    const isIgnored = (path: string): boolean => {
+      const rel = relative(root, path);
+      return rel !== '' && matcher.ignores(sep === '\\' ? rel.replace(/\\/g, '/') : rel);
+    };
     const parcel = this.#preferBackend === 'parcel' ? await this.#parcel() : null;
     const started =
       parcel === null
-        ? await this.#watchWorktreeFs(root, compileIgnore(ignore), coalescer)
-        : await this.#watchWorktreeParcel(parcel, root, ignore, coalescer);
+        ? await this.#watchWorktreeFs(root, isIgnored, coalescer)
+        : await this.#watchWorktreeParcel(parcel, root, ignore, isIgnored, coalescer);
     if (!started.ok) {
       coalescer.dispose();
       return started;
@@ -352,9 +371,14 @@ export class NodeFileWatcher implements FileWatcherPort {
     parcel: ParcelLike,
     root: string,
     ignore: readonly string[],
+    isIgnored: (path: string) => boolean,
     coalescer: BatchCoalescer,
   ): AsyncResult<Release> {
     let active = true;
+    // Only inotify watches new directories one by one; FSEvents and ReadDirectoryChangesW are
+    // recursive in the kernel and have no such gap.
+    const cover =
+      this.#platform === 'linux' ? this.#parcelCover(root, isIgnored, coalescer) : undefined;
     try {
       const subscription = await parcel.subscribe(
         root,
@@ -366,13 +390,17 @@ export class NodeFileWatcher implements FileWatcherPort {
             coalescer.markOverflow();
             return;
           }
-          for (const e of events) coalescer.add(e.path);
+          for (const e of events) {
+            coalescer.add(e.path);
+            cover?.observe(e);
+          }
         },
         { ignore: [...ignore] },
       );
       return ok(
         onceRelease(() => {
           active = false;
+          cover?.close();
           subscription.unsubscribe().catch((e: unknown) => {
             this.#logger.debug('unsubscribing the worktree watcher failed', { root, error: e });
           });
@@ -380,6 +408,7 @@ export class NodeFileWatcher implements FileWatcherPort {
       );
     } catch (e: unknown) {
       active = false;
+      cover?.close();
       if (isWatchLimitError(e)) {
         this.#degrade(root, e);
         return err(watchLimitError(root, e));
@@ -390,66 +419,132 @@ export class NodeFileWatcher implements FileWatcherPort {
 
   async #watchWorktreeFs(
     root: string,
-    matcher: IgnoreMatcher,
+    isIgnored: (path: string) => boolean,
     coalescer: BatchCoalescer,
   ): AsyncResult<Release> {
-    const isIgnored = (path: string): boolean => {
-      const rel = relative(root, path);
-      return rel !== '' && matcher.ignores(sep === '\\' ? rel.replace(/\\/g, '/') : rel);
-    };
-    const recursive = this.#platform !== 'linux';
-    const set: DirWatchSet = new DirWatchSet(
-      this.#fsWatch,
-      (dir, eventType, filename) => {
-        const path = eventPath(dir, filename);
-        if (isIgnored(path)) return;
-        coalescer.add(path);
-        if (!recursive && eventType === 'rename' && path !== dir) {
-          void isDirectory(path).then(async (isDir) => {
-            if (!isDir || set.has(path)) return;
-            try {
-              await addTree(path);
-            } catch (e: unknown) {
-              if (isWatchLimitError(e)) this.#degrade(root, e);
-              else this.#logger.warn('could not watch a new directory', { path, error: e });
-              coalescer.markOverflow();
-            }
-          });
-        }
-      },
-      (dir, e) => {
-        this.#logger.debug('worktree directory watcher lost', { dir, error: e });
-      },
-      this.#logger,
-    );
-    const addTree = async (dir: string): Promise<void> => {
-      const room = this.#maxWatchedDirs - set.size;
-      const { dirs, truncated } = await walkDirs(dir, Math.max(0, room), isIgnored);
-      for (const d of dirs) set.add(d);
-      if (truncated) {
-        this.#logger.warn('too many directories to watch; reporting overflow', {
-          root,
-          limit: this.#maxWatchedDirs,
-        });
-        coalescer.markOverflow();
-      }
-    };
-    try {
-      if (recursive) set.add(root, true);
-      else await addTree(root);
-    } catch (e: unknown) {
-      set.close();
+    const failed = (e: unknown): Awaited<AsyncResult<Release>> => {
       if (isWatchLimitError(e)) {
         this.#degrade(root, e);
         return err(watchLimitError(root, e));
       }
       return err(fsError(e, 'watch', root));
+    };
+    if (this.#platform !== 'linux') {
+      const set = new DirWatchSet(
+        this.#fsWatch,
+        (dir, _eventType, filename) => {
+          const path = eventPath(dir, filename);
+          if (!isIgnored(path)) coalescer.add(path);
+        },
+        (dir, e) => {
+          this.#logger.debug('worktree directory watcher lost', { dir, error: e });
+        },
+        this.#logger,
+      );
+      try {
+        set.add(root, true);
+      } catch (e: unknown) {
+        set.close();
+        return failed(e);
+      }
+      return ok(
+        onceRelease(() => {
+          set.close();
+        }),
+      );
+    }
+    const tree = this.#shallowTree(root, isIgnored, coalescer);
+    try {
+      await tree.addTree(root, { report: false });
+    } catch (e: unknown) {
+      tree.close();
+      return failed(e);
     }
     return ok(
       onceRelease(() => {
-        set.close();
+        tree.close();
       }),
     );
+  }
+
+  /** Shallow watchers for worktree directories, reporting into `coalescer`. */
+  #shallowTree(
+    root: string,
+    isIgnored: (path: string) => boolean,
+    coalescer: BatchCoalescer,
+  ): ShallowTree {
+    return new ShallowTree({
+      fsWatch: this.#fsWatch,
+      isIgnored,
+      maxDirs: this.#maxWatchedDirs,
+      onPath: (path) => {
+        coalescer.add(path);
+      },
+      onOverflow: () => {
+        coalescer.markOverflow();
+      },
+      onError: (path, e) => {
+        if (isWatchLimitError(e)) this.#degrade(root, e);
+        else this.#logger.warn('could not watch a new directory', { path, error: e });
+        coalescer.markOverflow();
+      },
+      logger: this.#logger,
+    });
+  }
+
+  /**
+   * Covers what `@parcel/watcher` on inotify misses (see the class comment). `observe` takes
+   * every parcel event:
+   * - an event at `p` proves parcel watches `dirname(p)`, and a create of `p` that it watches
+   *   `p` (parcel adds the watch before it reports the create): such directories are confirmed
+   *   and lose their extra watcher;
+   * - a created path is listed (when it is a directory): its entries are reported, and its
+   *   subdirectories that are not confirmed get shallow watchers, recursively;
+   * - a deleted path drops the extra watchers in its subtree.
+   * Confirmations that arrive while a listing is in flight are remembered until no listing is
+   * left, so a directory parcel reports a moment after its parent's listing is not covered twice.
+   */
+  #parcelCover(
+    root: string,
+    isIgnored: (path: string) => boolean,
+    coalescer: BatchCoalescer,
+  ): { observe(e: ParcelEventLike): void; close(): void } {
+    const tree = this.#shallowTree(root, isIgnored, coalescer);
+    const confirmed = new Set<string>();
+    let listing = 0;
+    const confirm = (dir: string): void => {
+      tree.remove(dir);
+      if (listing > 0) confirmed.add(dir);
+    };
+    const list = async (dir: string): Promise<void> => {
+      listing++;
+      try {
+        await tree.addTree(dir, {
+          report: true,
+          rootWatched: true,
+          skip: (d) => confirmed.has(d),
+        });
+      } catch (e: unknown) {
+        if (isWatchLimitError(e)) this.#degrade(root, e);
+        else this.#logger.warn('could not watch a new directory', { path: dir, error: e });
+        coalescer.markOverflow();
+      } finally {
+        if (--listing === 0) confirmed.clear();
+      }
+    };
+    return {
+      observe: (e) => {
+        confirm(dirname(e.path));
+        if (e.type === 'delete') tree.removeTree(e.path);
+        else if (e.type !== 'update') {
+          confirm(e.path);
+          void list(e.path);
+        }
+      },
+      close: () => {
+        tree.close();
+      },
+    };
   }
 
   #degrade(path: string, e: unknown): void {

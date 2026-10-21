@@ -1,12 +1,8 @@
 /**
- * Test rig: the full local stack of a real temporary repository (the application package's
- * integration harness: test CLI engine, command pipeline with the local and signing handlers,
- * local services) served through an `ApiServer` with the read and local groups, with clients
- * over each transport.
- *
- * The harness is a copy of the application package's own (see `cli-engine.ts`): the production
- * git CLI engine may not be imported here (package-graph.json), and the test engine already
- * implements every port the local handlers use on real git.
+ * Test rig: the full local stack of a real temporary repository (`openLocalStack` of
+ * `@git-averse/application-testing`: the real git CLI engine, the command pipeline with the local
+ * and signing handlers, the local services) served through an `ApiServer` with the read and
+ * local groups, with clients over each transport.
  */
 import { mkdtemp } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,15 +19,13 @@ import {
   type ServerTransport,
 } from '@git-averse/api';
 import { SigningService, signingHandlers } from '@git-averse/application';
-import { nodeFileSystem } from '@git-averse/application-testing';
+import { nodeFileSystem, openLocalStack, type LocalStack } from '@git-averse/application-testing';
 import type { RepoFixtureBuilder } from '@git-averse/git-fixtures';
 import type { GpgPort } from '@git-averse/ports';
 import { FakeEnv, RecordingLogger, scriptedPort } from '@git-averse/testing';
 
 import { localMethods } from '../methods.js';
 import type { CoreEvents, CoreMethods } from '../schemas.js';
-
-import { openLocal, type LocalStack } from './harness.js';
 
 /** A connected transport pair. */
 interface TransportPair {
@@ -91,7 +85,7 @@ export async function bootLocal(
   builder: RepoFixtureBuilder,
   kind: TransportKind = 'in-process',
 ): Promise<LocalRig> {
-  const stack = await openLocal(builder);
+  const stack = await openLocalStack(builder);
   const gpg = scriptedPort<GpgPort>('gpg');
   // The signing service reads `<home>/.ssh` on the real file system: give every rig its own
   // home under the isolated environment's temporary HOME (removed with it), never a developer's.

@@ -47,3 +47,22 @@ export {
 } from './journal-fixtures.js';
 export { observableStateOfScenario } from './model-state.js';
 export { nodeFileSystem } from './node-fs.js';
+export {
+  realGitEngineFactory,
+  type GitEnvSource,
+  type RealGitEngineFactory,
+  type RealGitEngineOptions,
+} from './git-engine.js';
+export {
+  realRemoteEngine,
+  type RealRemoteEngine,
+  type RealRemoteEngineOptions,
+} from './remote-engine.js';
+export {
+  openLocalStack,
+  realClock,
+  visibleState,
+  type LocalStack,
+  type RepoBuilder,
+} from './local-stack.js';
+export { realBlame, realRewriteEngine, type RealRewriteEngineOptions } from './rewrite-engine.js';

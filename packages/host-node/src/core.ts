@@ -2,9 +2,11 @@
  * `createCore`: the composition root (Facade) that wires the headless core for Node hosts:
  * locator, scheduler and executor, read and write engines (one composite per repository),
  * registry and governor, query services and app state, the command pipeline (local handlers,
- * signing, undo journal) and an `ApiServer` with its method groups (read, app state, local)
- * plus an in-process `ApiClient`.
+ * signing, undo journal), the Round 2 features (remote, rewrite, hosting, productivity and
+ * maintenance; see `features.ts`) and an `ApiServer` with its method groups (read, app state,
+ * local, remote, rewrite, hosting, productivity) plus an in-process `ApiClient`.
  */
+import { BundledGitStrategy, type BundledGitOptions } from '@git-averse/adapter-git-bundled';
 import { GpgCli } from '@git-averse/adapter-gpg';
 import {
   JsonFileDocumentStore,
@@ -47,6 +49,7 @@ import {
   createCompositeEngine,
   CommandExecutor,
   CommandRegistry,
+  DiagnosticsService,
   SigningService,
   SnapshotStore,
   UndoBackupStrategy,
@@ -100,6 +103,13 @@ import type {
 
 import { appName, resolveCoreConfig, type CoreLimits, type CoreLimitsInput } from './config.js';
 import { doctorChecks } from './doctor.js';
+import {
+  createFeatures,
+  type CoreFeatures,
+  type FeatureOptions,
+  type FeatureOverrides,
+} from './features.js';
+import { maintenanceMethods } from './maintenance-methods.js';
 
 /** Name and version reported by `app.version`. */
 export const coreVersion = '0.1.0';
@@ -131,13 +141,18 @@ export interface CoreDeps {
   readonly metrics: Metrics;
   /** Additive: the command pipeline (registered with the local and signing handlers). */
   readonly commands: CoreCommands;
+  /**
+   * Additive (Round 2): the remote, rewrite, hosting, productivity and maintenance services,
+   * whose handlers are registered on `commands.registry`.
+   */
+  readonly features: CoreFeatures;
 }
 
 /**
  * Replacements for the OS ports (test seams; production hosts leave them out). Anything given
  * is used as is and is not disposed by the core.
  */
-export interface CorePortOverrides {
+export interface CorePortOverrides extends FeatureOverrides {
   readonly fs?: FileSystemPort;
   readonly spawner?: ProcessSpawnerPort;
   readonly watcher?: FileWatcherPort;
@@ -155,15 +170,31 @@ export interface CoreOptions {
   readonly appDataDir?: string;
   /** Default: `GIT_AVERSE_LOG`, else `warn`. */
   readonly logLevel?: LogLevel;
+  /**
+   * Additive: diagnostics opt-in; inherited `GIT_TRACE*` variables reach git, with
+   * `GIT_TRACE_REDACT=1` pinned (ADR-0002 amendment 2026-10-21). Default false.
+   */
+  readonly inheritGitTrace?: boolean;
   /** Log destinations (default: the console on stderr). Flushed by `dispose()`. */
   readonly sinks?: readonly LoggerSink[];
-  /** Method groups added after the read, app-state and local groups, in order. */
+  /**
+   * Method groups added after the built-in ones (read, app state, local, remote, rewrite,
+   * hosting, productivity), in order.
+   */
   readonly groups?: readonly ((deps: CoreDeps) => MethodGroup)[];
   readonly limits?: CoreLimitsInput;
   /** Default: `NodeEnv('git-averse')`. */
   readonly env?: EnvPort;
   /** Additive: replacements for the OS ports. */
   readonly overrides?: CorePortOverrides;
+  /** Additive (Round 2): hosting providers, OAuth clients, terminal shell, network timeouts. */
+  readonly features?: FeatureOptions;
+  /**
+   * Additive (Round 2, F-155): the bundled git, tried before the system git when `gitPath` is
+   * not given. Its root defaults to `GIT_AVERSE_BUNDLED_GIT`; without a root, or with a
+   * missing or unusable bundle, the system git is used.
+   */
+  readonly bundledGit?: BundledGitOptions;
 }
 
 /** A running core. */
@@ -267,7 +298,24 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
 
     const fs = ov.fs ?? new NodeFileSystem();
     const spawner = ov.spawner ?? new NodeProcessSpawner();
-    const located = await new GitLocator({ env, fs, spawner, logger }).locate(options.gitPath);
+    const locatorDeps = {
+      env,
+      fs,
+      spawner,
+      logger,
+      envPolicy: { inheritTrace: options.inheritGitTrace === true },
+    };
+    // An explicit `gitPath` never falls back; otherwise a usable bundled git comes first.
+    const bundled =
+      options.gitPath === undefined
+        ? await new BundledGitStrategy(locatorDeps, options.bundledGit).locate()
+        : ok(null);
+    const located =
+      bundled.ok && bundled.value !== null
+        ? ok(bundled.value)
+        : bundled.ok
+          ? await new GitLocator(locatorDeps).locate(options.gitPath)
+          : bundled;
     if (!located.ok) {
       await flushSinks(userSinks, logger);
       return located;
@@ -315,12 +363,16 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
     const sharedRead = readEngineFor();
     undo.push(() => sharedRead.dispose());
     const sessionEngines = new Set<GitCliReadEngine>();
+    // The read engine of each open repository, so network and rewrite commands can close its
+    // `cat-file` pools first (Windows keeps pack files locked).
+    const readByRepo = new Map<string, GitCliReadEngine>();
 
     const engineFactory: EngineFactory = {
       discover: (path, o) => sharedRead.discovery.discover(path, o),
-      create: () => {
+      create: (repo) => {
         const read = readEngineFor();
         sessionEngines.add(read);
+        readByRepo.set(repo.id, read);
         const write = createGitCliWriteEngine({
           installation,
           executor: runner,
@@ -336,6 +388,7 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
           ...composite,
           dispose: async () => {
             sessionEngines.delete(read);
+            if (readByRepo.get(repo.id) === read) readByRepo.delete(repo.id);
             await composite.dispose();
           },
         };
@@ -448,6 +501,30 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
       }),
     };
 
+    const featureStack = await createFeatures({
+      installation,
+      runner,
+      env,
+      fs,
+      spawner,
+      clock,
+      logger,
+      store,
+      http,
+      limits,
+      registry,
+      commandRegistry,
+      executor: commandExecutor,
+      journal,
+      local: commands.services,
+      appState,
+      refs,
+      disposePools: (repo) => readByRepo.get(repo.id)?.dispose() ?? Promise.resolve(),
+      ...(options.features === undefined ? {} : { options: options.features }),
+      overrides: ov,
+    });
+    undo.push(() => featureStack.dispose());
+
     const deps: CoreDeps = {
       installation,
       executor,
@@ -461,7 +538,35 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
       logger,
       metrics,
       commands,
+      features: featureStack.features,
     };
+
+    const doctor = (o?: CallOptions): ReturnType<typeof doctorChecks> =>
+      doctorChecks(
+        {
+          installation,
+          limits,
+          watcher,
+          env,
+          fs,
+          appDataDir: config.value.appDataDir,
+        },
+        o,
+      );
+    const diagnostics = new DiagnosticsService({
+      clock,
+      logs: ring,
+      doctor,
+      scheduler,
+      governor,
+      sessions: () =>
+        registry
+          .list()
+          .map((s) => registry.get(s.id))
+          .filter((s) => s !== undefined),
+      app: { name: appName, version: coreVersion, platform: env.platform },
+      homeDir: env.homeDir,
+    });
 
     const groups: MethodGroup[] = [
       readMethods({
@@ -472,22 +577,17 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
         services: queries,
         avatars,
         config: sharedRead.config,
-        doctor: (o: CallOptions) =>
-          doctorChecks(
-            {
-              installation,
-              limits,
-              watcher,
-              env,
-              fs,
-              appDataDir: config.value.appDataDir,
-            },
-            o,
-          ),
+        doctor,
         logs: logSink,
       }),
       appStateMethods({ appState }),
       localMethods({ ...commands, sessions: registry }),
+      ...featureStack.groups,
+      maintenanceMethods({
+        maintenance: featureStack.features.maintenance.maintenance,
+        diagnostics,
+        sessions: registry,
+      }),
       ...(options.groups ?? []).map((make) => make(deps)),
     ];
     const server = new ApiServer({ groups, logger, clock, limits: limits.api });
@@ -525,7 +625,11 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
         });
         await step('registry', () => registry.dispose());
         await step('pools', async () => {
-          await Promise.all([sharedRead.dispose(), ...[...sessionEngines].map((e) => e.dispose())]);
+          await Promise.all([
+            featureStack.dispose(),
+            sharedRead.dispose(),
+            ...[...sessionEngines].map((e) => e.dispose()),
+          ]);
         });
         await step('scheduler', async () => {
           const drained = await drainScheduler(scheduler, clock, limits.shutdownGraceMs);

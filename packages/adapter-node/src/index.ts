@@ -41,6 +41,7 @@ export type { ExecutableProbe } from './process/resolve-executable.js';
 export {
   NodeFileWatcher,
   type NodeFileWatcherOptions,
+  type ParcelEventLike,
   type ParcelLike,
 } from './watch/node-file-watcher.js';
 export type { FsWatchFn, FsWatcherLike } from './watch/fs-watch.js';

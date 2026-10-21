@@ -9,10 +9,13 @@ Port implementations composed from exec + parsers: read/ (0.1), write/ (0.2), re
 
 ## Module ownership
 
-| Module                      | Directory                           | Wave   |
-| --------------------------- | ----------------------------------- | ------ |
-| M-13 `git-cli-read-engine`  | `packages/git-cli-engine/src/read`  | wave 4 |
-| M-14 `git-cli-write-engine` | `packages/git-cli-engine/src/write` | wave 4 |
+| Module                        | Directory                             | Wave    |
+| ----------------------------- | ------------------------------------- | ------- |
+| M-13 `git-cli-read-engine`    | `packages/git-cli-engine/src/read`    | wave 4  |
+| M-14 `git-cli-write-engine`   | `packages/git-cli-engine/src/write`   | wave 4  |
+| M-25 `git-cli-remote-engine`  | `packages/git-cli-engine/src/remote`  | wave 8  |
+| M-29 `git-cli-rewrite-engine` | `packages/git-cli-engine/src/rewrite` | wave 9  |
+| M-41 `blame`                  | `packages/git-cli-engine/src/blame`   | wave 11 |
 
 A module edits only its own directory. `package.json`, `tsconfig*.json`, `vitest.config.ts`
 and the package barrel `src/index.ts` are scaffold/lead-owned.

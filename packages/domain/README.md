@@ -9,12 +9,13 @@ Branded value types and plain records (model/), columnar commit graph store and 
 
 ## Module ownership
 
-| Module               | Directory                   | Wave   |
-| -------------------- | --------------------------- | ------ |
-| M-02 `domain-model`  | `packages/domain/src/model` | wave 0 |
-| M-06 `graph-engine`  | `packages/domain/src/graph` | wave 1 |
-| M-07 `text-codecs`   | `packages/domain/src/text`  | wave 1 |
-| M-08 `patch-algebra` | `packages/domain/src/patch` | wave 1 |
+| Module                | Directory                       | Wave   |
+| --------------------- | ------------------------------- | ------ |
+| M-02 `domain-model`   | `packages/domain/src/model`     | wave 0 |
+| M-06 `graph-engine`   | `packages/domain/src/graph`     | wave 1 |
+| M-07 `text-codecs`    | `packages/domain/src/text`      | wave 1 |
+| M-08 `patch-algebra`  | `packages/domain/src/patch`     | wave 1 |
+| M-30 `conflict-model` | `packages/domain/src/conflicts` | wave 9 |
 
 A module edits only its own directory. `package.json`, `tsconfig*.json`, `vitest.config.ts`
 and the package barrel `src/index.ts` are scaffold/lead-owned.

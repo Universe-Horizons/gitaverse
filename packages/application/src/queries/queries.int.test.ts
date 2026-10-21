@@ -1,7 +1,6 @@
 /**
- * Query services on real repositories (git-fixtures): the read side is the in-memory model
- * re-synchronised from real git after every change (see `__fixtures__/real-repo.ts` for why the
- * CLI engine itself is not used here); commit-graph maintenance runs real git.
+ * Query services on real repositories (git-fixtures) through the real git CLI engine (see
+ * `__fixtures__/real-repo.ts`), commit-graph maintenance included.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
@@ -173,11 +172,12 @@ describe('query services on real repositories', () => {
   it('combinedSummary with includeWip unions selected commits and uncommitted changes', async () => {
     const repo = await build(
       RepoFixture.in(env)
-        .commit('a', { files: { 'a.txt': 'a\n' } })
+        .commit('a', { files: { 'a.txt': 'a\n', 'd.txt': 'd\n' } })
         .commit('b', { files: { 'b.txt': 'b\n' } })
         .commit('c', { files: { 'c.txt': 'c\n', 'a.txt': 'a2\n' } }),
     );
     await repo.writeFile('wip file.txt', 'wip\n');
+    await repo.writeFile('d.txt', 'd changed\n');
     await repo.writeFile('b.txt', 'b changed\r\n');
     const { s } = await session(repo);
     const diffs = new DiffService();
@@ -189,7 +189,14 @@ describe('query services on real repositories', () => {
       ['c.txt', 'A'],
     ]);
     const wip = must(await diffs.combinedSummary(s, oids, { includeWip: true }));
-    expect(wip.files.map((f) => f.path)).toEqual(['a.txt', 'b.txt', 'c.txt', 'wip file.txt']);
+    // The WIP side is the engine's `head` diff (`git diff HEAD`): tracked changes only, so the
+    // untracked `wip file.txt` is not listed (the in-memory read model used to include it).
+    expect(wip.files.map((f) => [f.path, f.status])).toEqual([
+      ['a.txt', 'M'],
+      ['b.txt', 'A'],
+      ['c.txt', 'A'],
+      ['d.txt', 'M'],
+    ]);
     const file = must(
       await diffs.file(s, { kind: 'worktree' }, unsafeRepoRelativePath('b.txt'), {}),
     );

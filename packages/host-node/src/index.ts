@@ -36,6 +36,27 @@
  *    app-state groups: one `CommandRegistry` (local + signing handlers), `UndoJournal` (on the
  *    core's document store), `SnapshotStore` with `UndoBackupStrategy` and `CommandExecutor`
  *    serve every session. `CoreDeps.commands` (additive) exposes them to later groups.
+ * 8. `CoreOptions.inheritGitTrace` (additive, default false) is the diagnostics opt-in of the
+ *    ADR-0002 amendment of 2026-10-21: inherited `GIT_TRACE*` variables reach git, with
+ *    `GIT_TRACE_REDACT=1` pinned.
+ * 9. (Lead integration, Round 2) `createCore` also wires the remote, rewrite, hosting,
+ *    productivity and maintenance stacks (`features.ts`): one remote engine with the askpass
+ *    bridge, one rewrite engine (merge and rebase also serve pull), the cached blame port, the
+ *    credential store (`GitCredentialStore`, shared by git credentials and hosting tokens), the
+ *    six hosting providers, settings, profiles (tabs from app state), notifications,
+ *    workspaces, search, authors, working files, the terminal (`NodePty`, `selectShell`) and
+ *    maintenance. Their handlers join the one `CommandRegistry`, so they are journaled like local
+ *    commands; their groups follow the local group (remote, rewrite, hosting, productivity,
+ *    maintenance). `CoreDeps.features` exposes the services; `CoreOptions.features` configures
+ *    providers, OAuth clients, the loopback listener, the shell and network timeouts;
+ *    `CorePortOverrides` adds `credentialStore`, `pty` and `random`. A closed repository
+ *    unregisters auto-fetch, forgets PR decorations and author groups and closes its terminals.
+ * 10. (Lead integration, Round 2) M-49 has no API group, so host-node serves
+ *    `maintenance.capabilities`, `maintenance.run` and `diagnostics.export`
+ *    (`maintenance-methods.ts`); `HostMethods`/`HostEvents` type a client of every group.
+ * 11. (Lead integration, Round 2, F-155) Without `gitPath`, `BundledGitStrategy` (M-50) is tried
+ *    first (`CoreOptions.bundledGit`, else `GIT_AVERSE_BUNDLED_GIT`); no or an unusable bundle
+ *    falls back to the system git.
  */
 export {
   coreVersion,
@@ -60,6 +81,24 @@ export {
   type CoreLimitsInput,
 } from './config.js';
 export { doctorChecks, type DoctorInputs } from './doctor.js';
+export {
+  createFeatures,
+  defaultHostingProviders,
+  type CoreFeatures,
+  type FeatureDeps,
+  type FeatureOptions,
+  type FeatureOverrides,
+  type FeatureStack,
+  type ProductivityStack,
+} from './features.js';
+export {
+  maintenanceMethodNames,
+  maintenanceMethods,
+  maintenanceSchemas,
+  type MaintenanceMethods,
+  type MaintenanceMethodsDeps,
+} from './maintenance-methods.js';
+export type { HostEvents, HostMethods } from './methods.js';
 export { exitCodes, runCli, type CliIo, type RunCliOptions, type TextSink } from './cli/run.js';
 export { formatError, formatErrorJson, renderMessage, type PrintableError } from './cli/format.js';
 export {

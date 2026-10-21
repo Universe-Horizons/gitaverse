@@ -3,3 +3,4 @@ export * from './model/index.js';
 export * from './graph/index.js';
 export * from './text/index.js';
 export * from './patch/index.js';
+export * from './conflicts/index.js';

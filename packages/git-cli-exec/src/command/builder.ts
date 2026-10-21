@@ -20,7 +20,14 @@ import {
   pinnedConfig,
   type AllowedConfigKey,
 } from './config-keys.js';
-import { filterInheritedEnv, isValidEnvName, pinnedEnv, readOnlyEnv } from './env.js';
+import {
+  filterInheritedEnv,
+  isValidEnvName,
+  pinnedEnv,
+  pinnedEnvFor,
+  readOnlyEnv,
+  traceEnv,
+} from './env.js';
 import {
   containsSecret,
   invalidCommand,
@@ -359,7 +366,9 @@ export class GitCommandBuilder {
     const next: Record<string, string> = { ...this.#s.extraEnv };
     const platform = this.#s.inst.platform;
     const pinnedKeys = new Set(
-      [...Object.keys(pinnedEnv), ...Object.keys(readOnlyEnv)].map((k) => envKeyOf(k, platform)),
+      [...Object.keys(pinnedEnv), ...Object.keys(readOnlyEnv), ...Object.keys(traceEnv)].map((k) =>
+        envKeyOf(k, platform),
+      ),
     );
     for (const [k, v] of Object.entries(extra)) {
       if (!isValidEnvName(k)) {
@@ -519,10 +528,11 @@ export class GitCommandBuilder {
     // An extra replaces an inherited variable of the same (on Windows: case-insensitive) name,
     // so the child never sees two spellings of one variable.
     const overridden = new Set(Object.keys(s.extraEnv).map((k) => envKeyOf(k, s.inst.platform)));
-    for (const [k, v] of Object.entries(filterInheritedEnv(s.inst.env, s.inst.platform))) {
+    const policy = s.inst.envPolicy ?? {};
+    for (const [k, v] of Object.entries(filterInheritedEnv(s.inst.env, s.inst.platform, policy))) {
       if (!overridden.has(envKeyOf(k, s.inst.platform))) env[k] = v;
     }
-    Object.assign(env, s.extraEnv, pinnedEnv, s.readOnly ? readOnlyEnv : {});
+    Object.assign(env, s.extraEnv, pinnedEnvFor(s.readOnly, policy));
     const cwd = s.cwd ?? s.repo?.worktree ?? s.repo?.gitDir ?? undefined;
     const cmd: GitCommand = {
       executable: s.inst.executable,
@@ -541,6 +551,7 @@ export class GitCommandBuilder {
       progress: s.progress,
       extraEnvKeys: Object.freeze(Object.keys(s.extraEnv)),
       gitVersion: s.inst.version.raw,
+      ...(policy.inheritTrace === true ? { inheritTrace: true } : {}),
       ...(problem === undefined ? {} : { rejected: problem }),
     };
     return Object.freeze(cmd);

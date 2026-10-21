@@ -133,6 +133,21 @@ describe('UndoJournal append and entries', () => {
     }
   });
 
+  it('keeps worktrees apart on one journal even when their sessions share an id', async () => {
+    const harness = await setup();
+    await run(harness, 'branch.create', { name: 'feature' });
+    expect(harness.journal.entries(harness.session)).toHaveLength(1);
+    // Linked worktrees share the repository id; a freed id is reused by the next worktree.
+    const info = { ...harness.session.info, gitDir: `${fakeGitDir}/worktrees/wt-1` };
+    const session = Object.assign(Object.create(harness.session) as object, {
+      info,
+      id: harness.session.id,
+    }) as typeof harness.session;
+    expect(harness.journal.entries(session)).toEqual([]);
+    expect(await harness.journal.load(session)).toEqual({ ok: true, value: [] });
+    expect(harness.journal.entries(harness.session)).toHaveLength(1);
+  });
+
   it('refuses to touch a journal written by a newer version, and an unreadable head', async () => {
     const harness = await setup();
     const name = await journalName(harness);

@@ -1,9 +1,11 @@
 # @git-averse/application-testing
 
-Test package: createTestSession, scenario() DSL with run/undo/redo/state helpers, journal fixtures
+Test package: createTestSession, scenario() DSL with run/undo/redo/state helpers, journal fixtures,
+and the shared real git engine for integration tests (`realGitEngineFactory`, `openLocalStack`;
+see [testing.md §8.1](../../docs/documentation/testing.md)).
 
 - Layer: test (test package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`, `@git-averse/testing`, `@git-averse/git-fixtures`
+- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`, `@git-averse/git-cli-exec`, `@git-averse/git-cli-engine`, `@git-averse/adapter-node`, `@git-averse/testing`, `@git-averse/git-fixtures`
 - Runtime npm dependencies: none
 - Public entry: `@git-averse/application-testing` (`src/index.ts`)
 

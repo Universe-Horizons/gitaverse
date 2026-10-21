@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -9,7 +9,8 @@ import { ManualTimers, makeTempDir, recordingLogger } from '../__fixtures__/help
 
 import { BatchCoalescer } from './batch-coalescer.js';
 import { DirWatchSet, eventPath, isWatchLimitError, type FsWatchFn } from './fs-watch.js';
-import { NodeFileWatcher, type ParcelLike } from './node-file-watcher.js';
+import { NodeFileWatcher, type ParcelEventLike, type ParcelLike } from './node-file-watcher.js';
+import { ShallowTree } from './shallow-tree.js';
 
 function errno(code: string, message = `${code}: simulated`): Error & { code: string } {
   return Object.assign(new Error(message), { code });
@@ -64,14 +65,14 @@ class FakeParcel implements ParcelLike {
   readonly subscriptions: {
     readonly dir: string;
     readonly ignore: readonly string[];
-    readonly fn: (error: Error | null, events: readonly { readonly path: string }[]) => unknown;
+    readonly fn: (error: Error | null, events: readonly ParcelEventLike[]) => unknown;
     unsubscribed: boolean;
   }[] = [];
   failWith: Error | undefined;
 
   subscribe(
     dir: string,
-    fn: (error: Error | null, events: readonly { readonly path: string }[]) => unknown,
+    fn: (error: Error | null, events: readonly ParcelEventLike[]) => unknown,
     opts?: { ignore?: string[] },
   ): Promise<{ unsubscribe(): Promise<void> }> {
     if (this.failWith !== undefined) return Promise.reject(this.failWith);
@@ -84,6 +85,21 @@ class FakeParcel implements ParcelLike {
       },
     });
   }
+}
+
+/** Polls (real time) until `predicate` holds; the fake watchers settle through real fs calls. */
+async function until(predicate: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    if (predicate()) return;
+    await new Promise((res) => setTimeout(res, 5));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+/** Paths delivered so far, flushing the manual coalescing window first. */
+function delivered(timers: ManualTimers, batches: readonly WatchBatch[]): Set<string> {
+  timers.advance(1000);
+  return new Set(batches.flatMap((b) => b.paths));
 }
 
 describe('BatchCoalescer', () => {
@@ -535,21 +551,57 @@ describe('NodeFileWatcher with injected backends', () => {
     if (r.ok) r.value.release();
   });
 
+  it('fs backend on macOS/Windows: watch limit degrades, other errors map to Io, lost watcher is logged', async () => {
+    const limited = new FakeFsWatch();
+    limited.throwFor = () => errno('ENOSPC');
+    const w = new NodeFileWatcher(recordingLogger().logger, {
+      preferBackend: 'fs',
+      fsWatch: limited.fn,
+      platform: 'darwin',
+    });
+    const r = await w.watchWorktree(tmp.path, { ignore: [] }, () => undefined);
+    expect(!r.ok && r.error.details['reason']).toBe('watchLimit');
+    expect(w.backend).toBe('none');
+    const denied = new FakeFsWatch();
+    denied.throwFor = () => errno('EACCES');
+    const w2 = new NodeFileWatcher(recordingLogger().logger, {
+      preferBackend: 'fs',
+      fsWatch: denied.fn,
+      platform: 'win32',
+    });
+    const r2 = await w2.watchWorktree(tmp.path, { ignore: [] }, () => undefined);
+    expect(!r2.ok && r2.error.code).toBe('Io');
+    expect(w2.backend).toBe('fs');
+    const fake = new FakeFsWatch();
+    const { logger, records } = recordingLogger();
+    const w3 = new NodeFileWatcher(logger, {
+      preferBackend: 'fs',
+      fsWatch: fake.fn,
+      platform: 'win32',
+    });
+    const r3 = await w3.watchWorktree(tmp.path, { ignore: [] }, () => undefined);
+    expect(r3.ok).toBe(true);
+    fake.watched.get(tmp.path)?.error?.(errno('EPERM'));
+    expect(fake.open()).toEqual([]);
+    expect(records().some((x) => x.msg.includes('watcher lost'))).toBe(true);
+    if (r3.ok) r3.value.release();
+  });
+
   it('fs backend on Linux: one shallow watcher per non-ignored directory, new dirs added', async () => {
     for (const d of ['src/deep', 'node_modules/pkg', '.git/objects', 'build']) {
       await mkdir(join(tmp.path, d), { recursive: true });
     }
     const fake = new FakeFsWatch();
+    const timers = new ManualTimers();
+    const batches: WatchBatch[] = [];
     const w = new NodeFileWatcher(recordingLogger().logger, {
       preferBackend: 'fs',
       fsWatch: fake.fn,
       platform: 'linux',
-      timers: new ManualTimers(),
+      timers,
     });
-    const r = await w.watchWorktree(
-      tmp.path,
-      { ignore: ['build', 'node_modules'] },
-      () => undefined,
+    const r = await w.watchWorktree(tmp.path, { ignore: ['build', 'node_modules'] }, (b) =>
+      batches.push(b),
     );
     expect(r.ok).toBe(true);
     const rel = fake
@@ -557,11 +609,18 @@ describe('NodeFileWatcher with injected backends', () => {
       .map((d) => d.slice(tmp.path.length).replace(/\\/g, '/'))
       .sort();
     expect(rel).toEqual(['', '/src', '/src/deep']);
+    // Nothing is reported for what existed when the watch started, nor for ignored entries.
+    fake.fire(tmp.path, 'change', 'build');
+    expect(delivered(timers, batches).size).toBe(0);
     await mkdir(join(tmp.path, 'src', 'new', 'inner'), { recursive: true });
+    // Written before the new directories are watched: reported by listing them.
+    await writeFile(join(tmp.path, 'src', 'new', 'inner', 'early.txt'), 'e');
     fake.fire(join(tmp.path, 'src'), 'rename', 'new');
     const inner = join(tmp.path, 'src', 'new', 'inner');
-    for (let i = 0; i < 50 && !fake.open().includes(inner); i++)
-      await new Promise((res) => setTimeout(res, 5));
+    await until(
+      () => delivered(timers, batches).has(join(inner, 'early.txt')),
+      'early.txt reported',
+    );
     expect(fake.open()).toContain(inner);
     if (r.ok) r.value.release();
     expect(fake.open()).toEqual([]);
@@ -608,5 +667,318 @@ describe('NodeFileWatcher with injected backends', () => {
     const r3 = await w3.watchWorktree(tmp.path, { ignore: [] }, () => undefined);
     expect(!r3.ok && r3.error.code).toBe('Io');
     expect(w3.backend).toBe('fs');
+  });
+});
+
+describe('parcel on Linux: covering directories inotify missed', () => {
+  let tmp: { readonly path: string; dispose(): Promise<void> };
+  beforeEach(async () => {
+    tmp = await makeTempDir();
+  });
+  afterEach(async () => {
+    await tmp.dispose();
+  });
+
+  async function start(
+    opts: { readonly ignore?: readonly string[]; readonly maxWatchedDirs?: number } = {},
+  ): Promise<{
+    readonly w: NodeFileWatcher;
+    readonly parcel: FakeParcel;
+    readonly fake: FakeFsWatch;
+    readonly timers: ManualTimers;
+    readonly batches: WatchBatch[];
+    readonly logs: ReturnType<typeof recordingLogger>['records'];
+    readonly emit: (events: readonly ParcelEventLike[]) => void;
+    readonly release: () => void;
+  }> {
+    const parcel = new FakeParcel();
+    const fake = new FakeFsWatch();
+    const timers = new ManualTimers();
+    const batches: WatchBatch[] = [];
+    const { logger, records } = recordingLogger();
+    const w = new NodeFileWatcher(logger, {
+      parcel,
+      fsWatch: fake.fn,
+      platform: 'linux',
+      timers,
+      ...(opts.maxWatchedDirs === undefined ? {} : { maxWatchedDirs: opts.maxWatchedDirs }),
+    });
+    const r = await w.watchWorktree(tmp.path, { ignore: opts.ignore ?? [] }, (b) =>
+      batches.push(b),
+    );
+    if (!r.ok) throw new Error('watch failed');
+    const sub = parcel.subscriptions[0];
+    if (sub === undefined) throw new Error('no subscription');
+    return {
+      w,
+      parcel,
+      fake,
+      timers,
+      batches,
+      logs: records,
+      emit: (events) => sub.fn(null, events),
+      release: () => {
+        r.value.release();
+      },
+    };
+  }
+
+  it('reports the entries of a created directory and watches the subdirectories parcel missed', async () => {
+    const later = join(tmp.path, 'later');
+    const deeper = join(later, 'deeper');
+    const deepest = join(deeper, 'deepest');
+    await mkdir(deepest, { recursive: true });
+    await writeFile(join(later, 'a.txt'), 'a');
+    await writeFile(join(deepest, 'early.txt'), 'e');
+    const t = await start();
+    expect(t.fake.open()).toEqual([]);
+    // parcel saw `later` only (it watches it); `deeper` was created before that watch existed.
+    t.emit([{ path: later, type: 'create' }]);
+    await until(() => t.fake.open().includes(deepest), 'watchers on deeper and deepest');
+    expect(t.fake.open().sort()).toEqual([deeper, deepest]);
+    await until(
+      () => delivered(t.timers, t.batches).has(join(deepest, 'early.txt')),
+      'early.txt reported',
+    );
+    expect([...delivered(t.timers, t.batches)].sort()).toEqual(
+      [later, join(later, 'a.txt'), deeper, deepest, join(deepest, 'early.txt')].sort(),
+    );
+    // The extra watchers report later writes, which parcel would never see.
+    t.fake.fire(deepest, 'change', 'late.txt');
+    expect(delivered(t.timers, t.batches).has(join(deepest, 'late.txt'))).toBe(true);
+    // A parcel event inside `deeper` proves parcel watches it: its extra watcher goes.
+    t.emit([{ path: join(deeper, 'x'), type: 'update' }]);
+    expect(t.fake.open()).toEqual([deepest]);
+    // Deleting the subtree drops the remaining ones.
+    t.emit([{ path: later, type: 'delete' }]);
+    expect(t.fake.open()).toEqual([]);
+    expect(t.w.backend).toBe('parcel');
+    t.release();
+  });
+
+  it('follows directories created inside a covered one, and drops a covered one that vanishes', async () => {
+    const deeper = join(tmp.path, 'later', 'deeper');
+    await mkdir(deeper, { recursive: true });
+    const t = await start();
+    t.emit([{ path: join(tmp.path, 'later'), type: 'create' }]);
+    await until(() => t.fake.open().includes(deeper), 'watcher on deeper');
+    const inner = join(deeper, 'inner');
+    await mkdir(join(inner, 'leaf'), { recursive: true });
+    await writeFile(join(inner, 'leaf', 'f.txt'), 'f');
+    t.fake.fire(deeper, 'rename', 'inner');
+    await until(() => t.fake.open().includes(join(inner, 'leaf')), 'watcher on inner/leaf');
+    await until(
+      () => delivered(t.timers, t.batches).has(join(inner, 'leaf', 'f.txt')),
+      'inner/leaf/f.txt reported',
+    );
+    await rm(inner, { recursive: true });
+    t.fake.fire(deeper, 'rename', 'inner');
+    await until(() => t.fake.open().length === 1, 'inner watchers dropped');
+    expect(t.fake.open()).toEqual([deeper]);
+    t.release();
+    expect(t.fake.open()).toEqual([]);
+  });
+
+  it('adds no watcher for a subdirectory parcel reports as created itself', async () => {
+    const later = join(tmp.path, 'later');
+    const deeper = join(later, 'deeper');
+    const deepest = join(deeper, 'deepest');
+    await mkdir(deepest, { recursive: true });
+    const t = await start();
+    // Same batch: parcel saw `deeper` too, so only `deepest` (inside it, unconfirmed) is covered.
+    t.emit([
+      { path: later, type: 'create' },
+      { path: deeper, type: 'create' },
+    ]);
+    await until(() => t.fake.open().includes(deepest), 'watcher on deepest');
+    await new Promise((res) => setTimeout(res, 20));
+    expect(t.fake.open()).toEqual([deepest]);
+    // A later batch confirming a covered directory removes its watcher.
+    t.emit([{ path: deepest, type: 'create' }]);
+    expect(t.fake.open()).toEqual([]);
+    // Events without a type count as creates; updates do not list anything.
+    await mkdir(join(tmp.path, 'other', 'sub'), { recursive: true });
+    t.emit([{ path: join(tmp.path, 'other'), type: 'update' }]);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(t.fake.open()).toEqual([]);
+    t.emit([{ path: join(tmp.path, 'other') }]);
+    await until(() => t.fake.open().includes(join(tmp.path, 'other', 'sub')), 'watcher on sub');
+    t.release();
+  });
+
+  it('neither reports nor watches ignored entries', async () => {
+    const later = join(tmp.path, 'later');
+    await mkdir(join(later, 'node_modules', 'pkg'), { recursive: true });
+    await mkdir(join(later, 'src'), { recursive: true });
+    const t = await start({ ignore: ['later/node_modules'] });
+    t.emit([{ path: later, type: 'create' }]);
+    await until(() => t.fake.open().includes(join(later, 'src')), 'watcher on src');
+    await new Promise((res) => setTimeout(res, 20));
+    expect(t.fake.open()).toEqual([join(later, 'src')]);
+    expect([...delivered(t.timers, t.batches)].some((p) => p.includes('node_modules'))).toBe(false);
+    t.release();
+  });
+
+  it('reports overflow beyond maxWatchedDirs', async () => {
+    const later = join(tmp.path, 'later');
+    for (const d of ['a', 'b', 'c']) await mkdir(join(later, d), { recursive: true });
+    const t = await start({ maxWatchedDirs: 1 });
+    t.emit([{ path: later, type: 'create' }]);
+    await until(
+      () => t.logs().some((x) => x.level === 'warn' && x.msg.includes('too many directories')),
+      'overflow warning',
+    );
+    t.timers.advance(1000);
+    expect(t.fake.open()).toHaveLength(1);
+    expect(t.batches.some((b) => b.overflow)).toBe(true);
+    t.release();
+  });
+
+  it('degrades on a watch limit and flags overflow; other errors only warn', async () => {
+    const later = join(tmp.path, 'later');
+    await mkdir(join(later, 'full'), { recursive: true });
+    await mkdir(join(tmp.path, 'denied', 'sub'), { recursive: true });
+    const t = await start();
+    t.fake.throwFor = (d) =>
+      d.endsWith('full') ? errno('ENOSPC') : d.endsWith('sub') ? errno('EACCES') : undefined;
+    t.emit([{ path: join(tmp.path, 'denied'), type: 'create' }]);
+    await until(
+      () => t.logs().some((x) => x.level === 'warn' && x.msg.includes('could not watch')),
+      'warning',
+    );
+    expect(t.w.backend).toBe('parcel');
+    t.emit([{ path: later, type: 'create' }]);
+    await until(() => t.w.backend === 'none', 'degraded backend');
+    t.timers.advance(1000);
+    expect(t.batches.some((b) => b.overflow)).toBe(true);
+    t.release();
+  });
+
+  it('a covered directory that appears at runtime and cannot be watched degrades too', async () => {
+    const deeper = join(tmp.path, 'later', 'deeper');
+    await mkdir(deeper, { recursive: true });
+    const t = await start();
+    t.emit([{ path: join(tmp.path, 'later'), type: 'create' }]);
+    await until(() => t.fake.open().includes(deeper), 'watcher on deeper');
+    await mkdir(join(deeper, 'denied'));
+    await mkdir(join(deeper, 'full'));
+    t.fake.throwFor = (d) =>
+      d.endsWith('full') ? errno('ENOSPC') : d.endsWith('denied') ? errno('EACCES') : undefined;
+    t.fake.fire(deeper, 'rename', 'denied');
+    await until(
+      () => t.logs().some((x) => x.level === 'warn' && x.msg.includes('could not watch')),
+      'warning',
+    );
+    expect(t.w.backend).toBe('parcel');
+    t.fake.fire(deeper, 'rename', 'full');
+    await until(() => t.w.backend === 'none', 'degraded backend');
+    t.release();
+  });
+
+  it('is not used where parcel watches recursively in the kernel', async () => {
+    await mkdir(join(tmp.path, 'later', 'deeper'), { recursive: true });
+    const parcel = new FakeParcel();
+    const fake = new FakeFsWatch();
+    const w = new NodeFileWatcher(recordingLogger().logger, {
+      parcel,
+      fsWatch: fake.fn,
+      platform: 'darwin',
+      timers: new ManualTimers(),
+    });
+    const r = await w.watchWorktree(tmp.path, { ignore: [] }, () => undefined);
+    expect(r.ok).toBe(true);
+    parcel.subscriptions[0]?.fn(null, [{ path: join(tmp.path, 'later'), type: 'create' }]);
+    await new Promise((res) => setTimeout(res, 20));
+    expect(fake.watched.size).toBe(0);
+    if (r.ok) r.value.release();
+  });
+
+  it('closes the cover when the subscription fails', async () => {
+    const parcel = new FakeParcel();
+    parcel.failWith = errno('EACCES');
+    const fake = new FakeFsWatch();
+    const w = new NodeFileWatcher(recordingLogger().logger, {
+      parcel,
+      fsWatch: fake.fn,
+      platform: 'linux',
+    });
+    const r = await w.watchWorktree(tmp.path, { ignore: [] }, () => undefined);
+    expect(!r.ok && r.error.code).toBe('Io');
+    expect(fake.open()).toEqual([]);
+  });
+});
+
+describe('ShallowTree', () => {
+  let tmp: { readonly path: string; dispose(): Promise<void> };
+  beforeEach(async () => {
+    tmp = await makeTempDir();
+  });
+  afterEach(async () => {
+    await tmp.dispose();
+  });
+
+  function tree(fake: FakeFsWatch, paths: string[]): ShallowTree {
+    return new ShallowTree({
+      fsWatch: fake.fn,
+      isIgnored: () => false,
+      maxDirs: 100,
+      onPath: (p) => paths.push(p),
+      onOverflow: () => undefined,
+      onError: () => undefined,
+      logger: recordingLogger().logger,
+    });
+  }
+
+  it('watches each directory before listing it, and skips what is already watched', async () => {
+    await mkdir(join(tmp.path, 'a', 'b'), { recursive: true });
+    const fake = new FakeFsWatch();
+    const order: string[] = [];
+    const watchFn: FsWatchFn = (path, o, l) => {
+      order.push(path);
+      return fake.fn(path, o, l);
+    };
+    const paths: string[] = [];
+    const t = new ShallowTree({
+      fsWatch: watchFn,
+      isIgnored: () => false,
+      maxDirs: 100,
+      onPath: (p) => paths.push(p),
+      onOverflow: () => undefined,
+      onError: () => undefined,
+      logger: recordingLogger().logger,
+    });
+    await t.addTree(tmp.path, { report: false });
+    expect(order).toEqual([tmp.path, join(tmp.path, 'a'), join(tmp.path, 'a', 'b')]);
+    expect(paths).toEqual([]);
+    await t.addTree(join(tmp.path, 'a'), { report: true });
+    expect(order).toHaveLength(3);
+    expect(t.size).toBe(3);
+    expect(t.dirs()).toContain(join(tmp.path, 'a'));
+    t.removeTree(join(tmp.path, 'a'));
+    expect(t.has(join(tmp.path, 'a'))).toBe(false);
+    expect(t.has(join(tmp.path, 'a', 'b'))).toBe(false);
+    expect(t.has(tmp.path)).toBe(true);
+    // A watcher that errors (for example its directory went away) is dropped.
+    fake.watched.get(tmp.path)?.error?.(errno('EPERM'));
+    expect(t.has(tmp.path)).toBe(false);
+    t.close();
+  });
+
+  it('skips directories that vanished or are files, and stops walking once closed', async () => {
+    await writeFile(join(tmp.path, 'file'), 'x');
+    const fake = new FakeFsWatch();
+    const paths: string[] = [];
+    const t = tree(fake, paths);
+    await t.addTree(join(tmp.path, 'file'), { report: true });
+    fake.throwFor = () => errno('ENOENT');
+    await t.addTree(join(tmp.path, 'gone'), { report: true });
+    expect(paths).toEqual([]);
+    expect(t.size).toBe(1);
+    t.close();
+    fake.throwFor = undefined;
+    await mkdir(join(tmp.path, 'late'));
+    await t.addTree(join(tmp.path, 'late'), { report: true });
+    expect(fake.open()).toEqual([]);
+    t.removeTree(tmp.path);
   });
 });

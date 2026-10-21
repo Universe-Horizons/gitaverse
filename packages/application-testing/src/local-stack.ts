@@ -1,18 +1,10 @@
 /**
- * Integration harness: a real temporary repository (isolated git environment), a session on the
- * test CLI engine, the full command pipeline with the local handlers, and the local services.
+ * `openLocalStack`: the integration stack of the local operations (M-18 pipeline, M-19 handlers,
+ * M-20 services) on a real temporary repository and the real git engine ({@link
+ * realGitEngineFactory}). Shared by the integration tests of `application` (local/) and
+ * `api-local`, which used to keep their own copies of this harness and of a test-only engine.
  */
 import { join } from 'node:path';
-
-import {
-  createTestSession,
-  nodeFileSystem,
-  type TestSession,
-} from '@git-averse/application-testing';
-import type { ObservableState, Repo, RepoFixtureBuilder } from '@git-averse/git-fixtures';
-import type { AsyncResult } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
-import { InMemoryDocumentStore } from '@git-averse/testing';
 
 import {
   CommandExecutor,
@@ -20,13 +12,21 @@ import {
   SnapshotStore,
   UndoBackupStrategy,
   UndoJournal,
-  type CommandResult,
-} from '../../commands/index.js';
-import { localHandlers } from '../handlers/index.js';
-import { createLocalServices, type LocalServices } from '../local-services.js';
-import type { LocalCommandKind, LocalCommandParams } from '../types.js';
+  createLocalServices,
+  localHandlers,
+  type CommandResult as PipelineResult,
+  type LocalCommandKind,
+  type LocalCommandParams,
+  type LocalServices,
+} from '@git-averse/application';
+import type { ObservableState, Repo } from '@git-averse/git-fixtures';
+import type { AsyncResult } from '@git-averse/kernel';
+import type { ClockPort } from '@git-averse/ports';
+import { InMemoryDocumentStore } from '@git-averse/testing';
 
-import { cliEngine, type GitRunner } from './cli-engine.js';
+import { realGitEngineFactory, type RealGitEngineFactory } from './git-engine.js';
+import { nodeFileSystem } from './node-fs.js';
+import { createTestSession, type TestSession } from './test-session.js';
 
 /** Wall-clock `ClockPort` for real repositories. */
 export const realClock: ClockPort = {
@@ -50,14 +50,9 @@ export const realClock: ClockPort = {
   },
 };
 
-/** Git through the fixture repository's isolated environment. */
-export function runnerOf(repo: Repo): GitRunner {
-  return (args, o) =>
-    repo.git(args, {
-      cwd: o.cwd,
-      expectFail: true,
-      ...(o.stdin === undefined ? {} : { stdin: o.stdin }),
-    });
+/** Anything that builds a fixture repository (a `RepoFixtureBuilder` fits). */
+export interface RepoBuilder {
+  build(): Promise<Repo>;
 }
 
 /** A wired pipeline on one repository. */
@@ -68,11 +63,14 @@ export interface LocalStack {
   readonly journal: UndoJournal;
   readonly registry: CommandRegistry;
   readonly services: LocalServices;
-  readonly engine: ReturnType<typeof cliEngine>;
+  /** The real engine stack; `engines.engine()` gives a standalone engine. */
+  readonly engines: RealGitEngineFactory;
+  /** The session's engine (all read and write ports). */
+  readonly engine: TestSession['engine'];
   run<K extends LocalCommandKind>(
     type: K,
     params: LocalCommandParams[K],
-  ): AsyncResult<CommandResult>;
+  ): AsyncResult<PipelineResult>;
   undo(): ReturnType<UndoJournal['undo']>;
   redo(): ReturnType<UndoJournal['redo']>;
   /** Observable state without our own refs (`refs/git-averse/*`). */
@@ -84,16 +82,22 @@ export interface LocalStack {
 }
 
 /** Drops `refs/git-averse/*` (the undo chain moves with every snapshot). */
-export function visible(s: ObservableState): ObservableState {
+export function visibleState(s: ObservableState): ObservableState {
   const refs: Record<string, string> = {};
   for (const [k, v] of Object.entries(s.refs)) if (!k.startsWith('refs/git-averse/')) refs[k] = v;
   return { ...s, refs };
 }
 
-/** Builds the repository and wires everything. */
-export async function openLocal(builder: RepoFixtureBuilder): Promise<LocalStack> {
+/** Builds the repository and wires everything on the real git engine. */
+export async function openLocalStack(builder: RepoBuilder): Promise<LocalStack> {
   const repo = await builder.build();
-  const engine = cliEngine(runnerOf(repo));
+  let engines: RealGitEngineFactory;
+  try {
+    engines = await realGitEngineFactory(repo);
+  } catch (e: unknown) {
+    await repo.dispose();
+    throw e;
+  }
   const store = new InMemoryDocumentStore();
   const registry = new CommandRegistry();
   for (const h of localHandlers({ fs: nodeFileSystem })) registry.register(h);
@@ -101,7 +105,7 @@ export async function openLocal(builder: RepoFixtureBuilder): Promise<LocalStack
     backup: new UndoBackupStrategy(nodeFileSystem),
   });
   const sessions: TestSession[] = [];
-  const session = await createTestSession({ engine, repo, store });
+  const session = await createTestSession({ engineFactory: engines, repo, store });
   sessions.push(session);
   const journal = new UndoJournal(store, realClock, nodeFileSystem, { logger: session.logger });
   const executor = new CommandExecutor({
@@ -116,7 +120,7 @@ export async function openLocal(builder: RepoFixtureBuilder): Promise<LocalStack
   const services = createLocalServices({
     executor,
     fs: nodeFileSystem,
-    init: { discovery: engine.discovery, clock: realClock },
+    init: { discovery: session.engine.discovery, clock: realClock },
   });
   return {
     repo,
@@ -125,25 +129,27 @@ export async function openLocal(builder: RepoFixtureBuilder): Promise<LocalStack
     journal,
     registry,
     services,
-    engine,
+    engines,
+    engine: session.engine,
     run: (type, params) => executor.run(session, { type, params }),
     undo: () => journal.undo(session, executor),
     redo: () => journal.redo(session, executor),
-    state: async () => visible(await repo.state()),
+    state: async () => visibleState(await repo.state()),
     async openAt(path) {
-      // createTestSession reads `path` (discovery) and `state()` of the repository it is given.
+      // createTestSession discovers `path` and reads `state()` of the repository it is given.
       const view = {
         path,
         state: () => repo.state(),
         dispose: () => Promise.resolve(),
       } as unknown as Repo;
-      const other = await createTestSession({ engine, repo: view, store });
+      const other = await createTestSession({ engineFactory: engines, repo: view, store });
       sessions.push(other);
       return other;
     },
     abs: (rel) => join(repo.path, rel),
     async dispose() {
       for (const s of sessions.reverse()) await s.dispose();
+      await engines.dispose();
       await repo.dispose();
     },
   };

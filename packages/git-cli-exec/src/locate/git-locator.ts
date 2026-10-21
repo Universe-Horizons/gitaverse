@@ -23,7 +23,7 @@ import type {
 } from '@git-averse/ports';
 
 import { GitCommandBuilder } from '../command/builder.js';
-import { filterInheritedEnv, pinnedEnv } from '../command/env.js';
+import { filterInheritedEnv, pinnedEnvFor, type EnvPolicy } from '../command/env.js';
 import { concatBytes } from '../exec/text-queue.js';
 
 import {
@@ -41,6 +41,11 @@ export interface GitLocatorDeps {
   readonly fs: FileSystemPort;
   readonly spawner: ProcessSpawnerPort;
   readonly logger: Logger;
+  /**
+   * How the inherited environment is filtered for git children (ADR-0002 amendment
+   * 2026-10-21). Default: the allowlist without `GIT_TRACE*`.
+   */
+  readonly envPolicy?: EnvPolicy;
 }
 
 /** Default deadline of one probe process (`git --version`, `rev-parse`). */
@@ -273,12 +278,14 @@ export class GitLocator {
 
   async #inspect(path: string, o?: CallOptions): AsyncResult<GitInstallation> {
     const { env } = this.#d;
-    const base = filterInheritedEnv(env.inherited, env.platform);
+    const policy: EnvPolicy =
+      this.#d.envPolicy?.inheritTrace === true ? { inheritTrace: true } : {};
+    const base = filterInheritedEnv(env.inherited, env.platform, policy);
     const out = await this.#exec(
       {
         executable: path,
         args: ['--version'],
-        env: { ...base, ...pinnedEnv },
+        env: { ...base, ...pinnedEnvFor(false, policy) },
         stdin: 'ignore',
         windowsHide: true,
       },
@@ -314,6 +321,7 @@ export class GitLocator {
         capabilities: capabilitiesFor(version.value, path, env.platform),
         env: base,
         platform: env.platform,
+        ...(policy.inheritTrace === true ? { envPolicy: Object.freeze(policy) } : {}),
       }),
     );
   }

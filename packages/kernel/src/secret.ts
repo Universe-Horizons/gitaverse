@@ -3,7 +3,8 @@
  *
  * A `Secret` is a plain string at runtime, so redaction needs to know its value: `secret()`
  * records every secret in a bounded, process-wide registry that `redact()` consults. Besides
- * registered secrets, `redact()` removes URL credentials (`scheme://user:pass@host`), credential
+ * registered secrets, `redact()` removes URL credentials (`scheme://user:pass@host`; a bare SSH
+ * user name such as `ssh://git@host` is kept), credential
  * query parameters, `Authorization` / `Proxy-Authorization` header values and values stored under
  * credential-like object keys (`password`, `token`, `authorization`, ...).
  */
@@ -84,7 +85,19 @@ function maskSecrets(text: string): string {
 }
 
 /** `scheme://userinfo@` — userinfo cannot contain `/ ? # @` or whitespace (RFC 3986 §3.2.1). */
-const urlCredentials = /\b([a-z][a-z0-9+.-]*:\/\/)[^/?#@\s]+@/gi;
+const urlCredentials = /\b([a-z][a-z0-9+.-]*:\/\/)([^/?#@\s]+)@/gi;
+/**
+ * SSH-family schemes. Their bare user name (`ssh://git@host:7999/x`) is the login account, never a
+ * credential (SSH has no token-as-user convention), so it is kept. A `user:password` pair is still
+ * redacted, and every other scheme's userinfo is redacted whole, because hosts accept a token as
+ * the user name (`https://<token>@host`).
+ */
+const sshSchemes = /^(?:ssh|git\+ssh|ssh\+git):\/\/$/i;
+
+function redactUserinfo(_m: string, scheme: string, userinfo: string): string {
+  if (sshSchemes.test(scheme) && !userinfo.includes(':')) return `${scheme}${userinfo}@`;
+  return `${scheme}${REDACTED}@`;
+}
 /** Credential-bearing query parameters. */
 const credentialQuery =
   /([?&](?:access_token|refresh_token|id_token|private_token|token|password|passwd|client_secret|api[_-]?key|key|sig|signature)=)[^&#\s]+/gi;
@@ -98,7 +111,7 @@ const credentialKey =
 /** Redacts one string: registered secrets first, then structural credential patterns. */
 function redactString(text: string): string {
   return maskSecrets(text)
-    .replace(urlCredentials, `$1${REDACTED}@`)
+    .replace(urlCredentials, redactUserinfo)
     .replace(credentialQuery, `$1${REDACTED}`)
     .replace(
       authorizationHeader,

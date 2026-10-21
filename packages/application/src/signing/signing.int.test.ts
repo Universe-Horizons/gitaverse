@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   createTestSession,
   nodeFileSystem,
+  realClock,
+  realGitEngineFactory,
   type TestSession,
 } from '@git-averse/application-testing';
 import {
@@ -21,7 +23,6 @@ import {
   skipUnlessTool,
   type Repo,
 } from '@git-averse/git-fixtures';
-import type { ClockPort } from '@git-averse/ports';
 import { FakeEnv } from '@git-averse/testing';
 
 import { FileDocumentStore } from '../commands/__fixtures__/file-store.js';
@@ -31,30 +32,9 @@ import { UndoJournal } from '../commands/journal.js';
 import { CommandRegistry } from '../commands/registry.js';
 import { SnapshotStore } from '../commands/snapshot-store.js';
 
-import { shellGpg, signingEngine } from './__fixtures__/real-engine.js';
+import { shellGpg } from './__fixtures__/shell-gpg.js';
 import { signingHandlers } from './configure.js';
 import { SigningService } from './service.js';
-
-const realClock: ClockPort = {
-  now: () => Date.now(),
-  monotonic: () => performance.now(),
-  setTimeout: (fn, ms) => {
-    const t = setTimeout(fn, ms);
-    return {
-      release: () => {
-        clearTimeout(t);
-      },
-    };
-  },
-  setInterval: (fn, ms) => {
-    const t = setInterval(fn, ms);
-    return {
-      release: () => {
-        clearInterval(t);
-      },
-    };
-  },
-};
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -81,7 +61,8 @@ async function open(): Promise<Rig> {
   await repo.git(['config', 'user.name', 'Ada Tester']);
   await repo.git(['config', 'user.email', 'ada@example.com']);
   const storeDir = await mkdtemp(join(tmpdir(), 'git-averse-signing-'));
-  const session = await createTestSession({ engine: signingEngine(repo), repo });
+  const engines = await realGitEngineFactory(repo);
+  const session = await createTestSession({ engineFactory: engines, repo });
   const registry = new CommandRegistry();
   for (const h of signingHandlers) registry.register(h);
   const journal = new UndoJournal(new FileDocumentStore(storeDir), realClock, nodeFileSystem);
@@ -101,6 +82,7 @@ async function open(): Promise<Rig> {
   cleanups.push(async () => {
     gpg.stop();
     await session.dispose();
+    await engines.dispose();
     await repo.dispose();
     await removeWithRetry(storeDir);
     await isolated.dispose();

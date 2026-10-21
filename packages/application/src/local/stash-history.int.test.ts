@@ -9,10 +9,10 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { openLocalStack, type LocalStack } from '@git-averse/application-testing';
 import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
 
 import { expectErr, expectOk, roundTrip } from './__fixtures__/checks.js';
-import { openLocal, type LocalStack } from './__fixtures__/int-harness.js';
 
 let env: IsolatedGitEnv;
 beforeAll(async () => {
@@ -34,7 +34,7 @@ async function open(
     .commit('a', { files: { 'a.txt': 'a\n', 'b.txt': 'b\n', 'c.txt': 'c\n' } })
     .commit('b', { files: { 'a.txt': 'a2\n' } })
     .commit('c', { files: { 'b.txt': 'b3\n' } });
-  const s = await openLocal(build === undefined ? base : build(base));
+  const s = await openLocalStack(build === undefined ? base : build(base));
   stacks.push(s);
   return s;
 }

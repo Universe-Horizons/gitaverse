@@ -30,6 +30,15 @@
       "path": "../application"
     },
     {
+      "path": "../adapter-node"
+    },
+    {
+      "path": "../git-cli-engine"
+    },
+    {
+      "path": "../git-cli-exec"
+    },
+    {
       "path": "../testing"
     },
     {

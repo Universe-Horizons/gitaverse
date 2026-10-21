@@ -24,7 +24,7 @@
       "pure": true,
       "noThrow": true,
       "coverage": "core",
-      "modules": ["model", "graph", "text", "patch"]
+      "modules": ["model", "graph", "text", "patch", "conflicts"]
     },
     {
       "dir": "ports",
@@ -48,7 +48,23 @@
       "impureGlobals": false,
       "pure": true,
       "coverage": "application",
-      "modules": ["session", "appstate", "queries", "commands", "local", "signing"]
+      "modules": [
+        "session",
+        "appstate",
+        "queries",
+        "commands",
+        "local",
+        "signing",
+        "remote",
+        "rewrite",
+        "integrations",
+        "search",
+        "settings",
+        "workspaces",
+        "files",
+        "terminal",
+        "maintenance"
+      ]
     },
     {
       "dir": "git-cli-parsers",
@@ -82,7 +98,7 @@
       "node": "all",
       "impureGlobals": false,
       "coverage": "adapters",
-      "modules": ["read", "write"]
+      "modules": ["read", "write", "remote", "rewrite", "blame"]
     },
     {
       "dir": "adapter-node",
@@ -125,6 +141,136 @@
       "coverage": "boundary"
     },
     {
+      "dir": "adapter-credentials",
+      "project": "adapter-credentials",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "all",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-hosting-github",
+      "project": "adapter-hosting-github",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-hosting-gitlab",
+      "project": "adapter-hosting-gitlab",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-hosting-bitbucket-cloud",
+      "project": "adapter-hosting-bitbucket-cloud",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-hosting-bitbucket-dc",
+      "project": "adapter-hosting-bitbucket-dc",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-hosting-azure",
+      "project": "adapter-hosting-azure",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-hosting-gitea",
+      "project": "adapter-hosting-gitea",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-pty",
+      "project": "adapter-pty",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "ports"],
+      "node": "all",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "adapter-git-bundled",
+      "project": "adapter-git-bundled",
+      "layer": "L4",
+      "kind": "prod",
+      "mayImport": ["kernel", "ports", "git-cli-exec"],
+      "node": "all",
+      "impureGlobals": false,
+      "coverage": "adapters"
+    },
+    {
+      "dir": "api-remote",
+      "project": "api-remote",
+      "layer": "L5",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports", "application", "api"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "boundary"
+    },
+    {
+      "dir": "api-rewrite",
+      "project": "api-rewrite",
+      "layer": "L5",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports", "application", "api"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "boundary"
+    },
+    {
+      "dir": "api-hosting",
+      "project": "api-hosting",
+      "layer": "L5",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports", "application", "api"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "boundary"
+    },
+    {
+      "dir": "api-productivity",
+      "project": "api-productivity",
+      "layer": "L5",
+      "kind": "prod",
+      "mayImport": ["kernel", "domain", "ports", "application", "api"],
+      "node": "none",
+      "impureGlobals": false,
+      "coverage": "boundary"
+    },
+    {
       "dir": "host-node",
       "project": "host-node",
       "layer": "L6",
@@ -139,8 +285,21 @@
         "git-cli-engine",
         "adapter-node",
         "adapter-gpg",
+        "adapter-credentials",
+        "adapter-hosting-github",
+        "adapter-hosting-gitlab",
+        "adapter-hosting-bitbucket-cloud",
+        "adapter-hosting-bitbucket-dc",
+        "adapter-hosting-azure",
+        "adapter-hosting-gitea",
+        "adapter-pty",
+        "adapter-git-bundled",
         "api",
-        "api-local"
+        "api-local",
+        "api-remote",
+        "api-rewrite",
+        "api-hosting",
+        "api-productivity"
       ],
       "node": "all",
       "impureGlobals": true,
@@ -172,7 +331,17 @@
       "project": "application-testing",
       "layer": "test",
       "kind": "test",
-      "mayImport": ["kernel", "domain", "ports", "application", "testing", "git-fixtures"],
+      "mayImport": [
+        "kernel",
+        "domain",
+        "ports",
+        "application",
+        "git-cli-exec",
+        "git-cli-engine",
+        "adapter-node",
+        "testing",
+        "git-fixtures"
+      ],
       "node": "all",
       "impureGlobals": true,
       "coverage": "none"
@@ -189,9 +358,21 @@
     }
   ],
   "coverageGroups": {
-    "core": { "lines": 95, "branches": 90 },
-    "application": { "lines": 90, "branches": 85 },
-    "adapters": { "lines": 85, "branches": 75 },
-    "boundary": { "lines": 85, "branches": 75 }
+    "core": {
+      "lines": 95,
+      "branches": 90
+    },
+    "application": {
+      "lines": 90,
+      "branches": 85
+    },
+    "adapters": {
+      "lines": 85,
+      "branches": 75
+    },
+    "boundary": {
+      "lines": 85,
+      "branches": 75
+    }
   }
 }
