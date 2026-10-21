@@ -1,0 +1,16 @@
++  WIP main worktree on main (1 staged, 1 unstaged, 1 untracked, 0 conflicted)
+  +  WIP /repo-wt/feature work on feature (status pending)
+s  stash@{2}: On old: ancient (base not loaded)
+*  e374f88 m
+|\
+| *  0e1a50e f
+| |
+* |  ff934e9 c
+|s|  stash@{0}: WIP on main: c
+| |
+| *  a4b7403 e
+|/
+*  3cfe0a2 b
+|s  stash@{1}: On main: older
+|
+*  f5a12d0 a
