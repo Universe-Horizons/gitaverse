@@ -1,0 +1,15 @@
+[
+  {
+    "keyId": "AAAA1111BBBB2222",
+    "fingerprint": "0123456789ABCDEF01234567AAAA1111BBBB2222",
+    "userIds": [
+      "Jane Doe (work) <jane@example.com>",
+      "Jane D. <jane@home.example>"
+    ],
+    "algorithm": "rsa4096",
+    "created": 1500000000,
+    "canSign": true,
+    "validity": "valid",
+    "expires": 1600000000
+  }
+]

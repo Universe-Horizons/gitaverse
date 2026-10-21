@@ -1,0 +1,61 @@
+[
+  {
+    "keyId": "DF3335369248B2D5",
+    "fingerprint": "1C63DF6FD75DB0E8F8C79480DF3335369248B2D5",
+    "userIds": [
+      "Alice Work (office) <alice@work.example>",
+      "Alice Example <alice@example.org>",
+      "Álvaro Núñez <alvaro@example.org>"
+    ],
+    "algorithm": "ed25519",
+    "created": 1792555600,
+    "canSign": true,
+    "validity": "valid"
+  },
+  {
+    "keyId": "3959E794FBD1763A",
+    "fingerprint": "4A76FF8132EC2CA1F66FE8D73959E794FBD1763A",
+    "userIds": [
+      "Bob RSA <bob@example.org>"
+    ],
+    "algorithm": "rsa3072",
+    "created": 1792555600,
+    "canSign": true,
+    "validity": "valid",
+    "expires": 1824091600
+  },
+  {
+    "keyId": "2C949D3A65E2668E",
+    "fingerprint": "8C9F1755BF44DB26B765E40C2C949D3A65E2668E",
+    "userIds": [
+      "Old Key <old@example.org>"
+    ],
+    "algorithm": "ed25519",
+    "created": 1577836800,
+    "canSign": true,
+    "validity": "expired",
+    "expires": 1580428800
+  },
+  {
+    "keyId": "36DDDAF7E82040D6",
+    "fingerprint": "0CFC88986417F4886C74C51136DDDAF7E82040D6",
+    "userIds": [
+      "Revoked Key <rev@example.org>"
+    ],
+    "algorithm": "rsa3072",
+    "created": 1792555617,
+    "canSign": true,
+    "validity": "revoked"
+  },
+  {
+    "keyId": "4C65A32C6AFBC132",
+    "fingerprint": "DC5EF60B5C749F28A93AA8DB4C65A32C6AFBC132",
+    "userIds": [
+      "Colon: Name <colon@example.org>"
+    ],
+    "algorithm": "ed25519",
+    "created": 1792555618,
+    "canSign": true,
+    "validity": "valid"
+  }
+]

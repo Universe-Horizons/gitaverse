@@ -1,0 +1,25 @@
+[
+  {
+    "keyId": "1234567890ABCDEF",
+    "fingerprint": "FEDCBA9876543210FEDCBA981234567890ABCDEF",
+    "userIds": [
+      "Legacy Dsa <dsa@example.com>"
+    ],
+    "algorithm": "dsa2048",
+    "created": 1300000000,
+    "canSign": true,
+    "validity": "unknown"
+  },
+  {
+    "keyId": "0F0F0F0F1E1E1E1E",
+    "fingerprint": "ABABABABABABABABABABABAB0F0F0F0F1E1E1E1E",
+    "userIds": [
+      "Expired User <exp@example.com>"
+    ],
+    "algorithm": "ed25519",
+    "created": 1400000000,
+    "canSign": true,
+    "validity": "expired",
+    "expires": 1450000000
+  }
+]
