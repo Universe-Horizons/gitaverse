@@ -1,0 +1,28 @@
+{
+  "tree": "faed00fd835f83e192463e5c8414587fdf027f91",
+  "conflicts": [
+    {
+      "path": "f.txt",
+      "pathLossy": false,
+      "kind": "deletedByUs",
+      "type": "file",
+      "base": {
+        "mode": "100644",
+        "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+      },
+      "theirs": {
+        "mode": "100644",
+        "oid": "dba534cea7adf03759ea70dbdb08bcd277ced156"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "paths": [
+        "f.txt"
+      ],
+      "type": "CONFLICT (modify/delete)",
+      "message": "CONFLICT (modify/delete): f.txt deleted in main and modified in theirs.  Version theirs of f.txt left in tree."
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "path": "f.txt",
+    "pathLossy": false,
+    "kind": "bothDeleted",
+    "type": "file",
+    "base": {
+      "mode": "100644",
+      "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+    }
+  },
+  {
+    "path": "ours.txt",
+    "pathLossy": false,
+    "kind": "addedByUs",
+    "type": "file",
+    "ours": {
+      "mode": "100644",
+      "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+    }
+  },
+  {
+    "path": "theirs.txt",
+    "pathLossy": false,
+    "kind": "addedByThem",
+    "type": "file",
+    "theirs": {
+      "mode": "100644",
+      "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+    }
+  }
+]

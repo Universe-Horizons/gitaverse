@@ -1,0 +1,46 @@
+{
+  "tree": "7d42e132d78e8df67b2d9747abc791175eb9ec6a",
+  "conflicts": [
+    {
+      "path": "f.txt",
+      "pathLossy": false,
+      "kind": "bothDeleted",
+      "type": "file",
+      "base": {
+        "mode": "100644",
+        "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+      }
+    },
+    {
+      "path": "ours.txt",
+      "pathLossy": false,
+      "kind": "addedByUs",
+      "type": "file",
+      "ours": {
+        "mode": "100644",
+        "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+      }
+    },
+    {
+      "path": "theirs.txt",
+      "pathLossy": false,
+      "kind": "addedByThem",
+      "type": "file",
+      "theirs": {
+        "mode": "100644",
+        "oid": "94c99a3280d27d2ebb75c61b3dcf7eb09a716ff7"
+      }
+    }
+  ],
+  "messages": [
+    {
+      "paths": [
+        "f.txt",
+        "ours.txt",
+        "theirs.txt"
+      ],
+      "type": "CONFLICT (rename/rename)",
+      "message": "CONFLICT (rename/rename): f.txt renamed to ours.txt in main and to theirs.txt in theirs."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "path": "img.bin",
+    "pathLossy": false,
+    "kind": "bothModified",
+    "type": "file",
+    "base": {
+      "mode": "100644",
+      "oid": "59531df2f7523535cb12f6a6695a3a8e54ff19db"
+    },
+    "ours": {
+      "mode": "100644",
+      "oid": "8151c31eaa8e8b19bd22850e3c62fb854de096a7"
+    },
+    "theirs": {
+      "mode": "100644",
+      "oid": "a788ce0473868370aaad364eb3f4c6de122b3782"
+    }
+  }
+]
