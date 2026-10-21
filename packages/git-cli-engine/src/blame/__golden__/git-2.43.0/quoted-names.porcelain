@@ -1,0 +1,28 @@
+2564a103bd83e7d6fa3571c2db77758053a49afe 1 1 2
+author Ann
+author-mail <ann@example.com>
+author-time 1700000100
+author-tz +0000
+committer Ann
+committer-mail <ann@example.com>
+committer-time 1700000100
+committer-tz +0000
+summary one
+boundary
+filename "d q/we\"ird\\name \303\251.txt"
+	x
+2564a103bd83e7d6fa3571c2db77758053a49afe 2 2
+	y
+77696e3fec28c8c07c8abd79c39ad65263b31105 3 3 1
+author Bob
+author-mail <bob@example.com>
+author-time 1700000200
+author-tz +0000
+committer Bob
+committer-mail <bob@example.com>
+committer-time 1700000200
+committer-tz +0000
+summary two
+previous 2564a103bd83e7d6fa3571c2db77758053a49afe "d q/we\"ird\\name \303\251.txt"
+filename "d q/tab\tname.txt"
+	z

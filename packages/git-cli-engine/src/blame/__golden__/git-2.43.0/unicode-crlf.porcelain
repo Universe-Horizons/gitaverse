@@ -1,0 +1,30 @@
+571d2d2aa70e68de8866dc4e7d690abfa410a24f 1 1 2
+author Zoë Ñandú
+author-mail <zoe@example.com>
+author-time 1700000100
+author-tz +0000
+committer Zoë Ñandú
+committer-mail <zoe@example.com>
+committer-time 1700000100
+committer-tz +0000
+summary unicode ✓ summary
+boundary
+filename u.txt
+	﻿bom line
+571d2d2aa70e68de8866dc4e7d690abfa410a24f 2 2
+	sp ace	tab
+ce98df58043bbc2f2f8f0dc2e3ca64fc854d26c5 3 3 1
+author Bob
+author-mail <bob@example.com>
+author-time 1700000200
+author-tz +0000
+committer Bob
+committer-mail <bob@example.com>
+committer-time 1700000200
+committer-tz +0000
+summary second
+previous 571d2d2aa70e68de8866dc4e7d690abfa410a24f u.txt
+filename u.txt
+	CHANGED
+571d2d2aa70e68de8866dc4e7d690abfa410a24f 4 4 1
+	no newline at end

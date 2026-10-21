@@ -1,0 +1,83 @@
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 1 1 30
+author Ann
+author-mail <ann@example.com>
+author-time 1700000100
+author-tz +0000
+committer Ann
+committer-mail <ann@example.com>
+committer-time 1700000100
+committer-tz +0000
+summary a
+boundary
+filename a.txt
+	shared content 1
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 2 2
+	shared content 2
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 3 3
+	shared content 3
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 4 4
+	shared content 4
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 5 5
+	shared content 5
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 6 6
+	shared content 6
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 7 7
+	shared content 7
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 8 8
+	shared content 8
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 9 9
+	shared content 9
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 10 10
+	shared content 10
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 11 11
+	shared content 11
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 12 12
+	shared content 12
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 13 13
+	shared content 13
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 14 14
+	shared content 14
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 15 15
+	shared content 15
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 16 16
+	shared content 16
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 17 17
+	shared content 17
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 18 18
+	shared content 18
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 19 19
+	shared content 19
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 20 20
+	shared content 20
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 21 21
+	shared content 21
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 22 22
+	shared content 22
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 23 23
+	shared content 23
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 24 24
+	shared content 24
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 25 25
+	shared content 25
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 26 26
+	shared content 26
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 27 27
+	shared content 27
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 28 28
+	shared content 28
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 29 29
+	shared content 29
+ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc 30 30
+	shared content 30
+adcb3b48df3516605c015509e35c683090246349 31 31 1
+author Bob
+author-mail <bob@example.com>
+author-time 1700000200
+author-tz +0000
+committer Bob
+committer-mail <bob@example.com>
+committer-time 1700000200
+committer-tz +0000
+summary copy to b, rewrite a
+filename b.txt
+	extra

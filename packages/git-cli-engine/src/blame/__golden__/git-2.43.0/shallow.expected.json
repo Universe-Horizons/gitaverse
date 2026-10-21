@@ -1,0 +1,30 @@
+[
+  {
+    "oid": "eb308014cec652c9b3a27d79fae545047ef7b28d",
+    "finalStart": 1,
+    "lineCount": 5,
+    "origStart": 1,
+    "path": "f.txt",
+    "author": {
+      "name": "Ann",
+      "email": "ann@example.com",
+      "time": 1700000300,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Ann",
+      "email": "ann@example.com",
+      "time": 1700000300,
+      "offsetMinutes": 0
+    },
+    "summary": "third",
+    "boundary": true,
+    "lines": [
+      "alpha",
+      "BETA",
+      "gamma",
+      "DELTA",
+      "epsilon"
+    ]
+  }
+]

@@ -1,0 +1,79 @@
+[
+  {
+    "oid": "571d2d2aa70e68de8866dc4e7d690abfa410a24f",
+    "finalStart": 1,
+    "lineCount": 2,
+    "origStart": 1,
+    "path": "u.txt",
+    "author": {
+      "name": "Zoë Ñandú",
+      "email": "zoe@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Zoë Ñandú",
+      "email": "zoe@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "summary": "unicode ✓ summary",
+    "boundary": true,
+    "lines": [
+      "﻿bom line\r",
+      "sp ace\ttab\r"
+    ]
+  },
+  {
+    "oid": "ce98df58043bbc2f2f8f0dc2e3ca64fc854d26c5",
+    "finalStart": 3,
+    "lineCount": 1,
+    "origStart": 3,
+    "path": "u.txt",
+    "author": {
+      "name": "Bob",
+      "email": "bob@example.com",
+      "time": 1700000200,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Bob",
+      "email": "bob@example.com",
+      "time": 1700000200,
+      "offsetMinutes": 0
+    },
+    "summary": "second",
+    "previous": {
+      "oid": "571d2d2aa70e68de8866dc4e7d690abfa410a24f",
+      "path": "u.txt"
+    },
+    "boundary": false,
+    "lines": [
+      "CHANGED\r"
+    ]
+  },
+  {
+    "oid": "571d2d2aa70e68de8866dc4e7d690abfa410a24f",
+    "finalStart": 4,
+    "lineCount": 1,
+    "origStart": 4,
+    "path": "u.txt",
+    "author": {
+      "name": "Zoë Ñandú",
+      "email": "zoe@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Zoë Ñandú",
+      "email": "zoe@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "summary": "unicode ✓ summary",
+    "boundary": true,
+    "lines": [
+      "no newline at end"
+    ]
+  }
+]

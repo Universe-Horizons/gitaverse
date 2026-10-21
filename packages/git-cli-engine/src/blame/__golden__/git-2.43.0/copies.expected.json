@@ -1,0 +1,79 @@
+[
+  {
+    "oid": "ffda6dec81f5f5fbab95e5dd9a4978bdab2c7ecc",
+    "finalStart": 1,
+    "lineCount": 30,
+    "origStart": 1,
+    "path": "a.txt",
+    "author": {
+      "name": "Ann",
+      "email": "ann@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Ann",
+      "email": "ann@example.com",
+      "time": 1700000100,
+      "offsetMinutes": 0
+    },
+    "summary": "a",
+    "boundary": true,
+    "lines": [
+      "shared content 1",
+      "shared content 2",
+      "shared content 3",
+      "shared content 4",
+      "shared content 5",
+      "shared content 6",
+      "shared content 7",
+      "shared content 8",
+      "shared content 9",
+      "shared content 10",
+      "shared content 11",
+      "shared content 12",
+      "shared content 13",
+      "shared content 14",
+      "shared content 15",
+      "shared content 16",
+      "shared content 17",
+      "shared content 18",
+      "shared content 19",
+      "shared content 20",
+      "shared content 21",
+      "shared content 22",
+      "shared content 23",
+      "shared content 24",
+      "shared content 25",
+      "shared content 26",
+      "shared content 27",
+      "shared content 28",
+      "shared content 29",
+      "shared content 30"
+    ]
+  },
+  {
+    "oid": "adcb3b48df3516605c015509e35c683090246349",
+    "finalStart": 31,
+    "lineCount": 1,
+    "origStart": 31,
+    "path": "b.txt",
+    "author": {
+      "name": "Bob",
+      "email": "bob@example.com",
+      "time": 1700000200,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Bob",
+      "email": "bob@example.com",
+      "time": 1700000200,
+      "offsetMinutes": 0
+    },
+    "summary": "copy to b, rewrite a",
+    "boundary": false,
+    "lines": [
+      "extra"
+    ]
+  }
+]
