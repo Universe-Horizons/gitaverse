@@ -1,0 +1,38 @@
+{
+  "name": "@git-averse/adapter-pty",
+  "version": "0.0.0",
+  "private": true,
+  "description": "0.6 PtyPort over node-pty (native, built per host ABI)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@git-averse/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18.20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -p tsconfig.test.json",
+    "lint": "eslint .",
+    "test": "vitest run --project \"!*:int\"",
+    "test:int": "vitest run --project \"*:int\" --maxWorkers=4",
+    "test:all": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@git-averse/kernel": "*",
+    "@git-averse/ports": "*",
+    "node-pty": "^1.1.0"
+  },
+  "devDependencies": {
+    "@git-averse/git-fixtures": "*",
+    "@git-averse/testing": "*"
+  }
+}
