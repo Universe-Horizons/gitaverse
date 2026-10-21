@@ -34,10 +34,13 @@
  *    `FakeFileWatcher`, `InMemoryDocumentStore`, `InMemoryReadModel`) and assertion helpers
  *    (`peek`, `list`, `watches`, `writes`, `messages`, `counterValue`, ...). `FakeClock` adds
  *    `runNext`, `reset`, `elapsed`, `firedTimers`, `nextTimerAt` and constructor start times.
- * 8. `arb.*` arbitraries return values with their expectations (`statusV2Output` → `{ bytes,
+ * 8. `arb.*` entries that take options are functions (`arb.unifiedDiff()`, `arb.commitDag()`,
+ *    `arb.statusV2Output()`, ...); `arb.refName` and the other option-free ones are arbitraries.
+ *    Generators return values with their expectations (`statusV2Output` → `{ bytes,
  *    expected, records }`, `forEachRefOutput` → `{ bytes, refs, spec }`, `unifiedDiff` →
  *    `{ text, file }`); `repoRelativePath({ allowInvalidUtf8: true })` yields raw bytes.
- *    `HunkSelection` (`{ hunk, lines }[]`) and `ModelCommand` are defined here. Additive:
+ *    `arb.hunkSelection` yields domain's `HunkSelection` (for `PatchAlgebra`); `ModelCommand`
+ *    is defined here. Additive:
  *    `cquotePath`, `renderPorcelainV2Entry`, `renderForEachRef`, `dagToCommits`.
  * 9. `interleave(scheduler, tasks)` takes the `fc.Scheduler` instance (from `fc.scheduler()`).
  *    `recordGolden`/`verifyGolden` take optional `{ dir, gitVersion }`; `verifyGolden`
