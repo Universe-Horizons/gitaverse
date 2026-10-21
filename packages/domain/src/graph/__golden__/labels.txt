@@ -1,0 +1,11 @@
+*  e374f88 m (HEAD -> main + origin/main)
+|\
+| *  0e1a50e f (feature [pr:#42])
+| |
+* |  ff934e9 c
+| |
+| *  a4b7403 e (origin/feature)
+|/
+*  3cfe0a2 b (tag: v1.0)
+|
+*  f5a12d0 a (tag: v0.9)
