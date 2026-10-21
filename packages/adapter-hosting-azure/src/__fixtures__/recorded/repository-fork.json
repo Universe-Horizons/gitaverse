@@ -1,0 +1,31 @@
+{
+  "id": "33333333-3333-4333-8333-333333333333",
+  "name": "app-fork",
+  "url": "https://dev.azure.com/acme/11111111-1111-4111-8111-111111111111/_apis/git/repositories/22222222-2222-4222-8222-222222222222",
+  "project": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "name": "Other Project",
+    "description": "The web project",
+    "url": "https://dev.azure.com/acme/_apis/projects/11111111-1111-4111-8111-111111111111",
+    "state": "wellFormed",
+    "revision": 42,
+    "visibility": "public",
+    "lastUpdateTime": "2024-02-20T12:00:00.5Z"
+  },
+  "size": 2048,
+  "remoteUrl": "https://acme@dev.azure.com/acme/Other%20Project/_git/app-fork",
+  "sshUrl": "git@ssh.dev.azure.com:v3/acme/Other%20Project/app-fork",
+  "webUrl": "https://dev.azure.com/acme/Other%20Project/_git/app-fork",
+  "isDisabled": false,
+  "isInMaintenance": false,
+  "isFork": true,
+  "parentRepository": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "name": "app",
+    "project": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Web"
+    },
+    "remoteUrl": "https://acme@dev.azure.com/acme/Web/_git/app"
+  }
+}

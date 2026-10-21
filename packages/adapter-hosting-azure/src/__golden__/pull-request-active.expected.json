@@ -1,0 +1,54 @@
+{
+  "number": 1234,
+  "title": "Add login page",
+  "body": "Implements #12\n\nWith **bold** text and ünïcödé.",
+  "state": "open",
+  "draft": false,
+  "author": {
+    "login": "ada@example.com",
+    "name": "Ada Lovelace",
+    "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.55555555-5555-4555-8555-555555555555"
+  },
+  "webUrl": "https://dev.azure.com/acme/Web/_git/app/pullrequest/1234",
+  "head": {
+    "ref": "feature/login",
+    "sha": "1111111111111111111111111111111111111111",
+    "repo": {
+      "host": "dev.azure.com",
+      "owner": "acme/Web",
+      "name": "app"
+    },
+    "cloneUrl": "https://dev.azure.com/acme/Web/_git/app"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "2222222222222222222222222222222222222222",
+    "repo": {
+      "host": "dev.azure.com",
+      "owner": "acme/Web",
+      "name": "app"
+    },
+    "cloneUrl": "https://dev.azure.com/acme/Web/_git/app"
+  },
+  "labels": [
+    "ui"
+  ],
+  "assignees": [],
+  "reviewers": [
+    {
+      "login": "grace@example.com",
+      "name": "Grace Hopper",
+      "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.66666666-6666-4666-8666-666666666666"
+    },
+    {
+      "login": "alan@example.com",
+      "name": "Alan Turing",
+      "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.77777777-7777-4777-8777-777777777777"
+    }
+  ],
+  "reviewState": "approved",
+  "mergeable": true,
+  "createdAt": 1705311000,
+  "updatedAt": 1705311000,
+  "mergedAt": null
+}

@@ -1,0 +1,39 @@
+{
+  "number": 1301,
+  "title": "Add login page",
+  "body": "Implements #12\n\nWith **bold** text and ünïcödé.",
+  "state": "closed",
+  "draft": false,
+  "author": {
+    "login": "ada@example.com",
+    "name": "Ada Lovelace",
+    "avatarUrl": "https://dev.azure.com/acme/_apis/GraphProfile/MemberAvatars/aad.55555555-5555-4555-8555-555555555555"
+  },
+  "webUrl": "https://dev.azure.com/acme/Web/_git/app/pullrequest/1301",
+  "head": {
+    "ref": "feature/login",
+    "sha": "0000000000000000000000000000000000000000",
+    "repo": null,
+    "cloneUrl": null
+  },
+  "base": {
+    "ref": "main",
+    "sha": "2222222222222222222222222222222222222222",
+    "repo": {
+      "host": "dev.azure.com",
+      "owner": "acme/Web",
+      "name": "app"
+    },
+    "cloneUrl": "https://dev.azure.com/acme/Web/_git/app"
+  },
+  "labels": [
+    "ui"
+  ],
+  "assignees": [],
+  "reviewers": [],
+  "reviewState": "none",
+  "mergeable": null,
+  "createdAt": 1705311000,
+  "updatedAt": 1709373600,
+  "mergedAt": null
+}

@@ -1,0 +1,10 @@
+{
+  "id": 13,
+  "fields": {
+    "System.TeamProject": "Web",
+    "System.State": "Closed",
+    "System.Title": "Legacy payload",
+    "System.CreatedBy": "Ada Lovelace <ada@example.com>",
+    "System.AssignedTo": "Grace Hopper <grace@example.com>"
+  }
+}

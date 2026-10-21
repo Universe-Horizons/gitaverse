@@ -1,0 +1,39 @@
+{
+  "count": 3,
+  "value": [
+    {
+      "id": 9,
+      "buildNumber": "20240115.2",
+      "status": "completed",
+      "result": "succeeded",
+      "sourceVersion": "1111111111111111111111111111111111111111",
+      "definition": {
+        "name": "CI"
+      },
+      "_links": {
+        "web": {
+          "href": "https://dev.azure.com/acme/Web/_build/results?buildId=9"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "buildNumber": "20240115.1",
+      "status": "inProgress",
+      "sourceVersion": "1111111111111111111111111111111111111111",
+      "definition": {
+        "name": "Deploy"
+      }
+    },
+    {
+      "id": 7,
+      "buildNumber": "x",
+      "status": "completed",
+      "result": "canceled",
+      "sourceVersion": "1111111111111111111111111111111111111111",
+      "definition": {
+        "name": "Nightly"
+      }
+    }
+  ]
+}

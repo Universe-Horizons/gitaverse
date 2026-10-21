@@ -1,0 +1,16 @@
+{
+  "id": {
+    "host": "dev.azure.com",
+    "owner": "acme/Web",
+    "name": "app"
+  },
+  "description": "The web project",
+  "private": true,
+  "fork": false,
+  "parent": null,
+  "defaultBranch": "main",
+  "webUrl": "https://dev.azure.com/acme/Web/_git/app",
+  "httpsCloneUrl": "https://dev.azure.com/acme/Web/_git/app",
+  "sshCloneUrl": "git@ssh.dev.azure.com:v3/acme/Web/app",
+  "updatedAt": 1708430400
+}
