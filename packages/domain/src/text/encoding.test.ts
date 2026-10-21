@@ -91,6 +91,24 @@ describe('detectEncoding', () => {
     expect(detectEncoding(ascii('abc'), 'binary').encoding).toBe('utf-8');
     expect(detectEncoding(ascii('abc'), 'utf8').encoding).toBe('utf-8');
   });
+  it('honours a UTF-16 hint when the zero-byte pattern is too weak to sniff, but not other hints', () => {
+    const text = '日本語のテキスト abc 日本語 def\n';
+    const le = encodeText(text, 'utf-16le', false);
+    expect(detectEncoding(le).encoding).toBe('binary');
+    expect(detectEncoding(le, 'utf-16le')).toEqual({
+      encoding: 'utf-16le',
+      bom: false,
+      confidence: 0.9,
+    });
+    expect(decodeText(le, 'utf-16le')).toEqual({ text, lossy: false });
+    expect(detectEncoding(encodeText(text, 'utf-16be', false), 'utf-16be').encoding).toBe(
+      'utf-16be',
+    );
+    // Odd length cannot be UTF-16; NULs still mean binary for a latin1 or utf-8 hint.
+    expect(detectEncoding(le.subarray(1), 'utf-16le').encoding).toBe('binary');
+    expect(detectEncoding(bytes(0x61, 0x00, 0x62), 'latin1').encoding).toBe('binary');
+    expect(detectEncoding(bytes(0x61, 0x00, 0x62), 'utf-8').encoding).toBe('binary');
+  });
   it('lets a BOM win over the hint', () => {
     expect(detectEncoding(bytes(0xef, 0xbb, 0xbf, 0x61), 'latin1').encoding).toBe('utf-8');
   });

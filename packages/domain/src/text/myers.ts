@@ -8,13 +8,22 @@ export type EditOp = 'equal' | 'del' | 'add';
 
 export interface EditRun {
   readonly op: EditOp;
-  /** Offset into the first sequence (for equal/del) or second sequence (for add, and equal as well). */
+  /** Start in the first sequence; for an `add` run, the position in `a` where the insertion happens. */
   readonly aStart: number;
+  /** Start in the second sequence; for a `del` run, the position in `b` where the deletion happens. */
   readonly bStart: number;
   readonly length: number;
 }
 
 export const DEFAULT_MAX_EDITS = 2000;
+
+/** Whether a run of `op` starting at (aStart, bStart) directly continues `last` on the side(s) `op` consumes. */
+function continues(last: EditRun, op: EditOp, aStart: number, bStart: number): boolean {
+  const aNext = last.aStart + last.length === aStart;
+  const bNext = last.bStart + last.length === bStart;
+  if (op === 'equal') return aNext && bNext;
+  return op === 'del' ? aNext : bNext;
+}
 
 function pushRun(
   runs: EditRun[],
@@ -25,11 +34,7 @@ function pushRun(
 ): void {
   if (length <= 0) return;
   const last = runs[runs.length - 1];
-  if (
-    last?.op === op &&
-    last.aStart + (op === 'add' ? 0 : last.length) === aStart &&
-    last.bStart + (op === 'del' ? 0 : last.length) === bStart
-  ) {
+  if (last?.op === op && continues(last, op, aStart, bStart)) {
     runs[runs.length - 1] = {
       op,
       aStart: last.aStart,

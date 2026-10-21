@@ -1,51 +1,40 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  RepoFixture,
+  makeIsolatedGitEnv,
+  type IsolatedGitEnv,
+  type Repo,
+} from '@git-averse/git-fixtures';
 
 import { parseRefName } from './ref-name.js';
 
 /*
- * Oracle: real `git check-ref-format`. The environment is isolated from the user's global and
- * system git configuration (the same recipe as git-fixtures' makeIsolatedGitEnv; it is inlined
- * because this module is built in the same wave as the fixtures package).
+ * Oracle: real `git check-ref-format`, run through git-fixtures so the user's global and system
+ * git configuration and every inherited `GIT_*` variable are ignored. `check-ref-format` needs no
+ * repository; the empty fixture is simply the sanctioned way to spawn git from a test
+ * (coding-standards §7).
  */
-const run = promisify(execFile);
-
-let home = '';
-let env: Record<string, string> = {};
+let env: IsolatedGitEnv;
+let repo: Repo;
 
 beforeAll(async () => {
-  home = await mkdtemp(join(tmpdir(), 'git-averse-refname-'));
-  env = {
-    PATH: process.env['PATH'] ?? '',
-    HOME: home,
-    XDG_CONFIG_HOME: join(home, 'xdg'),
-    GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_TERMINAL_PROMPT: '0',
-    LC_ALL: 'C',
-  };
+  env = await makeIsolatedGitEnv();
+  repo = await RepoFixture.in(env).build();
 });
 
 afterAll(async () => {
-  await rm(home, { recursive: true, force: true });
+  await env.dispose();
 });
 
 async function gitAccepts(name: string, pattern: boolean): Promise<boolean> {
   const args = ['check-ref-format', ...(pattern ? ['--refspec-pattern'] : []), name];
-  try {
-    await run('git', args, { env, cwd: home });
-    return true;
-  } catch (e) {
-    const code = (e as { code?: unknown }).code;
-    if (code === 1) return false;
-    throw e;
-  }
+  const r = await repo.git(args, { expectFail: true });
+  if (r.code === 0) return true;
+  if (r.code === 1) return false;
+  // Any other status is a usage error: the oracle could not be asked, so the test is wrong.
+  throw new Error(`git ${args.join(' ')} exited with ${String(r.code)}: ${r.stderr.trim()}`);
 }
 
 /** Characters that matter to check-ref-format, over-represented so rules are hit often. */
@@ -128,6 +117,9 @@ describe('parseRefName agrees with git check-ref-format', () => {
     'refs/heads/a.lock.b',
     '/refs/heads/a',
     'refs/heads/*',
+    'refs/heads/*/*',
+    'refs/*/a',
+    '',
   ];
 
   it.each(fixed)('fixed case %j', async (name) => {
@@ -135,13 +127,13 @@ describe('parseRefName agrees with git check-ref-format', () => {
     expect(parseRefName(name, { allowPattern: true }).ok).toBe(await gitAccepts(name, true));
   });
 
+  // numRuns stays at fast-check's default so FC_NUM_RUNS can raise it in nightly runs (testing.md §6).
   it('generated names (strict)', async () => {
     await fc.assert(
       fc.asyncProperty(arbName, async (name) => {
         fc.pre(!name.startsWith('-'));
         expect(parseRefName(name).ok, JSON.stringify(name)).toBe(await gitAccepts(name, false));
       }),
-      { numRuns: 400 },
     );
   }, 120_000);
 
@@ -153,7 +145,6 @@ describe('parseRefName agrees with git check-ref-format', () => {
           await gitAccepts(name, true),
         );
       }),
-      { numRuns: 400 },
     );
   }, 120_000);
 

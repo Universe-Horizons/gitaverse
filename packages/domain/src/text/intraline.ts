@@ -1,12 +1,8 @@
 /** Pairs deleted and added lines inside a change block and word-diffs each pair. */
 
-import { wordDiff, type WordDiffSegment } from './word-diff.js';
+import type { DiffLine } from '../model/index.js';
 
-/** Structural subset of the domain `DiffLine` that intraline pairing needs. */
-export interface IntralineInputLine {
-  readonly kind: 'context' | 'add' | 'del';
-  readonly text: string;
-}
+import { wordDiff, type WordDiffSegment } from './word-diff.js';
 
 export interface IntralinePair {
   /** Index of the deleted line in the input array. */
@@ -33,7 +29,7 @@ function similarityOf(segments: readonly WordDiffSegment[]): number {
  * For every maximal run of `del` lines immediately followed by a run of `add` lines, pairs the i-th deletion with the
  * i-th addition (surplus lines stay unpaired). Context lines and add-before-del orderings end a block.
  */
-export function intralineDiff(lines: readonly IntralineInputLine[]): readonly IntralinePair[] {
+export function intralineDiff(lines: readonly DiffLine[]): readonly IntralinePair[] {
   const pairs: IntralinePair[] = [];
   let i = 0;
   while (i < lines.length) {

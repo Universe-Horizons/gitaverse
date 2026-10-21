@@ -49,8 +49,9 @@ function intern(tokens: readonly string[], table: Map<string, number>): Int32Arr
 /**
  * Diffs two strings token by token. Concatenating `equal` and `del` segments gives `a`; `equal` and `add` gives `b`.
  * Adjacent segments of one kind are merged; within a change, deletions precede additions; in word mode, whitespace
- * between two changes is folded into them. Extremely divergent inputs
- * (edit distance beyond an internal bound) degrade to one `del` plus one `add` for the divergent middle.
+ * between two changes is folded into them. Extremely divergent inputs (edit distance beyond an internal bound, or a
+ * changed region of 100k+ characters in a line-anchored diff) degrade to one `del` plus one `add` for the divergent
+ * middle, so the result is always valid and the cost stays bounded.
  */
 export function wordDiff(a: string, b: string, opts?: WordDiffOptions): readonly WordDiffSegment[] {
   if (a === b) return a === '' ? [] : [{ kind: 'equal', text: a }];
@@ -83,7 +84,14 @@ function diffAnchoredByLines(
   let pendingB = '';
   const flush = (): void => {
     if (pendingA === '' && pendingB === '') return;
-    for (const seg of diffTokens(pendingA, pendingB, name)) appendSegment(out, seg);
+    if (pendingA.length + pendingB.length < LINE_ANCHOR_THRESHOLD) {
+      for (const seg of diffTokens(pendingA, pendingB, name)) appendSegment(out, seg);
+    } else {
+      // A region this large (typically the whole middle after the line pass hit its edit bound) would take hundreds
+      // of milliseconds to tokenise only to exceed the bound again; report it coarsely right away.
+      if (pendingA !== '') appendSegment(out, { kind: 'del', text: pendingA });
+      if (pendingB !== '') appendSegment(out, { kind: 'add', text: pendingB });
+    }
     pendingA = '';
     pendingB = '';
   };

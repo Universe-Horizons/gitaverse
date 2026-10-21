@@ -5,13 +5,20 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
 import type {
+  AuthorTable,
   Blob,
+  ColumnarBatch as DomainColumnarBatch,
   Commit,
+  CommitGraphStore,
   CommitSummary,
   Diff,
   FileDiff,
   FileHistoryEntry,
+  GraphQuery as DomainGraphQuery,
+  GraphStoreView as DomainGraphStoreView,
   HeadState,
+  LaneLayoutOptions as DomainLaneLayoutOptions,
+  LaneRows as DomainLaneRows,
   Oid,
   Ref,
   RefName,
@@ -32,6 +39,7 @@ import { assertNever } from '@git-averse/kernel';
 
 import {
   engineHas,
+  type AuthorLookup,
   type BlobPort,
   type BranchDeleteOptions,
   type BranchPort,
@@ -54,9 +62,12 @@ import {
   type GitEngine,
   type GpgPort,
   type GraphLayoutPort,
+  type GraphQuery,
   type GraphSourcePort,
+  type GraphStoreView,
   type HooksPort,
   type HttpClientPort,
+  type LaneLayoutOptions,
   type LaneRows,
   type MaintenancePort,
   type Pathspec,
@@ -383,6 +394,27 @@ describe('ColumnarBatch', () => {
     expectTypeOf<LaneRows['color']>().toEqualTypeOf<Uint16Array>();
     expectTypeOf<LaneRows['edgeOffsets']>().toEqualTypeOf<Uint32Array>();
     expectTypeOf<LaneRows['edges']>().toEqualTypeOf<Uint32Array>();
+  });
+});
+
+// domain/graph and git-cli-parsers may not import ports, so they declare these shapes
+// themselves (index.ts, note 7). Ports may import domain, so the match is pinned here.
+describe('structural shapes shared with domain/graph', () => {
+  it('ColumnarBatch, LaneRows and LaneLayoutOptions are the same type on both sides', () => {
+    expectTypeOf<DomainColumnarBatch>().toEqualTypeOf<ColumnarBatch>();
+    expectTypeOf<DomainLaneRows>().toEqualTypeOf<LaneRows>();
+    expectTypeOf<DomainLaneLayoutOptions>().toEqualTypeOf<LaneLayoutOptions>();
+  });
+
+  it('a domain GraphQuery (what resolveGraphQuery returns) is a ports GraphQuery', () => {
+    expectTypeOf<DomainGraphQuery>().toExtend<GraphQuery>();
+  });
+
+  it('the commit graph store and its author table satisfy GraphStoreView and AuthorLookup', () => {
+    expectTypeOf<AuthorTable>().toExtend<AuthorLookup>();
+    expectTypeOf<DomainGraphStoreView>().toExtend<GraphStoreView>();
+    expectTypeOf<CommitGraphStore>().toExtend<GraphStoreView>();
+    expectTypeOf<GraphLayoutPort['extend']>().parameter(0).toEqualTypeOf<GraphStoreView>();
   });
 });
 

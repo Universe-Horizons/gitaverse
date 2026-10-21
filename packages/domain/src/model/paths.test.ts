@@ -116,7 +116,11 @@ describe('joinRepoPath', () => {
     ['/', '/src/a b.ts'],
     ['C:\\repo', 'C:\\repo\\src\\a b.ts'],
     ['C:\\repo\\', 'C:\\repo\\src\\a b.ts'],
-    ['C:/repo/', 'C:/repo\\src\\a b.ts'],
+    ['C:\\', 'C:\\src\\a b.ts'],
+    // git on Windows reports roots with forward slashes; the join keeps that style.
+    ['C:/repo', 'C:/repo/src/a b.ts'],
+    ['C:/repo/', 'C:/repo/src/a b.ts'],
+    ['C:/', 'C:/src/a b.ts'],
     ['\\\\srv\\share\\r', '\\\\srv\\share\\r\\src\\a b.ts'],
   ])('joins %j', (base, expected) => {
     expect(joinRepoPath(unsafeRepoPath(base), rel)).toBe(expected);

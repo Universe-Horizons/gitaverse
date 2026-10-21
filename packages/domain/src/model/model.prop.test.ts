@@ -1,12 +1,15 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
+import { arbOid, arbRefName, arbRepoRelativePath } from '@git-averse/testing/arb';
+
 import { hasControlChar } from './errors.js';
 
 import {
   formatIdentity,
   formatTrailers,
   joinRepoPath,
+  oidFormat,
   oidFromBytes,
   oidToBytes,
   parseIdentity,
@@ -20,6 +23,9 @@ import {
   shortRef,
   type Trailer,
 } from './index.js';
+
+// numRuns is left at fast-check's default everywhere so FC_NUM_RUNS can raise it in nightly runs
+// (testing.md §6).
 
 const arbHex = (n: number): fc.Arbitrary<string> =>
   fc.stringMatching(new RegExp(`^[0-9a-f]{${n}}$`));
@@ -51,7 +57,35 @@ describe('oid properties', () => {
       fc.property(fc.string({ maxLength: 70, unit: 'binary' }), (s) => {
         expect(parseOid(s).ok).toBe(/^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(s));
       }),
-      { numRuns: 500 },
+    );
+  });
+});
+
+describe('agreement with the shared arbitraries (@git-averse/testing/arb)', () => {
+  // The arbitraries encode git's rules independently of the parsers; the two must not drift,
+  // otherwise every downstream property test would feed values the domain rejects.
+  it('every arbOid is accepted by parseOid and classified by oidFormat', () => {
+    fc.assert(
+      fc.property(arbOid('any'), (o) => {
+        expect(parseOid(o)).toEqual({ ok: true, value: o });
+        expect(oidFormat(o)).toBe(o.length === 64 ? 'sha256' : 'sha1');
+      }),
+    );
+  });
+
+  it('every arbRefName is accepted by parseRefName', () => {
+    fc.assert(
+      fc.property(arbRefName, (r) => {
+        expect(parseRefName(r)).toEqual({ ok: true, value: r });
+      }),
+    );
+  });
+
+  it('every arbRepoRelativePath is accepted unchanged by parseRepoRelativePath', () => {
+    fc.assert(
+      fc.property(arbRepoRelativePath(), (p) => {
+        expect(parseRepoRelativePath(p)).toEqual({ ok: true, value: p });
+      }),
     );
   });
 });
@@ -65,7 +99,6 @@ describe('path properties', () => {
         if (!first.ok) return;
         expect(parseRepoRelativePath(first.value, o)).toEqual(first);
       }),
-      { numRuns: 500 },
     );
   });
 
@@ -80,7 +113,6 @@ describe('path properties', () => {
         expect(r.value.split('/').some((x) => x === '.' || x === '..' || x === '')).toBe(false);
         if (windows) expect(r.value).not.toContain('\\');
       }),
-      { numRuns: 500 },
     );
   });
 
@@ -118,7 +150,6 @@ describe('ref name properties', () => {
         ).toBe(true);
         expect(hasControlChar(s)).toBe(false);
       }),
-      { numRuns: 1000 },
     );
   });
 
@@ -145,7 +176,6 @@ describe('revspec properties', () => {
         const r = parseRevspec(s);
         expect(r.ok).toBe(s.length > 0 && !s.startsWith('-') && !hasControlChar(s));
       }),
-      { numRuns: 500 },
     );
   });
 });
@@ -163,7 +193,6 @@ describe('identity properties', () => {
         expect(parsed.value).toEqual({ name: clean(name), email: clean(email) });
         expect(formatIdentity(parsed.value)).toBe(formatted);
       }),
-      { numRuns: 500 },
     );
   });
 });
@@ -186,7 +215,6 @@ describe('trailer properties', () => {
         expect(parsed.trailers).toEqual(trailers);
         expect(parsed.bodyWithoutTrailers).toBe(prose);
       }),
-      { numRuns: 500 },
     );
   });
 
@@ -196,7 +224,6 @@ describe('trailer properties', () => {
         const block = formatTrailers(trailers);
         expect(formatTrailers(parseTrailers(block).trailers)).toBe(block);
       }),
-      { numRuns: 500 },
     );
   });
 
@@ -217,7 +244,6 @@ describe('trailer properties', () => {
         expect(body.startsWith(r.bodyWithoutTrailers)).toBe(true);
         if (r.trailers.length === 0) expect(r.bodyWithoutTrailers).toBe(body);
       }),
-      { numRuns: 500 },
     );
   });
 });

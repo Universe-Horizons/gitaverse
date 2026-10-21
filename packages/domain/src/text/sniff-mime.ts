@@ -22,12 +22,13 @@ function looksLikeSvg(bytes: Uint8Array, pathHint: boolean): boolean {
   const next = lower.charAt(idx + 4);
   if (next !== '' && !/[\s>/:]/.test(next)) return false;
   if (pathHint) return true;
-  // Without a path hint the document prolog may only hold an XML declaration, comments, a doctype or whitespace.
+  // Without a path hint the document prolog may only hold an XML declaration, comments, a doctype (possibly with an
+  // internal subset in brackets) or whitespace.
   const prolog = lower
     .slice(0, idx)
     .replace(/<\?xml[\s\S]*?\?>/g, '')
     .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<!doctype[\s\S]*?>/g, '')
+    .replace(/<!doctype(?:[^>[]|\[[\s\S]*?])*>/g, '')
     .trim();
   return prolog === '';
 }

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { intralineDiff, type IntralineInputLine } from './index.js';
+import type { DiffLine } from '../model/index.js';
 
-const ctx = (text: string): IntralineInputLine => ({ kind: 'context', text });
-const add = (text: string): IntralineInputLine => ({ kind: 'add', text });
-const del = (text: string): IntralineInputLine => ({ kind: 'del', text });
+import { intralineDiff } from './index.js';
+
+const ctx = (text: string): DiffLine => ({ kind: 'context', text });
+const add = (text: string): DiffLine => ({ kind: 'add', text });
+const del = (text: string): DiffLine => ({ kind: 'del', text });
 
 describe('intralineDiff', () => {
   it('returns nothing without changes', () => {
@@ -59,8 +61,8 @@ describe('intralineDiff', () => {
     expect(different?.similarity).toBe(0);
     expect(empty?.similarity).toBe(1);
   });
-  it('accepts full DiffLine records (extra fields)', () => {
-    const line = { kind: 'del' as const, text: 'a', oldNo: 1, noNewline: true };
-    expect(intralineDiff([line, { kind: 'add', text: 'b' }])).toHaveLength(1);
+  it('accepts full DiffLine records with line numbers and the no-newline marker', () => {
+    const line: DiffLine = { kind: 'del', text: 'a', oldNo: 1, noNewline: true };
+    expect(intralineDiff([line, { kind: 'add', text: 'b', newNo: 1 }])).toHaveLength(1);
   });
 });

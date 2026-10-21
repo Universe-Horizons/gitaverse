@@ -61,6 +61,12 @@ export interface GraphStoreView {
   indexOf(oid: Oid | Uint8Array): number;
   oidAt(row: number): Oid;
   parentsOf(row: number): Uint32Array;
+  /**
+   * Object id of parent `slot` (0-based, first parent first) of `row`, also when that parent
+   * is not loaded. An incremental layout needs it to join lines heading to the same unloaded
+   * parent, so that laying out before and after a later batch gives the rows of a single pass.
+   */
+  parentOidAt(row: number, slot: number): Oid;
   /** Author id in {@link GraphStoreView.authors}. */
   authorAt(row: number): number;
   /** Author time, Unix seconds. */
@@ -82,9 +88,11 @@ export interface LaneLayoutOptions {
 }
 
 /**
- * Lane assignment for rows `0..n`: `lane[row]` and `color[row]`; the edges of row `r` are
- * `edges[edgeOffsets[r] * 4 .. edgeOffsets[r + 1] * 4]`, packed as
- * `(fromLane, toLane, toRow, kind)` quadruples.
+ * Lane assignment for rows `0..n`: `lane[row]` and `color[row]`; the edges leaving row `r`
+ * (the segments between rows `r` and `r + 1`) are entries `edgeOffsets[r] .. edgeOffsets[r + 1]`
+ * of `edges`, each a `(fromLane, toLane, toRow, kind)` tuple packed in a fixed number of words.
+ * The packing is defined once, by `domain/graph` (`EDGE_WORDS`, `readEdge`, `rowEdges`), and
+ * every layout implementation produces it so consumers decode rows the same way.
  */
 export interface LaneRows {
   readonly lane: Uint16Array;
