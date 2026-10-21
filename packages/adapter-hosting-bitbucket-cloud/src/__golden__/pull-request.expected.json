@@ -1,0 +1,29 @@
+{
+  "number": 42,
+  "title": "Fix the thing éè 😀",
+  "body": "Line 1\r\nLine 2",
+  "state": "open",
+  "draft": false,
+  "author": { "login": "ann", "name": "Ann Example", "avatarUrl": "https://avatar.example/ann" },
+  "webUrl": "https://bitbucket.org/acme/app/pull-requests/42",
+  "head": {
+    "ref": "feature/x",
+    "sha": "0123456789ab",
+    "repo": { "host": "bitbucket.org", "owner": "fork", "name": "app" },
+    "cloneUrl": "https://bitbucket.org/fork/app.git"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "ba9876543210",
+    "repo": { "host": "bitbucket.org", "owner": "acme", "name": "app" },
+    "cloneUrl": "https://bitbucket.org/acme/app.git"
+  },
+  "labels": [],
+  "assignees": [],
+  "reviewers": [{ "login": "bob", "name": "Bob" }, { "login": "No Nick" }],
+  "reviewState": "reviewRequired",
+  "mergeable": null,
+  "createdAt": 1714557600,
+  "updatedAt": 1714644000,
+  "mergedAt": null
+}

@@ -1,0 +1,12 @@
+{
+  "id": { "host": "bitbucket.org", "owner": "acme", "name": "app" },
+  "description": "",
+  "private": false,
+  "fork": true,
+  "parent": { "host": "bitbucket.org", "owner": "upstream", "name": "app" },
+  "defaultBranch": null,
+  "webUrl": "https://bitbucket.org/acme/app",
+  "httpsCloneUrl": "https://bitbucket.org/acme/app.git",
+  "sshCloneUrl": "git@bitbucket.org:acme/app.git",
+  "updatedAt": 1704067199
+}

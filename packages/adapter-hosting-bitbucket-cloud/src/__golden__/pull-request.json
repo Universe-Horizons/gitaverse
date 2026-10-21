@@ -1,0 +1,34 @@
+{
+  "type": "pullrequest",
+  "id": 42,
+  "title": "Fix the thing éè 😀",
+  "description": "Line 1\r\nLine 2",
+  "state": "OPEN",
+  "draft": false,
+  "author": {
+    "display_name": "Ann Example",
+    "nickname": "ann",
+    "account_id": "557058:aaaa",
+    "links": { "avatar": { "href": "https://avatar.example/ann" } }
+  },
+  "source": {
+    "branch": { "name": "feature/x" },
+    "commit": { "hash": "0123456789ab" },
+    "repository": { "full_name": "fork/app" }
+  },
+  "destination": {
+    "branch": { "name": "main" },
+    "commit": { "hash": "ba9876543210" },
+    "repository": { "full_name": "acme/app" }
+  },
+  "reviewers": [{ "nickname": "bob", "display_name": "Bob" }, { "display_name": "No Nick" }],
+  "participants": [
+    { "user": { "nickname": "bob" }, "role": "REVIEWER", "approved": true, "state": "approved" },
+    { "user": { "nickname": "cy" }, "role": "REVIEWER", "approved": false, "state": null },
+    { "user": { "nickname": "ann" }, "role": "PARTICIPANT", "approved": false, "state": null }
+  ],
+  "created_on": "2024-05-01T10:00:00.123456+00:00",
+  "updated_on": "2024-05-02T10:00:00.000000+00:00",
+  "links": { "html": { "href": "https://bitbucket.org/acme/app/pull-requests/42" } },
+  "unknown_future_field": { "a": [1, 2, 3] }
+}

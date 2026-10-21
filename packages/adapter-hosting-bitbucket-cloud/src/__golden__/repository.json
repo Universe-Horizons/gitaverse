@@ -1,0 +1,18 @@
+{
+  "type": "repository",
+  "full_name": "acme/app",
+  "name": "App",
+  "slug": "app",
+  "description": null,
+  "is_private": false,
+  "updated_on": "2023-12-31T23:59:59.999999+00:00",
+  "parent": { "full_name": "upstream/app" },
+  "mainbranch": null,
+  "links": {
+    "html": { "href": "https://bitbucket.org/acme/app" },
+    "clone": [
+      { "name": "https", "href": "https://ann:app-pass-word@bitbucket.org/acme/app.git" },
+      { "name": "ssh", "href": "git@bitbucket.org:acme/app.git" }
+    ]
+  }
+}
