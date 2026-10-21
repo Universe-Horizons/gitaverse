@@ -1,0 +1,17 @@
+{
+  "number": 4,
+  "user": { "login": "noor" },
+  "title": "Rejected",
+  "state": "closed",
+  "merged": false,
+  "merged_at": "0001-01-01T00:00:00Z",
+  "mergeable": false,
+  "base": { "ref": "main", "sha": "", "repo": { "owner": { "login": "mira" }, "name": "app" } },
+  "head": {
+    "ref": "x",
+    "sha": "5555555555555555555555555555555555555555",
+    "repo": { "owner": { "login": "mira" }, "name": "app" }
+  },
+  "created_at": "2024-03-01T10:00:00Z",
+  "updated_at": "2024-03-01T10:00:00Z"
+}
