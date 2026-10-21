@@ -1,0 +1,33 @@
+[
+  {
+    "oid": "ead9d6e77b8110aa4e797618b2423165450e166e",
+    "parents": [
+      "d1a0bf7210c5d149085d6a66cba2f9ab5c10270f"
+    ],
+    "time": 1704067320,
+    "name": "Fixture User",
+    "email": "fixture@example.com",
+    "subject": "Fix ✓ émoji 😀 in subject",
+    "isMerge": false
+  },
+  {
+    "oid": "d1a0bf7210c5d149085d6a66cba2f9ab5c10270f",
+    "parents": [
+      "bbe61d6e19dda98c921bf30db49d5bc1dc76dd21"
+    ],
+    "time": 1704067260,
+    "name": "Zoë Ünicode",
+    "email": "zoe@example.com",
+    "subject": "Subject on two lines",
+    "isMerge": false
+  },
+  {
+    "oid": "bbe61d6e19dda98c921bf30db49d5bc1dc76dd21",
+    "parents": [],
+    "time": 1704067200,
+    "name": "Fixture User",
+    "email": "fixture@example.com",
+    "subject": "Add the first file",
+    "isMerge": false
+  }
+]

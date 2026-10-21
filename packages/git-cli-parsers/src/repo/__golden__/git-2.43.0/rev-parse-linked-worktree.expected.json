@@ -1,0 +1,14 @@
+{
+  "id": "%2FFIXTURE%2Frepos%2Frev-parse-linked-worktree%2F.git",
+  "worktree": "/FIXTURE/repos/rev-parse-linked-worktree-worktrees/wt-1",
+  "gitDir": "/FIXTURE/repos/rev-parse-linked-worktree/.git/worktrees/wt-1",
+  "commonDir": "/FIXTURE/repos/rev-parse-linked-worktree/.git",
+  "isBare": false,
+  "isShallow": false,
+  "objectFormat": "sha1",
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/feature",
+    "oid": "4154fd1836b6c2164635ce37880162d8aadd691f"
+  }
+}

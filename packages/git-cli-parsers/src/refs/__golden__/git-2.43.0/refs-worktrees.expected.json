@@ -1,0 +1,24 @@
+[
+  {
+    "name": "refs/heads/feature",
+    "oid": "4154fd1836b6c2164635ce37880162d8aadd691f",
+    "objectType": "commit",
+    "isHead": false,
+    "worktreePath": "/FIXTURE/repos/refs-worktrees-worktrees/wt-1",
+    "aheadBehindHead": {
+      "ahead": 0,
+      "behind": 1
+    }
+  },
+  {
+    "name": "refs/heads/main",
+    "oid": "463e972c1cc45550d71b319d8c031bdc9d43bda6",
+    "objectType": "commit",
+    "isHead": true,
+    "worktreePath": "/FIXTURE/repos/refs-worktrees",
+    "aheadBehindHead": {
+      "ahead": 0,
+      "behind": 0
+    }
+  }
+]

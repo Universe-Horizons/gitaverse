@@ -1,0 +1,14 @@
+diff --git a/deleted.txt b/deleted.txt
+deleted file mode 100644
+index 5626abf..0000000
+--- a/deleted.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-one
+diff --git a/tracked.txt b/tracked.txt
+index 5626abf..3c12e83 100644
+--- a/tracked.txt
++++ b/tracked.txt
+@@ -1 +1,2 @@
+ one
++unstaged change

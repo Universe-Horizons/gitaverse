@@ -1,0 +1,29 @@
+[
+  {
+    "path": "both.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  },
+  {
+    "path": "gain.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  },
+  {
+    "path": "lose.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "id": "%2FFIXTURE%2Frepos%2Frev-parse-subdir%2F.git",
+  "worktree": "/FIXTURE/repos/rev-parse-subdir",
+  "gitDir": "/FIXTURE/repos/rev-parse-subdir/.git",
+  "commonDir": "/FIXTURE/repos/rev-parse-subdir/.git",
+  "isBare": false,
+  "isShallow": false,
+  "objectFormat": "sha1",
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "463e972c1cc45550d71b319d8c031bdc9d43bda6"
+  }
+}

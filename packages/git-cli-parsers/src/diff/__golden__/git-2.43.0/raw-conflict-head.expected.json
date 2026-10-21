@@ -1,0 +1,11 @@
+[
+  {
+    "path": "conflict.txt",
+    "status": "M",
+    "additions": 4,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  }
+]

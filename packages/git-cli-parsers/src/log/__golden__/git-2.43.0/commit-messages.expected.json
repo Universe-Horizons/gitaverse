@@ -1,0 +1,75 @@
+[
+  {
+    "oid": "ead9d6e77b8110aa4e797618b2423165450e166e",
+    "tree": "d11b5fac254c4b7a5a8e078cbad43ba15d6494ff",
+    "parents": [
+      "d1a0bf7210c5d149085d6a66cba2f9ab5c10270f"
+    ],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067320,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067320,
+      "offsetMinutes": 0
+    },
+    "subject": "Fix ✓ émoji 😀 in subject",
+    "body": "",
+    "trailers": []
+  },
+  {
+    "oid": "d1a0bf7210c5d149085d6a66cba2f9ab5c10270f",
+    "tree": "f4b354863caa9cea99b95422c9dab70465757d87",
+    "parents": [
+      "bbe61d6e19dda98c921bf30db49d5bc1dc76dd21"
+    ],
+    "author": {
+      "name": "Zoë Ünicode",
+      "email": "zoe@example.com",
+      "time": 1704067260,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067260,
+      "offsetMinutes": 0
+    },
+    "subject": "Subject on two lines",
+    "body": "Body with\ttab and 😀 emoji",
+    "trailers": []
+  },
+  {
+    "oid": "bbe61d6e19dda98c921bf30db49d5bc1dc76dd21",
+    "tree": "08585692ce06452da6f82ae66b90d98b55536fca",
+    "parents": [],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067200,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067200,
+      "offsetMinutes": 0
+    },
+    "subject": "Add the first file",
+    "body": "A body paragraph\nspanning two lines.\n\nSigned-off-by: Fixture User <fixture@example.com>\nCo-authored-by: Zoë Ünicode <zoe@example.com>",
+    "trailers": [
+      {
+        "token": "Signed-off-by",
+        "value": "Fixture User <fixture@example.com>"
+      },
+      {
+        "token": "Co-authored-by",
+        "value": "Zoë Ünicode <zoe@example.com>"
+      }
+    ]
+  }
+]

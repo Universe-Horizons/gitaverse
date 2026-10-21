@@ -1,0 +1,49 @@
+[
+  {
+    "path": "nouveau é.txt",
+    "status": "A",
+    "additions": 1,
+    "deletions": 0,
+    "binary": false,
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 0,
+          "oldLines": 0,
+          "newStart": 1,
+          "newLines": 1
+        },
+        "lines": [
+          {
+            "kind": "add",
+            "text": "untracked",
+            "newNo": 1
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  },
+  {
+    "path": "日本語/名前 変更.md",
+    "origPath": "日本語/ファイル.md",
+    "status": "R",
+    "similarity": 100,
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "hunks": [],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  }
+]

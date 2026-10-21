@@ -1,0 +1,19 @@
+[
+  {
+    "path": "deleted.txt",
+    "status": "D",
+    "additions": 0,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644"
+  },
+  {
+    "path": "tracked.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  }
+]

@@ -1,0 +1,13 @@
+{
+  "id": "%2FFIXTURE%2Frepos%2Frev-parse-unborn%2F.git",
+  "worktree": "/FIXTURE/repos/rev-parse-unborn",
+  "gitDir": "/FIXTURE/repos/rev-parse-unborn/.git",
+  "commonDir": "/FIXTURE/repos/rev-parse-unborn/.git",
+  "isBare": false,
+  "isShallow": false,
+  "objectFormat": "sha1",
+  "head": {
+    "kind": "unborn",
+    "ref": "refs/heads/main"
+  }
+}

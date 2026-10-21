@@ -1,0 +1,11 @@
+diff --git a/nouveau é.txt b/nouveau é.txt
+new file mode 100644
+index 0000000..5a72eb2
+--- /dev/null
++++ b/nouveau é.txt	
+@@ -0,0 +1 @@
++untracked
+diff --git a/日本語/ファイル.md b/日本語/名前 変更.md
+similarity index 100%
+rename from 日本語/ファイル.md
+rename to 日本語/名前 変更.md

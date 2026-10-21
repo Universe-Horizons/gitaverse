@@ -1,0 +1,68 @@
+[
+  {
+    "commit": {
+      "oid": "fa3f2368f37f83bce78aede51169de28394f6499",
+      "parents": [
+        "9a62efc570a1451f718f8514a04eaaea55c51951"
+      ],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067440,
+        "offsetMinutes": 0
+      },
+      "subject": "rename directory"
+    },
+    "path": "renamed-dir/one.txt",
+    "previousPath": "dir/one.txt",
+    "status": "R"
+  },
+  {
+    "commit": {
+      "oid": "fa3f2368f37f83bce78aede51169de28394f6499",
+      "parents": [
+        "9a62efc570a1451f718f8514a04eaaea55c51951"
+      ],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067440,
+        "offsetMinutes": 0
+      },
+      "subject": "rename directory"
+    },
+    "path": "renamed-dir/two.txt",
+    "previousPath": "dir/two.txt",
+    "status": "R"
+  },
+  {
+    "commit": {
+      "oid": "624c40b291190654205fed3c6262e244b93dea4f",
+      "parents": [],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067200,
+        "offsetMinutes": 0
+      },
+      "subject": "a"
+    },
+    "path": "dir/one.txt",
+    "status": "A"
+  },
+  {
+    "commit": {
+      "oid": "624c40b291190654205fed3c6262e244b93dea4f",
+      "parents": [],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067200,
+        "offsetMinutes": 0
+      },
+      "subject": "a"
+    },
+    "path": "dir/two.txt",
+    "status": "A"
+  }
+]

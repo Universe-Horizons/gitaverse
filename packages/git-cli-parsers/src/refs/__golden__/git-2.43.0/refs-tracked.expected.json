@@ -1,0 +1,27 @@
+[
+  {
+    "name": "refs/heads/feature",
+    "oid": "c9256d9d632d61f21f357f534df560b0d0bd59ac",
+    "objectType": "commit",
+    "isHead": false
+  },
+  {
+    "name": "refs/heads/main",
+    "oid": "baa8558e43c3b0160872330fd51858b56810c5c1",
+    "objectType": "commit",
+    "isHead": true,
+    "upstream": "refs/remotes/origin/main",
+    "upstreamRemote": "origin",
+    "track": {
+      "ahead": 1,
+      "behind": 0
+    },
+    "worktreePath": "/FIXTURE/repos/refs-tracked"
+  },
+  {
+    "name": "refs/remotes/origin/main",
+    "oid": "c9256d9d632d61f21f357f534df560b0d0bd59ac",
+    "objectType": "commit",
+    "isHead": false
+  }
+]

@@ -1,0 +1,50 @@
+[
+  {
+    "path": "new-name.txt",
+    "origPath": "old-name.txt",
+    "status": "R",
+    "similarity": 100,
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "hunks": [],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  },
+  {
+    "path": "renamed-dir/one.txt",
+    "origPath": "dir/one.txt",
+    "status": "R",
+    "similarity": 100,
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "hunks": [],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  },
+  {
+    "path": "renamed-dir/two.txt",
+    "origPath": "dir/two.txt",
+    "status": "R",
+    "similarity": 100,
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "hunks": [],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  }
+]

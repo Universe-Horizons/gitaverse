@@ -1,0 +1,45 @@
+{
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "90eee601910b8d944a88f8cf369ed7bb11876306"
+  },
+  "entries": [
+    {
+      "path": "nouveau é.txt",
+      "index": "A",
+      "worktree": ".",
+      "modes": {
+        "head": "000000",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "with space/file name.txt",
+      "index": ".",
+      "worktree": "M",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "日本語/名前 変更.md",
+      "index": "R",
+      "worktree": ".",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false,
+      "origPath": "日本語/ファイル.md"
+    }
+  ],
+  "untrackedMode": "all",
+  "truncated": false
+}

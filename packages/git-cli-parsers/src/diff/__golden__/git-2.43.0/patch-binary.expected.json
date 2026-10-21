@@ -1,0 +1,16 @@
+[
+  {
+    "path": "image.png",
+    "status": "M",
+    "binary": true,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  }
+]

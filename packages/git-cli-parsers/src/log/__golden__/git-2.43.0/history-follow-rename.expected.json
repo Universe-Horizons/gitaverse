@@ -1,0 +1,35 @@
+[
+  {
+    "commit": {
+      "oid": "9a62efc570a1451f718f8514a04eaaea55c51951",
+      "parents": [
+        "624c40b291190654205fed3c6262e244b93dea4f"
+      ],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067320,
+        "offsetMinutes": 0
+      },
+      "subject": "rename file"
+    },
+    "path": "new-name.txt",
+    "previousPath": "old-name.txt",
+    "status": "R"
+  },
+  {
+    "commit": {
+      "oid": "624c40b291190654205fed3c6262e244b93dea4f",
+      "parents": [],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067200,
+        "offsetMinutes": 0
+      },
+      "subject": "a"
+    },
+    "path": "old-name.txt",
+    "status": "A"
+  }
+]

@@ -27,15 +27,20 @@
  *    (disambiguates `# branch.upstream`); `upstream` is omitted when git reports no ahead/behind
  *    (gone upstream). For unmerged entries `modes.head`/`modes.index` hold stages 2/3.
  * 6. `OperationStateReader` reports `git am` (`rebase-apply/applying`) as a non-interactive
- *    rebase: `RepositoryOperationState` has no `am` kind in Round 1.
+ *    rebase: `RepositoryOperationState` has no `am` kind in Round 1. Like `git status`, it
+ *    reports `rebase --merge` as interactive (git writes `rebase-merge/interactive` for it).
+ *    Untracked directories (`? dir/`, `--untracked-files=normal`) lose the trailing `/` because
+ *    `RepoRelativePath` normalises it away.
  * 7. `GraphRecordParser` options add `firstParent` (keep the first parent only; `isMerge` still
- *    reflects the full parent list). `CatFileBatchParser` takes `{ contents? }` (false for
- *    `--batch-check`). `LsFilesParser` takes `{ stage? }` and yields `LsFilesEntry`.
- *    `CheckRefFormatParser` (from the plan's markdown card) parses `check-ref-format
- *    --normalize`. Streaming parsers expose `error` (the latched ParseError) besides
- *    `push`/`end`/`parseAll`.
+ *    reflects the full parent list). `CatFileBatchParser` takes `{ contents?, maxContentBytes? }`
+ *    (`contents: false` for `--batch-check`; an object above the cap is consumed and its record
+ *    keeps the first bytes with `truncated: true`, for `Blob.truncated`). `LsFilesParser` takes
+ *    `{ stage? }` and yields `LsFilesEntry`. `CheckRefFormatParser` (from the plan's markdown
+ *    card) parses `check-ref-format --normalize`. Streaming parsers expose `error` (the latched
+ *    ParseError) besides `push`/`end`/`parseAll`.
  * 8. Combined diffs (`diff --cc`, `::` raw headers) are reported as ParseError; merge diffs use
- *    two-sided forms in Round 1.
+ *    two-sided forms in Round 1. The `* Unmerged path <p>` lines of `diff --cached` during a
+ *    conflict are `U` entries without hunks, matching the raw parser's `U` entries.
  */
 export type { StreamingParser } from './internal/streaming.js';
 export {

@@ -1,0 +1,36 @@
+[
+  {
+    "kind": "found",
+    "oid": "9e10d0da56498bc576cd5017e8ad5fc24d9661f3",
+    "type": "commit",
+    "size": 218
+  },
+  {
+    "kind": "found",
+    "oid": "6db12c900b34c1c8ff142b32e7e95a9bc4262cc3",
+    "type": "tree",
+    "size": 135
+  },
+  {
+    "kind": "found",
+    "oid": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad",
+    "type": "blob",
+    "size": 12
+  },
+  {
+    "kind": "found",
+    "oid": "a710c31d988f6d99828d8c9bf67b45fd12beb9c8",
+    "type": "tag",
+    "size": 139
+  },
+  {
+    "kind": "missing",
+    "name": "no-such-object"
+  },
+  {
+    "kind": "found",
+    "oid": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+    "type": "blob",
+    "size": 0
+  }
+]

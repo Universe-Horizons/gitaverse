@@ -1,0 +1,35 @@
+[
+  {
+    "path": "new-name.txt",
+    "origPath": "old-name.txt",
+    "status": "R",
+    "similarity": 100,
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  },
+  {
+    "path": "renamed-dir/one.txt",
+    "origPath": "dir/one.txt",
+    "status": "R",
+    "similarity": 100,
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  },
+  {
+    "path": "renamed-dir/two.txt",
+    "origPath": "dir/two.txt",
+    "status": "R",
+    "similarity": 100,
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644"
+  }
+]

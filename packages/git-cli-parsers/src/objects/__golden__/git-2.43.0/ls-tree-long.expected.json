@@ -1,0 +1,56 @@
+[
+  {
+    "path": "[glob]{set}.txt",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "2a6d9c7191bc426a127284f435e408aa2ca8471e",
+    "size": 16
+  },
+  {
+    "path": "apostrophe'and#hash.txt",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "04ae9a9a78c1c1dc372fe965de5d1da43e2457fd",
+    "size": 12
+  },
+  {
+    "path": "café.txt",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "2aa1a35661e413bdde6831bfec45d0e5925e6036",
+    "size": 15
+  },
+  {
+    "path": "emoji-😀.txt",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "3a917a9c517bc176160900774c5e239b562b13ef",
+    "size": 6
+  },
+  {
+    "path": "with space",
+    "mode": "040000",
+    "type": "tree",
+    "oid": "1b75c65fa92dcaedf3fb8019962f3cc18cfebbb4"
+  },
+  {
+    "path": "with space/file name.txt",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "1e17e0530dab286280805f1ff8216365ce4a0917",
+    "size": 7
+  },
+  {
+    "path": "日本語",
+    "mode": "040000",
+    "type": "tree",
+    "oid": "d92ad40e84f29bb14eb13629e8ef22b52b623829"
+  },
+  {
+    "path": "日本語/ファイル.md",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "01d553801833fc8ee296094aa081336309acb0d4",
+    "size": 9
+  }
+]

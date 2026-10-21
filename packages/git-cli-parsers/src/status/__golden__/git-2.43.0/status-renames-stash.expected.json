@@ -1,0 +1,35 @@
+{
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "fa3f2368f37f83bce78aede51169de28394f6499"
+  },
+  "entries": [
+    {
+      "path": "moved name.txt",
+      "index": "R",
+      "worktree": ".",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false,
+      "origPath": "new-name.txt"
+    },
+    {
+      "path": "renamed-dir/one.txt",
+      "index": ".",
+      "worktree": "M",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false
+    }
+  ],
+  "untrackedMode": "all",
+  "truncated": false,
+  "stashCount": 1
+}

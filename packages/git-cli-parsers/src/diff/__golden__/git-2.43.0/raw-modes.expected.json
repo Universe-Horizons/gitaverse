@@ -1,0 +1,27 @@
+[
+  {
+    "path": "added.txt",
+    "status": "A",
+    "additions": 1,
+    "deletions": 0,
+    "binary": false,
+    "modeNew": "100644"
+  },
+  {
+    "path": "gone.txt",
+    "status": "D",
+    "additions": 0,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644"
+  },
+  {
+    "path": "run.sh",
+    "status": "M",
+    "additions": 0,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100755"
+  }
+]

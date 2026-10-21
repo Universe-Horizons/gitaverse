@@ -1,0 +1,14 @@
+{
+  "id": "%2FFIXTURE%2Frepos%2Frev-parse-sha256%2F.git",
+  "worktree": "/FIXTURE/repos/rev-parse-sha256",
+  "gitDir": "/FIXTURE/repos/rev-parse-sha256/.git",
+  "commonDir": "/FIXTURE/repos/rev-parse-sha256/.git",
+  "isBare": false,
+  "isShallow": false,
+  "objectFormat": "sha256",
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "673b1da32a3e24027f35bc799a04808a7bcb10b75365b72450db7ff7fe226b15"
+  }
+}

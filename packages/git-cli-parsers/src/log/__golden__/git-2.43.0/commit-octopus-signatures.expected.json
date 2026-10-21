@@ -1,0 +1,153 @@
+[
+  {
+    "oid": "4b8e0950b3564be0e68773f7bbfd0842cdf82723",
+    "tree": "514ddcca66ef99dd2bf8e2b76e2b9403bb326c41",
+    "parents": [
+      "837ebec493461d2443a1f1dcc8292c64b28181dd",
+      "c25e42fdbde1f04281f65797aae97f0442c4f2ee",
+      "7c593f031eb2abe7bc27a52b405423416a680027",
+      "59813ac5e86357831bb0505b4b52b42f4ec36b62"
+    ],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067860,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067860,
+      "offsetMinutes": 0
+    },
+    "subject": "Merge b1 b2 b3",
+    "body": "",
+    "trailers": [],
+    "signature": {
+      "state": "none"
+    }
+  },
+  {
+    "oid": "59813ac5e86357831bb0505b4b52b42f4ec36b62",
+    "tree": "f5b1f783ea0a20335f7db63b1559f0dd59121c7b",
+    "parents": [
+      "f333bbbeda734ea0741b90304e4fd1b34cc14b9e"
+    ],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067680,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067680,
+      "offsetMinutes": 0
+    },
+    "subject": "b3",
+    "body": "",
+    "trailers": [],
+    "signature": {
+      "state": "none"
+    }
+  },
+  {
+    "oid": "7c593f031eb2abe7bc27a52b405423416a680027",
+    "tree": "1719b25c84497cb4947e9cc79dd2513b4bb891c0",
+    "parents": [
+      "f333bbbeda734ea0741b90304e4fd1b34cc14b9e"
+    ],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067500,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067500,
+      "offsetMinutes": 0
+    },
+    "subject": "b2",
+    "body": "",
+    "trailers": [],
+    "signature": {
+      "state": "none"
+    }
+  },
+  {
+    "oid": "c25e42fdbde1f04281f65797aae97f0442c4f2ee",
+    "tree": "b78fbe602be49157088cfe9b0ecc54caf94d2277",
+    "parents": [
+      "f333bbbeda734ea0741b90304e4fd1b34cc14b9e"
+    ],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067320,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067320,
+      "offsetMinutes": 0
+    },
+    "subject": "b1",
+    "body": "",
+    "trailers": [],
+    "signature": {
+      "state": "none"
+    }
+  },
+  {
+    "oid": "837ebec493461d2443a1f1dcc8292c64b28181dd",
+    "tree": "518786caddf393ba77c34a3eb19c9b32a455de70",
+    "parents": [
+      "f333bbbeda734ea0741b90304e4fd1b34cc14b9e"
+    ],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067800,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067800,
+      "offsetMinutes": 0
+    },
+    "subject": "m",
+    "body": "",
+    "trailers": [],
+    "signature": {
+      "state": "none"
+    }
+  },
+  {
+    "oid": "f333bbbeda734ea0741b90304e4fd1b34cc14b9e",
+    "tree": "853694aae8816094a0d875fee7ea26278dbf5d0f",
+    "parents": [],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067200,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067200,
+      "offsetMinutes": 0
+    },
+    "subject": "a",
+    "body": "",
+    "trailers": [],
+    "signature": {
+      "state": "none"
+    }
+  }
+]

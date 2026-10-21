@@ -1,0 +1,23 @@
+{
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "9b2b8c8c8e661c6fd54f94d35b0d43a64d18d5fb"
+  },
+  "entries": [
+    {
+      "path": "conflict.txt",
+      "index": "U",
+      "worktree": "U",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "conflict": "bothModified",
+      "pathLossy": false
+    }
+  ],
+  "untrackedMode": "all",
+  "truncated": false
+}

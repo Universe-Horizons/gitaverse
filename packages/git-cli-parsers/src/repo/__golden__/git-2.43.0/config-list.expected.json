@@ -1,0 +1,200 @@
+[
+  {
+    "key": "user.name",
+    "value": "Fixture User",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "user.email",
+    "value": "fixture@example.com",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "init.defaultbranch",
+    "value": "main",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.autocrlf",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.safecrlf",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.fsmonitor",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.untrackedcache",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.longpaths",
+    "value": "true",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.editor",
+    "value": "true",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.pager",
+    "value": "cat",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "commit.gpgsign",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "tag.gpgsign",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "tag.forcesignannotated",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "gc.auto",
+    "value": "0",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "maintenance.auto",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "advice.detachedhead",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "advice.statushints",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "advice.commitbeforemerge",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "color.ui",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "merge.conflictstyle",
+    "value": "merge",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "pull.rebase",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "rerere.enabled",
+    "value": "false",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "protocol.file.allow",
+    "value": "always",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "safe.directory",
+    "value": "*",
+    "scope": "global",
+    "origin": "file:/FIXTURE/home/.gitconfig"
+  },
+  {
+    "key": "core.repositoryformatversion",
+    "value": "0",
+    "scope": "local",
+    "origin": "file:.git/config"
+  },
+  {
+    "key": "core.filemode",
+    "value": "true",
+    "scope": "local",
+    "origin": "file:.git/config"
+  },
+  {
+    "key": "core.bare",
+    "value": "false",
+    "scope": "local",
+    "origin": "file:.git/config"
+  },
+  {
+    "key": "core.logallrefupdates",
+    "value": "true",
+    "scope": "local",
+    "origin": "file:.git/config"
+  },
+  {
+    "key": "alias.multi",
+    "value": "line one\nline two",
+    "scope": "local",
+    "origin": "file:.git/config"
+  },
+  {
+    "key": "section.flag",
+    "value": "true",
+    "scope": "local",
+    "origin": "file:.git/config"
+  },
+  {
+    "key": "core.quotepath",
+    "value": "false",
+    "scope": "command",
+    "origin": "command line:"
+  },
+  {
+    "key": "color.ui",
+    "value": "false",
+    "scope": "command",
+    "origin": "command line:"
+  },
+  {
+    "key": "diff.renames",
+    "value": "true",
+    "scope": "command",
+    "origin": "command line:"
+  }
+]

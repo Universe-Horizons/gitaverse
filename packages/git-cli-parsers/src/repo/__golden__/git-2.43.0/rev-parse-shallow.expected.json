@@ -1,0 +1,14 @@
+{
+  "id": "%2FFIXTURE%2Frepos%2Frev-parse-shallow%2F.git",
+  "worktree": "/FIXTURE/repos/rev-parse-shallow",
+  "gitDir": "/FIXTURE/repos/rev-parse-shallow/.git",
+  "commonDir": "/FIXTURE/repos/rev-parse-shallow/.git",
+  "isBare": false,
+  "isShallow": true,
+  "objectFormat": "sha1",
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "297e9280a12b65c2fbafbbcb275d9854b064c98a"
+  }
+}
