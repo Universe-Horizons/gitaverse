@@ -382,7 +382,13 @@ export class CommandExecutor implements StepRunner {
 
     // 5. Execute.
     const executed = await handler.execute(ctx, params);
-    if (!executed.ok) return executed;
+    if (!executed.ok) {
+      // A failed git write may still have changed the repository part-way (a checkout or stash
+      // apply that stopped on a conflict, a hook that edited files, a bulk operation): refresh
+      // the touched areas so read models do not stay stale until the watcher catches up.
+      await this.#refresh(session, touches);
+      return executed;
+    }
 
     // 6. Journal (durable) before the refresh, so a refresh failure cannot lose the entry.
     let journalEntryId: string | undefined;
