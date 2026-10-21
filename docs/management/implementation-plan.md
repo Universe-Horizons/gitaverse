@@ -59,7 +59,23 @@ All 24 modules are **Done**: implemented, reviewed (Fable; M-20 by Opus) and int
 | 6 | M-19, M-20, M-21, M-22 | Done | API e2e through both transports; every local command undone and redone against `observableState` (application tests use a test-only git engine) |
 | 7 | M-23, M-24 | Done | CLI smoke and `createCore` e2e on Linux; OS matrix pending |
 
-Round 2 (Waves 8+) starts once the open items in the report's recommendations are scheduled. From now on every workflow agent is Opus (H modules and their reviews) or Sonnet (M/L modules, test audits).
+Round 2 (Waves 8–12) ran with Opus (H modules, all reviews) and Sonnet (M/L modules) agents only; its status follows.
+
+### Round 2 status (2026-10-21)
+
+Modules M-25 to M-50 are **Done**: implemented, reviewed by Opus and wired into `createCore()` (`host-node/src/features.ts`). The **0.3, 0.4, 0.5 and 0.6 core milestones are reached** on Linux with git 2.43, and the 1.0 backend modules M-49 and M-50 are done. M-51 (`adapter-gix`) is **deferred** until benchmarks justify it. The Round 1 open items on the watcher, the test-only engines and the env allowlist were resolved in the Prepare step. Numbers and issues are in the [Round 2 report](round-2-report.md).
+
+| Wave | Modules | Status | Gate evidence and gaps |
+|---|---|---|---|
+| Prepare | watcher fix, ADR-0002 env amendment, shared real test engine, Round 2 scaffolds | Done | parcel retry removed; 2,000 stress rounds per backend without a miss; application and api-local integration tests run on the real engine |
+| 8 | M-25, M-26, M-27, M-28 | Done | remote contracts against local bare repos, `git http-backend` and `git daemon` on 127.0.0.1; kill-during-fetch leaves a valid repo; askpass on Linux only; auto-fetch latency bench not gated |
+| 9 | M-29, M-30, M-31, M-32 | Done | every conflict type on real git; plans round-trip through real `rebase -i`; rebase undo restores the branch; conflict model mutation 95.06 %, rewrite core 84.03 % |
+| 10 | M-33, M-34–M-39, M-40 | Done | shared provider contract green for all six adapters on mocked HTTP; no live endpoint called; Azure root `connectionData` unconfirmed |
+| 11 | M-41–M-48 | Done | blame goldens for git 2.43; real node-pty on Linux only; search bench not gated |
+| 12 | M-49, M-50 (M-51 deferred) | Done | maintenance on real repos; bundled-git layouts for Windows and macOS not run |
+| Integration | `createCore` wiring, 46 e2e flows | Done | all four new API groups end-to-end over both transports; port-extension step still open (report §5) |
+
+The next phase is the Electron UI. It starts with the port consolidation step and the memory-gate spike (report §9).
 
 ## 4. Round 1 modules
 
@@ -447,7 +463,7 @@ export const initTemplates: { gitignore: ReadonlyMap<string, string>; licences: 
 ```
 Patterns: Command handlers, Strategy (checkout-with-changes: refuse / autostash / force; reset modes), Facade services, Template method. Tests: U with `application-testing` (every handler's `describe/touches/refsTouched/discardsWorktree`; preconditions incl. published warning for amend/reset; `undoGuarantees` row per handler; checkout policy matrix), I (every command on real repos incl. undo/redo against `observableState`; discard of untracked and ignored files then undo; hooks declined → `HookRejected` with output; `index.lock`; CRLF and unicode; tag move; stash rename order; worktree lifecycle; submodule add/update/remove), P (model-based undo sequences over the full handler set), E through `api-local` (M-24).
 
-_As built (Round 1):_ `localHandlers({ fs, published })` is a function, not a constant. Parameter and result types are the `LocalCommandParams` / `LocalCommandResults` maps, not declaration merging. `branch.checkout` takes a backup for every policy. `worktree.prune` and `submodule.update` are not undoable. Integration tests run on a test-only git CLI engine because `application` may not import `git-cli-engine`. The full list is in `packages/application/src/local/index.ts`.
+_As built (Round 1):_ `localHandlers({ fs, published })` is a function, not a constant. Parameter and result types are the `LocalCommandParams` / `LocalCommandResults` maps, not declaration merging. `branch.checkout` takes a backup for every policy. `worktree.prune` and `submodule.update` are not undoable. Round 1 integration tests ran on a test-only git CLI engine because `application` may not import `git-cli-engine`; since Round 2 they run on the real engine through `openLocalStack` of `@git-averse/application-testing` (testing.md §8.1). The full list is in `packages/application/src/local/index.ts`.
 
 #### M-21 `signing-service` — `@git-averse/application` · `packages/application/src/signing` · deps: M-04, M-18, M-09, M-16 · **M / Sonnet**
 Features: F-049, F-050, F-054. Purpose: signing configuration, GPG and SSH key selection, allowed signers, verification badges.
@@ -506,7 +522,7 @@ Undo always verifies the current ref value equals the post-operation value (`exp
 
 ## 6. Later waves (not detailed to Round 1 depth)
 
-New ports for a wave are added by the lead to `packages/ports` in a port-extension step (with an ADR amendment) before the wave starts.
+New ports for a wave are added by the lead to `packages/ports` in a port-extension step (with an ADR amendment) before the wave starts. _As built (Round 2):_ this step was not done; the Round 2 ports live with their first implementer and move into `packages/ports` before the UI phase (see the [Round 2 report](round-2-report.md), §5). Status of every row below: Done, except M-51, which is deferred.
 
 | Wave | Version | Module | Package · directory | Tier | Purpose | Tests |
 |---|---|---|---|---|---|---|
@@ -515,7 +531,7 @@ New ports for a wave are added by the lead to `packages/ports` in a port-extensi
 | 8 | 0.3 | M-27 remote-services | application · `src/remote` | Opus H | `RemoteService`, `FetchService` + `AutoFetchScheduler` (interval, backoff, offline/write pause, background priority), `PullService` (ff-only/merge/rebase+autostash from config), `PushService` (upstream prompt, non-ff → lease suggestion), `CloneService`, `CredentialRequestFlow` (event + timed response), `ProxyService`, `LfsService`, `CompositeCommand` (commit-and-push F-052 with partial-failure semantics) | U (strategy matrix, scheduler timing), I with local remotes, E; bench p95 diff latency under 30 auto-fetches |
 | 8 | 0.3 | M-28 api-remote | `packages/api-remote/src` | Sonnet M | Method group + `credential.request` event/response | U, T, E |
 | 9 | 0.4 | M-29 git-cli-rewrite-engine | git-cli-engine · `src/rewrite` | Opus H | `MergePort` (ff/no-ff/squash, `merge-tree --write-tree` preview), `RebasePort` (onto, range, `--rebase-merges`, `--root`, autostash, interactive via `SequenceEditorBridge`/`EditorBridge`), `CherryPickPort`, `SequencerPort` (continue/skip/abort), `ConflictPort` (`ls-files -u -z`, stages via pool, `checkout --ours/--theirs`, mark resolved), external mergetool launch | C, I on every conflict type; interrupted rebase (process killed) → state detection |
-| 9 | 0.4 | M-30 conflict-model | domain · `src/conflicts` | Opus H | Conflict-marker parser (merge/diff3/zdiff3), chunk model, quick-resolve ops, result assembly + validation, labels | U, P (`render∘parse` identity; resolve-all-ours == theirs file), G |
+| 9 | 0.4 | M-30 conflict-model | domain · `src/conflicts` | Opus H | Conflict-marker parser (merge/diff3/zdiff3), chunk model, quick-resolve ops, result assembly + validation, labels | U, P (`render∘parse` identity; resolve-all-ours == ours file), G |
 | 9 | 0.4 | M-31 rewrite-services | application · `src/rewrite` | Opus H | `MergeService`, `RebaseService` + `RebasePlan` (pick/reword/squash/fixup/drop/edit/exec, reorder, CLI-compatible todo; non-interactive reword/drop F-095), `CherryPickService`, `ConflictService`, `OperationStateService`, `ConflictPreventionService`, `SquashMergeService`, undo extension, `GitflowService` | U, I (plan round-trips through real `rebase -i`; undo of rebase restores branch), P (plan serialisation), E |
 | 9 | 0.4 | M-32 api-rewrite | `packages/api-rewrite/src` | Sonnet M | Method group + in-progress banner events | U, T, E |
 | 10 | 0.5 | M-33 integration-core | application · `src/integrations` | Opus H | `HostingProviderPort`, `HttpClientPort` use, `LoopbackListenerPort`; `ProviderRegistry`, `AccountService` (multi-account by host/owner), `RemoteMatcher`, `OAuthService` (PKCE loopback + device flow), `PullRequestService` (list/create/checkout incl. worktree), `IssueService`, `BranchFromIssue`, `DefaultTrackerService`, PR/CI `DecorationProvider`, token storage via `CredentialStorePort`, circuit breaker | U with `FakeHostingProvider`, C (provider contract), E |

@@ -29,6 +29,17 @@
     - three test-only git engines to consolidate;
     - the env allowlist (`GNUPGHOME`, `GIT_SSH_COMMAND`) to decide.
   - From now on all workflow agents are Opus or Sonnet. See [Round 1 report](../round-1-report.md).
+- 2026-10-21 — Headless core Round 2 closed: modules M-25 to M-50 are implemented, reviewed by Opus and wired into `createCore()`. The 0.3 to 0.6 core milestones are reached on Linux with git 2.43; M-51 (gitoxide addon) is deferred.
+  - Prepare step: fixed the watcher race, amended ADR-0002 for the git environment, and replaced the three test-only git engines with the shared real engine.
+  - Final audit from a clean build: check green (1,439 modules, no boundary violations); 9,904 unit and 2,124 integration tests pass (4 platform-gated skips). Coverage is 99.19 % lines and 96.40 % branches.
+  - Mutation: conflict model 95.06 %, rewrite core 84.03 %.
+  - The audit fixed refused `ssh://git@host:port` remote URLs and the GitLab retry backoff.
+  - Open items for the UI phase:
+    - move the Round 2 ports into `@git-averse/ports`;
+    - run the OS × git matrix and benchmark gates;
+    - secure token storage;
+    - the Electron memory-gate spike.
+  - See [Round 2 report](../round-2-report.md).
 
 ## Review
 

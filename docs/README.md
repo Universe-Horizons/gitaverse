@@ -25,7 +25,7 @@ Central place for everything that is not code: planning, sprints, versions, prod
 - [Feature catalogue](documentation/features.md)
 - [Architecture](documentation/architecture.md)
 - [Coding standards](documentation/coding-standards.md) · [Testing guide](documentation/testing.md)
-- [Implementation plan (headless core)](management/implementation-plan.md) · [Round 1 report](management/round-1-report.md)
+- [Implementation plan (headless core)](management/implementation-plan.md) · [Round 1 report](management/round-1-report.md) · [Round 2 report](management/round-2-report.md)
 - [Infrastructure](infrastructure/README.md)
 - [GitKraken feature research](research/gitkraken/README.md)
 
