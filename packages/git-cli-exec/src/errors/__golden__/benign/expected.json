@@ -1,0 +1,110 @@
+{
+  "already-on": {
+    "subcommand": "checkout",
+    "source": "git-2.43.0"
+  },
+  "ambiguous-refname-warning": {
+    "subcommand": "log",
+    "source": "hand (git/hook message text)"
+  },
+  "clone-progress": {
+    "subcommand": "clone",
+    "source": "hand (git/hook message text)"
+  },
+  "commit-subject-words": {
+    "subcommand": "log",
+    "source": "hand (git/hook message text)"
+  },
+  "crlf-warning": {
+    "subcommand": "add",
+    "source": "git-2.43.0"
+  },
+  "detached-advice": {
+    "subcommand": "checkout",
+    "source": "hand (git/hook message text)"
+  },
+  "detached-note": {
+    "subcommand": "checkout",
+    "source": "git-2.43.0"
+  },
+  "empty": {
+    "subcommand": "status",
+    "source": "hand (git/hook message text)"
+  },
+  "fetch": {
+    "subcommand": "fetch",
+    "source": "git-2.43.0"
+  },
+  "gc-auto": {
+    "subcommand": "commit",
+    "source": "hand (git/hook message text)"
+  },
+  "hint-initial-branch": {
+    "subcommand": "init",
+    "source": "hand (git/hook message text)"
+  },
+  "hook-chatter": {
+    "subcommand": "commit",
+    "source": "hand (git/hook message text)"
+  },
+  "hook-fails-quietly": {
+    "subcommand": "commit",
+    "source": "hand (git/hook message text)"
+  },
+  "lf-crlf-warning": {
+    "subcommand": "add",
+    "source": "hand (git/hook message text)"
+  },
+  "push-new-branch": {
+    "subcommand": "push",
+    "source": "hand (git/hook message text)"
+  },
+  "push-progress": {
+    "subcommand": "push",
+    "source": "hand (git/hook message text)"
+  },
+  "rebase-success": {
+    "subcommand": "rebase",
+    "source": "hand (git/hook message text)"
+  },
+  "rebase-up-to-date": {
+    "subcommand": "rebase",
+    "source": "git-2.43.0"
+  },
+  "redirect-warning": {
+    "subcommand": "fetch",
+    "source": "hand (git/hook message text)"
+  },
+  "reinit": {
+    "subcommand": "init",
+    "source": "git-2.43.0"
+  },
+  "rmdir-warning": {
+    "subcommand": "checkout",
+    "source": "hand (git/hook message text)"
+  },
+  "submodule-embedded-warning": {
+    "subcommand": "add",
+    "source": "hand (git/hook message text)"
+  },
+  "switched-branch": {
+    "subcommand": "checkout",
+    "source": "git-2.43.0"
+  },
+  "switched-new-branch": {
+    "subcommand": "checkout",
+    "source": "git-2.43.0"
+  },
+  "unicode": {
+    "subcommand": "commit",
+    "source": "hand (git/hook message text)"
+  },
+  "updating-files": {
+    "subcommand": "checkout",
+    "source": "hand (git/hook message text)"
+  },
+  "worktree-add": {
+    "subcommand": "worktree",
+    "source": "git-2.43.0"
+  }
+}

@@ -1,0 +1,1 @@
+fatal: could not unset upstream of HEAD when it does not point to any branch

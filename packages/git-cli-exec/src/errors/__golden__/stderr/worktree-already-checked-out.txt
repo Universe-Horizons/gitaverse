@@ -1,0 +1,2 @@
+Preparing worktree (checking out 'main')
+fatal: 'main' is already used by worktree at '/tmp/fx/r'

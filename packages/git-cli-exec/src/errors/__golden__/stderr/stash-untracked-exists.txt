@@ -1,0 +1,2 @@
+notes.txt already exists, no checkout
+error: could not restore untracked files from stash

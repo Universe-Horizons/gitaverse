@@ -1,0 +1,5 @@
+Cloning into 'r'...
+remote: Enumerating objects: 10, done.
+remote: Counting objects: 100% (10/10), done.
+Receiving objects: 100% (10/10), done.
+Resolving deltas: 100% (2/2), done.

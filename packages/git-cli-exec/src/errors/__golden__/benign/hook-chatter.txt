@@ -1,0 +1,4 @@
+lint: checking for merge conflict markers... none
+lint: 0 files rejected, 0 errors
+fatal-looking words in hook output are not git errors
+Permission denied files: 0

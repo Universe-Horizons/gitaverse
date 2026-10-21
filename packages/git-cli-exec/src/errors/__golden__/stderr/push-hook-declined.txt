@@ -1,0 +1,4 @@
+remote: policy: no pushes today        
+To ../remote.git
+ ! [remote rejected] main -> main (pre-receive hook declined)
+error: failed to push some refs to '../remote.git'

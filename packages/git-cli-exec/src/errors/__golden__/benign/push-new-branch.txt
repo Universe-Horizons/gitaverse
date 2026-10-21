@@ -1,0 +1,2 @@
+To ../remote.git
+ * [new branch]      HEAD -> newbr

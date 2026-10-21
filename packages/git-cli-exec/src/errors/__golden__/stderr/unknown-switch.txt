@@ -1,0 +1,2 @@
+error: unknown switch `Z'
+usage: git branch [<options>] [-r | -a] [--merged] [--no-merged]

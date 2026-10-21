@@ -1,0 +1,2 @@
+remote: HTTP Basic: Access denied. The provided password or token is incorrect.
+fatal: Authentication failed for 'https://gitlab.com/o/r.git/'

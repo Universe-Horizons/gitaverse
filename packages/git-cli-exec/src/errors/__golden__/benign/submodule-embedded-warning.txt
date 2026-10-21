@@ -1,0 +1,2 @@
+warning: adding embedded git repository: sub
+hint: You've added another git repository inside your current repository.
