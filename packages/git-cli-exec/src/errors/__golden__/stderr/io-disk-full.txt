@@ -1,0 +1,2 @@
+error: unable to write file .git/objects/ab/cdef0123: No space left on device
+fatal: unable to write new index file

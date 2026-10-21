@@ -1,0 +1,3 @@
+error: inflate: data stream error (incorrect header check)
+error: unable to unpack 0123456789abcdef0123456789abcdef01234567 header
+fatal: loose object 0123456789abcdef0123456789abcdef01234567 (stored in .git/objects/01/23456789abcdef0123456789abcdef01234567) is corrupt

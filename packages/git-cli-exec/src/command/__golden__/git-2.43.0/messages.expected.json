@@ -1,0 +1,264 @@
+{
+  "builder 00": {
+    "key": "error.gitCommand.subcommandMissing",
+    "fallback": "A git command needs a subcommand.",
+    "params": {}
+  },
+  "builder 01": {
+    "key": "error.gitCommand.subcommandTwice",
+    "fallback": "The git subcommand is already set.",
+    "params": {}
+  },
+  "builder 02": {
+    "key": "error.gitCommand.subcommand",
+    "fallback": "The git subcommand \"{name}\" is not allowed.",
+    "params": {
+      "name": "nope"
+    }
+  },
+  "builder 03": {
+    "key": "error.gitCommand.optionSyntax",
+    "fallback": "A git {what} must start with \"-\": \"{value}\".",
+    "params": {
+      "what": "flag",
+      "value": "x"
+    }
+  },
+  "builder 04": {
+    "key": "error.gitCommand.optionSyntax",
+    "fallback": "A git {what} must start with \"-\": \"{value}\".",
+    "params": {
+      "what": "flag",
+      "value": ""
+    }
+  },
+  "builder 05": {
+    "key": "error.gitCommand.optionControl",
+    "fallback": "A git {what} contains a control character.",
+    "params": {
+      "what": "flag"
+    }
+  },
+  "builder 06": {
+    "key": "error.gitCommand.optionManaged",
+    "fallback": "The option {name} is managed by the command builder.",
+    "params": {
+      "name": "--end-of-options"
+    }
+  },
+  "builder 07": {
+    "key": "error.gitCommand.optionDangerous",
+    "fallback": "The option {name} is not allowed.",
+    "params": {
+      "name": "--exec"
+    }
+  },
+  "builder 08": {
+    "key": "error.gitCommand.secretInArgv",
+    "fallback": "A credential must never be passed in git arguments.",
+    "params": {}
+  },
+  "builder 09": {
+    "key": "error.gitCommand.optionName",
+    "fallback": "An option name must not contain \"=\".",
+    "params": {}
+  },
+  "builder 10": {
+    "key": "error.gitCommand.valueType",
+    "fallback": "The {what} must be a string.",
+    "params": {
+      "what": "option value"
+    }
+  },
+  "builder 11": {
+    "key": "error.gitCommand.nul",
+    "fallback": "The {what} contains a NUL character.",
+    "params": {
+      "what": "option value"
+    }
+  },
+  "builder 12": {
+    "key": "error.gitCommand.configKey",
+    "fallback": "The git configuration key \"{key}\" is not allowed.",
+    "params": {
+      "key": "core.pager"
+    }
+  },
+  "builder 13": {
+    "key": "error.gitCommand.configKey",
+    "fallback": "The git configuration key \"{key}\" is not allowed.",
+    "params": {
+      "key": "undefined"
+    }
+  },
+  "builder 14": {
+    "key": "error.gitCommand.configControl",
+    "fallback": "A configuration value contains a control character.",
+    "params": {}
+  },
+  "builder 15": {
+    "key": "error.gitCommand.configValue",
+    "fallback": "The value of {key} is not allowed.",
+    "params": {
+      "key": "core.fsmonitor"
+    }
+  },
+  "builder 16": {
+    "key": "error.revspec.dash",
+    "fallback": "A revision must not start with \"-\"."
+  },
+  "builder 17": {
+    "key": "error.refName.invalid",
+    "fallback": "Invalid reference name: {problem}.",
+    "params": {
+      "problem": "starts with \"-\""
+    }
+  },
+  "builder 18": {
+    "key": "error.gitCommand.argEmpty",
+    "fallback": "A git argument is empty.",
+    "params": {}
+  },
+  "builder 19": {
+    "key": "error.gitCommand.argDash",
+    "fallback": "An argument of \"{sub}\" must not start with \"-\".",
+    "params": {
+      "sub": "checkout"
+    }
+  },
+  "builder 20": {
+    "key": "error.gitCommand.pathspecEmpty",
+    "fallback": "A pathspec is empty.",
+    "params": {}
+  },
+  "builder 21": {
+    "key": "error.gitCommand.pathspecMagic",
+    "fallback": "Unknown pathspec magic.",
+    "params": {}
+  },
+  "builder 22": {
+    "key": "error.gitCommand.secretInArgv",
+    "fallback": "A credential must never be passed in git arguments.",
+    "params": {}
+  },
+  "builder 23": {
+    "key": "error.gitCommand.nul",
+    "fallback": "The {what} contains a NUL character.",
+    "params": {
+      "what": "pathspec"
+    }
+  },
+  "builder 24": {
+    "key": "error.gitCommand.envName",
+    "fallback": "Invalid environment variable name.",
+    "params": {}
+  },
+  "builder 25": {
+    "key": "error.gitCommand.envPinned",
+    "fallback": "The environment variable {name} is set by the builder.",
+    "params": {
+      "name": "LC_ALL"
+    }
+  },
+  "builder 26": {
+    "key": "error.gitCommand.envValue",
+    "fallback": "Invalid value for {name}.",
+    "params": {
+      "name": "A"
+    }
+  },
+  "builder 27": {
+    "key": "error.gitCommand.secretInEnv",
+    "fallback": "A credential must never be passed in the git environment.",
+    "params": {
+      "name": "A"
+    }
+  },
+  "builder 28": {
+    "key": "error.gitCommand.cwd",
+    "fallback": "Invalid working directory.",
+    "params": {}
+  },
+  "builder 29": {
+    "key": "error.gitCommand.timeout",
+    "fallback": "A timeout must be a positive number of ms.",
+    "params": {}
+  },
+  "builder 30": {
+    "key": "error.gitCommand.expectExit",
+    "fallback": "Expected exit codes must be 0..255.",
+    "params": {}
+  },
+  "builder 31": {
+    "key": "error.gitCommand.cancellable",
+    "fallback": "Unknown cancellation mode.",
+    "params": {}
+  },
+  "builder 32": {
+    "key": "error.gitCommand.progress",
+    "fallback": "\"{sub}\" does not report progress.",
+    "params": {
+      "sub": "status"
+    }
+  },
+  "builder 33": {
+    "key": "error.gitCommand.stdinTwice",
+    "fallback": "Interactive stdin cannot be combined with stdin bytes.",
+    "params": {}
+  },
+  "validate 34": {
+    "key": "error.gitCommand.subcommand",
+    "fallback": "The git subcommand \"{name}\" is not allowed.",
+    "params": {
+      "name": "nope"
+    }
+  },
+  "validate 35": {
+    "key": "error.gitCommand.subcommandMissing",
+    "fallback": "The git arguments do not name the subcommand.",
+    "params": {}
+  },
+  "validate 36": {
+    "key": "error.gitCommand.configKey",
+    "fallback": "The git configuration key \"{key}\" is not allowed.",
+    "params": {
+      "key": "core.pager"
+    }
+  },
+  "validate 37": {
+    "key": "error.gitCommand.globalOption",
+    "fallback": "The global git option \"{option}\" is not allowed.",
+    "params": {
+      "option": "--git-dir=x"
+    }
+  },
+  "validate 38": {
+    "key": "error.gitCommand.nul",
+    "fallback": "A git argument contains a NUL character.",
+    "params": {}
+  },
+  "validate 39": {
+    "key": "error.gitCommand.secretInArgv",
+    "fallback": "A credential must never be passed in git arguments.",
+    "params": {}
+  },
+  "validate 40": {
+    "key": "error.gitCommand.envSyntax",
+    "fallback": "An environment variable for git is malformed.",
+    "params": {}
+  },
+  "validate 41": {
+    "key": "error.gitCommand.envKey",
+    "fallback": "The environment variable {name} may not be passed to git.",
+    "params": {
+      "name": "EDITOR"
+    }
+  },
+  "validate 42": {
+    "key": "error.gitCommand.secretInEnv",
+    "fallback": "A credential must never be passed in the git environment.",
+    "params": {
+      "name": "X"
+    }
+  }
+}

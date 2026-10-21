@@ -1,0 +1,2 @@
+error: bad signature 0x00000000
+fatal: index file corrupt

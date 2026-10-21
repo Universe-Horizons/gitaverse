@@ -1,0 +1,500 @@
+{
+  "auth-gitlab-basic": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "AuthFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "auth-host-key": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "AuthFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "auth-http-403": {
+    "subcommand": "push",
+    "exitCode": 128,
+    "code": "AuthFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "auth-https-invalid": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "AuthFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "auth-ssh-publickey": {
+    "subcommand": "push",
+    "exitCode": 128,
+    "code": "AuthFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "auth-terminal-prompts": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "AuthFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "bad-object": {
+    "subcommand": "show",
+    "exitCode": 128,
+    "code": "UnknownRevision",
+    "source": "git-2.43.0"
+  },
+  "branch-checked-out": {
+    "subcommand": "branch",
+    "exitCode": 1,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "branch-exists": {
+    "subcommand": "branch",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "branch-not-found": {
+    "subcommand": "branch",
+    "exitCode": 1,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "cherry-pick-already-in-progress": {
+    "subcommand": "cherry-pick",
+    "exitCode": 128,
+    "code": "OperationInProgress",
+    "source": "hand (git/forge message text)"
+  },
+  "cherry-pick-conflict": {
+    "subcommand": "cherry-pick",
+    "exitCode": 1,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "cherry-pick-in-progress": {
+    "subcommand": "cherry-pick",
+    "exitCode": 128,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "commit-unmerged": {
+    "subcommand": "commit",
+    "exitCode": 128,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "config-lock": {
+    "subcommand": "config",
+    "exitCode": 255,
+    "code": "IndexLocked",
+    "source": "git-2.43.0"
+  },
+  "detached-pull": {
+    "subcommand": "pull",
+    "exitCode": 1,
+    "code": "DetachedHead",
+    "source": "git-2.43.0"
+  },
+  "detached-symbolic-ref": {
+    "subcommand": "symbolic-ref",
+    "exitCode": 128,
+    "code": "DetachedHead",
+    "source": "git-2.43.0"
+  },
+  "detached-unset-upstream": {
+    "subcommand": "branch",
+    "exitCode": 128,
+    "code": "DetachedHead",
+    "source": "git-2.43.0"
+  },
+  "dubious-ownership": {
+    "subcommand": "status",
+    "exitCode": 128,
+    "code": "NotARepository",
+    "source": "hand (git/forge message text)"
+  },
+  "fetch-non-ff-tag": {
+    "subcommand": "fetch",
+    "exitCode": 1,
+    "code": "NonFastForward",
+    "source": "hand (git/forge message text)"
+  },
+  "fetch-not-a-repo": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "ff-not-possible": {
+    "subcommand": "merge",
+    "exitCode": 128,
+    "code": "NonFastForward",
+    "source": "git-2.43.0"
+  },
+  "identity-unknown": {
+    "subcommand": "commit",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "index-lock": {
+    "subcommand": "add",
+    "exitCode": 128,
+    "code": "IndexLocked",
+    "source": "git-2.43.0"
+  },
+  "invalid-branch-name": {
+    "subcommand": "branch",
+    "exitCode": 128,
+    "code": "InvalidArgument",
+    "source": "git-2.43.0"
+  },
+  "io-corrupt-loose-object": {
+    "subcommand": "show",
+    "exitCode": 128,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "io-disk-full": {
+    "subcommand": "add",
+    "exitCode": 128,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "io-index-corrupt": {
+    "subcommand": "status",
+    "exitCode": 128,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "io-permission-denied": {
+    "subcommand": "add",
+    "exitCode": 128,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "io-windows-unlink": {
+    "subcommand": "checkout",
+    "exitCode": 1,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "local-modifications-rm": {
+    "subcommand": "rm",
+    "exitCode": 1,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "merge-conflict": {
+    "subcommand": "merge",
+    "exitCode": 1,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "merge-head-exists": {
+    "subcommand": "merge",
+    "exitCode": 128,
+    "code": "OperationInProgress",
+    "source": "hand (git/forge message text)"
+  },
+  "merge-not-concluded": {
+    "subcommand": "merge",
+    "exitCode": 128,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "merge-unmerged": {
+    "subcommand": "merge",
+    "exitCode": 128,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "needed-single-revision": {
+    "subcommand": "rev-parse",
+    "exitCode": 128,
+    "code": "UnknownRevision",
+    "source": "git-2.43.0"
+  },
+  "network-hung-up": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "network-resolve-host": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "network-ssh-timeout": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "Io",
+    "source": "hand (git/forge message text)"
+  },
+  "no-stash-entries": {
+    "subcommand": "stash",
+    "exitCode": 1,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "no-such-remote": {
+    "subcommand": "remote",
+    "exitCode": 2,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "no-tracking-information": {
+    "subcommand": "pull",
+    "exitCode": 1,
+    "code": "PreconditionFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "no-upstream-configured": {
+    "subcommand": "rev-parse",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "no-upstream-push": {
+    "subcommand": "push",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "not-a-git-command": {
+    "subcommand": "maintenance run",
+    "exitCode": 1,
+    "code": "Unsupported",
+    "source": "git-2.43.0"
+  },
+  "not-a-repository": {
+    "subcommand": "status",
+    "exitCode": 128,
+    "code": "NotARepository",
+    "source": "git-2.43.0"
+  },
+  "not-fully-merged": {
+    "subcommand": "branch",
+    "exitCode": 1,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "not-valid-object-name": {
+    "subcommand": "cat-file",
+    "exitCode": 128,
+    "code": "UnknownRevision",
+    "source": "git-2.43.0"
+  },
+  "nothing-added": {
+    "subcommand": "commit",
+    "exitCode": 1,
+    "code": "NothingToCommit",
+    "source": "git-2.43.0"
+  },
+  "nothing-to-commit": {
+    "subcommand": "commit",
+    "exitCode": 1,
+    "code": "NothingToCommit",
+    "source": "git-2.43.0"
+  },
+  "patch-does-not-apply": {
+    "subcommand": "apply",
+    "exitCode": 1,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "path-not-in-head": {
+    "subcommand": "show",
+    "exitCode": 128,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "pathspec-no-match": {
+    "subcommand": "add",
+    "exitCode": 128,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "pre-rebase-refused": {
+    "subcommand": "rebase",
+    "exitCode": 1,
+    "code": "HookRejected",
+    "source": "hand (git/forge message text)"
+  },
+  "protected-branch-github": {
+    "subcommand": "push",
+    "exitCode": 1,
+    "code": "HookRejected",
+    "source": "hand (git/forge message text)"
+  },
+  "protected-branch-gitlab": {
+    "subcommand": "push",
+    "exitCode": 1,
+    "code": "HookRejected",
+    "source": "hand (git/forge message text)"
+  },
+  "push-fetch-first": {
+    "subcommand": "push",
+    "exitCode": 1,
+    "code": "NonFastForward",
+    "source": "git-2.43.0"
+  },
+  "push-hook-declined": {
+    "subcommand": "push",
+    "exitCode": 1,
+    "code": "HookRejected",
+    "source": "git-2.43.0"
+  },
+  "push-non-ff": {
+    "subcommand": "push",
+    "exitCode": 1,
+    "code": "NonFastForward",
+    "source": "hand (git/forge message text)"
+  },
+  "push-stale-info": {
+    "subcommand": "push",
+    "exitCode": 1,
+    "code": "StaleInfo",
+    "source": "git-2.43.0"
+  },
+  "rebase-conflict": {
+    "subcommand": "rebase",
+    "exitCode": 1,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "rebase-in-progress": {
+    "subcommand": "rebase",
+    "exitCode": 128,
+    "code": "OperationInProgress",
+    "source": "git-2.43.0"
+  },
+  "ref-cas": {
+    "subcommand": "update-ref",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "ref-lock": {
+    "subcommand": "update-ref",
+    "exitCode": 128,
+    "code": "IndexLocked",
+    "source": "git-2.43.0"
+  },
+  "remote-ref-not-found": {
+    "subcommand": "fetch",
+    "exitCode": 128,
+    "code": "NotFound",
+    "source": "hand (git/forge message text)"
+  },
+  "signing-failed": {
+    "subcommand": "commit",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "hand (git/forge message text)"
+  },
+  "stash-needs-merge": {
+    "subcommand": "stash",
+    "exitCode": 1,
+    "code": "Conflict",
+    "source": "git-2.43.0"
+  },
+  "stash-untracked-exists": {
+    "subcommand": "stash",
+    "exitCode": 1,
+    "code": "WouldOverwrite",
+    "source": "hand (git/forge message text)"
+  },
+  "tag-exists": {
+    "subcommand": "tag",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "tag-not-found": {
+    "subcommand": "tag",
+    "exitCode": 1,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "unborn-log": {
+    "subcommand": "log",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "unknown-option": {
+    "subcommand": "status",
+    "exitCode": 129,
+    "code": "InvalidArgument",
+    "source": "git-2.43.0"
+  },
+  "unknown-revision": {
+    "subcommand": "log",
+    "exitCode": 128,
+    "code": "UnknownRevision",
+    "source": "git-2.43.0"
+  },
+  "unknown-revision-merge": {
+    "subcommand": "merge",
+    "exitCode": 1,
+    "code": "UnknownRevision",
+    "source": "hand (git/forge message text)"
+  },
+  "unknown-switch": {
+    "subcommand": "branch",
+    "exitCode": 129,
+    "code": "InvalidArgument",
+    "source": "hand (git/forge message text)"
+  },
+  "unrecognized-argument": {
+    "subcommand": "log",
+    "exitCode": 128,
+    "code": "InvalidArgument",
+    "source": "git-2.43.0"
+  },
+  "unrelated-histories": {
+    "subcommand": "merge",
+    "exitCode": 128,
+    "code": "UnrelatedHistories",
+    "source": "git-2.43.0"
+  },
+  "unstaged-pull-rebase": {
+    "subcommand": "pull",
+    "exitCode": 128,
+    "code": "UnstagedChanges",
+    "source": "hand (git/forge message text)"
+  },
+  "unstaged-rebase": {
+    "subcommand": "rebase",
+    "exitCode": 1,
+    "code": "UnstagedChanges",
+    "source": "git-2.43.0"
+  },
+  "untracked-overwritten": {
+    "subcommand": "checkout",
+    "exitCode": 1,
+    "code": "WouldOverwrite",
+    "source": "git-2.43.0"
+  },
+  "worktree-already-checked-out": {
+    "subcommand": "worktree",
+    "exitCode": 128,
+    "code": "PreconditionFailed",
+    "source": "git-2.43.0"
+  },
+  "worktree-not-a-working-tree": {
+    "subcommand": "worktree",
+    "exitCode": 128,
+    "code": "NotFound",
+    "source": "git-2.43.0"
+  },
+  "would-overwrite-checkout": {
+    "subcommand": "checkout",
+    "exitCode": 1,
+    "code": "WouldOverwrite",
+    "source": "git-2.43.0"
+  }
+}
