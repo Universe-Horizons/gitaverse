@@ -1,0 +1,42 @@
+{
+  "number": 5,
+  "title": "Old change",
+  "body": "",
+  "state": "merged",
+  "draft": false,
+  "author": {
+    "login": "ghost"
+  },
+  "webUrl": "https://gitlab.com/acme/platform/app/-/merge_requests/5",
+  "head": {
+    "ref": "old",
+    "sha": "abcdef1234567890abcdef1234567890abcdef12",
+    "repo": {
+      "host": "gitlab.com",
+      "owner": "acme/platform",
+      "name": "app"
+    },
+    "cloneUrl": "https://gitlab.com/acme/platform/app.git"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "",
+    "repo": {
+      "host": "gitlab.com",
+      "owner": "acme/platform",
+      "name": "app"
+    },
+    "cloneUrl": "https://gitlab.com/acme/platform/app.git"
+  },
+  "checkoutRef": "refs/merge-requests/5/head",
+  "labels": [
+    "done"
+  ],
+  "assignees": [],
+  "reviewers": [],
+  "reviewState": "none",
+  "mergeable": null,
+  "createdAt": 1704067200,
+  "updatedAt": 1704153600,
+  "mergedAt": 1704153600
+}

@@ -1,0 +1,45 @@
+{
+  "iid": 7,
+  "changes": [
+    {
+      "old_path": "src/a.ts",
+      "new_path": "src/a.ts",
+      "a_mode": "100644",
+      "b_mode": "100644",
+      "new_file": false,
+      "renamed_file": false,
+      "deleted_file": false,
+      "diff": "@@ -1 +1 @@\n-old\n+new\n"
+    },
+    {
+      "old_path": "docs/n.md",
+      "new_path": "docs/n.md",
+      "a_mode": "0",
+      "b_mode": "100644",
+      "new_file": true,
+      "renamed_file": false,
+      "deleted_file": false,
+      "diff": "@@ -0,0 +1 @@\n+hello\n\\ No newline at end of file"
+    },
+    {
+      "old_path": "gone.txt",
+      "new_path": "gone.txt",
+      "a_mode": "100644",
+      "b_mode": "0",
+      "new_file": false,
+      "renamed_file": false,
+      "deleted_file": true,
+      "diff": "@@ -1 +0,0 @@\n-bye\n"
+    },
+    {
+      "old_path": "x.sh",
+      "new_path": "bin/x.sh",
+      "a_mode": "100644",
+      "b_mode": "100755",
+      "new_file": false,
+      "renamed_file": true,
+      "deleted_file": false,
+      "diff": ""
+    }
+  ]
+}

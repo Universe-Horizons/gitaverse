@@ -1,0 +1,16 @@
+{
+  "id": {
+    "host": "gitlab.com",
+    "owner": "acme/platform",
+    "name": "app"
+  },
+  "description": "The app",
+  "private": true,
+  "fork": false,
+  "parent": null,
+  "defaultBranch": "main",
+  "webUrl": "https://gitlab.com/acme/platform/app",
+  "httpsCloneUrl": "https://gitlab.com/acme/platform/app.git",
+  "sshCloneUrl": "git@gitlab.com:acme/platform/app.git",
+  "updatedAt": 1709641845
+}

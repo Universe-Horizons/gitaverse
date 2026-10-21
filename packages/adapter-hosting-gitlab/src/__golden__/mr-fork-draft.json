@@ -1,0 +1,41 @@
+{
+  "number": 8,
+  "title": "Fix typo",
+  "body": "",
+  "state": "open",
+  "draft": true,
+  "author": {
+    "login": "bob",
+    "name": "Bob"
+  },
+  "webUrl": "https://gitlab.com/acme/platform/app/-/merge_requests/8",
+  "head": {
+    "ref": "typo",
+    "sha": "c0ffee0000000000000000000000000000000001",
+    "repo": {
+      "host": "gitlab.com",
+      "owner": "bob",
+      "name": "app"
+    },
+    "cloneUrl": "https://gitlab.com/bob/app.git"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "",
+    "repo": {
+      "host": "gitlab.com",
+      "owner": "acme/platform",
+      "name": "app"
+    },
+    "cloneUrl": "https://gitlab.com/acme/platform/app.git"
+  },
+  "checkoutRef": "refs/merge-requests/8/head",
+  "labels": [],
+  "assignees": [],
+  "reviewers": [],
+  "reviewState": "none",
+  "mergeable": null,
+  "createdAt": 1709452800,
+  "updatedAt": 1709452800,
+  "mergedAt": null
+}

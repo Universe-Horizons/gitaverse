@@ -1,0 +1,20 @@
+{
+  "id": {
+    "host": "gitlab.com",
+    "owner": "bob",
+    "name": "app"
+  },
+  "description": "",
+  "private": false,
+  "fork": true,
+  "parent": {
+    "host": "gitlab.com",
+    "owner": "acme/platform",
+    "name": "app"
+  },
+  "defaultBranch": null,
+  "webUrl": "https://gitlab.com/bob/app",
+  "httpsCloneUrl": "https://gitlab.com/bob/app.git",
+  "sshCloneUrl": null,
+  "updatedAt": 1706745600
+}

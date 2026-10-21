@@ -1,0 +1,56 @@
+{
+  "number": 7,
+  "title": "Add retry logic",
+  "body": "Closes #3\r\n\r\nUnicode: ✓ naïve 日本語",
+  "state": "open",
+  "draft": false,
+  "author": {
+    "login": "ann",
+    "name": "Ann Álvarez",
+    "avatarUrl": "https://gitlab.com/a.png"
+  },
+  "webUrl": "https://gitlab.com/acme/platform/app/-/merge_requests/7",
+  "head": {
+    "ref": "feature/retry",
+    "sha": "b3f0c2a9d4e5f60718293a4b5c6d7e8f90a1b2c3",
+    "repo": {
+      "host": "gitlab.com",
+      "owner": "acme/platform",
+      "name": "app"
+    },
+    "cloneUrl": "https://gitlab.com/acme/platform/app.git"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "2222222222222222222222222222222222222222",
+    "repo": {
+      "host": "gitlab.com",
+      "owner": "acme/platform",
+      "name": "app"
+    },
+    "cloneUrl": "https://gitlab.com/acme/platform/app.git"
+  },
+  "checkoutRef": "refs/merge-requests/7/head",
+  "labels": [
+    "backend",
+    "needs-review"
+  ],
+  "assignees": [
+    {
+      "login": "ann",
+      "name": "Ann Álvarez"
+    }
+  ],
+  "reviewers": [
+    {
+      "login": "bob",
+      "name": "Bob",
+      "avatarUrl": "https://gitlab.com/b.png"
+    }
+  ],
+  "reviewState": "reviewRequired",
+  "mergeable": false,
+  "createdAt": 1709280000,
+  "updatedAt": 1709370930,
+  "mergedAt": null
+}
