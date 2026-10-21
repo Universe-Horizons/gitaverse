@@ -1,0 +1,33 @@
+{
+  "number": 1347,
+  "title": "Amazing new feature ✨ für alle",
+  "body": "Please pull these awesome changes in!\r\n\r\n- [x] tests\r\n- [ ] docs",
+  "state": "merged",
+  "draft": false,
+  "author": { "login": "octocat", "avatarUrl": "https://github.com/images/error/octocat_happy.gif" },
+  "webUrl": "https://github.com/octocat/Hello-World/pull/1347",
+  "head": {
+    "ref": "new-topic",
+    "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+    "repo": { "host": "github.com", "owner": "octocat", "name": "Hello-World" },
+    "cloneUrl": "https://github.com/octocat/Hello-World.git"
+  },
+  "base": {
+    "ref": "master",
+    "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+    "repo": { "host": "github.com", "owner": "octocat", "name": "Hello-World" },
+    "cloneUrl": "https://github.com/octocat/Hello-World.git"
+  },
+  "checkoutRef": "refs/pull/1347/head",
+  "labels": ["bug"],
+  "assignees": [
+    { "login": "octocat", "avatarUrl": "https://github.com/images/error/octocat_happy.gif" },
+    { "login": "hubot", "avatarUrl": "https://github.com/images/error/hubot_happy.gif" }
+  ],
+  "reviewers": [{ "login": "other_user", "avatarUrl": "https://github.com/images/error/other_user_happy.gif" }],
+  "reviewState": "none",
+  "mergeable": true,
+  "createdAt": 1296068472,
+  "updatedAt": 1296068472,
+  "mergedAt": 1296068472
+}

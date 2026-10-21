@@ -1,0 +1,5 @@
+[
+  { "name": "continuous-integration/jenkins", "state": "success", "url": "https://ci.example.com/1000/output", "description": "Build has completed successfully" },
+  { "name": "security/brakeman", "state": "pending", "url": null },
+  { "name": "weird", "state": "error", "url": null }
+]

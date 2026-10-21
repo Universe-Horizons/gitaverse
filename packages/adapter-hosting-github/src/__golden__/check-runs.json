@@ -1,0 +1,16 @@
+{
+  "total_count": 7,
+  "check_runs": [
+    { "name": "mighty_readme", "status": "completed", "conclusion": "success", "html_url": "https://github.com/github/hello-world/runs/4", "output": { "title": "Mighty Readme report", "summary": "There are 0 failures" } },
+    { "name": "a", "status": "completed", "conclusion": "neutral", "html_url": null, "output": {} },
+    { "name": "b", "status": "completed", "conclusion": "skipped" },
+    { "name": "c", "status": "completed", "conclusion": "failure" },
+    { "name": "d", "status": "completed", "conclusion": "timed_out" },
+    { "name": "e", "status": "completed", "conclusion": "cancelled" },
+    { "name": "f", "status": "in_progress", "conclusion": null },
+    { "name": "g", "status": "queued", "conclusion": null },
+    { "name": "h", "status": "completed", "conclusion": "action_required" },
+    { "name": "i", "status": "completed", "conclusion": "stale" },
+    { "conclusion": "success" }
+  ]
+}

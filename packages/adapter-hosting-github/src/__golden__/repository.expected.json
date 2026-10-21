@@ -1,0 +1,12 @@
+{
+  "id": { "host": "github.com", "owner": "octocat", "name": "Hello-World" },
+  "description": "",
+  "private": true,
+  "fork": true,
+  "parent": { "host": "github.com", "owner": "upstream", "name": "Hello-World" },
+  "defaultBranch": "master",
+  "webUrl": "https://github.com/octocat/Hello-World",
+  "httpsCloneUrl": "https://github.com/octocat/Hello-World.git",
+  "sshCloneUrl": "git@github.com:octocat/Hello-World.git",
+  "updatedAt": 1296068803
+}

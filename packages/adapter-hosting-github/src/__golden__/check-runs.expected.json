@@ -1,0 +1,12 @@
+[
+  { "name": "mighty_readme", "state": "success", "url": "https://github.com/github/hello-world/runs/4", "description": "Mighty Readme report" },
+  { "name": "a", "state": "success", "url": null },
+  { "name": "b", "state": "success", "url": null },
+  { "name": "c", "state": "failure", "url": null },
+  { "name": "d", "state": "failure", "url": null },
+  { "name": "e", "state": "error", "url": null },
+  { "name": "f", "state": "pending", "url": null },
+  { "name": "g", "state": "pending", "url": null },
+  { "name": "h", "state": "failure", "url": null },
+  { "name": "i", "state": "error", "url": null }
+]

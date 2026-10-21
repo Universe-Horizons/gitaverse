@@ -1,0 +1,13 @@
+{
+  "number": 1347,
+  "key": "#1347",
+  "title": "Found a bug 🐛",
+  "body": "",
+  "state": "closed",
+  "author": { "login": "octocat", "avatarUrl": "https://github.com/images/error/octocat_happy.gif" },
+  "webUrl": "https://github.com/octocat/Hello-World/issues/1347",
+  "labels": ["bug", "string-label"],
+  "assignees": [{ "login": "hubot" }],
+  "createdAt": 1303479228,
+  "updatedAt": 1303479228
+}
