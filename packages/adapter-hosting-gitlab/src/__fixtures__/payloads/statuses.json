@@ -1,0 +1,26 @@
+[
+  {
+    "id": 1,
+    "name": "build",
+    "status": "success",
+    "target_url": "https://gitlab.com/acme/platform/app/-/jobs/1",
+    "description": null,
+    "allow_failure": false
+  },
+  {
+    "id": 2,
+    "name": "test",
+    "status": "running",
+    "target_url": "https://gitlab.com/acme/platform/app/-/jobs/2",
+    "description": "3 of 9",
+    "allow_failure": false
+  },
+  { "id": 3, "name": "lint", "status": "failed", "target_url": null, "allow_failure": true },
+  {
+    "id": 4,
+    "name": "deploy",
+    "status": "manual",
+    "target_url": "https://gitlab.com/acme/platform/app/-/jobs/4",
+    "allow_failure": true
+  }
+]

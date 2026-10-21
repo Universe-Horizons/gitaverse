@@ -1,0 +1,24 @@
+diff --git a/src/a.ts b/src/a.ts
+--- a/src/a.ts
++++ b/src/a.ts
+@@ -1 +1 @@
+-old
++new
+diff --git a/docs/n.md b/docs/n.md
+new file mode 100644
+--- /dev/null
++++ b/docs/n.md
+@@ -0,0 +1 @@
++hello
+\ No newline at end of file
+diff --git a/gone.txt b/gone.txt
+deleted file mode 100644
+--- a/gone.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-bye
+diff --git a/x.sh b/bin/x.sh
+old mode 100644
+new mode 100755
+rename from x.sh
+rename to bin/x.sh

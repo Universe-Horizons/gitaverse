@@ -1,0 +1,39 @@
+{
+  "id": 9001,
+  "iid": 7,
+  "project_id": 42,
+  "title": "Add retry logic",
+  "description": "Closes #3\r\n\r\nUnicode: ✓ naïve 日本語",
+  "state": "opened",
+  "created_at": "2024-03-01T08:00:00.000Z",
+  "updated_at": "2024-03-02T09:15:30.500Z",
+  "merged_at": null,
+  "closed_at": null,
+  "target_branch": "main",
+  "source_branch": "feature/retry",
+  "source_project_id": 42,
+  "target_project_id": 42,
+  "labels": ["backend", "needs-review"],
+  "draft": false,
+  "work_in_progress": false,
+  "assignees": [{ "id": 1, "username": "ann", "name": "Ann Álvarez", "avatar_url": null }],
+  "reviewers": [
+    { "id": 2, "username": "bob", "name": "Bob", "avatar_url": "https://gitlab.com/b.png" }
+  ],
+  "author": {
+    "id": 1,
+    "username": "ann",
+    "name": "Ann Álvarez",
+    "avatar_url": "https://gitlab.com/a.png"
+  },
+  "sha": "b3f0c2a9d4e5f60718293a4b5c6d7e8f90a1b2c3",
+  "merge_status": "can_be_merged",
+  "detailed_merge_status": "not_approved",
+  "has_conflicts": false,
+  "web_url": "https://gitlab.com/acme/platform/app/-/merge_requests/7",
+  "diff_refs": {
+    "base_sha": "1111111111111111111111111111111111111111",
+    "head_sha": "b3f0c2a9d4e5f60718293a4b5c6d7e8f90a1b2c3",
+    "start_sha": "2222222222222222222222222222222222222222"
+  }
+}

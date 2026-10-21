@@ -1,0 +1,22 @@
+{
+  "id": 42,
+  "description": "The app",
+  "name": "app",
+  "name_with_namespace": "Acme / Platform / app",
+  "path": "app",
+  "path_with_namespace": "acme/platform/app",
+  "created_at": "2023-05-01T10:00:00.000Z",
+  "default_branch": "main",
+  "visibility": "private",
+  "ssh_url_to_repo": "git@gitlab.com:acme/platform/app.git",
+  "http_url_to_repo": "https://gitlab.com/acme/platform/app.git",
+  "web_url": "https://gitlab.com/acme/platform/app",
+  "last_activity_at": "2024-03-05T12:30:45.123Z",
+  "namespace": {
+    "id": 7,
+    "name": "Platform",
+    "path": "platform",
+    "kind": "group",
+    "full_path": "acme/platform"
+  }
+}

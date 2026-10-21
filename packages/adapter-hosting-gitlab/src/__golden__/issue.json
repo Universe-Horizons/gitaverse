@@ -1,0 +1,23 @@
+{
+  "number": 3,
+  "key": "#3",
+  "title": "Retries missing",
+  "body": "Flaky network",
+  "state": "open",
+  "author": {
+    "login": "bob",
+    "name": "Bob"
+  },
+  "webUrl": "https://gitlab.com/acme/platform/app/-/issues/3",
+  "labels": [
+    "bug"
+  ],
+  "assignees": [
+    {
+      "login": "ann",
+      "name": "Ann Álvarez"
+    }
+  ],
+  "createdAt": 1707559200,
+  "updatedAt": 1707649200
+}
