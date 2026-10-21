@@ -1,0 +1,11 @@
+{
+  "state": "pending",
+  "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
+  "total_count": 3,
+  "statuses": [
+    { "context": "continuous-integration/jenkins", "state": "success", "description": "Build has completed successfully", "target_url": "https://ci.example.com/1000/output" },
+    { "context": "security/brakeman", "state": "pending", "description": null, "target_url": null },
+    { "context": "weird", "state": "mystery" },
+    { "no_context": true }
+  ]
+}
