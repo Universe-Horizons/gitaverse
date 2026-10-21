@@ -1,0 +1,12 @@
+diff --git a/old-name.txt b/new-name.txt
+similarity index 100%
+rename from old-name.txt
+rename to new-name.txt
+diff --git a/dir/one.txt b/renamed-dir/one.txt
+similarity index 100%
+rename from dir/one.txt
+rename to renamed-dir/one.txt
+diff --git a/dir/two.txt b/renamed-dir/two.txt
+similarity index 100%
+rename from dir/two.txt
+rename to renamed-dir/two.txt

@@ -1,0 +1,105 @@
+[
+  {
+    "path": "mixed.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 3,
+          "newStart": 1,
+          "newLines": 3
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "one\r",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "context",
+            "text": "two",
+            "oldNo": 2,
+            "newNo": 2
+          },
+          {
+            "kind": "del",
+            "text": "three\r",
+            "oldNo": 3
+          },
+          {
+            "kind": "add",
+            "text": "three changed\r",
+            "newNo": 3
+          }
+        ]
+      }
+    ],
+    "eol": "mixed",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  },
+  {
+    "path": "windows.txt",
+    "status": "M",
+    "additions": 2,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 3,
+          "newStart": 1,
+          "newLines": 4
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "one\r",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "del",
+            "text": "two\r",
+            "oldNo": 2
+          },
+          {
+            "kind": "add",
+            "text": "two changed\r",
+            "newNo": 2
+          },
+          {
+            "kind": "context",
+            "text": "three\r",
+            "oldNo": 3,
+            "newNo": 3
+          },
+          {
+            "kind": "add",
+            "text": "four\r",
+            "newNo": 4
+          }
+        ]
+      }
+    ],
+    "eol": "crlf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  }
+]

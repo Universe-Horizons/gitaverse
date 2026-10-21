@@ -1,0 +1,135 @@
+[
+  {
+    "path": "both.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 2,
+          "newStart": 1,
+          "newLines": 2
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "one",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "del",
+            "text": "two",
+            "oldNo": 2,
+            "noNewline": true
+          },
+          {
+            "kind": "add",
+            "text": "three",
+            "newNo": 2,
+            "noNewline": true
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": true,
+      "new": true
+    }
+  },
+  {
+    "path": "gain.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 2,
+          "newStart": 1,
+          "newLines": 2
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "one",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "del",
+            "text": "two",
+            "oldNo": 2,
+            "noNewline": true
+          },
+          {
+            "kind": "add",
+            "text": "two",
+            "newNo": 2
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": true,
+      "new": false
+    }
+  },
+  {
+    "path": "lose.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 2,
+          "newStart": 1,
+          "newLines": 2
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "one",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "del",
+            "text": "two",
+            "oldNo": 2
+          },
+          {
+            "kind": "add",
+            "text": "two",
+            "newNo": 2,
+            "noNewline": true
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": true
+    }
+  }
+]

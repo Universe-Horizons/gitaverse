@@ -1,0 +1,20 @@
+[
+  {
+    "path": ".gitmodules",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "9a40b23b0ed81df28d544a6e407e55bf94dc8798"
+  },
+  {
+    "path": "README.md",
+    "mode": "100644",
+    "type": "blob",
+    "oid": "16f5c2d3aa9656fc424352e4cfaa2523c809778b"
+  },
+  {
+    "path": "vendor",
+    "mode": "040000",
+    "type": "tree",
+    "oid": "bad2bc95ce5e42169faec2e3e21a60a2cc5f9588"
+  }
+]

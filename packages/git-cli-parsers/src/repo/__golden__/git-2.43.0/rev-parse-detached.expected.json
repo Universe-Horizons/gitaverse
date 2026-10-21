@@ -1,0 +1,13 @@
+{
+  "id": "%2FFIXTURE%2Frepos%2Frev-parse-detached%2F.git",
+  "worktree": "/FIXTURE/repos/rev-parse-detached",
+  "gitDir": "/FIXTURE/repos/rev-parse-detached/.git",
+  "commonDir": "/FIXTURE/repos/rev-parse-detached/.git",
+  "isBare": false,
+  "isShallow": false,
+  "objectFormat": "sha1",
+  "head": {
+    "kind": "detached",
+    "oid": "4154fd1836b6c2164635ce37880162d8aadd691f"
+  }
+}

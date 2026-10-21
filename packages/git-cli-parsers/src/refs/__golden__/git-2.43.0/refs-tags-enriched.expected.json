@@ -1,0 +1,75 @@
+[
+  {
+    "name": "refs/heads/feature",
+    "oid": "4154fd1836b6c2164635ce37880162d8aadd691f",
+    "objectType": "commit",
+    "isHead": false,
+    "aheadBehindHead": {
+      "ahead": 0,
+      "behind": 1
+    }
+  },
+  {
+    "name": "refs/heads/main",
+    "oid": "463e972c1cc45550d71b319d8c031bdc9d43bda6",
+    "objectType": "commit",
+    "isHead": true,
+    "worktreePath": "/FIXTURE/repos/refs-tags-enriched",
+    "aheadBehindHead": {
+      "ahead": 0,
+      "behind": 0
+    }
+  },
+  {
+    "name": "refs/tags/lightweight",
+    "oid": "477d05512bfe0bfa6fc123340edc026b490a063b",
+    "objectType": "commit",
+    "isHead": false,
+    "aheadBehindHead": {
+      "ahead": 0,
+      "behind": 2
+    }
+  },
+  {
+    "name": "refs/tags/v1.0.0",
+    "oid": "3890c7ddd639a6643285d3be3a2e41baef8b4226",
+    "objectType": "tag",
+    "isHead": false,
+    "peeled": "4154fd1836b6c2164635ce37880162d8aadd691f",
+    "annotation": {
+      "tagger": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067440,
+        "offsetMinutes": 0
+      },
+      "subject": "Release 1.0.0",
+      "body": "Release notes\nwith two lines."
+    },
+    "aheadBehindHead": {
+      "ahead": 0,
+      "behind": 1
+    }
+  },
+  {
+    "name": "refs/tags/v2-one-line",
+    "oid": "2e4cefb589b689de591b87bc66e11c5e6fe5042d",
+    "objectType": "tag",
+    "isHead": false,
+    "peeled": "463e972c1cc45550d71b319d8c031bdc9d43bda6",
+    "annotation": {
+      "tagger": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067560,
+        "offsetMinutes": 0
+      },
+      "subject": "One line message",
+      "body": ""
+    },
+    "aheadBehindHead": {
+      "ahead": 0,
+      "behind": 0
+    }
+  }
+]

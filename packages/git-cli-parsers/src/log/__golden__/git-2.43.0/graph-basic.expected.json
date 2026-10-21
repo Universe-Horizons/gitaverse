@@ -1,0 +1,33 @@
+[
+  {
+    "oid": "463e972c1cc45550d71b319d8c031bdc9d43bda6",
+    "parents": [
+      "4154fd1836b6c2164635ce37880162d8aadd691f"
+    ],
+    "time": 1704067320,
+    "name": "Fixture User",
+    "email": "fixture@example.com",
+    "subject": "c",
+    "isMerge": false
+  },
+  {
+    "oid": "4154fd1836b6c2164635ce37880162d8aadd691f",
+    "parents": [
+      "477d05512bfe0bfa6fc123340edc026b490a063b"
+    ],
+    "time": 1704067260,
+    "name": "Fixture User",
+    "email": "fixture@example.com",
+    "subject": "b",
+    "isMerge": false
+  },
+  {
+    "oid": "477d05512bfe0bfa6fc123340edc026b490a063b",
+    "parents": [],
+    "time": 1704067200,
+    "name": "Fixture User",
+    "email": "fixture@example.com",
+    "subject": "a",
+    "isMerge": false
+  }
+]

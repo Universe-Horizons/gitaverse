@@ -1,0 +1,99 @@
+{
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "b83632e5cc5ecdb9d36f7ecc5b9fc6b333a55761"
+  },
+  "entries": [
+    {
+      "path": "added.txt",
+      "index": "A",
+      "worktree": ".",
+      "modes": {
+        "head": "000000",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "deleted.txt",
+      "index": ".",
+      "worktree": "D",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "000000"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "gone.txt",
+      "index": "D",
+      "worktree": ".",
+      "modes": {
+        "head": "100644",
+        "index": "000000",
+        "worktree": "000000"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "staged.txt",
+      "index": "M",
+      "worktree": ".",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "tracked.txt",
+      "index": ".",
+      "worktree": "M",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": ".gitignore",
+      "index": "?",
+      "worktree": "?",
+      "modes": {
+        "head": "000000",
+        "index": "000000",
+        "worktree": "000000"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "untracked.txt",
+      "index": "?",
+      "worktree": "?",
+      "modes": {
+        "head": "000000",
+        "index": "000000",
+        "worktree": "000000"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "ignored.log",
+      "index": "!",
+      "worktree": "!",
+      "modes": {
+        "head": "000000",
+        "index": "000000",
+        "worktree": "000000"
+      },
+      "pathLossy": false
+    }
+  ],
+  "untrackedMode": "all",
+  "truncated": false
+}

@@ -1,0 +1,15 @@
+{
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "baa8558e43c3b0160872330fd51858b56810c5c1"
+  },
+  "entries": [],
+  "untrackedMode": "all",
+  "truncated": false,
+  "upstream": {
+    "ref": "refs/remotes/origin/main",
+    "ahead": 1,
+    "behind": 0
+  }
+}

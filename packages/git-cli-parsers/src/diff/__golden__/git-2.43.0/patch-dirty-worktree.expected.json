@@ -1,0 +1,71 @@
+[
+  {
+    "path": "deleted.txt",
+    "status": "D",
+    "additions": 0,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 1,
+          "newStart": 0,
+          "newLines": 0
+        },
+        "lines": [
+          {
+            "kind": "del",
+            "text": "one",
+            "oldNo": 1
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  },
+  {
+    "path": "tracked.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 1,
+          "newStart": 1,
+          "newLines": 2
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "one",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "add",
+            "text": "unstaged change",
+            "newNo": 2
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  }
+]

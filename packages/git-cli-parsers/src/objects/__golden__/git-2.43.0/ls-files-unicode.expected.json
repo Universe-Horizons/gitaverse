@@ -1,0 +1,30 @@
+[
+  {
+    "path": "[glob]{set}.txt",
+    "pathLossy": false
+  },
+  {
+    "path": "apostrophe'and#hash.txt",
+    "pathLossy": false
+  },
+  {
+    "path": "café.txt",
+    "pathLossy": false
+  },
+  {
+    "path": "emoji-😀.txt",
+    "pathLossy": false
+  },
+  {
+    "path": "nouveau é.txt",
+    "pathLossy": false
+  },
+  {
+    "path": "with space/file name.txt",
+    "pathLossy": false
+  },
+  {
+    "path": "日本語/名前 変更.md",
+    "pathLossy": false
+  }
+]

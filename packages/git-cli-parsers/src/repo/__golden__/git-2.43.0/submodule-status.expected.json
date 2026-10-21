@@ -1,0 +1,9 @@
+[
+  {
+    "name": "lib",
+    "path": "vendor/lib",
+    "url": "https://example.invalid/lib.git",
+    "head": "970b26b36ef98231a5329a81d24250f688f04247",
+    "state": "initialized"
+  }
+]

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "refs/heads/main",
+    "oid": "673b1da32a3e24027f35bc799a04808a7bcb10b75365b72450db7ff7fe226b15",
+    "objectType": "commit",
+    "isHead": true,
+    "worktreePath": "/FIXTURE/repos/refs-sha256"
+  }
+]

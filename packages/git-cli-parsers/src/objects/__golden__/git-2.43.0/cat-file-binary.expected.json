@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "found",
+    "oid": "b90df9da9707c36fa24e3ee735664dc4149b7eb3",
+    "type": "blob",
+    "size": 18,
+    "content": {
+      "hex": "89504e470d0a1a0a0000000dfffe00010203"
+    }
+  },
+  {
+    "kind": "found",
+    "oid": "4209fa0ee4e7e32a63aca2d077bc2b1cffb8b37c",
+    "type": "blob",
+    "size": 14,
+    "content": {
+      "hex": "89504e470d0a1a0a0000000dfffe"
+    }
+  }
+]

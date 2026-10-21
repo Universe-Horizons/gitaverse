@@ -1,0 +1,27 @@
+[
+  {
+    "oid": "463e972c1cc45550d71b319d8c031bdc9d43bda6",
+    "tree": "e77df5ef57782ad209a6e472d8122ff6c8cdfa53",
+    "parents": [
+      "4154fd1836b6c2164635ce37880162d8aadd691f"
+    ],
+    "author": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067320,
+      "offsetMinutes": 0
+    },
+    "committer": {
+      "name": "Fixture User",
+      "email": "fixture@example.com",
+      "time": 1704067320,
+      "offsetMinutes": 0
+    },
+    "subject": "c",
+    "body": "",
+    "trailers": [],
+    "signature": {
+      "state": "none"
+    }
+  }
+]

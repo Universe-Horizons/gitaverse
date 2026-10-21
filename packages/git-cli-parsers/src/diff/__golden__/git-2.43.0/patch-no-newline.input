@@ -1,0 +1,28 @@
+diff --git a/both.txt b/both.txt
+index 9ed40b4..7279b45 100644
+--- a/both.txt
++++ b/both.txt
+@@ -1,2 +1,2 @@
+ one
+-two
+\ No newline at end of file
++three
+\ No newline at end of file
+diff --git a/gain.txt b/gain.txt
+index 9ed40b4..814f4a4 100644
+--- a/gain.txt
++++ b/gain.txt
+@@ -1,2 +1,2 @@
+ one
+-two
+\ No newline at end of file
++two
+diff --git a/lose.txt b/lose.txt
+index 814f4a4..9ed40b4 100644
+--- a/lose.txt
++++ b/lose.txt
+@@ -1,2 +1,2 @@
+ one
+-two
++two
+\ No newline at end of file

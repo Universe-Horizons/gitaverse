@@ -1,0 +1,20 @@
+[
+  {
+    "oid": "f38be15adfc3d115fb227c6385ae5d6858244414",
+    "parents": [],
+    "time": 1704067320,
+    "name": "Fixture User",
+    "email": "fixture@example.com",
+    "subject": "o1",
+    "isMerge": false
+  },
+  {
+    "oid": "f333bbbeda734ea0741b90304e4fd1b34cc14b9e",
+    "parents": [],
+    "time": 1704067200,
+    "name": "Fixture User",
+    "email": "fixture@example.com",
+    "subject": "a",
+    "isMerge": false
+  }
+]

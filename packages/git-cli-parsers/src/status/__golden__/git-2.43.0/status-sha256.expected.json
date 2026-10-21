@@ -1,0 +1,33 @@
+{
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "673b1da32a3e24027f35bc799a04808a7bcb10b75365b72450db7ff7fe226b15"
+  },
+  "entries": [
+    {
+      "path": "README.md",
+      "index": ".",
+      "worktree": "M",
+      "modes": {
+        "head": "100644",
+        "index": "100644",
+        "worktree": "100644"
+      },
+      "pathLossy": false
+    },
+    {
+      "path": "new.txt",
+      "index": "?",
+      "worktree": "?",
+      "modes": {
+        "head": "000000",
+        "index": "000000",
+        "worktree": "000000"
+      },
+      "pathLossy": false
+    }
+  ],
+  "untrackedMode": "all",
+  "truncated": false
+}

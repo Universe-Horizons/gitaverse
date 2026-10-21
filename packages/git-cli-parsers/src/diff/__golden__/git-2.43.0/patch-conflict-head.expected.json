@@ -1,0 +1,67 @@
+[
+  {
+    "path": "conflict.txt",
+    "status": "M",
+    "additions": 4,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 3,
+          "newStart": 1,
+          "newLines": 7
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "line 1",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "add",
+            "text": "<<<<<<< HEAD",
+            "newNo": 2
+          },
+          {
+            "kind": "context",
+            "text": "ours",
+            "oldNo": 2,
+            "newNo": 3
+          },
+          {
+            "kind": "add",
+            "text": "=======",
+            "newNo": 4
+          },
+          {
+            "kind": "add",
+            "text": "theirs",
+            "newNo": 5
+          },
+          {
+            "kind": "add",
+            "text": ">>>>>>> conflict-theirs",
+            "newNo": 6
+          },
+          {
+            "kind": "context",
+            "text": "line 3",
+            "oldNo": 3,
+            "newNo": 7
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  }
+]

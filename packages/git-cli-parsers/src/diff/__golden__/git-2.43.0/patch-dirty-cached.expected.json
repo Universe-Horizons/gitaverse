@@ -1,0 +1,102 @@
+[
+  {
+    "path": "added.txt",
+    "status": "A",
+    "additions": 1,
+    "deletions": 0,
+    "binary": false,
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 0,
+          "oldLines": 0,
+          "newStart": 1,
+          "newLines": 1
+        },
+        "lines": [
+          {
+            "kind": "add",
+            "text": "new and staged",
+            "newNo": 1
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  },
+  {
+    "path": "gone.txt",
+    "status": "D",
+    "additions": 0,
+    "deletions": 1,
+    "binary": false,
+    "modeOld": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 1,
+          "newStart": 0,
+          "newLines": 0
+        },
+        "lines": [
+          {
+            "kind": "del",
+            "text": "one",
+            "oldNo": 1
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  },
+  {
+    "path": "staged.txt",
+    "status": "M",
+    "additions": 1,
+    "deletions": 0,
+    "binary": false,
+    "modeOld": "100644",
+    "modeNew": "100644",
+    "hunks": [
+      {
+        "header": {
+          "oldStart": 1,
+          "oldLines": 1,
+          "newStart": 1,
+          "newLines": 2
+        },
+        "lines": [
+          {
+            "kind": "context",
+            "text": "one",
+            "oldNo": 1,
+            "newNo": 1
+          },
+          {
+            "kind": "add",
+            "text": "staged change",
+            "newNo": 2
+          }
+        ]
+      }
+    ],
+    "eol": "lf",
+    "truncated": false,
+    "noNewlineAtEof": {
+      "old": false,
+      "new": false
+    }
+  }
+]

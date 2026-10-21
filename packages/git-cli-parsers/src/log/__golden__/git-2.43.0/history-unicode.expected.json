@@ -1,0 +1,34 @@
+[
+  {
+    "commit": {
+      "oid": "90eee601910b8d944a88f8cf369ed7bb11876306",
+      "parents": [
+        "c84c76aa581ecedd7a3622560a358741e2aaeb6b"
+      ],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067260,
+        "offsetMinutes": 0
+      },
+      "subject": "b"
+    },
+    "path": "café.txt",
+    "status": "M"
+  },
+  {
+    "commit": {
+      "oid": "c84c76aa581ecedd7a3622560a358741e2aaeb6b",
+      "parents": [],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067200,
+        "offsetMinutes": 0
+      },
+      "subject": "a"
+    },
+    "path": "café.txt",
+    "status": "A"
+  }
+]

@@ -1,0 +1,36 @@
+[
+  {
+    "commit": {
+      "oid": "7c593f031eb2abe7bc27a52b405423416a680027",
+      "parents": [
+        "f333bbbeda734ea0741b90304e4fd1b34cc14b9e"
+      ],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067500,
+        "offsetMinutes": 0
+      },
+      "subject": "b2"
+    },
+    "path": "two.txt",
+    "status": "A"
+  },
+  {
+    "commit": {
+      "oid": "c25e42fdbde1f04281f65797aae97f0442c4f2ee",
+      "parents": [
+        "f333bbbeda734ea0741b90304e4fd1b34cc14b9e"
+      ],
+      "author": {
+        "name": "Fixture User",
+        "email": "fixture@example.com",
+        "time": 1704067320,
+        "offsetMinutes": 0
+      },
+      "subject": "b1"
+    },
+    "path": "one.txt",
+    "status": "A"
+  }
+]

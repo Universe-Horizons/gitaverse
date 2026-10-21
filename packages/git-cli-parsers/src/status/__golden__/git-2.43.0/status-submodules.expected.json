@@ -1,0 +1,27 @@
+{
+  "head": {
+    "kind": "branch",
+    "ref": "refs/heads/main",
+    "oid": "a3ffc98ed35e8b816172cf5282263eb06d2900d5"
+  },
+  "entries": [
+    {
+      "path": "vendor/lib",
+      "index": ".",
+      "worktree": "M",
+      "modes": {
+        "head": "160000",
+        "index": "160000",
+        "worktree": "160000"
+      },
+      "pathLossy": false,
+      "submodule": {
+        "commitChanged": false,
+        "trackedChanges": true,
+        "untrackedChanges": true
+      }
+    }
+  ],
+  "untrackedMode": "all",
+  "truncated": false
+}
