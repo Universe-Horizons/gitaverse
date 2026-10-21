@@ -1,0 +1,14 @@
+label onto
+reset onto
+reword f6b2f965519d6a15d8b7075b19430cd1ffe2470a Add b
+# git-averse message: "Add b, reworded ✓\n\nWith a \"quoted\" body.\n"
+label branch-point
+pick e846f28303f85b1b74745721491244aa143ed578 Add c # hash
+fixup -C fd68284a3622f92b718cdd273b20094a01e525f8 Add d ✓
+label side
+reset branch-point
+merge -c e69a1cfedc2daa27c6c16ca9971cc8adf879fdfa side
+# git-averse message: "Merge side\n"
+exec make test
+break
+update-ref refs/heads/topic
