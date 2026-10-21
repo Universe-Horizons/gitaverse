@@ -1,6 +1,6 @@
 # Implementation plan — headless core
 
-Module-level plan for building the Git-Averse core before any UI, per [ADR-0002](decisions/0002-core-architecture.md) and [ADR-0003](decisions/0003-testing-strategy.md). The [architecture](../documentation/architecture.md) describes the design; this page says who builds what, in which order, with which tests. Last updated: 2026-10-20.
+Module-level plan for building the Git-Averse core before any UI, per [ADR-0002](decisions/0002-core-architecture.md) and [ADR-0003](decisions/0003-testing-strategy.md). The [architecture](../documentation/architecture.md) describes the design; this page says who builds what, in which order, with which tests. Last updated: 2026-10-21 (Round 1 closed; see the [Round 1 report](round-1-report.md)).
 
 ## 1. How to read this plan
 
@@ -43,6 +43,23 @@ Runtime dependencies per package: `adapter-node` → `@parcel/watcher@2`, `pino@
 | 7 | M-23 host-node (Sonnet) · M-24 api-local (Sonnet) | `git-averse-core open . graph --json` on all OSes → **0.1 core milestone**; lead integrates `api-local` into `createCore` → **0.2 core milestone** (end of Round 1) |
 
 24 modules: 15 Opus, 9 Sonnet. Critical path: M-01 → M-04 → M-09 → M-11 → M-13 → M-17 → M-19 → M-23.
+
+### Round 1 status (2026-10-21)
+
+All 24 modules are **Done**: implemented, reviewed (Fable; M-20 by Opus) and integrated. `createCore` registers `api-local`, so the **0.1** and **0.2 core milestones are reached** on Linux with git 2.43. Numbers and issues are in the [Round 1 report](round-1-report.md).
+
+| Wave | Modules | Status | Gate evidence and gaps |
+|---|---|---|---|
+| 0 | M-01, M-02, M-03 | Done | boundaries lint and isolated env verified |
+| 1 | M-04, M-05, M-06, M-07, M-08 | Done | golden corpus for git 2.43 only; patch oracle green; graph bench exists but no baseline gate |
+| 2 | M-09, M-10 | Done | contract harness binds fakes; watcher/spawner I tests green on Linux only; open defect: `@parcel/watcher` misses some new nested directories |
+| 3 | M-11, M-12 | Done | builder safety properties and interleaving properties green |
+| 4 | M-13, M-14, M-15, M-16 | Done | read and write contracts green on Linux and git 2.43; OS × git-version matrix not run yet |
+| 5 | M-17, M-18 | Done | journal-before-refresh and CAS tests green; graph open bench targets not gated |
+| 6 | M-19, M-20, M-21, M-22 | Done | API e2e through both transports; every local command undone and redone against `observableState` (application tests use a test-only git engine) |
+| 7 | M-23, M-24 | Done | CLI smoke and `createCore` e2e on Linux; OS matrix pending |
+
+Round 2 (Waves 8+) starts once the open items in the report's recommendations are scheduled. From now on every workflow agent is Opus (H modules and their reviews) or Sonnet (M/L modules, test audits).
 
 ## 4. Round 1 modules
 
@@ -191,7 +208,7 @@ export interface GraphLayoutPort { extend(store: GraphStoreView, from: number, t
 export type Pathspec = { readonly path: string; readonly magic?: 'literal' | 'glob' | 'exclude' | 'top' | 'icase' };
 export interface CommitQuery { readonly text?: string; readonly textIn?: readonly ('message' | 'author' | 'committer')[]; readonly pickaxe?: { text: string; regex?: boolean }; readonly grepRegex?: boolean; readonly authors?; readonly paths?; readonly since?; readonly until?; readonly refs?: readonly Revspec[] | 'all'; readonly limit?; readonly skip?; readonly shaPrefix?: string }
 ```
-Patterns: Ports and adapters, ISP (record of ports), Specification (`GraphQuery`, `CommitQuery`, `DiffSpec`). Tests: T (`expectTypeOf` for every port method's return type, `ReadEngine`/`WriteEngine` projections, no method without `CallOptions`), U for the few helpers (`engineHas(engine, 'stash')`). Contract suites (`*.contract.ts`) are authored here in Waves 4 (read, write) by M-13/M-14 owners under `ports/src/contracts/` — exception to directory ownership agreed with the lead: the suite file is created by the adapter module and reviewed with the port.
+Patterns: Ports and adapters, ISP (record of ports), Specification (`GraphQuery`, `CommitQuery`, `DiffSpec`). Tests: T (`expectTypeOf` for every port method's return type, `ReadEngine`/`WriteEngine` projections, no method without `CallOptions`), U for the few helpers (`engineHas(engine, 'stash')`). Contract suites (`*.contract.ts`) are authored here in Waves 4 (read, write) by M-13/M-14 owners under `ports/src/contracts/` (_as built:_ they live in `git-cli-engine/src/{read,write}/contracts/`, and `@git-averse/ports/contracts` stays an empty, test-only subpath) — exception to directory ownership agreed with the lead: the suite file is created by the adapter module and reviewed with the port.
 
 #### M-05 `git-cli-parsers` — `@git-averse/git-cli-parsers` · `packages/git-cli-parsers/src` · deps: M-01, M-02, M-03 (golden recording) · **H / Opus**
 Features: F-001, F-007, F-022, F-023, F-024, F-027, F-032, F-033, F-035, F-054, F-066, F-067. Purpose: pure, byte-level, chunk-safe parsers from git output to domain records, with the `FormatSpec` builder that produces the matching format strings.
@@ -429,6 +446,8 @@ export const localHandlers: readonly CommandHandler[];   // one handler per comm
 export const initTemplates: { gitignore: ReadonlyMap<string, string>; licences: ReadonlyMap<string, string>; readme(name): string };
 ```
 Patterns: Command handlers, Strategy (checkout-with-changes: refuse / autostash / force; reset modes), Facade services, Template method. Tests: U with `application-testing` (every handler's `describe/touches/refsTouched/discardsWorktree`; preconditions incl. published warning for amend/reset; `undoGuarantees` row per handler; checkout policy matrix), I (every command on real repos incl. undo/redo against `observableState`; discard of untracked and ignored files then undo; hooks declined → `HookRejected` with output; `index.lock`; CRLF and unicode; tag move; stash rename order; worktree lifecycle; submodule add/update/remove), P (model-based undo sequences over the full handler set), E through `api-local` (M-24).
+
+_As built (Round 1):_ `localHandlers({ fs, published })` is a function, not a constant. Parameter and result types are the `LocalCommandParams` / `LocalCommandResults` maps, not declaration merging. `branch.checkout` takes a backup for every policy. `worktree.prune` and `submodule.update` are not undoable. Integration tests run on a test-only git CLI engine because `application` may not import `git-cli-engine`. The full list is in `packages/application/src/local/index.ts`.
 
 #### M-21 `signing-service` — `@git-averse/application` · `packages/application/src/signing` · deps: M-04, M-18, M-09, M-16 · **M / Sonnet**
 Features: F-049, F-050, F-054. Purpose: signing configuration, GPG and SSH key selection, allowed signers, verification badges.
