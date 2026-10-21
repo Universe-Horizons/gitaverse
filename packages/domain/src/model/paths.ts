@@ -99,16 +99,19 @@ export function unsafeRepoRelativePath(s: string): RepoRelativePath {
 }
 
 /**
- * Joins a worktree root and a relative path into a native path, using the root's separator
- * style (`\` for drive and UNC roots, `/` otherwise). Never produces a doubled separator.
+ * Joins a worktree root and a relative path into a native path, using the root's own separator:
+ * `\` when the root contains one (`C:\repo`, `\\server\share`), otherwise `/` (POSIX roots and
+ * the forward-slash form git itself reports on Windows, e.g. `C:/repo` from `rev-parse
+ * --show-toplevel`), so the result never mixes separator styles. Never produces a doubled
+ * separator.
  */
 export function joinRepoPath(base: RepoPath, rel: RepoRelativePath): RepoPath {
   const win = isWindowsStyle(base);
-  const sep = win ? '\\' : '/';
+  const backslash = win && base.includes('\\');
   const trimmed = base.replace(win ? /[\\/]+$/ : /\/+$/, '');
-  const tail = win ? rel.replaceAll('/', '\\') : rel;
+  const tail = backslash ? rel.replaceAll('/', '\\') : rel;
   // A '/' root trims to '' and still yields '/<rel>'; otherwise base stays absolute.
-  return `${trimmed}${sep}${tail}` as RepoPath;
+  return `${trimmed}${backslash ? '\\' : '/'}${tail}` as RepoPath;
 }
 
 /** Opaque identifier of an open repository (stable per common git dir). */

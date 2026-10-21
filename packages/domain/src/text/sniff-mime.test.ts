@@ -46,6 +46,9 @@ describe('sniffMime', () => {
     ).toBe('image/svg+xml');
     expect(sniffMime(text('﻿<SVG></SVG>'))).toBe('image/svg+xml');
     expect(sniffMime(text('<svg:svg xmlns:svg="x"/>'))).toBe('image/svg+xml');
+    expect(
+      sniffMime(text('<!DOCTYPE svg [ <!ENTITY ns "http://www.w3.org/2000/svg"> ]>\n<svg/>')),
+    ).toBe('image/svg+xml');
   });
   it('rejects svg lookalikes', () => {
     expect(sniffMime(text('<svgfoo/>'))).toBeUndefined();

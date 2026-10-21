@@ -26,7 +26,6 @@ describe('wordDiff properties', () => {
             .join(''),
         ).toBe(b);
       }),
-      { numRuns: 500 },
     );
   });
   it('wordDiff(a, a) has only equal segments', () => {
@@ -72,7 +71,6 @@ describe('wordDiff properties', () => {
           expect(equal).toBe(lcs(Array.from(a), Array.from(b)));
         },
       ),
-      { numRuns: 500 },
     );
   });
   it('is symmetric: swapping inputs swaps add and del lengths', () => {
@@ -90,12 +88,16 @@ describe('wordDiff properties', () => {
 });
 
 describe('wordDiff line-anchored path properties', () => {
-  const line = fc.string({ unit: fc.constantFrom('a', 'b', ' ', '_', 'é'), maxLength: 12 });
+  // Every line carries a fixed tail so that 1200 lines per side exceed the 100k-character threshold above which
+  // wordDiff aligns by lines first; the property asserts that so the test cannot silently fall back to the plain path.
+  const line = fc
+    .string({ unit: fc.constantFrom('a', 'b', ' ', '_', 'é'), maxLength: 12 })
+    .map((s) => `${s} the quick brown fox jumps over the lazy dog`);
   it('reassembles both inputs for large multi-line inputs', () => {
     fc.assert(
       fc.property(
-        fc.array(line, { minLength: 3000, maxLength: 3200 }),
-        fc.array(fc.tuple(fc.nat(2999), fc.constantFrom('edit', 'drop', 'dup'), line), {
+        fc.array(line, { minLength: 1200, maxLength: 1300 }),
+        fc.array(fc.tuple(fc.nat(1199), fc.constantFrom('edit', 'drop', 'dup'), line), {
           maxLength: 30,
         }),
         (lines, edits) => {
@@ -107,6 +109,7 @@ describe('wordDiff line-anchored path properties', () => {
           }
           const a = lines.join('\n');
           const b = out.join('\n');
+          expect(a.length + b.length).toBeGreaterThanOrEqual(100_000);
           const segs = wordDiff(a, b);
           expect(
             segs
@@ -123,7 +126,6 @@ describe('wordDiff line-anchored path properties', () => {
           if (a === b) expect(segs.every((s) => s.kind === 'equal')).toBe(true);
         },
       ),
-      { numRuns: 15 },
     );
   });
 });

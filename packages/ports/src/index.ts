@@ -30,7 +30,11 @@
  * 7. `ColumnarBatch`, `GraphStoreView`, `LaneLayoutOptions`, `LaneRows` are declared here
  *    structurally; `domain/graph` and `git-cli-parsers` cannot import ports and declare matching
  *    shapes (`GraphStoreView.authors` is the structural `AuthorLookup`, which domain's
- *    `AuthorTable` satisfies). `GitVersion` likewise must match `parseGitVersion`'s result.
+ *    `AuthorTable` satisfies). `ports.type.test.ts` pins the match against the domain barrel.
+ *    `GraphStoreView.parentOidAt(row, slot)` is added to the sketch: an incremental layout
+ *    (the TypeScript default or a native one) needs the id of an unloaded parent to join lines.
+ *    `GitVersion` likewise must match `parseGitVersion`'s result (checked where both are
+ *    visible, in `git-cli-engine`).
  * 8. `Pathspec` is an interface (object shapes are interfaces, coding-standards §4).
  * 9. Later-wave `GitEngine` members (remote, merge, rebase, ...) are not declared yet; their
  *    port types do not exist in Round 1.

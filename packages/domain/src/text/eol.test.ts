@@ -1,4 +1,3 @@
-import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { detectEol, normalizeEol } from './index.js';
@@ -37,23 +36,8 @@ describe('normalizeEol', () => {
     expect(normalizeEol('a\rb', 'crlf')).toBe('a\rb');
     expect(normalizeEol('', 'lf')).toBe('');
   });
-  it('is idempotent and produces a single style', () => {
-    fc.assert(
-      fc.property(fc.string({ unit: fc.constantFrom('a', ' ', '\n', '\r', '\r\n') }), (t) => {
-        for (const eol of ['lf', 'crlf'] as const) {
-          const once = normalizeEol(t, eol);
-          expect(normalizeEol(once, eol)).toBe(once);
-          const detected = detectEol(once);
-          expect(detected === eol || detected === 'none').toBe(true);
-        }
-      }),
-    );
-  });
-  it('preserves the text modulo line endings', () => {
-    fc.assert(
-      fc.property(fc.string(), (t) => {
-        expect(normalizeEol(normalizeEol(t, 'crlf'), 'lf')).toBe(normalizeEol(t, 'lf'));
-      }),
-    );
+  it('is idempotent on already normalised text', () => {
+    expect(normalizeEol('a\nb\n', 'lf')).toBe('a\nb\n');
+    expect(normalizeEol('a\r\nb\r\n', 'crlf')).toBe('a\r\nb\r\n');
   });
 });

@@ -118,7 +118,8 @@ function acceptsHint(hint: CodecName, bytes: Uint8Array): boolean {
 /**
  * Detects the encoding of a byte buffer. A BOM always wins; then NUL/UTF-16 patterns, then the caller's hint
  * (honoured only when the bytes decode losslessly with it), then strict UTF-8 validity, then a latin1 fallback.
- * Buffers that look like binary data report `binary`.
+ * Buffers that look like binary data report `binary`, except that a UTF-16 hint is consulted before NUL bytes mark
+ * the buffer binary, since NULs are inherent to UTF-16.
  */
 export function detectEncoding(bytes: Uint8Array, hint?: string): EncodingDetection {
   if (startsWithBytes(bytes, 0xef, 0xbb, 0xbf))
@@ -127,16 +128,19 @@ export function detectEncoding(bytes: Uint8Array, hint?: string): EncodingDetect
   if (startsWithBytes(bytes, 0xfe, 0xff)) return { encoding: 'utf-16be', bom: true, confidence: 1 };
   if (bytes.length === 0) return { encoding: 'utf-8', bom: false, confidence: 1 };
 
+  const hinted = hint === undefined ? undefined : normalizeName(hint);
   const sample = bytes.subarray(0, SAMPLE_SIZE);
   if (sample.includes(0)) {
     const utf16 = sniffUtf16WithoutBom(sample);
     if (utf16 !== undefined) return { encoding: utf16, bom: false, confidence: 0.8 };
+    // Text that is mostly outside Latin script has too few zero bytes for the pattern above; the hint decides.
+    if ((hinted === 'utf-16le' || hinted === 'utf-16be') && acceptsHint(hinted, bytes))
+      return { encoding: hinted, bom: false, confidence: 0.9 };
     return { encoding: 'binary', bom: false, confidence: 0.95 };
   }
   if (suspiciousControlRatio(sample) > 0.3)
     return { encoding: 'binary', bom: false, confidence: 0.7 };
 
-  const hinted = hint === undefined ? undefined : normalizeName(hint);
   if (hinted !== undefined && hinted !== 'binary' && acceptsHint(hinted, bytes)) {
     return { encoding: hinted, bom: false, confidence: 0.9 };
   }

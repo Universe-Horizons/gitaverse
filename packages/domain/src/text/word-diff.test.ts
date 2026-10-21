@@ -185,4 +185,11 @@ describe('wordDiff on large inputs (line-anchored path)', () => {
     reassemble(make(8000).join('\n'), '');
     reassemble('x'.repeat(60_000), 'y'.repeat(60_000));
   });
+  it('reports a changed region of 100k+ characters coarsely instead of tokenising it', () => {
+    // Every fifth line touched: the line pass exceeds its edit bound, so the whole middle is one region.
+    const rows = make(8000);
+    const edited = rows.map((r, i) => (i % 5 === 0 ? `${r} touched` : r));
+    const segs = reassemble(rows.join('\n'), edited.join('\n'));
+    expect(segs.map((s) => s.kind)).toEqual(['del', 'add', 'equal']);
+  });
 });
