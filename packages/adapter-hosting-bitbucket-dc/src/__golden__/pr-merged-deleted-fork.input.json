@@ -1,0 +1,21 @@
+{
+  "id": 7,
+  "version": 5,
+  "title": "Merged from a deleted fork",
+  "state": "MERGED",
+  "draft": true,
+  "createdDate": 1700000000000,
+  "updatedDate": 1700000500000,
+  "closedDate": 1700000400000,
+  "fromRef": { "id": "refs/heads/gone", "latestCommit": "3333333" },
+  "toRef": {
+    "id": "refs/heads/release/1.0",
+    "displayId": "release/1.0",
+    "latestCommit": "4444444",
+    "repository": { "slug": "x", "project": { "key": "PRJ" } }
+  },
+  "author": { "user": { "name": "dee", "slug": "dee" } },
+  "reviewers": [{ "user": { "name": "ann" }, "status": "NEEDS_WORK" }],
+  "properties": { "mergeCommit": { "id": "5555555555555555555555555555555555555555" } },
+  "links": { "self": [{ "href": "/relative/ignored" }] }
+}

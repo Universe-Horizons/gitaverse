@@ -1,0 +1,25 @@
+{
+  "number": 7,
+  "title": "Merged from a deleted fork",
+  "body": "",
+  "state": "merged",
+  "draft": true,
+  "author": { "login": "dee" },
+  "webUrl": "https://git.corp.example:8443/stash/projects/PRJ/repos/x/pull-requests/7",
+  "head": { "ref": "gone", "sha": "3333333", "repo": null, "cloneUrl": null },
+  "base": {
+    "ref": "release/1.0",
+    "sha": "4444444",
+    "repo": { "host": "git.corp.example:8443", "owner": "PRJ", "name": "x" },
+    "cloneUrl": null
+  },
+  "checkoutRef": "refs/pull-requests/7/from",
+  "labels": [],
+  "assignees": [],
+  "reviewers": [{ "login": "ann" }],
+  "reviewState": "changesRequested",
+  "mergeable": null,
+  "createdAt": 1700000000,
+  "updatedAt": 1700000500,
+  "mergedAt": 1700000400
+}
