@@ -1,0 +1,60 @@
+{
+  "style": "diff3",
+  "markerSize": 7,
+  "eol": "lf",
+  "segments": [
+    {
+      "kind": "context",
+      "startLine": 0,
+      "text": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\n"
+    },
+    {
+      "kind": "conflict",
+      "index": 0,
+      "startLine": 9,
+      "endLine": 16,
+      "labels": {
+        "ours": "HEAD:a.txt",
+        "base": "9618a65:a.txt",
+        "theirs": "theirs:b.txt"
+      },
+      "markers": {
+        "open": "<<<<<<< HEAD:a.txt\n",
+        "base": "||||||| 9618a65:a.txt\n",
+        "separator": "=======\n",
+        "close": ">>>>>>> theirs:b.txt\n"
+      },
+      "ours": "ours 10\n",
+      "base": "line 10\n",
+      "theirs": "theirs 10\n"
+    },
+    {
+      "kind": "context",
+      "startLine": 16,
+      "text": "line 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\n"
+    }
+  ],
+  "sideLabels": {
+    "ours": {
+      "kind": "head",
+      "ref": "HEAD",
+      "raw": "HEAD:a.txt",
+      "path": "a.txt",
+      "display": "HEAD"
+    },
+    "base": {
+      "kind": "commit",
+      "commit": "9618a65",
+      "raw": "9618a65:a.txt",
+      "path": "a.txt",
+      "display": "9618a65"
+    },
+    "theirs": {
+      "kind": "ref",
+      "ref": "theirs",
+      "raw": "theirs:b.txt",
+      "path": "b.txt",
+      "display": "theirs"
+    }
+  }
+}

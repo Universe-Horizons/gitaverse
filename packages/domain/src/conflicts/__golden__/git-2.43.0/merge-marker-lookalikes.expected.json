@@ -1,0 +1,48 @@
+{
+  "style": "merge",
+  "markerSize": 7,
+  "eol": "lf",
+  "segments": [
+    {
+      "kind": "context",
+      "startLine": 0,
+      "text": "Title\n=======\n\n<<<<<<<<< nine\n"
+    },
+    {
+      "kind": "conflict",
+      "index": 0,
+      "startLine": 4,
+      "endLine": 11,
+      "labels": {
+        "ours": "HEAD",
+        "theirs": "theirs"
+      },
+      "markers": {
+        "open": "<<<<<<< HEAD\n",
+        "separator": "=======\n",
+        "close": ">>>>>>> theirs\n"
+      },
+      "ours": "body ours\n|||||||\n",
+      "theirs": "body theirs\n======== eight\n"
+    },
+    {
+      "kind": "context",
+      "startLine": 11,
+      "text": ">>>>>>>x\n"
+    }
+  ],
+  "sideLabels": {
+    "ours": {
+      "kind": "head",
+      "ref": "HEAD",
+      "raw": "HEAD",
+      "display": "HEAD"
+    },
+    "theirs": {
+      "kind": "ref",
+      "ref": "theirs",
+      "raw": "theirs",
+      "display": "theirs"
+    }
+  }
+}

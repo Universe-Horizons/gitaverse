@@ -1,0 +1,56 @@
+{
+  "style": "diff3",
+  "markerSize": 7,
+  "eol": "lf",
+  "segments": [
+    {
+      "kind": "context",
+      "startLine": 0,
+      "text": "1\n"
+    },
+    {
+      "kind": "conflict",
+      "index": 0,
+      "startLine": 1,
+      "endLine": 14,
+      "labels": {
+        "ours": "HEAD",
+        "base": "merged common ancestors",
+        "theirs": "main"
+      },
+      "markers": {
+        "open": "<<<<<<< HEAD\n",
+        "base": "||||||| merged common ancestors\n",
+        "separator": "=======\n",
+        "close": ">>>>>>> main\n"
+      },
+      "ours": "BA\n",
+      "base": "<<<<<<<<< Temporary merge branch 1\nA\n||||||||| c34e5cc\n2\n=========\nB\n>>>>>>>>> Temporary merge branch 2\n",
+      "theirs": "AB\n"
+    },
+    {
+      "kind": "context",
+      "startLine": 14,
+      "text": "3\n"
+    }
+  ],
+  "sideLabels": {
+    "ours": {
+      "kind": "head",
+      "ref": "HEAD",
+      "raw": "HEAD",
+      "display": "HEAD"
+    },
+    "base": {
+      "kind": "other",
+      "raw": "merged common ancestors",
+      "display": "merged common ancestors"
+    },
+    "theirs": {
+      "kind": "ref",
+      "ref": "main",
+      "raw": "main",
+      "display": "main"
+    }
+  }
+}

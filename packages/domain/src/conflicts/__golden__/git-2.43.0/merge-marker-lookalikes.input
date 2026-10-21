@@ -1,0 +1,12 @@
+Title
+=======
+
+<<<<<<<<< nine
+<<<<<<< HEAD
+body ours
+|||||||
+=======
+body theirs
+======== eight
+>>>>>>> theirs
+>>>>>>>x
