@@ -1,0 +1,7 @@
+remote: Enumerating objects: 12, done.[K
+remote: Counting objects:  50% (6/12)[Kremote: Counting objects: 100% (12/12)[Kremote: Counting objects: 100% (12/12), done.[K
+remote: Compressing objects: 100% (8/8), done.[K
+remote: Total 12 (delta 2), reused 0 (delta 0), pack-reused 0[K
+Unpacking objects:  50% (6/12)Unpacking objects: 100% (12/12), 1.05 KiB | 538.00 KiB/s, done.
+From https://example.com/team/ünïcødé.git
+ * [new branch]      main       -> origin/main

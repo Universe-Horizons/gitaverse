@@ -1,0 +1,50 @@
+[
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "checkingOut",
+    "title": "Updating files",
+    "current": 3,
+    "total": 3,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "filtering",
+    "title": "Filtering content",
+    "current": 1,
+    "total": 2,
+    "percent": 50,
+    "bytes": 1048576,
+    "bytesPerSecond": 524288,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "filtering",
+    "title": "Filtering content",
+    "current": 2,
+    "total": 2,
+    "percent": 100,
+    "bytes": 2097152,
+    "bytesPerSecond": 1048576,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "filtering",
+    "title": "Filtering content",
+    "current": 2,
+    "total": 2,
+    "percent": 100,
+    "bytes": 2097152,
+    "bytesPerSecond": 1048576,
+    "done": true
+  }
+]

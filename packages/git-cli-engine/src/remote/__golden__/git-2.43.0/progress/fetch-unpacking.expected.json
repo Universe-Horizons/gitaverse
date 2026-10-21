@@ -1,0 +1,209 @@
+[
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "enumerating",
+    "title": "Enumerating objects",
+    "current": 10,
+    "total": null,
+    "percent": null,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 1,
+    "total": 10,
+    "percent": 10,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 2,
+    "total": 10,
+    "percent": 20,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 3,
+    "total": 10,
+    "percent": 30,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 4,
+    "total": 10,
+    "percent": 40,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 5,
+    "total": 10,
+    "percent": 50,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 6,
+    "total": 10,
+    "percent": 60,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 7,
+    "total": 10,
+    "percent": 70,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 8,
+    "total": 10,
+    "percent": 80,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 9,
+    "total": 10,
+    "percent": 90,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 10,
+    "total": 10,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 10,
+    "total": 10,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 1,
+    "total": 3,
+    "percent": 33,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 2,
+    "total": 3,
+    "percent": 66,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 3,
+    "total": 3,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "remote",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 3,
+    "total": 3,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "message",
+    "source": "remote",
+    "text": "Total 9 (delta 1), reused 0 (delta 0), pack-reused 0"
+  },
+  {
+    "kind": "message",
+    "source": "local",
+    "text": "From /tmp/fx/repos/repo-2.remote-origin"
+  },
+  {
+    "kind": "message",
+    "source": "local",
+    "text": "   4341bf3..51c5538  main       -> origin/main"
+  }
+]

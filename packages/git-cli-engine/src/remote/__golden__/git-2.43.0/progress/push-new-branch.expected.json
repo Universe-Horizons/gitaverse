@@ -1,0 +1,168 @@
+[
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "enumerating",
+    "title": "Enumerating objects",
+    "current": 4,
+    "total": null,
+    "percent": null,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 1,
+    "total": 4,
+    "percent": 25,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 2,
+    "total": 4,
+    "percent": 50,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 3,
+    "total": 4,
+    "percent": 75,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 4,
+    "total": 4,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "counting",
+    "title": "Counting objects",
+    "current": 4,
+    "total": 4,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "message",
+    "source": "local",
+    "text": "Delta compression using up to 8 threads"
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 1,
+    "total": 2,
+    "percent": 50,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 2,
+    "total": 2,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "compressing",
+    "title": "Compressing objects",
+    "current": 2,
+    "total": 2,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": true
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "writing",
+    "title": "Writing objects",
+    "current": 1,
+    "total": 3,
+    "percent": 33,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "writing",
+    "title": "Writing objects",
+    "current": 2,
+    "total": 3,
+    "percent": 66,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "writing",
+    "title": "Writing objects",
+    "current": 3,
+    "total": 3,
+    "percent": 100,
+    "bytes": null,
+    "bytesPerSecond": null,
+    "done": false
+  },
+  {
+    "kind": "progress",
+    "source": "local",
+    "phase": "writing",
+    "title": "Writing objects",
+    "current": 3,
+    "total": 3,
+    "percent": 100,
+    "bytes": 267,
+    "bytesPerSecond": 273408,
+    "done": true
+  },
+  {
+    "kind": "message",
+    "source": "local",
+    "text": "Total 3 (delta 1), reused 0 (delta 0), pack-reused 0"
+  }
+]
