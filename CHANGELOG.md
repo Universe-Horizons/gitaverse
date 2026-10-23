@@ -69,6 +69,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Features not connected yet say so (clone, interactive rebase, tags, pull requests, merge tool, …).
   - 69 more desktop tests, including 7 against real git.
 
+### Changed
+- Desktop graph readability.
+  - Star size grows with the logarithm of lines changed and is capped at 32 px, so big commits no longer swallow their neighbours; glows and the selection halo are smaller.
+  - One short label per star (lines added and removed), hidden when zoomed too far out to fit.
+  - The commit tooltip appears after a short pause, floats above every panel next to the star (never clipped), and hides while panning, scrolling or clicking.
+  - Commit messages in the details panel no longer repeat their trailer lines.
+
 ### Fixed
 - File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.
 - Signing with a non-default `GNUPGHOME`, and the user's `GIT_SSH_COMMAND` and askpass programs, now reach git.

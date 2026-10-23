@@ -71,17 +71,23 @@ export function churnKnown(c: Commit): boolean {
   return c.churn !== undefined || !isObjectId(c.id);
 }
 
+/** Largest star, in pixels at 100 % zoom: about a third of a column, so neighbours never touch. */
+export const MAX_STAR = 32;
+
+/**
+ * Star diameter in pixels. Size grows with the logarithm of lines (or files) changed, so a
+ * 10,000-line commit is noticeably bigger than a 10-line one without swallowing its neighbours.
+ */
 export function nodeSize(c: Commit, sizeBy: SizeBy, zoom: number): number {
   if (isMerge(c)) return Math.round(10 * zoom);
-  if (!churnKnown(c) && sizeBy !== 'uniform') return Math.round(14 * zoom);
+  if (sizeBy === 'uniform') return Math.round(16 * zoom);
+  if (!churnKnown(c)) return Math.round(12 * zoom);
   const ch = churn(c);
   const v =
     sizeBy === 'files'
-      ? 8 + 10 * ch.files
-      : sizeBy === 'uniform'
-        ? 18
-        : 7 + 1.3 * Math.sqrt(ch.add + ch.del);
-  return Math.round(Math.min(84, Math.max(9, v)) * zoom);
+      ? 9 + 7 * Math.log2(1 + ch.files)
+      : 9 + 5.5 * Math.log10(1 + ch.add + ch.del);
+  return Math.round(Math.min(MAX_STAR, Math.max(9, v)) * zoom);
 }
 
 /** Stellar class for a commit's size, used in labels and the detail panel. */

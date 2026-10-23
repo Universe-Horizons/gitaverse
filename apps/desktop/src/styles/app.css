@@ -1487,3 +1487,28 @@ select:focus-visible,
 .progress.indeterminate > span {
   animation: gaSlide 1.2s ease-in-out infinite;
 }
+
+/* compact star labels: one line, never wider than a column */
+.star-label {
+  overflow: hidden;
+}
+.star-stat {
+  font: 600 10.5px/13px var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.tooltip[role='tooltip'] {
+  animation: gaFadeIn 0.12s ease-out;
+}
+@keyframes gaFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

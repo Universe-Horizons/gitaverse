@@ -29,6 +29,7 @@ import {
   laneCommits,
   lineage,
   matchesSearch,
+  MAX_STAR,
   maxCol,
   monthTicks,
   nodeSize,
@@ -162,12 +163,29 @@ describe('graph', () => {
     expect(laneCommits(commits, 5).map((c) => c.id)).toEqual(['c15', 'c21', 'c26']);
   });
 
-  it('sizes stars by lines, files or uniformly, clamped', () => {
+  it('sizes stars by the logarithm of lines or files, capped so neighbours never touch', () => {
     expect(nodeSize(byId('c12'), 'lines', 1)).toBe(10);
-    expect(nodeSize(byId('c24'), 'lines', 1)).toBe(84);
-    expect(nodeSize(byId('c3'), 'uniform', 2)).toBe(36);
+    // c24 changes 3,550 lines: big, but capped well below a 96 px column.
+    expect(nodeSize(byId('c24'), 'lines', 1)).toBe(Math.round(9 + 5.5 * Math.log10(3551)));
+    expect(nodeSize(byId('c24'), 'lines', 1)).toBeLessThanOrEqual(MAX_STAR);
+    expect(nodeSize(byId('c26'), 'lines', 1)).toBeLessThan(nodeSize(byId('c24'), 'lines', 1));
+    expect(nodeSize(byId('c3'), 'uniform', 2)).toBe(32);
     const files = filesFor(byId('c3')).length;
-    expect(nodeSize(byId('c3'), 'files', 1)).toBe(Math.min(84, 8 + 10 * files));
+    expect(nodeSize(byId('c3'), 'files', 1)).toBe(Math.round(9 + 7 * Math.log2(1 + files)));
+    for (const c of commits) {
+      for (const by of ['lines', 'files', 'uniform'] as const) {
+        expect(nodeSize(c, by, 1)).toBeLessThanOrEqual(MAX_STAR);
+        expect(nodeSize(c, by, 1)).toBeGreaterThanOrEqual(9);
+      }
+    }
+  });
+
+  it('real commits whose size is still loading get a neutral small star', () => {
+    const real = { ...byId('c3'), id: 'a'.repeat(40) };
+    expect(nodeSize(real, 'lines', 1)).toBe(12);
+    expect(nodeSize({ ...real, churn: { add: 1000, del: 0, files: 3 } }, 'lines', 1)).toBe(
+      Math.round(9 + 5.5 * Math.log10(1001)),
+    );
   });
 
   it('classifies stars by churn', () => {
