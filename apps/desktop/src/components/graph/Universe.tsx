@@ -1,10 +1,21 @@
 // The commit graph: time flows left → right, one lane per branch, commits drawn as stars
 // sized by how much they changed.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { createPortal } from 'react-dom';
 
 import { author, churn, initials, LANE, relativeDate, sha } from '../../data/demo';
 import {
   aheadBehindLabel,
+  churnKnown,
   clampZoom,
   colX,
   edgePath,
@@ -19,7 +30,6 @@ import {
   monthTicks,
   nodeSize,
   remoteMarkers,
-  sizeClass,
   starBackground,
   visibleLanes,
 } from '../../model/graph';
@@ -37,6 +47,33 @@ const SIZE_MODES: readonly (readonly [SizeBy, string])[] = [
   ['uniform', 'Same'],
 ];
 
+/** Where the hovered star is on screen (the tooltip floats beside it, above every panel). */
+interface TipAnchor {
+  readonly id: string;
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+const TIP_WIDTH = 280;
+const TIP_HEIGHT = 118;
+const TIP_DELAY_MS = 220;
+
+/** Right of the star if it fits, else left; vertically centred on it, kept inside the window. */
+export function tooltipPosition(
+  a: TipAnchor,
+  vw = window.innerWidth,
+  vh = window.innerHeight,
+): CSSProperties {
+  const gap = 12;
+  const left =
+    a.right + gap + TIP_WIDTH <= vw - 8 ? a.right + gap : Math.max(8, a.left - gap - TIP_WIDTH);
+  const mid = (a.top + a.bottom) / 2;
+  const top = Math.min(Math.max(8, mid - TIP_HEIGHT / 2), vh - TIP_HEIGHT - 8);
+  return { position: 'fixed', left, top, width: TIP_WIDTH, zIndex: 75 };
+}
+
 interface ZoomAnchor {
   readonly px: number;
   readonly col: number;
@@ -51,6 +88,25 @@ export function Universe() {
   const anchorRef = useRef<ZoomAnchor | null>(null);
   const suppressClick = useRef(false);
   const dragSrc = useRef<number | null>(null);
+  const [tipAt, setTipAt] = useState<TipAnchor | null>(null);
+  const tipTimer = useRef<number | null>(null);
+
+  const hideTip = useCallback(() => {
+    if (tipTimer.current !== null) window.clearTimeout(tipTimer.current);
+    tipTimer.current = null;
+    setTipAt(null);
+  }, []);
+
+  /** Shows the tooltip after a short pause, so sweeping across stars does not flicker. */
+  const showTip = (id: string, r: DOMRect): void => {
+    if (tipTimer.current !== null) window.clearTimeout(tipTimer.current);
+    if (scRef.current?.classList.contains('dragging')) return;
+    const anchor = { id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    tipTimer.current = window.setTimeout(() => {
+      tipTimer.current = null;
+      setTipAt(anchor);
+    }, TIP_DELAY_MS);
+  };
 
   const zoom = s.zoom;
   const g = useMemo(() => geometry(zoom), [zoom]);
@@ -115,6 +171,8 @@ export function Universe() {
     const el = scRef.current;
     if (!el) return undefined;
     const onWheel = (e: WheelEvent): void => {
+      // The tooltip is pinned to where the star was; moving the view hides it.
+      hideTip();
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX);
@@ -134,7 +192,10 @@ export function Universe() {
         drag.moved = true;
         el.classList.add('dragging');
       }
-      if (drag.moved) el.scrollLeft = drag.sl - dx;
+      if (drag.moved) {
+        hideTip();
+        el.scrollLeft = drag.sl - dx;
+      }
     };
     const onUp = (): void => {
       if (drag?.moved) {
@@ -156,7 +217,7 @@ export function Universe() {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [zoomBy]);
+  }, [zoomBy, hideTip]);
 
   const { lanes, commits } = s;
   const byId = useMemo(() => new Map(commits.map((c) => [c.id, c])), [commits]);
@@ -184,7 +245,6 @@ export function Universe() {
       (a) => author(a).name,
     );
   const hl = s.hoverLane;
-  const hovered = s.hoverNode !== null ? byId.get(s.hoverNode) : undefined;
   const related = useMemo(
     () => (s.hoverNode !== null ? lineage(commits, s.hoverNode) : null),
     [commits, s.hoverNode],
@@ -353,33 +413,37 @@ export function Universe() {
           bd: 'var(--accent)',
         })),
     ];
+    // Glow stays modest whatever the star size, so big commits do not flood the lane.
+    const glowPx = Math.round(Math.min(14, sz * 0.5));
     const shadow = sel
-      ? `0 0 ${Math.round(sz * 0.9)}px ${Math.round(sz * 0.22)}px ${col}99`
+      ? `0 0 ${glowPx + 6}px 2px ${col}99`
       : isHov
-        ? `0 0 ${Math.round(sz * 0.8)}px ${Math.round(sz * 0.15)}px ${col}88`
-        : `0 0 ${Math.round(sz * 0.5)}px ${Math.round(sz * 0.06)}px ${col}55`;
+        ? `0 0 ${glowPx + 4}px 1px ${col}88`
+        : `0 0 ${glowPx}px 0 ${col}55`;
+    // One short line under each star (lines added and removed); the details panel and the
+    // tooltip carry the rest. Labels hide when zoomed out too far for them to fit.
+    const showLabel = sel || isHov || g.cw >= 64;
     stars.push(
       <div key={c.id}>
-        <div
-          className="star-label"
-          style={{ left: cx, top: y + sz / 2 + 5, width: Math.max(84, sz + 30), opacity: op }}
-        >
-          <span style={{ font: '600 10.5px/13px var(--mono)', whiteSpace: 'nowrap' }}>
-            {merge ? 'merge' : `+${kfmt(ch.add)} −${kfmt(ch.del)}`}
-          </span>
-          <span style={{ font: '500 9.5px/12px var(--mono)', color: col, whiteSpace: 'nowrap' }}>
-            {merge ? '' : `${ch.files}f · ${sizeClass(c)}`}
-          </span>
-          <span
-            style={{
-              font: '400 10.5px/13px var(--sans)',
-              color: 'var(--muted)',
-              whiteSpace: 'nowrap',
-            }}
+        {showLabel ? (
+          <div
+            className="star-label"
+            style={{ left: cx, top: y + sz / 2 + 6, width: g.cw - 8, opacity: op }}
           >
-            {sz >= 44 * zoom ? (c.msg.length > 26 ? `${c.msg.slice(0, 25)}…` : c.msg) : ''}
-          </span>
-        </div>
+            <span className="star-stat">
+              {merge ? (
+                'merge'
+              ) : churnKnown(c) ? (
+                <>
+                  <span style={{ color: 'var(--add)' }}>+{kfmt(ch.add)}</span>{' '}
+                  <span style={{ color: 'var(--del)' }}>−{kfmt(ch.del)}</span>
+                </>
+              ) : (
+                ''
+              )}
+            </span>
+          </div>
+        ) : null}
         {pills.length ? (
           <div className="ref-pills" style={{ left: cx, top: y - sz / 2 - 19, opacity: op }}>
             {pills.map((p) => (
@@ -408,22 +472,26 @@ export function Universe() {
             background: starBackground(col),
             opacity: op,
             boxShadow: shadow,
-            transform: `scale(${isHov ? 1.3 : sel ? 1.12 : 1})`,
+            transform: `scale(${isHov ? 1.15 : sel ? 1.06 : 1})`,
           }}
           onClick={(e) => {
             e.stopPropagation();
             if (suppressClick.current) return;
+            hideTip();
             store.select(c.id);
           }}
-          onMouseEnter={() => {
+          onMouseEnter={(e) => {
             store.set({ hoverNode: c.id });
+            showTip(c.id, e.currentTarget.getBoundingClientRect());
           }}
           onMouseLeave={() => {
             store.set({ hoverNode: null });
+            hideTip();
           }}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            hideTip();
             store.set({ ctx: { x: e.clientX, y: e.clientY, id: c.id }, hoverNode: null });
           }}
         />
@@ -441,10 +509,10 @@ export function Universe() {
           position: 'absolute',
           left: X(selected.col),
           top: selY,
-          width: size(selected) + 18,
-          height: size(selected) + 18,
+          width: size(selected) + 12,
+          height: size(selected) + 12,
           borderRadius: '50%',
-          border: `1.5px solid ${lanes[selected.lane]?.color ?? 'var(--accent)'}`,
+          border: `1px solid ${lanes[selected.lane]?.color ?? 'var(--accent)'}`,
           animation: 'gaHalo 2.2s ease-out infinite',
           pointerEvents: 'none',
         }}
@@ -453,18 +521,14 @@ export function Universe() {
 
   // ---------------------------------------------------------------- tooltip
   let tip: ReactNode = null;
-  const hovY = hovered ? ly.get(hovered.lane) : undefined;
-  if (hovered && hovY !== undefined) {
-    const x = X(hovered.col);
+  const tipCommit = tipAt ? byId.get(tipAt.id) : undefined;
+  if (tipAt && tipCommit) {
+    const hovered = tipCommit;
     const ch = churn(hovered);
     const tot = Math.max(1, ch.add + ch.del);
     const au = author(hovered.author);
     tip = (
-      <div
-        className="tooltip"
-        role="tooltip"
-        style={{ left: x + 300 > gw ? x - 290 : x + 18, top: Math.min(hovY + 16, gh - 96) }}
-      >
+      <div className="tooltip" role="tooltip" style={tooltipPosition(tipAt)}>
         <span style={{ fontSize: 12.5, fontWeight: 600, lineHeight: 1.35, textWrap: 'pretty' }}>
           {hovered.msg}
         </span>
@@ -483,15 +547,19 @@ export function Universe() {
         <div
           style={{ display: 'flex', alignItems: 'center', gap: 8, font: '500 11px var(--mono)' }}
         >
-          <span style={{ color: 'var(--add)' }}>+{ch.add}</span>
-          <span style={{ color: 'var(--del)' }}>−{ch.del}</span>
-          <div className="churn-bar">
-            <div style={{ width: `${(ch.add / tot) * 100}%`, background: 'var(--add)' }} />
-            <div style={{ width: `${(ch.del / tot) * 100}%`, background: 'var(--del)' }} />
-          </div>
-          <span className="muted">
-            {isMerge(hovered) ? 'merge' : `${ch.files} ${ch.files === 1 ? 'file' : 'files'}`}
-          </span>
+          {isMerge(hovered) || !churnKnown(hovered) ? (
+            <span className="muted">{isMerge(hovered) ? 'merge commit' : 'counting changes…'}</span>
+          ) : (
+            <>
+              <span style={{ color: 'var(--add)' }}>+{ch.add.toLocaleString('en-US')}</span>
+              <span style={{ color: 'var(--del)' }}>−{ch.del.toLocaleString('en-US')}</span>
+              <div className="churn-bar">
+                <div style={{ width: `${(ch.add / tot) * 100}%`, background: 'var(--add)' }} />
+                <div style={{ width: `${(ch.del / tot) * 100}%`, background: 'var(--del)' }} />
+              </div>
+              <span className="muted">{`${ch.files} ${ch.files === 1 ? 'file' : 'files'}`}</span>
+            </>
+          )}
         </div>
         <span style={{ font: '11px var(--mono)', color: 'var(--faint)' }}>
           {sha(hovered.id)} · {lanes[hovered.lane]?.name}
@@ -859,7 +927,7 @@ export function Universe() {
             {stars}
             {halo}
             {wipNode}
-            {tip}
+            {tip ? createPortal(tip, document.body) : null}
           </div>
         </div>
       </div>

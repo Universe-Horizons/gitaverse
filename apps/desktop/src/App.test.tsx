@@ -84,10 +84,28 @@ describe('commit graph', () => {
     expect(within(details).getByRole('button', { name: /Tree/ })).toBeInTheDocument();
   });
 
-  it('hovering a star shows a tooltip', () => {
+  it('hovering a star shows a floating tooltip after a short pause', async () => {
     fireEvent.mouseEnter(star('Update Electron to 38'));
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Lena Fischer');
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    const tip = screen.getByRole('tooltip');
+    expect(tip).toHaveTextContent('Lena Fischer');
+    expect(tip).toHaveTextContent('+1,900');
+    // Rendered on the page body, so no panel can clip it.
+    expect(tip.parentElement).toBe(document.body);
+    expect(tip.style.position).toBe('fixed');
     fireEvent.mouseLeave(star('Update Electron to 38'));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('leaving before the pause shows no tooltip', async () => {
+    fireEvent.mouseEnter(star('Update Electron to 38'));
+    fireEvent.mouseLeave(star('Update Electron to 38'));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300));
+    });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 

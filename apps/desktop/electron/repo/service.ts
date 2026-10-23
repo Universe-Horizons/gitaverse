@@ -76,6 +76,18 @@ export function addedFileHunk(text: string): Hunk[] {
   ];
 }
 
+/**
+ * The message body without its trailer block (`Co-authored-by:`, `Signed-off-by:`, …): the
+ * details panel shows co-authors as avatars, so the raw lines would only repeat them.
+ */
+export function bodyWithoutTrailers(body: string): string {
+  const paragraphs = body.trim().split(/\n\s*\n/);
+  const last = paragraphs[paragraphs.length - 1] ?? '';
+  const lines = last.split('\n').filter((l) => l.trim() !== '');
+  const isTrailers = lines.length > 0 && lines.every((l) => /^[A-Za-z][A-Za-z0-9-]*:\s+\S/.test(l));
+  return (isTrailers ? paragraphs.slice(0, -1) : paragraphs).join('\n\n').trim();
+}
+
 export class RepoService {
   /** Commits to load per repository (grows with "Load older"). */
   readonly #limits = new Map<string, number>();
@@ -202,7 +214,7 @@ export class RepoService {
     const sig = d.signature ?? d.commit.signature;
     return ok({
       oid,
-      body: d.commit.body.trim(),
+      body: bodyWithoutTrailers(d.commit.body),
       files,
       churn: {
         add: d.files.files.reduce((s, f) => s + (f.additions ?? 0), 0),
