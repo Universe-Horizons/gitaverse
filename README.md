@@ -46,7 +46,14 @@ npm run test:int         # integration and end-to-end tests against real git
 npm run check            # build, typecheck, lint, format, boundaries, traceability
 ```
 
-Packages are consumed from source (no build needed). Per-module commands and the workspace conventions are in [contributing.md](docs/documentation/contributing.md).
+The desktop app lives in [`apps/desktop`](apps/desktop/) (Electron + React). It implements the "Git-Averse v2" design and runs on a demo repository until it is connected to the core:
+
+```sh
+npm run desktop:dev      # renderer in the browser with hot reload (http://localhost:5173)
+npm run desktop:start    # build and open the Electron window
+```
+
+See [desktop-ui.md](docs/documentation/desktop-ui.md). Packages are consumed from source (no build needed). Per-module commands and the workspace conventions are in [contributing.md](docs/documentation/contributing.md).
 
 ## Contributing
 
