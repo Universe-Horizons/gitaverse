@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { TestProjectInlineConfiguration, ViteUserConfig } from 'vitest/config';
 
+import { desktopProjects } from './apps/desktop/vitest.projects.js';
+
 const rootDir = dirname(fileURLToPath(import.meta.url));
 
 interface Alias {
@@ -144,8 +146,11 @@ export function rootVitestConfig(): ViteUserConfig {
   const dirs = graph.packages.map((p) => p.dir);
   return {
     test: {
-      // apps/desktop runs in jsdom with its own config; its coverage is measured by its own run.
-      projects: [...dirs.flatMap((dir) => packageProjects(dir)), 'apps/desktop'],
+      // apps/desktop has its own projects (jsdom renderer, node main); coverage is its own run.
+      projects: [
+        ...dirs.flatMap((dir) => packageProjects(dir)),
+        ...desktopProjects(workspaceAliases()),
+      ],
       passWithNoTests: true,
       coverage: {
         provider: 'v8',

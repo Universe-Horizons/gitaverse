@@ -255,6 +255,195 @@ function buildSections(s: AppState, store: AppStore): Section[] {
   ];
 }
 
+/** Rows of branch names grouped by their folder prefix (`feature/x` under `feature`). */
+function grouped<T extends { readonly name: string }>(
+  items: readonly T[],
+  row: (item: T, label: string, indent: number) => Row,
+  base = 14,
+): Row[] {
+  const out: Row[] = [];
+  const folders = new Map<string, T[]>();
+  for (const it of items) {
+    const i = it.name.lastIndexOf('/');
+    const dir = i < 0 ? '' : it.name.slice(0, i);
+    folders.set(dir, [...(folders.get(dir) ?? []), it]);
+  }
+  for (const it of folders.get('') ?? []) out.push(row(it, it.name, base));
+  for (const [dir, list] of [...folders].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!dir) continue;
+    out.push(folder(dir, base));
+    for (const it of list) out.push(row(it, it.name.slice(dir.length + 1), base + 16));
+  }
+  return out;
+}
+
+/** The sections of a real repository: its branches, remotes, tags and stashes. */
+function buildRealSections(s: AppState, store: AppStore): Section[] {
+  const repo = s.repo;
+  if (!repo) return [];
+  const known = new Set(s.commits.map((c) => c.id));
+  const selectAt = (at: string): void => {
+    if (known.has(at)) store.select(at);
+    else
+      store.toast('That commit is older than the loaded history — use "Load older".', {
+        icon: 'history',
+      });
+  };
+  const local = grouped(repo.branches, (b, label, indent) => {
+    const lane = b.lane === null ? undefined : s.lanes[b.lane];
+    const li = b.lane;
+    const hidden = li !== null && s.hidden[li] === true;
+    return {
+      key: `b:${b.name}`,
+      indent,
+      icon: b.current ? 'check_circle' : 'fiber_manual_record',
+      fill: true,
+      iconColor: lane?.color ?? 'var(--faint)',
+      label,
+      bold: b.current,
+      meta: b.upstream ? (b.ahead || b.behind ? `↑${b.ahead} ↓${b.behind}` : '') : 'local',
+      metaColor: b.behind ? 'var(--warn)' : 'var(--muted)',
+      dim: hidden,
+      title: b.upstream ? `${b.name} → ${b.upstream}` : `${b.name} (no upstream)`,
+      onClick: () => {
+        selectAt(b.at);
+      },
+      onDouble: () => {
+        if (!b.current) store.checkoutBranch(b.name);
+      },
+      ...(li === null
+        ? {}
+        : {
+            onEnter: () => {
+              store.set({ hoverLane: li });
+            },
+            onLeave: () => {
+              store.set({ hoverLane: null });
+            },
+            tools: [
+              {
+                icon: hidden ? 'visibility_off' : 'visibility',
+                title: hidden ? 'Show in graph' : 'Hide in graph',
+                color: hidden ? 'var(--warn)' : 'var(--faint)',
+                onClick: () => {
+                  store.toggleHidden(li);
+                },
+              },
+              {
+                icon: 'my_location',
+                title: s.solo === li ? 'Unsolo' : 'Solo — show only this branch',
+                color: s.solo === li ? 'var(--accent)' : 'var(--faint)',
+                onClick: () => {
+                  store.toggleSolo(li);
+                },
+              },
+            ],
+          }),
+    };
+  });
+  const remotes: Row[] = [];
+  for (const r of repo.remotes) {
+    remotes.push(folder(r.remote, 14));
+    const branches = r.branches.map((b) => ({ ...b, name: b.name.slice(r.remote.length + 1) }));
+    remotes.push(
+      ...grouped(
+        branches,
+        (b, label, indent) =>
+          simple(`r:${r.remote}/${b.name}`, 'cloud', label, '', {
+            indent,
+            title: `${r.remote}/${b.name} · double-click to check out`,
+            onClick: () => {
+              selectAt(b.at);
+            },
+            onDouble: () => {
+              store.checkoutBranch(b.name);
+            },
+          }),
+        30,
+      ),
+    );
+  }
+  return [
+    {
+      title: 'Local',
+      action: 'add',
+      actionTitle: 'Create branch (Ctrl+B)',
+      onAction: store.newBranchHere,
+      rows: local,
+    },
+    {
+      title: 'Remote',
+      action: 'sync',
+      actionTitle: 'Fetch all remotes',
+      onAction: store.fetch,
+      rows: remotes,
+    },
+    {
+      title: 'Pull requests',
+      action: 'link',
+      actionTitle: 'Connect a hosting account',
+      onAction: () => {
+        store.toast(
+          "Pull requests need a GitHub, GitLab or Bitbucket account; connecting one isn't available yet.",
+          {
+            icon: 'construction',
+          },
+        );
+      },
+      rows: [],
+    },
+    {
+      title: 'Tags',
+      action: 'sell',
+      actionTitle: 'Tags',
+      onAction: () => {
+        store.toast('Create a tag from a commit’s right-click menu.', { icon: 'info' });
+      },
+      rows: [...repo.tags]
+        .sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }))
+        .map((tg) =>
+          simple(`t:${tg.name}`, 'sell', tg.name, '', {
+            onClick: () => {
+              selectAt(tg.at);
+            },
+          }),
+        ),
+    },
+    {
+      title: 'Stashes',
+      action: 'inventory_2',
+      actionTitle: 'Stash all changes',
+      onAction: store.stash,
+      rows: s.stashes.map((st, i) =>
+        simple(`s${i}-${st.msg}`, 'inventory_2', st.msg, '', {
+          title: `stash@{${i}}`,
+          onClick: () => {
+            selectAt(st.base);
+          },
+          tools: [
+            {
+              icon: 'unarchive',
+              title: 'Pop',
+              color: 'var(--faint)',
+              onClick: () => {
+                store.pop(i);
+              },
+            },
+            {
+              icon: 'delete',
+              title: 'Drop',
+              color: 'var(--faint)',
+              onClick: () => {
+                store.dropStash(i);
+              },
+            },
+          ],
+        }),
+      ),
+    },
+  ];
+}
+
 function TreeRow({ r }: { r: Row }) {
   return (
     <div
@@ -311,7 +500,7 @@ export function LeftPanel() {
   const s = useAppState();
   const store = useStore();
   const fl = s.filter.toLowerCase();
-  const sections = buildSections(s, store);
+  const sections = s.repo ? buildRealSections(s, store) : buildSections(s, store);
   return (
     <aside className="side left" aria-label="Branches and references">
       <div style={{ padding: '10px 10px 6px' }}>

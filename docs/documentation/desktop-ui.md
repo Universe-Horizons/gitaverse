@@ -2,16 +2,22 @@
 
 The Electron window and React renderer. It implements the Claude Design prototype **"Git-Averse v2"** (project `97f8ccce-61cf-4b10-8519-d8f09ff7feca`, file `Git-Averse v2.dc.html`, imported 2026-10-23). The prototype was built from the [UI prototype brief](ui-prototype-brief.md).
 
-> **Status:** the UI is complete for the prototype's scope, but it runs on the prototype's **in-memory demo repository** (`git-averse-demo`). It is **not yet connected** to the headless core. Git operations change the in-memory model, and long operations (fetch, push, clone) show simulated progress. Connecting the core is the next step (see [Next steps](#next-steps)).
+> **Status:** the desktop app opens **real repositories** through the headless core: open a folder, use the recent list, drop a folder on the window, or pass a path on the command line. Everyday operations run in git: staging, commits, branches, stashes, fetch, pull, push, merge, rebase and undo. A few features are still demo-only (see [Real repositories](#real-repositories)). The prototype's in-memory demo repository (`git-averse-demo`) is still one click away on the start screen, and it is what a plain browser shows.
 
 ## Run it
 
 ```sh
 npm run desktop:dev     # Vite dev server on http://localhost:5173 (browser, hot reload)
-npm run desktop:start   # build, then open the Electron window
-npm run desktop:build   # renderer → apps/desktop/dist, main process → apps/desktop/dist-electron
-npm test                # includes the desktop project (jsdom)
+npm run desktop:start   # build, then open the Electron window (start screen)
+npm run desktop:build   # renderer → apps/desktop/dist; main + preload (esbuild) → apps/desktop/dist-electron
+npm test                # includes the renderer (jsdom) and main-process unit tests
+npm run test:int        # includes the main process against the real core and real git
+
+# open a repository straight away (after a build):
+cd apps/desktop && npx electron . ~/code/my-repo
 ```
+
+In the browser (`desktop:dev` without Electron) there is no file-system access, so only the demo repository is available.
 
 On Linux, Electron's sandbox needs `chrome-sandbox` to be owned by root with mode 4755. Packaging will set this; for a quick local run, `electron --no-sandbox .` works.
 
@@ -19,7 +25,8 @@ On Linux, Electron's sandbox needs `chrome-sandbox` to be owned by root with mod
 
 | Concern | Choice |
 |---|---|
-| Shell | Electron (hardened window: `contextIsolation`, `sandbox`, no Node in the renderer, external links open in the browser, navigation blocked) |
+| Shell | Electron (hardened window: `contextIsolation`, `sandbox`, no Node in the renderer, external links open in the browser, navigation blocked). The main process runs the headless core (`createCore()`), bundled by esbuild from the workspace sources |
+| Bridge | `shared/bridge.ts` is the typed contract. The sandboxed preload exposes it as `window.gitAverse` over IPC; the main process accepts calls only from its own window and from a fixed list of methods. The core's own schemas validate every parameter again |
 | Renderer | React 19 and TypeScript (strict, same compiler flags as the core), bundled by Vite 6 |
 | State | One `AppStore` read through `useSyncExternalStore`; no state library |
 | Styling | Plain CSS: theme tokens in `styles/tokens.css` (dark, light, high contrast) and component classes in `styles/app.css` |
@@ -32,7 +39,13 @@ On Linux, Electron's sandbox needs `chrome-sandbox` to be owned by root with mod
 
 ```
 apps/desktop/
-  electron/main.ts          Electron main process
+  shared/bridge.ts          renderer ↔ main contract: RepoSnapshot, RepoOp, GitBridge, channels
+  electron/
+    main.ts                 window, core lifecycle, IPC handlers, folder picker, terminal, events
+    preload.ts              window.gitAverse (contextBridge), dropped-file paths (webUtils)
+    build.mjs               esbuild bundle of main (ESM) and preload (CommonJS)
+    repo/layout.ts          pure: core DTOs → "Universe" snapshot (branch lanes, merged rows, files)
+    repo/service.ts         RepoService: open, snapshot, details, churn, diffs, operations
   src/
     main.tsx                entry: fonts, styles, <StoreProvider><App/>
     App.tsx                 window grid, theme, global keyboard, overlays
@@ -44,7 +57,8 @@ apps/desktop/
       diff.ts               word-level highlights, split-view rows
       merge.ts              3-pane merge output and conflict markers
     state/
-      store.ts              AppStore: every user action, undo/redo snapshots, toasts, simulated operations
+      store.ts              AppStore: per-tab state, every user action (demo simulation or the core via the bridge)
+      bridge.ts             window.gitAverse when running in Electron
       keyboard.ts           global shortcuts (palette, H/J/K/L, S/U, Ctrl+Enter, interactive-rebase keys)
       clock.ts              injectable time and timers
     components/             TitleBar, Toolbar, RebaseBanner, StatusBar,
@@ -69,6 +83,54 @@ apps/desktop/
 | Feedback | Toasts with Undo, errors that stay until closed and offer fix actions, at most four at a time |
 | Themes | Dark (starfield), light and high contrast, all from the same tokens |
 
+## Real repositories
+
+### How a repository becomes the "Universe"
+
+`electron/repo/layout.ts` turns the core's commits (`commits.search` over all refs, newest 600 first, then 1,000 more per "Load older"), refs and status into the view model:
+
+- **Lanes.** Each branch claims its first-parent chain from its tip. Primary branches (`main`, `master`, `trunk`, `develop`, `dev`) claim first, so the trunk keeps its history whatever is checked out. Then come the checked-out branch, other local branches by recency (up to 16) and remote-only branches (up to 8).
+- **Pills.** A branch whose tip another lane already owns appears as a pill on that commit.
+- **The checked-out branch always has a lane,** because it carries the working-changes node. Detached HEAD gets its own lane too.
+- **Merged branches.** Commits that no branch reaches by first parents (merged branches that were deleted) are packed into up to four "merged branches" rows.
+- **Colours** are stable per branch name. Trunk branches have fixed colours.
+- **Excluded commits.** Stash commits (`refs/stash` and its index and untracked commits) are not history; stashes appear as markers on their base commit.
+- **Star sizes** (lines changed) load in the background for the newest 400 commits. Until then, stars have a neutral size.
+
+### Connected
+
+| Area | What works on real repositories |
+|---|---|
+| Opening | Folder picker (Ctrl+O), recent and favourite repositories, drag a folder onto the window, paths on the command line, one tab per repository (opening it again switches to its tab), closing a tab closes the session |
+| Live updates | The core's watcher reports changes on disk; the active tab refreshes once per burst, and background tabs refresh when shown |
+| Graph and panels | Branch lanes, merged rows, remote-only lanes, tags, `origin` markers, stash markers, ahead/behind, lineage highlighting, search over the loaded commits, Load older. The left panel lists local branches in folders, remotes and their branches, tags and stashes |
+| Commit details | Body, files, lines changed, co-authors and a verified signature, loaded when a commit is selected |
+| Diffs | Unstaged (working copy vs index), staged (index vs HEAD), per commit (vs first parent). Untracked text files show as all-added |
+| Staging | Stage or unstage files, all files, hunks and selected lines; discard files and hunks (with confirmation) |
+| Commit | Summary and description, amend, skip hooks, commit & push. Hook failures show git's message |
+| Undo / Redo | The core's undo journal; the toolbar shows its entries |
+| Remotes | Fetch (all remotes, prune), pull (fast-forward if possible, fast-forward only, rebase; autostash), push, push to a new upstream on a chosen remote, force push with lease. A rejected push offers Pull or Force push |
+| Credentials | git's user-name, password, passphrase and host-key prompts open a dialog. The answer goes back to git, and can be remembered for the session |
+| Branches | Checkout (double-click a lane or a branch; a remote-only branch creates its tracking branch). With local changes, stash them or bring them along (autostash). Detached checkout of a commit, create a branch at any commit, delete a branch |
+| History | Merge into the checked-out branch, rebase the checked-out branch, cherry-pick, revert, reset (soft, mixed, hard) |
+| In progress | A banner for merge, rebase, cherry-pick and revert, with the conflicted-file count, Continue (enabled once no file is conflicted), Skip and Abort |
+| Stashes | Stash all (including untracked files), pop, drop |
+| Terminal | Opens the platform terminal in the repository folder |
+
+### Not connected yet
+
+When one of these is used on a real repository, the app says so instead of pretending:
+
+- clone and init;
+- interactive rebase;
+- dropping or rewording a commit;
+- creating tags;
+- pull requests and hosting accounts;
+- restoring a file from a commit;
+- file history;
+- worktree and submodule panels;
+- the 3-pane merge tool for real conflicts (resolve in an editor, then stage).
+
 ## Differences from the prototype file
 
 These are deliberate:
@@ -82,18 +144,31 @@ These are deliberate:
 
 ## Tests
 
-There are 135 tests in `apps/desktop`:
+There are 204 tests in `apps/desktop`, all of which run in the root `npm test` / `npm run test:int`.
 
-- the model (33);
-- the store (58), covering every action, its undo, and the simulated operations driven by a manual clock;
-- keyboard handling (15);
-- 29 integration tests that render the whole window and drive it like a user. They cover staging and committing through the hook failure, push rejected then force push with lease, the conflicted rebase from start to Continue, Abort, interactive rebase, reset, drag-and-drop between lanes, the palette, dialogs, panels and themes.
+- **`desktop` (183, jsdom):**
+  - the model (33);
+  - the demo store (58), covering every action, its undo, and the simulated operations driven by a manual clock;
+  - keyboard handling (15);
+  - the store with real repositories through a fake bridge (39);
+  - 29 whole-window tests on the demo and 9 on real repositories through the fake bridge.
+- **`desktop-main` (14, node):** the snapshot layout (lanes, trunk ownership, stable colours, merged rows, pills, stash commits, detached and unborn HEAD, caps).
+- **`desktop:int` (7, node):** `RepoService` against the real core and real git in an isolated environment:
+  - open a repository;
+  - refuse a non-repository;
+  - stage and commit;
+  - undo and redo;
+  - commit details, line counts and diffs (including untracked files);
+  - branches, stash and pop;
+  - errors;
+  - a conflicting merge, then abort.
 
-Line coverage is about 94 % overall, with 100 % for `model/` and `keyboard.ts`. The tests run in the root `npm test`.
+The built app was also driven on real repositories through Chromium's DevTools protocol: stage, commit, push to a remote, undo, stash, and checkout with conflicting local changes. The results were checked with plain git.
 
 ## Next steps
 
-1. **Connect the core.** Add a preload bridge that exposes the typed `HostMethods` client from `@git-averse/host-node` over a `MessagePort` (the transport already exists and is tested). Then replace `data/demo.ts` and the simulated operations in `AppStore` with queries and commands. The store's action names already match the core's operations. The prototype's per-action history becomes the core's undo journal.
-2. **Virtualise the graph.** The demo has 27 commits. Real repositories need the core's columnar graph store with windowed rendering (canvas or virtualised DOM), keeping the "Universe" look.
-3. **Package the app.** electron-builder for Windows, macOS and Linux, with code signing and the sandbox helper.
-4. **Subset the icon font.** Material Symbols is 5.4 MB as shipped. Only about 70 glyphs are used.
+1. **Connect the rest.** Clone and init, interactive rebase, reword and drop, tags, the merge tool for real conflicts, restore and file history, worktrees and submodules, hosting accounts and pull requests. All of these exist in the core already.
+2. **Virtualise the graph.** Real repositories load 600 commits at a time, each rendered as DOM. Very long histories need windowed rendering (canvas or virtualised DOM) on the core's columnar graph store, keeping the "Universe" look.
+3. **Move the core off the main process.** It runs in Electron's main process today. A utility process (the MessagePort transport already exists) keeps the window responsive during heavy work.
+4. **Package the app.** electron-builder for Windows, macOS and Linux, with code signing and the sandbox helper. Today the main bundle loads third-party packages (including native ones) from `node_modules`.
+5. **Subset the icon font.** Material Symbols is 5.4 MB as shipped. Only about 70 glyphs are used.

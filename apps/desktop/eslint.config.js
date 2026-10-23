@@ -13,7 +13,7 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ['eslint.config.js'] },
+        projectService: { allowDefaultProject: ['eslint.config.js', 'electron/build.mjs'] },
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -23,14 +23,19 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
       '@typescript-eslint/restrict-template-expressions': ['error', { allowNumber: true }],
       '@typescript-eslint/no-confusing-void-expression': ['error', { ignoreArrowShorthand: true }],
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
     },
   },
   {
-    files: ['src/**/*.test.{ts,tsx}', 'src/test/**'],
-    rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
+    files: ['src/**/*.test.{ts,tsx}', 'src/test/**', 'electron/**/*.test.ts'],
+    rules: {
+      '@typescript-eslint/no-non-null-assertion': 'off',
+      // Fakes implement async interfaces without awaiting anything.
+      '@typescript-eslint/require-await': 'off',
+    },
   },
   {
-    files: ['eslint.config.js'],
+    files: ['eslint.config.js', 'electron/build.mjs'],
     ...tseslint.configs.disableTypeChecked,
   },
   prettier,

@@ -16,6 +16,8 @@ export interface WipFile extends FileChange {
 export interface Author {
   readonly name: string;
   readonly color: string;
+  /** Two letters for avatars (default: the author key). */
+  readonly initials?: string;
 }
 
 export interface Commit {
@@ -30,6 +32,10 @@ export interface Commit {
   readonly body: string;
   readonly co: readonly string[];
   readonly files?: readonly FileChange[];
+  /** Lines and files changed, when known (real repositories load it in the background). */
+  readonly churn?: Churn;
+  /** Real repositories: true when the signature verified as good. */
+  readonly signed?: boolean;
 }
 
 export interface Lane {
@@ -42,6 +48,10 @@ export interface Lane {
   readonly behind: number;
   readonly pr?: number;
   readonly conflict?: string | null;
+  /** Full ref name (`refs/heads/…`, `refs/remotes/…`) for real repositories. */
+  readonly ref?: string;
+  /** Real repositories: a local branch, a remote-only branch, detached HEAD, or merged history. */
+  readonly kind?: 'local' | 'remote' | 'detached' | 'merged';
 }
 
 export interface Stash {

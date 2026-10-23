@@ -1,11 +1,23 @@
-// Application store. Holds the repository view model and UI state, and implements every user
-// action of the prototype. Git operations run against the in-memory demo repository; each one
-// that changes the repository records a snapshot so Undo/Redo can restore it.
-import { diffFor, filesFor, LANE, LANES, makeCommits, sha, STASH0, WIP0 } from '../data/demo';
+// Application store. Holds the view model and UI state of every tab and implements every user
+// action. A tab is either the in-memory demo repository (each change records a snapshot for
+// Undo/Redo) or a real repository, whose actions go through the Electron bridge to the
+// headless core and come back as a fresh snapshot (Undo/Redo use the core's journal).
+import {
+  diffFor,
+  filesFor,
+  LANE,
+  LANES,
+  makeCommits,
+  registerAuthors,
+  sha,
+  STASH0,
+  WIP0,
+} from '../data/demo';
 import { headOf, laneCommits, maxCol, visibleLanes } from '../model/graph';
 import { NO_CHOICES } from '../model/merge';
 import { planRebase, replayLane } from '../model/rebase';
 
+import { detectBridge } from './bridge';
 import { type Clock, browserClock } from './clock';
 import {
   type AppState,
@@ -14,11 +26,20 @@ import {
   type Modal,
   type ResetMode,
   type Snapshot,
+  type Tab,
   type ToastOptions,
   WIP,
 } from './types';
 
-import type { Commit, FileChange, WipFile } from '../model/types';
+import type {
+  CredentialAnswer,
+  DiffTarget,
+  GitBridge,
+  OpOutcome,
+  RepoOp,
+  RepoSnapshot,
+} from '../../shared/bridge';
+import type { Churn, Commit, FileChange, WipFile } from '../model/types';
 
 type Patch = Partial<AppState>;
 type Updater = Patch | ((s: AppState) => Patch | null);
@@ -27,45 +48,126 @@ const HISTORY_LIMIT = 60;
 const TOAST_MS = 5200;
 const MAX_TOASTS = 4;
 export const TOTAL_COMMITS = 48213;
+/** Commits added by "Load older" in a real repository. */
+const LOAD_STEP = 1000;
+/** Commits whose size (churn) is loaded in the background, newest first. */
+const CHURN_BUDGET = 400;
+const CHURN_CHUNK = 40;
+/** Coalesces bursts of watcher events into one refresh. */
+const REFRESH_DEBOUNCE_MS = 250;
 
 const fileName = (p: string): string => p.split('/').pop() ?? p;
 
-export function initialState(): AppState {
+/** State that belongs to one tab (saved and restored when switching tabs). */
+const SLICE_KEYS = [
+  'commits',
+  'lanes',
+  'head',
+  'sel',
+  'wip',
+  'stashes',
+  'refs',
+  'rebase',
+  'hunkStaged',
+  'mc',
+  'bottom',
+  'selFile',
+  'selLines',
+  'hist',
+  'fut',
+  'summary',
+  'desc',
+  'amend',
+  'hidden',
+  'solo',
+  'smart',
+  'search',
+  'loaded',
+  'repo',
+  'diff',
+  'rp',
+  'showBase',
+  'hook',
+  'hookFailedOnce',
+  'lastFetch',
+] as const satisfies readonly (keyof AppState)[];
+type SliceKey = (typeof SLICE_KEYS)[number];
+type Slice = Pick<AppState, SliceKey>;
+
+function pickSlice(s: AppState): Slice {
+  const out: Partial<Record<SliceKey, unknown>> = {};
+  for (const k of SLICE_KEYS) out[k] = s[k];
+  // Every SliceKey was copied from an AppState just above.
+  return out as Slice;
+}
+
+/** The demo repository's tab state (the prototype's starting point). */
+function demoSlice(): Slice {
   return {
-    tabs: [
-      { name: 'git-averse-demo', kind: 'repo' },
-      { name: 'linux', kind: 'loading' },
-    ],
-    active: 0,
-    theme: 'dark',
     commits: makeCommits(),
     lanes: LANES.map((l) => ({ ...l })),
     head: LANE.develop,
     sel: WIP,
-    hoverLane: null,
-    hoverNode: null,
-    hidden: {},
-    solo: null,
-    smart: false,
     wip: WIP0.map((f) => ({ ...f })),
     stashes: STASH0.map((s) => ({ ...s })),
     refs: [],
-    selFile: { p: 'src/palette/rank.ts', s: 'M', src: 'wip' },
-    diffMode: 'unified',
-    ws: false,
-    selLines: {},
+    rebase: null,
     hunkStaged: { 'src/palette/rank.ts': { 1: true } },
+    mc: NO_CHOICES,
+    bottom: 'diff',
+    selFile: { p: 'src/palette/rank.ts', s: 'M', src: 'wip' },
+    selLines: {},
+    hist: [],
+    fut: [],
     summary: '',
     desc: '',
     amend: false,
-    skipHooks: false,
+    hidden: {},
+    solo: null,
+    smart: false,
+    search: '',
+    loaded: 2000,
+    repo: null,
+    diff: null,
+    rp: 'auto',
+    showBase: false,
     hook: null,
     hookFailedOnce: false,
-    rebase: null,
-    mc: NO_CHOICES,
-    showBase: false,
-    bottom: 'diff',
-    rp: 'auto',
+    lastFetch: '4 min ago',
+  };
+}
+
+/** An empty tab (behind the start screen). */
+function emptySlice(): Slice {
+  return {
+    ...demoSlice(),
+    commits: [],
+    lanes: [],
+    head: 0,
+    wip: [],
+    stashes: [],
+    hunkStaged: {},
+    selFile: null,
+    loaded: 0,
+    lastFetch: 'never',
+  };
+}
+
+const DEMO_TAB: Tab = { id: 'demo', name: 'git-averse-demo', kind: 'repo' };
+
+export function initialState(withBridge = false): AppState {
+  return {
+    ...(withBridge ? emptySlice() : demoSlice()),
+    tabs: withBridge
+      ? [{ id: 'start', name: 'New tab', kind: 'start' }]
+      : [DEMO_TAB, { id: 'linux', name: 'linux', kind: 'loading' }],
+    active: 0,
+    theme: 'dark',
+    hoverLane: null,
+    hoverNode: null,
+    diffMode: 'unified',
+    ws: false,
+    skipHooks: false,
     modal: null,
     confirm: null,
     palette: false,
@@ -73,11 +175,7 @@ export function initialState(): AppState {
     pIdx: 0,
     ctx: null,
     toasts: [],
-    hist: [],
-    fut: [],
     op: null,
-    lastFetch: '4 min ago',
-    search: '',
     ir: [],
     irFocus: 0,
     irLane: LANE.minimap,
@@ -106,10 +204,12 @@ export function initialState(): AppState {
     newBranch: '',
     branchAt: null,
     coTarget: null,
-    loaded: 2000,
     startQ: '',
     zoom: 1,
     sizeBy: 'lines',
+    credential: null,
+    recents: null,
+    pushRemote: 'origin',
   };
 }
 
@@ -130,6 +230,83 @@ export function snapshotOf(s: AppState): Snapshot {
   });
 }
 
+/** Keeps what was already loaded for a commit (files, body, size) across refreshes. */
+function mergeCommits(prev: readonly Commit[], next: readonly Commit[]): Commit[] {
+  const known = new Map(prev.map((c) => [c.id, c]));
+  return next.map((c) => {
+    const k = known.get(c.id);
+    if (!k) return c;
+    return {
+      ...c,
+      ...(k.files ? { files: k.files } : {}),
+      ...(k.churn ? { churn: k.churn } : {}),
+      ...(k.signed !== undefined ? { signed: k.signed } : {}),
+      body: k.body || c.body,
+      co: k.co.length ? k.co : c.co,
+    };
+  });
+}
+
+/** The tab state for a snapshot, keeping the selection and loaded details where possible. */
+function sliceFromSnapshot(snap: RepoSnapshot, prev: Slice): Partial<Slice> {
+  const commits = mergeCommits(prev.commits, snap.commits);
+  const sel = prev.sel !== WIP && commits.some((c) => c.id === prev.sel) ? prev.sel : WIP;
+  let selFile = prev.selFile;
+  if (selFile?.src === 'wip') {
+    const f = snap.wip.find((w) => w.p === selFile?.p);
+    if (!f) {
+      const first = snap.wip[0];
+      selFile = sel === WIP && first ? { p: first.p, s: first.s, src: 'wip' } : null;
+    } else if (selFile.area === 'staged' && f.st === 'u')
+      selFile = { ...selFile, area: 'unstaged' };
+    else if (selFile.area !== 'staged' && f.st === 's') selFile = { ...selFile, area: 'staged' };
+  }
+  if (selFile?.src === 'commit' && sel === WIP) selFile = null;
+  if (!selFile && sel === WIP && snap.wip[0]) {
+    const first = snap.wip[0];
+    selFile = {
+      p: first.p,
+      s: first.s,
+      src: 'wip',
+      ...(first.st === 's' ? { area: 'staged' as const } : {}),
+    };
+  }
+  const done = snap.journal.filter((j) => !j.undone);
+  const undone = snap.journal.filter((j) => j.undone).reverse();
+  return {
+    commits,
+    lanes: snap.lanes,
+    head: snap.head,
+    wip: snap.wip,
+    stashes: snap.stashes,
+    refs: snap.refs,
+    sel,
+    selFile,
+    loaded: snap.loaded,
+    hist: done.map((j) => ({ label: j.label })),
+    fut: undone.map((j) => ({ label: j.label })),
+    rebase: null,
+    bottom: 'diff',
+    hidden: Object.fromEntries(
+      Object.entries(prev.hidden).filter(([k]) => Number(k) < snap.lanes.length),
+    ),
+    solo: prev.solo !== null && prev.solo < snap.lanes.length ? prev.solo : null,
+    repo: {
+      path: snap.path,
+      name: snap.name,
+      headName: snap.headName,
+      headState: snap.headState,
+      branches: snap.branches,
+      tags: snap.tags,
+      remotes: snap.remotes,
+      operation: snap.operation,
+      conflicted: snap.conflicted,
+      journal: snap.journal,
+      complete: snap.complete,
+    },
+  };
+}
+
 /** Hooks the views register so actions can scroll or focus them. */
 export interface ViewHooks {
   /** Scrolls the graph to a column (time) and a lane. */
@@ -144,6 +321,17 @@ export interface PaletteItem {
   readonly run: () => void;
 }
 
+interface RunOptions {
+  /** Status-bar text while it runs. */
+  readonly progress: string;
+  /** Toast on success (none when omitted). */
+  readonly done?: string;
+  readonly icon?: string;
+  /** The success toast offers Undo. */
+  readonly undoable?: boolean;
+  readonly onFail?: (message: string) => void;
+}
+
 export class AppStore {
   private state: AppState;
   private readonly listeners = new Set<() => void>();
@@ -151,12 +339,37 @@ export class AppStore {
   private opTimer: unknown = null;
   private cloneTimer: unknown = null;
   private view: ViewHooks = {};
+  /** Saved state of the tabs that are not active, by tab id. */
+  private readonly slices = new Map<string, Slice>();
+  /** Real repositories changed on disk while their tab was in the background. */
+  private readonly stale = new Set<string>();
+  private readonly churnAsked = new Map<string, Set<string>>();
+  private refreshTimer: unknown = null;
+  private readonly unsubscribe: (() => void)[] = [];
+  private readonly bridge: GitBridge | null;
 
   constructor(
     private readonly clock: Clock = browserClock,
     initial: Partial<AppState> = {},
+    bridge: GitBridge | null = detectBridge(),
   ) {
-    this.state = { ...initialState(), ...initial };
+    this.bridge = bridge;
+    this.state = { ...initialState(bridge !== null), ...initial };
+    if (bridge) {
+      this.unsubscribe.push(
+        bridge.onChanged((repoId) => {
+          this.repoChanged(repoId);
+        }),
+        bridge.onCredential((prompt) => {
+          this.set({ credential: prompt, modal: 'credential' });
+        }),
+        bridge.onProgress((repoId, label, pct) => {
+          if (this.activeTab()?.repoId === repoId && this.state.op) {
+            this.set({ op: { label: label || this.state.op.label, pct } });
+          }
+        }),
+      );
+    }
   }
 
   // ---------------------------------------------------------------- store plumbing
@@ -175,12 +388,17 @@ export class AppStore {
     for (const l of this.listeners) l();
   };
 
+  /** True inside the Electron app (real repositories can be opened). */
+  get hasBridge(): boolean {
+    return this.bridge !== null;
+  }
+
   private newId(): string {
     this.seq += 1;
     return `n${this.clock.now().toString(36)}${this.seq.toString(36)}`;
   }
 
-  /** Applies a repository change and records it for Undo. */
+  /** Applies a demo repository change and records it for Undo. */
   private mut(label: string, fn: (s: AppState) => Patch | null): boolean {
     const s = this.state;
     const r = fn(s);
@@ -205,7 +423,11 @@ export class AppStore {
     this.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
   };
 
-  /** Simulated long-running operation with progress in the status bar. */
+  private error(message: string, o: Omit<ToastOptions, 'kind'> = {}): void {
+    this.toast(message, { kind: 'error', icon: 'error', ...o });
+  }
+
+  /** Simulated long-running operation with progress in the status bar (demo). */
   private runOp(label: string, ms: number, done: () => void): void {
     this.clock.clearInterval(this.opTimer);
     const t0 = this.clock.now();
@@ -221,6 +443,7 @@ export class AppStore {
   }
 
   cancelOp = (): void => {
+    if (this.real()) return;
     this.clock.clearInterval(this.opTimer);
     this.set({ op: null });
     this.toast('Operation cancelled — nothing changed', { icon: 'block' });
@@ -246,6 +469,319 @@ export class AppStore {
     return this.state.rebase ? LANE.crlf : this.state.head;
   }
 
+  // ---------------------------------------------------------------- tabs and real repositories
+
+  activeTab(): Tab | undefined {
+    return this.state.tabs[this.state.active];
+  }
+
+  /** The active tab's real repository, or null for the demo, start and loading tabs. */
+  real(): { repoId: string; path: string } | null {
+    const t = this.activeTab();
+    return t?.repoId !== undefined && t.path !== undefined && this.bridge
+      ? { repoId: t.repoId, path: t.path }
+      : null;
+  }
+
+  private notConnected(what: string): void {
+    this.toast(`${what} isn't connected to real repositories yet.`, { icon: 'construction' });
+  }
+
+  /** Switches tabs, saving the current tab's state and restoring the target's. */
+  activateTab = (i: number): void => {
+    const s = this.state;
+    const next = s.tabs[i];
+    if (!next || i === s.active) return;
+    const cur = s.tabs[s.active];
+    if (cur) this.slices.set(cur.id, pickSlice(s));
+    const restored = this.slices.get(next.id);
+    this.slices.delete(next.id);
+    this.set({
+      active: i,
+      ...(restored ?? {}),
+      ctx: null,
+      drop: null,
+      hoverNode: null,
+      hoverLane: null,
+    });
+    if (next.repoId !== undefined && this.stale.delete(next.repoId)) void this.refresh();
+  };
+
+  /** Adds a tab (or replaces the active start tab) and shows it with `slice`. */
+  private showTab(tab: Tab, slice: Slice): void {
+    const s = this.state;
+    const cur = s.tabs[s.active];
+    const replace = cur?.kind === 'start';
+    if (cur && !replace) this.slices.set(cur.id, pickSlice(s));
+    const tabs = replace ? s.tabs.map((t, k) => (k === s.active ? tab : t)) : [...s.tabs, tab];
+    this.set({
+      tabs,
+      active: replace ? s.active : tabs.length - 1,
+      ...slice,
+      ctx: null,
+      drop: null,
+      hoverNode: null,
+      hoverLane: null,
+    });
+  }
+
+  openDemo = (): void => {
+    const i = this.state.tabs.findIndex((t) => t.id === DEMO_TAB.id);
+    if (i >= 0) {
+      this.activateTab(i);
+      return;
+    }
+    this.showTab(DEMO_TAB, demoSlice());
+  };
+
+  /** Opens a repository folder in a tab (or switches to it if it is already open). */
+  openRepository = async (path: string): Promise<boolean> => {
+    const bridge = this.bridge;
+    if (!bridge) {
+      this.toast('Opening folders needs the desktop app.', { icon: 'desktop_windows' });
+      return false;
+    }
+    const existing = this.state.tabs.findIndex((t) => t.path === path);
+    if (existing >= 0) {
+      this.activateTab(existing);
+      return true;
+    }
+    this.set({ op: { label: `Opening ${path}`, pct: -1 } });
+    const r = await bridge.open(path);
+    this.set({ op: null });
+    if (!r.ok) {
+      this.error(`Could not open ${path}`, { fix: r.error.message });
+      return false;
+    }
+    const snap = r.value;
+    const again = this.state.tabs.findIndex((t) => t.repoId === snap.repoId);
+    if (again >= 0) {
+      this.activateTab(again);
+      return true;
+    }
+    registerAuthors(snap.authors);
+    this.showTab(
+      {
+        id: `repo:${snap.repoId}`,
+        name: snap.name,
+        kind: 'repo',
+        path: snap.path,
+        repoId: snap.repoId,
+      },
+      { ...emptySlice(), ...sliceFromSnapshot(snap, emptySlice()), lastFetch: 'not yet' },
+    );
+    this.set({ pushRemote: snap.remotes[0]?.remote ?? 'origin' });
+    void this.loadRecents();
+    void this.loadDiff();
+    void this.loadChurn(snap.repoId);
+    this.scrollTo(maxCol(this.state.commits) + 1, this.state.head);
+    return true;
+  };
+
+  /** Asks for a folder and opens it. */
+  pickRepository = async (): Promise<void> => {
+    if (!this.bridge) {
+      this.toast('Opening folders needs the desktop app — this is the demo repository.', {
+        icon: 'desktop_windows',
+      });
+      return;
+    }
+    const path = await this.bridge.pickFolder();
+    if (path) await this.openRepository(path);
+  };
+
+  /** Opens folders dropped on the window. */
+  openDropped = async (files: readonly File[]): Promise<void> => {
+    const bridge = this.bridge;
+    if (!bridge) return;
+    for (const f of files) {
+      const path = bridge.pathForFile(f);
+      if (path) await this.openRepository(path);
+    }
+  };
+
+  loadRecents = async (): Promise<void> => {
+    if (!this.bridge) return;
+    const r = await this.bridge.recents();
+    if (r.ok) this.set({ recents: r.value });
+  };
+
+  /** Startup inside Electron: recents, then repositories named on the command line. */
+  start = async (): Promise<void> => {
+    if (!this.bridge) return;
+    await this.loadRecents();
+    for (const p of await this.bridge.launchPaths()) await this.openRepository(p);
+  };
+
+  private applySnapshot(repoId: string, snap: RepoSnapshot): void {
+    registerAuthors(snap.authors);
+    const i = this.state.tabs.findIndex((t) => t.repoId === repoId);
+    const tab = this.state.tabs[i];
+    if (!tab) return;
+    if (i === this.state.active) {
+      this.set(sliceFromSnapshot(snap, pickSlice(this.state)));
+      void this.loadDiff();
+    } else {
+      const saved = this.slices.get(tab.id);
+      if (saved) this.slices.set(tab.id, { ...saved, ...sliceFromSnapshot(snap, saved) });
+    }
+    void this.loadChurn(repoId);
+  }
+
+  /** Reloads the active real repository (after changes on disk, or "Load older"). */
+  refresh = async (limit?: number): Promise<void> => {
+    const r = this.real();
+    if (!r || !this.bridge) return;
+    const res = await this.bridge.refresh(r.repoId, limit);
+    if (res.ok) this.applySnapshot(r.repoId, res.value);
+    else this.error('Could not refresh the repository', { fix: res.error.message });
+  };
+
+  private repoChanged(repoId: string): void {
+    if (this.activeTab()?.repoId !== repoId) {
+      this.stale.add(repoId);
+      return;
+    }
+    // Watchers report bursts (an editor save touches several files): refresh once.
+    if (this.refreshTimer !== null) return;
+    this.refreshTimer = this.clock.setTimeout(() => {
+      this.refreshTimer = null;
+      if (!this.state.op) void this.refresh();
+    }, REFRESH_DEBOUNCE_MS);
+  }
+
+  /** Loads commit sizes (lines changed) in the background, newest first. */
+  private async loadChurn(repoId: string): Promise<void> {
+    const bridge = this.bridge;
+    if (!bridge) return;
+    const asked = this.churnAsked.get(repoId) ?? new Set<string>();
+    this.churnAsked.set(repoId, asked);
+    const commitsOf = (): readonly Commit[] => {
+      const i = this.state.tabs.findIndex((t) => t.repoId === repoId);
+      const tab = this.state.tabs[i];
+      if (!tab) return [];
+      return i === this.state.active
+        ? this.state.commits
+        : (this.slices.get(tab.id)?.commits ?? []);
+    };
+    const todo = [...commitsOf()]
+      .reverse()
+      .filter((c) => !c.churn && !asked.has(c.id))
+      .slice(0, Math.max(0, CHURN_BUDGET - asked.size));
+    for (let k = 0; k < todo.length; k += CHURN_CHUNK) {
+      const chunk = todo.slice(k, k + CHURN_CHUNK).map((c) => c.id);
+      for (const id of chunk) asked.add(id);
+      const r = await bridge.churn(repoId, chunk);
+      if (!r.ok) return;
+      this.mergeIntoCommits(repoId, (c) => {
+        const ch: Churn | undefined = r.value[c.id];
+        return ch ? { ...c, churn: ch } : c;
+      });
+    }
+  }
+
+  /** Updates commits of a real repository's tab, active or not. */
+  private mergeIntoCommits(repoId: string, fn: (c: Commit) => Commit): void {
+    const i = this.state.tabs.findIndex((t) => t.repoId === repoId);
+    const tab = this.state.tabs[i];
+    if (!tab) return;
+    if (i === this.state.active) this.set((s) => ({ commits: s.commits.map(fn) }));
+    else {
+      const saved = this.slices.get(tab.id);
+      if (saved) this.slices.set(tab.id, { ...saved, commits: saved.commits.map(fn) });
+    }
+  }
+
+  /** Loads the diff of the selected file of a real repository. */
+  loadDiff = async (): Promise<void> => {
+    const r = this.real();
+    const bridge = this.bridge;
+    const s = this.state;
+    const f = s.selFile;
+    if (!r || !bridge) return;
+    if (!f) {
+      this.set({ diff: null });
+      return;
+    }
+    const target: DiffTarget =
+      f.src === 'commit'
+        ? { kind: 'commit', oid: s.sel }
+        : f.area === 'staged'
+          ? { kind: 'staged' }
+          : { kind: 'unstaged' };
+    const key = JSON.stringify([r.repoId, target, f.p, s.wip.find((w) => w.p === f.p)?.st ?? '']);
+    this.set({ diff: { key, loading: true } });
+    const res = await bridge.diff(r.repoId, target, f.p);
+    if (this.state.diff?.key !== key) return;
+    this.set({
+      diff: res.ok
+        ? { key, loading: false, data: res.value }
+        : { key, loading: false, error: res.error.message },
+    });
+  };
+
+  /** Loads files, message body and signature of a real commit when it is selected. */
+  private async loadDetails(id: string): Promise<void> {
+    const r = this.real();
+    const bridge = this.bridge;
+    if (!r || !bridge) return;
+    const res = await bridge.details(r.repoId, id);
+    if (!res.ok) {
+      this.error('Could not load the commit', { fix: res.error.message });
+      return;
+    }
+    const d = res.value;
+    registerAuthors(d.authors);
+    this.mergeIntoCommits(r.repoId, (c) =>
+      c.id === id
+        ? { ...c, files: d.files, body: d.body, co: d.coAuthors, churn: d.churn, signed: d.signed }
+        : c,
+    );
+    const s = this.state;
+    if (s.sel === id && s.selFile?.src !== 'commit') {
+      const f = d.files[0];
+      this.set({ selFile: f ? { p: f.p, s: f.s, src: 'commit' } : null });
+      void this.loadDiff();
+    }
+  }
+
+  /** Runs a repository operation through the core and shows the result. */
+  private async run(op: RepoOp, o: RunOptions): Promise<OpOutcome | null> {
+    const r = this.real();
+    const bridge = this.bridge;
+    if (!r || !bridge) return null;
+    this.set({ op: { label: o.progress, pct: -1 } });
+    const res = await bridge.run(r.repoId, op);
+    this.set({ op: null });
+    if (!res.ok) {
+      if (o.onFail) o.onFail(res.error.message);
+      else this.error(res.error.message);
+      return null;
+    }
+    this.applySnapshot(r.repoId, res.value.snapshot);
+    if (res.value.conflicts) {
+      // A merge, rebase, cherry-pick or revert waits for Continue; a re-applied stash does not.
+      const sequenced = res.value.snapshot.operation.kind !== 'none';
+      this.toast(
+        sequenced
+          ? 'Stopped on conflicts. Resolve the files marked C, stage them, then press Continue.'
+          : 'Your changes conflict here. Resolve the files marked C, then stage them.',
+        { icon: 'warning', ms: 9000 },
+      );
+    } else if (o.done) {
+      this.toast(o.done, { icon: o.icon ?? 'check_circle', ...(o.undoable ? { undo: true } : {}) });
+    }
+    const w = res.value.warnings[0];
+    if (w) this.toast(w, { icon: 'info' });
+    return res.value;
+  }
+
+  respondCredential = async (answer: CredentialAnswer): Promise<void> => {
+    const prompt = this.state.credential;
+    this.set({ credential: null, modal: null });
+    if (prompt && this.bridge) await this.bridge.respondCredential(prompt.requestId, answer);
+  };
+
   // ---------------------------------------------------------------- undo / redo
 
   undo = (): void => {
@@ -255,6 +791,14 @@ export class AppStore {
       this.toast('Nothing to undo');
       return;
     }
+    if (this.real()) {
+      void this.run(
+        { type: 'undo' },
+        { progress: 'Undoing', done: `Undone: ${e.label}`, icon: 'undo' },
+      );
+      return;
+    }
+    if (!e.snap) return;
     this.set({
       ...e.snap,
       hist: s.hist.slice(0, -1),
@@ -270,6 +814,14 @@ export class AppStore {
       this.toast('Nothing to redo');
       return;
     }
+    if (this.real()) {
+      void this.run(
+        { type: 'redo' },
+        { progress: 'Redoing', done: `Redone: ${e.label}`, icon: 'redo' },
+      );
+      return;
+    }
+    if (!e.snap) return;
     this.set({
       ...e.snap,
       fut: s.fut.slice(0, -1),
@@ -292,6 +844,13 @@ export class AppStore {
       selLines: {},
     });
     this.scrollTo(c.col, c.lane);
+    if (this.real()) {
+      if (c.files) void this.loadDiff();
+      else {
+        this.set({ diff: null });
+        void this.loadDetails(id);
+      }
+    }
   };
 
   selectWip = (): void => {
@@ -300,15 +859,23 @@ export class AppStore {
     this.set({
       sel: WIP,
       rp: 'auto',
-      selFile: f ? { p: f.p, s: f.s, src: 'wip' } : null,
+      selFile: f
+        ? { p: f.p, s: f.s, src: 'wip', ...(f.st === 's' ? { area: 'staged' as const } : {}) }
+        : null,
       bottom: s.rebase ? 'merge' : 'diff',
       selLines: {},
     });
     this.scrollTo(maxCol(s.commits) + 1, this.headLane());
+    void this.loadDiff();
   };
 
-  selectFile = (f: FileChange, src: 'wip' | 'commit'): void => {
-    this.set({ selFile: { p: f.p, s: f.s, src }, bottom: 'diff', selLines: {} });
+  selectFile = (f: FileChange, src: 'wip' | 'commit', area?: 'unstaged' | 'staged'): void => {
+    this.set({
+      selFile: { p: f.p, s: f.s, src, ...(area ? { area } : {}) },
+      bottom: 'diff',
+      selLines: {},
+    });
+    void this.loadDiff();
   };
 
   toggleLine = (key: string): void => {
@@ -323,6 +890,15 @@ export class AppStore {
   // ---------------------------------------------------------------- staging
 
   setStage = (p: string, st: 's' | 'u'): void => {
+    if (this.real()) {
+      void this.run(
+        { type: st === 's' ? 'stage' : 'unstage', paths: [p] },
+        {
+          progress: `${st === 's' ? 'Staging' : 'Unstaging'} ${fileName(p)}`,
+        },
+      );
+      return;
+    }
     this.mut(`${st === 's' ? 'stage' : 'unstage'} ${fileName(p)}`, (s) => ({
       wip: s.wip.map((f) => (f.p === p ? { ...f, st } : f)),
       hunkStaged: { ...s.hunkStaged, [p]: st === 's' ? { 0: true, 1: true } : {} },
@@ -330,10 +906,18 @@ export class AppStore {
   };
 
   stageAll = (): void => {
+    if (this.real()) {
+      void this.run({ type: 'stage', paths: 'all' }, { progress: 'Staging all changes' });
+      return;
+    }
     this.mut('stage all', (s) => ({ wip: s.wip.map((f) => ({ ...f, st: 's' as const })) }));
   };
 
   unstageAll = (): void => {
+    if (this.real()) {
+      void this.run({ type: 'unstage', paths: 'all' }, { progress: 'Unstaging all changes' });
+      return;
+    }
     this.mut('unstage all', (s) => ({
       wip: s.wip.map((f) => ({ ...f, st: 'u' as const })),
       hunkStaged: {},
@@ -342,13 +926,27 @@ export class AppStore {
 
   discard = (p: string): void => {
     const name = fileName(p);
+    const real = this.real() !== null;
     this.set({
       confirm: {
         title: `Discard changes to ${name}?`,
-        body: `The working-copy changes in ${p} will be thrown away. You can bring them back with Undo (Ctrl+Z) until you close this repository.`,
+        body: real
+          ? `The working-copy changes in ${p} will be thrown away (a new file is deleted). Undo (Ctrl+Z) brings them back.`
+          : `The working-copy changes in ${p} will be thrown away. You can bring them back with Undo (Ctrl+Z) until you close this repository.`,
         label: 'Discard changes',
         danger: true,
         run: () => {
+          if (real) {
+            void this.run(
+              { type: 'discard', paths: [p] },
+              {
+                progress: `Discarding ${name}`,
+                done: `Discarded changes to ${name}`,
+                undoable: true,
+              },
+            );
+            return;
+          }
           this.mut(`discard ${name}`, (s) => ({
             wip: s.wip.filter((f) => f.p !== p),
             selFile: null,
@@ -359,10 +957,46 @@ export class AppStore {
     });
   };
 
+  /** Discards one hunk of the selected working file. */
+  discardHunk = (hi: number): void => {
+    const f = this.state.selFile;
+    if (!f) return;
+    if (!this.real()) {
+      this.discard(f.p);
+      return;
+    }
+    this.confirm({
+      title: 'Discard this hunk?',
+      body: `The change is removed from ${f.p}. Undo (Ctrl+Z) brings it back.`,
+      label: 'Discard hunk',
+      danger: true,
+      run: () => {
+        void this.run(
+          { type: 'discardHunks', path: f.p, hunks: [{ hunk: hi }] },
+          {
+            progress: 'Discarding hunk',
+            done: 'Discarded the hunk',
+            undoable: true,
+          },
+        );
+      },
+    });
+  };
+
   stageHunk = (hi: number): void => {
     const s = this.state;
     const f = s.selFile;
     if (!f) return;
+    if (this.real()) {
+      const staged = f.area === 'staged';
+      void this.run(
+        { type: staged ? 'unstageHunks' : 'stageHunks', path: f.p, hunks: [{ hunk: hi }] },
+        {
+          progress: staged ? 'Unstaging hunk' : 'Staging hunk',
+        },
+      );
+      return;
+    }
     const cur: Record<number, boolean> = { ...(s.hunkStaged[f.p] ?? {}) };
     cur[hi] = !cur[hi];
     const n = Object.values(cur).filter(Boolean).length;
@@ -379,6 +1013,29 @@ export class AppStore {
     const f = s.selFile;
     if (!f) return;
     const n = Object.keys(s.selLines).length;
+    if (this.real()) {
+      const byHunk = new Map<number, number[]>();
+      for (const key of Object.keys(s.selLines)) {
+        const [h, l] = key.split(':').map(Number);
+        if (h === undefined || l === undefined || Number.isNaN(h) || Number.isNaN(l)) continue;
+        byHunk.set(h, [...(byHunk.get(h) ?? []), l]);
+      }
+      const hunks = [...byHunk].map(([hunk, lines]) => ({
+        hunk,
+        lines: lines.sort((a, b) => a - b),
+      }));
+      const staged = f.area === 'staged';
+      this.set({ selLines: {} });
+      void this.run(
+        { type: staged ? 'unstageHunks' : 'stageHunks', path: f.p, hunks },
+        {
+          progress: `${staged ? 'Unstaging' : 'Staging'} ${n} lines`,
+          done: `${staged ? 'Unstaged' : 'Staged'} ${n} lines of ${fileName(f.p)}`,
+          undoable: true,
+        },
+      );
+      return;
+    }
     this.mut(`stage ${n} lines`, (s2) => ({
       selLines: {},
       wip: s2.wip.map((w) => (w.p === f.p && w.st === 'u' ? { ...w, st: 'partial' as const } : w)),
@@ -403,6 +1060,10 @@ export class AppStore {
       this.toast('Write a summary first');
       return;
     }
+    if (this.real()) {
+      void this.realCommit(andPush);
+      return;
+    }
     if (!s.skipHooks) {
       // The demo's pre-commit hook fails once (lint error) so the failure state can be seen.
       this.set({ hook: { running: true } });
@@ -417,6 +1078,28 @@ export class AppStore {
     }
     this.doCommit(andPush);
   };
+
+  private async realCommit(andPush: boolean): Promise<void> {
+    const s = this.state;
+    const summary = s.summary.trim();
+    const body = s.desc.trim();
+    const out = await this.run(
+      {
+        type: 'commit',
+        message: body ? `${summary}\n\n${body}` : summary,
+        amend: s.amend,
+        noVerify: s.skipHooks,
+      },
+      {
+        progress: s.skipHooks ? 'Committing' : 'Committing · running hooks',
+        done: `${s.amend ? 'Amended' : 'Committed'} "${summary}"`,
+        undoable: true,
+      },
+    );
+    if (!out) return;
+    this.set({ summary: '', desc: '', amend: false });
+    if (andPush) this.push();
+  }
 
   doCommit = (andPush = false): void => {
     const s0 = this.state;
@@ -488,6 +1171,15 @@ export class AppStore {
 
   fetch = (): void => {
     if (this.state.op) return;
+    if (this.real()) {
+      void this.run(
+        { type: 'fetch' },
+        { progress: 'Fetching all remotes', done: 'Fetched all remotes', icon: 'sync' },
+      ).then((out) => {
+        if (out) this.set({ lastFetch: 'just now' });
+      });
+      return;
+    }
     this.runOp('Fetching origin, upstream', 1600, () => {
       this.set({ lastFetch: 'just now' });
     });
@@ -499,6 +1191,24 @@ export class AppStore {
     if (!L) return;
     if (s.rebase) {
       this.toast('Finish or abort the rebase first');
+      return;
+    }
+    if (this.real()) {
+      if (!L.up) {
+        this.toast(`${L.name} has no upstream branch to pull from.`, { icon: 'info' });
+        return;
+      }
+      const mode =
+        s.pullMode === 'ffonly' ? 'ff-only' : s.pullMode === 'rebase' ? 'rebase' : 'auto';
+      void this.run(
+        { type: 'pull', mode },
+        {
+          progress: `Pulling ${L.name} from ${L.up}`,
+          done: `Pulled ${L.up} into ${L.name}`,
+          icon: 'south',
+          undoable: true,
+        },
+      );
       return;
     }
     if (!L.behind) {
@@ -547,6 +1257,26 @@ export class AppStore {
     });
   };
 
+  private pushRejected(name: string, detail: string): void {
+    this.error(`Push of ${name} was rejected.`, {
+      fix: detail || 'Pull first, or force push with lease if you rewrote history on purpose.',
+      actions: [
+        {
+          label: 'Pull',
+          run: () => {
+            this.pull();
+          },
+        },
+        {
+          label: 'Force push with lease…',
+          run: () => {
+            this.set({ modal: 'force' });
+          },
+        },
+      ],
+    });
+  }
+
   push = (): void => {
     const s = this.state;
     const L = s.lanes[s.head];
@@ -557,6 +1287,20 @@ export class AppStore {
     }
     if (!L.up) {
       this.set({ modal: 'pushUp', newBranch: L.name });
+      return;
+    }
+    if (this.real()) {
+      void this.run(
+        { type: 'push', force: false },
+        {
+          progress: `Pushing ${L.name} to ${L.up}`,
+          done: `Pushed ${L.name} to ${L.up}`,
+          icon: 'cloud_done',
+          onFail: (m) => {
+            this.pushRejected(L.name, m);
+          },
+        },
+      );
       return;
     }
     if (L.behind) {
@@ -599,6 +1343,17 @@ export class AppStore {
     const L = this.state.lanes[this.state.head];
     if (!L) return;
     this.set({ modal: null });
+    if (this.real()) {
+      void this.run(
+        { type: 'push', force: true },
+        {
+          progress: `Force pushing ${L.name} (with lease)`,
+          done: `Force-pushed ${L.name} with lease`,
+          icon: 'cloud_done',
+        },
+      );
+      return;
+    }
     this.runOp(`Force pushing ${L.name} (with lease)`, 1500, () => {
       this.mut(`force push ${L.name}`, (s2) => ({
         lanes: s2.lanes.map((l, i) =>
@@ -617,6 +1372,18 @@ export class AppStore {
     const name = this.state.newBranch.trim();
     if (!name) return;
     this.set({ modal: null });
+    if (this.real()) {
+      const remote = this.state.pushRemote;
+      void this.run(
+        { type: 'push', force: false, setUpstream: { remote, branch: name } },
+        {
+          progress: `Pushing ${name} → ${remote} (new branch)`,
+          done: `Created ${remote}/${name} and set it as upstream`,
+          icon: 'cloud_done',
+        },
+      );
+      return;
+    }
     this.runOp(`Pushing ${name} → origin (new branch)`, 1300, () => {
       this.mut(`push ${name}`, (s2) => ({
         lanes: s2.lanes.map((l, i) =>
@@ -642,9 +1409,21 @@ export class AppStore {
       this.toast('No local changes to stash');
       return;
     }
+    const n = s.wip.length;
+    if (this.real()) {
+      void this.run(
+        { type: 'stashPush' },
+        {
+          progress: 'Stashing changes',
+          done: `Stashed ${n} files`,
+          icon: 'inventory_2',
+          undoable: true,
+        },
+      );
+      return;
+    }
     const h = headOf(s.commits, s.head);
     if (!h) return;
-    const n = s.wip.length;
     this.mut('stash changes', (s2) => ({
       stashes: [
         { base: h.id, msg: `WIP on ${s2.lanes[s2.head]?.name ?? ''}: ${h.msg}`, files: s2.wip },
@@ -660,6 +1439,18 @@ export class AppStore {
     const st = this.state.stashes[i];
     if (!st) {
       this.toast('No stashes');
+      return;
+    }
+    if (this.real()) {
+      void this.run(
+        { type: 'stashPop', index: i },
+        {
+          progress: 'Popping stash',
+          done: `Popped "${st.msg}"`,
+          icon: 'unarchive',
+          undoable: true,
+        },
+      );
       return;
     }
     this.mut('pop stash', (s2) => ({
@@ -678,10 +1469,21 @@ export class AppStore {
     if (!st) return;
     this.confirm({
       title: 'Drop stash?',
-      body: `"${st.msg}" will be deleted. Undo (Ctrl+Z) brings it back during this session.`,
+      body: `"${st.msg}" will be deleted. Undo (Ctrl+Z) brings it back.`,
       label: 'Drop stash',
       danger: true,
       run: () => {
+        if (this.real()) {
+          void this.run(
+            { type: 'stashDrop', index: i },
+            {
+              progress: 'Dropping stash',
+              done: 'Dropped stash',
+              undoable: true,
+            },
+          );
+          return;
+        }
         this.mut('drop stash', (s) => ({ stashes: s.stashes.filter((_x, k) => k !== i) }));
         this.toast('Dropped stash', { undo: true });
       },
@@ -690,6 +1492,16 @@ export class AppStore {
 
   // ---------------------------------------------------------------- branches
 
+  /** What `git checkout` should get for a lane, or null when the lane is not a branch. */
+  private checkoutTarget(li: number): string | null {
+    const L = this.state.lanes[li];
+    if (!L) return null;
+    if (L.kind === 'merged' || L.kind === 'detached') return null;
+    // A remote-only branch: checking out its short name creates the tracking branch.
+    if (L.kind === 'remote') return L.name.split('/').slice(1).join('/');
+    return L.name;
+  }
+
   checkout = (li: number): void => {
     const s = this.state;
     if (s.rebase) {
@@ -697,13 +1509,83 @@ export class AppStore {
       return;
     }
     if (li === s.head) return;
+    if (this.real() && this.checkoutTarget(li) === null) {
+      this.toast('That row groups merged history. Pick a commit and use "Create branch here".', {
+        icon: 'info',
+      });
+      return;
+    }
     if (s.wip.length) {
       this.set({ modal: 'checkout', coTarget: li });
       return;
     }
     const name = s.lanes[li]?.name ?? '';
+    if (this.real()) {
+      this.checkoutBranch(this.checkoutTarget(li) ?? name);
+      return;
+    }
     this.mut(`checkout ${name}`, () => ({ head: li }));
     this.toast(`Checked out ${name}`, { undo: true, icon: 'fork_right' });
+  };
+
+  /** Checks out a branch by name (real repositories). */
+  checkoutBranch = (name: string, policy: 'refuse' | 'autostash' = 'refuse'): void => {
+    if (!this.real()) return;
+    void this.run(
+      { type: 'checkout', target: name, policy },
+      {
+        progress: `Checking out ${name}`,
+        done: `Checked out ${name}`,
+        icon: 'fork_right',
+        undoable: true,
+      },
+    );
+  };
+
+  /** Checks out a commit (detached HEAD) in a real repository. */
+  checkoutCommit = (id: string): void => {
+    if (!this.real()) {
+      this.toast(`Checked out ${sha(id)} (detached HEAD)`, { undo: true });
+      return;
+    }
+    void this.run(
+      { type: 'checkout', target: id, detach: true },
+      {
+        progress: `Checking out ${sha(id)}`,
+        done: `Checked out ${sha(id)} (detached HEAD)`,
+        icon: 'fork_right',
+        undoable: true,
+      },
+    );
+  };
+
+  /** Deletes a local branch of a real repository (asks first). */
+  deleteBranch = (name: string): void => {
+    this.confirm({
+      title: `Delete ${name}?`,
+      body: `The local branch ${name} is deleted; its remote branch stays. Undo (Ctrl+Z) restores it.`,
+      label: 'Delete branch',
+      danger: true,
+      run: () => {
+        void this.run(
+          { type: 'deleteBranch', name, force: true },
+          {
+            progress: `Deleting ${name}`,
+            done: `Deleted ${name}`,
+            undoable: true,
+          },
+        );
+      },
+    });
+  };
+
+  copyText = (text: string, what: string): void => {
+    try {
+      void navigator.clipboard.writeText(text).catch(() => undefined);
+    } catch {
+      // Clipboard access can be denied; the toast still says what was copied.
+    }
+    this.toast(`Copied ${what}`, { icon: 'content_copy' });
   };
 
   doCheckout = (mode: 'stash' | 'bring'): void => {
@@ -711,6 +1593,17 @@ export class AppStore {
     if (li === null) return;
     const name = this.state.lanes[li]?.name ?? '';
     this.set({ modal: null });
+    if (this.real()) {
+      const target = this.checkoutTarget(li) ?? name;
+      if (mode === 'bring') {
+        this.checkoutBranch(target, 'autostash');
+        return;
+      }
+      void this.run({ type: 'stashPush' }, { progress: 'Stashing changes' }).then((out) => {
+        if (out) this.checkoutBranch(target);
+      });
+      return;
+    }
     if (mode === 'stash') this.stash();
     this.mut(`checkout ${name}`, () => ({ head: li }));
     this.toast(
@@ -728,6 +1621,18 @@ export class AppStore {
     const at = s.branchAt;
     if (!name || at === null) return;
     this.set({ modal: null });
+    if (this.real()) {
+      void this.run(
+        { type: 'createBranch', name, at, checkout: false },
+        {
+          progress: `Creating ${name}`,
+          done: `Created ${name} at ${sha(at)}`,
+          icon: 'fork_right',
+          undoable: true,
+        },
+      );
+      return;
+    }
     this.mut(`create branch ${name}`, (s2) => ({ refs: [...s2.refs, { name, at }] }));
     this.toast(`Created ${name} at ${sha(at)}`, { undo: true, icon: 'fork_right' });
   };
@@ -744,10 +1649,28 @@ export class AppStore {
 
   merge = (src: number, dst: number): void => {
     const s = this.state;
-    const a = headOf(s.commits, dst);
-    const b = headOf(s.commits, src);
     const srcName = s.lanes[src]?.name ?? '';
     const dstName = s.lanes[dst]?.name ?? '';
+    if (this.real()) {
+      if (dst !== s.head) {
+        this.toast(`Check out ${dstName} first: a merge goes into the checked-out branch.`, {
+          icon: 'info',
+        });
+        return;
+      }
+      void this.run(
+        { type: 'merge', source: srcName },
+        {
+          progress: `Merging ${srcName} into ${dstName}`,
+          done: `Merged ${srcName} into ${dstName}`,
+          icon: 'call_merge',
+          undoable: true,
+        },
+      );
+      return;
+    }
+    const a = headOf(s.commits, dst);
+    const b = headOf(s.commits, src);
     if (!a || !b) return;
     this.mut(`merge ${srcName} into ${dstName}`, (s2) => ({
       commits: [
@@ -772,14 +1695,32 @@ export class AppStore {
   rebaseOnto = (src: number, dst: number): void => {
     const s = this.state;
     if (s.rebase) return;
+    const srcName = s.lanes[src]?.name ?? '';
+    const dstName = s.lanes[dst]?.name ?? '';
+    if (this.real()) {
+      if (src !== s.head) {
+        this.toast(`Check out ${srcName} first: rebase moves the checked-out branch.`, {
+          icon: 'info',
+        });
+        return;
+      }
+      void this.run(
+        { type: 'rebase', onto: dstName },
+        {
+          progress: `Rebasing ${srcName} onto ${dstName}`,
+          done: `Rebased ${srcName} onto ${dstName}`,
+          icon: 'alt_route',
+          undoable: true,
+        },
+      );
+      return;
+    }
     if (src === LANE.crlf && dst === LANE.main) {
       this.startConflictRebase();
       return;
     }
     const onto = headOf(s.commits, dst);
     if (!onto) return;
-    const srcName = s.lanes[src]?.name ?? '';
-    const dstName = s.lanes[dst]?.name ?? '';
     this.mut(`rebase ${srcName} onto ${dstName}`, (s2) => ({
       commits: replayLane(s2.commits, src, onto.id, laneCommits(s2.commits, src)),
       lanes: s2.lanes.map((l, i) => (i === src ? { ...l, behind: 0 } : l)),
@@ -790,7 +1731,7 @@ export class AppStore {
   /** The scripted rebase of fix/crlf-diff onto main, which stops on a conflict in its last commit. */
   startConflictRebase = (): void => {
     const s = this.state;
-    if (s.rebase) return;
+    if (s.rebase || this.real()) return;
     const onto = headOf(s.commits, LANE.main);
     const lc = laneCommits(s.commits, LANE.crlf);
     const pending = lc[2];
@@ -811,7 +1752,22 @@ export class AppStore {
     });
   };
 
+  /** Continue / Skip / Abort of a real repository's merge, rebase, cherry-pick or revert. */
+  sequencer = (step: 'continue' | 'skip' | 'abort'): void => {
+    const label = { continue: 'Continuing', skip: 'Skipping commit', abort: 'Aborting' }[step];
+    const done = {
+      continue: 'Continued',
+      skip: 'Skipped the commit',
+      abort: 'Aborted — back where you started',
+    }[step];
+    void this.run({ type: step }, { progress: label, done, undoable: step !== 'abort' });
+  };
+
   continueRebase = (): void => {
+    if (this.real()) {
+      this.sequencer('continue');
+      return;
+    }
     const rb = this.state.rebase;
     if (!rb) return;
     if (!rb.resolved) {
@@ -839,6 +1795,10 @@ export class AppStore {
   };
 
   abortRebase = (): void => {
+    if (this.real()) {
+      this.sequencer('abort');
+      return;
+    }
     const rb = this.state.rebase;
     if (!rb) return;
     this.set({ ...rb.snap, rebase: null, bottom: 'diff' });
@@ -846,6 +1806,10 @@ export class AppStore {
   };
 
   skipRebase = (): void => {
+    if (this.real()) {
+      this.sequencer('skip');
+      return;
+    }
     this.mut('skip commit', (s2) => ({
       rebase: null,
       bottom: 'diff',
@@ -871,6 +1835,10 @@ export class AppStore {
   // ---------------------------------------------------------------- interactive rebase
 
   openInteractiveRebase = (li: number, onto: number): void => {
+    if (this.real()) {
+      this.notConnected('Interactive rebase');
+      return;
+    }
     const s = this.state;
     this.set({
       modal: 'ir',
@@ -912,8 +1880,20 @@ export class AppStore {
   cherryPick = (id: string): void => {
     const s = this.state;
     const c = s.commits.find((x) => x.id === id);
+    if (!c) return;
+    if (this.real()) {
+      void this.run(
+        { type: 'cherryPick', oid: id },
+        {
+          progress: `Cherry-picking ${sha(id)}`,
+          done: `Cherry-picked "${c.msg}" onto ${s.lanes[s.head]?.name ?? ''}`,
+          undoable: true,
+        },
+      );
+      return;
+    }
     const h = headOf(s.commits, s.head);
-    if (!c || !h) return;
+    if (!h) return;
     this.mut(`cherry-pick ${sha(id)}`, (s2) => ({
       commits: [
         ...s2.commits,
@@ -943,6 +1923,17 @@ export class AppStore {
       body: `Creates a new commit on ${s.lanes[s.head]?.name ?? ''}:\n\nRevert "${c.msg}"\n\nThis reverts commit ${sha(id, 40)}.`,
       label: 'Revert',
       run: () => {
+        if (this.real()) {
+          void this.run(
+            { type: 'revert', oid: id },
+            {
+              progress: `Reverting ${sha(id)}`,
+              done: `Reverted "${c.msg}"`,
+              undoable: true,
+            },
+          );
+          return;
+        }
         this.mut(`revert ${sha(id)}`, (s2) => {
           const h = headOf(s2.commits, s2.head);
           if (!h) return null;
@@ -971,6 +1962,10 @@ export class AppStore {
   };
 
   dropCommit = (id: string): void => {
+    if (this.real()) {
+      this.notConnected('Dropping a commit');
+      return;
+    }
     const s = this.state;
     const c = s.commits.find((x) => x.id === id);
     if (!c) return;
@@ -1012,8 +2007,21 @@ export class AppStore {
     const t = s.commits.find((c) => c.id === s.resetTarget);
     if (!t) return;
     const mode: ResetMode = s.resetMode;
-    const gone = this.resetLost(t);
+    const label = mode.charAt(0).toUpperCase() + mode.slice(1);
     this.set({ modal: null });
+    if (this.real()) {
+      void this.run(
+        { type: 'reset', oid: t.id, mode },
+        {
+          progress: `${label} reset to ${sha(t.id)}`,
+          done: `${label} reset ${s.lanes[s.head]?.name ?? ''} to ${sha(t.id)}`,
+          icon: 'restart_alt',
+          undoable: true,
+        },
+      );
+      return;
+    }
+    const gone = this.resetLost(t);
     this.mut(`${mode} reset to ${sha(t.id)}`, (s2) => {
       const files: WipFile[] = [];
       for (const c of gone) {
@@ -1031,7 +2039,6 @@ export class AppStore {
             : [...s2.wip, ...files.filter((f) => !s2.wip.some((w) => w.p === f.p))],
       };
     });
-    const label = mode.charAt(0).toUpperCase() + mode.slice(1);
     this.toast(`${label} reset ${s.lanes[s.head]?.name ?? ''} to ${sha(t.id)}`, {
       undo: true,
       icon: 'restart_alt',
@@ -1053,6 +2060,10 @@ export class AppStore {
     const s = this.state;
     const f = s.prForm;
     this.set({ modal: null });
+    if (this.real()) {
+      this.notConnected('Pull requests');
+      return;
+    }
     this.mut('open PR', (s2) => ({
       lanes: s2.lanes.map((l, i) => (i === f.src ? { ...l, pr: 45 } : l)),
     }));
@@ -1066,6 +2077,10 @@ export class AppStore {
   };
 
   openPullRequestForm = (src: number, dst: number = this.state.prForm.dst): void => {
+    if (this.real()) {
+      this.notConnected('Pull requests');
+      return;
+    }
     this.set({ modal: 'pr', prForm: { src, dst, title: '', draft: true } });
   };
 
@@ -1093,6 +2108,11 @@ export class AppStore {
       });
       return;
     }
+    if (this.bridge) {
+      this.set({ modal: null });
+      this.notConnected('Cloning');
+      return;
+    }
     const t0 = this.clock.now();
     this.clock.clearInterval(this.cloneTimer);
     this.cloneTimer = this.clock.setInterval(() => {
@@ -1107,7 +2127,7 @@ export class AppStore {
             {
               label: 'Open',
               run: () => {
-                this.set({ active: 0 });
+                this.activateTab(0);
               },
             },
           ],
@@ -1134,6 +2154,10 @@ export class AppStore {
   };
 
   closeModal = (): void => {
+    if (this.state.modal === 'credential') {
+      void this.respondCredential(null);
+      return;
+    }
     this.set({ modal: null, confirm: null });
   };
 
@@ -1145,6 +2169,7 @@ export class AppStore {
   closeAllOverlays = (): boolean => {
     const s = this.state;
     if (s.palette || s.modal || s.confirm || s.ctx || s.drop || s.pullMenu) {
+      if (s.modal === 'credential') void this.respondCredential(null);
       this.set({
         palette: false,
         modal: null,
@@ -1159,23 +2184,61 @@ export class AppStore {
   };
 
   newTab = (): void => {
-    this.set((s) => ({
-      tabs: [...s.tabs, { name: 'New tab', kind: 'start' }],
+    const s = this.state;
+    const cur = s.tabs[s.active];
+    if (cur) this.slices.set(cur.id, pickSlice(s));
+    this.set({
+      tabs: [...s.tabs, { id: `start:${++this.seq}`, name: 'New tab', kind: 'start' }],
       active: s.tabs.length,
-    }));
+      ...emptySlice(),
+    });
+    void this.loadRecents();
   };
 
   closeTab = (i: number): void => {
-    this.set((s) => {
-      if (s.tabs.length === 1) return null;
-      return {
+    const s = this.state;
+    const tab = s.tabs[i];
+    if (!tab) return;
+    if (s.tabs.length === 1) {
+      // The last tab becomes a start tab (desktop) or stays (demo).
+      if (!this.bridge) return;
+      if (tab.repoId !== undefined) void this.bridge.close(tab.repoId);
+      this.set({
+        tabs: [{ id: `start:${++this.seq}`, name: 'New tab', kind: 'start' }],
+        active: 0,
+        ...emptySlice(),
+      });
+      return;
+    }
+    if (tab.repoId !== undefined && this.bridge) void this.bridge.close(tab.repoId);
+    this.slices.delete(tab.id);
+    if (i === s.active) {
+      const next = i < s.tabs.length - 1 ? i + 1 : i - 1;
+      const target = s.tabs[next];
+      const restored = target ? this.slices.get(target.id) : undefined;
+      if (target) this.slices.delete(target.id);
+      this.set({
         tabs: s.tabs.filter((_t, k) => k !== i),
-        active: Math.max(0, Math.min(s.active, s.tabs.length - 2)),
-      };
+        active: next > i ? i : next,
+        ...(restored ?? {}),
+      });
+      return;
+    }
+    this.set({
+      tabs: s.tabs.filter((_t, k) => k !== i),
+      active: s.active > i ? s.active - 1 : s.active,
     });
   };
 
   openTerminal = (): void => {
+    const r = this.real();
+    if (r && this.bridge) {
+      void this.bridge.openTerminal(r.path).then((res) => {
+        if (res.ok) this.toast(`Opened ${r.path} in your terminal`, { icon: 'terminal' });
+        else this.error(res.error.message);
+      });
+      return;
+    }
     this.toast('Opened ~/code/git-averse-demo in your terminal', { icon: 'terminal' });
   };
 
@@ -1190,6 +2253,17 @@ export class AppStore {
   };
 
   loadMore = (): void => {
+    if (this.real()) {
+      if (this.state.repo?.complete) {
+        this.toast('The whole history is already loaded');
+        return;
+      }
+      const limit = this.state.loaded + LOAD_STEP;
+      void this.refresh(limit).then(() => {
+        this.toast(`Loaded ${this.state.loaded.toLocaleString('en-US')} commits`);
+      });
+      return;
+    }
     this.set((s) => ({ loaded: Math.min(TOTAL_COMMITS, s.loaded + 2000) }));
     this.toast('Loaded 2,000 older commits');
   };
@@ -1211,13 +2285,47 @@ export class AppStore {
 
   paletteItems(): PaletteItem[] {
     const s = this.state;
+    const real = this.real() !== null;
     const item = (section: string, label: string, keys: string, run: () => void): PaletteItem => ({
       section,
       label,
       keys,
       run,
     });
+    const demoOnly = real
+      ? []
+      : [
+          item('Commands', 'Rebase fix/crlf-diff onto main', '', this.startConflictRebase),
+          item('Commands', 'Interactive rebase feature/graph-minimap onto develop', '', () => {
+            this.openInteractiveRebase(LANE.minimap, LANE.develop);
+          }),
+          item('Commands', 'Create pull request…', '', () => {
+            this.openModal('pr');
+          }),
+        ];
+    const repos = s.tabs
+      .map((t, i) => ({ t, i }))
+      .filter(({ t }) => t.kind !== 'start')
+      .map(({ t, i }) =>
+        item('Repositories', t.name, i < 9 ? `Ctrl ${i + 1}` : '', () => {
+          this.activateTab(i);
+        }),
+      );
+    const branches = real
+      ? (s.repo?.branches ?? []).map((b) =>
+          item('Branches', `Checkout ${b.name}`, '', () => {
+            this.checkoutBranch(b.name);
+          }),
+        )
+      : s.lanes.map((l, i) =>
+          item('Branches', `Checkout ${l.name}`, '', () => {
+            this.checkout(i);
+          }),
+        );
     return [
+      item('Commands', 'Open repository…', 'Ctrl O', () => {
+        void this.pickRepository();
+      }),
       item('Commands', 'Fetch all remotes', 'Ctrl Shift F', this.fetch),
       item('Commands', 'Pull', 'Ctrl Shift L', this.pull),
       item('Commands', 'Push', 'Ctrl Shift P', this.push),
@@ -1227,13 +2335,7 @@ export class AppStore {
       }),
       item('Commands', 'Stash all changes', '', this.stash),
       item('Commands', 'Pop latest stash', '', this.popTop),
-      item('Commands', 'Rebase fix/crlf-diff onto main', '', this.startConflictRebase),
-      item('Commands', 'Interactive rebase feature/graph-minimap onto develop', '', () => {
-        this.openInteractiveRebase(LANE.minimap, LANE.develop);
-      }),
-      item('Commands', 'Create pull request…', '', () => {
-        this.openModal('pr');
-      }),
+      ...demoOnly,
       item('Commands', 'Clone repository…', 'Ctrl Shift O', () => {
         this.openModal('clone');
       }),
@@ -1257,28 +2359,24 @@ export class AppStore {
       item('Settings', 'Theme: High contrast', '', () => {
         this.set({ theme: 'hc' });
       }),
-      ...s.lanes.map((l, i) =>
-        item('Branches', `Checkout ${l.name}`, '', () => {
-          this.checkout(i);
-        }),
-      ),
+      ...branches,
       ...s.wip.map((f) =>
         item('Files', f.p, '', () => {
           this.set({ sel: WIP, selFile: { p: f.p, s: f.s, src: 'wip' }, bottom: 'diff' });
+          void this.loadDiff();
         }),
       ),
-      item('Repositories', 'git-averse-demo', 'Ctrl 1', () => {
-        this.set({ active: 0 });
-      }),
-      item('Repositories', 'linux', 'Ctrl 2', () => {
-        this.set({ active: 1 });
-      }),
-      item('Worktrees', '../git-averse-demo-oauth · feature/oauth-login', '', () => {
-        this.toast('Opened worktree in a new tab');
-      }),
-      item('Profiles', 'Switch profile: Work', '', () => {
-        this.toast('Switched to profile Work');
-      }),
+      ...repos,
+      ...(real
+        ? []
+        : [
+            item('Worktrees', '../git-averse-demo-oauth · feature/oauth-login', '', () => {
+              this.toast('Opened worktree in a new tab');
+            }),
+            item('Profiles', 'Switch profile: Work', '', () => {
+              this.toast('Switched to profile Work');
+            }),
+          ]),
     ];
   }
 
@@ -1338,6 +2436,7 @@ export class AppStore {
   dispose(): void {
     this.clock.clearInterval(this.opTimer);
     this.clock.clearInterval(this.cloneTimer);
+    for (const off of this.unsubscribe.splice(0)) off();
     this.listeners.clear();
   }
 }

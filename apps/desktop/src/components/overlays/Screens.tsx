@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 import { RECENT_REPOS } from '../../data/demo';
 import { useAppState, useStore } from '../../state/context';
 import { Icon } from '../Icon';
@@ -48,7 +50,7 @@ export function LoadingScreen() {
             type="button"
             className="btn md ghost"
             onClick={() => {
-              store.set({ active: 0 });
+              store.activateTab(0);
             }}
           >
             Cancel
@@ -59,19 +61,84 @@ export function LoadingScreen() {
   );
 }
 
+/** How long ago, in words. */
+function ago(ms: number, now: number): string {
+  const d = Math.floor((now - ms) / 864e5);
+  if (d < 1) return 'today';
+  if (d < 2) return 'yesterday';
+  if (d < 14) return `${d} days ago`;
+  if (d < 60) return `${Math.round(d / 7)} weeks ago`;
+  return `${Math.round(d / 30)} months ago`;
+}
+
+interface StartRow {
+  readonly key: string;
+  readonly name: string;
+  readonly path: string;
+  readonly detail: string;
+  readonly when: string;
+  readonly favourite: boolean;
+  readonly missing: boolean;
+  readonly open: () => void;
+}
+
 /** New-tab start screen: open, clone, init, recent and favourite repositories. */
 export function StartScreen() {
   const s = useAppState();
   const store = useStore();
   const q = s.startQ.toLowerCase();
-  const repos = RECENT_REPOS.filter((r) => !q || r.name.includes(q));
+  const desktop = store.hasBridge;
+  // "How long ago" is relative to when the screen opened.
+  const [now] = useState(() => Date.now());
+  const rows: StartRow[] = desktop
+    ? [
+        ...(s.recents ?? []).map((r) => ({
+          key: r.path,
+          name: r.name,
+          path: r.path,
+          detail: r.missing ? 'missing' : '',
+          when: ago(r.lastOpenedAt, now),
+          favourite: r.favourite,
+          missing: r.missing,
+          open: () => {
+            void store.openRepository(r.path);
+          },
+        })),
+        {
+          key: 'demo',
+          name: 'git-averse-demo',
+          path: 'Sample repository from the design (in memory)',
+          detail: 'demo',
+          when: '',
+          favourite: false,
+          missing: false,
+          open: store.openDemo,
+        },
+      ]
+    : RECENT_REPOS.map((r) => ({
+        key: r.path,
+        name: r.name,
+        path: r.path,
+        detail: r.branch,
+        when: r.when,
+        favourite: r.favourite,
+        missing: false,
+        open: () => {
+          if (r.name === 'git-averse-demo') store.openDemo();
+          else if (r.name === 'linux') store.activateTab(1);
+          else store.toast(`Opening ${r.path}…`);
+        },
+      }));
+  const shown = rows.filter(
+    (r) => !q || r.name.toLowerCase().includes(q) || r.path.toLowerCase().includes(q),
+  );
   const cards = [
     {
       icon: 'folder_open',
       title: 'Open folder',
       sub: 'Ctrl O',
       run: () => {
-        store.toast('Folder picker opened — or drop a folder onto the window');
+        void store.pickRepository();
       },
     },
     {
@@ -150,33 +217,36 @@ export function StartScreen() {
               }}
             />
           </div>
-          {repos.map((r) => (
+          {desktop && s.recents?.length === 0 ? (
+            <div className="muted" style={{ padding: '10px 12px', fontSize: 12.5 }}>
+              No recent repositories yet. Open a folder to start.
+            </div>
+          ) : null}
+          {shown.map((r) => (
             <button
               type="button"
-              key={r.name}
+              key={r.key}
               className="repo-row"
-              onClick={() => {
-                if (r.name === 'git-averse-demo') store.set({ active: 0 });
-                else if (r.name === 'linux') store.set({ active: 1 });
-                else store.toast(`Opening ${r.path}…`);
-              }}
+              title={r.missing ? 'This folder no longer exists' : r.path}
+              style={r.missing ? { opacity: 0.5 } : undefined}
+              onClick={r.open}
             >
               <Icon
-                name={r.favourite ? 'star' : 'star_outline'}
+                name={r.detail === 'demo' ? 'auto_awesome' : r.favourite ? 'star' : 'star_outline'}
                 size={18}
-                color={r.favourite ? 'var(--warn)' : 'var(--faint)'}
+                color={r.favourite || r.detail === 'demo' ? 'var(--warn)' : 'var(--faint)'}
                 fill
               />
               <span
                 style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}
               >
                 <span style={{ fontSize: 13.5, fontWeight: 500 }}>{r.name}</span>
-                <span className="muted" style={{ font: '500 11.5px var(--mono)' }}>
+                <span className="muted ellipsis" style={{ font: '500 11.5px var(--mono)' }}>
                   {r.path}
                 </span>
               </span>
               <span className="muted" style={{ font: '500 11.5px var(--mono)' }}>
-                {r.branch}
+                {r.detail}
               </span>
               <span style={{ fontSize: 12, color: 'var(--faint)', width: 90, textAlign: 'right' }}>
                 {r.when}

@@ -26,8 +26,25 @@ export const AUTHORS: Readonly<Record<string, Author>> = {
 
 const UNKNOWN_AUTHOR: Author = { name: 'Unknown', color: '#939CAD' };
 
+/** Authors of real repositories, keyed by lower-cased e-mail (filled from snapshots). */
+const registry = new Map<string, Author>();
+
+export function registerAuthors(authors: Readonly<Record<string, Author>>): void {
+  for (const [k, v] of Object.entries(authors)) registry.set(k, v);
+}
+
 export function author(id: string): Author {
-  return AUTHORS[id] ?? UNKNOWN_AUTHOR;
+  return registry.get(id) ?? AUTHORS[id] ?? { ...UNKNOWN_AUTHOR, name: id || UNKNOWN_AUTHOR.name };
+}
+
+/** Two letters for an author's avatar. */
+export function initials(id: string): string {
+  return author(id).initials ?? id.slice(0, 2).toUpperCase();
+}
+
+/** Real commits are identified by their object id; demo commits by short names (c0, c1, …). */
+export function isObjectId(id: string): boolean {
+  return /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(id);
 }
 
 export const MONTHS = [
@@ -58,8 +75,9 @@ export function hash(s: string): number {
   return h >>> 0;
 }
 
-/** Deterministic fake SHA for a commit id. */
+/** The SHA of a real commit, or a deterministic fake one for a demo commit. */
 export function sha(id: string, n = 7): string {
+  if (isObjectId(id)) return id.slice(0, n);
   let o = '';
   let x = hash(id + '#');
   while (o.length < 40) {
@@ -221,6 +239,8 @@ const FILE_POOL: readonly (readonly string[])[] = [
 /** Files changed by a commit (explicit list, or a deterministic pick from the lane's pool). */
 export function filesFor(c: Commit): readonly FileChange[] {
   if (c.files) return c.files;
+  // Real commits get their files when selected (commit details).
+  if (isObjectId(c.id)) return [];
   const pool = FILE_POOL[c.lane] ?? FILE_POOL[2] ?? [];
   const n = 1 + (hash(c.id) % 3);
   const st = hash(c.id + 's');
@@ -477,7 +497,9 @@ const CHURN: Readonly<Record<string, readonly [number, number]>> = {
 
 /** Lines added/deleted and files touched by a commit. Merges report zero. */
 export function churn(c: Commit): Churn {
+  if (c.churn) return c.churn;
   if (c.parents.length > 1) return { add: 0, del: 0, files: 0 };
+  if (isObjectId(c.id)) return { add: 0, del: 0, files: 0 };
   const fl = filesFor(c).length;
   const o = CHURN[c.id];
   if (o) return { add: o[0], del: o[1], files: fl };

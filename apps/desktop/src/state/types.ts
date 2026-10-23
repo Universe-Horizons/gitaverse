@@ -1,3 +1,12 @@
+import type {
+  CredentialPrompt,
+  FileDiff,
+  JournalEntry,
+  LocalBranch,
+  RecentRepository,
+  RemoteBranches,
+  RepoOperation,
+} from '../../shared/bridge';
 import type { SizeBy } from '../model/graph';
 import type { MergeChoices } from '../model/merge';
 import type { TodoItem } from '../model/rebase';
@@ -6,7 +15,16 @@ import type { BranchRef, Commit, FileStatus, Lane, Stash, WipFile } from '../mod
 export type Theme = 'dark' | 'light' | 'hc';
 export type TabKind = 'repo' | 'loading' | 'start';
 export type Modal =
-  'ir' | 'force' | 'pushUp' | 'reset' | 'checkout' | 'branch' | 'keys' | 'clone' | 'pr';
+  | 'ir'
+  | 'force'
+  | 'pushUp'
+  | 'reset'
+  | 'checkout'
+  | 'branch'
+  | 'keys'
+  | 'clone'
+  | 'pr'
+  | 'credential';
 export type PullMode = 'ff' | 'ffonly' | 'rebase';
 export type ResetMode = 'soft' | 'mixed' | 'hard';
 export type DiffMode = 'unified' | 'split';
@@ -16,14 +34,44 @@ export type Selection = string;
 export const WIP = 'WIP';
 
 export interface Tab {
+  /** Stable identity (per-tab repository state is kept under it). */
+  readonly id: string;
   readonly name: string;
   readonly kind: TabKind;
+  /** A real repository: its path and the core's session id. Absent for the demo. */
+  readonly path?: string;
+  readonly repoId?: string;
+}
+
+/** Facts about a real repository that the view model does not carry. */
+export interface RepoMeta {
+  readonly path: string;
+  readonly name: string;
+  readonly headName: string;
+  readonly headState: 'branch' | 'detached' | 'unborn';
+  readonly branches: readonly LocalBranch[];
+  readonly tags: readonly BranchRef[];
+  readonly remotes: readonly RemoteBranches[];
+  readonly operation: RepoOperation;
+  readonly conflicted: readonly string[];
+  readonly journal: readonly JournalEntry[];
+  readonly complete: boolean;
+}
+
+/** The diff shown for the selected file of a real repository. */
+export interface DiffState {
+  readonly key: string;
+  readonly loading: boolean;
+  readonly data?: FileDiff;
+  readonly error?: string;
 }
 
 export interface SelectedFile {
   readonly p: string;
   readonly s: FileStatus;
   readonly src: 'wip' | 'commit';
+  /** For working-copy files: which side to show (default unstaged). */
+  readonly area?: 'unstaged' | 'staged';
 }
 
 export interface ToastAction {
@@ -76,6 +124,7 @@ export interface DropMenu {
 
 export interface Operation {
   readonly label: string;
+  /** 0–100, or -1 while the progress is unknown. */
   readonly pct: number;
 }
 
@@ -120,7 +169,8 @@ export interface RebaseState {
 
 export interface HistoryEntry {
   readonly label: string;
-  readonly snap: Snapshot;
+  /** The state to restore (demo only; real repositories undo through the core's journal). */
+  readonly snap?: Snapshot;
 }
 
 export interface AppState extends Snapshot {
@@ -180,4 +230,11 @@ export interface AppState extends Snapshot {
   readonly startQ: string;
   readonly zoom: number;
   readonly sizeBy: SizeBy;
+  /** Real repositories only. */
+  readonly repo: RepoMeta | null;
+  readonly diff: DiffState | null;
+  readonly credential: CredentialPrompt | null;
+  /** Recent repositories (Electron), null until loaded. */
+  readonly recents: readonly RecentRepository[] | null;
+  readonly pushRemote: string;
 }

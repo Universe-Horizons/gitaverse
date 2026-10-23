@@ -6,6 +6,8 @@ import {
   filesFor,
   formatDate,
   hash,
+  initials,
+  isObjectId,
   LANE,
   PR42,
   relativeDate,
@@ -26,7 +28,8 @@ function CommitDetails({ c }: { c: Commit }) {
   const au = author(c.author);
   const ch = churn(c);
   const files = filesFor(c);
-  const signed = hash(c.id) % 3 !== 0;
+  // Real commits carry their verified signature; demo commits use a deterministic pattern.
+  const signed = c.signed ?? (!isObjectId(c.id) && hash(c.id) % 3 !== 0);
   const starPx = Math.max(12, Math.min(48, nodeSize(c, s.sizeBy, 1)));
   const fileRow = (f: FileChange, indent = false) => {
     const sel = s.selFile?.p === f.p && s.selFile.src === 'commit';
@@ -54,7 +57,11 @@ function CommitDetails({ c }: { c: Commit }) {
           aria-label={`Restore ${f.p} from the commit`}
           onClick={(e) => {
             e.stopPropagation();
-            store.toast(`Restored ${f.p} from ${sha(c.id)}`, { undo: true });
+            if (s.repo)
+              store.toast("Restoring a file from a commit isn't connected yet.", {
+                icon: 'construction',
+              });
+            else store.toast(`Restored ${f.p} from ${sha(c.id)}`, { undo: true });
           }}
         >
           restore_page
@@ -122,7 +129,7 @@ function CommitDetails({ c }: { c: Commit }) {
           </div>
         ) : null}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Avatar initials={c.author} color={au.color} size={30} fontSize={10} />
+          <Avatar initials={initials(c.author)} color={au.color} size={30} fontSize={10} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 0 }}>
             <span style={{ fontSize: 12.5, fontWeight: 500 }}>{au.name}</span>
             <span className="muted" style={{ fontSize: 11.5 }}>
@@ -135,7 +142,7 @@ function CommitDetails({ c }: { c: Commit }) {
               {c.co.map((a) => (
                 <Avatar
                   key={a}
-                  initials={a}
+                  initials={initials(a)}
                   color={author(a).color}
                   title={`Co-author: ${author(a).name}`}
                   ring
@@ -275,19 +282,21 @@ function CommitDetails({ c }: { c: Commit }) {
 }
 
 function WipRow({ f, staged }: { f: WipFile; staged: boolean }) {
+  const area = staged ? 'staged' : 'unstaged';
   const s = useAppState();
   const store = useStore();
-  const sel = s.selFile?.p === f.p && s.selFile.src === 'wip';
+  const sel =
+    s.selFile?.p === f.p && s.selFile.src === 'wip' && (s.selFile.area ?? 'unstaged') === area;
   return (
     <div
       className={sel ? 'file-row selected' : 'file-row'}
       role="button"
       tabIndex={0}
       onClick={() => {
-        store.selectFile(f, 'wip');
+        store.selectFile(f, 'wip', area);
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') store.selectFile(f, 'wip');
+        if (e.key === 'Enter') store.selectFile(f, 'wip', area);
       }}
     >
       <StatusBadge status={f.s} />
@@ -546,13 +555,15 @@ function WorkingChanges() {
             />
             Skip hooks (--no-verify)
           </label>
-          <span
-            title="Signing with SSH key ~/.ssh/id_ed25519"
-            style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}
-          >
-            <Icon name="key" size={14} color="var(--add)" />
-            Signed · ed25519
-          </span>
+          {s.repo ? null : (
+            <span
+              title="Signing with SSH key ~/.ssh/id_ed25519"
+              style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}
+            >
+              <Icon name="key" size={14} color="var(--add)" />
+              Signed · ed25519
+            </span>
+          )}
         </div>
         {s.amend ? (
           <div

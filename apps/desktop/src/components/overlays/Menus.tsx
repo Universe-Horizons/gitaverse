@@ -98,6 +98,128 @@ function commitMenu(s: AppState, store: AppStore, id: string): MenuEntry[] {
   ];
 }
 
+/** Commit menu of a real repository: only what the core does today. */
+function realCommitMenu(s: AppState, store: AppStore, id: string): MenuEntry[] {
+  const head = s.repo?.headName ?? '';
+  return [
+    [
+      'Checkout this commit',
+      '',
+      () => {
+        store.checkoutCommit(id);
+      },
+    ],
+    [
+      'Create branch here',
+      'Ctrl B',
+      () => {
+        store.openBranchAt(id);
+      },
+    ],
+    null,
+    [
+      `Cherry-pick onto ${head}`,
+      '',
+      () => {
+        store.cherryPick(id);
+      },
+    ],
+    [
+      'Revert commit',
+      '',
+      () => {
+        store.revert(id);
+      },
+    ],
+    [
+      `Reset ${head} to here…`,
+      '',
+      () => {
+        store.openReset(id);
+      },
+    ],
+    null,
+    [
+      'Copy SHA',
+      'Ctrl Shift C',
+      () => {
+        store.copySha(id);
+      },
+    ],
+  ];
+}
+
+/** Branch menu of a real repository. */
+function realBranchMenu(s: AppState, store: AppStore, li: number): MenuEntry[] {
+  const L = s.lanes[li];
+  if (!L) return [];
+  const head = s.repo?.headName ?? '';
+  const isHead = li === s.head;
+  const branch = L.kind === 'local' ? L.name : null;
+  const entries: MenuEntry[] = [];
+  if (!isHead && L.kind !== 'merged')
+    entries.push([
+      `Checkout ${L.name}`,
+      '',
+      () => {
+        store.checkout(li);
+      },
+    ]);
+  if (!isHead && L.kind !== 'merged') {
+    entries.push([
+      `Merge ${L.name} into ${head}`,
+      '',
+      () => {
+        store.merge(li, s.head);
+      },
+    ]);
+    entries.push([
+      `Rebase ${head} onto ${L.name}`,
+      '',
+      () => {
+        store.rebaseOnto(s.head, li);
+      },
+    ]);
+  }
+  if (isHead) {
+    entries.push(null, ['Push', '', store.push], ['Pull', '', store.pull]);
+  }
+  entries.push(
+    null,
+    [
+      s.hidden[li] ? 'Show' : 'Hide',
+      '',
+      () => {
+        store.toggleHidden(li);
+      },
+    ],
+    [
+      'Solo',
+      '',
+      () => {
+        store.set({ solo: li });
+      },
+    ],
+    [
+      'Copy branch name',
+      '',
+      () => {
+        store.copyText(L.name, L.name);
+      },
+    ],
+  );
+  if (branch !== null && !isHead) {
+    entries.push(null, [
+      'Delete branch…',
+      '',
+      () => {
+        store.deleteBranch(branch);
+      },
+    ]);
+  }
+  return entries;
+}
+
 function branchMenu(s: AppState, store: AppStore, li: number): MenuEntry[] {
   const L = s.lanes[li];
   if (!L) return [];
@@ -202,11 +324,12 @@ export function ContextMenu() {
   const store = useStore();
   const ctx = s.ctx;
   if (!ctx) return null;
+  const real = s.repo !== null;
   const entries =
     ctx.id !== undefined
-      ? commitMenu(s, store, ctx.id)
+      ? (real ? realCommitMenu : commitMenu)(s, store, ctx.id)
       : ctx.lane !== undefined
-        ? branchMenu(s, store, ctx.lane)
+        ? (real ? realBranchMenu : branchMenu)(s, store, ctx.lane)
         : [];
   const commit = ctx.id !== undefined ? s.commits.find((c) => c.id === ctx.id) : undefined;
   const title = commit
