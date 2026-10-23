@@ -292,6 +292,8 @@ export default tseslint.config(
       'reports/**',
       '.stryker-tmp/**',
       'docs/**',
+      // apps/* have their own ESLint config (browser + React); see apps/desktop/eslint.config.js.
+      'apps/**',
       '**/__golden__/**',
     ],
   },

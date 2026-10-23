@@ -5,7 +5,8 @@
   "description": "Free and open-source Git GUI client (headless core).",
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "engines": {
     "node": ">=18.20"
@@ -14,8 +15,8 @@
     "build": "tsc -b",
     "typecheck": "npm run typecheck --workspaces && tsc -p tsconfig.tools.json",
     "typecheck:dir": "tsx packages/tooling/scripts/typecheck-dir.ts",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "eslint . && npm run lint -w apps/desktop",
+    "lint:fix": "eslint . --fix && npm run lint -w apps/desktop -- --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "depcruise": "depcruise packages --config .dependency-cruiser.cjs",
@@ -30,7 +31,10 @@
     "bench": "vitest bench --run --project \"!*:int\"",
     "mutation": "stryker run",
     "golden:record": "tsx packages/tooling/scripts/golden-record.ts",
-    "clean": "rimraf --glob \"packages/*/dist\" \"packages/*/*.tsbuildinfo\" coverage reports .stryker-tmp"
+    "clean": "rimraf --glob \"packages/*/dist\" \"packages/*/*.tsbuildinfo\" coverage reports .stryker-tmp",
+    "desktop:dev": "npm run dev -w apps/desktop",
+    "desktop:start": "npm run start -w apps/desktop",
+    "desktop:build": "npm run build -w apps/desktop"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

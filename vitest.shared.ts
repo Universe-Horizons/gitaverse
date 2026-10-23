@@ -144,7 +144,8 @@ export function rootVitestConfig(): ViteUserConfig {
   const dirs = graph.packages.map((p) => p.dir);
   return {
     test: {
-      projects: dirs.flatMap((dir) => packageProjects(dir)),
+      // apps/desktop runs in jsdom with its own config; its coverage is measured by its own run.
+      projects: [...dirs.flatMap((dir) => packageProjects(dir)), 'apps/desktop'],
       passWithNoTests: true,
       coverage: {
         provider: 'v8',

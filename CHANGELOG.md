@@ -51,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ADR-0002 amendment (2026-10-21): the environment passed to git (`GNUPGHOME`, SSH, askpass, display, TLS trust, opt-in trace).
 - A shared real-git test stack in `@git-averse/application-testing`, and `.github/CODEOWNERS`.
 - Round 2 report (`docs/management/round-2-report.md`).
+- UI prototype brief for Claude Design (`docs/documentation/ui-prototype-brief.md`).
+- Desktop app `apps/desktop`: Electron + React 19 implementation of the Claude Design prototype "Git-Averse v2". It runs on the prototype's in-memory demo repository; the headless core is not connected yet.
+  - Window: tabs, toolbar, rebase banner, status bar with progress, dark, light and high-contrast themes.
+  - "Universe" commit graph: stars sized by churn, lineage highlighting, zoom and pan, drag a lane onto another to merge, rebase or open a PR.
+  - Left panel (branches, remotes, PRs, tags, stashes, worktrees, submodules) and right panel (commit details, working changes and commit composer, conflict summary, PR #42).
+  - Diff (unified and split, word highlights, stage hunks and lines) and a 3-pane merge tool.
+  - Command palette and keyboard navigation; context and drop menus; ten dialogs; toasts with Undo; undo and redo of every action.
+  - 135 tests (model, store, keyboard, whole-window integration), its own ESLint config, and a CSP for production builds. Docs: `docs/documentation/desktop-ui.md`.
 
 ### Fixed
 - File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.
