@@ -59,6 +59,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Diff (unified and split, word highlights, stage hunks and lines) and a 3-pane merge tool.
   - Command palette and keyboard navigation; context and drop menus; ten dialogs; toasts with Undo; undo and redo of every action.
   - 135 tests (model, store, keyboard, whole-window integration), its own ESLint config, and a CSP for production builds. Docs: `docs/documentation/desktop-ui.md`.
+- The desktop app opens real repositories through the headless core.
+  - The Electron main process runs `createCore()` behind a typed, sandboxed preload bridge (`window.gitAverse`).
+  - Opening: folder picker (Ctrl+O), the recent list, folders dropped on the window, or paths on the command line. One tab per repository, each with its own state; live refresh from the core's watcher.
+  - Real branch lanes: the trunk owns its history, colours are stable, deleted merged branches are packed into rows, and stash commits are left out.
+  - Real diffs, commit details and line counts.
+  - Operations: staging (files, hunks, lines), discard, commit and amend, undo/redo through the core's journal, fetch, pull, push and force push with lease, upstream setup, checkout (stash or bring changes along), branch create and delete, merge, rebase, cherry-pick, revert, reset, stash push/pop/drop, and Continue/Skip/Abort.
+  - A credentials dialog for git's prompts.
+  - Features not connected yet say so (clone, interactive rebase, tags, pull requests, merge tool, …).
+  - 69 more desktop tests, including 7 against real git.
 
 ### Fixed
 - File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.

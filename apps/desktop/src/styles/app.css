@@ -1474,3 +1474,16 @@ select:focus-visible,
   font-size: 12px;
   font-weight: 600;
 }
+
+/* progress of unknown length (real git operations) */
+@keyframes gaSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(290%);
+  }
+}
+.progress.indeterminate > span {
+  animation: gaSlide 1.2s ease-in-out infinite;
+}

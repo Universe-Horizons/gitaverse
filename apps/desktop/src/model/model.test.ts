@@ -228,6 +228,10 @@ describe('graph', () => {
     expect(remoteMarkers(lanes).get('c1')).toEqual(['origin', 'upstream']);
     expect(aheadBehindLabel(lanes[0]!)).toBe('↑0 ↓0');
     expect(aheadBehindLabel(lanes[1]!)).toBe('local only · ↑2');
+    const base = lanes[1]!;
+    expect(aheadBehindLabel({ ...base, kind: 'merged' })).toBe('merged, branch deleted');
+    expect(aheadBehindLabel({ ...base, kind: 'remote' })).toBe('remote only');
+    expect(aheadBehindLabel({ ...base, kind: 'detached' })).toBe('detached HEAD');
   });
 
   it('matches commit search by message, sha prefix and author', () => {

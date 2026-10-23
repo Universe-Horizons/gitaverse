@@ -3,7 +3,7 @@ import { lineSegments, splitRows, wordHighlights } from '../../model/diff';
 import { useAppState, useStore } from '../../state/context';
 import { Icon, PathLabel, StatusBadge } from '../Icon';
 
-import type { DiffLine, Segment } from '../../model/types';
+import type { DiffLine, Hunk, Segment } from '../../model/types';
 
 function Segs({ segs }: { segs: readonly Segment[] }) {
   return (
@@ -38,8 +38,16 @@ export function DiffView() {
     );
   }
   const isWip = f.src === 'wip';
+  const real = s.repo !== null;
+  const stagedSide = f.area === 'staged';
   const staged = s.hunkStaged[f.p] ?? {};
-  const hunks = diffFor(f.p, f.s);
+  // Real repositories show the diff the core loaded; the demo builds its sample diff.
+  const hunks: readonly Hunk[] = real ? (s.diff?.data?.hunks ?? []) : diffFor(f.p, f.s);
+  const diffNote = real
+    ? s.diff?.loading
+      ? 'Loading…'
+      : (s.diff?.error ?? s.diff?.data?.note ?? (hunks.length === 0 ? 'No changes to show' : null))
+    : null;
   const lineSel = Object.keys(s.selLines).length;
   return (
     <>
@@ -49,7 +57,15 @@ export function DiffView() {
           <PathLabel path={f.p} />
         </span>
         <span className="nh muted" style={{ fontSize: 11.5 }}>
-          {isWip ? 'working copy vs HEAD' : s.sel !== 'WIP' ? `in ${sha(s.sel)}` : ''}
+          {isWip
+            ? real
+              ? stagedSide
+                ? 'staged · index vs HEAD'
+                : 'unstaged · working copy vs index'
+              : 'working copy vs HEAD'
+            : s.sel !== 'WIP'
+              ? `in ${sha(s.sel)}`
+              : ''}
         </span>
         <div className="flex1" />
         <div className="seg" role="group" aria-label="Diff layout">
@@ -110,15 +126,23 @@ export function DiffView() {
         </button>
       </div>
       <div className="code" role="region" aria-label={`Changes in ${f.p}`}>
+        {diffNote ? (
+          <div
+            className="muted"
+            style={{ padding: '18px 16px', fontFamily: 'var(--sans)', fontSize: 12.5 }}
+          >
+            {diffNote}
+          </div>
+        ) : null}
         {hunks.map((hk, hi) => {
           const hl = wordHighlights(hk.lines);
           const segs = (i: number): Segment[] => {
             const l = hk.lines[i];
             return l ? lineSegments(l, hl.get(i)) : [];
           };
-          const isStaged = staged[hi] === true;
+          const isStaged = real ? stagedSide : staged[hi] === true;
           return (
-            <div key={hk.h}>
+            <div key={`${hi}:${hk.h}`}>
               <div className="hunk-head">
                 <span className="muted" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>
                   {hk.h}
@@ -126,16 +150,18 @@ export function DiffView() {
                 <div className="flex1" />
                 {isWip ? (
                   <>
-                    <button
-                      type="button"
-                      className="btn sm ghost"
-                      style={{ font: '12px var(--sans)', color: 'var(--muted)' }}
-                      onClick={() => {
-                        store.discard(f.p);
-                      }}
-                    >
-                      Discard hunk
-                    </button>
+                    {real && stagedSide ? null : (
+                      <button
+                        type="button"
+                        className="btn sm ghost"
+                        style={{ font: '12px var(--sans)', color: 'var(--muted)' }}
+                        onClick={() => {
+                          store.discardHunk(hi);
+                        }}
+                      >
+                        Discard hunk
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={isStaged ? 'btn sm' : 'btn sm primary'}

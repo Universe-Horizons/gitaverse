@@ -2,7 +2,7 @@
 // sized by how much they changed.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
-import { author, churn, LANE, relativeDate, sha } from '../../data/demo';
+import { author, churn, initials, LANE, relativeDate, sha } from '../../data/demo';
 import {
   aheadBehindLabel,
   clampZoom,
@@ -476,7 +476,7 @@ export function Universe() {
             className="avatar"
             style={{ width: 16, height: 16, background: au.color, fontSize: 7.5 }}
           >
-            {hovered.author}
+            {initials(hovered.author)}
           </span>
           {au.name} · {relativeDate(hovered.ts)}
         </div>
@@ -653,7 +653,11 @@ export function Universe() {
           <span className="mono" style={{ color: 'var(--text)' }}>
             {s.loaded.toLocaleString('en-US')}
           </span>{' '}
-          of {TOTAL_COMMITS.toLocaleString('en-US')}
+          {s.repo
+            ? s.repo.complete
+              ? 'commits · all'
+              : 'commits · more available'
+            : `of ${TOTAL_COMMITS.toLocaleString('en-US')}`}
         </span>
         <button
           type="button"

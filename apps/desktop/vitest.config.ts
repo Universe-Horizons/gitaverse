@@ -1,18 +1,16 @@
 import { defineConfig } from 'vitest/config';
 
-// JSX is compiled by Vitest's esbuild using tsconfig's "jsx": "react-jsx".
+import { workspaceAliases } from '../../vitest.shared.js';
+
+import { desktopProjects } from './vitest.projects.js';
+
 export default defineConfig({
-  esbuild: { jsx: 'automatic' },
   test: {
-    name: 'desktop',
-    environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}'],
-    setupFiles: ['./vitest.setup.ts'],
-    css: false,
+    projects: desktopProjects(workspaceAliases()),
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/**/*.test.{ts,tsx}', 'src/main.tsx'],
+      include: ['src/**/*.{ts,tsx}', 'electron/repo/**/*.ts'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'electron/**/*.test.ts', 'src/main.tsx'],
     },
   },
 });

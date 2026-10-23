@@ -1,5 +1,5 @@
 // Pure helpers for the "Universe" commit graph: time runs left → right, one horizontal lane per branch.
-import { churn, MONTHS } from '../data/demo';
+import { churn, isObjectId, MONTHS } from '../data/demo';
 
 import type { Commit, Lane } from './types';
 
@@ -66,8 +66,14 @@ export function isMerge(c: Commit): boolean {
 }
 
 /** Star diameter in pixels: scaled by churn, files, or uniform. Merges are small. */
+/** False for a real commit whose size is still loading. */
+export function churnKnown(c: Commit): boolean {
+  return c.churn !== undefined || !isObjectId(c.id);
+}
+
 export function nodeSize(c: Commit, sizeBy: SizeBy, zoom: number): number {
   if (isMerge(c)) return Math.round(10 * zoom);
+  if (!churnKnown(c) && sizeBy !== 'uniform') return Math.round(14 * zoom);
   const ch = churn(c);
   const v =
     sizeBy === 'files'
@@ -81,6 +87,7 @@ export function nodeSize(c: Commit, sizeBy: SizeBy, zoom: number): number {
 /** Stellar class for a commit's size, used in labels and the detail panel. */
 export function sizeClass(c: Commit): string {
   if (isMerge(c)) return 'merge';
+  if (!churnKnown(c)) return '';
   const ch = churn(c);
   const t = ch.add + ch.del;
   return t > 1000 ? 'supergiant' : t > 250 ? 'giant' : t > 60 ? 'main sequence' : 'dwarf';
@@ -207,6 +214,9 @@ export function remoteMarkers(lanes: readonly Lane[]): Map<string, string[]> {
 
 /** Ahead/behind summary shown under a lane name. */
 export function aheadBehindLabel(l: Lane): string {
+  if (l.kind === 'merged') return 'merged, branch deleted';
+  if (l.kind === 'remote') return 'remote only';
+  if (l.kind === 'detached') return 'detached HEAD';
   return l.up !== null ? `↑${l.ahead} ↓${l.behind}` : `local only · ↑${l.ahead}`;
 }
 

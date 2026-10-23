@@ -63,6 +63,16 @@ export function handleKey(store: AppStore, e: KeyInput): void {
     store.newBranchHere();
     return;
   }
+  if (mod && kl === 'o' && !e.shiftKey) {
+    e.preventDefault();
+    void store.pickRepository();
+    return;
+  }
+  if (mod && kl === 'o' && e.shiftKey) {
+    e.preventDefault();
+    store.openModal('clone');
+    return;
+  }
   if (mod && kl === 't') {
     e.preventDefault();
     store.newTab();
@@ -72,7 +82,7 @@ export function handleKey(store: AppStore, e: KeyInput): void {
     const i = Number(k) - 1;
     if (i < s.tabs.length) {
       e.preventDefault();
-      store.set({ active: i });
+      store.activateTab(i);
     }
     return;
   }

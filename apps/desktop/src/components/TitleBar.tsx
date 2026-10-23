@@ -27,10 +27,10 @@ export function TitleBar() {
             className={i === s.active ? 'tab active' : 'tab'}
             title={t.kind === 'repo' ? `~/code/${t.name}` : t.name}
             onClick={() => {
-              store.set({ active: i });
+              store.activateTab(i);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') store.set({ active: i });
+              if (e.key === 'Enter' || e.key === ' ') store.activateTab(i);
             }}
           >
             <span className="tab-dot" style={{ background: TAB_DOT[t.kind] }} />

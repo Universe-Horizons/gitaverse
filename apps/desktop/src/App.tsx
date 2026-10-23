@@ -35,9 +35,11 @@ export function App() {
     };
   }, [store]);
 
-  // Collapse the left panel on narrow windows at startup.
+  // Collapse the left panel on narrow windows at startup; in the desktop app, load recent
+  // repositories and open the ones named on the command line.
   useEffect(() => {
     if (window.innerWidth < 1100) store.set({ leftOpen: false });
+    void store.start();
   }, [store]);
 
   const tab = s.tabs[s.active] ?? s.tabs[0];
@@ -48,7 +50,19 @@ export function App() {
   const bottom = s.bottom === 'merge' ? s.rebase ? <MergeTool /> : null : <DiffView />;
 
   return (
-    <div className="app" onClick={store.closeMenus}>
+    <div
+      className="app"
+      onClick={store.closeMenus}
+      onDragOver={(e) => {
+        // Folders dragged from the file manager (lanes drag text, not files).
+        if (store.hasBridge && e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (!store.hasBridge || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        void store.openDropped([...e.dataTransfer.files]);
+      }}
+    >
       <TitleBar />
       <Toolbar />
       <RebaseBanner />

@@ -351,6 +351,103 @@ function ForcePushDialog() {
   );
 }
 
+/** git asks for a user name, password, passphrase or host-key confirmation. */
+function CredentialDialog() {
+  const s = useAppState();
+  const store = useStore();
+  const p = s.credential;
+  const [username, setUsername] = useState(p?.username ?? '');
+  const [secret, setSecret] = useState('');
+  const [remember, setRemember] = useState(false);
+  if (!p) return null;
+  const hostKey = p.kind === 'hostKey';
+  const askUser = p.kind === 'username' || (p.kind === 'password' && !p.username);
+  const askSecret = p.kind === 'password' || p.kind === 'passphrase' || p.kind === 'other';
+  const submit = (): void => {
+    if (hostKey) {
+      void store.respondCredential({ accept: true });
+      return;
+    }
+    void store.respondCredential({
+      ...(askUser || username ? { username } : {}),
+      ...(askSecret ? { password: secret } : {}),
+      remember: remember ? 'session' : 'never',
+    });
+  };
+  return (
+    <form
+      className="modal-body"
+      style={{ width: 460 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Icon name={hostKey ? 'fingerprint' : 'key'} size={20} color="var(--accent)" />
+        <span className="modal-title" id="modal-title">
+          {hostKey ? 'Trust this host?' : `Sign in${p.host ? ` to ${p.host}` : ''}`}
+        </span>
+      </div>
+      <span className="modal-text">{p.prompt}</span>
+      {askUser ? (
+        <input
+          className="field"
+          aria-label="User name"
+          placeholder="User name"
+          autoComplete="username"
+          // Focus the first field as soon as the prompt opens.
+          autoFocus
+          value={username}
+          onChange={(e) => {
+            setUsername(e.target.value);
+          }}
+        />
+      ) : null}
+      {askSecret ? (
+        <input
+          className="field"
+          type="password"
+          aria-label={p.kind === 'passphrase' ? 'Passphrase' : 'Password or token'}
+          placeholder={p.kind === 'passphrase' ? 'Passphrase' : 'Password or token'}
+          autoComplete="current-password"
+          autoFocus={!askUser}
+          value={secret}
+          onChange={(e) => {
+            setSecret(e.target.value);
+          }}
+        />
+      ) : null}
+      {hostKey ? null : (
+        <label className="check muted" style={{ fontSize: 12.5 }}>
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={() => {
+              setRemember(!remember);
+            }}
+          />
+          Remember until Git-Averse closes
+        </label>
+      )}
+      <Actions>
+        <button
+          type="button"
+          className="btn md ghost"
+          onClick={() => {
+            void store.respondCredential(hostKey ? { accept: false } : null);
+          }}
+        >
+          {hostKey ? 'Reject' : 'Cancel'}
+        </button>
+        <button type="submit" className="btn md primary">
+          {hostKey ? 'Trust and continue' : 'Continue'}
+        </button>
+      </Actions>
+    </form>
+  );
+}
+
 function PushUpstreamDialog() {
   const s = useAppState();
   const store = useStore();
@@ -363,9 +460,20 @@ function PushUpstreamDialog() {
         This branch has no upstream yet.
       </span>
       <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 8 }}>
-        <select className="field" aria-label="Remote" style={{ padding: '0 8px' }}>
-          <option>origin</option>
-          <option>upstream</option>
+        <select
+          className="field"
+          aria-label="Remote"
+          style={{ padding: '0 8px' }}
+          value={s.repo ? s.pushRemote : 'origin'}
+          onChange={(e) => {
+            store.set({ pushRemote: e.target.value });
+          }}
+        >
+          {(s.repo ? s.repo.remotes.map((r) => r.remote) : ['origin', 'upstream']).map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
         </select>
         <input
           className="field mono"
@@ -918,6 +1026,7 @@ export function Modals() {
   else if (s.modal === 'keys') content = <ShortcutsDialog />;
   else if (s.modal === 'clone') content = <CloneDialog />;
   else if (s.modal === 'pr') content = <PullRequestDialog />;
+  else if (s.modal === 'credential') content = <CredentialDialog />;
   return (
     <div className="modal-backdrop" onClick={store.closeModal}>
       <div
