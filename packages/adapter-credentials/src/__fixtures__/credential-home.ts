@@ -6,8 +6,8 @@ import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { hasTool, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { FakeEnv } from '@git-averse/testing';
+import { hasTool, makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { FakeEnv } from '@gitaverse/testing';
 
 export const hasGit = hasTool('git');
 export const hasSh = process.platform !== 'win32';

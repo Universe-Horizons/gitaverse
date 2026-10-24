@@ -1,13 +1,13 @@
 /** Builds a GitLab connection over `FakeHttpClient` and routes by method and API path. */
-import { AppError, ok, secret, type CallOptions, type Result } from '@git-averse/kernel';
-import type { HttpRequest } from '@git-averse/ports';
+import { AppError, ok, secret, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { HttpRequest } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeHttpClient,
   RecordingLogger,
   type FakeHttpResponse,
   type HttpRouteAnswer,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import type { RetryPolicy } from '../client.js';
 import { createGitlabProvider } from '../index.js';

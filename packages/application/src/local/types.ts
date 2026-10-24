@@ -6,7 +6,7 @@
  * `v1`) or full (`refs/heads/feature/x`). Object ids and revisions are plain strings validated
  * by the handlers.
  */
-import type { Identity, Oid } from '@git-averse/domain';
+import type { Identity, Oid } from '@gitaverse/domain';
 
 /** Repository-relative paths, or every path. */
 export type LocalPathList = readonly string[] | 'all';

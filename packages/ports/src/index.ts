@@ -1,5 +1,5 @@
 /**
- * @git-averse/ports — the interfaces every adapter and service compiles against (module M-04).
+ * @gitaverse/ports — the interfaces every adapter and service compiles against (module M-04).
  * Interfaces only; the one runtime export is `engineHas`.
  *
  * Notes and deviations from the plan's interface sketch (implementation-plan.md, M-04):
@@ -38,7 +38,7 @@
  * 8. `Pathspec` is an interface (object shapes are interfaces, coding-standards §4).
  * 9. Later-wave `GitEngine` members (remote, merge, rebase, ...) are not declared yet; their
  *    port types do not exist in Round 1.
- * 10. `@git-averse/ports/contracts` is reserved for the per-port contract suites written by the
+ * 10. `@gitaverse/ports/contracts` is reserved for the per-port contract suites written by the
  *    adapter modules (M-13, M-14); this module ships none.
  */
 export type {

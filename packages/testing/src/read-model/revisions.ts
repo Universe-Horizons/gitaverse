@@ -7,8 +7,8 @@
  * `~<n>`, `^<n>`, `^`, `~`, `^{}` and `^{commit}` suffixes. Ranges and reflog dates are not
  * revisions here (`UnknownRevision`).
  */
-import type { Oid, Ref, StashRef } from '@git-averse/domain';
-import { ok, type Result } from '@git-averse/kernel';
+import type { Oid, Ref, StashRef } from '@gitaverse/domain';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { fakeErr } from '../internal/errors.js';
 

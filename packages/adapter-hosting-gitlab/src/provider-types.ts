@@ -1,13 +1,13 @@
 /**
  * Structural copies of the hosting port types declared by integration-core (M-33,
  * `application/src/integrations/ports.ts`). Hosting adapters may import only kernel, domain and
- * ports, and `@git-averse/ports` does not carry the hosting port yet, so this file repeats the
+ * ports, and `@gitaverse/ports` does not carry the hosting port yet, so this file repeats the
  * type-only declarations verbatim. TypeScript is structural: `gitlabProvider` is assignable to
  * M-33's `ProviderFactory` and vice versa. When the lead moves `ports.ts` into
- * `@git-averse/ports`, this file becomes a re-export.
+ * `@gitaverse/ports`, this file becomes a re-export.
  */
-import type { AsyncResult, CallOptions, Logger, Secret } from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort } from '@git-averse/ports';
+import type { AsyncResult, CallOptions, Logger, Secret } from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort } from '@gitaverse/ports';
 
 /**
  * Identifies a hosted repository. `owner` is everything before the repository name (a user, an

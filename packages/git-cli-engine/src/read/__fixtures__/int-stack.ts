@@ -1,7 +1,7 @@
 /** The real-git stack of the integration and contract tests: locator, executor, pools, engine. */
 import { isAbsolute } from 'node:path';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 import {
   CatFileBatchPool,
   GitExecutor,
@@ -9,11 +9,11 @@ import {
   ProcessScheduler,
   StderrClassifier,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import type { IsolatedGitEnv, Repo } from '@git-averse/git-fixtures';
-import { noopMetrics } from '@git-averse/kernel';
-import type { GitCapabilities } from '@git-averse/ports';
-import { FakeMetrics, RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-cli-exec';
+import type { IsolatedGitEnv, Repo } from '@gitaverse/git-fixtures';
+import { noopMetrics } from '@gitaverse/kernel';
+import type { GitCapabilities } from '@gitaverse/ports';
+import { FakeMetrics, RecordingLogger } from '@gitaverse/testing';
 
 import { createGitCliReadEngine, type GitCliReadEngine } from '../engine.js';
 

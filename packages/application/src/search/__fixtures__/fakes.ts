@@ -11,7 +11,7 @@ import {
   type CallOptions,
   type Deferred,
   type Release,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { SearchEntry, SearchKind, SearchProvider, SearchSession } from '../types.js';
 

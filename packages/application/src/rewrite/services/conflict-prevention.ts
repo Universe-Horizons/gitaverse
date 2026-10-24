@@ -4,7 +4,7 @@
  * would conflict, so the host can offer a rebase or merge early. `attach` re-checks after every
  * ref change (a fetch), debounced.
  */
-import { parseRevspec, type Oid, type Ref } from '@git-averse/domain';
+import { parseRevspec, type Oid, type Ref } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -13,7 +13,7 @@ import {
   type CallOptions,
   type Release,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { RepositorySession } from '../../session/index.js';
 import { isAbort, rewriteFail, shortRef } from '../internal/support.js';

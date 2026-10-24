@@ -1,10 +1,10 @@
 /**
  * Integration rig: the full rewrite stack on a real temporary repository (`openLocalStack` of
- * `@git-averse/application-testing`: real git CLI engine and command pipeline) plus the real
+ * `@gitaverse/application-testing`: real git CLI engine and command pipeline) plus the real
  * M-29 rewrite engine, the rewrite handlers and services, served through an `ApiServer` with the
  * read and rewrite groups, with a client over each transport.
- * The engine comes from `realRewriteEngine` of `@git-averse/application-testing` (`api-rewrite`
- * may not import `@git-averse/git-cli-engine` itself), with a process spawner for merge tools.
+ * The engine comes from `realRewriteEngine` of `@gitaverse/application-testing` (`api-rewrite`
+ * may not import `@gitaverse/git-cli-engine` itself), with a process spawner for merge tools.
  */
 import { MessageChannel } from 'node:worker_threads';
 
@@ -17,20 +17,20 @@ import {
   readMethods,
   type ClientTransport,
   type ServerTransport,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   createRewriteHandlers,
   createRewriteServices,
   type RewritePorts,
   type RewriteServices,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   nodeFileSystem,
   openLocalStack,
   realRewriteEngine,
   type LocalStack,
-} from '@git-averse/application-testing';
-import type { RepoFixtureBuilder } from '@git-averse/git-fixtures';
+} from '@gitaverse/application-testing';
+import type { RepoFixtureBuilder } from '@gitaverse/git-fixtures';
 
 import { rewriteMethods } from '../methods.js';
 import type { RewriteCoreEvents, RewriteCoreMethods } from '../schemas.js';

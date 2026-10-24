@@ -1,11 +1,11 @@
-# @git-averse/tooling
+# @gitaverse/tooling
 
 Scaffold-owned scripts: check-traceability, golden re-record driver, bench baseline comparison
 
 - Layer: tooling (tooling package)
 - May import (workspace): none
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/tooling` (`src/index.ts`)
+- Public entry: `@gitaverse/tooling` (`src/index.ts`)
 
 ## Module ownership
 

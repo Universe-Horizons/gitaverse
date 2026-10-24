@@ -12,7 +12,7 @@ import {
   type Logger,
   type Priority,
   type Release,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { CredentialRequestFlow } from '../credential-flow.js';
 import type {

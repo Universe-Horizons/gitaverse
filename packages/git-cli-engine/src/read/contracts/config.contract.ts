@@ -1,8 +1,8 @@
 /** Contract of `ConfigPort` (list with scope and origin, get, scoped set/unset). */
 import { expect, it } from 'vitest';
 
-import type { ConfigPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { ConfigPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

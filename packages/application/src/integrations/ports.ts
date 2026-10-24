@@ -3,9 +3,9 @@
  * `ProviderFactory` plug-in shape, `LoopbackListenerPort` (OAuth redirect listener) and
  * `SecureRandomPort`.
  *
- * Declared consumer-side because `@git-averse/ports` has no hosting ports yet and this module may
- * only touch its own directory. The file imports nothing but `@git-averse/kernel` and
- * `@git-averse/ports`, so the lead can move it into `@git-averse/ports` verbatim (the hosting
+ * Declared consumer-side because `@gitaverse/ports` has no hosting ports yet and this module may
+ * only touch its own directory. The file imports nothing but `@gitaverse/kernel` and
+ * `@gitaverse/ports`, so the lead can move it into `@gitaverse/ports` verbatim (the hosting
  * adapters M-34..M-39 may import only kernel, domain and ports); then it becomes a re-export.
  *
  * Error conventions every provider follows (pinned by `hosting-provider.contract.ts`):
@@ -21,8 +21,8 @@
  * - `Unsupported`: the provider has no such feature (`details.feature`).
  * Tokens never appear in records, errors or logs.
  */
-import type { AsyncResult, CallOptions, Logger, Release, Secret } from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort } from '@git-averse/ports';
+import type { AsyncResult, CallOptions, Logger, Release, Secret } from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort } from '@gitaverse/ports';
 
 // ---------------------------------------------------------------------------------------------
 // Records

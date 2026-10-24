@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 
-import { parseRevspec as parseRev, type StashRef } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { parseRevspec as parseRev, type StashRef } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, CommandHandler } from '../../commands/index.js';
 import {

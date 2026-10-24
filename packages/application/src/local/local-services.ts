@@ -1,5 +1,5 @@
 /** `createLocalServices`: every local facade wired to one executor (for the API method group). */
-import type { EnvPort, FileSystemPort } from '@git-averse/ports';
+import type { EnvPort, FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandExecutor } from '../commands/index.js';
 

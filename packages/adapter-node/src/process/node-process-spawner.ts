@@ -12,7 +12,7 @@ import {
   type CallOptions,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   KillMode,
@@ -20,7 +20,7 @@ import type {
   ProcessExit,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { unrefTimers } from '../internal/call-scope.js';
 import { errnoCode } from '../internal/node-errors.js';

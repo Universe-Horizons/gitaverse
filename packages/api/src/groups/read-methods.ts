@@ -20,8 +20,8 @@ import {
   type AvatarRef,
   type RepositoryRegistry,
   type RepositorySession,
-} from '@git-averse/application';
-import type { Oid } from '@git-averse/domain';
+} from '@gitaverse/application';
+import type { Oid } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -32,8 +32,8 @@ import {
   type Release,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { ConfigPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ConfigPort } from '@gitaverse/ports';
 
 import { dto } from '../dto.js';
 import { defineMethod, type EventSink, type TypedMethodGroup } from '../method-group.js';
@@ -278,7 +278,7 @@ export function readMethods(deps: ReadDeps): TypedMethodGroup<ReadMethodName> {
     'app.version': defineMethod(m['app.version'], () =>
       Promise.resolve(
         ok({
-          name: deps.app.name ?? 'git-averse',
+          name: deps.app.name ?? 'gitaverse',
           version: deps.app.version,
           protocol: API_PROTOCOL_VERSION,
         }),

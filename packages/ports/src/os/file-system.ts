@@ -2,7 +2,7 @@
  * File system port. Paths are native absolute paths (plain strings: the port is used for
  * repository files, application data and temporary files alike).
  */
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
 
 /** Kind of a file system entry. */
 export type FileKind = 'file' | 'directory' | 'symlink' | 'other';

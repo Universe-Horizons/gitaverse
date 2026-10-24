@@ -5,14 +5,14 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   KillMode,
   ProcessExit,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { toBytes, utf8 } from '../internal/bytes.js';
 import { abortedErr, fakeError, toAppError, type ErrorLike } from '../internal/errors.js';

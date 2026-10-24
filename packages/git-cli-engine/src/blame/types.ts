@@ -1,6 +1,6 @@
 /** Public types of the blame module: the port, its options and the per-hunk attribution model. */
-import type { Oid, RepoRelativePath, RepositoryInfo, Revspec, Signature } from '@git-averse/domain';
-import type { CallOptions, ResultStream } from '@git-averse/kernel';
+import type { Oid, RepoRelativePath, RepositoryInfo, Revspec, Signature } from '@gitaverse/domain';
+import type { CallOptions, ResultStream } from '@gitaverse/kernel';
 
 /** Options of {@link BlamePort.blame}. All default to `false`. */
 export interface BlameOptions {

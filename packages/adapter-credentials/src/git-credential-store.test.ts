@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { secret, type Result } from '@git-averse/kernel';
+import { secret, type Result } from '@gitaverse/kernel';
 import {
   ControllableProcessSpawner,
   FakeClock,
   FakeEnv,
   FakeProcessSpawner,
   InMemoryDocumentStore,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { GitCredentialStore, REMEMBERED_HOSTS_DOCUMENT } from './index.js';
 

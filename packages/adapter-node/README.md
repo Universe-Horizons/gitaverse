@@ -1,11 +1,11 @@
-# @git-averse/adapter-node
+# @gitaverse/adapter-node
 
 Node implementations of OS ports: NodeProcessSpawner, NodeFileSystem, two-level NodeFileWatcher (fs.watch + @parcel/watcher), SystemClock, NodeEnv, JsonFileDocumentStore, NodeHttpClient (undici), pino/console/ring-buffer logger sinks
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/ports`
 - Runtime npm dependencies: `@parcel/watcher`, `pino`, `undici`
-- Public entry: `@git-averse/adapter-node` (`src/index.ts`)
+- Public entry: `@gitaverse/adapter-node` (`src/index.ts`)
 
 ## Module ownership
 

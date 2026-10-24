@@ -12,9 +12,9 @@ import {
   type ConflictFile,
   type RepositoryOperationState,
   type SideLabels,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { RunOptions } from '../../commands/index.js';
 import type { RepositorySession } from '../../session/index.js';

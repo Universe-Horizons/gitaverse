@@ -7,8 +7,8 @@
  * first), outside the repository write lock (so they never block reads such as diffs) and are
  * not journaled (`record: false`), so they do not fill the undo history.
  */
-import { AppError, EventBus, ok, type Logger, type Release, type Result } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+import { AppError, EventBus, ok, type Logger, type Release, type Result } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 

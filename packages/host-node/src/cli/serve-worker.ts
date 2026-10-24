@@ -4,7 +4,7 @@
  */
 import { parentPort, workerData } from 'node:worker_threads';
 
-import { dto } from '@git-averse/api';
+import { dto } from '@gitaverse/api';
 
 import { serveOnPort, type WorkerReport, type WorkerStartData } from './serve.js';
 

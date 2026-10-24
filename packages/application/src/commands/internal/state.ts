@@ -9,9 +9,9 @@ import {
   type HeadState,
   type Oid,
   type RefName,
-} from '@git-averse/domain';
-import { err, ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { Pathspec } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { Pathspec } from '@gitaverse/ports';
 
 import type { CommandContext, RecordedHead, RecordedState } from '../types.js';
 
@@ -37,7 +37,7 @@ export async function readHead(ctx: CommandContext): AsyncResult<RecordedHead> {
 
 /**
  * Current values of the refs in `scope` (`'all'`: every ref the refs port lists; a list: exactly
- * those names, `null` for missing ones). Our own refs (`refs/git-averse/*`, which the port
+ * those names, `null` for missing ones). Our own refs (`refs/gitaverse/*`, which the port
  * contract already hides) are never part of a state: the undo chain moves with every snapshot
  * and must not be compared or restored.
  */

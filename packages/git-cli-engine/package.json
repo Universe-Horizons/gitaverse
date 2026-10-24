@@ -1,12 +1,12 @@
 {
-  "name": "@git-averse/git-cli-engine",
+  "name": "@gitaverse/git-cli-engine",
   "version": "0.0.0",
   "private": true,
   "description": "Port implementations composed from exec + parsers: read/ (0.1), write/ (0.2), remote/ (0.3), rewrite/ (0.4), blame/ (0.6)",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -27,14 +27,14 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@git-averse/domain": "*",
-    "@git-averse/git-cli-exec": "*",
-    "@git-averse/git-cli-parsers": "*",
-    "@git-averse/kernel": "*",
-    "@git-averse/ports": "*"
+    "@gitaverse/domain": "*",
+    "@gitaverse/git-cli-exec": "*",
+    "@gitaverse/git-cli-parsers": "*",
+    "@gitaverse/kernel": "*",
+    "@gitaverse/ports": "*"
   },
   "devDependencies": {
-    "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*"
+    "@gitaverse/git-fixtures": "*",
+    "@gitaverse/testing": "*"
   }
 }

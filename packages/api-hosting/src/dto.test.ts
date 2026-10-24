@@ -14,8 +14,8 @@ import type {
   OAuthFlowInfo,
   PrDecorationSnapshot,
   PullRequestCheckoutResult,
-} from '@git-averse/application';
-import { secret } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import { secret } from '@gitaverse/kernel';
 
 import { hostingDto, redactedText } from './dto.js';
 import { hostingSchemas, maxDiffChars } from './schemas.js';

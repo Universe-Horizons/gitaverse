@@ -2,11 +2,11 @@
  * `GraphSourceCli`: `GraphSourcePort` over `git log -z --format=<FormatSpec.graph>`, parsed by
  * `GraphRecordParser` into columnar batches.
  */
-import type { RepositoryInfo, Revspec } from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { FormatSpec, GraphRecordParser } from '@git-averse/git-cli-parsers';
-import { ok, type CallOptions, type Result, type ResultStream } from '@git-averse/kernel';
-import type { ColumnarBatch, GraphQuery, GraphSourcePort } from '@git-averse/ports';
+import type { RepositoryInfo, Revspec } from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { FormatSpec, GraphRecordParser } from '@gitaverse/git-cli-parsers';
+import { ok, type CallOptions, type Result, type ResultStream } from '@gitaverse/kernel';
+import type { ColumnarBatch, GraphQuery, GraphSourcePort } from '@gitaverse/ports';
 
 import { validCount, validTime } from './internal/args.js';
 import { readCommand, settledStream, streamParsed, type ReadContext } from './internal/context.js';

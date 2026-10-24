@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Entry of the `git-averse-core` developer CLI: runs the CLI on the process streams and turns
+ * Entry of the `gitaverse-core` developer CLI: runs the CLI on the process streams and turns
  * SIGINT / SIGTERM into a cancellation, so child git processes are killed and sinks flushed
  * before the process ends.
  */

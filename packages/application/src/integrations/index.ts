@@ -10,13 +10,13 @@
  *
  * Deviations from the plan's interface sketch (implementation-plan.md, M-33), kept minimal:
  *
- * 1. Ports. `@git-averse/ports` has no hosting, loopback or random ports, and this module may
+ * 1. Ports. `@gitaverse/ports` has no hosting, loopback or random ports, and this module may
  *    only touch its own directory. `HostingProviderPort`, `ProviderFactory`, `ProviderContext`,
  *    `LoopbackListenerPort`, `SecureRandomPort` and the `Hosted*` records are declared in
  *    `ports.ts`, which imports only kernel and ports so the lead can move it verbatim into
- *    `@git-averse/ports` — the hosting adapters (M-34..M-39) may not import `application`.
+ *    `@gitaverse/ports` — the hosting adapters (M-34..M-39) may not import `application`.
  *    `hosting-provider.contract.ts` (the shared provider contract suite) likewise imports only
- *    vitest, kernel and `ports.ts`, ready for `@git-averse/ports/contracts`.
+ *    vitest, kernel and `ports.ts`, ready for `@gitaverse/ports/contracts`.
  *    `CredentialStorePort` is M-27's consumer-side declaration (`../remote`).
  * 2. `HostingProviderPort` additions: `currentUser` (verifying a token and learning the login
  *    is impossible otherwise), `repo` (default branch for new PRs); `forks` is an object with

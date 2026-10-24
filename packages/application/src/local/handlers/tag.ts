@@ -6,8 +6,8 @@
  */
 import { z } from 'zod';
 
-import { parseOid, parseRefName, type Oid, type Ref, type RefName } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { parseOid, parseRefName, type Oid, type Ref, type RefName } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, CommandHandler } from '../../commands/index.js';
 import {
@@ -77,7 +77,7 @@ async function restoreTags(ctx: CommandContext, deleted: readonly TagResult[]): 
       ref.value,
       oid.value,
       null,
-      'git-averse: rollback tag.delete',
+      'gitaverse: rollback tag.delete',
       {},
     );
   }
@@ -262,7 +262,7 @@ export const tagRenameHandler: LocalHandler<'tag.rename'> = {
       targetOf(tag.value),
       annotation.value,
       null,
-      'git-averse: tag.rename',
+      'gitaverse: tag.rename',
     );
     if (!created.ok) return created;
     const removed = await ctx.engine.refUpdate.delete(
@@ -320,7 +320,7 @@ export const tagMoveHandler: LocalHandler<'tag.move'> = {
       target.value,
       annotation.value,
       previous,
-      'git-averse: tag.move',
+      'gitaverse: tag.move',
     );
     if (!moved.ok) return moved;
     return ok({ ref, oid: moved.value, previous });

@@ -1,7 +1,7 @@
 /**
  * Minimal Node adapters for the session integration tests.
  *
- * Application tests may not import `@git-averse/adapter-node` (package boundaries: only the test
+ * Application tests may not import `@gitaverse/adapter-node` (package boundaries: only the test
  * packages are allowed besides kernel/domain/ports), so these small, test-only implementations
  * of `ClockPort`, `FileSystemPort` and `FileWatcherPort` stand in for it. The watcher uses
  * shallow `fs.watch` per directory (recursive `fs.watch` is unavailable on Linux before Node 20),
@@ -12,7 +12,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import { readdir, readFile, realpath, rename, rm, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { AppError, err, ok, type AsyncResult, type Release } from '@git-averse/kernel';
+import { AppError, err, ok, type AsyncResult, type Release } from '@gitaverse/kernel';
 import type {
   ClockPort,
   DirEntry,
@@ -20,7 +20,7 @@ import type {
   FileSystemPort,
   FileWatcherPort,
   WatchBatch,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 /** Real-time clock. */
 export const realClock: ClockPort = {

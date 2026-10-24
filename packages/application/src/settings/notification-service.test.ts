@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { secret } from '@git-averse/kernel';
+import { secret } from '@gitaverse/kernel';
 
 import { settingsHarness } from './__fixtures__/harness.js';
 import {

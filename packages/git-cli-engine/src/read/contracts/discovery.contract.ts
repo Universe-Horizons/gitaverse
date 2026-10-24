@@ -1,8 +1,8 @@
 /** Contract of `RepositoryDiscoveryPort` (discover, head, operationState). */
 import { expect, it } from 'vitest';
 
-import type { RepositoryDiscoveryPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { RepositoryDiscoveryPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

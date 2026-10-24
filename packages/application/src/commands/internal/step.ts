@@ -2,8 +2,8 @@
  * The seam between `UndoJournal` and `CommandExecutor`: the journal runs undo and redo as
  * pipeline steps (lock, events, refresh) without importing the executor (no module cycles).
  */
-import type { ChangeArea } from '@git-averse/domain';
-import type { AsyncResult, CallOptions, Message } from '@git-averse/kernel';
+import type { ChangeArea } from '@gitaverse/domain';
+import type { AsyncResult, CallOptions, Message } from '@gitaverse/kernel';
 
 import type { RepositorySession } from '../../session/index.js';
 import type { CommandRegistry } from '../registry.js';

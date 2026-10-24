@@ -1,14 +1,14 @@
 # Productivity, UX & customisation
 
-What GitKraken Desktop does for speed, keyboard use, customisation and AI help, as of October 2026 (Desktop 12.6), and what Git-Averse should copy, improve on or skip.
+What GitKraken Desktop does for speed, keyboard use, customisation and AI help, as of October 2026 (Desktop 12.6), and what Gitaverse should copy, improve on or skip.
 
 ## Summary
 
-- **Keyboard-first core.** GitKraken has a **Command Palette** (`Ctrl/Cmd+P`; it was called the "Fuzzy Finder" before v8.0) and about 50 fixed shortcuts, including vim-style `J/K/H/L` graph navigation and single-key `S`/`U` stage/unstage. **You cannot rebind shortcuts.** People have asked for this on the GitKraken feedback board since 2022 and it is still open. Rebindable keys would be an easy way for Git-Averse to stand out.
+- **Keyboard-first core.** GitKraken has a **Command Palette** (`Ctrl/Cmd+P`; it was called the "Fuzzy Finder" before v8.0) and about 50 fixed shortcuts, including vim-style `J/K/H/L` graph navigation and single-key `S`/`U` stage/unstage. **You cannot rebind shortcuts.** People have asked for this on the GitKraken feedback board since 2022 and it is still open. Rebindable keys would be an easy way for Gitaverse to stand out.
 - **Built-in editor and terminal.** There is a lightweight in-app code editor with save, "Save and stage", encoding selection and Markdown preview (11.7). There is also an **in-app terminal** with `git` autocomplete, per-worktree tabs (12.6) and a newer xterm.js v6 engine (12.0). On the **free Community tier, both work only for public or local repos.** The separate `gk` CLI is free and adds multi-repo "work items" and an MCP server.
-- **Profiles** keep identities, integrations, preferences and tabs separate. You need a **paid plan to have more than one.** This is a cheap, high-value feature for Git-Averse to offer free.
-- **Themes.** **Custom themes were disabled in 11.8.0** (late 2025) while the UI is rebuilt. Only the light, dark and high-contrast built-in themes are left, plus OS light/dark sync. Git-Averse can win here by supporting custom themes again with an open JSONC/CSS-variable format.
-- **AI is GitKraken's main paid push.** It covers commit messages, explaining commits, branches and working changes, stash messages, PR title and description, AI conflict resolution (preview), and the AI Commit Composer (preview) that splits or recomposes commits. GitKraken's hosted default model is Gemini. You can bring your own key for OpenAI, Anthropic, Gemini or Azure, or set a custom OpenAI-compatible URL (Ollama, LM Studio). Usage is metered in **AI credits** (Pro 1M, Advanced 2M, Business 3M, Enterprise 4M per week, resetting Sundays UTC). **Even with your own key, GitKraken still uses up credits.** Git-Averse can offer AI that is purely BYOK or local, with no metering.
+- **Profiles** keep identities, integrations, preferences and tabs separate. You need a **paid plan to have more than one.** This is a cheap, high-value feature for Gitaverse to offer free.
+- **Themes.** **Custom themes were disabled in 11.8.0** (late 2025) while the UI is rebuilt. Only the light, dark and high-contrast built-in themes are left, plus OS light/dark sync. Gitaverse can win here by supporting custom themes again with an open JSONC/CSS-variable format.
+- **AI is GitKraken's main paid push.** It covers commit messages, explaining commits, branches and working changes, stash messages, PR title and description, AI conflict resolution (preview), and the AI Commit Composer (preview) that splits or recomposes commits. GitKraken's hosted default model is Gemini. You can bring your own key for OpenAI, Anthropic, Gemini or Azure, or set a custom OpenAI-compatible URL (Ollama, LM Studio). Usage is metered in **AI credits** (Pro 1M, Advanced 2M, Business 3M, Enterprise 4M per week, resetting Sundays UTC). **Even with your own key, GitKraken still uses up credits.** Gitaverse can offer AI that is purely BYOK or local, with no metering.
 - **Recent direction (12.x).** Agent Sessions View for coding-agent CLIs, sign-in moved to the browser, zoom up to 300%, worktree tab grouping, and a credit-usage gauge.
 
 ## Features
@@ -17,7 +17,7 @@ What GitKraken Desktop does for speed, keyboard use, customisation and AI help, 
 |---|---|---|---|---|
 | Command Palette | Fuzzy, context-aware list of commands, files, branches, repos and settings (`Ctrl/Cmd+P`) | Free | P0 | Some commands take a parameter (e.g. "Checkout <branch>"); IDE entries are detected (12.0) |
 | Keyboard shortcuts (fixed set) | Shortcuts for staging, committing, navigation, panels and tabs; `Ctrl/Cmd+/` shows the list | Free | P0 | Vim-style J/K/H/L navigation; single-key S/U to stage or unstage |
-| Customisable keybindings | Rebind any shortcut | Not available (open request since 2022) | P1 | Something Git-Averse can do better |
+| Customisable keybindings | Rebind any shortcut | Not available (open request since 2022) | P1 | Something Gitaverse can do better |
 | Undo / Redo | Undo the last supported git action (checkout, commit, discard, delete branch, remove remote, reset, rebase/cherry-pick/AI compose) | Free | P1 | Only one level deep; uses reflog/ORIG_HEAD-style tracking |
 | Search commits | `Ctrl/Cmd+F` searches commits by message, SHA or author | Free | P0 | Also in the palette as "Search Commits" |
 | File history & blame | `Ctrl/Cmd+Shift+H` picks a file, then History/Blame views | Free | P1 | Toggle between diff and blame |
@@ -36,8 +36,8 @@ What GitKraken Desktop does for speed, keyboard use, customisation and AI help, 
 | UI customisation | Date/time locale, initials vs avatars, which graph columns to show, hide Launchpad, notification position | Free | P1 | |
 | Zoom | Zoom from 140% to 300% (12.1/12.3); status bar and View menu; `Ctrl/Cmd +/-/0` | Free | P1 | Accessibility |
 | Fullscreen & panel toggles | F11 / Ctrl+Cmd+F; toggle left panel `Ctrl/Cmd+J`; toggle commit panel `Ctrl/Cmd+K`; Esc closes a panel | Free | P1 | |
-| Notifications | Toasts and desktop notifications; position can be set; marketing toggle | Free (turning off marketing needs a paid plan) | P2 | Git-Averse: no marketing at all |
-| Onboarding / sign-in | First-run flow, account sign-in through the browser (12.3), auto-connect providers (12.4) | Free (account required) | P2 | Git-Averse: no account needed |
+| Notifications | Toasts and desktop notifications; position can be set; marketing toggle | Free (turning off marketing needs a paid plan) | P2 | Gitaverse: no marketing at all |
+| Onboarding / sign-in | First-run flow, account sign-in through the browser (12.3), auto-connect providers (12.4) | Free (account required) | P2 | Gitaverse: no account needed |
 | Auto-fetch / auto-prune | Fetch every 0–60 minutes; prune stale refs | Free | P1 | Belongs to background-productivity features |
 | Logs / support | Activity, error and performance logs; extended logging | Free | P3 | |
 | AI commit message | Write the summary and body from staged changes; also when amending | Paid (Pro+); Community has a limited allowance | P2 | Sparkle button next to the message box |
@@ -49,7 +49,7 @@ What GitKraken Desktop does for speed, keyboard use, customisation and AI help, 
 | AI conflict resolution | Auto-resolve each hunk with an explanation and confidence | Paid, preview | P3 | Covered in more depth in 03-merge-rebase-conflicts |
 | AI provider settings / BYOK | OpenAI, Anthropic, Gemini, Azure (Advanced+), custom URL (Ollama, LM Studio, OpenRouter); model per feature | Pro+ (Azure/private providers need Advanced+) | P2 | Custom URL is the only choice on On-Prem |
 | AI custom instructions | Prompt additions per feature (global, commit, explain, stash, PR, conflicts, composer) | Paid | P2 | e.g. Conventional Commits, 72-character subject |
-| AI credits / usage gauge | Weekly credits per user plus an org pool and add-on purchases; gauge in the profile menu | Paid (Community has 250k/week on GitLens) | Not applicable | Git-Averse should not meter; BYOK/local only |
+| AI credits / usage gauge | Weekly credits per user plus an org pool and add-on purchases; gauge in the profile menu | Paid (Community has 250k/week on GitLens) | Not applicable | Gitaverse should not meter; BYOK/local only |
 | Org AI controls | Turn off AI, limit models, set org keys | Business/Enterprise | P3 | |
 | Agent Sessions View | Left-panel dashboard of coding-agent sessions per worktree with live status | Free/Paid (not clear) | P3 | 12.0+; Claude Code, Codex, Copilot CLI, Cursor, OpenCode, Gemini CLI |
 
@@ -194,7 +194,7 @@ GitKraken can undo only the most recent supported action: checkout, commit, disc
   - 11.7: explain branch.
   - 12.0: Agent Sessions View.
 
-## Implementation notes for Git-Averse
+## Implementation notes for Gitaverse
 
 - **Command palette:** build one command registry that the menus, the palette and the keybindings all read from. Each command has an id, a title, a category, a `when` context (repo open, has stash, has conflicts) and optional argument providers (lists of branches, files, profiles).
   - Fuzzy matching: use an fzf-style scorer such as `fuzzysort`/`fzf-for-js` or `nucleo` (Rust). Rank recently used commands higher.
@@ -217,7 +217,7 @@ GitKraken can undo only the most recent supported action: checkout, commit, disc
   - **Identity:** apply it per repo with `git config user.name/email`, or offer to write global or `includeIf` config. `includeIf "gitdir:~/work/"` is better than overwriting the global config.
   - **Robustness:** check profile files at startup and fall back safely if one is broken.
   - **Free:** as many profiles as the user wants.
-- **Themes:** expose every colour as a CSS custom property. Themes are JSON or JSONC files with `name`, `scheme` and `colors` (the graph lane palette included), stored in `~/.config/git-averse/themes`, live-reloaded and checked against a JSON Schema.
+- **Themes:** expose every colour as a CSS custom property. Themes are JSON or JSONC files with `name`, `scheme` and `colors` (the graph lane palette included), stored in `~/.config/gitaverse/themes`, live-reloaded and checked against a JSON Schema.
   - **Bad theme files:** show the error and fall back to the base theme.
   - **Ship:** light, dark, high-contrast and OS sync.
   - **Import:** consider importing VS Code theme colours.

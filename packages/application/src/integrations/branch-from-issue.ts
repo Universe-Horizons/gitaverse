@@ -6,8 +6,8 @@
  * `{provider}`. Every rendered name is a valid `git check-ref-format` branch name; titles in any
  * script are kept (accents are folded), anything git forbids becomes the separator.
  */
-import { parseRefName } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { parseRefName } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import type { CommandResult, RunOptions } from '../commands/index.js';
 import type { BranchCreateResult, CheckoutPolicy, CheckoutResult } from '../local/index.js';

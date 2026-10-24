@@ -1,11 +1,11 @@
-# @git-averse/git-cli-exec
+# @gitaverse/git-cli-exec
 
 GitLocator, GitCommandBuilder (hardened argv/env), GitExecutor (run/stream), StderrClassifier, ProcessScheduler (priority classes), CatFileBatchPool
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/git-cli-exec` (`src/index.ts`)
+- Public entry: `@gitaverse/git-cli-exec` (`src/index.ts`)
 
 ## Module ownership
 

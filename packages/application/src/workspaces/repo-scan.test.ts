@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { errorCode, seedRepos, value } from './__fixtures__/fakes.js';
 import { detectRepository, findRepositoryRoot, scanForRepositories } from './repo-scan.js';

@@ -8,7 +8,7 @@ import { MessageChannel } from 'node:worker_threads';
 import * as fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
+import { AppError } from '@gitaverse/kernel';
 
 import { flush } from '../__fixtures__/harness.js';
 import { dto } from '../dto.js';

@@ -1,5 +1,5 @@
 /** Errors of the working-file module. */
-import { AppError, err, type ErrorCode, type ErrorDetails, type Result } from '@git-averse/kernel';
+import { AppError, err, type ErrorCode, type ErrorDetails, type Result } from '@gitaverse/kernel';
 
 /** An `AppError` with a `files.*` message key. */
 export function filesError(

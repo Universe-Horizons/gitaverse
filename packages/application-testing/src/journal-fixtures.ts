@@ -11,7 +11,7 @@
  * `{ "v": 1, "kind": "entry", "id", "at", "type", "params", "description", "touches",
  *    "snapshot", "result" }` or markers `{ "v": 1, "kind": "undone" | "redone", "id", "at" }`.
  */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 /** The journal schema version the fixtures and `parseJournalLines` implement. */
 export const journalSchemaVersion = 1;

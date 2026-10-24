@@ -1,4 +1,4 @@
-// ESLint 9 flat config for the Git-Averse monorepo (coding-standards.md §1, §2, §5, §6, §9).
+// ESLint 9 flat config for the Gitaverse monorepo (coding-standards.md §1, §2, §5, §6, §9).
 // Package edges and per-package policy come from packages/tooling/package-graph.json.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -35,7 +35,7 @@ const sourceSubpaths = ['src/index.ts', 'src/arb/index.ts', 'src/contracts/index
 // ---------------------------------------------------------------------------------------------
 
 const localPlugin = {
-  meta: { name: 'git-averse-local' },
+  meta: { name: 'gitaverse-local' },
   rules: {
     'todo-issue': {
       meta: {
@@ -102,24 +102,24 @@ const post18Properties = [
   {
     object: 'AbortSignal',
     property: 'any',
-    message: 'Node 18: use linkSignals() from @git-averse/kernel.',
+    message: 'Node 18: use linkSignals() from @gitaverse/kernel.',
   },
   {
     object: 'Symbol',
     property: 'dispose',
-    message: 'Node 18: use Release handles from @git-averse/kernel.',
+    message: 'Node 18: use Release handles from @gitaverse/kernel.',
   },
   {
     object: 'Symbol',
     property: 'asyncDispose',
-    message: 'Node 18: use Release handles from @git-averse/kernel.',
+    message: 'Node 18: use Release handles from @gitaverse/kernel.',
   },
   { object: 'Object', property: 'groupBy', message: 'Node 18: not available.' },
   { object: 'Map', property: 'groupBy', message: 'Node 18: not available.' },
   {
     object: 'Promise',
     property: 'withResolvers',
-    message: 'Node 18: use deferred() from @git-averse/kernel.',
+    message: 'Node 18: use deferred() from @gitaverse/kernel.',
   },
   { object: 'Array', property: 'fromAsync', message: 'Node 18: not available.' },
   { property: 'toSorted', message: 'Node 18: copy with slice() then sort().' },
@@ -188,17 +188,17 @@ function blockFor(pkg, isTest) {
   const patterns = [
     {
       group: [
-        '@git-averse/*/**',
-        '!@git-averse/testing/arb',
-        ...(isTest ? ['!@git-averse/ports/contracts'] : []),
+        '@gitaverse/*/**',
+        '!@gitaverse/testing/arb',
+        ...(isTest ? ['!@gitaverse/ports/contracts'] : []),
       ],
       message: 'Deep imports are banned; import the package barrel (coding-standards §2).',
     },
   ];
   if (forbidden.length > 0) {
     patterns.push({
-      group: forbidden.map((d) => `@git-averse/${d}`),
-      message: `@git-averse/${pkg.dir} may not import this package (architecture.md §4).`,
+      group: forbidden.map((d) => `@gitaverse/${d}`),
+      message: `@gitaverse/${pkg.dir} may not import this package (architecture.md §4).`,
     });
   }
   const paths = [{ name: 'electron', message: 'electron is not imported anywhere in Round 1.' }];
@@ -241,7 +241,7 @@ function blockFor(pkg, isTest) {
   const files = [`packages/${pkg.dir}/**/*.ts`];
   const pkgDir = join(rootDir, 'packages', pkg.dir);
   return {
-    name: `git-averse/package/${pkg.dir}${isTest ? '/tests' : ''}`,
+    name: `gitaverse/package/${pkg.dir}${isTest ? '/tests' : ''}`,
     files: isTest
       ? testFiles.flatMap((g) => {
           if (!g.startsWith('packages/')) return [`packages/${pkg.dir}/${g}`];
@@ -284,7 +284,7 @@ const packageBlocks = graph.packages.flatMap((pkg) => [blockFor(pkg, false), blo
 
 export default tseslint.config(
   {
-    name: 'git-averse/ignores',
+    name: 'gitaverse/ignores',
     ignores: [
       '**/dist/**',
       '**/node_modules/**',
@@ -303,7 +303,7 @@ export default tseslint.config(
   importX.flatConfigs.recommended,
   importX.flatConfigs.typescript,
   {
-    name: 'git-averse/base',
+    name: 'gitaverse/base',
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
@@ -316,12 +316,12 @@ export default tseslint.config(
     settings: {
       'import-x/resolver-next': [
         createNodeResolver({
-          conditionNames: ['@git-averse/source', 'types', 'import', 'node', 'default'],
+          conditionNames: ['@gitaverse/source', 'types', 'import', 'node', 'default'],
           extensions: ['.ts', '.js', '.json', '.node'],
           extensionAlias: { '.js': ['.ts', '.js'] },
         }),
       ],
-      'import-x/internal-regex': '^@git-averse/',
+      'import-x/internal-regex': '^@gitaverse/',
       'import/resolver': { [join(rootDir, 'packages/tooling/eslint/workspace-resolver.cjs')]: {} },
       'boundaries/include': ['packages/**/*.ts'],
       'boundaries/elements': allDirs.map((dir) => ({
@@ -377,7 +377,7 @@ export default tseslint.config(
   },
   ...packageBlocks,
   {
-    name: 'git-averse/tests',
+    name: 'gitaverse/tests',
     files: testFiles,
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'off',
@@ -386,7 +386,7 @@ export default tseslint.config(
     },
   },
   {
-    name: 'git-averse/config-files',
+    name: 'gitaverse/config-files',
     files: configFiles,
     rules: {
       'import-x/no-default-export': 'off',
@@ -398,7 +398,7 @@ export default tseslint.config(
     },
   },
   {
-    name: 'git-averse/js',
+    name: 'gitaverse/js',
     files: ['**/*.js', '**/*.cjs'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: {
@@ -417,7 +417,7 @@ export default tseslint.config(
     },
   },
   {
-    name: 'git-averse/cjs',
+    name: 'gitaverse/cjs',
     files: ['**/*.cjs'],
     languageOptions: { sourceType: 'commonjs' },
   },

@@ -11,8 +11,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { ProcessSpawnerPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ProcessSpawnerPort } from '@gitaverse/ports';
 
 /** What a finished child left behind. `code` is `null` when a signal ended it. */
 export interface Captured {

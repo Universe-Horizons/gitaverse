@@ -1,7 +1,7 @@
 /**
  * Integration tests of the command pipeline on real temporary repositories (isolated git
- * environment from `@git-averse/git-fixtures`), through the real git CLI engine
- * (`realGitEngineFactory` of `@git-averse/application-testing`).
+ * environment from `@gitaverse/git-fixtures`), through the real git CLI engine
+ * (`realGitEngineFactory` of `@gitaverse/application-testing`).
  */
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -16,7 +16,7 @@ import {
   realClock,
   realGitEngineFactory,
   type TestSession,
-} from '@git-averse/application-testing';
+} from '@gitaverse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -25,7 +25,7 @@ import {
   type IsolatedGitEnv,
   type ObservableState,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { FileDocumentStore } from './__fixtures__/file-store.js';
 import { sampleHandlers } from './__fixtures__/sample-handlers.js';
@@ -91,7 +91,7 @@ async function open(
     .commit('a', { files: { 'README.md': 'hello\n', 'src/index.ts': 'export {};\n' } })
     .branch('feature', { at: 'a' });
   const repo = await (build === undefined ? base : build(base)).build();
-  const storeDir = await mkdtemp(join(tmpdir(), 'git-averse-journal-'));
+  const storeDir = await mkdtemp(join(tmpdir(), 'gitaverse-journal-'));
   const engines = await realGitEngineFactory(repo);
   const session = await createTestSession({ engineFactory: engines, repo });
   cleanups.push(async () => {
@@ -176,14 +176,14 @@ describe('command pipeline on real repositories', () => {
     expect((await state(p.repo)).refs).toEqual(s2.refs);
   });
 
-  it('refs/git-averse/undo is the only extra ref and is never listed by the refs port', async () => {
+  it('refs/gitaverse/undo is the only extra ref and is never listed by the refs port', async () => {
     const p = await open();
     const before = await refNames(p.repo);
     must(await p.run('tag.create', { name: 'v1' }));
     must(await p.run('tag.move', { name: 'v1' }));
     const after = await refNames(p.repo);
     expect(after.filter((n) => !before.includes(n)).sort()).toEqual([
-      'refs/git-averse/undo',
+      'refs/gitaverse/undo',
       'refs/tags/v1',
     ]);
     const listed = must(await p.session.engine.refs.list(p.session.info));
@@ -191,7 +191,7 @@ describe('command pipeline on real repositories', () => {
     must(await p.undo());
     must(await p.undo());
     const final = await refNames(p.repo);
-    expect(final.filter((n) => !before.includes(n))).toEqual(['refs/git-averse/undo']);
+    expect(final.filter((n) => !before.includes(n))).toEqual(['refs/gitaverse/undo']);
   });
 
   it('the snapshot chain survives git gc --prune=now, with index trees and backups', async () => {
@@ -274,7 +274,7 @@ describe('command pipeline on real repositories', () => {
     expect(s.refs).toEqual(s0.refs);
     expect(s.index).toEqual(s0.index);
     // The id is pinned in the repository on the first write and shared by both instances.
-    const pinned = await readFile(join(p.repo.commonDir, 'git-averse', 'id'), 'utf8');
+    const pinned = await readFile(join(p.repo.commonDir, 'gitaverse', 'id'), 'utf8');
     expect(must(await fresh.journal.repoIdentity(p.session))).toBe(pinned.trim());
   });
 
@@ -314,8 +314,8 @@ describe('command pipeline on real repositories', () => {
     const p = await open();
     must(await p.journal.load(p.session));
     must(await p.journal.repoIdentity(p.session));
-    expect(existsSync(join(p.repo.commonDir, 'git-averse', 'id'))).toBe(false);
+    expect(existsSync(join(p.repo.commonDir, 'gitaverse', 'id'))).toBe(false);
     must(await p.run('tag.create', { name: 'first-write' }));
-    expect(existsSync(join(p.repo.commonDir, 'git-averse', 'id'))).toBe(true);
+    expect(existsSync(join(p.repo.commonDir, 'gitaverse', 'id'))).toBe(true);
   });
 });

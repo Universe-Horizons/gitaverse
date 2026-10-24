@@ -25,9 +25,9 @@ import type {
   WorkspaceRepo,
   WorkingFile,
   WrittenFile,
-} from '@git-averse/application';
-import type { Signature } from '@git-averse/domain';
-import { redact, type AppError, type Message } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import type { Signature } from '@gitaverse/domain';
+import { redact, type AppError, type Message } from '@gitaverse/kernel';
 
 import type {
   AuthorGroupDto,

@@ -1,5 +1,5 @@
 /** Matching of spawned processes against scripted expectations. */
-import type { ProcessSpec } from '@git-averse/ports';
+import type { ProcessSpec } from '@gitaverse/ports';
 
 /** One argument pattern: an exact string or a regular expression tested against the argument. */
 export type ArgvToken = string | RegExp;

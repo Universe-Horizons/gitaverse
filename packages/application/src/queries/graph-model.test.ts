@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { CommitGraphStore, unsafeRevspec } from '@git-averse/domain';
-import { AppError, createResultStream, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { ColumnarBatch, GraphSourcePort } from '@git-averse/ports';
-import { FakeClock } from '@git-averse/testing';
-import { dagToCommits } from '@git-averse/testing/arb';
+import { CommitGraphStore, unsafeRevspec } from '@gitaverse/domain';
+import { AppError, createResultStream, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { ColumnarBatch, GraphSourcePort } from '@gitaverse/ports';
+import { FakeClock } from '@gitaverse/testing';
+import { dagToCommits } from '@gitaverse/testing/arb';
 
 import { batchOf, chain } from './__fixtures__/harness.js';
 import { DomainGraphLayout } from './domain-graph-layout.js';

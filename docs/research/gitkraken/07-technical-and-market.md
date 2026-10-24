@@ -1,6 +1,6 @@
 # Technical profile, user pain points & opportunities
 
-What GitKraken Desktop is built on, where users say it falls short, how competing clients compare, and what that means for Git-Averse. Researched 2026-10-20.
+What GitKraken Desktop is built on, where users say it falls short, how competing clients compare, and what that means for Gitaverse. Researched 2026-10-20.
 
 ## Summary
 
@@ -9,7 +9,7 @@ What GitKraken Desktop is built on, where users say it falls short, how competin
 - **Release cadence.** About two releases a month. The 12.x line (12.0.0 on 2026-04-14 through 12.6.0) focuses on **AI coding agents**: Agent Sessions view, worktree cards, Claude Code / Codex / Copilot CLI / Cursor / OpenCode status, an AI Commit Composer, and AI conflict resolution. It also has a built-in multi-tab terminal based on xterm.js v6.
 - **Account and paywall.** The free "Community" tier covers **only local repos and public remotes**. Private remote repos need Pro or higher. Sign-in moved to the browser (gitkraken.dev) in 12.3.0. Users report that a login is needed even to open local repos. Fully offline use with no account needs the paid **On-Premise Serverless (Stand-Alone)** edition, which uses a `.dat` licence file, has a 10-user minimum and suits air-gapped sites.
 - **Main pain points.** Slower than the CLI on large repos and LFS repos, high RAM and CPU use (GitKraken's own docs say to "restart daily to clear accumulated memory"), the forced account, private repos behind a paywall, a free tier that excludes commercial use, a growing focus on AI and cloud upsells, and features being removed (custom themes disabled in 11.8, GitHub Actions panel removed in 11.10). There is no documented accessibility or screen-reader support.
-- **The gap for Git-Averse.** No current client is at once **free with no strings (any repo, commercial use OK), open source, cross-platform including Linux, fast on large repos, and close to GitKraken in features** (graph, drag-and-drop, visual interactive rebase, 3-way merge tool, integrations). GitHub Desktop is free and open source but basic. Fork and Sublime Merge are fast but proprietary, and Fork has no Linux build. GitButler is source-available (FSL), not OSI open source. Gittyup is open source but small. Lazygit and gitui are terminal-only.
+- **The gap for Gitaverse.** No current client is at once **free with no strings (any repo, commercial use OK), open source, cross-platform including Linux, fast on large repos, and close to GitKraken in features** (graph, drag-and-drop, visual interactive rebase, 3-way merge tool, integrations). GitHub Desktop is free and open source but basic. Fork and Sublime Merge are fast but proprietary, and Fork has no Linux build. GitButler is source-available (FSL), not OSI open source. Gittyup is open source but small. Lazygit and gitui are terminal-only.
 
 ## Features
 
@@ -18,7 +18,7 @@ These are the technical and non-functional features a GitKraken replacement has 
 | Feature | Description | GitKraken tier | Suggested priority (P0–P3) | Notes |
 |---|---|---|---|---|
 | Cross-platform desktop app | Native installers for Windows, macOS and Linux | Free | P0 | GK: Win 10+, macOS 12+, Ubuntu/Debian, RHEL/Fedora |
-| Linux packaging (.deb/.rpm/.tar.gz/Snap) | First-class Linux distribution formats | Free | P0 | Git-Averse should add **Flatpak + AppImage + AUR**, which GK lacks |
+| Linux packaging (.deb/.rpm/.tar.gz/Snap) | First-class Linux distribution formats | Free | P0 | Gitaverse should add **Flatpak + AppImage + AUR**, which GK lacks |
 | ARM64 builds | Native ARM builds for Apple Silicon, Windows ARM and Linux ARM | Free | P1 | GK added Win/Linux ARM in 11.8.0 (Jan 2026) |
 | Bundled Git | Ships its own git binary so no system install is needed | Free | P1 | GK bundles Git 2.54; let the user choose system git instead |
 | Git CLI backend ("Git Executable") | Runs Git operations through the real `git` binary, not libgit2 | Free | P0 | GK moved off libgit2 to fix LFS, SSH config, hooks and signing support |
@@ -29,16 +29,16 @@ These are the technical and non-functional features a GitKraken replacement has 
 | Submodules | View and update submodules | Free | P1 | Git Executable support added in 11.5 |
 | Worktrees | Create and switch worktrees, one tab per worktree, WIP node per worktree | Free (some agent features Pro) | P1 | GK 12.x builds its agent workflow on worktrees |
 | Integrated terminal | Built-in multi-session terminal per repo/worktree | Free | P2 | xterm.js v6 in 12.0; multiple tabs in 12.6 |
-| CLI launcher | `gitkraken <path>` opens a repo from the shell | Free | P1 | Added 12.1.0; we should ship `git-averse .` |
+| CLI launcher | `gitkraken <path>` opens a repo from the shell | Free | P1 | Added 12.1.0; we should ship `gitaverse .` |
 | Command palette | Ctrl/Cmd+P fuzzy search over commands, files, repos, worktrees and settings | Free | P0 | Keyboard-first entry point |
 | Keyboard shortcuts | Global shortcuts and graph navigation (J/K, arrows) | Free | P0 | No custom key remapping in GK; we should allow rebinding |
 | Themes (light/dark/high contrast) | Built-in themes | Free | P1 | Custom themes **disabled** in 11.8.0, which is an opening for us |
 | Accessibility | Screen-reader, keyboard-only and high-contrast support | Free (high-contrast theme only) | P1 | No VPAT or screen-reader docs found for GK |
-| Account sign-in | GitKraken account; browser-based sign-in since 12.3 | Required for most use | N/A (do not replicate) | Git-Averse: **no account ever**; integrations use per-provider tokens only |
-| Private repo access | Use with private remote repositories | Pro+ | P0 (free in Git-Averse) | GK Free = "only local repos and public remotes" |
-| Offline / air-gapped use | Works with no internet and no licence server | On-Premise Serverless (paid, 10-user min.) | P0 | Free and offline-first by default in Git-Averse |
+| Account sign-in | GitKraken account; browser-based sign-in since 12.3 | Required for most use | N/A (do not replicate) | Gitaverse: **no account ever**; integrations use per-provider tokens only |
+| Private repo access | Use with private remote repositories | Pro+ | P0 (free in Gitaverse) | GK Free = "only local repos and public remotes" |
+| Offline / air-gapped use | Works with no internet and no licence server | On-Premise Serverless (paid, 10-user min.) | P0 | Free and offline-first by default in Gitaverse |
 | Self-hosted / On-Premise | Self-hosted licence server and local auth | Enterprise / On-Prem | P3 | Not needed: there are no licences to manage |
-| Telemetry | Usage telemetry, partly through the GitKraken CLI (12.0.1 fixed On-Prem leakage) | All | P1 (opt-in only) | Git-Averse: off by default, documented, one toggle |
+| Telemetry | Usage telemetry, partly through the GitKraken CLI (12.0.1 fixed On-Prem leakage) | All | P1 (opt-in only) | Gitaverse: off by default, documented, one toggle |
 | Synced settings and integrations | Integrations tied to the account and synced across devices (12.3) | Free/Pro | P3 | Optional: export/import a settings file instead |
 | Auto-update | In-app updater | Free | P1 | Linux: leave updates to the package manager |
 | AI features (Commit Composer, conflict resolution, commit messages) | LLM-assisted commits, conflict resolution, explanations; bring-your-own-key | Free credits / Pro+ | P3 | Optional plugin with BYO key or local model; never required |
@@ -105,7 +105,7 @@ These are the technical and non-functional features a GitKraken replacement has 
 | GitAhead | Free, MIT; **discontinued** (2021) | Win, Mac, Linux | Qt + libgit2 | Native and light |
 | Gittyup | Free, MIT; maintained continuation of GitAhead (2.0.0) | Win, Mac, Linux (Flatpak) | Qt 5.12+ + libgit2 (vendored) | Open source, native and light |
 
-## Implementation notes for Git-Averse
+## Implementation notes for Gitaverse
 
 **Engine**
 - Use the **git CLI as the engine**, as GitKraken and GitHub Desktop do. Detect the system `git`, optionally bundle a pinned Git (and git-lfs), and show the version in Preferences. Parse porcelain formats only: `git status --porcelain=v2 -z --branch`, `git for-each-ref --format=...`, `git log -z --format=%H%x00%P%x00...`, `git diff --raw -z`, `git cat-file --batch` for blobs. Use libgit2 or gitoxide (`gix`) only for **read-only hot paths** if profiling shows the CLI is too slow, for example graph topology and ref listing.
@@ -121,7 +121,7 @@ These are the technical and non-functional features a GitKraken replacement has 
 
 **Packaging**
 - Ship `.deb`, `.rpm`, **AppImage**, **Flatpak (Flathub)**, AUR, Snap, Homebrew cask, winget/Scoop, and a macOS universal/arm64 `.dmg`, all from CI on x64 and arm64. Support older glibc where possible, or ship AppImage/Flatpak for older distros.
-- Add a `git-averse [path]` launcher on PATH.
+- Add a `gitaverse [path]` launcher on PATH.
 
 **Trust and principles (turn GK's pain points into features)**
 - **No account, no licence check, no paywall**: private repos and commercial use are allowed, and the app works fully offline.

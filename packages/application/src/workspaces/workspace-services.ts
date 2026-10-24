@@ -1,5 +1,5 @@
 /** Wires the workspace services over their shared collaborators. */
-import type { CallOptions } from '@git-averse/kernel';
+import type { CallOptions } from '@gitaverse/kernel';
 
 import { StatusService } from '../queries/index.js';
 

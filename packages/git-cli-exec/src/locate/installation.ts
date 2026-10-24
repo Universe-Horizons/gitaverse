@@ -2,8 +2,8 @@
  * A located git installation, its version and capabilities (architecture.md §11, ADR-0002:
  * minimum git 2.39).
  */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
-import type { GitCapabilities, GitVersion, Platform } from '@git-averse/ports';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
+import type { GitCapabilities, GitVersion, Platform } from '@gitaverse/ports';
 
 import type { EnvPolicy } from '../command/env.js';
 

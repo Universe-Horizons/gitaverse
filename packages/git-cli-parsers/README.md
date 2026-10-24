@@ -1,11 +1,11 @@
-# @git-averse/git-cli-parsers
+# @gitaverse/git-cli-parsers
 
 Pure, byte-level, chunk-safe streaming parsers from git porcelain output to domain records plus the FormatSpec builder; no node:* imports
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/git-cli-parsers` (`src/index.ts`)
+- Public entry: `@gitaverse/git-cli-parsers` (`src/index.ts`)
 
 ## Module ownership
 

@@ -1,5 +1,5 @@
 /** Minimal cross-platform path helpers: the core has no `node:path` (coding-standards §1). */
-import type { Platform } from '@git-averse/ports';
+import type { Platform } from '@gitaverse/ports';
 
 /** The path separator of `platform`. */
 export function separatorOf(platform: Platform): '/' | '\\' {

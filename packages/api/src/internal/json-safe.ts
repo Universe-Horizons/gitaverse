@@ -1,7 +1,7 @@
 /**
  * Conversion of arbitrary values (error details, log fields) into bounded, redacted JSON.
  */
-import { AppError, STDERR_TAIL_MAX, redact } from '@git-averse/kernel';
+import { AppError, STDERR_TAIL_MAX, redact } from '@gitaverse/kernel';
 
 import type { ErrorDto, JsonValue } from '../schemas/common.js';
 

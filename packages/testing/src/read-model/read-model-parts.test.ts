@@ -7,7 +7,7 @@ import {
   unsafeRevspec,
   type Commit,
   type Oid,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 import { errCode, unwrapOk } from '../__fixtures__/helpers.js';
 import { utf8 } from '../internal/bytes.js';

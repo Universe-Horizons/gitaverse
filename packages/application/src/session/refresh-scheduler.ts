@@ -2,9 +2,9 @@
  * Turns watcher notifications and lock events into generation bumps, cache invalidation and
  * `repo.changed` events (architecture.md §9.4).
  */
-import { changeAreas, type ChangeArea, type RefName } from '@git-averse/domain';
-import { linkSignals, ok, type AsyncResult, type Logger, type Release } from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort } from '@git-averse/ports';
+import { changeAreas, type ChangeArea, type RefName } from '@gitaverse/domain';
+import { linkSignals, ok, type AsyncResult, type Logger, type Release } from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort } from '@gitaverse/ports';
 
 import {
   baseFiles,

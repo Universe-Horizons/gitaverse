@@ -1,8 +1,8 @@
 /** Contracts of {@link ResetPort} and {@link RevertPort} (ADR-0003 layer C). */
 import { expect, it } from 'vitest';
 
-import type { ResetPort, RevertPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { ResetPort, RevertPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,

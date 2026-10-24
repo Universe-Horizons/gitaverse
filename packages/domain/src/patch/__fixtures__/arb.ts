@@ -1,6 +1,6 @@
 /**
  * Test-only arbitraries for the patch algebra: consistent file diffs together with the old and
- * new content they describe, and selections over them. (`@git-averse/testing/arb` will offer
+ * new content they describe, and selections over them. (`@gitaverse/testing/arb` will offer
  * `unifiedDiff`/`hunkSelection`; it is built in a later wave, so this module carries its own.)
  *
  * Generated hunks follow git's conventions: line numbers and headers are consistent, every

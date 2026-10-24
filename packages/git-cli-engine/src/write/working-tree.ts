@@ -7,9 +7,9 @@ import {
   type RepoRelativePath,
   type RepositoryInfo,
   type Revspec,
-} from '@git-averse/domain';
-import { unquoteCPath } from '@git-averse/git-cli-parsers';
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { unquoteCPath } from '@gitaverse/git-cli-parsers';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 import type {
   ApplyPatchOptions,
   CleanOptions,
@@ -17,7 +17,7 @@ import type {
   PathSides,
   Pathspec,
   WorkingTreePort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { invalidArgument, text, type Refinement, type WriteContext } from './internal/context.js';
 

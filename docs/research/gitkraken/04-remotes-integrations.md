@@ -1,6 +1,6 @@
 # Remotes & hosting / issue-tracker integrations
 
-Purpose: list what GitKraken Desktop does for remotes (fetch, pull, push, auth), hosting-provider integrations, pull requests, issue trackers and Launchpad, so Git-Averse can decide what to build and in what order.
+Purpose: list what GitKraken Desktop does for remotes (fetch, pull, push, auth), hosting-provider integrations, pull requests, issue trackers and Launchpad, so Gitaverse can decide what to build and in what order.
 
 > Researched 2026-10-20 against GitKraken Desktop v12.x (v12.0 to v12.6, April to September 2026). Tier information comes from gitkraken.com/pricing and the help center.
 
@@ -128,7 +128,7 @@ Purpose: list what GitKraken Desktop does for remotes (fetch, pull, push, auth),
 - **PR list** in the Left Panel is grouped per remote, with My PRs, All PRs and custom filters. Icons show CI pass, fail or pending and review approved or changes-requested.
 - **PR View (GitHub):** editable metadata, a comment feed with reply-with-quote, Checkout, Merge (method selector), build status link, and "Review on GitKraken.dev".
 - **Stacked PRs (v12.6):** a PR can target another open PR's branch, and the stack position shows in the header and graph tooltip.
-- **Review direction:** v12.3.0 removed the in-app review flow in favour of the web Code Review. For Git-Averse, a native, offline-capable diff review with inline comments for all providers would set it apart.
+- **Review direction:** v12.3.0 removed the in-app review flow in favour of the web Code Review. For Gitaverse, a native, offline-capable diff review with inline comments for all providers would set it apart.
 
 ### Issue trackers
 
@@ -145,7 +145,7 @@ Purpose: list what GitKraken Desktop does for remotes (fetch, pull, push, auth),
 - PR actions: open in browser, review, checkout, checkout in worktree, close, and code suggestions.
 - On-premise and serverless builds lose pinning, snoozing, saved views and Team view, because those are cloud-backed.
 
-## Implementation notes for Git-Averse
+## Implementation notes for Gitaverse
 
 - **Fetch:** use libgit2 `git_remote_fetch` with `GIT_FETCH_PRUNE` for auto-prune, or shell out to `git fetch --all --prune`. Run auto-fetch on a background scheduler per repo with jitter and backoff. Skip it on metered or offline networks, and never prompt for credentials during a background fetch: surface a badge instead.
 - **Pull modes:**

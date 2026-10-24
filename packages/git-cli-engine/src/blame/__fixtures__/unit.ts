@@ -1,13 +1,13 @@
 /** A blame port over a FakeProcessSpawner (unit tests). */
-import { GitExecutor, ProcessScheduler, StderrClassifier } from '@git-averse/git-cli-exec';
-import { noopMetrics } from '@git-averse/kernel';
+import { GitExecutor, ProcessScheduler, StderrClassifier } from '@gitaverse/git-cli-exec';
+import { noopMetrics } from '@gitaverse/kernel';
 import {
   FakeClock,
   FakeMetrics,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { fakeInstallation, stripPrefix } from '../../read/__fixtures__/helpers.js';
 import { createGitCliBlame, type GitCliBlame } from '../engine.js';

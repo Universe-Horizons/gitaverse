@@ -14,8 +14,8 @@ import {
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { chunkedVariants, recordGolden, verifyGolden } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { chunkedVariants, recordGolden, verifyGolden } from '@gitaverse/testing';
 
 import { ProgressParser } from './progress-parser.js';
 import type { ProgressEvent } from './types.js';

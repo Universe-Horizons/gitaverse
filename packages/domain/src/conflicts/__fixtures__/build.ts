@@ -1,5 +1,5 @@
 /** Builders of conflicted text for unit and property tests (test code only). */
-import type { AppError, Result } from '@git-averse/kernel';
+import type { AppError, Result } from '@gitaverse/kernel';
 
 import type { ConflictFile } from '../types.js';
 

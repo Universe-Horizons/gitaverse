@@ -1,5 +1,5 @@
-import type { Oid, RepoRelativePath } from '@git-averse/domain';
-import { err, ok, type Result } from '@git-averse/kernel';
+import type { Oid, RepoRelativePath } from '@gitaverse/domain';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { DelimiterSplitter, NUL, TAB } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

@@ -5,8 +5,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { RebasePlan } from '@git-averse/application';
-import { eventually as poll } from '@git-averse/testing';
+import { RebasePlan } from '@gitaverse/application';
+import { eventually as poll } from '@gitaverse/testing';
 
 import { noBanner, oid, rebaseBanner } from './__fixtures__/fake-services.js';
 import { bootUnit, type UnitRig } from './__fixtures__/unit-rig.js';
@@ -167,7 +167,7 @@ describe('rebase', () => {
 
   it('rebase.parseTodo reads git syntax, CRLF and message comments; errors name a line', async () => {
     rig = await bootUnit();
-    const text = `p ${oid('1')} one\r\nr ${oid('2')} two\r\n# git-averse message: "new\\nmsg"\r\nx make\r\n`;
+    const text = `p ${oid('1')} one\r\nr ${oid('2')} two\r\n# gitaverse message: "new\\nmsg"\r\nx make\r\n`;
     const r = must(
       await rig.client.call('rebase.parseTodo', {
         text,

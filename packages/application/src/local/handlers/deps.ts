@@ -1,5 +1,5 @@
 /** Collaborators the local command handlers need besides the command context. */
-import type { FileSystemPort } from '@git-averse/ports';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { PublishedStateService } from '../../queries/index.js';
 

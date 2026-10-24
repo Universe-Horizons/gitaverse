@@ -1,7 +1,7 @@
 /** Real-git fixtures of the blame integration tests. */
 import { afterAll, beforeAll } from 'vitest';
 
-import { unsafeOid } from '@git-averse/domain';
+import { unsafeOid } from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -10,8 +10,8 @@ import {
   type Repo,
   type RepoFixtureBuilder,
   type ScenarioName,
-} from '@git-averse/git-fixtures';
-import type { Contract } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import type { Contract } from '@gitaverse/testing';
 
 import { infoOf, intStack, type IntStack } from '../../read/__fixtures__/int-stack.js';
 import type { BlameSubject } from '../contracts/blame.contract.js';

@@ -11,8 +11,8 @@ import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { eventually } from '@git-averse/testing';
+import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { eventually } from '@gitaverse/testing';
 
 import {
   bootRemote,

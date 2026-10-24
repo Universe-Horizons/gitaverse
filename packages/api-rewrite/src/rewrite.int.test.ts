@@ -16,8 +16,8 @@ import {
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
-import { eventually as poll } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { eventually as poll } from '@gitaverse/testing';
 
 import {
   bootRewrite,

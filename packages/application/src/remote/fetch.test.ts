@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { deferred, type Result } from '@git-averse/kernel';
+import { deferred, type Result } from '@gitaverse/kernel';
 
 import {
   FakeAskpass,
@@ -299,7 +299,7 @@ describe('FetchService.fetch', () => {
       { remotes: [], updates: [{ ref: 'refs/x', kind: 'created', from: null, to: oid }] },
       {
         remotes: 'all',
-        updates: [{ ref: 'refs/git-averse/undo', kind: 'created', from: null, to: oid }],
+        updates: [{ ref: 'refs/gitaverse/undo', kind: 'created', from: null, to: oid }],
       },
       { remotes: 'all', updates: [{ ref: 'refs/x', kind: 'created', from: oid, to: oid }] },
       { remotes: 'all', updates: [{ ref: 'refs/x', kind: 'updated', from: oid, to: oid }] },

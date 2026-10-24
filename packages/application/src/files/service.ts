@@ -1,7 +1,7 @@
 /** `WorkingFileService`: the facade of the built-in editor's file backend (Facade). */
-import { parseRepoRelativePath, type RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import { parseRepoRelativePath, type RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandExecutor, CommandResult, CommandSpec, RunOptions } from '../commands/index.js';
 import type { RepositorySession } from '../session/index.js';

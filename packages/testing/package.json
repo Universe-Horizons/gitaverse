@@ -1,17 +1,17 @@
 {
-  "name": "@git-averse/testing",
+  "name": "@gitaverse/testing",
   "version": "0.0.0",
   "private": true,
   "description": "Test package: fakes for OS ports, ControllableProcessSpawner, FakeClock, InMemoryReadModel (read ports from data), scriptedPort stubs for write ports, defineContract harness, fast-check arbitraries, golden helpers, eventually, interleave",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./arb": {
-      "@git-averse/source": "./src/arb/index.ts",
+      "@gitaverse/source": "./src/arb/index.ts",
       "types": "./dist/arb/index.d.ts",
       "default": "./dist/arb/index.js"
     }
@@ -32,13 +32,13 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@git-averse/domain": "*",
-    "@git-averse/kernel": "*",
-    "@git-averse/ports": "*",
+    "@gitaverse/domain": "*",
+    "@gitaverse/kernel": "*",
+    "@gitaverse/ports": "*",
     "fast-check": "^4.10.2"
   },
   "devDependencies": {
-    "@git-averse/git-fixtures": "*"
+    "@gitaverse/git-fixtures": "*"
   },
   "peerDependencies": {
     "vitest": "^3.2.0"

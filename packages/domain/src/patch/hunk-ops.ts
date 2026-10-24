@@ -1,4 +1,4 @@
-import { assertNever, invariant, ok, type Result } from '@git-averse/kernel';
+import { assertNever, invariant, ok, type Result } from '@gitaverse/kernel';
 
 import type { DiffLine, Hunk, HunkHeader } from '../model/index.js';
 

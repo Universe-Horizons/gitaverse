@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { HooksPort, MaintenancePort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { HooksPort, MaintenancePort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import { expectErr, git, unwrap, type WriteSubject } from '../__fixtures__/contract-support.js';
 

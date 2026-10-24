@@ -1,9 +1,9 @@
 /**
  * One opened repository (one worktree): its engine, lock, generations, caches and refresh.
  */
-import type { RepoId, RepositoryInfo } from '@git-averse/domain';
-import { EventBus, invariant, type Logger } from '@git-averse/kernel';
-import type { GitEngine } from '@git-averse/ports';
+import type { RepoId, RepositoryInfo } from '@gitaverse/domain';
+import { EventBus, invariant, type Logger } from '@gitaverse/kernel';
+import type { GitEngine } from '@gitaverse/ports';
 
 import type { GenerationClock } from './generation-clock.js';
 import type { RefreshScheduler } from './refresh-scheduler.js';

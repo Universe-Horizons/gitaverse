@@ -7,10 +7,10 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 /** Name of the child environment variable the script prints. */
-export const PASSPHRASE_VARIABLE = 'GIT_AVERSE_SSH_PASSPHRASE';
+export const PASSPHRASE_VARIABLE = 'GITAVERSE_SSH_PASSPHRASE';
 
 /** A created helper; `dispose` removes it (never throws). */
 export interface AskpassScript {
@@ -33,7 +33,7 @@ export function askpassScriptText(platform: string): string {
 export const createTempAskpass: AskpassFactory = async (tmpDir, platform) => {
   let dir: string | undefined;
   try {
-    dir = await mkdtemp(join(tmpDir, `git-averse-askpass-${randomBytes(4).toString('hex')}-`));
+    dir = await mkdtemp(join(tmpDir, `gitaverse-askpass-${randomBytes(4).toString('hex')}-`));
     const path = join(dir, platform === 'win32' ? 'askpass.cmd' : 'askpass.sh');
     await writeFile(path, askpassScriptText(platform), { mode: 0o700 });
     const created = dir;

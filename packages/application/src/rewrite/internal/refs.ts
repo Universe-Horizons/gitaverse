@@ -3,8 +3,8 @@
  * command made, and applying such changes backwards (undo) or forwards (redo) with
  * compare-and-swap.
  */
-import { parseOid, parseRefName, type Oid, type RefName } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { parseOid, parseRefName, type Oid, type RefName } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import type { RewriteRefChange } from '../types.js';

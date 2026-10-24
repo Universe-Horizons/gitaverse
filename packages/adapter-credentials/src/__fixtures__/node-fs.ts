@@ -4,8 +4,8 @@
  */
 import * as fsp from 'node:fs/promises';
 
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { DirEntry, FileKind, FileStat, FileSystemPort } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { DirEntry, FileKind, FileStat, FileSystemPort } from '@gitaverse/ports';
 
 const kindOf = (e: {
   isFile(): boolean;

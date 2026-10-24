@@ -5,10 +5,10 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { unsafeOid, unsafeRepoPath, unsafeRepoRelativePath } from '@git-averse/domain';
-import { ok } from '@git-averse/kernel';
-import { FakeEnv, InMemoryFileSystem, scenarioBuilder } from '@git-averse/testing';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { unsafeOid, unsafeRepoPath, unsafeRepoRelativePath } from '@gitaverse/domain';
+import { ok } from '@gitaverse/kernel';
+import { FakeEnv, InMemoryFileSystem, scenarioBuilder } from '@gitaverse/testing';
 
 import type { CommandExecutor, CommandSpec } from '../commands/index.js';
 

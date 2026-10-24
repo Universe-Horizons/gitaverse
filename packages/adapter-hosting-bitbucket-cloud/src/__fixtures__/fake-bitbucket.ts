@@ -4,9 +4,9 @@
  * 12-character commit hashes in pull requests, 202 merge tasks. Serves `FakeHttpClient` routes
  * and a local HTTP server (integration tests). Never touches the network.
  */
-import { secret, type Secret } from '@git-averse/kernel';
-import type { ClockPort, HttpRequest } from '@git-averse/ports';
-import type { FakeHttpResponse } from '@git-averse/testing';
+import { secret, type Secret } from '@gitaverse/kernel';
+import type { ClockPort, HttpRequest } from '@gitaverse/ports';
+import type { FakeHttpResponse } from '@gitaverse/testing';
 
 export const API = 'https://api.bitbucket.org/2.0';
 

@@ -2,8 +2,8 @@
  * Data types of the search index: what is indexed ({@link SearchEntry}), what a query returns
  * ({@link SearchHit}) and the providers that feed the index (Registry of {@link SearchProvider}).
  */
-import type { ChangeArea, RepoId } from '@git-averse/domain';
-import type { AsyncResult, CallOptions, Release } from '@git-averse/kernel';
+import type { ChangeArea, RepoId } from '@gitaverse/domain';
+import type { AsyncResult, CallOptions, Release } from '@gitaverse/kernel';
 
 import type { QuerySession } from '../queries/index.js';
 

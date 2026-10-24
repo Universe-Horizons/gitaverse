@@ -8,7 +8,7 @@ import {
   type Oid,
   type RepositoryInfo,
   type StashRef,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -16,8 +16,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { Pathspec, StashApplyOptions, StashPort, StashPushOptions } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { Pathspec, StashApplyOptions, StashPort, StashPushOptions } from '@gitaverse/ports';
 
 import {
   aborted,
@@ -446,7 +446,7 @@ export class StashCli implements StashPort {
     }
     const tmp = this.#ctx.path.join(
       repo.gitDir,
-      `git-averse-stash-${String(this.#ctx.deps.clock.now())}-${String(this.#tmpCounter++)}.index`,
+      `gitaverse-stash-${String(this.#ctx.deps.clock.now())}-${String(this.#tmpCounter++)}.index`,
     );
     try {
       return await this.#createWithIndex(repo, head.value, paths, tmp, o);

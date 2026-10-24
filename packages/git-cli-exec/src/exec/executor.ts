@@ -20,13 +20,13 @@ import {
   type Release,
   type Result,
   type ResultStream,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   ClockPort,
   ProcessExit,
   ProcessSpawnerPort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { validateCommand, type GitCommand } from '../command/git-command.js';
 import type { StderrClassifier } from '../errors/stderr-classifier.js';

@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 
-import { parseOid, type Oid } from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
+import { parseOid, type Oid } from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, RepoSnapshot } from '../../commands/index.js';
 import { PublishedStateService } from '../../queries/index.js';
@@ -70,7 +70,7 @@ async function undoHeadMove(
     head.value,
     must(parseOid(from)),
     snap.head.oid,
-    'git-averse: undo',
+    'gitaverse: undo',
   );
   if (!moved.ok) return moved;
   const i = await restoreIndex(ctx, snap);
@@ -242,7 +242,7 @@ export const revertHandler: LocalHandler<'revert'> = {
       now.value,
       now.value.oid,
       recorded,
-      'git-averse: redo revert',
+      'gitaverse: redo revert',
     );
     return kept.ok ? ok(r) : kept;
   },

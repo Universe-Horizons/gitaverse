@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { InMemoryDocumentStore, arb } from '@git-averse/testing';
+import { InMemoryDocumentStore, arb } from '@gitaverse/testing';
 
 import { harness } from './__fixtures__/harness.js';
 import {

@@ -4,10 +4,10 @@
  */
 import { posix, win32 } from 'node:path';
 
-import { defaultApiLimits, type ApiLimits } from '@git-averse/api';
-import { defaultMaxConcurrent } from '@git-averse/git-cli-exec';
-import { AppError, err, logLevels, ok, type LogLevel, type Result } from '@git-averse/kernel';
-import type { EnvPort } from '@git-averse/ports';
+import { defaultApiLimits, type ApiLimits } from '@gitaverse/api';
+import { defaultMaxConcurrent } from '@gitaverse/git-cli-exec';
+import { AppError, err, logLevels, ok, type LogLevel, type Result } from '@gitaverse/kernel';
+import type { EnvPort } from '@gitaverse/ports';
 
 import { isOneOf } from './util.js';
 
@@ -42,11 +42,11 @@ export type CoreLimitsInput = Partial<Omit<CoreLimits, 'api'>> & {
   readonly api?: Partial<ApiLimits>;
 };
 
-/** Name of the per-user directory (`~/.config/git-averse`, ...). */
-export const appName = 'git-averse';
+/** Name of the per-user directory (`~/.config/gitaverse`, ...). */
+export const appName = 'gitaverse';
 
 /** Environment variable that sets the log level when the option is absent. */
-export const logLevelEnvVar = 'GIT_AVERSE_LOG';
+export const logLevelEnvVar = 'GITAVERSE_LOG';
 
 /** Log level when neither option nor environment sets one. */
 export const defaultLogLevel: LogLevel = 'warn';
@@ -155,7 +155,7 @@ function checkLimits(l: CoreLimits): AppError | undefined {
 
 /**
  * Applies the defaults: `appDataDir` from the environment, `logLevel` from
- * `GIT_AVERSE_LOG` or `warn`, limits from the CPU count.
+ * `GITAVERSE_LOG` or `warn`, limits from the CPU count.
  *
  * @returns Err `InvalidArgument` naming the offending option.
  */

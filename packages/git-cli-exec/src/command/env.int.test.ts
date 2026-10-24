@@ -15,8 +15,8 @@ import {
   RepoFixture,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { dec, unwrap, unwrapErr } from '../__fixtures__/helpers.js';
 import { infoOf, intStack, type IntStack } from '../__fixtures__/int-stack.js';
@@ -60,7 +60,7 @@ describe.skipIf(isOs('win32'))('inherited environment reaching real git', () => 
     stack = await intStack(env, {
       GNUPGHOME: gnupgHome,
       GIT_SSH_COMMAND: join(tools, 'fake-ssh'),
-      GIT_AVERSE_LEAK_CHECK: leakValue,
+      GITAVERSE_LEAK_CHECK: leakValue,
       GIT_SSL_NO_VERIFY: '1',
       GIT_TRACE: join(tools, 'trace-without-opt-in.log'),
       EDITOR: leakValue,
@@ -100,7 +100,7 @@ describe.skipIf(isOs('win32'))('inherited environment reaching real git', () => 
     expect(vars.get('GIT_TERMINAL_PROMPT')).toBe('0');
     expect(vars.get('LC_ALL')).toBe('C');
     expect(seen).not.toContain(leakValue);
-    for (const k of ['GIT_AVERSE_LEAK_CHECK', 'GIT_SSL_NO_VERIFY', 'GIT_TRACE', 'EDITOR']) {
+    for (const k of ['GITAVERSE_LEAK_CHECK', 'GIT_SSL_NO_VERIFY', 'GIT_TRACE', 'EDITOR']) {
       expect(vars.has(k), k).toBe(false);
     }
     await expect(stat(join(tools, 'trace-without-opt-in.log'))).rejects.toThrow();

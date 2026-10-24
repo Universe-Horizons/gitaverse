@@ -7,9 +7,9 @@ import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
 
-import type { RepositoryInfo } from '@git-averse/domain';
-import type { IsolatedGitEnv, Repo } from '@git-averse/git-fixtures';
-import { defineContract } from '@git-averse/testing';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import type { IsolatedGitEnv, Repo } from '@gitaverse/git-fixtures';
+import { defineContract } from '@gitaverse/testing';
 
 import { expectErr, unwrap } from '../__fixtures__/fake-stack.js';
 import type { RemotePort } from '../types.js';

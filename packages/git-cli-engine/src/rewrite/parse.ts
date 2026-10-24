@@ -8,9 +8,9 @@ import {
   type ConflictKind,
   type Oid,
   type RepoRelativePath,
-} from '@git-averse/domain';
-import { LsFilesParser } from '@git-averse/git-cli-parsers';
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { LsFilesParser } from '@gitaverse/git-cli-parsers';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import type { ConflictEntry, ConflictEntryType, MergeMessage, StageInfo } from './types.js';
 

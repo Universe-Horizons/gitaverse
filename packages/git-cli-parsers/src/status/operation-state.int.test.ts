@@ -6,15 +6,15 @@ import { readFile, stat } from 'node:fs/promises';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { parseRepoId, parseRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import { parseRepoId, parseRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 import {
   makeIsolatedGitEnv,
   RepoFixture,
   type IsolatedGitEnv,
   type Repo,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
+} from '@gitaverse/git-fixtures';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
 
 import { unwrap } from '../__fixtures__/bytes.js';
 import { RevParseParser } from '../repo/rev-parse-parser.js';

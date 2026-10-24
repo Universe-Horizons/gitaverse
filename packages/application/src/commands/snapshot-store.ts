@@ -1,6 +1,6 @@
 /**
  * `SnapshotStore`: repository snapshots (Memento) as a chain of commits under the single ref
- * `refs/git-averse/undo` (architecture.md §13).
+ * `refs/gitaverse/undo` (architecture.md §13).
  *
  * A snapshot commit's tree holds `meta.json` (HEAD, time, what was captured), `refs` (the packed
  * refs blob) and, when captured, `index` (the index tree). Its parents are the previous snapshot,
@@ -21,7 +21,7 @@ import {
   type RefName,
   type RepoRelativePath,
   type TreeEntry,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   invariant,
   linkSignals,
@@ -29,8 +29,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, Pathspec } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, Pathspec } from '@gitaverse/ports';
 
 import type { UndoBackupStrategy } from './backup.js';
 import { abortedResult } from './internal/abort.js';
@@ -40,7 +40,7 @@ import { fail, isAbort } from './internal/support.js';
 import type { CommandContext, RepoSnapshot, Warning } from './types.js';
 
 /** The one ref that keeps every snapshot reachable. */
-export const undoRefName = 'refs/git-averse/undo';
+export const undoRefName = 'refs/gitaverse/undo';
 
 /** What {@link SnapshotStore.take} captures. */
 export interface SnapshotSpec {
@@ -88,7 +88,7 @@ const metaSchema = z.object({
 });
 type Meta = z.infer<typeof metaSchema>;
 
-const subject = 'git-averse snapshot';
+const subject = 'gitaverse snapshot';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: false });
 
@@ -340,7 +340,7 @@ export class SnapshotStore {
         o,
       );
       if (!commit.ok) return commit;
-      const moved = await this.#moveTip(ctx, commit.value, tip.value, 'git-averse: snapshot');
+      const moved = await this.#moveTip(ctx, commit.value, tip.value, 'gitaverse: snapshot');
       if (moved.ok) {
         const snap = toSnapshot(tree.value, commit.value, refsBlob.value, meta);
         return snap;
@@ -469,7 +469,7 @@ export class SnapshotStore {
         previous = commit.value;
       }
       if (previous === null) return ok(undefined);
-      return this.#moveTip(c, previous, tip.value, 'git-averse: prune snapshots');
+      return this.#moveTip(c, previous, tip.value, 'gitaverse: prune snapshots');
     });
   }
 

@@ -1,7 +1,7 @@
 /** Byte helpers for parser tests (test code only). */
 import { expect } from 'vitest';
 
-import { ok, type Result } from '@git-averse/kernel';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import type { StreamingParser } from '../index.js';
 

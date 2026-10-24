@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import { applyRefChanges } from '../internal/refs.js';
@@ -239,7 +239,7 @@ export function fastForwardHandler(deps: RewriteHandlerDeps): RewriteHandler<'me
           ctx,
           [{ ref: branch.value, before: old, after: target.value }],
           'redo',
-          `git-averse: fast-forward ${shortRef(branch.value)}`,
+          `gitaverse: fast-forward ${shortRef(branch.value)}`,
         );
         if (!moved.ok) {
           return moved.error.code === 'UndoConflict'

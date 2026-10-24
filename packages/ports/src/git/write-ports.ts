@@ -25,8 +25,8 @@ import type {
   Submodule,
   TreeEntry,
   Worktree,
-} from '@git-averse/domain';
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
 
 import type { Pathspec } from './queries.js';
 

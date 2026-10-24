@@ -8,7 +8,7 @@
  * 1. Port types. The hosting port lives in `application/src/integrations/ports.ts` (M-33) and
  *    adapters may not import `application`, so `provider-types.ts` repeats its type-only
  *    declarations. TypeScript is structural, so `gitlabProvider` is a `ProviderFactory` of M-33
- *    as is. It becomes a re-export when the lead moves the ports into `@git-averse/ports`.
+ *    as is. It becomes a re-export when the lead moves the ports into `@gitaverse/ports`.
  *    The shared contract suite is vendored the same way (`hosting-provider.contract.ts`).
  * 2. `createGitlabProvider(options)` is additive: it takes a `RetryPolicy` (attempts, backoff,
  *    longest `Retry-After` waited for); `gitlabProvider` is `createGitlabProvider()`.

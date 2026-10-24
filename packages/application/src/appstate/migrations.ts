@@ -3,7 +3,7 @@
  * schema version. Documents without a `schemaVersion` are version 0 (the pre-release prototype
  * formats, which stored bare arrays / records).
  */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import {
   CURRENT_SCHEMA_VERSION,

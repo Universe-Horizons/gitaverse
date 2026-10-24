@@ -13,35 +13,35 @@ const shim = (over: Partial<ProcessShim>): ProcessShim => ({
 
 describe('NodeEnv', () => {
   it('Linux: XDG_CONFIG_HOME when absolute, ~/.config otherwise', () => {
-    expect(new NodeEnv('git-averse', shim({})).appDataDir).toBe('/home/ana/.config/git-averse');
+    expect(new NodeEnv('gitaverse', shim({})).appDataDir).toBe('/home/ana/.config/gitaverse');
     expect(
-      new NodeEnv('git-averse', shim({ env: { XDG_CONFIG_HOME: '/xdg/cfg' } })).appDataDir,
-    ).toBe('/xdg/cfg/git-averse');
+      new NodeEnv('gitaverse', shim({ env: { XDG_CONFIG_HOME: '/xdg/cfg' } })).appDataDir,
+    ).toBe('/xdg/cfg/gitaverse');
     expect(
-      new NodeEnv('git-averse', shim({ env: { XDG_CONFIG_HOME: 'relative/cfg' } })).appDataDir,
-    ).toBe('/home/ana/.config/git-averse');
-    expect(new NodeEnv('git-averse', shim({ env: { XDG_CONFIG_HOME: '' } })).appDataDir).toBe(
-      '/home/ana/.config/git-averse',
+      new NodeEnv('gitaverse', shim({ env: { XDG_CONFIG_HOME: 'relative/cfg' } })).appDataDir,
+    ).toBe('/home/ana/.config/gitaverse');
+    expect(new NodeEnv('gitaverse', shim({ env: { XDG_CONFIG_HOME: '' } })).appDataDir).toBe(
+      '/home/ana/.config/gitaverse',
     );
   });
 
   it('Windows: %APPDATA% (any case) or the roaming profile', () => {
     const win = { platform: 'win32', homedir: 'C:\\Users\\Ana Ñ', tmpdir: 'C:\\Temp' };
     expect(
-      new NodeEnv('git-averse', shim({ ...win, env: { AppData: 'D:\\Roam' } })).appDataDir,
-    ).toBe('D:\\Roam\\git-averse');
-    expect(new NodeEnv('git-averse', shim({ ...win, env: {} })).appDataDir).toBe(
-      'C:\\Users\\Ana Ñ\\AppData\\Roaming\\git-averse',
+      new NodeEnv('gitaverse', shim({ ...win, env: { AppData: 'D:\\Roam' } })).appDataDir,
+    ).toBe('D:\\Roam\\gitaverse');
+    expect(new NodeEnv('gitaverse', shim({ ...win, env: {} })).appDataDir).toBe(
+      'C:\\Users\\Ana Ñ\\AppData\\Roaming\\gitaverse',
     );
-    expect(new NodeEnv('git-averse', shim({ ...win, env: { APPDATA: 'rel' } })).appDataDir).toBe(
-      'C:\\Users\\Ana Ñ\\AppData\\Roaming\\git-averse',
+    expect(new NodeEnv('gitaverse', shim({ ...win, env: { APPDATA: 'rel' } })).appDataDir).toBe(
+      'C:\\Users\\Ana Ñ\\AppData\\Roaming\\gitaverse',
     );
   });
 
   it('macOS: ~/Library/Application Support', () => {
     expect(
-      new NodeEnv('git-averse', shim({ platform: 'darwin', homedir: '/Users/ana' })).appDataDir,
-    ).toBe('/Users/ana/Library/Application Support/git-averse');
+      new NodeEnv('gitaverse', shim({ platform: 'darwin', homedir: '/Users/ana' })).appDataDir,
+    ).toBe('/Users/ana/Library/Application Support/gitaverse');
   });
 
   it('maps other POSIX platforms to linux', () => {
@@ -84,10 +84,10 @@ describe('NodeEnv', () => {
   });
 
   it('reads the live process by default', () => {
-    const env = new NodeEnv('git-averse');
+    const env = new NodeEnv('gitaverse');
     expect(env.cpuCount).toBeGreaterThanOrEqual(1);
     expect(env.homeDir.length).toBeGreaterThan(0);
-    expect(env.appDataDir.endsWith('git-averse')).toBe(true);
+    expect(env.appDataDir.endsWith('gitaverse')).toBe(true);
     expect(env.get('PATH') ?? env.get('Path')).toBeDefined();
   });
 });

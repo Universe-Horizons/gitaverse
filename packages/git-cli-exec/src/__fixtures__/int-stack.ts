@@ -1,10 +1,10 @@
 /** The real-git stack used by the integration tests. */
 import { isAbsolute } from 'node:path';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
-import type { IsolatedGitEnv, Repo } from '@git-averse/git-fixtures';
-import { noopMetrics } from '@git-averse/kernel';
-import { FakeMetrics, RecordingLogger } from '@git-averse/testing';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
+import type { IsolatedGitEnv, Repo } from '@gitaverse/git-fixtures';
+import { noopMetrics } from '@gitaverse/kernel';
+import { FakeMetrics, RecordingLogger } from '@gitaverse/testing';
 
 import { StderrClassifier } from '../errors/stderr-classifier.js';
 import { GitExecutor } from '../exec/executor.js';

@@ -2,9 +2,9 @@
  * History reads of the rewrite commands: the commits of a range in replay order, and the
  * "rewrites published commits" warning (F-044 applied to rebases).
  */
-import type { CommitSummary, Oid, RepositoryInfo, Revspec } from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { CommitLogPort } from '@git-averse/ports';
+import type { CommitSummary, Oid, RepositoryInfo, Revspec } from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { CommitLogPort } from '@gitaverse/ports';
 
 import type { Warning } from '../../commands/index.js';
 import type { PublishedStateService, QuerySession } from '../../queries/index.js';

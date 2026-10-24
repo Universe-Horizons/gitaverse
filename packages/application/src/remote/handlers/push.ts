@@ -11,7 +11,7 @@
  */
 import { z } from 'zod';
 
-import { AppError, err, ok } from '@git-averse/kernel';
+import { AppError, err, ok } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import {

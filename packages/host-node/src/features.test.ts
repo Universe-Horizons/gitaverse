@@ -5,14 +5,14 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { RequestContext } from '@git-averse/api';
+import type { RequestContext } from '@gitaverse/api';
 import type {
   DiagnosticsBundle,
   MaintenanceReport,
   RepositorySession,
-} from '@git-averse/application';
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/application';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { fakeHost, must } from './__fixtures__/helpers.js';
 import { createCore, type Core } from './core.js';
@@ -117,8 +117,8 @@ describe('bundled git (F-155)', () => {
     expect(core.deps.installation.executable).toBe('/bundle/linux-x64/bin/git');
   });
 
-  it('the root may come from GIT_AVERSE_BUNDLED_GIT; the system-git toggle skips it', async () => {
-    const host = fakeHost({ vars: { PATH: '/usr/bin', GIT_AVERSE_BUNDLED_GIT: '/bundle' } });
+  it('the root may come from GITAVERSE_BUNDLED_GIT; the system-git toggle skips it', async () => {
+    const host = fakeHost({ vars: { PATH: '/usr/bin', GITAVERSE_BUNDLED_GIT: '/bundle' } });
     bundled(host, '2.47.1');
     const viaEnv = must(await createCore({ ...host.options, bundledGit: { arch: 'x64' } }));
     opened.push(viaEnv);

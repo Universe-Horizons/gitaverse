@@ -2,7 +2,7 @@
  * Versioned document storage for settings, journals and caches (architecture.md §7). Documents
  * are JSON values addressed by a flat name (`settings`, `undo-journal/<repoId>`).
  */
-import type { AsyncResult, CallOptions, Release } from '@git-averse/kernel';
+import type { AsyncResult, CallOptions, Release } from '@gitaverse/kernel';
 
 /** A stored document and its version (incremented on every successful write, starting at 1). */
 export interface VersionedDocument {

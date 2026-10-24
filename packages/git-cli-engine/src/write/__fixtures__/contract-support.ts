@@ -14,10 +14,10 @@ import {
   type RefName,
   type RepositoryInfo,
   type Revspec,
-} from '@git-averse/domain';
-import type { IsolatedGitEnv, Repo } from '@git-averse/git-fixtures';
-import type { AppError, ErrorCode, Result } from '@git-averse/kernel';
-import type { Pathspec } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { IsolatedGitEnv, Repo } from '@gitaverse/git-fixtures';
+import type { AppError, ErrorCode, Result } from '@gitaverse/kernel';
+import type { Pathspec } from '@gitaverse/ports';
 
 /** What every write binding's `make` returns. */
 export interface WriteSubject<P> {

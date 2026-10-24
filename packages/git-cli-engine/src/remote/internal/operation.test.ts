@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, deferred, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, deferred, err, ok, type Result } from '@gitaverse/kernel';
 
 import type { ProgressEvent, ProgressUpdate } from '../types.js';
 

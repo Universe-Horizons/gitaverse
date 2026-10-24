@@ -17,7 +17,7 @@ import {
   type StashRef,
   type Worktree,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 import { splitMessage } from './git-objects.js';
 import type { ScenarioData } from './scenario-data.js';

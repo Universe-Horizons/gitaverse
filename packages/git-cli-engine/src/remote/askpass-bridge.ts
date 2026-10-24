@@ -24,8 +24,8 @@ import {
   type Logger,
   type Release,
   type Secret,
-} from '@git-averse/kernel';
-import type { ClockPort, Platform } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, Platform } from '@gitaverse/ports';
 
 import type { AskpassHandler, AskpassKind, AskpassRequest, AskpassSession } from './types.js';
 
@@ -114,8 +114,8 @@ export function classifyPrompt(prompt: string): AskpassRequest {
 export function helperScript(timeoutMs: number): string {
   return `'use strict';
 const net = require('net');
-const address = process.env.GIT_AVERSE_ASKPASS_SOCKET;
-const token = process.env.GIT_AVERSE_ASKPASS_TOKEN;
+const address = process.env.GITAVERSE_ASKPASS_SOCKET;
+const token = process.env.GITAVERSE_ASKPASS_TOKEN;
 if (!address || !token) process.exit(1);
 const prompt = process.argv.slice(2).join(' ');
 const fail = () => process.exit(1);
@@ -379,7 +379,7 @@ export class AskpassBridge {
     const random = d.randomBytes ?? ((n: number) => new Uint8Array(nodeRandomBytes(n)));
     let dir: string;
     try {
-      dir = await mkdtemp(path.join(d.tmpDir, 'git-averse-askpass-'));
+      dir = await mkdtemp(path.join(d.tmpDir, 'gitaverse-askpass-'));
     } catch (e: unknown) {
       return err(ioError('directory', 'The askpass directory could not be created.', e));
     }
@@ -399,8 +399,8 @@ export class AskpassBridge {
         GIT_ASKPASS: launcher,
         SSH_ASKPASS: launcher,
         SSH_ASKPASS_REQUIRE: 'force',
-        GIT_AVERSE_ASKPASS_SOCKET: address,
-        GIT_AVERSE_ASKPASS_TOKEN: hex(token),
+        GITAVERSE_ASKPASS_SOCKET: address,
+        GITAVERSE_ASKPASS_TOKEN: hex(token),
       };
       return ok(new AskpassBridgeSession(Object.freeze(env), server, dir, token, handler, d));
     } catch (e: unknown) {
@@ -430,7 +430,7 @@ async function listen(
       else server.listen(target.port, target.host, done);
     });
   if (platform === 'win32') {
-    const pipe = `\\\\.\\pipe\\git-averse-askpass-${hex(random(16))}`;
+    const pipe = `\\\\.\\pipe\\gitaverse-askpass-${hex(random(16))}`;
     await bind(pipe);
     return pipe;
   }

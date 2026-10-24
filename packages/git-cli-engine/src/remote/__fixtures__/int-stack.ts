@@ -4,17 +4,17 @@
  */
 import { isAbsolute } from 'node:path';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 import {
   GitExecutor,
   GitLocator,
   ProcessScheduler,
   StderrClassifier,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import type { IsolatedGitEnv, Repo } from '@git-averse/git-fixtures';
-import { noopMetrics } from '@git-averse/kernel';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-cli-exec';
+import type { IsolatedGitEnv, Repo } from '@gitaverse/git-fixtures';
+import { noopMetrics } from '@gitaverse/kernel';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import {
   RealClock,

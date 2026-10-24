@@ -1,4 +1,4 @@
-import type { AppError } from '@git-averse/kernel';
+import type { AppError } from '@gitaverse/kernel';
 
 import { DelimiterSplitter, NUL, RS } from './bytes.js';
 import { parseError } from './errors.js';

@@ -6,7 +6,7 @@
  *
  * Notes and deviations from the plan's interface sketch (implementation-plan.md, M-43), minimal:
  *
- * 1. `ExternalLauncherPort` is not in `@git-averse/ports` (frozen in Round 1), so it is defined
+ * 1. `ExternalLauncherPort` is not in `@gitaverse/ports` (frozen in Round 1), so it is defined
  *    here with `SpawnerExternalLauncher`, an implementation over `ProcessSpawnerPort`. A future
  *    adapter may implement the port directly.
  * 2. `SettingsService.get` is synchronous (state is loaded by `load()`); `set` is

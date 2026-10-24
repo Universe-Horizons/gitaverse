@@ -5,8 +5,8 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { ok } from '@git-averse/kernel';
-import { InMemoryDocumentStore } from '@git-averse/testing';
+import { ok } from '@gitaverse/kernel';
+import { InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { maxWriteAttempts, updateDocument, loadDocument } from './internal/documents.js';
 import { sha256 } from './internal/sha256.js';

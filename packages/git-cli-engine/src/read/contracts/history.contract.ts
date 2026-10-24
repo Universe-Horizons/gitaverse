@@ -1,9 +1,9 @@
 /** Contract of `FileHistoryPort`. */
 import { expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, unsafeRevspec } from '@git-averse/domain';
-import type { FileHistoryPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import { unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
+import type { FileHistoryPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

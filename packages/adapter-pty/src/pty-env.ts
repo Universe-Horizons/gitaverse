@@ -1,6 +1,6 @@
 /** Environment of a pty shell: an allowlist of the inherited variables plus explicit extras. */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
-import type { EnvPort } from '@git-averse/ports';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
+import type { EnvPort } from '@gitaverse/ports';
 
 const exact = new Set([
   'PATH',

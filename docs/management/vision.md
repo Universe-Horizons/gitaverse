@@ -1,6 +1,6 @@
 # Vision
 
-**Git-Averse** is a free and open-source Git GUI client, aiming to be a full alternative to GitKraken — without paywalls for private repositories, organizations or advanced features.
+**Gitaverse** is a free and open-source Git GUI client, aiming to be a full alternative to GitKraken — without paywalls for private repositories, organizations or advanced features.
 
 ## Problem
 

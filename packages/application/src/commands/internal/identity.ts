@@ -1,19 +1,19 @@
 /**
  * Repository identity for journals: `realpath(commonDir)` until the first write, then the id
- * pinned in `<commonDir>/git-averse/id` (which survives moving the repository). The pinned id is
+ * pinned in `<commonDir>/gitaverse/id` (which survives moving the repository). The pinned id is
  * the hash of the realpath at that moment, so the journal's name does not change when it is pinned.
  */
-import { joinRepoPath, parseRepoRelativePath, type RepositoryInfo } from '@git-averse/domain';
-import { invariant, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import { joinRepoPath, parseRepoRelativePath, type RepositoryInfo } from '@gitaverse/domain';
+import { invariant, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import { isAbort, stableHash } from './support.js';
 
 /** A pinned id: one document-name segment, so never `.`/`..` (the store rejects such names). */
 const idPattern = /^(?!\.+$)[A-Za-z0-9._-]{1,128}$/;
 
-const dirRel = parseRepoRelativePath('git-averse');
-const fileRel = parseRepoRelativePath('git-averse/id');
+const dirRel = parseRepoRelativePath('gitaverse');
+const fileRel = parseRepoRelativePath('gitaverse/id');
 invariant(dirRel.ok && fileRel.ok, 'identity paths are valid relative paths');
 const rel = { dir: dirRel.value, file: fileRel.value };
 
@@ -42,7 +42,7 @@ export async function derivedIdentity(
   return ok(`r-${stableHash(normalizeForIdentity(path))}`);
 }
 
-/** The pinned id when `<commonDir>/git-averse/id` exists and is valid, else the derived one. */
+/** The pinned id when `<commonDir>/gitaverse/id` exists and is valid, else the derived one. */
 export async function readIdentity(
   fs: FileSystemPort,
   info: RepositoryInfo,
@@ -59,7 +59,7 @@ export async function readIdentity(
 }
 
 /**
- * Pins `identity` in `<commonDir>/git-averse/id` unless a valid id is already there. Called on
+ * Pins `identity` in `<commonDir>/gitaverse/id` unless a valid id is already there. Called on
  * the first write operation only (opening a repository never writes into it).
  */
 export async function pinIdentity(

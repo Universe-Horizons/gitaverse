@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { verifyGolden } from '@git-averse/testing';
+import { verifyGolden } from '@gitaverse/testing';
 
 import { fakeInstallation, fakeRepo } from '../__fixtures__/helpers.js';
 import { GitCommandBuilder } from '../command/builder.js';

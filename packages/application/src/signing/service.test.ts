@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { parseOid, type SignatureStatus } from '@git-averse/domain';
-import { AppError, err, ok } from '@git-averse/kernel';
-import type { CommitPort, GpgKey, GpgPort } from '@git-averse/ports';
-import { FakeEnv, InMemoryFileSystem, scriptedPort } from '@git-averse/testing';
+import { parseOid, type SignatureStatus } from '@gitaverse/domain';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import type { CommitPort, GpgKey, GpgPort } from '@gitaverse/ports';
+import { FakeEnv, InMemoryFileSystem, scriptedPort } from '@gitaverse/testing';
 
 import type { CommandExecutor } from '../commands/index.js';
 

@@ -4,7 +4,7 @@
  * command values) goes through `redact`, so credentials in URLs or secret-looking keys never
  * reach a client (coding-standards section 4).
  */
-import type { JsonValue } from '@git-averse/api';
+import type { JsonValue } from '@gitaverse/api';
 import type {
   AllowedSigner,
   CommandResult,
@@ -13,10 +13,10 @@ import type {
   SigningStatus,
   SshPublicKey,
   Warning,
-} from '@git-averse/application';
-import type { SignatureStatus, StashRef, Submodule, Worktree } from '@git-averse/domain';
-import { redact, type Message } from '@git-averse/kernel';
-import type { GpgKey, HookInfo } from '@git-averse/ports';
+} from '@gitaverse/application';
+import type { SignatureStatus, StashRef, Submodule, Worktree } from '@gitaverse/domain';
+import { redact, type Message } from '@gitaverse/kernel';
+import type { GpgKey, HookInfo } from '@gitaverse/ports';
 
 import type {
   AllowedSignerDto,

@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { err, ok, type Result } from '@git-averse/kernel';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { invalid } from './internal/errors.js';
 import { parseJsonc } from './jsonc.js';

@@ -4,8 +4,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { Oid } from '@git-averse/domain';
-import type { ReadEngine, WriteEngine } from '@git-averse/ports';
+import type { Oid } from '@gitaverse/domain';
+import type { ReadEngine, WriteEngine } from '@gitaverse/ports';
 
 import type { CommandContext, CommandSpec } from '../../commands/index.js';
 import {
@@ -331,7 +331,7 @@ describe('replayRefChanges', () => {
     value(
       await replayRefChanges(
         ctx(),
-        [{ ref: 'refs/git-averse/undo', kind: 'created', from: null, to: base }],
+        [{ ref: 'refs/gitaverse/undo', kind: 'created', from: null, to: base }],
         'back',
         'test',
       ),

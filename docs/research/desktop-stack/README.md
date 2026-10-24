@@ -5,7 +5,7 @@
 
 ## Question
 
-Which language and UI stack should Git-Averse use for a desktop Git GUI that runs on Windows, Linux and macOS (x64 + arm64), is fast on very large repositories, and can be built and maintained by a volunteer open-source community? Which Git engine approach should sit underneath it?
+Which language and UI stack should Gitaverse use for a desktop Git GUI that runs on Windows, Linux and macOS (x64 + arm64), is fast on very large repositories, and can be built and maintained by a volunteer open-source community? Which Git engine approach should sit underneath it?
 
 ## Requirements
 
@@ -202,7 +202,7 @@ A 10-day spike. Items marked **GATE** are go/no-go: if one fails by a wide margi
 - **No off-the-shelf web 3-way merge component** was confirmed. A wider search (for example, extracting VS Code's merge editor) was not done. Either way the effort estimate comes from the spike prototype.
 - **Qt runner-up details** were not prototyped: a Windows terminal widget, the auto-update path, and LGPL distribution on all OSes.
 - **GPUI accessibility** is confirmed only on a branch, and the Windows screen-reader issue #41138 is still open.
-- **Free OSS code-signing eligibility** (SignPath Foundation, Azure Trusted Signing) has not been checked for Git-Averse.
+- **Free OSS code-signing eligibility** (SignPath Foundation, Azure Trusted Signing) has not been checked for Gitaverse.
 
 ## Sources
 

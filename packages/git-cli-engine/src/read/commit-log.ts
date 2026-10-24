@@ -11,9 +11,9 @@ import {
   type RefName,
   type RepositoryInfo,
   type Revspec,
-} from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { CommitRecordParser, FormatSpec } from '@git-averse/git-cli-parsers';
+} from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { CommitRecordParser, FormatSpec } from '@gitaverse/git-cli-parsers';
 import {
   err,
   ok,
@@ -22,13 +22,13 @@ import {
   type CallOptions,
   type Result,
   type ResultStream,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   CommitLogPort,
   CommitQuery,
   CommitTextField,
   ContainingRefKind,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { escapeEre, validCount, validTime } from './internal/args.js';
 import {
@@ -44,7 +44,7 @@ import {
   type ReadContext,
 } from './internal/context.js';
 
-const internalRefPrefix = 'refs/git-averse/';
+const internalRefPrefix = 'refs/gitaverse/';
 
 const containingPrefixes: Readonly<Record<ContainingRefKind, string>> = {
   branch: 'refs/heads/',
@@ -171,7 +171,7 @@ const headRev = 'HEAD' as Revspec;
  *   {@link planSearch}; an unborn HEAD searched by default is an empty result.
  * - `revParse`: `rev-parse --verify -q <rev>^{commit}` (`UnknownRevision` on exit 1).
  * - `mergeBase` / `isAncestor`: `merge-base [--is-ancestor]` (exit 1 is `null` / false).
- * - `containingRefs`: `for-each-ref --contains` (full names; symbolic refs and `refs/git-averse/*`
+ * - `containingRefs`: `for-each-ref --contains` (full names; symbolic refs and `refs/gitaverse/*`
  *   skipped).
  */
 export class CommitLogCli implements CommitLogPort {

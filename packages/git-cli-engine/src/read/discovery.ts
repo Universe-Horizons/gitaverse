@@ -10,10 +10,10 @@ import {
   type RepositoryInfo,
   type RepositoryOperationState,
   type Revspec,
-} from '@git-averse/domain';
-import { OperationStateReader, RevParseParser } from '@git-averse/git-cli-parsers';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { InitOptions, RepositoryDiscoveryPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { OperationStateReader, RevParseParser } from '@gitaverse/git-cli-parsers';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { InitOptions, RepositoryDiscoveryPort } from '@gitaverse/ports';
 
 import {
   abortedResult,

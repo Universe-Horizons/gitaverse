@@ -1,8 +1,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { Oid, RepoRelativePath, RepositoryInfo } from '@git-averse/domain';
-import type { CatFileBatchPool, GitRunner } from '@git-averse/git-cli-exec';
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
+import type { Oid, RepoRelativePath, RepositoryInfo } from '@gitaverse/domain';
+import type { CatFileBatchPool, GitRunner } from '@gitaverse/git-cli-exec';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
 
 import * as barrel from './index.js';
 import type {

@@ -1,8 +1,8 @@
 /** `WorktreeCli`: linked worktrees (F-066). */
-import type { RepoPath, RepositoryInfo, Worktree } from '@git-averse/domain';
-import { WorktreeListParser } from '@git-averse/git-cli-parsers';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { WorktreeAddOptions, WorktreePort } from '@git-averse/ports';
+import type { RepoPath, RepositoryInfo, Worktree } from '@gitaverse/domain';
+import { WorktreeListParser } from '@gitaverse/git-cli-parsers';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { WorktreeAddOptions, WorktreePort } from '@gitaverse/ports';
 
 import {
   engineError,

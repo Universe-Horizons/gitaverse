@@ -3,7 +3,7 @@
  * `AuthFailed`, 404/410 `NotFound`, 422 `InvalidArgument`, rate limits and 5xx retryable `Io`.
  * Messages carry GitHub's own text (length-bounded); `AppError.create` redacts secrets.
  */
-import { AppError } from '@git-averse/kernel';
+import { AppError } from '@gitaverse/kernel';
 
 /** The parts of a response the mapper needs. */
 export interface FailedResponse {

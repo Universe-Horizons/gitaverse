@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
-import type { HttpRequest } from '@git-averse/ports';
+import { AppError } from '@gitaverse/kernel';
+import type { HttpRequest } from '@gitaverse/ports';
 
 import { connect, connectWithTokenError } from './__fixtures__/connect.js';
 import { FakeBitbucket, ann, bob, fullSha, json, token } from './__fixtures__/fake-bitbucket.js';
@@ -1115,7 +1115,7 @@ describe('request hygiene', () => {
       expect(r.url.startsWith('https://api.bitbucket.org/2.0/')).toBe(true);
       expect(r.followRedirects).toBe(false);
       expect(r.headers?.['accept']).toBe('application/json');
-      expect(r.headers?.['user-agent']).toBe('git-averse');
+      expect(r.headers?.['user-agent']).toBe('gitaverse');
     }
   });
 

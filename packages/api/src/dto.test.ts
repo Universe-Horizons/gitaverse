@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { GraphRowsView } from '@git-averse/application';
+import type { GraphRowsView } from '@gitaverse/application';
 import {
   UNLOADED_ROW,
   unsafeOid,
@@ -11,8 +11,8 @@ import {
   type Commit,
   type Ref,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
-import { AppError, STDERR_TAIL_MAX, secret } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { AppError, STDERR_TAIL_MAX, secret } from '@gitaverse/kernel';
 
 import { dto, graphRowsFromDto } from './dto.js';
 import { toJsonObject, toJsonSafe } from './internal/json-safe.js';

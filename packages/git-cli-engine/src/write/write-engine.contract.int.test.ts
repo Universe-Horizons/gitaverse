@@ -9,9 +9,9 @@ import {
   makeIsolatedGitEnv,
   scenarios,
   type IsolatedGitEnv,
-} from '@git-averse/git-fixtures';
-import type { WriteEngine } from '@git-averse/ports';
-import type { ContractScenarioName } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import type { WriteEngine } from '@gitaverse/ports';
+import type { ContractScenarioName } from '@gitaverse/testing';
 
 import type { WriteSubject } from './__fixtures__/contract-support.js';
 import { infoOf, intStack, type IntStack } from './__fixtures__/int-stack.js';

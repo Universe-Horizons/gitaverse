@@ -10,7 +10,7 @@
  *    concrete class, so a `LoggingGitExecutor`/`TimingGitExecutor` can be passed.
  * 2. The write contract suites (`*.contract.ts`) live in `write/contracts/` rather than
  *    `ports/src/contracts/`: this module may only edit its own directory. They depend only on
- *    `@git-averse/ports`, `@git-averse/testing` and `@git-averse/git-fixtures`, so the lead can
+ *    `@gitaverse/ports`, `@gitaverse/testing` and `@gitaverse/git-fixtures`, so the lead can
  *    move them unchanged. Their real-git binding is `write-engine.contract.int.test.ts`.
  * 3. Error refinement: besides the shared `StderrClassifier`, each port maps the git messages
  *    the classifier leaves as `GitFailed` (e.g. `reset --keep` → `WouldOverwrite`, dirty

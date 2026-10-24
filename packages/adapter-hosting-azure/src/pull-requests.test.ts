@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
-import { FakeClock, eventually } from '@git-averse/testing';
+import { AppError } from '@gitaverse/kernel';
+import { FakeClock, eventually } from '@gitaverse/testing';
 
 import { sha } from './__fixtures__/fake-azure.js';
 import { HangingClock, makeHarness, must, repo } from './__fixtures__/harness.js';

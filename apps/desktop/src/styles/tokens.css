@@ -1,4 +1,4 @@
-/* Design tokens from the "Git-Averse v2" prototype: dark (default), light and high contrast. */
+/* Design tokens from the "Gitaverse v2" prototype: dark (default), light and high contrast. */
 :root,
 [data-theme='dark'] {
   --bg: #04050b;

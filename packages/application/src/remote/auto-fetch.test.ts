@@ -8,8 +8,8 @@ import {
   ok,
   type Deferred,
   type Result,
-} from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import type { RepositorySession } from '../session/index.js';
 import type { RepoLockEvents } from '../session/repo-lock.js';

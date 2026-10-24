@@ -1,4 +1,4 @@
-import { AppError, err, type Err } from '@git-averse/kernel';
+import { AppError, err, type Err } from '@gitaverse/kernel';
 
 type Params = Readonly<Record<string, string | number>>;
 

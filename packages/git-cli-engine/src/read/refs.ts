@@ -9,11 +9,11 @@ import type {
   RepositoryInfo,
   Revspec,
   StashRef,
-} from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { ForEachRefParser, FormatSpec, StashListParser } from '@git-averse/git-cli-parsers';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { RefEnrichField, RefListOptions, RefsPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { ForEachRefParser, FormatSpec, StashListParser } from '@gitaverse/git-cli-parsers';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { RefEnrichField, RefListOptions, RefsPort } from '@gitaverse/ports';
 
 import { validPattern } from './internal/args.js';
 import {
@@ -27,8 +27,8 @@ import {
   type ReadContext,
 } from './internal/context.js';
 
-/** Namespace of Git-Averse's own refs (undo chain); never returned. */
-export const internalRefPrefix = 'refs/git-averse/';
+/** Namespace of Gitaverse's own refs (undo chain); never returned. */
+export const internalRefPrefix = 'refs/gitaverse/';
 
 /** Concurrency of the lazy `rev-list` ahead/behind fallback. */
 const aheadBehindConcurrency = 4;
@@ -52,7 +52,7 @@ function isInternal(name: string): boolean {
  * Refs: the cheap pass (`list`), lazy enrichment and stash entries.
  *
  * - `list`: one `for-each-ref` with the base atoms (name, object, peeled object, HEAD marker,
- *   upstream and tracking, worktree); `refs/git-averse/*` is filtered out.
+ *   upstream and tracking, worktree); `refs/gitaverse/*` is filtered out.
  * - `enrich`: `annotation` from the tag atoms; `aheadBehindHead` from `%(ahead-behind:HEAD)`
  *   when `capabilities.aheadBehindFormat` (git 2.41+), otherwise one `rev-list --left-right
  *   --count <ref>...HEAD` per ref at `background` priority, at most 4 at a time. With an unborn

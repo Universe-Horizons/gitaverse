@@ -2,8 +2,8 @@
  * Coalesces raw watcher events into `WatchBatch`es: a fixed window opened by the first event,
  * de-duplicated paths, and an overflow flag instead of unbounded growth.
  */
-import type { Logger, Release, TimerSource } from '@git-averse/kernel';
-import type { WatchBatch } from '@git-averse/ports';
+import type { Logger, Release, TimerSource } from '@gitaverse/kernel';
+import type { WatchBatch } from '@gitaverse/ports';
 
 /** Coalescing parameters. */
 export interface CoalesceOptions {

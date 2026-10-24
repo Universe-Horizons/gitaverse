@@ -3,10 +3,10 @@
  * capabilities, the scheduler defaults, the watcher backend, the platform and the app data
  * directory.
  */
-import type { DoctorCheck } from '@git-averse/api';
-import type { GitInstallation } from '@git-averse/git-cli-exec';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort, FileWatcherPort } from '@git-averse/ports';
+import type { DoctorCheck } from '@gitaverse/api';
+import type { GitInstallation } from '@gitaverse/git-cli-exec';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort, FileWatcherPort } from '@gitaverse/ports';
 
 import type { CoreLimits } from './config.js';
 

@@ -8,7 +8,7 @@
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
+import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
 
 import { goldenCases } from './__fixtures__/golden-corpus.js';
 import {

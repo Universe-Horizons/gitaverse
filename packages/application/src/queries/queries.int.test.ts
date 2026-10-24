@@ -4,14 +4,14 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
+import type { TestSession } from '@gitaverse/application-testing';
 import {
   encodeText,
   refTarget,
   unsafeRepoRelativePath,
   unsafeRevspec,
   type Oid,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -19,8 +19,8 @@ import {
   withExternalGit,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { CommitGraphMaintenance } from '../session/index.js';
 

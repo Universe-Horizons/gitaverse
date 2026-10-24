@@ -3,20 +3,20 @@
  * rewrite engine (M-29) and blame port (M-41) over a {@link RealGitEngineFactory}'s executor, so
  * the integration tests of `application`, `api-rewrite` and `api-productivity` drive merge,
  * rebase, cherry-pick, conflicts and blame against real git without loading
- * `@git-averse/git-cli-engine` by a computed module name (which bypassed the boundary checks).
+ * `@gitaverse/git-cli-engine` by a computed module name (which bypassed the boundary checks).
  *
  * Those packages may not import `git-cli-engine`; the ports are handed to their services as
  * dependencies, exactly like `host-node` does.
  */
-import { NodeProcessSpawner } from '@git-averse/adapter-node';
-import type { RepositoryInfo } from '@git-averse/domain';
+import { NodeProcessSpawner } from '@gitaverse/adapter-node';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   createGitCliBlame,
   createGitCliRewriteEngine,
   type GitCliBlame,
   type RewriteEngine,
-} from '@git-averse/git-cli-engine';
-import { CatFileBatchPool } from '@git-averse/git-cli-exec';
+} from '@gitaverse/git-cli-engine';
+import { CatFileBatchPool } from '@gitaverse/git-cli-exec';
 
 import type { RealGitEngineFactory } from './git-engine.js';
 

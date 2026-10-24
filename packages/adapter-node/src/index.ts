@@ -1,5 +1,5 @@
 /**
- * @git-averse/adapter-node — Node.js implementations of the OS ports (module M-10).
+ * @gitaverse/adapter-node — Node.js implementations of the OS ports (module M-10).
  *
  * Deviations from and additions to the plan's interface sketch (implementation-plan.md, M-10),
  * kept minimal:

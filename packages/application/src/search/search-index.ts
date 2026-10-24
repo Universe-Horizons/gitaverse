@@ -1,7 +1,7 @@
 /**
  * `SearchIndex`: the in-memory fuzzy index behind the command palette (F-134).
  */
-import type { RepoId } from '@git-averse/domain';
+import type { RepoId } from '@gitaverse/domain';
 import {
   AppError,
   abortReason,
@@ -16,7 +16,7 @@ import {
   type Logger,
   type Release,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { foldText, fuzzyMatch, queryTokens, type MatchRange } from './fuzzy.js';
 import type { Spec } from './spec.js';

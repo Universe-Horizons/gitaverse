@@ -1,11 +1,11 @@
-# @git-averse/domain
+# @gitaverse/domain
 
 Branded value types and plain records (model/), columnar commit graph store and lane layout (graph/), hunk/line patch algebra (patch/), encoding/EOL/word-diff codecs (text/), later conflict model (conflicts/)
 
 - Layer: L1 (prod package)
-- May import (workspace): `@git-averse/kernel`
+- May import (workspace): `@gitaverse/kernel`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/domain` (`src/index.ts`)
+- Public entry: `@gitaverse/domain` (`src/index.ts`)
 
 ## Module ownership
 

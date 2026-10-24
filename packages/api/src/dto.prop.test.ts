@@ -5,9 +5,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { GraphRow } from '@git-averse/application';
-import { UNLOADED_ROW, unsafeOid, type Edge } from '@git-averse/domain';
-import { AppError, STDERR_TAIL_MAX, secret } from '@git-averse/kernel';
+import type { GraphRow } from '@gitaverse/application';
+import { UNLOADED_ROW, unsafeOid, type Edge } from '@gitaverse/domain';
+import { AppError, STDERR_TAIL_MAX, secret } from '@gitaverse/kernel';
 
 import { dto, graphRowsFromDto } from './dto.js';
 import { errorDtoSchema, graphRowsSchema } from './schemas/common.js';

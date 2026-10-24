@@ -6,7 +6,7 @@
  *
  * Deviations from the plan's interface sketch, kept minimal:
  *
- * 1. `@git-averse/ports` has no `RemotePort` and `GitEngine` has no `remote` member yet (ports
+ * 1. `@gitaverse/ports` has no `RemotePort` and `GitEngine` has no `remote` member yet (ports
  *    is outside this module). The port and its records are declared here (`types.ts`) and
  *    `createGitCliRemoteEngine` returns `RemoteEngine = { readonly remote: RemotePort }`, the
  *    shape `Required<Pick<GitEngine, 'remote'>>` will have once the lead adds

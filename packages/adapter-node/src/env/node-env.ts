@@ -2,8 +2,8 @@
 import { availableParallelism, cpus, homedir, tmpdir } from 'node:os';
 import { posix, win32 } from 'node:path';
 
-import { invariant } from '@git-averse/kernel';
-import type { EnvPort, Platform } from '@git-averse/ports';
+import { invariant } from '@gitaverse/kernel';
+import type { EnvPort, Platform } from '@gitaverse/ports';
 
 /** The process facts `NodeEnv` reads; tests pass a shim to resolve paths for any platform. */
 export interface ProcessShim {
@@ -51,7 +51,7 @@ export class NodeEnv implements EnvPort {
   readonly #byUpperName: ReadonlyMap<string, string>;
 
   /**
-   * @param appName directory name of the application (`git-averse`); letters, digits, `.`, `_`
+   * @param appName directory name of the application (`gitaverse`); letters, digits, `.`, `_`
    * and `-` only.
    * @param shim process facts; defaults to the running process (tests only pass one).
    */

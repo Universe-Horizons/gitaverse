@@ -10,8 +10,8 @@ import {
   unsafeRevspec,
   type Oid,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import type { ColumnarBatch, GraphQuery } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { ColumnarBatch, GraphQuery } from '@gitaverse/ports';
 
 import { drain, errCode, unwrapOk } from '../__fixtures__/helpers.js';
 import { utf8 } from '../internal/bytes.js';
@@ -596,19 +596,17 @@ describe('InMemoryReadModel: refs', () => {
     const { m, info, b } = model();
     m.mutate((d) => {
       d.refs.push({
-        name: unsafeRefName('refs/git-averse/undo/1'),
+        name: unsafeRefName('refs/gitaverse/undo/1'),
         oid: b.oid('a'),
         objectType: 'commit',
         isHead: false,
       });
     });
     expect(
-      unwrapOk(await m.refs.list(info)).some((r) => r.name.startsWith('refs/git-averse/')),
+      unwrapOk(await m.refs.list(info)).some((r) => r.name.startsWith('refs/gitaverse/')),
     ).toBe(false);
     expect(
-      unwrapOk(
-        await m.refs.enrich(info, [unsafeRefName('refs/git-averse/undo/1')], ['annotation']),
-      ),
+      unwrapOk(await m.refs.enrich(info, [unsafeRefName('refs/gitaverse/undo/1')], ['annotation'])),
     ).toEqual([]);
   });
 

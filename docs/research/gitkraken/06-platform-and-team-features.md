@@ -1,22 +1,22 @@
 # GitKraken platform & team features
 
-Purpose: list GitKraken's cloud, team, organisation and licensing features (beyond the core Git GUI), and decide which ones Git-Averse should copy, replace with local or self-hostable versions, or skip.
+Purpose: list GitKraken's cloud, team, organisation and licensing features (beyond the core Git GUI), and decide which ones Gitaverse should copy, replace with local or self-hostable versions, or skip.
 
 > Research date: 2026-10-20. Latest GitKraken Desktop release seen: 12.6.0 (12.5.0 shipped 2026-09-15). Pricing changed in June/July 2026, and the official pricing page does not show prices in a form we could extract, so the dollar amounts below come from resellers and review sites. Check them before quoting.
 
 ## Summary
 
 - GitKraken is now a **platform**, not just a desktop Git GUI. It covers GitKraken Desktop, GitLens (VS Code), the `gk` CLI, GitKraken.dev (web app), a browser extension, Insights (engineering metrics) and an AI layer with agent sessions, MCP, Code Review and a Commit Composer. Most of the "platform" value runs through a **GitKraken account plus cloud organisation** at gitkraken.dev.
-- **The main paywall is private repositories.** The Free/Community tier allows only local repos and public remotes. Many features on Free are marked "Public Repos Only": merge-conflict tool output editing, interactive rebase, worktrees, Gitflow, LFS, PR creation and agent sessions. This is the single biggest reason people look for a free alternative, and Git-Averse's main differentiator should be **every feature, any repo, no account**.
+- **The main paywall is private repositories.** The Free/Community tier allows only local repos and public remotes. Many features on Free are marked "Public Repos Only": merge-conflict tool output editing, interactive rebase, worktrees, Gitflow, LFS, PR creation and agent sessions. This is the single biggest reason people look for a free alternative, and Gitaverse's main differentiator should be **every feature, any repo, no account**.
 - **Tier ladder (2026):** Community (free) -> Pro (up to 2 seats, private repos, Launchpad, cloud workspaces, AI) -> Advanced (up to 10 seats, self-hosted/enterprise integrations, single-domain SSO, Team Launchpad, Automations) -> Business (up to 100 seats, multi-domain SSO, Insights) -> Enterprise (20+ seats, audit logs, SLA). A separate **On-Premise** product (Serverless or Self-Hosted Server with an LDAP license server) drops nearly all cloud features.
-- **Team features are cloud-dependent.** These include Cloud Workspaces, Cloud Patches, Code Suggest, Team Launchpad, Org-member conflict prevention and Insights. They are not available On-Premise. Git-Averse can offer local or self-hostable versions: workspaces as local files, patches as plain `git format-patch`/bundles over any transport, and a Launchpad built on provider APIs with the user's own tokens.
+- **Team features are cloud-dependent.** These include Cloud Workspaces, Cloud Patches, Code Suggest, Team Launchpad, Org-member conflict prevention and Insights. They are not available On-Premise. Gitaverse can offer local or self-hostable versions: workspaces as local files, patches as plain `git format-patch`/bundles over any transport, and a Launchpad built on provider APIs with the user's own tokens.
 - **Recent direction (12.x, 2026):** AI agent orchestration. This covers the Agent Sessions view, embedded multi-tab terminal, live status for Claude Code / Codex / Copilot CLI / Cursor CLI / OpenCode, worktree-per-agent, stacked PRs on GitHub, an org shared AI credit pool and `gk mcp`. It is a fast-moving area. We should track it but not chase it for the MVP.
 
 ## Features
 
 | Feature | Description | GitKraken tier | Suggested priority (P0–P3) | Notes |
 |---|---|---|---|---|
-| Private repo access | Open/push/pull private remote repos in the GUI | Pro | P0 | GitKraken's core paywall; Git-Averse must be unrestricted |
+| Private repo access | Open/push/pull private remote repos in the GUI | Pro | P0 | GitKraken's core paywall; Gitaverse must be unrestricted |
 | Local Workspaces | Named groups of local repos (manual, from a folder, or from `.code-workspace`; "sync with local directory") | Free | P1 | Simple local JSON/TOML file; no account |
 | Workspace bulk actions | Clone / fetch / pull / open / locate / remove across selected repos | Free (local) / Pro (cloud) | P1 | Parallel `git fetch`; progress per repo |
 | Cloud Workspaces | Workspaces stored in the GitKraken account, built from a provider org/project, shareable with teams/users, cross-device | Pro | P3 | Replace with a shareable workspace file committed to a repo, or optional self-host sync |
@@ -34,18 +34,18 @@ Purpose: list GitKraken's cloud, team, organisation and licensing features (beyo
 | GitKraken Insights | Engineering metrics dashboards: DORA (deploy frequency, change lead time, MTTR, defect/change-failure rate), PR cycle time, AI adoption; release-tracking rules; roles Lead/Admin/Owner | Business (access limits may apply) | P3 | Possible future local "repo stats" view; not MVP |
 | Workspace Insights | PR merge history / workflow trends for a cloud workspace on gitkraken.dev | Pro+ (cloud) | P3 | — |
 | GitLens (VS Code) | Sister product: blame, CodeLens, hovers (free); Commit Graph, Visual History, Worktrees, Launchpad, AI on private repos (Pro) | Community free / Pro | P3 | Not a competitor target; offer "open in editor" integration |
-| GitKraken CLI (`gk`) | `auth`, `provider`, `organization`, `work` (multi-repo work items: start/add/commit/push/pr/end), `workspace`, `graph`, `issue`, `pr`, `repo`, `ai` (commit, compose, changelog, explain, pr, resolve, skill, tokens), `agents`, `mcp`, `setup` | Free CLI; AI & private-repo features paid | P2 | A companion `git-averse` CLI sharing core lib; multi-repo "work items" is a nice idea |
+| GitKraken CLI (`gk`) | `auth`, `provider`, `organization`, `work` (multi-repo work items: start/add/commit/push/pr/end), `workspace`, `graph`, `issue`, `pr`, `repo`, `ai` (commit, compose, changelog, explain, pr, resolve, skill, tokens), `agents`, `mcp`, `setup` | Free CLI; AI & private-repo features paid | P2 | A companion `gitaverse` CLI sharing core lib; multi-repo "work items" is a nice idea |
 | GitKraken MCP server | `gk mcp` exposes Git, GitKraken, Jira, GitHub, GitLab tools to MCP clients | Pro (listed on all tiers) | P3 | Could expose our core as an MCP server later |
-| Browser extension | Chrome/Firefox/Edge: "Open with GitKraken" on GitHub/GitLab/Bitbucket/Azure DevOps repo, commit and PR pages; Launchpad PR list in popup; shows code suggestions | Free | P3 | Implement a `git-averse://` URL handler first (P2) |
+| Browser extension | Chrome/Firefox/Edge: "Open with GitKraken" on GitHub/GitLab/Bitbucket/Azure DevOps repo, commit and PR pages; Launchpad PR list in popup; shows code suggestions | Free | P3 | Implement a `gitaverse://` URL handler first (P2) |
 | Deep-link URL handler | Open repo/commit/PR in desktop from web links | Free | P2 | Register a custom protocol handler; cheap and useful |
 | Organisations | Org with roles: Owner, Admin, User, Billing Contact; invites; seat usage; access requests; bulk actions | Pro+ (Community = single user) | P3 | Not needed for a free local tool |
 | Teams | Groups inside an org; share workspaces; Pro = 1 team, Advanced/Business = multiple | Pro / Advanced | P3 | — |
 | SSO (SAML 2.0) | Okta, Entra ID, Google, Ping; enforce SSO per email domain; create connection disabled first | Advanced (single domain), Business (multi-domain) | P3 | Not applicable without a cloud service |
-| Security / AI controls | Org-wide enable/disable AI, allow/deny providers, enforce org API keys, custom endpoints for self-hosted models; policies propagate to Desktop/GitLens/CLI/extension | Advanced/Business (sources disagree) | P2 (as local config) | Git-Averse: AI off by default, BYO key, config file policy |
+| Security / AI controls | Org-wide enable/disable AI, allow/deny providers, enforce org API keys, custom endpoints for self-hosted models; policies propagate to Desktop/GitLens/CLI/extension | Advanced/Business (sources disagree) | P2 (as local config) | Gitaverse: AI off by default, BYO key, config file policy |
 | Audit logs | Security audit logs | Enterprise | P3 | — |
-| Self-hosted / enterprise integrations | GitHub Enterprise Server/Cloud, GitLab Self-Managed, Bitbucket Data Center, Azure DevOps Server, Jira Data Center | Advanced | P1 | Free in Git-Averse: just a configurable base URL + PAT |
+| Self-hosted / enterprise integrations | GitHub Enterprise Server/Cloud, GitLab Self-Managed, Bitbucket Data Center, Azure DevOps Server, Jira Data Center | Advanced | P1 | Free in Gitaverse: just a configurable base URL + PAT |
 | Cloud integrations | GitHub.com, GitLab.com, Bitbucket.org, Azure DevOps (OAuth) | Free | P1 | OAuth device flow or PAT |
-| On-Premise (Serverless / Self-Hosted Server) | Desktop without cloud; LDAP license server or manual annual true-up; ~$24/user/mo historically, $336/user/yr from mid-2026 | Separate licence | P3 | Git-Averse is inherently "on-prem": no account, no telemetry by default |
+| On-Premise (Serverless / Self-Hosted Server) | Desktop without cloud; LDAP license server or manual annual true-up; ~$24/user/mo historically, $336/user/yr from mid-2026 | Separate licence | P3 | Gitaverse is inherently "on-prem": no account, no telemetry by default |
 | AI credits & BYOK | Weekly AI credits: Free ~250k (GitLens), Pro 1M, Advanced 2M (doubled July 2026), Business 3M, Enterprise 4M; BYO API key; org shared credit pool (12.3) | All (varies) | P3 | Optional plugin with BYO key only |
 | Agent Sessions view | Run and watch coding agents (Claude Code, Codex, Copilot CLI, Cursor CLI, OpenCode) in worktrees with live status, permission prompts, multi-tab terminal | Free on public repos; Pro for private | P3 | Watch the trend; worktree + terminal basics first |
 | Stacked PRs (GitHub) | Create and manage stacked pull requests (12.6) | Pro (assumed) | P3 | — |
@@ -128,7 +128,7 @@ Purpose: list GitKraken's cloud, team, organisation and licensing features (beyo
 
 **Paywalled on Free, per the pricing page:** private remote repos; merge-conflict output editing on private repos; interactive rebase, worktrees, Gitflow, LFS, PR creation and agent sessions limited to public repos; Launchpad, Cloud Workspaces, conflict detection, snooze, Team view, SSO and Insights.
 
-## Implementation notes for Git-Averse
+## Implementation notes for Gitaverse
 
 - **No account, no repo gating.** Treat everything above that GitKraken gates by "private repo" as free. That is the product pitch, so put it in the README.
 - **Workspaces** become a local `workspaces.toml`/JSON in the config dir, with an optional "import from directory" scan for folders containing `.git`, "import `.code-workspace`" support and a "sync with directory" watcher. Making workspace files exportable or committable gives sharing without a server. Run bulk fetch/pull with a bounded worker pool (libgit2 `git_remote_fetch` per repo, or the `git fetch` CLI), with progress shown per repo and errors kept per repo instead of aborting the batch.
@@ -142,7 +142,7 @@ Purpose: list GitKraken's cloud, team, organisation and licensing features (beyo
 - **Conflict prevention (local part):** run `git merge-tree --write-tree --name-only <target> HEAD` (Git 2.38+) in the background after fetch. A non-zero exit means conflicts, so show a badge with the conflicting files. Make target branches configurable per repo with glob and `!` patterns, as GitKraken does. The team overlap part needs a server, so skip it or do a P3 opt-in self-hosted version.
 - **Cloud Patches alternative:** "Share as patch" with three options: `git format-patch --stdout` for commits, `git diff --cached --binary` for staged changes, and `git bundle create` for multiple commits. Copy to clipboard, save as a file, or create a GitHub Gist. "Apply patch" previews the diff, picks a target branch, then runs `git apply --3way` or `git am -3`. An optional self-hostable share server could follow later (P3).
 - **Code Suggest alternative:** push the suggestion to a branch `suggest/<pr>-<user>` and comment on the PR with a link. Use GitHub's native `suggestion` blocks for lines inside the diff.
-- **Deep links:** register a `git-averse://open?repo=<url>&commit=<sha>` protocol handler (Electron `setAsDefaultProtocolClient`, Tauri deep-link plugin, or `.desktop` `MimeType=x-scheme-handler/git-averse`). A browser extension can come later and simply build these URLs.
+- **Deep links:** register a `gitaverse://open?repo=<url>&commit=<sha>` protocol handler (Electron `setAsDefaultProtocolClient`, Tauri deep-link plugin, or `.desktop` `MimeType=x-scheme-handler/gitaverse`). A browser extension can come later and simply build these URLs.
 - **CLI:** share the core library between GUI and a `ga` CLI. GitKraken's multi-repo "work item" (one branch name across N repos, commit/push/PR all at once) is a good P2 idea for monorepo-less teams.
 - **AI and agents (P3):** opt-in only, BYO key, provider-agnostic, off by default, with a config-file policy so companies can disable it (our equivalent of GitKraken's "AI controls"). Agent support = worktree-per-agent + embedded terminal, which needs no proprietary cloud.
 - **Insights (P3):** a local "repo stats" panel computed from `git log --numstat`, covering commit frequency, PR cycle time (from provider API) and contributors. DORA needs deploy data, which is out of scope.

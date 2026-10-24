@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoPath, unsafeRepoRelativePath, unsafeRevspec } from '@git-averse/domain';
-import { GitExecutor, ProcessScheduler, StderrClassifier } from '@git-averse/git-cli-exec';
-import { noopMetrics } from '@git-averse/kernel';
+import { unsafeRepoPath, unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
+import { GitExecutor, ProcessScheduler, StderrClassifier } from '@gitaverse/git-cli-exec';
+import { noopMetrics } from '@gitaverse/kernel';
 import {
   FakeClock,
   FakeMetrics,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { fakeInstallation, fakeRepo, unitEngine, unwrap } from './__fixtures__/helpers.js';
 import { ScriptedPool } from './__fixtures__/scripted-pool.js';

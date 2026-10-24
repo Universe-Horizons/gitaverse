@@ -17,7 +17,7 @@ import {
   type EventSink,
   type MethodGroup,
   type MethodSpec,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   initTemplates,
   type CommandExecutor,
@@ -29,14 +29,14 @@ import {
   type RunOptions,
   type SigningService,
   type UndoJournal,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   parseOid,
   parseRepoId,
   parseRepoRelativePath,
   type HunkSelection,
   type Oid,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -45,7 +45,7 @@ import {
   type AsyncResult,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { localDto, redactedText } from './dto.js';
 import { commandKindMethods } from './method-names.js';

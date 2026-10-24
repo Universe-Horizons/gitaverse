@@ -10,8 +10,8 @@ import {
   withExternalGit,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { eventually } from '@gitaverse/testing';
 
 import { graphRowsFromDto } from '../dto.js';
 import { defaultApiLimits } from '../method-group.js';

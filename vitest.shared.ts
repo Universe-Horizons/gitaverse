@@ -7,7 +7,7 @@
  *                    the `test:int` scripts pass `--maxWorkers=4`, a global option in Vitest 3)
  *
  * Workspace packages are resolved FROM SOURCE through `resolve.alias`, generated from each
- * package's `exports` map (the `@git-averse/source` condition), so no build step is needed.
+ * package's `exports` map (the `@gitaverse/source` condition), so no build step is needed.
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -40,7 +40,7 @@ interface PackageJson {
   readonly exports?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
-const sourceCondition = '@git-averse/source';
+const sourceCondition = '@gitaverse/source';
 
 // JSON.parse returns unknown-shaped data; the file is scaffold-owned and validated by review.
 const graph = JSON.parse(
@@ -51,7 +51,7 @@ const testFileExcludes = ['**/node_modules/**', '**/dist/**'];
 const intGlobs = ['src/**/*.int.test.ts', 'src/**/*.e2e.test.ts'];
 const unitGlobs = ['src/**/*.test.ts', 'scripts/**/*.test.ts'];
 
-/** Aliases `@git-averse/<pkg>[/<subpath>]` to the TypeScript source declared in package.json exports. */
+/** Aliases `@gitaverse/<pkg>[/<subpath>]` to the TypeScript source declared in package.json exports. */
 export function workspaceAliases(): Alias[] {
   const aliases: Alias[] = [];
   const packagesDir = join(rootDir, 'packages');

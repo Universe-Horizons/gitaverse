@@ -1,13 +1,13 @@
 /**
  * Test-only `GpgPort` over the real `gpg` binary for the signing integration tests, with the
  * keyring in the fixture repository's isolated HOME. (The git side of those tests runs on the
- * real git engine, `realGitEngineFactory` of `@git-averse/application-testing`.)
+ * real git engine, `realGitEngineFactory` of `@gitaverse/application-testing`.)
  */
 import { spawnSync } from 'node:child_process';
 
-import type { Repo } from '@git-averse/git-fixtures';
-import { AppError, err, ok } from '@git-averse/kernel';
-import type { GpgKey, GpgPort } from '@git-averse/ports';
+import type { Repo } from '@gitaverse/git-fixtures';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import type { GpgKey, GpgPort } from '@gitaverse/ports';
 
 /** A `GpgPort` over the real gpg, with the keyring of the repo's isolated HOME. */
 export function shellGpg(repo: Repo): GpgPort & { readonly gnupgHome: string; stop(): void } {

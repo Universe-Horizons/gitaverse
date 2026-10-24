@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { DocumentStorePort } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { DocumentStorePort } from '@gitaverse/ports';
 
 import { loadDocument, updateDocument } from './internal/documents.js';
 import { integrationFail } from './internal/support.js';

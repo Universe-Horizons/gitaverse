@@ -2,9 +2,9 @@
  * `HooksCli`: client hooks in `core.hooksPath` (default `<common git dir>/hooks`), enabled and
  * disabled by renaming to and from `<name>.sample` (F-065, F-047).
  */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { DirEntry, HookInfo, HooksPort, Platform } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { DirEntry, HookInfo, HooksPort, Platform } from '@gitaverse/ports';
 
 import { engineError, invalidArgument, text, type WriteContext } from './internal/context.js';
 

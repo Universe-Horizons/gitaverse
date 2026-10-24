@@ -5,9 +5,9 @@ import { join } from 'node:path';
 
 import { onTestFinished, expect, it } from 'vitest';
 
-import { unsafeRepoPath, type RepoPath } from '@git-averse/domain';
-import type { WorktreePort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import { unsafeRepoPath, type RepoPath } from '@gitaverse/domain';
+import type { WorktreePort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,
@@ -21,7 +21,7 @@ import {
 
 /** A fresh parent directory for new worktrees, removed after the test. */
 async function parentDir(): Promise<string> {
-  const dir = await realpath(await mkdtemp(join(tmpdir(), 'git-averse-wt-')));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'gitaverse-wt-')));
   onTestFinished(async () => {
     await rm(dir, { recursive: true, force: true });
   });

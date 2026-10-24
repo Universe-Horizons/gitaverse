@@ -1,18 +1,18 @@
 /** The real-git stack used by the write engine's integration and contract tests. */
 import { isAbsolute } from 'node:path';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 import {
   GitExecutor,
   GitLocator,
   ProcessScheduler,
   StderrClassifier,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import type { IsolatedGitEnv, Repo } from '@git-averse/git-fixtures';
-import { noopMetrics } from '@git-averse/kernel';
-import type { WriteEngine } from '@git-averse/ports';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-cli-exec';
+import type { IsolatedGitEnv, Repo } from '@gitaverse/git-fixtures';
+import { noopMetrics } from '@gitaverse/kernel';
+import type { WriteEngine } from '@gitaverse/ports';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { createGitCliWriteEngine } from '../engine.js';
 import type { PoolRegistry } from '../internal/context.js';

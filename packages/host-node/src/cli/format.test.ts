@@ -6,8 +6,8 @@ import type {
   GraphRowDto,
   RefsViewDto,
   StatusDto,
-} from '@git-averse/api';
-import { secret } from '@git-averse/kernel';
+} from '@gitaverse/api';
+import { secret } from '@gitaverse/kernel';
 
 import {
   formatError,
@@ -122,7 +122,7 @@ describe('renderers', () => {
       ],
     });
     expect(text).toBe(
-      'git-averse-core 1.2.3 (protocol 7)\nok   git        git 2.43\nFAIL watcher    none\n',
+      'gitaverse-core 1.2.3 (protocol 7)\nok   git        git 2.43\nFAIL watcher    none\n',
     );
   });
 

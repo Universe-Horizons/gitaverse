@@ -8,7 +8,7 @@ import { basename, dirname, join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
+import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
 
 import { startHttpGitServer, type LocalHttpGitServer } from './__fixtures__/http-server.js';
 import {

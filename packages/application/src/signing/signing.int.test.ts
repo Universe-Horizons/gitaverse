@@ -15,15 +15,15 @@ import {
   realClock,
   realGitEngineFactory,
   type TestSession,
-} from '@git-averse/application-testing';
+} from '@gitaverse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   removeWithRetry,
   skipUnlessTool,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { FakeEnv } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { FileDocumentStore } from '../commands/__fixtures__/file-store.js';
 import { UndoBackupStrategy } from '../commands/backup.js';
@@ -60,7 +60,7 @@ async function open(): Promise<Rig> {
   // The author/committer identity is the principal of SSH signatures.
   await repo.git(['config', 'user.name', 'Ada Tester']);
   await repo.git(['config', 'user.email', 'ada@example.com']);
-  const storeDir = await mkdtemp(join(tmpdir(), 'git-averse-signing-'));
+  const storeDir = await mkdtemp(join(tmpdir(), 'gitaverse-signing-'));
   const engines = await realGitEngineFactory(repo);
   const session = await createTestSession({ engineFactory: engines, repo });
   const registry = new CommandRegistry();

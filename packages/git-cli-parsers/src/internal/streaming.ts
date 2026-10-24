@@ -1,4 +1,4 @@
-import { err, invariant, ok, type AppError, type Result } from '@git-averse/kernel';
+import { err, invariant, ok, type AppError, type Result } from '@gitaverse/kernel';
 
 /**
  * A chunk-safe, incremental parser (Streaming iterator pattern).

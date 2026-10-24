@@ -1,6 +1,6 @@
 // Builds the "Universe" view of a repository from the core's DTOs: one horizontal lane per
 // branch, commits placed in time order, working-copy files and stashes. Pure, no I/O.
-import type { CommitSummaryDto, RefDto, RefsViewDto, StatusDto } from '@git-averse/api';
+import type { CommitSummaryDto, RefDto, RefsViewDto, StatusDto } from '@gitaverse/api';
 
 import type {
   LocalBranch,

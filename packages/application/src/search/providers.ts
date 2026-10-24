@@ -2,7 +2,7 @@
  * The built-in search providers: branches, tags, files, commands, repositories and worktrees,
  * plus a generic list provider for hosts and modules that own other data (profiles, settings).
  */
-import { shortRef, unsafeRevspec, type Ref, type RepoRelativePath } from '@git-averse/domain';
+import { shortRef, unsafeRevspec, type Ref, type RepoRelativePath } from '@gitaverse/domain';
 import {
   abortReason,
   err,
@@ -11,7 +11,7 @@ import {
   type CallOptions,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { CommandRegistry } from '../commands/index.js';
 import type { RefsService } from '../queries/index.js';

@@ -1,5 +1,5 @@
 {
-  "name": "git-averse",
+  "name": "gitaverse",
   "version": "0.0.0",
   "private": true,
   "description": "Free and open-source Git GUI client (headless core).",

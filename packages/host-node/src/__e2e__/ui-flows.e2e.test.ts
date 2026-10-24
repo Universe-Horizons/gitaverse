@@ -20,8 +20,8 @@ import {
   InProcessTransport,
   MessagePortTransport,
   graphRowsFromDto,
-} from '@git-averse/api';
-import type { CoreEvents, CoreMethods } from '@git-averse/api-local';
+} from '@gitaverse/api';
+import type { CoreEvents, CoreMethods } from '@gitaverse/api-local';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -30,8 +30,8 @@ import {
   type ObservableState,
   type Repo,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
-import { eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { eventually } from '@gitaverse/testing';
 
 import { bootRealCore, must, mustErr } from '../__fixtures__/helpers.js';
 import type { Core } from '../core.js';
@@ -92,7 +92,7 @@ interface Ui {
   readonly client: Client;
   readonly repoId: string;
   readonly events: UiEvent[];
-  /** The repository as git sees it, without the core's own refs (`refs/git-averse/*`). */
+  /** The repository as git sees it, without the core's own refs (`refs/gitaverse/*`). */
   state(): Promise<ObservableState>;
   text(rel: string): Promise<string>;
   git(args: readonly string[]): Promise<string>;
@@ -127,7 +127,7 @@ async function open(builder: RepoFixtureBuilder, kind: TransportKind = 'in-proce
       const s = await repo.state();
       const refs: Record<string, string> = {};
       for (const [k, v] of Object.entries(s.refs)) {
-        if (!k.startsWith('refs/git-averse/')) refs[k] = v;
+        if (!k.startsWith('refs/gitaverse/')) refs[k] = v;
       }
       return { ...s, refs };
     },

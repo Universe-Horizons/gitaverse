@@ -2,7 +2,7 @@
  * Re-records golden corpora (`*.golden.test.ts`) with a specific git binary.
  *
  * Usage: npm run golden:record -- [--git /usr/bin/git] [vitest filters...]
- * Sets GOLDEN_RECORD=1 and GIT_AVERSE_TEST_GIT, then runs the golden tests of every unit project.
+ * Sets GOLDEN_RECORD=1 and GITAVERSE_TEST_GIT, then runs the golden tests of every unit project.
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -17,7 +17,7 @@ const rest = gitIdx >= 0 ? args.filter((_, i) => i !== gitIdx && i !== gitIdx + 
 
 const vitestBin = createRequire(import.meta.url).resolve('vitest/vitest.mjs');
 const env: NodeJS.ProcessEnv = { ...process.env, GOLDEN_RECORD: '1' };
-if (gitBinary !== undefined) env['GIT_AVERSE_TEST_GIT'] = gitBinary;
+if (gitBinary !== undefined) env['GITAVERSE_TEST_GIT'] = gitBinary;
 
 const child = spawn(
   process.execPath,

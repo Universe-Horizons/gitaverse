@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { RepositoryInfo } from '@git-averse/domain';
-import { ok } from '@git-averse/kernel';
-import type { ConfigPort } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { ok } from '@gitaverse/kernel';
+import type { ConfigPort } from '@gitaverse/ports';
 
 import { FakeGitConfig, errorCode } from './__fixtures__/harness.js';
 import { applyIdentity, globalGitConfigFromPort, restoreIdentity } from './global-git-config.js';

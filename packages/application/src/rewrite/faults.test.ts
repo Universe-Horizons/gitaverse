@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { ok } from '@git-averse/kernel';
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { ok } from '@gitaverse/kernel';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { FakeRepo, brand, fakeError, fakePorts } from './__fixtures__/fake-repo.js';
 import { createRewriteHandlers } from './handlers/index.js';

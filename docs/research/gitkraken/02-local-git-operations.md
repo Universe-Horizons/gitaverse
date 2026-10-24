@@ -1,6 +1,6 @@
 # Local Git operations
 
-Purpose: a list of GitKraken Desktop's local, single-repository Git operations, to set the feature scope and priorities for Git-Averse.
+Purpose: a list of GitKraken Desktop's local, single-repository Git operations, to set the feature scope and priorities for Gitaverse.
 
 > Researched 2026-10-20 against GitKraken Desktop 12.x (latest listed: 12.6.0; bundled Git 2.54.0 since 12.3.1).
 
@@ -173,11 +173,11 @@ What changed recently (2025–2026):
 - *Ignore and Stop Tracking* also runs `git rm --cached`. Fixed in 12.4.1 for mixed selections.
 - Writes only the root `.gitignore`. Nested `.gitignore` files are not parsed for editing. Bug fixed in 12.6 for names containing backslashes, which need escaping.
 
-## Implementation notes for Git-Averse
+## Implementation notes for Gitaverse
 
 - **Backend strategy:** GitKraken started on NodeGit (libgit2) and is moving to the **Git executable**. Rebase moved in 9.13, and SSH signing and LFS need it. A bundled Git (2.54) is the default. Recommendation: use `git` CLI plumbing for mutations (hooks, signing, LFS, filters, credential helpers and config all just work), and libgit2/gitoxide only for fast reads (status, diff, graph walk).
 - **Staging lines and hunks:** build a patch from the selected lines (`git diff -U0`-style), then apply it with `git apply --cached --unidiff-zero` (or `--recount`). Use `git apply -R --cached` to unstage and `git apply -R` to discard. With libgit2, use `git_apply(repo, diff, GIT_APPLY_LOCATION_INDEX)` on a filtered `git_diff`. Always pass **literal pathspecs** (`--literal-pathspecs`, or `GIT_PATHSPEC_LITERAL` / `GIT_DIFF_DISABLE_PATHSPEC_MATCH`) to avoid the `[`/`*` bug GitKraken shipped.
-- **Undo journal:** before each mutating action, record `{action, HEAD, ref targets, index tree (git write-tree), worktree snapshot}`. For discard, the snapshot is a dangling stash-like commit from `git stash create`, kept in a custom ref like `refs/git-averse/undo/<n>` so gc does not collect it. Undo means restoring refs (`git update-ref`) and checking out the snapshot. Unlike GitKraken, keep a **multi-level** history and **persist it across restarts**. Show a toast saying what will be undone, and refuse to undo once something has been pushed.
+- **Undo journal:** before each mutating action, record `{action, HEAD, ref targets, index tree (git write-tree), worktree snapshot}`. For discard, the snapshot is a dangling stash-like commit from `git stash create`, kept in a custom ref like `refs/gitaverse/undo/<n>` so gc does not collect it. Undo means restoring refs (`git update-ref`) and checking out the snapshot. Unlike GitKraken, keep a **multi-level** history and **persist it across restarts**. Show a toast saying what will be undone, and refuse to undo once something has been pushed.
 - **Commit:** use `git commit -F <msgfile>` (`--amend`, `--no-verify`, `-S`, `--trailer "Co-authored-by: …"`) so hooks and signing work exactly like the CLI. Respect `commit.template`, `commit.cleanup` and `core.commentChar`. Add a 50/72 counter.
 - **Signing:** read `gpg.format`, `user.signingkey`, `commit.gpgsign`, `tag.gpgsign`, `gpg.ssh.allowedSignersFile`. Verify with `git log --format=%G?%x00%GS%x00%GK`. Support SSH signing as a first-class option, not an experimental one.
 - **Branches and tags:** use `git branch -m/-d/-D`, `git push origin --delete`, `git branch -u`, `git tag [-a -m] [-s]`, `git push origin <tag>`, `git push origin :refs/tags/<t>`. Let users **rename and move tags**, which GitKraken does not: delete and recreate locally, and push with a confirmation.

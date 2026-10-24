@@ -7,7 +7,7 @@ import {
   type ByteBudgetSlice,
   type Release,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { RepositorySession, SessionVisibility } from './repository-session.js';
 

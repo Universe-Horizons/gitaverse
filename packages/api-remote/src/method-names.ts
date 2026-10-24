@@ -1,4 +1,4 @@
-import type { RemoteCommandKind } from '@git-averse/application';
+import type { RemoteCommandKind } from '@gitaverse/application';
 
 import type { RemoteMethodName } from './schemas.js';
 

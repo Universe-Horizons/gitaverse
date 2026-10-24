@@ -4,8 +4,8 @@
  */
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { AppError, type Result } from '@git-averse/kernel';
-import type { GpgKey, GpgPort } from '@git-averse/ports';
+import { AppError, type Result } from '@gitaverse/kernel';
+import type { GpgKey, GpgPort } from '@gitaverse/ports';
 
 /** What a binding provides for one test. */
 export interface GpgContractSubject {

@@ -1,11 +1,11 @@
-# @git-averse/adapter-hosting-gitea
+# @gitaverse/adapter-hosting-gitea
 
 0.5 HostingProviderPort for Gitea/Forgejo
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/adapter-hosting-gitea` (`src/index.ts`)
+- Public entry: `@gitaverse/adapter-hosting-gitea` (`src/index.ts`)
 
 ## Module ownership
 

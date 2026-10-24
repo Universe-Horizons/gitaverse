@@ -1,11 +1,11 @@
-# @git-averse/adapter-hosting-gitlab
+# @gitaverse/adapter-hosting-gitlab
 
 0.5 HostingProviderPort for GitLab.com and self-managed
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/adapter-hosting-gitlab` (`src/index.ts`)
+- Public entry: `@gitaverse/adapter-hosting-gitlab` (`src/index.ts`)
 
 ## Module ownership
 

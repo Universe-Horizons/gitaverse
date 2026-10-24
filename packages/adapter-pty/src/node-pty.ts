@@ -11,8 +11,8 @@ import {
   type CallOptions,
   type Release,
   type Result,
-} from '@git-averse/kernel';
-import type { EnvPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { EnvPort } from '@gitaverse/ports';
 
 import { buildPtyEnv } from './pty-env.js';
 import type { PtyExit, PtyHandle, PtyPort, PtySpawnOptions, ShellSpec } from './pty-port.js';

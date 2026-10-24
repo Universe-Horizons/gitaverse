@@ -1,5 +1,5 @@
-import { parseTrailers, type Commit, type SignatureStatus } from '@git-averse/domain';
-import { err, ok, type AppError, type Result } from '@git-averse/kernel';
+import { parseTrailers, type Commit, type SignatureStatus } from '@gitaverse/domain';
+import { err, ok, type AppError, type Result } from '@gitaverse/kernel';
 
 import { parseError } from '../internal/errors.js';
 import { FixedRecordReader } from '../internal/log-records.js';

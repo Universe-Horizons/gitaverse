@@ -15,9 +15,9 @@ import {
   type RefName,
   type RepoPath,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import type { CallOptions } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { CallOptions } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import { pathKey } from './paths.js';
 

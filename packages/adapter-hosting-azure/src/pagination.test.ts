@@ -2,9 +2,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { ok, secret } from '@git-averse/kernel';
-import type { HttpRequest } from '@git-averse/ports';
-import { FakeHttpClient, RecordingLogger, type FakeHttpResponse } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import type { HttpRequest } from '@gitaverse/ports';
+import { FakeHttpClient, RecordingLogger, type FakeHttpResponse } from '@gitaverse/testing';
 
 import { forkId, repoId, sha } from './__fixtures__/fake-azure.js';
 import { ImmediateClock, fastRetry, makeHarness, must, repo } from './__fixtures__/harness.js';

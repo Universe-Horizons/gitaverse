@@ -1,9 +1,9 @@
 /** Contract of {@link StashPort} (ADR-0003 layer C). */
 import { describe, expect, it } from 'vitest';
 
-import type { Repo } from '@git-averse/git-fixtures';
-import type { StashPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { Repo } from '@gitaverse/git-fixtures';
+import type { StashPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,

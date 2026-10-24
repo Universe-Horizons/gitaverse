@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import {
   parseIdentity,

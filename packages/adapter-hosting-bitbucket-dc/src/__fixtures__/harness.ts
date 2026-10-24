@@ -1,6 +1,6 @@
 /** Wires the provider to a `FakeDcServer` through undici, with a fake clock and recording logger. */
-import { ok, secret, type AsyncResult, type Secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { ok, secret, type AsyncResult, type Secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import type { RetryOptions } from '../client.js';
 import { createBitbucketDcProvider } from '../factory.js';

@@ -14,7 +14,7 @@ import {
   makeIsolatedGitEnv,
   removeWithRetry,
   type IsolatedGitEnv,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { bootLocal, must, type LocalRig } from './__fixtures__/rig.js';
 import type { CommandResultDto } from './schemas.js';

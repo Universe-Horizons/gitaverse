@@ -12,7 +12,7 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   EnvPort,
@@ -20,7 +20,7 @@ import type {
   GpgKeySpec,
   GpgPort,
   ProcessSpawnerPort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { parseColons } from './colons.js';
 

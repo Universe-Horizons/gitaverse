@@ -5,9 +5,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { err, ok, AppError } from '@git-averse/kernel';
-import { InMemoryFileSystem, scenarioBuilder } from '@git-averse/testing';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { err, ok, AppError } from '@gitaverse/kernel';
+import { InMemoryFileSystem, scenarioBuilder } from '@gitaverse/testing';
 
 import type { CommandExecutor, CommandSpec } from '../commands/index.js';
 import type { RepositorySession } from '../session/index.js';

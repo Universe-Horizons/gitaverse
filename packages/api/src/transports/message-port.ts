@@ -3,7 +3,7 @@
  * `MessagePortMain`. Frames travel by structured clone, so typed arrays (graph rows, blob
  * bytes) arrive as typed arrays.
  */
-import type { Release } from '@git-averse/kernel';
+import type { Release } from '@gitaverse/kernel';
 
 import { isEnvelope, type Envelope, type Transport } from '../envelope.js';
 

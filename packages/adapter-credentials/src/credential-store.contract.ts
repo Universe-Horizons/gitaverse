@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { AppError, secret, type Result } from '@git-averse/kernel';
+import { AppError, secret, type Result } from '@gitaverse/kernel';
 
 import type { CredentialStorePort } from './types.js';
 

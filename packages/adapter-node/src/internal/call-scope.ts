@@ -9,7 +9,7 @@ import {
   type CallOptions,
   type Release,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 /** Timers that never keep the process alive (deadlines and retry back-off only). */
 export const unrefTimers: TimerSource = {

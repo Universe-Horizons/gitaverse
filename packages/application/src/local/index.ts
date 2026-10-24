@@ -41,8 +41,8 @@
  *    kind there turns `ResultOf<K>` into a closed union and breaks the pipeline's generic code
  *    and tests (M-18). Services return typed `CommandResult`s. Result values are plain JSON.
  * 7. The undo/redo helpers import the pipeline's public types only. Integration tests run on the
- *    real git CLI engine through `openLocalStack` of `@git-averse/application-testing` (the
- *    application package itself still may not import `@git-averse/git-cli-engine`).
+ *    real git CLI engine through `openLocalStack` of `@gitaverse/application-testing` (the
+ *    application package itself still may not import `@gitaverse/git-cli-engine`).
  */
 export * from './types.js';
 export { localHandlers, localCommandKinds, type LocalHandlerDeps } from './handlers/index.js';

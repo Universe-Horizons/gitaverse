@@ -196,16 +196,16 @@ describe('makeIsolatedGitEnv', () => {
     await env.dispose();
   });
 
-  it('git defaults from GIT_AVERSE_TEST_GIT', async () => {
-    const before = process.env['GIT_AVERSE_TEST_GIT'];
-    process.env['GIT_AVERSE_TEST_GIT'] = 'git';
+  it('git defaults from GITAVERSE_TEST_GIT', async () => {
+    const before = process.env['GITAVERSE_TEST_GIT'];
+    process.env['GITAVERSE_TEST_GIT'] = 'git';
     try {
       const env = await makeIsolatedGitEnv();
       expect(env.git).toBe('git');
       await env.dispose();
     } finally {
-      if (before === undefined) Reflect.deleteProperty(process.env, 'GIT_AVERSE_TEST_GIT');
-      else process.env['GIT_AVERSE_TEST_GIT'] = before;
+      if (before === undefined) Reflect.deleteProperty(process.env, 'GITAVERSE_TEST_GIT');
+      else process.env['GITAVERSE_TEST_GIT'] = before;
     }
   });
 
@@ -240,9 +240,9 @@ describe('makeIsolatedGitEnv', () => {
     await expect(env.dispose()).resolves.toBeUndefined();
   });
 
-  it('GIT_AVERSE_TEST_KEEP_TMP=1 keeps the temporary directories', async () => {
-    const before = process.env['GIT_AVERSE_TEST_KEEP_TMP'];
-    process.env['GIT_AVERSE_TEST_KEEP_TMP'] = '1';
+  it('GITAVERSE_TEST_KEEP_TMP=1 keeps the temporary directories', async () => {
+    const before = process.env['GITAVERSE_TEST_KEEP_TMP'];
+    process.env['GITAVERSE_TEST_KEEP_TMP'] = '1';
     try {
       const env = await makeIsolatedGitEnv();
       const repo = await RepoFixture.in(env)
@@ -252,12 +252,12 @@ describe('makeIsolatedGitEnv', () => {
       await env.dispose();
       await expect(stat(env.home)).resolves.toBeDefined();
       await expect(stat(repo.path)).resolves.toBeDefined();
-      Reflect.deleteProperty(process.env, 'GIT_AVERSE_TEST_KEEP_TMP');
+      Reflect.deleteProperty(process.env, 'GITAVERSE_TEST_KEEP_TMP');
       const { removeWithRetry } = await import('./fs-utils.js');
       await removeWithRetry(join(env.home, '..'));
     } finally {
-      if (before === undefined) Reflect.deleteProperty(process.env, 'GIT_AVERSE_TEST_KEEP_TMP');
-      else process.env['GIT_AVERSE_TEST_KEEP_TMP'] = before;
+      if (before === undefined) Reflect.deleteProperty(process.env, 'GITAVERSE_TEST_KEEP_TMP');
+      else process.env['GITAVERSE_TEST_KEEP_TMP'] = before;
     }
   });
 

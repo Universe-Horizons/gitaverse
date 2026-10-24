@@ -1,8 +1,8 @@
 /** `bridgeEvents`: scoping by operation, ordering, dropped strays, release. */
 import { describe, expect, it } from 'vitest';
 
-import type { OpEvents } from '@git-averse/application';
-import { AppError, EventBus } from '@git-averse/kernel';
+import type { OpEvents } from '@gitaverse/application';
+import { AppError, EventBus } from '@gitaverse/kernel';
 
 import { bridgeEvents } from './methods.js';
 

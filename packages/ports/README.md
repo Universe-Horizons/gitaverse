@@ -1,12 +1,12 @@
-# @git-averse/ports
+# @gitaverse/ports
 
 Interfaces only: Git read/write ports, GitEngine record of ports, GitCapabilities, GraphSourcePort/GraphLayoutPort, OS ports (ProcessSpawner, FileSystem, FileWatcher, Clock, Env, DocumentStore, HttpClient, Gpg), Pathspec, queries; contract suites authored per port
 
 - Layer: L2 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/ports` (`src/index.ts`)
-- `@git-averse/ports/contracts` (subpath export)
+- Public entry: `@gitaverse/ports` (`src/index.ts`)
+- `@gitaverse/ports/contracts` (subpath export)
 
 ## Module ownership
 

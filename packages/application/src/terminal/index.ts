@@ -7,7 +7,7 @@
  * (`open(session, { worktree }): AsyncResult<TerminalId>; write; resize; close; events`):
  *
  * 1. The pty surface is declared here (`TerminalPtyPort`, `TerminalPty`, `TerminalShellSpec`,
- *    `TerminalExit`) because `@git-averse/ports` has no `PtyPort` and the application layer may
+ *    `TerminalExit`) because `@gitaverse/ports` has no `PtyPort` and the application layer may
  *    not import adapter-pty (L4). The shapes are structural subsets of adapter-pty's `PtyPort`,
  *    so `NodePty` is assignable without an adapter. When `PtyPort` moves to `ports`, these
  *    aliases can be replaced one for one.

@@ -14,8 +14,8 @@
  */
 import { z } from 'zod';
 
-import { type ApiEvents, type ApiMethods } from '@git-averse/api';
-import { parseRepoId } from '@git-averse/domain';
+import { type ApiEvents, type ApiMethods } from '@gitaverse/api';
+import { parseRepoId } from '@gitaverse/domain';
 
 // --- primitives -------------------------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok, secret, type Secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { AppError, err, ok, secret, type Secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { ScriptedHttp, json, type Step } from './__fixtures__/scripted-http.js';
 import { GithubClient, nextPageOf, type ApiRequest } from './client.js';
@@ -44,7 +44,7 @@ describe('request construction', () => {
     expect(req?.url).toBe('https://api.github.com/user');
     expect(req?.headers?.['accept']).toBe('application/vnd.github+json');
     expect(req?.headers?.['x-github-api-version']).toBe('2022-11-28');
-    expect(req?.headers?.['user-agent']).toMatch(/git-averse/);
+    expect(req?.headers?.['user-agent']).toMatch(/gitaverse/);
     expect(req?.headers?.['authorization']).toBe(`Bearer ${TOKEN}`);
     expect(req?.body).toBeUndefined();
     expect(req?.followRedirects).toBe(false);

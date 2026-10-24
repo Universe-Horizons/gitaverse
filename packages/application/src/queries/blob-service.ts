@@ -11,8 +11,8 @@ import {
   type RepoRelativePath,
   type Revspec,
   type TextEncodingName,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@gitaverse/kernel';
 
 import { invalidArgument, scoped } from './internal/call.js';
 import { oidRevspec, resolveRev } from './internal/revs.js';

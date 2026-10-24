@@ -3,7 +3,7 @@
  * generation keys and decimal offsets). Cursors are produced and consumed only by the service
  * that issued them; anything malformed is `InvalidArgument`.
  */
-import { ok, type Result } from '@git-averse/kernel';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { invalidArgument } from './call.js';
 

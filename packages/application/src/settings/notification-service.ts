@@ -4,8 +4,8 @@
  * decides; hosts render what `notification.delivered` announces. There are no marketing or
  * promotional notifications by design.
  */
-import { EventBus, redact, type Logger, type Message } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+import { EventBus, redact, type Logger, type Message } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import {
   notificationSeverities,

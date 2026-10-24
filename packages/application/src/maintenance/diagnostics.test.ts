@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, createLogger, err, ok, type LogRecord } from '@git-averse/kernel';
+import { AppError, createLogger, err, ok, type LogRecord } from '@gitaverse/kernel';
 
 import {
   DiagnosticsService,
@@ -97,7 +97,7 @@ describe('DiagnosticsService.export', () => {
         ),
       scheduler: { stats: () => ({ running: 1, note: `${home}/s` }) },
       governor: { stats: { usedBytes: 5, secret: 'zzzzzzzz' } },
-      app: { name: 'git-averse', version: '1.0.0' },
+      app: { name: 'gitaverse', version: '1.0.0' },
     });
     const json = JSON.stringify(b);
     for (const leak of ['p4ssw0rdp4ss', leaky, 'pw123456', 'zzzzzzzz', '/home/ana']) {
@@ -105,7 +105,7 @@ describe('DiagnosticsService.export', () => {
     }
     expect(json).toContain('~/work');
     expect(json).toContain('~/bin/git');
-    expect(b.app).toEqual({ name: 'git-averse', version: '1.0.0' });
+    expect(b.app).toEqual({ name: 'gitaverse', version: '1.0.0' });
   });
 
   it('reads stats given as a property or as a method (with its receiver)', async () => {

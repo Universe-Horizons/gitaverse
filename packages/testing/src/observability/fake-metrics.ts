@@ -1,5 +1,5 @@
 /** {@link Metrics} that keeps every counter increment and histogram observation. */
-import type { Counter, Histogram, Metrics, Tags } from '@git-averse/kernel';
+import type { Counter, Histogram, Metrics, Tags } from '@gitaverse/kernel';
 
 interface Series {
   readonly name: string;

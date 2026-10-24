@@ -2,7 +2,7 @@
  * Pure mappers from GitHub REST payloads to the hosting port's records. Payloads are untrusted
  * JSON: every access is checked, missing essentials give `ParseError`, optional fields default.
  */
-import { err, ok, type Result } from '@git-averse/kernel';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { badPayload } from './errors.js';
 import type {

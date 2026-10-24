@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { ok, singleFlight, type AsyncResult } from '@git-averse/kernel';
-import type { ProcessSpawnerPort, ProcessSpec } from '@git-averse/ports';
+import { ok, singleFlight, type AsyncResult } from '@gitaverse/kernel';
+import type { ProcessSpawnerPort, ProcessSpec } from '@gitaverse/ports';
 
 import { collectText, errCode, tick, unwrapOk } from '../__fixtures__/helpers.js';
 import { utf8 } from '../internal/bytes.js';

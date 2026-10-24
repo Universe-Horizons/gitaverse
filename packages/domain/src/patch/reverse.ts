@@ -1,4 +1,4 @@
-import { ok, type Result } from '@git-averse/kernel';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { unsupportedPatch } from './errors.js';
 import { parsePatch, renderRawPatch, type RawFileSection, type RawHunk } from './parse-patch.js';

@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 
-import { unsafeOid, type ObjectFormat, type Oid, type Signature } from '@git-averse/domain';
+import { unsafeOid, type ObjectFormat, type Oid, type Signature } from '@gitaverse/domain';
 
 import { concatBytes, fromHex, utf8 } from '../internal/bytes.js';
 

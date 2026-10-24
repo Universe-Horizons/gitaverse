@@ -1,7 +1,7 @@
 /** Arbitrary unified diffs (with their `FileDiff`) and hunk-line selections. */
 import * as fc from 'fast-check';
 
-import type { FileDiff, HunkSelection, RepoRelativePath } from '@git-averse/domain';
+import type { FileDiff, HunkSelection, RepoRelativePath } from '@gitaverse/domain';
 
 import { buildHunks, diffTexts, renderHunks } from '../internal/line-diff.js';
 

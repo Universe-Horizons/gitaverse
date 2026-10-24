@@ -11,9 +11,9 @@ import {
   parseRepoPath,
   type RepoRelativePath,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandContext, Warning } from '../../commands/index.js';
 import {

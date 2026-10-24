@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import { scenarioBuilder, RecordingLogger } from '@git-averse/testing';
+import type { TestSession } from '@gitaverse/application-testing';
+import { scenarioBuilder, RecordingLogger } from '@gitaverse/testing';
 
 import { changed, linear, sessionOf } from '../queries/__fixtures__/harness.js';
 

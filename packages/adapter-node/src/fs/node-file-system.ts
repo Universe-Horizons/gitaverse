@@ -2,8 +2,8 @@
 import * as fsp from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { DirEntry, FileKind, FileStat, FileSystemPort, Platform } from '@git-averse/ports';
+import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { DirEntry, FileKind, FileStat, FileSystemPort, Platform } from '@gitaverse/ports';
 
 import { callScope, sleep } from '../internal/call-scope.js';
 import { errnoCode, fsError, isAbortError, type FsOp } from '../internal/node-errors.js';

@@ -9,8 +9,8 @@ import type {
   GraphRowDto,
   RefsViewDto,
   StatusDto,
-} from '@git-averse/api';
-import { redact } from '@git-averse/kernel';
+} from '@gitaverse/api';
+import { redact } from '@gitaverse/kernel';
 
 /** The part of `AppError` / `ErrorDto` the CLI prints. */
 export interface PrintableError {
@@ -69,7 +69,7 @@ export function renderDoctor(r: {
   readonly protocol: number;
   readonly checks: readonly DoctorCheck[];
 }): string {
-  const lines = [`git-averse-core ${r.version} (protocol ${String(r.protocol)})`];
+  const lines = [`gitaverse-core ${r.version} (protocol ${String(r.protocol)})`];
   for (const c of r.checks) {
     lines.push(`${c.ok ? 'ok  ' : 'FAIL'} ${c.id.padEnd(10)} ${oneLine(renderMessage(c.message))}`);
   }

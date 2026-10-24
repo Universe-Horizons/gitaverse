@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, secret } from '@git-averse/kernel';
-import type { HttpRequest } from '@git-averse/ports';
+import { AppError, err, secret } from '@gitaverse/kernel';
+import type { HttpRequest } from '@gitaverse/ports';
 
 import { FakeLoopback, SequenceRandom, codeOf, must } from './__fixtures__/fakes.js';
 import { annToken, harness } from './__fixtures__/harness.js';

@@ -3,7 +3,7 @@
  */
 import type { Readable } from 'node:stream';
 
-import { deferred, invariant, type Deferred } from '@git-averse/kernel';
+import { deferred, invariant, type Deferred } from '@gitaverse/kernel';
 
 /**
  * Buffers at most about `highWaterMark` bytes: once the queue reaches it the pipe is paused (the

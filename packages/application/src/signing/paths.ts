@@ -1,5 +1,5 @@
 /** Native path helpers on strings (the core has no `node:path`). */
-import type { Platform } from '@git-averse/ports';
+import type { Platform } from '@gitaverse/ports';
 
 /** Joins path segments with the platform separator. */
 export function joinNative(platform: Platform, base: string, ...rest: readonly string[]): string {

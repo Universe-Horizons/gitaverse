@@ -2,8 +2,8 @@
  * The app-state method group: `appstate.get` / `appstate.set` per key (recents, favourites,
  * open tabs, per-repository UI state) and the `appstate.changed` event.
  */
-import type { AppStateService, PerRepoUiState } from '@git-averse/application';
-import { ok, type Release } from '@git-averse/kernel';
+import type { AppStateService, PerRepoUiState } from '@gitaverse/application';
+import { ok, type Release } from '@gitaverse/kernel';
 
 import { defineMethod, type EventSink, type TypedMethodGroup } from '../method-group.js';
 import { schemas, type ApiMethods } from '../schemas/methods.js';

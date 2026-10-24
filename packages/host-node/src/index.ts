@@ -1,10 +1,10 @@
 /**
- * @git-averse/host-node (module M-23): the Node composition root and the developer CLI.
+ * @gitaverse/host-node (module M-23): the Node composition root and the developer CLI.
  * `createCore()` wires locator, scheduler and executor, the read and write engines (one
  * composite per repository), registry and governor, query services and app state, the command
  * pipeline (local and signing handlers, undo journal, local services, `GpgCli`), and an
  * `ApiServer` with the read, app-state and local (`api-local`) method groups plus
- * caller-supplied groups (`CoreOptions.groups`). `runCli()` is `git-averse-core`
+ * caller-supplied groups (`CoreOptions.groups`). `runCli()` is `gitaverse-core`
  * (`doctor`, `open <path> <view>`, `serve --message-port`). Features F-149, F-150, F-019.
  *
  * Deviations from and additions to the plan's interface sketch (implementation-plan.md, M-23),
@@ -15,13 +15,13 @@
  *    `recentLogs` (the in-memory log ring). `QueryServices` is the api package's `ReadServices`
  *    (the plan names the type but defines none). `CoreLimits` is defined here (scheduler budget,
  *    cache bytes, cat-file pools, shutdown grace and the API limits); defaults come from the CPU
- *    count (`defaultMaxConcurrent`). The log level defaults to `GIT_AVERSE_LOG`, else `warn`.
+ *    count (`defaultMaxConcurrent`). The log level defaults to `GITAVERSE_LOG`, else `warn`.
  * 2. `runCli(argv, io, options?)` takes an optional third argument (abort signal, environment and
  *    test seams). Exit codes: 0 success, 1 failure, 2 usage error, 130 cancelled. `serve
  *    --message-port` starts the core in a worker thread, prints one JSON line when it is ready
  *    and runs until aborted; `--once` shuts down right after (smoke test).
  * 3. `package.json` has no `bin` entry (scaffold-owned): the entry is `src/bin.ts`; the lead adds
- *    `"bin": { "git-averse-core": "dist/bin.js" }`.
+ *    `"bin": { "gitaverse-core": "dist/bin.js" }`.
  * 4. Each repository gets its own read engine (so closing a session stops only its `cat-file`
  *    pools) composed with a write engine; one more read engine serves discovery and
  *    `config.list` without a repository. The `ResourceGovernor` is created and shared with the
@@ -55,7 +55,7 @@
  *    `maintenance.capabilities`, `maintenance.run` and `diagnostics.export`
  *    (`maintenance-methods.ts`); `HostMethods`/`HostEvents` type a client of every group.
  * 11. (Lead integration, Round 2, F-155) Without `gitPath`, `BundledGitStrategy` (M-50) is tried
- *    first (`CoreOptions.bundledGit`, else `GIT_AVERSE_BUNDLED_GIT`); no or an unusable bundle
+ *    first (`CoreOptions.bundledGit`, else `GITAVERSE_BUNDLED_GIT`); no or an unusable bundle
  *    falls back to the system git.
  */
 export {

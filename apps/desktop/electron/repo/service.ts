@@ -2,8 +2,8 @@
 import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
-import type { ApiClient, CommitSummaryDto, ErrorDto, FileDiffDto } from '@git-averse/api';
-import { renderMessage, type HostEvents, type HostMethods } from '@git-averse/host-node';
+import type { ApiClient, CommitSummaryDto, ErrorDto, FileDiffDto } from '@gitaverse/api';
+import { renderMessage, type HostEvents, type HostMethods } from '@gitaverse/host-node';
 
 import type {
   BridgeResult,

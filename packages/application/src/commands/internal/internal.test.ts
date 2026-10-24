@@ -7,10 +7,10 @@ import {
   unsafeRepoId,
   unsafeRepoPath,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import { ok } from '@git-averse/kernel';
-import type { GitEngine } from '@git-averse/ports';
-import { arb } from '@git-averse/testing/arb';
+} from '@gitaverse/domain';
+import { ok } from '@gitaverse/kernel';
+import type { GitEngine } from '@gitaverse/ports';
+import { arb } from '@gitaverse/testing/arb';
 
 import { probeHandler } from '../__fixtures__/handlers.js';
 import { makeHarness, type Harness } from '../__fixtures__/harness.js';
@@ -38,7 +38,7 @@ describe('refs blob', () => {
       refs: { 'refs/tags/v1': oid('b'), 'refs/heads/a': oid('a'), 'refs/heads/gone': null },
     });
     expect(text).toBe(
-      `# git-averse refs v1 list\n${'a'.repeat(40)} refs/heads/a\n- refs/heads/gone\n${'b'.repeat(40)} refs/tags/v1\n`,
+      `# gitaverse refs v1 list\n${'a'.repeat(40)} refs/heads/a\n- refs/heads/gone\n${'b'.repeat(40)} refs/tags/v1\n`,
     );
     expect(decodeRefs(text)).toEqual({
       ok: true,
@@ -47,7 +47,7 @@ describe('refs blob', () => {
         refs: { 'refs/heads/a': oid('a'), 'refs/heads/gone': null, 'refs/tags/v1': oid('b') },
       },
     });
-    expect(decodeRefs('# git-averse refs v1 all')).toEqual({
+    expect(decodeRefs('# gitaverse refs v1 all')).toEqual({
       ok: true,
       value: { mode: 'all', refs: {} },
     });
@@ -57,11 +57,11 @@ describe('refs blob', () => {
     for (const bad of [
       '',
       'refs\n',
-      '# git-averse refs v2 all\n',
-      '# git-averse refs v1 all\nnospace\n',
-      '# git-averse refs v1 all\nzz refs/heads/a\n',
-      `# git-averse refs v1 all\n${'a'.repeat(40)} bad..ref\n`,
-      '# git-averse refs v1 all\n refs/heads/a\n',
+      '# gitaverse refs v2 all\n',
+      '# gitaverse refs v1 all\nnospace\n',
+      '# gitaverse refs v1 all\nzz refs/heads/a\n',
+      `# gitaverse refs v1 all\n${'a'.repeat(40)} bad..ref\n`,
+      '# gitaverse refs v1 all\n refs/heads/a\n',
     ]) {
       const r = decodeRefs(bad);
       expect(r.ok, bad).toBe(false);
@@ -202,7 +202,7 @@ describe('readRefs', () => {
             return ok([
               ...r.value,
               {
-                name: unsafeRefName('refs/git-averse/undo'),
+                name: unsafeRefName('refs/gitaverse/undo'),
                 oid: oid('a'),
                 objectType: 'commit' as const,
                 isHead: false,

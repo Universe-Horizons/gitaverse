@@ -5,7 +5,7 @@
  * attribute, CVE-2020-5260), so every value is checked for line breaks and NUL before it is
  * written, and error details never contain a value.
  */
-import { AppError, err, ok, secret, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, secret, type Result } from '@gitaverse/kernel';
 
 import type { GitCredential } from './types.js';
 

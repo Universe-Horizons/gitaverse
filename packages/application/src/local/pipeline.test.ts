@@ -5,10 +5,10 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeRefName, type Oid } from '@git-averse/domain';
-import { ok } from '@git-averse/kernel';
-import type { CommitPort } from '@git-averse/ports';
-import { scriptedPort } from '@git-averse/testing';
+import { unsafeRefName, type Oid } from '@gitaverse/domain';
+import { ok } from '@gitaverse/kernel';
+import type { CommitPort } from '@gitaverse/ports';
+import { scriptedPort } from '@gitaverse/testing';
 
 import { FakeGit, fakeGitDir, fakeRoot } from '../commands/__fixtures__/fake-git.js';
 import { makeHarness, type Harness } from '../commands/__fixtures__/harness.js';
@@ -24,7 +24,7 @@ function observable(fake: FakeGit) {
   return {
     ...st,
     refs: Object.fromEntries(
-      Object.entries(st.refs).filter(([k]) => !k.startsWith('refs/git-averse/')),
+      Object.entries(st.refs).filter(([k]) => !k.startsWith('refs/gitaverse/')),
     ),
   };
 }

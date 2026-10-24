@@ -7,7 +7,7 @@
  * session) through `scenario().withCommands(...)` or `createTestSession({ commands })`. Until
  * then every command answers `Err(Unsupported)`.
  */
-import { AppError, err, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { AppError, err, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 /** Structural shape of a command request (`{ type, params }`); M-18's `CommandSpec` fits it. */
 export interface CommandSpec {

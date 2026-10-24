@@ -1,9 +1,9 @@
 /** Assertions shared by the local services' tests. */
 import { expect } from 'vitest';
 
-import type { LocalStack } from '@git-averse/application-testing';
-import type { ObservableState } from '@git-averse/git-fixtures';
-import type { AppError, Result } from '@git-averse/kernel';
+import type { LocalStack } from '@gitaverse/application-testing';
+import type { ObservableState } from '@gitaverse/git-fixtures';
+import type { AppError, Result } from '@gitaverse/kernel';
 
 function describeError(e: AppError): string {
   return `${e.code} ${e.message.key}: ${e.message.fallback} ${JSON.stringify(e.details)}`;

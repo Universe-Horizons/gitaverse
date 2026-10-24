@@ -1,6 +1,6 @@
 # Merge, rebase & conflict resolution
 
-Purpose: catalogue how GitKraken Desktop (as of v12.6, October 2026) handles merging, rebasing, cherry-picking and conflicts, so that Git-Averse can decide what to copy, improve or skip.
+Purpose: catalogue how GitKraken Desktop (as of v12.6, October 2026) handles merging, rebasing, cherry-picking and conflicts, so that Gitaverse can decide what to copy, improve or skip.
 
 ## Summary
 
@@ -10,7 +10,7 @@ Purpose: catalogue how GitKraken Desktop (as of v12.6, October 2026) handles mer
 - **AI auto-resolve** ("Auto-resolve with AI") arrived as a preview in 11.2 (June 2025). It gives a per-hunk explanation and confidence level, and 11.6 synced suggestions to exact lines. It works for merge, rebase, cherry-pick and stash-pop conflicts, and you can add custom instructions in Preferences > GitKraken AI. It is a Pro+ feature and spends AI credits.
 - **Conflict Prevention / Conflict Detection** (10.8+) compares your branch with a configured target branch, and with teammates' unmerged work through GitKraken Orgs. It warns about overlapping edits before a PR exists and offers rebase, merge, push or Cloud Patch actions. Target-branch detection works offline and on-prem. The team part needs GitKraken cloud. GitKraken's own docs disagree on the tier (Pro or Advanced).
 - **External merge/diff tools** come from a fixed whitelist (Beyond Compare, FileMerge, Kaleidoscope, KDiff3, Araxis, P4Merge), or from "Git Config Default" for anything else, such as Meld or WinMerge.
-- The **Community (free) tier** only works with local repos and public remotes. Visual interactive rebase is tagged "Public repos only" on the free tier. Git-Averse can stand out simply by making all of the above free everywhere.
+- The **Community (free) tier** only works with local repos and public remotes. Visual interactive rebase is tagged "Public repos only" on the free tier. Gitaverse can stand out simply by making all of the above free everywhere.
 
 ## Features
 
@@ -33,7 +33,7 @@ Purpose: catalogue how GitKraken Desktop (as of v12.6, October 2026) handles mer
 | Conflicted file list | Conflicted files appear at the top of the Commit (WIP) panel with a conflict icon. | Free | P0 | A file is marked resolved when it is staged. |
 | Quick resolve (take side) | Right-click a conflicted file and choose "Take current (branch)" or "Take incoming (branch)". | Free | P0 | Same as `git checkout --ours/--theirs`. |
 | Merge Tool 3-pane view | Current on the left, incoming on the right, output at the bottom; a hunk header checkbox picks a whole hunk, per-line checkboxes pick lines. | Paid for the editable output; viewing is basic | P0 | Base (ancestor) can be toggled on. Arrow keys jump between conflicts, Ctrl/Cmd+F searches. |
-| Editable output editor | Type freely in the output pane, then Save and mark resolved. | Pro+ ("requires paid license") | P0 | Key paywall in GitKraken and a key differentiator for Git-Averse. |
+| Editable output editor | Type freely in the output pane, then Save and mark resolved. | Pro+ ("requires paid license") | P0 | Key paywall in GitKraken and a key differentiator for Gitaverse. |
 | Word wrap in merge panels | Toggle word wrap in diff, file, history and merge-conflict panels. | Free | P3 | Added in 11.8.0 (January 2026). |
 | AI auto-resolve conflicts | "Auto-resolve with AI" fills the output with a suggested resolution, with a per-hunk explanation and confidence level. | Pro+ (spends AI credits) | P2 | Preview since 11.2. Works for merge, rebase, cherry-pick and stash. Custom instructions in Preferences > GitKraken AI. |
 | Conflict Prevention: target branch | Background check of the current branch against configured target branches (glob `**`, negation `!`); a status indicator shows conflict-free or a warning with Rebase / Merge / Stop detecting / Settings. | Pro or Advanced (docs conflict); Business adds admin control | P2 | Introduced in 10.8.0. Works without an upstream since 11.1. Per-repo settings. |
@@ -75,8 +75,8 @@ Purpose: catalogue how GitKraken Desktop (as of v12.6, October 2026) handles mer
   - Rebases that include the **root commit**.
   - Rebasing a parent onto its child.
 
-  These are clear opportunities for Git-Averse to beat GitKraken.
-- **Must finish in GitKraken:** a rebase started in GitKraken must be finished in GitKraken. Git-Averse should instead be interoperable with the CLI and read `.git/rebase-merge/` state.
+  These are clear opportunities for Gitaverse to beat GitKraken.
+- **Must finish in GitKraken:** a rebase started in GitKraken must be finished in GitKraken. Gitaverse should instead be interoperable with the CLI and read `.git/rebase-merge/` state.
 - **Multi-commit cherry-pick (10.8+):** select commits with Ctrl/Cmd or Shift, then right-click and choose "Cherry pick N commits". The same editor opens: reorder, squash, reword, drop. This is a strong UX idea, since it unifies cherry-pick with the rebase editor.
 - **Undo/redo (11.7+):** covers rebase, interactive rebase, multi cherry-pick, drop and reword. Two later fixes show the edge cases to replicate:
   - Detached HEAD (12.6).
@@ -146,7 +146,7 @@ Purpose: catalogue how GitKraken Desktop (as of v12.6, October 2026) handles mer
 - **Explicitly unsupported:** Meld, SemanticMerge, TortoiseMerge, WinMerge. The workaround is to set the tool to **"Git Config Default"** and configure `[diff] tool` / `[merge] tool` plus `[mergetool "x"] cmd` in the global `.gitconfig`.
 - **Usage:** in the Merge Tool, an "Open in <tool>" button launches the external tool on the conflicted file. The file is treated as resolved when the tool exits successfully or when the user stages it.
 
-## Implementation notes for Git-Averse
+## Implementation notes for Gitaverse
 
 **Backend choice**
 - Shell out to the `git` executable for all history-rewriting operations rather than reimplementing them in libgit2. This gets correct hooks, `rerere`, `.gitattributes` merge drivers, sparse checkout and LFS for free.
@@ -208,7 +208,7 @@ Purpose: catalogue how GitKraken Desktop (as of v12.6, October 2026) handles mer
 - Make it a pluggable provider: local model through Ollama, or BYO API key.
 - Send only the conflict hunks with base/ours/theirs and surrounding context.
 - Return a per-hunk resolution, rationale and confidence. Never auto-stage, always require review.
-- Keep custom instructions per repo, for example in a `.git-averse/ai.md` file.
+- Keep custom instructions per repo, for example in a `.gitaverse/ai.md` file.
 
 **External tools**
 - Don't hard-code a whitelist. Read `git config merge.tool` / `diff.tool` and run `git mergetool --tool=<x> -- path` / `git difftool`.

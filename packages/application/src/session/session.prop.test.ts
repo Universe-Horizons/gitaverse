@@ -6,9 +6,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRefName } from '@git-averse/domain';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import { interleave } from '@git-averse/testing';
+import { unsafeRefName } from '@gitaverse/domain';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import { interleave } from '@gitaverse/testing';
 
 import { makeHarness, untracked, type Harness } from './__fixtures__/harness.js';
 

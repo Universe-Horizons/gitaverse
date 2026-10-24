@@ -1,5 +1,5 @@
 /** Error constructors shared by the workspaces module (all messages are translatable keys). */
-import { AppError, type CallOptions, type ErrorCode } from '@git-averse/kernel';
+import { AppError, type CallOptions, type ErrorCode } from '@gitaverse/kernel';
 
 /** `InvalidArgument` with a `error.workspaces.*` key; `params` are interpolated into `fallback`. */
 export function invalid(

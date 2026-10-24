@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRefName } from '@git-averse/domain';
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { unsafeRefName } from '@gitaverse/domain';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { makeInfo } from '../__fixtures__/harness.js';
 

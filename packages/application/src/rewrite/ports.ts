@@ -2,8 +2,8 @@
  * The rewrite ports the services use (architecture.md §5; implemented by M-29's git CLI rewrite
  * engine), declared structurally here, and how a session's ports are found.
  *
- * `@git-averse/ports` does not define these ports yet and `application` may not import
- * `@git-averse/git-cli-engine` (where M-29 declares them), so the shapes below mirror M-29's
+ * `@gitaverse/ports` does not define these ports yet and `application` may not import
+ * `@gitaverse/git-cli-engine` (where M-29 declares them), so the shapes below mirror M-29's
  * `types.ts` member for member (only the members the services call). An M-29 `RewriteEngine`
  * therefore satisfies {@link RewritePorts} as is. When the lead moves the ports into
  * `ports/src/git/` and adds them to `GitEngine`, these declarations become re-exports and the
@@ -17,7 +17,7 @@ import type {
   RepositoryInfo,
   RepositoryOperationState,
   Revspec,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -25,7 +25,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { RepositorySession } from '../session/index.js';
 

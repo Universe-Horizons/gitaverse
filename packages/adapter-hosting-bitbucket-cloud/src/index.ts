@@ -5,7 +5,7 @@
  *
  * 1. Port types are mirrored in `provider-types.ts`. They are declared in application
  *    (`integrations/ports.ts`), which an L4 adapter may not import; the file is a verbatim copy
- *    and becomes a re-export when the lead moves the declarations into `@git-averse/ports`. The
+ *    and becomes a re-export when the lead moves the declarations into `@gitaverse/ports`. The
  *    contract suite is mirrored the same way (`hosting-provider.contract.ts`).
  * 2. Credentials: a stored token containing `:` is an app password (`user:app_password`, HTTP
  *    Basic); otherwise it is an OAuth 2 access token (Bearer). The header is a `Secret`.

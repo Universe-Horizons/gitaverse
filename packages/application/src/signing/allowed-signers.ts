@@ -5,7 +5,7 @@
  * Edits are textual: every line that is not the target of an edit (comments, blank lines,
  * lines this parser does not understand, option spelling, line endings) is kept byte for byte.
  */
-import { ok, type Result } from '@git-averse/kernel';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { fail } from './errors.js';
 import type { AllowedSigner } from './types.js';

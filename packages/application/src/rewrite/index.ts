@@ -11,8 +11,8 @@
  *
  * Deviations from the plan's interface sketch (implementation-plan.md, M-31), kept minimal:
  *
- * 1. Rewrite ports. `@git-averse/ports` has no rewrite ports yet and `application` may not import
- *    `@git-averse/git-cli-engine`, where M-29 declares them. `ports.ts` declares the same shapes
+ * 1. Rewrite ports. `@gitaverse/ports` has no rewrite ports yet and `application` may not import
+ *    `@gitaverse/git-cli-engine`, where M-29 declares them. `ports.ts` declares the same shapes
  *    structurally (an M-29 `RewriteEngine` is a {@link RewritePorts}). Handlers and services
  *    take a {@link RewritePortsSource} (one engine, or a function of the session); without one
  *    they read `engine.merge`, `engine.rebase`, ... from the session's engine, the 0.4 members
@@ -34,7 +34,7 @@
  *    `squash`, `fixup`, `drop`, `edit`, `insert`, `remove`) returning `Result<RebasePlan>`.
  *    `fromTodo` reads git's syntax (short commands, `fixup -C/-c`, `merge -C/-c`, `noop`,
  *    comments, CRLF); abbreviated ids need `o.expand`. Replacement messages, which a git todo
- *    cannot hold, are written as `# git-averse message: <JSON>` comments after their item (git
+ *    cannot hold, are written as `# gitaverse message: <JSON>` comments after their item (git
  *    ignores them), so `fromTodo(plan.toTodo())` round-trips; a bare `fixup -c` (edit in an
  *    editor) has no equivalent and reads as `fixup`.
  * 5. `RebaseService.run(session, plan, o?)` takes the range from `plan.range` or `o.range`

@@ -1,12 +1,12 @@
 {
-  "name": "@git-averse/tooling",
+  "name": "@gitaverse/tooling",
   "version": "0.0.0",
   "private": true,
   "description": "Scaffold-owned scripts: check-traceability, golden re-record driver, bench baseline comparison",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }

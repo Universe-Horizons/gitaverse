@@ -4,8 +4,8 @@
  * branch being rebased onto and "theirs" the commit being replayed, the classic inversion this
  * labelling removes.
  */
-import type { HeadState, Oid, Ref, RepositoryOperationState } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import type { HeadState, Oid, Ref, RepositoryOperationState } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import type { QuerySession } from '../../queries/index.js';
 

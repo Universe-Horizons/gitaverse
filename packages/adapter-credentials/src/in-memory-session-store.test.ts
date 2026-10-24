@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { secret } from '@git-averse/kernel';
-import { FakeClock } from '@git-averse/testing';
+import { secret } from '@gitaverse/kernel';
+import { FakeClock } from '@gitaverse/testing';
 
 import { InMemorySessionStore } from './index.js';
 

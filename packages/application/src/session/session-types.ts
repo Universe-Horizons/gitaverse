@@ -2,9 +2,9 @@
  * Session types shared by the session, its refresh scheduler, watcher hub and governor (kept
  * apart from `repository-session.ts` so the scheduler does not depend on the session module).
  */
-import type { ChangeArea, Generations, RepoId, RepositoryInfo } from '@git-averse/domain';
-import type { AppError, EventBus, Logger } from '@git-averse/kernel';
-import type { GitEngine } from '@git-averse/ports';
+import type { ChangeArea, Generations, RepoId, RepositoryInfo } from '@gitaverse/domain';
+import type { AppError, EventBus, Logger } from '@gitaverse/kernel';
+import type { GitEngine } from '@gitaverse/ports';
 
 import type { GenerationClock } from './generation-clock.js';
 import type { RepoLock } from './repo-lock.js';

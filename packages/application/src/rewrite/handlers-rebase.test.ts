@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import { expectErr, expectOk } from './__fixtures__/checks.js';
 import { FakeRepo, brand, fakeError, fakePorts } from './__fixtures__/fake-repo.js';

@@ -1,5 +1,5 @@
-import type { Oid } from '@git-averse/domain';
-import { invariant } from '@git-averse/kernel';
+import type { Oid } from '@gitaverse/domain';
+import { invariant } from '@gitaverse/kernel';
 
 import { DelimiterSplitter, LF } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

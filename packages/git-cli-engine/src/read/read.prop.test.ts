@@ -5,10 +5,10 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { Revspec } from '@git-averse/domain';
-import { FormatSpec } from '@git-averse/git-cli-parsers';
-import type { GraphQuery, PathspecMagic } from '@git-averse/ports';
-import { arb } from '@git-averse/testing';
+import type { Revspec } from '@gitaverse/domain';
+import { FormatSpec } from '@gitaverse/git-cli-parsers';
+import type { GraphQuery, PathspecMagic } from '@gitaverse/ports';
+import { arb } from '@gitaverse/testing';
 
 import { fakeInstallation, fakeRepo, stripPrefix, unitEngine } from './__fixtures__/helpers.js';
 import { fileHistoryCommand } from './file-history.js';

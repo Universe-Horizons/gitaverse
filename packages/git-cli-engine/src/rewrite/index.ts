@@ -8,7 +8,7 @@
  *
  * Notes and deviations from the plan's interface sketch, kept minimal:
  *
- * 1. The port interfaces are defined here (`types.ts`), not in `@git-averse/ports`, because this
+ * 1. The port interfaces are defined here (`types.ts`), not in `@gitaverse/ports`, because this
  *    module may only edit its own directory. They use only domain and kernel types; the lead
  *    can move them to `ports/src/git/` and add `merge?`, `rebase?`, `cherryPick?`, `sequencer?`,
  *    `conflicts?` (and `mergeTool?`) to `GitEngine` without changing them.
@@ -19,7 +19,7 @@
  *    git exits, without the caller's signal. When git rejects a rendered todo it keeps the
  *    rebase open for `--edit-todo`; the engine aborts that rebase and returns `InvalidArgument`.
  *    A merge message cannot go through stdin (`git merge -F -` reads a file named `-` in git
- *    2.43): it is written to a temporary file under `<gitDir>/git-averse/` (removed afterwards)
+ *    2.43): it is written to a temporary file under `<gitDir>/gitaverse/` (removed afterwards)
  *    and passed with `--cleanup=whitespace`, so it never appears in argv.
  * 3. Option shapes the sketch leaves open: `MergeOptions` adds `allowUnrelatedHistories` and
  *    `noVerify`; `RebaseStartOptions.range` is `{ from, to? }` (replays `from..to` onto
@@ -40,7 +40,7 @@
  *    presets belongs to M-43 (`EditorDetector`).
  * 6. Editor bridges: no editor ever opens. `GIT_EDITOR`/`GIT_SEQUENCE_EDITOR` are explicit
  *    extras (`:` when nothing must be supplied). For an interactive rebase, a generated POSIX sh
- *    script under `<gitDir>/git-averse/rebase-bridge/` copies the rendered todo and supplies
+ *    script under `<gitDir>/gitaverse/rebase-bridge/` copies the rendered todo and supplies
  *    `reword`/squash/`merge -c` messages keyed by the commit on the last line of
  *    `rebase-merge/done`, so later `--continue` calls (other processes) still get them; the
  *    files are removed when the rebase ends or aborts. Messages are protected from git's

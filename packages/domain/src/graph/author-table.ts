@@ -1,4 +1,4 @@
-import { invariant } from '@git-averse/kernel';
+import { invariant } from '@gitaverse/kernel';
 
 import type { Identity } from '../model/index.js';
 

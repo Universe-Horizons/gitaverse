@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { RefDecorator, unsafeOid, unsafeRefName, type Ref } from '@git-averse/domain';
-import { AppError } from '@git-averse/kernel';
+import { RefDecorator, unsafeOid, unsafeRefName, type Ref } from '@gitaverse/domain';
+import { AppError } from '@gitaverse/kernel';
 
 import { FakeRepo } from './__fixtures__/fake-repo.js';
 import { codeOf, must } from './__fixtures__/fakes.js';

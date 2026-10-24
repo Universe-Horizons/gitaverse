@@ -8,9 +8,9 @@
 import { rm } from 'node:fs/promises';
 import { MessageChannel } from 'node:worker_threads';
 
-import { InMemorySessionStore } from '@git-averse/adapter-credentials';
-import { ApiClient, InProcessTransport, MessagePortTransport } from '@git-averse/api';
-import type { IsolatedGitEnv } from '@git-averse/git-fixtures';
+import { InMemorySessionStore } from '@gitaverse/adapter-credentials';
+import { ApiClient, InProcessTransport, MessagePortTransport } from '@gitaverse/api';
+import type { IsolatedGitEnv } from '@gitaverse/git-fixtures';
 
 import type { Core, CoreOptions } from '../core.js';
 import type { HostEvents, HostMethods } from '../methods.js';

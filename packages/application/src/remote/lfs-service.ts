@@ -6,9 +6,9 @@
  * git-cli-exec subcommand allowlist (M-25 limitation). Clones can leave LFS pointers in place
  * with `CloneOptions.lfsSkipSmudge`.
  */
-import { parseRepoRelativePath, joinRepoPath } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import { parseRepoRelativePath, joinRepoPath } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 

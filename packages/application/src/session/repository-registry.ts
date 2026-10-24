@@ -2,7 +2,7 @@
  * The registry of opened repositories: one session per worktree, sharing watchers and the
  * resource budget (Registry pattern, architecture.md §5).
  */
-import { parseRepoId, type RepoId, type RepositoryInfo } from '@git-averse/domain';
+import { parseRepoId, type RepoId, type RepositoryInfo } from '@gitaverse/domain';
 import {
   AppError,
   EventBus,
@@ -15,8 +15,8 @@ import {
   type Logger,
   type Metrics,
   type Release,
-} from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort, FileWatcherPort, GitEngine } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort, FileWatcherPort, GitEngine } from '@gitaverse/ports';
 
 import { GenerationClock } from './generation-clock.js';
 import { normalisePath, pathKey } from './internal/paths.js';

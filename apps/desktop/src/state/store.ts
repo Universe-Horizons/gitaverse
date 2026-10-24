@@ -153,7 +153,7 @@ function emptySlice(): Slice {
   };
 }
 
-const DEMO_TAB: Tab = { id: 'demo', name: 'git-averse-demo', kind: 'repo' };
+const DEMO_TAB: Tab = { id: 'demo', name: 'gitaverse-demo', kind: 'repo' };
 
 export function initialState(withBridge = false): AppState {
   return {
@@ -190,8 +190,8 @@ export function initialState(withBridge = false): AppState {
     filter: '',
     listTree: false,
     clone: {
-      url: 'https://github.com/git-averse/git-averse-demo.git',
-      dest: '~/code/git-averse-demo',
+      url: 'https://github.com/gitaverse/gitaverse-demo.git',
+      dest: '~/code/gitaverse-demo',
       depth: false,
       single: false,
       blobless: true,
@@ -2239,7 +2239,7 @@ export class AppStore {
       });
       return;
     }
-    this.toast('Opened ~/code/git-averse-demo in your terminal', { icon: 'terminal' });
+    this.toast('Opened ~/code/gitaverse-demo in your terminal', { icon: 'terminal' });
   };
 
   openShortcuts = (): void => {
@@ -2370,7 +2370,7 @@ export class AppStore {
       ...(real
         ? []
         : [
-            item('Worktrees', '../git-averse-demo-oauth · feature/oauth-login', '', () => {
+            item('Worktrees', '../gitaverse-demo-oauth · feature/oauth-login', '', () => {
               this.toast('Opened worktree in a new tab');
             }),
             item('Profiles', 'Switch profile: Work', '', () => {

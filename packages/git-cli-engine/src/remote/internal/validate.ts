@@ -2,8 +2,8 @@
  * Validation of caller input before it becomes git argv: remote names, URLs, refspecs, ref
  * patterns, sparse paths, proxy settings and the askpass environment. Everything here is pure.
  */
-import { parseRefName, parseRepoRelativePath } from '@git-averse/domain';
-import { AppError, REDACTED, err, ok, redact, type Result } from '@git-averse/kernel';
+import { parseRefName, parseRepoRelativePath } from '@gitaverse/domain';
+import { AppError, REDACTED, err, ok, redact, type Result } from '@gitaverse/kernel';
 
 import type { ProxySettings } from '../types.js';
 
@@ -237,8 +237,8 @@ export const askpassEnvKeys: ReadonlySet<string> = new Set([
   'GIT_ASKPASS',
   'SSH_ASKPASS',
   'SSH_ASKPASS_REQUIRE',
-  'GIT_AVERSE_ASKPASS_SOCKET',
-  'GIT_AVERSE_ASKPASS_TOKEN',
+  'GITAVERSE_ASKPASS_SOCKET',
+  'GITAVERSE_ASKPASS_TOKEN',
 ]);
 
 /** The askpass environment, refused when it names anything else (no env injection). */

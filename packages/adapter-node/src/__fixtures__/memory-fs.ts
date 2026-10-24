@@ -1,9 +1,9 @@
 /**
  * A minimal in-memory `FileSystemPort` (POSIX-style paths) for the document-store tests of the
- * non-Node fallback path. `@git-averse/testing`'s `InMemoryFileSystem` replaces it once M-09 lands.
+ * non-Node fallback path. `@gitaverse/testing`'s `InMemoryFileSystem` replaces it once M-09 lands.
  */
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { DirEntry, FileStat, FileSystemPort } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { DirEntry, FileStat, FileSystemPort } from '@gitaverse/ports';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();

@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { parseRefName } from '@git-averse/domain';
+import { parseRefName } from '@gitaverse/domain';
 
 import { renderBranchName } from './branch-from-issue.js';
 

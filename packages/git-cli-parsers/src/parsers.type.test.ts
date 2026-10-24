@@ -16,8 +16,8 @@ import type {
   TreeEntry,
   WorkingTreeStatus,
   Worktree,
-} from '@git-averse/domain';
-import type { AsyncResult, Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import type { AsyncResult, Result } from '@gitaverse/kernel';
 
 import {
   CatFileBatchParser,

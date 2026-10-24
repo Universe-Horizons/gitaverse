@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeOid, unsafeRefName, unsafeRepoRelativePath } from '@git-averse/domain';
+import { unsafeOid, unsafeRefName, unsafeRepoRelativePath } from '@gitaverse/domain';
 
 import { fakeRoot } from './__fixtures__/fake-git.js';
 import { makeHarness, type Harness } from './__fixtures__/harness.js';
@@ -59,12 +59,12 @@ describe('SnapshotStore.take', () => {
     expect(commit).toMatchObject({
       type: 'commit',
       parents: [head],
-      message: 'git-averse snapshot\n\nprevious: none\n',
+      message: 'gitaverse snapshot\n\nprevious: none\n',
     });
     expect(harness.fake.calls).not.toContain('refUpdate.writeTree');
   });
 
-  it("stores 'all' refs as one packed blob, never listing refs/git-averse", async () => {
+  it("stores 'all' refs as one packed blob, never listing refs/gitaverse", async () => {
     const harness = await setup();
     const head = harness.fake.headOid();
     if (head === undefined) throw new Error('no head');
@@ -90,7 +90,7 @@ describe('SnapshotStore.take', () => {
     if (!refs.ok) throw new Error('refs');
     expect(refs.value.mode).toBe('all');
     expect(Object.keys(refs.value.refs)).toHaveLength(301);
-    expect(Object.keys(refs.value.refs).some((n) => n.startsWith('refs/git-averse/'))).toBe(false);
+    expect(Object.keys(refs.value.refs).some((n) => n.startsWith('refs/gitaverse/'))).toBe(false);
     // The chain links the second snapshot to the first.
     const commit = harness.fake.objects.get(snap.value.commit);
     expect(commit).toMatchObject({ parents: [first.ok ? first.value.commit : '', head] });
@@ -358,12 +358,12 @@ describe('SnapshotStore.read and list', () => {
 
     const fake = harness.fake;
     const badMeta = fake.putBlob('{not json');
-    const refsBlob = fake.putBlob('# git-averse refs v1 list\n');
+    const refsBlob = fake.putBlob('# gitaverse refs v1 list\n');
     const tree = fake.putTree([
       { path: unsafeRepoRelativePath('meta.json'), mode: '100644', type: 'blob', oid: badMeta },
       { path: unsafeRepoRelativePath('refs'), mode: '100644', type: 'blob', oid: refsBlob },
     ]);
-    fake.refs.set(undoRefName, fake.putCommit(tree, [], 'git-averse snapshot\n\nprevious: none\n'));
+    fake.refs.set(undoRefName, fake.putCommit(tree, [], 'gitaverse snapshot\n\nprevious: none\n'));
     const json = await harness.snapshots.list(ctx);
     expect(json.ok ? undefined : json.error).toMatchObject({
       code: 'ParseError',
@@ -375,10 +375,7 @@ describe('SnapshotStore.read and list', () => {
       { path: unsafeRepoRelativePath('meta.json'), mode: '100644', type: 'blob', oid: wrongMeta },
       { path: unsafeRepoRelativePath('refs'), mode: '100644', type: 'blob', oid: refsBlob },
     ]);
-    fake.refs.set(
-      undoRefName,
-      fake.putCommit(tree2, [], 'git-averse snapshot\n\nprevious: none\n'),
-    );
+    fake.refs.set(undoRefName, fake.putCommit(tree2, [], 'gitaverse snapshot\n\nprevious: none\n'));
     const schema = await harness.snapshots.list(ctx);
     expect(schema.ok ? undefined : schema.error.code).toBe('ParseError');
 
@@ -400,15 +397,12 @@ describe('SnapshotStore.read and list', () => {
     ]);
     fake.refs.set(
       undoRefName,
-      fake.putCommit(tree3, [head], `git-averse snapshot\n\nprevious: ${'1'.repeat(40)}\n`),
+      fake.putCommit(tree3, [head], `gitaverse snapshot\n\nprevious: ${'1'.repeat(40)}\n`),
     );
     const mismatch = await harness.snapshots.list(ctx);
     expect(mismatch.ok ? undefined : mismatch.error.code).toBe('ParseError');
     // Without a refs entry the snapshot cannot be loaded.
-    fake.refs.set(
-      undoRefName,
-      fake.putCommit(tree3, [], 'git-averse snapshot\n\nprevious: none\n'),
-    );
+    fake.refs.set(undoRefName, fake.putCommit(tree3, [], 'gitaverse snapshot\n\nprevious: none\n'));
     const noRefs = await harness.snapshots.list(ctx);
     expect(noRefs.ok ? undefined : noRefs.error.code).toBe('ParseError');
     // Bad oids in the metadata.
@@ -434,7 +428,7 @@ describe('SnapshotStore.read and list', () => {
         { path: unsafeRepoRelativePath('meta.json'), mode: '100644', type: 'blob', oid: m },
         { path: unsafeRepoRelativePath('refs'), mode: '100644', type: 'blob', oid: refsBlob },
       ]);
-      fake.refs.set(undoRefName, fake.putCommit(t, [], 'git-averse snapshot\n\nprevious: none\n'));
+      fake.refs.set(undoRefName, fake.putCommit(t, [], 'gitaverse snapshot\n\nprevious: none\n'));
       const r = await harness.snapshots.list(ctx);
       expect(r.ok, JSON.stringify(meta)).toBe(false);
     }
@@ -443,10 +437,10 @@ describe('SnapshotStore.read and list', () => {
     expect((await harness.snapshots.list(ctx)).ok).toBe(false);
     fake.refs.set(
       undoRefName,
-      fake.putCommit(tree3, [], 'git-averse snapshot\n\nprevious: nothex\n'),
+      fake.putCommit(tree3, [], 'gitaverse snapshot\n\nprevious: nothex\n'),
     );
     expect((await harness.snapshots.list(ctx)).ok).toBe(false);
-    fake.refs.set(undoRefName, fake.putCommit(tree3, [], 'git-averse snapshot\n\nno link\n'));
+    fake.refs.set(undoRefName, fake.putCommit(tree3, [], 'gitaverse snapshot\n\nno link\n'));
     expect((await harness.snapshots.list(ctx)).ok).toBe(false);
   });
 

@@ -10,7 +10,7 @@ import {
   withExternalGit,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { readModelOfRepo } from './repo-model.js';
 import { createTestSession } from './test-session.js';

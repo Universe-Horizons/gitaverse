@@ -1,7 +1,7 @@
 /** Default shell per platform. */
 import { isAbsolute as posixAbsolute } from 'node:path/posix';
 
-import type { EnvPort } from '@git-averse/ports';
+import type { EnvPort } from '@gitaverse/ports';
 
 import type { ShellSpec } from './pty-port.js';
 

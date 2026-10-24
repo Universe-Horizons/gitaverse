@@ -9,8 +9,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { secret, type Result } from '@git-averse/kernel';
-import { FakeEnv } from '@git-averse/testing';
+import { secret, type Result } from '@gitaverse/kernel';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { NodeFs } from './__fixtures__/node-fs.js';
 import { RealSpawner } from './__fixtures__/real-spawner.js';
@@ -105,7 +105,7 @@ describe.skipIf(!hasKeygen)('SshKeyService with real ssh-keygen', () => {
   it('removes the temporary askpass helper after generating', async () => {
     const { svc, base } = await home();
     valueOf(await svc.generate({ name: 'k', passphrase: secret('12345 abc') }));
-    expect((await readdir(base)).filter((n) => n.startsWith('git-averse-askpass'))).toEqual([]);
+    expect((await readdir(base)).filter((n) => n.startsWith('gitaverse-askpass'))).toEqual([]);
   });
 
   it('refuses to overwrite, then overwrites on request with a new key', async () => {

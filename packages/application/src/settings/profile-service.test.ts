@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
-import { InMemoryDocumentStore } from '@git-averse/testing';
+import { AppError } from '@gitaverse/kernel';
+import { InMemoryDocumentStore } from '@gitaverse/testing';
 
 import {
   FakeGitConfig,

@@ -8,10 +8,10 @@ import {
   ProcessScheduler,
   StderrClassifier,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import type { IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { noopMetrics } from '@git-averse/kernel';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-cli-exec';
+import type { IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { noopMetrics } from '@gitaverse/kernel';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { unwrap } from '../../write/__fixtures__/contract-support.js';
 import { gitText, infoOf } from '../../write/__fixtures__/int-stack.js';

@@ -1,5 +1,5 @@
-import type { ColumnarBatch } from '@git-averse/domain';
-import { invariant } from '@git-averse/kernel';
+import type { ColumnarBatch } from '@gitaverse/domain';
+import { invariant } from '@gitaverse/kernel';
 
 import { DelimiterSplitter, NUL, RS, SP, decodeHexInto, parseDecimal } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

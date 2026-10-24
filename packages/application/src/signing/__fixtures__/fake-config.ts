@@ -4,9 +4,9 @@ import {
   unsafeRepoPath,
   type ConfigEntry,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { ConfigPort, ConfigScope, GitEngine } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { ConfigPort, ConfigScope, GitEngine } from '@gitaverse/ports';
 
 import type { SigningSession } from '../service.js';
 

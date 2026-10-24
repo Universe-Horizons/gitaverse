@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { timeoutSignal } from '@git-averse/kernel';
+import { timeoutSignal } from '@gitaverse/kernel';
 
 import { FAKE_CLOCK_EPOCH_MS, FakeClock } from './fake-clock.js';
 

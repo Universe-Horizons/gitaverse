@@ -4,13 +4,13 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { ApiEvents, ApiMethods } from '@git-averse/api';
+import type { ApiEvents, ApiMethods } from '@gitaverse/api';
 import {
   type createRemoteServices,
   remoteCommandKinds,
   type RemoteCommandKind,
-} from '@git-averse/application';
-import { FakeClock } from '@git-averse/testing';
+} from '@gitaverse/application';
+import { FakeClock } from '@gitaverse/testing';
 
 import { fakeRemoteServices } from './__fixtures__/fake-services.js';
 import { remoteCommandKindMethods } from './method-names.js';

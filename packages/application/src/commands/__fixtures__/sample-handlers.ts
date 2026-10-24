@@ -13,9 +13,9 @@ import {
   parseRevspec,
   type Oid,
   type RefName,
-} from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { FileSystemPort, Pathspec } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort, Pathspec } from '@gitaverse/ports';
 
 import type { CommandContext, CommandHandler, CommandKind } from '../types.js';
 

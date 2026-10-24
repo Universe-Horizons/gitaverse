@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { REDACTED, secret } from '@git-averse/kernel';
+import { REDACTED, secret } from '@gitaverse/kernel';
 
 import { ProgressParser, maxProgressLineBytes, parseProgressLine } from './progress-parser.js';
 import type { ProgressEvent, ProgressUpdate } from './types.js';

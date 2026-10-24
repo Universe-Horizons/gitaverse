@@ -1,10 +1,10 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { RefName, Revspec } from '@git-averse/domain';
-import { secret } from '@git-averse/kernel';
-import type { Pathspec, PathspecMagic } from '@git-averse/ports';
-import { arb } from '@git-averse/testing';
+import type { RefName, Revspec } from '@gitaverse/domain';
+import { secret } from '@gitaverse/kernel';
+import type { Pathspec, PathspecMagic } from '@gitaverse/ports';
+import { arb } from '@gitaverse/testing';
 
 import { fakeInstallation, fakeRepo } from '../__fixtures__/helpers.js';
 

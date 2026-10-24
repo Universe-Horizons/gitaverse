@@ -1,11 +1,11 @@
 /** Unit-test harness: a fake hosting world wired to a real registry and account service. */
-import { secret, type Secret } from '@git-averse/kernel';
+import { secret, type Secret } from '@gitaverse/kernel';
 import {
   FakeClock,
   FakeHttpClient,
   InMemoryDocumentStore,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { AccountService } from '../accounts.js';
 import type { CircuitBreakerOptions } from '../circuit-breaker.js';

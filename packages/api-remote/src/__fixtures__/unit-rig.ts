@@ -9,9 +9,9 @@ import {
   defaultApiLimits,
   readMethods,
   type ApiLimits,
-} from '@git-averse/api';
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { RecordingLogger, scenarioBuilder } from '@git-averse/testing';
+} from '@gitaverse/api';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { RecordingLogger, scenarioBuilder } from '@gitaverse/testing';
 
 import { remoteMethods } from '../methods.js';
 import type { RemoteCoreEvents, RemoteCoreMethods } from '../schemas.js';

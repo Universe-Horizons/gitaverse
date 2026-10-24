@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
+import type { TestSession } from '@gitaverse/application-testing';
 import {
   unsafeOid,
   unsafeRepoRelativePath,
   unsafeRevspec,
   type DiffLine,
   type FileDiff,
-} from '@git-averse/domain';
-import { scenarioBuilder, type ScenarioBuilder } from '@git-averse/testing';
+} from '@gitaverse/domain';
+import { scenarioBuilder, type ScenarioBuilder } from '@gitaverse/testing';
 
 import { changed, sessionOf } from './__fixtures__/harness.js';
 import { DiffService, maxIntralineHunkLines, withWords } from './diff-service.js';

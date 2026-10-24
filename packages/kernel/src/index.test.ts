@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import * as kernel from './index.js';
 
-describe('@git-averse/kernel barrel', () => {
+describe('@gitaverse/kernel barrel', () => {
   it('exports exactly the planned runtime values', () => {
     expect(Object.keys(kernel).sort()).toEqual(
       [

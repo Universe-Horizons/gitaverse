@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
-import { FakeEnv, InMemoryFileSystem } from '@git-averse/testing';
+import { AppError } from '@gitaverse/kernel';
+import { FakeEnv, InMemoryFileSystem } from '@gitaverse/testing';
 
 import { listSshPublicKeys, parsePubFile } from './ssh-keys.js';
 

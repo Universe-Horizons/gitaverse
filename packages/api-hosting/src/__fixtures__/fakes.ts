@@ -10,7 +10,7 @@ import type {
   LoopbackListenerPort,
   LoopbackPage,
   SecureRandomPort,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   AppError,
   abortReason,
@@ -20,7 +20,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Deferred,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 /** Deterministic "random" bytes (a counter); never use outside tests. */
 export class SequenceRandom implements SecureRandomPort {

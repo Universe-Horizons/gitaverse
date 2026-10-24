@@ -1,4 +1,4 @@
-import type { Signature } from '@git-averse/domain';
+import type { Signature } from '@gitaverse/domain';
 
 const isoOffset = /(?:([+-])(\d{2}):?(\d{2})|Z)$/;
 const rawDate = /^(\d{1,15}) ([+-])(\d{2})(\d{2})$/;

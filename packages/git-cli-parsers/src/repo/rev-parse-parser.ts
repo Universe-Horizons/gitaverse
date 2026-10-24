@@ -1,5 +1,5 @@
-import { parseRepoId, type HeadState, type RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type Result } from '@git-averse/kernel';
+import { parseRepoId, type HeadState, type RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { parseError } from '../internal/errors.js';
 import { decodeUtf8 } from '../internal/utf8.js';

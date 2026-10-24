@@ -11,7 +11,7 @@
  */
 import { z } from 'zod';
 
-import { defineMethod, type MethodGroup, type RequestContext } from '@git-averse/api';
+import { defineMethod, type MethodGroup, type RequestContext } from '@gitaverse/api';
 import {
   maintenanceParamsSchema,
   maintenanceTasks,
@@ -20,9 +20,9 @@ import {
   type MaintenanceService,
   type RepositoryRegistry,
   type RepositorySession,
-} from '@git-averse/application';
-import { parseRepoId } from '@git-averse/domain';
-import { AppError, err, logLevels, ok, type Result } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import { parseRepoId } from '@gitaverse/domain';
+import { AppError, err, logLevels, ok, type Result } from '@gitaverse/kernel';
 
 /** Method names of {@link maintenanceMethods}. */
 export const maintenanceMethodNames = [

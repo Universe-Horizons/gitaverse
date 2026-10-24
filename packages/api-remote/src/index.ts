@@ -1,5 +1,5 @@
 /**
- * @git-averse/api-remote (module M-28): the method group of the 0.3 functionality: remotes,
+ * @gitaverse/api-remote (module M-28): the method group of the 0.3 functionality: remotes,
  * fetch (with progress and undo), auto-fetch, pull, push (upstream creation, lease suggestion,
  * tags, remote deletion, commit-and-push), clone, the credential request flow, proxy and CA
  * settings, and LFS basics. Features F-071 to F-080, F-084.

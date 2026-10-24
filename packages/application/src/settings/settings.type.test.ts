@@ -1,7 +1,7 @@
 /** Type-level tests (T layer): the typed settings API and the public surface of the module. */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { AsyncResult } from '@git-averse/kernel';
+import type { AsyncResult } from '@gitaverse/kernel';
 
 import type {
   CommitTemplate,

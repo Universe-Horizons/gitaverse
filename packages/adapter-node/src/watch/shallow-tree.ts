@@ -10,7 +10,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 
-import type { Logger } from '@git-averse/kernel';
+import type { Logger } from '@gitaverse/kernel';
 
 import { DirWatchSet, eventPath, type FsWatchFn } from './fs-watch.js';
 

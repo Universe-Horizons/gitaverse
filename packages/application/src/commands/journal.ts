@@ -11,7 +11,7 @@
  */
 import { z } from 'zod';
 
-import { parseRefName, type ChangeArea, type RefName } from '@git-averse/domain';
+import { parseRefName, type ChangeArea, type RefName } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -20,8 +20,8 @@ import {
   type CallOptions,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, DocumentStorePort, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, DocumentStorePort, FileSystemPort } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 
@@ -137,7 +137,7 @@ export class UndoJournal {
   readonly #cache = new Map<string, Cached>();
 
   /**
-   * @param fs additive: reads the repository identity (`realpath`, `.git/git-averse/id`); the
+   * @param fs additive: reads the repository identity (`realpath`, `.git/gitaverse/id`); the
    * sketch's constructor has no other way to reach the file system.
    */
   constructor(
@@ -168,7 +168,7 @@ export class UndoJournal {
   }
 
   /**
-   * Repository identity: the id pinned in `.git/git-averse/id` when present, else derived from
+   * Repository identity: the id pinned in `.git/gitaverse/id` when present, else derived from
    * `realpath(commonDir)`. Never writes.
    */
   repoIdentity(session: RepositorySession, o?: CallOptions): AsyncResult<string> {
@@ -177,7 +177,7 @@ export class UndoJournal {
 
   /**
    * Appends `e` (a `done` entry) durably. The first append pins the repository identity in
-   * `.git/git-averse/id`. Discards the redo branch (every `undone` entry).
+   * `.git/gitaverse/id`. Discards the redo branch (every `undone` entry).
    *
    * @returns Err with `InvalidArgument` for an entry that is not `done`, `ParseError` when the
    * journal was written by a newer version, `Io`/`Stale` from the store.
@@ -264,7 +264,7 @@ export class UndoJournal {
                 ...(snap.value.backup === undefined
                   ? {}
                   : { worktreeFrom: { commit: snap.value.backup, paths: snap.value.backupPaths } }),
-                reason: `git-averse: undo ${current.type}`,
+                reason: `gitaverse: undo ${current.type}`,
               });
               if (!r.ok) return r;
             }
@@ -345,7 +345,7 @@ export class UndoJournal {
             }
             const r = await transition(ctx, before, after, {
               index,
-              reason: `git-averse: redo ${current.type}`,
+              reason: `gitaverse: redo ${current.type}`,
             });
             if (!r.ok) return r;
             return ok([

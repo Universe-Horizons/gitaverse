@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FakeEnv } from '@git-averse/testing';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { selectShell } from './shell.js';
 

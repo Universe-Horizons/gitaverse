@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FakeClock, FakeMetrics, FakeProcessSpawner, RecordingLogger } from '@git-averse/testing';
+import { FakeClock, FakeMetrics, FakeProcessSpawner, RecordingLogger } from '@gitaverse/testing';
 
 import {
   fakeInstallation,

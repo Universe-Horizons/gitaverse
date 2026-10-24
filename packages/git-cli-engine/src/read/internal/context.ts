@@ -2,7 +2,7 @@
  * Shared plumbing of the CLI read engine: the dependencies every port adapter uses, command
  * construction, buffered and streamed execution, and the engine's own error constructors.
  */
-import type { RepositoryInfo } from '@git-averse/domain';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   type CatFileBatchPool,
   GitCommandBuilder,
@@ -10,7 +10,7 @@ import {
   type GitInstallation,
   type GitOutput,
   type GitRunner,
-} from '@git-averse/git-cli-exec';
+} from '@gitaverse/git-cli-exec';
 import {
   AppError,
   abortReason,
@@ -24,8 +24,8 @@ import {
   type Result,
   type ResultStream,
   type StreamSummary,
-} from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort, GitCapabilities } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort, GitCapabilities } from '@gitaverse/ports';
 
 /** Everything a port adapter of the read engine needs. */
 export interface ReadContext {

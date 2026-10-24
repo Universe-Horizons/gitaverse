@@ -15,7 +15,7 @@ import {
   type Oid,
   type RepoRelativePath,
   type Revspec,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   assertNever,
   ok,
@@ -23,8 +23,8 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { DiffSpec } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { DiffSpec } from '@gitaverse/ports';
 
 import { liveCacheKeyPrefix } from '../session/index.js';
 

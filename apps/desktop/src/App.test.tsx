@@ -39,7 +39,7 @@ beforeEach(() => {
 
 describe('window', () => {
   it('shows tabs, toolbar, graph, working changes and the selected diff', () => {
-    expect(screen.getByRole('tab', { name: /git-averse-demo/ })).toHaveAttribute(
+    expect(screen.getByRole('tab', { name: /gitaverse-demo/ })).toHaveAttribute(
       'aria-selected',
       'true',
     );

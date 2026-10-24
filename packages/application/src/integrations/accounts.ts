@@ -14,8 +14,8 @@ import {
   type Logger,
   type Result,
   type Secret,
-} from '@git-averse/kernel';
-import type { ClockPort, DocumentStorePort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, DocumentStorePort } from '@gitaverse/ports';
 
 import type { CredentialStorePort, GitCredential } from '../remote/index.js';
 

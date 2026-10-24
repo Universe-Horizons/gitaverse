@@ -18,7 +18,7 @@ import {
   type MethodGroup,
   type MethodSpec,
   type RequestContext,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   isSettingKey,
   pathKey,
@@ -43,7 +43,7 @@ import {
   type WorkspaceService,
   type NewProfile,
   type ProfilePatch,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   parseRepoId,
   parseRepoRelativePath,
@@ -51,7 +51,7 @@ import {
   type RepoRelativePath,
   type RepositoryInfo,
   type Revspec,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -62,7 +62,7 @@ import {
   type Release,
   type Result,
   type ResultStream,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { productivityDto, toBytes, type BlameHunkLike } from './dto.js';
 import {

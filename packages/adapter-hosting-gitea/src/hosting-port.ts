@@ -2,16 +2,16 @@
  * Hosting provider port types (consumer-side copy).
  *
  * `HostingProviderPort`, `ProviderFactory` and their records are declared by integration-core
- * (M-33, `packages/application/src/integrations/ports.ts`) because `@git-averse/ports` has no
+ * (M-33, `packages/application/src/integrations/ports.ts`) because `@gitaverse/ports` has no
  * hosting ports yet. Hosting adapters may import only kernel, domain and ports, so this file is a
  * VERBATIM copy of the type declarations (types only, erased at compile time); structural typing
- * makes the two interchangeable. When the lead moves the declarations into `@git-averse/ports`
- * this file becomes `export type * from '@git-averse/ports'` and nothing else changes.
+ * makes the two interchangeable. When the lead moves the declarations into `@gitaverse/ports`
+ * this file becomes `export type * from '@gitaverse/ports'` and nothing else changes.
  *
  * Error conventions: see the header of the original file; `errors.ts` implements them for Gitea.
  */
-import type { AsyncResult, CallOptions, Logger, Release, Secret } from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort } from '@git-averse/ports';
+import type { AsyncResult, CallOptions, Logger, Release, Secret } from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort } from '@gitaverse/ports';
 
 // ---------------------------------------------------------------------------------------------
 // Records

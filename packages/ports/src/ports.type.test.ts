@@ -26,7 +26,7 @@ import type {
   RepositoryInfo,
   StashRef,
   WorkingTreeStatus,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import type {
   AsyncResult,
   CallOptions,
@@ -34,8 +34,8 @@ import type {
   Result,
   ResultStream,
   TimerSource,
-} from '@git-averse/kernel';
-import { assertNever } from '@git-averse/kernel';
+} from '@gitaverse/kernel';
+import { assertNever } from '@gitaverse/kernel';
 
 import {
   engineHas,

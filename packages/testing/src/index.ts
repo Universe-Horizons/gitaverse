@@ -1,5 +1,5 @@
 /**
- * @git-averse/testing — test doubles, contract harness, arbitraries and golden helpers
+ * @gitaverse/testing — test doubles, contract harness, arbitraries and golden helpers
  * (module M-09). Used by unit, property, golden and contract tests; never by production code.
  *
  * Notes and deviations from the plan's interface sketch (implementation-plan.md, M-09):

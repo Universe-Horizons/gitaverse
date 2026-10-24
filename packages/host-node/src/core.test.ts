@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { defineMethod, schemas, type MethodGroup } from '@git-averse/api';
-import { AppError, ok } from '@git-averse/kernel';
+import { defineMethod, schemas, type MethodGroup } from '@gitaverse/api';
+import { AppError, ok } from '@gitaverse/kernel';
 
 import { fakeHost, flushMicrotasks, must, mustErr } from './__fixtures__/helpers.js';
 import { coreVersion, createCore, disposeSteps, type Core, type CoreDeps } from './core.js';
@@ -40,7 +40,7 @@ describe('createCore wiring', () => {
       ]),
     );
     const v = must(await core.client.call('app.version', {}));
-    expect(v).toMatchObject({ name: 'git-averse', version: coreVersion });
+    expect(v).toMatchObject({ name: 'gitaverse', version: coreVersion });
   });
 
   it('serves the local group (commands, undo journal, signing) over one command pipeline', async () => {
@@ -335,13 +335,13 @@ describe('options and defaults', () => {
     expect(traced.host.spawner.calls[0]?.spec.env['GIT_TRACE_REDACT']).toBe('1');
   });
 
-  it('the log level defaults to GIT_AVERSE_LOG, else warn', async () => {
+  it('the log level defaults to GITAVERSE_LOG, else warn', async () => {
     const quiet = fakeHost({}, {}, null);
     const { core } = await start(quiet);
     core.deps.logger.info('not shown');
     core.deps.logger.warn('shown');
     expect(quiet.sink.records.map((r) => r.msg)).toEqual(['shown']);
-    const loud = fakeHost({ vars: { PATH: '/usr/bin', GIT_AVERSE_LOG: 'debug' } }, {}, null);
+    const loud = fakeHost({ vars: { PATH: '/usr/bin', GITAVERSE_LOG: 'debug' } }, {}, null);
     const second = await start(loud);
     second.core.deps.logger.debug('now shown');
     expect(loud.sink.find('now shown')).toHaveLength(1);

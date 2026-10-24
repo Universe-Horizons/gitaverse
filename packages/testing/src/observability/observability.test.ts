@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { REDACTED, secret } from '@git-averse/kernel';
+import { REDACTED, secret } from '@gitaverse/kernel';
 
 import { FakeMetrics } from './fake-metrics.js';
 import { RecordingLogger } from './recording-logger.js';

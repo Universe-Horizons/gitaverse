@@ -16,14 +16,14 @@ import {
   unsafeRevspec,
   type Oid,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type Repo,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { conflictScenarios } from './__fixtures__/conflict-scenarios.js';
 import {
@@ -79,7 +79,7 @@ async function subjects(repo: Repo, range = 'HEAD'): Promise<string[]> {
 }
 
 function bridgeDir(repo: Repo): string {
-  return join(repo.gitDir, 'git-averse', 'rebase-bridge');
+  return join(repo.gitDir, 'gitaverse', 'rebase-bridge');
 }
 
 function expectStatus(out: SequenceOutcome, status: SequenceOutcome['status']): void {

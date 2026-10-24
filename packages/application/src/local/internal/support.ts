@@ -18,7 +18,7 @@ import {
   type RepoRelativePath,
   type Revspec,
   type StashRef,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -29,8 +29,8 @@ import {
   type ErrorDetails,
   type Message,
   type Result,
-} from '@git-averse/kernel';
-import type { Pathspec } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { Pathspec } from '@gitaverse/ports';
 
 import type { CommandContext, Warning } from '../../commands/index.js';
 import type { HunkSelectionParams, LocalPathList } from '../types.js';

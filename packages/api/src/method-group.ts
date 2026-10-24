@@ -5,7 +5,7 @@
  */
 import type { z } from 'zod';
 
-import type { AsyncResult, CallOptions, Logger, Priority, Release } from '@git-averse/kernel';
+import type { AsyncResult, CallOptions, Logger, Priority, Release } from '@gitaverse/kernel';
 
 /** Server limits (architecture.md §9.4: rows window, event throttling and coalescing). */
 export interface ApiLimits {

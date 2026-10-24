@@ -10,8 +10,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { HttpClientPort, HttpMethod, HttpRequest, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpClientPort, HttpMethod, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 import { callScope } from '../internal/call-scope.js';
 import { errnoCode, isAbortError } from '../internal/node-errors.js';

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { ok, err, AppError } from '@git-averse/kernel';
-import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@git-averse/testing';
+import { ok, err, AppError } from '@gitaverse/kernel';
+import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@gitaverse/testing';
 
 import { settle } from '../__fixtures__/harness.js';
 

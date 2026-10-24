@@ -6,9 +6,9 @@ import {
   unsafeRevspec,
   type FileDiff,
   type FileDiffSummary,
-} from '@git-averse/domain';
-import type { DiffPort, DiffSpec } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+} from '@gitaverse/domain';
+import type { DiffPort, DiffSpec } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

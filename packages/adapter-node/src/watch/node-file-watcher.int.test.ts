@@ -8,9 +8,9 @@ import {
   RepoFixture,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import type { Release } from '@git-averse/kernel';
-import type { WatchBatch } from '@git-averse/ports';
+} from '@gitaverse/git-fixtures';
+import type { Release } from '@gitaverse/kernel';
+import type { WatchBatch } from '@gitaverse/ports';
 
 import { eventually, makeTempDir, recordingLogger } from '../__fixtures__/helpers.js';
 

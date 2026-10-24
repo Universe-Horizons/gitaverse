@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { changeAreas, zeroGenerations } from '@git-averse/domain';
+import { changeAreas, zeroGenerations } from '@gitaverse/domain';
 
 import { GenerationClock } from './generation-clock.js';
 

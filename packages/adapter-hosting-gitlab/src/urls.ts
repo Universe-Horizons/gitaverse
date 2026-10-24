@@ -1,5 +1,5 @@
 /** Base URLs, project paths, query strings and cursors of the GitLab REST API (v4). */
-import { err, ok, type Result } from '@git-averse/kernel';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { gitlabError } from './errors.js';
 import type { HostedPageQuery, HostedRepoId } from './provider-types.js';

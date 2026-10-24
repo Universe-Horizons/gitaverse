@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, type Result } from '@git-averse/kernel';
-import type { FakeClock } from '@git-averse/testing';
+import { AppError, type Result } from '@gitaverse/kernel';
+import type { FakeClock } from '@gitaverse/testing';
 
 import {
   TOKEN,

@@ -10,11 +10,11 @@ import {
   type EngineFactory,
   type RepoEventMap,
   type RepositorySession,
-} from '@git-averse/application';
-import type { RepositoryInfo } from '@git-averse/domain';
-import type { ObservableState, Repo } from '@git-averse/git-fixtures';
-import { ok, type AsyncResult } from '@git-averse/kernel';
-import type { FileSystemPort, GitEngine, ProcessSpawnerPort, WriteEngine } from '@git-averse/ports';
+} from '@gitaverse/application';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import type { ObservableState, Repo } from '@gitaverse/git-fixtures';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
+import type { FileSystemPort, GitEngine, ProcessSpawnerPort, WriteEngine } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeFileWatcher,
@@ -26,7 +26,7 @@ import {
   RecordingLogger,
   scenarioBuilder,
   type ScenarioData,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { noCommandRunner, type CommandRunner } from './commands.js';
 import { observableStateOfScenario } from './model-state.js';

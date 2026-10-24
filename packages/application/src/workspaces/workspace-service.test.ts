@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
+import { AppError } from '@gitaverse/kernel';
 
 import { errorCode, harness, seedRepos, settle, value } from './__fixtures__/fakes.js';
 import { workspacesDocumentName } from './model.js';

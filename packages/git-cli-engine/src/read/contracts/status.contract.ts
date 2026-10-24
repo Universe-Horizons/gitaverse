@@ -1,9 +1,9 @@
 /** Contract of `StatusPort` (porcelain v2 status plus operation state). */
 import { expect, it } from 'vitest';
 
-import type { StatusEntry } from '@git-averse/domain';
-import type { StatusPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { StatusEntry } from '@gitaverse/domain';
+import type { StatusPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

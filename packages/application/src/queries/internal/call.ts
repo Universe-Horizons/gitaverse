@@ -13,7 +13,7 @@ import {
   type Priority,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 /** The options handed to child calls plus the cleanup of what was allocated for them. */
 export interface CallScope {

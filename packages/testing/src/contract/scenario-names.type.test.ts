@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { ScenarioName } from '@git-averse/git-fixtures';
-import { scenarioNames } from '@git-averse/git-fixtures';
+import type { ScenarioName } from '@gitaverse/git-fixtures';
+import { scenarioNames } from '@gitaverse/git-fixtures';
 
 import type { ContractScenarioName } from './scenario-names.js';
 import { contractScenarioNames } from './scenario-names.js';

@@ -6,8 +6,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { secret, type Result } from '@git-averse/kernel';
-import { FakeEnv, InMemoryDocumentStore } from '@git-averse/testing';
+import { secret, type Result } from '@gitaverse/kernel';
+import { FakeEnv, InMemoryDocumentStore } from '@gitaverse/testing';
 
 import {
   makeCredentialHome,

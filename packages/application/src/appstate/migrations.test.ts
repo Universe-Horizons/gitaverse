@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok } from '@git-averse/kernel';
+import { AppError, err, ok } from '@gitaverse/kernel';
 
 import { documentVersion, migrateDocument, migrations, type Migration } from './migrations.js';
 import { appStateSchemas, appStateKeys } from './model.js';

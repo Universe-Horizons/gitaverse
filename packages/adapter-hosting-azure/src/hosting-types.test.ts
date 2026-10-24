@@ -1,6 +1,6 @@
 /**
  * Pins `hosting-types.ts` to its source of truth, M-33's `ports.ts`, until the types move into
- * `@git-averse/ports` (then this file and the copy are deleted). A drift would make the factory
+ * `@gitaverse/ports` (then this file and the copy are deleted). A drift would make the factory
  * built here unassignable to the registry's `ProviderFactory` at integration time.
  */
 import { existsSync, readFileSync } from 'node:fs';

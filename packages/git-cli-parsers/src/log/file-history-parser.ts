@@ -1,5 +1,5 @@
-import type { CommitSummary, FileHistoryEntry, RepoRelativePath } from '@git-averse/domain';
-import { err, ok, type AppError, type Result } from '@git-averse/kernel';
+import type { CommitSummary, FileHistoryEntry, RepoRelativePath } from '@gitaverse/domain';
+import { err, ok, type AppError, type Result } from '@gitaverse/kernel';
 
 import { DelimiterSplitter, LF, NUL, RS } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

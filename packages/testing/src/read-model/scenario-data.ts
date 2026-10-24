@@ -8,7 +8,7 @@ import type {
   StashRef,
   Worktree,
   WorkingTreeStatus,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 /**
  * Everything the in-memory read model knows about a repository. Fields are mutable so tests

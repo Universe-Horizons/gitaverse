@@ -2,8 +2,8 @@
  * `ConfigCli`: `ConfigPort` over `git config` (`--list -z --show-scope --show-origin`,
  * `--get`, scoped `set` and `--unset-all`).
  */
-import type { ConfigEntry, RepositoryInfo } from '@git-averse/domain';
-import { ConfigListParser } from '@git-averse/git-cli-parsers';
+import type { ConfigEntry, RepositoryInfo } from '@gitaverse/domain';
+import { ConfigListParser } from '@gitaverse/git-cli-parsers';
 import {
   AppError,
   err,
@@ -11,8 +11,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { ConfigPort, ConfigScope } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ConfigPort, ConfigScope } from '@gitaverse/ports';
 
 import { validConfigKey } from './internal/args.js';
 import {

@@ -6,8 +6,8 @@ import {
   abortReason,
   type AsyncResult,
   type CallOptions,
-} from '@git-averse/kernel';
-import type { HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 export type Step =
   | { status: number; headers?: Record<string, string>; body?: string | Uint8Array }

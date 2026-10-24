@@ -1,5 +1,5 @@
 /**
- * @git-averse/adapter-git-bundled (module M-50, F-155): the 1.0 "bundled git" locator strategy.
+ * @gitaverse/adapter-git-bundled (module M-50, F-155): the 1.0 "bundled git" locator strategy.
  *
  * The application ships a pinned, relocatable git per `<platform>-<arch>` under a bundle root
  * (`<root>/<platform>-<arch>/{bin/git | cmd/git.exe}`); `BundledGitStrategy` finds and probes

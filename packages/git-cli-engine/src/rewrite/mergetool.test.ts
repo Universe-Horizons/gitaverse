@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath } from '@git-averse/domain';
+import { unsafeRepoRelativePath } from '@gitaverse/domain';
 
 import {
   OID_A,
@@ -40,7 +40,7 @@ describe('MergeToolCli.launch', () => {
   it('writes the stages, runs the tool without a shell and removes the temporary files', async () => {
     const s = fakeRewriteStack();
     conflicted(s);
-    const dir = s.gitPath('git-averse/mergetool/1');
+    const dir = s.gitPath('gitaverse/mergetool/1');
     let seen: Record<string, string | undefined> = {};
     s.toolSpawner.on((spec) => {
       seen = {

@@ -1,4 +1,4 @@
-import type { CommitSummaryDto, RefDto, RefsViewDto, StatusDto } from '@git-averse/api';
+import type { CommitSummaryDto, RefDto, RefsViewDto, StatusDto } from '@gitaverse/api';
 import { describe, expect, it } from 'vitest';
 
 import {

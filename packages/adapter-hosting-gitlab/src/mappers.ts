@@ -1,5 +1,5 @@
 /** Pure mappers from GitLab JSON payloads to the `Hosted*` records. */
-import { err, ok, type Result } from '@git-averse/kernel';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { gitlabError } from './errors.js';
 import type {

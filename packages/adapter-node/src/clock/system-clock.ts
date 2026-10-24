@@ -1,6 +1,6 @@
 /** `ClockPort` on the Node.js event loop. */
-import type { Release } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+import type { Release } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 /**
  * Wall clock (`Date.now`, clamped so it never decreases within the instance), monotonic clock

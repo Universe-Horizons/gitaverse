@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeOid, unsafeRepoRelativePath } from '@git-averse/domain';
+import { unsafeOid, unsafeRepoRelativePath } from '@gitaverse/domain';
 
 import { OID_A, OID_B, OID_C, unmergedRecord } from './__fixtures__/fake-stack.js';
 import {

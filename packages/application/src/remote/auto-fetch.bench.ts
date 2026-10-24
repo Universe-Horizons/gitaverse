@@ -6,7 +6,7 @@
  */
 import { afterAll, bench, describe } from 'vitest';
 
-import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
+import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
 
 import { openRemoteStack, type RemoteStack } from './__fixtures__/real.js';
 

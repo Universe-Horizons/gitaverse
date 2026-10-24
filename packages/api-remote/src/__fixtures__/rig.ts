@@ -1,6 +1,6 @@
 /**
  * Integration rig: the full remote stack on a real temporary repository (`openLocalStack` of
- * `@git-averse/application-testing`: real git CLI engine and command pipeline; the real remote
+ * `@gitaverse/application-testing`: real git CLI engine and command pipeline; the real remote
  * engine and askpass bridge; `createRemoteServices` with every remote handler registered) served
  * through an `ApiServer` with the read and remote groups, with a client over each transport.
  * Remotes are local bare repositories (file paths and file:// URLs) and, for credentials, a
@@ -17,16 +17,16 @@ import {
   readMethods,
   type ClientTransport,
   type ServerTransport,
-} from '@git-averse/api';
-import { createRemoteServices, type RemoteServices } from '@git-averse/application';
+} from '@gitaverse/api';
+import { createRemoteServices, type RemoteServices } from '@gitaverse/application';
 import {
   nodeFileSystem,
   openLocalStack,
   realClock,
   realRemoteEngine,
   type LocalStack,
-} from '@git-averse/application-testing';
-import type { RepoFixtureBuilder } from '@git-averse/git-fixtures';
+} from '@gitaverse/application-testing';
+import type { RepoFixtureBuilder } from '@gitaverse/git-fixtures';
 
 import { remoteMethods } from '../methods.js';
 import type { RemoteCoreEvents, RemoteCoreMethods } from '../schemas.js';

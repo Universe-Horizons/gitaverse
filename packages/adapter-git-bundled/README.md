@@ -1,11 +1,11 @@
-# @git-averse/adapter-git-bundled
+# @gitaverse/adapter-git-bundled
 
 1.0 bundled-git locator strategy with system-git toggle
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/ports`, `@git-averse/git-cli-exec`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/ports`, `@gitaverse/git-cli-exec`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/adapter-git-bundled` (`src/index.ts`)
+- Public entry: `@gitaverse/adapter-git-bundled` (`src/index.ts`)
 
 ## Module ownership
 

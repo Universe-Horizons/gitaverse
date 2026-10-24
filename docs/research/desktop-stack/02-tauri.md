@@ -1,6 +1,6 @@
 # Tauri 2 (Rust + web frontend)
 
-Can a Rust core with a TypeScript UI in the system webview carry a fast, accessible, cross-platform Git GUI for Git-Averse? Researched 2026-10-20.
+Can a Rust core with a TypeScript UI in the system webview carry a fast, accessible, cross-platform Git GUI for Gitaverse? Researched 2026-10-20.
 
 ## Summary
 
@@ -15,9 +15,9 @@ Can a Rust core with a TypeScript UI in the system webview carry a fast, accessi
   GitButler, the flagship Tauri Git client, keeps a whole `LINUX.md` of these workarounds.
 - **IPC cost.** Commands go through a JSON-RPC-like layer over a custom protocol; events are JSON-evaluated JavaScript. Raw binary responses and **Channels** exist for bulk data. A maintainer-cited informal benchmark (Dec 2024) put **10 MB of binary IPC at about 5 ms on macOS and about 200 ms on Windows**. The fix is in the design: page and lay out the graph in Rust, and send only the visible window of rows in a compact binary form.
 - **Warning sign.** In 2026 GitButler started building **"GitButler Lite"**, a second, "next generation" client on **Electron + React** that reuses its Rust SDK through native bindings (scaffolded Feb 2026, about 4,300 commits by Oct 2026). Its Tauri/Svelte desktop app is still maintained. In 2025 its developers listed the reasons: WebKit hurts the developer experience, "having to support many browsers", harder Linux packaging because Tauri does not bundle a browser, and text-input bugs (Ctrl+Z, stray characters).
-- **Bottom line.** Tauri 2 is a strong choice if Git-Averse plans for the Linux webview risks from day one: a non-WebGL fallback for the graph and terminal, Flatpak/AppImage with a known-good WebKitGTK, and a Rust core kept free of Tauri-specific code. That last point keeps a switch to Electron or CEF cheap if Linux does not improve.
+- **Bottom line.** Tauri 2 is a strong choice if Gitaverse plans for the Linux webview risks from day one: a non-WebGL fallback for the graph and terminal, Flatpak/AppImage with a known-good WebKitGTK, and a Rust core kept free of Tauri-specific code. That last point keeps a switch to Electron or CEF cheap if Linux does not improve.
 
-## Evaluation against Git-Averse needs
+## Evaluation against Gitaverse needs
 
 | Criterion | Score (1–5) | Evidence |
 |---|---|---|
@@ -55,9 +55,9 @@ Can a Rust core with a TypeScript UI in the system webview carry a fast, accessi
 | Keychain and OAuth | Tokens lost on Linux, OAuth redirect issues | Use `keyring-core` (keyring-rs 4.x split it out) with explicit Secret Service, Keychain and Credential Manager stores, and test headless and Flatpak cases. For OAuth use the device flow (GitHub/GitLab) or a loopback redirect. Use `tauri-plugin-deep-link` only where the provider allows custom schemes. |
 | Rust compile times and contributor ramp | Slower onboarding | Split into a cargo workspace with small crates, use `sccache` in CI, generate TS bindings, and write a "UI-only contributor" guide that needs no Rust edits. |
 
-## Verdict for Git-Averse
+## Verdict for Gitaverse
 
-Tauri 2 suits Git-Averse's principles of small, fast, open and permissively licensed, and its Rust side is arguably the best Git backend of any GUI stack: the git CLI plus `gix` and `git2`. The weak point is the webview layer, and above all WebKitGTK on Linux, which is where Git-Averse most wants to beat GitKraken. GitButler's 2025–2026 history (its Linux workarounds file, the distro failures, and the Electron "Lite" client built on the same Rust SDK) is direct evidence of that cost. **Recommendation:** Tauri 2 is a strong option, but only with a **shell-agnostic Rust core**, a **Canvas2D-first graph**, **Flatpak as the main Linux channel**, and early Linux and Windows performance gates (100k-commit scroll at 60 fps, idle RSS under 250 MB). If Linux rendering misses those gates, the same core can move to CEF or Electron without a rewrite.
+Tauri 2 suits Gitaverse's principles of small, fast, open and permissively licensed, and its Rust side is arguably the best Git backend of any GUI stack: the git CLI plus `gix` and `git2`. The weak point is the webview layer, and above all WebKitGTK on Linux, which is where Gitaverse most wants to beat GitKraken. GitButler's 2025–2026 history (its Linux workarounds file, the distro failures, and the Electron "Lite" client built on the same Rust SDK) is direct evidence of that cost. **Recommendation:** Tauri 2 is a strong option, but only with a **shell-agnostic Rust core**, a **Canvas2D-first graph**, **Flatpak as the main Linux channel**, and early Linux and Windows performance gates (100k-commit scroll at 60 fps, idle RSS under 250 MB). If Linux rendering misses those gates, the same core can move to CEF or Electron without a rewrite.
 
 ## Sources
 

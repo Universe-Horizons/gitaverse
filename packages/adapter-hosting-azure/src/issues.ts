@@ -6,7 +6,7 @@
  * `System.Tags`; one assignee (`System.AssignedTo`); the description is rich text (HTML) on the
  * wire and plain text in the port.
  */
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import {
   badResponse,

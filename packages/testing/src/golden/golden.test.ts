@@ -18,7 +18,7 @@ let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'golden test '));
   vi.stubEnv('GOLDEN_RECORD', '');
-  vi.stubEnv('GIT_AVERSE_GOLDEN_GIT_VERSION', '');
+  vi.stubEnv('GITAVERSE_GOLDEN_GIT_VERSION', '');
 });
 
 afterEach(() => {
@@ -77,8 +77,8 @@ describe('golden helpers', () => {
     expect(goldenPaths('x', { dir }).expected).toBe(join(dir, 'git-2.43.0', 'x.expected.json'));
   });
 
-  it('GIT_AVERSE_GOLDEN_GIT_VERSION selects the folder', () => {
-    vi.stubEnv('GIT_AVERSE_GOLDEN_GIT_VERSION', '2.39.0');
+  it('GITAVERSE_GOLDEN_GIT_VERSION selects the folder', () => {
+    vi.stubEnv('GITAVERSE_GOLDEN_GIT_VERSION', '2.39.0');
     expect(goldenPaths('x', { dir }).input).toBe(join(dir, 'git-2.39.0', 'x.input'));
   });
 
@@ -89,7 +89,7 @@ describe('golden helpers', () => {
   });
 
   it('defaults to __golden__ next to the running test file', () => {
-    vi.stubEnv('GIT_AVERSE_GOLDEN_GIT_VERSION', '1.0.0');
+    vi.stubEnv('GITAVERSE_GOLDEN_GIT_VERSION', '1.0.0');
     expect(goldenPaths('n').input).toBe(
       join(dirname(fileURLToPath(import.meta.url)), '__golden__', 'git-1.0.0', 'n.input'),
     );

@@ -7,7 +7,7 @@ const CSP =
 
 function contentSecurityPolicy(): Plugin {
   return {
-    name: 'git-averse-csp',
+    name: 'gitaverse-csp',
     apply: 'build',
     transformIndexHtml: () => [
       {

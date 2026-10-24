@@ -95,9 +95,9 @@ describe('removeWithRetry', () => {
 });
 
 describe('keepTemporaryFiles', () => {
-  it('is true only for GIT_AVERSE_TEST_KEEP_TMP=1', () => {
-    expect(keepTemporaryFiles({ GIT_AVERSE_TEST_KEEP_TMP: '1' })).toBe(true);
-    expect(keepTemporaryFiles({ GIT_AVERSE_TEST_KEEP_TMP: '0' })).toBe(false);
+  it('is true only for GITAVERSE_TEST_KEEP_TMP=1', () => {
+    expect(keepTemporaryFiles({ GITAVERSE_TEST_KEEP_TMP: '1' })).toBe(true);
+    expect(keepTemporaryFiles({ GITAVERSE_TEST_KEEP_TMP: '0' })).toBe(false);
     expect(keepTemporaryFiles({})).toBe(false);
   });
 });

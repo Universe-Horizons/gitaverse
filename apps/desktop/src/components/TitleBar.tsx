@@ -11,7 +11,7 @@ export function TitleBar() {
     <div className="bar titlebar">
       <div className="brand">
         <div className="brand-mark">ga</div>
-        <span className="brand-name">Git-Averse</span>
+        <span className="brand-name">Gitaverse</span>
       </div>
       <div
         role="tablist"

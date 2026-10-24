@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, unsafeRevspec } from '@git-averse/domain';
+import { unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
 
 import { drain, errCode, fakeRepo } from '../read/__fixtures__/helpers.js';
 

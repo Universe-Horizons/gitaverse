@@ -6,7 +6,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { ApiResponse, GitlabClient, Scope } from './client.js';
 import { gitlabError, type RawResponse } from './errors.js';

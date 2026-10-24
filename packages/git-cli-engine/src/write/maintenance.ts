@@ -2,10 +2,10 @@
  * `MaintenanceCli`: commit-graph writing and detection, `gc`. Long-lived readers of the
  * repository (cat-file pools) are disposed first so pack files can be replaced on Windows.
  */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { commitGraphChunkIds } from '@git-averse/git-cli-exec';
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { MaintenancePort } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { commitGraphChunkIds } from '@gitaverse/git-cli-exec';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { MaintenancePort } from '@gitaverse/ports';
 
 import { aborted, invalidArgument, type WriteContext } from './internal/context.js';
 

@@ -13,7 +13,7 @@ import {
   type CallOptions,
   type ErrorCode,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type {
   HostedCiStatus,

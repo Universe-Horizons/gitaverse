@@ -8,9 +8,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import { secret } from '@git-averse/kernel';
-import type { ProcessSpawnerPort } from '@git-averse/ports';
-import { FakeEnv } from '@git-averse/testing';
+import { secret } from '@gitaverse/kernel';
+import type { ProcessSpawnerPort } from '@gitaverse/ports';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { RealSpawner } from './__fixtures__/real-spawner.js';
 import { gpgPortContract } from './gpg-port.contract.js';

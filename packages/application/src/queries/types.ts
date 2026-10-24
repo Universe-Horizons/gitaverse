@@ -1,7 +1,7 @@
 /**
  * Types shared by several query services.
  */
-import type { Logger, TimerSource } from '@git-averse/kernel';
+import type { Logger, TimerSource } from '@gitaverse/kernel';
 
 /**
  * One page of a paged list. `next` is an opaque cursor for the following page, absent on the

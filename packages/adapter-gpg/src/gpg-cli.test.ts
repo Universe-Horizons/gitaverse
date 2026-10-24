@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, secret, type CallOptions, type Result } from '@git-averse/kernel';
-import type { ProcessSpawnerPort } from '@git-averse/ports';
+import { AppError, secret, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { ProcessSpawnerPort } from '@gitaverse/ports';
 import {
   ControllableProcessSpawner,
   FakeClock,
   FakeEnv,
   FakeProcessSpawner,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { renderKeyParameters } from './gpg-cli.js';
 

@@ -1,5 +1,5 @@
 /** Validation of port arguments that the command builder cannot check (counts, keys, patterns). */
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import { engineErr } from './context.js';
 

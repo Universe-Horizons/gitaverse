@@ -1,6 +1,6 @@
 /** Wires the adapter to a `FakeBitbucket` through `FakeHttpClient`. */
-import { err, ok, secret, type Secret } from '@git-averse/kernel';
-import { FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { err, ok, secret, type Secret } from '@gitaverse/kernel';
+import { FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import { bitbucketCloudProvider } from '../index.js';
 import type { HostingProviderPort } from '../provider-types.js';

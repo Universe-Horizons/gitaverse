@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import type { Identity } from '@git-averse/domain';
+import type { Identity } from '@gitaverse/domain';
 import {
   Lru,
   abortReason,
@@ -15,8 +15,8 @@ import {
   type CallOptions,
   type Logger,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { DocumentStorePort, HttpClientPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { DocumentStorePort, HttpClientPort } from '@gitaverse/ports';
 
 import { sha256Hex } from './internal/sha256.js';
 

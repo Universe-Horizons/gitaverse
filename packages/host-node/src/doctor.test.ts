@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { capabilitiesFor, parseGitVersion, type GitInstallation } from '@git-averse/git-cli-exec';
-import { AppError } from '@git-averse/kernel';
-import { FakeEnv, FakeFileWatcher, InMemoryFileSystem } from '@git-averse/testing';
+import { capabilitiesFor, parseGitVersion, type GitInstallation } from '@gitaverse/git-cli-exec';
+import { AppError } from '@gitaverse/kernel';
+import { FakeEnv, FakeFileWatcher, InMemoryFileSystem } from '@gitaverse/testing';
 
 import { must } from './__fixtures__/helpers.js';
 import { defaultCoreLimits } from './config.js';
@@ -27,7 +27,7 @@ function inputs(over: Partial<DoctorInputs> = {}): DoctorInputs {
     watcher: new FakeFileWatcher({ backend: 'parcel' }),
     env,
     fs: new InMemoryFileSystem(),
-    appDataDir: '/home/test/.config/git-averse',
+    appDataDir: '/home/test/.config/gitaverse',
     ...over,
   };
 }
@@ -84,12 +84,12 @@ describe('doctorChecks', () => {
     const missing = must(await doctorChecks(inputs({ fs }))).find((c) => c.id === 'appData');
     expect(missing).toMatchObject({ ok: true, details: { exists: false } });
     expect(missing?.message.params?.['state']).toContain('created on first use');
-    fs.seedDir('/home/test/.config/git-averse');
+    fs.seedDir('/home/test/.config/gitaverse');
     const dir = must(await doctorChecks(inputs({ fs }))).find((c) => c.id === 'appData');
     expect(dir).toMatchObject({ ok: true, details: { exists: true } });
     expect(dir?.message.params?.['state']).toBe('');
     const file = new InMemoryFileSystem();
-    file.seed({ '/home/test/.config/git-averse': 'not a dir' });
+    file.seed({ '/home/test/.config/gitaverse': 'not a dir' });
     expect(must(await doctorChecks(inputs({ fs: file }))).find((c) => c.id === 'appData')?.ok).toBe(
       false,
     );

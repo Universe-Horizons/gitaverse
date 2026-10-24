@@ -1,10 +1,10 @@
 /** Integration tests (I): blame over real git on purpose-built repositories. */
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, unsafeRevspec, type RepositoryInfo } from '@git-averse/domain';
-import type { GitCommand, GitRunner } from '@git-averse/git-cli-exec';
-import type { Repo } from '@git-averse/git-fixtures';
-import type { ResultStream } from '@git-averse/kernel';
+import { unsafeRepoRelativePath, unsafeRevspec, type RepositoryInfo } from '@gitaverse/domain';
+import type { GitCommand, GitRunner } from '@gitaverse/git-cli-exec';
+import type { Repo } from '@gitaverse/git-fixtures';
+import type { ResultStream } from '@gitaverse/kernel';
 
 import { infoOf } from '../read/__fixtures__/int-stack.js';
 

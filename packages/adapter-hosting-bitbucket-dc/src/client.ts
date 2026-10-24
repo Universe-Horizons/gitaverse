@@ -8,8 +8,8 @@
  *   server answers without having processed the request. Waits above `maxRetryWaitMs` are not
  *   taken: the rate-limit error is returned at once so the circuit breaker can act on it.
  */
-import { type AppError, err, ok, secret, type CallOptions, type Result } from '@git-averse/kernel';
-import type { HttpMethod, HttpResponse } from '@git-averse/ports';
+import { type AppError, err, ok, secret, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { HttpMethod, HttpResponse } from '@gitaverse/ports';
 
 import type { ProviderContext } from './ports.js';
 import {
@@ -164,7 +164,7 @@ export class DcClient {
     if (!token.ok) return { kind: 'done', result: token };
     const headers: Record<string, string | ReturnType<typeof secret>> = {
       accept: req.accept === 'text' ? 'text/plain, */*;q=0.1' : 'application/json',
-      'user-agent': 'git-averse',
+      'user-agent': 'gitaverse',
       // Bitbucket rejects POST/PUT/DELETE from "browser-like" agents without this opt-out.
       'x-atlassian-token': 'no-check',
     };

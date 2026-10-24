@@ -53,7 +53,7 @@ export async function startHttpGitServer(o: {
     const user = auth === expected ? o.credentials.user : null;
     requests.push({ method: req.method ?? '', path: url.pathname, user });
     if (user === null) {
-      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git-averse-test"' });
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="gitaverse-test"' });
       res.end('auth required\n');
       return;
     }

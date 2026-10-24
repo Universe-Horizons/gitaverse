@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRefName, unsafeRevspec } from '@git-averse/domain';
+import { unsafeRefName, unsafeRevspec } from '@gitaverse/domain';
 
 import {
   OID_A,
@@ -269,7 +269,7 @@ describe('RebaseCli.start interactive', () => {
       '--end-of-options',
       'main',
     ]);
-    const script = s.gitPath('git-averse/rebase-bridge/editor.sh');
+    const script = s.gitPath('gitaverse/rebase-bridge/editor.sh');
     expect(s.envOf(0)['GIT_SEQUENCE_EDITOR']).toBe(`sh '${script}' seq`);
     expect(s.envOf(0)['GIT_EDITOR']).toBe(`sh '${script}' msg`);
     expect(seen['todo']).toBe(`pick ${OID_A} first\nreword ${OID_B}\n`);
@@ -291,9 +291,7 @@ describe('RebaseCli.start interactive', () => {
     });
     expect(r.ok && r.value.status).toBe('stopped');
     expect(s.argvs()[0]?.[1]).toBe('rebase');
-    expect(s.fs.peekText(s.gitPath('git-averse/rebase-bridge/todo'))).toBe(
-      `pick ${OID_A}\nbreak\n`,
-    );
+    expect(s.fs.peekText(s.gitPath('gitaverse/rebase-bridge/todo'))).toBe(`pick ${OID_A}\nbreak\n`);
   });
 
   it('abandons the rebase when git rejects the todo', async () => {

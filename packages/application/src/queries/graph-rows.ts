@@ -23,8 +23,8 @@ import {
   type Oid,
   type RowLabel,
   type SyntheticRow,
-} from '@git-averse/domain';
-import { invariant } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { invariant } from '@gitaverse/kernel';
 
 /** One row of the graph view. */
 export interface GraphRow {

@@ -5,11 +5,11 @@ import {
   RefreshScheduler,
   RepositoryRegistry,
   SessionCaches,
-} from '@git-averse/application';
-import { unsafeRepoPath, zeroGenerations } from '@git-averse/domain';
-import type { Repo } from '@git-averse/git-fixtures';
-import { ok } from '@git-averse/kernel';
-import type { GitEngine, RefUpdatePort } from '@git-averse/ports';
+} from '@gitaverse/application';
+import { unsafeRepoPath, zeroGenerations } from '@gitaverse/domain';
+import type { Repo } from '@gitaverse/git-fixtures';
+import { ok } from '@gitaverse/kernel';
+import type { GitEngine, RefUpdatePort } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeFileWatcher,
@@ -17,7 +17,7 @@ import {
   InMemoryReadModel,
   scenarioBuilder,
   scriptedPort,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { createTestSession } from './test-session.js';
 

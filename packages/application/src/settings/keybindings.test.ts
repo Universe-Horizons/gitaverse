@@ -428,6 +428,12 @@ describe('properties', () => {
     );
   });
 
+  it('object prototype names are not treated as keys or modifiers', () => {
+    for (const s of ['__proto__', 'ctrl+__proto__', '__proto__+k', 'constructor', 'toString+k']) {
+      expect(normaliseChordSequence(s, 'linux').ok).toBe(false);
+    }
+  });
+
   it('never throws on arbitrary input', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 60 }), (s) => {

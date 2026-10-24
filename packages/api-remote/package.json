@@ -1,12 +1,12 @@
 {
-  "name": "@git-averse/api-remote",
+  "name": "@gitaverse/api-remote",
   "version": "0.0.0",
   "private": true,
   "description": "0.3 method group (remotes, fetch, pull, push, clone, credentials, LFS) and credential.request events",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -27,16 +27,16 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@git-averse/api": "*",
-    "@git-averse/application": "*",
-    "@git-averse/domain": "*",
-    "@git-averse/kernel": "*",
-    "@git-averse/ports": "*",
+    "@gitaverse/api": "*",
+    "@gitaverse/application": "*",
+    "@gitaverse/domain": "*",
+    "@gitaverse/kernel": "*",
+    "@gitaverse/ports": "*",
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@git-averse/application-testing": "*",
-    "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*"
+    "@gitaverse/application-testing": "*",
+    "@gitaverse/git-fixtures": "*",
+    "@gitaverse/testing": "*"
   }
 }

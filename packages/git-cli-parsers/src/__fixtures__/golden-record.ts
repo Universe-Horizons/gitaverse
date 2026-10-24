@@ -1,7 +1,7 @@
 /** Runs a golden case against real git in an isolated fixture environment (test code only). */
 import { dirname } from 'node:path';
 
-import { RepoFixture, type IsolatedGitEnv } from '@git-averse/git-fixtures';
+import { RepoFixture, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
 
 import { parseGitVersion, type FormatCapabilities, type GitVersion } from '../index.js';
 

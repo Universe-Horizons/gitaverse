@@ -1,5 +1,5 @@
 /** The remote command handlers, ready for a `CommandRegistry`. */
-import type { Release } from '@git-averse/kernel';
+import type { Release } from '@gitaverse/kernel';
 
 import type { CommandHandler, CommandRegistry } from '../../commands/index.js';
 

@@ -166,7 +166,7 @@ const gitDirPaths = [
   'rebase-merge/done',
   'sequencer/todo',
   'worktrees/wt-1/HEAD',
-  'git-averse/journal',
+  'gitaverse/journal',
 ];
 
 /** Options of {@link arbWatcherEvents}. */

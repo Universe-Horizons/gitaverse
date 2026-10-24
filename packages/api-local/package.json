@@ -1,12 +1,12 @@
 {
-  "name": "@git-averse/api-local",
+  "name": "@gitaverse/api-local",
   "version": "0.0.0",
   "private": true,
   "description": "Method group for 0.2 commands, undo journal and signing (commands.run, undo.*, staging.*, commit.*, branch.*, tag.*, stash.*, history.*, worktree.*, submodule.*, ignore.*, init.*, hooks.*, signing.*; op.* events)",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -27,16 +27,16 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@git-averse/api": "*",
-    "@git-averse/application": "*",
-    "@git-averse/domain": "*",
-    "@git-averse/kernel": "*",
-    "@git-averse/ports": "*",
+    "@gitaverse/api": "*",
+    "@gitaverse/application": "*",
+    "@gitaverse/domain": "*",
+    "@gitaverse/kernel": "*",
+    "@gitaverse/ports": "*",
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@git-averse/application-testing": "*",
-    "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*"
+    "@gitaverse/application-testing": "*",
+    "@gitaverse/git-fixtures": "*",
+    "@gitaverse/testing": "*"
   }
 }

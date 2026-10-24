@@ -1,11 +1,11 @@
-# @git-averse/git-fixtures
+# @gitaverse/git-fixtures
 
 Test package: RepoFixture builder over real git, makeIsolatedGitEnv (pinned config and dates), scenario catalogue, observableState, LargeRepoGenerator (fast-import), withExternalGit, skip helpers; uses node:child_process directly
 
 - Layer: test (test package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/git-fixtures` (`src/index.ts`)
+- Public entry: `@gitaverse/git-fixtures` (`src/index.ts`)
 
 ## Module ownership
 

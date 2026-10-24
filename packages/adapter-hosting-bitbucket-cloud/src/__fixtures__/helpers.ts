@@ -1,4 +1,4 @@
-import type { AppError, Result } from '@git-averse/kernel';
+import type { AppError, Result } from '@gitaverse/kernel';
 
 export function val<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected Ok, got ${r.error.code}: ${r.error.message.fallback}`);

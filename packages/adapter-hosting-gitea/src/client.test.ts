@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok, secret } from '@git-averse/kernel';
-import { FakeClock, FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { AppError, err, ok, secret } from '@gitaverse/kernel';
+import { FakeClock, FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import { code, fail, reason, text, val } from './__fixtures__/helpers.js';
 import { GiteaClient, nextPageOf, totalOf, type ClientDeps } from './client.js';
@@ -40,7 +40,7 @@ describe('GiteaClient requests', () => {
     const h = http.requests[0]?.headers;
     expect(h?.['authorization']).toBe(`token ${token}`);
     expect(h?.['accept']).toBe('application/json');
-    expect(h?.['user-agent']).toBe('git-averse-hosting-gitea');
+    expect(h?.['user-agent']).toBe('gitaverse-hosting-gitea');
     expect(Object.keys(h ?? {}).sort()).toEqual(['accept', 'authorization', 'user-agent']);
     expect(http.requests[0]?.followRedirects).toBe(false);
   });

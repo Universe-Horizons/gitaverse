@@ -2,7 +2,7 @@
  * Built-in external tool presets (Strategy pattern: one strategy per platform). Each preset
  * lists command templates in order of preference; a launch tries them until a program starts.
  */
-import type { Platform } from '@git-averse/ports';
+import type { Platform } from '@gitaverse/ports';
 
 import type { ToolKind } from './settings-model.js';
 

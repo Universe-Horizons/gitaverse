@@ -7,8 +7,8 @@ import {
   parseRepoRelativePath,
   type RepoRelativePath,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import { engineError, invalidArgument, type RewriteContext } from './internal/context.js';
 import type {

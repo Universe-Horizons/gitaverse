@@ -1,4 +1,4 @@
-# Git-Averse
+# Gitaverse
 
 > A free and open-source Git GUI client — an alternative to GitKraken, with no paywalls.
 
@@ -6,7 +6,7 @@
 
 ## Why
 
-GitKraken is a great Git client, but many of its features (private and enterprise repositories, multiple profiles, integrations, advanced tooling) are behind a subscription. Git-Averse aims to deliver the same visual Git workflow, **free for everyone**, on Linux, Windows and macOS.
+GitKraken is a great Git client, but many of its features (private and enterprise repositories, multiple profiles, integrations, advanced tooling) are behind a subscription. Gitaverse aims to deliver the same visual Git workflow, **free for everyone**, on Linux, Windows and macOS.
 
 ## Planned features
 
@@ -47,7 +47,7 @@ npm run test:int         # integration and end-to-end tests against real git
 npm run check            # build, typecheck, lint, format, boundaries, traceability
 ```
 
-The desktop app lives in [`apps/desktop`](apps/desktop/) (Electron + React). It implements the "Git-Averse v2" design and opens real repositories through the core (a demo repository is also built in):
+The desktop app lives in [`apps/desktop`](apps/desktop/) (Electron + React). It implements the "Gitaverse v2" design and opens real repositories through the core (a demo repository is also built in):
 
 ```sh
 npm run desktop:dev      # renderer in the browser with hot reload (http://localhost:5173)
@@ -70,4 +70,4 @@ _To be decided (e.g. MIT, Apache-2.0 or GPL-3.0)._
 
 ---
 
-_Git-Averse is not affiliated with, endorsed by, or connected to GitKraken or Axosoft._
+_Gitaverse is not affiliated with, endorsed by, or connected to GitKraken or Axosoft._

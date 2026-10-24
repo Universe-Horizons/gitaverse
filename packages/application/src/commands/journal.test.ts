@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { journalFixtures } from '@git-averse/application-testing';
-import type { ObservableState } from '@git-averse/git-fixtures';
-import { AppError, err, ok } from '@git-averse/kernel';
-import { InMemoryDocumentStore } from '@git-averse/testing';
+import { journalFixtures } from '@gitaverse/application-testing';
+import type { ObservableState } from '@gitaverse/git-fixtures';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import { InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { fakeGitDir, fakeRoot, text } from './__fixtures__/fake-git.js';
 import { probeHandler } from './__fixtures__/handlers.js';
@@ -196,9 +196,9 @@ describe('UndoJournal append and entries', () => {
 });
 
 describe('UndoJournal.repoIdentity', () => {
-  it('uses realpath(commonDir) and writes .git/git-averse/id only on the first write', async () => {
+  it('uses realpath(commonDir) and writes .git/gitaverse/id only on the first write', async () => {
     const harness = await setup();
-    const idFile = `${fakeGitDir}/git-averse/id`;
+    const idFile = `${fakeGitDir}/gitaverse/id`;
     const derived = await derivedIdentity(harness.fake.fs, harness.session.info);
     const id = await harness.journal.repoIdentity(harness.session);
     expect(id).toEqual(derived);
@@ -215,7 +215,7 @@ describe('UndoJournal.repoIdentity', () => {
 
   it('prefers a valid pinned id (the repository moved) and ignores an invalid one', async () => {
     const harness = await setup();
-    const idFile = `${fakeGitDir}/git-averse/id`;
+    const idFile = `${fakeGitDir}/gitaverse/id`;
     harness.fake.fs.seed({ [idFile]: 'pinned-id_1.0\n' });
     expect(await harness.journal.repoIdentity(harness.session)).toEqual({
       ok: true,

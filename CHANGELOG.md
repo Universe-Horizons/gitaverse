@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - a commit signing service.
   - API and host:
     - a typed API (zod schemas, in-process and MessagePort transports, event stream) and the local operations API;
-    - the `createCore()` composition root and the `git-averse-core` dev CLI. This reaches the 0.1 and 0.2 core milestones.
+    - the `createCore()` composition root and the `gitaverse-core` dev CLI. This reaches the 0.1 and 0.2 core milestones.
   - Test support: test doubles, an isolated git environment and fixtures, and an application scenario harness. There are 6,110 tests with 99.3 % line coverage.
 - Monorepo tooling: TypeScript project references, Vitest projects, ESLint with boundaries, dependency-cruiser, Prettier, Stryker, a traceability check, and CI (`check.yml`, `mutation.yml`).
 - Round 1 report (`docs/management/round-1-report.md`).
@@ -49,10 +49,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 1.0 backend: maintenance and diagnostics export; bundled-git locator with a system-git toggle.
   - `createCore()` wires every new group, with a typed `HostMethods` client and 46 end-to-end flows through both transports. Tests run on mocked HTTP and local bare repositories only. There are 12,028 tests with 99.2 % line coverage.
 - ADR-0002 amendment (2026-10-21): the environment passed to git (`GNUPGHOME`, SSH, askpass, display, TLS trust, opt-in trace).
-- A shared real-git test stack in `@git-averse/application-testing`, and `.github/CODEOWNERS`.
+- A shared real-git test stack in `@gitaverse/application-testing`, and `.github/CODEOWNERS`.
 - Round 2 report (`docs/management/round-2-report.md`).
 - UI prototype brief for Claude Design (`docs/documentation/ui-prototype-brief.md`).
-- Desktop app `apps/desktop`: Electron + React 19 implementation of the Claude Design prototype "Git-Averse v2". It runs on the prototype's in-memory demo repository; the headless core is not connected yet.
+- Desktop app `apps/desktop`: Electron + React 19 implementation of the Claude Design prototype "Gitaverse v2". It runs on the prototype's in-memory demo repository; the headless core is not connected yet.
   - Window: tabs, toolbar, rebase banner, status bar with progress, dark, light and high-contrast themes.
   - "Universe" commit graph: stars sized by churn, lineage highlighting, zoom and pan, drag a lane onto another to merge, rebase or open a PR.
   - Left panel (branches, remotes, PRs, tags, stashes, worktrees, submodules) and right panel (commit details, working changes and commit composer, conflict summary, PR #42).
@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Command palette and keyboard navigation; context and drop menus; ten dialogs; toasts with Undo; undo and redo of every action.
   - 135 tests (model, store, keyboard, whole-window integration), its own ESLint config, and a CSP for production builds. Docs: `docs/documentation/desktop-ui.md`.
 - The desktop app opens real repositories through the headless core.
-  - The Electron main process runs `createCore()` behind a typed, sandboxed preload bridge (`window.gitAverse`).
+  - The Electron main process runs `createCore()` behind a typed, sandboxed preload bridge (`window.gitaverse`).
   - Opening: folder picker (Ctrl+O), the recent list, folders dropped on the window, or paths on the command line. One tab per repository, each with its own state; live refresh from the core's watcher.
   - Real branch lanes: the trunk owns its history, colours are stable, deleted merged branches are packed into rows, and stash commits are left out.
   - Real diffs, commit details and line counts.
@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - One short label per star (lines added and removed), hidden when zoomed too far out to fit.
   - The commit tooltip appears after a short pause, floats above every panel next to the star (never clipped), and hides while panning, scrolling or clicking.
   - Commit messages in the details panel no longer repeat their trailer lines.
+- Renamed to **Gitaverse** everywhere: the app title and text, docs, package scope (`@gitaverse/*`), environment variables (`GITAVERSE_*`), the undo refs (`refs/gitaverse/*`), the per-repository directory (`.git/gitaverse/`), the settings directory and the renderer bridge (`window.gitaverse`).
 
 ### Fixed
 - File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.
@@ -83,4 +84,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Undo of a stash rename could restore the wrong stash slot.
 - Remote URLs of the form `ssh://git@host:port/…` (needed for custom SSH ports) were refused as if the user name were a credential.
 - GitLab adapter: the delay between 502/503/504 retries now grows with each attempt.
+- Keyboard shortcut parser: input such as `__proto__` threw instead of being rejected.
 

@@ -8,8 +8,8 @@ import {
   ok,
   type Result,
   type StreamSummary,
-} from '@git-averse/kernel';
-import { FakeClock } from '@git-averse/testing';
+} from '@gitaverse/kernel';
+import { FakeClock } from '@gitaverse/testing';
 
 import { abortedResult, callScope, mapLimit, scoped, stableKey, tokenOf } from './call.js';
 import { decodeCursor, encodeCursor, pageSize, parseCount } from './cursor.js';

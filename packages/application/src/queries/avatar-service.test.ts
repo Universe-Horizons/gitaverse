@@ -1,21 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Identity } from '@git-averse/domain';
-import {
-  AppError,
-  deferred,
-  err,
-  ok,
-  type AsyncResult,
-  type CallOptions,
-} from '@git-averse/kernel';
-import type { HttpRequest } from '@git-averse/ports';
+import type { Identity } from '@gitaverse/domain';
+import { AppError, deferred, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { HttpRequest } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeHttpClient,
   InMemoryDocumentStore,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import {
   AvatarService,

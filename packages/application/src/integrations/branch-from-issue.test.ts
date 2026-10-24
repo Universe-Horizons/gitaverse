@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok } from '@git-averse/kernel';
-import { InMemoryDocumentStore } from '@git-averse/testing';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import { InMemoryDocumentStore } from '@gitaverse/testing';
 
 import type { CommandResult } from '../commands/index.js';
 import type { BranchCreateResult, CheckoutResult } from '../local/index.js';

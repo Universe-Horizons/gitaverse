@@ -6,7 +6,7 @@
  * substituted afterwards, one argument at a time, so a value can never add, remove or split
  * arguments. A {@link LaunchCommandBuilder} turns a template and a context into a spawn spec.
  */
-import { err, ok, type Result } from '@git-averse/kernel';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { hasControlChars, invalid } from './internal/errors.js';
 

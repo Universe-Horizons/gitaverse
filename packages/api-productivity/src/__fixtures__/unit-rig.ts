@@ -10,7 +10,7 @@ import {
   InProcessTransport,
   defaultApiLimits,
   readMethods,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   AuthorIndex,
   NotificationService,
@@ -23,16 +23,16 @@ import {
   type OpenTab,
   type SearchEntry,
   type TabsStore,
-} from '@git-averse/application';
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { err, ok, type AppError, type AsyncResult } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { err, ok, type AppError, type AsyncResult } from '@gitaverse/kernel';
 import {
   FakeClock,
   InMemoryDocumentStore,
   InMemoryFileSystem,
   RecordingLogger,
   scenarioBuilder,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { productivityMethods, type ProductivityServices } from '../methods.js';
 import type { ProductivityCoreEvents, ProductivityCoreMethods } from '../schemas.js';

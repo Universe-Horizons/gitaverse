@@ -11,8 +11,8 @@ import {
   type Logger,
   type Release,
   type Secret,
-} from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort } from '@gitaverse/ports';
 
 import {
   CircuitBreaker,

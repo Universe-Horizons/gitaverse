@@ -2,8 +2,8 @@
  * Makes sure a repository has a commit-graph (topo-order graph walks need it to be fast,
  * architecture.md §7 step 2), writing one in the background when missing.
  */
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import { engineHas } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import { engineHas } from '@gitaverse/ports';
 
 import type { RepositorySession } from './repository-session.js';
 

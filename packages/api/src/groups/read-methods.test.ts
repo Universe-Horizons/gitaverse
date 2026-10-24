@@ -4,11 +4,11 @@ import {
   CommitGraphMaintenance,
   CommitGraphService,
   DomainGraphLayout,
-} from '@git-averse/application';
-import type { StatusService } from '@git-averse/application';
-import { unsafeOid, type Oid } from '@git-averse/domain';
-import { AppError, EventBus, createLogger, err, ok, onAbort } from '@git-averse/kernel';
-import { RecordingLogger, type ScenarioData } from '@git-averse/testing';
+} from '@gitaverse/application';
+import type { StatusService } from '@gitaverse/application';
+import { unsafeOid, type Oid } from '@gitaverse/domain';
+import { AppError, EventBus, createLogger, err, ok, onAbort } from '@gitaverse/kernel';
+import { RecordingLogger, type ScenarioData } from '@gitaverse/testing';
 
 import { flush } from '../__fixtures__/harness.js';
 import { readRig, type ReadRig, type ReadRigOptions } from '../__fixtures__/read-rig.js';
@@ -47,7 +47,7 @@ describe('read group: app.*', () => {
   it('app.version reports name, version and protocol', async () => {
     const r = await make();
     expect(must(await r.client.call('app.version', {}))).toEqual({
-      name: 'git-averse',
+      name: 'gitaverse',
       version: '0.1.0-test',
       protocol: 1,
     });

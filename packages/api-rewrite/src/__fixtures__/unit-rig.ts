@@ -8,9 +8,9 @@ import {
   InProcessTransport,
   defaultApiLimits,
   readMethods,
-} from '@git-averse/api';
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { RecordingLogger, scenarioBuilder } from '@git-averse/testing';
+} from '@gitaverse/api';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { RecordingLogger, scenarioBuilder } from '@gitaverse/testing';
 
 import { rewriteMethods } from '../methods.js';
 import type { RewriteCoreEvents, RewriteCoreMethods } from '../schemas.js';

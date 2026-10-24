@@ -12,8 +12,8 @@ import {
   ok,
   type AsyncResult,
   type CallOptions,
-} from '@git-averse/kernel';
-import type { HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 const defaultMax = 64 * 1024 * 1024;
 

@@ -3,7 +3,7 @@
  * engine translates into git arguments. Engines validate them and return `InvalidArgument`
  * rather than guessing.
  */
-import type { Oid, Revspec } from '@git-averse/domain';
+import type { Oid, Revspec } from '@gitaverse/domain';
 
 /** Pathspec magic (`:(literal)`, `:(glob)`, `:(exclude)`, `:(top)`, `:(icase)`). */
 export type PathspecMagic = 'literal' | 'glob' | 'exclude' | 'top' | 'icase';

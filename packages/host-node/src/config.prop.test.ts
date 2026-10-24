@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { FakeEnv } from '@git-averse/testing';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { resolveCoreConfig, type CoreLimitsInput } from './config.js';
 

@@ -1,6 +1,6 @@
 /**
  * Wire schemas of the local method group: parameters of every command kind, of every method,
- * the results and the events. zod is the single source of the wire types (like `@git-averse/api`).
+ * the results and the events. zod is the single source of the wire types (like `@gitaverse/api`).
  *
  * Two layers of validation, on purpose:
  * - these schemas check the shape, the limits and the cheap syntax of values (object ids, paths,
@@ -13,9 +13,9 @@
  */
 import { z } from 'zod';
 
-import { errorDtoSchema, jsonValueSchema, type ApiEvents, type ApiMethods } from '@git-averse/api';
-import { commandKinds, type CommandKind } from '@git-averse/application';
-import { parseOid, parseRepoId, parseRepoPath, parseRepoRelativePath } from '@git-averse/domain';
+import { errorDtoSchema, jsonValueSchema, type ApiEvents, type ApiMethods } from '@gitaverse/api';
+import { commandKinds, type CommandKind } from '@gitaverse/application';
+import { parseOid, parseRepoId, parseRepoPath, parseRepoRelativePath } from '@gitaverse/domain';
 
 // --- primitives -------------------------------------------------------------------------------
 

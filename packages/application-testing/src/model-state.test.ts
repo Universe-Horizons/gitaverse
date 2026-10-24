@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { describe, expect, it } from 'vitest';
 
-import { scenarioBuilder } from '@git-averse/testing';
+import { scenarioBuilder } from '@gitaverse/testing';
 
 import { observableStateOfScenario } from './model-state.js';
 

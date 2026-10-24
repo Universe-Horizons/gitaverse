@@ -11,15 +11,15 @@ import type {
   RepositoryInfo,
   RepositoryOperationState,
   Revspec,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   GitCommandBuilder,
   type CatFileBatchPool,
   type GitInstallation,
   type GitOutput,
   type GitRunner,
-} from '@git-averse/git-cli-exec';
-import { OperationStateReader } from '@git-averse/git-cli-parsers';
+} from '@gitaverse/git-cli-exec';
+import { OperationStateReader } from '@gitaverse/git-cli-parsers';
 import {
   AppError,
   err,
@@ -29,8 +29,8 @@ import {
   type ErrorCode,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort, ProcessSpawnerPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort, ProcessSpawnerPort } from '@gitaverse/ports';
 
 import {
   aborted,

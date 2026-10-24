@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, CommandHandler } from '../../commands/index.js';
 import {

@@ -1,5 +1,5 @@
 /** Small buffering helpers for process output. */
-import { deferred, type Deferred } from '@git-averse/kernel';
+import { deferred, type Deferred } from '@gitaverse/kernel';
 
 /**
  * A single-consumer async queue of text chunks with a bounded backlog: when the consumer lags

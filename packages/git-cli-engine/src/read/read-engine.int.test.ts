@@ -16,7 +16,7 @@ import {
   unsafeRepoRelativePath,
   unsafeRevspec,
   type Ref,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   LargeRepoGenerator,
   RepoFixture,
@@ -25,8 +25,8 @@ import {
   scenarios,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import type { ColumnarBatch } from '@git-averse/ports';
+} from '@gitaverse/git-fixtures';
+import type { ColumnarBatch } from '@gitaverse/ports';
 
 import { drain, errCode, unwrap } from './__fixtures__/helpers.js';
 import { intStack, type IntStack } from './__fixtures__/int-stack.js';
@@ -123,7 +123,7 @@ describe('refs', () => {
     }
   });
 
-  it('refs/git-averse/* is never returned nor walked', async () => {
+  it('refs/gitaverse/* is never returned nor walked', async () => {
     const repo = await build(scenarios.basic);
     await repo.writeFile('internal.txt', 'snapshot\n');
     await repo.git(['add', '--', 'internal.txt']);
@@ -131,14 +131,14 @@ describe('refs', () => {
     const snapshot = dec(
       (await repo.git(['commit-tree', '-m', 'undo snapshot', '-p', repo.oid('c'), tree])).stdout,
     ).trim();
-    await repo.git(['update-ref', 'refs/git-averse/undo', snapshot]);
+    await repo.git(['update-ref', 'refs/gitaverse/undo', snapshot]);
     await repo.git(['reset', '-q']);
     const { engine, info } = await engineFor(repo);
     const refs = unwrap(await engine.refs.list(info));
-    expect(refs.some((r) => r.name.startsWith('refs/git-averse/'))).toBe(false);
-    expect(unwrap(await engine.refs.list(info, { patterns: ['refs/git-averse/'] }))).toEqual([]);
+    expect(refs.some((r) => r.name.startsWith('refs/gitaverse/'))).toBe(false);
+    expect(unwrap(await engine.refs.list(info, { patterns: ['refs/gitaverse/'] }))).toEqual([]);
     expect(
-      unwrap(await engine.refs.enrich(info, [ref('refs/git-averse/undo')], ['annotation'])),
+      unwrap(await engine.refs.enrich(info, [ref('refs/gitaverse/undo')], ['annotation'])),
     ).toEqual([]);
     const all = await drain(engine.log.search(info, { refs: 'all' }));
     expect(all.map((c) => c.subject)).not.toContain('undo snapshot');

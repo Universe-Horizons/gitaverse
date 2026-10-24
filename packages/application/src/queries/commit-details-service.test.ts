@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import { unsafeOid } from '@git-averse/domain';
+import type { TestSession } from '@gitaverse/application-testing';
+import { unsafeOid } from '@gitaverse/domain';
 
 import { branchy, changed, sessionOf } from './__fixtures__/harness.js';
 import { CommitDetailsService } from './commit-details-service.js';

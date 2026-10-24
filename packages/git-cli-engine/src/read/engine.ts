@@ -1,8 +1,8 @@
 /** `createGitCliReadEngine`: the read side of the git CLI engine (Facade over the port adapters). */
-import type { RepositoryInfo } from '@git-averse/domain';
-import type { CatFileBatchPool, GitInstallation, GitRunner } from '@git-averse/git-cli-exec';
-import type { Logger } from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort, GitCapabilities, ReadEngine } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import type { CatFileBatchPool, GitInstallation, GitRunner } from '@gitaverse/git-cli-exec';
+import type { Logger } from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort, GitCapabilities, ReadEngine } from '@gitaverse/ports';
 
 import { BlobCli } from './blob.js';
 import { CommitLogCli } from './commit-log.js';

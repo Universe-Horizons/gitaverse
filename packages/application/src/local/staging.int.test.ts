@@ -9,14 +9,14 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { openLocalStack, type LocalStack } from '@git-averse/application-testing';
-import { unsafeRepoRelativePath, type HunkSelection } from '@git-averse/domain';
+import { openLocalStack, type LocalStack } from '@gitaverse/application-testing';
+import { unsafeRepoRelativePath, type HunkSelection } from '@gitaverse/domain';
 import {
   RepoFixture,
   isOs,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { expectErr, expectOk, roundTrip } from './__fixtures__/checks.js';
 

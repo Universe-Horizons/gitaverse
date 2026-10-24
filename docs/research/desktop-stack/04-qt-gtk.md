@@ -1,6 +1,6 @@
 # Qt (C++ / PySide / QML) and GTK
 
-Purpose: decide whether a native-toolkit stack (Qt 6 with C++ or Python, or GTK4) is the right foundation for Git-Averse, a free, open-source, cross-platform (Windows, Linux, macOS; x64 + arm64) GitKraken alternative. Researched 2026-10-20.
+Purpose: decide whether a native-toolkit stack (Qt 6 with C++ or Python, or GTK4) is the right foundation for Gitaverse, a free, open-source, cross-platform (Windows, Linux, macOS; x64 + arm64) GitKraken alternative. Researched 2026-10-20.
 
 ## Summary
 
@@ -10,9 +10,9 @@ Purpose: decide whether a native-toolkit stack (Qt 6 with C++ or Python, or GTK4
 - **Licensing:** Qt open source is LGPLv3/GPLv3. An OSS GPL/LGPL/MIT app can use it freely with dynamic linking. Some add-ons are GPL-only (e.g. Qt Charts, Data Visualization), and the newest LTS patch releases go to commercial customers first ("commercial only"), so OSS projects should track the latest minor release rather than LTS patches. GTK is LGPL-2.1+ with no such split.
 - **Lesson from history:** Wireshark left GTK for Qt in 2013 (2.0 in Nov 2015) because GTK "doesn't cover our supported platforms as effectively as it should", especially macOS. The same gap is smaller in 2026, but it still exists.
 
-## Evaluation against Git-Averse needs
+## Evaluation against Gitaverse needs
 
-Scores: 1 = poor, 5 = excellent, for building Git-Averse specifically.
+Scores: 1 = poor, 5 = excellent, for building Gitaverse specifically.
 
 ### Candidate A: Qt 6 with C++ (Widgets and/or QML / Qt Quick)
 
@@ -80,14 +80,14 @@ Scores: 1 = poor, 5 = excellent, for building Git-Averse specifically.
 | Diff/merge editor must be largely custom | Qt, GTK | Base it on `QPlainTextEdit`/`QTextLayout` + KSyntaxHighlighting (Qt) or GtkSourceView (GTK). Borrow Gittyup's diff view design (MIT). Treat the 3-way merge editor as its own milestone. |
 | C++ contributor pool and velocity | Qt C++ | Hybrid: C++ core (graph, model, libgit2) + QML UI. Or a Rust core exposed via cxx-qt (KDAB). Strong CI, clang-format, good docs, "good first issue" labels. |
 | Python performance on 100k+ commit graph | PySide | Do the graph layout and log walk in a native module (Rust/PyO3 or C++). Keep `paint()` light and cache lane geometry. Benchmark early against the Linux kernel repo. |
-| Qt LGPL compliance and module choice | Qt, PySide | Dynamic linking only, a source offer for Qt, licence notices in the About box. Avoid GPL-only modules unless Git-Averse is itself GPL. Track latest Qt minor releases, since LTS patches are commercial-first. |
+| Qt LGPL compliance and module choice | Qt, PySide | Dynamic linking only, a source offer for Qt, licence notices in the About box. Avoid GPL-only modules unless Gitaverse is itself GPL. Track latest Qt minor releases, since LTS patches are commercial-first. |
 | Auto-update not provided by toolkit | All | Sparkle 2 (macOS), Velopack or WinSparkle (Windows), Flathub/AppImageUpdate/distro repos (Linux). Sign update feeds. |
 | Code signing / notarisation complexity | All (worst for PySide and GTK) | Use CI pipelines (GitHub Actions + `macdeployqt`/`codesign`/`notarytool`, Azure Trusted Signing or SignPath for Windows OSS). GitFourchette's un-notarised builds show the cost of skipping this. |
 | GTK second-class on macOS/Windows (focus, menubar, DnD, look) | GTK | No good mitigation beyond contributing upstream. A reason not to pick GTK for a cross-platform-first product. |
 | libgit2 feature gaps (LFS, SSH config, hooks, signing) | All | Follow GitKraken's 2023+ move: use the git CLI for writes and network operations, libgit2 for fast reads such as the graph, status and blobs. This is toolkit-independent. |
 | OS keychain and OAuth | All | QtKeychain (Qt, cross-platform), libsecret on Linux. OAuth via system-browser loopback/device flow using `QOAuth2AuthorizationCodeFlow` (Qt NetworkAuth). GTK side: libsecret + manual OAuth, with weaker Windows/macOS keychain coverage. |
 
-## Verdict for Git-Averse
+## Verdict for Gitaverse
 
 **Qt 6 is the only viable choice in this group, and it is a credible overall contender.** C++ (with a QML or Widgets UI, optionally a Rust core via cxx-qt) gives the best performance and memory profile of any stack for a 100k+ commit graph and a proven path (GitAhead/Gittyup) to a full Git GUI on all three OSes. The trade-offs are slower development, a smaller contributor pool, and custom work for the terminal and merge editor. PySide6 trades some performance for much faster development and more contributors. It is a good choice only if hot paths (graph layout, log walking) move to native code. GTK4 is not recommended: its Windows/macOS support, accessibility and terminal story are too immature for a cross-platform-first GitKraken replacement, as gitg's stalled port and Wireshark's earlier exit show.
 

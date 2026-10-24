@@ -4,7 +4,7 @@
  * repository was deleted. Not journaled (it only adds a remote-tracking ref of our own naming)
  * and without the credential prompt bridge: remotes that need a prompt fail with `AuthFailed`.
  */
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import type { RemotePort } from '../remote/index.js';
 import type { RepositorySession } from '../session/index.js';

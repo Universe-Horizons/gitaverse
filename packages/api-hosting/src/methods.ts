@@ -25,7 +25,7 @@ import {
   type MethodGroup,
   type MethodSpec,
   type RequestContext,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import type {
   AccountService,
   BranchFromIssue,
@@ -41,8 +41,8 @@ import type {
   RepositoryRegistry,
   RepositorySession,
   RunOptions,
-} from '@git-averse/application';
-import { parseRepoId } from '@git-averse/domain';
+} from '@gitaverse/application';
+import { parseRepoId } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -51,7 +51,7 @@ import {
   type AsyncResult,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { hostingDto } from './dto.js';
 import { hostingSchemas, type HostingEventName, type HostingMethodName } from './schemas.js';

@@ -1,7 +1,7 @@
 /** `ResetCli`: `git reset` with one Strategy per mode (F-062). */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { err, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { ResetMode, ResetOptions, ResetPort } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { err, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { ResetMode, ResetOptions, ResetPort } from '@gitaverse/ports';
 
 import { invalidArgument, type Refinement, type WriteContext } from './internal/context.js';
 

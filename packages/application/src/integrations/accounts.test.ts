@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok, secret } from '@git-averse/kernel';
+import { AppError, err, ok, secret } from '@gitaverse/kernel';
 
 import { codeOf, must } from './__fixtures__/fakes.js';
 import { annToken, bobToken, harness } from './__fixtures__/harness.js';

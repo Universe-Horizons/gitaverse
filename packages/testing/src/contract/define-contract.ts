@@ -4,7 +4,7 @@
  */
 import { describe, onTestFinished } from 'vitest';
 
-import type { RepositoryInfo } from '@git-averse/domain';
+import type { RepositoryInfo } from '@gitaverse/domain';
 
 import type { ContractScenarioName } from './scenario-names.js';
 

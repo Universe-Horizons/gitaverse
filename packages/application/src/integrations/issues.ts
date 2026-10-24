@@ -2,7 +2,7 @@
  * `IssueService` (F-123): list, filter, read, create and edit the issues of a repository's
  * tracker (its default tracker, F-125).
  */
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import type { RepositorySession } from '../session/index.js';
 

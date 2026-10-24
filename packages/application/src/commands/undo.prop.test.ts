@@ -12,8 +12,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { ObservableState } from '@git-averse/git-fixtures';
-import { arb, type ModelCommand } from '@git-averse/testing/arb';
+import type { ObservableState } from '@gitaverse/git-fixtures';
+import { arb, type ModelCommand } from '@gitaverse/testing/arb';
 
 import { makeHarness, type Harness } from './__fixtures__/harness.js';
 import { undoGuarantees } from './guarantees.js';

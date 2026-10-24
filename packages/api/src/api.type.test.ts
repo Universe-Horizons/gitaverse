@@ -5,10 +5,10 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { z } from 'zod';
 
-import type { AppStateService, RepositoryRegistry } from '@git-averse/application';
-import type { Result } from '@git-averse/kernel';
-import { EventBus } from '@git-averse/kernel';
-import { RecordingLogger } from '@git-averse/testing';
+import type { AppStateService, RepositoryRegistry } from '@gitaverse/application';
+import type { Result } from '@gitaverse/kernel';
+import { EventBus } from '@gitaverse/kernel';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import type { ApiClient } from './client.js';
 import { dto } from './dto.js';

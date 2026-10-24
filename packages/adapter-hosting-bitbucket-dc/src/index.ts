@@ -7,7 +7,7 @@
  * 1. Port types. `HostingProviderPort`, `ProviderFactory` and the `Hosted*` records live in
  *    M-33 (`application/integrations/ports.ts`), which adapters may not import. `ports.ts` here is a
  *    verbatim copy; structural typing makes the two interchangeable. When the lead moves the
- *    port into `@git-averse/ports`, replace `ports.ts` with a re-export. The same applies to the
+ *    port into `@gitaverse/ports`, replace `ports.ts` with a re-export. The same applies to the
  *    contract suite (`hosting-provider.contract.ts`, a copy with one addition: `issues: 'none'`
  *    in the subject asserts `Unsupported` instead of listing issues).
  * 2. `bitbucketDcProvider` is the `ProviderFactory`; `createBitbucketDcProvider(retry)` is an

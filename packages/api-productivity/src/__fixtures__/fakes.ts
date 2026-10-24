@@ -12,8 +12,8 @@ import type {
   WipReport,
   WorkingFile,
   WrittenFile,
-} from '@git-averse/application';
-import type { Oid, Signature } from '@git-averse/domain';
+} from '@gitaverse/application';
+import type { Oid, Signature } from '@gitaverse/domain';
 import {
   AppError,
   createResultStream,
@@ -23,7 +23,7 @@ import {
   type CallOptions,
   type Result,
   type ResultStream,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { BlameHunkLike } from '../dto.js';
 import type { BlameApiPort, ProductivityServices } from '../methods.js';

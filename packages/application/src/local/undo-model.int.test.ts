@@ -17,14 +17,14 @@ import { dirname, join } from 'node:path';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { openLocalStack, type LocalStack } from '@git-averse/application-testing';
+import { openLocalStack, type LocalStack } from '@gitaverse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type ObservableState,
-} from '@git-averse/git-fixtures';
-import type { Result } from '@git-averse/kernel';
+} from '@gitaverse/git-fixtures';
+import type { Result } from '@gitaverse/kernel';
 
 import type { CommandResult } from '../commands/index.js';
 

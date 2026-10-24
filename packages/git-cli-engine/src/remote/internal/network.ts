@@ -2,7 +2,7 @@
  * Runs one network command: askpass and proxy environment, `kill` cancellation class, progress
  * parsing, the stall watchdog and the stale lock policy after a kill.
  */
-import type { GitCommand, GitCommandBuilder } from '@git-averse/git-cli-exec';
+import type { GitCommand, GitCommandBuilder } from '@gitaverse/git-cli-exec';
 import {
   AppError,
   err,
@@ -11,7 +11,7 @@ import {
   type AsyncResult,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { ProgressParser } from '../progress-parser.js';
 import type { NetworkOptions } from '../types.js';

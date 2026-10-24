@@ -1,7 +1,7 @@
 /** Shapes of the public API of the working-file module. */
 import { describe, expectTypeOf, it } from 'vitest';
 
-import type { AsyncResult, Result } from '@git-averse/kernel';
+import type { AsyncResult, Result } from '@gitaverse/kernel';
 
 import type { CommandResult, RunOptions } from '../commands/index.js';
 import type { RepositorySession } from '../session/index.js';

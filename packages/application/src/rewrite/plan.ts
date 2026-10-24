@@ -5,11 +5,11 @@
  *
  * The todo text is what `git rebase -i` reads: one item per line, full commit ids, `#` comments.
  * Replacement messages (which a git todo cannot hold) follow their item as comment lines
- * `# git-averse message: <JSON string>`, which git ignores and `fromTodo` reads back, so a plan
+ * `# gitaverse message: <JSON string>`, which git ignores and `fromTodo` reads back, so a plan
  * survives `fromTodo(plan.toTodo())` unchanged.
  */
-import { parseOid, parseRefName } from '@git-averse/domain';
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { parseOid, parseRefName } from '@gitaverse/domain';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import type { RebaseCommitAction } from './ports.js';
 import type { PlanEntry, RebaseRange } from './types.js';
@@ -18,7 +18,7 @@ import type { PlanEntry, RebaseRange } from './types.js';
 export type PlanCommitEntry = Extract<PlanEntry, { readonly oid: string }>;
 
 /** The prefix of the comment lines that carry replacement messages. */
-export const planMessagePrefix = '# git-averse message: ';
+export const planMessagePrefix = '# gitaverse message: ';
 
 const commitActions: readonly RebaseCommitAction[] = [
   'pick',

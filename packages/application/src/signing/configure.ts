@@ -5,9 +5,9 @@
  */
 import { z } from 'zod';
 
-import type { RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { ConfigPort } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { ConfigPort } from '@gitaverse/ports';
 
 import type { CommandContext, CommandHandler } from '../commands/index.js';
 

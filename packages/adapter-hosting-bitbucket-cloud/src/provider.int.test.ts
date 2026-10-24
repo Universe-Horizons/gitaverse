@@ -4,8 +4,8 @@ import type { AddressInfo } from 'node:net';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ok, secret } from '@git-averse/kernel';
-import { RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { FakeBitbucket, InstantClock, ann, token } from './__fixtures__/fake-bitbucket.js';
 import { bad, code, repo, val } from './__fixtures__/helpers.js';
@@ -134,7 +134,7 @@ describe('over a real socket', () => {
       `Basic ${Buffer.from('ann:fake-app-password').toString('base64')}`,
     );
     expect(req.headers.accept).toBe('application/json');
-    expect(req.headers['user-agent']).toBe('git-averse');
+    expect(req.headers['user-agent']).toBe('gitaverse');
   });
 
   it('transfers a multi-megabyte unicode diff intact', async () => {

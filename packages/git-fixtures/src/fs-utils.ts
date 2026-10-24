@@ -50,9 +50,9 @@ export async function removeWithRetry(path: string, o: RemoveOptions = {}): Prom
   }
 }
 
-/** True when `GIT_AVERSE_TEST_KEEP_TMP=1`: temporary directories are left behind for inspection. */
+/** True when `GITAVERSE_TEST_KEEP_TMP=1`: temporary directories are left behind for inspection. */
 export function keepTemporaryFiles(
   parent: Readonly<Record<string, string | undefined>> = process.env,
 ): boolean {
-  return parent['GIT_AVERSE_TEST_KEEP_TMP'] === '1';
+  return parent['GITAVERSE_TEST_KEEP_TMP'] === '1';
 }

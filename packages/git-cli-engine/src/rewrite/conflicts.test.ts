@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, type RepoRelativePath } from '@git-averse/domain';
-import { AppError } from '@git-averse/kernel';
+import { unsafeRepoRelativePath, type RepoRelativePath } from '@gitaverse/domain';
+import { AppError } from '@gitaverse/kernel';
 
 import {
   OID_A,

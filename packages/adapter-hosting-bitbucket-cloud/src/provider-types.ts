@@ -5,11 +5,11 @@
  * Hosting adapters may import only kernel, domain and ports, and those types still live in
  * application; this file is a verbatim copy of the declarations (types only, no runtime code) so
  * the adapter compiles against the identical structural shapes. When the lead moves `ports.ts`
- * into `@git-averse/ports`, replace this file with a re-export. The provider contract suite
+ * into `@gitaverse/ports`, replace this file with a re-export. The provider contract suite
  * (`hosting-provider.contract.ts`) is mirrored the same way.
  */
-import type { AsyncResult, CallOptions, Logger, Release, Secret } from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort } from '@git-averse/ports';
+import type { AsyncResult, CallOptions, Logger, Release, Secret } from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort } from '@gitaverse/ports';
 
 // ---------------------------------------------------------------------------------------------
 // Records

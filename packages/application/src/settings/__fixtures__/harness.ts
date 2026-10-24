@@ -1,7 +1,7 @@
 /** Shared setup for the settings tests. */
-import { err, ok, AppError, type AsyncResult } from '@git-averse/kernel';
-import type { Platform } from '@git-averse/ports';
-import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@git-averse/testing';
+import { err, ok, AppError, type AsyncResult } from '@gitaverse/kernel';
+import type { Platform } from '@gitaverse/ports';
+import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@gitaverse/testing';
 
 import type { OpenTab } from '../../appstate/index.js';
 import type { GlobalGitConfig } from '../global-git-config.js';

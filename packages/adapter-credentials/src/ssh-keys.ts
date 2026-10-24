@@ -3,8 +3,8 @@
  */
 import { createHash } from 'node:crypto';
 
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort } from '@gitaverse/ports';
 
 import { abortedErr } from './abort.js';
 import type { SshKeyInfo } from './types.js';

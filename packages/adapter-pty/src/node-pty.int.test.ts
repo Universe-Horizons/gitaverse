@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppError, type Result } from '@git-averse/kernel';
-import { FakeEnv } from '@git-averse/testing';
+import { AppError, type Result } from '@gitaverse/kernel';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { NodePty, loadNodePty } from './node-pty.js';
 import type { PtyHandle } from './pty-port.js';

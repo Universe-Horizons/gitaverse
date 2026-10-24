@@ -6,7 +6,7 @@ import {
   unsafeRepoPath,
   type ObjectFormat,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   CatFileBatchPool,
   GitExecutor,
@@ -15,16 +15,16 @@ import {
   capabilitiesFor,
   parseGitVersion,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import { noopMetrics, type AppError, type Result } from '@git-averse/kernel';
-import type { GitCapabilities } from '@git-averse/ports';
+} from '@gitaverse/git-cli-exec';
+import { noopMetrics, type AppError, type Result } from '@gitaverse/kernel';
+import type { GitCapabilities } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeMetrics,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { createGitCliReadEngine, type GitCliReadEngine } from '../engine.js';
 

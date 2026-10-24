@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import type { Priority, Release } from '@git-averse/kernel';
+import type { Priority, Release } from '@gitaverse/kernel';
 
 import { errorDtoSchema, type ErrorDto } from './schemas/common.js';
 

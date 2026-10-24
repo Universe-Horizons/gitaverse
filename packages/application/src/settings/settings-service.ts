@@ -13,8 +13,8 @@ import {
   type CallOptions,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, DocumentStorePort, Platform } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, DocumentStorePort, Platform } from '@gitaverse/ports';
 
 import { pathKey } from '../appstate/index.js';
 
@@ -393,7 +393,7 @@ export class SettingsService {
     },
     /** The user entries as a JSONC document (with a comment header) for editing. */
     exportJsonc: (): string =>
-      `// Git-Averse keybindings: entries override the defaults; "-command" removes a binding.\n${JSON.stringify(this.#keys.value.bindings, null, 2)}\n`,
+      `// Gitaverse keybindings: entries override the defaults; "-command" removes a binding.\n${JSON.stringify(this.#keys.value.bindings, null, 2)}\n`,
   };
 
   /** Built-in and custom themes (F-136, F-139, F-140). */

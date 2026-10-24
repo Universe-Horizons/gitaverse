@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { GitCommandBuilder, type GitCommand } from '@git-averse/git-cli-exec';
-import { AppError, createResultStream, err, ok, type Result } from '@git-averse/kernel';
+import { GitCommandBuilder, type GitCommand } from '@gitaverse/git-cli-exec';
+import { AppError, createResultStream, err, ok, type Result } from '@gitaverse/kernel';
 
 import {
   drain,

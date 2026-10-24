@@ -3,8 +3,8 @@
  * wired over one executor and one remote port, plus the handlers to register (for the API
  * method group and the host).
  */
-import type { AsyncResult, Logger } from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort } from '@git-averse/ports';
+import type { AsyncResult, Logger } from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandExecutor, CommandHandler, RunOptions } from '../commands/index.js';
 import { CommitService, type CommitRequest } from '../local/index.js';

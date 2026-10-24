@@ -1,5 +1,5 @@
 /**
- * @git-averse/api (module M-19): the boundary. zod schemas are the single source of the wire
+ * @gitaverse/api (module M-19): the boundary. zod schemas are the single source of the wire
  * types; DTO mappers redact; `ApiServer` validates, cancels, correlates, throttles and fans out
  * events; `ApiClient` calls it over `InProcessTransport` or `MessagePortTransport`; method groups
  * for reads and app state. Features F-149, F-150, F-019, F-001, F-007, F-022, F-025, F-027,
@@ -37,8 +37,8 @@
  * 8. `appStateMethods`: `appstate.get` takes `{ key }` (plus `repoKey` for `repoUi`);
  *    `appstate.set` takes `{ key, op, ... }` (recents touch/remove/markMissing, favourites
  *    add/remove, tabs set, repoUi update).
- * 9. Integration tests cannot use the git CLI engine: `@git-averse/api` may not import
- *    `@git-averse/git-cli-engine`, not even in tests (package-graph.json). The end-to-end flows
+ * 9. Integration tests cannot use the git CLI engine: `@gitaverse/api` may not import
+ *    `@gitaverse/git-cli-engine`, not even in tests (package-graph.json). The end-to-end flows
  *    run on real fixture repositories served through the in-memory read model re-synchronised
  *    from git (as the application package's integration tests do); host-node (M-23) reruns them
  *    through `createCore` with the CLI engines.

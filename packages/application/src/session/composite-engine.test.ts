@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRevspec, type Oid } from '@git-averse/domain';
+import { unsafeRevspec, type Oid } from '@gitaverse/domain';
 import {
   AppError,
   createResultStream,
@@ -9,15 +9,15 @@ import {
   type AsyncResult,
   type CallOptions,
   type ResultStream,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ColumnarBatch,
   CommitLogPort,
   GitEngine,
   GraphSourcePort,
   MaintenancePort,
-} from '@git-averse/ports';
-import { defaultCapabilities, InMemoryReadModel, scenarioBuilder } from '@git-averse/testing';
+} from '@gitaverse/ports';
+import { defaultCapabilities, InMemoryReadModel, scenarioBuilder } from '@gitaverse/testing';
 
 import { engineOf } from './__fixtures__/harness.js';
 import { createCompositeEngine, enginePortKeys } from './composite-engine.js';

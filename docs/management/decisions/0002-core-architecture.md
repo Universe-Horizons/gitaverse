@@ -46,9 +46,9 @@ The draft architecture went through three reviews (scalability and concurrency, 
 
 | Option | Pros | Cons |
 |---|---|---|
-| One pinned ref per snapshot under `refs/git-averse/undo/<id>/*` | Trivial to write | Thousands of refs slow `for-each-ref`, bloat `packed-refs`, show in `log --all`, are pushed by `--mirror` |
-| Everything under `.git/git-averse/` outside `refs/` | Invisible to other tools | Not reachable for `gc`; objects would be pruned |
-| **One ref `refs/git-averse/undo` pointing at a chain of snapshot commits + JSONL journal in app data** | gc-safe; constant ref count; pruning rewrites a short chain; filtered at the port level | One ref visible to `--mirror` and `--all` (documented) |
+| One pinned ref per snapshot under `refs/gitaverse/undo/<id>/*` | Trivial to write | Thousands of refs slow `for-each-ref`, bloat `packed-refs`, show in `log --all`, are pushed by `--mirror` |
+| Everything under `.git/gitaverse/` outside `refs/` | Invisible to other tools | Not reachable for `gc`; objects would be pruned |
+| **One ref `refs/gitaverse/undo` pointing at a chain of snapshot commits + JSONL journal in app data** | gc-safe; constant ref count; pruning rewrites a short chain; filtered at the port level | One ref visible to `--mirror` and `--all` (documented) |
 
 ### Watcher
 
@@ -74,7 +74,7 @@ The draft architecture went through three reviews (scalability and concurrency, 
 6. **Concurrency:** reader-writer `RepoLock` with writer priority and three read classes (snapshot, working-tree, write); `ProcessScheduler` with priority classes, reserved interactive slots, aging and per-repo quotas; per-area generations with compare-and-set caches; refresh driven by lock events with buffered, fingerprint-deduplicated watcher events; `ResourceGovernor` for global byte and process budgets. Details in architecture.md §9.
 7. **Error model:** `Result`/`AsyncResult` for expected failures, exceptions only for defects and only converted at the API and command boundaries; a single `AppError` shape built by one redacting constructor; stream completion as `Result<StreamSummary>`; ordered stderr classification with a no-false-positive golden corpus. Details in architecture.md §10. Cancellation uses `AbortSignal` only, with kernel helpers.
 8. **Git invocation:** immutable `GitCommandBuilder` with allowlisted environment, `--end-of-options`, literal pathspecs by default with a typed opt-out, a `Secret` brand that cannot reach argv, and `FormatSpec`-generated format strings with sentinels and asserted field counts. Minimum supported git is **2.39** (Debian 12); the only capability-gated fallback is ahead/behind versus HEAD (`%(ahead-behind:)`, 2.41), kept lazy and limited to visible refs. The minimum is revisited when bundled git ships (1.0).
-9. **Undo:** one ref `refs/git-averse/undo` pointing at a chain of snapshot commits, a JSONL journal in app data keyed by repository identity, compare-and-swap on restore, port-level filtering of `refs/git-averse/*`, backups only for data-discarding operations, pruning by count and age. The journal entry is appended and fsynced before refresh.
+9. **Undo:** one ref `refs/gitaverse/undo` pointing at a chain of snapshot commits, a JSONL journal in app data keyed by repository identity, compare-and-swap on restore, port-level filtering of `refs/gitaverse/*`, backups only for data-discarding operations, pruning by count and age. The journal entry is appended and fsynced before refresh.
 10. **Runtime:** production ABI is the Node bundled with the pinned Electron (22). Development floor is Node 18.20 (`engines: ">=18.20"`), enforced by `@types/node@18` and a CI matrix on 18 and 22. Banned: `using`/`Symbol.dispose`, `AbortSignal.any`, `Array.prototype.toSorted` and other post-18 APIs. Vitest stays on 3.x until the floor moves.
 11. **Boundary:** zod schemas are the single source of wire types (`z.infer`); Round 1 ships `InProcessTransport` and `MessagePortTransport` only; stdio JSON-RPC waits for the MCP/companion-CLI work. zod is also used for persisted documents (app state, journal); never per record in hot paths.
 12. **Watcher:** two-level watching with shallow `fs.watch` for the git directory and `@parcel/watcher` for the worktree, behind `FileWatcherPort`.
@@ -93,7 +93,7 @@ Rejected or modified, with reasons:
 
 - **Minimum git 2.41** (engineering review): kept at **2.39**. Debian 12 ships 2.39 and is supported until 2028; with lazy enrichment, the only 2.41-gated feature (`%(ahead-behind:)` against HEAD) is cheap to fall back from, and the CI matrix tests 2.39 in a container. The scalability review reached the same conclusion.
 - **chokidar** (engineering review's "fine, pin the major"): replaced by `@parcel/watcher` for the worktree. The inotify and memory limits on large trees are structural, not configuration problems; the native module is N-API and prebuilt for every target.
-- **Repository id written to git config on first open** (engineering review): opening a repository must not modify it (a read-only viewer must leave the repository untouched). The journal is keyed by `realpath(commonDir)` and upgraded to a `.git/git-averse/id` file on the first *write* operation.
+- **Repository id written to git config on first open** (engineering review): opening a repository must not modify it (a read-only viewer must leave the repository untouched). The journal is keyed by `realpath(commonDir)` and upgraded to a `.git/gitaverse/id` file on the first *write* operation.
 - **Reflog-based pinning** (scalability review): a single ref with a chain of snapshot commits gives the same gc safety without depending on per-ref `reflogExpire` configuration, and pruning is explicit.
 - **Merging `adapter-node` into `host-node`** (both reviews offered it as a size reduction): rejected; the host is a composition root and must not contain adapter code, and other hosts (Electron) will reuse the adapters.
 - **Worker-thread lane layout in Round 1** (scalability review): deferred. `GraphLayoutPort` is designed for it and the time-sliced in-process layout must meet the benchmark first; a worker implementation is added only if it does not.

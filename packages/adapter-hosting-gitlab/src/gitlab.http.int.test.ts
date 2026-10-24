@@ -2,8 +2,8 @@
 import { getGlobalDispatcher } from 'undici';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { ok, secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { FakeGitlabServer, serverToken } from './__fixtures__/fake-gitlab-server.js';
 import { code, error, value } from './__fixtures__/harness.js';

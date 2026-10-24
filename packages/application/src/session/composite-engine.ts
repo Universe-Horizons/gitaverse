@@ -12,8 +12,8 @@ import {
   type Result,
   type ResultStream,
   type StreamSummary,
-} from '@git-averse/kernel';
-import type { GitCapabilities, GitEngine } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { GitCapabilities, GitEngine } from '@gitaverse/ports';
 
 /** Every port slot of a `GitEngine` (everything except `capabilities` and `dispose`). */
 export const enginePortKeys = [

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-This is an inventory of what GitKraken offers, which licence tier unlocks each feature, and where users run into problems. Git-Averse, a free and open-source alternative, uses it to choose its scope and priorities. Each area file has full feature tables, notes and sources. The deduplicated and prioritised result is the [feature catalogue](../../documentation/features.md).
+This is an inventory of what GitKraken offers, which licence tier unlocks each feature, and where users run into problems. Gitaverse, a free and open-source alternative, uses it to choose its scope and priorities. Each area file has full feature tables, notes and sources. The deduplicated and prioritised result is the [feature catalogue](../../documentation/features.md).
 
 ## Area files
 
@@ -44,7 +44,7 @@ This is an inventory of what GitKraken offers, which licence tier unlocks each f
 
 GitKraken's own documentation is inconsistent on gating. For example, Conflict Prevention and Automations are listed as both Pro and Advanced. Treat these tiers as indicative.
 
-## Opportunities for Git-Averse
+## Opportunities for Gitaverse
 
 - **Every feature on every repo, free, no account, commercial use allowed, works offline.** This is the core value proposition.
 - **Free self-hosted integrations** that only need a base URL and a PAT, plus Gitea/Forgejo, which GitKraken does not support.

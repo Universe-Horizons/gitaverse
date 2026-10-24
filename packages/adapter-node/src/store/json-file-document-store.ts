@@ -13,14 +13,14 @@ import {
   type CallOptions,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   DocumentStorePort,
   FileSystemPort,
   FileWatcherPort,
   VersionedDocument,
   WatchBatch,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { NodeFileSystem } from '../fs/node-file-system.js';
 import { invalidArgument } from '../internal/node-errors.js';

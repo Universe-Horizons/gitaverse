@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRevspec } from '@git-averse/domain';
-import { AppError } from '@git-averse/kernel';
-import { ControllableProcessSpawner, FakeClock, FakeProcessSpawner } from '@git-averse/testing';
+import { unsafeRevspec } from '@gitaverse/domain';
+import { AppError } from '@gitaverse/kernel';
+import { ControllableProcessSpawner, FakeClock, FakeProcessSpawner } from '@gitaverse/testing';
 
 import {
   dec,

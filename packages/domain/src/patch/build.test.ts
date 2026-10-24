@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import { unsafeRepoRelativePath, type FileDiff, type HunkSelection } from '../index.js';
 

@@ -8,14 +8,14 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { Resolve } from '@git-averse/domain';
+import { Resolve } from '@gitaverse/domain';
 import {
   RepoFixture,
   isOs,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { expectErr, expectOk } from './__fixtures__/checks.js';
 import { openRewriteStack, type RewriteStack } from './__fixtures__/rewrite-stack.js';

@@ -1,4 +1,4 @@
-import { invariant } from '@git-averse/kernel';
+import { invariant } from '@gitaverse/kernel';
 
 import { oidToBytes, type Oid } from '../model/index.js';
 

@@ -1,6 +1,6 @@
 # Implementation plan — headless core
 
-Module-level plan for building the Git-Averse core before any UI, per [ADR-0002](decisions/0002-core-architecture.md) and [ADR-0003](decisions/0003-testing-strategy.md). The [architecture](../documentation/architecture.md) describes the design; this page says who builds what, in which order, with which tests. Last updated: 2026-10-21 (Round 1 closed; see the [Round 1 report](round-1-report.md)).
+Module-level plan for building the Gitaverse core before any UI, per [ADR-0002](decisions/0002-core-architecture.md) and [ADR-0003](decisions/0003-testing-strategy.md). The [architecture](../documentation/architecture.md) describes the design; this page says who builds what, in which order, with which tests. Last updated: 2026-10-21 (Round 1 closed; see the [Round 1 report](round-1-report.md)).
 
 ## 1. How to read this plan
 
@@ -40,7 +40,7 @@ Runtime dependencies per package: `adapter-node` → `@parcel/watcher@2`, `pino@
 | 4 | M-13 git-cli-read-engine (Opus) · M-14 git-cli-write-engine (Opus) · M-15 app-state (Sonnet) · M-16 application-testing (Sonnet) | all read and write port contracts green on the git-version matrix (2.39 / 2.43 / latest × 3 OSes) |
 | 5 | M-17 query-services (Opus) · M-18 command-pipeline (Opus) | graph open bench targets; watcher-driven invalidation e2e; journal-before-refresh and CAS tests green |
 | 6 | M-19 api (Opus) · M-20 local-services (Opus) · M-21 signing-service (Sonnet) · M-22 adapter-gpg (Sonnet) | API e2e through both transports; every command on real repos with undo/redo against `observableState` |
-| 7 | M-23 host-node (Sonnet) · M-24 api-local (Sonnet) | `git-averse-core open . graph --json` on all OSes → **0.1 core milestone**; lead integrates `api-local` into `createCore` → **0.2 core milestone** (end of Round 1) |
+| 7 | M-23 host-node (Sonnet) · M-24 api-local (Sonnet) | `gitaverse-core open . graph --json` on all OSes → **0.1 core milestone**; lead integrates `api-local` into `createCore` → **0.2 core milestone** (end of Round 1) |
 
 24 modules: 15 Opus, 9 Sonnet. Critical path: M-01 → M-04 → M-09 → M-11 → M-13 → M-17 → M-19 → M-23.
 
@@ -83,7 +83,7 @@ Each card lists: package · directory · depends on · complexity/tier · featur
 
 ### Wave 0
 
-#### M-01 `kernel` — `@git-averse/kernel` · `packages/kernel/src` · deps: — · **H / Opus**
+#### M-01 `kernel` — `@gitaverse/kernel` · `packages/kernel/src` · deps: — · **H / Opus**
 Features: F-149, F-150 (infrastructure). Purpose: the dependency-free primitives every other package uses.
 ```ts
 export type Result<T, E = AppError> = Ok<T> | Err<E>; export type AsyncResult<T> = Promise<Result<T>>;
@@ -119,7 +119,7 @@ export type Brand<T, B extends string> = T & { readonly __brand: B };
 ```
 Patterns: Result monad, Observer, Null object (`noopMetrics`), Budget. Tests: U (every helper incl. `linkSignals` listener release and `singleFlight` abort counting), P (redact never leaks a `Secret` or URL credential; `ByteBoundedLru` never exceeds its slice; `SingleValueCache.setIfUnchanged` rejects stale writes), T (public surface, `Result` narrowing). I: none. Mutation ≥ 80%.
 
-#### M-02 `domain-model` — `@git-averse/domain` · `packages/domain/src/model` · deps: M-01 · **M / Sonnet**
+#### M-02 `domain-model` — `@gitaverse/domain` · `packages/domain/src/model` · deps: M-01 · **M / Sonnet**
 Features: F-027, F-053 (trailers), F-149. Purpose: branded value types with validated constructors and the plain records shared by every layer.
 ```ts
 export type Oid = Brand<string, 'Oid'>; export const parseOid: (s: string) => Result<Oid>; export const oidFormat: (o: Oid) => 'sha1' | 'sha256'; export const oidToBytes/oidFromBytes;
@@ -154,7 +154,7 @@ export type ChangeArea = 'refs' | 'head' | 'index' | 'worktree' | 'stash' | 'con
 ```
 Patterns: Value object, Branded types, Smart constructors. Tests: U (every parser incl. `check-ref-format` rules, trailers incl. folded values and `Co-authored-by`), P (`parseRefName` agrees with real `git check-ref-format` on arbitrary strings — this one is an I test via M-03; `formatTrailers∘parseTrailers` identity; `RepoRelativePath` normalisation idempotent), T (brands do not widen). I: `refname-vs-git.int.test.ts` oracle.
 
-#### M-03 `git-fixtures` — `@git-averse/git-fixtures` · `packages/git-fixtures/src` · deps: M-01, M-02 (types only) · **M / Sonnet**
+#### M-03 `git-fixtures` — `@gitaverse/git-fixtures` · `packages/git-fixtures/src` · deps: M-01, M-02 (types only) · **M / Sonnet**
 Features: infrastructure for every I/C/E test. Purpose: deterministic real-git repositories and the isolated environment.
 ```ts
 export interface IsolatedGitEnv { readonly env: Readonly<Record<string, string>>; readonly home: string; readonly git: string; nextDate(): string; dispose(): Promise<void> }
@@ -172,7 +172,7 @@ Patterns: Builder, Test data builder, Scenario catalogue. Tests: I (each builder
 
 ### Wave 1
 
-#### M-04 `ports` — `@git-averse/ports` · `packages/ports/src` · deps: M-01, M-02 · **H / Opus**
+#### M-04 `ports` — `@gitaverse/ports` · `packages/ports/src` · deps: M-01, M-02 · **H / Opus**
 Features: F-149 (all ports are infrastructure); this is the contract every adapter and service compiles against. Interfaces only (plus `defineContract`-compatible scenario type aliases).
 ```ts
 // OS ports
@@ -224,9 +224,9 @@ export interface GraphLayoutPort { extend(store: GraphStoreView, from: number, t
 export type Pathspec = { readonly path: string; readonly magic?: 'literal' | 'glob' | 'exclude' | 'top' | 'icase' };
 export interface CommitQuery { readonly text?: string; readonly textIn?: readonly ('message' | 'author' | 'committer')[]; readonly pickaxe?: { text: string; regex?: boolean }; readonly grepRegex?: boolean; readonly authors?; readonly paths?; readonly since?; readonly until?; readonly refs?: readonly Revspec[] | 'all'; readonly limit?; readonly skip?; readonly shaPrefix?: string }
 ```
-Patterns: Ports and adapters, ISP (record of ports), Specification (`GraphQuery`, `CommitQuery`, `DiffSpec`). Tests: T (`expectTypeOf` for every port method's return type, `ReadEngine`/`WriteEngine` projections, no method without `CallOptions`), U for the few helpers (`engineHas(engine, 'stash')`). Contract suites (`*.contract.ts`) are authored here in Waves 4 (read, write) by M-13/M-14 owners under `ports/src/contracts/` (_as built:_ they live in `git-cli-engine/src/{read,write}/contracts/`, and `@git-averse/ports/contracts` stays an empty, test-only subpath) — exception to directory ownership agreed with the lead: the suite file is created by the adapter module and reviewed with the port.
+Patterns: Ports and adapters, ISP (record of ports), Specification (`GraphQuery`, `CommitQuery`, `DiffSpec`). Tests: T (`expectTypeOf` for every port method's return type, `ReadEngine`/`WriteEngine` projections, no method without `CallOptions`), U for the few helpers (`engineHas(engine, 'stash')`). Contract suites (`*.contract.ts`) are authored here in Waves 4 (read, write) by M-13/M-14 owners under `ports/src/contracts/` (_as built:_ they live in `git-cli-engine/src/{read,write}/contracts/`, and `@gitaverse/ports/contracts` stays an empty, test-only subpath) — exception to directory ownership agreed with the lead: the suite file is created by the adapter module and reviewed with the port.
 
-#### M-05 `git-cli-parsers` — `@git-averse/git-cli-parsers` · `packages/git-cli-parsers/src` · deps: M-01, M-02, M-03 (golden recording) · **H / Opus**
+#### M-05 `git-cli-parsers` — `@gitaverse/git-cli-parsers` · `packages/git-cli-parsers/src` · deps: M-01, M-02, M-03 (golden recording) · **H / Opus**
 Features: F-001, F-007, F-022, F-023, F-024, F-027, F-032, F-033, F-035, F-054, F-066, F-067. Purpose: pure, byte-level, chunk-safe parsers from git output to domain records, with the `FormatSpec` builder that produces the matching format strings.
 ```ts
 export interface StreamingParser<T> { push(chunk: Uint8Array): readonly T[]; end(): Result<readonly T[]> }   // every parser also has a `parseAll(bytes): Result<T[]>`
@@ -245,7 +245,7 @@ export class Utf8StreamDecoder { decode(chunk: Uint8Array, final?: boolean): str
 ```
 Patterns: Streaming iterator, Interpreter-lite, Builder (`FormatSpec`). Tests: G (corpus per git version for every parser; recorded from `git-fixtures` scenarios), P (chunk invariance for every streaming parser incl. 1-byte chunks and splits inside UTF-8; `parse(render(x)) == x` for status/for-each-ref/graph records; `unquoteCPath∘cquotePath` identity over arbitrary bytes; field-count mismatch → `ParseError` never misalignment), U edge cases (empty output, CRLF in diff content, unicode/space/LF/TAB paths, rename with score, `\ No newline` both sides, binary, 0-parent and octopus commits, `%(worktreepath)` with LF, sha256 OIDs), B (parse 1M graph records < 2 s). Mutation ≥ 80%.
 
-#### M-06 `graph-engine` — `@git-averse/domain` · `packages/domain/src/graph` · deps: M-01, M-02 · **H / Opus**
+#### M-06 `graph-engine` — `@gitaverse/domain` · `packages/domain/src/graph` · deps: M-01, M-02 · **H / Opus**
 Features: F-001, F-002, F-004, F-005, F-006, F-007, F-011, F-012, F-014, F-015, F-016, F-018. Purpose: columnar commit graph store, incremental lane layout, decorations and filter resolution; pure TypeScript, time-sliced.
 ```ts
 export class CommitGraphStore implements GraphStoreView { constructor(opts: { oidLen: 20 | 32; initialCapacity?: number }); append(batch: ColumnarBatch): { from: number; to: number }; prepend(batch): ...; readonly length: number; indexOf(oid: Oid | Uint8Array): number; oidAt(i): Oid; parentsOf(i): Uint32Array /* indices, 0xFFFFFFFF when not loaded */; authorAt(i): AuthorRef; timeAt(i): number; subjectAt(i): string; isMergeAt(i): boolean; readonly bytes: number; readonly authors: AuthorTable; pendingParents(): readonly Oid[] }
@@ -263,7 +263,7 @@ export function renderAscii(store: GraphStoreView, rows: LaneRows, labels?: Map<
 ```
 Patterns: Flyweight (interning), Plug-in point (`DecorationProvider`), Strategy (layout options), Specification (filters → query). Tests: U (ASCII golden renderings for linear, merge, octopus, criss-cross, orphan, pinned, compact), P (incremental == batch for random DAGs; lane uniqueness per row; edge continuity; pinned tip leftmost; `prepend` of descendants yields the same rows as a full rebuild; memory per row ≤ 48 bytes), B (100k rows layout < 1.5 s and < 40 MB; 1M rows store ≤ 150 MB), T (`GraphStoreView` read-only). Mutation ≥ 75%.
 
-#### M-07 `text-codecs` — `@git-averse/domain` · `packages/domain/src/text` · deps: M-01 · **M / Sonnet**
+#### M-07 `text-codecs` — `@gitaverse/domain` · `packages/domain/src/text` · deps: M-01 · **M / Sonnet**
 Features: F-032 (word diff), F-035 (encoding, CRLF), F-039 (binary/image detection). Purpose: pure text utilities used by diff and blob services.
 ```ts
 export function detectEncoding(bytes: Uint8Array, hint?: string): { encoding: 'utf-8' | 'utf-16le' | 'utf-16be' | 'latin1' | 'binary'; bom: boolean; confidence: number };
@@ -275,7 +275,7 @@ export function intralineDiff(lines: readonly DiffLine[]): readonly IntralinePai
 ```
 Patterns: Pure functions, Strategy (tokenizer). Tests: U (BOM variants, UTF-16 with and without BOM, invalid sequences lossy flag, CRLF/mixed detection, PNG/JPEG/GIF/WebP/SVG sniffing), P (`decode∘encode` identity for valid text; `wordDiff` segments reassemble both inputs; `wordDiff(a,a)` has only equal segments), B (word diff of 20k-line file < 100 ms).
 
-#### M-08 `patch-algebra` — `@git-averse/domain` · `packages/domain/src/patch` · deps: M-01, M-02, M-03 (oracle I tests) · **H / Opus**
+#### M-08 `patch-algebra` — `@gitaverse/domain` · `packages/domain/src/patch` · deps: M-01, M-02, M-03 (oracle I tests) · **H / Opus**
 Features: F-041, F-042, F-045. Purpose: turn hunk/line selections into patches that `git apply` accepts, in both directions, preserving CRLF and `\ No newline`.
 ```ts
 export interface HunkSelection { readonly path: RepoRelativePath; readonly hunks: ReadonlyArray<{ readonly index: number; readonly lines?: readonly number[] }> }
@@ -285,7 +285,7 @@ Patterns: Pure algebra, Builder. Tests: U (every edge: partial add-only/del-only
 
 ### Wave 2
 
-#### M-09 `test-doubles` — `@git-averse/testing` · `packages/testing/src` · deps: M-01, M-02, M-04 · **H / Opus**
+#### M-09 `test-doubles` — `@gitaverse/testing` · `packages/testing/src` · deps: M-01, M-02, M-04 · **H / Opus**
 Features: infrastructure for U/P/C tests. Purpose: fakes for every OS port, a data-driven read model for the read ports, scripted stubs for write ports, the contract harness, arbitraries and golden helpers.
 ```ts
 export class FakeProcessSpawner implements ProcessSpawnerPort { on(match: ArgvMatcher): ScriptedResponse; readonly calls: readonly RecordedSpawn[]; verifyAllConsumed(): void }
@@ -306,7 +306,7 @@ export function interleave(fc, tasks: readonly (() => Promise<void>)[]): Promise
 ```
 Patterns: Test double (fake, stub, spy), Builder, Scenario. Tests: U (fakes behave: `FakeClock` ordering, `singleFlight` with `ControllableProcessSpawner`, `InMemoryFileSystem` atomic write semantics), C (`InMemoryReadModel` is bound to the read contract suites once they exist in Wave 4; until then a smoke suite on `basic`), P (arbitraries produce valid values: `arb.refName` passes `parseRefName`; `arb.statusV2Output` parses; `arb.commitDag` is acyclic).
 
-#### M-10 `adapter-node` — `@git-averse/adapter-node` · `packages/adapter-node/src` · deps: M-01, M-04 · **H / Opus**
+#### M-10 `adapter-node` — `@gitaverse/adapter-node` · `packages/adapter-node/src` · deps: M-01, M-04 · **H / Opus**
 Features: F-149, F-008 (HTTP), F-003/F-019/F-020/F-021 (document store), F-153 (watcher). Purpose: Node implementations of the OS ports.
 ```ts
 export class NodeProcessSpawner implements ProcessSpawnerPort { constructor(opts?: { highWaterMark?: number }) }   // no shell, windowsHide, detached process group on POSIX, taskkill /T on Windows, back-pressured async iterables
@@ -321,7 +321,7 @@ Patterns: Adapter, Retry with backoff, Two-level watcher. Tests: U (temp dirs: a
 
 ### Wave 3
 
-#### M-11 `git-cli-exec` — `@git-averse/git-cli-exec` · `packages/git-cli-exec/src` · deps: M-01, M-02, M-04, M-09, M-10 (real-git I tests), M-03 · **H / Opus**
+#### M-11 `git-cli-exec` — `@gitaverse/git-cli-exec` · `packages/git-cli-exec/src` · deps: M-01, M-02, M-04, M-09, M-10 (real-git I tests), M-03 · **H / Opus**
 Features: F-149, F-065 (hook output streaming). Purpose: everything about invoking git safely.
 ```ts
 export class GitLocator { constructor(deps: { env: EnvPort; fs: FileSystemPort; spawner: ProcessSpawnerPort; logger: Logger }); locate(preferred?: string, o?): AsyncResult<GitInstallation>; probeRepo(inst, repo, o?): AsyncResult<RepoCapabilities> }
@@ -337,7 +337,7 @@ export function defaultMaxConcurrent(env: EnvPort): number;
 ```
 Env/argv hardening per architecture §11. Patterns: Builder, Chain of responsibility, Object pool, Decorator (`TimingGitExecutor`, `LoggingGitExecutor`), Scheduler with priority classes. Tests: U with `FakeProcessSpawner` (argv snapshots per builder method; env allowlist; `readOnly()` adds `GIT_OPTIONAL_LOCKS=0`; timeout → kill; cancel → kill for `kill`-class, queued cancel never spawns; exit mapping; scheduler fairness/aging/reserved slots/per-repo quota under `FakeClock`; pool: head-of-line avoidance, inline threshold, kill-and-evict on cancel mid-body), P (builder safety: no secret in argv; revisions never start with `-`; pathspecs after `--`; env ⊆ allowlist ∪ extras), G (stderr corpus ≥ 40 cases → `ErrorCode`, plus a "benign stderr" set that must map to `GitFailed` only when exit ≠ 0 and to success otherwise), I (real git: locator on all OSes incl. `git.exe` and Homebrew paths, kill semantics with a hung `git` child, `cat-file --batch-command` round-trips incl. sha256 repo, pool disposal then `gc --prune=now` on Windows). Mutation ≥ 80% for `command/` and `errors/`.
 
-#### M-12 `repo-session` — `@git-averse/application` · `packages/application/src/session` · deps: M-01, M-02, M-04, M-09, M-10 (watcher I tests), M-03 · **H / Opus**
+#### M-12 `repo-session` — `@gitaverse/application` · `packages/application/src/session` · deps: M-01, M-02, M-04, M-09, M-10 (watcher I tests), M-03 · **H / Opus**
 Features: F-019, F-020 (worktree grouping data), F-066, F-153. Purpose: lifecycle and coordination per opened repository, the lock, generations, refresh, caches, governance and engine composition.
 ```ts
 export class RepositoryRegistry { constructor(deps: { engineFactory: EngineFactory; watcher: FileWatcherPort; fs; clock; logger; metrics; governor: ResourceGovernor }); open(path: string, o?): AsyncResult<RepositorySession>; get(id: RepoId): RepositorySession | undefined; close(id, o?): Promise<void>; list(): readonly RepoSummary[]; readonly events: EventBus<RegistryEvents>; dispose(): Promise<void> }
@@ -358,15 +358,15 @@ Patterns: Registry, Reader-writer lock with writer priority, Observer, Composite
 
 ### Wave 4
 
-#### M-13 `git-cli-read-engine` — `@git-averse/git-cli-engine` · `packages/git-cli-engine/src/read` · deps: M-04, M-05, M-11, M-09, M-03, M-10 · **H / Opus**
+#### M-13 `git-cli-read-engine` — `@gitaverse/git-cli-engine` · `packages/git-cli-engine/src/read` · deps: M-04, M-05, M-11, M-09, M-03, M-10 · **H / Opus**
 Features: F-001, F-007, F-022, F-023, F-024, F-025, F-027, F-032, F-033, F-035, F-039, F-054, F-056. Purpose: implement the read ports by composing the executor and parsers, with capability-driven argument variants; author the read contract suites.
 ```ts
 export function createGitCliReadEngine(deps: { installation: GitInstallation; executor: GitExecutor; pool: (repo) => CatFileBatchPool; fs: FileSystemPort; clock; logger; capabilitiesOverride?: Partial<GitCapabilities> }): ReadEngine;
-// internal: GraphSourceCli (log -z + GraphRecordParser → ColumnarBatch, topo/date), CommitLogCli (show -s via pool, rev-list search with --grep/--author/-S/-G/paths/dates), RefsCli (cheap pass; enrich: tags via for-each-ref patterns, aheadBehindHead via %(ahead-behind:) or lazy rev-list --left-right --count at 'background' with concurrency 4; filters refs/git-averse/*), StatusCli (porcelain v2 + OperationStateReader, GIT_OPTIONAL_LOCKS=0, retry once on index.lock), DiffCli (two-phase, byte caps, -M by default, -l<renameLimit>), BlobCli (pool for ≤ inlineMaxBytes, streaming `cat-file blob` beyond, BlobInfo via text-codecs sniff), FileHistoryCli (--follow --name-status), ConfigCli (--list -z --show-scope --show-origin)
+// internal: GraphSourceCli (log -z + GraphRecordParser → ColumnarBatch, topo/date), CommitLogCli (show -s via pool, rev-list search with --grep/--author/-S/-G/paths/dates), RefsCli (cheap pass; enrich: tags via for-each-ref patterns, aheadBehindHead via %(ahead-behind:) or lazy rev-list --left-right --count at 'background' with concurrency 4; filters refs/gitaverse/*), StatusCli (porcelain v2 + OperationStateReader, GIT_OPTIONAL_LOCKS=0, retry once on index.lock), DiffCli (two-phase, byte caps, -M by default, -l<renameLimit>), BlobCli (pool for ≤ inlineMaxBytes, streaming `cat-file blob` beyond, BlobInfo via text-codecs sniff), FileHistoryCli (--follow --name-status), ConfigCli (--list -z --show-scope --show-origin)
 ```
 Patterns: Adapter, Strategy (capability variants), Facade. Tests: C (authors `ports/src/contracts/{discovery,graph,log,refs,status,diff,blob,history,config}.contract.ts` and binds them to real git over every scenario), I (edge-case catalogue: shallow, bare, sha256, detached, unborn, 10k tags, unicode paths, CRLF, binary, submodule entries, `index.lock` retry; capability fallbacks forced via `capabilitiesOverride`), U with `FakeProcessSpawner` (argv composition per option combination; no `--literal-pathspecs` when magic requested), B (graph source 1M records streaming memory flat).
 
-#### M-14 `git-cli-write-engine` — `@git-averse/git-cli-engine` · `packages/git-cli-engine/src/write` · deps: M-04, M-05, M-11, M-09, M-03, M-10 · **H / Opus**
+#### M-14 `git-cli-write-engine` — `@gitaverse/git-cli-engine` · `packages/git-cli-engine/src/write` · deps: M-04, M-05, M-11, M-09, M-03, M-10 · **H / Opus**
 Features: F-028, F-040–F-047, F-051, F-055–F-063, F-064 (CAS ref updates), F-065, F-066, F-067. Purpose: implement the write ports and `MaintenancePort`; author the write contract suites.
 ```ts
 export function createGitCliWriteEngine(deps: { installation; executor; fs; clock; logger; pools: PoolRegistry /* disposed before gc/maintenance */ }): WriteEngine;
@@ -374,7 +374,7 @@ export function createGitCliWriteEngine(deps: { installation; executor; fs; cloc
 ```
 Patterns: Adapter, Strategy (reset modes, checkout policies), Template (stash reorder algorithm). Tests: C (write contract suites over scripted expectations plus real git: every port method, CAS failure returns `PreconditionFailed`), I (each operation on real repos: hooks blocking commits with output captured, `index.lock` present → `IndexLocked`, dirty-tree checkout refusal → `WouldOverwrite`, Windows CRLF, unicode paths, stash rename keeps indices, `applyPatch` with patch-algebra output, worktree add/lock/remove, submodule add/update/remove, `writeCommitGraph` then `hasCommitGraph`), U (argv snapshots per method and option).
 
-#### M-15 `app-state` — `@git-averse/application` · `packages/application/src/appstate` · deps: M-01, M-04, M-09 · **M / Sonnet**
+#### M-15 `app-state` — `@gitaverse/application` · `packages/application/src/appstate` · deps: M-01, M-04, M-09 · **M / Sonnet**
 Features: F-003, F-005, F-006, F-019, F-020, F-021. Purpose: persisted application state for 0.1 features over `DocumentStorePort`, with schemas, migrations and change events.
 ```ts
 export class AppStateService { constructor(store: DocumentStorePort, clock, logger); load(o?): AsyncResult<void>; readonly events: EventBus<{ 'appstate.changed': { keys: readonly AppStateKey[] } }>;
@@ -386,7 +386,7 @@ export const appStateSchemas: { recents: ZodType; favourites; tabs; repoUi }; ex
 ```
 Patterns: Repository (persistence), Memento, Migration chain. Tests: U (round-trips through `InMemoryDocumentStore`; migrations v0→vN with fixture documents; external change reload; stale-version write rejected; invalid document → `ParseError` with a backup copy), P (any valid state survives save/load), T (schema-inferred types equal public types).
 
-#### M-16 `application-testing` — `@git-averse/application-testing` · `packages/application-testing/src` · deps: M-12, M-09, M-03 · **M / Sonnet**
+#### M-16 `application-testing` — `@gitaverse/application-testing` · `packages/application-testing/src` · deps: M-12, M-09, M-03 · **M / Sonnet**
 Features: infrastructure. Purpose: the scenario DSL and session factory used by every application module's tests.
 ```ts
 export function createTestSession(opts: { readModel?: InMemoryReadModel | ScenarioData; write?: Partial<WriteEngine>; spawner?; clock?: FakeClock; watcher?: FakeFileWatcher; store?: InMemoryDocumentStore; repo?: Repo }): Promise<TestSession>;
@@ -398,7 +398,7 @@ Patterns: Builder, Facade. Tests: U (factory wiring; recorded events ordering; `
 
 ### Wave 5
 
-#### M-17 `query-services` — `@git-averse/application` · `packages/application/src/queries` · deps: M-12, M-06, M-07, M-13 (I tests), M-09, M-16, M-03 · **H / Opus**
+#### M-17 `query-services` — `@gitaverse/application` · `packages/application/src/queries` · deps: M-12, M-06, M-07, M-13 (I tests), M-09, M-16, M-03 · **H / Opus**
 Features: F-001, F-002, F-007, F-008, F-010, F-012, F-013 (author data), F-022–F-027, F-032, F-033, F-035, F-039, F-054. Purpose: read use cases over sessions, caches and the graph engine.
 ```ts
 export class CommitGraphService { constructor(deps: { layout: (store, opts) => GraphLayoutPort; maintenance: CommitGraphMaintenance; clock; logger }); open(session, opts: { initialLimit: number; filters: GraphFilters; order: 'topo' | 'date' | 'auto'; layout: LaneLayoutOptions }, o?): AsyncResult<GraphHandle>; rows(handle: GraphHandleId, from: number, to: number): Result<GraphRowsView>; loadMore(handle, count: number | 'all', o?): AsyncResult<{ total: number; complete: boolean }>; setFilters(handle, filters, o?): AsyncResult<GraphHandle>; close(handle): void; readonly events: EventBus<{ 'graph.replaced': { old; new; anchorMap }; 'graph.progress': { handle; loaded; complete } }> }
@@ -417,7 +417,7 @@ export class DomainGraphLayout implements GraphLayoutPort;
 ```
 Patterns: Facade, Read model, Specification, Single-flight, Strategy (`AvatarProvider`), Immutable handle. Tests: U with `InMemoryReadModel` (paging, filters incl. solo/hide/smart, cache hits/misses by area generation, cancellation mid-stream, error propagation, handle replacement fast path vs rebuild, max two live handles, single-flight subscriber abort), I end-to-end on real repos through M-13 (graph+refs+status consistency after fixture edits; `graph.replaced` after a new commit keeps anchors), B (`open` on 100k: first 2000 rows < 300 ms with commit-graph; 1M rows resident ≤ 150 MB).
 
-#### M-18 `command-pipeline` — `@git-averse/application` · `packages/application/src/commands` · deps: M-12, M-04, M-09, M-16, M-14 (I tests), M-13, M-03 · **H / Opus**
+#### M-18 `command-pipeline` — `@gitaverse/application` · `packages/application/src/commands` · deps: M-12, M-04, M-09, M-16, M-14 (I tests), M-13, M-03 · **H / Opus**
 Features: F-042 (backup), F-064, F-065 (`op.output`). Purpose: the command pipeline, snapshots, journal and undo/redo; the base every local, remote and rewrite command builds on.
 ```ts
 export interface CommandSpec<K extends CommandKind = CommandKind> { readonly type: K; readonly params: CommandParams[K] }
@@ -427,7 +427,7 @@ export class CommandRegistry { register<K, R>(h: CommandHandler<K, R>): Release;
 export class CommandExecutor { constructor(deps: { registry; journal: UndoJournal; snapshots: SnapshotStore; clock; logger; metrics }); run<K>(session, spec: CommandSpec<K>, o?): AsyncResult<CommandResult<ResultOf<K>>>; readonly events: EventBus<OpEvents> }
 export type OpEvents = { 'op.started': { opId; repoId; type; description: Message }; 'op.output': { opId; stream; text }; 'op.progress': { opId; progress }; 'op.finished': { opId; result: 'ok' | 'error' | 'cancelled'; error?: AppError; warnings }; 'journal.changed': { repoId } };
 export interface RepoSnapshot { readonly id: string; readonly worktree: RepoPath; readonly head: HeadState; readonly refs: Oid /* blob */; readonly indexTree?: Oid; readonly backup?: Oid; readonly at: number; readonly commit: Oid /* snapshot commit in the undo chain */ }
-export class SnapshotStore { take(ctx, spec: { refs: 'all' | readonly RefName[]; index: boolean; backupPaths: readonly Pathspec[] | false }, o?): AsyncResult<RepoSnapshot>; read(ctx, id): AsyncResult<RepoSnapshot>; prune(ctx, keep: { count: number; days: number }, o?): AsyncResult<void> }   // chain under refs/git-averse/undo
+export class SnapshotStore { take(ctx, spec: { refs: 'all' | readonly RefName[]; index: boolean; backupPaths: readonly Pathspec[] | false }, o?): AsyncResult<RepoSnapshot>; read(ctx, id): AsyncResult<RepoSnapshot>; prune(ctx, keep: { count: number; days: number }, o?): AsyncResult<void> }   // chain under refs/gitaverse/undo
 export class UndoBackupStrategy { capture(ctx, paths, { includeIgnored, maxBytes }): AsyncResult<Oid | null> }   // temp index + add -A + write-tree + commit-tree
 export class UndoJournal { constructor(store: DocumentStorePort, clock); entries(session): readonly JournalEntry[]; append(session, e): AsyncResult<void>; undo(session, executor, o?): AsyncResult<CommandResult>; redo(session, executor, o?): AsyncResult<CommandResult>; prune(session, keep): AsyncResult<void> }   // JSONL per repo identity, per worktree; schema version + migrations
 export const undoGuarantees: Readonly<Record<CommandKind, { refs: true; head: true; index: 'ifMergeable'; worktree: 'backupOnly' | 'none' }>>;
@@ -436,7 +436,7 @@ Pipeline order: validate → `lock.write({ touches })` → preconditions (op sta
 
 ### Wave 6
 
-#### M-19 `api` — `@git-averse/api` · `packages/api/src` · deps: M-17, M-15, M-12, M-09, M-16, M-13, M-03 · **H / Opus**
+#### M-19 `api` — `@gitaverse/api` · `packages/api/src` · deps: M-17, M-15, M-12, M-09, M-16, M-13, M-03 · **H / Opus**
 Features: F-149, F-150, F-019 (open flows), everything 0.1 exposed. Purpose: the boundary: schemas as the source of truth, redacting DTO mappers, server, client, two transports, method groups for read and app state.
 ```ts
 export const schemas: { /* zod per method and event; `type ApiMethods = { [K in keyof typeof schemas.methods]: { params: z.infer<...>; result: z.infer<...> } }` */ };
@@ -452,7 +452,7 @@ export const appStateMethods: (deps) => MethodGroup;   // appstate.get/set per k
 ```
 Patterns: Facade, Registry (`MethodGroup`), Adapter (transports), DTO/Mapper, Throttle/Coalesce. Tests: U (schema validation errors → `InvalidArgument`; cancellation mapping; event fan-out and per-repo scoping; redaction never leaks `Secret`/stderr beyond the tail; window size enforcement; coalescing with `FakeClock`), P (envelope round-trip through both transports incl. `Uint8Array`/typed arrays, errors, unicode), T (every `ApiMethods` key has a schema and a handler; DTO types are `z.infer`), E (flows through each transport on a real repo: open → graph → rows → change file → `repo.changed` → status; offline suite asserting no `HttpClientPort` call).
 
-#### M-20 `local-services` — `@git-averse/application` · `packages/application/src/local` · deps: M-18, M-08, M-14, M-17, M-16, M-03 · **H / Opus**
+#### M-20 `local-services` — `@gitaverse/application` · `packages/application/src/local` · deps: M-18, M-08, M-14, M-17, M-16, M-03 · **H / Opus**
 Features: F-028, F-040–F-048, F-051, F-053, F-055–F-063, F-065–F-067, F-044 (published warning). Purpose: the 0.2 command handlers and services.
 ```ts
 export class StagingService { stage(session, paths | 'all', o?); unstage(...); stageHunks(session, sel: HunkSelection, o?); unstageHunks(...); discard(session, paths | sel, { untracked? }, o?); discardHunks(...); revertHunkFromCommit(session, oid, sel, { toIndex? }, o?); restoreFromCommit(session, oid, paths, o?) }   // all via CommandExecutor
@@ -463,16 +463,16 @@ export const initTemplates: { gitignore: ReadonlyMap<string, string>; licences: 
 ```
 Patterns: Command handlers, Strategy (checkout-with-changes: refuse / autostash / force; reset modes), Facade services, Template method. Tests: U with `application-testing` (every handler's `describe/touches/refsTouched/discardsWorktree`; preconditions incl. published warning for amend/reset; `undoGuarantees` row per handler; checkout policy matrix), I (every command on real repos incl. undo/redo against `observableState`; discard of untracked and ignored files then undo; hooks declined → `HookRejected` with output; `index.lock`; CRLF and unicode; tag move; stash rename order; worktree lifecycle; submodule add/update/remove), P (model-based undo sequences over the full handler set), E through `api-local` (M-24).
 
-_As built (Round 1):_ `localHandlers({ fs, published })` is a function, not a constant. Parameter and result types are the `LocalCommandParams` / `LocalCommandResults` maps, not declaration merging. `branch.checkout` takes a backup for every policy. `worktree.prune` and `submodule.update` are not undoable. Round 1 integration tests ran on a test-only git CLI engine because `application` may not import `git-cli-engine`; since Round 2 they run on the real engine through `openLocalStack` of `@git-averse/application-testing` (testing.md §8.1). The full list is in `packages/application/src/local/index.ts`.
+_As built (Round 1):_ `localHandlers({ fs, published })` is a function, not a constant. Parameter and result types are the `LocalCommandParams` / `LocalCommandResults` maps, not declaration merging. `branch.checkout` takes a backup for every policy. `worktree.prune` and `submodule.update` are not undoable. Round 1 integration tests ran on a test-only git CLI engine because `application` may not import `git-cli-engine`; since Round 2 they run on the real engine through `openLocalStack` of `@gitaverse/application-testing` (testing.md §8.1). The full list is in `packages/application/src/local/index.ts`.
 
-#### M-21 `signing-service` — `@git-averse/application` · `packages/application/src/signing` · deps: M-04, M-18, M-09, M-16 · **M / Sonnet**
+#### M-21 `signing-service` — `@gitaverse/application` · `packages/application/src/signing` · deps: M-04, M-18, M-09, M-16 · **M / Sonnet**
 Features: F-049, F-050, F-054. Purpose: signing configuration, GPG and SSH key selection, allowed signers, verification badges.
 ```ts
 export class SigningService { constructor(deps: { gpg: GpgPort; fs: FileSystemPort; env: EnvPort }); status(session, o?): AsyncResult<SigningStatus>; listGpgKeys(o?): AsyncResult<readonly GpgKey[]>; generateGpgKey(spec, o?): AsyncResult<GpgKey>; listSshKeys(o?): AsyncResult<readonly SshPublicKey[]>; configure(session, cfg: { format: 'openpgp' | 'ssh'; key: string; program?: string; signCommits: boolean; signTags: boolean; scope: 'local' | 'global' }, o?): AsyncResult<CommandResult<void>>; allowedSigners: { read(session); add(session, identity, key); remove(...) }; verify(session, oid, o?): AsyncResult<SignatureStatus> }
 ```
 Patterns: Facade, Strategy (format). Tests: U (`FakeGpg`/`scriptedPort<GpgPort>`, `InMemoryFileSystem`: config presets written with the right keys and scope; allowed_signers edits preserve unknown lines), I (real `gpg` when available with a temporary `GNUPGHOME`: generate, sign a commit via M-14, `verify` → `good`; `skipUnlessTool('gpg')`), C (`GpgPort` contract bound to `adapter-gpg` and the fake).
 
-#### M-22 `adapter-gpg` — `@git-averse/adapter-gpg` · `packages/adapter-gpg/src` · deps: M-01, M-04, M-09 · **L / Sonnet**
+#### M-22 `adapter-gpg` — `@gitaverse/adapter-gpg` · `packages/adapter-gpg/src` · deps: M-01, M-04, M-09 · **L / Sonnet**
 Features: F-049. Purpose: `GpgPort` over `ProcessSpawnerPort` using `gpg --with-colons` output.
 ```ts
 export class GpgCli implements GpgPort { constructor(spawner: ProcessSpawnerPort, env: EnvPort, opts?: { program?: string; homeDir?: string }) }
@@ -482,15 +482,15 @@ Patterns: Adapter. Tests: U (`FakeProcessSpawner`: colon-format parsing incl. su
 
 ### Wave 7
 
-#### M-23 `host-node` — `@git-averse/host-node` · `packages/host-node/src` · deps: M-19, M-10, M-11, M-13, M-14, M-12, M-17, M-15, M-03 · **M / Sonnet**
+#### M-23 `host-node` — `@gitaverse/host-node` · `packages/host-node/src` · deps: M-19, M-10, M-11, M-13, M-14, M-12, M-17, M-15, M-03 · **M / Sonnet**
 Features: F-149, F-150, F-019. Purpose: composition root and developer CLI.
 ```ts
 export function createCore(options: { gitPath?: string; appDataDir?: string; logLevel?; sinks?: readonly LoggerSink[]; groups?: readonly ((deps: CoreDeps) => MethodGroup)[]; limits?: Partial<CoreLimits> }): AsyncResult<{ server: ApiServer; client: ApiClient /* in-process */; deps: CoreDeps; dispose(): Promise<void> }>;
-// CLI `git-averse-core`: doctor | open <path> graph|refs|status|diff|history|details [--json] | serve --message-port (worker_threads demo) ; graceful shutdown kills children and flushes sinks
+// CLI `gitaverse-core`: doctor | open <path> graph|refs|status|diff|history|details [--json] | serve --message-port (worker_threads demo) ; graceful shutdown kills children and flushes sinks
 ```
 Patterns: Composition root, Facade. Tests: U (option defaults; shutdown order; sink flush), I (CLI smoke on all OSes: `doctor`, `open . status --json`, `open . graph --json --limit 50`; exit codes and redacted errors), E (reuses M-19 flows through `createCore`). **0.1 core milestone** when green on the OS matrix.
 
-#### M-24 `api-local` — `@git-averse/api-local` · `packages/api-local/src` · deps: M-19, M-20, M-21, M-18, M-16, M-03 · **M / Sonnet**
+#### M-24 `api-local` — `@gitaverse/api-local` · `packages/api-local/src` · deps: M-19, M-20, M-21, M-18, M-16, M-03 · **M / Sonnet**
 Features: all 0.2 features exposed (F-028, F-040–F-067). Purpose: method group for commands, undo and signing.
 ```ts
 export const localMethods: (deps: { executor: CommandExecutor; registry: CommandRegistry; journal: UndoJournal; services: LocalServices; signing: SigningService }) => MethodGroup;
@@ -548,7 +548,7 @@ New ports for a wave are added by the lead to `packages/ports` in a port-extensi
 | 12 | 1.0 | M-49 maintenance-diagnostics | application · `src/maintenance` | Sonnet L | `maintenance run`, `gc`, commit-graph, LFS prune with results (F-070); diagnostics export (F-148) | U, I |
 | 12 | 1.0 | M-50 adapter-git-bundled | `packages/adapter-git-bundled/src` | Sonnet M | Bundled git locator strategy (dugite-style), system-git toggle (F-155) | I |
 | 12 | 1.0 (conditional) | M-51 adapter-gix | `packages/adapter-gix` | Opus H | napi-rs `gix` addon implementing `GraphSourcePort`, `GraphLayoutPort`, `StatusPort`; ships only if benchmarks justify it (ADR) | C (same suites), P (same properties), B |
-| UI phase | 1.0 | host-electron | `packages/host-electron` | — | `utilityProcess` host over `MessagePortTransport`, `git-averse <path>` launcher and single instance (F-019), deep links (F-120), safeStorage; designed in the UI ADR | E |
+| UI phase | 1.0 | host-electron | `packages/host-electron` | — | `utilityProcess` host over `MessagePortTransport`, `gitaverse <path>` launcher and single instance (F-019), deep links (F-120), safeStorage; designed in the UI ADR | E |
 
 Post-1.0 (not designed here): MCP server and companion CLI over a stdio transport (F-159, F-189), AI plugins through the provider registry shape, team/cloud features.
 
@@ -634,7 +634,7 @@ A CI script (`packages/tooling/scripts/check-traceability.ts`, part of the scaff
 |---|---|---|
 | 1 | Minimum git version | 2.39 with one lazy fallback (ADR-0002 §8); revisit when bundled git ships |
 | 2 | Watcher library | `@parcel/watcher` for worktrees, shallow `fs.watch` for git dirs |
-| 3 | Undo journal location | single ref chain `refs/git-averse/undo` + JSONL journal in app data |
+| 3 | Undo journal location | single ref chain `refs/gitaverse/undo` + JSONL journal in app data |
 | 4 | Schema library | zod 3 at the boundary and for persisted documents |
 | 5 | Logger | pino (async) in adapters/hosts only; kernel `Logger` is dependency-free |
 | 6 | Non-UTF-8 paths | `pathLossy` limitation accepted and asserted in tests |

@@ -1,7 +1,7 @@
 /**
  * Reading bounded prefixes of `ResultStream`s.
  */
-import { abortReason, err, ok, type Result, type ResultStream } from '@git-averse/kernel';
+import { abortReason, err, ok, type Result, type ResultStream } from '@gitaverse/kernel';
 
 /**
  * Collects at most `max` records of `stream`, then cancels it (the cancellation is not an

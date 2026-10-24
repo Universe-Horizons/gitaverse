@@ -1,5 +1,5 @@
 /** Error mapping of GitLab REST responses to `AppError` (conventions of `HostingProviderPort`). */
-import { AppError, type ErrorCode, type ErrorDetails } from '@git-averse/kernel';
+import { AppError, type ErrorCode, type ErrorDetails } from '@gitaverse/kernel';
 
 /** What the error mapper needs of a response. */
 export interface RawResponse {

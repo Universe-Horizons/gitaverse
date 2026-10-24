@@ -18,11 +18,11 @@ import {
   type LocalCommandKind,
   type LocalCommandParams,
   type LocalServices,
-} from '@git-averse/application';
-import type { ObservableState, Repo } from '@git-averse/git-fixtures';
-import type { AsyncResult } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
-import { InMemoryDocumentStore } from '@git-averse/testing';
+} from '@gitaverse/application';
+import type { ObservableState, Repo } from '@gitaverse/git-fixtures';
+import type { AsyncResult } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
+import { InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { realGitEngineFactory, type RealGitEngineFactory } from './git-engine.js';
 import { nodeFileSystem } from './node-fs.js';
@@ -73,7 +73,7 @@ export interface LocalStack {
   ): AsyncResult<PipelineResult>;
   undo(): ReturnType<UndoJournal['undo']>;
   redo(): ReturnType<UndoJournal['redo']>;
-  /** Observable state without our own refs (`refs/git-averse/*`). */
+  /** Observable state without our own refs (`refs/gitaverse/*`). */
   state(): Promise<ObservableState>;
   /** Opens another session (a linked worktree) on the same pipeline. */
   openAt(path: string): Promise<TestSession>;
@@ -81,10 +81,10 @@ export interface LocalStack {
   dispose(): Promise<void>;
 }
 
-/** Drops `refs/git-averse/*` (the undo chain moves with every snapshot). */
+/** Drops `refs/gitaverse/*` (the undo chain moves with every snapshot). */
 export function visibleState(s: ObservableState): ObservableState {
   const refs: Record<string, string> = {};
-  for (const [k, v] of Object.entries(s.refs)) if (!k.startsWith('refs/git-averse/')) refs[k] = v;
+  for (const [k, v] of Object.entries(s.refs)) if (!k.startsWith('refs/gitaverse/')) refs[k] = v;
   return { ...s, refs };
 }
 

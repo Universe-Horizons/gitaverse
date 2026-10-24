@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Oid } from '@git-averse/domain';
+import type { Oid } from '@gitaverse/domain';
 
 import {
   OID_A,
@@ -232,8 +232,8 @@ describe('SequencerCli', () => {
     const s = fakeRewriteStack();
     seedRebase(s);
     s.fs.seed({
-      [s.gitPath('git-averse/rebase-bridge/editor.sh')]: '#!/bin/sh\n',
-      [s.gitPath('git-averse/rebase-bridge/comment-char')]: ';',
+      [s.gitPath('gitaverse/rebase-bridge/editor.sh')]: '#!/bin/sh\n',
+      [s.gitPath('gitaverse/rebase-bridge/comment-char')]: ';',
     });
     s.onGit(['rebase', '--continue'], () => {
       void s.fs.remove(s.gitPath('rebase-merge'), { recursive: true });
@@ -249,7 +249,7 @@ describe('SequencerCli', () => {
       'rebase',
       '--continue',
     ]);
-    const script = s.gitPath('git-averse/rebase-bridge/editor.sh');
+    const script = s.gitPath('gitaverse/rebase-bridge/editor.sh');
     expect(s.envOf(i)['GIT_EDITOR']).toBe(`sh '${script}' msg`);
     expect(s.envOf(i)['GIT_SEQUENCE_EDITOR']).toBe(':');
     expect(s.fs.list().some((f) => f.path.includes('rebase-bridge'))).toBe(false);
@@ -271,7 +271,7 @@ describe('SequencerCli', () => {
   it('a bridge without a comment char passes none', async () => {
     const s = fakeRewriteStack();
     seedRebase(s);
-    s.fs.seed({ [s.gitPath('git-averse/rebase-bridge/editor.sh')]: '#!/bin/sh\n' });
+    s.fs.seed({ [s.gitPath('gitaverse/rebase-bridge/editor.sh')]: '#!/bin/sh\n' });
     scriptSettle(s);
     s.onGit(['rebase', '--continue']).exit(0);
     const r = await s.engine.sequencer.continue(s.repo);
@@ -283,7 +283,7 @@ describe('SequencerCli', () => {
   it('abort runs git <op> --abort and removes the bridge once the rebase is gone', async () => {
     const s = fakeRewriteStack();
     seedRebase(s);
-    s.fs.seed({ [s.gitPath('git-averse/rebase-bridge/editor.sh')]: '#!/bin/sh\n' });
+    s.fs.seed({ [s.gitPath('gitaverse/rebase-bridge/editor.sh')]: '#!/bin/sh\n' });
     s.onGit(['rebase', '--abort'], () => {
       void s.fs.remove(s.gitPath('rebase-merge'), { recursive: true });
     });

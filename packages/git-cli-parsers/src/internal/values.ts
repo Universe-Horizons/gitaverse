@@ -7,8 +7,8 @@ import {
   type RefName,
   type RepoPath,
   type RepoRelativePath,
-} from '@git-averse/domain';
-import { err, ok, type Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { parseError } from './errors.js';
 

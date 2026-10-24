@@ -4,8 +4,8 @@
  */
 import { z } from 'zod';
 
-import { parseOid, parseRefName, type Oid, type RefName, type Revspec } from '@git-averse/domain';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
+import { parseOid, parseRefName, type Oid, type RefName, type Revspec } from '@gitaverse/domain';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
 
 import type { CommandContext, Warning } from '../../commands/index.js';
 import { PublishedStateService } from '../../queries/index.js';

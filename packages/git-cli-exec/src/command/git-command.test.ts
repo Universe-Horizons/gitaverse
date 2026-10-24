@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, secret } from '@git-averse/kernel';
+import { AppError, secret } from '@gitaverse/kernel';
 
 import { fakeInstallation, fakeRepo, unwrapErr } from '../__fixtures__/helpers.js';
 
@@ -374,8 +374,8 @@ describe('environment of built commands (ADR-0002 amendment 2026-10-21)', () => 
   });
 
   it('an explicit askpass extra replaces the inherited one', () => {
-    const cmd = build({ extra: { GIT_ASKPASS: '/opt/git-averse/askpass' } });
-    expect(cmd.env['GIT_ASKPASS']).toBe('/opt/git-averse/askpass');
+    const cmd = build({ extra: { GIT_ASKPASS: '/opt/gitaverse/askpass' } });
+    expect(cmd.env['GIT_ASKPASS']).toBe('/opt/gitaverse/askpass');
     expect(validateCommand(cmd).ok).toBe(true);
   });
 

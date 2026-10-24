@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 
 import { makeInfo } from './__fixtures__/harness.js';
 import { PathClassifier } from './path-classifier.js';
@@ -69,7 +69,7 @@ describe('PathClassifier (main worktree)', () => {
     '/repo/.git/COMMIT_EDITMSG',
     '/repo/.git/hooks/pre-commit',
     '/repo/.git/modules/sub/HEAD',
-    '/repo/.git/git-averse/journal',
+    '/repo/.git/gitaverse/journal',
     '/repo/.git/worktrees/a/index',
     '/repo/.git/worktrees/a',
     '/repo/.git/worktrees',

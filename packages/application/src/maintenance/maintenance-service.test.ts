@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppError, err, ok } from '@git-averse/kernel';
+import { AppError, err, ok } from '@gitaverse/kernel';
 
 import type { CommandExecutor, CommandSpec, RunOptions } from '../commands/index.js';
 import type { RepositorySession } from '../session/index.js';

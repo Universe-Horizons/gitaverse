@@ -4,12 +4,12 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { ApiEvents, ApiMethods } from '@git-averse/api';
+import type { ApiEvents, ApiMethods } from '@gitaverse/api';
 import {
   rewriteCommandKinds,
   type createRewriteServices,
   type RewriteCommandKind,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 
 import { fakeRewriteServices } from './__fixtures__/fake-services.js';
 import { rewriteCommandKindMethods } from './method-names.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { REDACTED, secret } from '@git-averse/kernel';
+import { REDACTED, secret } from '@gitaverse/kernel';
 
 import {
   checkAskpassEnv,
@@ -241,8 +241,8 @@ describe('checkAskpassEnv / proxyEnv', () => {
         GIT_ASKPASS: '/x',
         SSH_ASKPASS: '/x',
         SSH_ASKPASS_REQUIRE: 'force',
-        GIT_AVERSE_ASKPASS_SOCKET: '/s',
-        GIT_AVERSE_ASKPASS_TOKEN: 'ab',
+        GITAVERSE_ASKPASS_SOCKET: '/s',
+        GITAVERSE_ASKPASS_TOKEN: 'ab',
       }).ok,
     ).toBe(true);
     for (const env of [{ GIT_SSH_COMMAND: 'evil' }, { GIT_ASKPASS: 'a\0b' }, { PATH: '/tmp' }]) {

@@ -1,6 +1,6 @@
 /** `MergeService` (F-085, F-086, F-098 preview) and `SquashMergeService` (F-099). */
-import { parseRevspec, type Oid } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { parseRevspec, type Oid } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import type { RunOptions } from '../../commands/index.js';
 import type { RepositorySession } from '../../session/index.js';

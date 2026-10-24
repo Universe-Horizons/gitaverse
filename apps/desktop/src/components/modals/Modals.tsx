@@ -427,7 +427,7 @@ function CredentialDialog() {
               setRemember(!remember);
             }}
           />
-          Remember until Git-Averse closes
+          Remember until Gitaverse closes
         </label>
       )}
       <Actions>

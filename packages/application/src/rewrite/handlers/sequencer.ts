@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 
-import type { RepositoryOperationState } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import type { RepositoryOperationState } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, OperationKind, Warning } from '../../commands/index.js';
 import {

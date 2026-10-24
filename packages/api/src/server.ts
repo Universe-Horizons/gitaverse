@@ -5,7 +5,7 @@
  */
 import type { z } from 'zod';
 
-import { changeAreas } from '@git-averse/domain';
+import { changeAreas } from '@gitaverse/domain';
 import {
   AbortedError,
   AppError,
@@ -21,7 +21,7 @@ import {
   type Release,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { dto } from './dto.js';
 import type { Envelope, RequestMeta, ServerTransport } from './envelope.js';

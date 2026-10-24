@@ -1,5 +1,5 @@
 /** `AppError` constructors used by the fakes, so every fake reports failures the same way. */
-import { AppError, abortReason, err, type Err, type ErrorCode } from '@git-averse/kernel';
+import { AppError, abortReason, err, type Err, type ErrorCode } from '@gitaverse/kernel';
 
 /** An `AppError` with a `testing.<area>` message key. */
 export function fakeError(

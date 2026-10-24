@@ -1,11 +1,11 @@
-# @git-averse/adapter-credentials
+# @gitaverse/adapter-credentials
 
 0.3: CredentialStorePort via git credential fill/approve/reject + in-memory session store + remembered hosts; SshKeyService
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/adapter-credentials` (`src/index.ts`)
+- Public entry: `@gitaverse/adapter-credentials` (`src/index.ts`)
 
 ## Module ownership
 

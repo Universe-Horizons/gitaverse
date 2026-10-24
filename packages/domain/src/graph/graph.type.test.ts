@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
-import type { AsyncResult } from '@git-averse/kernel';
+import type { AsyncResult } from '@gitaverse/kernel';
 
 import type { Identity, Oid, RefName, Revspec } from '../model/index.js';
 

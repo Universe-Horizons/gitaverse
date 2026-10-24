@@ -1,6 +1,6 @@
 # Commit graph & repository navigation
 
-What GitKraken Desktop offers for viewing history and moving around repositories (graph, panels, diffs, history/blame, search, repo/tab/workspace management, large-repo options), and how Git-Averse could build each one.
+What GitKraken Desktop offers for viewing history and moving around repositories (graph, panels, diffs, history/blame, search, repo/tab/workspace management, large-repo options), and how Gitaverse could build each one.
 
 > Researched 2026-10-20 against GitKraken Desktop 12.6.x docs and release notes (12.0–12.6, Apr–Sep 2026), plus the 9.x–11.x archives.
 
@@ -30,7 +30,7 @@ What GitKraken Desktop offers for viewing history and moving around repositories
   - A Repository Management tab with groups and favourites.
   - Local and Cloud **Workspaces** for actions across several repos.
   - Worktrees (10.5+), heavily expanded in 12.x for AI-agent workflows.
-- **Paywall:** On the Free tier, the advanced graph features (hide/solo), File History and Blame, and Worktrees work **only on local repos and public remotes**. Private remotes require Pro or higher. Git-Averse can offer all of this free.
+- **Paywall:** On the Free tier, the advanced graph features (hide/solo), File History and Blame, and Worktrees work **only on local repos and public remotes**. Private remotes require Pro or higher. Gitaverse can offer all of this free.
 - **Main community pain points:**
   - Performance on repos with many refs, very long histories or LFS.
   - Electron memory use.
@@ -136,7 +136,7 @@ What GitKraken Desktop offers for viewing history and moving around repositories
   - Shift+J/K moves within the current branch.
   - Ctrl+Home / Ctrl+End (Mac ⌘↑ / ⌘↓) jump to the first and last commit. The first stop is the WIP or conflict when there is one.
   - Esc closes the current panel.
-- **Minimap:** No graph minimap is documented for GitKraken Desktop. GitLens's graph has one (Alt+M toggles it) and lane-folding keys. A graph minimap that also shows activity density would set Git-Averse apart.
+- **Minimap:** No graph minimap is documented for GitKraken Desktop. GitLens's graph has one (Alt+M toggles it) and lane-folding keys. A graph minimap that also shows activity density would set Gitaverse apart.
 
 ### Repo tabs, New Tab and repository management
 
@@ -238,7 +238,7 @@ What GitKraken Desktop offers for viewing history and moving around repositories
 - **Commit search:**
   - Ctrl/Cmd+F opens it in the top-right; it searches by message, SHA or author.
   - Results update live, the graph jumps to the selected match, and Esc closes the search.
-  - It searches only commits loaded in the graph (Initial Commits in Graph, default 2000). The docs recommend "Show All Commits" when searching big repos, which is a UX weakness Git-Averse can fix with a server-side `git log` search.
+  - It searches only commits loaded in the graph (Initial Commits in Graph, default 2000). The docs recommend "Show All Commits" when searching big repos, which is a UX weakness Gitaverse can fix with a server-side `git log` search.
 - **GitLens comparison:** GitLens's graph (not Desktop) supports operators such as `message:`, `author:`, `file:`, `change:`, `after:`, `before:` and `@me`, plus natural-language AI search. This is a good syntax model to adopt.
 - **Other search and filter points:**
   - Breadcrumb search in the repo and branch dropdowns (10.7).
@@ -259,7 +259,7 @@ What GitKraken Desktop offers for viewing history and moving around repositories
   - High Electron memory use; GitKraken's docs even suggest restarting the app daily.
   - Users of large Unity projects report slowness.
 
-## Implementation notes for Git-Averse
+## Implementation notes for Gitaverse
 
 - **Graph data:**
   - Stream `git log --topo-order --date-order --format=%H%x00%P%x00%an%x00%ae%x00%at%x00%s --all` (or libgit2 `git_revwalk` with `GIT_SORT_TOPOLOGICAL | GIT_SORT_TIME`). Assign lanes incrementally in a worker thread.

@@ -1,4 +1,4 @@
-import { invariant, ok, type Brand, type Result } from '@git-averse/kernel';
+import { invariant, ok, type Brand, type Result } from '@gitaverse/kernel';
 
 import { hasControlChar, invalidArgument } from './errors.js';
 
@@ -72,7 +72,7 @@ export function unsafeRefName(s: string): RefName {
 export type RefKind = 'branch' | 'remoteBranch' | 'tag' | 'stash' | 'note' | 'internal' | 'other';
 
 /**
- * Namespaces git (and Git-Averse: the `refs/git-averse/undo` snapshot chain, ADR-0002) use for
+ * Namespaces git (and Gitaverse: the `refs/gitaverse/undo` snapshot chain, ADR-0002) use for
  * their own bookkeeping; never shown as user refs.
  */
 const internalPrefixes = [
@@ -83,7 +83,7 @@ const internalPrefixes = [
   'refs/worktree/',
   'refs/prefetch/',
   'refs/keep-around/',
-  'refs/git-averse/',
+  'refs/gitaverse/',
 ];
 
 /** Classifies `r` by its namespace. `refs/stash` is the stash ref; `refs/remotes/**` are remote branches. */

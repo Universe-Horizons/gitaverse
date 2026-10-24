@@ -1,6 +1,6 @@
 /** Routed {@link HttpClientPort}: canned responses per URL pattern, every request recorded. */
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { HttpClientPort, HttpMethod, HttpRequest, HttpResponse } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { HttpClientPort, HttpMethod, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 import { toBytes } from '../internal/bytes.js';
 import { abortedErr, fakeErr, toAppError, type ErrorLike } from '../internal/errors.js';

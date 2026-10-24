@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok, secret, type AsyncResult, type Secret } from '@git-averse/kernel';
-import { FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { AppError, err, ok, secret, type AsyncResult, type Secret } from '@gitaverse/kernel';
+import { FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import { HangingClock, ImmediateClock } from './__fixtures__/harness.js';
 import { AzureTransport, authorization, isJwt, type RetryPolicy } from './transport.js';

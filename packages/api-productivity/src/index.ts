@@ -1,5 +1,5 @@
 /**
- * @git-averse/api-productivity (module M-48): the method group of the 0.6 functionality: blame
+ * @gitaverse/api-productivity (module M-48): the method group of the 0.6 functionality: blame
  * (F-034), the command palette's search and the author filter (F-134, F-013), settings,
  * keybindings and themes, profiles (F-141), workspaces with bulk actions, the Launchpad and the
  * WIP view (F-029, F-030, F-126, F-127), working files for the built-in editor (F-144), the

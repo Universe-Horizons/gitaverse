@@ -9,8 +9,8 @@ import type {
   Logger,
   Metrics,
   Result,
-} from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import type { GitCommand } from '../command/git-command.js';
 

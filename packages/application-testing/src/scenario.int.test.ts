@@ -7,8 +7,8 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { EngineFactory } from '@git-averse/application';
-import { parseRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import type { EngineFactory } from '@gitaverse/application';
+import { parseRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -16,15 +16,15 @@ import {
   withExternalGit,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { GitEngine, RepositoryDiscoveryPort } from '@git-averse/ports';
+} from '@gitaverse/git-fixtures';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { GitEngine, RepositoryDiscoveryPort } from '@gitaverse/ports';
 import {
   FakeClock,
   InMemoryReadModel,
   defaultCapabilities,
   scenarioFromSnapshot,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { scenario, type RepoSource } from './scenario.js';
 

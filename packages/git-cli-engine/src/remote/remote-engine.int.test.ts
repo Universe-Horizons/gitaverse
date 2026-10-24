@@ -22,7 +22,7 @@ import {
   removeWithRetry,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { drain, expectErr, unwrap } from './__fixtures__/fake-stack.js';
 import { gitText, infoOf, intStack, type IntStack } from './__fixtures__/int-stack.js';

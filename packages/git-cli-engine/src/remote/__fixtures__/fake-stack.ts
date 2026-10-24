@@ -7,7 +7,7 @@ import {
   unsafeRepoPath,
   type Oid,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   GitExecutor,
   ProcessScheduler,
@@ -15,16 +15,16 @@ import {
   capabilitiesFor,
   parseGitVersion,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import { noopMetrics, type AppError, type ErrorCode, type Result } from '@git-averse/kernel';
-import type { Platform, ProcessSpawnerPort } from '@git-averse/ports';
+} from '@gitaverse/git-cli-exec';
+import { noopMetrics, type AppError, type ErrorCode, type Result } from '@gitaverse/kernel';
+import type { Platform, ProcessSpawnerPort } from '@gitaverse/ports';
 import {
   ControllableProcessSpawner,
   FakeClock,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import type { PoolRegistry } from '../../write/index.js';
 import { createGitCliRemoteEngine } from '../engine.js';

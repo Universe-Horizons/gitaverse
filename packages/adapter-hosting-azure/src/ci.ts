@@ -1,5 +1,5 @@
 /** CI status and pull request templates of the Azure DevOps provider. */
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { notFound, type AzureApi } from './api.js';
 import type {

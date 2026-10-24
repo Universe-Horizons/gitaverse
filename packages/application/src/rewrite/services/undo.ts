@@ -5,8 +5,8 @@
  * entry is the command that started that operation, the entry is then undone too (a no-op once
  * aborted, so it leaves the journal consistent). Otherwise undo is the journal's.
  */
-import type { RepositoryOperationState } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import type { RepositoryOperationState } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import type {
   CommandExecutor,

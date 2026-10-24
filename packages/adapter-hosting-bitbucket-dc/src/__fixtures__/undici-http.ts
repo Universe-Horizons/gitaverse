@@ -10,8 +10,8 @@ import {
   ok,
   type AsyncResult,
   type CallOptions,
-} from '@git-averse/kernel';
-import type { HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 /** Reads `aborted` through a call so TypeScript does not narrow it from an earlier check. */
 const isAborted = (s: AbortSignal): boolean => s.aborted;

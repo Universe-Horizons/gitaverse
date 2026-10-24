@@ -1,6 +1,6 @@
 /** `MaintenanceService` (F-070): runs maintenance tasks through the command pipeline. */
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import { engineHas, type ClockPort, type FileSystemPort } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import { engineHas, type ClockPort, type FileSystemPort } from '@gitaverse/ports';
 
 import type {
   CommandExecutor,

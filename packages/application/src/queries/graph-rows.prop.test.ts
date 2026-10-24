@@ -7,9 +7,9 @@ import {
   type Oid,
   type SyntheticRow,
   type LaneRows,
-} from '@git-averse/domain';
-import { FakeClock } from '@git-averse/testing';
-import { arbCommitDag, dagOid, dagToCommits } from '@git-averse/testing/arb';
+} from '@gitaverse/domain';
+import { FakeClock } from '@gitaverse/testing';
+import { arbCommitDag, dagOid, dagToCommits } from '@gitaverse/testing/arb';
 
 import { batchOf } from './__fixtures__/harness.js';
 import { DomainGraphLayout } from './domain-graph-layout.js';

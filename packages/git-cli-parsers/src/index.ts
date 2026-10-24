@@ -1,5 +1,5 @@
 /**
- * @git-averse/git-cli-parsers — pure, byte-level, chunk-safe parsers from git output to domain
+ * @gitaverse/git-cli-parsers — pure, byte-level, chunk-safe parsers from git output to domain
  * records, plus the FormatSpec builder that produces the matching format strings (module M-05).
  * No `node:*` imports; nothing here spawns git.
  *

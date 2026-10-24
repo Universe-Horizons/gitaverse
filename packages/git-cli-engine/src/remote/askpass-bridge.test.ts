@@ -5,8 +5,8 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { AppError, REDACTED, err, ok, secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { AppError, REDACTED, err, ok, secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import {
   AskpassBridge,
@@ -150,8 +150,8 @@ describe('scripts', () => {
 
   it('the helper reads its address and token from the environment and has a timeout', () => {
     const h = helperScript(1234);
-    expect(h).toContain('GIT_AVERSE_ASKPASS_SOCKET');
-    expect(h).toContain('GIT_AVERSE_ASKPASS_TOKEN');
+    expect(h).toContain('GITAVERSE_ASKPASS_SOCKET');
+    expect(h).toContain('GITAVERSE_ASKPASS_TOKEN');
     expect(h).toContain('setTimeout(fail, 1234)');
   });
 });
@@ -161,15 +161,15 @@ describe('AskpassBridge', () => {
     const { session } = await started(() => Promise.resolve(ok(null)));
     const env = session.env;
     expect(Object.keys(env).sort()).toEqual([
+      'GITAVERSE_ASKPASS_SOCKET',
+      'GITAVERSE_ASKPASS_TOKEN',
       'GIT_ASKPASS',
-      'GIT_AVERSE_ASKPASS_SOCKET',
-      'GIT_AVERSE_ASKPASS_TOKEN',
       'SSH_ASKPASS',
       'SSH_ASKPASS_REQUIRE',
     ]);
     expect(env['SSH_ASKPASS']).toBe(env['GIT_ASKPASS']);
     expect(env['SSH_ASKPASS_REQUIRE']).toBe('force');
-    expect(env['GIT_AVERSE_ASKPASS_TOKEN']).toMatch(/^[0-9a-f]{64}$/);
+    expect(env['GITAVERSE_ASKPASS_TOKEN']).toMatch(/^[0-9a-f]{64}$/);
     const launcher = env['GIT_ASKPASS'] ?? '';
     expect(statSync(launcher).mode & 0o777).toBe(0o700);
     const dir = join(launcher, '..');
@@ -188,9 +188,9 @@ describe('AskpassBridge', () => {
       seen.push(req);
       return Promise.resolve(ok(secret('fake-token-0001')));
     });
-    const reply = await ask(session.env['GIT_AVERSE_ASKPASS_SOCKET'] ?? '', {
+    const reply = await ask(session.env['GITAVERSE_ASKPASS_SOCKET'] ?? '', {
       v: 1,
-      token: session.env['GIT_AVERSE_ASKPASS_TOKEN'],
+      token: session.env['GITAVERSE_ASKPASS_TOKEN'],
       prompt: "Password for 'https://u@example.com': ",
     });
     expect(JSON.parse(reply)).toEqual({ ok: true, answer: 'fake-token-0001' });
@@ -214,8 +214,8 @@ describe('AskpassBridge', () => {
       const next = answers[calls++];
       return next === undefined ? Promise.resolve(ok(null)) : next();
     });
-    const address = session.env['GIT_AVERSE_ASKPASS_SOCKET'] ?? '';
-    const token = session.env['GIT_AVERSE_ASKPASS_TOKEN'];
+    const address = session.env['GITAVERSE_ASKPASS_SOCKET'] ?? '';
+    const token = session.env['GITAVERSE_ASKPASS_TOKEN'];
     const declined = JSON.stringify({ ok: false });
     expect(await ask(address, { v: 1, token: 'ab'.repeat(32), prompt: 'Password: ' })).toBe(
       declined,
@@ -245,7 +245,7 @@ describe('AskpassBridge', () => {
   it('drops oversized requests', async () => {
     const { session } = await started(() => Promise.resolve(ok(null)));
     const reply = await ask(
-      session.env['GIT_AVERSE_ASKPASS_SOCKET'] ?? '',
+      session.env['GITAVERSE_ASKPASS_SOCKET'] ?? '',
       null,
       'x'.repeat(70 * 1024),
     );
@@ -268,9 +268,9 @@ describe('AskpassBridge', () => {
         }),
       { requestTimeoutMs: 1000 },
     );
-    const pending = ask(session.env['GIT_AVERSE_ASKPASS_SOCKET'] ?? '', {
+    const pending = ask(session.env['GITAVERSE_ASKPASS_SOCKET'] ?? '', {
       v: 1,
-      token: session.env['GIT_AVERSE_ASKPASS_TOKEN'],
+      token: session.env['GITAVERSE_ASKPASS_TOKEN'],
       prompt: "Username for 'https://h': ",
     });
     while (session.pending === 0) await new Promise((r) => setImmediate(r));
@@ -294,10 +294,10 @@ describe('AskpassBridge', () => {
           });
         }),
     );
-    const address = session.env['GIT_AVERSE_ASKPASS_SOCKET'] ?? '';
+    const address = session.env['GITAVERSE_ASKPASS_SOCKET'] ?? '';
     const pending = ask(address, {
       v: 1,
-      token: session.env['GIT_AVERSE_ASKPASS_TOKEN'],
+      token: session.env['GITAVERSE_ASKPASS_TOKEN'],
       prompt: 'Password: ',
     });
     while (session.pending === 0) await new Promise((r) => setImmediate(r));
@@ -314,11 +314,11 @@ describe('AskpassBridge', () => {
     const { session } = await started(() => Promise.resolve(ok(secret('tcp-answer-1'))), {
       tmpDir: long,
     });
-    const address = session.env['GIT_AVERSE_ASKPASS_SOCKET'] ?? '';
+    const address = session.env['GITAVERSE_ASKPASS_SOCKET'] ?? '';
     expect(address).toMatch(/^tcp:127\.0\.0\.1:\d+$/);
     const reply = await ask(address, {
       v: 1,
-      token: session.env['GIT_AVERSE_ASKPASS_TOKEN'],
+      token: session.env['GITAVERSE_ASKPASS_TOKEN'],
       prompt: 'Password: ',
     });
     expect(JSON.parse(reply)).toEqual({ ok: true, answer: 'tcp-answer-1' });
@@ -330,7 +330,7 @@ describe('AskpassBridge', () => {
     const { session } = await started(() => Promise.resolve(ok(null)), {
       randomBytes: (n) => new Uint8Array(n).fill(0xab),
     });
-    expect(session.env['GIT_AVERSE_ASKPASS_TOKEN']).toBe('ab'.repeat(32));
+    expect(session.env['GITAVERSE_ASKPASS_TOKEN']).toBe('ab'.repeat(32));
     session.release();
     await session.closed;
   });

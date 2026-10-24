@@ -3,7 +3,7 @@
  * the bench job, never asserted here): the first batch in < 100 ms and flat memory while 1M
  * records stream through (batches are dropped, as the graph service does after appending them
  * to the store), on a repository with a commit-graph (as the graph service arranges). 100k
- * commits by default; `GIT_AVERSE_TEST_LARGE=1` uses 1M. Generated repositories are cached
+ * commits by default; `GITAVERSE_TEST_LARGE=1` uses 1M. Generated repositories are cached
  * under `.cache/repos/`.
  */
 import { dirname, join } from 'node:path';
@@ -12,12 +12,12 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, bench, describe } from 'vitest';
 
-import { unsafeRevspec } from '@git-averse/domain';
-import { LargeRepoGenerator, makeIsolatedGitEnv } from '@git-averse/git-fixtures';
+import { unsafeRevspec } from '@gitaverse/domain';
+import { LargeRepoGenerator, makeIsolatedGitEnv } from '@gitaverse/git-fixtures';
 
 import { intStack } from './__fixtures__/int-stack.js';
 
-const commits = process.env['GIT_AVERSE_TEST_LARGE'] === '1' ? 1_000_000 : 100_000;
+const commits = process.env['GITAVERSE_TEST_LARGE'] === '1' ? 1_000_000 : 100_000;
 const cacheDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../.cache/repos');
 
 const ready = (async () => {

@@ -4,8 +4,8 @@
  * JSON shapes recorded from the real service (see `recorded/`), enforces PAT authentication and
  * can inject failures per request.
  */
-import type { HttpRequest } from '@git-averse/ports';
-import type { FakeHttpResponse } from '@git-averse/testing';
+import type { HttpRequest } from '@gitaverse/ports';
+import type { FakeHttpResponse } from '@gitaverse/testing';
 
 export const org = 'acme';
 export const project = 'Web';

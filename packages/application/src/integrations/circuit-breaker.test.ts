@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { FakeHostingWorld, fakeConnection } from './__fixtures__/fake-hosting.js';
 import { codeOf } from './__fixtures__/fakes.js';

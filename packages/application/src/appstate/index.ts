@@ -15,7 +15,7 @@
  *    Per-repository UI state is stored as a `{ key, state }[]` list, not a record.
  * 4. `Migration` is `{ key, from, to, migrate(doc): Result<unknown> }`; `migrateDocument`
  *    applies a chain. Unversioned (version 0) prototype documents are upgraded to version 1.
- * 5. `GraphColumn` and the default column layout are defined here: `@git-averse/domain` has no
+ * 5. `GraphColumn` and the default column layout are defined here: `@gitaverse/domain` has no
  *    such type.
  */
 export { AppStateService, type AppStateEvents } from './service.js';

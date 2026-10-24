@@ -3,7 +3,7 @@
  * a pull uses, from the requested mode and git's configuration (`branch.<name>.rebase`,
  * `pull.rebase`, `pull.ff`). Pure.
  */
-import { ok, type Result } from '@git-averse/kernel';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { remoteFail } from './internal/support.js';
 import type { PullMode, PullStrategyKind } from './types.js';

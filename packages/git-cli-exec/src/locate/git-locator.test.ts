@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 import {
   FakeEnv,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { fakeInstallation, unwrap, unwrapErr } from '../__fixtures__/helpers.js';
 

@@ -11,7 +11,7 @@ import {
   type Oid,
   type Ref,
   type RefName,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -20,8 +20,8 @@ import {
   type ErrorCode,
   type ErrorDetails,
   type Result,
-} from '@git-averse/kernel';
-import type { GitEngine } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { GitEngine } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../../session/index.js';
 
@@ -60,7 +60,7 @@ export function undoConflict<T = never>(what: string, details?: ErrorDetails): R
 }
 
 /** Prefix of the refs this application owns; never touched by remote commands. */
-export const internalRefPrefix = 'refs/git-averse/';
+export const internalRefPrefix = 'refs/gitaverse/';
 
 // ---------------------------------------------------------------------------------------------
 // Names

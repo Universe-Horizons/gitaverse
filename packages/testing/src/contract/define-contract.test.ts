@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
 
 import { defineContract, type ContractSubject } from './define-contract.js';
 import { contractScenarioNames, type ContractScenarioName } from './scenario-names.js';

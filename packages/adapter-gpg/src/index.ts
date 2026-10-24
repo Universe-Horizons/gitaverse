@@ -1,5 +1,5 @@
 /**
- * @git-averse/adapter-gpg (module M-22): `GpgPort` over `ProcessSpawnerPort`.
+ * @gitaverse/adapter-gpg (module M-22): `GpgPort` over `ProcessSpawnerPort`.
  *
  * Public API as planned: `GpgCli`, `parseColons`; `GpgCliOptions` names the constructor's `opts`.
  *

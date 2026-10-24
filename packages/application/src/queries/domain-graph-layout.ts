@@ -6,9 +6,9 @@ import {
   type GraphStoreView as DomainGraphStoreView,
   type LaneLayoutOptions,
   type LaneRows,
-} from '@git-averse/domain';
-import { type AsyncResult, type CallOptions, type TimerSource } from '@git-averse/kernel';
-import type { GraphLayoutPort, GraphStoreView } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { type AsyncResult, type CallOptions, type TimerSource } from '@gitaverse/kernel';
+import type { GraphLayoutPort, GraphStoreView } from '@gitaverse/ports';
 
 import { invalidArgument } from './internal/call.js';
 

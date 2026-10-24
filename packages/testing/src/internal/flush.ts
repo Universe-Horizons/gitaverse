@@ -1,4 +1,4 @@
-import type { Release, TimerSource } from '@git-averse/kernel';
+import type { Release, TimerSource } from '@gitaverse/kernel';
 
 /** Lets every pending promise callback run, by waiting for one real macrotask turn. */
 export function flushMicrotasks(): Promise<void> {

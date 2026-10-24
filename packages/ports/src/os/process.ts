@@ -1,8 +1,8 @@
 /**
  * Process spawning port (architecture.md §5). Implemented by `adapter-node`
- * (`NodeProcessSpawner`) and by the fakes in `@git-averse/testing`.
+ * (`NodeProcessSpawner`) and by the fakes in `@gitaverse/testing`.
  */
-import type { CallOptions, Result } from '@git-averse/kernel';
+import type { CallOptions, Result } from '@gitaverse/kernel';
 
 /** What to run. Nothing is inherited implicitly: `env` is the complete child environment. */
 export interface ProcessSpec {

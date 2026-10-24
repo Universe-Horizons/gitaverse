@@ -1,10 +1,10 @@
 /**
  * `StatusCli`: `StatusPort` over `git status --porcelain=v2 -z` plus the operation-state files.
  */
-import type { RepositoryInfo, WorkingTreeStatus } from '@git-averse/domain';
-import { OperationStateReader, StatusV2Parser } from '@git-averse/git-cli-parsers';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { StatusOptions, StatusPort } from '@git-averse/ports';
+import type { RepositoryInfo, WorkingTreeStatus } from '@gitaverse/domain';
+import { OperationStateReader, StatusV2Parser } from '@gitaverse/git-cli-parsers';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { StatusOptions, StatusPort } from '@gitaverse/ports';
 
 import {
   abortedResult,

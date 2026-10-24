@@ -18,7 +18,7 @@ import {
   type CallOptions,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { GiteaClient, type ApiReply, type ApiRequest, type RetryPolicy } from './client.js';
 import {

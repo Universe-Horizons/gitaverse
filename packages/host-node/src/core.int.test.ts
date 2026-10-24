@@ -10,14 +10,9 @@ import { MessageChannel } from 'node:worker_threads';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import {
-  ApiClient,
-  MessagePortTransport,
-  graphRowsFromDto,
-  readMethodNames,
-} from '@git-averse/api';
-import type { ApiEvents } from '@git-averse/api';
-import { unsafeRefName } from '@git-averse/domain';
+import { ApiClient, MessagePortTransport, graphRowsFromDto, readMethodNames } from '@gitaverse/api';
+import type { ApiEvents } from '@gitaverse/api';
+import { unsafeRefName } from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -26,8 +21,8 @@ import {
   withExternalGit,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { FakeHttpClient, eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { FakeHttpClient, eventually } from '@gitaverse/testing';
 
 import {
   bootRealCore,
@@ -365,7 +360,7 @@ describe('composition', () => {
     const doctor = must(await created.client.call('app.doctor', {}));
     const dir = doctor.checks.find((c) => c.id === 'appData')?.details?.['path'];
     expect(dir).toBe(isolatedNodeEnv(iso).appDataDir);
-    expect(dir).toMatch(/git-averse$/);
+    expect(dir).toMatch(/gitaverse$/);
   });
 
   it('GitNotFound for a git path that does not exist', async () => {

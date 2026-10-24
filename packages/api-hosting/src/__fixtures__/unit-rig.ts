@@ -11,22 +11,22 @@ import {
   defaultApiLimits,
   readMethods,
   type ApiLimits,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   createIntegrationServices,
   type CommandResult,
   type IntegrationServices,
   type OAuthEndpoints,
   type Remote,
-} from '@git-averse/application';
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { ok, secret, type Secret } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { ok, secret, type Secret } from '@gitaverse/kernel';
 import {
   FakeHttpClient,
   InMemoryDocumentStore,
   RecordingLogger,
   scenarioBuilder,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { hostingMethods, hostingEventNames, type HostingApiServices } from '../methods.js';
 import type { HostingCoreEvents, HostingCoreMethods } from '../schemas.js';

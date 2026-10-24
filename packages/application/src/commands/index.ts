@@ -31,7 +31,7 @@
  * 6. `UndoJournal.undo/redo` take the executor as a `StepRunner` (the interface
  *    `CommandExecutor` implements), because the journal module must not import the executor
  *    (no module cycles, also through types). They return `CommandResult<JournalEntry>`.
- * 7. Journal schema 2 extends the schema-1 shape of `@git-averse/application-testing`'s
+ * 7. Journal schema 2 extends the schema-1 shape of `@gitaverse/application-testing`'s
  *    `journalFixtures` with the post-command state (`after`) needed for compare-and-swap;
  *    schema-1 entries migrate with `after: null` and are not undoable (`PreconditionFailed`).
  *    `prune` writes a new segment (the store has no delete), switching segments through a

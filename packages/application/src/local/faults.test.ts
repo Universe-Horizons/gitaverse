@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
 import {
   unsafeOid,
   unsafeRefName,
@@ -16,10 +16,10 @@ import {
   type Oid,
   type Ref,
   type StashRef,
-} from '@git-averse/domain';
-import { AppError, createResultStream, err, ok, type Result } from '@git-averse/kernel';
-import type { ReadEngine, WriteEngine } from '@git-averse/ports';
-import { InMemoryFileSystem, scenarioBuilder } from '@git-averse/testing';
+} from '@gitaverse/domain';
+import { AppError, createResultStream, err, ok, type Result } from '@gitaverse/kernel';
+import type { ReadEngine, WriteEngine } from '@gitaverse/ports';
+import { InMemoryFileSystem, scenarioBuilder } from '@gitaverse/testing';
 
 import type {
   CommandContext,

@@ -1,9 +1,9 @@
 /** `BlameCli`: `BlamePort` over `git blame --porcelain`, streamed and parsed incrementally. */
-import type { RepoRelativePath, RepositoryInfo, Revspec } from '@git-averse/domain';
-import { parseRevspec } from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import type { AsyncResult, CallOptions, ResultStream } from '@git-averse/kernel';
-import { ok } from '@git-averse/kernel';
+import type { RepoRelativePath, RepositoryInfo, Revspec } from '@gitaverse/domain';
+import { parseRevspec } from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import type { AsyncResult, CallOptions, ResultStream } from '@gitaverse/kernel';
+import { ok } from '@gitaverse/kernel';
 
 import {
   decodeText,

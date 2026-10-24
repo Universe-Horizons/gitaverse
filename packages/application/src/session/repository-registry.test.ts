@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { unsafeRepoId, type RepositoryInfo } from '@git-averse/domain';
-import { AppError, deferred, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { GitEngine } from '@git-averse/ports';
+import { unsafeRepoId, type RepositoryInfo } from '@gitaverse/domain';
+import { AppError, deferred, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { GitEngine } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeFileWatcher,
@@ -11,7 +11,7 @@ import {
   InMemoryReadModel,
   RecordingLogger,
   scenarioBuilder,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { engineOf, makeInfo, seedGitDir } from './__fixtures__/harness.js';
 import {

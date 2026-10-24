@@ -1,9 +1,9 @@
 /** DTO mappers: shape, optional members, redaction, JSON conversion. */
 import { describe, expect, it } from 'vitest';
 
-import type { JournalEntry } from '@git-averse/application';
-import { unsafeOid, unsafeRepoPath } from '@git-averse/domain';
-import { secret } from '@git-averse/kernel';
+import type { JournalEntry } from '@gitaverse/application';
+import { unsafeOid, unsafeRepoPath } from '@gitaverse/domain';
+import { secret } from '@gitaverse/kernel';
 
 import { localDto, redactedJson, toJson } from './dto.js';
 import { localSchemas } from './schemas.js';

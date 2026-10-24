@@ -1,5 +1,5 @@
 /** Configurable {@link EnvPort}. */
-import type { EnvPort, Platform } from '@git-averse/ports';
+import type { EnvPort, Platform } from '@gitaverse/ports';
 
 /** Options of {@link FakeEnv}; every field has a platform-appropriate default. */
 export interface FakeEnvOptions {
@@ -13,15 +13,15 @@ export interface FakeEnvOptions {
 }
 
 const defaults: Readonly<Record<Platform, { home: string; appData: string; tmp: string }>> = {
-  linux: { home: '/home/test', appData: '/home/test/.config/git-averse', tmp: '/tmp' },
+  linux: { home: '/home/test', appData: '/home/test/.config/gitaverse', tmp: '/tmp' },
   darwin: {
     home: '/Users/test',
-    appData: '/Users/test/Library/Application Support/git-averse',
+    appData: '/Users/test/Library/Application Support/gitaverse',
     tmp: '/private/tmp',
   },
   win32: {
     home: 'C:\\Users\\test',
-    appData: 'C:\\Users\\test\\AppData\\Roaming\\git-averse',
+    appData: 'C:\\Users\\test\\AppData\\Roaming\\gitaverse',
     tmp: 'C:\\Users\\test\\AppData\\Local\\Temp',
   },
 };

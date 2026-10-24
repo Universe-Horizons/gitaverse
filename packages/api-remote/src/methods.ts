@@ -20,7 +20,7 @@ import {
   type MethodGroup,
   type MethodSpec,
   type RequestContext,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   type AutoFetchScheduler,
   type CloneOptions,
@@ -38,8 +38,8 @@ import {
   type RepositoryRegistry,
   type RepositorySession,
   type RunOptions,
-} from '@git-averse/application';
-import { parseRepoId } from '@git-averse/domain';
+} from '@gitaverse/application';
+import { parseRepoId } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -49,8 +49,8 @@ import {
   type AsyncResult,
   type Release,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import { remoteDto } from './dto.js';
 import { ProgressThrottle } from './progress.js';

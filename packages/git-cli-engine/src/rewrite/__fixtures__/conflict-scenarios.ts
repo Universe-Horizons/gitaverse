@@ -4,7 +4,7 @@
  *
  * Every recipe leaves `main` checked out, with labels `base`, `ours` and `theirs`.
  */
-import type { RepoFixtureBuilder } from '@git-averse/git-fixtures';
+import type { RepoFixtureBuilder } from '@gitaverse/git-fixtures';
 
 /** The conflict types the engine must handle (implementation-plan.md M-29). */
 export const conflictScenarioNames = [

@@ -1,6 +1,6 @@
 /** Composition of the remote engine (Adapter over the git CLI for {@link RemotePort}). */
-import type { RepositoryInfo } from '@git-averse/domain';
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
 
 import { clone } from './clone.js';
 import { fetch } from './fetch.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { STDERR_TAIL_MAX, secret } from '@git-averse/kernel';
+import { STDERR_TAIL_MAX, secret } from '@gitaverse/kernel';
 
 import { fakeInstallation, fakeRepo } from '../__fixtures__/helpers.js';
 import { GitCommandBuilder } from '../command/builder.js';

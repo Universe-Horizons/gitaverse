@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
+import type { TestSession } from '@gitaverse/application-testing';
 import {
   noGraphFilters,
   unsafeRefName,
   type GraphFilters,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
-import { AppError, deferred, type AsyncResult } from '@git-averse/kernel';
-import type { GraphLayoutPort } from '@git-averse/ports';
-import { InMemoryReadModel, scenarioBuilder, type ScenarioData } from '@git-averse/testing';
+} from '@gitaverse/domain';
+import { AppError, deferred, type AsyncResult } from '@gitaverse/kernel';
+import type { GraphLayoutPort } from '@gitaverse/ports';
+import { InMemoryReadModel, scenarioBuilder, type ScenarioData } from '@gitaverse/testing';
 
 import {
   branchy,

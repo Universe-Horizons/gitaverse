@@ -1,6 +1,6 @@
 /**
  * Integration rig: the real stack on a real temporary repository (`openLocalStack` of
- * `@git-averse/application-testing`: real git CLI engine and command pipeline; the real remote
+ * `@gitaverse/application-testing`: real git CLI engine and command pipeline; the real remote
  * engine; `createRemoteServices`; `createIntegrationServices` over an in-memory hosting world)
  * served through an `ApiServer` with the read and hosting groups, with a client over each
  * transport. The hosted URL `https://fake.example/acme/app.git` is rewritten to local bare
@@ -20,23 +20,23 @@ import {
   readMethods,
   type ClientTransport,
   type ServerTransport,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   createIntegrationServices,
   createRemoteServices,
   remotePortRefFetcher,
   type IntegrationServices,
   type RemoteServices,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   nodeFileSystem,
   openLocalStack,
   realClock,
   realRemoteEngine,
   type LocalStack,
-} from '@git-averse/application-testing';
-import { RepoFixture, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { FakeHttpClient, InMemoryDocumentStore } from '@git-averse/testing';
+} from '@gitaverse/application-testing';
+import { RepoFixture, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { FakeHttpClient, InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { hostingEventNames, hostingMethods } from '../methods.js';
 import type { HostingCoreEvents, HostingCoreMethods } from '../schemas.js';

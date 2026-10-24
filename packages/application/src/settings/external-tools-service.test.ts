@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { ok, err, AppError, type Result } from '@git-averse/kernel';
-import { FakeEnv, InMemoryFileSystem } from '@git-averse/testing';
+import { ok, err, AppError, type Result } from '@gitaverse/kernel';
+import { FakeEnv, InMemoryFileSystem } from '@gitaverse/testing';
 
 import { errorCode, settingsHarness, value } from './__fixtures__/harness.js';
 import { EditorDetector } from './editor-detector.js';

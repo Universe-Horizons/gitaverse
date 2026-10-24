@@ -144,8 +144,8 @@ describe('desktop app with real repositories', () => {
   });
 
   it('the demo is still one click away', () => {
-    fireEvent.click(screen.getByRole('button', { name: /git-averse-demo/ }));
-    expect(screen.getByRole('tab', { name: /git-averse-demo/ })).toHaveAttribute(
+    fireEvent.click(screen.getByRole('button', { name: /gitaverse-demo/ }));
+    expect(screen.getByRole('tab', { name: /gitaverse-demo/ })).toHaveAttribute(
       'aria-selected',
       'true',
     );

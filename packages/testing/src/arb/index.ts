@@ -1,5 +1,5 @@
 /**
- * `@git-averse/testing/arb`: fast-check arbitraries for property tests (testing.md §6). Each
+ * `@gitaverse/testing/arb`: fast-check arbitraries for property tests (testing.md §6). Each
  * arbitrary is exported by name (`arbOid`, `arbRefName`, ...) and grouped in {@link arb}.
  */
 import { arbCommitDag } from './dag.js';
@@ -51,7 +51,7 @@ export {
   type UnifiedDiffCase,
   type UnifiedDiffOptions,
 } from './diff.js';
-export type { HunkSelection } from '@git-averse/domain';
+export type { HunkSelection } from '@gitaverse/domain';
 export {
   arbChunking,
   arbCommandSequence,

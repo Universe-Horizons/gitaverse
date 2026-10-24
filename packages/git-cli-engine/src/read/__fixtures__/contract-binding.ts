@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll } from 'vitest';
 
-import { unsafeOid } from '@git-averse/domain';
+import { unsafeOid } from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -13,9 +13,9 @@ import {
   type IsolatedGitEnv,
   type Repo,
   type ScenarioName,
-} from '@git-averse/git-fixtures';
-import type { ReadEngine } from '@git-averse/ports';
-import type { Contract } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import type { ReadEngine } from '@gitaverse/ports';
+import type { Contract } from '@gitaverse/testing';
 
 import type { ReadSubject } from '../contracts/__fixtures__/support.js';
 

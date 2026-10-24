@@ -1,7 +1,7 @@
 /** Methods of settings, keybindings, themes, profiles and notifications over in-memory services. */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { settingKeys } from '@git-averse/application';
+import { settingKeys } from '@gitaverse/application';
 
 import { bootUnit, codeOf, must, type UnitRig } from './__fixtures__/unit-rig.js';
 

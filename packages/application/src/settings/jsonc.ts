@@ -2,7 +2,7 @@
  * A small JSONC reader for user-edited files (`keybindings.json`, theme files): `//` and
  * `/* *\/` comments, trailing commas and a leading BOM are accepted, everything else is strict JSON.
  */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 /** Largest accepted input (UTF-16 code units); user files are small. */
 export const MAX_JSONC_LENGTH = 1_048_576;

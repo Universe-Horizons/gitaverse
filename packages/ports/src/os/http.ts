@@ -1,5 +1,5 @@
 /** HTTP client port (avatars in Round 1; hosting adapters later). */
-import type { AsyncResult, CallOptions, Secret } from '@git-averse/kernel';
+import type { AsyncResult, CallOptions, Secret } from '@gitaverse/kernel';
 
 /** Request methods the core uses. */
 export type HttpMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

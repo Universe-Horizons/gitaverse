@@ -1,5 +1,5 @@
 /**
- * @git-averse/api-hosting (module M-40): the method group of the 0.5 functionality: hosting
+ * @gitaverse/api-hosting (module M-40): the method group of the 0.5 functionality: hosting
  * providers and accounts (several per provider, F-111), OAuth sign-in with PKCE loopback and
  * device flow reported as events (F-102, F-103), repositories, forks, repository creation and
  * SSH key upload of an account, and for an open repository its hosted remotes, pull requests

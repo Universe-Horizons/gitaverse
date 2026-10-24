@@ -3,7 +3,7 @@
  * repository within a window, `graph.progress` is spaced per handle. Everything else passes
  * straight through. Time comes from the injected clock.
  */
-import type { Release, TimerSource } from '@git-averse/kernel';
+import type { Release, TimerSource } from '@gitaverse/kernel';
 
 import type { EventScope } from '../method-group.js';
 

@@ -1,9 +1,9 @@
 /** Contract of `GraphSourcePort` (columnar revision walks). */
 import { expect, it } from 'vitest';
 
-import { oidFromBytes, unsafeRevspec, type Oid } from '@git-averse/domain';
-import type { ColumnarBatch, GraphQuery, GraphSourcePort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import { oidFromBytes, unsafeRevspec, type Oid } from '@gitaverse/domain';
+import type { ColumnarBatch, GraphQuery, GraphSourcePort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

@@ -14,8 +14,8 @@ import {
   type Release,
   type Result,
   type Secret,
-} from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import { remoteError, remoteFail } from './internal/support.js';
 import type { AskpassHandler, AskpassKind, AskpassRequest, CredentialStorePort } from './ports.js';

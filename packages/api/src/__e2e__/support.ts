@@ -4,7 +4,7 @@
  * changes the repository; an `ApiServer` with the read and app-state groups; clients over each
  * transport.
  *
- * Why not the git CLI engine: `@git-averse/api` may not import `@git-averse/git-cli-engine`,
+ * Why not the git CLI engine: `@gitaverse/api` may not import `@gitaverse/git-cli-engine`,
  * not even in tests (package-graph.json). host-node (M-23) reruns these flows through
  * `createCore` with the CLI engines.
  */
@@ -19,21 +19,21 @@ import {
   CommitGraphService,
   DomainGraphLayout,
   GravatarProvider,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   createTestSession,
   readModelOfRepo,
   type TestSession,
-} from '@git-averse/application-testing';
-import { unsafeRepoRelativePath, type StatusCode, type StatusEntry } from '@git-averse/domain';
-import type { Repo } from '@git-averse/git-fixtures';
+} from '@gitaverse/application-testing';
+import { unsafeRepoRelativePath, type StatusCode, type StatusEntry } from '@gitaverse/domain';
+import type { Repo } from '@gitaverse/git-fixtures';
 import {
   FakeHttpClient,
   InMemoryDocumentStore,
   RecordingLogger,
   type InMemoryReadModel,
   type ScenarioData,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { ApiClient } from '../client.js';
 import type { ClientTransport, ServerTransport } from '../envelope.js';

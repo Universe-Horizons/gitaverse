@@ -15,11 +15,11 @@
  * that touched several paths repeats `filename`). Hunks are emitted as soon as their last line
  * has been read, so output does not depend on how the input is chunked.
  */
-import type { Oid, RepoRelativePath, Signature } from '@git-averse/domain';
-import { parseOid, parseRepoRelativePath } from '@git-averse/domain';
-import { unquoteCPath } from '@git-averse/git-cli-parsers';
-import type { StreamingParser } from '@git-averse/git-cli-parsers';
-import { AppError, err, invariant, ok, type Result } from '@git-averse/kernel';
+import type { Oid, RepoRelativePath, Signature } from '@gitaverse/domain';
+import { parseOid, parseRepoRelativePath } from '@gitaverse/domain';
+import { unquoteCPath } from '@gitaverse/git-cli-parsers';
+import type { StreamingParser } from '@gitaverse/git-cli-parsers';
+import { AppError, err, invariant, ok, type Result } from '@gitaverse/kernel';
 
 import type { BlameHunk } from './types.js';
 

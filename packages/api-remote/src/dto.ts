@@ -4,8 +4,8 @@
  * goes through `redact`, so credentials in URLs or secret-looking values never reach a client,
  * and no `Secret` value is ever mapped (credential events carry none by construction).
  */
-import type { JsonValue } from '@git-averse/api';
-import { dto as apiDto } from '@git-averse/api';
+import type { JsonValue } from '@gitaverse/api';
+import { dto as apiDto } from '@gitaverse/api';
 import type {
   CommandResult,
   CompositeResult,
@@ -25,8 +25,8 @@ import type {
   RemoteSetUrlResult,
   ProxySettings,
   Warning,
-} from '@git-averse/application';
-import { redact } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import { redact } from '@gitaverse/kernel';
 
 import type {
   CommitAndPushDto,

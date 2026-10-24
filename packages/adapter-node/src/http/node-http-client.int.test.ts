@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { secret } from '@git-averse/kernel';
+import { secret } from '@gitaverse/kernel';
 
 import { makeTempDir, text } from '../__fixtures__/helpers.js';
 
@@ -99,7 +99,7 @@ afterAll(async () => {
   );
 });
 
-const client = new NodeHttpClient({ userAgent: 'git-averse-test/1.0', timeoutMs: 5000 });
+const client = new NodeHttpClient({ userAgent: 'gitaverse-test/1.0', timeoutMs: 5000 });
 
 describe('NodeHttpClient against a local server', () => {
   it('GETs a body with lower-cased, joined headers and the user agent', async () => {
@@ -111,7 +111,7 @@ describe('NodeHttpClient against a local server', () => {
     expect(r.value.headers['x-multi']).toBe('a, b');
     expect(r.value.headers['content-type']).toBe('text/plain; charset=utf-8');
     expect(r.value.url).toBe(`${base}/hello`);
-    expect(seen.at(-1)?.headers['user-agent']).toBe('git-averse-test/1.0');
+    expect(seen.at(-1)?.headers['user-agent']).toBe('gitaverse-test/1.0');
   });
 
   it('POSTs string and byte bodies; caller headers (incl. Secret values and User-Agent) win', async () => {

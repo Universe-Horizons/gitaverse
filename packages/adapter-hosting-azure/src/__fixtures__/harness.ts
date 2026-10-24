@@ -1,7 +1,7 @@
 /** Test harness: a provider wired to `FakeAzure` through `FakeHttpClient` and an immediate clock. */
-import { ok, secret, type Release } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
-import { FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { ok, secret, type Release } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
+import { FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import type { HostedRepoId, HostingProviderPort, ProviderContext } from '../hosting-types.js';
 import { createAzureProvider } from '../provider.js';

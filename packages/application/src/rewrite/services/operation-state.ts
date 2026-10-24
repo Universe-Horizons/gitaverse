@@ -3,8 +3,8 @@
  * it stopped, the conflicted paths, branch-named sides and which of Continue / Skip / Abort
  * apply — plus a watch that reports changes, and the three actions.
  */
-import type { Oid, RepositoryOperationState } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Release } from '@git-averse/kernel';
+import type { Oid, RepositoryOperationState } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Release } from '@gitaverse/kernel';
 
 import type { OperationKind, RunOptions } from '../../commands/index.js';
 import type { RepositorySession } from '../../session/index.js';

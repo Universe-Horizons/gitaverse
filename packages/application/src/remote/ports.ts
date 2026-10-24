@@ -1,12 +1,12 @@
 /**
- * The ports remote-services consume, declared consumer-side because `@git-averse/ports` has no
+ * The ports remote-services consume, declared consumer-side because `@gitaverse/ports` has no
  * `remote` member, no `CredentialStorePort` and no merge/rebase ports yet (the 0.3/0.4 port
  * extension step). Each declaration is structurally identical to its implementation's own
  * (`git-cli-engine/src/remote/types.ts` of M-25, `adapter-credentials/src/types.ts` of M-26, a
  * subset of `git-cli-engine/src/rewrite/types.ts` of M-29), so the host passes those objects
  * unchanged; when the lead moves the types into ports this file becomes a re-export.
  */
-import type { Oid, RepoPath, RepositoryInfo, Revspec } from '@git-averse/domain';
+import type { Oid, RepoPath, RepositoryInfo, Revspec } from '@gitaverse/domain';
 import type {
   AsyncResult,
   CallOptions,
@@ -14,7 +14,7 @@ import type {
   Result,
   ResultStream,
   Secret,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 // ---------------------------------------------------------------------------------------------
 // Progress (M-25)

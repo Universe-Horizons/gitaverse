@@ -5,8 +5,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { localHandlers } from '@git-averse/application';
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { localHandlers } from '@gitaverse/application';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { commandSchemas, commandSpecParam } from './schemas.js';
 

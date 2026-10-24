@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, deferred, err, ok, secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { AppError, deferred, err, ok, secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { FakeAskpass, fakeOperation } from '../__fixtures__/world.js';
 import { CredentialRequestFlow } from '../credential-flow.js';

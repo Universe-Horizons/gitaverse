@@ -2,9 +2,9 @@
  * Access to the user's global git configuration, for the optional profile sync (F-141).
  * The port is deliberately tiny so tests can use a fake and hosts can adapt `ConfigPort`.
  */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { ConfigPort } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { ConfigPort } from '@gitaverse/ports';
 
 import { invalid } from './internal/errors.js';
 

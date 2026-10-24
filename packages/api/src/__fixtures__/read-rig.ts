@@ -2,14 +2,14 @@
  * A server with the read and app-state groups over a test session (fakes) and connected
  * clients.
  */
-import { AppStateService } from '@git-averse/application';
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
+import { AppStateService } from '@gitaverse/application';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
 import {
   InMemoryDocumentStore,
   RecordingLogger,
   scenarioBuilder,
   type ScenarioData,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { ApiClient } from '../client.js';
 import type { ClientTransport } from '../envelope.js';

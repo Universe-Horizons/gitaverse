@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRefName, unsafeRevspec } from '@git-averse/domain';
-import { FormatSpec } from '@git-averse/git-cli-parsers';
+import { unsafeRefName, unsafeRevspec } from '@gitaverse/domain';
+import { FormatSpec } from '@gitaverse/git-cli-parsers';
 
 import { OID_A, OID_B, fakeStack, type FakeStack } from './__fixtures__/fake-stack.js';
 

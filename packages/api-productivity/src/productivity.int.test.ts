@@ -10,15 +10,15 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { parseRepoId } from '@git-averse/domain';
+import { parseRepoId } from '@gitaverse/domain';
 import {
   RepoFixture,
   isOs,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
-import { eventually as poll } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { eventually as poll } from '@gitaverse/testing';
 
 import {
   bootProductivity,

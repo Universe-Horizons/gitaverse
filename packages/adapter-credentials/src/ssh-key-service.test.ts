@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { secret, type CallOptions, type Result } from '@git-averse/kernel';
-import type { ChildProcessHandle, ProcessSpawnerPort, ProcessSpec } from '@git-averse/ports';
-import { FakeEnv, FakeProcessSpawner, InMemoryFileSystem } from '@git-averse/testing';
+import { secret, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { ChildProcessHandle, ProcessSpawnerPort, ProcessSpec } from '@gitaverse/ports';
+import { FakeEnv, FakeProcessSpawner, InMemoryFileSystem } from '@gitaverse/testing';
 
 import {
   PASSPHRASE_VARIABLE,

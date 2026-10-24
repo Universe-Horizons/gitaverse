@@ -1,7 +1,7 @@
 /**
  * Per-area change counters of one session (architecture.md §9.3).
  */
-import { changeAreas, type ChangeArea, type Generations } from '@git-averse/domain';
+import { changeAreas, type ChangeArea, type Generations } from '@gitaverse/domain';
 
 /**
  * Monotonic counters, one per {@link ChangeArea}. Every refresh bumps the areas it saw change;
