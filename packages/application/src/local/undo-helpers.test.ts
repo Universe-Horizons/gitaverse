@@ -11,9 +11,9 @@ import {
   unsafeRepoPath,
   type StashRef,
   type StatusEntry,
-} from '@git-averse/domain';
-import { AppError, err, ok } from '@git-averse/kernel';
-import type { RefsPort, StatusPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import type { RefsPort, StatusPort } from '@gitaverse/ports';
 
 import type { RepoSnapshot } from '../commands/index.js';
 

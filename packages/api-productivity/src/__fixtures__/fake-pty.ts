@@ -4,8 +4,8 @@ import type {
   TerminalPty,
   TerminalPtyPort,
   TerminalShellSpec,
-} from '@git-averse/application';
-import { AppError, err, ok, type ErrorCode, type Release, type Result } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import { AppError, err, ok, type ErrorCode, type Release, type Result } from '@gitaverse/kernel';
 
 function terminalError(code: ErrorCode, key: string, fallback: string): AppError {
   return AppError.create({ code, message: { key: `terminal.${key}`, fallback } });

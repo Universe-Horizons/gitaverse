@@ -11,7 +11,7 @@ import {
   scenarios,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import type { ApiClient } from '../client.js';
 import { readMethodNames } from '../groups/read-methods.js';

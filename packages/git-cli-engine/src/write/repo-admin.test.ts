@@ -6,7 +6,7 @@ import {
   unsafeRepoRelativePath,
   unsafeRevspec,
   type RepoPath,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 import { OID_A, OID_B, fakeStack, type FakeStack } from './__fixtures__/fake-stack.js';
 import { gitHookNames, isSafeHookName } from './hooks.js';

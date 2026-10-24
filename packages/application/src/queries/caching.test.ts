@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import { unsafeRepoRelativePath, unsafeRevspec } from '@git-averse/domain';
+import type { TestSession } from '@gitaverse/application-testing';
+import { unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
 
 import { branchy, changed, sessionOf } from './__fixtures__/harness.js';
 import { BlobService } from './blob-service.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { GitEngine } from '@git-averse/ports';
+import type { GitEngine } from '@gitaverse/ports';
 
 import {
   RecordedEvents,

@@ -40,7 +40,7 @@ export async function startHttpGitServer(o: {
     const authenticated = req.headers.authorization === expected;
     requests.push({ path: url.pathname, authenticated });
     if (!authenticated) {
-      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git-averse-test"' });
+      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="gitaverse-test"' });
       res.end('auth required\n');
       return;
     }

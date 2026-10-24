@@ -8,8 +8,8 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { makeIsolatedGitEnv, type IsolatedGitEnv, type Repo } from '@git-averse/git-fixtures';
-import type { Result } from '@git-averse/kernel';
+import { makeIsolatedGitEnv, type IsolatedGitEnv, type Repo } from '@gitaverse/git-fixtures';
+import type { Result } from '@gitaverse/kernel';
 
 import { openWorkspaceStack, type WorkspaceStack } from './__fixtures__/stack.js';
 

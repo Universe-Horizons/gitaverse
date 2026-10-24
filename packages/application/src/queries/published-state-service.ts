@@ -2,8 +2,8 @@
  * `PublishedStateService`: whether commits are already on a remote (F-044: rewriting them needs
  * a force push).
  */
-import type { Oid } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@git-averse/kernel';
+import type { Oid } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@gitaverse/kernel';
 
 import { mapLimit, scoped } from './internal/call.js';
 import type { QuerySession } from './session-view.js';

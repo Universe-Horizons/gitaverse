@@ -23,14 +23,14 @@ const edgeRules = graph.packages.flatMap((pkg) => {
   return [
     {
       name: `edges-${pkg.dir}`,
-      comment: `@git-averse/${pkg.dir} may import only: ${pkg.mayImport.join(', ') || 'nothing'} (architecture.md §4).`,
+      comment: `@gitaverse/${pkg.dir} may import only: ${pkg.mayImport.join(', ') || 'nothing'} (architecture.md §4).`,
       severity: 'error',
       from: { path: `^packages/${escapeRe(pkg.dir)}/`, pathNot: [testFile, configFile] },
       to: { path: '^packages/[^/]+/', pathNot: `^packages/${alternation(prodAllowed)}/` },
     },
     {
       name: `edges-${pkg.dir}-tests`,
-      comment: `Tests of @git-averse/${pkg.dir} may additionally import the test packages.`,
+      comment: `Tests of @gitaverse/${pkg.dir} may additionally import the test packages.`,
       severity: 'error',
       from: { path: [`^packages/${escapeRe(pkg.dir)}/.*${testFile}`] },
       to: { path: '^packages/[^/]+/', pathNot: `^packages/${alternation(testAllowed)}/` },
@@ -143,7 +143,7 @@ module.exports = {
     tsConfig: { fileName: 'tsconfig.tools.json' },
     enhancedResolveOptions: {
       exportsFields: ['exports'],
-      conditionNames: ['@git-averse/source', 'types', 'import', 'node', 'default'],
+      conditionNames: ['@gitaverse/source', 'types', 'import', 'node', 'default'],
       extensions: ['.ts', '.js', '.cjs', '.mjs', '.json', '.d.ts'],
       mainFields: ['module', 'main', 'types'],
     },

@@ -15,15 +15,15 @@ import {
   unsafeRepoRelativePath,
   unsafeRevspec,
   type FileDiff,
-} from '@git-averse/domain';
-import { UnifiedDiffParser } from '@git-averse/git-cli-parsers';
+} from '@gitaverse/domain';
+import { UnifiedDiffParser } from '@gitaverse/git-cli-parsers';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   scenarios,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import {
   expectErr,

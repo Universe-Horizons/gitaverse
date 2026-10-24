@@ -11,10 +11,10 @@ import {
   type RepositoryInfo,
   type Revspec,
   type TreeEntry,
-} from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { RefUpdatePort, UpdatableRef } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { RefUpdatePort, UpdatableRef } from '@gitaverse/ports';
 
 import {
   invalidArgument,
@@ -132,7 +132,7 @@ export class RefUpdateCli implements RefUpdatePort {
       this.#ctx
         .git(repo)
         .sub('symbolic-ref')
-        .opt('-m', 'git-averse: symbolic-ref')
+        .opt('-m', 'gitaverse: symbolic-ref')
         .arg(name.value)
         .ref(t.value),
       o,

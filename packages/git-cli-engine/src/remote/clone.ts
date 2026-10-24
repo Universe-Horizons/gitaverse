@@ -6,9 +6,9 @@
  * fails, the destination is removed again (or emptied, when it was an existing empty
  * directory), so a later attempt starts clean.
  */
-import { parseRepoPath, type RepoPath } from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { parseRepoPath, type RepoPath } from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import { engineError, stderrOf, type RemoteContext } from './internal/context.js';
 import { runNetwork } from './internal/network.js';

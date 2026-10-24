@@ -3,9 +3,9 @@ import { mkdtemp } from 'node:fs/promises';
 import { cpus, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
-import { NodeEnv } from '@git-averse/adapter-node';
-import type { IsolatedGitEnv } from '@git-averse/git-fixtures';
-import type { LogLevel, LogRecord, LoggerSink } from '@git-averse/kernel';
+import { NodeEnv } from '@gitaverse/adapter-node';
+import type { IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import type { LogLevel, LogRecord, LoggerSink } from '@gitaverse/kernel';
 import {
   FakeClock,
   FakeEnv,
@@ -14,7 +14,7 @@ import {
   InMemoryDocumentStore,
   InMemoryFileSystem,
   type FakeEnvOptions,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { createCore, type Core, type CoreOptions } from '../core.js';
 
@@ -114,7 +114,7 @@ export function fakeHost(
 
 /** A `NodeEnv` whose HOME and XDG directories are the isolated git environment's. */
 export function isolatedNodeEnv(iso: IsolatedGitEnv): NodeEnv {
-  return new NodeEnv('git-averse', {
+  return new NodeEnv('gitaverse', {
     platform: process.platform,
     env: iso.env,
     homedir: iso.home,

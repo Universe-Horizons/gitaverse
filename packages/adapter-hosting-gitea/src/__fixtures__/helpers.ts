@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
 
-import type { AppError, Result } from '@git-averse/kernel';
-import type { HttpRequest } from '@git-averse/ports';
+import type { AppError, Result } from '@gitaverse/kernel';
+import type { HttpRequest } from '@gitaverse/ports';
 
 /** The value of an `Ok`, failing the test with the error otherwise. */
 export function val<T>(r: Result<T>): T {

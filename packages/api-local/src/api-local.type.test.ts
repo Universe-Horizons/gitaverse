@@ -5,8 +5,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type { z } from 'zod';
 
-import type { ApiMethods } from '@git-averse/api';
-import { commandKinds, type CommandKind } from '@git-averse/application';
+import type { ApiMethods } from '@gitaverse/api';
+import { commandKinds, type CommandKind } from '@gitaverse/application';
 
 import { commandKindMethods } from './method-names.js';
 import { localMethodNames } from './methods.js';

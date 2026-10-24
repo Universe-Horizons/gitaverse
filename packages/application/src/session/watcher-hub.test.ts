@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { FakeFileWatcher, RecordingLogger } from '@git-averse/testing';
+import { FakeFileWatcher, RecordingLogger } from '@gitaverse/testing';
 
 import { makeHarness, makeInfo } from './__fixtures__/harness.js';
 import type { RefreshChange } from './refresh-scheduler.js';

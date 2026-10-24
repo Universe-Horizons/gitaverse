@@ -8,14 +8,14 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { unsafeRefName, unsafeRevspec } from '@git-averse/domain';
+import { unsafeRefName, unsafeRevspec } from '@gitaverse/domain';
 import {
   makeIsolatedGitEnv,
   RepoFixture,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import type { ErrorCode } from '@git-averse/kernel';
+} from '@gitaverse/git-fixtures';
+import type { ErrorCode } from '@gitaverse/kernel';
 
 import { infoOf, intStack, type IntStack } from '../__fixtures__/int-stack.js';
 import { GitCommandBuilder } from '../command/builder.js';

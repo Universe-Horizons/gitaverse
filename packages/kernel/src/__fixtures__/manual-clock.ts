@@ -1,6 +1,6 @@
 /**
  * A deterministic TimerSource for kernel tests (the shared FakeClock lives in
- * @git-averse/testing, which depends on the kernel, so the kernel keeps its own minimal one).
+ * @gitaverse/testing, which depends on the kernel, so the kernel keeps its own minimal one).
  */
 import type { Release, TimerSource } from '../call-options.js';
 

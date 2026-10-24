@@ -1,6 +1,6 @@
 /**
  * Test-only real OS ports for the write engine's integration tests. The production adapters live
- * in `@git-averse/adapter-node`, which git-cli-engine tests may not import
+ * in `@gitaverse/adapter-node`, which git-cli-engine tests may not import
  * (packages/tooling/package-graph.json); these mirror their contracts closely enough for git:
  * no shell, the exact environment, a process group per child (tree kill), and a
  * `FileSystemPort` over `node:fs/promises` with ENOENT → NotFound.
@@ -31,7 +31,7 @@ import {
   type CallOptions,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   ClockPort,
@@ -45,7 +45,7 @@ import type {
   ProcessExit,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 export class RealClock implements ClockPort {
   now(): number {

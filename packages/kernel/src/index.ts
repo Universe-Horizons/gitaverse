@@ -1,5 +1,5 @@
 /**
- * @git-averse/kernel — dependency-free primitives used by every package (module M-01).
+ * @gitaverse/kernel — dependency-free primitives used by every package (module M-01).
  *
  * Deviations from the plan's interface sketch (implementation-plan.md, M-01), kept minimal:
  *

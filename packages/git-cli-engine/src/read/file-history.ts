@@ -6,11 +6,11 @@ import type {
   RepoRelativePath,
   RepositoryInfo,
   Revspec,
-} from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { FileHistoryParser, FormatSpec } from '@git-averse/git-cli-parsers';
-import { ok, type CallOptions, type ResultStream } from '@git-averse/kernel';
-import type { FileHistoryOptions, FileHistoryPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { FileHistoryParser, FormatSpec } from '@gitaverse/git-cli-parsers';
+import { ok, type CallOptions, type ResultStream } from '@gitaverse/kernel';
+import type { FileHistoryOptions, FileHistoryPort } from '@gitaverse/ports';
 
 import { validCount } from './internal/args.js';
 import {

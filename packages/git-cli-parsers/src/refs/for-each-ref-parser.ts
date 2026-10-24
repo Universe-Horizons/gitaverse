@@ -1,5 +1,5 @@
-import type { AheadBehind, Ref, TagAnnotation } from '@git-averse/domain';
-import { err, invariant, ok, type AppError, type Result } from '@git-averse/kernel';
+import type { AheadBehind, Ref, TagAnnotation } from '@gitaverse/domain';
+import { err, invariant, ok, type AppError, type Result } from '@gitaverse/kernel';
 
 import { forEachRefAtoms, type ForEachRefAtom } from '../format/format-spec.js';
 import { DelimiterSplitter, LF, NUL, RS } from '../internal/bytes.js';

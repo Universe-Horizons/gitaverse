@@ -5,9 +5,9 @@ import { delimiter, dirname, isAbsolute, join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { RecordingLogger } from '@git-averse/testing';
+import { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { realEnv, realFs } from './__fixtures__/real-os.js';
 import { RealProcessSpawner } from './__fixtures__/real-spawner.js';

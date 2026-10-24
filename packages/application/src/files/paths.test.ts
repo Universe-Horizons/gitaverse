@@ -1,8 +1,8 @@
 /** Path resolution and containment: traversal, absolute input, `.git`, Windows rules, symlinks. */
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoPath } from '@git-averse/domain';
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { unsafeRepoPath } from '@gitaverse/domain';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { locate, resolveWorktreePath } from './paths.js';
 

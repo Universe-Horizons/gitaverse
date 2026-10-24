@@ -6,8 +6,8 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { DirEntry, FileKind, FileStat, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { DirEntry, FileKind, FileStat, FileSystemPort } from '@gitaverse/ports';
 
 import { decodeLossy, toBytes } from '../internal/bytes.js';
 import { abortedErr, fakeErr, toAppError, type ErrorLike } from '../internal/errors.js';

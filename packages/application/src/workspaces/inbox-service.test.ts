@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok } from '@git-averse/kernel';
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { FakeSessions, entry, errorCode, seedRepos, status, value } from './__fixtures__/fakes.js';
 import { InboxService, compareItems, matchesText, type InboxItem } from './inbox-service.js';

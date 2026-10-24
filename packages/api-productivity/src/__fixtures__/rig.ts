@@ -1,14 +1,14 @@
 /**
  * Integration rig: the productivity stack on a real temporary repository (`openLocalStack` of
- * `@git-averse/application-testing`: real git CLI engine and command pipeline) plus the real
+ * `@gitaverse/application-testing`: real git CLI engine and command pipeline) plus the real
  * blame engine (M-41), search index with the branch/tag/file providers, working-file service with
  * its command handler, workspace services with the remote services (local bare remotes), and the
  * in-memory settings, profiles and notification services, served through an `ApiServer` with the
  * read and productivity groups, with a client over each transport. The terminal runs over a fake
  * pty: adapter-pty cannot be imported by this package, and its own tests cover real ptys.
  *
- * The blame port comes from `realBlame` of `@git-averse/application-testing`
- * (`api-productivity` may not import `@git-averse/git-cli-engine` itself).
+ * The blame port comes from `realBlame` of `@gitaverse/application-testing`
+ * (`api-productivity` may not import `@gitaverse/git-cli-engine` itself).
  */
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +24,7 @@ import {
   readMethods,
   type ClientTransport,
   type ServerTransport,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   AuthorIndex,
   NotificationService,
@@ -43,7 +43,7 @@ import {
   tagProvider,
   type RemoteServices,
   type WorkspaceServices,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   nodeFileSystem,
   openLocalStack,
@@ -51,14 +51,14 @@ import {
   realClock,
   realRemoteEngine,
   type LocalStack,
-} from '@git-averse/application-testing';
+} from '@gitaverse/application-testing';
 import {
   RepoFixture,
   type IsolatedGitEnv,
   type Repo,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
-import { InMemoryDocumentStore } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { productivityMethods, type BlameApiPort } from '../methods.js';
 import type { ProductivityCoreEvents, ProductivityCoreMethods } from '../schemas.js';

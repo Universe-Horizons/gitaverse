@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRefName, unsafeRevspec, type Revspec, type RefName } from '@git-averse/domain';
-import { secret } from '@git-averse/kernel';
+import { unsafeRefName, unsafeRevspec, type Revspec, type RefName } from '@gitaverse/domain';
+import { secret } from '@gitaverse/kernel';
 
 import { argvPrefix, dec, fakeInstallation, fakeRepo, unwrapErr } from '../__fixtures__/helpers.js';
 

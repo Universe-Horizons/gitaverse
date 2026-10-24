@@ -1,5 +1,5 @@
 /** Shared test setup for the app-state tests. */
-import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@git-averse/testing';
+import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@gitaverse/testing';
 
 import { AppStateService } from '../service.js';
 

@@ -1,11 +1,11 @@
-# @git-averse/application
+# @gitaverse/application
 
 Use cases: session/ (registry, RepoLock, generations, refresh, caches, governor, composite engine), queries/, commands/ (pipeline, snapshots, undo journal), local/, signing/, appstate/; later remote/, rewrite/, integrations/, search/, settings/, workspaces/, files/, terminal/, maintenance/
 
 - Layer: L3 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`
 - Runtime npm dependencies: `zod`
-- Public entry: `@git-averse/application` (`src/index.ts`)
+- Public entry: `@gitaverse/application` (`src/index.ts`)
 
 ## Module ownership
 

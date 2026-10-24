@@ -6,7 +6,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { parseTrailers, unsafeRepoPath } from '@git-averse/domain';
+import { parseTrailers, unsafeRepoPath } from '@gitaverse/domain';
 
 import { appendIgnoreLine } from './handlers/ignore.js';
 import { yearOf } from './init-service.js';

@@ -1,6 +1,6 @@
 /** The child-process handle shared by both fake spawners. */
-import { deferred, onAbort, type Deferred, type Release } from '@git-averse/kernel';
-import type { ChildProcessHandle, KillMode, ProcessExit, ProcessSpec } from '@git-averse/ports';
+import { deferred, onAbort, type Deferred, type Release } from '@gitaverse/kernel';
+import type { ChildProcessHandle, KillMode, ProcessExit, ProcessSpec } from '@gitaverse/ports';
 
 import { ByteChannel } from '../internal/byte-channel.js';
 import { concatBytes } from '../internal/bytes.js';

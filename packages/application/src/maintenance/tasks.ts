@@ -1,7 +1,7 @@
 /** Pure parts of the maintenance service: task selection, option validation, report assembly. */
 import { z } from 'zod';
 
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import { redactString } from './sanitize.js';
 import {

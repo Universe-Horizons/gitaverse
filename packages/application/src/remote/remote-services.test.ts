@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { ok } from '@git-averse/kernel';
+import { ok } from '@gitaverse/kernel';
 
 import type { CommandHandler } from '../commands/index.js';
 

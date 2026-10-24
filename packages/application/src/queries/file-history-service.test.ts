@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import { unsafeRepoRelativePath } from '@git-averse/domain';
-import { InMemoryReadModel, scenarioBuilder } from '@git-averse/testing';
+import type { TestSession } from '@gitaverse/application-testing';
+import { unsafeRepoRelativePath } from '@gitaverse/domain';
+import { InMemoryReadModel, scenarioBuilder } from '@gitaverse/testing';
 
 import { linear, sessionOf } from './__fixtures__/harness.js';
 import { FileHistoryService } from './file-history-service.js';

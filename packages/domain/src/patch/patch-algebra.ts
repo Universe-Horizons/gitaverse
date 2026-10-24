@@ -1,4 +1,4 @@
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import type { FileDiff, Hunk } from '../model/index.js';
 

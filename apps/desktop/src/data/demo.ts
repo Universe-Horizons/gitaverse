@@ -1,4 +1,4 @@
-// Sample repository "git-averse-demo" from the Claude Design prototype (gitdata.js), typed.
+// Sample repository "gitaverse-demo" from the Claude Design prototype (gitdata.js), typed.
 // Everything here is deterministic so screenshots and tests are stable.
 import type {
   Author,
@@ -519,8 +519,8 @@ export interface RecentRepo {
 
 export const RECENT_REPOS: readonly RecentRepo[] = [
   {
-    name: 'git-averse-demo',
-    path: '~/code/git-averse-demo',
+    name: 'gitaverse-demo',
+    path: '~/code/gitaverse-demo',
     branch: 'develop',
     when: 'just now',
     favourite: true,

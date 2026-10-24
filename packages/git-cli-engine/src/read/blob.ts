@@ -12,11 +12,11 @@ import {
   type RepositoryInfo,
   type Revspec,
   type TreeEntry,
-} from '@git-averse/domain';
-import type { ObjectInfo } from '@git-averse/git-cli-exec';
-import { LsTreeParser } from '@git-averse/git-cli-parsers';
-import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { BlobPort, BlobReadOptions } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { ObjectInfo } from '@gitaverse/git-cli-exec';
+import { LsTreeParser } from '@gitaverse/git-cli-parsers';
+import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { BlobPort, BlobReadOptions } from '@gitaverse/ports';
 
 import { hasControlChar, validCount } from './internal/args.js';
 import {

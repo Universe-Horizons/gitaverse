@@ -4,9 +4,9 @@
  */
 import type { ZodType, ZodTypeDef } from 'zod';
 
-import type { ChangeArea, HeadState, Oid, RefName, RepoPath } from '@git-averse/domain';
-import type { AppError, AsyncResult, CallOptions, Logger, Message } from '@git-averse/kernel';
-import type { Pathspec, ReadEngine, WriteEngine } from '@git-averse/ports';
+import type { ChangeArea, HeadState, Oid, RefName, RepoPath } from '@gitaverse/domain';
+import type { AppError, AsyncResult, CallOptions, Logger, Message } from '@gitaverse/kernel';
+import type { Pathspec, ReadEngine, WriteEngine } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 
@@ -64,7 +64,7 @@ export type CommandKind = (typeof commandKinds)[number];
 
 /**
  * Parameters per command kind. `unknown` here; handler modules narrow a kind by declaration
- * merging (`declare module '@git-averse/application' { interface CommandParams { commit: ... } }`),
+ * merging (`declare module '@gitaverse/application' { interface CommandParams { commit: ... } }`),
  * which TypeScript allows because a narrower property type is assignable to the inherited one.
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- augmentation target (see above)
@@ -223,7 +223,7 @@ export interface OpEvents {
 
 /**
  * The state before a command (Memento), stored as a snapshot commit in the chain under
- * `refs/git-averse/undo`. Its tree holds `meta.json`, `refs` (the packed refs blob) and `index`
+ * `refs/gitaverse/undo`. Its tree holds `meta.json`, `refs` (the packed refs blob) and `index`
  * (the index tree); its parents are the previous snapshot, the HEAD commit and the backup commit.
  */
 export interface RepoSnapshot {

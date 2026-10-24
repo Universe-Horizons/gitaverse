@@ -1,5 +1,5 @@
 /** Small error helpers shared by the stores and services. */
-import { AppError, abortReason, err, type Err } from '@git-averse/kernel';
+import { AppError, abortReason, err, type Err } from '@gitaverse/kernel';
 
 /** `Err(Cancelled | Timeout)` when `signal` has aborted. */
 export function abortedErr(signal: AbortSignal | undefined): Err<AppError> | undefined {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppStateService } from '@git-averse/application';
-import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@git-averse/testing';
+import { AppStateService } from '@gitaverse/application';
+import { FakeClock, InMemoryDocumentStore, RecordingLogger } from '@gitaverse/testing';
 
 import { flush } from '../__fixtures__/harness.js';
 import { ApiClient } from '../client.js';

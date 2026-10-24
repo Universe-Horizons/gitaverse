@@ -4,7 +4,7 @@ import {
   ControllableProcessSpawner,
   FakeClock,
   type ControllableProcess,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import {
   dec,

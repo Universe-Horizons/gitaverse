@@ -9,8 +9,8 @@ import {
   localHandlers,
   signingHandlers,
   type CommandKind,
-} from '@git-averse/application';
-import { InMemoryFileSystem } from '@git-averse/testing';
+} from '@gitaverse/application';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { commandKindMethods } from './method-names.js';
 import {

@@ -7,7 +7,7 @@ import {
   type LogLevel,
   type LogRecord,
   type LoggerSink,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 const levelRank = (level: LogLevel): number =>
   level === 'silent' ? logLevels.length : logLevels.indexOf(level);

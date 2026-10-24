@@ -18,8 +18,8 @@ import {
   unsafeRepoRelativePath,
   unsafeRevspec,
   type CommitSummary,
-} from '@git-averse/domain';
-import type { ReadEngine } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import type { ReadEngine } from '@gitaverse/ports';
 
 import { drain, errCode, unwrapOk } from '../__fixtures__/helpers.js';
 import { defineContract } from '../contract/define-contract.js';

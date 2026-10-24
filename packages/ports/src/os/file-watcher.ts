@@ -1,5 +1,5 @@
 /** File watching port (architecture.md §8: `@parcel/watcher`, `fs.watch` or polling). */
-import type { AsyncResult, CallOptions, Release } from '@git-averse/kernel';
+import type { AsyncResult, CallOptions, Release } from '@gitaverse/kernel';
 
 /**
  * Changed paths, coalesced by the adapter. Paths are native absolute paths; `overflow` means

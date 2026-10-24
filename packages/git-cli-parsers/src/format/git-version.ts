@@ -1,10 +1,10 @@
-import { ok, type Result } from '@git-averse/kernel';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { parseFail } from '../internal/errors.js';
 
 /**
  * A git version (`git version 2.43.0.windows.1` -> 2, 43, 0, raw `2.43.0.windows.1`).
- * Structurally identical to `GitVersion` of `@git-averse/ports` (this package may not import
+ * Structurally identical to `GitVersion` of `@gitaverse/ports` (this package may not import
  * ports).
  */
 export interface GitVersion {

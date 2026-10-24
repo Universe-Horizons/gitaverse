@@ -1,6 +1,6 @@
 /**
  * Watcher readiness on a generated tree: time until `watchWorktree` resolves (the native
- * subscription is live). 100k files with `GIT_AVERSE_TEST_LARGE=1`, 10k otherwise.
+ * subscription is live). 100k files with `GITAVERSE_TEST_LARGE=1`, 10k otherwise.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,11 +8,11 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, bench, describe } from 'vitest';
 
-import { createLogger } from '@git-averse/kernel';
+import { createLogger } from '@gitaverse/kernel';
 
 import { NodeFileWatcher } from './node-file-watcher.js';
 
-const fileCount = process.env['GIT_AVERSE_TEST_LARGE'] === '1' ? 100_000 : 10_000;
+const fileCount = process.env['GITAVERSE_TEST_LARGE'] === '1' ? 100_000 : 10_000;
 const perDir = 100;
 let root = '';
 

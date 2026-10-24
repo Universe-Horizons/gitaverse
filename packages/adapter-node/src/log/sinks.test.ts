@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { createLogger, type LogRecord } from '@git-averse/kernel';
+import { createLogger, type LogRecord } from '@gitaverse/kernel';
 
 import { ConsoleLoggerSink, RingBufferSink } from './sinks.js';
 

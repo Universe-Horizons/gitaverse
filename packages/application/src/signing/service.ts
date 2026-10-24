@@ -1,6 +1,6 @@
 /** `SigningService`: Facade over GPG, SSH keys, git signing config and allowed signers. */
-import type { Identity, Oid, SignatureStatus } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import type { Identity, Oid, SignatureStatus } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 import {
   engineHas,
   type EnvPort,
@@ -8,7 +8,7 @@ import {
   type GpgKey,
   type GpgKeySpec,
   type GpgPort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import type { CommandExecutor, CommandResult, Warning } from '../commands/index.js';
 import type { RepositorySession } from '../session/index.js';

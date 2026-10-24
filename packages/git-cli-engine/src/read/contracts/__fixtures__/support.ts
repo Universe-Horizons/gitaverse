@@ -4,9 +4,9 @@
  */
 import { expect } from 'vitest';
 
-import type { Oid, RepositoryInfo } from '@git-averse/domain';
-import type { AppError, Result, ResultStream, StreamSummary } from '@git-averse/kernel';
-import type { ContractScenarioName } from '@git-averse/testing';
+import type { Oid, RepositoryInfo } from '@gitaverse/domain';
+import type { AppError, Result, ResultStream, StreamSummary } from '@gitaverse/kernel';
+import type { ContractScenarioName } from '@gitaverse/testing';
 
 /**
  * What a binding's `make(scenario)` returns for a read contract: the port, the repository it is

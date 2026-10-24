@@ -2,7 +2,7 @@
  * Conversion of Node.js system errors (`ENOENT`, `EBUSY`, ...) to `AppError` (coding-standards §5:
  * a `catch` converts a known external exception).
  */
-import { AppError } from '@git-averse/kernel';
+import { AppError } from '@gitaverse/kernel';
 
 /** The `code` property of a Node.js system error, if any. */
 export function errnoCode(e: unknown): string | undefined {

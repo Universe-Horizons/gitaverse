@@ -14,15 +14,15 @@ import {
   realClock,
   realGitEngineFactory,
   type RealGitEngineFactory,
-} from '@git-averse/application-testing';
+} from '@gitaverse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { AppError } from '@git-averse/kernel';
-import { FakeEnv, InMemoryDocumentStore, RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { AppError } from '@gitaverse/kernel';
+import { FakeEnv, InMemoryDocumentStore, RecordingLogger } from '@gitaverse/testing';
 
 import { FakeTabs, errorCode, value } from './__fixtures__/harness.js';
 import { NodeTestSpawner } from './__fixtures__/node-spawner.js';

@@ -12,7 +12,7 @@ import {
   type Release,
   type Result,
   type StreamSummary,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { NetworkOperation, ProgressEvent } from '../types.js';
 

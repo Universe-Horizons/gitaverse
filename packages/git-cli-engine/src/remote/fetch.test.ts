@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
+import { AppError } from '@gitaverse/kernel';
 
 import {
   OID_A,
@@ -45,7 +45,7 @@ describe('parseRefSnapshot / diffSnapshots', () => {
       enc.encode(
         snap([
           ['refs/heads/main', OID_A],
-          ['refs/git-averse/undo', OID_B],
+          ['refs/gitaverse/undo', OID_B],
           ['refs/tags/ünï', OID_C],
         ]) +
           'garbage\nnot-an-oid refs/x\n' +
@@ -232,8 +232,8 @@ describe('fetch behaviour', () => {
       GIT_ASKPASS: '/tmp/a/askpass.sh',
       SSH_ASKPASS: '/tmp/a/askpass.sh',
       SSH_ASKPASS_REQUIRE: 'force',
-      GIT_AVERSE_ASKPASS_SOCKET: '/tmp/a/s',
-      GIT_AVERSE_ASKPASS_TOKEN: 'ab12',
+      GITAVERSE_ASKPASS_SOCKET: '/tmp/a/s',
+      GITAVERSE_ASKPASS_TOKEN: 'ab12',
     };
     const { s } = await runFetch(
       { remotes: ['origin'] },

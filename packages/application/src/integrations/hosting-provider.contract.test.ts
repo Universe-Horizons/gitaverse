@@ -1,6 +1,6 @@
 /** Binds the HostingProviderPort contract to the in-memory fake (its reference implementation). */
-import { ok, secret } from '@git-averse/kernel';
-import { FakeClock, FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import { FakeClock, FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import { FakeHostingWorld, fakeConnection } from './__fixtures__/fake-hosting.js';
 import { hostingProviderContract } from './hosting-provider.contract.js';

@@ -12,9 +12,9 @@ import {
   type RepoRelativePath,
   type RepositoryInfo,
   type Revspec,
-} from '@git-averse/domain';
-import type { GitCommandBuilder } from '@git-averse/git-cli-exec';
-import { DiffRawParser, UnifiedDiffParser } from '@git-averse/git-cli-parsers';
+} from '@gitaverse/domain';
+import type { GitCommandBuilder } from '@gitaverse/git-cli-exec';
+import { DiffRawParser, UnifiedDiffParser } from '@gitaverse/git-cli-parsers';
 import {
   assertNever,
   ok,
@@ -22,8 +22,8 @@ import {
   type CallOptions,
   type Result,
   type ResultStream,
-} from '@git-averse/kernel';
-import type { CommitLogPort, DiffPort, DiffSpec } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { CommitLogPort, DiffPort, DiffSpec } from '@gitaverse/ports';
 
 import { validCount } from './internal/args.js';
 import {

@@ -15,13 +15,13 @@ import {
   realClock,
   realGitEngineFactory,
   type LocalStack,
-} from '@git-averse/application-testing';
+} from '@gitaverse/application-testing';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   removeWithRetry,
   type IsolatedGitEnv,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { expectErr, expectOk, roundTrip } from './__fixtures__/checks.js';
 import { InitService } from './init-service.js';
@@ -52,7 +52,7 @@ async function open(
 }
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'git-averse-local-'));
+  const dir = await mkdtemp(join(tmpdir(), 'gitaverse-local-'));
   cleanups.push(() => removeWithRetry(dir));
   return dir;
 }

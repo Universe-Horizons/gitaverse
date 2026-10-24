@@ -1,9 +1,9 @@
 /**
  * Recording of session events and engine calls, in the order they happened.
  */
-import type { RepoEventMap, RepoLockEvents } from '@git-averse/application';
-import type { Release } from '@git-averse/kernel';
-import type { GitEngine } from '@git-averse/ports';
+import type { RepoEventMap, RepoLockEvents } from '@gitaverse/application';
+import type { Release } from '@gitaverse/kernel';
+import type { GitEngine } from '@gitaverse/ports';
 
 /** One recorded event: `type` names the source bus and event (`repo.changed`, `lock.writeStart`). */
 export interface RecordedEvent {

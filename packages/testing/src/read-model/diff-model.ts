@@ -5,8 +5,8 @@ import {
   type DiffStatus,
   type FileDiff,
   type FileDiffSummary,
-} from '@git-averse/domain';
-import { assertNever } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { assertNever } from '@gitaverse/kernel';
 
 import { bytesEqual, decodeLossy } from '../internal/bytes.js';
 import { buildHunks, diffTexts, renderHunks } from '../internal/line-diff.js';

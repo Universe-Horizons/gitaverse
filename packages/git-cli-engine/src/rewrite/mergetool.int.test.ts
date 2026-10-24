@@ -5,15 +5,15 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, type RepositoryInfo } from '@git-averse/domain';
-import { CatFileBatchPool } from '@git-averse/git-cli-exec';
+import { unsafeRepoRelativePath, type RepositoryInfo } from '@gitaverse/domain';
+import { CatFileBatchPool } from '@gitaverse/git-cli-exec';
 import {
   RepoFixture,
   isOs,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { conflictScenarios, type ConflictScenarioName } from './__fixtures__/conflict-scenarios.js';
 import { infoOf, rewriteIntStack, unwrap, type RewriteIntStack } from './__fixtures__/int-stack.js';
@@ -105,7 +105,7 @@ describe.skipIf(isOs('win32'))('merge tool launch', () => {
     expect(await readFile(join(repo.path, 'f.txt'), 'utf8')).toBe(
       'line 1\nline 2\nours 3\nline 4\nline 5\nline 1\nline 2\ntheirs 3\nline 4\nline 5\n',
     );
-    const tmp = join(repo.gitDir, 'git-averse', 'mergetool');
+    const tmp = join(repo.gitDir, 'gitaverse', 'mergetool');
     expect(existsSync(tmp) ? await readdir(tmp) : []).toEqual([]);
     // Launching does not resolve: the path stays conflicted until markResolved.
     expect(unwrap(await stack.engine.conflicts.list(info)).map((c) => c.path)).toEqual(['f.txt']);
@@ -167,7 +167,7 @@ describe.skipIf(isOs('win32'))('merge tool launch', () => {
     );
     expect(r.ok ? 'ok' : r.error.code).toBe('Cancelled');
     expect(Date.now() - started).toBeLessThan(10_000);
-    const tmp = join(repo.gitDir, 'git-averse', 'mergetool');
+    const tmp = join(repo.gitDir, 'gitaverse', 'mergetool');
     expect(existsSync(tmp) ? await readdir(tmp) : []).toEqual([]);
   });
 
@@ -192,7 +192,7 @@ describe.skipIf(isOs('win32'))('merge tool launch', () => {
       args: [],
     });
     expect(r3.ok).toBe(false);
-    expect(existsSync(join(content.repo.gitDir, 'git-averse', 'mergetool', '1'))).toBe(false);
+    expect(existsSync(join(content.repo.gitDir, 'gitaverse', 'mergetool', '1'))).toBe(false);
   });
 
   it('is Unsupported without a process spawner', async () => {

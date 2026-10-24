@@ -24,8 +24,8 @@ import type {
   OAuthFlowInfo,
   PrDecorationSnapshot,
   PullRequestCheckoutResult,
-} from '@git-averse/application';
-import { redact } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import { redact } from '@gitaverse/kernel';
 
 import { maxDiffChars } from './schemas.js';
 import type {

@@ -13,10 +13,10 @@ import {
   openLocalStack,
   realClock,
   type LocalStack,
-} from '@git-averse/application-testing';
-import type { Oid } from '@git-averse/domain';
-import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import type { Result } from '@git-averse/kernel';
+} from '@gitaverse/application-testing';
+import type { Oid } from '@gitaverse/domain';
+import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import type { Result } from '@gitaverse/kernel';
 
 import type { OpEvents } from '../commands/index.js';
 
@@ -204,10 +204,10 @@ describe('bare repositories', () => {
 describe('pipeline behaviour', () => {
   it('is not journaled or undoable and takes no undo snapshot', async () => {
     const g = await open();
-    const before = await g.s.repo.git(['for-each-ref', 'refs/git-averse']);
+    const before = await g.s.repo.git(['for-each-ref', 'refs/gitaverse']);
     const rep = expectOk(await g.m.maintenance.run(g.s.session, ['gc', 'commit-graph']));
     expect(rep.status).toBe('ok');
-    const after = await g.s.repo.git(['for-each-ref', 'refs/git-averse']);
+    const after = await g.s.repo.git(['for-each-ref', 'refs/gitaverse']);
     expect(new TextDecoder().decode(after.stdout)).toBe(new TextDecoder().decode(before.stdout));
     const undone = await g.s.undo();
     expect(undone.ok).toBe(false);

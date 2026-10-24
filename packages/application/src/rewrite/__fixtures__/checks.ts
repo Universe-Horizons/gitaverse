@@ -1,7 +1,7 @@
 /** Assertions shared by the rewrite services' tests. */
 import { expect } from 'vitest';
 
-import type { AppError, Result } from '@git-averse/kernel';
+import type { AppError, Result } from '@gitaverse/kernel';
 
 function describeError(e: AppError): string {
   return `${e.code} ${e.message.key}: ${e.message.fallback} ${JSON.stringify(e.details)}`;

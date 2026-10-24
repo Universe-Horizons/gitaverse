@@ -7,9 +7,9 @@ import {
   type AsyncResult,
   type CallOptions,
   type Secret,
-} from '@git-averse/kernel';
-import type { HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/kernel';
+import type { HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { githubProvider } from '../factory.js';
 import type { HostingProviderPort } from '../hosting-port.js';

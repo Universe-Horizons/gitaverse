@@ -1,8 +1,8 @@
 /** Methods of workspaces, inbox and WIP over the real workspace service on an in-memory file system. */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { InboxResult, WipReport } from '@git-averse/application';
-import { AppError } from '@git-averse/kernel';
+import type { InboxResult, WipReport } from '@gitaverse/application';
+import { AppError } from '@gitaverse/kernel';
 
 import { bootUnit, codeOf, must, type UnitRig } from './__fixtures__/unit-rig.js';
 

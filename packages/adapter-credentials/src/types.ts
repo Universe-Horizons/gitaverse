@@ -1,12 +1,12 @@
 /**
  * Credential and SSH types of this package.
  *
- * `CredentialStorePort` is declared here, not in `@git-averse/ports`: the 0.3 port extension step
+ * `CredentialStorePort` is declared here, not in `@gitaverse/ports`: the 0.3 port extension step
  * (round-1-report.md, open issue 2) has not amended the ports package yet and this module may only
  * touch its own directory. It is structurally identical to what the port will be and can be moved
  * without changing any caller.
  */
-import type { AsyncResult, CallOptions, Secret } from '@git-averse/kernel';
+import type { AsyncResult, CallOptions, Secret } from '@gitaverse/kernel';
 
 /** The attributes of the git credential protocol (gitcredentials(7)) this core uses. */
 export interface GitCredential {

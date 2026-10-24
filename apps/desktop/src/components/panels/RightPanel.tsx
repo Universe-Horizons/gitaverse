@@ -783,7 +783,7 @@ function PullRequestPanel() {
             type="button"
             className="btn"
             onClick={() => {
-              store.toast('Created worktree ../git-averse-demo-pr-42 and opened it in a new tab');
+              store.toast('Created worktree ../gitaverse-demo-pr-42 and opened it in a new tab');
             }}
           >
             Checkout in worktree

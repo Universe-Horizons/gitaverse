@@ -6,8 +6,8 @@
  */
 import { z } from 'zod';
 
-import type { RefName } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import type { RefName } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import { replayRefChanges } from '../internal/ref-changes.js';

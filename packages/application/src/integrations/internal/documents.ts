@@ -1,8 +1,8 @@
 /** Read-validate-mutate-write of a small JSON document with optimistic concurrency. */
 import type { z } from 'zod';
 
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { DocumentStorePort } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { DocumentStorePort } from '@gitaverse/ports';
 
 import { integrationFail } from './support.js';
 

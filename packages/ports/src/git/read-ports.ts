@@ -30,8 +30,8 @@ import type {
   StashRef,
   TreeEntry,
   WorkingTreeStatus,
-} from '@git-averse/domain';
-import type { AsyncResult, CallOptions, ResultStream } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import type { AsyncResult, CallOptions, ResultStream } from '@gitaverse/kernel';
 
 import type { CommitQuery, DiffSpec, FileHistoryOptions, StatusOptions } from './queries.js';
 
@@ -107,7 +107,7 @@ export interface RefListOptions {
 
 /**
  * Branches, remote branches, tags and stashes. `list` is the cheap pass; `enrich` fills the
- * expensive fields for selected refs. Internal refs (`refs/git-averse/*`) are never returned.
+ * expensive fields for selected refs. Internal refs (`refs/gitaverse/*`) are never returned.
  */
 export interface RefsPort {
   list(repo: RepositoryInfo, opts?: RefListOptions, o?: CallOptions): AsyncResult<readonly Ref[]>;

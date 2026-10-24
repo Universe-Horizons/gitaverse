@@ -1,5 +1,5 @@
-import { isNullOid, type Worktree } from '@git-averse/domain';
-import { err, ok, type Result } from '@git-averse/kernel';
+import { isNullOid, type Worktree } from '@gitaverse/domain';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { NUL, splitBytes } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

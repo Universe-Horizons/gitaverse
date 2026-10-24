@@ -10,13 +10,8 @@ import {
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import {
-  chunkedVariants,
-  isRecordingGolden,
-  recordGolden,
-  verifyGolden,
-} from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { chunkedVariants, isRecordingGolden, recordGolden, verifyGolden } from '@gitaverse/testing';
 
 import {
   conflictScenarioNames,

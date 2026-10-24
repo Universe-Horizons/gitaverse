@@ -1,4 +1,4 @@
-import type { CommandKind } from '@git-averse/application';
+import type { CommandKind } from '@gitaverse/application';
 
 import type { LocalMethodName } from './schemas.js';
 

@@ -1,5 +1,5 @@
 /**
- * Names of the scenario catalogue of `@git-averse/git-fixtures`. Duplicated because this package
+ * Names of the scenario catalogue of `@gitaverse/git-fixtures`. Duplicated because this package
  * may not import git-fixtures; a type test (`scenario-names.type.test.ts`) keeps both equal.
  */
 export const contractScenarioNames = [

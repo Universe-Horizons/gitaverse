@@ -16,13 +16,13 @@ import {
   unsafeRevspec,
   type ConflictKind,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import {
   conflictScenarioNames,

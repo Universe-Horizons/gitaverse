@@ -1,8 +1,8 @@
 /** DTO mappers: shapes, optional fields, redaction, JSON safety. */
 import { describe, expect, it } from 'vitest';
 
-import type { ProgressEvent } from '@git-averse/application';
-import { AppError } from '@git-averse/kernel';
+import type { ProgressEvent } from '@gitaverse/application';
+import { AppError } from '@gitaverse/kernel';
 
 import { redactedJson, redactedText, remoteDto, toJson } from './dto.js';
 import { remoteSchemas } from './schemas.js';

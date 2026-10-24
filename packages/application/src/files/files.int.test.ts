@@ -12,13 +12,13 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { nodeFileSystem, openLocalStack, type LocalStack } from '@git-averse/application-testing';
+import { nodeFileSystem, openLocalStack, type LocalStack } from '@gitaverse/application-testing';
 import {
   RepoFixture,
   isOs,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { expectErr, expectOk, roundTrip } from '../local/__fixtures__/checks.js';
 
@@ -30,7 +30,7 @@ let env: IsolatedGitEnv;
 let tmp: string;
 beforeAll(async () => {
   env = await makeIsolatedGitEnv();
-  tmp = await mkdtemp(join(tmpdir(), 'git-averse-files-'));
+  tmp = await mkdtemp(join(tmpdir(), 'gitaverse-files-'));
 });
 afterAll(async () => {
   await rm(tmp, { recursive: true, force: true });

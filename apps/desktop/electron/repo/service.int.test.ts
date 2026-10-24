@@ -3,16 +3,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { cpus, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
-import { NodeEnv } from '@git-averse/adapter-node';
+import { NodeEnv } from '@gitaverse/adapter-node';
 import {
   makeIsolatedGitEnv,
   RepoFixture,
   scenarios,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { createCore, type Core } from '@git-averse/host-node';
-import { eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { createCore, type Core } from '@gitaverse/host-node';
+import { eventually } from '@gitaverse/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { RepoService, type CoreClient } from './service.js';
@@ -40,7 +40,7 @@ function must<T>(r: BridgeResult<T>): T {
 async function boot(): Promise<{ service: RepoService; core: Core }> {
   const appDataDir = await mkdtemp(join(tmpdir(), 'ga-desktop-data-'));
   const created = await createCore({
-    env: new NodeEnv('git-averse', {
+    env: new NodeEnv('gitaverse', {
       platform: process.platform,
       env: iso.env,
       homedir: iso.home,

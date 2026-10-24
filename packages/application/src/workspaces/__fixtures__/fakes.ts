@@ -1,12 +1,12 @@
 /** Fakes and builders shared by the workspaces unit tests. */
-import type { StatusEntry, WorkingTreeStatus } from '@git-averse/domain';
-import { type AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import type { StatusEntry, WorkingTreeStatus } from '@gitaverse/domain';
+import { type AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 import {
   FakeClock,
   InMemoryDocumentStore,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import type { RepoSummary, RepositorySession, SessionVisibility } from '../../session/index.js';
 import type { SessionProvider } from '../internal/sessions.js';

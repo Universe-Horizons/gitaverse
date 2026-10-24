@@ -5,10 +5,10 @@
  * recognised by its JWT shape) are both accepted from `ProviderContext.token`.
  *
  * Deviations from the plan (minimal, each forced by the dependency rules or by Azure):
- * 1. Port types. `@git-averse/ports` has no hosting ports and this package may not import
+ * 1. Port types. `@gitaverse/ports` has no hosting ports and this package may not import
  *    `application`, so `hosting-types.ts` is a verbatim local copy of M-33's `ports.ts`
  *    (structurally identical, hence assignable to M-33's `ProviderFactory`). The lead swaps it
- *    for a re-export once the types live in `@git-averse/ports`; the shared contract suite
+ *    for a re-export once the types live in `@gitaverse/ports`; the shared contract suite
  *    (`hosting-provider.contract.ts`) is copied the same way.
  * 2. Repository ids are `{ owner: '<organization>/<project>', name }` (`collection/project` on
  *    Server); `createRepo` therefore needs `owner`, and `forks.create` accepts a project name.

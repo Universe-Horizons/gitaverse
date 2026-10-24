@@ -3,7 +3,7 @@
  * refs exist.
  *
  * ```
- * # git-averse refs v1 all|list
+ * # gitaverse refs v1 all|list
  * <oid> <refname>
  * - <refname>          (list mode: the ref did not exist)
  * ```
@@ -11,12 +11,12 @@
  * Ref names cannot contain spaces, control characters or newlines (check-ref-format), so the
  * format needs no quoting.
  */
-import { parseOid, parseRefName } from '@git-averse/domain';
-import { ok, type Result } from '@git-averse/kernel';
+import { parseOid, parseRefName } from '@gitaverse/domain';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { fail } from './support.js';
 
-const header = '# git-averse refs v1';
+const header = '# gitaverse refs v1';
 
 /** Decoded content of a refs blob: ref name to object id, `null` when absent. */
 export interface RefsContent {

@@ -2,7 +2,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { Oid, RepoRelativePath } from '@git-averse/domain';
+import type { Oid, RepoRelativePath } from '@gitaverse/domain';
 
 import { oneByteChunks, renderPorcelain, splitAt, utf8 } from './__fixtures__/render.js';
 import { BlamePorcelainParser } from './porcelain-parser.js';

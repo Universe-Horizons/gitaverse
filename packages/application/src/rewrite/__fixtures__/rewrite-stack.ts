@@ -1,15 +1,15 @@
 /**
  * The integration stack of the rewrite services: `openLocalStack` (real git engine, command
  * pipeline, local services) plus the real M-29 rewrite engine (`realRewriteEngine` of
- * `@git-averse/application-testing`), the rewrite handlers and services.
+ * `@gitaverse/application-testing`), the rewrite handlers and services.
  */
 import {
   openLocalStack,
   nodeFileSystem,
   realRewriteEngine,
   type LocalStack,
-} from '@git-averse/application-testing';
-import type { RepoFixtureBuilder } from '@git-averse/git-fixtures';
+} from '@gitaverse/application-testing';
+import type { RepoFixtureBuilder } from '@gitaverse/git-fixtures';
 
 import {
   createRewriteHandlers,

@@ -1,5 +1,5 @@
 /** GnuPG port for commit signing setup (F-149; `adapter-gpg` implements it with `gpg --with-colons`). */
-import type { AsyncResult, CallOptions, Secret } from '@git-averse/kernel';
+import type { AsyncResult, CallOptions, Secret } from '@gitaverse/kernel';
 
 /** A secret key from the user's keyring. */
 export interface GpgKey {

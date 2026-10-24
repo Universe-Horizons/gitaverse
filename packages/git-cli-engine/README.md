@@ -1,11 +1,11 @@
-# @git-averse/git-cli-engine
+# @gitaverse/git-cli-engine
 
 Port implementations composed from exec + parsers: read/ (0.1), write/ (0.2), remote/ (0.3), rewrite/ (0.4), blame/ (0.6)
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/git-cli-parsers`, `@git-averse/git-cli-exec`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`, `@gitaverse/git-cli-parsers`, `@gitaverse/git-cli-exec`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/git-cli-engine` (`src/index.ts`)
+- Public entry: `@gitaverse/git-cli-engine` (`src/index.ts`)
 
 ## Module ownership
 

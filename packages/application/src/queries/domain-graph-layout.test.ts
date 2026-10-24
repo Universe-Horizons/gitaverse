@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { CommitGraphStore, LaneLayout } from '@git-averse/domain';
-import { FakeClock } from '@git-averse/testing';
-import { dagToCommits } from '@git-averse/testing/arb';
+import { CommitGraphStore, LaneLayout } from '@gitaverse/domain';
+import { FakeClock } from '@gitaverse/testing';
+import { dagToCommits } from '@gitaverse/testing/arb';
 
 import { batchOf } from './__fixtures__/harness.js';
 import { DomainGraphLayout } from './domain-graph-layout.js';

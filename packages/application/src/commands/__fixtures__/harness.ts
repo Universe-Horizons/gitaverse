@@ -6,10 +6,10 @@ import {
   createTestSession,
   type CommandRunner,
   type TestSession,
-} from '@git-averse/application-testing';
-import type { Repo } from '@git-averse/git-fixtures';
-import type { CallOptions } from '@git-averse/kernel';
-import { FakeClock, InMemoryDocumentStore } from '@git-averse/testing';
+} from '@gitaverse/application-testing';
+import type { Repo } from '@gitaverse/git-fixtures';
+import type { CallOptions } from '@gitaverse/kernel';
+import { FakeClock, InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { UndoBackupStrategy } from '../backup.js';
 import { CommandExecutor } from '../executor.js';

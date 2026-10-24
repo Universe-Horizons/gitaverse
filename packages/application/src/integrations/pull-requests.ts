@@ -7,8 +7,8 @@
  * the local branch/worktree commands, so every git change is journaled. A failure after a fork
  * remote was added removes that remote again (rollback).
  */
-import { parseRefName } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { parseRefName } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import type { CommandResult, RunOptions } from '../commands/index.js';
 import type { CheckoutPolicy, CheckoutResult, WorktreeAddResult } from '../local/index.js';

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeOid, unsafeRepoRelativePath, unsafeRevspec, type Oid } from '@git-averse/domain';
-import type { DiffSpec } from '@git-averse/ports';
+import { unsafeOid, unsafeRepoRelativePath, unsafeRevspec, type Oid } from '@gitaverse/domain';
+import type { DiffSpec } from '@gitaverse/ports';
 
 import {
   drain,

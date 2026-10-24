@@ -1,6 +1,6 @@
 /** `TerminalService`: registry of terminal sessions per worktree over a `PtyPort`. */
-import type { RepoId, RepoPath } from '@git-averse/domain';
-import { parseRepoPath } from '@git-averse/domain';
+import type { RepoId, RepoPath } from '@gitaverse/domain';
+import { parseRepoPath } from '@gitaverse/domain';
 import {
   AppError,
   EventBus,
@@ -11,7 +11,7 @@ import {
   type Release,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { RepositoryRegistry, RepositorySession } from '../session/index.js';
 

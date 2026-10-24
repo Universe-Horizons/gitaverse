@@ -16,7 +16,7 @@ import {
   type RefName,
   type StatusEntry,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 import { bytesEqual, concatBytes, decodeLossy, decodeStrict, utf8 } from '../internal/bytes.js';
 import { CommitIndex } from '../read-model/commit-index.js';

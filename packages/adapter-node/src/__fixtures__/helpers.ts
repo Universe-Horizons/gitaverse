@@ -1,5 +1,5 @@
 /**
- * Test helpers local to adapter-node. `@git-averse/testing` (M-09) is being built in the same
+ * Test helpers local to adapter-node. `@gitaverse/testing` (M-09) is being built in the same
  * wave; these are the few pieces the adapter tests need until it lands.
  */
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -14,8 +14,8 @@ import {
   type Logger,
   type Release,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { FileWatcherPort, ProcessSpec, WatchBatch, WatcherBackend } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { FileWatcherPort, ProcessSpec, WatchBatch, WatcherBackend } from '@gitaverse/ports';
 
 import { RingBufferSink } from '../log/sinks.js';
 

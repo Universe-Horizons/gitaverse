@@ -9,7 +9,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { BitbucketApi, DEFAULT_API_BASE, MAX_DIFF_BYTES, type Query } from './api.js';
 import { errorFromResponse } from './errors.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { secret } from '@git-averse/kernel';
+import { secret } from '@gitaverse/kernel';
 
 import { FakeRepo } from './__fixtures__/fake-repo.js';
 import { codeOf, must } from './__fixtures__/fakes.js';

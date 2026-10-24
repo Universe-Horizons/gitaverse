@@ -1,5 +1,5 @@
-import type { RefName } from '@git-averse/domain';
-import type { Result } from '@git-averse/kernel';
+import type { RefName } from '@gitaverse/domain';
+import type { Result } from '@gitaverse/kernel';
 
 import { parseFail } from '../internal/errors.js';
 import { decodeUtf8 } from '../internal/utf8.js';

@@ -1,5 +1,5 @@
 /** Maps Azure DevOps HTTP failures onto the shared `AppError` conventions of hosting providers. */
-import { AppError, type ErrorCode } from '@git-averse/kernel';
+import { AppError, type ErrorCode } from '@gitaverse/kernel';
 
 import { asObject, parseJson, str } from './json.js';
 

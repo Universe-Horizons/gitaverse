@@ -1,6 +1,6 @@
 /** `git fetch --progress` with prune, tags, refspecs and depth (F-073, F-082). */
-import { parseOid, type Oid, type RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { parseOid, type Oid, type RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import { callOptions, text, type RemoteContext } from './internal/context.js';
 import type { LockScope } from './internal/locks.js';
@@ -16,7 +16,7 @@ import type {
 } from './types.js';
 
 /** Refs owned by the core (undo journal); never reported. */
-const internalPrefix = 'refs/git-averse/';
+const internalPrefix = 'refs/gitaverse/';
 
 /** Parses `for-each-ref --format=%(objectname) %(refname)` output. */
 export function parseRefSnapshot(bytes: Uint8Array): ReadonlyMap<string, Oid> {

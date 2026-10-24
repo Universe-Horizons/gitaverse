@@ -4,7 +4,7 @@
  * the earlier steps did — e.g. commit-and-push (F-052): when the push fails, the commit stays
  * (journaled, undoable) and the result says which step failed.
  */
-import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 /** One step of a composite command. */
 export interface CompositeStep<T = unknown> {

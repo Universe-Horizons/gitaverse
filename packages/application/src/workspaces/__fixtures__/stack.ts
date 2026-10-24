@@ -13,10 +13,10 @@ import {
   realGitEngineFactory,
   realRemoteEngine,
   type RealGitEngineFactory,
-} from '@git-averse/application-testing';
-import { RepoFixture, type IsolatedGitEnv, type Repo } from '@git-averse/git-fixtures';
-import { noopMetrics } from '@git-averse/kernel';
-import { FakeFileWatcher, InMemoryDocumentStore, RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/application-testing';
+import { RepoFixture, type IsolatedGitEnv, type Repo } from '@gitaverse/git-fixtures';
+import { noopMetrics } from '@gitaverse/kernel';
+import { FakeFileWatcher, InMemoryDocumentStore, RecordingLogger } from '@gitaverse/testing';
 
 import {
   CommandExecutor,

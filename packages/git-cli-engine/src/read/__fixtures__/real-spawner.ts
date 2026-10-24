@@ -2,7 +2,7 @@
  * (Copy of git-cli-exec's test fixture; test packages cannot share it through a barrel.)
  * Test-only `ProcessSpawnerPort` over `node:child_process`, used by the integration tests.
  *
- * The production implementation is `NodeProcessSpawner` in `@git-averse/adapter-node`, but the
+ * The production implementation is `NodeProcessSpawner` in `@gitaverse/adapter-node`, but the
  * package graph (packages/tooling/package-graph.json) does not let git-cli-engine tests import
  * adapter-node. This mirrors its contract closely: no shell, the exact environment, executable
  * resolved on the child's own PATH, a process group per child on POSIX and `kill('tree')`
@@ -20,14 +20,14 @@ import {
   onAbort,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   KillMode,
   ProcessExit,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 function resolveOnPath(
   executable: string,

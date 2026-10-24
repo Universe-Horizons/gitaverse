@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AbortedError, type Priority, type Release } from '@git-averse/kernel';
-import { FakeClock, FakeEnv, FakeMetrics } from '@git-averse/testing';
+import { AbortedError, type Priority, type Release } from '@gitaverse/kernel';
+import { FakeClock, FakeEnv, FakeMetrics } from '@gitaverse/testing';
 
 import { expectPending, settle } from '../__fixtures__/helpers.js';
 

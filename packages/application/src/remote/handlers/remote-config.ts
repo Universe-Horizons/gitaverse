@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 
-import { parseRefName } from '@git-averse/domain';
-import { REDACTED, ok, redact, type AsyncResult, type Result } from '@git-averse/kernel';
+import { parseRefName } from '@gitaverse/domain';
+import { REDACTED, ok, redact, type AsyncResult, type Result } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import {

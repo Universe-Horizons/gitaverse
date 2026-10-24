@@ -3,8 +3,8 @@
  * undici MockAgent (no network), for gitlab.com and a self-managed instance with a relative URL
  * root and a non-default port.
  */
-import { ok, secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { badToken, rateLimitedToken, recordedGitlab } from './__fixtures__/recorded-gitlab.js';
 import { UndiciHttpClient } from './__fixtures__/undici-http-client.js';

@@ -2,8 +2,8 @@
  * The list of hosts a credential was approved for, persisted so `forgetAll` still works after a
  * restart. Only non-secret attributes are stored: never a password or token.
  */
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { DocumentStorePort } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { DocumentStorePort } from '@gitaverse/ports';
 
 import { abortedErr } from './abort.js';
 

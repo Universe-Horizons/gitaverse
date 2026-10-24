@@ -1,6 +1,6 @@
 /**
  * Integration stack of the remote services: the local operations stack of
- * `@git-averse/application-testing` (real git, real pipeline) plus the real remote engine and
+ * `@gitaverse/application-testing` (real git, real pipeline) plus the real remote engine and
  * askpass bridge (M-25), with every remote handler registered.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -13,8 +13,8 @@ import {
   realRemoteEngine,
   type LocalStack,
   type RepoBuilder,
-} from '@git-averse/application-testing';
-import type { Repo } from '@git-averse/git-fixtures';
+} from '@gitaverse/application-testing';
+import type { Repo } from '@gitaverse/git-fixtures';
 
 import type { RemotePort } from '../ports.js';
 import { createRemoteServices, type RemoteServices } from '../remote-services.js';

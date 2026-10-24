@@ -14,14 +14,14 @@ import {
   type RepositoryInfo,
   type Revspec,
   type StashRef,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   GitCommandBuilder,
   type GitInstallation,
   type GitOutput,
   type GitRunner,
-} from '@git-averse/git-cli-exec';
-import { FormatSpec, ForEachRefParser, StashListParser } from '@git-averse/git-cli-parsers';
+} from '@gitaverse/git-cli-exec';
+import { FormatSpec, ForEachRefParser, StashListParser } from '@gitaverse/git-cli-parsers';
 import {
   AppError,
   abortReason,
@@ -32,8 +32,8 @@ import {
   type ErrorCode,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort } from '@gitaverse/ports';
 
 /**
  * Closes long-lived readers of a repository (the read engine's `cat-file --batch-command`

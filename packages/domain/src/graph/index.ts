@@ -11,7 +11,7 @@
  *    `since`, `until`); this `GraphQuery` is assignable to the ports one. `ColumnarBatch`
  *    parents are CSR offsets in parent units, `count + 1` long (a `count`-long array is
  *    accepted).
- * 2. `LaneLayout` does not `implements GraphLayoutPort`: the port lives in `@git-averse/ports`
+ * 2. `LaneLayout` does not `implements GraphLayoutPort`: the port lives in `@gitaverse/ports`
  *    (domain may not import it) and takes the store per call. The application's
  *    `DomainGraphLayout` adapts it. `LaneLayout` adds a `length` getter.
  * 3. `GraphStoreView` adds `parentOidAt(i, slot)`: an incremental layout must recognise two

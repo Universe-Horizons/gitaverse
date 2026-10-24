@@ -3,7 +3,7 @@
  * system (git's state files are seeded by the tests, also "while git runs" through
  * {@link FakeRewriteStack.onGit}) and a scripted object pool.
  */
-import type { RepositoryInfo } from '@git-averse/domain';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   GitExecutor,
   ProcessScheduler,
@@ -11,16 +11,16 @@ import {
   capabilitiesFor,
   parseGitVersion,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import { noopMetrics, type Result } from '@git-averse/kernel';
-import type { Platform, ProcessSpec } from '@git-averse/ports';
+} from '@gitaverse/git-cli-exec';
+import { noopMetrics, type Result } from '@gitaverse/kernel';
+import type { Platform, ProcessSpec } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
   type ScriptedResponse,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { ScriptedPool } from '../../read/__fixtures__/scripted-pool.js';
 import { argvPrefix, fakeRepo } from '../../write/__fixtures__/fake-stack.js';

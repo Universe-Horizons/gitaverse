@@ -1,8 +1,8 @@
 # Desktop UI (`apps/desktop`)
 
-The Electron window and React renderer. It implements the Claude Design prototype **"Git-Averse v2"** (project `97f8ccce-61cf-4b10-8519-d8f09ff7feca`, file `Git-Averse v2.dc.html`, imported 2026-10-23). The prototype was built from the [UI prototype brief](ui-prototype-brief.md).
+The Electron window and React renderer. It implements the Claude Design prototype **"Gitaverse v2"** (project `97f8ccce-61cf-4b10-8519-d8f09ff7feca`, file `Gitaverse v2.dc.html`, imported 2026-10-23). The prototype was built from the [UI prototype brief](ui-prototype-brief.md).
 
-> **Status:** the desktop app opens **real repositories** through the headless core: open a folder, use the recent list, drop a folder on the window, or pass a path on the command line. Everyday operations run in git: staging, commits, branches, stashes, fetch, pull, push, merge, rebase and undo. A few features are still demo-only (see [Real repositories](#real-repositories)). The prototype's in-memory demo repository (`git-averse-demo`) is still one click away on the start screen, and it is what a plain browser shows.
+> **Status:** the desktop app opens **real repositories** through the headless core: open a folder, use the recent list, drop a folder on the window, or pass a path on the command line. Everyday operations run in git: staging, commits, branches, stashes, fetch, pull, push, merge, rebase and undo. A few features are still demo-only (see [Real repositories](#real-repositories)). The prototype's in-memory demo repository (`gitaverse-demo`) is still one click away on the start screen, and it is what a plain browser shows.
 
 ## Run it
 
@@ -26,7 +26,7 @@ On Linux, Electron's sandbox needs `chrome-sandbox` to be owned by root with mod
 | Concern | Choice |
 |---|---|
 | Shell | Electron (hardened window: `contextIsolation`, `sandbox`, no Node in the renderer, external links open in the browser, navigation blocked). The main process runs the headless core (`createCore()`), bundled by esbuild from the workspace sources |
-| Bridge | `shared/bridge.ts` is the typed contract. The sandboxed preload exposes it as `window.gitAverse` over IPC; the main process accepts calls only from its own window and from a fixed list of methods. The core's own schemas validate every parameter again |
+| Bridge | `shared/bridge.ts` is the typed contract. The sandboxed preload exposes it as `window.gitaverse` over IPC; the main process accepts calls only from its own window and from a fixed list of methods. The core's own schemas validate every parameter again |
 | Renderer | React 19 and TypeScript (strict, same compiler flags as the core), bundled by Vite 6 |
 | State | One `AppStore` read through `useSyncExternalStore`; no state library |
 | Styling | Plain CSS: theme tokens in `styles/tokens.css` (dark, light, high contrast) and component classes in `styles/app.css` |
@@ -42,7 +42,7 @@ apps/desktop/
   shared/bridge.ts          renderer ↔ main contract: RepoSnapshot, RepoOp, GitBridge, channels
   electron/
     main.ts                 window, core lifecycle, IPC handlers, folder picker, terminal, events
-    preload.ts              window.gitAverse (contextBridge), dropped-file paths (webUtils)
+    preload.ts              window.gitaverse (contextBridge), dropped-file paths (webUtils)
     build.mjs               esbuild bundle of main (ESM) and preload (CommonJS)
     repo/layout.ts          pure: core DTOs → "Universe" snapshot (branch lanes, merged rows, files)
     repo/service.ts         RepoService: open, snapshot, details, churn, diffs, operations
@@ -58,7 +58,7 @@ apps/desktop/
       merge.ts              3-pane merge output and conflict markers
     state/
       store.ts              AppStore: per-tab state, every user action (demo simulation or the core via the bridge)
-      bridge.ts             window.gitAverse when running in Electron
+      bridge.ts             window.gitaverse when running in Electron
       keyboard.ts           global shortcuts (palette, H/J/K/L, S/U, Ctrl+Enter, interactive-rebase keys)
       clock.ts              injectable time and timers
     components/             TitleBar, Toolbar, RebaseBanner, StatusBar,

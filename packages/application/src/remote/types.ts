@@ -3,7 +3,7 @@
  * requests and outcomes. Everything is plain, immutable, JSON-serialisable data (the journal
  * stores parameters and results).
  */
-import type { Oid } from '@git-averse/domain';
+import type { Oid } from '@gitaverse/domain';
 
 import type { PushRefUpdate, RefChange, Remote } from './ports.js';
 

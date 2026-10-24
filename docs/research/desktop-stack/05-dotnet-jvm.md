@@ -1,16 +1,16 @@
 # .NET (Avalonia) and JVM (Compose Multiplatform / JavaFX)
 
-How well C#/Avalonia (with a brief look at .NET MAUI) and the JVM toolkits (Kotlin Compose Multiplatform Desktop, Java JavaFX/Swing) fit Git-Averse. Researched 2026-10-20.
+How well C#/Avalonia (with a brief look at .NET MAUI) and the JVM toolkits (Kotlin Compose Multiplatform Desktop, Java JavaFX/Swing) fit Gitaverse. Researched 2026-10-20.
 
 ## Summary
 
 - **Avalonia (C#) fits best in this group, and a real open-source Git GUI already proves it.** An MIT-licensed client with about 6.2k stars is built on Avalonia, AvaloniaEdit and the `git` CLI. It ships on Windows, macOS and Linux (.deb, .rpm, AppImage, Flatpak, Homebrew, Scoop) and releases about every week (the latest on 2026-10-12). Avalonia core is MIT and draws its own controls with Skia. Avalonia 12 (2026-04-07) targets .NET 10, enables compiled bindings by default, and adds an **AT-SPI2 accessibility backend for Linux**. Its weak points: native Wayland is only in private preview, and the company has been moving some components (TreeDataGrid, Pro Components) behind paid licences.
-- **Compose Multiplatform Desktop (Kotlin)** is productive and Apache-2.0, and JetBrains backs it. For Git-Averse it falls short in three places. The official docs say **Linux accessibility is "Not supported"**. It runs only on X11 or XWayland on Linux. And it has no mature code/diff editor component: `BasicTextField` lags at about 150 KB. A Compose app also carries a bundled JRE, so expect roughly 100 MB on disk and about 100 MB RAM at idle.
+- **Compose Multiplatform Desktop (Kotlin)** is productive and Apache-2.0, and JetBrains backs it. For Gitaverse it falls short in three places. The official docs say **Linux accessibility is "Not supported"**. It runs only on X11 or XWayland on Linux. And it has no mature code/diff editor component: `BasicTextField` lags at about 150 KB. A Compose app also carries a bundled JRE, so expect roughly 100 MB on disk and about 100 MB RAM at idle.
 - **JavaFX/Swing (Java)** has the most mature Git library in the group (JGit 7.x, used by Eclipse's Git tooling) and proven terminal and editor widgets (JediTerm, RSyntaxTextArea, RichTextFX). A long-running commercial Git GUI shows the JVM can carry one, but it uses SWT, not JavaFX or Swing. JavaFX's RichTextArea is still an incubator module in JavaFX 25. JVM memory use and the "Java look" make it hard to sell to contributors.
 - **.NET MAUI** has no first-party Linux support. Avalonia's MAUI backend is a preview tied to .NET 11 (GA expected November 2026), so MAUI is not a credible choice for a Linux-first Git client.
 - **Git access.** All three stacks would run the **real `git` CLI**, as shipped Git GUIs do, for writes, LFS, hooks, signing and SSH. LibGit2Sharp has been revived (0.32.0 on 2026-07-24, its first release since 2024-12) and suits fast reads. JGit is a full pure-Java implementation but differs from CLI git in edge cases (LFS, config, hooks). Neither stack has mature gitoxide bindings.
 
-## Evaluation against Git-Averse needs
+## Evaluation against Gitaverse needs
 
 ### Candidate A: C# + Avalonia UI (.NET 10, Avalonia 11.3/12.x)
 
@@ -94,13 +94,13 @@ How well C#/Avalonia (with a brief look at .NET MAUI) and the JVM toolkits (Kotl
 | The AvaloniaEdit fork has to be maintained | Avalonia | Reuse or co-maintain the Avalonia Git GUI's fork, or upstream fixes. Keep the diff/merge views as separate custom-rendered controls. |
 | Terminal controls are immature | Avalonia | Pick Iciclecreek.Avalonia.Terminal or Terminal.Avalonia (ConPTY/forkpty) and keep the terminal P2. Ship a "open in system terminal" fallback. |
 | Major-version migration cost (11→12) | Avalonia | Start directly on 12.x with compiled bindings and NativeAOT-safe code. |
-| No Linux accessibility | Compose | No mitigation without upstream work. This conflicts with Git-Averse's accessibility goal (P1). |
+| No Linux accessibility | Compose | No mitigation without upstream work. This conflicts with Gitaverse's accessibility goal (P1). |
 | Weak text editor | Compose / JavaFX | Embed RSyntaxTextArea or JediTerm through Swing interop, or write a custom virtualised editor. Both cost a lot. |
 | JRE size and RAM | JVM | Use jlink to strip modules, CDS/AppCDS for startup, and GraalVM native-image (Compose support is experimental). This still loses to .NET AOT. |
 | jpackage cannot cross-build and has no updater | JVM | Use a CI matrix per OS plus Conveyor or a custom updater. |
 | libgit2/JGit behave differently from CLI git | all | Use the **git CLI as the source of truth** for writes, network, LFS, hooks and signing. Keep the libraries for fast read-only queries, or skip them. |
 
-## Verdict for Git-Averse
+## Verdict for Gitaverse
 
 **Avalonia (C#/.NET 10) is a strong choice, and the strongest in this group.** It meets the core needs at low memory, with a permissive licence and a proven open-source precedent: a feature-rich Git GUI already ships on it for all three OSes, with signed builds, AppImage and Flatpak. Its gaps are native Wayland, terminal maturity and vendor licensing drift, and each has a workaround. Compose Multiplatform is pleasant to write, but Linux has no screen-reader support, the editor component is weak, and the JRE adds weight. JavaFX/Swing is reasonable only if JGit's depth matters more than UX and contributor appeal. MAUI is out because it has no Linux support. Compare Avalonia against the Rust and web-tech candidates on how much a "drawn UI with C#" contributor base is worth versus Rust or TypeScript communities.
 

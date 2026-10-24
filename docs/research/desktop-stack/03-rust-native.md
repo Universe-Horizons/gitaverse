@@ -1,6 +1,6 @@
 # Rust native GUI (GPUI, Slint, iced, egui, Dioxus)
 
-Purpose: decide whether Git-Averse should use a pure-Rust, GPU-rendered GUI toolkit (GPUI, Slint, iced, egui, Dioxus Native/Blitz or Makepad) on Windows, Linux and macOS (x64 and arm64), and if so which one. Researched 2026-10-20.
+Purpose: decide whether Gitaverse should use a pure-Rust, GPU-rendered GUI toolkit (GPUI, Slint, iced, egui, Dioxus Native/Blitz or Makepad) on Windows, Linux and macOS (x64 and arm64), and if so which one. Researched 2026-10-20.
 
 ## Summary
 
@@ -13,9 +13,9 @@ Purpose: decide whether Git-Averse should use a pure-Rust, GPU-rendered GUI tool
 - **Ecosystem gaps that apply to all of them** have to be filled with crates rather than a framework: terminal (`alacritty_terminal`, plus `iced_term`/`egui_term` or Zed's terminal crate), keychain (`keyring`), OAuth (`oauth2`, device flow), auto-update (`cargo-packager-updater` with signed updates, or Velopack) and installers (cargo-packager / cargo-dist). Each OS still needs its own CI work for signing and notarisation.
 - **Contributor pool** is the biggest structural risk. Rust GUI developers are far fewer than web or TypeScript developers, and each toolkit has its own small community.
 
-## Evaluation against Git-Averse needs
+## Evaluation against Gitaverse needs
 
-Scores are 1 (poor) to 5 (excellent) for building Git-Averse specifically. The Git library score is shared, because every candidate uses the same Rust crates.
+Scores are 1 (poor) to 5 (excellent) for building Gitaverse specifically. The Git library score is shared, because every candidate uses the same Rust crates.
 
 ### GPUI (Zed) + GPUI Kit / gpui-component
 
@@ -60,7 +60,7 @@ Scores are 1 (poor) to 5 (excellent) for building Git-Averse specifically. The G
 | dev_velocity | 4 | Declarative `.slint` DSL with live preview, an LSP and a VS Code extension. Productive for forms. Less so for highly custom canvases. |
 | contributor_pool | 2 | A company-led project with a modest outside community. The DSL is one more thing contributors must learn. |
 | maturity_longevity | 4 | Post-1.0 since 2023, funded company (SixtyFPS), regular releases (1.14 Oct 2025 to 1.18.1 Sep 2026). |
-| licensing | 3 | GPL-3.0-only **or** Royalty-free 2.0 (desktop/mobile/web; requires the AboutSlint widget or a badge) **or** commercial. Fine for a GPL project. An MIT/Apache Git-Averse would carry a non-OSI attribution term. |
+| licensing | 3 | GPL-3.0-only **or** Royalty-free 2.0 (desktop/mobile/web; requires the AboutSlint widget or a badge) **or** commercial. Fine for a GPL project. An MIT/Apache Gitaverse would carry a non-OSI attribution term. |
 
 ### egui (eframe)
 
@@ -110,7 +110,7 @@ Scores are 1 (poor) to 5 (excellent) for building Git-Averse specifically. The G
 ## Reference apps
 
 - **Zed (GPUI).** A shipped, high-performance editor on macOS, Linux and Windows. Lessons: (1) owning the renderer means owning every platform. The Windows port took a long time ("everything is different on Windows", The Register, Aug 2025). They abandoned Blade on Windows for DX11 because of ARM64 problems, and now maintain three sets of shaders. (2) Accessibility was missing for years and only got AccessKit in May 2026, with a Windows screen-reader issue still open. (3) Zed's Git panel (staging per hunk, stash picker, worktrees, conflict buttons), file history (Dec 2025), Git Graph (Jan 2026, behind a feature flag) and branch history view (v1.3.0, May 2026) show GPUI can do a Git UI. Zed has taken years to get to a graph.
-- **A GPUI Git client (MIT, 2026).** The closest analogue to Git-Averse: lane graph with Bezier edges, side-by-side diff, three-way conflict resolver with syntax highlighting, line-level staging, interactive rebase, bisect, worktrees, GitHub device-flow auth. Uses **`git2` for local operations and the git CLI for network operations**, the same hybrid that the requirements recommend. macOS builds are still "experimental". AppImage and tar.gz on Linux, and an AUR package. Early development, about 270 stars.
+- **A GPUI Git client (MIT, 2026).** The closest analogue to Gitaverse: lane graph with Bezier edges, side-by-side diff, three-way conflict resolver with syntax highlighting, line-level staging, interactive rebase, bisect, worktrees, GitHub device-flow auth. Uses **`git2` for local operations and the git CLI for network operations**, the same hybrid that the requirements recommend. macOS builds are still "experimental". AppImage and tar.gz on Linux, and an AUR package. Early development, about 270 stars.
 - **Longbridge Pro (GPUI + GPUI Kit).** A commercial trading desktop app. Proves that GPUI works for data-heavy UIs outside Zed and pays for the component library.
 - **COSMIC desktop (iced via libcosmic).** Epoch 1 shipped 2025-12-11 with Pop!_OS 24.04 LTS (x86_64 and ARM). It is a whole desktop (files, terminal, editor, settings) on iced. Lessons: System76 had to **fork iced** to add AccessKit and other needs, and LWN still called some apps "a bit bare-bones". Expect to contribute upstream or carry a fork.
 - **Lapce (Floem).** Lapce left its earlier toolkit and built its own (Floem). 38.9k stars, but no releases are listed on its GitHub page, and the 2025 Rust GUI survey flagged Floem for weak IME and accessibility. This is a warning about building a toolkit and an app at the same time.
@@ -131,9 +131,9 @@ Scores are 1 (poor) to 5 (excellent) for building Git-Averse specifically. The G
 | Small contributor pool, steep Rust learning curve, long compiles | Slower community growth | Good architecture docs, `good first issue` labels in non-UI crates (Git parsing, integrations), plugin or extension points in a scripting layer later. |
 | gitoxide lacks push and rebase | Need for a fallback | Use the git CLI for writes and network operations (as planned) and `gix`/`git2` for reads. |
 
-## Verdict for Git-Averse
+## Verdict for Gitaverse
 
-A pure-Rust native stack is a **credible, high-performance option**, and its Git library story is the best available. Among the toolkits, **GPUI with GPUI Kit is the only one that gives editor-grade text, diff and merge building blocks, a GPU-fast virtualised graph, and (since May 2026) AccessKit**. Zed and an existing GPUI Git client show it can carry a full-featured Git UI. **iced** is the safer bet on maturity (COSMIC), but has no upstream accessibility and a basic text editor. **Slint** is polished and accessible but has the wrong widget set and a licence wrinkle. **egui** suits tools rather than a consumer product. **Blitz** and **Makepad** are not ready. If Git-Averse chooses Rust native, choose **GPUI + GPUI Kit**, keep the toolkit behind an internal UI boundary, and accept a smaller contributor pool and pre-1.0 churn in exchange for low memory and top performance. Weigh that against Tauri, which uses the same Rust and Git core but a web UI and a far larger contributor pool.
+A pure-Rust native stack is a **credible, high-performance option**, and its Git library story is the best available. Among the toolkits, **GPUI with GPUI Kit is the only one that gives editor-grade text, diff and merge building blocks, a GPU-fast virtualised graph, and (since May 2026) AccessKit**. Zed and an existing GPUI Git client show it can carry a full-featured Git UI. **iced** is the safer bet on maturity (COSMIC), but has no upstream accessibility and a basic text editor. **Slint** is polished and accessible but has the wrong widget set and a licence wrinkle. **egui** suits tools rather than a consumer product. **Blitz** and **Makepad** are not ready. If Gitaverse chooses Rust native, choose **GPUI + GPUI Kit**, keep the toolkit behind an internal UI boundary, and accept a smaller contributor pool and pre-1.0 churn in exchange for low memory and top performance. Weigh that against Tauri, which uses the same Rust and Git core but a web UI and a far larger contributor pool.
 
 ## Sources
 

@@ -7,9 +7,9 @@ import {
   type Oid,
   type RepositoryInfo,
   type SignatureStatus,
-} from '@git-averse/domain';
-import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { CommitOptions, CommitPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { err, ok, type AppError, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { CommitOptions, CommitPort } from '@gitaverse/ports';
 
 import type { HooksCli } from './hooks.js';
 import {

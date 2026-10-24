@@ -12,7 +12,7 @@ import type {
   Ref,
   RepositoryOperationState,
   WorkingTreeStatus,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   ByteBoundedLru,
   Lru,
@@ -20,7 +20,7 @@ import {
   ok,
   type AsyncResult,
   type ByteBudgetSlice,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { GenerationClock } from './generation-clock.js';
 

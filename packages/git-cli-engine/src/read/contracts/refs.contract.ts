@@ -1,9 +1,9 @@
 /** Contract of `RefsPort` (cheap listing, lazy enrichment, stashes). */
 import { expect, it } from 'vitest';
 
-import { unsafeRefName } from '@git-averse/domain';
-import type { RefsPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import { unsafeRefName } from '@gitaverse/domain';
+import type { RefsPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,
@@ -23,7 +23,7 @@ export const refsContract = defineContract<RefsPort, ReadSubject<RefsPort>>('Ref
       const { port, info } = await make(scenario);
       const refs = unwrapOk(await port.list(info));
       const names = refs.map((r) => r.name);
-      expect(names.every((n) => !n.startsWith('refs/git-averse/'))).toBe(true);
+      expect(names.every((n) => !n.startsWith('refs/gitaverse/'))).toBe(true);
       expect(new Set(names).size).toBe(names.length);
       expect(refs.filter((r) => r.isHead).length).toBeLessThanOrEqual(1);
       for (const r of refs) {

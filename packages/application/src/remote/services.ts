@@ -4,14 +4,14 @@
  * run through the command pipeline (lock, journal, events); the fetch transfer itself runs
  * outside the write lock (see `FetchService`).
  */
-import { parseRefName, type Ref } from '@git-averse/domain';
+import { parseRefName, type Ref } from '@gitaverse/domain';
 import {
   ok,
   type AsyncResult,
   type CallOptions,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type {
   CommandExecutor,

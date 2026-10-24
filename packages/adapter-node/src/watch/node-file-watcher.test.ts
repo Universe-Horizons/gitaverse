@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { WatchBatch } from '@git-averse/ports';
+import type { WatchBatch } from '@gitaverse/ports';
 
 import { ManualTimers, makeTempDir, recordingLogger } from '../__fixtures__/helpers.js';
 

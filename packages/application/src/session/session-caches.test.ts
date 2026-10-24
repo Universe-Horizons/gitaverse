@@ -8,8 +8,8 @@ import {
   type FileDiff,
   type Ref,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
-import { AppError, ByteBudget, err, ok } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { AppError, ByteBudget, err, ok } from '@gitaverse/kernel';
 
 import { GenerationClock } from './generation-clock.js';
 import { blobBytes, diffBytes, liveCacheKeyPrefix, SessionCaches } from './session-caches.js';

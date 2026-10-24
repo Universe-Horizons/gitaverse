@@ -1,4 +1,4 @@
-import { invariant, ok, type Brand, type Result } from '@git-averse/kernel';
+import { invariant, ok, type Brand, type Result } from '@gitaverse/kernel';
 
 import { hasControlChar, invalidArgument } from './errors.js';
 

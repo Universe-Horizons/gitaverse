@@ -4,8 +4,8 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { ApiEvents, ApiMethods } from '@git-averse/api';
-import type { IntegrationServices } from '@git-averse/application';
+import type { ApiEvents, ApiMethods } from '@gitaverse/api';
+import type { IntegrationServices } from '@gitaverse/application';
 
 import { annToken } from './__fixtures__/unit-rig.js';
 import {

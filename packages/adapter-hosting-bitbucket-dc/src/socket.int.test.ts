@@ -8,8 +8,8 @@ import type { AddressInfo } from 'node:net';
 import { Agent } from 'undici';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { ok, secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { undiciHttpClient } from './__fixtures__/undici-http.js';
 import { createBitbucketDcProvider } from './factory.js';

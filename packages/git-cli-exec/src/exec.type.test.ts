@@ -4,14 +4,14 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { unsafeRevspec, type RefName, type Revspec } from '@git-averse/domain';
+import { unsafeRevspec, type RefName, type Revspec } from '@gitaverse/domain';
 import {
   secret,
   type AppError,
   type AsyncResult,
   type Release,
   type Secret,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { fakeInstallation, fakeRepo } from './__fixtures__/helpers.js';
 

@@ -4,7 +4,7 @@
  */
 import { posix, win32 } from 'node:path';
 
-import type { RepositoryInfo } from '@git-averse/domain';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -13,14 +13,14 @@ import {
   type CallOptions,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   EnvPort,
   FileSystemPort,
   Platform,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { GitCommandBuilder } from '../command/builder.js';
 import { filterInheritedEnv, pinnedEnvFor, type EnvPolicy } from '../command/env.js';

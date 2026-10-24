@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { OID_A, OID_B, OID_C } from '../__fixtures__/bytes.js';
 

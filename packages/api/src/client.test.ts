@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppError, ok } from '@git-averse/kernel';
-import { FakeClock } from '@git-averse/testing';
+import { AppError, ok } from '@gitaverse/kernel';
+import { FakeClock } from '@gitaverse/testing';
 
 import { flush, rig, type Rig, type ToyEvents, type ToyMethods } from './__fixtures__/harness.js';
 import { ApiClient } from './client.js';

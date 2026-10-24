@@ -2,7 +2,7 @@
  * In-process transport (Adapter): two connected endpoints in one event loop, for the
  * `createCore` client, the CLI and tests.
  */
-import type { Release } from '@git-averse/kernel';
+import type { Release } from '@gitaverse/kernel';
 
 import type { ClientTransport, Envelope, ServerTransport, Transport } from '../envelope.js';
 

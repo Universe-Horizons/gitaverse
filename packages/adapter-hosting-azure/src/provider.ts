@@ -1,5 +1,5 @@
 /** The Azure DevOps `HostingProviderPort` implementation. */
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { AzureApi, unsupported } from './api.js';
 import { ciApi } from './ci.js';

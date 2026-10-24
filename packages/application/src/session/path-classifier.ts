@@ -7,7 +7,7 @@ import {
   type ChangeArea,
   type RefName,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 import { normalisePath, pathKey, relativeTo } from './internal/paths.js';
 

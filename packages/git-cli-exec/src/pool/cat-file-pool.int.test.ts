@@ -5,8 +5,8 @@ import {
   RepoFixture,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { eventually } from '@gitaverse/testing';
 
 import { dec, unwrap, unwrapErr } from '../__fixtures__/helpers.js';
 import { infoOf, intStack, type IntStack } from '../__fixtures__/int-stack.js';

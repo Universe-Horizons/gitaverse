@@ -3,8 +3,8 @@
  * managers). The port is owned by this module; `SpawnerExternalLauncher` implements it over the
  * frozen `ProcessSpawnerPort`, so hosts need no new adapter.
  */
-import { ok, type CallOptions, type Result } from '@git-averse/kernel';
-import type { EnvPort, ProcessExit, ProcessSpawnerPort } from '@git-averse/ports';
+import { ok, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { EnvPort, ProcessExit, ProcessSpawnerPort } from '@gitaverse/ports';
 
 /** A program to start: no shell, `args` are passed verbatim. */
 export interface LaunchRequest {

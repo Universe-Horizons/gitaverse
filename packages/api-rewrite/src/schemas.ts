@@ -12,9 +12,9 @@
  */
 import { z } from 'zod';
 
-import type { ApiEvents, ApiMethods } from '@git-averse/api';
-import { rewriteCommandKinds } from '@git-averse/application';
-import { conflictKinds, parseRepoId } from '@git-averse/domain';
+import type { ApiEvents, ApiMethods } from '@gitaverse/api';
+import { rewriteCommandKinds } from '@gitaverse/application';
+import { conflictKinds, parseRepoId } from '@gitaverse/domain';
 
 // --- primitives -------------------------------------------------------------------------------
 

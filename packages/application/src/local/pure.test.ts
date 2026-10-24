@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { parseTrailers, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
-import { ok } from '@git-averse/kernel';
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { parseTrailers, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
+import { ok } from '@gitaverse/kernel';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { expectErr, expectOk } from './__fixtures__/checks.js';
 import { appendIgnoreLine, ignoreTarget } from './handlers/ignore.js';

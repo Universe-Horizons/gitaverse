@@ -2,7 +2,7 @@
  * Locale preferences (F-142): language resolution and date/time formatting from the
  * `locale.*` settings. Timestamps are numbers (milliseconds); no `Date` objects are created.
  */
-import type { EnvPort } from '@git-averse/ports';
+import type { EnvPort } from '@gitaverse/ports';
 
 /** The date and time preferences. */
 export interface LocalePreferences {

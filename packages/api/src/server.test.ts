@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import { AppError, ok, secret } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+import { AppError, ok, secret } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { flush, rig, type Rig } from './__fixtures__/harness.js';
 import type { Envelope, Transport } from './envelope.js';

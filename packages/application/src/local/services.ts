@@ -14,9 +14,9 @@ import {
   type StashRef,
   type Submodule,
   type Worktree,
-} from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort, HookInfo } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort, HookInfo } from '@gitaverse/ports';
 
 import type { CommandExecutor, CommandResult, RunOptions } from '../commands/index.js';
 import type { RepositorySession } from '../session/index.js';

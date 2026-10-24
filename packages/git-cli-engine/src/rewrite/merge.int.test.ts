@@ -5,14 +5,14 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { unsafeRevspec, type RepositoryInfo } from '@git-averse/domain';
+import { unsafeRevspec, type RepositoryInfo } from '@gitaverse/domain';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type Repo,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { conflictScenarios } from './__fixtures__/conflict-scenarios.js';
 import {
@@ -92,8 +92,8 @@ describe('merge', () => {
     expect(await gitText(repo, ['log', '-1', '--format=%B'])).toBe(message.trim());
     const argv = stack.spawner.spawned.slice(before).flatMap((args) => [...args]);
     expect(argv.some((a) => a.includes('quotes'))).toBe(false);
-    const leftovers = existsSync(join(repo.gitDir, 'git-averse'))
-      ? readdirSync(join(repo.gitDir, 'git-averse'))
+    const leftovers = existsSync(join(repo.gitDir, 'gitaverse'))
+      ? readdirSync(join(repo.gitDir, 'gitaverse'))
       : [];
     expect(leftovers).toEqual([]);
   });

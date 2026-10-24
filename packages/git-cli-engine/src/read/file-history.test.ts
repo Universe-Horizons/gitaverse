@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, unsafeRevspec } from '@git-averse/domain';
-import { FormatSpec } from '@git-averse/git-cli-parsers';
+import { unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
+import { FormatSpec } from '@gitaverse/git-cli-parsers';
 
 import {
   drain,

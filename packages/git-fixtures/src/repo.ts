@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, normalize, resolve, sep } from 'node:path';
 
-import type { ObjectFormat } from '@git-averse/domain';
+import type { ObjectFormat } from '@gitaverse/domain';
 
 import { type DateSequence } from './dates.js';
 import type { IsolatedGitEnv } from './env.js';

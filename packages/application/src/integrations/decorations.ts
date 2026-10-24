@@ -4,8 +4,8 @@
  * as `DecorationProvider` requires; `PrDecorationLoader` builds the snapshot from the provider
  * (open and recently merged pull requests, CI of their heads) and the branch → issue links.
  */
-import type { Decoration, DecorationProvider, Ref } from '@git-averse/domain';
-import { EventBus, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import type { Decoration, DecorationProvider, Ref } from '@gitaverse/domain';
+import { EventBus, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import type { RepositorySession } from '../session/index.js';
 

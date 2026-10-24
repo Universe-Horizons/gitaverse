@@ -4,15 +4,15 @@
  * refs over the same object store. The real pipeline (registry, executor, snapshots, journal)
  * runs on top, so handlers, undo and redo are exercised end to end without git.
  */
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
 import {
   unsafeRefName,
   type ConfigEntry,
   type Oid,
   type Ref,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import type { Repo } from '@git-averse/git-fixtures';
+} from '@gitaverse/domain';
+import type { Repo } from '@gitaverse/git-fixtures';
 import {
   AppError,
   createResultStream,
@@ -23,9 +23,9 @@ import {
   type ErrorCode,
   type ErrorDetails,
   type Result,
-} from '@git-averse/kernel';
-import type { BranchPort, CommitLogPort, ConfigPort, GitEngine, RefsPort } from '@git-averse/ports';
-import { FakeClock, InMemoryDocumentStore } from '@git-averse/testing';
+} from '@gitaverse/kernel';
+import type { BranchPort, CommitLogPort, ConfigPort, GitEngine, RefsPort } from '@gitaverse/ports';
+import { FakeClock, InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { FakeGit, fakeRoot } from '../../commands/__fixtures__/fake-git.js';
 import { UndoBackupStrategy } from '../../commands/backup.js';

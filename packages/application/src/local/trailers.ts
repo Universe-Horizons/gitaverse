@@ -2,7 +2,7 @@
  * Commit message helpers: co-author trailers (F-053) and commit templates with comment lines
  * stripped (F-048).
  */
-import { formatIdentity, parseTrailers, type Identity } from '@git-averse/domain';
+import { formatIdentity, parseTrailers, type Identity } from '@gitaverse/domain';
 
 /** The trailer token GitHub, GitLab and others read co-authors from. */
 export const coAuthorToken = 'Co-authored-by';

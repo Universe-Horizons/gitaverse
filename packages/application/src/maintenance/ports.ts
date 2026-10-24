@@ -4,8 +4,8 @@
  * (`lfs` is not in the git-cli-exec allowlist), so a host may inject them here. Without them
  * those tasks are reported as `skipped: unsupported`.
  */
-import type { RepositoryInfo } from '@git-averse/domain';
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
 
 /** What an extra task reports. */
 export interface ExtraTaskOutcome {

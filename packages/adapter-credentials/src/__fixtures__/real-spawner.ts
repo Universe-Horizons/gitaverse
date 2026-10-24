@@ -4,14 +4,14 @@
  */
 import { spawn as nodeSpawn } from 'node:child_process';
 
-import { AppError, err, ok, type CallOptions, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type CallOptions, type Result } from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   KillMode,
   ProcessExit,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 export class RealSpawner implements ProcessSpawnerPort {
   spawn(spec: ProcessSpec, o?: CallOptions): Result<ChildProcessHandle> {

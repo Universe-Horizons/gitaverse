@@ -1,7 +1,7 @@
 /**
  * `AuthorIndex`: the authors of a repository grouped for the graph's author/team filter (F-013).
  */
-import type { Identity, RepoId } from '@git-averse/domain';
+import type { Identity, RepoId } from '@gitaverse/domain';
 import {
   abortReason,
   err,
@@ -10,7 +10,7 @@ import {
   type CallOptions,
   type Logger,
   type Release,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { QuerySession } from '../queries/index.js';
 

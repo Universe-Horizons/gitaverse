@@ -1,6 +1,6 @@
 /** Wires a `GiteaProvider` to a `FakeGitea` through `FakeHttpClient` (and a fake clock). */
-import { ok, secret } from '@git-averse/kernel';
-import { FakeClock, FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import { FakeClock, FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import type { ProviderContext } from '../hosting-port.js';
 import { GiteaProvider } from '../provider.js';

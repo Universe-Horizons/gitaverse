@@ -3,8 +3,8 @@ import type { MessagePort as NodeMessagePort } from 'node:worker_threads';
 
 import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 
-import { ok } from '@git-averse/kernel';
-import { eventually } from '@git-averse/testing';
+import { ok } from '@gitaverse/kernel';
+import { eventually } from '@gitaverse/testing';
 
 import { flush, rig, type Rig, type ToyEvents, type ToyMethods } from '../__fixtures__/harness.js';
 import { ApiClient } from '../client.js';

@@ -1,8 +1,8 @@
 /** `SubmoduleCli`: list, add, init, update, deinit and a complete removal flow (F-067). */
-import type { RepoRelativePath, RepositoryInfo, Submodule } from '@git-averse/domain';
-import { SubmoduleStatusParser } from '@git-averse/git-cli-parsers';
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { SubmoduleAddOptions, SubmodulePort, SubmoduleUpdateOptions } from '@git-averse/ports';
+import type { RepoRelativePath, RepositoryInfo, Submodule } from '@gitaverse/domain';
+import { SubmoduleStatusParser } from '@gitaverse/git-cli-parsers';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { SubmoduleAddOptions, SubmodulePort, SubmoduleUpdateOptions } from '@gitaverse/ports';
 
 import {
   aborted,

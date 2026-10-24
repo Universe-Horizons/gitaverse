@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultApiLimits } from '@git-averse/api';
-import { FakeEnv } from '@git-averse/testing';
+import { defaultApiLimits } from '@gitaverse/api';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { must, mustErr } from './__fixtures__/helpers.js';
 import {
@@ -14,16 +14,16 @@ import {
 
 describe('resolveCoreConfig defaults', () => {
   it.each([
-    ['linux', '/home/test/.config/git-averse', '/home/test/.config/git-averse/state'],
+    ['linux', '/home/test/.config/gitaverse', '/home/test/.config/gitaverse/state'],
     [
       'darwin',
-      '/Users/test/Library/Application Support/git-averse',
-      '/Users/test/Library/Application Support/git-averse/state',
+      '/Users/test/Library/Application Support/gitaverse',
+      '/Users/test/Library/Application Support/gitaverse/state',
     ],
     [
       'win32',
-      'C:\\Users\\test\\AppData\\Roaming\\git-averse',
-      'C:\\Users\\test\\AppData\\Roaming\\git-averse\\state',
+      'C:\\Users\\test\\AppData\\Roaming\\gitaverse',
+      'C:\\Users\\test\\AppData\\Roaming\\gitaverse\\state',
     ],
   ] as const)('app data directory on %s comes from the environment', (platform, dir, state) => {
     const c = must(resolveCoreConfig({}, new FakeEnv({ platform })));
@@ -48,7 +48,7 @@ describe('resolveCoreConfig defaults', () => {
     expect(e.details['field']).toBe('appDataDir');
   });
 
-  it('log level: option, then GIT_AVERSE_LOG (any case), then warn', () => {
+  it('log level: option, then GITAVERSE_LOG (any case), then warn', () => {
     expect(must(resolveCoreConfig({}, new FakeEnv())).logLevel).toBe(defaultLogLevel);
     expect(defaultLogLevel).toBe('warn');
     const env = new FakeEnv({ vars: { [logLevelEnvVar]: 'DeBuG' } });
@@ -57,7 +57,7 @@ describe('resolveCoreConfig defaults', () => {
     expect(must(resolveCoreConfig({ logLevel: 'silent' }, env)).logLevel).toBe('silent');
   });
 
-  it('an empty GIT_AVERSE_LOG counts as unset; a bad one is an InvalidArgument', () => {
+  it('an empty GITAVERSE_LOG counts as unset; a bad one is an InvalidArgument', () => {
     const empty = new FakeEnv({ vars: { [logLevelEnvVar]: '' } });
     expect(must(resolveCoreConfig({}, empty)).logLevel).toBe('warn');
     const bad = mustErr(resolveCoreConfig({}, new FakeEnv({ vars: { [logLevelEnvVar]: 'loud' } })));
@@ -84,7 +84,7 @@ describe('resolveCoreConfig defaults', () => {
     const c = must(resolveCoreConfig({}, new FakeEnv()));
     expect(Object.isFrozen(c)).toBe(true);
     expect(Object.isFrozen(c.limits)).toBe(true);
-    expect(appName).toBe('git-averse');
+    expect(appName).toBe('gitaverse');
   });
 });
 

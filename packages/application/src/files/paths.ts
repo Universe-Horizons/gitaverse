@@ -8,9 +8,9 @@ import {
   parseRepoRelativePath,
   type RepoPath,
   type RepoRelativePath,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import { filesFail } from './support.js';
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok, secret, type Result, type Secret } from '@git-averse/kernel';
-import { FakeClock, FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { AppError, err, ok, secret, type Result, type Secret } from '@gitaverse/kernel';
+import { FakeClock, FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import {
   DcClient,

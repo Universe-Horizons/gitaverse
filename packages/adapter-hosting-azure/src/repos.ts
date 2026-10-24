@@ -6,7 +6,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { badResponse, invalid, sliceByCursor, type AzureApi } from './api.js';
 import type {

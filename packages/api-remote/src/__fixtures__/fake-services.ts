@@ -19,10 +19,10 @@ import {
   type Remote,
   type RemoteRemoveResult,
   type RemoteSetUrlResult,
-} from '@git-averse/application';
-import type { Oid } from '@git-averse/domain';
-import { AppError, EventBus, err, ok, type Result } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+} from '@gitaverse/application';
+import type { Oid } from '@gitaverse/domain';
+import { AppError, EventBus, err, ok, type Result } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import type { RemoteApiServices } from '../methods.js';
 

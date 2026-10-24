@@ -1,8 +1,8 @@
 /** DTO mappers: shapes, omitted optionals, copies, redaction and byte helpers. */
 import { describe, expect, it } from 'vitest';
 
-import type { Profile, SearchHit, Workspace } from '@git-averse/application';
-import { AppError } from '@git-averse/kernel';
+import type { Profile, SearchHit, Workspace } from '@gitaverse/application';
+import { AppError } from '@gitaverse/kernel';
 
 import { hunk } from './__fixtures__/fakes.js';
 import { fromBytes, productivityDto, redactedText, toBytes } from './dto.js';

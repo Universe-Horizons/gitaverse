@@ -1,7 +1,7 @@
 /** Cherry-picking one or several commits (F-089, F-096). */
 import { z } from 'zod';
 
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import { rangeCommits } from '../internal/history.js';

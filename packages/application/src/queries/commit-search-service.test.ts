@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import type { CommitQuery } from '@git-averse/ports';
+import type { TestSession } from '@gitaverse/application-testing';
+import type { CommitQuery } from '@gitaverse/ports';
 
 import { changed, linear, sessionOf } from './__fixtures__/harness.js';
 import { CommitSearchService } from './commit-search-service.js';

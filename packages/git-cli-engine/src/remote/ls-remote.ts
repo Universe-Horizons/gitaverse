@@ -1,6 +1,6 @@
 /** `git ls-remote --symref`: the refs a remote advertises. */
-import { parseOid, type Oid, type RepositoryInfo } from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult, type Result } from '@git-averse/kernel';
+import { parseOid, type Oid, type RepositoryInfo } from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
 
 import { text, type RemoteContext } from './internal/context.js';
 import { runNetwork } from './internal/network.js';

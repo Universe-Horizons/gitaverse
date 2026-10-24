@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok } from '@git-averse/kernel';
-import { FakeClock, InMemoryFileSystem } from '@git-averse/testing';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import { FakeClock, InMemoryFileSystem } from '@gitaverse/testing';
 
 import { FakeSessions, errorCode, seedRepos, value } from './__fixtures__/fakes.js';
 import { runBulk, type BulkDeps, type BulkProgress } from './bulk.js';

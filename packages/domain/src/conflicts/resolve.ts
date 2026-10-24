@@ -1,5 +1,5 @@
-import type { Result } from '@git-averse/kernel';
-import { ok } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
+import { ok } from '@gitaverse/kernel';
 
 import { conflictArgumentError } from './errors.js';
 import { lineSpans } from './markers.js';

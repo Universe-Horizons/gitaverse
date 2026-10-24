@@ -2,7 +2,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoPath } from '@git-averse/domain';
+import { unsafeRepoPath } from '@gitaverse/domain';
 
 import { resolveWorktreePath } from './paths.js';
 

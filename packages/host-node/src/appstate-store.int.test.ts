@@ -10,10 +10,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 // Lives in host-node (the composition root) because application may not import adapter-node,
 // not even from tests (package-graph.json); the spec asks for a real JsonFileDocumentStore run.
-import { JsonFileDocumentStore, NodeFileSystem, NodeFileWatcher } from '@git-averse/adapter-node';
-import { AppStateService, type AppStateKey } from '@git-averse/application';
-import { createLogger } from '@git-averse/kernel';
-import { FakeClock, eventually } from '@git-averse/testing';
+import { JsonFileDocumentStore, NodeFileSystem, NodeFileWatcher } from '@gitaverse/adapter-node';
+import { AppStateService, type AppStateKey } from '@gitaverse/application';
+import { createLogger } from '@gitaverse/kernel';
+import { FakeClock, eventually } from '@gitaverse/testing';
 
 interface Instance {
   readonly service: AppStateService;
@@ -25,7 +25,7 @@ describe('AppStateService on JsonFileDocumentStore', () => {
   const cleanups: (() => void)[] = [];
 
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), 'git-averse app state '));
+    dir = await mkdtemp(join(tmpdir(), 'gitaverse app state '));
   });
   afterEach(async () => {
     for (const c of cleanups.splice(0)) c();

@@ -2,14 +2,14 @@
  * A scripted `CatFileBatchPool` for unit tests of the engine's object lookups: answers from a
  * map of object names instead of a `cat-file --batch-command` process.
  */
-import { parseOid, unsafeRepoId, unsafeRepoPath } from '@git-averse/domain';
+import { parseOid, unsafeRepoId, unsafeRepoPath } from '@gitaverse/domain';
 import {
   CatFileBatchPool,
   type GitRunner,
   type ObjectContent,
   type ObjectInfo,
   type ObjectReadOptions,
-} from '@git-averse/git-cli-exec';
+} from '@gitaverse/git-cli-exec';
 import {
   AppError,
   abortReason,
@@ -17,7 +17,7 @@ import {
   ok,
   type AsyncResult,
   type CallOptions,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { fakeInstallation } from './helpers.js';
 

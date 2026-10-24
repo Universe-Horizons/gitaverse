@@ -1,12 +1,12 @@
-# @git-averse/testing
+# @gitaverse/testing
 
 Test package: fakes for OS ports, ControllableProcessSpawner, FakeClock, InMemoryReadModel (read ports from data), scriptedPort stubs for write ports, defineContract harness, fast-check arbitraries, golden helpers, eventually, interleave
 
 - Layer: test (test package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`
 - Runtime npm dependencies: `fast-check`
-- Public entry: `@git-averse/testing` (`src/index.ts`)
-- `@git-averse/testing/arb` (subpath export)
+- Public entry: `@gitaverse/testing` (`src/index.ts`)
+- `@gitaverse/testing/arb` (subpath export)
 
 ## Module ownership
 

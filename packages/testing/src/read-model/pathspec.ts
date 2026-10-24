@@ -1,5 +1,5 @@
 /** Pathspec matching for the in-memory read model (the `Pathspec` subset of gitglossary(7)). */
-import type { Pathspec } from '@git-averse/ports';
+import type { Pathspec } from '@gitaverse/ports';
 
 function globToRegExp(glob: string, icase: boolean): RegExp {
   let re = '';

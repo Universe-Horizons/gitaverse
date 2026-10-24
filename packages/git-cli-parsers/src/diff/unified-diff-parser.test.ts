@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { FileDiff } from '@git-averse/domain';
+import type { FileDiff } from '@gitaverse/domain';
 
 import {
   bytes,

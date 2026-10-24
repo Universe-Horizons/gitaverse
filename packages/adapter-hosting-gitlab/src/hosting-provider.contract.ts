@@ -2,7 +2,7 @@
  * HostingProviderPort contract suite (ADR-0003 layer C): the behaviour every hosting adapter
  * (M-34..M-39) shows, against recorded fixtures or a fake. Vendored copy of M-33's
  * `application/src/integrations/hosting-provider.contract.ts` (adapters may not import
- * `application`); it moves to `@git-averse/ports/contracts` with the port. Imports only vitest,
+ * `application`); it moves to `@gitaverse/ports/contracts` with the port. Imports only vitest,
  * kernel and the port types.
  *
  * The subject names data that exists in its fixtures (a repository with an open pull request
@@ -10,7 +10,7 @@
  */
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import type { HostedRepoId, HostingProviderPort } from './provider-types.js';
 

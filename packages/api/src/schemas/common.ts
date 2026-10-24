@@ -22,8 +22,8 @@ import {
   parseRepoRelativePath,
   parseRevspec,
   statusCodes,
-} from '@git-averse/domain';
-import { errorCodes, logLevels } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { errorCodes, logLevels } from '@gitaverse/kernel';
 
 // --- JSON values ------------------------------------------------------------------------------
 

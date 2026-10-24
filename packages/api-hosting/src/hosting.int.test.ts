@@ -14,8 +14,8 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { eventually } from '@git-averse/testing';
+import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { eventually } from '@gitaverse/testing';
 
 import {
   bootHosting,

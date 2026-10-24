@@ -15,9 +15,9 @@ import {
   type RepoId,
   type RepoRelativePath,
   type Revspec,
-} from '@git-averse/domain';
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
-import type { CommitQuery, DiffSpec, Pathspec } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
+import type { CommitQuery, DiffSpec, Pathspec } from '@gitaverse/ports';
 
 import type {
   CommitQueryParam,

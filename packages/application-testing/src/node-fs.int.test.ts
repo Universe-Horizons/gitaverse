@@ -12,7 +12,7 @@ import { nodeFileSystem as fs } from './node-fs.js';
 
 let dir: string;
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'git-averse-nodefs-'));
+  dir = await mkdtemp(join(tmpdir(), 'gitaverse-nodefs-'));
 });
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });

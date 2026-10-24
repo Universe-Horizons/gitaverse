@@ -22,8 +22,8 @@ import {
   type StatusEntry,
   type StatusCode,
   type TreeEntry,
-} from '@git-averse/domain';
-import type { ObservableState } from '@git-averse/git-fixtures';
+} from '@gitaverse/domain';
+import type { ObservableState } from '@gitaverse/git-fixtures';
 import {
   AppError,
   err,
@@ -31,7 +31,7 @@ import {
   type AsyncResult,
   type ErrorCode,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   BlobPort,
   BranchPort,
@@ -44,8 +44,8 @@ import type {
   ResetPort,
   StatusPort,
   WorkingTreePort,
-} from '@git-averse/ports';
-import { InMemoryFileSystem, InMemoryReadModel, scenarioBuilder } from '@git-averse/testing';
+} from '@gitaverse/ports';
+import { InMemoryFileSystem, InMemoryReadModel, scenarioBuilder } from '@gitaverse/testing';
 
 type GitObject =
   | { readonly type: 'blob'; readonly data: Uint8Array }
@@ -384,7 +384,7 @@ export class FakeGit {
           const pats = opts?.patterns;
           const out: Ref[] = [];
           for (const [name, oid] of [...this.refs].sort()) {
-            if (name.startsWith('refs/git-averse/')) continue;
+            if (name.startsWith('refs/gitaverse/')) continue;
             if (
               pats !== undefined &&
               !pats.some((p) => name === p || name.startsWith(p.endsWith('/') ? p : `${p}/`))

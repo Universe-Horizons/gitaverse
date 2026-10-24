@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
+import { AppError } from '@gitaverse/kernel';
 
 import { errCode, unwrapOk } from '../__fixtures__/helpers.js';
 import { FakeClock } from '../clock/fake-clock.js';

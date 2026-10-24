@@ -6,9 +6,9 @@ import {
   unsafeRevspec,
   type Oid,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import type { AppError, Result, ResultStream, StreamSummary } from '@git-averse/kernel';
-import { defineContract, type ContractScenarioName } from '@git-averse/testing';
+} from '@gitaverse/domain';
+import type { AppError, Result, ResultStream, StreamSummary } from '@gitaverse/kernel';
+import { defineContract, type ContractScenarioName } from '@gitaverse/testing';
 
 import type { BlameHunk, BlamePort } from '../types.js';
 

@@ -1,11 +1,11 @@
-# @git-averse/adapter-pty
+# @gitaverse/adapter-pty
 
 0.6 PtyPort over node-pty (native, built per host ABI)
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/ports`
 - Runtime npm dependencies: `node-pty`
-- Public entry: `@git-averse/adapter-pty` (`src/index.ts`)
+- Public entry: `@gitaverse/adapter-pty` (`src/index.ts`)
 
 ## Module ownership
 

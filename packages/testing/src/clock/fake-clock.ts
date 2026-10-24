@@ -1,6 +1,6 @@
 /** Deterministic {@link ClockPort}: time moves only when a test advances it. */
-import type { Release } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+import type { Release } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import { flushMicrotasks } from '../internal/flush.js';
 

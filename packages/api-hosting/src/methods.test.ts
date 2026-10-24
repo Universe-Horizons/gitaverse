@@ -9,8 +9,8 @@
    schemas.test.ts, schemas.prop.test.ts and api-hosting.type.test.ts cover. */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppError, err, ok } from '@git-averse/kernel';
-import { eventually } from '@git-averse/testing';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import { eventually } from '@gitaverse/testing';
 
 import {
   annToken,

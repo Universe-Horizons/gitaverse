@@ -3,7 +3,7 @@
  *
  * Deviations from the plan sketch (`spawn(shell, { cwd; env; cols; rows }): Result<PtyHandle>`):
  * 1. `PtyPort`, `PtyHandle`, `ShellSpec`, `PtySpawnOptions` and `PtyExit` are declared in this
- *    package: `@git-averse/ports` (not owned here) has no PtyPort. Hosts and the terminal service
+ *    package: `@gitaverse/ports` (not owned here) has no PtyPort. Hosts and the terminal service
  *    (M-47) need them in `ports`; they are plain structural interfaces and can move unchanged.
  * 2. `spawn` takes a trailing `o?: CallOptions` (coding-standards §6); aborting its signal kills
  *    the process. `env` holds extra variables only: the shell inherits an allowlist of the host

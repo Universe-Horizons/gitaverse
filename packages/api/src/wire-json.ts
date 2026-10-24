@@ -9,7 +9,7 @@
  * marker. Typed arrays are encoded in the platform's byte order (little-endian on every
  * supported platform).
  */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import { isEnvelope, type Envelope } from './envelope.js';
 

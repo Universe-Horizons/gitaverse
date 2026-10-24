@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import type { WorkingTreeStatus } from '@git-averse/domain';
-import { deferred, type AsyncResult } from '@git-averse/kernel';
-import { FakeClock, scenarioBuilder, type InMemoryReadModel } from '@git-averse/testing';
+import type { TestSession } from '@gitaverse/application-testing';
+import type { WorkingTreeStatus } from '@gitaverse/domain';
+import { deferred, type AsyncResult } from '@gitaverse/kernel';
+import { FakeClock, scenarioBuilder, type InMemoryReadModel } from '@gitaverse/testing';
 
 import { changed, linear, sessionOf } from './__fixtures__/harness.js';
 import type { StatusSession } from './session-view.js';

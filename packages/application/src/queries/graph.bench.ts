@@ -7,11 +7,11 @@
  */
 import { afterAll, bench, describe } from 'vitest';
 
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import type { ColumnarBatch } from '@git-averse/domain';
-import { createResultStream, ok } from '@git-averse/kernel';
-import type { GraphSourcePort } from '@git-averse/ports';
-import { InMemoryReadModel, RecordingLogger } from '@git-averse/testing';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import type { ColumnarBatch } from '@gitaverse/domain';
+import { createResultStream, ok } from '@gitaverse/kernel';
+import type { GraphSourcePort } from '@gitaverse/ports';
+import { InMemoryReadModel, RecordingLogger } from '@gitaverse/testing';
 
 import { FakeMaintenance, batchOf, chain, linear, openOpts } from './__fixtures__/harness.js';
 import { CommitGraphService } from './commit-graph-service.js';

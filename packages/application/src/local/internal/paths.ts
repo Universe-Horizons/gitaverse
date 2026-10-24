@@ -2,8 +2,8 @@
  * Path input of the services: native or absolute paths (Windows backslashes, drive letters,
  * paths inside the worktree) become the repository-relative forward-slash form commands take.
  */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { ok, type Result } from '@git-averse/kernel';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { isRelativePath, localFail } from './support.js';
 

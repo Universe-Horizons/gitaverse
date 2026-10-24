@@ -21,7 +21,7 @@ export interface IsolatedGitEnv {
 }
 
 export interface IsolatedGitEnvOptions {
-  /** Git executable. Default: `GIT_AVERSE_TEST_GIT`, then `git` from PATH. */
+  /** Git executable. Default: `GITAVERSE_TEST_GIT`, then `git` from PATH. */
   readonly git?: string;
   /** Pinned `core.autocrlf`. Default false. */
   readonly autocrlf?: boolean;
@@ -150,9 +150,9 @@ export function renderGlobalConfig(o: { readonly autocrlf: boolean }): string {
 export async function makeIsolatedGitEnv(
   opts: IsolatedGitEnvOptions = {},
 ): Promise<IsolatedGitEnv> {
-  const git = opts.git ?? process.env['GIT_AVERSE_TEST_GIT'] ?? 'git';
+  const git = opts.git ?? process.env['GITAVERSE_TEST_GIT'] ?? 'git';
   // realpath: on macOS `tmpdir()` is a symlink and git reports resolved paths.
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'git-averse-fx-')));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'gitaverse-fx-')));
   const home = join(root, 'home');
   const configPath = join(home, '.gitconfig');
   const env = assembleEnv({ home, configPath, parent: process.env });

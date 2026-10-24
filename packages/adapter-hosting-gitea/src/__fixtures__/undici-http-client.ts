@@ -11,8 +11,8 @@ import {
   ok,
   type AsyncResult,
   type CallOptions,
-} from '@git-averse/kernel';
-import type { HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { InMemoryDocumentStore } from '@git-averse/testing';
+import { InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { REMEMBERED_HOSTS_DOCUMENT, RememberedHosts } from './index.js';
 

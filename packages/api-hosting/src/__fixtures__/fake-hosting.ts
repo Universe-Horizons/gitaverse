@@ -21,7 +21,7 @@ import {
   type ProviderContext,
   type ProviderFactory,
   type RemotePathInput,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   AppError,
   abortReason,
@@ -31,7 +31,7 @@ import {
   type CallOptions,
   type ErrorCode,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 /** One recorded provider call. */
 export interface FakeCall {

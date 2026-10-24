@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ok } from '@git-averse/kernel';
+import { ok } from '@gitaverse/kernel';
 
 import { FakeSessions, errorCode } from './__fixtures__/fakes.js';
 import { withSession } from './internal/sessions.js';

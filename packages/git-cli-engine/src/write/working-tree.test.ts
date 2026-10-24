@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRevspec } from '@git-averse/domain';
+import { unsafeRevspec } from '@gitaverse/domain';
 
 import { OID_A, fakeStack } from './__fixtures__/fake-stack.js';
 import { parseCleanOutput } from './working-tree.js';

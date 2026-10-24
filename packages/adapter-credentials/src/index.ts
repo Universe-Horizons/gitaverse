@@ -1,11 +1,11 @@
 /**
- * @git-averse/adapter-credentials (module M-26): `GitCredentialStore`, `InMemorySessionStore`,
+ * @gitaverse/adapter-credentials (module M-26): `GitCredentialStore`, `InMemorySessionStore`,
  * `RememberedHosts` and `SshKeyService`.
  *
  * Deviations from the plan's sketch:
  *
  * 1. `CredentialStorePort` and `GitCredential` are declared in this package (`types.ts`) because
- *    the 0.3 port extension step has not added them to `@git-averse/ports`; the shape is the
+ *    the 0.3 port extension step has not added them to `@gitaverse/ports`; the shape is the
  *    one the plan describes (`fill/approve/reject/forgetAll`). Move them to ports when that
  *    step lands; nothing else changes.
  * 2. `fill` returns `GitCredential | null` (`null`: nothing stored and no prompt possible, git's

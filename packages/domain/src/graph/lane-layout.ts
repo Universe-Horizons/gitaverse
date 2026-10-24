@@ -10,7 +10,7 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { Oid } from '../model/index.js';
 
@@ -164,7 +164,7 @@ function badRange(from: number, to: number, length: number): Result<never> {
  * in other ways call {@link invalidateFrom}. The store must not change while an `extend` is
  * running; concurrent `extend` calls are queued.
  *
- * Not `implements GraphLayoutPort`: that port lives in `@git-averse/ports`, which domain may
+ * Not `implements GraphLayoutPort`: that port lives in `@gitaverse/ports`, which domain may
  * not import, and takes the store per call; the application adapts this class to it.
  */
 export class LaneLayout {

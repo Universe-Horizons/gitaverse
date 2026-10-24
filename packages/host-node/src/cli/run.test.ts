@@ -2,9 +2,9 @@ import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import type { GraphRowsDto } from '@git-averse/api';
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import { FakeEnv } from '@git-averse/testing';
+import type { GraphRowsDto } from '@gitaverse/api';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { mustErr } from '../__fixtures__/helpers.js';
 import { logLevelEnvVar } from '../config.js';
@@ -128,7 +128,7 @@ describe('usage', () => {
   it('--help and --version succeed and write to stdout', async () => {
     const h = rig();
     expect(await h.run('--help')).toBe(0);
-    expect(h.out()).toContain('Usage: git-averse-core');
+    expect(h.out()).toContain('Usage: gitaverse-core');
     expect(h.out()).toContain('doctor');
     expect(h.out()).toContain('open');
     expect(h.out()).toContain('serve');
@@ -197,7 +197,7 @@ describe('usage', () => {
     expect(h.created[0]?.sinks).toHaveLength(1);
   });
 
-  it('the default log level is error, unless GIT_AVERSE_LOG is set in the environment used', async () => {
+  it('the default log level is error, unless GITAVERSE_LOG is set in the environment used', async () => {
     const doctor = {
       'app.doctor': { ok: true, value: { version: 'v', protocol: 1, sessions: [], checks: [] } },
     };

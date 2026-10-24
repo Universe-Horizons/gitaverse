@@ -4,17 +4,17 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { JournalEntry } from '@git-averse/application';
+import type { JournalEntry } from '@gitaverse/application';
 import {
   parseOid,
   unsafeRepoPath,
   unsafeRepoRelativePath,
   type Oid,
   type RefName,
-} from '@git-averse/domain';
-import { AppError, err, ok } from '@git-averse/kernel';
-import type { HooksPort, SubmodulePort, WorktreePort } from '@git-averse/ports';
-import { scenarioBuilder, scriptedPort } from '@git-averse/testing';
+} from '@gitaverse/domain';
+import { AppError, err, ok } from '@gitaverse/kernel';
+import type { HooksPort, SubmodulePort, WorktreePort } from '@gitaverse/ports';
+import { scenarioBuilder, scriptedPort } from '@gitaverse/testing';
 
 import { bootUnit, type UnitRig } from './__fixtures__/unit-rig.js';
 

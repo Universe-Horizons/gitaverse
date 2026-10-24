@@ -6,8 +6,8 @@
 import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { DocumentStorePort, VersionedDocument } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { DocumentStorePort, VersionedDocument } from '@gitaverse/ports';
 
 function io(e: unknown): AppError {
   return AppError.create({

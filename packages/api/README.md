@@ -1,11 +1,11 @@
-# @git-averse/api
+# @gitaverse/api
 
 Boundary: zod schemas as source of wire types, redacting DTO mappers, ApiServer, ApiClient, InProcessTransport, MessagePortTransport, MethodGroup registry, read + app-state method groups
 
 - Layer: L5 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`, `@gitaverse/application`
 - Runtime npm dependencies: `zod`
-- Public entry: `@git-averse/api` (`src/index.ts`)
+- Public entry: `@gitaverse/api` (`src/index.ts`)
 
 ## Module ownership
 

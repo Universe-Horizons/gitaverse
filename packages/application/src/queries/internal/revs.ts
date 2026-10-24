@@ -1,8 +1,8 @@
 /**
  * Revision helpers: resolving HEAD and names to object ids under a snapshot read.
  */
-import { parseRevspec, type Oid, type Revspec } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { parseRevspec, type Oid, type Revspec } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import type { QuerySession } from '../session-view.js';
 

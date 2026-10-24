@@ -1,7 +1,7 @@
 /** Size of a repository's object store, for before/after reporting. */
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
-import { ok } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
+import { ok } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 /** Directory entries visited at most; beyond it the size is not reported (huge stores). */
 export const maxMeasuredEntries = 200_000;

@@ -1,5 +1,5 @@
 /**
- * @git-averse/api-rewrite (module M-32): the method group of the 0.4 functionality: merge
+ * @gitaverse/api-rewrite (module M-32): the method group of the 0.4 functionality: merge
  * (fast-forward, squash, preview), rebase (plain, interactive plans, reword and drop from the
  * graph, ranges), cherry-pick (single, multi, through a plan), the in-progress banner with
  * Continue / Skip / Abort, and conflicts (list, stages, parsed file model, take a side, resolve,

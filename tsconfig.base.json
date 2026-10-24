@@ -5,7 +5,7 @@
     "lib": ["ES2022"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "customConditions": ["@git-averse/source"],
+    "customConditions": ["@gitaverse/source"],
     "types": ["node"],
 
     "strict": true,

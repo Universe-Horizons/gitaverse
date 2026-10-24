@@ -2,11 +2,11 @@
  * Public types of the remote engine: `RemotePort` (architecture.md §5, implementation-plan.md
  * M-25), its option and result records, progress events and network operations.
  *
- * The port is declared here because `@git-averse/ports` has no `remote` member yet (see the
+ * The port is declared here because `@gitaverse/ports` has no `remote` member yet (see the
  * module comment in `index.ts`); every type is plain, immutable data except the operation
  * handles, which have behaviour (iteration, cancellation).
  */
-import type { Oid, RepoPath, RepositoryInfo } from '@git-averse/domain';
+import type { Oid, RepoPath, RepositoryInfo } from '@gitaverse/domain';
 import type {
   AsyncResult,
   CallOptions,
@@ -14,7 +14,7 @@ import type {
   Result,
   ResultStream,
   Secret,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 // ---------------------------------------------------------------------------------------------
 // Progress

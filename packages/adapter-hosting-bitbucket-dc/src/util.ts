@@ -7,8 +7,8 @@ import {
   type ErrorCode,
   type ErrorDetails,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 /** An adapter error (redacted by `AppError.create`). */
 export function dcError(

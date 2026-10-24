@@ -14,8 +14,8 @@
  */
 import { z } from 'zod';
 
-import { changeAreas, type ChangeArea } from '@git-averse/domain';
-import { ok, type Message, type Result } from '@git-averse/kernel';
+import { changeAreas, type ChangeArea } from '@gitaverse/domain';
+import { ok, type Message, type Result } from '@gitaverse/kernel';
 
 import { fail } from './internal/support.js';
 import type { JournalEntry, RecordedHead, RecordedState } from './types.js';

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { secret } from '@git-averse/kernel';
+import { secret } from '@gitaverse/kernel';
 import {
   FakeClock,
   FakeHttpClient,
   InMemoryDocumentStore,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { FakeHostingWorld, fakeProviderFactory } from './__fixtures__/fake-hosting.js';
 import { FakeRepo } from './__fixtures__/fake-repo.js';

@@ -1,5 +1,5 @@
 /** Time port: the only source of time and timers outside adapters and tests (coding-standards §6). */
-import type { Release, TimerSource } from '@git-averse/kernel';
+import type { Release, TimerSource } from '@gitaverse/kernel';
 
 /**
  * Wall clock, monotonic clock and timers.

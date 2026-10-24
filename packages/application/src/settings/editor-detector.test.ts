@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FakeEnv, InMemoryFileSystem } from '@git-averse/testing';
+import { FakeEnv, InMemoryFileSystem } from '@gitaverse/testing';
 
 import { EditorDetector } from './editor-detector.js';
 

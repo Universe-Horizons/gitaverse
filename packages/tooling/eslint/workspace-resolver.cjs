@@ -2,8 +2,8 @@
 /**
  * Minimal eslint-module-utils (legacy, interfaceVersion 2) resolver used by
  * eslint-plugin-boundaries. It resolves:
- * - `@git-averse/<pkg>[/<subpath>]` to the TypeScript source named by the package's
- *   `exports[...]["@git-averse/source"]` condition (source consumption, no build needed);
+ * - `@gitaverse/<pkg>[/<subpath>]` to the TypeScript source named by the package's
+ *   `exports[...]["@gitaverse/source"]` condition (source consumption, no build needed);
  * - relative imports with the NodeNext `.js` extension to the `.ts` source file;
  * - node built-ins to `null` (core modules), and other bare specifiers through Node.
  */
@@ -13,7 +13,7 @@ const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '../../..');
 const packagesDir = path.join(repoRoot, 'packages');
-const sourceCondition = '@git-averse/source';
+const sourceCondition = '@gitaverse/source';
 
 /** @type {Map<string, string> | undefined} */
 let workspaceMap;

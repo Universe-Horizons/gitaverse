@@ -9,7 +9,7 @@ import {
   unsafeRepoId,
   unsafeRepoPath,
   type Ref,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   abortReason,
@@ -20,7 +20,7 @@ import {
   type CallOptions,
   type Deferred,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { CredentialStorePort, GitCredential } from '../../remote/index.js';
 import type { RepositorySession } from '../../session/index.js';

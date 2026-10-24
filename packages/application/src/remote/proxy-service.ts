@@ -6,8 +6,8 @@
  * Proxy credentials are never stored: URLs with userinfo are refused (git asks for proxy
  * credentials through the credential flow). TLS verification cannot be switched off here.
  */
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { ConfigScope } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { ConfigScope } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 

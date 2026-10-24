@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { unsafeRefName } from '@git-averse/domain';
-import { AppError, deferred, ok, type AsyncResult } from '@git-averse/kernel';
-import type { RefUpdatePort } from '@git-averse/ports';
-import { scriptedPort } from '@git-averse/testing';
+import { unsafeRefName } from '@gitaverse/domain';
+import { AppError, deferred, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { RefUpdatePort } from '@gitaverse/ports';
+import { scriptedPort } from '@gitaverse/testing';
 
 import { makeHarness, makeInfo, untracked, type Harness } from './__fixtures__/harness.js';
 import { maxEchoPathsPerArea } from './refresh-scheduler.js';

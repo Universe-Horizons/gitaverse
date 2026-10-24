@@ -1,6 +1,6 @@
 /** Binds the shared HostingProviderPort contract to the adapter over the in-memory Gitea. */
-import { ok, secret } from '@git-averse/kernel';
-import { FakeClock, FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import { FakeClock, FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import { contractWorld } from './__fixtures__/contract-world.js';
 import type { FakeGitea } from './__fixtures__/fake-gitea.js';

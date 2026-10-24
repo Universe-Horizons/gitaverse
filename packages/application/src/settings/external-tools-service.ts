@@ -9,8 +9,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort } from '@gitaverse/ports';
 
 import {
   LaunchCommandBuilder,

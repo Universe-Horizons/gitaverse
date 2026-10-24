@@ -12,7 +12,7 @@ import {
   InProcessTransport,
   defaultApiLimits,
   readMethods,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   CommandExecutor,
   CommandRegistry,
@@ -25,10 +25,10 @@ import {
   type CommandHandler,
   type CommandKind,
   type JournalEntry,
-} from '@git-averse/application';
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { GpgPort, RepositoryDiscoveryPort, WriteEngine } from '@git-averse/ports';
+} from '@gitaverse/application';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { GpgPort, RepositoryDiscoveryPort, WriteEngine } from '@gitaverse/ports';
 import {
   FakeEnv,
   InMemoryDocumentStore,
@@ -37,7 +37,7 @@ import {
   scenarioBuilder,
   scriptedPort,
   type ScenarioData,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { localMethods } from '../methods.js';
 import type { CoreEvents, CoreMethods } from '../schemas.js';

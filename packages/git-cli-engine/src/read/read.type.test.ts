@@ -1,8 +1,8 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
-import type { CatFileBatchPool, GitExecutor, GitInstallation } from '@git-averse/git-cli-exec';
-import type { GitVersion as ParserGitVersion } from '@git-averse/git-cli-parsers';
-import type { GitCapabilities, GitVersion, ReadEngine } from '@git-averse/ports';
+import type { CatFileBatchPool, GitExecutor, GitInstallation } from '@gitaverse/git-cli-exec';
+import type { GitVersion as ParserGitVersion } from '@gitaverse/git-cli-parsers';
+import type { GitCapabilities, GitVersion, ReadEngine } from '@gitaverse/ports';
 
 import {
   createGitCliReadEngine,

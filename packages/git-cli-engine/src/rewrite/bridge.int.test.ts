@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { unsafeRepoId, unsafeRepoPath, type Oid, type RepositoryInfo } from '@git-averse/domain';
-import { isOs } from '@git-averse/git-fixtures';
-import { RecordingLogger } from '@git-averse/testing';
+import { unsafeRepoId, unsafeRepoPath, type Oid, type RepositoryInfo } from '@gitaverse/domain';
+import { isOs } from '@gitaverse/git-fixtures';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { RealFileSystem } from '../write/__fixtures__/real-os.js';
 
@@ -26,7 +26,7 @@ const A = 'a'.repeat(40) as Oid;
 const B = 'b'.repeat(40) as Oid;
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "git-averse bridge it's-"));
+  root = await mkdtemp(join(tmpdir(), "gitaverse bridge it's-"));
   await mkdir(join(root, '.git', 'rebase-merge'), { recursive: true });
   repo = {
     id: unsafeRepoId('bridge'),

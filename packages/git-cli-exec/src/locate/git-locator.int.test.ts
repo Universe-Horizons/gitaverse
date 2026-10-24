@@ -8,8 +8,8 @@ import {
   RepoFixture,
   isOs,
   type IsolatedGitEnv,
-} from '@git-averse/git-fixtures';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { unwrap } from '../__fixtures__/helpers.js';
 import { infoOf, intStack } from '../__fixtures__/int-stack.js';

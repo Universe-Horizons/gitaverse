@@ -11,8 +11,8 @@ import {
   type Priority,
   type Release,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { EnvPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { EnvPort } from '@gitaverse/ports';
 
 /** Priority classes, highest first. */
 export const priorities: readonly Priority[] = Object.freeze([

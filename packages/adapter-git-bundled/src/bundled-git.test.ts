@@ -1,13 +1,13 @@
 import { assert as fcAssert, oneof, property, string, stringMatching } from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { Platform } from '@git-averse/ports';
+import type { Platform } from '@gitaverse/ports';
 import {
   FakeEnv,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import {
   BundledGitStrategy,

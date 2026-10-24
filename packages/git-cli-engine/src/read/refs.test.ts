@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeRefName, type RefName } from '@git-averse/domain';
-import { FormatSpec } from '@git-averse/git-cli-parsers';
+import { unsafeRefName, type RefName } from '@gitaverse/domain';
+import { FormatSpec } from '@gitaverse/git-cli-parsers';
 
 import {
   errCode,
@@ -97,13 +97,13 @@ describe('RefsCli', () => {
       ]);
     });
 
-    it('never returns refs/git-averse/*', async () => {
+    it('never returns refs/gitaverse/*', async () => {
       u = unitEngine();
       u.spawner
         .on(['for-each-ref'])
         .stdout([
-          record({ name: 'refs/git-averse/undo' }),
-          record({ name: 'refs/git-averse/undo/1' }),
+          record({ name: 'refs/gitaverse/undo' }),
+          record({ name: 'refs/gitaverse/undo/1' }),
           record({ name: 'refs/heads/main' }),
         ]);
       const refs = unwrap(await u.engine.refs.list(fakeRepo()));
@@ -303,12 +303,12 @@ describe('RefsCli', () => {
         .on(['for-each-ref'])
         .stdout([
           ...names.map((n) => record({ name: n }, { annotation: true })),
-          record({ name: 'refs/git-averse/undo' }, { annotation: true }),
+          record({ name: 'refs/gitaverse/undo' }, { annotation: true }),
         ]);
       const refs = unwrap(
         await u.engine.refs.enrich(
           fakeRepo(),
-          [...names, ref('refs/git-averse/undo')],
+          [...names, ref('refs/gitaverse/undo')],
           ['annotation'],
         ),
       );
@@ -319,7 +319,7 @@ describe('RefsCli', () => {
       ]);
       expect(
         unwrap(
-          await u.engine.refs.enrich(fakeRepo(), [ref('refs/git-averse/undo')], ['annotation']),
+          await u.engine.refs.enrich(fakeRepo(), [ref('refs/gitaverse/undo')], ['annotation']),
         ),
       ).toEqual([]);
       expect(u.spawner.calls).toHaveLength(1);

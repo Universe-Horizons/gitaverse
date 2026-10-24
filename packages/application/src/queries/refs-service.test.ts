@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import { unsafeRefName, type Ref } from '@git-averse/domain';
-import { deferred, ok } from '@git-averse/kernel';
-import type { RefsPort } from '@git-averse/ports';
-import { RecordingLogger, scenarioBuilder, type InMemoryReadModel } from '@git-averse/testing';
+import type { TestSession } from '@gitaverse/application-testing';
+import { unsafeRefName, type Ref } from '@gitaverse/domain';
+import { deferred, ok } from '@gitaverse/kernel';
+import type { RefsPort } from '@gitaverse/ports';
+import { RecordingLogger, scenarioBuilder, type InMemoryReadModel } from '@gitaverse/testing';
 
 import { branchy, changed, linear, sessionOf } from './__fixtures__/harness.js';
 import { RefsService, buildView } from './refs-service.js';
@@ -64,7 +64,7 @@ describe('RefsService.list', () => {
     const v = buildView(
       [
         ref('refs/notes/commits'),
-        ref('refs/git-averse/undo'),
+        ref('refs/gitaverse/undo'),
         ref('refs/foo/bar'),
         ref('refs/heads/x'),
       ],

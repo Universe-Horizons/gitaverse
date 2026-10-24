@@ -2,7 +2,7 @@
  * Commit message templates: named templates stored in the settings (`commit.templates`, also
  * per repository) with `{branch}`, `{ticket}` and `{date}` placeholders.
  */
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import { invalid } from './internal/errors.js';
 import type { CommitTemplate } from './settings-model.js';

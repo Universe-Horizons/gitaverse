@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeOid } from '@git-averse/domain';
+import { unsafeOid } from '@gitaverse/domain';
 
 import { OID_A, OID_B, OID_C, fakeStack, sha, type FakeStack } from './__fixtures__/fake-stack.js';
 import { parseRawChanges } from './stash.js';
@@ -394,7 +394,7 @@ describe('StashCli.create', () => {
     s.spawner.verifyAllConsumed();
     const argv = s.argvs();
     const tmp = s.envOf(1)['GIT_INDEX_FILE'] ?? '';
-    expect(tmp).toMatch(/^\/work\/my repo\/\.git\/git-averse-stash-\d+-0\.index$/);
+    expect(tmp).toMatch(/^\/work\/my repo\/\.git\/gitaverse-stash-\d+-0\.index$/);
     expect(argv[1]).toEqual(['--literal-pathspecs', 'read-tree', '--end-of-options', OID_A]);
     expect(argv[2]).toEqual([
       '--literal-pathspecs',

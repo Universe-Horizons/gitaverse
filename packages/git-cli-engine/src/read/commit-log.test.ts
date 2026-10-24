@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeOid, unsafeRevspec, type Oid } from '@git-averse/domain';
-import { FormatSpec } from '@git-averse/git-cli-parsers';
-import { AppError } from '@git-averse/kernel';
-import type { CommitQuery } from '@git-averse/ports';
+import { unsafeOid, unsafeRevspec, type Oid } from '@gitaverse/domain';
+import { FormatSpec } from '@gitaverse/git-cli-parsers';
+import { AppError } from '@gitaverse/kernel';
+import type { CommitQuery } from '@gitaverse/ports';
 
 import {
   dec,
@@ -202,7 +202,7 @@ describe('CommitLogCli', () => {
         '--grep=fix.*bug',
         '-G',
         'a+b',
-        '--exclude=refs/git-averse/*',
+        '--exclude=refs/gitaverse/*',
         '--all',
         '--',
       ]);
@@ -334,7 +334,7 @@ describe('CommitLogCli', () => {
       u.spawner
         .on(['for-each-ref'])
         .stdout(
-          'refs/remotes/origin/HEAD\0refs/remotes/origin/main\nrefs/remotes/origin/main\0\nrefs/git-averse/x\0\n',
+          'refs/remotes/origin/HEAD\0refs/remotes/origin/main\nrefs/remotes/origin/main\0\nrefs/gitaverse/x\0\n',
         );
       expect(unwrap(await u.engine.log.containingRefs(fakeRepo(), A, 'remote'))).toEqual([
         'refs/remotes/origin/main',

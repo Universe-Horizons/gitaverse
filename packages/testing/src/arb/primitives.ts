@@ -7,7 +7,7 @@ import {
   type ObjectFormat,
   type Oid,
   type RefName,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 import { toHex } from '../internal/bytes.js';
 

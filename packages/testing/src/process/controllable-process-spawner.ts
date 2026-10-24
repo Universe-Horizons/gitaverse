@@ -1,12 +1,12 @@
 /** {@link ProcessSpawnerPort} whose processes a test drives by hand (races, cancellation). */
-import { deferred, ok, type CallOptions, type Deferred, type Result } from '@git-averse/kernel';
+import { deferred, ok, type CallOptions, type Deferred, type Result } from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   KillMode,
   ProcessExit,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { toBytes } from '../internal/bytes.js';
 import { abortedErr, toAppError, type ErrorLike } from '../internal/errors.js';

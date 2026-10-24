@@ -5,8 +5,8 @@
  */
 import { z } from 'zod';
 
-import { parseRepoRelativePath, type RepoRelativePath, type Submodule } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import { parseRepoRelativePath, type RepoRelativePath, type Submodule } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, CommandHandler, RepoSnapshot } from '../../commands/index.js';
 import {

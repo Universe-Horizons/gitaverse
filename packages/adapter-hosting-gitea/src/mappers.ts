@@ -3,7 +3,7 @@
  * `unknown` input: a payload that lacks required fields is a `ParseError`, optional fields fall
  * back to neutral values (Gitea versions and Forgejo differ in what they send).
  */
-import { err, ok, type Result } from '@git-averse/kernel';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { badPayload, isRecord } from './errors.js';
 import type {

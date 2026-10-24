@@ -1,15 +1,15 @@
 # Flutter (Dart) and Go (Wails, Fyne)
 
-How Flutter desktop, Wails (Go + system webview) and Fyne/Gio (pure-Go GUI toolkits) fit the Git-Averse requirements. Researched 2026-10-20.
+How Flutter desktop, Wails (Go + system webview) and Fyne/Gio (pure-Go GUI toolkits) fit the Gitaverse requirements. Researched 2026-10-20.
 
 ## Summary
 
 - **Flutter desktop (Dart)** is the most capable of the three for a custom-drawn, GPU-rendered UI. Flutter 3.47 (stable 2026-08-12) made **Impeller the default renderer on Windows, Linux and macOS** (Metal / Vulkan), and Google handed desktop stewardship to **Canonical** at Google I/O 2026 (May 2026). Weak points for a Git GUI: **multi-window is still not public on stable** (3.44.8 kept the windowing API internal and behind a `main`-channel flag; the community `desktop_multi_window` plugin runs one engine per window), **Linux screen-reader support is known to be poor** (Ubuntu's own docs say the Flutter engine "has compatibility issues with AT-SPI"), the code-editor and diff/merge widgets are small community packages, and Git bindings are thin (git2dart, a libgit2 FFI fork). We found **no shipped Flutter desktop Git GUI**.
 - **Wails (Go + system webview)** gives a Tauri-like architecture with a Go backend instead of Rust. It can reuse the whole web ecosystem: **Monaco or CodeMirror 6** for diffs and merges, **xterm.js** for the terminal, and DOM/ARIA for accessibility. The Go side has a good Git story: **spawn the git CLI** (the engine strategy in the requirements, and the one a popular Go Git TUI uses), with **go-git** for read-only helpers. The catch is maturity: **v2 (v2.17.0, Oct 2026) is the stable line but has no multi-window or built-in updater**. **v3 adds multi-window, an updater, DMG/AppImage/NSIS/MSIX packaging and GTK4/WebKitGTK 6, but it is still in beta** (beta.2 on 2026-08-02, beta.33 by 2026-10-19). Wails is also run by a small core team. Linux rendering goes through WebKitGTK, whose canvas/WebGL and scrolling performance is uneven.
 - **Fyne / Gio (pure Go, custom OpenGL/GPU drawing)** give small single binaries and BSD/MIT-style licences. They are **not suitable for a full-featured Git client**: there is no code editor widget (only `TextGrid`, which you have to build an editor on top of), the terminal is a basic add-on, accessibility only arrived in Fyne 2.8 behind a build tag (`-tags accessibility`, off by default), and Gio is a one-maintainer project that just came out of a dormant period (v0.10.0, May 2026). Neither has a meaningful contributor pool for desktop apps.
-- **Ranking for Git-Averse within this group:** Wails v3 > Flutter >> Fyne/Gio. Wails is a fair fallback if the team prefers Go to Rust. It is essentially "Tauri with Go", with a smaller and less mature shell. Flutter only makes sense if the team wants a fully custom-drawn UI and accepts building the editor, merge tool and Linux accessibility itself.
+- **Ranking for Gitaverse within this group:** Wails v3 > Flutter >> Fyne/Gio. Wails is a fair fallback if the team prefers Go to Rust. It is essentially "Tauri with Go", with a smaller and less mature shell. Flutter only makes sense if the team wants a fully custom-drawn UI and accepts building the editor, merge tool and Linux accessibility itself.
 
-## Evaluation against Git-Averse needs
+## Evaluation against Gitaverse needs
 
 ### Candidate A: Flutter desktop (Dart)
 
@@ -81,10 +81,10 @@ How Flutter desktop, Wails (Go + system webview) and Fyne/Gio (pure-Go GUI toolk
 | Auto-update on Linux | All | Leave updates to Flatpak, Snap or distro repos; use the in-app updater only on Windows and macOS. |
 | Keychain and OAuth plumbing | All | Flutter: `flutter_secure_storage` (libsecret, Credential Manager, Keychain; macOS needs the keychain entitlement), plus a loopback-server OAuth flow on desktop (`flutter_web_auth_2` desktop support is unclear). Go: `zalando/go-keyring` plus a loopback OAuth with PKCE via `golang.org/x/oauth2`. Better still, delegate HTTPS credentials to Git Credential Manager. |
 
-## Verdict for Git-Averse
+## Verdict for Gitaverse
 
 - **Wails (v3)** is a credible candidate. Its architecture (git CLI engine, web UI with Monaco and xterm.js, a small binary with no bundled browser) matches the Tauri option closely, and Go is easier to learn than Rust for many contributors. Before choosing it over Tauri, weigh the facts that v3 is still beta, the project has a small maintainer base, and it lacks Tauri's plugin ecosystem (updater, deep links, keychain, signing pipelines). If chosen, use v3, run the git CLI as the engine, and draw the graph on a 2D canvas with an ARIA mirror.
-- **Flutter** gives the smoothest custom-drawn graph and a single-language codebase. For Git-Averse, though, it means building our own diff, merge and editor widgets, accepting weak Linux accessibility and pre-stable multi-window support, and recruiting from a mostly mobile Dart community. Consider it only if a fully custom, design-heavy UI is the top priority.
+- **Flutter** gives the smoothest custom-drawn graph and a single-language codebase. For Gitaverse, though, it means building our own diff, merge and editor widgets, accepting weak Linux accessibility and pre-stable multi-window support, and recruiting from a mostly mobile Dart community. Consider it only if a fully custom, design-heavy UI is the top priority.
 - **Fyne / Gio** are not recommended: there is no editor component, accessibility is off by default, and the contributor pool is small.
 
 ## Sources

@@ -1,5 +1,5 @@
 /** URL building and parsing for Bitbucket Data Center: base URLs with context paths, repo paths. */
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import type { HostedRepoId, RemotePathInput } from './ports.js';
 import { dcFail, hasControlChar, hostName, normalizeHost } from './util.js';

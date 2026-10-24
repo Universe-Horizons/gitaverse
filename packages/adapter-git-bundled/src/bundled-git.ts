@@ -1,7 +1,7 @@
 /** Bundled-git locator strategies; see index.ts for the module notes and deviations. */
 import { posix, win32 } from 'node:path';
 
-import { GitLocator, type GitInstallation } from '@git-averse/git-cli-exec';
+import { GitLocator, type GitInstallation } from '@gitaverse/git-cli-exec';
 import {
   AppError,
   err,
@@ -9,11 +9,11 @@ import {
   type AsyncResult,
   type CallOptions,
   type Logger,
-} from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort, Platform, ProcessSpawnerPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort, Platform, ProcessSpawnerPort } from '@gitaverse/ports';
 
 /** Environment variable naming the bundle root when no `bundleRoot` option is given. */
-export const bundleRootEnvVar = 'GIT_AVERSE_BUNDLED_GIT';
+export const bundleRootEnvVar = 'GITAVERSE_BUNDLED_GIT';
 
 /** Architectures a bundle can be built for. */
 export type BundleArch = 'x64' | 'arm64' | 'ia32' | (string & {});
@@ -81,7 +81,7 @@ export interface BundledGitDeps {
 
 /** Options of {@link BundledGitStrategy}. */
 export interface BundledGitOptions {
-  /** Absolute bundle root; default: the `GIT_AVERSE_BUNDLED_GIT` variable. */
+  /** Absolute bundle root; default: the `GITAVERSE_BUNDLED_GIT` variable. */
   readonly bundleRoot?: string;
   /** Default `process.arch`. */
   readonly arch?: BundleArch;

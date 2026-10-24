@@ -11,7 +11,7 @@ export interface EnvPort {
   /** One environment variable; case-insensitive on Windows. */
   get(name: string): string | undefined;
   readonly homeDir: string;
-  /** Per-user application data directory of this app (e.g. `~/.config/git-averse`). */
+  /** Per-user application data directory of this app (e.g. `~/.config/gitaverse`). */
   readonly appDataDir: string;
   readonly tmpDir: string;
   /** Separator of `PATH`-like lists. */

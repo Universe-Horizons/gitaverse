@@ -1,5 +1,5 @@
 /** `CommandRegistry`: the handlers the executor can run (Registry pattern). */
-import { invariant, type Release } from '@git-averse/kernel';
+import { invariant, type Release } from '@gitaverse/kernel';
 
 import type { CommandDescriptor, CommandHandler, CommandKind } from './types.js';
 

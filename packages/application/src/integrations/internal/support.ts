@@ -6,7 +6,7 @@ import {
   type ErrorCode,
   type ErrorDetails,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 /** An integration error (redacted by `AppError.create`). */
 export function integrationError(

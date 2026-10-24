@@ -3,7 +3,7 @@
  * account and connection to use for each (F-111), and which remote points at a given hosted
  * repository (PR checkout, fork detection).
  */
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import type { Remote } from '../remote/index.js';
 import type { RepositorySession } from '../session/index.js';

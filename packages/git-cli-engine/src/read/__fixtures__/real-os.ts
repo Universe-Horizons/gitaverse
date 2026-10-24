@@ -8,8 +8,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { delimiter } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { AppError, err, ok, type AsyncResult, type Release } from '@git-averse/kernel';
-import type { ClockPort, EnvPort, FileStat, FileSystemPort, Platform } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult, type Release } from '@gitaverse/kernel';
+import type { ClockPort, EnvPort, FileStat, FileSystemPort, Platform } from '@gitaverse/ports';
 
 export class RealClock implements ClockPort {
   now(): number {

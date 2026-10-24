@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { parseRefName, type GraphFilters, type RefName } from '@git-averse/domain';
+import { parseRefName, type GraphFilters, type RefName } from '@gitaverse/domain';
 
 /** The persisted keys; each one is its own document in the `DocumentStorePort`. */
 export const appStateKeys = ['recents', 'favourites', 'tabs', 'repoUi'] as const;

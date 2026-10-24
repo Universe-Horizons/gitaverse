@@ -13,7 +13,7 @@ import {
   type StashRef,
   type TagAnnotation,
   type AheadBehind,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   Lru,
   ok,
@@ -22,8 +22,8 @@ import {
   type CallOptions,
   type Logger,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { RefEnrichField } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { RefEnrichField } from '@gitaverse/ports';
 
 import { mapLimit, scoped, tokenOf } from './internal/call.js';
 import type { QuerySession } from './session-view.js';

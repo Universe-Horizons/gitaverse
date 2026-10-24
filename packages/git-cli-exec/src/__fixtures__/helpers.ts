@@ -1,16 +1,16 @@
 /** Shared test helpers for git-cli-exec unit tests. */
 import { expect } from 'vitest';
 
-import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@git-averse/domain';
-import { noopMetrics, type Result } from '@git-averse/kernel';
-import type { Platform } from '@git-averse/ports';
+import { unsafeRepoId, unsafeRepoPath, type RepositoryInfo } from '@gitaverse/domain';
+import { noopMetrics, type Result } from '@gitaverse/kernel';
+import type { Platform } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeMetrics,
   RecordingLogger,
   type ControllableProcessSpawner,
   type FakeProcessSpawner,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { StderrClassifier } from '../errors/stderr-classifier.js';
 import { GitExecutor } from '../exec/executor.js';

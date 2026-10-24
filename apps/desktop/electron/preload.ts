@@ -1,4 +1,4 @@
-// Preload (sandboxed, bundled as CommonJS): exposes the typed bridge as `window.gitAverse`.
+// Preload (sandboxed, bundled as CommonJS): exposes the typed bridge as `window.gitaverse`.
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 
 import {
@@ -52,4 +52,4 @@ const bridge: GitBridge = {
   pathForFile: (file) => webUtils.getPathForFile(file),
 };
 
-contextBridge.exposeInMainWorld('gitAverse', bridge);
+contextBridge.exposeInMainWorld('gitaverse', bridge);

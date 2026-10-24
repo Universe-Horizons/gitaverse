@@ -12,11 +12,11 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { realClock } from '@git-averse/application-testing';
-import { RefDecorator } from '@git-averse/domain';
-import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { secret, type Result } from '@git-averse/kernel';
-import { FakeHttpClient, InMemoryDocumentStore } from '@git-averse/testing';
+import { realClock } from '@gitaverse/application-testing';
+import { RefDecorator } from '@gitaverse/domain';
+import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { secret, type Result } from '@gitaverse/kernel';
+import { FakeHttpClient, InMemoryDocumentStore } from '@gitaverse/testing';
 
 import { openRemoteStack, otherClone, type RemoteStack } from '../remote/__fixtures__/real.js';
 

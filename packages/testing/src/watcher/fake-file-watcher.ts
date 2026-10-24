@@ -5,8 +5,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Release,
-} from '@git-averse/kernel';
-import type { FileWatcherPort, WatchBatch, WatcherBackend } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { FileWatcherPort, WatchBatch, WatcherBackend } from '@gitaverse/ports';
 
 import { abortedErr, toAppError, type ErrorLike } from '../internal/errors.js';
 

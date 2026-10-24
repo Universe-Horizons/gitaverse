@@ -6,7 +6,7 @@ import {
   type RepoRelativePath,
   type RepositoryInfo,
   type RepositoryOperationState,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   abortReason,
   err,
@@ -16,7 +16,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { parseError } from '../internal/errors.js';
 import { oidValue, refNameValue } from '../internal/values.js';

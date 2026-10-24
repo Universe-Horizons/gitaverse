@@ -6,7 +6,7 @@
  *
  * Deviations from the plan's interface sketch (implementation-plan.md, M-27), kept minimal:
  *
- * 1. Ports. `@git-averse/ports` has no `RemotePort`, `CredentialStorePort` or merge/rebase ports
+ * 1. Ports. `@gitaverse/ports` has no `RemotePort`, `CredentialStorePort` or merge/rebase ports
  *    yet, and `application` may not import `git-cli-engine` or `adapter-credentials`. The ports
  *    are declared consumer-side in `ports.ts`, structurally identical to M-25's and M-26's own
  *    (and a subset of M-29's `MergePort.merge`/`RebasePort.start`), and are injected: the

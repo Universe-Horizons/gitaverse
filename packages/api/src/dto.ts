@@ -14,7 +14,7 @@ import type {
   GraphRowsView,
   RefsView,
   RepoSummary,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 import {
   UNLOADED_ROW,
   type Blob,
@@ -38,8 +38,8 @@ import {
   type SyntheticRow,
   type TagAnnotation,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
-import type { AppError, LogRecord } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import type { AppError, LogRecord } from '@gitaverse/kernel';
 
 import { errorDtoOf, toJsonObject } from './internal/json-safe.js';
 import {

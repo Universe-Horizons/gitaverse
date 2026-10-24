@@ -9,7 +9,7 @@ describe('FakeEnv', () => {
     expect(e.pathSeparator).toBe(':');
     expect(e.cpuCount).toBe(4);
     expect(e.homeDir).toBe('/home/test');
-    expect(e.appDataDir).toBe('/home/test/.config/git-averse');
+    expect(e.appDataDir).toBe('/home/test/.config/gitaverse');
     expect(e.tmpDir).toBe('/tmp');
     expect(e.inherited).toEqual({});
   });

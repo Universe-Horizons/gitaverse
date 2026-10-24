@@ -5,9 +5,9 @@
  */
 import { z } from 'zod';
 
-import { PatchAlgebra, parseOid, type PatchMode } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
-import type { ApplyPatchOptions, DiffSpec } from '@git-averse/ports';
+import { PatchAlgebra, parseOid, type PatchMode } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
+import type { ApplyPatchOptions, DiffSpec } from '@gitaverse/ports';
 
 import type { CommandContext, CommandHandler, RepoSnapshot } from '../../commands/index.js';
 import {

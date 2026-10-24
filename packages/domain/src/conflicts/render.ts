@@ -1,5 +1,5 @@
-import type { Result } from '@git-averse/kernel';
-import { assertNever, ok } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
+import { assertNever, ok } from '@gitaverse/kernel';
 
 import { conflictUnresolvedError } from './errors.js';
 import { hasMarkers } from './markers.js';

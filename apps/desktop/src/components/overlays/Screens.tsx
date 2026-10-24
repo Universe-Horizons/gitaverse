@@ -106,7 +106,7 @@ export function StartScreen() {
         })),
         {
           key: 'demo',
-          name: 'git-averse-demo',
+          name: 'gitaverse-demo',
           path: 'Sample repository from the design (in memory)',
           detail: 'demo',
           when: '',
@@ -124,7 +124,7 @@ export function StartScreen() {
         favourite: r.favourite,
         missing: false,
         open: () => {
-          if (r.name === 'git-averse-demo') store.openDemo();
+          if (r.name === 'gitaverse-demo') store.openDemo();
           else if (r.name === 'linux') store.activateTab(1);
           else store.toast(`Opening ${r.path}…`);
         },

@@ -1,11 +1,11 @@
-# @git-averse/api-hosting
+# @gitaverse/api-hosting
 
 0.5 method group (accounts, OAuth flow events, PRs, issues, forks, CI status)
 
 - Layer: L5 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`, `@git-averse/api`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`, `@gitaverse/application`, `@gitaverse/api`
 - Runtime npm dependencies: `zod`
-- Public entry: `@git-averse/api-hosting` (`src/index.ts`)
+- Public entry: `@gitaverse/api-hosting` (`src/index.ts`)
 
 ## Module ownership
 

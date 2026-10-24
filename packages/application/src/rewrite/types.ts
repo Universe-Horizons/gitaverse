@@ -4,9 +4,9 @@
  */
 import type { ZodType, ZodTypeDef } from 'zod';
 
-import type { ChangeArea, ConflictKind, RefName } from '@git-averse/domain';
-import type { AsyncResult, Message } from '@git-averse/kernel';
-import type { Pathspec } from '@git-averse/ports';
+import type { ChangeArea, ConflictKind, RefName } from '@gitaverse/domain';
+import type { AsyncResult, Message } from '@gitaverse/kernel';
+import type { Pathspec } from '@gitaverse/ports';
 
 import type {
   CancellationClass,

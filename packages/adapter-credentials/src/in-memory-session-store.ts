@@ -1,8 +1,8 @@
 /**
  * Credentials kept in process memory only, for the lifetime of the session.
  */
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import { abortedErr, invalidApprove } from './abort.js';
 import { credentialFromUrl, hostKey, validateCredential } from './protocol.js';

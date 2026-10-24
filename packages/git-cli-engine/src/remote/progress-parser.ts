@@ -6,8 +6,8 @@
  * padded with spaces (or `ESC[K` when `TERM` is set). Every `\r`- or `\n`-terminated line is
  * one record, so the parser is independent of how stderr was chunked.
  */
-import type { StreamingParser } from '@git-averse/git-cli-parsers';
-import { invariant, ok, redact, type Result } from '@git-averse/kernel';
+import type { StreamingParser } from '@gitaverse/git-cli-parsers';
+import { invariant, ok, redact, type Result } from '@gitaverse/kernel';
 
 import type {
   ProgressEvent,

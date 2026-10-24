@@ -4,8 +4,8 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppError, deferred, err, ok } from '@git-averse/kernel';
-import { eventually } from '@git-averse/testing';
+import { AppError, deferred, err, ok } from '@gitaverse/kernel';
+import { eventually } from '@gitaverse/testing';
 
 import { bootUnit, type UnitRig } from './__fixtures__/unit-rig.js';
 import { commandKindMethods } from './method-names.js';

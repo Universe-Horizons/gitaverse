@@ -10,9 +10,9 @@ import {
   type RepoRelativePath,
   type StatusEntry,
   type TreeEntry,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { FileSystemPort, Pathspec } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort, Pathspec } from '@gitaverse/ports';
 
 import { abortedResult } from './internal/abort.js';
 import { fail } from './internal/support.js';
@@ -176,7 +176,7 @@ export class UndoBackupStrategy {
       repo,
       top.value,
       [],
-      'git-averse undo backup\n',
+      'gitaverse undo backup\n',
       o,
     );
     if (!commit.ok) return commit;

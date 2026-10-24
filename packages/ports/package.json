@@ -1,17 +1,17 @@
 {
-  "name": "@git-averse/ports",
+  "name": "@gitaverse/ports",
   "version": "0.0.0",
   "private": true,
   "description": "Interfaces only: Git read/write ports, GitEngine record of ports, GitCapabilities, GraphSourcePort/GraphLayoutPort, OS ports (ProcessSpawner, FileSystem, FileWatcher, Clock, Env, DocumentStore, HttpClient, Gpg), Pathspec, queries; contract suites authored per port",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
     "./contracts": {
-      "@git-averse/source": "./src/contracts/index.ts"
+      "@gitaverse/source": "./src/contracts/index.ts"
     }
   },
   "files": [
@@ -30,11 +30,11 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@git-averse/domain": "*",
-    "@git-averse/kernel": "*"
+    "@gitaverse/domain": "*",
+    "@gitaverse/kernel": "*"
   },
   "devDependencies": {
-    "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*"
+    "@gitaverse/git-fixtures": "*",
+    "@gitaverse/testing": "*"
   }
 }

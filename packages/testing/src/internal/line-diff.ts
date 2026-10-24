@@ -2,7 +2,7 @@
  * A small line diff (LCS) and unified-hunk builder for the fakes and arbitraries. Correct, not
  * fast: inputs whose line-count product exceeds `maxCells` degrade to "delete all, add all".
  */
-import type { DiffLine, Hunk } from '@git-averse/domain';
+import type { DiffLine, Hunk } from '@gitaverse/domain';
 
 /**
  * One line of an edit script; `text` excludes the LF but keeps the CR of a CRLF line, as git

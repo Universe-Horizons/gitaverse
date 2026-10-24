@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { AppError, deferred } from '@git-averse/kernel';
+import { AppError, deferred } from '@gitaverse/kernel';
 
 import {
   RemoteWorld,

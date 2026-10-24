@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import { unsafeOid, type Oid } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { unsafeOid, type Oid } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { errCode, unwrapOk } from '../__fixtures__/helpers.js';
 import { FakeClock } from '../clock/fake-clock.js';

@@ -32,7 +32,7 @@ const refs: readonly Ref[] = [
   ref('refs/tags/tree-tag', 'TREE', { objectType: 'tree' }),
   ref('refs/stash', 'S'),
   ref('refs/notes/commits', 'N'),
-  ref('refs/git-averse/undo', 'U'),
+  ref('refs/gitaverse/undo', 'U'),
 ];
 const head: HeadState = { kind: 'branch', ref: r('refs/heads/feature'), oid: oidFor('F') };
 

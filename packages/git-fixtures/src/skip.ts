@@ -57,7 +57,7 @@ const versionCache = new Map<string, Version | undefined>();
 
 /** Installed git version, or undefined when git cannot be run. */
 export function installedGitVersion(
-  git = process.env['GIT_AVERSE_TEST_GIT'] ?? 'git',
+  git = process.env['GITAVERSE_TEST_GIT'] ?? 'git',
 ): Version | undefined {
   if (versionCache.has(git)) return versionCache.get(git);
   let v: Version | undefined;

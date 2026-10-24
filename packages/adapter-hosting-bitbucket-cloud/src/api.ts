@@ -13,8 +13,8 @@ import {
   type CallOptions,
   type Result,
   type Secret,
-} from '@git-averse/kernel';
-import type { HttpMethod, HttpRequest, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpMethod, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 import { errorFromResponse, isRateLimited, retryAfterMs } from './errors.js';
 import { parseJson } from './json.js';
@@ -154,7 +154,7 @@ export class BitbucketApi {
   ): AsyncResult<Record<string, string | Secret>> {
     const headers: Record<string, string | Secret> = {
       accept: req.accept ?? 'application/json',
-      'user-agent': 'git-averse',
+      'user-agent': 'gitaverse',
     };
     if (req.contentType !== undefined) headers['content-type'] = req.contentType;
     const token = await this.#ctx.token(o);

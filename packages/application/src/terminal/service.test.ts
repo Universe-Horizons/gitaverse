@@ -1,10 +1,10 @@
 /** `TerminalService` over a fake pty: lifecycle, replay, cwd, limits, errors, disposal. */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import type { RepoPath } from '@git-averse/domain';
-import { ok, err, AppError, type Release, type TimerSource } from '@git-averse/kernel';
-import { FakeClock, RecordingLogger, scenarioBuilder } from '@git-averse/testing';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import type { RepoPath } from '@gitaverse/domain';
+import { ok, err, AppError, type Release, type TimerSource } from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger, scenarioBuilder } from '@gitaverse/testing';
 
 import { FakePtyPort } from './__fixtures__/fake-pty.js';
 import { TerminalService, type TerminalServiceDeps } from './service.js';

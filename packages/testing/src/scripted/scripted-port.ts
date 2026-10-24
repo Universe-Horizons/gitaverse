@@ -1,5 +1,5 @@
 /** Recording stubs for write ports: expected calls return scripted values, others are flagged. */
-import { abortReason, err, onAbort, type TimerSource } from '@git-averse/kernel';
+import { abortReason, err, onAbort, type TimerSource } from '@gitaverse/kernel';
 
 import { fakeError } from '../internal/errors.js';
 import { sleep } from '../internal/flush.js';

@@ -15,8 +15,8 @@ import {
   type Logger,
   type Release,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { FileWatcherPort, Platform, WatchBatch, WatcherBackend } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { FileWatcherPort, Platform, WatchBatch, WatcherBackend } from '@gitaverse/ports';
 
 import { unrefTimers } from '../internal/call-scope.js';
 import { compileIgnore } from '../internal/ignore-matcher.js';

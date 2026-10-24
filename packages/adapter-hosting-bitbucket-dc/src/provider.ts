@@ -6,7 +6,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { DcClient, type RetryOptions } from './client.js';
 import {

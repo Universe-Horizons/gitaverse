@@ -19,8 +19,8 @@ import {
   type Release,
   type Result,
   type Secret,
-} from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort, HttpMethod, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort, HttpMethod, HttpResponse } from '@gitaverse/ports';
 
 import type { Endpoints } from './config.js';
 import { invalid } from './config.js';
@@ -90,7 +90,7 @@ export interface ClientDeps {
 const maxRedirects = 3;
 const defaultMaxBytes = 32 * 1024 * 1024;
 const retryableStatuses: ReadonlySet<number> = new Set([502, 503, 504]);
-const userAgent = 'git-averse-hosting-gitea';
+const userAgent = 'gitaverse-hosting-gitea';
 
 /** Page of `rel="next"` in a `Link` header value, or `null`. */
 export function nextPageOf(link: string | undefined): number | null {

@@ -6,8 +6,8 @@
  * TypeScript implementations live in `domain/graph` and `git-cli-parsers`, which cannot import
  * this package, and satisfy these shapes structurally.
  */
-import type { Identity, Oid, RepositoryInfo } from '@git-averse/domain';
-import type { AsyncResult, CallOptions, ResultStream } from '@git-averse/kernel';
+import type { Identity, Oid, RepositoryInfo } from '@gitaverse/domain';
+import type { AsyncResult, CallOptions, ResultStream } from '@gitaverse/kernel';
 
 import type { GraphQuery } from './queries.js';
 

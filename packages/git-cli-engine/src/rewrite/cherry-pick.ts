@@ -1,6 +1,6 @@
 /** `CherryPickCli`: `git cherry-pick` of one or more commits (F-089, F-096). */
-import { parseOid, type RepositoryInfo, type Revspec } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { parseOid, type RepositoryInfo, type Revspec } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { noEditorEnv } from './bridge.js';
 import {

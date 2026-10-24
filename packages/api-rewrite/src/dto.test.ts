@@ -1,9 +1,9 @@
 /** DTO mappers: shapes, optional members, redaction, binary stage content, schema conformance. */
 import { describe, expect, it } from 'vitest';
 
-import { RebasePlan, type ConflictStages, type OperationBanner } from '@git-averse/application';
-import { parseConflicts } from '@git-averse/domain';
-import { secret } from '@git-averse/kernel';
+import { RebasePlan, type ConflictStages, type OperationBanner } from '@gitaverse/application';
+import { parseConflicts } from '@gitaverse/domain';
+import { secret } from '@gitaverse/kernel';
 
 import {
   noBanner,

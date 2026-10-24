@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { err, ok, secret, AppError } from '@git-averse/kernel';
+import { err, ok, secret, AppError } from '@gitaverse/kernel';
 
 import {
   code,

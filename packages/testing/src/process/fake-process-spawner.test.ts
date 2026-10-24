@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
-import type { ChildProcessHandle, ProcessSpec } from '@git-averse/ports';
+import { AppError } from '@gitaverse/kernel';
+import type { ChildProcessHandle, ProcessSpec } from '@gitaverse/ports';
 
 import { collect, collectText, unwrapOk } from '../__fixtures__/helpers.js';
 import { FakeClock } from '../clock/fake-clock.js';

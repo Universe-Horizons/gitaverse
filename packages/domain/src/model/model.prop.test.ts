@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { arbOid, arbRefName, arbRepoRelativePath } from '@git-averse/testing/arb';
+import { arbOid, arbRefName, arbRepoRelativePath } from '@gitaverse/testing/arb';
 
 import { hasControlChar } from './errors.js';
 
@@ -61,7 +61,7 @@ describe('oid properties', () => {
   });
 });
 
-describe('agreement with the shared arbitraries (@git-averse/testing/arb)', () => {
+describe('agreement with the shared arbitraries (@gitaverse/testing/arb)', () => {
   // The arbitraries encode git's rules independently of the parsers; the two must not drift,
   // otherwise every downstream property test would feed values the domain rejects.
   it('every arbOid is accepted by parseOid and classified by oidFormat', () => {

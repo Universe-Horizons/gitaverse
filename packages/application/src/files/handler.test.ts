@@ -5,9 +5,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeOid } from '@git-averse/domain';
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
-import { InMemoryFileSystem, scenarioBuilder } from '@git-averse/testing';
+import { unsafeOid } from '@gitaverse/domain';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
+import { InMemoryFileSystem, scenarioBuilder } from '@gitaverse/testing';
 
 import type { RepoSnapshot } from '../commands/index.js';
 import { done, unitContext, type UnitContext } from '../local/__fixtures__/unit.js';

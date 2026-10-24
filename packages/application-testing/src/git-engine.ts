@@ -11,14 +11,14 @@
  */
 import { isAbsolute } from 'node:path';
 
-import { NodeEnv, NodeFileSystem, NodeProcessSpawner, SystemClock } from '@git-averse/adapter-node';
-import { createCompositeEngine, type EngineFactory } from '@git-averse/application';
-import type { RepositoryInfo } from '@git-averse/domain';
+import { NodeEnv, NodeFileSystem, NodeProcessSpawner, SystemClock } from '@gitaverse/adapter-node';
+import { createCompositeEngine, type EngineFactory } from '@gitaverse/application';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   createGitCliReadEngine,
   createGitCliWriteEngine,
   type GitCliReadEngine,
-} from '@git-averse/git-cli-engine';
+} from '@gitaverse/git-cli-engine';
 import {
   CatFileBatchPool,
   GitExecutor,
@@ -26,10 +26,10 @@ import {
   ProcessScheduler,
   StderrClassifier,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import { noopMetrics, ok } from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort, GitEngine } from '@git-averse/ports';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/git-cli-exec';
+import { noopMetrics, ok } from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort, GitEngine } from '@gitaverse/ports';
+import { RecordingLogger } from '@gitaverse/testing';
 
 /** Where the engine's git runs: a fixture repository or isolated environment. */
 export interface GitEnvSource {
@@ -67,7 +67,7 @@ function locate(source: GitEnvSource, deps: { fs: FileSystemPort; logger: Record
   const key = `${source.gitExecutable}\0${source.env['PATH'] ?? ''}`;
   let located = installations.get(key);
   if (located === undefined) {
-    const env = new NodeEnv('git-averse-test', {
+    const env = new NodeEnv('gitaverse-test', {
       platform: process.platform,
       env: source.env,
       homedir: source.env['HOME'] ?? '',

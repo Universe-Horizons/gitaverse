@@ -1,11 +1,11 @@
 // Electron main process: one hardened window, the headless core in process, and the IPC bridge
-// the preload exposes to the renderer as `window.gitAverse`.
+// the preload exposes to the renderer as `window.gitaverse`.
 import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { createCore, renderMessage, type Core } from '@git-averse/host-node';
+import { createCore, renderMessage, type Core } from '@gitaverse/host-node';
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
 
 import { channels, invokeMethods, type InvokeMethod } from '../shared/bridge.js';
@@ -13,7 +13,7 @@ import { channels, invokeMethods, type InvokeMethod } from '../shared/bridge.js'
 import { RepoService, type CoreClient } from './repo/service.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const devServerUrl = process.env['GIT_AVERSE_DEV_URL'];
+const devServerUrl = process.env['GITAVERSE_DEV_URL'];
 
 let win: BrowserWindow | null = null;
 let core: Core | null = null;
@@ -50,7 +50,7 @@ function ensureService(): Promise<RepoService | string> {
   return starting;
 }
 
-/** Directories given on the command line: `git-averse ~/code/repo`. */
+/** Directories given on the command line: `gitaverse ~/code/repo`. */
 function launchPaths(): string[] {
   const args = process.argv.slice(app.isPackaged ? 1 : 2);
   return args
@@ -161,7 +161,7 @@ function createWindow(): void {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#04050B',
-    title: 'Git-Averse',
+    title: 'Gitaverse',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(here, 'preload.cjs'),

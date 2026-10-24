@@ -1,5 +1,5 @@
 /** Readable projections of parser output for assertions and golden files (test code only). */
-import type { ColumnarBatch } from '@git-averse/domain';
+import type { ColumnarBatch } from '@gitaverse/domain';
 
 export interface GraphRow {
   readonly oid: string;

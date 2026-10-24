@@ -1,4 +1,4 @@
-import type { RewriteCommandKind } from '@git-averse/application';
+import type { RewriteCommandKind } from '@gitaverse/application';
 
 import type { RewriteMethodName } from './schemas.js';
 

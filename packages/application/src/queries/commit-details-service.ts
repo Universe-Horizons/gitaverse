@@ -15,8 +15,8 @@ import {
   type Ref,
   type SignatureStatus,
   type Trailer,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@gitaverse/kernel';
 
 import { DiffService } from './diff-service.js';
 import { scoped } from './internal/call.js';

@@ -1,5 +1,5 @@
 /** Ancestry queries and revision walks over an in-memory commit list. */
-import type { Commit, Oid } from '@git-averse/domain';
+import type { Commit, Oid } from '@gitaverse/domain';
 
 /** Walk orders: git's `--topo-order`, `--date-order`, and the default reverse-chronological log. */
 export type WalkOrder = 'topo' | 'date';

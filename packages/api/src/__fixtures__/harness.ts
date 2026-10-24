@@ -11,8 +11,8 @@ import {
   ok,
   onAbort,
   type Deferred,
-} from '@git-averse/kernel';
-import { FakeClock, RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/kernel';
+import { FakeClock, RecordingLogger } from '@gitaverse/testing';
 
 import { ApiClient, type EventTable, type MethodTable } from '../client.js';
 import type { ClientTransport, ServerTransport } from '../envelope.js';

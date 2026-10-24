@@ -1,6 +1,6 @@
 /** Types of the terminal module: the pty surface it needs, ids, info records and events. */
-import type { RepoId, RepoPath } from '@git-averse/domain';
-import type { Brand, Release, Result } from '@git-averse/kernel';
+import type { RepoId, RepoPath } from '@gitaverse/domain';
+import type { Brand, Release, Result } from '@gitaverse/kernel';
 
 /** Identifies one terminal session; unique within a service. */
 export type TerminalId = Brand<string, 'TerminalId'>;

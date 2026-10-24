@@ -19,9 +19,9 @@ import type {
   RewriteOutcome,
   StageContent,
   Warning,
-} from '@git-averse/application';
-import type { RepositoryOperationState, SideLabel } from '@git-averse/domain';
-import { redact } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import type { RepositoryOperationState, SideLabel } from '@gitaverse/domain';
+import { redact } from '@gitaverse/kernel';
 
 import type {
   AbortResultDto,

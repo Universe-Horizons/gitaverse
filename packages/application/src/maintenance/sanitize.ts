@@ -4,7 +4,7 @@
  * becomes `~`, long strings, wide arrays and deep objects are cut, cycles and exotic values are
  * replaced by markers. Pure; never throws.
  */
-import { REDACTED, redact } from '@git-averse/kernel';
+import { REDACTED, redact } from '@gitaverse/kernel';
 
 /** Token formats that are credentials wherever they appear in text. */
 const knownTokens =

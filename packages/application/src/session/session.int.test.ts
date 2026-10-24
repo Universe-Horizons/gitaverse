@@ -13,23 +13,23 @@ import {
   unsafeRepoPath,
   type ChangeArea,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   makeIsolatedGitEnv,
   RepoFixture,
   withExternalGit,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { AppError, createLogger, err, noopMetrics, ok, type AsyncResult } from '@git-averse/kernel';
-import type { GitEngine, MaintenancePort, RepositoryDiscoveryPort } from '@git-averse/ports';
+} from '@gitaverse/git-fixtures';
+import { AppError, createLogger, err, noopMetrics, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { GitEngine, MaintenancePort, RepositoryDiscoveryPort } from '@gitaverse/ports';
 import {
   defaultCapabilities,
   eventually,
   InMemoryReadModel,
   RecordingLogger,
   scenarioFromSnapshot,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { engineOf } from './__fixtures__/harness.js';
 import { nodeFs, realClock, TestFileWatcher } from './__fixtures__/node-adapters.js';

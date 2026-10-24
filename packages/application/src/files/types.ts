@@ -1,6 +1,6 @@
 /** Public records of the working-file service (features F-144 backend, F-037). */
-import type { EolStyle, TextEncodingName } from '@git-averse/domain';
-import type { CallOptions } from '@git-averse/kernel';
+import type { EolStyle, TextEncodingName } from '@gitaverse/domain';
+import type { CallOptions } from '@gitaverse/kernel';
 
 import type { RunOptions } from '../commands/index.js';
 

@@ -2,7 +2,7 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type { z } from 'zod';
 
-import type { GraphFilters } from '@git-averse/domain';
+import type { GraphFilters } from '@gitaverse/domain';
 
 import type {
   FavouriteRepo,

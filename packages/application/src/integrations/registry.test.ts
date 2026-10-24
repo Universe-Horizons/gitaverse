@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { AppError, ok, secret } from '@git-averse/kernel';
+import { AppError, ok, secret } from '@gitaverse/kernel';
 
 import { FakeHostingWorld, fakeProviderFactory } from './__fixtures__/fake-hosting.js';
 import { codeOf, must } from './__fixtures__/fakes.js';

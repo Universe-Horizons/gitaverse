@@ -2,8 +2,8 @@
  * `RebaseCli`: `git rebase` (onto, range, `--root`, `--rebase-merges`, autostash, update-refs)
  * and interactive rebases driven through the {@link SequenceEditorBridge}.
  */
-import { parseRefName, parseRevspec, type RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { parseRefName, parseRevspec, type RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { noEditorEnv, type BridgeSession } from './bridge.js';
 import {

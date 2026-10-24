@@ -5,8 +5,8 @@
  * (d) the command's process tree is gone (the caller runs the cleanup after the executor
  * reported the exit of the killed process group). Everything else is left for the user.
  */
-import type { CallOptions, Logger } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import type { CallOptions, Logger } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 /** Where a command may leave `*.lock` files when killed. */
 export interface LockScope {

@@ -11,8 +11,8 @@ import {
   parseRepoPath,
   type RepoPath,
   type Worktree,
-} from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, CommandHandler } from '../../commands/index.js';
 import {
@@ -253,7 +253,7 @@ export const worktreeRemoveHandler: LocalHandler<'worktree.remove'> = {
         ref.value,
         oid,
         null,
-        'git-averse: undo worktree.remove',
+        'gitaverse: undo worktree.remove',
         opts(ctx),
       );
       if (!c.ok) return c;

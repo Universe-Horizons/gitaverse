@@ -1,12 +1,12 @@
 {
-  "name": "@git-averse/kernel",
+  "name": "@gitaverse/kernel",
   "version": "0.0.0",
   "private": true,
   "description": "Dependency-free primitives: Result/AsyncResult/ResultStream, AppError + ErrorCode + Message, Secret brand and redact, AbortSignal helpers (linkSignals, timeoutSignal, onAbort), EventBus, Logger/LoggerSink/Metrics interfaces, Lru, ByteBudget/ByteBoundedLru, SingleValueCache, singleFlight, yieldEvery, Release, assertNever/invariant",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -28,7 +28,7 @@
     "mutation": "cd ../.. && stryker run --mutate \"packages/kernel/src/**/*.ts,!**/*.test.ts,!**/*.bench.ts,!**/*.contract.ts,!**/__golden__/**\""
   },
   "devDependencies": {
-    "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*"
+    "@gitaverse/git-fixtures": "*",
+    "@gitaverse/testing": "*"
   }
 }

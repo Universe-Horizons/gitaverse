@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { WatchBatch } from '@git-averse/ports';
+import type { WatchBatch } from '@gitaverse/ports';
 
 import { errCode, unwrapOk } from '../__fixtures__/helpers.js';
 

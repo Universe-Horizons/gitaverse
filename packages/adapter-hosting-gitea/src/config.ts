@@ -2,7 +2,7 @@
  * Endpoint resolution and input validation: which REST URL serves a host, and which user-supplied
  * names may be placed into a URL path or a query string.
  */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import type { HostedRepoId } from './hosting-port.js';
 

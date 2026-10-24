@@ -10,8 +10,8 @@ import {
   MessagePortTransport,
   type ErrorDto,
   type MessagePortLike,
-} from '@git-averse/api';
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
+} from '@gitaverse/api';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
 
 import { createCore, type Core, type CoreOptions } from '../core.js';
 

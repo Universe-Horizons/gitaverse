@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { HttpResponse } from '@git-averse/ports';
+import type { HttpResponse } from '@gitaverse/ports';
 
 import { errorFromResponse, isRateLimited, retryAfterMs, serverMessage } from './errors.js';
 

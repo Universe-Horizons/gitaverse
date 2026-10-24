@@ -13,8 +13,8 @@ import {
   type CallOptions,
   type Logger,
   type Secret,
-} from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort, HttpMethod, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort, HttpMethod, HttpResponse } from '@gitaverse/ports';
 
 import { errorFromFailure, isSignInResponse, rateLimitedError, readFailure } from './errors.js';
 import type { AzureFailure } from './errors.js';

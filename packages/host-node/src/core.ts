@@ -6,8 +6,8 @@
  * maintenance; see `features.ts`) and an `ApiServer` with its method groups (read, app state,
  * local, remote, rewrite, hosting, productivity) plus an in-process `ApiClient`.
  */
-import { BundledGitStrategy, type BundledGitOptions } from '@git-averse/adapter-git-bundled';
-import { GpgCli } from '@git-averse/adapter-gpg';
+import { BundledGitStrategy, type BundledGitOptions } from '@gitaverse/adapter-git-bundled';
+import { GpgCli } from '@gitaverse/adapter-gpg';
 import {
   JsonFileDocumentStore,
   NodeEnv,
@@ -18,7 +18,7 @@ import {
   RingBufferSink,
   ConsoleLoggerSink,
   SystemClock,
-} from '@git-averse/adapter-node';
+} from '@gitaverse/adapter-node';
 import {
   ApiClient,
   ApiServer,
@@ -28,8 +28,8 @@ import {
   readMethods,
   type MethodGroup,
   type ReadServices,
-} from '@git-averse/api';
-import { localMethods } from '@git-averse/api-local';
+} from '@gitaverse/api';
+import { localMethods } from '@gitaverse/api-local';
 import {
   AppStateService,
   AvatarService,
@@ -59,13 +59,13 @@ import {
   signingHandlers,
   type EngineFactory,
   type LocalServices,
-} from '@git-averse/application';
-import type { RepositoryInfo } from '@git-averse/domain';
+} from '@gitaverse/application';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   createGitCliReadEngine,
   createGitCliWriteEngine,
   type GitCliReadEngine,
-} from '@git-averse/git-cli-engine';
+} from '@gitaverse/git-cli-engine';
 import {
   CatFileBatchPool,
   GitExecutor,
@@ -75,7 +75,7 @@ import {
   StderrClassifier,
   TimingGitExecutor,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
+} from '@gitaverse/git-cli-exec';
 import {
   AppError,
   createLogger,
@@ -89,7 +89,7 @@ import {
   type Logger,
   type LoggerSink,
   type Metrics,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   ClockPort,
   DocumentStorePort,
@@ -99,7 +99,7 @@ import type {
   GitEngine,
   HttpClientPort,
   ProcessSpawnerPort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { appName, resolveCoreConfig, type CoreLimits, type CoreLimitsInput } from './config.js';
 import { doctorChecks } from './doctor.js';
@@ -166,9 +166,9 @@ export interface CorePortOverrides extends FeatureOverrides {
 export interface CoreOptions {
   /** Preferred git executable (an explicit choice never falls back to another git). */
   readonly gitPath?: string;
-  /** Per-user data directory (default: the environment's, `~/.config/git-averse`, ...). */
+  /** Per-user data directory (default: the environment's, `~/.config/gitaverse`, ...). */
   readonly appDataDir?: string;
-  /** Default: `GIT_AVERSE_LOG`, else `warn`. */
+  /** Default: `GITAVERSE_LOG`, else `warn`. */
   readonly logLevel?: LogLevel;
   /**
    * Additive: diagnostics opt-in; inherited `GIT_TRACE*` variables reach git, with
@@ -183,7 +183,7 @@ export interface CoreOptions {
    */
   readonly groups?: readonly ((deps: CoreDeps) => MethodGroup)[];
   readonly limits?: CoreLimitsInput;
-  /** Default: `NodeEnv('git-averse')`. */
+  /** Default: `NodeEnv('gitaverse')`. */
   readonly env?: EnvPort;
   /** Additive: replacements for the OS ports. */
   readonly overrides?: CorePortOverrides;
@@ -191,7 +191,7 @@ export interface CoreOptions {
   readonly features?: FeatureOptions;
   /**
    * Additive (Round 2, F-155): the bundled git, tried before the system git when `gitPath` is
-   * not given. Its root defaults to `GIT_AVERSE_BUNDLED_GIT`; without a root, or with a
+   * not given. Its root defaults to `GITAVERSE_BUNDLED_GIT`; without a root, or with a
    * missing or unusable bundle, the system git is used.
    */
   readonly bundledGit?: BundledGitOptions;
@@ -456,7 +456,7 @@ export async function createCore(options: CoreOptions = {}): AsyncResult<Core> {
     let http: HttpClientPort;
     let ownedHttp: NodeHttpClient | undefined;
     if (ov.http === undefined) {
-      ownedHttp = new NodeHttpClient({ userAgent: `git-averse/${coreVersion}` });
+      ownedHttp = new NodeHttpClient({ userAgent: `gitaverse/${coreVersion}` });
       http = ownedHttp;
     } else {
       http = ov.http;

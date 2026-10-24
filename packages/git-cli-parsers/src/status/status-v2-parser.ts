@@ -8,8 +8,8 @@ import {
   type StatusModes,
   type SubmoduleStatus,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
-import { err, ok, type AppError, type Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { err, ok, type AppError, type Result } from '@gitaverse/kernel';
 
 import { NUL, SP, splitBytes } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

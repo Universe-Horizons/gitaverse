@@ -14,8 +14,8 @@ import {
   type CallOptions,
   type Release,
   type Result,
-} from '@git-averse/kernel';
-import type { HttpMethod, HttpRequest } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpMethod, HttpRequest } from '@gitaverse/ports';
 
 import {
   gitlabError,
@@ -145,7 +145,7 @@ export class GitlabClient {
       }
       const headers: Record<string, string | ReturnType<typeof secret>> = {
         accept: req.text === true ? 'text/plain, */*' : 'application/json',
-        'user-agent': 'git-averse',
+        'user-agent': 'gitaverse',
       };
       if (token.value !== null && token.value.length > 0) {
         headers['authorization'] = secret(`Bearer ${token.value}`);

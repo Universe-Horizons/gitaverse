@@ -10,9 +10,9 @@ import type { AddressInfo, Socket } from 'node:net';
 import { MockAgent } from 'undici';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { ok, secret } from '@git-averse/kernel';
-import type { HttpRequest } from '@git-averse/ports';
-import { RecordingLogger } from '@git-averse/testing';
+import { ok, secret } from '@gitaverse/kernel';
+import type { HttpRequest } from '@gitaverse/ports';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { FakeAzure, fakeToken } from './__fixtures__/fake-azure.js';
 import { ImmediateClock, fastRetry, repo } from './__fixtures__/harness.js';

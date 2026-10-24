@@ -1,5 +1,5 @@
 /**
- * @git-averse/application-testing (module M-16): `createTestSession`, the `scenario()` DSL and
+ * @gitaverse/application-testing (module M-16): `createTestSession`, the `scenario()` DSL and
  * journal fixtures for tests of the application layer. Never imported by production code.
  *
  * Deviations from the plan's interface sketch (implementation-plan.md, M-16), kept minimal:

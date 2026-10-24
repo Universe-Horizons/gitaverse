@@ -1,6 +1,6 @@
 # UI Prototype Brief (for Claude Design)
 
-Purpose: everything a designer needs to prototype the Git-Averse desktop interface. It lists every user-facing feature up to v1.0, grouped by screen. Feature IDs (`F-xxx`) refer to the [feature catalogue](features.md); the backend for all of them already exists ([Round 1](../management/round-1-report.md) and [Round 2](../management/round-2-report.md) reports).
+Purpose: everything a designer needs to prototype the Gitaverse desktop interface. It lists every user-facing feature up to v1.0, grouped by screen. Feature IDs (`F-xxx`) refer to the [feature catalogue](features.md); the backend for all of them already exists ([Round 1](../management/round-1-report.md) and [Round 2](../management/round-2-report.md) reports).
 
 Date: 2026-10-22.
 
@@ -8,7 +8,7 @@ Date: 2026-10-22.
 
 ## 1. Prompt to paste into Claude Design
 
-> Design a high-fidelity, clickable prototype of **Git-Averse**, a free, open-source desktop Git client for Windows, macOS and Linux (Electron). It must have its **own visual identity**: original branding, logo, colours and layouts.
+> Design a high-fidelity, clickable prototype of **Gitaverse**, a free, open-source desktop Git client for Windows, macOS and Linux (Electron). It must have its **own visual identity**: original branding, logo, colours and layouts.
 >
 > Users are developers who want a visual Git workflow. The app is keyboard-first, dense but calm, and works with no account and no internet.
 >
@@ -265,7 +265,7 @@ Sections: General (default pull mode, auto-fetch, auto-prune), Profile and ident
 
 ## 6. Sample data for the prototype
 
-- Repo `git-averse-demo` with branches `main`, `develop`, `feature/graph-minimap`, `feature/oauth-login`, `fix/crlf-diff`, `release/0.3`, two remotes (`origin`, `upstream`), tags `v0.1.0`, `v0.2.0`, three stashes, one linked worktree, one submodule.
+- Repo `gitaverse-demo` with branches `main`, `develop`, `feature/graph-minimap`, `feature/oauth-login`, `fix/crlf-diff`, `release/0.3`, two remotes (`origin`, `upstream`), tags `v0.1.0`, `v0.2.0`, three stashes, one linked worktree, one submodule.
 - `feature/oauth-login` has an open PR with 2 reviewers, a failing CI check and 3 comments.
 - A rebase of `fix/crlf-diff` onto `main` stopped with a conflict in `src/diff/eol.ts`.
 - WIP: 4 modified files, 1 new file, 1 deleted, one file partially staged.

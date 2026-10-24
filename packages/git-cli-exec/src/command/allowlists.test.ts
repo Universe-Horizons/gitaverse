@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import type { RefName, Revspec } from '@git-averse/domain';
-import { AppError, secret, type Message } from '@git-averse/kernel';
-import { verifyGolden } from '@git-averse/testing';
+import type { RefName, Revspec } from '@gitaverse/domain';
+import { AppError, secret, type Message } from '@gitaverse/kernel';
+import { verifyGolden } from '@gitaverse/testing';
 
 import { fakeInstallation, fakeRepo } from '../__fixtures__/helpers.js';
 

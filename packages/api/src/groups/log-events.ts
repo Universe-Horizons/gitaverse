@@ -2,7 +2,7 @@
  * Forwarding of log records as `log` events: a `LoggerSink` the host adds to its logger, read by
  * the read method group.
  */
-import type { LogLevel, LogRecord, LoggerSink, Release } from '@git-averse/kernel';
+import type { LogLevel, LogRecord, LoggerSink, Release } from '@gitaverse/kernel';
 
 /** A source of log records. */
 export interface LogSource {

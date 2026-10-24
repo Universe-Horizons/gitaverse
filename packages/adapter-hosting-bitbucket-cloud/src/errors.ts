@@ -1,6 +1,6 @@
 /** HTTP response to `AppError` mapping, following the conventions of the hosting port. */
-import { AppError } from '@git-averse/kernel';
-import type { HttpResponse } from '@git-averse/ports';
+import { AppError } from '@gitaverse/kernel';
+import type { HttpResponse } from '@gitaverse/ports';
 
 import { isObj, obj, parseJson, str } from './json.js';
 

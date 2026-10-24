@@ -2,7 +2,7 @@
  * `scenario()`: a builder over real fixture repositories that opens a `TestSession` with
  * run/undo/redo/state helpers.
  */
-import type { EngineFactory } from '@git-averse/application';
+import type { EngineFactory } from '@gitaverse/application';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -12,8 +12,8 @@ import {
   type Repo,
   type RepoFixtureBuilder,
   type ScenarioName,
-} from '@git-averse/git-fixtures';
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
+} from '@gitaverse/git-fixtures';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
 
 import type { CommandResult, CommandRunner, CommandSpec } from './commands.js';
 import { readModelOfRepo } from './repo-model.js';

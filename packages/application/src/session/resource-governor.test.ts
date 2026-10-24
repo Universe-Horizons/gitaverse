@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRepoId } from '@git-averse/domain';
-import { EventBus } from '@git-averse/kernel';
-import { FakeClock } from '@git-averse/testing';
+import { unsafeRepoId } from '@gitaverse/domain';
+import { EventBus } from '@gitaverse/kernel';
+import { FakeClock } from '@gitaverse/testing';
 
 import type { RepoEventMap, SessionVisibility } from './repository-session.js';
 import { ResourceGovernor, visibilityWeights, type GovernedSession } from './resource-governor.js';

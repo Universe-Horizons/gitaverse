@@ -5,7 +5,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { CommitSummary } from '@git-averse/domain';
+import type { CommitSummary } from '@gitaverse/domain';
 
 import { expectErr, expectOk } from './__fixtures__/checks.js';
 import { FakeRepo, brand, fakeError, fakePorts } from './__fixtures__/fake-repo.js';

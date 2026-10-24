@@ -9,9 +9,9 @@ import {
   parseRepoRelativePath,
   type RepoPath,
   type RepositoryInfo,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort, RepositoryDiscoveryPort } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort, RepositoryDiscoveryPort } from '@gitaverse/ports';
 
 import { initTemplates, renderGitignore, renderLicence } from './init-templates.js';
 import { localFail, must } from './internal/support.js';

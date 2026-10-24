@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { cquotePath } from '@git-averse/git-cli-parsers';
-import { arb } from '@git-averse/testing';
+import { cquotePath } from '@gitaverse/git-cli-parsers';
+import { arb } from '@gitaverse/testing';
 
 import { fakeStack } from './__fixtures__/fake-stack.js';
 import { parseVerifyOutput } from './commit.js';

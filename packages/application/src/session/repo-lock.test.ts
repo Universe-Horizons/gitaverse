@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { deferred, ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import { FakeClock, FakeMetrics, RecordingLogger } from '@git-averse/testing';
+import { deferred, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import { FakeClock, FakeMetrics, RecordingLogger } from '@gitaverse/testing';
 
 import { lockHoldMetric, lockPreemptedMetric, SessionRepoLock } from './repo-lock.js';
 

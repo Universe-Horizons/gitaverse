@@ -3,7 +3,7 @@
  * `AppError` through an ordered chain of matchers (architecture.md §10.5). Anything unmatched is
  * `GitFailed` with the redacted stderr tail kept for diagnostics.
  */
-import { AppError, STDERR_TAIL_MAX, type ErrorCode, type Message } from '@git-averse/kernel';
+import { AppError, STDERR_TAIL_MAX, type ErrorCode, type Message } from '@gitaverse/kernel';
 
 import type { GitCommand } from '../command/git-command.js';
 import { subcommandRoot } from '../command/subcommands.js';

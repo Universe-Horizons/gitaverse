@@ -9,8 +9,8 @@ import { join } from 'node:path';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { openLocalStack, type LocalStack } from '@git-averse/application-testing';
-import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
+import { openLocalStack, type LocalStack } from '@gitaverse/application-testing';
+import { RepoFixture, makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
 
 import { expectErr, expectOk, roundTrip } from './__fixtures__/checks.js';
 

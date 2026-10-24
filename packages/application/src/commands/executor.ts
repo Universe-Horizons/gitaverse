@@ -7,7 +7,7 @@ import {
   parseRepoRelativePath,
   type ChangeArea,
   type RefName,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   EventBus,
@@ -21,8 +21,8 @@ import {
   type Message,
   type Metrics,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 

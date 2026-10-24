@@ -18,9 +18,9 @@ import {
   type AsyncResult,
   type CallOptions,
   type Release,
-} from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import { GithubSimulator, TOKEN } from './__fixtures__/github-server.js';
 import { githubSubject } from './__fixtures__/subject.js';

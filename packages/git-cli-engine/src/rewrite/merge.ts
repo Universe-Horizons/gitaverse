@@ -1,6 +1,6 @@
 /** `MergeCli`: `git merge` (ff / no-ff / squash) and the `merge-tree --write-tree` preview. */
-import type { RepositoryInfo, Revspec } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import type { RepositoryInfo, Revspec } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { noEditorEnv } from './bridge.js';
 import {
@@ -98,7 +98,7 @@ export class MergeCli implements MergePort {
     if (opts.message !== undefined) {
       // `git merge -F -` does not read stdin (git 2.43); the message goes through a file under
       // the git directory, never through argv.
-      const dir = this.#ctx.gitDirFile(repo, 'git-averse');
+      const dir = this.#ctx.gitDirFile(repo, 'gitaverse');
       messageFile = this.#ctx.path.join(dir, `merge-msg-${String(++this.#counter)}`);
       const made = await this.#ctx.fs.mkdirp(dir, o);
       if (!made.ok) return made;

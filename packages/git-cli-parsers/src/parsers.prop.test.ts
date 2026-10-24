@@ -12,8 +12,8 @@ import {
   type Ref,
   type StatusCode,
   type StatusEntry,
-} from '@git-averse/domain';
-import type { Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import type { Result } from '@gitaverse/kernel';
 
 import { bytes, feedChunks, splitAt, unwrap, utf8 } from './__fixtures__/bytes.js';
 import { batchRows, type GraphRow } from './__fixtures__/views.js';

@@ -10,8 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import type { ErrorCode } from '@git-averse/kernel';
-import { FakeProcessSpawner } from '@git-averse/testing';
+import type { ErrorCode } from '@gitaverse/kernel';
+import { FakeProcessSpawner } from '@gitaverse/testing';
 
 import {
   fakeInstallation,

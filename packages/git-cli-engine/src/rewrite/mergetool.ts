@@ -5,7 +5,7 @@
  * temporary files are removed when it exits. (`git mergetool` itself is not on the subcommand
  * allowlist: it runs configured shell strings.)
  */
-import type { RepoRelativePath, RepositoryInfo } from '@git-averse/domain';
+import type { RepoRelativePath, RepositoryInfo } from '@gitaverse/domain';
 import {
   abortReason,
   err,
@@ -14,7 +14,7 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { checkPaths } from './conflicts.js';
 import { aborted, engineError, invalidArgument, type RewriteContext } from './internal/context.js';
@@ -177,7 +177,7 @@ export class MergeToolCli implements MergeToolPort {
     if (!remote.ok) return remote;
 
     const n = ++this.#counter;
-    const dir = this.#ctx.gitDirFile(repo, 'git-averse', 'mergetool', String(n));
+    const dir = this.#ctx.gitDirFile(repo, 'gitaverse', 'mergetool', String(n));
     const merged = this.#ctx.path.join(worktree, ...path.split('/'));
     const files: MergeToolFiles = {
       BASE: this.#ctx.path.join(dir, stageFileName(path, 'BASE', n)),

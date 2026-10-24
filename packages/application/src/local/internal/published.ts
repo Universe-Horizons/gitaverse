@@ -1,6 +1,6 @@
 /** The "rewrites published commits" warning of amend and reset (F-044). */
-import type { Oid } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
+import type { Oid } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext, Warning } from '../../commands/index.js';
 import type { PublishedStateService } from '../../queries/index.js';

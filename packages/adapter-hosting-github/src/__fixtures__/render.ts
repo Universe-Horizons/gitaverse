@@ -1,4 +1,4 @@
-import type { AppError } from '@git-averse/kernel';
+import type { AppError } from '@gitaverse/kernel';
 
 /** The English text of an error with its `{params}` filled in. */
 export function render(e: AppError): string {

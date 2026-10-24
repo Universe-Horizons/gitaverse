@@ -1,13 +1,13 @@
 /**
  * `StatusService`: the working tree status of a session, read once per generation.
  */
-import type { WorkingTreeStatus } from '@git-averse/domain';
+import type { WorkingTreeStatus } from '@gitaverse/domain';
 import {
   singleFlight,
   type AsyncResult,
   type CallOptions,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { sessionCacheAreas } from '../session/index.js';
 

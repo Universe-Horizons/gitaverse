@@ -15,9 +15,9 @@ import {
   type AskpassHandler,
   type AskpassSession,
   type RemotePort,
-} from '@git-averse/git-cli-engine';
-import type { AsyncResult } from '@git-averse/kernel';
-import type { Platform } from '@git-averse/ports';
+} from '@gitaverse/git-cli-engine';
+import type { AsyncResult } from '@gitaverse/kernel';
+import type { Platform } from '@gitaverse/ports';
 
 import type { RealGitEngineFactory } from './git-engine.js';
 

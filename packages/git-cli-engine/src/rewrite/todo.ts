@@ -2,8 +2,8 @@
  * Rendering and validation of an interactive rebase todo ({@link RebaseTodo}) into the text
  * `git rebase -i` reads, plus the commit messages the editor bridge must supply.
  */
-import { parseOid, parseRefName, type Oid } from '@git-averse/domain';
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { parseOid, parseRefName, type Oid } from '@gitaverse/domain';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import type { RebaseTodo, RebaseTodoItem } from './types.js';
 

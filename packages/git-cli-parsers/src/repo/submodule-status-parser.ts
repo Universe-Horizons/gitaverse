@@ -1,5 +1,5 @@
-import { isNullOid, parseRepoRelativePath, type Submodule } from '@git-averse/domain';
-import { err, ok, type Result } from '@git-averse/kernel';
+import { isNullOid, parseRepoRelativePath, type Submodule } from '@gitaverse/domain';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { DQUOTE, LF, NUL, splitBytes } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

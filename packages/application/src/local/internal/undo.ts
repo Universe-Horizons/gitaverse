@@ -10,9 +10,9 @@ import {
   type HeadState,
   type Oid,
   type RefName,
-} from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
-import type { Pathspec } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
+import type { Pathspec } from '@gitaverse/ports';
 
 import type { CommandContext, RepoSnapshot } from '../../commands/index.js';
 

@@ -24,11 +24,11 @@ A headless Git client core in TypeScript: 16 npm workspace packages, no UI and n
   - repository session: locks, refresh, caches and governor;
   - persisted app state;
   - query services: graph, log, status, diffs, history, avatars;
-  - command pipeline: an undo/redo journal with snapshot commits under `refs/git-averse/undo`, and compare-and-swap undo;
+  - command pipeline: an undo/redo journal with snapshot commits under `refs/gitaverse/undo`, and compare-and-swap undo;
   - local services: about 50 command kinds (staging, commit, branches, tags, stashes, reset/revert, worktrees, submodules, ignore, init, hooks);
   - signing service.
 - **API:** `api` (zod schemas, DTOs, `ApiServer`/`ApiClient`, in-process and MessagePort transports, read and app-state methods, events) and `api-local` (local commands, undo, signing).
-- **Host:** `host-node`. `createCore()` wires everything, including the `api-local` group, which is the 0.2 milestone. It also provides the `git-averse-core` dev CLI (`doctor`, `graph`, `refs`, `status`, `diff`, `history`, `details`, `serve --message-port`).
+- **Host:** `host-node`. `createCore()` wires everything, including the `api-local` group, which is the 0.2 milestone. It also provides the `gitaverse-core` dev CLI (`doctor`, `graph`, `refs`, `status`, `diff`, `history`, `details`, `serve --message-port`).
 - **Test support:**
   - `testing`: fakes, scripted ports, contract harness, arbitraries;
   - `git-fixtures`: an isolated git environment, the `RepoFixture` DSL and `observableState`;
@@ -77,7 +77,7 @@ Per package (lines / branches): adapter-gpg 99.60 / 95.96; adapter-node 96.82 / 
 
 ## 3. Pipeline results (final audit run, 2026-10-21)
 
-The run started from `npm run clean`, so nothing relied on an earlier build. Node 22, Linux, git 2.43.0, with the isolated git environment from `@git-averse/git-fixtures`.
+The run started from `npm run clean`, so nothing relied on an earlier build. Node 22, Linux, git 2.43.0, with the isolated git environment from `@gitaverse/git-fixtures`.
 
 | Command | Result |
 |---|---|
@@ -120,7 +120,7 @@ Each of these is documented at its source and none changes a frozen port.
    - `packages/tooling/package-graph.json` is the single source of allowed package edges, read by ESLint, dependency-cruiser and Vitest.
    - The scaffold uses a local ESLint workspace resolver instead of `eslint-import-resolver-typescript`.
 2. **Not created at scaffold time:** `matrix.yml` (OS × git versions), `bench.yml`, `CODEOWNERS`, and the comparison of benchmarks against a baseline.
-3. **Contract suites:** the read and write contract suites live in `git-cli-engine/src/{read,write}/contracts`, not in `ports/src/contracts`. `@git-averse/ports/contracts` remains an empty, test-only subpath.
+3. **Contract suites:** the read and write contract suites live in `git-cli-engine/src/{read,write}/contracts`, not in `ports/src/contracts`. `@gitaverse/ports/contracts` remains an empty, test-only subpath.
 4. **M-20 interface:**
    - `localHandlers` is a function of `{ fs, published }`, not a constant: `ignore.add` needs the file system and amend/reset need the published-commit check.
    - Parameter and result types are the `LocalCommandParams` / `LocalCommandResults` maps, not declaration merging into the pipeline's maps.
@@ -167,7 +167,7 @@ These come on top of the integration step's four test-level fixes: the api-local
 1. **Missed watcher events (product defect, M-10).** On Linux, `@parcel/watcher` 2.6.0 misses about 5 % of nested directories created right after a watch starts, and never watches them afterwards. This was reproduced without our adapter. Edits in those directories raise no event until something else triggers a refresh. The integration test retries the parcel case; the `fs` backend is not affected. Fix it in `node-file-watcher.ts`: when a directory is created, add shallow `fs.watch` watchers for the new subtree, or rescan it, within the `maxWatchedDirs` budget.
 2. **No OS × git matrix evidence.** The Wave 2–4 gates ("green on the OS matrix", "contracts green on 2.39 / 2.43 / latest × 3 OSes") were verified only on Linux with git 2.43. Windows- and macOS-specific code paths are unit-tested with platform seams, and 4 tests are platform-gated. No golden corpus exists for git 2.39 or for the latest git.
 3. **Benchmarks not gated.** There are 7 benchmark files (graph parse, graph source, graph store and layout, word diff, query graph open, watcher, spawner). The plan's targets (first 2,000 rows in under 300 ms on 100k commits, 1M rows in 150 MB or less, event-loop p99 under 50 ms) were not checked in this audit, and `bench.yml` does not exist.
-4. **Three test-only git engines** (§5, item 5). They drift: the integration step had to fix an api-local copy that was out of sync. Consolidate the local one and its api-local copy into `@git-averse/application-testing`. Also run the M-20 integration matrix once against the real engine through `host-node`.
+4. **Three test-only git engines** (§5, item 5). They drift: the integration step had to fix an api-local copy that was out of sync. Consolidate the local one and its api-local copy into `@gitaverse/application-testing`. Also run the M-20 integration matrix once against the real engine through `host-node`.
 5. **Inherited env allowlist is narrow.** git children do not inherit `GNUPGHOME`, so a user with a non-default GnuPG home cannot sign commits through git (`commit.gpgsign`). They also do not inherit `GIT_SSH_COMMAND`, `GIT_SSH`, `DISPLAY` or `WAYLAND_DISPLAY`. This contradicts the 0.3 plan's "never overrides `GIT_SSH_COMMAND`". It needs an ADR-0002 amendment before Wave 8.
 6. **Search regex dialect.** Search patterns are validated with JavaScript `RegExp` but run as POSIX ERE in git. A JS-only construct such as `(?=…)` therefore fails as `GitFailed` instead of `InvalidArgument`, and `\d` silently means something different. Either restrict the pattern syntax or classify the error (M-13).
 7. **Undo journal size.** `applyPatch` parameters, up to 64 MB, are stored in full in the journal entry. Lower the cap or store the patch as a blob (from the M-20 review).

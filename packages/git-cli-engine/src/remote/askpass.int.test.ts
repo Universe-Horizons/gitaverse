@@ -16,8 +16,8 @@ import {
   removeWithRetry,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { ok, secret, type Secret } from '@git-averse/kernel';
+} from '@gitaverse/git-fixtures';
+import { ok, secret, type Secret } from '@gitaverse/kernel';
 
 import { RealClock } from '../write/__fixtures__/real-os.js';
 

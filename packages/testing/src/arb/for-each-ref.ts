@@ -4,8 +4,8 @@
  */
 import * as fc from 'fast-check';
 
-import type { Oid, Ref, RefName } from '@git-averse/domain';
-import { assertNever } from '@git-averse/kernel';
+import type { Oid, Ref, RefName } from '@gitaverse/domain';
+import { assertNever } from '@gitaverse/kernel';
 
 import { utf8 } from '../internal/bytes.js';
 

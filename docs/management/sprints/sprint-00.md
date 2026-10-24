@@ -35,7 +35,7 @@
   - Mutation: conflict model 95.06 %, rewrite core 84.03 %.
   - The audit fixed refused `ssh://git@host:port` remote URLs and the GitLab retry backoff.
   - Open items for the UI phase:
-    - move the Round 2 ports into `@git-averse/ports`;
+    - move the Round 2 ports into `@gitaverse/ports`;
     - run the OS × git matrix and benchmark gates;
     - secure token storage;
     - the Electron memory-gate spike.

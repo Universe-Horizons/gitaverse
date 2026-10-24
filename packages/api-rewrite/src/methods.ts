@@ -17,7 +17,7 @@ import {
   type MethodGroup,
   type MethodSpec,
   type RequestContext,
-} from '@git-averse/api';
+} from '@gitaverse/api';
 import {
   RebasePlan,
   type CherryPickService,
@@ -29,8 +29,8 @@ import {
   type RepositorySession,
   type RunOptions,
   type SquashMergeService,
-} from '@git-averse/application';
-import { parseRepoId } from '@git-averse/domain';
+} from '@gitaverse/application';
+import { parseRepoId } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -39,7 +39,7 @@ import {
   type Logger,
   type Release,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { rewriteDto } from './dto.js';
 import { rewriteSchemas, type RewriteEventName, type RewriteMethodName } from './schemas.js';

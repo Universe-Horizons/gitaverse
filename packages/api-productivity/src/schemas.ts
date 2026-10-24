@@ -14,15 +14,15 @@
  */
 import { z } from 'zod';
 
-import type { ApiEvents, ApiMethods } from '@git-averse/api';
+import type { ApiEvents, ApiMethods } from '@gitaverse/api';
 import {
   profileAvatarSchema,
   profileIdentitySchema,
   profileIntegrationSchema,
   pullModes,
   searchKinds,
-} from '@git-averse/application';
-import { parseRepoId } from '@git-averse/domain';
+} from '@gitaverse/application';
+import { parseRepoId } from '@gitaverse/domain';
 
 // --- primitives -------------------------------------------------------------------------------
 

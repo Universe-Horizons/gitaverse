@@ -22,8 +22,8 @@ import {
   type StatusModes,
   type SubmoduleStatus,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
-import { assertNever } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { assertNever } from '@gitaverse/kernel';
 
 import { concatBytes, decodeStrict, decodeLossy, utf8 } from '../internal/bytes.js';
 

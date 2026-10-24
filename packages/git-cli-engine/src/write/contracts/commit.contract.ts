@@ -1,8 +1,8 @@
 /** Contract of {@link CommitPort} (ADR-0003 layer C). */
 import { describe, expect, it } from 'vitest';
 
-import type { CommitPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { CommitPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,

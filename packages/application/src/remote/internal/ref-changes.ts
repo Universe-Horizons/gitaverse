@@ -3,8 +3,8 @@
  * a pull) moves every changed ref back from `to` to `from`; redo moves it forward again. All
  * refs are checked before anything moves; a failure part-way rolls back what already moved.
  */
-import type { Oid, RefName } from '@git-averse/domain';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
+import type { Oid, RefName } from '@gitaverse/domain';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import type { RefChange } from '../ports.js';

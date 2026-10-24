@@ -5,9 +5,9 @@
  * (no connected account, rate limit, offline) is reported in `failures` and never hides the
  * items of the others.
  */
-import type { WorkingTreeStatus } from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import type { WorkingTreeStatus } from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type {
   HostedIssue,

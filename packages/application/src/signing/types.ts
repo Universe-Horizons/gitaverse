@@ -1,6 +1,6 @@
 /** Records of the signing service (F-049 signing setup, F-050 SSH signing, F-054 badges). */
-import type { SignatureStatus } from '@git-averse/domain';
-import type { GpgKey } from '@git-averse/ports';
+import type { SignatureStatus } from '@gitaverse/domain';
+import type { GpgKey } from '@gitaverse/ports';
 
 /** `gpg.format` values the service writes. */
 export type SigningFormat = 'openpgp' | 'ssh';

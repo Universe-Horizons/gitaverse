@@ -1,18 +1,18 @@
 /**
  * Copy of integration-core's `hosting-provider.contract.ts` (M-33; verbatim apart from the import
  * path), kept here because adapters may not import `application`. Replace by the shared copy once
- * the suite moves to `@git-averse/ports/contracts`.
+ * the suite moves to `@gitaverse/ports/contracts`.
  *
  * HostingProviderPort contract suite (ADR-0003 layer C): the behaviour every hosting adapter
  * (M-34..M-39) shows, against recorded fixtures or a fake. Imports only vitest, kernel and
- * `ports.ts`, so it can move to `@git-averse/ports/contracts` with the port.
+ * `ports.ts`, so it can move to `@gitaverse/ports/contracts` with the port.
  *
  * The subject names data that exists in its fixtures (a repository with an open pull request
  * and an open issue); mutating cases run only when `mutable` is set.
  */
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import type { HostedRepoId, HostingProviderPort } from './hosting-port.js';
 

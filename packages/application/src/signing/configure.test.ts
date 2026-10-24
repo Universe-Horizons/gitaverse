@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { RecordingLogger } from '@git-averse/testing';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import type { CommandContext, RepoSnapshot } from '../commands/index.js';
 import type { RepositorySession } from '../session/index.js';

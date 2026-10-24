@@ -19,7 +19,7 @@ import {
   type StashRef,
   type StatusEntry,
   type Worktree,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 
 import { toBytes, utf8 } from '../internal/bytes.js';
 

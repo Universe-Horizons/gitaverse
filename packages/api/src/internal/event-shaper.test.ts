@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FakeClock } from '@git-averse/testing';
+import { FakeClock } from '@gitaverse/testing';
 
 import { EventShaper, type EventPolicy } from './event-shaper.js';
 

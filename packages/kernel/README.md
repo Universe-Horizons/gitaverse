@@ -1,11 +1,11 @@
-# @git-averse/kernel
+# @gitaverse/kernel
 
 Dependency-free primitives: Result/AsyncResult/ResultStream, AppError + ErrorCode + Message, Secret brand and redact, AbortSignal helpers (linkSignals, timeoutSignal, onAbort), EventBus, Logger/LoggerSink/Metrics interfaces, Lru, ByteBudget/ByteBoundedLru, SingleValueCache, singleFlight, yieldEvery, Release, assertNever/invariant
 
 - Layer: L0 (prod package)
 - May import (workspace): none
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/kernel` (`src/index.ts`)
+- Public entry: `@gitaverse/kernel` (`src/index.ts`)
 
 ## Module ownership
 

@@ -11,8 +11,8 @@
  */
 import { afterAll, describe, expect, it } from 'vitest';
 
-import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@git-averse/git-fixtures';
-import { isRecordingGolden, recordGolden, verifyGolden } from '@git-averse/testing';
+import { makeIsolatedGitEnv, type IsolatedGitEnv } from '@gitaverse/git-fixtures';
+import { isRecordingGolden, recordGolden, verifyGolden } from '@gitaverse/testing';
 
 import { captureCase, corpus, type CapturedCase, type CorpusCase } from './__fixtures__/corpus.js';
 import { summarize } from './__fixtures__/summary.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { FakeEnv, FakeProcessSpawner } from '@git-averse/testing';
+import { FakeEnv, FakeProcessSpawner } from '@gitaverse/testing';
 
 import { SpawnerExternalLauncher } from './launcher.js';
 

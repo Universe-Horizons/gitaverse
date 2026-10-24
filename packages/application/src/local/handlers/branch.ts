@@ -11,8 +11,8 @@ import {
   type Ref,
   type RefName,
   type Revspec,
-} from '@git-averse/domain';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
 
 import type { CommandContext, CommandHandler } from '../../commands/index.js';
 import {
@@ -145,7 +145,7 @@ export const branchCreateHandler: LocalHandler<'branch.create'> = {
         ref.value,
         prev.value,
         now.value,
-        'git-averse: undo branch.create',
+        'gitaverse: undo branch.create',
         opts(ctx),
       );
       return u.ok || u.error.code !== 'PreconditionFailed'
@@ -232,7 +232,7 @@ async function recreate(
       ref,
       oid.value,
       null,
-      'git-averse: undo branch.delete',
+      'gitaverse: undo branch.delete',
       o,
     );
     if (!c.ok)
@@ -411,7 +411,7 @@ export const branchRenameHandler: LocalHandler<'branch.rename'> = {
       to.value,
       old.value,
       null,
-      'git-averse: undo branch.rename',
+      'gitaverse: undo branch.rename',
       opts(ctx),
     );
   },
@@ -516,7 +516,7 @@ async function checkoutAutostash(
   const created = p.createBranch === undefined ? undefined : must(branchRef(p.createBranch));
   const stashed = await ctx.engine.stash.push(
     repo,
-    { message: 'git-averse: autostash before checkout' },
+    { message: 'gitaverse: autostash before checkout' },
     o,
   );
   if (!stashed.ok) return stashed;

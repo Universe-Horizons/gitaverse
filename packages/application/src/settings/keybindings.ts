@@ -4,8 +4,8 @@
  */
 import { z } from 'zod';
 
-import { err, ok, type Result } from '@git-averse/kernel';
-import type { Platform } from '@git-averse/ports';
+import { err, ok, type Result } from '@gitaverse/kernel';
+import type { Platform } from '@gitaverse/ports';
 
 import { invalid } from './internal/errors.js';
 
@@ -133,13 +133,14 @@ export function normaliseChord(chord: string, platform: Platform): Result<string
   }
   const mods = new Set<string>();
   for (const p of parts) {
-    const alias = modifierAliases[p.trim().toLowerCase()];
+    const name = p.trim().toLowerCase();
+    const alias = Object.hasOwn(modifierAliases, name) ? modifierAliases[name] : undefined;
     if (alias === undefined) return bad(`unknown modifier "${p.trim().slice(0, 20)}"`);
     mods.add(alias === 'mod' ? (platform === 'darwin' ? 'meta' : 'ctrl') : alias);
   }
   let key = keyRaw.trim().toLowerCase();
   if (key === 'plus') key = '+';
-  key = keyAliases[key] ?? key;
+  key = (Object.hasOwn(keyAliases, key) ? keyAliases[key] : undefined) ?? key;
   const isSingle = Array.from(key).length === 1 && key.trim() !== '';
   const isFunction = /^f([1-9]|1\d|2[0-4])$/.test(key);
   if (!isSingle && !isFunction && !namedKeys.has(key)) {

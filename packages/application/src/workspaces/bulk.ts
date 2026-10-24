@@ -12,8 +12,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandResult } from '../commands/index.js';
 import type {

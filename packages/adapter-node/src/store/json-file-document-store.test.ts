@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
-import type { DocumentStorePort } from '@git-averse/ports';
+import { AppError } from '@gitaverse/kernel';
+import type { DocumentStorePort } from '@gitaverse/ports';
 
 import { eventually, makeTempDir, ManualWatcher } from '../__fixtures__/helpers.js';
 import { MemoryFileSystem } from '../__fixtures__/memory-fs.js';

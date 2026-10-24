@@ -3,8 +3,8 @@
  * in-memory ref list, with a call log and failure injection. Remote branches appear on fetch
  * from `serverBranches` (what each remote URL would serve).
  */
-import { unsafeOid, unsafeRefName, type Ref } from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult, type Result } from '@git-averse/kernel';
+import { unsafeOid, unsafeRefName, type Ref } from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
 
 import type { CommandResult } from '../../commands/index.js';
 import type { CheckoutPolicy, CheckoutResult, WorktreeAddResult } from '../../local/index.js';

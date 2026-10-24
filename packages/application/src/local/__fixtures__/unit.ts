@@ -2,8 +2,8 @@
  * Unit-test support: a command context over an in-memory scenario (read ports) and scripted
  * write ports that record every call (argument mapping) and answer what a test scripts.
  */
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
-import { ok } from '@git-averse/kernel';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
+import { ok } from '@gitaverse/kernel';
 import type {
   BranchPort,
   CommitPort,
@@ -19,13 +19,13 @@ import type {
   WorkingTreePort,
   WorktreePort,
   WriteEngine,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 import {
   scenarioBuilder,
   scriptedPort,
   type ScenarioData,
   type ScriptedPort,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import type { CommandContext, OutputChunk } from '../../commands/index.js';
 

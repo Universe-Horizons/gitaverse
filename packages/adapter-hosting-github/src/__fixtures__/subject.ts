@@ -1,5 +1,5 @@
 /** Builds `HostingContractSubject`s over the simulator for the shared provider contract. */
-import type { HttpClientPort } from '@git-averse/ports';
+import type { HttpClientPort } from '@gitaverse/ports';
 
 import type { HostingContractSubject } from '../hosting-provider.contract.js';
 

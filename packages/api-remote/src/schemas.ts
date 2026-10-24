@@ -13,9 +13,9 @@
  */
 import { z } from 'zod';
 
-import { errorDtoSchema, jsonValueSchema, type ApiEvents, type ApiMethods } from '@git-averse/api';
-import { remoteCommandKinds } from '@git-averse/application';
-import { parseRepoId, parseRepoPath } from '@git-averse/domain';
+import { errorDtoSchema, jsonValueSchema, type ApiEvents, type ApiMethods } from '@gitaverse/api';
+import { remoteCommandKinds } from '@gitaverse/application';
+import { parseRepoId, parseRepoPath } from '@gitaverse/domain';
 
 // --- primitives -------------------------------------------------------------------------------
 

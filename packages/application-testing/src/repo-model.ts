@@ -2,8 +2,8 @@
  * An `InMemoryReadModel` of a real fixture repository: its snapshot plus the file contents of
  * its commits (the snapshot carries no blobs), read with real git.
  */
-import type { Repo } from '@git-averse/git-fixtures';
-import { InMemoryReadModel, blobKey, scenarioFromSnapshot } from '@git-averse/testing';
+import type { Repo } from '@gitaverse/git-fixtures';
+import { InMemoryReadModel, blobKey, scenarioFromSnapshot } from '@gitaverse/testing';
 
 /** Commits whose file contents are loaded into the model (larger histories keep HEAD's only). */
 export const maxCommitsWithBlobs = 500;

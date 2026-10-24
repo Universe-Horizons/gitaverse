@@ -4,9 +4,9 @@ import { join } from 'node:path';
 
 import { expect, it } from 'vitest';
 
-import { RepoFixture, type Repo } from '@git-averse/git-fixtures';
-import type { SubmodulePort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import { RepoFixture, type Repo } from '@gitaverse/git-fixtures';
+import type { SubmodulePort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,

@@ -14,8 +14,8 @@ import {
   type CallOptions,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, DocumentStorePort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, DocumentStorePort } from '@gitaverse/ports';
 
 import type { OpenTab } from '../appstate/index.js';
 

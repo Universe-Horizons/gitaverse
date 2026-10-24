@@ -3,8 +3,8 @@
  * configured and which root `.gitattributes` patterns route through it. (`lfs` is not in the
  * git-cli-exec subcommand allowlist; see the module comment.)
  */
-import type { RepositoryInfo, Revspec } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import type { RepositoryInfo, Revspec } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import { text, type RemoteContext } from './internal/context.js';
 import type { LfsStatus } from './types.js';

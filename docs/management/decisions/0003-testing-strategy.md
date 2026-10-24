@@ -30,12 +30,12 @@ Tooling constraints: Vitest 3.x (Node 18 floor), fast-check, real git 2.43 local
 
 | Code | Layer | Tooling | Runs where | Gate |
 |---|---|---|---|---|
-| **U** | Unit: pure functions and classes with fakes from `@git-averse/testing` | Vitest | every push, all OSes × Node 18/22 | required |
+| **U** | Unit: pure functions and classes with fakes from `@gitaverse/testing` | Vitest | every push, all OSes × Node 18/22 | required |
 | **T** | Type-level: public API shape, minimal service dependencies, every API method has a schema and a handler | Vitest `expectTypeOf`, `tsc -b` | every push | required |
 | **P** | Property-based: parser chunk invariance, builder safety, round-trips, lane invariants, patch algebra, lock/cache/refresh interleavings (`fc.scheduler`) | fast-check | every push (seeded; failures print the seed) | required |
 | **G** | Golden: recorded git output per git version → expected parsed records; stderr corpus → `ErrorCode` | `recordGolden`/`verifyGolden` | every push; re-recorded in the git-version matrix | required |
 | **C** | Contract: one suite per port, executed against the real CLI adapter, the fakes (`InMemoryReadModel`) and the composite engine | `defineContract(port, factories)` | every push (Linux), matrix nightly | required |
-| **I** | Integration: real git on temporary repositories from `@git-averse/git-fixtures`; watcher, spawner and kill semantics; chaos tests with an external git process | Vitest `--pool=forks` | every push (Linux), full OS × git matrix on PR to `main` and nightly | required |
+| **I** | Integration: real git on temporary repositories from `@gitaverse/git-fixtures`; watcher, spawner and kill semantics; chaos tests with an external git process | Vitest `--pool=forks` | every push (Linux), full OS × git matrix on PR to `main` and nightly | required |
 | **E** | End-to-end: `ApiClient` through each transport against a real repository (open → graph → rows → change file → `repo.changed` → status; commands and undo) | Vitest | every push (Linux), matrix nightly | required |
 | **B** | Benchmarks: graph open/layout, status, spawn cost, event-loop lag, memory budgets on generated 100k and 1M-commit repos | `vitest bench`, dedicated job with baseline and tolerance band | nightly and on demand | reported, never a unit gate |
 | **M** | Mutation: Stryker with the Vitest runner, scoped to `git-cli-parsers`, `domain/patch`, `domain/graph`, `kernel`, `application/commands` | Stryker 8 | weekly and on demand | thresholds per package |

@@ -1,5 +1,5 @@
 /**
- * @git-averse/git-cli-exec — everything about invoking git safely (module M-11): locating git,
+ * @gitaverse/git-cli-exec — everything about invoking git safely (module M-11): locating git,
  * hardened command construction, execution with scheduling, timeouts and cancellation, stderr
  * classification and the `cat-file --batch-command` pool.
  *
@@ -68,7 +68,7 @@
  *
  * - Integration tests use a test-only `RealProcessSpawner` (src/__fixtures__/real-spawner.ts)
  *   because packages/tooling/package-graph.json does not let git-cli-exec tests import
- *   `@git-averse/adapter-node`; it mirrors `NodeProcessSpawner` (no shell, process-group kill).
+ *   `@gitaverse/adapter-node`; it mirrors `NodeProcessSpawner` (no shell, process-group kill).
  * - With `GIT_OPTIONAL_LOCKS=0`, git 2.43's `status` succeeds while `index.lock` is held, so the
  *   "IndexLocked after one retry" case is exercised with a read that does need the lock
  *   (`update-index --refresh`); the optional-lock `status` is asserted to succeed.

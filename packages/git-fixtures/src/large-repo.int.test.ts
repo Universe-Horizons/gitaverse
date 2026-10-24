@@ -148,8 +148,8 @@ describe('LargeRepoGenerator', () => {
     expect(await out(repo, ['ls-files'])).toBe('dir-00/file-000000.txt');
   });
 
-  it('GIT_AVERSE_TEST_LARGE: 100k commits (opt-in)', async () => {
-    if (process.env['GIT_AVERSE_TEST_LARGE'] !== '1') return;
+  it('GITAVERSE_TEST_LARGE: 100k commits (opt-in)', async () => {
+    if (process.env['GITAVERSE_TEST_LARGE'] !== '1') return;
     const repo = await LargeRepoGenerator.generate(
       { commits: 100_000, branches: 200, files: 20_000, seed: 1, cacheDir },
       env,

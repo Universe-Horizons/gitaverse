@@ -1,7 +1,7 @@
 /** `TagCli`: lightweight, annotated and signed tags (F-057, F-061 via create with `force`). */
-import type { Ref, RefName, RepositoryInfo } from '@git-averse/domain';
-import { err, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { TagCreateOptions, TagPort } from '@git-averse/ports';
+import type { Ref, RefName, RepositoryInfo } from '@gitaverse/domain';
+import { err, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { TagCreateOptions, TagPort } from '@gitaverse/ports';
 
 import {
   invalidArgument,

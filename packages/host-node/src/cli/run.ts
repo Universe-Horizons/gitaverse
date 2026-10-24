@@ -1,5 +1,5 @@
 /**
- * `runCli`: the developer CLI `git-averse-core` (Facade over `createCore` and the API client).
+ * `runCli`: the developer CLI `gitaverse-core` (Facade over `createCore` and the API client).
  *
  *   doctor [--json]
  *   open <path> graph|refs|status|diff|history|details [--json] [view options]
@@ -13,10 +13,10 @@ import { resolve } from 'node:path';
 
 import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
 
-import { ConsoleLoggerSink } from '@git-averse/adapter-node';
-import { graphRowsFromDto, type ApiClient, type ApiMethods } from '@git-averse/api';
-import { logLevels, type AppError, type AsyncResult, type LogLevel } from '@git-averse/kernel';
-import type { EnvPort } from '@git-averse/ports';
+import { ConsoleLoggerSink } from '@gitaverse/adapter-node';
+import { graphRowsFromDto, type ApiClient, type ApiMethods } from '@gitaverse/api';
+import { logLevels, type AppError, type AsyncResult, type LogLevel } from '@gitaverse/kernel';
+import type { EnvPort } from '@gitaverse/ports';
 
 import { logLevelEnvVar } from '../config.js';
 import { createCore, coreVersion, type Core, type CoreOptions } from '../core.js';
@@ -112,8 +112,8 @@ export async function runCli(
   let code: number = exitCodes.ok;
   const program = new Command();
   program
-    .name('git-averse-core')
-    .description('Developer CLI of the Git-Averse headless core.')
+    .name('gitaverse-core')
+    .description('Developer CLI of the Gitaverse headless core.')
     .version(coreVersion, '-V, --version')
     .option('--git <path>', 'git executable to use')
     .option('--app-data <dir>', 'per-user data directory')
@@ -134,7 +134,7 @@ export async function runCli(
 
   /**
    * The CLI is quiet by default (`error`): expected failures such as "not a repository" are
-   * reported once, as the command's error. `--log-level` or `GIT_AVERSE_LOG` turns logs on.
+   * reported once, as the command's error. `--log-level` or `GITAVERSE_LOG` turns logs on.
    */
   const logLevelOf = (g: Globals): { logLevel?: LogLevel } => {
     if (g.logLevel !== undefined) return { logLevel: g.logLevel };

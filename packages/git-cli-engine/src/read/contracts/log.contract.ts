@@ -1,9 +1,9 @@
 /** Contract of `CommitLogPort` (details, search, ancestry). */
 import { expect, it } from 'vitest';
 
-import { unsafeOid, unsafeRevspec } from '@git-averse/domain';
-import type { CommitLogPort, CommitQuery } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import { unsafeOid, unsafeRevspec } from '@gitaverse/domain';
+import type { CommitLogPort, CommitQuery } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

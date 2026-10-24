@@ -5,7 +5,7 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 
-import type { Platform } from '@git-averse/ports';
+import type { Platform } from '@gitaverse/ports';
 
 /** Synchronous probes, replaceable in tests. */
 export interface ExecutableProbe {

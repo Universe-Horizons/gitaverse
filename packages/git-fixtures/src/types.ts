@@ -1,4 +1,4 @@
-import type { ObjectFormat } from '@git-averse/domain';
+import type { ObjectFormat } from '@gitaverse/domain';
 
 /** The observable part of a repository: what a correct engine must report identically. */
 export interface ObservableState {

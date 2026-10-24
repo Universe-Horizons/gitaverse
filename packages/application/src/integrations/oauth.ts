@@ -20,8 +20,8 @@ import {
   type Release,
   type Result,
   type Secret,
-} from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort, HttpResponse } from '@gitaverse/ports';
 
 import type { AccountService, OAuthTokenSet } from './accounts.js';
 import { sha256 } from './internal/sha256.js';
@@ -424,7 +424,7 @@ export class OAuthService {
       const cb = next.value;
       const got = cb.query['state'];
       if (got === undefined || !safeEqual(got, state)) {
-        fail(cb, 'This sign-in link is not valid. Start again from Git-Averse.');
+        fail(cb, 'This sign-in link is not valid. Start again from Gitaverse.');
         stray++;
         if (stray >= maxStrayCallbacks) {
           return integrationFail(
@@ -445,7 +445,7 @@ export class OAuthService {
       }
       const code = cb.query['code'];
       if (code === undefined || code.length === 0) {
-        fail(cb, 'The sign-in answer was incomplete. Start again from Git-Averse.');
+        fail(cb, 'The sign-in answer was incomplete. Start again from Gitaverse.');
         return integrationFail('ParseError', 'oauth.noCode', 'The sign-in answer had no code.');
       }
       secret(code);
@@ -467,7 +467,7 @@ export class OAuthService {
       if (account.ok)
         cb.respond({
           outcome: 'success',
-          message: 'Signed in. You can close this window and return to Git-Averse.',
+          message: 'Signed in. You can close this window and return to Gitaverse.',
         });
       else fail(cb, 'The account could not be connected. You can close this window.');
       return account;

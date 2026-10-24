@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import {
   appError,

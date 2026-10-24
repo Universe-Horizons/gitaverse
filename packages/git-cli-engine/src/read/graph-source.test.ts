@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { oidFromBytes, unsafeRevspec } from '@git-averse/domain';
-import { FormatSpec } from '@git-averse/git-cli-parsers';
-import type { GraphQuery } from '@git-averse/ports';
+import { oidFromBytes, unsafeRevspec } from '@gitaverse/domain';
+import { FormatSpec } from '@gitaverse/git-cli-parsers';
+import type { GraphQuery } from '@gitaverse/ports';
 
 import {
   drain,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, deferred, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { MaintenancePort } from '@git-averse/ports';
-import { scriptedPort } from '@git-averse/testing';
+import { AppError, deferred, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { MaintenancePort } from '@gitaverse/ports';
+import { scriptedPort } from '@gitaverse/testing';
 
 import { makeHarness, makeInfo } from './__fixtures__/harness.js';
 import { CommitGraphMaintenance } from './commit-graph-maintenance.js';

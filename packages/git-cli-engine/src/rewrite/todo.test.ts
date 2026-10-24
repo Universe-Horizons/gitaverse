@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRefName, type Oid } from '@git-averse/domain';
+import { unsafeRefName, type Oid } from '@gitaverse/domain';
 
 import { OID_A, OID_B, OID_C } from './__fixtures__/fake-stack.js';
 import { chooseCommentChar, normaliseMessage, renderTodo } from './todo.js';

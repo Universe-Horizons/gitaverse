@@ -5,9 +5,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Resolve, parseConflicts } from '@git-averse/domain';
-import { ok, type Result } from '@git-averse/kernel';
-import { FakeClock, InMemoryFileSystem } from '@git-averse/testing';
+import { Resolve, parseConflicts } from '@gitaverse/domain';
+import { ok, type Result } from '@gitaverse/kernel';
+import { FakeClock, InMemoryFileSystem } from '@gitaverse/testing';
 
 import type { CommandExecutor, CommandResult } from '../commands/index.js';
 

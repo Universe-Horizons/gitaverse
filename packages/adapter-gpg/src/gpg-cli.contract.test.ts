@@ -1,4 +1,4 @@
-import { FakeEnv, FakeProcessSpawner } from '@git-averse/testing';
+import { FakeEnv, FakeProcessSpawner } from '@gitaverse/testing';
 
 import { gpgPortContract } from './gpg-port.contract.js';
 

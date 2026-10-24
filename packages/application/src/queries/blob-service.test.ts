@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
+import type { TestSession } from '@gitaverse/application-testing';
 import {
   encodeText,
   unsafeOid,
   unsafeRepoRelativePath,
   unsafeRevspec,
   type Blob,
-} from '@git-averse/domain';
-import { scenarioBuilder } from '@git-averse/testing';
+} from '@gitaverse/domain';
+import { scenarioBuilder } from '@gitaverse/testing';
 
 import { sessionOf } from './__fixtures__/harness.js';
 import { BlobService, decorate } from './blob-service.js';

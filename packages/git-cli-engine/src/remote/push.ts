@@ -7,8 +7,8 @@
  * non-fast-forward `NonFastForward` and a declined hook `HookRejected`, exactly as for any other
  * git command.
  */
-import { parseOid, type RepositoryInfo } from '@git-averse/domain';
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
+import { parseOid, type RepositoryInfo } from '@gitaverse/domain';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
 
 import { text, type RemoteContext } from './internal/context.js';
 import type { LockScope } from './internal/locks.js';

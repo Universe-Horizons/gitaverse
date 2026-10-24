@@ -3,7 +3,7 @@
  * counts a list row needs. Reads `git status` through the shared `StatusService` (cached per
  * generation) on short-lived background sessions.
  */
-import type { StatusEntry, WorkingTreeStatus } from '@git-averse/domain';
+import type { StatusEntry, WorkingTreeStatus } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -11,8 +11,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 

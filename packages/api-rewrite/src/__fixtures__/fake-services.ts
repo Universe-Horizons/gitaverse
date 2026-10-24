@@ -10,9 +10,9 @@ import {
   type ConflictEntry,
   type OperationBanner,
   type RewriteOutcome,
-} from '@git-averse/application';
-import type { Oid, RepoRelativePath } from '@git-averse/domain';
-import { AppError, err, ok, type Release, type Result } from '@git-averse/kernel';
+} from '@gitaverse/application';
+import type { Oid, RepoRelativePath } from '@gitaverse/domain';
+import { AppError, err, ok, type Release, type Result } from '@gitaverse/kernel';
 
 import type { RewriteApiServices } from '../methods.js';
 

@@ -1,6 +1,6 @@
 /**
  * The rewrite ports (architecture.md §5, implementation-plan.md M-29) and the records they
- * exchange. `@git-averse/ports` does not define them yet; they live here so that this module
+ * exchange. `@gitaverse/ports` does not define them yet; they live here so that this module
  * stays inside its own directory (see the deviation notes in `index.ts`). They depend only on
  * domain and kernel types, so the lead can move them to `ports/src/git/` unchanged.
  *
@@ -23,8 +23,8 @@ import type {
   RepositoryInfo,
   RepositoryOperationState,
   Revspec,
-} from '@git-averse/domain';
-import type { AsyncResult, CallOptions } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import type { AsyncResult, CallOptions } from '@gitaverse/kernel';
 
 /** One index stage of a conflicted path (`ls-files -u`, `merge-tree` conflicted file info). */
 export interface StageInfo {

@@ -3,8 +3,8 @@
  * issues, branch-from-issue, trackers and decorations wired together for the host and the
  * `api-hosting` method group (M-40).
  */
-import { ok, type CallOptions, type Logger } from '@git-averse/kernel';
-import type { ClockPort, DocumentStorePort, HttpClientPort } from '@git-averse/ports';
+import { ok, type CallOptions, type Logger } from '@gitaverse/kernel';
+import type { ClockPort, DocumentStorePort, HttpClientPort } from '@gitaverse/ports';
 
 import type { RunOptions } from '../commands/index.js';
 import type { BranchService, WorktreeService } from '../local/index.js';

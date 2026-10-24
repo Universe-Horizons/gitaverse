@@ -16,29 +16,29 @@ How to write and run tests for the headless core. The strategy is decided in [AD
 | `npm run mutation -w packages/git-cli-parsers` | Stryker on one of the scoped packages |
 | `npm run coverage` | Coverage per package, merged report in `coverage/` |
 
-Environment variables: `GIT_AVERSE_TEST_GIT` (path to the git binary for fixtures), `GIT_AVERSE_TEST_KEEP_TMP=1` (do not delete temporary repositories on failure), `FC_SEED` (fast-check seed to replay a failure), `GIT_AVERSE_TEST_LARGE=1` (enable 100k/1M repository tests locally).
+Environment variables: `GITAVERSE_TEST_GIT` (path to the git binary for fixtures), `GITAVERSE_TEST_KEEP_TMP=1` (do not delete temporary repositories on failure), `FC_SEED` (fast-check seed to replay a failure), `GITAVERSE_TEST_LARGE=1` (enable 100k/1M repository tests locally).
 
 ## 2. Layers and where they live
 
 | Layer | File pattern | Package used | Typical subject |
 |---|---|---|---|
-| Unit (U) | `*.test.ts` next to the unit | `@git-averse/testing` fakes | one class or function |
+| Unit (U) | `*.test.ts` next to the unit | `@gitaverse/testing` fakes | one class or function |
 | Type (T) | `*.type.test.ts` | Vitest `expectTypeOf` | public API shapes, `Pick<GitEngine, …>` minimality, schema/handler key equality |
-| Property (P) | `*.prop.test.ts` | fast-check + `@git-averse/testing/arb` | parsers, builders, layout, patch algebra, locks and caches |
+| Property (P) | `*.prop.test.ts` | fast-check + `@gitaverse/testing/arb` | parsers, builders, layout, patch algebra, locks and caches |
 | Golden (G) | `*.golden.test.ts` + `__golden__/git-<version>/` | `recordGolden`, `verifyGolden` | parser outputs, stderr classification |
 | Contract (C) | `*.contract.ts` (suite) + `*.contract.test.ts` (binding) | `defineContract` | every port implementation |
-| Integration (I) | `*.int.test.ts` | `@git-averse/git-fixtures` | real git, watchers, processes |
-| End-to-end (E) | `*.e2e.test.ts` | `@git-averse/api` client + `git-fixtures` | API flows through each transport |
+| Integration (I) | `*.int.test.ts` | `@gitaverse/git-fixtures` | real git, watchers, processes |
+| End-to-end (E) | `*.e2e.test.ts` | `@gitaverse/api` client + `git-fixtures` | API flows through each transport |
 | Benchmark (B) | `*.bench.ts` | `vitest bench`, `LargeRepoGenerator` | timings and memory |
 
 Tests import only the public barrel of other packages and the test packages. A test never reaches into another package's `src/`.
 
 ## 3. Fixture DSL for temporary git repositories
 
-`@git-averse/git-fixtures` builds real repositories with real git, deterministically.
+`@gitaverse/git-fixtures` builds real repositories with real git, deterministically.
 
 ```ts
-import { makeIsolatedGitEnv, RepoFixture } from '@git-averse/git-fixtures';
+import { makeIsolatedGitEnv, RepoFixture } from '@gitaverse/git-fixtures';
 
 const env = await makeIsolatedGitEnv();            // temp HOME, pinned config, counter-based dates
 afterAll(() => env.dispose());
@@ -68,7 +68,7 @@ Builder steps: `commit`, `branch`, `checkout`, `merge`, `tag`, `stash`, `worktre
 
 Deterministic OIDs are an asset: golden files and e2e assertions may hard-code them, but prefer `repo.oid('label')`.
 
-`LargeRepoGenerator.generate({ commits: 100_000, branches: 200, files: 20_000, seed })` builds repositories through `git fast-import` and caches them by parameter hash; used by benchmarks and by `GIT_AVERSE_TEST_LARGE` suites.
+`LargeRepoGenerator.generate({ commits: 100_000, branches: 200, files: 20_000, seed })` builds repositories through `git fast-import` and caches them by parameter hash; used by benchmarks and by `GITAVERSE_TEST_LARGE` suites.
 
 ## 4. Contract tests
 
@@ -82,7 +82,7 @@ export const refsPortContract = defineContract<RefsPort>('RefsPort', (make) => {
     const refs = await unwrap(port.list(repo.info));
     expect(refs.find((r) => r.name === 'refs/heads/main')?.upstream).toBe('refs/remotes/origin/main');
   });
-  it('never returns refs/git-averse/*', async () => { /* ... */ });
+  it('never returns refs/gitaverse/*', async () => { /* ... */ });
 });
 ```
 
@@ -113,7 +113,7 @@ packages/git-cli-parsers/src/status/__golden__/
 
 ## 6. Property tests
 
-Arbitraries from `@git-averse/testing/arb`: `arbOid({ format })`, `arbRefFragment`, `arbRefName`, `arbRepoRelativePath` (including LF, TAB, quotes, spaces, non-ASCII and invalid UTF-8 bytes), `arbPorcelainV2Entry`, `arbCommitDag({ maxCommits, octopus, crissCross })`, `arbUnifiedDiff`, `arbHunkSelection(fileDiff)`, `arbChunking(bytes)`, `arbCommandSequence` (model-based undo), `arbWatcherEvents`.
+Arbitraries from `@gitaverse/testing/arb`: `arbOid({ format })`, `arbRefFragment`, `arbRefName`, `arbRepoRelativePath` (including LF, TAB, quotes, spaces, non-ASCII and invalid UTF-8 bytes), `arbPorcelainV2Entry`, `arbCommitDag({ maxCommits, octopus, crissCross })`, `arbUnifiedDiff`, `arbHunkSelection(fileDiff)`, `arbChunking(bytes)`, `arbCommandSequence` (model-based undo), `arbWatcherEvents`.
 
 Mandatory properties:
 
@@ -133,7 +133,7 @@ Replay a failure with `FC_SEED=<seed> npx vitest run <file>`; the seed is printe
 
 ## 7. Unit tests with fakes
 
-`@git-averse/testing` provides:
+`@gitaverse/testing` provides:
 
 - `FakeProcessSpawner` — scripted: `.on(['status', ...]).stdout(bytes).exit(0)`; records every spawn (`argv`, `env`, `stdin`); supports chunked stdout and delayed exit.
 - `ControllableProcessSpawner` — each spawned process is a handle you drive manually (`emitStdout`, `emitStderr`, `exit`, `expectKilled`), for races and cancellation.
@@ -143,7 +143,7 @@ Replay a failure with `FC_SEED=<seed> npx vitest run <file>`; the seed is printe
 - `scriptedPort<T>()` — recording stub for write ports: `expectCall('commit', matcher).returns(ok(oid))`, `.verifyNoUnexpectedCalls()`.
 - `eventually(predicate, { timeoutMs = 5000, clock? })` and `interleave(fc, tasks)` built on `fc.scheduler()`.
 
-`@git-averse/application-testing` adds `createTestSession({ readModel, spawner?, clock?, watcher?, store?, engineFactory? })`, the `scenario()` DSL used by command-pipeline and service tests, and the shared real engine of §8.1:
+`@gitaverse/application-testing` adds `createTestSession({ readModel, spawner?, clock?, watcher?, store?, engineFactory? })`, the `scenario()` DSL used by command-pipeline and service tests, and the shared real engine of §8.1:
 
 ```ts
 const s = await scenario().repo('basic').open();
@@ -164,10 +164,10 @@ expect(await s.state()).toEqual(s.stateBefore);
 
 ### 8.1 Shared real engine
 
-There is one git engine for integration tests above the adapters: the production one. `@git-averse/application-testing` composes it, so packages that may not import `git-cli-engine` themselves (`application`, `api-local`, `api`) still test against real git through it. Hand-written test-only git engines are not allowed; extend the shared stack instead.
+There is one git engine for integration tests above the adapters: the production one. `@gitaverse/application-testing` composes it, so packages that may not import `git-cli-engine` themselves (`application`, `api-local`, `api`) still test against real git through it. Hand-written test-only git engines are not allowed; extend the shared stack instead.
 
 - `realGitEngineFactory(repo)` builds `GitLocator` → `GitExecutor` (with `ProcessScheduler`, `StderrClassifier`) → `createGitCliReadEngine` + `createGitCliWriteEngine` → `createCompositeEngine`, over `adapter-node`'s `NodeProcessSpawner`, `NodeFileSystem` and `SystemClock`, the way `host-node`'s `createCore` does. The installation's environment is always the fixture's (`repo.env`: temporary HOME, pinned global config, no system config), so git never sees the developer's configuration, credential helpers, keychain, agents or GnuPG home. The result is an `EngineFactory` for `createTestSession({ engineFactory, repo })`; `engine()` returns a standalone engine; `dispose()` closes every engine it made.
-- `openLocalStack(builder)` wires a session on that engine with the full command pipeline (`CommandRegistry` with `localHandlers`, `SnapshotStore`, `UndoJournal`, `CommandExecutor`) and `createLocalServices`, plus `run`/`undo`/`redo`, `state()` (observable state without `refs/git-averse/*`), `openAt(path)` for a linked worktree and `dispose()`. `application/src/local` and `api-local` integration tests use it; `realClock` and `visibleState` are exported beside it.
+- `openLocalStack(builder)` wires a session on that engine with the full command pipeline (`CommandRegistry` with `localHandlers`, `SnapshotStore`, `UndoJournal`, `CommandExecutor`) and `createLocalServices`, plus `run`/`undo`/`redo`, `state()` (observable state without `refs/gitaverse/*`), `openAt(path)` for a linked worktree and `dispose()`. `application/src/local` and `api-local` integration tests use it; `realClock` and `visibleState` are exported beside it.
 
 ```ts
 const s = await openLocalStack(RepoFixture.in(env).commit('a', { files: { 'a.txt': 'a\n' } }));

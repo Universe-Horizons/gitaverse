@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { changeAreas } from '@git-averse/domain';
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { changeAreas } from '@gitaverse/domain';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import {
   CommandRegistry,

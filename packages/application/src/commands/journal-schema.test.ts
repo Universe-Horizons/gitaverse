@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { journalFixtures, parseJournalLines } from '@git-averse/application-testing';
+import { journalFixtures, parseJournalLines } from '@gitaverse/application-testing';
 
 import {
   journalMigrations,

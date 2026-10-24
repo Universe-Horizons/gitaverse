@@ -3,7 +3,7 @@
  * environment of a git child is an allowlist of inherited variables, the explicit extras of the
  * command, and pinned variables.
  */
-import type { Platform } from '@git-averse/ports';
+import type { Platform } from '@gitaverse/ports';
 
 /**
  * Inherited variables that are passed to git (exact names; `*_proxy` handled separately).

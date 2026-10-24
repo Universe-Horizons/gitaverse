@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import { AppError, err, ok, type Release } from '@git-averse/kernel';
-import { scenarioBuilder } from '@git-averse/testing';
+import type { TestSession } from '@gitaverse/application-testing';
+import { AppError, err, ok, type Release } from '@gitaverse/kernel';
+import { scenarioBuilder } from '@gitaverse/testing';
 
 import type { CommandDescriptor } from '../commands/index.js';
 import { branchy, sessionOf } from '../queries/__fixtures__/harness.js';

@@ -7,9 +7,9 @@ import {
   type RepositoryInfo,
   type StatusEntry,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
-import { ByteBudget, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { GitEngine, RefUpdatePort, StatusOptions } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { ByteBudget, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { GitEngine, RefUpdatePort, StatusOptions } from '@gitaverse/ports';
 import {
   scenarioBuilder,
   FakeClock,
@@ -17,7 +17,7 @@ import {
   InMemoryFileSystem,
   InMemoryReadModel,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { GenerationClock } from '../generation-clock.js';
 import { RefreshScheduler, type RefreshSchedulerOptions } from '../refresh-scheduler.js';

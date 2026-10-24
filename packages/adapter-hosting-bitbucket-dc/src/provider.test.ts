@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ok, secret, type Result } from '@git-averse/kernel';
+import { ok, secret, type Result } from '@gitaverse/kernel';
 
 import { sha } from './__fixtures__/fake-dc-server.js';
 import { harness, host, seed, token } from './__fixtures__/harness.js';

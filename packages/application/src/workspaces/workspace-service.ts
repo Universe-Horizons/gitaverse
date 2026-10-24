@@ -16,8 +16,8 @@ import {
   type CallOptions,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, DocumentStorePort, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, DocumentStorePort, FileSystemPort } from '@gitaverse/ports';
 
 import {
   runBulk,

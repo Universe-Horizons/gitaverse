@@ -24,9 +24,9 @@
  *   state before, other refs at their old values); a stopped one cannot be redone
  *   (`PreconditionFailed`, run it again instead).
  */
-import { parseOid, parseRevspec, type HeadState, type Oid } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
-import type { Pathspec } from '@git-averse/ports';
+import { parseOid, parseRevspec, type HeadState, type Oid } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
+import type { Pathspec } from '@gitaverse/ports';
 
 import type { CommandContext } from '../../commands/index.js';
 import type { RewriteOutcome } from '../types.js';
@@ -155,7 +155,7 @@ async function moveBack(
     const back = await checkoutRecord(ctx, r.pre);
     if (!back.ok) return back;
     const moved = { ref: target, before: r.target.before, after: head.oid ?? null };
-    const refs = await applyRefChanges(ctx, [moved, ...others], 'undo', 'git-averse: undo');
+    const refs = await applyRefChanges(ctx, [moved, ...others], 'undo', 'gitaverse: undo');
     if (!refs.ok) {
       const again = await checkoutRecord(ctx, { ref: target, oid: head.oid ?? null });
       if (!again.ok)
@@ -170,7 +170,7 @@ async function moveBack(
     if (!reset.ok) return reset;
     resetFrom = head.oid;
   }
-  const refs = await applyRefChanges(ctx, others, 'undo', 'git-averse: undo');
+  const refs = await applyRefChanges(ctx, others, 'undo', 'gitaverse: undo');
   if (!refs.ok) {
     // The other refs were checked beforehand; a failure here (a race, an I/O error) must not
     // leave HEAD's branch moved back alone.
@@ -307,11 +307,11 @@ export async function redoOutcome(ctx: CommandContext, r: RewriteOutcome): Async
     // HEAD ends on the target branch (a range rebase): move it as a plain ref while it is not
     // checked out, then check it out; a refused checkout moves the refs back.
     const moved = { ref: target, before: r.target.before, after: r.post.oid };
-    const refs = await applyRefChanges(ctx, [moved, ...others], 'redo', 'git-averse: redo');
+    const refs = await applyRefChanges(ctx, [moved, ...others], 'redo', 'gitaverse: redo');
     if (!refs.ok) return refs;
     const to = await checkoutRecord(ctx, r.post);
     if (!to.ok) {
-      const back = await applyRefChanges(ctx, [moved, ...others], 'undo', 'git-averse: redo');
+      const back = await applyRefChanges(ctx, [moved, ...others], 'undo', 'gitaverse: redo');
       if (!back.ok) ctx.logger.warn('redo: refs could not be put back', { code: back.error.code });
       return to;
     }
@@ -325,7 +325,7 @@ export async function redoOutcome(ctx: CommandContext, r: RewriteOutcome): Async
       resetFrom = h.value.oid;
     }
   }
-  const refs = await applyRefChanges(ctx, others, 'redo', 'git-averse: redo');
+  const refs = await applyRefChanges(ctx, others, 'redo', 'gitaverse: redo');
   if (!refs.ok) {
     await resetBack(ctx, resetFrom, 'redo');
     return refs;

@@ -1,6 +1,6 @@
 /** Registration of the working-file command handlers. */
-import type { Release } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import type { Release } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandHandler, CommandRegistry } from '../commands/index.js';
 

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { err, ok } from '@git-averse/kernel';
+import { err, ok } from '@gitaverse/kernel';
 
 import type { CommandExecutor, JournalEntry, UndoJournal } from '../commands/index.js';
 

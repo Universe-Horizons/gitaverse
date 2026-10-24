@@ -4,14 +4,14 @@
  */
 import { posix, win32 } from 'node:path';
 
-import type { RepositoryInfo } from '@git-averse/domain';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   GitCommandBuilder,
   StderrClassifier,
   type GitInstallation,
   type GitOutput,
   type GitRunner,
-} from '@git-averse/git-cli-exec';
+} from '@gitaverse/git-cli-exec';
 import {
   AppError,
   abortReason,
@@ -22,8 +22,8 @@ import {
   type ErrorCode,
   type Logger,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort } from '@gitaverse/ports';
 
 import type { PoolRegistry } from '../../write/index.js';
 

@@ -3,7 +3,7 @@
  * gate, with the handler's kill-class signal, askpass and progress forwarded as `op.progress`
  * and `op.output` events.
  */
-import type { AsyncResult } from '@git-averse/kernel';
+import type { AsyncResult } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import { runNetwork } from '../internal/network.js';

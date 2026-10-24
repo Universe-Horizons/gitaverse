@@ -1,6 +1,6 @@
 /**
  * Test rig: the full local stack of a real temporary repository (`openLocalStack` of
- * `@git-averse/application-testing`: the real git CLI engine, the command pipeline with the local
+ * `@gitaverse/application-testing`: the real git CLI engine, the command pipeline with the local
  * and signing handlers, the local services) served through an `ApiServer` with the read and
  * local groups, with clients over each transport.
  */
@@ -17,12 +17,12 @@ import {
   readMethods,
   type ClientTransport,
   type ServerTransport,
-} from '@git-averse/api';
-import { SigningService, signingHandlers } from '@git-averse/application';
-import { nodeFileSystem, openLocalStack, type LocalStack } from '@git-averse/application-testing';
-import type { RepoFixtureBuilder } from '@git-averse/git-fixtures';
-import type { GpgPort } from '@git-averse/ports';
-import { FakeEnv, RecordingLogger, scriptedPort } from '@git-averse/testing';
+} from '@gitaverse/api';
+import { SigningService, signingHandlers } from '@gitaverse/application';
+import { nodeFileSystem, openLocalStack, type LocalStack } from '@gitaverse/application-testing';
+import type { RepoFixtureBuilder } from '@gitaverse/git-fixtures';
+import type { GpgPort } from '@gitaverse/ports';
+import { FakeEnv, RecordingLogger, scriptedPort } from '@gitaverse/testing';
 
 import { localMethods } from '../methods.js';
 import type { CoreEvents, CoreMethods } from '../schemas.js';

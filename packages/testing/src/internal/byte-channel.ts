@@ -2,7 +2,7 @@
  * A single-consumer async byte stream fed by a test: the stdout/stderr of fake processes.
  * Chunks are buffered without limit (tests decide how much they push).
  */
-import { deferred, type Deferred } from '@git-averse/kernel';
+import { deferred, type Deferred } from '@gitaverse/kernel';
 
 /** Push side and iterable side of one pipe. */
 export class ByteChannel implements AsyncIterable<Uint8Array> {

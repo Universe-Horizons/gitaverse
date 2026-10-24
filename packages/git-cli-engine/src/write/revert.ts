@@ -1,7 +1,7 @@
 /** `RevertCli`: `git revert --no-edit` of one or more commits (F-063, F-045). */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { err, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { RevertOptions, RevertPort } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { err, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { RevertOptions, RevertPort } from '@gitaverse/ports';
 
 import { invalidArgument, oidRev, type Refinement, type WriteContext } from './internal/context.js';
 

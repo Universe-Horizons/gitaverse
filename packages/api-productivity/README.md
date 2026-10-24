@@ -1,11 +1,11 @@
-# @git-averse/api-productivity
+# @gitaverse/api-productivity
 
 0.6 method group (blame, search, settings, profiles, workspaces, files, terminal, notifications)
 
 - Layer: L5 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`, `@git-averse/api`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`, `@gitaverse/application`, `@gitaverse/api`
 - Runtime npm dependencies: `zod`
-- Public entry: `@git-averse/api-productivity` (`src/index.ts`)
+- Public entry: `@gitaverse/api-productivity` (`src/index.ts`)
 
 ## Module ownership
 

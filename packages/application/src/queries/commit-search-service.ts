@@ -2,7 +2,7 @@
  * `CommitSearchService`: full-history commit search in the backend (F-025): message, author,
  * object id prefix, content (`-S`/`-G`), paths and dates.
  */
-import type { CommitSummary } from '@git-averse/domain';
+import type { CommitSummary } from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -10,8 +10,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { CommitQuery } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { CommitQuery } from '@gitaverse/ports';
 
 import { invalidArgument, scoped } from './internal/call.js';
 import {

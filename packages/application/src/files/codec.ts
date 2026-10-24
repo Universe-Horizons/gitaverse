@@ -7,8 +7,8 @@ import {
   normalizeEol,
   type EolStyle,
   type TextEncodingName,
-} from '@git-averse/domain';
-import { ok, type Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import { filesFail } from './support.js';
 import type { WritableEncoding, WriteEol } from './types.js';

@@ -18,8 +18,8 @@ import {
   type IsolatedGitEnv,
   type Repo,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
-import { eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { eventually } from '@gitaverse/testing';
 
 import {
   bootFeatureCore,
@@ -328,7 +328,7 @@ describe.each(transportKinds)('productivity through createCore over %s', (kind) 
       app: Record<string, unknown>;
       repositories: unknown[];
     };
-    expect(bundle.app).toMatchObject({ name: 'git-averse' });
+    expect(bundle.app).toMatchObject({ name: 'gitaverse' });
     expect(bundle.repositories).toHaveLength(1);
     expect(diag.json).not.toContain(iso.home);
   });

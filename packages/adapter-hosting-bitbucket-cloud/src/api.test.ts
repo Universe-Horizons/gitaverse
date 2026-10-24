@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { AppError, ok, secret } from '@git-averse/kernel';
-import { FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { AppError, ok, secret } from '@gitaverse/kernel';
+import { FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import { InstantClock } from './__fixtures__/fake-bitbucket.js';
 import { bad, code, val } from './__fixtures__/helpers.js';

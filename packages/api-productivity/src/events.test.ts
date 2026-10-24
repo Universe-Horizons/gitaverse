@@ -1,8 +1,8 @@
 /** Event bridging: settings, profiles, workspaces, notifications and the terminal's binary frames. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { EventSink } from '@git-averse/api';
-import { AppError, EventBus } from '@git-averse/kernel';
+import type { EventSink } from '@gitaverse/api';
+import { AppError, EventBus } from '@gitaverse/kernel';
 
 import { bootUnit, must, settle, type Received, type UnitRig } from './__fixtures__/unit-rig.js';
 import { bridgeEvents } from './methods.js';

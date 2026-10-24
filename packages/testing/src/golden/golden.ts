@@ -6,8 +6,8 @@
  *
  * With `GOLDEN_RECORD=1` (`npm run golden:record`) inputs are produced and expectations written;
  * otherwise both are read and compared. The version folder is `opts.gitVersion`, else
- * `GIT_AVERSE_GOLDEN_GIT_VERSION`, else (recording) the version of the git under test
- * (`GIT_AVERSE_TEST_GIT` or `git` on PATH) or (verifying) the newest folder present.
+ * `GITAVERSE_GOLDEN_GIT_VERSION`, else (recording) the version of the git under test
+ * (`GITAVERSE_TEST_GIT` or `git` on PATH) or (verifying) the newest folder present.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,7 +53,7 @@ function compareVersions(a: string, b: string): number {
 
 /** Version of the git under test, from `git --version` (recording only). */
 function probeGitVersion(): string {
-  const executable = process.env['GIT_AVERSE_TEST_GIT'] ?? 'git';
+  const executable = process.env['GITAVERSE_TEST_GIT'] ?? 'git';
   const out = execFileSync(executable, ['--version'], { encoding: 'utf8' });
   const m = /(\d+\.\d+\.\d+)/.exec(out);
   if (m?.[1] === undefined) throw new Error(`cannot parse git version from ${JSON.stringify(out)}`);
@@ -61,7 +61,7 @@ function probeGitVersion(): string {
 }
 
 function versionDir(root: string, opts: GoldenOptions, recording: boolean): string {
-  const explicit = opts.gitVersion ?? process.env['GIT_AVERSE_GOLDEN_GIT_VERSION'];
+  const explicit = opts.gitVersion ?? process.env['GITAVERSE_GOLDEN_GIT_VERSION'];
   if (explicit !== undefined && explicit !== '') return join(root, `git-${explicit}`);
   if (recording) return join(root, `git-${probeGitVersion()}`);
   const versions = existsSync(root)

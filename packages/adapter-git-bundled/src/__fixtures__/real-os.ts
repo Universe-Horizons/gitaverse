@@ -2,8 +2,8 @@
 import { stat } from 'node:fs/promises';
 import { delimiter } from 'node:path';
 
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort, Platform } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort, Platform } from '@gitaverse/ports';
 
 export function realEnv(vars: Readonly<Record<string, string>>): EnvPort {
   const platform: Platform =

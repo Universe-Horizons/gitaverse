@@ -1,11 +1,11 @@
-# @git-averse/api-local
+# @gitaverse/api-local
 
 Method group for 0.2 commands, undo journal and signing (commands.run, undo._, staging._, commit._, branch._, tag._, stash._, history._, worktree._, submodule._, ignore._, init._, hooks._, signing._; op._ events)
 
 - Layer: L5 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`, `@git-averse/api`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`, `@gitaverse/application`, `@gitaverse/api`
 - Runtime npm dependencies: `zod`
-- Public entry: `@git-averse/api-local` (`src/index.ts`)
+- Public entry: `@gitaverse/api-local` (`src/index.ts`)
 
 ## Module ownership
 

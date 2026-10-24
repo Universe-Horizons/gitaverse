@@ -14,8 +14,8 @@ import {
   type CallOptions,
   type LogRecord,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import type { RepositorySession } from '../session/index.js';
 

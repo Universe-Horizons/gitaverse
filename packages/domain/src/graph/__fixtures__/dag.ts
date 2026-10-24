@@ -5,7 +5,7 @@
  */
 import * as fc from 'fast-check';
 
-import type { Release, TimerSource } from '@git-averse/kernel';
+import type { Release, TimerSource } from '@gitaverse/kernel';
 
 import { oidFromBytes, type Oid } from '../../model/index.js';
 import { CommitGraphStore } from '../commit-graph-store.js';

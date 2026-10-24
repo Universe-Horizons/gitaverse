@@ -14,7 +14,7 @@ Rules for code under `packages/`. They implement [ADR-0002](../management/decisi
 
 - Import directions follow the matrix in [architecture.md §4](architecture.md#4-package-map-and-dependency-rules). **lint** (`eslint-plugin-boundaries` element types per package) and `dependency-cruiser` (no cycles, no orphan modules, no test package in production code).
 - A module owns one directory (see the [implementation plan](../management/implementation-plan.md)). It edits nothing outside it. Package barrels (`src/index.ts`) and `package.json` are updated at the integration step by the lead.
-- Each package exports exactly one public barrel. Deep imports (`@git-averse/kernel/src/...`) are banned. **lint**.
+- Each package exports exactly one public barrel. Deep imports (`@gitaverse/kernel/src/...`) are banned. **lint**.
 - Internal modules that are not part of the public API live under `src/internal/` or are simply not re-exported.
 
 ## 3. Naming

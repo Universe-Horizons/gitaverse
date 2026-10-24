@@ -1,5 +1,5 @@
 /**
- * @git-averse/api-local (module M-24): the method group for the 0.2 functionality: commands
+ * @gitaverse/api-local (module M-24): the method group for the 0.2 functionality: commands
  * (`commands.run/list/cancel`), the undo journal (`undo.*`), and one family of convenience
  * methods per service (`staging.*`, `commit.*`, `branch.*`, `tag.*`, `stash.*`, `history.*`,
  * `worktree.*`, `submodule.*`, `ignore.*`, `init.*`, `hooks.*`, `signing.*`), plus the events

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { ok } from '@git-averse/kernel';
-import { FakeClock, FakeHttpClient, RecordingLogger } from '@git-averse/testing';
+import { ok } from '@gitaverse/kernel';
+import { FakeClock, FakeHttpClient, RecordingLogger } from '@gitaverse/testing';
 
 import { GiteaProvider } from './provider.js';
 

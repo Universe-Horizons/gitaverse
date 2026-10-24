@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 
-import { appStateKeys, graphColumnSchema, openTabSchema } from '@git-averse/application';
+import { appStateKeys, graphColumnSchema, openTabSchema } from '@gitaverse/application';
 
 import {
   avatarRefSchema,

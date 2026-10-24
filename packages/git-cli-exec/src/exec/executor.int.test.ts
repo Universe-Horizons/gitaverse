@@ -3,15 +3,15 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { unsafeRevspec } from '@git-averse/domain';
+import { unsafeRevspec } from '@gitaverse/domain';
 import {
   makeIsolatedGitEnv,
   RepoFixture,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { secret } from '@git-averse/kernel';
-import { eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { secret } from '@gitaverse/kernel';
+import { eventually } from '@gitaverse/testing';
 
 import { dec, unwrap, unwrapErr } from '../__fixtures__/helpers.js';
 import { infoOf, intStack, type IntStack } from '../__fixtures__/int-stack.js';

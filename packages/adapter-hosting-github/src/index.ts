@@ -8,7 +8,7 @@
  *
  * Deviations from the spec (minimal, justified):
  * - The port types are copied into `hosting-port.ts` because they live in `application` (M-33),
- *   which adapters may not import. A later move into `@git-averse/ports` makes it a re-export.
+ *   which adapters may not import. A later move into `@gitaverse/ports` makes it a re-export.
  * - `pullRequests.list` leaves `reviewState` as `none` and `mergeable` as `null` (the REST list
  *   does not carry them; `get` fills both through GraphQL). Filters by author, assignee, reviewer,
  *   free text or the `merged` state use the search API and then read each pull request in full.

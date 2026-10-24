@@ -1,8 +1,8 @@
 /** Unit-test support: a recording `MaintenancePort`, a command context over it, a fake clock. */
-import { createTestSession } from '@git-averse/application-testing';
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { MaintenancePort, ReadEngine, WriteEngine } from '@git-averse/ports';
-import { scenarioBuilder } from '@git-averse/testing';
+import { createTestSession } from '@gitaverse/application-testing';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { MaintenancePort, ReadEngine, WriteEngine } from '@gitaverse/ports';
+import { scenarioBuilder } from '@gitaverse/testing';
 
 import type { CommandContext, Progress } from '../../commands/index.js';
 import type { MaintenanceExtrasPort } from '../ports.js';

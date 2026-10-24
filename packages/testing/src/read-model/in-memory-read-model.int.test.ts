@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { oidFromBytes, unsafeOid, unsafeRevspec, type Oid } from '@git-averse/domain';
+import { oidFromBytes, unsafeOid, unsafeRevspec, type Oid } from '@gitaverse/domain';
 import {
   RepoFixture,
   isOs,
@@ -15,7 +15,7 @@ import {
   scenarios,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { drain, unwrapOk } from '../__fixtures__/helpers.js';
 

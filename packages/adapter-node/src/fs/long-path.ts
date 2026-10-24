@@ -5,7 +5,7 @@
  */
 import { win32 } from 'node:path';
 
-import type { Platform } from '@git-averse/ports';
+import type { Platform } from '@gitaverse/ports';
 
 /** Length from which the prefix is applied (directory limit: `MAX_PATH` minus 12). */
 export const LONG_PATH_THRESHOLD = 248;

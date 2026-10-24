@@ -3,14 +3,14 @@
  * lock (priority `maintenance`), reporting each task. A failing task does not stop the others.
  * Not undoable (`gc` and `commit-graph` only drop or rebuild unreachable data and caches).
  */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { AppError, ok, type AsyncResult, type Result } from '@git-averse/kernel';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { AppError, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
 import {
   engineHas,
   type ClockPort,
   type FileSystemPort,
   type MaintenancePort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import type { CommandContext, CommandHandler } from '../commands/index.js';
 

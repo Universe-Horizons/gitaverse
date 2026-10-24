@@ -1,5 +1,5 @@
 /** {@link Logger} that keeps every record for assertions (redaction as in production). */
-import { createLogger, type LogLevel, type LogRecord, type Logger } from '@git-averse/kernel';
+import { createLogger, type LogLevel, type LogRecord, type Logger } from '@gitaverse/kernel';
 
 /** Options of {@link RecordingLogger}. */
 export interface RecordingLoggerOptions {

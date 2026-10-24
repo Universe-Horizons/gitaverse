@@ -1,11 +1,11 @@
-# @git-averse/adapter-gpg
+# @gitaverse/adapter-gpg
 
 GpgPort implementation over ProcessSpawnerPort (gpg --with-colons, --gen-key)
 
 - Layer: L4 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`
 - Runtime npm dependencies: none
-- Public entry: `@git-averse/adapter-gpg` (`src/index.ts`)
+- Public entry: `@gitaverse/adapter-gpg` (`src/index.ts`)
 
 ## Module ownership
 

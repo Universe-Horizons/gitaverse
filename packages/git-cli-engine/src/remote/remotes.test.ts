@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { REDACTED } from '@git-averse/kernel';
+import { REDACTED } from '@gitaverse/kernel';
 
 import { expectErr, fakeStack, unwrap } from './__fixtures__/fake-stack.js';
 import { parseRemoteConfig } from './remotes.js';

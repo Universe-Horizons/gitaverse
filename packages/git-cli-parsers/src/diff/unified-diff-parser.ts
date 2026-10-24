@@ -5,8 +5,8 @@ import type {
   Hunk,
   HunkHeader,
   RepoRelativePath,
-} from '@git-averse/domain';
-import { invariant, type AppError, type Result } from '@git-averse/kernel';
+} from '@gitaverse/domain';
+import { invariant, type AppError, type Result } from '@gitaverse/kernel';
 
 import {
   BACKSLASH,

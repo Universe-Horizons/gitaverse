@@ -1,8 +1,8 @@
 /** Contract of {@link WorkingTreePort} (ADR-0003 layer C), bound to every implementation. */
 import { describe, expect, it } from 'vitest';
 
-import type { WorkingTreePort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { WorkingTreePort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,

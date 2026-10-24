@@ -1,8 +1,8 @@
 /** Contract of {@link BranchPort} (ADR-0003 layer C). */
 import { describe, expect, it } from 'vitest';
 
-import type { BranchPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { BranchPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,

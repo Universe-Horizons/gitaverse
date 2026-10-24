@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRevspec } from '@git-averse/domain';
-import { arb } from '@git-averse/testing';
+import { unsafeRevspec } from '@gitaverse/domain';
+import { arb } from '@gitaverse/testing';
 
 import { fakeRewriteStack, scriptSettle } from './__fixtures__/fake-stack.js';
 import { expandToolArgs } from './mergetool.js';

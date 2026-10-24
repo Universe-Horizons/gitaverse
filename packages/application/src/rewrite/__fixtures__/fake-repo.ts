@@ -20,7 +20,7 @@ import {
   type RepositoryInfo,
   type RepositoryOperationState,
   type StatusEntry,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   EventBus,
@@ -30,9 +30,9 @@ import {
   type AsyncResult,
   type ErrorCode,
   type Result,
-} from '@git-averse/kernel';
-import type { GitEngine, ReadEngine, WriteEngine } from '@git-averse/ports';
-import { RecordingLogger } from '@git-averse/testing';
+} from '@gitaverse/kernel';
+import type { GitEngine, ReadEngine, WriteEngine } from '@gitaverse/ports';
+import { RecordingLogger } from '@gitaverse/testing';
 
 import type { CommandContext } from '../../commands/index.js';
 import { GenerationClock, type RepoEventMap, type RepositorySession } from '../../session/index.js';

@@ -1,7 +1,7 @@
 /** Methods of blame, search and authors through the API server over fakes and in-memory services. */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppError } from '@git-averse/kernel';
+import { AppError } from '@gitaverse/kernel';
 
 import { hunk, oid, signature } from './__fixtures__/fakes.js';
 import { bootUnit, codeOf, must, type UnitRig } from './__fixtures__/unit-rig.js';

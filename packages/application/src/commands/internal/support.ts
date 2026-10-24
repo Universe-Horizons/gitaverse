@@ -9,8 +9,8 @@ import {
   type ErrorCode,
   type ErrorDetails,
   type Result,
-} from '@git-averse/kernel';
-import type { GitEngine, ReadEngine, WriteEngine } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { GitEngine, ReadEngine, WriteEngine } from '@gitaverse/ports';
 
 /** Builds an `AppError` with a `commands.*` message key. */
 export function commandError(
@@ -39,7 +39,7 @@ export function fail<T = never>(
 }
 
 /** Prefix of the refs this application owns (`RefsPort` never lists them). */
-export const internalRefPrefix = 'refs/git-averse/';
+export const internalRefPrefix = 'refs/gitaverse/';
 
 /** `Cancelled`/`Timeout` errors stop a pipeline even where other failures are tolerated. */
 export function isAbort(e: AppError): boolean {

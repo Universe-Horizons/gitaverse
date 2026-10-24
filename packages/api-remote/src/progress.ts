@@ -10,9 +10,9 @@
  *   (a hostile or chatty remote cannot flood the connection); a pending meter is flushed first
  *   so the order of meters and messages is preserved.
  */
-import type { ProgressEvent } from '@git-averse/application';
-import type { Release } from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+import type { ProgressEvent } from '@gitaverse/application';
+import type { Release } from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 /** Most messages forwarded for one operation. */
 export const maxProgressMessages = 500;

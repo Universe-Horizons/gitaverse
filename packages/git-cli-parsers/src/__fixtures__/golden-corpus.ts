@@ -6,8 +6,8 @@
  * `GOLDEN_RECORD=1`); `golden.int.test.ts` re-runs the commands with the git under test and
  * diffs the parsed output against the folder of that git version.
  */
-import { scenarios, type Repo, type RepoFixtureBuilder } from '@git-averse/git-fixtures';
-import { ok, type Result } from '@git-averse/kernel';
+import { scenarios, type Repo, type RepoFixtureBuilder } from '@gitaverse/git-fixtures';
+import { ok, type Result } from '@gitaverse/kernel';
 
 import {
   CatFileBatchParser,

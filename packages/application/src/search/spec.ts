@@ -1,7 +1,7 @@
 /**
  * Specification pattern for search filters: small composable predicates over entries.
  */
-import type { RepoId } from '@git-averse/domain';
+import type { RepoId } from '@gitaverse/domain';
 
 import type { SearchEntry, SearchKind, Spec } from './types.js';
 

@@ -1,4 +1,4 @@
-# Git-Averse — Project Hub
+# Gitaverse — Project Hub
 
 Central place for everything that is not code: planning, sprints, versions, product/technical documentation and infrastructure.
 

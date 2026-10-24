@@ -1,4 +1,4 @@
-import { AppError, err, type ErrorCode, type ErrorDetails, type Result } from '@git-averse/kernel';
+import { AppError, err, type ErrorCode, type ErrorDetails, type Result } from '@gitaverse/kernel';
 
 /** `AppError` with a `signing.*` message key. */
 export function signingError(

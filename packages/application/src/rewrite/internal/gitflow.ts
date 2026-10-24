@@ -3,9 +3,9 @@
  * (`gitflow.branch.master`, `gitflow.branch.develop`, `gitflow.prefix.<kind>`,
  * `gitflow.prefix.versiontag`), so repositories set up with the CLI are recognised.
  */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { ConfigPort } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { ConfigPort } from '@gitaverse/ports';
 
 import type { GitflowConfig, GitflowKind } from '../types.js';
 

@@ -1,7 +1,7 @@
 /** Arbitraries for repository-relative paths and git's C-style path quoting. */
 import * as fc from 'fast-check';
 
-import type { RepoRelativePath } from '@git-averse/domain';
+import type { RepoRelativePath } from '@gitaverse/domain';
 
 import { concatBytes, utf8 } from '../internal/bytes.js';
 

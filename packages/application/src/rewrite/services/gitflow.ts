@@ -1,5 +1,5 @@
 /** `GitflowService` (F-069): configuration, the prefixed branches, start and finish. */
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
 
 import type { RunOptions } from '../../commands/index.js';
 import type { RepositorySession } from '../../session/index.js';

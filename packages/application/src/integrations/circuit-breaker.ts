@@ -11,8 +11,8 @@ import {
   type AsyncResult,
   type CallOptions,
   type Result,
-} from '@git-averse/kernel';
-import type { ClockPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { ClockPort } from '@gitaverse/ports';
 
 import { integrationError } from './internal/support.js';
 import type { HostingProviderPort } from './ports.js';

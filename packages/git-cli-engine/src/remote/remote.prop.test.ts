@@ -6,9 +6,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { Oid } from '@git-averse/domain';
-import { redact } from '@git-averse/kernel';
-import { arb } from '@git-averse/testing';
+import type { Oid } from '@gitaverse/domain';
+import { redact } from '@gitaverse/kernel';
+import { arb } from '@gitaverse/testing';
 
 import { diffSnapshots, parseRefSnapshot } from './fetch.js';
 import { checkRefspec, checkRemoteName, checkUrl } from './internal/validate.js';

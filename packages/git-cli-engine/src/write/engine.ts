@@ -1,5 +1,5 @@
 /** Composition of the write ports into a {@link WriteEngine}. */
-import type { WriteEngine } from '@git-averse/ports';
+import type { WriteEngine } from '@gitaverse/ports';
 
 import { BranchCli } from './branch.js';
 import { CommitCli } from './commit.js';

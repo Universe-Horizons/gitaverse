@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { AppError, err, ok, type AsyncResult } from '@git-averse/kernel';
+import { AppError, err, ok, type AsyncResult } from '@gitaverse/kernel';
 
 import { CompositeCommand, type CompositeStep } from './composite.js';
 

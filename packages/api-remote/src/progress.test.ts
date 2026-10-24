@@ -2,8 +2,8 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import type { ProgressEvent } from '@git-averse/application';
-import { FakeClock } from '@git-averse/testing';
+import type { ProgressEvent } from '@gitaverse/application';
+import { FakeClock } from '@gitaverse/testing';
 
 import { maxProgressMessages, ProgressThrottle } from './progress.js';
 

@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { schemas, graphRowsFromDto } from '@git-averse/api';
+import { schemas, graphRowsFromDto } from '@gitaverse/api';
 import {
   RepoFixture,
   makeIsolatedGitEnv,
@@ -18,8 +18,8 @@ import {
   skipUnlessGit,
   type IsolatedGitEnv,
   type Repo,
-} from '@git-averse/git-fixtures';
-import { eventually } from '@git-averse/testing';
+} from '@gitaverse/git-fixtures';
+import { eventually } from '@gitaverse/testing';
 
 import { gitPathOf, isolatedNodeEnv } from '../__fixtures__/helpers.js';
 
@@ -30,7 +30,7 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const binFile = fileURLToPath(new URL('../bin.ts', import.meta.url));
 // An absolute loader URL: `--import tsx` would resolve from the child's working directory.
 const tsxLoader = pathToFileURL(join(root, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href;
-const tsxArgs = ['--conditions=@git-averse/source', '--import', tsxLoader] as const;
+const tsxArgs = ['--conditions=@gitaverse/source', '--import', tsxLoader] as const;
 
 let iso: IsolatedGitEnv;
 const cleanup: (() => Promise<void>)[] = [];
@@ -103,7 +103,7 @@ describe('runCli in process', () => {
   it('doctor as text prints one line per check', async () => {
     const r = await cli(['--app-data', await dataDir(), 'doctor']);
     expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/^git-averse-core \S+ \(protocol \d+\)\n/);
+    expect(r.stdout).toMatch(/^gitaverse-core \S+ \(protocol \d+\)\n/);
     for (const id of ['git', 'scheduler', 'watcher', 'platform', 'appData']) {
       expect(r.stdout).toContain(`ok   ${id}`);
     }
@@ -313,7 +313,7 @@ function runBin(args: readonly string[], cwd: string): Spawned {
   return { code, stdout: () => out, stderr: () => errOut, signal: (s) => child.kill(s) };
 }
 
-describe('git-averse-core as a process (CLI smoke)', () => {
+describe('gitaverse-core as a process (CLI smoke)', () => {
   it('doctor', async () => {
     const p = runBin(['--app-data', await dataDir(), 'doctor', '--json'], root);
     expect(await p.code).toBe(0);
@@ -350,7 +350,7 @@ describe('git-averse-core as a process (CLI smoke)', () => {
     expect(await usage.code).toBe(2);
     const help = runBin(['--help'], root);
     expect(await help.code).toBe(0);
-    expect(help.stdout()).toContain('git-averse-core');
+    expect(help.stdout()).toContain('gitaverse-core');
   }, 60_000);
 
   it('serve --message-port --once starts the worker, reports and exits 0', async () => {
@@ -401,7 +401,7 @@ describe('startCoreWorker', () => {
     expect(w.protocol).toBe(1);
     const { client } = w;
     const version = await client.call('app.version', {});
-    expect(version).toMatchObject({ ok: true, value: { name: 'git-averse' } });
+    expect(version).toMatchObject({ ok: true, value: { name: 'gitaverse' } });
     const opened = await client.call('repos.open', { path: repo.path });
     if (!opened.ok) throw new Error(opened.error.code);
     const handle = await client.call('graph.open', { repoId: opened.value.repoId });

@@ -20,7 +20,7 @@ import {
   type ChangeArea,
   type ColumnarBatch,
   type Generations,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   EventBus,
@@ -32,8 +32,8 @@ import {
   type Release,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { GraphQuery } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { GraphQuery } from '@gitaverse/ports';
 
 import type { CommitGraphMaintenance } from '../session/index.js';
 

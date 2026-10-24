@@ -1,8 +1,8 @@
 /** Unit tests of the event bridge: payload mapping, redaction, and release. */
 import { describe, expect, it } from 'vitest';
 
-import type { AccountEvents, CircuitEvents, OAuthEvents } from '@git-averse/application';
-import { EventBus } from '@git-averse/kernel';
+import type { AccountEvents, CircuitEvents, OAuthEvents } from '@gitaverse/application';
+import { EventBus } from '@gitaverse/kernel';
 
 import { bridgeEvents, type HostingApiServices } from './methods.js';
 

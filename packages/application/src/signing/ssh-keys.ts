@@ -1,6 +1,6 @@
 /** Reading `~/.ssh/*.pub` (F-050). */
-import { ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort } from '@git-averse/ports';
+import { ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort } from '@gitaverse/ports';
 
 import { parsePublicKey } from './allowed-signers.js';
 import { abortedErr } from './errors.js';

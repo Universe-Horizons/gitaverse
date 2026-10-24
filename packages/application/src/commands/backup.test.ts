@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeRepoPath } from '@git-averse/domain';
-import type { CallOptions } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import { unsafeRepoPath } from '@gitaverse/domain';
+import type { CallOptions } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import { fakeRoot, text } from './__fixtures__/fake-git.js';
 import { makeHarness, type Harness } from './__fixtures__/harness.js';

@@ -5,8 +5,8 @@
  */
 import { MockAgent, request as undiciRequest } from 'undici';
 
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 import type { GithubSimulator } from './github-server.js';
 

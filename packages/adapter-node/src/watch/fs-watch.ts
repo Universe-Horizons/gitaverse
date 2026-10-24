@@ -5,7 +5,7 @@
 import { watch as nodeWatch } from 'node:fs';
 import { join } from 'node:path';
 
-import type { Logger } from '@git-averse/kernel';
+import type { Logger } from '@gitaverse/kernel';
 
 import { errnoCode } from '../internal/node-errors.js';
 

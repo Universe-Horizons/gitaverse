@@ -5,7 +5,7 @@ import {
   unsafeRepoPath,
   type Oid,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   GitExecutor,
   ProcessScheduler,
@@ -13,15 +13,15 @@ import {
   capabilitiesFor,
   parseGitVersion,
   type GitInstallation,
-} from '@git-averse/git-cli-exec';
-import { noopMetrics, type Result } from '@git-averse/kernel';
-import type { Platform, WriteEngine } from '@git-averse/ports';
+} from '@gitaverse/git-cli-exec';
+import { noopMetrics, type Result } from '@gitaverse/kernel';
+import type { Platform, WriteEngine } from '@gitaverse/ports';
 import {
   FakeClock,
   FakeProcessSpawner,
   InMemoryFileSystem,
   RecordingLogger,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import { createGitCliWriteEngine } from '../engine.js';
 import type { PoolRegistry } from '../internal/context.js';

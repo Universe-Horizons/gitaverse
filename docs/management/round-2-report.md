@@ -6,7 +6,7 @@ Final audit of Round 2 (Waves 8–12, modules M-25 to M-50) of the [implementati
 
 The biggest open risks are:
 
-- the Round 2 port types still live outside `@git-averse/ports`, so the engine record and the composite engine do not know about remotes or rewrites (§7, item 1);
+- the Round 2 port types still live outside `@gitaverse/ports`, so the engine record and the composite engine do not know about remotes or rewrites (§7, item 1);
 - there is still no OS × git-version matrix evidence: Windows and macOS paths for askpass, pty, bundled git and credentials were exercised only through unit-test seams (§7, item 2);
 - there is no secure default store for hosting tokens: it is the user's git credential helpers, which may be the plaintext `store` helper (§7, item 3).
 
@@ -104,7 +104,7 @@ M-35's unit count includes the test added in this audit. M-25 gained one unit, o
 
 ## 3. Pipeline results (final audit run, 2026-10-21)
 
-The run started from `npm run clean`, so nothing relied on an earlier build. Node 22.23, Linux, git 2.43.0, with the isolated git environment from `@git-averse/git-fixtures`. The test commands ran with this audit's fixes in place. `check` was run again after the fixes, because the first `lint` step caught an import-order slip in a file edited during the run.
+The run started from `npm run clean`, so nothing relied on an earlier build. Node 22.23, Linux, git 2.43.0, with the isolated git environment from `@gitaverse/git-fixtures`. The test commands ran with this audit's fixes in place. `check` was run again after the fixes, because the first `lint` step caught an import-order slip in a file edited during the run.
 
 | Command | Result |
 |---|---|
@@ -138,7 +138,7 @@ All scores are above the plan's 75 % break threshold. Not mutated in Round 2: th
 
 Each of these is documented at its source. `architecture.md` §4, §12 and §14 now record items 1, 2 and 6.
 
-1. **Port extension step not done.** The plan asked the lead to add each wave's ports to `@git-averse/ports` before the wave. Instead, the port types live with their first implementer:
+1. **Port extension step not done.** The plan asked the lead to add each wave's ports to `@gitaverse/ports` before the wave. Instead, the port types live with their first implementer:
    - `RemotePort` in `git-cli-engine/src/remote/types.ts`;
    - the merge, rebase, cherry-pick, sequencer, conflict and mergetool ports in `git-cli-engine/src/rewrite/types.ts`;
    - `BlamePort` in `git-cli-engine/src/blame`;
@@ -177,7 +177,7 @@ Each of these is documented at its source. `architecture.md` §4, §12 and §14 
 
 ## 7. Known issues and tech debt
 
-1. **Ports outside `@git-averse/ports`** (§5, items 1–3). Until these move, the engine record does not describe a full client, the hosting adapters carry copies, and the command-kind casts remain.
+1. **Ports outside `@gitaverse/ports`** (§5, items 1–3). Until these move, the engine record does not describe a full client, the hosting adapters carry copies, and the command-kind casts remain.
 2. **No OS × git matrix evidence.** Everything ran on Linux with git 2.43 only. The following are covered only by unit tests with platform seams: Windows askpass (`.cmd` launcher, Win32-OpenSSH fail-closed), ConPTY, `COMSPEC` selection, `sc.exe` and `tasklist` parsing, and the Windows and macOS bundled-git layouts. `matrix.yml` still does not exist.
 3. **Credential storage.** The production store is `GitCredentialStore` for both git credentials and hosting tokens. The plan says the host's store should refuse plaintext helper backends; nothing refuses `credential.helper=store` yet, and there is no OS-keychain store.
 4. **Benchmarks not gated.** This includes the new 0.3 target (p95 diff latency under 30 auto-fetches, `auto-fetch.bench.ts`). `bench.yml` does not exist.
@@ -221,7 +221,7 @@ An ADR decides then. It must pass the same contract suites and properties as the
 ## 9. Recommendations for the next step: the Electron UI phase
 
 1. **Before UI work starts (one lead step):**
-   - Move the Round 2 ports into `@git-averse/ports` and add `remote` and the rewrite members to `GitEngine` / `createCompositeEngine`.
+   - Move the Round 2 ports into `@gitaverse/ports` and add `remote` and the rewrite members to `GitEngine` / `createCompositeEngine`.
    - Replace the vendored hosting copies with re-exports.
    - Append the Round 2 command kinds to `commandKinds` / `undoGuarantees` and remove the casts.
    - Add `lfs` (install, pull, prune) to the allowlist.

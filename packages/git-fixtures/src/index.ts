@@ -1,5 +1,5 @@
 /**
- * @git-averse/git-fixtures — deterministic real-git repositories for integration, contract and
+ * @gitaverse/git-fixtures — deterministic real-git repositories for integration, contract and
  * end-to-end tests (module M-03). Tests only: it uses `node:child_process` directly.
  *
  * Deviations from and additions to the plan's interface sketch (kept minimal):

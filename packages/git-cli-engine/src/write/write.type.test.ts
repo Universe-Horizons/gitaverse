@@ -1,8 +1,8 @@
 import { describe, expectTypeOf, it } from 'vitest';
 
-import type { RepositoryInfo } from '@git-averse/domain';
-import type { GitRunner } from '@git-averse/git-cli-exec';
-import type { WriteEngine } from '@git-averse/ports';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import type { GitRunner } from '@gitaverse/git-cli-exec';
+import type { WriteEngine } from '@gitaverse/ports';
 
 import * as barrel from './index.js';
 import type { GitCliWriteEngineDeps, PoolRegistry } from './index.js';

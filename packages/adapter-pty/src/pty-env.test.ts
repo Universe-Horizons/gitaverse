@@ -1,7 +1,7 @@
 import { assert, dictionary, property, string } from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { FakeEnv } from '@git-averse/testing';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { buildPtyEnv, isAllowedInherited } from './pty-env.js';
 

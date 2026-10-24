@@ -6,7 +6,7 @@ import {
   makeIsolatedGitEnv,
   scenarios,
   type IsolatedGitEnv,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { infoOf, intStack, type IntStack } from './__fixtures__/int-stack.js';
 import { remoteContract } from './contracts/remote.contract.js';

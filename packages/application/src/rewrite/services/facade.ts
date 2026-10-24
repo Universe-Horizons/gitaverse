@@ -1,6 +1,6 @@
 /** The base of the rewrite services: running commands through the pipeline (Template method). */
-import { err, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import { err, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type {
   CommandExecutor,

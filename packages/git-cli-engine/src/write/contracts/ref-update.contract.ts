@@ -3,8 +3,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { RefUpdatePort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { RefUpdatePort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,
@@ -60,14 +60,14 @@ export const refUpdateContract = defineContract<RefUpdatePort, WriteSubject<RefU
         unwrap(
           await port.update(
             info,
-            ref('refs/git-averse/snap/1'),
+            ref('refs/gitaverse/snap/1'),
             oid(repo.oid('a')),
             null,
             'snapshot',
           ),
         );
-        expect(await refValue(repo, 'refs/git-averse/snap/1')).toBe(repo.oid('a'));
-        expect(await git(repo, ['reflog', 'show', '--format=%gs', 'refs/git-averse/snap/1'])).toBe(
+        expect(await refValue(repo, 'refs/gitaverse/snap/1')).toBe(repo.oid('a'));
+        expect(await git(repo, ['reflog', 'show', '--format=%gs', 'refs/gitaverse/snap/1'])).toBe(
           'snapshot',
         );
         expectErr(

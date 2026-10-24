@@ -1,14 +1,14 @@
 /**
  * HostingProviderPort contract suite (ADR-0003 layer C): the behaviour every hosting adapter
  * (M-34..M-39) shows, against recorded fixtures or a fake. Imports only vitest, kernel and
- * `ports.ts`, so it can move to `@git-averse/ports/contracts` with the port.
+ * `ports.ts`, so it can move to `@gitaverse/ports/contracts` with the port.
  *
  * The subject names data that exists in its fixtures (a repository with an open pull request
  * and an open issue); mutating cases run only when `mutable` is set.
  */
 import { describe, expect, it, onTestFinished } from 'vitest';
 
-import type { Result } from '@git-averse/kernel';
+import type { Result } from '@gitaverse/kernel';
 
 import type { HostedRepoId, HostingProviderPort } from './ports.js';
 

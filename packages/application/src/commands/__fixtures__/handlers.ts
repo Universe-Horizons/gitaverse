@@ -3,9 +3,9 @@
  */
 import { z } from 'zod';
 
-import type { ChangeArea, RefName } from '@git-averse/domain';
-import { ok, type AsyncResult } from '@git-averse/kernel';
-import type { Pathspec } from '@git-averse/ports';
+import type { ChangeArea, RefName } from '@gitaverse/domain';
+import { ok, type AsyncResult } from '@gitaverse/kernel';
+import type { Pathspec } from '@gitaverse/ports';
 
 import type {
   CancellationClass,

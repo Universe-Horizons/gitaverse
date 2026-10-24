@@ -2,7 +2,7 @@
  * `CatFileBatchPool`: long-lived `git cat-file --batch-command` processes that amortise spawn
  * cost for object reads (architecture.md §5 "Object pool", §9.7).
  */
-import { parseOid, type Oid, type RepositoryInfo } from '@git-averse/domain';
+import { parseOid, type Oid, type RepositoryInfo } from '@gitaverse/domain';
 import {
   AppError,
   abortReason,
@@ -18,7 +18,7 @@ import {
   type Release,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { GitCommandBuilder } from '../command/builder.js';
 import type { GitRunner, GitStream } from '../exec/executor.js';

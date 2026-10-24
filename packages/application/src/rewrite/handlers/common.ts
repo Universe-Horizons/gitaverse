@@ -3,9 +3,9 @@
  * commands that move HEAD's branch (read HEAD and refs, run the port, read them again, record
  * the outcome).
  */
-import type { HeadState, Oid } from '@git-averse/domain';
-import { ok, type AsyncResult, type Result } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import type { HeadState, Oid } from '@gitaverse/domain';
+import { ok, type AsyncResult, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandContext } from '../../commands/index.js';
 import type { PublishedStateService } from '../../queries/index.js';

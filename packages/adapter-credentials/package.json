@@ -1,12 +1,12 @@
 {
-  "name": "@git-averse/adapter-credentials",
+  "name": "@gitaverse/adapter-credentials",
   "version": "0.0.0",
   "private": true,
   "description": "0.3: CredentialStorePort via git credential fill/approve/reject + in-memory session store + remembered hosts; SshKeyService",
   "type": "module",
   "exports": {
     ".": {
-      "@git-averse/source": "./src/index.ts",
+      "@gitaverse/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     }
@@ -27,12 +27,12 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@git-averse/domain": "*",
-    "@git-averse/kernel": "*",
-    "@git-averse/ports": "*"
+    "@gitaverse/domain": "*",
+    "@gitaverse/kernel": "*",
+    "@gitaverse/ports": "*"
   },
   "devDependencies": {
-    "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*"
+    "@gitaverse/git-fixtures": "*",
+    "@gitaverse/testing": "*"
   }
 }

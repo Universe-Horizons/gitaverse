@@ -5,7 +5,7 @@
  *
  * Deviations and as-built notes (kept minimal):
  *
- * 1. Port types. `@git-averse/ports` has no hosting ports yet, so `hosting-port.ts` is a verbatim
+ * 1. Port types. `@gitaverse/ports` has no hosting ports yet, so `hosting-port.ts` is a verbatim
  *    copy of integration-core's `ports.ts` (types only); `hosting-provider.contract.ts` is a copy
  *    of its contract suite. Both become re-exports when the lead moves them into `ports`.
  * 2. Additive exports next to `giteaProvider`: the `GiteaProvider` class (direct construction in

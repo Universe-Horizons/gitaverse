@@ -15,7 +15,7 @@ import {
   makeIsolatedGitEnv,
   type IsolatedGitEnv,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import { expectErr, expectOk } from './__fixtures__/checks.js';
 import { openRewriteStack, type RewriteStack } from './__fixtures__/rewrite-stack.js';

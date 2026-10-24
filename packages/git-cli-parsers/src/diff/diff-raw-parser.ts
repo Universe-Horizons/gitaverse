@@ -1,5 +1,5 @@
-import type { DiffStatus, FileDiffSummary, RepoRelativePath } from '@git-averse/domain';
-import { err, ok, type Result } from '@git-averse/kernel';
+import type { DiffStatus, FileDiffSummary, RepoRelativePath } from '@gitaverse/domain';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { NUL, TAB, splitBytes } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

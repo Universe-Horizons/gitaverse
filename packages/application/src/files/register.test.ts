@@ -1,7 +1,7 @@
 /** Registration of the module's handlers with a `CommandRegistry`. */
 import { describe, expect, it } from 'vitest';
 
-import { InMemoryFileSystem } from '@git-averse/testing';
+import { InMemoryFileSystem } from '@gitaverse/testing';
 
 import { CommandRegistry } from '../commands/index.js';
 

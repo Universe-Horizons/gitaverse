@@ -3,10 +3,10 @@
  * `packages/application/src/integrations/ports.ts`): `HostingProviderPort`, `ProviderFactory`,
  * `ProviderContext` and the `Hosted*` records.
  *
- * Why a copy: `@git-averse/ports` has no hosting ports yet and this package may import only
+ * Why a copy: `@gitaverse/ports` has no hosting ports yet and this package may import only
  * kernel, domain and ports (not `application`). The types are structural, so the factory built
  * here is assignable to M-33's `ProviderFactory`; the lead replaces this file with a re-export of
- * `@git-averse/ports` once the declarations move there. Keep it byte-compatible with the source
+ * `@gitaverse/ports` once the declarations move there. Keep it byte-compatible with the source
  * (the unit test `hosting-types.test.ts` pins the shape of every record used by the mappers).
  *
  * Error conventions (see the source file): `AuthFailed` 401/403, `NotFound`,
@@ -14,8 +14,8 @@
  * `details.reason = 'rateLimited'` and `details.retryAfterMs`), `Timeout`/`Cancelled`,
  * `Unsupported` (`details.feature`). Tokens never appear in records, errors or logs.
  */
-import type { AsyncResult, CallOptions, Logger, Secret } from '@git-averse/kernel';
-import type { ClockPort, HttpClientPort } from '@git-averse/ports';
+import type { AsyncResult, CallOptions, Logger, Secret } from '@gitaverse/kernel';
+import type { ClockPort, HttpClientPort } from '@gitaverse/ports';
 
 // ---------------------------------------------------------------------------------------------
 // Records

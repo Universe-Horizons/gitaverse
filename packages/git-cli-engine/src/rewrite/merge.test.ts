@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { unsafeRevspec } from '@git-averse/domain';
+import { unsafeRevspec } from '@gitaverse/domain';
 
 import {
   OID_A,
@@ -53,7 +53,7 @@ describe('MergeCli.merge argv', () => {
       noVerify: true,
     });
     expect(r.ok).toBe(true);
-    const msgFile = s.gitPath('git-averse/merge-msg-1');
+    const msgFile = s.gitPath('gitaverse/merge-msg-1');
     expect(s.argvs()[0]).toEqual([
       '--literal-pathspecs',
       'merge',

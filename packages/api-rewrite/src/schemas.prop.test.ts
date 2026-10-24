@@ -2,7 +2,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { RebasePlan } from '@git-averse/application';
+import { RebasePlan } from '@gitaverse/application';
 
 import { rewriteDto } from './dto.js';
 import { hasControl, planEntrySchema, rewriteSchemas } from './schemas.js';

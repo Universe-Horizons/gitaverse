@@ -1,6 +1,6 @@
 /** Wiring of every rewrite service to one executor (what `api-rewrite` takes). */
-import type { TimerSource } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import type { TimerSource } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import type { CommandExecutor, UndoJournal } from '../commands/index.js';
 

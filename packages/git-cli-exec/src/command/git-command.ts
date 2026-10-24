@@ -2,7 +2,7 @@
  * `GitCommand`: the immutable, fully resolved description of one git invocation, and the
  * run-time validation the executor applies to every command it receives.
  */
-import { AppError, REDACTED, err, ok, redact, type Result, type Secret } from '@git-averse/kernel';
+import { AppError, REDACTED, err, ok, redact, type Result, type Secret } from '@gitaverse/kernel';
 
 import { isAllowedConfigKey, pinnedConfig } from './config-keys.js';
 import { isAllowlistedEnvKey, pinnedEnv, readOnlyEnv, traceEnv } from './env.js';

@@ -1,5 +1,5 @@
 /** In-memory `TerminalPtyPort` for tests. */
-import { err, ok, type Release, type Result } from '@git-averse/kernel';
+import { err, ok, type Release, type Result } from '@gitaverse/kernel';
 
 import { terminalError } from '../support.js';
 import type { TerminalExit, TerminalPty, TerminalPtyPort, TerminalShellSpec } from '../types.js';

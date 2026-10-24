@@ -3,8 +3,8 @@
  */
 import { createHash } from 'node:crypto';
 
-import type { ObservableState } from '@git-averse/git-fixtures';
-import type { ScenarioData } from '@git-averse/testing';
+import type { ObservableState } from '@gitaverse/git-fixtures';
+import type { ScenarioData } from '@gitaverse/testing';
 
 function blobOid(bytes: Uint8Array, format: 'sha1' | 'sha256'): string {
   return createHash(format)

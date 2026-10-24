@@ -1,5 +1,5 @@
 // The contract between the renderer and the Electron main process (exposed by the preload as
-// `window.gitAverse`). Only plain, structured-clone-safe data crosses it.
+// `window.gitaverse`). Only plain, structured-clone-safe data crosses it.
 import type {
   Author,
   BranchRef,
@@ -209,9 +209,9 @@ export type CredentialAnswer =
   | { readonly accept: boolean }
   | null;
 
-/** `window.gitAverse`, present only inside the Electron app. */
+/** `window.gitaverse`, present only inside the Electron app. */
 export interface GitBridge {
-  /** Repositories passed on the command line (`git-averse <path>`). */
+  /** Repositories passed on the command line (`gitaverse <path>`). */
   launchPaths(): Promise<readonly string[]>;
   pickFolder(): Promise<string | null>;
   recents(): Promise<BridgeResult<readonly RecentRepository[]>>;
@@ -238,10 +238,10 @@ export interface GitBridge {
 
 /** IPC channel names (main ↔ preload). */
 export const channels = {
-  invoke: 'git-averse:invoke',
-  changed: 'git-averse:changed',
-  credential: 'git-averse:credential',
-  progress: 'git-averse:progress',
+  invoke: 'gitaverse:invoke',
+  changed: 'gitaverse:changed',
+  credential: 'gitaverse:credential',
+  progress: 'gitaverse:progress',
 } as const;
 
 /** Methods forwarded through `channels.invoke` as `[method, ...args]`. */

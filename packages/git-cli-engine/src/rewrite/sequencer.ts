@@ -4,8 +4,8 @@
  * git's state files, so an operation started outside the app, or one whose process was killed,
  * is handled the same way.
  */
-import { parseOid, type Oid, type RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { parseOid, type Oid, type RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import { noEditorEnv, type BridgeSession } from './bridge.js';
 import {

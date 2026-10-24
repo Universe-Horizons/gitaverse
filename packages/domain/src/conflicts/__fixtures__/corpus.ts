@@ -16,7 +16,7 @@ import {
   type IsolatedGitEnv,
   type Repo,
   type RepoFixtureBuilder,
-} from '@git-averse/git-fixtures';
+} from '@gitaverse/git-fixtures';
 
 import type { ConflictStyle } from '../types.js';
 

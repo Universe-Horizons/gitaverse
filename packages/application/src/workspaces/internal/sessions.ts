@@ -7,7 +7,7 @@
  * registry and session id: a session that a bulk run, the WIP view and the inbox use at the
  * same time is closed only when the last of them is done, and only when one of them opened it.
  */
-import { AppError, err, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { AppError, err, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import type {
   RepositoryRegistry,

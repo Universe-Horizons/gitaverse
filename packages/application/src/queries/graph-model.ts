@@ -10,7 +10,7 @@ import {
   type ColumnarBatch,
   type LaneRows,
   type RepositoryInfo,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   abortReason,
   err,
@@ -21,13 +21,13 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   GraphLayoutPort,
   GraphQuery,
   GraphSourcePort,
   LaneLayoutOptions,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import type { GraphLayoutFactory } from './domain-graph-layout.js';
 

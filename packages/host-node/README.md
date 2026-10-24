@@ -1,11 +1,11 @@
-# @git-averse/host-node
+# @gitaverse/host-node
 
-Composition root createCore() wiring locator → executor → engines → registry → services → api, dev CLI git-averse-core (doctor, open <path> graph|refs|status|diff|history|details --json), graceful shutdown
+Composition root createCore() wiring locator → executor → engines → registry → services → api, dev CLI gitaverse-core (doctor, open <path> graph|refs|status|diff|history|details --json), graceful shutdown
 
 - Layer: L6 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`, `@git-averse/git-cli-parsers`, `@git-averse/git-cli-exec`, `@git-averse/git-cli-engine`, `@git-averse/adapter-node`, `@git-averse/adapter-gpg`, `@git-averse/api`, `@git-averse/api-local`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`, `@gitaverse/application`, `@gitaverse/git-cli-parsers`, `@gitaverse/git-cli-exec`, `@gitaverse/git-cli-engine`, `@gitaverse/adapter-node`, `@gitaverse/adapter-gpg`, `@gitaverse/api`, `@gitaverse/api-local`
 - Runtime npm dependencies: `commander`
-- Public entry: `@git-averse/host-node` (`src/index.ts`)
+- Public entry: `@gitaverse/host-node` (`src/index.ts`)
 
 ## Module ownership
 

@@ -10,8 +10,8 @@
  *
  * Every other record type (`pub`, `sub`, `grp`, `tru`, `cfg`, `sig`, ...) is ignored.
  */
-import { AppError, err, ok, type Result } from '@git-averse/kernel';
-import type { GpgKey } from '@git-averse/ports';
+import { AppError, err, ok, type Result } from '@gitaverse/kernel';
+import type { GpgKey } from '@gitaverse/ports';
 
 type Validity = GpgKey['validity'];
 

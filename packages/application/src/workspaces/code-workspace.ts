@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-import { err, ok, type AppError, type Result } from '@git-averse/kernel';
+import { err, ok, type AppError, type Result } from '@gitaverse/kernel';
 
 import { fail } from './internal/errors.js';
 import { baseName, isAbsolutePath, parentOf, pathKeyOf, resolveAgainst } from './internal/paths.js';

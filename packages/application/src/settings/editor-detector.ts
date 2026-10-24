@@ -2,8 +2,8 @@
  * `EditorDetector`: finds installed code editors (F-143) by searching `PATH` and the usual
  * install locations of each platform, using only `FileSystemPort` and `EnvPort`.
  */
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort, Platform } from '@git-averse/ports';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort, Platform } from '@gitaverse/ports';
 
 import { parseCommandTemplate } from './command-template.js';
 import { abortedError } from './internal/errors.js';

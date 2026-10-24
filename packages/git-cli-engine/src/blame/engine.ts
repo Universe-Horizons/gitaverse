@@ -1,7 +1,7 @@
 /** `createGitCliBlame`: the blame port over the git CLI with its cache (Facade). */
-import type { GitInstallation, GitRunner } from '@git-averse/git-cli-exec';
-import { invariant, type Logger } from '@git-averse/kernel';
-import type { ClockPort, FileSystemPort, GitCapabilities } from '@git-averse/ports';
+import type { GitInstallation, GitRunner } from '@gitaverse/git-cli-exec';
+import { invariant, type Logger } from '@gitaverse/kernel';
+import type { ClockPort, FileSystemPort, GitCapabilities } from '@gitaverse/ports';
 
 import type { ReadContext } from '../read/internal/context.js';
 

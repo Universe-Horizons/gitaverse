@@ -1,5 +1,5 @@
-import type { ConfigEntry } from '@git-averse/domain';
-import { err, ok, type Result } from '@git-averse/kernel';
+import type { ConfigEntry } from '@gitaverse/domain';
+import { err, ok, type Result } from '@gitaverse/kernel';
 
 import { LF, NUL, splitBytes } from '../internal/bytes.js';
 import { parseError } from '../internal/errors.js';

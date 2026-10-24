@@ -2,8 +2,8 @@
  * Finding repositories on disk: single-path detection (is this folder a repository, which
  * repository contains it) and the synced-folder scan (F-030).
  */
-import { abortReason, err, ok, type CallOptions, type Result } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import { abortReason, err, ok, type CallOptions, type Result } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import { fail } from './internal/errors.js';
 import { joinName, parentOf } from './internal/paths.js';

@@ -3,7 +3,7 @@
  * and the ConPTY/Windows Terminal form OSC 9;9 (`ESC ] 9 ; 9 ; path`), terminated by BEL or
  * `ESC \`. The output itself is never modified.
  */
-import { parseRepoPath } from '@git-averse/domain';
+import { parseRepoPath } from '@gitaverse/domain';
 
 /** Longest path accepted, and longest unterminated sequence held between chunks. */
 export const maxCwdLength = 4096;

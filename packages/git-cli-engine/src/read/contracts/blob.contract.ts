@@ -1,9 +1,9 @@
 /** Contract of `BlobPort` (file contents and trees at revisions). */
 import { expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, unsafeRevspec } from '@git-averse/domain';
-import type { BlobPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import { unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
+import type { BlobPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   abortedSignal,

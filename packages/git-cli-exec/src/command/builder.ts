@@ -8,9 +8,9 @@ import {
   type RefName,
   type RepositoryInfo,
   type Revspec,
-} from '@git-averse/domain';
-import { err, ok, type AppError, type Result, type Secret } from '@git-averse/kernel';
-import type { Pathspec, PathspecMagic, Platform } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { err, ok, type AppError, type Result, type Secret } from '@gitaverse/kernel';
+import type { Pathspec, PathspecMagic, Platform } from '@gitaverse/ports';
 
 import type { GitInstallation } from '../locate/installation.js';
 

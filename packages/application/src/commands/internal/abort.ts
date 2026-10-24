@@ -1,5 +1,5 @@
 /** Cancellation helpers: aborts become `Err(Cancelled | Timeout)`, never thrown errors. */
-import { abortReason, err, type Result } from '@git-averse/kernel';
+import { abortReason, err, type Result } from '@gitaverse/kernel';
 
 /** `Err(Cancelled)` (or `Timeout`, from the abort reason) for an aborted signal. */
 export function abortedResult(signal: AbortSignal): Result<never> {

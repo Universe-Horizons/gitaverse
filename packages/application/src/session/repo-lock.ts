@@ -1,7 +1,7 @@
 /**
  * Reader-writer lock with writer priority and three read classes (architecture.md §9.1).
  */
-import type { ChangeArea } from '@git-averse/domain';
+import type { ChangeArea } from '@gitaverse/domain';
 import {
   AppError,
   EventBus,
@@ -17,7 +17,7 @@ import {
   type Release,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 /** Options of {@link RepoLock.write}: the areas the write may change are mandatory. */
 export interface RepoWriteOptions extends CallOptions {

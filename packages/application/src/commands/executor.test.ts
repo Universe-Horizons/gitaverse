@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { unsafeRefName } from '@git-averse/domain';
-import { AppError, deferred, err, ok } from '@git-averse/kernel';
+import { unsafeRefName } from '@gitaverse/domain';
+import { AppError, deferred, err, ok } from '@gitaverse/kernel';
 
 import { fakeGitDir } from './__fixtures__/fake-git.js';
 import { probeHandler } from './__fixtures__/handlers.js';

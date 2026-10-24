@@ -2,7 +2,7 @@
  * Unit-test harness of the query services: sessions over the in-memory read model
  * (`createTestSession`) and the collaborators of `CommitGraphService`.
  */
-import { createTestSession, type TestSession } from '@git-averse/application-testing';
+import { createTestSession, type TestSession } from '@gitaverse/application-testing';
 import {
   oidToBytes,
   unsafeOid,
@@ -11,16 +11,16 @@ import {
   type ColumnarBatch,
   type Commit,
   type Oid,
-} from '@git-averse/domain';
-import { AppError, err, ok, type AsyncResult, type CallOptions } from '@git-averse/kernel';
-import type { GraphQuery } from '@git-averse/ports';
+} from '@gitaverse/domain';
+import { AppError, err, ok, type AsyncResult, type CallOptions } from '@gitaverse/kernel';
+import type { GraphQuery } from '@gitaverse/ports';
 import {
   InMemoryReadModel,
   RecordingLogger,
   scenarioBuilder,
   type ScenarioBuilder,
   type ScenarioData,
-} from '@git-averse/testing';
+} from '@gitaverse/testing';
 
 import type { CommitGraphState } from '../../session/index.js';
 import {

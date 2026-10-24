@@ -96,7 +96,7 @@ describe('refKind', () => {
     ['refs/replace/abc', 'internal'],
     ['refs/original/refs/heads/main', 'internal'],
     ['refs/worktree/x', 'internal'],
-    ['refs/git-averse/undo', 'internal'],
+    ['refs/gitaverse/undo', 'internal'],
     ['refs/pull/1/head', 'other'],
     ['refs/changes/1', 'other'],
     ['foo/bar', 'other'],

@@ -10,8 +10,8 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { DocumentStorePort, EnvPort, ProcessSpawnerPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { DocumentStorePort, EnvPort, ProcessSpawnerPort } from '@gitaverse/ports';
 
 import { abortedErr, invalidApprove } from './abort.js';
 import { gitChildEnv } from './git-env.js';

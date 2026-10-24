@@ -1,7 +1,7 @@
 import { mkdir, rm, writeFile, chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { ObjectFormat } from '@git-averse/domain';
+import type { ObjectFormat } from '@gitaverse/domain';
 
 import { deterministicBytes, hashString, toCrlf } from './bytes.js';
 import { DateSequence } from './dates.js';

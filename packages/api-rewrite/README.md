@@ -1,11 +1,11 @@
-# @git-averse/api-rewrite
+# @gitaverse/api-rewrite
 
 0.4 method group (merge, rebase, interactive plan, cherry-pick, conflicts, sequencer) and in-progress events
 
 - Layer: L5 (prod package)
-- May import (workspace): `@git-averse/kernel`, `@git-averse/domain`, `@git-averse/ports`, `@git-averse/application`, `@git-averse/api`
+- May import (workspace): `@gitaverse/kernel`, `@gitaverse/domain`, `@gitaverse/ports`, `@gitaverse/application`, `@gitaverse/api`
 - Runtime npm dependencies: `zod`
-- Public entry: `@git-averse/api-rewrite` (`src/index.ts`)
+- Public entry: `@gitaverse/api-rewrite` (`src/index.ts`)
 
 ## Module ownership
 

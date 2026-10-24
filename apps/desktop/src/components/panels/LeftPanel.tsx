@@ -236,7 +236,7 @@ function buildSections(s: AppState, store: AppStore): Section[] {
         store.toast('Create worktree from a branch');
       },
       rows: [
-        simple('wt', 'account_tree', '../git-averse-demo-oauth', 'oauth-login', {
+        simple('wt', 'account_tree', '../gitaverse-demo-oauth', 'oauth-login', {
           onDouble: () => {
             store.toast('Opened worktree in a new tab');
           },

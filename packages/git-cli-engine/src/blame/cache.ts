@@ -1,5 +1,5 @@
 /** Blame cache keyed by (repository, commit, path, options) and the port that uses it. */
-import type { RepoRelativePath, RepositoryInfo, Revspec } from '@git-averse/domain';
+import type { RepoRelativePath, RepositoryInfo, Revspec } from '@gitaverse/domain';
 import {
   abortReason,
   createResultStream,
@@ -9,7 +9,7 @@ import {
   type ResultStream,
   type StreamSummary,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { BlameCli } from './blame-cli.js';
 import type { BlameHunk, BlameOptions, BlamePort } from './types.js';

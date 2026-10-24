@@ -10,8 +10,8 @@ import {
   type CallOptions,
   type Logger,
   type Release,
-} from '@git-averse/kernel';
-import type { FileWatcherPort, WatchBatch } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { FileWatcherPort, WatchBatch } from '@gitaverse/ports';
 
 import { pathKey } from './internal/paths.js';
 import { PathClassifier } from './path-classifier.js';

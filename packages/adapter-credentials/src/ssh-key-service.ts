@@ -14,8 +14,8 @@ import {
   type CallOptions,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
-import type { EnvPort, FileSystemPort, ProcessSpawnerPort } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { EnvPort, FileSystemPort, ProcessSpawnerPort } from '@gitaverse/ports';
 
 import { abortedErr } from './abort.js';
 import { createTempAskpass, PASSPHRASE_VARIABLE, type AskpassFactory } from './askpass.js';

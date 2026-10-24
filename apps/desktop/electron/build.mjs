@@ -13,7 +13,7 @@ const externals = {
   name: 'externals',
   setup(b) {
     b.onResolve({ filter: /^[^./]/ }, (args) =>
-      args.path.startsWith('@git-averse/') ? undefined : { path: args.path, external: true },
+      args.path.startsWith('@gitaverse/') ? undefined : { path: args.path, external: true },
     );
   },
 };
@@ -23,7 +23,7 @@ const common = {
   platform: 'node',
   target: 'node22',
   sourcemap: true,
-  conditions: ['@git-averse/source'],
+  conditions: ['@gitaverse/source'],
   plugins: [externals],
   logLevel: 'warning',
 };

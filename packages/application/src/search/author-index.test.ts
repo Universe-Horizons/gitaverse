@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { TestSession } from '@git-averse/application-testing';
-import { AppError, createResultStream, err } from '@git-averse/kernel';
-import { RecordingLogger, scenarioBuilder } from '@git-averse/testing';
+import type { TestSession } from '@gitaverse/application-testing';
+import { AppError, createResultStream, err } from '@gitaverse/kernel';
+import { RecordingLogger, scenarioBuilder } from '@gitaverse/testing';
 
 import { changed, linear, sessionOf } from '../queries/__fixtures__/harness.js';
 

@@ -8,8 +8,8 @@
  */
 import { z } from 'zod';
 
-import { parseRefName, type RefName } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type Result } from '@git-averse/kernel';
+import { parseRefName, type RefName } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type Result } from '@gitaverse/kernel';
 
 import type { CommandContext } from '../../commands/index.js';
 import {
@@ -162,7 +162,7 @@ async function createBranches(
   if (!refs.value.has(develop.value) && develop.value !== main.value) {
     created.push({ ref: develop.value, before: null, after: mainOid });
   }
-  const r = await applyRefChanges(ctx, created, 'redo', 'git-averse: gitflow init');
+  const r = await applyRefChanges(ctx, created, 'redo', 'gitaverse: gitflow init');
   return r.ok ? ok(created) : r;
 }
 
@@ -197,7 +197,7 @@ export function gitflowInitHandler(): RewriteHandler<'gitflow.init'> {
       if (!created.ok) return created;
       const written = await writeValues(ctx, Object.fromEntries(gitflowValues(p.config)));
       if (!written.ok) {
-        const back = await applyRefChanges(ctx, created.value, 'undo', 'git-averse: rollback');
+        const back = await applyRefChanges(ctx, created.value, 'undo', 'gitaverse: rollback');
         if (!back.ok) ctx.logger.warn('gitflow init rollback failed', { code: back.error.code });
         const restored = await writeValues(ctx, previous.value);
         if (!restored.ok)
@@ -207,12 +207,12 @@ export function gitflowInitHandler(): RewriteHandler<'gitflow.init'> {
       return ok({ previous: previous.value, created: created.value });
     },
     async undo(ctx, _p, _snap, r) {
-      const refs = await applyRefChanges(ctx, r.created, 'undo', 'git-averse: undo gitflow init');
+      const refs = await applyRefChanges(ctx, r.created, 'undo', 'gitaverse: undo gitflow init');
       if (!refs.ok) return refs;
       return writeValues(ctx, r.previous);
     },
     async redo(ctx, p, _snap, r) {
-      const refs = await applyRefChanges(ctx, r.created, 'redo', 'git-averse: redo gitflow init');
+      const refs = await applyRefChanges(ctx, r.created, 'redo', 'gitaverse: redo gitflow init');
       if (!refs.ok) return refs;
       const written = await writeValues(ctx, Object.fromEntries(gitflowValues(p.config)));
       return written.ok ? ok(r) : written;
@@ -356,7 +356,7 @@ async function rollback(
     ctx.logger.warn('gitflow rollback: refs unreadable', { code: now.error.code });
     return;
   }
-  const r = await restore(ctx, pre, refChanges(refsBefore, now.value), 'git-averse: rollback');
+  const r = await restore(ctx, pre, refChanges(refsBefore, now.value), 'gitaverse: rollback');
   if (!r.ok) ctx.logger.warn('gitflow rollback failed', { code: r.error.code });
 }
 
@@ -547,7 +547,7 @@ export function gitflowFinishHandler(deps: RewriteHandlerDeps): RewriteHandler<'
       for (const c of r.refs) {
         if ((refs.value.get(c.ref) ?? null) !== c.after) return undoConflict('ref', { ref: c.ref });
       }
-      return restore(ctx, r.pre, r.refs, 'git-averse: undo gitflow finish');
+      return restore(ctx, r.pre, r.refs, 'gitaverse: undo gitflow finish');
     },
     async redo(ctx, _p, _snap, r) {
       const now = await headNow(ctx);
@@ -561,7 +561,7 @@ export function gitflowFinishHandler(deps: RewriteHandlerDeps): RewriteHandler<'
       }
       // Move every ref but the one HEAD ends on; then check that one out and move it with HEAD.
       const others = r.refs.filter((c) => c.ref !== r.post.ref && c.ref !== r.pre.ref);
-      const moved = await applyRefChanges(ctx, others, 'redo', 'git-averse: redo gitflow finish');
+      const moved = await applyRefChanges(ctx, others, 'redo', 'gitaverse: redo gitflow finish');
       if (!moved.ok) return moved;
       const target = r.refs.find((c) => c.ref === r.post.ref);
       if (r.post.ref !== null && target !== undefined && target.before !== null) {
@@ -580,7 +580,7 @@ export function gitflowFinishHandler(deps: RewriteHandlerDeps): RewriteHandler<'
         if (!co.ok) return co;
       }
       const own = r.refs.filter((c) => c.ref === r.pre.ref && c.ref !== r.post.ref);
-      const last = await applyRefChanges(ctx, own, 'redo', 'git-averse: redo gitflow finish');
+      const last = await applyRefChanges(ctx, own, 'redo', 'gitaverse: redo gitflow finish');
       return last.ok ? ok(r) : last;
     },
   };

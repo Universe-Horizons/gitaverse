@@ -70,7 +70,7 @@ describe('RefDecorator', () => {
     const refs = [
       ref('refs/stash', 'S'),
       ref('refs/notes/commits', 'N'),
-      ref('refs/git-averse/undo', 'U'),
+      ref('refs/gitaverse/undo', 'U'),
       ref('refs/bisect/bad', 'B'),
       ref('refs/remotes/origin/HEAD', 'A'),
       ref('refs/heads/secret', 'A'),

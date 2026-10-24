@@ -7,8 +7,8 @@
  *
  * Notes and deviations from the plan's sketch, kept minimal:
  *
- * 1. `BlamePort`, `BlameHunk` and `BlameOptions` live here: `@git-averse/ports` and
- *    `@git-averse/domain` (frozen after Round 1) do not define them and this module may only
+ * 1. `BlamePort`, `BlameHunk` and `BlameOptions` live here: `@gitaverse/ports` and
+ *    `@gitaverse/domain` (frozen after Round 1) do not define them and this module may only
  *    edit its own directory. The lead can move the types verbatim.
  * 2. The parser class sits in this module, not in `git-cli-parsers`, for the same reason. It
  *    implements `StreamingParser<BlameHunk>` (`push`/`end`) and adds `parseAll` and `error`.

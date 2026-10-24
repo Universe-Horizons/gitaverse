@@ -5,7 +5,7 @@
  */
 import { describe, expect, expectTypeOf, it } from 'vitest';
 
-import type { ApiEvents, ApiMethods } from '@git-averse/api';
+import type { ApiEvents, ApiMethods } from '@gitaverse/api';
 import type {
   AuthorIndex,
   InboxService,
@@ -17,7 +17,7 @@ import type {
   WipService,
   WorkingFileService,
   WorkspaceService,
-} from '@git-averse/application';
+} from '@gitaverse/application';
 
 import { type FakeBlame } from './__fixtures__/fakes.js';
 import { eventNames } from './__fixtures__/unit-rig.js';

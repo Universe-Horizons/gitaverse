@@ -15,7 +15,7 @@ import {
   type RepoRelativePath,
   type RepositoryInfo,
   type Revspec,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   AppError,
   err,
@@ -26,7 +26,7 @@ import {
   type ErrorDetails,
   type Message,
   type Result,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import type { CommandContext, Warning } from '../../commands/index.js';
 import type { ConflictEntry } from '../ports.js';

@@ -26,7 +26,7 @@ import {
   type StatusCode,
   type TreeEntry,
   type WorkingTreeStatus,
-} from '@git-averse/domain';
+} from '@gitaverse/domain';
 import {
   assertNever,
   createResultStream,
@@ -37,7 +37,7 @@ import {
   type Result,
   type ResultStream,
   type StreamSummary,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 import type {
   BlobPort,
   ColumnarBatch,
@@ -59,7 +59,7 @@ import type {
   RepositoryDiscoveryPort,
   StatusOptions,
   StatusPort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import { bytesEqual, decodeLossy } from '../internal/bytes.js';
 import { abortedErr, fakeErr, toAppError, type ErrorLike } from '../internal/errors.js';
@@ -121,7 +121,7 @@ const statusToDiff: Partial<Record<StatusCode, FileDiffSummary['status']>> = {
   U: 'U',
 };
 
-const internalRefPrefix = 'refs/git-averse/';
+const internalRefPrefix = 'refs/gitaverse/';
 
 function cloneData(d: ScenarioData): ScenarioData {
   return structuredClone(d);

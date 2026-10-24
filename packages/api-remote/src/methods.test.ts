@@ -5,9 +5,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { AskpassRequest, CredentialRequestEvent } from '@git-averse/application';
-import { AppError, err, ok, secret } from '@git-averse/kernel';
-import { eventually } from '@git-averse/testing';
+import type { AskpassRequest, CredentialRequestEvent } from '@gitaverse/application';
+import { AppError, err, ok, secret } from '@gitaverse/kernel';
+import { eventually } from '@gitaverse/testing';
 
 import { sampleRemote } from './__fixtures__/fake-services.js';
 import { bootUnit, type UnitRig } from './__fixtures__/unit-rig.js';

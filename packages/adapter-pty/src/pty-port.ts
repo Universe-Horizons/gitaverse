@@ -1,9 +1,9 @@
 /**
- * Pseudo-terminal port types. Declared here because `@git-averse/ports` has no `PtyPort` yet
+ * Pseudo-terminal port types. Declared here because `@gitaverse/ports` has no `PtyPort` yet
  * (see the deviations in `index.ts`); the shapes are plain structural interfaces so they can
  * move to `ports` unchanged.
  */
-import type { CallOptions, Release, Result } from '@git-averse/kernel';
+import type { CallOptions, Release, Result } from '@gitaverse/kernel';
 
 /** The program started inside the pty. `args` are passed verbatim (no shell, no quoting). */
 export interface ShellSpec {

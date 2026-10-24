@@ -1,9 +1,9 @@
 /** Type tests (ADR-0003 layer T) of the remote engine's public surface. */
 import { describe, expectTypeOf, it } from 'vitest';
 
-import type { RepositoryInfo } from '@git-averse/domain';
-import type { StreamingParser } from '@git-averse/git-cli-parsers';
-import type { AsyncResult, Release, Result, ResultStream, Secret } from '@git-averse/kernel';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import type { StreamingParser } from '@gitaverse/git-cli-parsers';
+import type { AsyncResult, Release, Result, ResultStream, Secret } from '@gitaverse/kernel';
 
 import {
   type AskpassBridge,

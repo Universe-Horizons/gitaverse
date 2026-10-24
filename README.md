@@ -1,4 +1,4 @@
-# Git-Averse
+# Gitaverse
 
 > A free and open-source Git GUI client, with no paywalls.
 
@@ -6,7 +6,7 @@
 
 ## Why
 
-Git-Averse aims to deliver a complete visual Git workflow, **free for everyone**, with nothing behind a subscription: private and enterprise repositories, multiple profiles, integrations and advanced tooling included. It runs on Linux, Windows and macOS.
+Gitaverse aims to deliver a complete visual Git workflow, **free for everyone**, with nothing behind a subscription: private and enterprise repositories, multiple profiles, integrations and advanced tooling included. It runs on Linux, Windows and macOS.
 
 ## Planned features
 
@@ -46,7 +46,7 @@ npm run test:int         # integration and end-to-end tests against real git
 npm run check            # build, typecheck, lint, format, boundaries, traceability
 ```
 
-The desktop app lives in [`apps/desktop`](apps/desktop/) (Electron + React). It implements the "Git-Averse v2" design and opens real repositories through the core (a demo repository is also built in):
+The desktop app lives in [`apps/desktop`](apps/desktop/) (Electron + React). It implements the "Gitaverse v2" design and opens real repositories through the core (a demo repository is also built in):
 
 ```sh
 npm run desktop:dev      # renderer in the browser with hot reload (http://localhost:5173)

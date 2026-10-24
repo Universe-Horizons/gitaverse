@@ -12,19 +12,19 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
-import { GitCredentialStore } from '@git-averse/adapter-credentials';
-import { azureProvider } from '@git-averse/adapter-hosting-azure';
-import { bitbucketCloudProvider } from '@git-averse/adapter-hosting-bitbucket-cloud';
-import { bitbucketDcProvider } from '@git-averse/adapter-hosting-bitbucket-dc';
-import { giteaProvider } from '@git-averse/adapter-hosting-gitea';
-import { githubProvider } from '@git-averse/adapter-hosting-github';
-import { gitlabProvider } from '@git-averse/adapter-hosting-gitlab';
-import { NodePty, selectShell } from '@git-averse/adapter-pty';
-import type { MethodGroup } from '@git-averse/api';
-import { hostingMethods } from '@git-averse/api-hosting';
-import { productivityMethods } from '@git-averse/api-productivity';
-import { remoteMethods } from '@git-averse/api-remote';
-import { rewriteMethods } from '@git-averse/api-rewrite';
+import { GitCredentialStore } from '@gitaverse/adapter-credentials';
+import { azureProvider } from '@gitaverse/adapter-hosting-azure';
+import { bitbucketCloudProvider } from '@gitaverse/adapter-hosting-bitbucket-cloud';
+import { bitbucketDcProvider } from '@gitaverse/adapter-hosting-bitbucket-dc';
+import { giteaProvider } from '@gitaverse/adapter-hosting-gitea';
+import { githubProvider } from '@gitaverse/adapter-hosting-github';
+import { gitlabProvider } from '@gitaverse/adapter-hosting-gitlab';
+import { NodePty, selectShell } from '@gitaverse/adapter-pty';
+import type { MethodGroup } from '@gitaverse/api';
+import { hostingMethods } from '@gitaverse/api-hosting';
+import { productivityMethods } from '@gitaverse/api-productivity';
+import { remoteMethods } from '@gitaverse/api-remote';
+import { rewriteMethods } from '@gitaverse/api-rewrite';
 import {
   AuthorIndex,
   NotificationService,
@@ -64,8 +64,8 @@ import {
   type UndoJournal,
   type WorkspaceServices,
   type LocalServices,
-} from '@git-averse/application';
-import type { RepositoryInfo } from '@git-averse/domain';
+} from '@gitaverse/application';
+import type { RepositoryInfo } from '@gitaverse/domain';
 import {
   AskpassBridge,
   createGitCliBlame,
@@ -73,9 +73,9 @@ import {
   createGitCliRewriteEngine,
   type GitCliBlame,
   type RewriteEngine,
-} from '@git-averse/git-cli-engine';
-import { CatFileBatchPool, type GitInstallation, type GitRunner } from '@git-averse/git-cli-exec';
-import { ok, type Logger } from '@git-averse/kernel';
+} from '@gitaverse/git-cli-engine';
+import { CatFileBatchPool, type GitInstallation, type GitRunner } from '@gitaverse/git-cli-exec';
+import { ok, type Logger } from '@gitaverse/kernel';
 import type {
   ClockPort,
   DocumentStorePort,
@@ -83,7 +83,7 @@ import type {
   FileSystemPort,
   HttpClientPort,
   ProcessSpawnerPort,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 import type { CoreLimits } from './config.js';
 

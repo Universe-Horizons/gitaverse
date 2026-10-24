@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  unsafeOid,
-  unsafeRefName,
-  unsafeRepoRelativePath,
-  unsafeRevspec,
-} from '@git-averse/domain';
+import { unsafeOid, unsafeRefName, unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
 
 import { OID_A, OID_B, OID_C, fakeStack } from './__fixtures__/fake-stack.js';
 import { resetStrategies } from './reset.js';
@@ -254,7 +249,7 @@ describe('RefUpdateCli', () => {
         '--literal-pathspecs',
         'symbolic-ref',
         '-m',
-        'git-averse: symbolic-ref',
+        'gitaverse: symbolic-ref',
         '--end-of-options',
         'HEAD',
         'refs/heads/y',

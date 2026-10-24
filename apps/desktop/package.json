@@ -1,8 +1,8 @@
 {
-  "name": "@git-averse/desktop",
+  "name": "@gitaverse/desktop",
   "version": "0.0.0",
   "private": true,
-  "description": "Electron desktop shell and React renderer for Git-Averse (implements the Claude Design prototype \"Git-Averse v2\").",
+  "description": "Electron desktop shell and React renderer for Gitaverse (implements the Claude Design prototype \"Gitaverse v2\").",
   "type": "module",
   "main": "dist-electron/main.js",
   "engines": {
@@ -20,9 +20,9 @@
     "build:main": "node electron/build.mjs"
   },
   "devDependencies": {
-    "@git-averse/adapter-node": "*",
-    "@git-averse/git-fixtures": "*",
-    "@git-averse/testing": "*",
+    "@gitaverse/adapter-node": "*",
+    "@gitaverse/git-fixtures": "*",
+    "@gitaverse/testing": "*",
     "@testing-library/jest-dom": "^6.10.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",
@@ -38,8 +38,8 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
-    "@git-averse/api": "*",
-    "@git-averse/host-node": "*",
+    "@gitaverse/api": "*",
+    "@gitaverse/host-node": "*",
     "material-symbols": "^0.48.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

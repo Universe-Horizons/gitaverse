@@ -1,6 +1,6 @@
 # Feature Catalogue
 
-Target features for Git-Averse.
+Target features for Gitaverse.
 
 Columns: **Commercial tier** = the licence a commercial Git client needed (Free / Pro / Advanced / Business / Enterprise) · **Prio** = our priority · **Target** = target version from the [release plan](../versions/release-plan.md) · **Status** = Planned / In progress / Done.
 
@@ -33,13 +33,13 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 
 | ID | Feature | Description | Commercial tier | Prio | Target version | Status |
 |---|---|---|---|---|---|---|
-| F-019 | Open repository and CLI launcher | Open a local repo via folder picker, Ctrl/Cmd+O or a `git-averse <path>` shell command. | Free | P0 | 0.1.0 | Planned |
+| F-019 | Open repository and CLI launcher | Open a local repo via folder picker, Ctrl/Cmd+O or a `gitaverse <path>` shell command. | Free | P0 | 0.1.0 | Planned |
 | F-020 | Repository tabs | Multiple repos in draggable tabs with aliases, Ctrl+1-9 / Ctrl+Tab switching, persistence and worktree grouping. | Free | P0 | 0.1.0 | Planned |
 | F-021 | New Tab / start screen | Recent and favourite repos with search, plus Open / Clone / Init entry points. | Free | P0 | 0.1.0 | Planned |
 | F-022 | Left panel: local/remote branches | Branch folder trees with ahead/behind counts, filter bar (Ctrl/Cmd+Alt+F), search and context actions. | Free | P0 | 0.1.0 | Planned |
 | F-023 | Left panel: tags | Lightweight and annotated tags, annotation on hover, checkout of a tag's commit, hide/show all. | Free | P0 | 0.1.0 | Planned |
 | F-024 | Left panel: stashes | List of stashes; apply/pop/drop (also several at once) arrive with stash operations. | Free | P0 | 0.1.0 | Planned |
-| F-025 | Commit search | Ctrl/Cmd+F search by message, SHA or author. Git-Averse searches full history in the backend (--grep/--author/-S/-G, paths, dates), not just loaded commits. | Free | P0 | 0.1.0 | Planned |
+| F-025 | Commit search | Ctrl/Cmd+F search by message, SHA or author. Gitaverse searches full history in the backend (--grep/--author/-S/-G, paths, dates), not just loaded commits. | Free | P0 | 0.1.0 | Planned |
 | F-026 | Keyboard graph navigation | J/K/H/L or arrows, Shift to move within a branch, Ctrl+Home/End; shortcut list on Ctrl+/. | Free | P0 | 0.1.0 | Planned |
 | F-027 | Commit details panel | Message, author, co-authors, changed files with status icons; in-place amend of the latest commit message. | Free | P0 | 0.1.0 | Planned |
 | F-028 | Init repository | Create or reinitialise a repo with optional .gitignore template, licence and README. | Free | P1 | 0.2.0 | Planned |
@@ -75,7 +75,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | F-048 | Commit templates | Read commit.template (repo, then global), edit in preferences, auto-apply and strip comment lines. | Free | P1 | 0.2.0 | Planned |
 | F-049 | GPG commit/tag signing | Pick or generate a GPG key, set the GPG program, sign commits and tags by default. | Free | P1 | 0.2.0 | Planned |
 | F-050 | SSH commit signing | gpg.format=ssh with a .pub key and allowed_signers file. | Free | P1 | 0.2.0 | Planned |
-| F-051 | .gitignore management | Ignore by file, extension or directory; Ignore and Stop Tracking. Git-Averse adds nested .gitignore and .git/info/exclude. | Free | P1 | 0.2.0 | Planned |
+| F-051 | .gitignore management | Ignore by file, extension or directory; Ignore and Stop Tracking. Gitaverse adds nested .gitignore and .git/info/exclude. | Free | P1 | 0.2.0 | Planned |
 | F-052 | Commit and push | Option to push immediately after committing. | Free | P1 | 0.3.0 | Planned |
 | F-053 | Co-author trailers | Co-authored-by trailers in commit messages, shown in history. | Free | P2 | 0.2.0 | Planned |
 | F-054 | Signature verification badge | Badge next to the SHA with GOODSIG/BADSIG/EXPSIG status on hover. | Free | P2 | 0.2.0 | Planned |
@@ -106,7 +106,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 |---|---|---|---|---|---|---|
 | F-065 | Git hooks | Run .git/hooks, core.hooksPath or a per-repo path (pre-commit, commit-msg, post-commit, pre-push, post-merge, post-rewrite); non-zero exit blocks. | Free | P0 | 0.2.0 | Planned |
 | F-066 | Worktrees | Create, open (also in new tab), lock/unlock, remove (optionally with branch); WIP node per worktree, grouped tabs, inherited hide/solo. | Free (public) / Pro | P1 | 0.2.0 | Planned |
-| F-067 | Submodules | List (alphabetical), add, init, update, open as repo, delete; auto-update preference and init prompt on clone. Git-Averse adds a proper removal flow. | Free | P1 | 0.2.0 | Planned |
+| F-067 | Submodules | List (alphabetical), add, init, update, open as repo, delete; auto-update preference and init prompt on clone. Gitaverse adds a proper removal flow. | Free | P1 | 0.2.0 | Planned |
 | F-068 | Git LFS | Init, track patterns, LFS badges, pull/prune, auto-pull after clone; batched commands with real progress; lock UI. | Free (public) / Pro | P1 | 0.3.0 | Planned |
 | F-069 | Gitflow | Init with branch names/prefixes, Gitflow panel, start/finish feature/release/hotfix, tag prefix and message. | Free (public) / Pro | P2 | 0.4.0 | Planned |
 | F-070 | Repo maintenance / health action | One-click git maintenance, gc, commit-graph write and LFS prune, with results shown. | Free | P2 | 1.0.0 | Planned |
@@ -121,7 +121,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | F-074 | Auto-fetch | Background fetch on a configurable interval (0-60 min, 0 = off). | Free | P0 | 0.3.0 | Planned |
 | F-075 | Pull modes | Fast-forward if possible, fast-forward only, rebase (with autostash); default stored in git config (pull.rebase, pull.ff). | Free | P0 | 0.3.0 | Planned |
 | F-076 | Push with upstream creation | Push current branch; prompt for remote and branch name when no upstream exists. | Free | P0 | 0.3.0 | Planned |
-| F-077 | Force push (with lease) | Offered after a non-fast-forward rejection with a warning; Git-Averse uses --force-with-lease. | Free | P0 | 0.3.0 | Planned |
+| F-077 | Force push (with lease) | Offered after a non-fast-forward rejection with a warning; Gitaverse uses --force-with-lease. | Free | P0 | 0.3.0 | Planned |
 | F-078 | Push/delete tags and remote branches | Push one or all tags; delete remote branches/tags (local, remote or both) from context menus. | Free | P0 | 0.3.0 | Planned |
 | F-079 | Remote management | Add (URL or provider fork list), edit, rename, remove and hide remotes. | Free | P0 | 0.3.0 | Planned |
 | F-080 | HTTPS credential handling | Prompt for username/password or token; use git credential helpers / GCM; Forget All Credentials. | Free | P0 | 0.3.0 | Planned |
@@ -137,7 +137,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | F-085 | Merge branch | Merge a branch into the checked-out branch; merge commit or fast-forward per settings. | Free | P0 | 0.4.0 | Planned |
 | F-086 | Fast-forward | 'Fast-forward X to Y' when the target is an ancestor. | Free | P0 | 0.4.0 | Planned |
 | F-087 | Rebase branch onto branch | Replay current branch onto a target, pausing on conflicts with continue/skip/abort. | Free | P0 | 0.4.0 | Planned |
-| F-088 | Interactive rebase editor | Visual pick/reword/squash/drop with drag reorder and P/S/R/D keys. Git-Averse adds fixup, edit, exec, --rebase-merges and root, CLI-compatible. | Free (public) / Pro | P0 | 0.4.0 | Planned |
+| F-088 | Interactive rebase editor | Visual pick/reword/squash/drop with drag reorder and P/S/R/D keys. Gitaverse adds fixup, edit, exec, --rebase-merges and root, CLI-compatible. | Free (public) / Pro | P0 | 0.4.0 | Planned |
 | F-089 | Cherry-pick single commit | Right-click a commit or branch to cherry-pick onto the current branch. | Free | P0 | 0.4.0 | Planned |
 | F-090 | In-progress operation banner | Persistent banner during merge/rebase/cherry-pick with conflicted files and Continue/Skip/Abort. | Free | P0 | 0.4.0 | Planned |
 | F-091 | Quick resolve: take current/incoming | Take the whole current or incoming version of a conflicted file; sides labelled by branch name. | Free | P0 | 0.4.0 | Planned |
@@ -234,16 +234,16 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 
 | ID | Feature | Description | Commercial tier | Prio | Target version | Status |
 |---|---|---|---|---|---|---|
-| F-160 | Patch sharing (Cloud Patches alternative) | Share staged changes or commits without a branch/PR; Git-Averse uses format-patch / bundles instead of a cloud. | Pro | P2 | Post-1.0 | Planned |
-| F-161 | Org AI / security controls | Org-wide AI on/off, provider allow/deny lists, enforced keys and endpoints (policy file in Git-Averse). | Advanced | P2 | Post-1.0 | Planned |
-| F-162 | Shared workspaces (Cloud Workspaces alternative) | Team-shareable workspaces built from a provider org/project; plain workspace files in Git-Averse. | Pro | P3 | Post-1.0 | Planned |
+| F-160 | Patch sharing (Cloud Patches alternative) | Share staged changes or commits without a branch/PR; Gitaverse uses format-patch / bundles instead of a cloud. | Pro | P2 | Post-1.0 | Planned |
+| F-161 | Org AI / security controls | Org-wide AI on/off, provider allow/deny lists, enforced keys and endpoints (policy file in Gitaverse). | Advanced | P2 | Post-1.0 | Planned |
+| F-162 | Shared workspaces (Cloud Workspaces alternative) | Team-shareable workspaces built from a provider org/project; plain workspace files in Gitaverse. | Pro | P3 | Post-1.0 | Planned |
 | F-163 | Code Suggest | Suggest edits anywhere in a repo on a PR; recipient applies them locally. | Pro | P3 | Post-1.0 | Planned |
 | F-164 | Team conflict detection | Warn about overlapping edits with teammates' unmerged commits (metadata only). | Advanced | P3 | Post-1.0 | Planned |
 | F-165 | Automations | Webhook-driven rules on PR/issue events that notify, assign, label, comment or close. | Advanced | P3 | Post-1.0 | Planned |
 | F-166 | Insights / DORA metrics | Deploy frequency, lead time, MTTR, defect rate, PR cycle time dashboards. | Business | P3 | Post-1.0 | Planned |
 | F-167 | Web companion app | Browser hub for the workspace inbox, workspaces, patches and review. | Free | P3 | Post-1.0 | Planned |
 | F-168 | Editor extension | VS Code extension sharing workspaces and the workspace inbox with the desktop app. | Free | P3 | Post-1.0 | Planned |
-| F-169 | Browser extension | 'Open in Git-Averse' buttons on GitHub/GitLab/Bitbucket/ADO pages. | Free | P3 | Post-1.0 | Planned |
+| F-169 | Browser extension | 'Open in Gitaverse' buttons on GitHub/GitLab/Bitbucket/ADO pages. | Free | P3 | Post-1.0 | Planned |
 | F-170 | Account sign-in and synced integrations | Integration tokens in the local keychain, with optional settings sync. | Free (account) | P3 | Post-1.0 | Planned |
 | F-171 | Organisations and roles | Owner/Admin/User/Billing roles, invites, seat management. | Pro | P3 | Post-1.0 | Planned |
 | F-172 | Teams | Member groups inside an org that share workspaces. | Pro | P3 | Post-1.0 | Planned |
@@ -268,7 +268,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | F-186 | AI usage display | Local token/cost usage per provider. | Pro | P3 | Post-1.0 | Planned |
 | F-187 | Agent Sessions view | Dashboard of coding-agent CLI sessions (Claude Code, Codex, Copilot CLI, Cursor, OpenCode) per worktree with live status. | Pro | P3 | Post-1.0 | Planned |
 | F-188 | Agent session from issue | Create branch + worktree from an issue and launch a coding agent with its context. | Pro | P3 | Post-1.0 | Planned |
-| F-189 | MCP server | Expose Git-Averse/git tools to MCP clients. | Pro | P3 | Post-1.0 | Planned |
+| F-189 | MCP server | Expose Gitaverse/git tools to MCP clients. | Pro | P3 | Post-1.0 | Planned |
 
 ## Coverage summary
 

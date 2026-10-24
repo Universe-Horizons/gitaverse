@@ -1,6 +1,6 @@
 /**
  * git-cli-engine/read (module M-13): the read ports implemented over the git CLI, composed from
- * `GitExecutor`, `CatFileBatchPool` and the parsers of `@git-averse/git-cli-parsers`.
+ * `GitExecutor`, `CatFileBatchPool` and the parsers of `@gitaverse/git-cli-parsers`.
  *
  * Public API: {@link createGitCliReadEngine} and its dependency/result types. The port adapters
  * (`DiscoveryCli`, `GraphSourceCli`, `CommitLogCli`, `RefsCli`, `StatusCli`, `DiffCli`,
@@ -29,7 +29,7 @@
  *    first-parent changes, sorted by path (the in-memory model's semantics). The worktree diff
  *    uses `-2` so unmerged paths are two-sided patches against "ours".
  * 5. The read contract suites are authored in this directory (`contracts/*.contract.ts`,
- *    port-generic: they only use `@git-averse/ports`, `domain`, `kernel`, `testing` and vitest)
+ *    port-generic: they only use `@gitaverse/ports`, `domain`, `kernel`, `testing` and vitest)
  *    instead of `ports/src/contracts/`, because this module may only edit its own directory;
  *    the lead can move them verbatim.
  * 6. `ConfigPort.list` drops entries of scope `command` (the engine's own pinned `-c` options);

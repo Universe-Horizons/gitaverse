@@ -61,7 +61,7 @@ function isLabelRef(ref: Ref): boolean {
  *
  * Rules, in order:
  * 1. Only branches, remote branches and tags qualify (stash, notes and internal namespaces
- *    such as `refs/git-averse/*` never do; `remotes/<x>/HEAD` symbolic refs are skipped).
+ *    such as `refs/gitaverse/*` never do; `remotes/<x>/HEAD` symbolic refs are skipped).
  * 2. A soloed ref is always visible (an explicit solo overrides every hiding rule).
  * 3. With a non-empty solo list, nothing else is visible.
  * 4. With `smart`, only the Focus HEAD set is visible: the HEAD branch, the first existing

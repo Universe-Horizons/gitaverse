@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { unsafeRepoRelativePath, unsafeRevspec } from '@git-averse/domain';
-import { AppError } from '@git-averse/kernel';
+import { unsafeRepoRelativePath, unsafeRevspec } from '@gitaverse/domain';
+import { AppError } from '@gitaverse/kernel';
 
 import {
   dec,

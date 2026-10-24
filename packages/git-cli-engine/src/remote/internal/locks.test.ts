@@ -2,7 +2,7 @@ import { posix } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { FakeClock, InMemoryFileSystem, RecordingLogger } from '@git-averse/testing';
+import { FakeClock, InMemoryFileSystem, RecordingLogger } from '@gitaverse/testing';
 
 import {
   lockScanBudget,

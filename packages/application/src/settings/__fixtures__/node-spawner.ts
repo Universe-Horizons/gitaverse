@@ -5,13 +5,13 @@
  */
 import { spawn } from 'node:child_process';
 
-import { AppError, err, ok, type CallOptions, type Result } from '@git-averse/kernel';
+import { AppError, err, ok, type CallOptions, type Result } from '@gitaverse/kernel';
 import type {
   ChildProcessHandle,
   ProcessExit,
   ProcessSpawnerPort,
   ProcessSpec,
-} from '@git-averse/ports';
+} from '@gitaverse/ports';
 
 export class NodeTestSpawner implements ProcessSpawnerPort {
   readonly specs: ProcessSpec[] = [];

@@ -8,7 +8,7 @@
  * The payload shapes follow Gitea 1.22 / Forgejo 8 (`models` of `/swagger.v1.json`): ISO dates,
  * `0001-01-01T00:00:00Z` for unset times, `null` lists.
  */
-import type { HttpRequest } from '@git-averse/ports';
+import type { HttpRequest } from '@gitaverse/ports';
 
 export interface FakeResponse {
   readonly status: number;

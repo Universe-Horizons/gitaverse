@@ -1,8 +1,8 @@
 /** Contract of {@link TagPort} (ADR-0003 layer C). */
 import { expect, it } from 'vitest';
 
-import type { TagPort } from '@git-averse/ports';
-import { defineContract } from '@git-averse/testing';
+import type { TagPort } from '@gitaverse/ports';
+import { defineContract } from '@gitaverse/testing';
 
 import {
   expectErr,

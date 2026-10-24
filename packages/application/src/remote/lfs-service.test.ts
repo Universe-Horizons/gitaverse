@@ -1,8 +1,8 @@
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AppError, err } from '@git-averse/kernel';
-import type { FileSystemPort } from '@git-averse/ports';
+import { AppError, err } from '@gitaverse/kernel';
+import type { FileSystemPort } from '@gitaverse/ports';
 
 import { worldHarness, type WorldHarness } from './__fixtures__/world.js';
 import {

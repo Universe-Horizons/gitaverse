@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { secret, type Result } from '@git-averse/kernel';
+import { secret, type Result } from '@gitaverse/kernel';
 
 import {
   MAX_URL_LENGTH,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { FakeEnv } from '@git-averse/testing';
+import { FakeEnv } from '@gitaverse/testing';
 
 import { NodePty, type PtyBackend, type PtyBackendProcess } from './node-pty.js';
 

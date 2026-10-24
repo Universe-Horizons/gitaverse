@@ -11,8 +11,8 @@ import {
   ok,
   type AsyncResult,
   type CallOptions,
-} from '@git-averse/kernel';
-import type { HttpClientPort, HttpRequest, HttpResponse } from '@git-averse/ports';
+} from '@gitaverse/kernel';
+import type { HttpClientPort, HttpRequest, HttpResponse } from '@gitaverse/ports';
 
 const io = (message: string, retryable: boolean): AppError =>
   AppError.create({ code: 'Io', message: { key: 'test.http', fallback: message }, retryable });

@@ -1,8 +1,8 @@
 /**
  * `FileHistoryService`: the commits that touched one file, following renames (F-033).
  */
-import { type FileHistoryEntry, type RepoRelativePath } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@git-averse/kernel';
+import { type FileHistoryEntry, type RepoRelativePath } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type TimerSource } from '@gitaverse/kernel';
 
 import { scoped } from './internal/call.js';
 import {

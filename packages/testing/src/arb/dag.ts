@@ -1,7 +1,7 @@
 /** Arbitrary commit DAGs for graph-layout and ancestry properties. */
 import * as fc from 'fast-check';
 
-import type { Commit, ObjectFormat, Oid } from '@git-averse/domain';
+import type { Commit, ObjectFormat, Oid } from '@gitaverse/domain';
 
 /**
  * A commit DAG in creation order: `parents[i]` lists the parent indices of commit `i`, all

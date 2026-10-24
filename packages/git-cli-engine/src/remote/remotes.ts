@@ -1,6 +1,6 @@
 /** Remote configuration: `git remote add/remove/rename/set-url` and the configured list. */
-import type { RepositoryInfo } from '@git-averse/domain';
-import { err, ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import type { RepositoryInfo } from '@gitaverse/domain';
+import { err, ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import { engineError, text, type Refinement, type RemoteContext } from './internal/context.js';
 import { checkRemoteName, checkUrl, displayUrl } from './internal/validate.js';

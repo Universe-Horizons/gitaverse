@@ -14,7 +14,7 @@ import {
   type Release,
   type Result,
   type TimerSource,
-} from '@git-averse/kernel';
+} from '@gitaverse/kernel';
 
 import { dto } from './dto.js';
 import type { ClientTransport, Envelope, RequestMeta } from './envelope.js';

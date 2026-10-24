@@ -46,12 +46,12 @@ Scaffold-owned files (everything above except module directories) are changed on
 
 ## 3. Consuming packages from source (no build step)
 
-Every package's `package.json` declares a custom export condition, `@git-averse/source`, that points at TypeScript source:
+Every package's `package.json` declares a custom export condition, `@gitaverse/source`, that points at TypeScript source:
 
 ```json
 "exports": {
   ".": {
-    "@git-averse/source": "./src/index.ts",
+    "@gitaverse/source": "./src/index.ts",
     "types": "./dist/index.d.ts",
     "default": "./dist/index.js"
   }
@@ -60,11 +60,11 @@ Every package's `package.json` declares a custom export condition, `@git-averse/
 
 | Tool | How it picks the source |
 |---|---|
-| TypeScript | `tsconfig.base.json` sets `"customConditions": ["@git-averse/source"]`, so `import … from '@git-averse/kernel'` resolves to `packages/kernel/src/index.ts`. `tsconfig.test.json` (no emit, no references) therefore type-checks a package and its dependencies straight from source, whether or not anything was built. In `tsc -b` the same import is redirected to the referenced project's output, as project references require. |
-| Vitest | `vitest.shared.ts` generates `resolve.alias` entries from every package's `exports` (the `@git-averse/source` target), so tests run against source. |
-| ESLint | `import-x` uses its node resolver with the `@git-averse/source` condition; `eslint-plugin-boundaries` uses `packages/tooling/eslint/workspace-resolver.cjs`, which reads the same exports. |
-| dependency-cruiser | `enhancedResolveOptions.conditionNames` starts with `@git-averse/source`. |
-| Node at runtime | Without the condition Node resolves `dist/` (produced by `npm run build`). To run TypeScript directly: `npx tsx --conditions=@git-averse/source <file>`. |
+| TypeScript | `tsconfig.base.json` sets `"customConditions": ["@gitaverse/source"]`, so `import … from '@gitaverse/kernel'` resolves to `packages/kernel/src/index.ts`. `tsconfig.test.json` (no emit, no references) therefore type-checks a package and its dependencies straight from source, whether or not anything was built. In `tsc -b` the same import is redirected to the referenced project's output, as project references require. |
+| Vitest | `vitest.shared.ts` generates `resolve.alias` entries from every package's `exports` (the `@gitaverse/source` target), so tests run against source. |
+| ESLint | `import-x` uses its node resolver with the `@gitaverse/source` condition; `eslint-plugin-boundaries` uses `packages/tooling/eslint/workspace-resolver.cjs`, which reads the same exports. |
+| dependency-cruiser | `enhancedResolveOptions.conditionNames` starts with `@gitaverse/source`. |
+| Node at runtime | Without the condition Node resolves `dist/` (produced by `npm run build`). To run TypeScript directly: `npx tsx --conditions=@gitaverse/source <file>`. |
 
 Consequences:
 
@@ -76,10 +76,10 @@ Consequences:
 
 | Specifier | Points to | Notes |
 |---|---|---|
-| `@git-averse/testing/arb` | `packages/testing/src/arb/index.ts` | fast-check arbitraries ([testing.md §6](testing.md)) |
-| `@git-averse/ports/contracts` | `packages/ports/src/contracts/index.ts` | Contract suites. **Source-only, test-only**: excluded from the `ports` build (the suites import `@git-averse/testing`, which itself depends on `ports`), allowed only in test files |
+| `@gitaverse/testing/arb` | `packages/testing/src/arb/index.ts` | fast-check arbitraries ([testing.md §6](testing.md)) |
+| `@gitaverse/ports/contracts` | `packages/ports/src/contracts/index.ts` | Contract suites. **Source-only, test-only**: excluded from the `ports` build (the suites import `@gitaverse/testing`, which itself depends on `ports`), allowed only in test files |
 
-Every other deep import (`@git-averse/kernel/src/...`, relative paths into another package) is a lint and depcruise error.
+Every other deep import (`@gitaverse/kernel/src/...`, relative paths into another package) is a lint and depcruise error.
 
 ### Package barrels and module directories
 
@@ -87,9 +87,9 @@ Where a package hosts several modules, the scaffold already re-exports every mod
 
 | Package | `src/index.ts` re-exports |
 |---|---|
-| `@git-averse/domain` | `./model`, `./graph`, `./text`, `./patch` |
-| `@git-averse/application` | `./session`, `./appstate`, `./queries`, `./commands`, `./local`, `./signing` |
-| `@git-averse/git-cli-engine` | `./read`, `./write` |
+| `@gitaverse/domain` | `./model`, `./graph`, `./text`, `./patch` |
+| `@gitaverse/application` | `./session`, `./appstate`, `./queries`, `./commands`, `./local`, `./signing` |
+| `@gitaverse/git-cli-engine` | `./read`, `./write` |
 
 Each module directory starts with `index.ts` containing `export {};`. The module's own `index.ts` is its public surface; export only what the plan's `interfaces` section lists. Barrels are flat (`export * from './graph/index.js'`), so **exported names must be unique within a package**. A clash is reported by TypeScript as `TS2308` in the package `src/index.ts`; prefix the name with the module's area (`GraphFilter`, `PatchSelection`) and tell the lead if a shared name is really intended. Later-wave directories (for example `domain/src/conflicts`, `git-cli-engine/src/remote`) are added to the barrel by the lead when the module starts.
 
@@ -120,9 +120,9 @@ Two Vitest projects per package, defined once in `vitest.shared.ts`:
 | `<name>` | `src/**/*.test.ts` except integration/e2e (unit, `*.type.test.ts`, `*.prop.test.ts`, `*.golden.test.ts`, `*.contract.test.ts`); benches `src/**/*.bench.ts` | threads |
 | `<name>:int` | `src/**/*.int.test.ts`, `src/**/*.e2e.test.ts` | forks, `--maxWorkers=4`, 30 s test timeout |
 
-`npm test` runs `--project "!*:int"`, `npm run test:int` runs `--project "*:int"`, `npm run test:all` runs both. `passWithNoTests` is on, so empty packages pass. Coverage thresholds per package group (ADR-0003) are in `package-graph.json` → `coverageGroups`; package barrels (`src/index.ts`) are excluded from coverage. Integration tests always use the isolated environment from `@git-averse/git-fixtures`, never the developer's git configuration.
+`npm test` runs `--project "!*:int"`, `npm run test:int` runs `--project "*:int"`, `npm run test:all` runs both. `passWithNoTests` is on, so empty packages pass. Coverage thresholds per package group (ADR-0003) are in `package-graph.json` → `coverageGroups`; package barrels (`src/index.ts`) are excluded from coverage. Integration tests always use the isolated environment from `@gitaverse/git-fixtures`, never the developer's git configuration.
 
-Test files (`*.test.ts`, `*.bench.ts`, `*.contract.ts`, `__e2e__/`, `__fixtures__/`, `ports/src/contracts/`) may import the test packages (`@git-averse/testing`, `@git-averse/git-fixtures`, `@git-averse/application-testing`), `vitest`, `fast-check` and `node:*`. Production files may not. Every production package lists the test packages it needs as `devDependencies`.
+Test files (`*.test.ts`, `*.bench.ts`, `*.contract.ts`, `__e2e__/`, `__fixtures__/`, `ports/src/contracts/`) may import the test packages (`@gitaverse/testing`, `@gitaverse/git-fixtures`, `@gitaverse/application-testing`), `vitest`, `fast-check` and `node:*`. Production files may not. Every production package lists the test packages it needs as `devDependencies`.
 
 ## 6. What the lint and boundary checks enforce
 

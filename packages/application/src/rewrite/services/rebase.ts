@@ -2,8 +2,8 @@
  * `RebaseService` (F-087, F-088, F-095, F-100) and `CherryPickService` (F-089, F-096): plans,
  * plain and interactive rebases, reword/drop from the graph, single and multi cherry-picks.
  */
-import { parseOid, parseRevspec, type CommitSummary, type Oid } from '@git-averse/domain';
-import { ok, type AsyncResult, type CallOptions, type Result } from '@git-averse/kernel';
+import { parseOid, parseRevspec, type CommitSummary, type Oid } from '@gitaverse/domain';
+import { ok, type AsyncResult, type CallOptions, type Result } from '@gitaverse/kernel';
 
 import type { CommandResult, RunOptions } from '../../commands/index.js';
 import type { RepositorySession } from '../../session/index.js';
