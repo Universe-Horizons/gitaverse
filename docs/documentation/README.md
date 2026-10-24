@@ -3,6 +3,7 @@
 | Doc | Purpose |
 |---|---|
 | [`ui-prototype-brief.md`](ui-prototype-brief.md) | Feature list and brief for the UI prototype (Claude Design) |
+| [`brand-brief.md`](brand-brief.md) | Product description and brief for the logo, app icon and brand |
 | [`desktop-ui.md`](desktop-ui.md) | The desktop app (`apps/desktop`): Electron + React implementation of the "Gitaverse v2" prototype, how to run it, coverage, next steps |
 | [`features.md`](features.md) | Feature catalogue for Gitaverse: every planned feature with its priority, target version and status |
 | [`architecture.md`](architecture.md) | Headless-core architecture: layering, package map, patterns, data flows, concurrency, errors, extension points |
