@@ -1,0 +1,22 @@
+[package]
+name = "gitaverse-patch"
+description = "Gitaverse L1 patch algebra and conflict-marker model (port of packages/domain/src/patch and src/conflicts)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+serde.workspace = true
+memchr.workspace = true
+
+[dev-dependencies]
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true

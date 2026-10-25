@@ -1,0 +1,103 @@
+# Gitaverse Rust workspace.
+#
+# The Rust port runs side by side with the TypeScript packages under packages/ until each crate
+# reaches parity (ADR-0004, docs/management/rust-port-plan.md). Rules for code in crates/ are in
+# docs/documentation/rust-coding-standards.md.
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+# Placeholder until the licence decision is made (see README "Licence"). Every dependency chosen
+# so far is MIT, Apache-2.0 or both, so any OSI licence stays possible.
+license = "LicenseRef-Gitaverse-TBD"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+# Pedantic is on as warnings; CI turns every warning into an error (-D warnings).
+pedantic = { level = "warn", priority = -1 }
+# Short allow-list. Adding an entry needs a reason in rust-coding-standards.md section 2.
+must_use_candidate = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+# No panics in library code (rust-coding-standards.md section 5). Tests are exempt through
+# clippy.toml (allow-*-in-tests) and a crate-level allow in integration test files.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
+mem_forget = "warn"
+
+[workspace.dependencies]
+# Wave 1 crates (intra-workspace).
+gitaverse-kernel = { path = "crates/gitaverse-kernel" }
+gitaverse-domain = { path = "crates/gitaverse-domain" }
+gitaverse-patch = { path = "crates/gitaverse-patch" }
+gitaverse-graph = { path = "crates/gitaverse-graph" }
+gitaverse-ports = { path = "crates/gitaverse-ports" }
+gitaverse-git-parsers = { path = "crates/gitaverse-git-parsers" }
+gitaverse-git-exec = { path = "crates/gitaverse-git-exec" }
+gitaverse-test-support = { path = "crates/gitaverse-test-support" }
+
+# Errors and data.
+thiserror = "2.0.21"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+memchr = "2.8.3"
+
+# Text (wave 1 integration). Licences: regex MIT OR Apache-2.0; unicode-normalization
+# (MIT OR Apache-2.0) AND Unicode-3.0 (its tables); unicode-properties MIT OR Apache-2.0.
+# Stderr classifier patterns (gitaverse-git-exec).
+regex = { version = "1.13.1", default-features = false, features = ["std", "unicode", "perf"] }
+# NFC normalisation for `RepoRelativePath::parse_with(.., nfc: true)` (gitaverse-domain).
+unicode-normalization = { version = "0.1.26", default-features = false, features = ["std"] }
+# General categories L, N and M for the word tokenizer (gitaverse-domain).
+unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
+
+# Runtime-agnostic async (smol family; no tokio in the core, see ADR-0004).
+futures-lite = "2.6.1"
+async-process = "2.5.0"
+async-channel = "2.5.0"
+async-lock = "3.4.2"
+async-io = "2.6.0"
+event-listener = "5.4.2"
+pin-project-lite = "0.2.17"
+
+# Logging facade. Subscribers (tracing-subscriber) only in hosts, adapters' sinks and tests.
+tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"] }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "registry"] }
+
+# Test-only (dev-dependencies).
+proptest = "1.12.0"
+smol = "2.0.2"
+tempfile = "3.27.0"
+# Process-group kill in test-only real spawners, without `unsafe` (Unix only; Apache-2.0 WITH
+# LLVM-exception OR Apache-2.0 OR MIT). Already in the lock file through async-io.
+rustix = { version = "1.1.5", default-features = false, features = ["std", "process"] }
+
+[profile.dev]
+# Keep debug builds usable for parser and graph benchmarks run from tests.
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.test]
+debug = "line-tables-only"

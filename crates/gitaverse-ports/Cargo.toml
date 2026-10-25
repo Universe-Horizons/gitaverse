@@ -1,0 +1,23 @@
+[package]
+name = "gitaverse-ports"
+description = "Gitaverse L2 ports: Git and OS port traits, the GitEngine record and capabilities (port of packages/ports)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-graph.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+futures-lite.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+smol.workspace = true

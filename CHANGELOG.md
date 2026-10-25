@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Features not connected yet say so (clone, interactive rebase, tags, pull requests, merge tool, …).
   - 69 more desktop tests, including 7 against real git.
 
+- Rust port, wave 1 (ADR-0004: Rust everywhere, GPUI for the desktop UI, git CLI kept as the engine; the TypeScript code stays until each crate reaches parity). A Cargo workspace in `crates/` with `gitaverse-kernel`, `-domain`, `-patch`, `-graph`, `-ports`, `-git-parsers`, `-git-exec` and `-test-support`: about 71,000 lines and 1,361 tests (90 against real git) that port the TypeScript tests and read the same golden data. `npm run rust:check` and `npm run rust:test:int`, a Rust CI job and per-crate coverage gates. Plan in `docs/management/rust-port-plan.md`, standards in `docs/documentation/rust-coding-standards.md`.
+
 ### Changed
 - Desktop graph readability.
   - Star size grows with the logarithm of lines changed and is capped at 32 px, so big commits no longer swallow their neighbours; glows and the selection halo are smaller.

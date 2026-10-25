@@ -1,0 +1,25 @@
+[package]
+name = "gitaverse-domain"
+description = "Gitaverse L1 domain model: branded value types, records, trailers and text codecs (port of packages/domain/src/model and src/text)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+serde.workspace = true
+memchr.workspace = true
+# NFC normalisation for `RepoRelativePath::parse_with(.., nfc: true)` (TS `String.normalize`).
+unicode-normalization.workspace = true
+# General categories L, N and M for the word tokenizer (TS `/[\p{L}\p{N}\p{M}_]+/u`).
+unicode-properties.workspace = true
+
+[dev-dependencies]
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true

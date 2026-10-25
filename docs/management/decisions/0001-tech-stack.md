@@ -1,5 +1,7 @@
 # ADR-0001: Tech stack
 
+> **Superseded in part by [ADR-0004](0004-rust-and-gpui.md) (2026-10-25).** The product moves to Rust, with GPUI for the desktop UI. Electron, TypeScript and the optional gitoxide accelerator no longer apply. The git-CLI-first engine, the headless-core-first phasing and the product requirements below still stand.
+
 - **Status:** Accepted (2026-10-20)
 - **Date:** 2026-10-20
 

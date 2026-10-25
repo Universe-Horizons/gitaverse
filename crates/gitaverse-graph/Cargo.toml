@@ -1,0 +1,26 @@
+[package]
+name = "gitaverse-graph"
+description = "Gitaverse L1 commit graph: columnar store, OID index, lane layout, decorations, filters (port of packages/domain/src/graph)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+smol.workspace = true
+
+[[bench]]
+name = "graph"
+harness = false
