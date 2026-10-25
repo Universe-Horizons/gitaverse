@@ -28,3 +28,44 @@ jobs:
       - run: npm run check:traceability
       - run: npm test
       - run: npm run test:int
+
+  # Rust workspace gate (ADR-0004, rust-port-plan.md §5): formatting, clippy with warnings as
+  # errors, unit/property/golden tests, then everything including the real-git tests.
+  # ubuntu-24.04 ships git 2.43, the version the golden corpora were recorded with.
+  rust:
+    name: rust (git 2.43)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: git --version
+      # Installs the toolchain pinned in rust-toolchain.toml, with clippy and rustfmt.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: npm run rust:check
+      - run: npm run rust:test:int
+
+  # Wave-1 coverage gate (ADR-0003 thresholds, rust-port-plan.md §5): 95% lines for the
+  # kernel, domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec.
+  # Branch coverage needs a nightly toolchain and is not measured yet.
+  rust-coverage:
+    name: rust coverage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: rustup component add llvm-tools
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - uses: Swatinem/rust-cache@v2
+      # Test-only modules (`tests.rs`, `*_tests.rs`, `props.rs`, fixtures, test support) are
+      # excluded, as `*.test.ts` and `__fixtures__` are in the TypeScript coverage config.
+      - name: cargo llvm-cov (lines per crate)
+        env:
+          IGNORE: '(^|/)(tests|props|fixtures|test_[a-z_]+|[a-z_]+_tests|compile_checks)\.rs$|/(fixtures|test_support)/|/engine/stub\.rs$|gitaverse-test-support/'
+        run: |
+          cargo llvm-cov --workspace --no-report -- --include-ignored
+          for crate in gitaverse-kernel gitaverse-domain gitaverse-patch gitaverse-graph gitaverse-ports gitaverse-git-parsers; do
+            cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 95
+          done
+          cargo llvm-cov report -p gitaverse-git-exec --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85

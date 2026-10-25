@@ -1,0 +1,36 @@
+[package]
+name = "gitaverse-git-exec"
+description = "Gitaverse L4: git locator, command builder, executor, stderr classifier, process scheduler and cat-file pool (port of packages/git-cli-exec)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+futures-lite.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+tracing.workspace = true
+# The stderr classifier's pattern chain.
+regex.workspace = true
+
+[dev-dependencies]
+gitaverse-test-support.workspace = true
+async-channel.workspace = true
+async-process.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+smol.workspace = true
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+# Process-group kill for the test-only real spawner (safe wrapper; `unsafe_code` is forbidden).
+rustix.workspace = true

@@ -1,0 +1,9 @@
+# Clippy configuration for the workspace lints in Cargo.toml.
+# Tests may unwrap, expect, panic, print and use dbg!: a failing test is the desired panic.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+# Domain words that are not code identifiers in doc comments.
+doc-valid-idents = ["Gitaverse", "GitKraken", "GitHub", "GitLab", "AccessKit", "TypeScript", "JavaScript", "..", "SHA-1", "SHA-256", "OIDs"]

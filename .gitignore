@@ -11,3 +11,6 @@ reports/
 .cache/
 .eslintcache
 *.tgz
+
+# Rust build output
+target/

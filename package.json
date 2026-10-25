@@ -34,7 +34,9 @@
     "clean": "rimraf --glob \"packages/*/dist\" \"packages/*/*.tsbuildinfo\" coverage reports .stryker-tmp",
     "desktop:dev": "npm run dev -w apps/desktop",
     "desktop:start": "npm run start -w apps/desktop",
-    "desktop:build": "npm run build -w apps/desktop"
+    "desktop:build": "npm run build -w apps/desktop",
+    "rust:check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "rust:test:int": "cargo test --workspace -- --include-ignored"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
