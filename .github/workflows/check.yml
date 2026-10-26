@@ -71,8 +71,24 @@ jobs:
       - name: real-git suites
         run: GITAVERSE_TEST_GIT="$HOME/git-${{ matrix.git }}/bin/git" cargo test --workspace -- --include-ignored
 
-  # The cfg(windows) and macOS code paths compile and pass clippy (they are not run here; the
-  # Windows and macOS test runs are the wave 3 gate).
+  # Wave 3 gate (rust-port-plan.md §5): the spawner, watcher, HTTP and pty integration tests
+  # (real processes, sockets and file watches) on Windows and macOS.
+  rust-os-matrix:
+    name: rust adapters (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - run: git --version
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p gitaverse-adapter-os -p gitaverse-adapter-pty -p gitaverse-adapter-git-bundled -- --include-ignored
+
+  # The cfg(windows) and macOS code paths compile and pass clippy on Linux (the tests run in
+  # rust-os-matrix).
   rust-cross:
     name: rust cross-check (${{ matrix.target }})
     runs-on: ubuntu-24.04
@@ -84,13 +100,33 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
       - run: rustup target add ${{ matrix.target }}
+      # `ring` (rustls, under gitaverse-adapter-os) compiles C, so the cross check needs a C
+      # cross compiler: zig cc behind a wrapper that drops the cc-rs flags zig does not accept.
+      - name: C cross compiler (zig)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zigenv"
+          "$RUNNER_TEMP/zigenv/bin/pip" install --quiet ziglang==0.17.0
+          zig="$("$RUNNER_TEMP/zigenv/bin/python" -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')"
+          case "${{ matrix.target }}" in
+            x86_64-pc-windows-gnu) ztarget=x86_64-windows-gnu ;;
+            aarch64-apple-darwin) ztarget=aarch64-macos ;;
+          esac
+          bin="$RUNNER_TEMP/zigcc"
+          mkdir -p "$bin"
+          printf '#!/bin/sh\nexec "%s" ar "$@"\n' "$zig" > "$bin/ar"
+          printf '#!/bin/sh\nargs=""\nfor a in "$@"; do case "$a" in --target=*|-arch|arm64|-mmacosx-version-min=*) ;; *) args="$args '"'"'$a'"'"'";; esac; done\neval exec "%s" cc -target %s $args\n' "$zig" "$ztarget" > "$bin/cc"
+          chmod +x "$bin/ar" "$bin/cc"
+          t="$(echo '${{ matrix.target }}' | tr - _)"
+          echo "CC_$t=$bin/cc" >> "$GITHUB_ENV"
+          echo "AR_$t=$bin/ar" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets --target ${{ matrix.target }} -- -D warnings
 
   # Coverage gate (ADR-0003 thresholds, rust-port-plan.md §5): 95% lines for the kernel,
-  # domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec and the
-  # wave-2 engine crates (read, write, remote, rewrite, blame). Branch coverage needs a nightly
-  # toolchain and is not measured yet.
+  # domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec, the
+  # wave-2 engine crates (read, write, remote, rewrite, blame) and the wave-3 adapters
+  # (hosting-common, os, gpg, credentials, pty, git-bundled and the six hosting adapters).
+  # Branch coverage needs a nightly toolchain and is not measured yet.
   rust-coverage:
     name: rust coverage
     runs-on: ubuntu-24.04
@@ -113,5 +149,8 @@ jobs:
             cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 95
           done
           for crate in gitaverse-git-exec gitaverse-git-read gitaverse-git-write gitaverse-git-remote gitaverse-git-rewrite gitaverse-git-blame; do
+            cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85
+          done
+          for crate in gitaverse-hosting-common gitaverse-adapter-os gitaverse-adapter-gpg gitaverse-adapter-credentials gitaverse-adapter-pty gitaverse-adapter-git-bundled gitaverse-adapter-hosting-github gitaverse-adapter-hosting-gitlab gitaverse-adapter-hosting-bitbucket-cloud gitaverse-adapter-hosting-bitbucket-dc gitaverse-adapter-hosting-azure gitaverse-adapter-hosting-gitea; do
             cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85
           done

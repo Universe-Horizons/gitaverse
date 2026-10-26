@@ -1,0 +1,28 @@
+[package]
+name = "gitaverse-adapter-hosting-gitlab"
+description = "Gitaverse L4: HostingProviderPort for GitLab.com and self-managed GitLab over HttpClientPort, the port of packages/adapter-hosting-gitlab."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-hosting-common.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+gitaverse-hosting-common = { workspace = true, features = ["test-support"] }
+futures-lite.workspace = true
+serde.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+smol.workspace = true

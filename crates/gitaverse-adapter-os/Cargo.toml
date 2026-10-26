@@ -1,0 +1,63 @@
+[package]
+name = "gitaverse-adapter-os"
+description = "Gitaverse L4: OS adapter (process spawner, file system, two-level file watcher, clock, env, JSON document store, HTTP client, log sinks), the port of packages/adapter-node."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Builds the `gitaverse-os-test-child` program the real-process integration tests run (the
+# Rust counterpart of the `node -e <script>` children of the TypeScript tests). Only this
+# crate's own dev-dependency on itself turns it on.
+test-child = []
+
+[[bin]]
+name = "gitaverse-os-test-child"
+path = "src/bin/test_child.rs"
+required-features = ["test-child"]
+test = false
+doc = false
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+async-channel.workspace = true
+async-lock.workspace = true
+async-process.workspace = true
+blocking.workspace = true
+event-listener.workspace = true
+futures-lite.workspace = true
+notify.workspace = true
+# HTTP client (ADR-0005): rustls with the OS trust store; the adapter passes the ring provider.
+ureq = { workspace = true, features = ["rustls-no-provider", "platform-verifier"] }
+rustls.workspace = true
+# WHATWG URL parsing, relative redirect targets and origins (TS `new URL` in NodeHttpClient).
+url.workspace = true
+# The document store (JSON values and envelopes) and the JSON lines log sink.
+serde_json.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Process groups (kill tree) and errno names without `unsafe`.
+rustix.workspace = true
+
+[dev-dependencies]
+# Turns on `test-child` for the integration tests (not an edge, rust-port-plan.md §3).
+gitaverse-adapter-os = { workspace = true, features = ["test-child"] }
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "spawner"
+harness = false
+
+[[bench]]
+name = "watcher"
+harness = false

@@ -1,0 +1,33 @@
+[package]
+name = "gitaverse-hosting-common"
+description = "Gitaverse L4: helpers the six hosting adapters share (JavaScript Date.parse, Number and URI encoding semantics, JSON readers, auth headers, backoff and cancellable sleep) and, behind the test-support feature, a loopback HTTP server and test HTTP client."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Test helpers for the hosting adapters' integration tests: a loopback HTTP/1.1 server and a
+# plain-HTTP `HttpClientPort` (TS `__fixtures__/undici-http*.ts` of each hosting package).
+test-support = ["dep:ureq", "dep:blocking"]
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+futures-lite.workspace = true
+serde_json.workspace = true
+url.workspace = true
+# Plain HTTP only (no TLS features): the test client of `test-support`.
+ureq = { workspace = true, optional = true }
+blocking = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Turns on the own `test-support` feature for the tests of the test helpers (no edge).
+gitaverse-hosting-common = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true
+proptest.workspace = true
+smol.workspace = true

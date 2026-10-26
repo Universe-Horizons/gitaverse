@@ -8,3 +8,4 @@ One file per decision: `NNNN-short-title.md`, using [`_template.md`](_template.m
 | [0002](0002-core-architecture.md) | Core architecture and package boundaries | Accepted |
 | [0003](0003-testing-strategy.md) | Testing strategy | Accepted |
 | [0004](0004-rust-and-gpui.md) | Rust and GPUI | Accepted |
+| [0005](0005-http-and-watcher.md) | HTTP client and file watcher | Accepted |
