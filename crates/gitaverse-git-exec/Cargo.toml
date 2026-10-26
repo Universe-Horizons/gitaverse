@@ -22,15 +22,10 @@ tracing.workspace = true
 regex.workspace = true
 
 [dev-dependencies]
+gitaverse-git-fixtures.workspace = true
 gitaverse-test-support.workspace = true
 async-channel.workspace = true
-async-process.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 smol.workspace = true
-tempfile.workspace = true
 tracing-subscriber.workspace = true
-
-[target.'cfg(unix)'.dev-dependencies]
-# Process-group kill for the test-only real spawner (safe wrapper; `unsafe_code` is forbidden).
-rustix.workspace = true

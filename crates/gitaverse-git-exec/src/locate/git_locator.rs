@@ -18,8 +18,8 @@ use super::installation::{
     GitInstallation, RefFormat, RepoCapabilities, capabilities_for, compare_git_versions,
     minimum_git_version, parse_git_version,
 };
-use super::paths::PathApi;
 use crate::command::{EnvPolicy, GitCommandBuilder, filter_inherited_env, pinned_env_for};
+use crate::paths::PathApi;
 
 /// Default deadline of one probe process (`git --version`, `rev-parse`).
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(15);

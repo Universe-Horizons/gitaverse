@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 10983db43825edcd07f7b3c50ac233a55889d294fff9e3c54a0115ea87e101f5 # shrinks to d = UnifiedDiffCase { path: RepoRelativePath("a"), old_text: "", new_text: "", text: "diff --git a/a b/a\nnew file mode 100644\ndeleted file mode 100644\n--- /dev/null\n+++ /dev/null\n", file: FileDiff { summary: FileDiffSummary { path: RepoRelativePath("a"), orig_path: None, status: Added, similarity: None, additions: Some(0), deletions: Some(0), binary: false, mode_old: None, mode_new: None, submodule: None }, hunks: [], eol: Lf, truncated: false, no_newline_at_eof: NoNewlineAtEof { old: false, new: false } } }

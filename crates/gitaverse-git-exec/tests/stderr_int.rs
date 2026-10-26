@@ -6,9 +6,10 @@
 
 mod common;
 
-use common::{IntStack, Repo, int_stack};
+use common::{IntStack, Repo, files, int_stack};
 use gitaverse_domain::{RefName, Revspec};
 use gitaverse_git_exec::{GitCommand, GitCommandBuilder, RunOptions};
+use gitaverse_git_fixtures::{BranchOptions, CheckoutOptions, RemoteOptions};
 use gitaverse_kernel::{CallOptions, ErrorCode};
 use gitaverse_test_support::git_env::IsolatedGitEnv;
 
@@ -22,19 +23,20 @@ fn code_of(stack: &IntStack, cmd: &GitCommand) -> Option<ErrorCode> {
     .map(|e| e.code())
 }
 
-fn git(stack: &IntStack, repo: &Repo<'_>) -> GitCommandBuilder {
+fn git(stack: &IntStack, repo: &Repo) -> GitCommandBuilder {
     GitCommandBuilder::new(Some(&repo.info("fixture")), &stack.installation)
 }
 
-fn fixture(env: &IsolatedGitEnv) -> (IntStack, Repo<'_>) {
+fn fixture(env: &IsolatedGitEnv) -> (IntStack, Repo) {
     let stack = int_stack(env, &[]);
-    let mut repo = Repo::new(env);
-    repo.commit("base", &[("f.txt", b"base\n")])
-        .branch("topic", true)
-        .commit("t", &[("f.txt", b"topic\n")])
-        .checkout("main")
-        .commit("m", &[("f.txt", b"main\n")])
-        .remote("origin");
+    let repo = Repo::build(env, |b| {
+        b.commit("base", files(&[("f.txt", b"base\n")]))
+            .branch("topic", BranchOptions::checkout())
+            .commit("t", files(&[("f.txt", b"topic\n")]))
+            .checkout("main", CheckoutOptions::default())
+            .commit("m", files(&[("f.txt", b"main\n")]))
+            .remote("origin", RemoteOptions::default())
+    });
     (stack, repo)
 }
 
@@ -97,15 +99,16 @@ fn maps_branch_ref_and_revision_failures() {
 fn maps_merge_conflicts_refusal_to_overwrite_and_unrelated_histories() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut r = Repo::new(&env);
-    r.commit("base", &[("f.txt", b"base\n")])
-        .branch("topic", true)
-        .commit("t", &[("f.txt", b"topic\n")])
-        .checkout("main")
-        .commit("m", &[("f.txt", b"main\n")])
-        .orphan("lonely")
-        .commit("l", &[("l.txt", b"l\n")])
-        .checkout("main");
+    let r = Repo::build(&env, |b| {
+        b.commit("base", files(&[("f.txt", b"base\n")]))
+            .branch("topic", BranchOptions::checkout())
+            .commit("t", files(&[("f.txt", b"topic\n")]))
+            .checkout("main", CheckoutOptions::default())
+            .commit("m", files(&[("f.txt", b"main\n")]))
+            .orphan("lonely")
+            .commit("l", files(&[("l.txt", b"l\n")]))
+            .checkout("main", CheckoutOptions::default())
+    });
     let g = || git(&stack, &r);
     r.write("f.txt", "dirty\n");
     assert_eq!(
@@ -161,9 +164,8 @@ fn maps_push_rejections_against_a_local_bare_remote() {
         ),
         Some(ErrorCode::NonFastForward)
     );
-    let remote = repo.remotes["origin"].clone();
-    let mut hook = Repo::new(&env);
-    hook.commit("x", &[("x.txt", b"x\n")]);
+    let remote = repo.remote("origin");
+    let hook = Repo::build(&env, |b| b.commit("x", files(&[("x.txt", b"x\n")])));
     hook.git(&["remote", "add", "origin", &remote.to_string_lossy()]);
     // A pre-receive hook in the bare remote declines every push.
     std::fs::create_dir_all(remote.join("hooks")).unwrap();
@@ -188,8 +190,9 @@ fn maps_push_rejections_against_a_local_bare_remote() {
 fn maps_detached_and_unborn_states() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut r = Repo::new(&env);
-    r.commit("a", &[("a.txt", b"a\n")]).detach();
+    let r = Repo::build(&env, |b| {
+        b.commit("a", files(&[("a.txt", b"a\n")])).detach()
+    });
     assert_eq!(
         code_of(
             &stack,
@@ -201,7 +204,7 @@ fn maps_detached_and_unborn_states() {
         ),
         Some(ErrorCode::DetachedHead)
     );
-    let empty = Repo::new(&env);
+    let empty = Repo::build(&env, |b| b);
     assert_eq!(
         code_of(&stack, &git(&stack, &empty).sub("log").read_only().build()),
         Some(ErrorCode::PreconditionFailed)

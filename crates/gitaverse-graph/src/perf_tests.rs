@@ -2,6 +2,12 @@
 //! 100k-row layout stays under 40 MB and a 1M-row store under 150 MB. Timings are not asserted
 //! here (no timing assertions in gating tests); `benches/graph.rs` reports them.
 
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "test code reads golden files, times runs and drives real git; the no-I/O rule \
+              (clippy.toml) covers the library"
+)]
 use gitaverse_domain::ObjectFormat;
 use gitaverse_kernel::CallOptions;
 

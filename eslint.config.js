@@ -295,6 +295,9 @@ export default tseslint.config(
       // apps/* have their own ESLint config (browser + React); see apps/desktop/eslint.config.js.
       'apps/**',
       '**/__golden__/**',
+      // Rust build output (rustdoc emits JS) and the Rust crates.
+      'target/**',
+      'crates/**',
     ],
   },
   js.configs.recommended,

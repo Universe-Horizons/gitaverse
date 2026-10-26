@@ -27,20 +27,41 @@
 //!   [`AuthorLookup`]) and [`GraphOrder`] are re-exported from `gitaverse-graph` instead of being declared
 //!   structurally as in TypeScript.
 //!
+//!
+//! # Consolidated ports (wave 2)
+//!
+//! TypeScript declares some ports next to their first implementer or consumer. In Rust every
+//! port lives here (rust-port-plan.md §3), so no other crate declares one:
+//!
+//! | TypeScript source | Rust |
+//! |---|---|
+//! | `git-cli-engine/src/remote/types.ts` (`RemotePort`), `application/src/remote/ports.ts` (`AskpassStarterPort`) | [`RemotePort`], [`AskpassStarterPort`], [`AskpassSession`], [`NetworkOperation`] and the remote records |
+//! | `git-cli-engine/src/rewrite/types.ts` | [`ConflictPort`], [`MergePort`], [`RebasePort`], [`CherryPickPort`], [`SequencerPort`], [`MergeToolPort`] |
+//! | `git-cli-engine/src/blame/types.ts`, `api-productivity` `BlameApiPort` | [`BlamePort`] |
+//! | `adapter-credentials/src/types.ts` | [`CredentialStorePort`], [`GitCredential`] |
+//! | `adapter-pty/src/pty-port.ts`, `application/src/terminal/types.ts` (`TerminalPtyPort`) | [`PtyPort`], [`PtyHandle`] |
+//! | `application/src/integrations/ports.ts` (and its copies in `adapter-hosting-*`) | [`HostingProviderPort`], [`ProviderFactory`], [`LoopbackListenerPort`], [`SecureRandomPort`] and the hosting records |
+//! | `application/src/settings/launcher.ts` | [`ExternalLauncherPort`] |
+//! | `application/src/maintenance/ports.ts` | [`MaintenanceExtrasPort`] |
+//! | `application/src/remote/ports.ts` `PullMergePort`, `PullRebasePort` (subsets) | [`MergePort`], [`RebasePort`] |
+//!
 //! # Contracts
 //!
-//! `@gitaverse/ports/contracts` is reserved for per-port contract suites written by the adapter
-//! and engine modules; the TypeScript package ships none, and neither does this crate yet (see
-//! [`contracts`]).
+//! TypeScript reserves `@gitaverse/ports/contracts` for contract suites. In Rust a suite
+//! asserts and may need fixtures, so the shared suites live in the `gitaverse-testing` test
+//! crate (`gitaverse_testing::contracts`), and engine-only suites in the engine crate's tests.
+//! This crate ships none.
 
 mod git;
+mod hosting;
 mod os;
-
-pub mod contracts;
 
 #[cfg(test)]
 mod compile_checks;
+#[cfg(test)]
+mod consolidated_tests;
 
+pub use git::blame::{BlameHunk, BlameOptions, BlamePort, BlamePrevious};
 pub use git::engine::{
     EngineDisposer, EngineMember, GitCapabilities, GitEngine, GitVersion, NoopDisposer, ReadEngine,
     WriteEngine, engine_has,
@@ -49,6 +70,7 @@ pub use git::graph::{
     AuthorLookup, AuthorTable, ColumnarBatch, GraphLayoutPort, GraphOrder, GraphSourcePort,
     GraphStoreView, LaneLayoutOptions, LaneRows, OwnedLaneRows,
 };
+pub use git::maintenance_extras::{ExtraTaskOutcome, MaintenanceExtrasPort};
 pub use git::queries::{
     CommitQuery, CommitRefs, CommitTextField, DiffParent, DiffSpec, DiffSpecKind,
     FileHistoryOptions, GraphQuery, Pathspec, PathspecMagic, Pickaxe, StatusOptions,
@@ -57,6 +79,23 @@ pub use git::read_ports::{
     BlobPort, BlobReadOptions, CommitLogPort, ConfigPort, ConfigScope, ContainingRefKind, DiffPort,
     FileHistoryPort, InitOptions, RefEnrichField, RefListOptions, RefsPort,
     RepositoryDiscoveryPort, StatusPort,
+};
+pub use git::remote::{
+    AskpassHandler, AskpassKind, AskpassRequest, AskpassSession, AskpassStarterPort, CloneFilter,
+    CloneKind, CloneOptions, CloneResult, FetchOptions, FetchRemotes, FetchResult, ForceWithLease,
+    Lease, LeaseExpect, LfsStatus, LsRemoteOptions, LsRemoteResult, NetworkOperation,
+    NetworkOptions, ProgressEvent, ProgressMessage, ProgressPhase, ProgressSource, ProgressUpdate,
+    ProxySettings, PushOptions, PushRefStatus, PushRefUpdate, PushRejection, PushResult, RefChange,
+    RefChangeKind, Remote, RemoteAddOptions, RemotePort, RemoteRef, RemoteSetUrlOptions,
+    StallTimeout,
+};
+pub use git::rewrite::{
+    AutostashOutcome, CherryPickOptions, CherryPickPort, ConflictEntry, ConflictEntryType,
+    ConflictPort, ConflictSide, ConflictStages, FastForwardMode, FixupMessage, MergeMessage,
+    MergeOptions, MergeOutcome, MergePort, MergePreview, MergeToolCommand, MergeToolPort,
+    MergeToolResult, RebaseCommitAction, RebaseCommitItem, RebaseMerges, RebasePort, RebaseRange,
+    RebaseStartOptions, RebaseTodo, RebaseTodoItem, SequenceOutcome, SequencerPort, SequencerState,
+    StageContent, StageInfo, StageReadOptions, StopReason, StoppedOutcome,
 };
 pub use git::write_ports::{
     ApplyPatchOptions, BranchCreateOptions, BranchDeleteOptions, BranchPort, BranchRenameOptions,
@@ -68,7 +107,21 @@ pub use git::write_ports::{
     SubmoduleUpdateOptions, TagCreateOptions, TagPort, UpdatableRef, UpstreamOptions,
     WorkingTreePort, WorktreeAddOptions, WorktreePort, WorktreeRemoveOptions, WriteTreeOptions,
 };
+pub use hosting::provider::{
+    HostingForks, HostingIssues, HostingProviderPort, HostingPullRequests, OAuthEndpoints,
+    ProviderContext, ProviderFactory, RemotePathInput, RemotePathMatch, RemoteScheme, TokenSource,
+};
+pub use hosting::records::{
+    HostedAffiliation, HostedCiCheck, HostedCiState, HostedCiStatus, HostedDiffSide,
+    HostedForkSpec, HostedIssue, HostedIssuePatch, HostedIssueQuery, HostedIssueSpec,
+    HostedIssueState, HostedIssueStateFilter, HostedMergeMethod, HostedMergeResult,
+    HostedMergeSpec, HostedPage, HostedPageQuery, HostedPrHead, HostedPrQuery, HostedPrSide,
+    HostedPrSpec, HostedPrState, HostedPrStateFilter, HostedPrTemplate, HostedPullRequest,
+    HostedRepo, HostedRepoId, HostedRepoQuery, HostedRepoSpec, HostedReview, HostedReviewComment,
+    HostedReviewEvent, HostedReviewSpec, HostedReviewState, HostedSshKey, HostedUser,
+};
 pub use os::clock::ClockPort;
+pub use os::credentials::{CredentialStorePort, GitCredential};
 pub use os::document_store::{DocumentStorePort, VersionedDocument};
 pub use os::env::{EnvPort, PathSeparator, Platform};
 pub use os::file_system::{DirEntry, FileKind, FileStat, FileSystemPort, RemoveOptions};
@@ -77,7 +130,16 @@ pub use os::file_watcher::{
 };
 pub use os::gpg::{GpgAlgorithm, GpgKey, GpgKeySpec, GpgPort, GpgValidity};
 pub use os::http::{HeaderValue, HttpBody, HttpClientPort, HttpMethod, HttpRequest, HttpResponse};
+pub use os::launcher::{ExternalLauncherPort, LaunchRequest, LaunchedTool};
+pub use os::loopback::{
+    LoopbackCallback, LoopbackListener, LoopbackListenerPort, LoopbackOutcome, LoopbackPage,
+};
 pub use os::process::{
     ChildControl, ChildProcessHandle, KillMode, ProcessExit, ProcessSpawnerPort, ProcessSpec,
     ProcessStdin,
 };
+pub use os::pty::{
+    PtyDataListener, PtyExit, PtyExitListener, PtyHandle, PtyPort, PtySignal, PtySpawnOptions,
+    ShellSpec,
+};
+pub use os::random::SecureRandomPort;

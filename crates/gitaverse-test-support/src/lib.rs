@@ -11,6 +11,8 @@
 //!   with their `.expected.json` files.
 //! - [`chunks`]: splitting inputs into chunks, and a proptest strategy for chunk boundaries, for
 //!   the chunk-invariance properties of streaming parsers.
+//! - [`bench`]: the bench protocol (`gitaverse-bench {json}` lines) and the harness bench
+//!   targets use to print them; `cargo xtask bench` collects the lines.
 //!
 //! The crate has no dependency on any other workspace crate, so every crate (the kernel included)
 //! can use it without a dependency cycle. Helpers that need domain types (the `RepoFixture`
@@ -25,6 +27,7 @@
     clippy::missing_panics_doc
 )]
 
+pub mod bench;
 pub mod chunks;
 pub mod git_env;
 pub mod golden;

@@ -14,3 +14,5 @@ reports/
 
 # Rust build output
 target/
+# Coverage data from cargo llvm-cov
+*.profraw

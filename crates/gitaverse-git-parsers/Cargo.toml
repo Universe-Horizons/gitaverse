@@ -18,8 +18,16 @@ memchr.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+# The golden corpus and the fixture builder (`parsers_corpus`, also recorded by `cargo xtask
+# golden-record`). A dev-dependency cycle (git-fixtures depends on this crate with the feature):
+# integration tests link this crate once, so the types match.
+gitaverse-git-fixtures = { workspace = true, features = ["parsers-corpus"] }
 gitaverse-test-support.workspace = true
 proptest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 smol.workspace = true
+
+[[bench]]
+name = "graph_record_parser"
+harness = false

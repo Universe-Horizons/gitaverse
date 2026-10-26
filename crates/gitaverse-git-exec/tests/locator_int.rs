@@ -6,7 +6,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::{RealEnv, Repo, int_stack, locator_for};
+use common::{RealEnv, Repo, files, int_stack, locator_for};
 use gitaverse_domain::{ObjectFormat, RepoPath};
 use gitaverse_git_exec::{EnvPolicy, RefFormat, RepoCapabilities, well_known_git_paths};
 use gitaverse_kernel::{CallOptions, ErrorCode};
@@ -122,9 +122,10 @@ fn probe(
 fn probe_repo_detects_object_format_commit_graph_and_bloom_filters() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::new(&env);
-    repo.commit("a", &[("a.txt", b"a\n")])
-        .commit("b", &[("b.txt", b"b\n")]);
+    let repo = Repo::build(&env, |b| {
+        b.commit("a", files(&[("a.txt", b"a\n")]))
+            .commit("b", files(&[("b.txt", b"b\n")]))
+    });
     assert_eq!(
         probe(&stack, &repo.info("fixture")).unwrap(),
         RepoCapabilities {
@@ -148,8 +149,9 @@ fn probe_repo_detects_object_format_commit_graph_and_bloom_filters() {
 fn probe_repo_detects_a_split_commit_graph_chain_and_a_sha256_repository() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::with_format(&env, ObjectFormat::Sha256);
-    repo.commit("a", &[("a.txt", b"a\n")]);
+    let repo = Repo::build_with_format(&env, ObjectFormat::Sha256, |b| {
+        b.commit("a", files(&[("a.txt", b"a\n")]))
+    });
     repo.git(&[
         "commit-graph",
         "write",
@@ -174,8 +176,7 @@ fn probe_repo_detects_a_split_commit_graph_chain_and_a_sha256_repository() {
 fn probe_repo_reports_not_a_repository_outside_a_repository() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::new(&env);
-    repo.commit("a", &[("a.txt", b"a\n")]);
+    let repo = Repo::build(&env, |b| b.commit("a", files(&[("a.txt", b"a\n")])));
     // HOME of the isolated environment is a plain directory outside any repository.
     let home = RepoPath::parse(&env.home().to_string_lossy()).unwrap();
     let info = gitaverse_domain::RepositoryInfo {

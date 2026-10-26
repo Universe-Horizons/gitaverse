@@ -54,6 +54,16 @@ gitaverse-ports = { path = "crates/gitaverse-ports" }
 gitaverse-git-parsers = { path = "crates/gitaverse-git-parsers" }
 gitaverse-git-exec = { path = "crates/gitaverse-git-exec" }
 gitaverse-test-support = { path = "crates/gitaverse-test-support" }
+# Wave 2 crates (intra-workspace). The engine is split per TypeScript module
+# (rust-port-plan.md §2); gitaverse-xtask is a binary and has no entry here.
+gitaverse-git-fixtures = { path = "crates/gitaverse-git-fixtures" }
+gitaverse-testing = { path = "crates/gitaverse-testing" }
+gitaverse-git-read = { path = "crates/gitaverse-git-read" }
+gitaverse-git-write = { path = "crates/gitaverse-git-write" }
+gitaverse-git-remote = { path = "crates/gitaverse-git-remote" }
+gitaverse-git-rewrite = { path = "crates/gitaverse-git-rewrite" }
+gitaverse-git-blame = { path = "crates/gitaverse-git-blame" }
+gitaverse-git-engine = { path = "crates/gitaverse-git-engine" }
 
 # Errors and data.
 thiserror = "2.0.21"

@@ -363,26 +363,84 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitaverse-git-blame"
+version = "0.0.0"
+dependencies = [
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-exec",
+ "gitaverse-git-fixtures",
+ "gitaverse-git-parsers",
+ "gitaverse-git-read",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-git-engine"
+version = "0.0.0"
+dependencies = [
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-blame",
+ "gitaverse-git-fixtures",
+ "gitaverse-git-read",
+ "gitaverse-git-remote",
+ "gitaverse-git-rewrite",
+ "gitaverse-git-write",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "smol",
+]
+
+[[package]]
 name = "gitaverse-git-exec"
 version = "0.0.0"
 dependencies = [
  "async-channel",
  "async-lock",
- "async-process",
  "futures-lite",
  "gitaverse-domain",
+ "gitaverse-git-fixtures",
  "gitaverse-kernel",
  "gitaverse-ports",
  "gitaverse-test-support",
  "proptest",
  "regex",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "gitaverse-git-fixtures"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "async-process",
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-parsers",
+ "gitaverse-graph",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "proptest",
  "rustix",
  "serde",
  "serde_json",
  "smol",
  "tempfile",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -390,6 +448,7 @@ name = "gitaverse-git-parsers"
 version = "0.0.0"
 dependencies = [
  "gitaverse-domain",
+ "gitaverse-git-fixtures",
  "gitaverse-graph",
  "gitaverse-kernel",
  "gitaverse-test-support",
@@ -398,6 +457,110 @@ dependencies = [
  "serde",
  "serde_json",
  "smol",
+]
+
+[[package]]
+name = "gitaverse-git-read"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "async-lock",
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-exec",
+ "gitaverse-git-fixtures",
+ "gitaverse-git-parsers",
+ "gitaverse-git-read",
+ "gitaverse-graph",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-git-remote"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "async-lock",
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-exec",
+ "gitaverse-git-fixtures",
+ "gitaverse-git-parsers",
+ "gitaverse-git-write",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-git-rewrite"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "async-lock",
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-exec",
+ "gitaverse-git-fixtures",
+ "gitaverse-git-parsers",
+ "gitaverse-git-read",
+ "gitaverse-git-write",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-git-write"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "async-lock",
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-exec",
+ "gitaverse-git-fixtures",
+ "gitaverse-git-parsers",
+ "gitaverse-git-write",
+ "gitaverse-kernel",
+ "gitaverse-patch",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -458,6 +621,44 @@ name = "gitaverse-test-support"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "gitaverse-testing"
+version = "0.0.0"
+dependencies = [
+ "async-channel",
+ "event-listener",
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-git-fixtures",
+ "gitaverse-graph",
+ "gitaverse-kernel",
+ "gitaverse-patch",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "gitaverse-xtask"
+version = "0.0.0"
+dependencies = [
+ "gitaverse-git-fixtures",
+ "gitaverse-git-parsers",
+ "gitaverse-kernel",
+ "gitaverse-test-support",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

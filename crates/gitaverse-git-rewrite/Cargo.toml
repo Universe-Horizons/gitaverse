@@ -1,0 +1,39 @@
+[package]
+name = "gitaverse-git-rewrite"
+description = "Gitaverse L4: git CLI implementation of the conflict, merge, rebase, cherry-pick, sequencer and merge-tool ports (port of packages/git-cli-engine/src/rewrite)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-git-parsers.workspace = true
+gitaverse-git-exec.workspace = true
+futures-lite.workspace = true
+async-channel.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+tracing.workspace = true
+# The local stderr refinements and output patterns (JavaScript patterns compiled with
+# git-exec's `js_regex`).
+regex.workspace = true
+gitaverse-git-read.workspace = true
+gitaverse-git-write.workspace = true
+
+[dev-dependencies]
+gitaverse-git-fixtures.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+smol.workspace = true
+tempfile.workspace = true
+gitaverse-git-read = { workspace = true, features = ["test-support"] }
+gitaverse-git-write = { workspace = true, features = ["test-support"] }

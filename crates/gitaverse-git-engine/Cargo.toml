@@ -1,0 +1,32 @@
+[package]
+name = "gitaverse-git-engine"
+description = "Gitaverse L4: facade over the git CLI engine crates (read, write, remote, rewrite, blame), the port of the packages/git-cli-engine barrel."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-git-read.workspace = true
+gitaverse-git-write.workspace = true
+gitaverse-git-remote.workspace = true
+gitaverse-git-rewrite.workspace = true
+gitaverse-git-blame.workspace = true
+
+[dev-dependencies]
+# The facade's own smoke tests (tests/facade_int.rs): real-git stacks through the engine
+# crates' `test-support` features, git-fixtures scenarios and the shared smoke contract.
+gitaverse-git-read = { workspace = true, features = ["test-support"] }
+gitaverse-git-write = { workspace = true, features = ["test-support"] }
+gitaverse-git-fixtures.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+futures-lite.workspace = true
+smol.workspace = true

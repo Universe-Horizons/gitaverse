@@ -9,6 +9,12 @@
 //!    `--union` is not an oracle for `take_both`: xdiff computes it on differently refined
 //!    regions.
 
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "test code reads golden files, times runs and drives real git; the no-I/O rule \
+              (clippy.toml) covers the library"
+)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod support;

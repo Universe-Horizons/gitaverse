@@ -1,0 +1,36 @@
+[package]
+name = "gitaverse-testing"
+description = "Gitaverse test crate (dev-dependency only): fakes for the OS ports, ControllableProcessSpawner, FakeClock, InMemoryReadModel, scripted ports, the contract harness and shared contract suites, proptest strategies, eventually/interleave (port of packages/testing)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-graph.workspace = true
+# `HunkSelection` of the hunk-selection strategy (TS `arb.hunkSelection` yields the patch
+# algebra's selection type). The patch crate depends on no test crate, so there is no cycle.
+gitaverse-patch.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-test-support.workspace = true
+futures-lite.workspace = true
+async-channel.workspace = true
+event-listener.workspace = true
+proptest.workspace = true
+# Regular-expression argv tokens, URL patterns, log searches and the read model's `--grep`.
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+gitaverse-git-fixtures.workspace = true
+smol.workspace = true
+tempfile.workspace = true

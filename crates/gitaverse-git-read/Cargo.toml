@@ -1,0 +1,46 @@
+[package]
+name = "gitaverse-git-read"
+description = "Gitaverse L4: git CLI implementation of the read ports and the graph source (port of packages/git-cli-engine/src/read)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-graph.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-git-parsers.workspace = true
+gitaverse-git-exec.workspace = true
+futures-lite.workspace = true
+async-channel.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+tracing.workspace = true
+
+[features]
+# Test helpers other engine crates' tests share (a `test_support` module); enabled only through
+# their [dev-dependencies].
+test-support = []
+
+[dev-dependencies]
+# The crate's own `test_support` module for its integration tests (`tests/`).
+gitaverse-git-read = { workspace = true, features = ["test-support"] }
+gitaverse-git-fixtures.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+# The regular-expression oracle of the `escape_ere` property (already a workspace dependency).
+regex.workspace = true
+serde_json.workspace = true
+smol.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "graph_source"
+harness = false

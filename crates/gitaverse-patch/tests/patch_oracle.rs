@@ -7,6 +7,12 @@
 //! mode, apply, and leave exactly the content the selection describes (computed independently by
 //! the test model, without patch text).
 
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "test code reads golden files, times runs and drives real git; the no-I/O rule \
+              (clippy.toml) covers the library"
+)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[path = "../src/patch/fixtures/mod.rs"]

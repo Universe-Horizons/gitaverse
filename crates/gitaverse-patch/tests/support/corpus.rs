@@ -7,6 +7,12 @@
 //! Used by the golden test (case metadata; the recorded bytes are read from the TypeScript
 //! corpus) and by the real-git oracle test (live capture against the git under test).
 
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "test code reads golden files, times runs and drives real git; the no-I/O rule \
+              (clippy.toml) covers the library"
+)]
 use std::fs;
 use std::path::Path;
 

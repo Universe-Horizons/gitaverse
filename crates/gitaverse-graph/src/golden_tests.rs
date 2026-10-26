@@ -2,6 +2,12 @@
 //! `graph.golden.test.ts`; reads the TypeScript goldens in place
 //! (`packages/domain/src/graph/__golden__/*.txt`).
 
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "test code reads golden files, times runs and drives real git; the no-I/O rule \
+              (clippy.toml) covers the library"
+)]
 use std::path::PathBuf;
 use std::sync::Arc;
 
