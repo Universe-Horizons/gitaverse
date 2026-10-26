@@ -64,6 +64,20 @@ gitaverse-git-remote = { path = "crates/gitaverse-git-remote" }
 gitaverse-git-rewrite = { path = "crates/gitaverse-git-rewrite" }
 gitaverse-git-blame = { path = "crates/gitaverse-git-blame" }
 gitaverse-git-engine = { path = "crates/gitaverse-git-engine" }
+# Wave 3 crates (intra-workspace): the adapters (rust-port-plan.md §2) and the helpers the six
+# hosting adapters share (gitaverse-hosting-common, ADR-0005).
+gitaverse-adapter-os = { path = "crates/gitaverse-adapter-os" }
+gitaverse-adapter-gpg = { path = "crates/gitaverse-adapter-gpg" }
+gitaverse-adapter-credentials = { path = "crates/gitaverse-adapter-credentials" }
+gitaverse-adapter-pty = { path = "crates/gitaverse-adapter-pty" }
+gitaverse-adapter-git-bundled = { path = "crates/gitaverse-adapter-git-bundled" }
+gitaverse-hosting-common = { path = "crates/gitaverse-hosting-common" }
+gitaverse-adapter-hosting-github = { path = "crates/gitaverse-adapter-hosting-github" }
+gitaverse-adapter-hosting-gitlab = { path = "crates/gitaverse-adapter-hosting-gitlab" }
+gitaverse-adapter-hosting-bitbucket-cloud = { path = "crates/gitaverse-adapter-hosting-bitbucket-cloud" }
+gitaverse-adapter-hosting-bitbucket-dc = { path = "crates/gitaverse-adapter-hosting-bitbucket-dc" }
+gitaverse-adapter-hosting-azure = { path = "crates/gitaverse-adapter-hosting-azure" }
+gitaverse-adapter-hosting-gitea = { path = "crates/gitaverse-adapter-hosting-gitea" }
 
 # Errors and data.
 thiserror = "2.0.21"
@@ -100,6 +114,24 @@ tempfile = "3.27.0"
 # Process-group kill in test-only real spawners, without `unsafe` (Unix only; Apache-2.0 WITH
 # LLVM-exception OR Apache-2.0 OR MIT). Already in the lock file through async-io.
 rustix = { version = "1.1.5", default-features = false, features = ["std", "process"] }
+
+# Wave 3 adapters (ADR-0005). Licences: blocking Apache-2.0 OR MIT; ureq MIT OR Apache-2.0;
+# rustls Apache-2.0 OR ISC OR MIT (ring: Apache-2.0 AND ISC); notify CC0-1.0 (public-domain
+# dedication, accepted by ADR-0005); portable-pty MIT; url MIT OR Apache-2.0.
+# Thread pool for blocking calls (ureq requests, portable-pty reads and writes), smol family.
+blocking = "1.7.0"
+# HTTP client of gitaverse-adapter-os: blocking, on the `blocking` pool. No default features: the
+# adapter turns on `rustls-no-provider` and `platform-verifier` (OS trust store) and passes the
+# ring provider itself, so neither webpki-roots nor aws-lc-rs is built.
+ureq = { version = "3.4.2", default-features = false }
+# TLS for ureq with the ring crypto provider (no OpenSSL, no aws-lc-rs).
+rustls = { version = "0.23.45", default-features = false, features = ["std", "tls12", "ring"] }
+# File watching (inotify, FSEvents, ReadDirectoryChangesW); no debouncer, the adapter coalesces.
+notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
+# Pseudo-terminals (openpty on Unix, ConPTY on Windows) for gitaverse-adapter-pty.
+portable-pty = "0.9.0"
+# WHATWG URL parsing for the hosting adapters (TS `new URL`, `URLSearchParams`, origins).
+url = "2.5.8"
 
 [profile.dev]
 # Keep debug builds usable for parser and graph benchmarks run from tests.

@@ -239,16 +239,26 @@ pub async fn returns_app_error_failures_and_never_panics(store: Store) {
 
 /// Binds the `CredentialStorePort` contract: expands to a module `$label` with one `#[test]`
 /// per case. `$make` is an async closure returning a fresh `Arc<dyn CredentialStorePort>`.
+/// Attributes before `$label` go on every test, for example `#[ignore = "real-git"]` for a
+/// binding over real git:
+///
+/// ```ignore
+/// gitaverse_testing::credential_store_contract!(
+///     #[ignore = "real-git"]
+///     over_real_git,
+///     async || real_git_store()
+/// );
+/// ```
 #[macro_export]
 macro_rules! credential_store_contract {
-    ($label:ident, $make:expr) => {
+    ($(#[$attr:meta])* $label:ident, $make:expr) => {
         mod $label {
             #[allow(unused_imports)]
             use super::*;
             use $crate::contracts::credential_store as suite;
 
-            $crate::__contract_cases!(
-                $make;
+            $crate::__credential_store_case_tests!(
+                [$(#[$attr])*] $make;
                 fill_on_an_unknown_host_is_ok_none,
                 approve_then_fill_returns_the_credential,
                 credentials_are_per_host_and_protocol,
@@ -264,4 +274,23 @@ macro_rules! credential_store_contract {
             );
         }
     };
+}
+
+/// Expands the tests of [`credential_store_contract!`], one case at a time (so that the
+/// attribute list can repeat per case); not part of the API.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __credential_store_case_tests {
+    ([$($attrs:tt)*] $make:expr; $case:ident $(, $rest:ident)* $(,)?) => {
+        #[test]
+        $($attrs)*
+        fn $case() {
+            let make = $make;
+            $crate::__private::block_on(async move {
+                suite::$case(make().await).await;
+            });
+        }
+        $crate::__credential_store_case_tests!([$($attrs)*] $make; $($rest),*);
+    };
+    ([$($attrs:tt)*] $make:expr;) => {};
 }

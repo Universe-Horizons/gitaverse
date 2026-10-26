@@ -1,0 +1,30 @@
+[package]
+name = "gitaverse-adapter-credentials"
+description = "Gitaverse L4: CredentialStorePort over git credential helpers, the in-memory session store, remembered hosts and the SSH key service, the port of packages/adapter-credentials."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+async-lock.workspace = true
+futures-lite.workspace = true
+serde.workspace = true
+# The remembered-hosts document: `DocumentStorePort` reads and writes `serde_json::Value`.
+serde_json.workspace = true
+tracing.workspace = true
+# `credentialFromUrl` parses remote URLs with the WHATWG URL parser (`new URL` in TS).
+url.workspace = true
+
+[dev-dependencies]
+gitaverse-git-fixtures.workspace = true
+gitaverse-testing.workspace = true
+proptest.workspace = true
+smol.workspace = true
+tempfile.workspace = true

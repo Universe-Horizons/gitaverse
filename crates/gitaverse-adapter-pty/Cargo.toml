@@ -1,0 +1,31 @@
+[package]
+name = "gitaverse-adapter-pty"
+description = "Gitaverse L4: PtyPort over portable-pty (openpty on Unix, ConPTY on Windows), shell detection and the terminal environment, the port of packages/adapter-pty."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+async-channel.workspace = true
+blocking.workspace = true
+portable-pty.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# Signals a pty child (`kill`) and observes its exit without reaping it (`waitid` WNOWAIT):
+# portable-pty only sends SIGHUP and reports signals by name.
+rustix.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true
+gitaverse-testing.workspace = true
+proptest.workspace = true
+smol.workspace = true
+tempfile.workspace = true

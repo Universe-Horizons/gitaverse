@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Rust port, wave 2: the git engine (`gitaverse-git-read`, `-write`, `-remote`, `-rewrite`, `-blame` and the `gitaverse-git-engine` facade), the test infrastructure (`gitaverse-git-fixtures`, `gitaverse-testing`) and `gitaverse-xtask` (golden recording, traceability, a crate-graph check and a bench runner). Every port interface now lives in `gitaverse-ports`. The workspace has about 168,000 lines of Rust and 3,489 tests; CI adds git 2.39 and latest, and Windows/macOS lint jobs.
 
+- Rust port, wave 3: the adapters (`gitaverse-adapter-os` with the `ureq` HTTP client and `notify` watcher chosen in ADR-0005, `-gpg`, `-credentials`, `-pty`, `-git-bundled`, and the GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Azure DevOps and Gitea hosting adapters on a shared `gitaverse-hosting-common`). 5,706 Rust tests pass; CI adds Windows and macOS test runs for the OS adapters.
+
 ### Changed
 - Desktop graph readability.
   - Star size grows with the logarithm of lines changed and is capped at 32 px, so big commits no longer swallow their neighbours; glows and the selection halo are smaller.

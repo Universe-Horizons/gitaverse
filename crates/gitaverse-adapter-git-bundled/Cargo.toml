@@ -1,0 +1,24 @@
+[package]
+name = "gitaverse-adapter-git-bundled"
+description = "Gitaverse L4: bundled-git locator strategy with the system-git toggle, the port of packages/adapter-git-bundled."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-git-exec.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true
+gitaverse-git-fixtures.workspace = true
+gitaverse-testing.workspace = true
+smol.workspace = true
+tempfile.workspace = true

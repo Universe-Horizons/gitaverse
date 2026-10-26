@@ -1,0 +1,26 @@
+[package]
+name = "gitaverse-adapter-hosting-gitea"
+description = "Gitaverse L4: HostingProviderPort for Gitea and Forgejo over HttpClientPort, the port of packages/adapter-hosting-gitea."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-hosting-common.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+gitaverse-hosting-common = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+futures-lite.workspace = true
+proptest.workspace = true
