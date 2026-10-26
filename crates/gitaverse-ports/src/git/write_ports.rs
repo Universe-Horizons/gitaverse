@@ -255,9 +255,11 @@ pub struct BranchCreateOptions {
     /// Switch to the new branch.
     #[serde(default)]
     pub checkout: bool,
-    /// Set the upstream to `start_point` when it is a remote branch.
-    #[serde(default)]
-    pub track: bool,
+    /// `Some(true)` passes `--track` (set the upstream to `start_point`), `Some(false)` passes
+    /// `--no-track` (never set one, whatever `branch.autoSetupMerge` says) and `None` leaves it
+    /// to git's configuration. TypeScript's optional `track?: boolean`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<bool>,
     /// Reset an existing branch (`-f`); never allowed for the checked-out branch.
     #[serde(default)]
     pub force: bool,

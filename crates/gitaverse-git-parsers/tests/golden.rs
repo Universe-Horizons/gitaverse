@@ -2,16 +2,20 @@
 //! Port of `src/golden.test.ts`.
 //!
 //! Normal runs only read `packages/git-cli-parsers/src/<dir>/__golden__/git-<version>/` and need
-//! no git. Re-recording stays with the TypeScript tooling (`npm run golden:record`) while the
-//! TypeScript package exists; `tests/golden_int.rs` checks the corpus against the git under
-//! test.
+//! no git. The corpus definition is `gitaverse_git_fixtures::parsers_corpus` (feature
+//! `parsers-corpus`), shared with `cargo xtask golden-record`, which re-records it;
+//! `tests/golden_int.rs` checks it against the git under test.
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "test code reads golden files, times runs and drives real git; the no-I/O rule \
+              (clippy.toml) covers the library"
+)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod common;
 
 use std::collections::BTreeSet;
 
-use common::corpus::{
+use gitaverse_git_fixtures::parsers_corpus::{
     GoldenCase, caps_for, golden_cases, golden_folders, read_expected, read_inputs,
     version_from_folder,
 };
@@ -122,7 +126,7 @@ fn every_recorded_file_belongs_to_a_case() {
     let mut recorded = 0;
     for dir in ["log", "refs", "status", "diff", "repo", "objects", "format"] {
         for folder in golden_folders(dir) {
-            let base = common::corpus::corpus_dir(dir).join(&folder);
+            let base = gitaverse_git_fixtures::parsers_corpus::corpus_dir(dir).join(&folder);
             for entry in std::fs::read_dir(&base).unwrap() {
                 let file = entry.unwrap().file_name().into_string().unwrap();
                 let Some(name) = file.strip_suffix(".expected.json") else {

@@ -11,16 +11,16 @@ use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use common::{IntStack, Repo, int_stack, locator_for};
+use common::{IntStack, Repo, files, int_stack, locator_for};
 use gitaverse_git_exec::{EnvPolicy, GitCommandBuilder, RunOptions};
 use gitaverse_kernel::CallOptions;
 use gitaverse_test_support::git_env::IsolatedGitEnv;
 
 const LEAK_VALUE: &str = "fake-leak-value-not-allowlisted";
 
-struct Fixture<'e> {
+struct Fixture {
     stack: IntStack,
-    repo: Repo<'e>,
+    repo: Repo,
     tools: PathBuf,
     gnupg_home: PathBuf,
 }
@@ -31,7 +31,7 @@ fn script(tools: &Path, name: &str, body: &str) {
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn fixture(env: &IsolatedGitEnv) -> Fixture<'_> {
+fn fixture(env: &IsolatedGitEnv) -> Fixture {
     let tools = env.home().join("tools");
     let gnupg_home = env.home().join("custom gnupg home");
     std::fs::create_dir_all(&tools).unwrap();
@@ -75,8 +75,7 @@ fn fixture(env: &IsolatedGitEnv) -> Fixture<'_> {
             ("EDITOR", LEAK_VALUE),
         ],
     );
-    let mut repo = Repo::new(env);
-    repo.commit("base", &[("f.txt", b"1\n")]);
+    let repo = Repo::build(env, |b| b.commit("base", files(&[("f.txt", b"1\n")])));
     Fixture {
         stack,
         repo,
@@ -85,7 +84,7 @@ fn fixture(env: &IsolatedGitEnv) -> Fixture<'_> {
     }
 }
 
-fn git(f: &Fixture<'_>) -> GitCommandBuilder {
+fn git(f: &Fixture) -> GitCommandBuilder {
     GitCommandBuilder::new(Some(&f.repo.info("fixture")), &f.stack.installation)
 }
 

@@ -1,0 +1,5 @@
+# Cargo configuration for the Gitaverse workspace.
+
+[alias]
+# Developer tasks (crates/gitaverse-xtask): `cargo xtask <task>`.
+xtask = "run --quiet --package gitaverse-xtask --"

@@ -1,0 +1,46 @@
+[package]
+name = "gitaverse-git-fixtures"
+description = "Gitaverse test crate (dev-dependency only): RepoFixture builder, scenarios, observable_state, large-repo generator, hooks, external-process helpers and the test-only real OS ports (port of packages/git-fixtures)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The git-parsers golden corpus (`parsers_corpus`): only gitaverse-git-parsers' tests and
+# gitaverse-xtask's golden recorder enable it.
+parsers-corpus = ["dep:gitaverse-git-parsers", "dep:gitaverse-graph", "dep:serde_json"]
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-test-support.workspace = true
+# `real_os`: the test-only real spawner (async pipes and exit future, async stdin lock).
+futures-lite.workspace = true
+async-lock.workspace = true
+async-process.workspace = true
+# `ScenarioData` and `ObservableState` serialise to the TypeScript JSON shape.
+serde.workspace = true
+gitaverse-git-parsers = { workspace = true, optional = true }
+gitaverse-graph = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+# Process-group kill for the test-only real spawner and the fixture runner's timeout (safe
+# wrapper; `unsafe_code` is forbidden).
+rustix.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+serde_json.workspace = true
+smol.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "large_repo"
+harness = false

@@ -7,12 +7,10 @@
 //! corpus yet) the output must still parse, chunk-invariantly.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-mod common;
-
-use common::corpus::{
-    Inputs, caps_for, folder_for, golden_cases, normalize_paths, read_expected, read_inputs,
+use gitaverse_git_fixtures::parsers_corpus::{
+    Inputs, build_case_repo, caps_for, folder_for, git_version_output, golden_cases,
+    normalize_paths, read_expected, read_inputs,
 };
-use common::fixture::{Fixture, run_git};
 use gitaverse_git_parsers::parse_git_version;
 use gitaverse_test_support::git_env::IsolatedGitEnv;
 
@@ -21,8 +19,7 @@ use gitaverse_test_support::git_env::IsolatedGitEnv;
 fn golden_recording_driver_parses_the_output_of_the_git_under_test() {
     let env = IsolatedGitEnv::new();
     let root = env.root().to_path_buf();
-    let version_run = run_git(&env, env.home(), &["--version"], None, &[]);
-    let version = parse_git_version(&String::from_utf8_lossy(&version_run.stdout)).unwrap();
+    let version = parse_git_version(&String::from_utf8_lossy(&git_version_output(&env))).unwrap();
     let caps = caps_for(&version);
     let folder = folder_for(&version);
     let mut failures = Vec::new();
@@ -31,7 +28,7 @@ fn golden_recording_driver_parses_the_output_of_the_git_under_test() {
     let total = cases.len();
     for c in cases {
         let label = format!("{}/{}", c.dir, c.name);
-        let repo = (c.recipe)(Fixture::named(&env, &c.name)).build();
+        let repo = build_case_repo(&env, &c);
         let raw = (c.record)(&repo, &caps, &root);
         let inputs: Inputs = raw
             .into_iter()

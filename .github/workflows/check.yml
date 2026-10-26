@@ -43,10 +43,54 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm run rust:check
       - run: npm run rust:test:int
+      # rust-port-plan.md §3: the dependency table, the test-crate and no-I/O rules and the
+      # banned crates (transitively), with every third-party dependency listed.
+      - run: cargo xtask check-crate-graph --strict
+      - run: cargo xtask check-traceability --strict
 
-  # Wave-1 coverage gate (ADR-0003 thresholds, rust-port-plan.md §5): 95% lines for the
-  # kernel, domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec.
-  # Branch coverage needs a nightly toolchain and is not measured yet.
+  # Wave 2 gate (rust-port-plan.md §5): the real-git suites (every engine contract suite
+  # included) on the oldest supported git and on the latest release, built from source.
+  rust-git-matrix:
+    name: rust (git ${{ matrix.git }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        git: ['2.39.5', '2.56.0']
+    steps:
+      - uses: actions/checkout@v4
+      - name: build git ${{ matrix.git }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev libexpat1-dev zlib1g-dev gettext
+          curl -sSfL "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${{ matrix.git }}.tar.xz" | tar xJ
+          make -C "git-${{ matrix.git }}" -j"$(nproc)" prefix="$HOME/git-${{ matrix.git }}" NO_TCLTK=1 install > /dev/null
+          "$HOME/git-${{ matrix.git }}/bin/git" --version
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: real-git suites
+        run: GITAVERSE_TEST_GIT="$HOME/git-${{ matrix.git }}/bin/git" cargo test --workspace -- --include-ignored
+
+  # The cfg(windows) and macOS code paths compile and pass clippy (they are not run here; the
+  # Windows and macOS test runs are the wave 3 gate).
+  rust-cross:
+    name: rust cross-check (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-gnu, aarch64-apple-darwin]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets --target ${{ matrix.target }} -- -D warnings
+
+  # Coverage gate (ADR-0003 thresholds, rust-port-plan.md §5): 95% lines for the kernel,
+  # domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec and the
+  # wave-2 engine crates (read, write, remote, rewrite, blame). Branch coverage needs a nightly
+  # toolchain and is not measured yet.
   rust-coverage:
     name: rust coverage
     runs-on: ubuntu-24.04
@@ -68,4 +112,6 @@ jobs:
           for crate in gitaverse-kernel gitaverse-domain gitaverse-patch gitaverse-graph gitaverse-ports gitaverse-git-parsers; do
             cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 95
           done
-          cargo llvm-cov report -p gitaverse-git-exec --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85
+          for crate in gitaverse-git-exec gitaverse-git-read gitaverse-git-write gitaverse-git-remote gitaverse-git-rewrite gitaverse-git-blame; do
+            cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85
+          done

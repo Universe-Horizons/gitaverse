@@ -2,7 +2,6 @@
 
 mod git_locator;
 mod installation;
-mod paths;
 
 #[cfg(test)]
 mod tests;

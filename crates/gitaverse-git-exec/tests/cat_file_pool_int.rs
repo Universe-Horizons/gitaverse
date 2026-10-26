@@ -8,19 +8,14 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{IntStack, Repo, int_stack};
+use common::{IntStack, Repo, files, int_stack};
 use gitaverse_domain::ObjectFormat;
 use gitaverse_git_exec::{CatFileBatchPool, CatFileBatchPoolOptions, GitRunner, ObjectReadOptions};
+use gitaverse_git_fixtures::TagOptions;
 use gitaverse_kernel::{CallOptions, CancellationToken, ErrorCode};
 use gitaverse_test_support::git_env::IsolatedGitEnv;
 
-fn pool(
-    stack: &IntStack,
-    repo: &Repo<'_>,
-    max: usize,
-    idle_ms: u64,
-    inline: u64,
-) -> CatFileBatchPool {
+fn pool(stack: &IntStack, repo: &Repo, max: usize, idle_ms: u64, inline: u64) -> CatFileBatchPool {
     let runner: Arc<dyn GitRunner> = Arc::new(stack.executor.clone());
     CatFileBatchPool::new(
         runner,
@@ -37,11 +32,11 @@ fn pool(
     .unwrap()
 }
 
-fn default_pool(stack: &IntStack, repo: &Repo<'_>) -> CatFileBatchPool {
+fn default_pool(stack: &IntStack, repo: &Repo) -> CatFileBatchPool {
     pool(stack, repo, 2, 60_000, 1024 * 1024)
 }
 
-fn cat_file(repo: &Repo<'_>, args: &[&str]) -> Vec<u8> {
+fn cat_file(repo: &Repo, args: &[&str]) -> Vec<u8> {
     let mut all = vec!["cat-file"];
     all.extend_from_slice(args);
     repo.git(&all).stdout
@@ -51,18 +46,25 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).trim().to_owned()
 }
 
-fn objects_repo(env: &IsolatedGitEnv, format: ObjectFormat) -> Repo<'_> {
-    let mut repo = Repo::with_format(env, format);
-    repo.commit(
-        "a",
-        &[
-            ("a.txt", b"alpha\n"),
-            ("dir/ünï code.txt", "ü\r\n".as_bytes()),
-            ("empty.txt", b""),
-        ],
-    );
-    repo.commit("b", &[("b.txt", b"beta\n")])
-        .tag("v1", "b", "release");
+fn objects_repo(env: &IsolatedGitEnv, format: ObjectFormat) -> Repo {
+    let repo = Repo::build_with_format(env, format, |b| {
+        b.commit(
+            "a",
+            files(&[
+                ("a.txt", b"alpha\n"),
+                ("dir/ünï code.txt", "ü\r\n".as_bytes()),
+                ("empty.txt", b""),
+            ]),
+        )
+        .commit("b", files(&[("b.txt", b"beta\n")]))
+        .tag(
+            "v1",
+            TagOptions {
+                at: Some("b".to_owned()),
+                ..TagOptions::annotated("release")
+            },
+        )
+    });
     // `binary()` of the TypeScript fixture writes without staging; committed separately.
     repo.write("bin.dat", [0u8, 10, 13, 255, 0, 1]);
     repo.git(&["add", "bin.dat"]);
@@ -179,9 +181,10 @@ fn serves_concurrent_requests_with_at_most_max_processes_sha256() {
 fn streams_objects_above_the_inline_threshold_capped() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::new(&env);
-    repo.commit("base", &[("x.txt", b"x\n")])
-        .large_file("big.bin", 200_000);
+    let repo = Repo::build(&env, |b| {
+        b.commit("base", files(&[("x.txt", b"x\n")]))
+            .large_file("big.bin", 200_000)
+    });
     repo.git(&["add", "big.bin"]);
     repo.git(&["commit", "-qm", "big"]);
     let p = pool(&stack, &repo, 2, 60_000, 1000);
@@ -216,8 +219,7 @@ fn streams_objects_above_the_inline_threshold_capped() {
 fn idle_processes_exit_on_their_own() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::new(&env);
-    repo.commit("base", &[("x.txt", b"x\n")]);
+    let repo = Repo::build(&env, |b| b.commit("base", files(&[("x.txt", b"x\n")])));
     let p = pool(&stack, &repo, 2, 50, 1024 * 1024);
     smol::block_on(p.info("HEAD", &CallOptions::default())).unwrap();
     assert_eq!(p.stats().processes, 1);
@@ -236,8 +238,7 @@ fn idle_processes_exit_on_their_own() {
 fn an_idle_stopped_process_frees_its_scheduler_slot_without_any_pool_call() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::new(&env);
-    repo.commit("base", &[("x.txt", b"x\n")]);
+    let repo = Repo::build(&env, |b| b.commit("base", files(&[("x.txt", b"x\n")])));
     let p = pool(&stack, &repo, 1, 50, 1024 * 1024);
     smol::block_on(p.info("HEAD", &CallOptions::default())).unwrap();
     assert_eq!(stack.scheduler.stats().running, 1);
@@ -252,8 +253,7 @@ fn an_idle_stopped_process_frees_its_scheduler_slot_without_any_pool_call() {
 fn cancel_mid_request_kills_and_evicts_the_pool_keeps_working() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::new(&env);
-    repo.commit("base", &[("x.txt", b"x\n")]);
+    let repo = Repo::build(&env, |b| b.commit("base", files(&[("x.txt", b"x\n")])));
     let p = default_pool(&stack, &repo);
     let cancelled = CancellationToken::new();
     cancelled.cancel();
@@ -284,9 +284,10 @@ fn cancel_mid_request_kills_and_evicts_the_pool_keeps_working() {
 fn after_dispose_gc_prune_now_succeeds_pack_files_are_not_held_open() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
-    let mut repo = Repo::new(&env);
-    repo.commit("a", &[("a.txt", b"a\n")])
-        .commit("b", &[("b.txt", b"b\n")]);
+    let repo = Repo::build(&env, |b| {
+        b.commit("a", files(&[("a.txt", b"a\n")]))
+            .commit("b", files(&[("b.txt", b"b\n")]))
+    });
     repo.git(&["repack", "-adq"]);
     let p = pool(&stack, &repo, 3, 60_000, 1024 * 1024);
     let none = CallOptions::default();

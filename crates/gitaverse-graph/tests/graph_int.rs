@@ -3,6 +3,12 @@
 //! Port of `graph/graph.int.test.ts`. Every test runs real git in an `IsolatedGitEnv` and is
 //! marked `#[ignore = "real-git"]`.
 
+#![allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "test code reads golden files, times runs and drives real git; the no-I/O rule \
+              (clippy.toml) covers the library"
+)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, HashMap};

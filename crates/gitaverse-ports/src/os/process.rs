@@ -139,6 +139,10 @@ mod tests {
             format!("{handle:?}"),
             "ChildProcessHandle { pid: Some(42), .. }"
         );
+        // The control does nothing; it is only there to complete the handle.
+        futures_lite::future::block_on(handle.control.write_stdin(b"x"));
+        handle.control.close_stdin();
+        handle.control.kill(KillMode::Tree);
         assert_eq!(smol::block_on(handle.exit), ProcessExit::default());
     }
 }

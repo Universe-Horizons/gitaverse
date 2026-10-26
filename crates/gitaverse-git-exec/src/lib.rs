@@ -17,6 +17,7 @@
 //! | `GitRunner`, `TimingGitExecutor`, `LoggingGitExecutor` | [`GitRunner`] (object-safe), [`TimingGitExecutor`], [`LoggingGitExecutor`] (`tracing`) |
 //! | `GitLocator`, `GitInstallation`, `RepoCapabilities` | [`GitLocator`], [`GitInstallation`], [`RepoCapabilities`] |
 //! | `CatFileBatchPool` | [`CatFileBatchPool`] (plus [`CatFileBatchPool::run`], a reaper a host may spawn) |
+//! | `path.posix`/`path.win32` (locator, engine `ctx.path`) | [`PathApi`] (shared with the engine crates) |
 //!
 //! Processes are spawned only through `ProcessSpawnerPort` from `gitaverse-ports`; the real
 //! spawner lives in an adapter crate (and in this crate's integration tests until then). No
@@ -26,6 +27,7 @@ mod command;
 mod errors;
 mod exec;
 mod locate;
+mod paths;
 mod pool;
 
 #[cfg(test)]
@@ -51,6 +53,7 @@ pub use locate::{
     RefFormat, RepoCapabilities, capabilities_for, commit_graph_chunk_ids, compare_git_versions,
     git_at_least, minimum_git_version, parse_git_version, well_known_git_paths,
 };
+pub use paths::PathApi;
 pub use pool::{
     CatFileBatchPool, CatFileBatchPoolOptions, CatFilePoolStats, ObjectContent, ObjectInfo,
     ObjectReadOptions,

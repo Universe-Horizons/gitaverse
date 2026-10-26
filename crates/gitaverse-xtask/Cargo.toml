@@ -1,0 +1,38 @@
+[package]
+name = "gitaverse-xtask"
+description = "Gitaverse developer tasks (cargo xtask): golden recording, traceability check, crate-graph check and bench runner (port of packages/tooling)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Never published (also the workspace default; spelled out because this is a tool, not a library).
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "gitaverse-xtask"
+path = "src/main.rs"
+
+# Smoke benchmark of the bench protocol, so `cargo xtask bench -p gitaverse-xtask` exercises the
+# runner end to end.
+[[bench]]
+name = "protocol"
+harness = false
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-git-parsers.workspace = true
+gitaverse-test-support.workspace = true
+# The git-parsers golden corpus and the fixture builder it records with.
+gitaverse-git-fixtures = { workspace = true, features = ["parsers-corpus"] }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

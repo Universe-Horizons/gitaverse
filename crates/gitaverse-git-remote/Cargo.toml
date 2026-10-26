@@ -1,0 +1,49 @@
+[package]
+name = "gitaverse-git-remote"
+description = "Gitaverse L4: git CLI implementation of RemotePort and the askpass bridge (port of packages/git-cli-engine/src/remote)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+# The askpass helper program git and ssh run for credential prompts (the Rust counterpart of the
+# TypeScript `askpass.cjs` helper script). A host may ship it or run its own executable in
+# helper mode through `run_askpass_helper`.
+name = "gitaverse-askpass"
+path = "src/bin/gitaverse-askpass.rs"
+test = false
+doc = false
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-git-parsers.workspace = true
+gitaverse-git-exec.workspace = true
+futures-lite.workspace = true
+async-channel.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+tracing.workspace = true
+gitaverse-git-write.workspace = true
+async-io.workspace = true
+# Progress meters, prompt classification and input validation (JavaScript patterns of the TS
+# module).
+regex.workspace = true
+# The askpass helper protocol (one JSON line each way).
+serde_json.workspace = true
+
+[dev-dependencies]
+gitaverse-git-fixtures.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+smol.workspace = true
+tempfile.workspace = true
+gitaverse-git-write = { workspace = true, features = ["test-support"] }

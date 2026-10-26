@@ -55,6 +55,64 @@ fn every_port_is_object_safe_send_and_sync() {
 }
 
 #[test]
+fn every_consolidated_port_is_object_safe_send_and_sync() {
+    // Wave 2 port consolidation (rust-port-plan.md §3).
+    send_sync::<dyn crate::RemotePort>();
+    send_sync::<dyn crate::AskpassStarterPort>();
+    send_sync::<dyn crate::AskpassSession>();
+    send_sync::<dyn crate::ConflictPort>();
+    send_sync::<dyn crate::MergePort>();
+    send_sync::<dyn crate::RebasePort>();
+    send_sync::<dyn crate::CherryPickPort>();
+    send_sync::<dyn crate::SequencerPort>();
+    send_sync::<dyn crate::MergeToolPort>();
+    send_sync::<dyn crate::BlamePort>();
+    send_sync::<dyn crate::MaintenanceExtrasPort>();
+    send_sync::<dyn crate::CredentialStorePort>();
+    send_sync::<dyn crate::PtyPort>();
+    send_sync::<dyn crate::PtyHandle>();
+    send_sync::<dyn crate::ExternalLauncherPort>();
+    send_sync::<dyn crate::LoopbackListenerPort>();
+    send_sync::<dyn crate::LoopbackListener>();
+    send_sync::<dyn crate::LoopbackCallback>();
+    send_sync::<dyn crate::SecureRandomPort>();
+    send_sync::<dyn crate::HostingProviderPort>();
+    send_sync::<dyn crate::HostingForks>();
+    send_sync::<dyn crate::HostingPullRequests>();
+    send_sync::<dyn crate::HostingIssues>();
+    send_sync::<dyn crate::ProviderFactory>();
+    send_sync::<dyn crate::TokenSource>();
+    send_sync::<crate::ProviderContext>();
+    send_sync::<crate::NetworkOptions>();
+}
+
+#[test]
+fn network_operations_and_blame_streams_are_static_and_send() {
+    // Never called: only the types are checked (remote.type.test.ts: network operations are
+    // result streams of progress events with a typed result).
+    fn check(
+        remote: &dyn crate::RemotePort,
+        blame: &dyn crate::BlamePort,
+        repo: &gitaverse_domain::RepositoryInfo,
+        rev: &gitaverse_domain::Revspec,
+        path: &gitaverse_domain::RepoRelativePath,
+        opts: &CallOptions,
+    ) {
+        let network = crate::NetworkOptions::default();
+        let operation: crate::NetworkOperation<crate::FetchResult> =
+            remote.fetch(repo, &crate::FetchOptions::default(), &network, opts);
+        let _progress: Box<dyn std::any::Any + Send> = Box::new(operation.progress);
+        let result: BoxFuture<'static, gitaverse_kernel::Result<crate::FetchResult>> =
+            operation.result;
+        send(&result);
+        let hunks: ResultStream<crate::BlameHunk> =
+            blame.blame(repo, rev, path, &crate::BlameOptions::default(), opts);
+        let _owned: Box<dyn std::any::Any + Send> = Box::new(hunks);
+    }
+    let _ = check;
+}
+
+#[test]
 fn async_methods_return_send_futures_and_streams_are_static() {
     // Never called: only the types are checked.
     fn check(

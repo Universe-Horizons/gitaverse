@@ -7,7 +7,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{IntStack, Repo, int_stack};
+use common::{IntStack, Repo, files, int_stack};
 use futures_lite::StreamExt;
 use futures_lite::future::zip;
 use gitaverse_domain::Revspec;
@@ -32,13 +32,13 @@ fn run(stack: &IntStack, cmd: &GitCommand) -> Result<GitOutput> {
     )
 }
 
-fn git(stack: &IntStack, repo: &Repo<'_>) -> GitCommandBuilder {
+fn git(stack: &IntStack, repo: &Repo) -> GitCommandBuilder {
     GitCommandBuilder::new(Some(&repo.info("fixture")), &stack.installation)
 }
 
 /// The shared fixture of the TypeScript suite: a stack whose environment carries repository
 /// redirections that must be ignored, and a repository with unicode and dash-led paths.
-fn fixture(env: &IsolatedGitEnv) -> (IntStack, Repo<'_>) {
+fn fixture(env: &IsolatedGitEnv) -> (IntStack, Repo) {
     let stack = int_stack(
         env,
         &[
@@ -46,16 +46,17 @@ fn fixture(env: &IsolatedGitEnv) -> (IntStack, Repo<'_>) {
             ("GIT_WORK_TREE", "/nonexistent"),
         ],
     );
-    let mut repo = Repo::new(env);
-    repo.commit(
-        "a",
-        &[
-            ("README.md", b"hello\n"),
-            ("dïr/ファイル name.txt", b"unicode\n"),
-            ("-rf", b"dash\n"),
-        ],
-    );
-    repo.commit("b", &[("README.md", b"hello world\n")]);
+    let repo = Repo::build(env, |b| {
+        b.commit(
+            "a",
+            files(&[
+                ("README.md", b"hello\n"),
+                ("dïr/ファイル name.txt", b"unicode\n"),
+                ("-rf", b"dash\n"),
+            ]),
+        )
+        .commit("b", files(&[("README.md", b"hello world\n")]))
+    });
     (stack, repo)
 }
 
@@ -181,8 +182,7 @@ fn the_subcommands_that_accept_end_of_options_run_with_it() {
 fn commits_with_a_message_on_stdin_a_secret_on_stdin_never_reaches_argv() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
-    let mut r = Repo::new(&env);
-    r.commit("base", &[("f.txt", b"1\n")]);
+    let r = Repo::build(&env, |b| b.commit("base", files(&[("f.txt", b"1\n")])));
     r.write("f.txt", "2\n");
     run(
         &stack,
@@ -214,8 +214,7 @@ fn commits_with_a_message_on_stdin_a_secret_on_stdin_never_reaches_argv() {
 fn adds_thousands_of_pathspecs_through_pathspec_from_file() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
-    let mut r = Repo::new(&env);
-    r.commit("base", &[("x.txt", b"x\n")]);
+    let r = Repo::build(&env, |b| b.commit("base", files(&[("x.txt", b"x\n")])));
     let names: Vec<String> = (0..1500)
         .map(|i| format!("many/file with space {i:04}.txt"))
         .collect();
@@ -296,8 +295,9 @@ fn classifies_real_failures() {
 fn index_locked_optional_lock_reads_pass_a_locked_read_is_retried_once_writes_fail_at_once() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
-    let mut r = Repo::new(&env);
-    r.commit("base", &[("f.txt", b"1\n")]).lock();
+    let r = Repo::build(&env, |b| {
+        b.commit("base", files(&[("f.txt", b"1\n")])).lock()
+    });
     // GIT_OPTIONAL_LOCKS=0: status does not need the index lock.
     run(
         &stack,
@@ -338,11 +338,13 @@ fn index_locked_optional_lock_reads_pass_a_locked_read_is_retried_once_writes_fa
 fn a_timeout_kills_a_hung_git_child_and_its_hook_process_tree_no_orphans() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
-    let mut r = Repo::new(&env);
-    r.commit("base", &[("f.txt", b"1\n")]).hook(
-        "pre-commit",
-        "sleep 60 &\necho $! > \"$(git rev-parse --git-dir)/sleeper.pid\"\nwait",
-    );
+    let r = Repo::build(&env, |b| {
+        b.commit("base", files(&[("f.txt", b"1\n")])).hook(
+            "pre-commit",
+            "sleep 60 &\necho $! > \"$(git rev-parse --git-dir)/sleeper.pid\"\nwait",
+            0,
+        )
+    });
     r.write("f.txt", "2\n");
     r.git(&["add", "f.txt"]);
     let res = run(
@@ -395,9 +397,10 @@ fn cancelling_a_running_kill_class_command_kills_it_queued_only_commands_finish(
     );
     assert_eq!(hung.unwrap_err().code(), ErrorCode::Cancelled);
 
-    let mut r = Repo::new(&env);
-    r.commit("base", &[("f.txt", b"1\n")])
-        .hook("pre-commit", "sleep 1");
+    let r = Repo::build(&env, |b| {
+        b.commit("base", files(&[("f.txt", b"1\n")]))
+            .hook("pre-commit", "sleep 1", 0)
+    });
     r.write("f.txt", "2\n");
     r.git(&["add", "f.txt"]);
     let token2 = CancellationToken::new();
@@ -420,9 +423,10 @@ fn streams_large_output_with_back_pressure_and_hook_output_on_stderr() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
     let size = 3 * 1024 * 1024 + 17;
-    let mut r = Repo::new(&env);
-    r.commit("base", &[("x.txt", b"x\n")])
-        .large_file("big.bin", size);
+    let r = Repo::build(&env, |b| {
+        b.commit("base", files(&[("x.txt", b"x\n")]))
+            .large_file("big.bin", size)
+    });
     r.git(&["add", "big.bin"]);
     r.git(&["commit", "-qm", "big"]);
     let GitStream {
@@ -446,11 +450,13 @@ fn streams_large_output_with_back_pressure_and_hook_output_on_stderr() {
     assert_eq!(bytes, size);
     assert_eq!(smol::block_on(done).unwrap().exit_code, 0);
 
-    let mut h = Repo::new(&env);
-    h.commit("base", &[("f.txt", b"1\n")]).hook(
-        "pre-commit",
-        "echo \"lint: checking\" >&2\necho \"lint: ok\" >&2",
-    );
+    let h = Repo::build(&env, |b| {
+        b.commit("base", files(&[("f.txt", b"1\n")])).hook(
+            "pre-commit",
+            "echo \"lint: checking\" >&2\necho \"lint: ok\" >&2",
+            0,
+        )
+    });
     h.write("f.txt", "2\n");
     h.git(&["add", "f.txt"]);
     let GitStream {
