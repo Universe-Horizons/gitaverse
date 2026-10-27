@@ -1,0 +1,55 @@
+[package]
+name = "gitaverse-application-testing"
+description = "Gitaverse test crate: test sessions, the scenario DSL, journal fixtures, real-git stacks and the shared fixtures of the application modules (port of packages/application-testing)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The shared fixtures of one application module, for the tests of that module and of the modules
+# above it (TS deep imports of `<module>/__fixtures__`). Each feature pulls in its module crate, so
+# a crate's tests compile only the module crates they need. `local` adds `open_local_stack`
+# (TS `openLocalStack`), `remote` the real remote stack.
+commands = ["dep:gitaverse-app-commands"]
+queries = ["dep:gitaverse-app-queries"]
+local = ["commands", "dep:gitaverse-app-local"]
+remote = ["local", "dep:gitaverse-app-remote"]
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-app-session.workspace = true
+gitaverse-app-commands = { workspace = true, optional = true }
+gitaverse-app-queries = { workspace = true, optional = true }
+gitaverse-app-local = { workspace = true, optional = true }
+gitaverse-app-remote = { workspace = true, optional = true }
+gitaverse-git-engine.workspace = true
+gitaverse-git-exec.workspace = true
+gitaverse-adapter-os.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+gitaverse-test-support.workspace = true
+futures-lite.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+smol.workspace = true
+tempfile.workspace = true
+
+[[test]]
+name = "pipeline_runner"
+required-features = ["commands"]
+
+[[test]]
+name = "recorder_ports"
+required-features = ["local"]

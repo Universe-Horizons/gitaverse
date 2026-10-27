@@ -65,7 +65,9 @@ pub use fs::{FileSystemOp, FsListEntry, InMemoryFileSystem, InMemoryFileSystemOp
 pub use http::{
     FakeHttpClient, FakeHttpResponse, HttpMatcher, HttpOutcome, HttpRouteAnswer, UrlPattern,
 };
-pub use observability::{FakeMetrics, RawLogRecord, RecordingLogger, capture_raw_logs};
+pub use observability::{
+    FakeMetrics, RawLogRecord, RecordingLogger, capture_raw_logs, keep_tracing_interest,
+};
 pub use store::{DocumentStoreOp, InMemoryDocumentStore, StoreWrite};
 pub use watcher::{FakeFileWatcher, FakeWatch, WatchKind};
 

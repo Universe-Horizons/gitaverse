@@ -682,12 +682,32 @@ fn maps_merge_squash_rebase_to_the_azure_strategy_and_reports_the_merge_commit()
     });
 }
 
+/// Only `delete_branch: Some(true)` deletes (TS `deleteSourceBranch: spec.deleteBranch === true`).
+#[test]
+fn an_unset_or_false_delete_branch_keeps_the_source_branch() {
+    block_on(async {
+        for delete_branch in [None, Some(false)] {
+            let h = make_harness();
+            let s = HostedMergeSpec {
+                delete_branch,
+                ..merge_spec(HostedMergeMethod::Merge)
+            };
+            must(merge(&h, &s).await);
+            assert_eq!(
+                completion(&h)["deleteSourceBranch"],
+                false,
+                "{delete_branch:?}"
+            );
+        }
+    });
+}
+
 #[test]
 fn passes_branch_deletion_and_combines_title_and_message() {
     block_on(async {
         let h = make_harness();
         let s = HostedMergeSpec {
-            delete_branch: true,
+            delete_branch: Some(true),
             title: Some("T".into()),
             message: Some("M".into()),
             ..merge_spec(HostedMergeMethod::Squash)

@@ -1076,7 +1076,7 @@ impl Driver {
                     .clone()
                     .map_or(ProcessStdin::Ignore, ProcessStdin::Bytes)
             },
-            windows_hide: true,
+            windows_hide: Some(true),
         };
         let tags = [("subcommand", cmd.subcommand.as_str())];
         let child = match exec.spawner.spawn(&spec, &CallOptions::default()) {

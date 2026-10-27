@@ -150,7 +150,7 @@ fn spawns_gpg_with_colon_listing_arguments_and_parses_the_output() {
     let call = &spawner.calls()[0];
     assert_eq!(call.spec.executable, PathBuf::from("gpg"));
     assert_eq!(call.spec.stdin, ProcessStdin::Ignore);
-    assert!(call.spec.windows_hide);
+    assert_eq!(call.spec.windows_hide, Some(true));
     spawner.verify_all_consumed();
 }
 

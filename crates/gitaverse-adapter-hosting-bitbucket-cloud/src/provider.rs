@@ -680,7 +680,7 @@ impl BitbucketCloudProvider {
         let mut body = json!({
             "type": "pullrequest",
             "merge_strategy": strategy,
-            "close_source_branch": spec.delete_branch,
+            "close_source_branch": spec.delete_branch == Some(true),
         });
         let message = [spec.title.as_deref(), spec.message.as_deref()]
             .into_iter()

@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Rust port, wave 3: the adapters (`gitaverse-adapter-os` with the `ureq` HTTP client and `notify` watcher chosen in ADR-0005, `-gpg`, `-credentials`, `-pty`, `-git-bundled`, and the GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Azure DevOps and Gitea hosting adapters on a shared `gitaverse-hosting-common`). 5,706 Rust tests pass; CI adds Windows and macOS test runs for the OS adapters.
 
+- Rust port, wave 4: the application layer, one crate per module (`gitaverse-app-session`, `-appstate`, `-commands`, `-queries`, `-settings`, `-terminal`, `-local`, `-signing`, `-maintenance`, `-search`, `-files`, `-rewrite`, `-remote`, `-integrations`, `-workspaces`), the `gitaverse-application` facade and `gitaverse-application-testing`. 8,564 Rust tests pass and every application crate has at least 92 % line coverage, which CI now gates at 90 %.
+
 ### Changed
 - Desktop graph readability.
   - Star size grows with the logarithm of lines changed and is capped at 32 px, so big commits no longer swallow their neighbours; glows and the selection halo are smaller.

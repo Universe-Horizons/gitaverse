@@ -247,7 +247,7 @@ impl GitLocator {
             cwd: cmd.cwd.clone(),
             env: cmd.env.clone(),
             stdin: ProcessStdin::Ignore,
-            windows_hide: true,
+            windows_hide: Some(true),
         };
         let out = self.exec(&spec, opts).await?;
         if out.code != Some(0) {
@@ -369,7 +369,7 @@ impl GitLocator {
             cwd: None,
             env: child_env,
             stdin: ProcessStdin::Ignore,
-            windows_hide: true,
+            windows_hide: Some(true),
         };
         let out = self.exec(&spec, opts).await?;
         if out.code != Some(0) {

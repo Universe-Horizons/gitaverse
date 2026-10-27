@@ -964,7 +964,7 @@ impl GiteaProvider {
         if let Some(message) = &spec.message {
             body["MergeMessageField"] = json!(message);
         }
-        if spec.delete_branch {
+        if spec.delete_branch == Some(true) {
             body["delete_branch_after_merge"] = json!(true);
         }
         if let Some(head) = head_commit {

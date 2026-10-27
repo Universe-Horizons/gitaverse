@@ -1,0 +1,39 @@
+[package]
+name = "gitaverse-app-rewrite"
+description = "Gitaverse L3: rewrite services (port of packages/application/src/rewrite)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-patch.workspace = true
+gitaverse-app-commands.workspace = true
+gitaverse-app-queries.workspace = true
+gitaverse-app-session.workspace = true
+futures-lite.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Test sessions, scenarios and the shared fixtures of other modules. A dev-dependency cycle
+# (application-testing depends on the module crates): tests that use it live in tests/,
+# never in src/ (rust-coding-standards.md section 13).
+gitaverse-application-testing = { workspace = true, features = ["local"] }
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+# Real-git integration tests (`#[ignore = "real-git"]`).
+gitaverse-git-fixtures.workspace = true
+gitaverse-git-engine.workspace = true
+gitaverse-adapter-os.workspace = true
+proptest.workspace = true
+smol.workspace = true

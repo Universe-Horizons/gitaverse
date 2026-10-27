@@ -455,7 +455,10 @@ impl AzureProvider {
         };
         let mut completion = Map::new();
         completion.insert("mergeStrategy".into(), strategy.into());
-        completion.insert("deleteSourceBranch".into(), spec.delete_branch.into());
+        completion.insert(
+            "deleteSourceBranch".into(),
+            (spec.delete_branch == Some(true)).into(),
+        );
         if message.is_some() || spec.title.is_some() {
             completion.insert("mergeCommitMessage".into(), message.unwrap_or(title).into());
         }

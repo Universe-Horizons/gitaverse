@@ -204,7 +204,7 @@ fn locates_the_bundle_and_runs_git_through_the_core_command_path() {
                 cwd: Some(work.path().to_path_buf()),
                 env: cmd.env.clone(),
                 stdin: ProcessStdin::Ignore,
-                windows_hide: true,
+                windows_hide: Some(true),
             },
             &CallOptions::default(),
         )

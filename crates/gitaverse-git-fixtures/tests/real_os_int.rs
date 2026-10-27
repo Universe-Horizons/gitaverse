@@ -32,7 +32,7 @@ fn git_spec(env: &IsolatedGitEnv, args: &[&str], stdin: ProcessStdin) -> Process
         cwd: Some(env.home().to_path_buf()),
         env: env.env().clone(),
         stdin,
-        windows_hide: true,
+        windows_hide: Some(true),
     }
 }
 

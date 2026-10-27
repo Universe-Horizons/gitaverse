@@ -45,3 +45,7 @@ Additional Rust tests (no TS counterpart): `util::tests` (3: JavaScript number c
 - **Header-parsing test.** `new Date(ms).toUTCString()` is written out for the two instants the TS test uses.
 - **Socket tests.** Each test starts its own `LoopbackServer` (TS shared one with a module-level `seen` list); the slow endpoint never answers (`Reply::Hang`) instead of answering after 500 ms; the refused port comes from a dropped `TcpListener`.
 - **Dependencies.** The scaffold's unused `gitaverse-domain`, `serde` and (dev) `smol` were removed; tests drive futures with `futures_lite::future::block_on`.
+
+## Wave 4 scaffold
+
+`HostedMergeSpec::delete_branch` became an `Option<bool>` in `gitaverse-ports` (TS `deleteBranch?: boolean`, the GitLab tri-state flagged by wave 3). This adapter deletes the source branch only on `Some(true)`, as TS `spec.deleteBranch === true`. One Rust-only test was added for the unset and `false` cases: `an_unset_or_false_delete_branch_keeps_the_source_branch` (`tests/provider.rs`). The counts above are those of wave 3; add this test to them.

@@ -127,7 +127,7 @@ fn spec_has_nul(spec: &ProcessSpec) -> bool {
 ///   environment is exactly `spec.env`, arguments are passed verbatim.
 /// - On POSIX every child leads its own process group, so [`KillMode::Tree`] reaches
 ///   grandchildren (`SIGTERM`, then `SIGKILL` after `kill_grace`); on Windows `taskkill /T /F`
-///   kills the tree. `spec.windows_hide` sets `CREATE_NO_WINDOW`.
+///   kills the tree. `spec.windows_hide` (`None` or `Some(true)`) sets `CREATE_NO_WINDOW`.
 /// - stdout and stderr are back-pressured streams (see the module `pipe`).
 /// - `opts.cancel` (and `opts.timeout`) kill the tree; `exit` still resolves.
 #[derive(Clone)]
@@ -415,7 +415,7 @@ impl ProcessSpawnerPort for OsProcessSpawner {
             cmd.process_group(0);
         }
         #[cfg(windows)]
-        if spec.windows_hide {
+        if spec.windows_hide.unwrap_or(true) {
             use std::os::windows::process::CommandExt as _;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);

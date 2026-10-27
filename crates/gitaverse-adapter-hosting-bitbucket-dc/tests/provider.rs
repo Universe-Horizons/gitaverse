@@ -1210,6 +1210,26 @@ fn a_version_race_edited_between_read_and_merge_is_head_changed() {
     assert_eq!(detail(&r, "reason"), Some(text("headChanged")));
 }
 
+/// Only `delete_branch: Some(true)` deletes (TS `spec.deleteBranch === true`).
+#[test]
+fn an_unset_or_false_delete_branch_keeps_the_source_branch() {
+    let w = world();
+    for (number, delete_branch) in [(72, None), (73, Some(false))] {
+        w.server().add_pr_with("PRJ", "app", number, |p| {
+            p.from = FakeSide::new("PRJ/app", "kept", sha("b"));
+        });
+        let mut m = merge(HostedMergeMethod::Merge);
+        m.delete_branch = delete_branch;
+        must(block_on(w.p.pull_requests().merge(
+            &w.repo,
+            number,
+            &m,
+            &none(),
+        )));
+    }
+    assert!(w.server().with(|s| s.deleted_branches.is_empty()));
+}
+
 #[test]
 fn delete_branch_removes_the_source_branch_after_a_merge_failures_are_only_logged() {
     let w = world();
@@ -1222,7 +1242,7 @@ fn delete_branch_removes_the_source_branch_after_a_merge_failures_are_only_logge
         p.from = FakeSide::new("PRJ/app", "gone-soon", sha("b"));
     });
     let mut m = merge(HostedMergeMethod::Merge);
-    m.delete_branch = true;
+    m.delete_branch = Some(true);
     must(block_on(w.p.pull_requests().merge(
         &w.repo,
         70,

@@ -78,6 +78,25 @@ gitaverse-adapter-hosting-bitbucket-cloud = { path = "crates/gitaverse-adapter-h
 gitaverse-adapter-hosting-bitbucket-dc = { path = "crates/gitaverse-adapter-hosting-bitbucket-dc" }
 gitaverse-adapter-hosting-azure = { path = "crates/gitaverse-adapter-hosting-azure" }
 gitaverse-adapter-hosting-gitea = { path = "crates/gitaverse-adapter-hosting-gitea" }
+# Wave 4 crates (intra-workspace): `packages/application` split into one crate per module directory
+# (rust-port-plan.md §5), the facade that re-exports them, and the application test kit.
+gitaverse-app-session = { path = "crates/gitaverse-app-session" }
+gitaverse-app-appstate = { path = "crates/gitaverse-app-appstate" }
+gitaverse-app-commands = { path = "crates/gitaverse-app-commands" }
+gitaverse-app-queries = { path = "crates/gitaverse-app-queries" }
+gitaverse-app-settings = { path = "crates/gitaverse-app-settings" }
+gitaverse-app-terminal = { path = "crates/gitaverse-app-terminal" }
+gitaverse-app-local = { path = "crates/gitaverse-app-local" }
+gitaverse-app-signing = { path = "crates/gitaverse-app-signing" }
+gitaverse-app-maintenance = { path = "crates/gitaverse-app-maintenance" }
+gitaverse-app-search = { path = "crates/gitaverse-app-search" }
+gitaverse-app-remote = { path = "crates/gitaverse-app-remote" }
+gitaverse-app-rewrite = { path = "crates/gitaverse-app-rewrite" }
+gitaverse-app-files = { path = "crates/gitaverse-app-files" }
+gitaverse-app-integrations = { path = "crates/gitaverse-app-integrations" }
+gitaverse-app-workspaces = { path = "crates/gitaverse-app-workspaces" }
+gitaverse-application = { path = "crates/gitaverse-application" }
+gitaverse-application-testing = { path = "crates/gitaverse-application-testing" }
 
 # Errors and data.
 thiserror = "2.0.21"

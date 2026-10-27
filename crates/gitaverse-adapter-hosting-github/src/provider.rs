@@ -980,7 +980,7 @@ impl GithubProvider {
             .and_then(|o| o.str("sha"))
             .filter(|_| merged)
             .map(str::to_owned);
-        if merged && spec.delete_branch {
+        if merged && spec.delete_branch == Some(true) {
             self.delete_head_branch(&p, number, opts).await;
         }
         Ok(HostedMergeResult { merged, sha })

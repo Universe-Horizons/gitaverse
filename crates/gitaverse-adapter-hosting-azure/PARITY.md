@@ -86,3 +86,7 @@ The crate builds against the scaffold's dependency set, with these changes:
 9. **Kept from TS, noted for review:**
    - `ci_status` ignores every failure of the repository lookup that precedes the build query, cancellation included, because builds are best effort. A cancellation in that one request yields the statuses-only result.
    - A cancellation during the build query itself is returned.
+
+## Wave 4 scaffold
+
+`HostedMergeSpec::delete_branch` became an `Option<bool>` in `gitaverse-ports` (TS `deleteBranch?: boolean`, the GitLab tri-state flagged by wave 3). This adapter deletes the source branch only on `Some(true)`, as TS `spec.deleteBranch === true`. One Rust-only test was added for the unset and `false` cases: `an_unset_or_false_delete_branch_keeps_the_source_branch` (`tests/pull_requests.rs`). The counts above are those of wave 3; add this test to them.

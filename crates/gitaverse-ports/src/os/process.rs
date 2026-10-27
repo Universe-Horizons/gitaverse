@@ -34,8 +34,10 @@ pub struct ProcessSpec {
     pub env: BTreeMap<String, String>,
     /// Stdin handling.
     pub stdin: ProcessStdin,
-    /// Windows only: do not create a console window.
-    pub windows_hide: bool,
+    /// Windows only: do not create a console window. `None` (TS `windowsHide` absent, and
+    /// `Default`) hides it, as the TypeScript adapter does (`windowsHide ?? true`); only
+    /// `Some(false)` shows it (a merge tool that is a console program).
+    pub windows_hide: Option<bool>,
 }
 
 /// How a child ended: an exit code, or the signal that killed it (`code` is then `None`).
@@ -124,6 +126,12 @@ mod tests {
         fn close_stdin(&self) {}
 
         fn kill(&self, _mode: KillMode) {}
+    }
+
+    #[test]
+    fn a_default_spec_leaves_windows_hide_unset_which_means_hidden() {
+        // TS `windowsHide?: boolean`, read by the adapter as `windowsHide ?? true`.
+        assert_eq!(ProcessSpec::default().windows_hide, None);
     }
 
     #[test]

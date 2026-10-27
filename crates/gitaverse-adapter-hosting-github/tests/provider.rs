@@ -1287,7 +1287,7 @@ fn merge_is_not_retried_on_server_errors() {
 }
 
 fn delete_branch(method: HostedMergeMethod) -> HostedMergeSpec {
-    merge_spec(method, |m| m.delete_branch = true)
+    merge_spec(method, |m| m.delete_branch = Some(true))
 }
 
 #[test]
@@ -1300,6 +1300,23 @@ fn delete_branch_removes_the_head_branch_of_a_same_repository_pull_request() {
         &none(),
     )));
     assert_eq!(s.sim.state().deleted_refs, ["feature-x"]);
+}
+
+/// Only `delete_branch: Some(true)` deletes (TS `spec.deleteBranch === true`).
+#[test]
+fn an_unset_or_false_delete_branch_keeps_the_head_branch() {
+    for delete_branch in [None, Some(false)] {
+        let s = setup();
+        ok(block_on(s.provider.pull_requests().merge(
+            &repo(),
+            7,
+            &merge_spec(HostedMergeMethod::Merge, |m| {
+                m.delete_branch = delete_branch;
+            }),
+            &none(),
+        )));
+        assert!(s.sim.state().deleted_refs.is_empty(), "{delete_branch:?}");
+    }
 }
 
 #[test]

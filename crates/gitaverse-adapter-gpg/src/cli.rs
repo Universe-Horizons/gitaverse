@@ -403,7 +403,7 @@ impl GpgCli {
             cwd: None,
             env: self.child_env()?,
             stdin: stdin.map_or(ProcessStdin::Ignore, ProcessStdin::Bytes),
-            windows_hide: true,
+            windows_hide: Some(true),
         };
         let child = match self.spawner.spawn(&spec, opts) {
             Ok(child) => child,

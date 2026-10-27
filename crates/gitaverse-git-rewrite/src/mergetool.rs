@@ -325,7 +325,7 @@ impl MergeToolCli {
             cwd: Some(worktree.into()),
             env: self.ctx.deps().installation.env.clone(),
             stdin: ProcessStdin::Ignore,
-            windows_hide: false,
+            windows_hide: Some(false),
         };
         let handle = spawner.spawn(&spec, opts)?;
         let control = Arc::clone(&handle.control);

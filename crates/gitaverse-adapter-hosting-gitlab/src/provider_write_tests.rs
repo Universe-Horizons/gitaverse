@@ -602,7 +602,7 @@ fn merges_with_a_head_guard_and_returns_the_merge_commit() {
         &HostedMergeSpec {
             title: Some("T".to_owned()),
             message: Some("M".to_owned()),
-            delete_branch: true,
+            delete_branch: Some(true),
             ..merge_spec(HostedMergeMethod::Merge, Some(&HEAD.to_uppercase()))
         },
         &none(),
@@ -613,6 +613,37 @@ fn merges_with_a_head_guard_and_returns_the_merge_commit() {
         h.last_body(),
         json!({ "sha": HEAD, "merge_commit_message": "T\n\nM", "should_remove_source_branch": true })
     );
+}
+
+#[test]
+fn sends_the_delete_flag_only_when_it_is_set_and_an_explicit_false_too() {
+    let h = harness();
+    h.route(
+        HttpMethod::Put,
+        &format!("{}/7/merge", mr()),
+        json(200, &merged()),
+    );
+    let keep = HostedMergeSpec {
+        delete_branch: Some(false),
+        ..merge_spec(HostedMergeMethod::Merge, Some(HEAD))
+    };
+    value(run(h.provider.pull_requests().merge(
+        &repo_id(),
+        7,
+        &keep,
+        &none(),
+    )));
+    assert_eq!(
+        h.last_body(),
+        json!({ "sha": HEAD, "should_remove_source_branch": false })
+    );
+    value(run(h.provider.pull_requests().merge(
+        &repo_id(),
+        7,
+        &merge_spec(HostedMergeMethod::Merge, Some(HEAD)),
+        &none(),
+    )));
+    assert_eq!(h.last_body(), json!({ "sha": HEAD }));
 }
 
 #[test]
