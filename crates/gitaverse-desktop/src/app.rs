@@ -1,0 +1,316 @@
+//! The application: the core's lifecycle, the bridge composition and the window (TS
+//! `electron/main.ts` `ensureService`, `createWindow`, `window-all-closed`, `before-quit`, and
+//! `src/main.tsx`).
+
+use std::cell::{Cell, RefCell};
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use async_channel::Receiver;
+use gitaverse_api::ErrorDto;
+use gitaverse_host::{Core, CoreOptions, askpass_helper_args, create_core};
+use gitaverse_ui_model::{AppStore, Spawner, StoreDeps, ThemeKind};
+use gitaverse_ui_repo::{RepoBridge, render_message};
+use gitaverse_ui_theme::{Assets, StoreHandle};
+use gpui::{
+    App, AppContext as _, Bounds, FutureExt as _, SharedString, TitlebarOptions, WindowBounds,
+    WindowOptions, px, size,
+};
+
+use crate::host::{DesktopHost, serve_host_requests};
+use crate::keys::{Quit, bind_keys};
+use crate::launch::LaunchOptions;
+use crate::window::DesktopWindow;
+
+/// The window's size at start-up (TS `createWindow`: 1440 × 900).
+pub const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
+/// The smallest window (TS `minWidth: 960, minHeight: 600`).
+pub const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 600.0);
+/// The window title and the Linux application id.
+const TITLE: &str = "Gitaverse";
+const APP_ID: &str = "gitaverse";
+
+/// How long shutting down waits for a core that is still starting.
+const CORE_START_WAIT: Duration = Duration::from_secs(10);
+/// How long shutting down waits for `Core::dispose` (rust-coding-standards.md §15.4: a bounded
+/// wait; TS waited for `core.dispose()` without a limit).
+const DISPOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the smoke test waits for the first frame.
+const SMOKE_TIMEOUT: Duration = Duration::from_secs(30);
+/// `--dump-a11y`: how often it checks whether an assistive technology activated accessibility,
+/// how many checks it makes before giving up (30 s), and how long it lets the window settle
+/// (the forced redraw after activation, the core's first answers) before writing the tree.
+const A11Y_POLL: Duration = Duration::from_millis(200);
+const A11Y_POLLS: u32 = 150;
+const A11Y_SETTLE: Duration = Duration::from_millis(1500);
+
+/// A [`Spawner`] over GPUI's background executor: the spawner the store and the core receive
+/// (rust-coding-standards.md §15.4).
+pub fn background_spawner(cx: &App) -> Spawner {
+    let executor = cx.background_executor().clone();
+    Arc::new(move |future| executor.spawn(future).detach())
+}
+
+/// Sets up the theme, fonts, GPUI Kit and the window's key bindings; run once at start-up,
+/// before any window opens.
+pub fn init(cx: &mut App, theme: ThemeKind) {
+    gitaverse_ui_theme::init(cx, theme);
+    bind_keys(cx);
+}
+
+/// The core's options: the embedder's spawner, and this executable as git's askpass helper
+/// (TS ran its helper script with `process.execPath`).
+fn core_options(spawn: Spawner) -> CoreOptions {
+    let mut options = CoreOptions::new(spawn);
+    options.askpass_helper = std::env::current_exe().ok();
+    if options.askpass_helper.is_some() {
+        options.askpass_helper_args = askpass_helper_args();
+    }
+    options
+}
+
+/// Where the core stands.
+enum CoreState {
+    /// `create_core` has not resolved yet.
+    Starting,
+    /// The core serves the bridge.
+    Ready(Arc<Core>),
+    /// The core could not start (the bridge answers `Unavailable`), or it was disposed.
+    Gone,
+}
+
+/// The core's lifecycle (TS `ensureService` and `before-quit`): started once when the app
+/// starts, attached to the bridge, disposed once when the app quits.
+struct Lifecycle {
+    store: Arc<AppStore>,
+    core: RefCell<CoreState>,
+    /// Closed once `create_core` has settled.
+    settled: Receiver<()>,
+    shutting_down: Cell<bool>,
+}
+
+impl Lifecycle {
+    /// Starts the core on the background executor and attaches it to `bridge` (or fails the
+    /// bridge with the rendered reason, TS `The Git engine could not start: ...`).
+    fn start(
+        store: Arc<AppStore>,
+        bridge: RepoBridge,
+        options: CoreOptions,
+        cx: &mut App,
+    ) -> Rc<Self> {
+        let (done, settled) = async_channel::bounded::<()>(1);
+        let life = Rc::new(Self {
+            store,
+            core: RefCell::new(CoreState::Starting),
+            settled,
+            shutting_down: Cell::new(false),
+        });
+        let created = cx.background_spawn(create_core(options));
+        let this = Rc::clone(&life);
+        cx.spawn(async move |_| {
+            match created.await {
+                Ok(core) => {
+                    // The desktop's own `ui.*` and `desktop.*` events go through the core's
+                    // redacting subscriber and sinks (only hosts install subscribers).
+                    let _ = tracing::dispatcher::set_global_default(core.deps.dispatch.clone());
+                    bridge.attach(core.client.clone());
+                    *this.core.borrow_mut() = CoreState::Ready(Arc::new(core));
+                    tracing::debug!("desktop.core.started");
+                }
+                Err(error) => {
+                    let dto = ErrorDto::from(&error);
+                    tracing::error!(code = ?dto.code, "desktop.core.startFailed");
+                    bridge.fail(render_message(&dto.message));
+                    *this.core.borrow_mut() = CoreState::Gone;
+                }
+            }
+            drop(done);
+        })
+        .detach();
+        life
+    }
+
+    /// Shuts down once (TS `before-quit`): stops the store's timers and subscriptions, disposes
+    /// the core with a bounded wait (waiting first for a core that is still starting), then
+    /// quits.
+    fn shut_down(self: &Rc<Self>, cx: &mut App) {
+        if self.shutting_down.replace(true) {
+            return;
+        }
+        self.store.dispose();
+        let this = Rc::clone(self);
+        let executor = cx.background_executor().clone();
+        cx.spawn(async move |cx| {
+            let _ = this
+                .settled
+                .recv()
+                .with_timeout(CORE_START_WAIT, &executor)
+                .await;
+            let state = this.core.replace(CoreState::Gone);
+            if let CoreState::Ready(core) = state {
+                if core
+                    .dispose()
+                    .with_timeout(DISPOSE_TIMEOUT, &executor)
+                    .await
+                    .is_err()
+                {
+                    tracing::warn!("desktop.core.disposeTimedOut");
+                }
+                tracing::debug!("desktop.core.disposed");
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    }
+
+    /// A quit that did not come through [`shut_down`](Self::shut_down) (the platform quit the
+    /// app): the same clean-up, within GPUI's own shutdown wait.
+    fn on_quit(&self) -> impl Future<Output = ()> + use<> {
+        let core = if self.shutting_down.replace(true) {
+            None
+        } else {
+            self.store.dispose();
+            match self.core.replace(CoreState::Gone) {
+                CoreState::Ready(core) => Some(core),
+                CoreState::Starting | CoreState::Gone => None,
+            }
+        };
+        async move {
+            if let Some(core) = core {
+                core.dispose().await;
+            }
+        }
+    }
+}
+
+/// Runs the app until its window closes (or, with `--smoke-test`, until the first frame; with
+/// `--dump-a11y`, until the accessibility tree is written).
+pub fn run(options: &LaunchOptions) -> ExitCode {
+    let smoke_test = options.smoke_test;
+    let dump_a11y = options.dump_a11y.clone();
+    let wants_dump = dump_a11y.is_some();
+    let launch = options.launch_dirs();
+    let drawn = Arc::new(AtomicBool::new(false));
+    let drawn_in_app = Arc::clone(&drawn);
+    let dumped = Arc::new(AtomicBool::new(false));
+    let dumped_in_app = Arc::clone(&dumped);
+    gpui_platform::application()
+        .with_assets(Assets::new().with_fallback(gpui_kit_assets::Assets))
+        .run(move |cx| {
+            let spawn = background_spawner(cx);
+            let (host, requests) = DesktopHost::new(launch, cx.background_executor().clone());
+            let bridge = RepoBridge::new(host);
+            let store = AppStore::new(StoreDeps {
+                clock: Arc::new(gitaverse_adapter_os::SystemClock::new()),
+                bridge: Some(Arc::new(bridge.clone())),
+                spawn: spawn.clone(),
+            });
+            init(cx, store.state().theme);
+            serve_host_requests(requests, cx).detach();
+            let life = Lifecycle::start(Arc::clone(&store), bridge, core_options(spawn), cx);
+
+            // TS `window-all-closed` then `before-quit`: the last window closing quits, after
+            // the core is disposed.
+            let closed = Rc::clone(&life);
+            cx.on_window_closed(move |cx, _| {
+                if cx.windows().is_empty() {
+                    closed.shut_down(cx);
+                }
+            })
+            .detach();
+            let quit = Rc::clone(&life);
+            cx.on_action(move |_: &Quit, cx| quit.shut_down(cx));
+            let quitting = Rc::clone(&life);
+            cx.on_app_quit(move |_| quitting.on_quit()).detach();
+
+            let first_frame = Rc::clone(&life);
+            let drawn = Arc::clone(&drawn_in_app);
+            let bounds = Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx);
+            let opened = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(WINDOW_MIN_SIZE.0), px(WINDOW_MIN_SIZE.1))),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some(SharedString::from(TITLE)),
+                        ..TitlebarOptions::default()
+                    }),
+                    app_id: Some(APP_ID.to_owned()),
+                    ..WindowOptions::default()
+                },
+                move |window, cx| {
+                    let handle = cx.new(|cx| StoreHandle::new(store, cx));
+                    if smoke_test {
+                        window.on_next_frame(move |_, cx| {
+                            drawn.store(true, Ordering::SeqCst);
+                            first_frame.shut_down(cx);
+                        });
+                    }
+                    let view = cx.new(|cx| DesktopWindow::new(handle, window, cx));
+                    cx.new(|cx| gpui_component::Root::new(view, window, cx))
+                },
+            );
+            let handle = match opened {
+                Ok(handle) => handle,
+                Err(error) => {
+                    tracing::error!(error = %error, "desktop.window.openFailed");
+                    life.shut_down(cx);
+                    return;
+                }
+            };
+            cx.activate(true);
+            if let Some(path) = dump_a11y {
+                let done = Rc::clone(&life);
+                let written = Arc::clone(&dumped_in_app);
+                cx.spawn(async move |cx| {
+                    // Wait for an assistive technology (the AT-SPI job's own bus) to ask.
+                    for _ in 0..A11Y_POLLS {
+                        let active = handle
+                            .update(cx, |_, window, _| window.is_a11y_active())
+                            .unwrap_or(false);
+                        if active {
+                            break;
+                        }
+                        cx.background_executor().timer(A11Y_POLL).await;
+                    }
+                    cx.background_executor().timer(A11Y_SETTLE).await;
+                    let tree = handle
+                        .update(cx, |_, window, _| window.debug_a11y_tree_json())
+                        .ok()
+                        .flatten();
+                    if let Some(json) = tree {
+                        match std::fs::write(&path, json) {
+                            Ok(()) => {
+                                written.store(true, Ordering::SeqCst);
+                                tracing::info!("desktop.a11y.dumped");
+                            }
+                            Err(error) => {
+                                tracing::error!(error = %error, "desktop.a11y.dumpFailed");
+                            }
+                        }
+                    } else {
+                        tracing::error!("desktop.a11y.inactive");
+                    }
+                    cx.update(|cx| done.shut_down(cx));
+                })
+                .detach();
+            }
+            if smoke_test {
+                let late = Rc::clone(&life);
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(SMOKE_TIMEOUT).await;
+                    cx.update(|cx| late.shut_down(cx));
+                })
+                .detach();
+            }
+        });
+    if smoke_test && !drawn.load(Ordering::SeqCst) {
+        return ExitCode::FAILURE;
+    }
+    if wants_dump && !dumped.load(Ordering::SeqCst) {
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}

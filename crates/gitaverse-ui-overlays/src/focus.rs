@@ -1,0 +1,88 @@
+//! Focus for overlays (rust-coding-standards.md §15.5): an overlay takes focus when it opens,
+//! keeps Tab and the arrow keys inside itself, and gives focus back when it closes.
+//!
+//! GPUI focus moves between frames, so the moves are deferred to after the current one; the
+//! tab order is GPUI's (paint order), which inside one overlay is the TS DOM order.
+
+use gpui::{App, Context, FocusHandle, Window};
+
+/// Steps through the window's tab stops at most this many times looking for one inside an
+/// overlay (a window has far fewer).
+const MAX_STEPS: usize = 4096;
+
+/// Remembers which overlay is open and where focus was before it opened.
+#[derive(Debug, Default)]
+pub struct FocusKeeper {
+    open: Option<String>,
+    restore: Option<FocusHandle>,
+}
+
+impl FocusKeeper {
+    /// A keeper with nothing open.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Call once per render with the key of what is open (a dialog name, a menu's target) and
+    /// the handle to focus: when something opens (or another thing replaces it), focus moves to
+    /// `target` after this frame and the previous focus is remembered; when it closes, the
+    /// remembered focus comes back. Returns true when something just opened.
+    pub fn sync<V: 'static>(
+        &mut self,
+        open: Option<&str>,
+        target: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<'_, V>,
+    ) -> bool {
+        if open == self.open.as_deref() {
+            return false;
+        }
+        let was_open = self.open.is_some();
+        self.open = open.map(str::to_owned);
+        if open.is_some() {
+            if !was_open {
+                self.restore = window.focused(cx).filter(|f| f != target);
+            }
+            let target = target.clone();
+            window.defer(cx, move |window, cx| window.focus(&target, cx));
+            true
+        } else {
+            if let Some(previous) = self.restore.take() {
+                window.defer(cx, move |window, cx| window.focus(&previous, cx));
+            }
+            false
+        }
+    }
+
+    /// What is open, as last synced.
+    pub fn open(&self) -> Option<&str> {
+        self.open.as_deref()
+    }
+}
+
+/// True when focus is on an element inside `container` (not on the container itself).
+pub fn focus_inside(container: &FocusHandle, window: &Window, cx: &App) -> bool {
+    container.contains_focused(window, cx) && !container.is_focused(window)
+}
+
+/// Moves focus to the next (or previous) tab stop inside `container`, wrapping around at its
+/// ends: Tab in a dialog, the arrow keys in a menu. Does nothing when `container` has no tab
+/// stop.
+pub fn cycle_focus(container: &FocusHandle, forward: bool, window: &mut Window, cx: &mut App) {
+    let start = window.focused(cx);
+    for _ in 0..MAX_STEPS {
+        if forward {
+            window.focus_next(cx);
+        } else {
+            window.focus_prev(cx);
+        }
+        let now = window.focused(cx);
+        if focus_inside(container, window, cx) {
+            return;
+        }
+        if now.is_none() || now == start {
+            break;
+        }
+    }
+    window.focus(container, cx);
+}

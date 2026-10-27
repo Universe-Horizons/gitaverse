@@ -1,0 +1,22 @@
+[package]
+name = "gitaverse-ui-diff"
+description = "Gitaverse UI: the diff view (unified and split, word highlights, hunk and line staging) and the 3-pane merge tool, the port of apps/desktop/src/components/diff."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-ui-model.workspace = true
+gitaverse-ui-theme.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gitaverse-ui-model = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true

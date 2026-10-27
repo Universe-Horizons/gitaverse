@@ -12,13 +12,13 @@ fn the_text_is_two_space_json_with_a_final_newline_like_json_stringify() {
     let text = expected_json_text(&value, None).unwrap();
     assert_eq!(
         text,
-        "{\n  \"a\": {},\n  \"b\": [],\n  \"c\": [\n    1,\n    {\n      \"x\": null\n    }\n  ],\n  \
+        "{\n  \"b\": [],\n  \"a\": {},\n  \"c\": [\n    1,\n    {\n      \"x\": null\n    }\n  ],\n  \
          \"d\": \"é\\u0001\\\"\\\\/\"\n}\n"
     );
 }
 
 #[test]
-fn keys_follow_the_template_and_new_keys_come_after_it_sorted() {
+fn keys_follow_the_template_and_new_keys_come_after_it_in_their_own_order() {
     let template = OrderedJson::parse(r#"{"zeta": 1, "alpha": {"y": 1, "x": 2}, "gone": 3}"#);
     let value = json!({"alpha": {"x": 1, "y": 2}, "zeta": 0, "new2": 1, "new1": 1});
     let text = expected_json_text(&value, template.as_ref()).unwrap();
@@ -26,7 +26,7 @@ fn keys_follow_the_template_and_new_keys_come_after_it_sorted() {
         .lines()
         .filter_map(|l| l.trim().strip_prefix('"')?.split_once('"').map(|(k, _)| k))
         .collect();
-    assert_eq!(keys, vec!["zeta", "alpha", "y", "x", "new1", "new2"]);
+    assert_eq!(keys, vec!["zeta", "alpha", "y", "x", "new2", "new1"]);
 }
 
 #[test]

@@ -1,0 +1,867 @@
+//! The state of the desktop app: the port of `apps/desktop/src/state/types.ts`, plus the few
+//! model types it refers to (`SizeBy` of `model/graph.ts`, `ConflictChoice`/`MergeChoices` of
+//! `model/merge.ts`, `RebaseAction`/`TodoItem` of `model/rebase.ts`).
+//!
+//! Field names are the TS names in snake case (rust-coding-standards.md §15.3). TS callbacks in
+//! state (`ToastAction.run`, `Confirm.run`) are [`Callback`]s.
+//!
+//! Ported by the wave 6 scaffold, because every view crate renders from [`AppState`]; the
+//! initial states (TS `initialState`) and `snapshotOf` are in [`crate::store`]. One addition to
+//! TS: [`AppState::authors`], the author registry that TS kept as module state in
+//! `data/demo.ts` (`registerAuthors`), so [`AppState::author`] needs no global.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
+
+use crate::bridge::{
+    CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
+    RepoOperation,
+};
+use crate::shared::Shared;
+use crate::types::{
+    Author, Authors, BranchRef, Commit, ConflictId, FileChange, FileStatus, Lane, Stash, WipFile,
+};
+
+/// A closure kept in state: a toast action, a confirmation (TS `() => void`).
+///
+/// Cloning shares the closure. Two callbacks are equal when they are the same closure, so
+/// [`AppState`] can stay `PartialEq`. It may run on any thread.
+#[derive(Clone)]
+pub struct Callback(Arc<dyn Fn() + Send + Sync>);
+
+impl Callback {
+    /// Wraps a closure.
+    pub fn new(f: impl Fn() + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+
+    /// Runs the closure.
+    pub fn run(&self) {
+        (self.0)();
+    }
+}
+
+impl fmt::Debug for Callback {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Callback")
+    }
+}
+
+impl PartialEq for Callback {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The colour theme (TS `Theme`: `'dark' | 'light' | 'hc'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ThemeKind {
+    /// `dark` (the starfield, default).
+    #[default]
+    Dark,
+    /// `light`.
+    Light,
+    /// `hc`: high contrast.
+    HighContrast,
+}
+
+impl ThemeKind {
+    /// The TS name (`dark`, `light`, `hc`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::HighContrast => "hc",
+        }
+    }
+}
+
+/// What a tab shows (TS `TabKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TabKind {
+    /// `repo`: a repository (the demo or a real one).
+    Repo,
+    /// `loading`: a repository being opened.
+    Loading,
+    /// `start`: the start screen.
+    Start,
+}
+
+/// The open modal dialog (TS `Modal`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Modal {
+    /// `ir`: interactive rebase.
+    InteractiveRebase,
+    /// `force`: force push with lease.
+    ForcePush,
+    /// `pushUp`: push to a new upstream.
+    PushUpstream,
+    /// `reset`.
+    Reset,
+    /// `checkout`: checkout with local changes.
+    Checkout,
+    /// `branch`: create a branch.
+    Branch,
+    /// `keys`: keyboard shortcuts.
+    Keys,
+    /// `clone`.
+    Clone,
+    /// `pr`: create a pull request.
+    PullRequest,
+    /// `credential`: a credential prompt.
+    Credential,
+}
+
+/// The pull mode of the toolbar (TS `PullMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PullMode {
+    /// `ff`: fast-forward if possible.
+    Ff,
+    /// `ffonly`: fast-forward only.
+    FfOnly,
+    /// `rebase`.
+    Rebase,
+}
+
+/// Unified or split diff (TS `DiffMode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DiffMode {
+    /// `unified`.
+    Unified,
+    /// `split`.
+    Split,
+}
+
+/// What star sizes follow (TS `SizeBy` of `model/graph.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SizeBy {
+    /// `lines` changed.
+    Lines,
+    /// `files` changed.
+    Files,
+    /// `uniform`.
+    Uniform,
+}
+
+/// The selected node: the working changes or a commit id (TS `Selection`, a string where
+/// `'WIP'` is the working-changes node).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Selection {
+    /// The working-changes node (TS `WIP`).
+    Wip,
+    /// A commit.
+    Commit(String),
+}
+
+impl Selection {
+    /// The selected commit id; `None` for the working changes.
+    pub fn commit_id(&self) -> Option<&str> {
+        match self {
+            Self::Wip => None,
+            Self::Commit(id) => Some(id),
+        }
+    }
+
+    /// True when `id` is the selected commit.
+    pub fn is_commit(&self, id: &str) -> bool {
+        self.commit_id() == Some(id)
+    }
+}
+
+/// A tab (TS `Tab`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Tab {
+    /// Stable identity (per-tab repository state is kept under it).
+    pub id: String,
+    /// Title.
+    pub name: String,
+    /// What it shows.
+    pub kind: TabKind,
+    /// A real repository: its path. `None` for the demo.
+    pub path: Option<String>,
+    /// A real repository: the core's session id.
+    pub repo_id: Option<String>,
+}
+
+/// Facts about a real repository that the view model does not carry (TS `RepoMeta`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoMeta {
+    /// Absolute path.
+    pub path: String,
+    /// Display name.
+    pub name: String,
+    /// HEAD's branch name, short SHA or unborn name.
+    pub head_name: String,
+    /// How HEAD stands.
+    pub head_state: crate::bridge::HeadState,
+    /// Local branches.
+    pub branches: Vec<LocalBranch>,
+    /// Tags.
+    pub tags: Vec<BranchRef>,
+    /// Remotes.
+    pub remotes: Vec<RemoteBranches>,
+    /// Operation in progress.
+    pub operation: RepoOperation,
+    /// Conflicted paths.
+    pub conflicted: Vec<String>,
+    /// Undo journal.
+    pub journal: Vec<JournalEntry>,
+    /// Whole history loaded.
+    pub complete: bool,
+}
+
+/// The diff shown for the selected file of a real repository (TS `DiffState`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffState {
+    /// Which file and side it is for.
+    pub key: String,
+    /// Still loading.
+    pub loading: bool,
+    /// The diff, once loaded.
+    pub data: Option<FileDiff>,
+    /// The error, if loading failed.
+    pub error: Option<String>,
+}
+
+/// Where a selected file comes from (TS `SelectedFile['src']`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileSource {
+    /// `wip`: the working copy.
+    Wip,
+    /// `commit`: the selected commit.
+    Commit,
+}
+
+/// Which side of a working-copy file to show (TS `'unstaged' | 'staged'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FileArea {
+    /// `unstaged`.
+    Unstaged,
+    /// `staged`.
+    Staged,
+}
+
+/// The selected file (TS `SelectedFile`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SelectedFile {
+    /// Path.
+    pub p: String,
+    /// Status.
+    pub s: FileStatus,
+    /// Where it comes from.
+    pub src: FileSource,
+    /// For working-copy files: which side to show (default unstaged).
+    pub area: Option<FileArea>,
+}
+
+impl SelectedFile {
+    /// The file as a [`FileChange`] (path and status).
+    pub fn change(&self) -> FileChange {
+        FileChange {
+            p: self.p.clone(),
+            s: self.s,
+        }
+    }
+}
+
+/// A button of a toast (TS `ToastAction`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToastAction {
+    /// Button text.
+    pub label: String,
+    /// What it does.
+    pub run: Callback,
+}
+
+/// The kind of a toast (TS `'error'`; absent for an ordinary toast).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ToastKind {
+    /// `error`: stays until closed.
+    Error,
+}
+
+/// A toast (TS `Toast`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Toast {
+    /// Id.
+    pub id: String,
+    /// Text.
+    pub msg: String,
+    /// Icon name (a Material Symbols name, as TS).
+    pub icon: Option<String>,
+    /// `Some(Error)` for errors.
+    pub kind: Option<ToastKind>,
+    /// Offers Undo.
+    pub undo: bool,
+    /// Fix hint.
+    pub fix: Option<String>,
+    /// Buttons.
+    pub actions: Vec<ToastAction>,
+}
+
+/// Options of a new toast (TS `ToastOptions`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ToastOptions {
+    /// Icon name.
+    pub icon: Option<String>,
+    /// `Some(Error)` for errors.
+    pub kind: Option<ToastKind>,
+    /// Offers Undo.
+    pub undo: bool,
+    /// Fix hint.
+    pub fix: Option<String>,
+    /// Buttons.
+    pub actions: Vec<ToastAction>,
+    /// Display time in milliseconds (default 5200).
+    pub ms: Option<u64>,
+}
+
+impl ToastOptions {
+    /// Options with an icon (a Material Symbols name).
+    pub fn with_icon(icon: &str) -> Self {
+        Self {
+            icon: Some(icon.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    /// An error toast (it stays until closed) with the `error` icon.
+    pub fn error() -> Self {
+        Self {
+            kind: Some(ToastKind::Error),
+            icon: Some("error".to_owned()),
+            ..Self::default()
+        }
+    }
+
+    /// These options, offering Undo.
+    #[must_use]
+    pub fn and_undo(mut self) -> Self {
+        self.undo = true;
+        self
+    }
+
+    /// These options with a fix hint.
+    #[must_use]
+    pub fn and_fix(mut self, fix: impl Into<String>) -> Self {
+        self.fix = Some(fix.into());
+        self
+    }
+
+    /// These options with buttons.
+    #[must_use]
+    pub fn and_actions(mut self, actions: Vec<ToastAction>) -> Self {
+        self.actions = actions;
+        self
+    }
+
+    /// These options with a display time in milliseconds.
+    #[must_use]
+    pub fn and_ms(mut self, ms: u64) -> Self {
+        self.ms = Some(ms);
+        self
+    }
+}
+
+/// A confirmation dialog (TS `Confirm`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Confirm {
+    /// Title.
+    pub title: String,
+    /// Body text.
+    pub body: String,
+    /// Button label.
+    pub label: String,
+    /// Destructive styling.
+    pub danger: bool,
+    /// What the button does.
+    pub run: Callback,
+}
+
+/// An open context menu (TS `ContextMenu`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContextMenu {
+    /// Window x, in pixels.
+    pub x: f64,
+    /// Window y, in pixels.
+    pub y: f64,
+    /// Commit id, for the commit menu.
+    pub id: Option<String>,
+    /// Lane index, for the branch menu.
+    pub lane: Option<usize>,
+}
+
+/// The menu shown after dropping a lane on another (TS `DropMenu`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DropMenu {
+    /// Dragged lane.
+    pub src: usize,
+    /// Target lane.
+    pub dst: usize,
+    /// Window x, in pixels.
+    pub x: f64,
+    /// Window y, in pixels.
+    pub y: f64,
+}
+
+/// A running operation in the status bar (TS `Operation`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Operation {
+    /// Label.
+    pub label: String,
+    /// 0 to 100, or -1 while the progress is unknown.
+    pub pct: i32,
+}
+
+/// The clone dialog (TS `CloneForm`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TS form's check boxes, field for field"
+)]
+pub struct CloneForm {
+    /// Repository URL.
+    pub url: String,
+    /// Destination folder.
+    pub dest: String,
+    /// Shallow.
+    pub depth: bool,
+    /// Single branch.
+    pub single: bool,
+    /// Blobless.
+    pub blobless: bool,
+    /// Sparse.
+    pub sparse: bool,
+    /// Progress while cloning, `None` when idle.
+    pub pct: Option<i32>,
+}
+
+/// The create-PR dialog (TS `PrForm`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PrForm {
+    /// Source lane.
+    pub src: usize,
+    /// Target lane.
+    pub dst: usize,
+    /// Title.
+    pub title: String,
+    /// Draft.
+    pub draft: bool,
+}
+
+/// Which sides of one conflict land in the merge output (TS `ConflictChoice` of
+/// `model/merge.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct ConflictChoice {
+    /// Take the current (ours) side.
+    pub c: bool,
+    /// Take the incoming (theirs) side.
+    pub i: bool,
+}
+
+/// The choices of every conflict (TS `MergeChoices`).
+pub type MergeChoices = BTreeMap<ConflictId, ConflictChoice>;
+
+/// An action of an interactive-rebase todo item (TS `RebaseAction` of `model/rebase.ts`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RebaseAction {
+    /// `pick`.
+    Pick,
+    /// `reword`.
+    Reword,
+    /// `squash`.
+    Squash,
+    /// `fixup`.
+    Fixup,
+    /// `edit`.
+    Edit,
+    /// `drop`.
+    Drop,
+}
+
+/// An interactive-rebase todo item (TS `TodoItem`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TodoItem {
+    /// Commit id.
+    pub id: String,
+    /// Action.
+    pub action: RebaseAction,
+    /// Summary.
+    pub msg: String,
+}
+
+/// The bottom pane (TS `'diff' | 'merge'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BottomPane {
+    /// `diff`.
+    Diff,
+    /// `merge`: the merge tool.
+    Merge,
+}
+
+/// The part of the state that undo/redo restores in the demo (TS `Snapshot`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    /// Commits (copy-on-write: a snapshot shares them with the state it was taken from).
+    pub commits: Shared<Commit>,
+    /// Lanes.
+    pub lanes: Shared<Lane>,
+    /// Working-copy files.
+    pub wip: Vec<WipFile>,
+    /// Stashes.
+    pub stashes: Vec<Stash>,
+    /// Pills.
+    pub refs: Vec<BranchRef>,
+    /// Scripted rebase in progress.
+    pub rebase: Option<Box<RebaseState>>,
+    /// Checked-out lane.
+    pub head: usize,
+    /// Staged hunks per path (TS `Record<string, Record<number, boolean>>`).
+    pub hunk_staged: BTreeMap<String, BTreeMap<usize, bool>>,
+    /// Merge-tool choices.
+    pub mc: MergeChoices,
+    /// Bottom pane.
+    pub bottom: BottomPane,
+    /// Selection.
+    pub sel: Selection,
+}
+
+/// A scripted (demo) rebase stopped on a conflict (TS `RebaseState`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RebaseState {
+    /// State before the rebase.
+    pub snap: Snapshot,
+    /// The commit being replayed.
+    pub pending: Commit,
+    /// Conflict resolved.
+    pub resolved: bool,
+}
+
+/// An undo or redo entry (TS `HistoryEntry`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HistoryEntry {
+    /// Label.
+    pub label: String,
+    /// The state to restore (demo only; real repositories undo through the core's journal).
+    pub snap: Option<Box<Snapshot>>,
+}
+
+/// The pre-commit hook state of the commit form (TS `{ running?, failed? } | null`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct HookState {
+    /// Running.
+    pub running: bool,
+    /// Failed.
+    pub failed: bool,
+}
+
+/// The right panel's mode (TS `'auto' | 'pr'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RightPanelMode {
+    /// `auto`: follows the selection.
+    Auto,
+    /// `pr`: the pull request.
+    PullRequest,
+}
+
+/// The whole state of the window (TS `AppState`, which extends `Snapshot`; the snapshot fields
+/// come first here, flattened as in TS).
+#[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the TS state's flags, field for field (rust-coding-standards.md §15.3)"
+)]
+pub struct AppState {
+    // Snapshot fields.
+    /// Commits (copy-on-write, [`Shared`]: copying the state does not copy the history).
+    pub commits: Shared<Commit>,
+    /// Lanes.
+    pub lanes: Shared<Lane>,
+    /// Working-copy files.
+    pub wip: Vec<WipFile>,
+    /// Stashes.
+    pub stashes: Vec<Stash>,
+    /// Pills.
+    pub refs: Vec<BranchRef>,
+    /// Scripted rebase in progress.
+    pub rebase: Option<Box<RebaseState>>,
+    /// Checked-out lane.
+    pub head: usize,
+    /// Staged hunks per path.
+    pub hunk_staged: BTreeMap<String, BTreeMap<usize, bool>>,
+    /// Merge-tool choices.
+    pub mc: MergeChoices,
+    /// Bottom pane.
+    pub bottom: BottomPane,
+    /// Selection.
+    pub sel: Selection,
+
+    // Window state.
+    /// Tabs.
+    pub tabs: Vec<Tab>,
+    /// Active tab index.
+    pub active: usize,
+    /// Theme.
+    pub theme: ThemeKind,
+    /// Hovered lane.
+    pub hover_lane: Option<usize>,
+    /// Hovered commit.
+    pub hover_node: Option<String>,
+    /// Hidden lanes.
+    pub hidden: BTreeMap<usize, bool>,
+    /// Solo lane.
+    pub solo: Option<usize>,
+    /// Focus HEAD.
+    pub smart: bool,
+    /// Selected file.
+    pub sel_file: Option<SelectedFile>,
+    /// Diff layout.
+    pub diff_mode: DiffMode,
+    /// Ignore whitespace.
+    pub ws: bool,
+    /// Selected diff lines (TS `Record<string, true>`: a set of keys).
+    pub sel_lines: std::collections::BTreeSet<String>,
+    /// Commit summary.
+    pub summary: String,
+    /// Commit description.
+    pub desc: String,
+    /// Amend.
+    pub amend: bool,
+    /// Skip hooks.
+    pub skip_hooks: bool,
+    /// Pre-commit hook state.
+    pub hook: Option<HookState>,
+    /// The demo hook failed once.
+    pub hook_failed_once: bool,
+    /// Show the base pane of the merge tool.
+    pub show_base: bool,
+    /// Right panel mode.
+    pub rp: RightPanelMode,
+    /// Open modal.
+    pub modal: Option<Modal>,
+    /// Open confirmation.
+    pub confirm: Option<Confirm>,
+    /// Command palette open.
+    pub palette: bool,
+    /// Palette query.
+    pub pq: String,
+    /// Palette highlighted index.
+    pub p_idx: usize,
+    /// Context menu.
+    pub ctx: Option<ContextMenu>,
+    /// Toasts (at most four).
+    pub toasts: Vec<Toast>,
+    /// Undo stack.
+    pub hist: Vec<HistoryEntry>,
+    /// Redo stack.
+    pub fut: Vec<HistoryEntry>,
+    /// Running operation.
+    pub op: Option<Operation>,
+    /// Last fetch text.
+    pub last_fetch: String,
+    /// Commit search.
+    pub search: String,
+    /// Interactive-rebase todo list.
+    pub ir: Vec<TodoItem>,
+    /// Focused todo row.
+    pub ir_focus: usize,
+    /// Lane being rebased.
+    pub ir_lane: usize,
+    /// Lane rebased onto.
+    pub ir_onto: usize,
+    /// Drop menu.
+    pub drop: Option<DropMenu>,
+    /// Lane under a dragged lane.
+    pub drag_over: Option<usize>,
+    /// Pull options menu open.
+    pub pull_menu: bool,
+    /// Pull mode.
+    pub pull_mode: PullMode,
+    /// Left panel open.
+    pub left_open: bool,
+    /// Right panel open.
+    pub right_open: bool,
+    /// Collapsed left-panel sections by title.
+    pub collapsed: BTreeMap<String, bool>,
+    /// Left-panel filter.
+    pub filter: String,
+    /// Files as a tree.
+    pub list_tree: bool,
+    /// Clone dialog.
+    pub clone: CloneForm,
+    /// Reset dialog mode.
+    pub reset_mode: crate::bridge::ResetMode,
+    /// Reset target commit.
+    pub reset_target: Option<String>,
+    /// Create-PR dialog.
+    pub pr_form: PrForm,
+    /// New branch name.
+    pub new_branch: String,
+    /// New branch start point.
+    pub branch_at: Option<String>,
+    /// Checkout target lane (checkout with local changes).
+    pub co_target: Option<usize>,
+    /// Commits loaded.
+    pub loaded: usize,
+    /// Start-screen filter.
+    pub start_q: String,
+    /// Graph zoom.
+    pub zoom: f64,
+    /// Star sizes.
+    pub size_by: SizeBy,
+    /// Real repositories only.
+    pub repo: Option<RepoMeta>,
+    /// Diff of the selected file (real repositories).
+    pub diff: Option<DiffState>,
+    /// Open credential prompt.
+    pub credential: Option<CredentialPrompt>,
+    /// Recent repositories, `None` until loaded.
+    pub recents: Option<Vec<RecentRepository>>,
+    /// Remote of a push to a new upstream.
+    pub push_remote: String,
+    /// Authors of the real repositories opened in this window, by key (lower-cased e-mail);
+    /// filled from snapshots and commit details (TS `registerAuthors`, module state in TS).
+    pub authors: Authors,
+}
+
+impl AppState {
+    /// The state of a window with a real-repository backend before anything is opened: one
+    /// start tab and an empty repository slice (TS `initialState(true)`, that is `emptySlice()`
+    /// plus the window defaults). The demo state (TS `initialState(false)`) needs the demo data
+    /// and is the `gitaverse-ui-model` porter's.
+    pub fn start_screen() -> Self {
+        Self {
+            commits: Shared::new(),
+            lanes: Shared::new(),
+            wip: Vec::new(),
+            stashes: Vec::new(),
+            refs: Vec::new(),
+            rebase: None,
+            head: 0,
+            hunk_staged: BTreeMap::new(),
+            mc: [
+                (ConflictId::H1, ConflictChoice::default()),
+                (ConflictId::H2, ConflictChoice::default()),
+            ]
+            .into_iter()
+            .collect(),
+            bottom: BottomPane::Diff,
+            sel: Selection::Wip,
+            tabs: vec![Tab {
+                id: "start".to_owned(),
+                name: "New tab".to_owned(),
+                kind: TabKind::Start,
+                path: None,
+                repo_id: None,
+            }],
+            active: 0,
+            theme: ThemeKind::Dark,
+            hover_lane: None,
+            hover_node: None,
+            hidden: BTreeMap::new(),
+            solo: None,
+            smart: false,
+            sel_file: None,
+            diff_mode: DiffMode::Unified,
+            ws: false,
+            sel_lines: std::collections::BTreeSet::new(),
+            summary: String::new(),
+            desc: String::new(),
+            amend: false,
+            skip_hooks: false,
+            hook: None,
+            hook_failed_once: false,
+            show_base: false,
+            rp: RightPanelMode::Auto,
+            modal: None,
+            confirm: None,
+            palette: false,
+            pq: String::new(),
+            p_idx: 0,
+            ctx: None,
+            toasts: Vec::new(),
+            hist: Vec::new(),
+            fut: Vec::new(),
+            op: None,
+            last_fetch: "never".to_owned(),
+            search: String::new(),
+            ir: Vec::new(),
+            ir_focus: 0,
+            // TS `LANE.minimap` and `LANE.develop` of the demo data.
+            ir_lane: 3,
+            ir_onto: 2,
+            drop: None,
+            drag_over: None,
+            pull_menu: false,
+            pull_mode: PullMode::Ff,
+            left_open: true,
+            right_open: true,
+            collapsed: [
+                ("Submodules".to_owned(), true),
+                ("Worktrees".to_owned(), true),
+            ]
+            .into_iter()
+            .collect(),
+            filter: String::new(),
+            list_tree: false,
+            clone: CloneForm {
+                url: "https://github.com/gitaverse/gitaverse-demo.git".to_owned(),
+                dest: "~/code/gitaverse-demo".to_owned(),
+                depth: false,
+                single: false,
+                blobless: true,
+                sparse: false,
+                pct: None,
+            },
+            reset_mode: crate::bridge::ResetMode::Mixed,
+            reset_target: None,
+            // TS `LANE.oauth` and `LANE.develop` of the demo data.
+            pr_form: PrForm {
+                src: 4,
+                dst: 2,
+                title: String::new(),
+                draft: true,
+            },
+            new_branch: String::new(),
+            branch_at: None,
+            co_target: None,
+            loaded: 0,
+            start_q: String::new(),
+            zoom: 1.0,
+            size_by: SizeBy::Lines,
+            repo: None,
+            diff: None,
+            credential: None,
+            recents: None,
+            push_remote: "origin".to_owned(),
+            authors: Authors::new(),
+        }
+    }
+
+    /// The author shown for `id` (TS `author`): a registered author of a real repository, a
+    /// demo author, or "Unknown".
+    pub fn author(&self, id: &str) -> Author {
+        crate::demo::author(&self.authors, id)
+    }
+
+    /// Two letters for an author's avatar (TS `initials`).
+    pub fn initials(&self, id: &str) -> String {
+        crate::demo::initials(&self.authors, id)
+    }
+
+    /// The active tab.
+    pub fn active_tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.active)
+    }
+
+    /// The name of lane `i`, empty when there is none (TS `s.lanes[i]?.name ?? ''`).
+    pub fn lane_name(&self, i: usize) -> &str {
+        self.lanes.get(i).map_or("", |l| l.name.as_str())
+    }
+
+    /// The commit with id `id`.
+    pub fn commit(&self, id: &str) -> Option<&Commit> {
+        self.commits.iter().find(|c| c.id == id)
+    }
+}

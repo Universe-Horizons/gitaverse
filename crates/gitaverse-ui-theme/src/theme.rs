@@ -1,0 +1,316 @@
+//! The design tokens of `apps/desktop/src/styles/tokens.css` (dark, light, high contrast).
+//!
+//! Generated from the CSS by the wave 6 scaffold: one field per custom property, named after it
+//! in snake case (`--accentSoft` is `accent_soft`; `--str`, the string colour of code, is
+//! `string`). Light and high contrast inherit `--oursBg` and `--theirsBg` from the root (dark)
+//! block, as in CSS. Views read the active theme with [`theme`]; colours are GPUI [`Rgba`].
+
+use gitaverse_ui_model::ThemeKind;
+use gpui::{App, Global, Rgba};
+
+/// A CSS colour `rgba(r, g, b, a)`.
+pub(crate) const fn rgba8(r: u8, g: u8, b: u8, a: f32) -> Rgba {
+    Rgba {
+        r: r as f32 / 255.0,
+        g: g as f32 / 255.0,
+        b: b as f32 / 255.0,
+        a,
+    }
+}
+
+/// A box shadow (`--shadow`): vertical offset, blur and spread in pixels, and its colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shadow {
+    /// Vertical offset.
+    pub offset_y: f32,
+    /// Blur radius.
+    pub blur: f32,
+    /// Spread radius.
+    pub spread: f32,
+    /// Colour.
+    pub color: Rgba,
+}
+
+/// The tokens of one theme. The active theme is a GPUI global, set by [`crate::set_theme`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Theme {
+    /// Which theme this is.
+    pub kind: ThemeKind,
+    /// `--bg`.
+    pub bg: Rgba,
+    /// `--core`.
+    pub core: Rgba,
+    /// `--star`.
+    pub star: Rgba,
+    /// `--star2`.
+    pub star2: Rgba,
+    /// `--neb1`.
+    pub neb1: Rgba,
+    /// `--neb2`.
+    pub neb2: Rgba,
+    /// `--neb3`.
+    pub neb3: Rgba,
+    /// `--code`.
+    pub code: Rgba,
+    /// `--panel`.
+    pub panel: Rgba,
+    /// `--surface`.
+    pub surface: Rgba,
+    /// `--raised`.
+    pub raised: Rgba,
+    /// `--line`.
+    pub line: Rgba,
+    /// `--line2`.
+    pub line2: Rgba,
+    /// `--text`.
+    pub text: Rgba,
+    /// `--muted`.
+    pub muted: Rgba,
+    /// `--faint`.
+    pub faint: Rgba,
+    /// `--accent`.
+    pub accent: Rgba,
+    /// `--ink`.
+    pub ink: Rgba,
+    /// `--accentSoft`.
+    pub accent_soft: Rgba,
+    /// `--add`.
+    pub add: Rgba,
+    /// `--addBg`.
+    pub add_bg: Rgba,
+    /// `--addHl`.
+    pub add_hl: Rgba,
+    /// `--del`.
+    pub del: Rgba,
+    /// `--delBg`.
+    pub del_bg: Rgba,
+    /// `--delHl`.
+    pub del_hl: Rgba,
+    /// `--warn`.
+    pub warn: Rgba,
+    /// `--warnBg`.
+    pub warn_bg: Rgba,
+    /// `--focus`.
+    pub focus: Rgba,
+    /// `--kw`.
+    pub kw: Rgba,
+    /// `--str`.
+    pub string: Rgba,
+    /// `--oursBg`.
+    pub ours_bg: Rgba,
+    /// `--theirsBg`.
+    pub theirs_bg: Rgba,
+    /// `--shadow`.
+    pub shadow: Shadow,
+}
+
+impl Theme {
+    /// `[data-theme='dark']`.
+    pub const DARK: Self = Self {
+        kind: ThemeKind::Dark,
+        bg: rgba8(4, 5, 11, 1.0),
+        core: rgba8(255, 255, 255, 1.0),
+        star: rgba8(255, 255, 255, 0.75),
+        star2: rgba8(190, 200, 255, 0.45),
+        neb1: rgba8(142, 124, 255, 0.16),
+        neb2: rgba8(86, 180, 233, 0.1),
+        neb3: rgba8(204, 121, 167, 0.08),
+        code: rgba8(4, 5, 11, 0.82),
+        panel: rgba8(12, 14, 26, 0.74),
+        surface: rgba8(255, 255, 255, 0.045),
+        raised: rgba8(17, 20, 42, 1.0),
+        line: rgba8(255, 255, 255, 0.07),
+        line2: rgba8(255, 255, 255, 0.14),
+        text: rgba8(230, 232, 238, 1.0),
+        muted: rgba8(147, 156, 173, 1.0),
+        faint: rgba8(94, 103, 120, 1.0),
+        accent: rgba8(142, 124, 255, 1.0),
+        ink: rgba8(13, 15, 19, 1.0),
+        accent_soft: rgba8(142, 124, 255, 0.15),
+        add: rgba8(61, 187, 140, 1.0),
+        add_bg: rgba8(61, 187, 140, 0.13),
+        add_hl: rgba8(61, 187, 140, 0.34),
+        del: rgba8(240, 108, 108, 1.0),
+        del_bg: rgba8(240, 108, 108, 0.12),
+        del_hl: rgba8(240, 108, 108, 0.34),
+        warn: rgba8(242, 184, 75, 1.0),
+        warn_bg: rgba8(242, 184, 75, 0.13),
+        focus: rgba8(180, 169, 255, 1.0),
+        kw: rgba8(185, 166, 255, 1.0),
+        string: rgba8(143, 211, 182, 1.0),
+        ours_bg: rgba8(86, 180, 233, 0.1),
+        theirs_bg: rgba8(127, 167, 255, 0.1),
+        shadow: Shadow {
+            offset_y: 18.0,
+            blur: 50.0,
+            spread: 0.0,
+            color: rgba8(0, 0, 0, 0.5),
+        },
+    };
+
+    /// `[data-theme='light']`.
+    pub const LIGHT: Self = Self {
+        kind: ThemeKind::Light,
+        bg: rgba8(244, 245, 248, 1.0),
+        core: rgba8(255, 255, 255, 0.9),
+        star: rgba8(0, 0, 0, 0.0),
+        star2: rgba8(0, 0, 0, 0.0),
+        neb1: rgba8(90, 69, 224, 0.06),
+        neb2: rgba8(86, 180, 233, 0.05),
+        neb3: rgba8(0, 0, 0, 0.0),
+        code: rgba8(255, 255, 255, 1.0),
+        panel: rgba8(255, 255, 255, 1.0),
+        surface: rgba8(238, 240, 244, 1.0),
+        raised: rgba8(255, 255, 255, 1.0),
+        line: rgba8(226, 229, 235, 1.0),
+        line2: rgba8(205, 211, 220, 1.0),
+        text: rgba8(21, 25, 32, 1.0),
+        muted: rgba8(86, 96, 112, 1.0),
+        faint: rgba8(139, 148, 164, 1.0),
+        accent: rgba8(90, 69, 224, 1.0),
+        ink: rgba8(255, 255, 255, 1.0),
+        accent_soft: rgba8(90, 69, 224, 0.1),
+        add: rgba8(22, 122, 85, 1.0),
+        add_bg: rgba8(22, 122, 85, 0.09),
+        add_hl: rgba8(22, 122, 85, 0.24),
+        del: rgba8(193, 54, 54, 1.0),
+        del_bg: rgba8(193, 54, 54, 0.08),
+        del_hl: rgba8(193, 54, 54, 0.22),
+        warn: rgba8(154, 98, 0, 1.0),
+        warn_bg: rgba8(154, 98, 0, 0.1),
+        focus: rgba8(90, 69, 224, 1.0),
+        kw: rgba8(90, 69, 224, 1.0),
+        string: rgba8(22, 122, 85, 1.0),
+        ours_bg: rgba8(86, 180, 233, 0.1),
+        theirs_bg: rgba8(127, 167, 255, 0.1),
+        shadow: Shadow {
+            offset_y: 18.0,
+            blur: 50.0,
+            spread: 0.0,
+            color: rgba8(20, 25, 40, 0.18),
+        },
+    };
+
+    /// `[data-theme='hc']`.
+    pub const HIGH_CONTRAST: Self = Self {
+        kind: ThemeKind::HighContrast,
+        bg: rgba8(0, 0, 0, 1.0),
+        core: rgba8(255, 255, 255, 1.0),
+        star: rgba8(0, 0, 0, 0.0),
+        star2: rgba8(0, 0, 0, 0.0),
+        neb1: rgba8(0, 0, 0, 0.0),
+        neb2: rgba8(0, 0, 0, 0.0),
+        neb3: rgba8(0, 0, 0, 0.0),
+        code: rgba8(0, 0, 0, 1.0),
+        panel: rgba8(0, 0, 0, 1.0),
+        surface: rgba8(11, 11, 11, 1.0),
+        raised: rgba8(17, 17, 17, 1.0),
+        line: rgba8(138, 138, 138, 1.0),
+        line2: rgba8(255, 255, 255, 1.0),
+        text: rgba8(255, 255, 255, 1.0),
+        muted: rgba8(230, 230, 230, 1.0),
+        faint: rgba8(189, 189, 189, 1.0),
+        accent: rgba8(255, 212, 0, 1.0),
+        ink: rgba8(0, 0, 0, 1.0),
+        accent_soft: rgba8(255, 212, 0, 0.22),
+        add: rgba8(77, 255, 160, 1.0),
+        add_bg: rgba8(77, 255, 160, 0.16),
+        add_hl: rgba8(77, 255, 160, 0.4),
+        del: rgba8(255, 112, 112, 1.0),
+        del_bg: rgba8(255, 112, 112, 0.16),
+        del_hl: rgba8(255, 112, 112, 0.4),
+        warn: rgba8(255, 212, 0, 1.0),
+        warn_bg: rgba8(255, 212, 0, 0.16),
+        focus: rgba8(255, 212, 0, 1.0),
+        kw: rgba8(255, 212, 0, 1.0),
+        string: rgba8(77, 255, 160, 1.0),
+        ours_bg: rgba8(86, 180, 233, 0.1),
+        theirs_bg: rgba8(127, 167, 255, 0.1),
+        shadow: Shadow {
+            offset_y: 0.0,
+            blur: 0.0,
+            spread: 2.0,
+            color: rgba8(255, 255, 255, 1.0),
+        },
+    };
+
+    /// The tokens of `kind`.
+    pub const fn for_kind(kind: ThemeKind) -> Self {
+        match kind {
+            ThemeKind::Dark => Self::DARK,
+            ThemeKind::Light => Self::LIGHT,
+            ThemeKind::HighContrast => Self::HIGH_CONTRAST,
+        }
+    }
+
+    /// The colour of the `tokens.css` property `--{name}` (`"accentSoft"`, `"str"`, ...); `None`
+    /// for an unknown name and for `--shadow`, which is not a colour. The view model's
+    /// `var(--...)` strings resolve through it ([`crate::css_color`]).
+    pub fn token(&self, name: &str) -> Option<Rgba> {
+        let color = match name {
+            "bg" => self.bg,
+            "core" => self.core,
+            "star" => self.star,
+            "star2" => self.star2,
+            "neb1" => self.neb1,
+            "neb2" => self.neb2,
+            "neb3" => self.neb3,
+            "code" => self.code,
+            "panel" => self.panel,
+            "surface" => self.surface,
+            "raised" => self.raised,
+            "line" => self.line,
+            "line2" => self.line2,
+            "text" => self.text,
+            "muted" => self.muted,
+            "faint" => self.faint,
+            "accent" => self.accent,
+            "ink" => self.ink,
+            "accentSoft" => self.accent_soft,
+            "add" => self.add,
+            "addBg" => self.add_bg,
+            "addHl" => self.add_hl,
+            "del" => self.del,
+            "delBg" => self.del_bg,
+            "delHl" => self.del_hl,
+            "warn" => self.warn,
+            "warnBg" => self.warn_bg,
+            "focus" => self.focus,
+            "kw" => self.kw,
+            "str" => self.string,
+            "oursBg" => self.ours_bg,
+            "theirsBg" => self.theirs_bg,
+            _ => return None,
+        };
+        Some(color)
+    }
+
+    /// Whether the starfield (stars and nebulae) is painted: the dark theme only; light keeps
+    /// faint nebulae, high contrast neither (their `--star*` and `--neb*` are transparent).
+    pub fn has_stars(&self) -> bool {
+        self.star.a > 0.0 || self.star2.a > 0.0
+    }
+
+    /// The `box-shadow` of `--shadow` as GPUI shadows (raised surfaces: menus, dialogs, toasts).
+    pub fn shadow(&self) -> Vec<gpui::BoxShadow> {
+        vec![gpui::BoxShadow {
+            color: self.shadow.color.into(),
+            offset: gpui::point(gpui::px(0.0), gpui::px(self.shadow.offset_y)),
+            blur_radius: gpui::px(self.shadow.blur),
+            spread_radius: gpui::px(self.shadow.spread),
+            inset: false,
+        }]
+    }
+}
+
+impl Global for Theme {}
+
+/// The active theme; the dark theme before [`crate::init`] ran.
+pub fn theme(cx: &App) -> &Theme {
+    cx.try_global::<Theme>().unwrap_or(&Theme::DARK)
+}
+
+pub(crate) mod kit;
+
+#[cfg(test)]
+mod tests;

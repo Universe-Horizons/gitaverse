@@ -14,8 +14,9 @@
 //! - a crate the pure-crate rule names (`kernel`, `domain`, ...) depending on an I/O crate
 //!   (`async-process`, `async-io`, `notify`), outside its dev-dependencies;
 //! - a dependency on a crate the port excludes ([`BANNED`]), declared by a workspace crate or
-//!   anywhere in the resolved dependency graph (transitively, any platform, dev-dependencies
-//!   included);
+//!   anywhere in the resolved dependency graph of the desktop platforms ([`DESKTOP_PLATFORMS`]:
+//!   transitively, dev-dependencies included), or a workspace crate declaring a crate of
+//!   [`BANNED_DIRECT`];
 //! - a workspace crate without a row in the table.
 //!
 //! Warnings (errors with `--strict`): a third-party dependency that the row's "Key third-party
@@ -33,10 +34,30 @@ use serde::Deserialize;
 use crate::markdown::{backticked, cells, is_separator, split_top_level, strip_parentheses};
 use crate::{Args, cargo_program, io_error, read_text, xtask_error};
 
-/// Third-party crates no workspace crate may depend on: libgit2 and gitoxide bindings (the port
-/// keeps the git CLI, rust-port-plan.md §1), and tokio, async-std and async-trait
-/// (runtime-agnostic async without boxed-trait macros, rust-coding-standards.md §9).
-pub const BANNED: [&str; 5] = ["git2", "gix", "tokio", "async-std", "async-trait"];
+/// Third-party crates that may not appear anywhere in the resolved dependency graph: libgit2 and
+/// gitoxide bindings (the port keeps the git CLI, rust-port-plan.md §1), and the tokio and
+/// async-std runtimes (runtime-agnostic async, rust-coding-standards.md §9).
+pub const BANNED: [&str; 4] = ["git2", "gix", "tokio", "async-std"];
+
+/// Third-party crates no workspace crate may declare, though a third-party crate may use them
+/// internally: `async-trait` (our traits return `BoxFuture` or `impl Future`,
+/// rust-coding-standards.md §9). GPUI's Linux accessibility and portal stack (`zbus`, under
+/// `accesskit_unix` and `ashpd`) uses it, which changes nothing for our code.
+pub const BANNED_DIRECT: [&str; 1] = ["async-trait"];
+
+/// The target platforms whose resolved graph is searched for [`BANNED`] crates: the desktop
+/// targets Gitaverse ships for (x64 and arm64 on Linux, Windows and macOS). Dependencies of other
+/// targets (GPUI Kit pulls tokio through reqwest for `wasm32` only) are never built for the
+/// product.
+pub const DESKTOP_PLATFORMS: [&str; 7] = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+];
 
 const CRATE_PREFIX: &str = "gitaverse-";
 
@@ -608,7 +629,7 @@ pub fn check(plan: &Plan, metadata: &Metadata) -> Report {
                 // integration tests; it adds no edge.
                 continue;
             }
-            if BANNED.contains(&dep_name) {
+            if BANNED.contains(&dep_name) || BANNED_DIRECT.contains(&dep_name) {
                 push(
                     Severity::Error,
                     name,
@@ -730,17 +751,21 @@ pub fn check(plan: &Plan, metadata: &Metadata) -> Report {
 }
 
 /// Runs `cargo metadata --format-version 1` for the workspace at `root` (with the resolved
-/// dependencies, so banned crates are found transitively).
+/// dependencies of the [`DESKTOP_PLATFORMS`], so banned crates are found transitively).
 ///
 /// # Errors
 ///
 /// `Io` when cargo cannot run or fails, `ParseError` when its output is not the expected JSON.
 pub fn load_metadata(root: &Path) -> Result<Metadata> {
     // `--locked`: the check never changes `Cargo.lock`. Offline first; the resolved graph covers
-    // every platform, so a crate for a platform never built here may still need a download.
+    // every desktop platform, so a crate for a platform never built here may still need a
+    // download.
     let run = |offline: bool| {
         let mut cmd = Command::new(cargo_program());
         cmd.args(["metadata", "--format-version", "1", "--locked"]);
+        for platform in DESKTOP_PLATFORMS {
+            cmd.args(["--filter-platform", platform]);
+        }
         if offline {
             cmd.arg("--offline");
         }

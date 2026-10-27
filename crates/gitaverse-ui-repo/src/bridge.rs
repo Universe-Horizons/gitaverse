@@ -1,0 +1,379 @@
+//! The in-process [`GitBridge`]: the repository handlers of `electron/main.ts` and the preload's
+//! `window.gitaverse` (`preload.ts`), without the IPC between them.
+//!
+//! TS started the core lazily on the first request (`ensureService`) and answered every request
+//! with `Unavailable` ("The Git engine could not start: ...") when it failed. [`RepoBridge`] is
+//! created before the core and waits for it the same way: the embedder calls
+//! [`RepoBridge::attach`] with the core's client once `create_core` resolved, or
+//! [`RepoBridge::fail`] with the reason it did not. The window half of the bridge (folder
+//! picker, command-line paths, terminal) is a [`WindowHost`] the embedder supplies.
+
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use async_channel::{Receiver, Sender};
+use gitaverse_api::ApiClient;
+use gitaverse_api::events::RepoChanged;
+use gitaverse_api_remote::NetworkProgressPayload;
+use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
+use gitaverse_kernel::{BoxFuture, CallOptions, EventBus, Release};
+use gitaverse_ports::AskpassKind;
+use gitaverse_ui_model::{
+    BridgeError, BridgeEvent, BridgeListener, BridgeResult, Churn, CommitDetail, CredentialAnswer,
+    CredentialKind, CredentialPrompt, DiffTarget, FileDiff, GitBridge, OpOutcome, RecentRepository,
+    RepoOp, RepoSnapshot,
+};
+
+use crate::service::RepoService;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The code of the errors the bridge itself answers (TS `unavailable`).
+pub const UNAVAILABLE: &str = "Unavailable";
+
+/// A failure the bridge answers itself, without the core (TS `unavailable(message)`).
+pub fn unavailable(message: impl Into<String>) -> BridgeError {
+    BridgeError {
+        code: UNAVAILABLE.to_owned(),
+        message: message.into(),
+    }
+}
+
+/// The window half of [`GitBridge`], supplied by the embedder (`gitaverse-desktop`; TS
+/// `electron/main.ts` `launchPaths`, `pickFolder` and `openTerminal`).
+pub trait WindowHost: Send + Sync {
+    /// Repositories passed on the command line.
+    fn launch_paths(&self) -> BoxFuture<'static, Vec<String>>;
+    /// Asks the user for a folder; `None` when cancelled.
+    fn pick_folder(&self) -> BoxFuture<'static, Option<String>>;
+    /// Opens the platform terminal in a folder.
+    fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;
+}
+
+/// A [`WindowHost`] without a window (tests, headless runs): no launch paths, the picker is
+/// always cancelled and there is no terminal.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoWindow;
+
+impl WindowHost for NoWindow {
+    fn launch_paths(&self) -> BoxFuture<'static, Vec<String>> {
+        Box::pin(async { Vec::new() })
+    }
+
+    fn pick_folder(&self) -> BoxFuture<'static, Option<String>> {
+        Box::pin(async { None })
+    }
+
+    fn open_terminal(&self, _path: String) -> BoxFuture<'static, BridgeResult<()>> {
+        Box::pin(async { Err(unavailable("No terminal program was found.")) })
+    }
+}
+
+/// Where the core stands (TS `starting`, `service`).
+enum Backend {
+    /// `create_core` has not resolved yet.
+    Starting,
+    /// The core serves the window.
+    Ready(Arc<RepoService>),
+    /// The core could not start: every repository call answers `Unavailable`.
+    Failed(String),
+}
+
+struct Inner {
+    window: Arc<dyn WindowHost>,
+    backend: Mutex<Backend>,
+    /// Closed (by dropping the sender) once the backend is settled; waiters wake then.
+    settled_tx: Mutex<Option<Sender<()>>>,
+    settled_rx: Receiver<()>,
+    events: EventBus<BridgeEvent>,
+    /// The core event registrations (dropped with the bridge).
+    subscriptions: Mutex<Vec<Release>>,
+}
+
+/// The real-repository [`GitBridge`] over the core's in-process client (TS `electron/main.ts`
+/// handlers plus `preload.ts`). Cheap to clone.
+#[derive(Clone)]
+pub struct RepoBridge {
+    inner: Arc<Inner>,
+}
+
+impl std::fmt::Debug for RepoBridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let state = match &*lock(&self.inner.backend) {
+            Backend::Starting => "starting",
+            Backend::Ready(_) => "ready",
+            Backend::Failed(_) => "failed",
+        };
+        f.debug_struct("RepoBridge")
+            .field("backend", &state)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RepoBridge {
+    /// A bridge waiting for the core: repository calls wait until [`attach`](Self::attach) or
+    /// [`fail`](Self::fail) settles it (TS `ensureService` while `createCore` runs).
+    pub fn new(window: Arc<dyn WindowHost>) -> Self {
+        let (tx, rx) = async_channel::bounded(1);
+        Self {
+            inner: Arc::new(Inner {
+                window,
+                backend: Mutex::new(Backend::Starting),
+                settled_tx: Mutex::new(Some(tx)),
+                settled_rx: rx,
+                events: EventBus::new(),
+                subscriptions: Mutex::default(),
+            }),
+        }
+    }
+
+    /// A bridge over a running core's client.
+    pub fn with_client(client: ApiClient, window: Arc<dyn WindowHost>) -> Self {
+        let bridge = Self::new(window);
+        bridge.attach(client);
+        bridge
+    }
+
+    /// A bridge over a running core (TS `new RepoService(core.client)` in `ensureService`).
+    pub fn for_core(core: &gitaverse_host::Core, window: Arc<dyn WindowHost>) -> Self {
+        Self::with_client(core.client.clone(), window)
+    }
+
+    /// Serves the window with the core behind `client`, and forwards its `repo.changed`,
+    /// `credential.requested` and `network.progress` events as [`BridgeEvent`]s (TS
+    /// `client.on(...)` in `ensureService`). A second call (or one after [`fail`](Self::fail))
+    /// is ignored.
+    pub fn attach(&self, client: ApiClient) {
+        {
+            let mut backend = lock(&self.inner.backend);
+            if !matches!(*backend, Backend::Starting) {
+                return;
+            }
+            let weak = Arc::downgrade(&self.inner);
+            let emit = move |e: BridgeEvent| {
+                if let Some(inner) = weak.upgrade() {
+                    inner.events.emit(&e);
+                }
+            };
+            let changed = {
+                let emit = emit.clone();
+                client.on::<RepoChanged>(move |p| {
+                    emit(BridgeEvent::Changed {
+                        repo_id: p.repo_id.clone(),
+                    });
+                })
+            };
+            let credential = {
+                let emit = emit.clone();
+                client.on::<CredentialRequested>(move |p| {
+                    emit(BridgeEvent::Credential(CredentialPrompt {
+                        request_id: p.request_id.clone(),
+                        kind: credential_kind(p.kind),
+                        prompt: p.prompt.clone(),
+                        host: p.host.clone(),
+                        username: p.username.clone(),
+                    }));
+                })
+            };
+            let progress = client.on::<NetworkProgress>(move |p| {
+                if let Some(e) = progress_event(p) {
+                    emit(e);
+                }
+            });
+            lock(&self.inner.subscriptions).extend([changed, credential, progress]);
+            *backend = Backend::Ready(Arc::new(RepoService::new(client)));
+        }
+        lock(&self.inner.settled_tx).take();
+    }
+
+    /// Records that the core could not start: every repository call answers `Unavailable` with
+    /// "The Git engine could not start: {reason}" (TS `ensureService` resolving with a message).
+    pub fn fail(&self, reason: impl Into<String>) {
+        {
+            let mut backend = lock(&self.inner.backend);
+            if !matches!(*backend, Backend::Starting) {
+                return;
+            }
+            *backend = Backend::Failed(reason.into());
+        }
+        lock(&self.inner.settled_tx).take();
+    }
+
+    /// The service once the core is attached.
+    pub fn service(&self) -> Option<Arc<RepoService>> {
+        match &*lock(&self.inner.backend) {
+            Backend::Ready(s) => Some(Arc::clone(s)),
+            _ => None,
+        }
+    }
+
+    /// The service, waiting for the core to start (TS `await ensureService()`).
+    async fn ready(inner: &Inner) -> BridgeResult<Arc<RepoService>> {
+        loop {
+            match &*lock(&inner.backend) {
+                Backend::Ready(s) => return Ok(Arc::clone(s)),
+                Backend::Failed(reason) => {
+                    return Err(unavailable(format!(
+                        "The Git engine could not start: {reason}"
+                    )));
+                }
+                Backend::Starting => {}
+            }
+            // Ends (with an error) once the sender is dropped: the backend settled.
+            let _closed = inner.settled_rx.recv().await;
+        }
+    }
+
+    /// Runs `f` on the service once the core is up; `Unavailable` when it could not start.
+    fn with_service<T, F, Fut>(&self, f: F) -> BoxFuture<'static, BridgeResult<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<RepoService>) -> Fut + Send + 'static,
+        Fut: Future<Output = BridgeResult<T>> + Send,
+    {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let service = Self::ready(&inner).await?;
+            f(service).await
+        })
+    }
+}
+
+fn credential_kind(kind: AskpassKind) -> CredentialKind {
+    match kind {
+        AskpassKind::Username => CredentialKind::Username,
+        AskpassKind::Password => CredentialKind::Password,
+        AskpassKind::Passphrase => CredentialKind::Passphrase,
+        AskpassKind::HostKey => CredentialKind::HostKey,
+        AskpassKind::Other => CredentialKind::Other,
+    }
+}
+
+/// The progress of a network operation of a repository: the phase title and 0 to 100, or -1
+/// when unknown (TS `p.done ? 100 : (p.percent ?? -1)`); messages and operations without a
+/// repository are not forwarded.
+fn progress_event(p: &NetworkProgressPayload) -> Option<BridgeEvent> {
+    let NetworkProgressPayload::Progress(m) = p else {
+        return None;
+    };
+    let repo_id = m.repo_id.clone()?;
+    let pct = if m.done {
+        100
+    } else {
+        m.percent
+            .map_or(-1, |p| i32::try_from(p.min(100)).unwrap_or(100))
+    };
+    Some(BridgeEvent::Progress {
+        repo_id,
+        label: m.title.clone(),
+        pct,
+    })
+}
+
+impl GitBridge for RepoBridge {
+    fn launch_paths(&self) -> BoxFuture<'static, Vec<String>> {
+        self.inner.window.launch_paths()
+    }
+
+    fn pick_folder(&self) -> BoxFuture<'static, Option<String>> {
+        self.inner.window.pick_folder()
+    }
+
+    fn recents(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<RecentRepository>>> {
+        self.with_service(|s| async move { s.recents(&opts).await })
+    }
+
+    fn open(
+        &self,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<RepoSnapshot>> {
+        self.with_service(move |s| async move { s.open(&path, &opts).await })
+    }
+
+    fn close(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, ()> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            if let Ok(s) = Self::ready(&inner).await {
+                s.close(&repo_id, &opts).await;
+            }
+        })
+    }
+
+    fn refresh(
+        &self,
+        repo_id: String,
+        limit: Option<usize>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<RepoSnapshot>> {
+        self.with_service(move |s| async move { s.snapshot(&repo_id, limit, &opts).await })
+    }
+
+    fn details(
+        &self,
+        repo_id: String,
+        oid: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<CommitDetail>> {
+        self.with_service(move |s| async move { s.details(&repo_id, &oid, &opts).await })
+    }
+
+    fn churn(
+        &self,
+        repo_id: String,
+        oids: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Churn>>> {
+        self.with_service(move |s| async move { s.churn(&repo_id, &oids, &opts).await })
+    }
+
+    fn diff(
+        &self,
+        repo_id: String,
+        target: DiffTarget,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FileDiff>> {
+        self.with_service(move |s| async move { s.diff(&repo_id, &target, &path, &opts).await })
+    }
+
+    fn run(
+        &self,
+        repo_id: String,
+        op: RepoOp,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<OpOutcome>> {
+        self.with_service(move |s| async move { s.run(&repo_id, &op, &opts).await })
+    }
+
+    fn respond_credential(
+        &self,
+        request_id: String,
+        answer: CredentialAnswer,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, ()> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            if let Ok(s) = Self::ready(&inner).await {
+                s.respond_credential(&request_id, &answer, &opts).await;
+            }
+        })
+    }
+
+    fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {
+        self.inner.window.open_terminal(path)
+    }
+
+    fn subscribe(&self, listener: BridgeListener) -> Release {
+        self.inner.events.on(move |e| listener(e))
+    }
+}
+
+#[cfg(test)]
+mod tests;

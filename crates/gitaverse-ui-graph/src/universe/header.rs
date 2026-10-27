@@ -1,0 +1,264 @@
+//! The Universe's pane header (TS `.pane-head` of `Universe.tsx`): the title, the hint, the
+//! commit search with its match count, Focus HEAD, star size, zoom, and the loaded count with
+//! "Load older".
+
+use gitaverse_ui_model::graph::fmt_thousands;
+use gitaverse_ui_model::store::TOTAL_COMMITS;
+use gitaverse_ui_model::{AppState, SizeBy};
+use gitaverse_ui_theme::metrics::{control, font, radius, space};
+
+use crate::metrics::header as header_metrics;
+use gitaverse_ui_theme::widgets::{
+    Button, ChipButton, FocusRing as _, Seg, SegButton, bare_input, eyebrow, tooltip,
+};
+use gitaverse_ui_theme::{Icon, IconName, Theme, fonts};
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div,
+};
+
+use super::{BUTTON_ZOOM, Universe};
+
+/// The star size modes (TS `SIZE_MODES`).
+pub(crate) const SIZE_MODES: [(SizeBy, &str); 3] = [
+    (SizeBy::Lines, "Lines"),
+    (SizeBy::Files, "Files"),
+    (SizeBy::Uniform, "Same"),
+];
+
+/// The zoom level as the reset button shows it: `120%` (TS `Math.round(zoom * 100)%`).
+pub fn zoom_label(zoom: f64) -> String {
+    format!("{}%", gitaverse_ui_model::demo::js_round(zoom * 100.0))
+}
+
+/// The loaded-commits line after "Loaded N" (TS: `commits · all`, `commits · more available`
+/// or `of 48,213` for the demo).
+pub fn loaded_suffix(s: &AppState) -> String {
+    match &s.repo {
+        Some(repo) if repo.complete => "commits · all".to_owned(),
+        Some(_) => "commits · more available".to_owned(),
+        None => format!("of {}", fmt_thousands(TOTAL_COMMITS as u64)),
+    }
+}
+
+fn mode_id(mode: SizeBy) -> &'static str {
+    match mode {
+        SizeBy::Lines => "size-lines",
+        SizeBy::Files => "size-files",
+        SizeBy::Uniform => "size-uniform",
+    }
+}
+
+/// A `.zoom-btn`: a 22 px square glyph button.
+fn zoom_button(
+    id: &'static str,
+    icon: IconName,
+    label: &'static str,
+    title: &'static str,
+    factor: f64,
+    t: &Theme,
+    cx: &mut Context<'_, Universe>,
+) -> AnyElement {
+    div()
+        .id(id)
+        .debug_selector(move || id.to_owned())
+        .role(Role::Button)
+        .aria_label(label)
+        .tooltip(tooltip(title))
+        .size(control::ZOOM_BUTTON)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(radius::SM)
+        .cursor_pointer()
+        .tab_index(0)
+        .focus_ring(t)
+        .child(
+            Icon::new(icon)
+                .size(gitaverse_ui_theme::metrics::icon::DEFAULT)
+                .color(t.text),
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.zoom_by(factor, None, window, cx);
+        }))
+        .into_any_element()
+}
+
+/// The header row.
+pub(crate) fn header(
+    view: &Universe,
+    s: &AppState,
+    count: &str,
+    narrow: bool,
+    t: &Theme,
+    window: &Window,
+    cx: &mut Context<'_, Universe>,
+) -> AnyElement {
+    let app = view.app(cx);
+    let active = !s.search.trim().is_empty();
+    let search_box = div()
+        .id("search-box")
+        .debug_selector(|| "search-box".to_owned())
+        .flex()
+        .items_center()
+        .gap(space::PX6)
+        .h(control::SEARCH_HEIGHT)
+        .px(space::PX8)
+        .rounded(radius::CONTROL)
+        .border_1()
+        .border_color(if active { t.warn } else { t.line })
+        .bg(t.surface)
+        .flex_grow(1.0)
+        .flex_shrink(1.0)
+        .flex_basis(header_metrics::SEARCH_BASIS)
+        .min_w(header_metrics::SEARCH_MIN_WIDTH)
+        .max_w(control::SEARCH_MAX_WIDTH)
+        .child(Icon::new(IconName::Search).color(t.faint))
+        .child(
+            bare_input(view.search_input(), "Search commits", t, window, cx).text_size(font::CODE),
+        )
+        .child(
+            div()
+                .id("search-count")
+                .debug_selector(|| "search-count".to_owned())
+                .flex_none()
+                .font_family(fonts::MONO)
+                .text_size(font::CAPTION)
+                .text_color(t.warn)
+                .child(count.to_owned()),
+        );
+
+    let smart = s.smart;
+    let focus_app = app.clone();
+    let focus_head = ChipButton::new("focus-head", "Focus HEAD")
+        .icon(IconName::FilterCenterFocus)
+        .on(smart)
+        .title("Show only HEAD, its target and upstream")
+        .on_click(move |_, _, _| {
+            focus_app.update(|s| {
+                s.smart = !smart;
+                s.solo = None;
+                true
+            });
+        });
+
+    let size_by = SIZE_MODES.iter().fold(
+        Seg::new("star-size", "Star size")
+            .title("Star size")
+            .when(!narrow, |seg| {
+                seg.child(
+                    div()
+                        .px(space::PX6)
+                        .text_size(font::LABEL)
+                        .text_color(t.faint)
+                        .child("Size by"),
+                )
+            }),
+        |seg, &(mode, label)| {
+            let set = app.clone();
+            seg.child(
+                SegButton::new(mode_id(mode), label)
+                    .on(s.size_by == mode)
+                    .on_click(move |_, _, _| {
+                        set.update(|s| {
+                            let changed = s.size_by != mode;
+                            s.size_by = mode;
+                            changed
+                        });
+                    }),
+            )
+        },
+    );
+
+    let zoom = s.zoom;
+    let reset = div()
+        .id("zoom-reset")
+        .debug_selector(|| "zoom-reset".to_owned())
+        .role(Role::Button)
+        .aria_label(zoom_label(zoom))
+        .aria_description("Reset zoom")
+        .tooltip(tooltip("Reset zoom"))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .h(control::SEG_BUTTON_HEIGHT)
+        .min_w(header_metrics::ZOOM_RESET_MIN_WIDTH)
+        .px(space::PX4)
+        .rounded(radius::SM)
+        .text_color(t.muted)
+        .font_family(fonts::MONO)
+        .font_weight(font::MEDIUM)
+        .text_size(font::LABEL)
+        .cursor_pointer()
+        .tab_index(0)
+        .focus_ring(t)
+        .child(zoom_label(zoom))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.zoom_by(1.0 / zoom, None, window, cx);
+        }));
+    let zoom_seg = Seg::new("zoom", "Zoom")
+        .child(zoom_button(
+            "zoom-out",
+            IconName::Remove,
+            "Zoom out",
+            "Zoom out (Ctrl+wheel)",
+            1.0 / BUTTON_ZOOM,
+            t,
+            cx,
+        ))
+        .child(reset)
+        .child(zoom_button(
+            "zoom-in",
+            IconName::Add,
+            "Zoom in",
+            "Zoom in (Ctrl+wheel)",
+            BUTTON_ZOOM,
+            t,
+            cx,
+        ));
+
+    let loaded = div()
+        .flex()
+        .gap(space::PX4)
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_size(font::CODE)
+        .text_color(t.muted)
+        .child("Loaded")
+        .child(
+            div()
+                .font_family(fonts::MONO)
+                .text_color(t.text)
+                .child(fmt_thousands(s.loaded as u64)),
+        )
+        .child(loaded_suffix(s));
+    let more = app.clone();
+
+    gitaverse_ui_theme::widgets::pane_head(t)
+        .child(eyebrow("Universe", t))
+        .when(!narrow, |d| {
+            d.child(
+                div()
+                    .text_size(font::CODE)
+                    .text_color(t.faint)
+                    .child("time flows → · drag to pan · Ctrl+wheel to zoom"),
+            )
+        })
+        .child(search_box)
+        .child(focus_head)
+        .child(size_by)
+        .child(zoom_seg)
+        .child(div().flex_1())
+        .when(!narrow, |d| d.child(loaded))
+        .child(
+            Button::new("load-older-head", "Load older")
+                .ghost()
+                .on_click(move |_, _, _| more.load_more()),
+        )
+        .text_color(t.text)
+        .into_any_element()
+}

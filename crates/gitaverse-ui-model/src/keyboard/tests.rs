@@ -1,0 +1,298 @@
+//! `apps/desktop/src/state/keyboard.test.ts`.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use gitaverse_testing::FakeClock;
+
+use super::*;
+use crate::demo::{DEMO_NOW, lane};
+use crate::state::{AppState, BottomPane, FileSource, SelectedFile, ThemeKind};
+use crate::store::{StoreDeps, ViewHooks};
+use crate::test_support::ManualExecutor;
+use crate::types::FileStatus;
+
+struct Keys {
+    store: Arc<AppStore>,
+    _ex: ManualExecutor,
+    prevented: AtomicUsize,
+}
+
+fn keys() -> Keys {
+    let clock = FakeClock::starting_at(
+        Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
+        Duration::ZERO,
+    );
+    let ex = ManualExecutor::new();
+    let store = AppStore::new(StoreDeps {
+        clock: Arc::new(clock),
+        bridge: None,
+        spawn: ex.spawner(),
+    });
+    Keys {
+        store,
+        _ex: ex,
+        prevented: AtomicUsize::new(0),
+    }
+}
+
+impl Keys {
+    fn st(&self) -> Arc<AppState> {
+        self.store.state()
+    }
+
+    fn key(&self, e: &KeyInput) -> KeyOutcome {
+        let out = handle_key(&self.store, e);
+        if out.prevent_default {
+            self.prevented.fetch_add(1, Ordering::SeqCst);
+        }
+        out
+    }
+
+    fn press(&self, k: &str) -> KeyOutcome {
+        self.key(&KeyInput::new(k))
+    }
+
+    fn set(&self, f: impl FnOnce(&mut AppState)) {
+        self.store.update(|s| {
+            f(s);
+            true
+        });
+    }
+
+    fn sel_lane(&self) -> Option<usize> {
+        let s = self.st();
+        s.sel
+            .commit_id()
+            .and_then(|id| s.commit(id))
+            .map(|c| c.lane)
+    }
+}
+
+// ---------------------------------------------------------------- global shortcuts
+
+#[test]
+fn ctrl_p_toggles_the_palette_cmd_works_too() {
+    let k = keys();
+    k.key(&KeyInput::new("p").ctrl());
+    assert!(k.st().palette);
+    k.key(&KeyInput::new("p").meta());
+    assert!(!k.st().palette);
+    assert_eq!(k.prevented.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn ctrl_slash_opens_shortcuts_ctrl_j_k_toggle_panels_ctrl_b_creates_a_branch_ctrl_t_opens_a_tab() {
+    let k = keys();
+    k.key(&KeyInput::new("/").ctrl());
+    assert_eq!(k.st().modal, Some(Modal::Keys));
+    k.press("Escape");
+    assert!(k.st().modal.is_none());
+    k.key(&KeyInput::new("j").ctrl());
+    assert!(!k.st().left_open);
+    k.key(&KeyInput::new("k").ctrl());
+    assert!(!k.st().right_open);
+    k.key(&KeyInput::new("b").ctrl());
+    assert_eq!(k.st().modal, Some(Modal::Branch));
+    k.press("Escape");
+    k.key(&KeyInput::new("t").ctrl());
+    assert_eq!(k.st().tabs.len(), 3);
+}
+
+#[test]
+fn ctrl_1_9_switches_tabs_that_exist() {
+    let k = keys();
+    k.key(&KeyInput::new("2").ctrl());
+    assert_eq!(k.st().active, 1);
+    let out = k.key(&KeyInput::new("9").ctrl());
+    assert_eq!(k.st().active, 1);
+    assert!(!out.prevent_default);
+}
+
+#[test]
+fn ctrl_f_focuses_commit_search_through_the_view_hook() {
+    let k = keys();
+    let focused = Arc::new(AtomicBool::new(false));
+    let sink = Arc::clone(&focused);
+    let _hooks = k.store.register_view(ViewHooks {
+        focus_search: Some(Arc::new(move || sink.store(true, Ordering::SeqCst))),
+        ..ViewHooks::default()
+    });
+    k.key(&KeyInput::new("f").ctrl());
+    assert!(focused.load(Ordering::SeqCst));
+}
+
+#[test]
+fn ctrl_enter_commits_ctrl_shift_enter_stages_all_first() {
+    let k = keys();
+    k.set(|s| {
+        "msg".clone_into(&mut s.summary);
+        s.skip_hooks = true;
+    });
+    k.key(&KeyInput::new("Enter").ctrl().shift());
+    assert_eq!(k.st().commits.last().map(|c| c.msg.as_str()), Some("msg"));
+    assert_eq!(
+        k.st()
+            .wip
+            .iter()
+            .filter(|f| f.st == StageState::Staged)
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn ctrl_z_ctrl_shift_z_undo_and_redo_but_not_while_typing() {
+    let k = keys();
+    k.store.stage_all();
+    k.key(&KeyInput::new("z").ctrl().typing());
+    assert_eq!(k.st().hist.len(), 1);
+    k.key(&KeyInput::new("z").ctrl());
+    assert_eq!(k.st().hist.len(), 0);
+    k.key(&KeyInput::new("z").ctrl().shift());
+    assert_eq!(k.st().hist.len(), 1);
+}
+
+#[test]
+fn escape_blurs_inputs_then_closes_the_merge_tool() {
+    let k = keys();
+    let out = k.key(&KeyInput::new("Escape").typing());
+    assert!(out.blur);
+    k.set(|s| s.bottom = BottomPane::Merge);
+    let out = k.press("Escape");
+    assert!(!out.blur);
+    assert_eq!(k.st().bottom, BottomPane::Diff);
+}
+
+// ---------------------------------------------------------------- palette navigation
+
+#[test]
+fn arrows_move_enter_runs() {
+    let k = keys();
+    k.store.open_palette();
+    k.set(|s| "theme".clone_into(&mut s.pq));
+    assert!(
+        palette_results(&k.store)
+            .iter()
+            .any(|i| i.label == "Theme: Light")
+    );
+    k.press("ArrowDown");
+    assert_eq!(k.st().p_idx, 1);
+    k.press("ArrowUp");
+    k.press("ArrowUp");
+    assert_eq!(k.st().p_idx, 0);
+    k.set(|s| "theme light".clone_into(&mut s.pq));
+    k.press("Enter");
+    assert!(!k.st().palette);
+    assert_eq!(k.st().theme, ThemeKind::Light);
+}
+
+#[test]
+fn enter_with_no_results_does_nothing() {
+    let k = keys();
+    k.store.open_palette();
+    k.set(|s| "zzzzzz".clone_into(&mut s.pq));
+    k.press("Enter");
+    assert!(k.st().palette);
+}
+
+// ---------------------------------------------------------------- interactive rebase dialog keys
+
+fn ir_keys() -> Keys {
+    let k = keys();
+    k.store
+        .open_interactive_rebase(lane::MINIMAP, lane::DEVELOP);
+    k
+}
+
+#[test]
+fn letters_set_the_action_of_the_focused_row() {
+    let k = ir_keys();
+    k.press("ArrowDown");
+    k.press("s");
+    assert_eq!(k.st().ir[1].action, crate::state::RebaseAction::Squash);
+    k.press("d");
+    assert_eq!(k.st().ir[1].action, crate::state::RebaseAction::Drop);
+    k.press("ArrowUp");
+    k.press("ArrowUp");
+    assert_eq!(k.st().ir_focus, 0);
+}
+
+#[test]
+fn alt_arrows_move_the_focused_row() {
+    let k = ir_keys();
+    let first = k.st().ir[0].id.clone();
+    k.key(&KeyInput::new("ArrowDown").alt());
+    assert_eq!(k.st().ir[1].id, first);
+    assert_eq!(k.st().ir_focus, 1);
+}
+
+#[test]
+fn enter_starts_the_rebase() {
+    let k = ir_keys();
+    k.press("Enter");
+    assert!(k.st().modal.is_none());
+    assert_eq!(k.st().hist.len(), 1);
+}
+
+// ---------------------------------------------------------------- graph navigation
+
+#[test]
+fn h_l_j_k_and_arrows_move_the_selection() {
+    let k = keys();
+    k.store.select("c17");
+    k.press("l");
+    assert_eq!(k.st().sel, Selection::Commit("c22".to_owned()));
+    k.press("ArrowLeft");
+    assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
+    k.press("j");
+    assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
+    k.press("ArrowUp");
+    assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
+}
+
+#[test]
+fn s_u_stage_and_unstage_the_selected_working_file_enter_on_wip_commits() {
+    let k = keys();
+    k.set(|s| {
+        s.sel_file = Some(SelectedFile {
+            p: "src/graph/lanes.ts".to_owned(),
+            s: FileStatus::Modified,
+            src: FileSource::Wip,
+            area: None,
+        });
+    });
+    let st = |k: &Keys| {
+        k.st()
+            .wip
+            .iter()
+            .find(|f| f.p == "src/graph/lanes.ts")
+            .map(|f| f.st)
+    };
+    k.press("s");
+    assert_eq!(st(&k), Some(StageState::Staged));
+    k.press("u");
+    assert_eq!(st(&k), Some(StageState::Unstaged));
+    k.set(|s| {
+        s.sel = Selection::Wip;
+        s.summary.clear();
+    });
+    k.press("Enter");
+    assert_eq!(
+        k.st().toasts.last().map(|t| t.msg.as_str()),
+        Some("Write a summary first")
+    );
+}
+
+#[test]
+fn is_ignored_while_a_modal_is_open_or_while_typing() {
+    let k = keys();
+    k.store.select("c17");
+    k.store.open_modal(Modal::Keys);
+    k.press("l");
+    assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
+    k.store.close_modal();
+    k.key(&KeyInput::new("l").typing());
+    assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
+}

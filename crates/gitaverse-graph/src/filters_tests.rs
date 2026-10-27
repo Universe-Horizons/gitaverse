@@ -161,7 +161,10 @@ fn passes_order_limit_first_parent_and_authors_through() {
         None,
     );
     let json = serde_json::to_value(&plain).unwrap();
-    let keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+    // The set of keys (TS: no `authors`, `firstParent` or `limit`); their order follows the
+    // struct since serde_json `preserve_order`.
+    let mut keys: Vec<&String> = json.as_object().unwrap().keys().collect();
+    keys.sort();
     assert_eq!(keys, ["exclude", "include", "order"]);
 }
 

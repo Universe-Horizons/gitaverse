@@ -456,6 +456,23 @@ fn a_banned_crate_anywhere_in_the_resolved_graph_is_an_error() {
 }
 
 #[test]
+fn a_direct_only_banned_crate_is_allowed_inside_a_third_party_crate_but_not_declared() {
+    let mut meta = metadata(base());
+    meta.packages
+        .push(package("zbus", vec![dep("async-trait", None)]));
+    meta.packages.push(package("async-trait", vec![]));
+    let findings = check(&plan(), &meta).findings;
+    assert!(findings.is_empty(), "{findings:?}");
+
+    let mut packages = base();
+    packages[0].dependencies.push(dep("async-trait", None));
+    assert_eq!(
+        messages(&check(&plan(), &metadata(packages)), Severity::Error),
+        vec!["`gitaverse-kernel` has a dependency on `async-trait`, which the port excludes"]
+    );
+}
+
+#[test]
 fn a_crate_without_a_row_is_an_error_and_target_duplicates_count_once() {
     let mut packages = base();
     packages.push(package("gitaverse-mystery", vec![]));

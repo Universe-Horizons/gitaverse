@@ -9,6 +9,10 @@ allow-panic-in-tests = true
 allow-dbg-in-tests = true
 allow-print-in-tests = true
 doc-valid-idents = ["Gitaverse", "GitHub", "GitLab", "AccessKit", "TypeScript", "JavaScript", "..", "SHA-1", "SHA-256", "OIDs"]
+# `ErrorDto` (the TS wire error, rust-coding-standards.md §14.3) is about 200 bytes since
+# serde_json's `preserve_order` (wave 6) made its maps IndexMaps; the API returns it in
+# `Result<T, ErrorDto>` by design, so the threshold of `result_large_err` is raised from 128.
+large-error-threshold = 256
 
 # No I/O in this crate: time comes from ClockPort/TimerSource, the environment from EnvPort,
 # processes from ProcessSpawnerPort, files from FileSystemPort. Tests that read golden files

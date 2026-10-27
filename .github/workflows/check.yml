@@ -38,6 +38,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: git --version
+      # GPUI's Linux build needs these -dev packages (rust-coding-standards.md §15.8); xvfb and the
+      # software Vulkan driver run the desktop smoke test.
+      - name: GPUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev xvfb mesa-vulkan-drivers
       # Installs the toolchain pinned in rust-toolchain.toml, with clippy and rustfmt.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -46,6 +52,8 @@ jobs:
       # Wave 5 gate: the gitaverse-core binary builds and reads the commit graph of this checkout.
       - run: cargo build -p gitaverse-cli --bin gitaverse-core
       - run: cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limit 5
+      # Wave 6: the desktop window opens on a virtual display and draws its first frame.
+      - run: xvfb-run -a cargo run -q -p gitaverse-desktop -- --smoke-test
       # rust-port-plan.md §3: the dependency table, the test-crate and no-I/O rules and the
       # banned crates (transitively), with every third-party dependency listed.
       - run: cargo xtask check-crate-graph --strict
@@ -66,6 +74,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libcurl4-openssl-dev libexpat1-dev zlib1g-dev gettext
+          # GPUI's Linux build (rust-coding-standards.md §15.8).
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev
           curl -sSfL "https://mirrors.edge.kernel.org/pub/software/scm/git/git-${{ matrix.git }}.tar.xz" | tar xJ
           make -C "git-${{ matrix.git }}" -j"$(nproc)" prefix="$HOME/git-${{ matrix.git }}" NO_TCLTK=1 install > /dev/null
           "$HOME/git-${{ matrix.git }}/bin/git" --version
@@ -92,6 +102,13 @@ jobs:
       # Wave 5 gate (rust-port-plan.md §5): `gitaverse-core open . graph --json` on Windows and macOS.
       - run: cargo build -p gitaverse-cli --bin gitaverse-core
       - run: cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limit 5
+      # Wave 6: the GPUI crates build and pass clippy natively (rust-cross leaves them out).
+      - run: cargo clippy -p gitaverse-ui-theme -p gitaverse-ui-graph -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop --all-targets -- -D warnings
+      # Wave 6 gate (rust-port-plan.md §5): the `gitaverse` desktop binary builds on Windows and
+      # macOS, and the wave-6 tests (view model, backend over real git, GPUI's headless view
+      # tests) pass there.
+      - run: cargo build -p gitaverse-desktop --bin gitaverse
+      - run: cargo test -p gitaverse-ui-model -p gitaverse-ui-repo -p gitaverse-ui-theme -p gitaverse-ui-graph -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop --all-features -- --include-ignored
 
   # The cfg(windows) and macOS code paths compile and pass clippy on Linux (the tests run in
   # rust-os-matrix).
@@ -126,7 +143,9 @@ jobs:
           echo "CC_$t=$bin/cc" >> "$GITHUB_ENV"
           echo "AR_$t=$bin/ar" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets --target ${{ matrix.target }} -- -D warnings
+      # The GPUI crates are linted natively in rust-os-matrix instead: cross-checking GPUI's Windows
+      # and macOS platform crates from Linux has not been set up (wave 6 scaffold, open item).
+      - run: cargo clippy --workspace --all-targets --target ${{ matrix.target }} --exclude gitaverse-ui-theme --exclude gitaverse-ui-graph --exclude gitaverse-ui-panels --exclude gitaverse-ui-diff --exclude gitaverse-ui-overlays --exclude gitaverse-desktop -- -D warnings
 
   # Coverage gate (ADR-0003 thresholds, rust-port-plan.md §5): 95% lines for the kernel,
   # domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec, the
@@ -134,13 +153,21 @@ jobs:
   # (hosting-common, os, gpg, credentials, pty, git-bundled and the six hosting adapters);
   # 90% for the fifteen wave-4 application module crates (`gitaverse-app-*`); 90% for the
   # wave-5 API crates (`gitaverse-api`, `gitaverse-api-*`) and `gitaverse-host`, 85% for
-  # `gitaverse-cli` (ADR-0003 asks 85% for the group).
+  # `gitaverse-cli` (ADR-0003 asks 85% for the group); 90% for the wave-6 view model and
+  # backend (`gitaverse-ui-model`, `gitaverse-ui-repo`) and 70% for the GPUI crates
+  # (`gitaverse-ui-theme`, the four view crates and `gitaverse-desktop`).
   # Branch coverage needs a nightly toolchain and is not measured yet.
   rust-coverage:
     name: rust coverage
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # GPUI's Linux build needs these -dev packages (rust-coding-standards.md §15.8); xvfb and the
+      # software Vulkan driver run the desktop smoke test.
+      - name: GPUI system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev xvfb mesa-vulkan-drivers
       - run: rustup toolchain install
       - run: rustup component add llvm-tools
       - uses: taiki-e/install-action@v2
@@ -174,3 +201,11 @@ jobs:
             cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 90
           done
           cargo llvm-cov report -p gitaverse-cli --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85
+          # Wave 6: the view model and the real-repository backend (90%), the GPUI theme, view
+          # and desktop crates (70%: their window code is checked by view tests and the smoke run).
+          for crate in gitaverse-ui-model gitaverse-ui-repo; do
+            cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 90
+          done
+          for crate in gitaverse-ui-theme gitaverse-ui-graph gitaverse-ui-panels gitaverse-ui-diff gitaverse-ui-overlays gitaverse-desktop; do
+            cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 70
+          done

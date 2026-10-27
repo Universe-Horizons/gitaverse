@@ -1,12 +1,12 @@
 //! Writing `.expected.json` files the way the TypeScript recorder does
 //! (`JSON.stringify(toGoldenJson(value), null, 2) + "\n"`).
 //!
-//! The corpus parsers return `serde_json::Value`, whose objects (without `serde_json`'s
-//! `preserve_order` feature, which the workspace does not enable) iterate keys in sorted order.
-//! TypeScript writes keys in the order the parser built the record. To keep re-recorded files
-//! byte-identical where nothing changed, the writer takes the key order from a template: the
-//! file being replaced, or the same case in the checked-in corpus. Keys the template does not
-//! have follow in sorted order.
+//! The corpus parsers return `serde_json::Value`. TypeScript writes keys in the order the parser
+//! built the record; since wave 6 the workspace enables `serde_json`'s `preserve_order` (GPUI
+//! needs it), so a `Value` keeps that order too (before, objects iterated keys sorted). To keep
+//! re-recorded files byte-identical where nothing changed, the writer still takes the key order
+//! from a template: the file being replaced, or the same case in the checked-in corpus. Keys
+//! the template does not have follow in the value's own order.
 
 use std::fmt;
 

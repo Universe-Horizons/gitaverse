@@ -189,12 +189,13 @@ fn diff_specs_every_kind_unknown_kinds_and_stray_keys() {
         );
     }
     // Deviation (PARITY.md): serde reports the first structural error only (JSON object keys
-    // are visited in sorted order); zod reports `options.context` and `options.algorithm`.
+    // are visited in document order, serde_json `preserve_order`); zod reports
+    // `options.context` and `options.algorithm`.
     assert_eq!(
         fields::<DiffSummaryParams>(json!({
             "repoId": "r", "spec": { "kind": "head" }, "options": { "context": -1, "algorithm": "fast" }
         })),
-        ["options.algorithm"]
+        ["options.context"]
     );
     assert_eq!(
         fields::<DiffSummaryParams>(json!({

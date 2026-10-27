@@ -1,0 +1,26 @@
+[package]
+name = "gitaverse-ui-model"
+description = "Gitaverse UI: the toolkit-agnostic view model of the desktop app (types, graph, diff, merge and rebase models, fuzzy finder, demo data, store, keyboard map), the port of apps/desktop/src/{model,state,data} and shared/bridge.ts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `test_support`: the fake bridge (TS `src/test/fakeBridge.ts`) and the manual executor the view
+# crates' tests share.
+test-support = []
+
+[dependencies]
+# AppError, BoxFuture, Release, TimerSource and EventBus (the store's change notification).
+gitaverse-kernel.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# FakeClock (TS `src/test/manualClock.ts`) and the other port fakes.
+gitaverse-testing.workspace = true
+smol.workspace = true

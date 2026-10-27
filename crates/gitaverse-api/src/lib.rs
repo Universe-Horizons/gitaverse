@@ -8,8 +8,8 @@
 //!   `-rewrite`, `-hosting`, `-productivity`) and the host: [`Method`] and [`Event`] markers
 //!   ([`api_method!`], [`api_event!`]), [`MethodGroup`] with [`RequestContext`] and
 //!   [`EventSink`], [`Validate`] with the shared parameter rules of [`check`], [`Envelope`] and
-//!   [`Payload`], [`ErrorDto`], and the wire helpers of [`wire`] (binary columns, free-form
-//!   [`JsonValue`], `$`-key escaping);
+//!   [`Payload`], [`ErrorDto`] with [`render_message`] (TS `renderMessage` of host-node), and
+//!   the wire helpers of [`wire`] (binary columns, free-form [`JsonValue`], `$`-key escaping);
 //! - [`ApiServer`] (validation, cancellation, correlation, event shaping and fan-out),
 //!   [`ApiClient`] (typed calls, events), the [`Transport`] trait with [`InProcessTransport`]
 //!   and [`ChannelTransport`], and the JSON codec ([`envelope_to_json`],
@@ -69,7 +69,7 @@ pub mod wire;
 
 pub use client::{ApiCall, ApiCallOptions, ApiClient, ApiClientOptions, ClientEvent, EventStream};
 pub use envelope::{Envelope, Payload, RequestMeta, WireValue, is_envelope, js_len};
-pub use error_dto::{ErrorDto, MessageDto};
+pub use error_dto::{ErrorDto, MessageDto, render_message};
 pub use groups::{
     APPSTATE_EVENT_NAMES, APPSTATE_METHOD_NAMES, AppStateDeps, DoctorFn, LogEventSink, LogSource,
     READ_EVENT_NAMES, READ_METHOD_NAMES, ReadAvatars, ReadConfig, ReadDefaults, ReadDeps,

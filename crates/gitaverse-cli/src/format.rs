@@ -11,7 +11,7 @@ use gitaverse_api::{
 };
 use gitaverse_kernel::{DetailValue, REDACTED, redact, redact_value};
 use serde::Serialize;
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 
 /// Containers nested deeper than this are replaced (as the kernel's redaction does).
 const MAX_DEPTH: usize = 16;
@@ -68,59 +68,9 @@ fn wire_name<T: Serialize>(value: &T) -> String {
     }
 }
 
-/// A JSON number as JavaScript's `String(n)` writes it.
-fn js_number(n: &Number) -> String {
-    let text = n.to_string();
-    if n.is_f64() {
-        normalize_number(&text)
-    } else {
-        text
-    }
-}
-
-/// A message parameter as JavaScript's `String(v)` writes it.
-fn js_string(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Number(n) => js_number(n),
-        other => other.to_string(),
-    }
-}
-
-/// `fallback` with its `{name}` placeholders filled from `params`; unknown names stay (TS
-/// `renderMessage`; a name is `\w+`).
-pub fn render_message(message: &MessageDto) -> String {
-    let Some(params) = &message.params else {
-        return message.fallback.clone();
-    };
-    let text = &message.fallback;
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text.as_str();
-    while let Some(open) = rest.find('{') {
-        out.push_str(&rest[..open]);
-        let after = &rest[open + 1..];
-        let name_len = after
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-            .count();
-        if name_len > 0 && after.as_bytes().get(name_len) == Some(&b'}') {
-            let name = &after[..name_len];
-            if let Some(v) = params.get(name) {
-                out.push_str(&js_string(v));
-            } else {
-                out.push('{');
-                out.push_str(name);
-                out.push('}');
-            }
-            rest = &after[name_len + 1..];
-        } else {
-            out.push('{');
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    out
-}
+/// `fallback` with its `{name}` placeholders filled from `params` (TS `renderMessage`): one
+/// home in `gitaverse-api`, shared with the desktop app's repository backend.
+pub use gitaverse_api::render_message;
 
 /// One line `error: <Code>: <message>`, plus the last five lines of the stderr tail of a failed
 /// git command, indented; redacted, so credentials in URLs and registered secrets never reach
@@ -667,7 +617,8 @@ mod tests {
 
     #[test]
     fn the_json_form_keeps_the_ts_field_order_and_blanks_credential_keys() {
-        // Rust addition: `{code, message, details}` without `retryable`, as TS copies them.
+        // Rust addition: `{code, message, details}` without `retryable`, as TS copies them; detail
+        // keys in insertion order, as `JSON.stringify` writes them (serde_json `preserve_order`).
         let text = format_error_json(&error(
             ErrorCode::AuthFailed,
             message("no {n}", &json!({ "n": 1 })),
@@ -675,7 +626,7 @@ mod tests {
         ));
         assert_eq!(
             text,
-            r#"{"error":{"code":"AuthFailed","message":{"key":"k","fallback":"no {n}","params":{"n":1}},"details":{"empty":"","nested":{"password":"[REDACTED]"},"token":"[REDACTED]"}}}"#
+            r#"{"error":{"code":"AuthFailed","message":{"key":"k","fallback":"no {n}","params":{"n":1}},"details":{"token":"[REDACTED]","empty":"","nested":{"password":"[REDACTED]"}}}}"#
         );
     }
 
@@ -914,8 +865,9 @@ mod tests {
         assert_eq!(normalize_number("1.5e-7"), "1.5e-7");
         assert_eq!(
             to_js_json(&json!({ "t": 12.0, "s": "1.0 \"2.0\"", "n": [-1, 0.25] })),
-            r#"{"n":[-1,0.25],"s":"1.0 \"2.0\"","t":12}"#
+            r#"{"t":12,"s":"1.0 \"2.0\"","n":[-1,0.25]}"#
         );
-        assert_eq!(js_number(&Number::from_f64(2.0).unwrap()), "2");
+        // A message parameter, through the shared `gitaverse_api::render_message`.
+        assert_eq!(render_message(&message("{n}", &json!({ "n": 2.0 }))), "2");
     }
 }

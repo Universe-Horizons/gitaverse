@@ -165,6 +165,63 @@ There are 204 tests in `apps/desktop`, all of which run in the root `npm test` /
 
 The built app was also driven on real repositories through Chromium's DevTools protocol: stage, commit, push to a remote, undo, stash, and checkout with conflicting local changes. The results were checked with plain git.
 
+## Rust desktop app
+
+The Rust port of this app ([ADR-0004](../management/decisions/0004-rust-and-gpui.md), wave 6 of the [Rust port plan](../management/rust-port-plan.md#wave-6-gpui-app)) is the `gitaverse` binary of the `gitaverse-desktop` crate, built on GPUI and GPUI Kit. It runs the same headless core in the same process, through the typed API client. It lives next to the Electron prototype until the prototype is removed, and it has no npm script: use cargo directly. The coding rules are in [rust-coding-standards.md §15](rust-coding-standards.md#15-ui-layer).
+
+| Crate | Port of |
+|---|---|
+| `gitaverse-ui-model` | `src/model`, `src/state`, `src/data/demo.ts`, `shared/bridge.ts` (no GPUI) |
+| `gitaverse-ui-repo` | `electron/repo` (`service.ts`, `layout.ts`) and the bridge half of `electron/main.ts` (no GPUI) |
+| `gitaverse-ui-theme` | `styles/tokens.css`, `styles/app.css`, `components/Icon.tsx`, fonts and the shared widgets |
+| `gitaverse-ui-graph`, `-panels`, `-diff`, `-overlays` | `components/graph`, the title bar, toolbar, banner, status bar and panels, `components/diff`, the overlays and modals |
+| `gitaverse-desktop` | `App.tsx`, `main.tsx` and the window half of `electron/main.ts` |
+
+### Build and run
+
+On Linux, GPUI needs the `libxkbcommon`, `libxkbcommon-x11` and `libwayland` development files (`sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev`). Without root, `cargo xtask syslibs` creates a local shim under `target/syslibs` that `.cargo/config.toml` already points at (rust-coding-standards.md §15.8). Windows and macOS need no extra packages.
+
+```sh
+cargo run -p gitaverse-desktop                         # start screen; the demo repository is one click away
+cargo run -p gitaverse-desktop -- ~/code/my-repo       # open folders straight away (one tab each)
+cargo run --release -p gitaverse-desktop -- .          # optimised build (much faster graph and diffs)
+cargo build --release -p gitaverse-desktop --bin gitaverse   # → target/release/gitaverse
+
+# checks
+cargo test -p gitaverse-ui-model -p gitaverse-ui-repo -p gitaverse-ui-theme -p gitaverse-ui-graph \
+  -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop \
+  --all-features -- --include-ignored                  # headless: no display needed
+xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test   # first frame on a virtual display, exit 0
+```
+
+Command-line options: `--smoke-test` opens the window, waits for the first frame and quits (exit code 0 when a frame was drawn); `--dump-a11y <file>` writes GPUI's accessibility tree to `file` once an assistive technology has turned accessibility on (the AT-SPI job of [ADR-0006](../management/decisions/0006-gpui-spike.md) decision 5); other options are ignored. Recent and favourite repositories live in the core's app state, as in the Electron app.
+
+### Package
+
+[ADR-0006](../management/decisions/0006-gpui-spike.md) decision 3: cargo-packager 0.11, run as a tool (not a dependency) with the metadata in `crates/gitaverse-desktop/Cargo.toml`:
+
+```sh
+cargo install cargo-packager --version ^0.11 --locked
+cargo packager --release -p gitaverse-desktop          # → target/packages
+```
+
+Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS and WiX (MSI) on Windows, `.app` and dmg on macOS. rpm comes from `cargo-generate-rpm` and Flatpak from its own manifest. Not set up yet: code signing and notarisation, the release profile (thin LTO, one codegen unit, strip), the app icons (brand kit) and the updater (decision 4).
+
+### Differences from the Electron prototype
+
+Feature by feature the Rust app does what the tables above say, on the demo and on real repositories, including the features that are still demo-only in TS ([Not connected yet](#not-connected-yet)). The differences:
+
+- **No Electron, no IPC.** The core runs in the same process, on GPUI's background executor, and the window calls it through the typed API client; there is no preload, sandbox or CSP. The core starts with the app instead of on the first request, and quitting waits at most 5 s for it to shut down. Closing the last window quits on every platform, macOS included.
+- **Cancellation.** Superseded diff, details and churn loads are cancelled, and closing a tab cancels its work (TS let them finish and dropped the result).
+- **Graph.** Painted by one custom GPUI element that draws only what is on screen (TS rendered every commit as DOM), so long histories stay smooth. Lane nebulae are not drawn, which matches what the prototype actually showed (its SVG filter region was empty). A star's glow is a soft disc where CSS drew a faint ring.
+- **Accessibility.** AccessKit instead of ARIA: interactive elements have roles and names, and static text (commit details, the status bar, section headings, dialog bodies) is exposed through the theme's text helpers. The graph is a list with one item per visible commit; commits outside the viewport have no node.
+- **Keyboard.** Keys reach the window wherever focus is, as in TS. Ctrl+Alt+F focuses the left panel's filter. While the start or loading screen is shown, nothing behind it takes focus, so Tab goes straight from the title bar into the screen.
+- **Drops.** Folders can be dropped anywhere, including on the start screen and over dialogs.
+- **Icons and fonts.** The about 70 Material Symbols glyphs the app uses are embedded as SVGs (no 5.4 MB icon font); Geist and Geist Mono are embedded in the binary.
+- **Dates.** Real repositories use the local time zone from `TZ` or `/etc/localtime`; Windows shows UTC until a Windows time-zone source is added.
+
+Each crate's `PARITY.md` lists its deviations in full.
+
 ## Next steps
 
 1. **Connect the rest.** Clone and init, interactive rebase, reword and drop, tags, the merge tool for real conflicts, restore and file history, worktrees and submodules, hosting accounts and pull requests. All of these exist in the core already.
