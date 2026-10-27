@@ -1,0 +1,45 @@
+[package]
+name = "gitaverse-cli"
+description = "Gitaverse L6: the gitaverse-core developer CLI (doctor, open, serve), the port of packages/host-node/src/cli and bin.ts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "gitaverse_cli"
+path = "src/lib.rs"
+
+# The binary keeps the TS name; its `main` only runs `gitaverse_cli::run` on the process
+# arguments and streams.
+[[bin]]
+name = "gitaverse-core"
+path = "src/main.rs"
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-adapter-os.workspace = true
+gitaverse-api.workspace = true
+gitaverse-host.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+# The executor the binary runs the core on (the host's spawner, rust-coding-standards.md
+# §14.8).
+smol.workspace = true
+tracing.workspace = true
+# Serialisation of the CLI's own JSON lines and the API's DTOs (`--json`).
+serde.workspace = true
+# SIGINT/SIGTERM of the binary as a cancellation (TS `process.once('SIGINT')`).
+async-signal.workspace = true
+
+[dev-dependencies]
+gitaverse-host = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+gitaverse-test-support.workspace = true
+tempfile.workspace = true

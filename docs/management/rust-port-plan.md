@@ -1,6 +1,6 @@
 # Rust port plan
 
-How the TypeScript code base moves to Rust, crate by crate, per [ADR-0004](decisions/0004-rust-and-gpui.md). This page maps every TypeScript package to its Rust crate and sets the crate dependency graph, the waves, how parity is measured and when a TypeScript package may be deleted. The rules for writing the Rust code are in [rust-coding-standards.md](../documentation/rust-coding-standards.md). Last updated: 2026-10-26 (waves 1 to 4 integrated, see [Wave 1 status](#wave-1-status), [Wave 2 status](#wave-2-status), [Wave 3 status](#wave-3-status) and [Wave 4 status](#wave-4-status); the wave 3 decisions are in [ADR-0005](decisions/0005-http-and-watcher.md)).
+How the TypeScript code base moves to Rust, crate by crate, per [ADR-0004](decisions/0004-rust-and-gpui.md). This page maps every TypeScript package to its Rust crate and sets the crate dependency graph, the waves, how parity is measured and when a TypeScript package may be deleted. The rules for writing the Rust code are in [rust-coding-standards.md](../documentation/rust-coding-standards.md). Last updated: 2026-10-27 (waves 1 to 5 integrated, see [Wave 1 status](#wave-1-status), [Wave 2 status](#wave-2-status), [Wave 3 status](#wave-3-status), [Wave 4 status](#wave-4-status) and [Wave 5 status](#wave-5-status); the wave 3 decisions are in [ADR-0005](decisions/0005-http-and-watcher.md)).
 
 ## 1. Principles
 
@@ -12,7 +12,7 @@ How the TypeScript code base moves to Rust, crate by crate, per [ADR-0004](decis
 
 ## 2. Crate map
 
-All crates live in `crates/gitaverse-<name>/` and are named `gitaverse-<name>`. Layers are those of [architecture.md §3](../documentation/architecture.md#3-layering). Test counts are the `it(...)`/`test(...)` call sites in the TypeScript source on 2026-10-25. They are the parity baseline, recounted exactly by each porter (section 6). For the wave-1 and wave-2 rows the table shows the porters' recounts: the first count only matched calls at the start of a line and missed multi-line `it.each` tables. The wave-3 rows show the call sites (the porter's recount where its `PARITY.md` gives one, otherwise the first count) and, in brackets, the cases. The wave-4 rows show the scaffold's call-site count per module directory (2,553 for `packages/application` in all; an `it.each` table counts once), which each porter recounts. The number of cases (every `it.each` row counted) is in each crate's `PARITY.md` and in the [Wave 1 status](#wave-1-status), [Wave 2 status](#wave-2-status), [Wave 3 status](#wave-3-status) and [Wave 4 status](#wave-4-status) tables.
+All crates live in `crates/gitaverse-<name>/` and are named `gitaverse-<name>`. Layers are those of [architecture.md §3](../documentation/architecture.md#3-layering). Test counts are the `it(...)`/`test(...)` call sites in the TypeScript source on 2026-10-25. They are the parity baseline, recounted exactly by each porter (section 6). For the wave-1 and wave-2 rows the table shows the porters' recounts: the first count only matched calls at the start of a line and missed multi-line `it.each` tables. The wave-3 rows show the call sites (the porter's recount where its `PARITY.md` gives one, otherwise the first count) and, in brackets, the cases. The wave-4 rows show the scaffold's call-site count per module directory (2,553 for `packages/application` in all; an `it.each` table counts once), which each porter recounts. The wave-5 rows show the wave-5 scaffold's call-site count (its regular expression also counts `it.skipIf`/`it.runIf` calls, so some rows are higher than the first count), which each porter recounts. The number of cases (every `it.each` row counted) is in each crate's `PARITY.md` and in the [Wave 1 status](#wave-1-status), [Wave 2 status](#wave-2-status), [Wave 3 status](#wave-3-status) and [Wave 4 status](#wave-4-status) tables.
 
 | TypeScript source | TS tests | Rust crate | Layer | Wave | Notes |
 |---|---|---|---|---|---|
@@ -64,18 +64,18 @@ All crates live in `crates/gitaverse-<name>/` and are named `gitaverse-<name>`. 
 | `packages/application/src/workspaces` | 113 | `gitaverse-app-workspaces` | L3 | 4 | TS module M-44. Depends on `commands`, `integrations`, `local`, `queries`, `remote`, `session` |
 | `packages/application/src/index.ts` | 0 | `gitaverse-application` | L3 | 4 | Facade: re-exports the fifteen `gitaverse-app-*` crates as modules named after their directories and their root items at its root, as the TS barrel does (`export *`). Hosts and the API depend on it, not on the parts. The module split follows the TS imports (section 5, wave 4); zod persisted-document schemas become serde types with explicit versions and migrations ([rust-coding-standards.md §13](../documentation/rust-coding-standards.md#13-application-layer)) |
 | `packages/application-testing` | 72 | `gitaverse-application-testing` | test | 4 | Scenario DSL, `create_test_session`, `real_git_engine_factory`, `real_clock`; feature `local`: `open_local_stack`. Also hosts the `__fixtures__` that application modules share with the tests of the modules above them, one module per source module behind a feature of the same name (`commands`, `queries`, `local`, `remote`) |
-| `packages/api` | 178 | `gitaverse-api` | L5 | 5 | Method registry, DTOs (serde instead of zod), events, `ApiServer` and `ApiClient`. The in-process transport passes typed values without serialisation. `MessagePortTransport` is dropped (Electron only). A stdio JSON-RPC transport comes later, for MCP and a companion CLI |
-| `packages/api-local` | 119 | `gitaverse-api-local` | L5 | 5 | Method group |
-| `packages/api-remote` | 148 | `gitaverse-api-remote` | L5 | 5 | Method group |
-| `packages/api-rewrite` | 108 | `gitaverse-api-rewrite` | L5 | 5 | Method group |
-| `packages/api-hosting` | 138 | `gitaverse-api-hosting` | L5 | 5 | Method group |
-| `packages/api-productivity` | 181 | `gitaverse-api-productivity` | L5 | 5 | Method group |
-| `packages/host-node` (except `src/cli`) | 202 (with the CLI) | `gitaverse-host` | L6 | 5 | `create_core()` composition root, feature wiring, maintenance and diagnostics methods, graceful shutdown |
-| `packages/host-node/src/cli` | (above) | `gitaverse-cli` | L6 | 5 | Binary `gitaverse-core` on `clap` (replaces commander) |
+| `packages/api` | 178 | `gitaverse-api` | L5 | 5 | TS module M-19. Envelope, DTOs (serde plus `Validate` instead of zod), the method registry (`Method`/`Event` marker types, `MethodGroup`), `ApiServer`, `ApiClient`, the read and app-state groups and the `log` event bridge. The in-process transport passes typed values without serialisation; the channel transport (JSON frames over `async-channel`) replaces `MessagePortTransport` and is the frame format of the later stdio JSON-RPC transport ([rust-coding-standards.md §14](../documentation/rust-coding-standards.md#14-api-layer)) |
+| `packages/api-local` | 119 | `gitaverse-api-local` | L5 | 5 | Method group `local` (M-24): commands, undo journal, local services |
+| `packages/api-remote` | 151 | `gitaverse-api-remote` | L5 | 5 | Method group `remote` (M-28) |
+| `packages/api-rewrite` | 109 | `gitaverse-api-rewrite` | L5 | 5 | Method group `rewrite` (M-32) |
+| `packages/api-hosting` | 146 | `gitaverse-api-hosting` | L5 | 5 | Method group `hosting` (M-40) |
+| `packages/api-productivity` | 181 | `gitaverse-api-productivity` | L5 | 5 | Method group `productivity` (M-48) |
+| `packages/host-node` (except `src/cli` and `bin.ts`) | 125 | `gitaverse-host` | L6 | 5 | TS module M-23. `create_core()` composition root on the embedder's spawner, config, feature wiring, doctor, maintenance and diagnostics methods, the method and event re-exports of every group (TS `HostMethods`), graceful shutdown, the end-to-end flows of `src/__e2e__`. Feature `test-support`: the fixture helpers the CLI tests share |
+| `packages/host-node/src/cli` and `bin.ts` | 83 | `gitaverse-cli` | L6 | 5 | Binary `gitaverse-core` on `clap` (replaces commander); `serve` reaches the core over the channel transport instead of a worker thread and `MessagePort` |
 | `apps/desktop/src/{model,state,data}` | 146 | `gitaverse-ui-model` | UI | 6 | UI-agnostic view-models: store, keyboard maps, graph, diff, merge and rebase models, fuzzy finder, demo data. No GPUI dependency. Tested without a window |
 | `apps/desktop/src/{components,styles}`, `App.tsx`, `main.tsx`, `electron/`, `shared/` | 67 | `gitaverse-desktop` | UI | 6 | The GPUI binary, on GPUI and GPUI Kit pinned to a git revision. Electron main, preload and bridge are replaced by in-process calls to `gitaverse-host`; the logic of `electron/repo` (repository service, layout) moves to `gitaverse-ui-model` or the host. CSS tokens become a Rust theme. Terminal view on `alacritty_terminal`. Packaging with cargo-packager |
 
-Dropped, with no crate: `adapter-gix` (M-51, deferred in TS, out of scope by ADR-0004), `MessagePortTransport`, the Electron security layer (sandbox, CSP, IPC allowlist, fuses) and `vitest`/ESLint/Prettier/Stryker configuration (replaced by `cargo test`, clippy, rustfmt and `cargo-mutants`).
+Dropped, with no crate: `adapter-gix` (M-51, deferred in TS, out of scope by ADR-0004), `MessagePortTransport` (replaced by the channel transport of `gitaverse-api`), the Electron security layer (sandbox, CSP, IPC allowlist, fuses) and `vitest`/ESLint/Prettier/Stryker configuration (replaced by `cargo test`, clippy, rustfmt and `cargo-mutants`).
 
 ## 3. Crate dependency graph
 
@@ -169,10 +169,14 @@ graph TD
 | `gitaverse-app-workspaces` | 4 | kernel, domain, ports, app-commands, app-integrations, app-local, app-queries, app-remote, app-session, git-engine (dev), adapter-os (dev) | async-lock, futures-lite, serde, serde_json, tracing, unicode-normalization (dev: proptest, smol) |
 | `gitaverse-application` | 4 | app-session, app-appstate, app-commands, app-queries, app-settings, app-terminal, app-local, app-signing, app-maintenance, app-search, app-remote, app-rewrite, app-files, app-integrations, app-workspaces | none (facade) |
 | `gitaverse-application-testing` | 4 | kernel, domain, ports, app-session, app-commands (feature `commands`), app-queries (feature `queries`), app-local (feature `local`), app-remote (feature `remote`), git-engine, git-exec, adapter-os, testing, git-fixtures, test-support | async-lock, futures-lite, serde, serde_json, tracing (dev: proptest, smol, tempfile) |
-| `gitaverse-api` | 5 | kernel, domain, patch, graph, ports, application | serde, serde_json |
-| `gitaverse-api-*` | 5 | as `api`, plus `api` | serde |
-| `gitaverse-host` | 5 | every production crate | none for logging: installs the kernel `RedactingSubscriber` with the adapter's sinks |
-| `gitaverse-cli` | 5 | host, api | clap |
+| `gitaverse-api` | 5 | kernel, domain, graph, ports, application | async-channel (in-process and channel transports), futures-lite, serde, serde_json (with `float_roundtrip`, so wire numbers read back exactly), serde_path_to_error (field paths of structural parameter errors), tracing (dev: proptest, smol) |
+| `gitaverse-api-local` | 5 | kernel, domain, ports, application, api | serde, serde_json (dev: proptest, smol) |
+| `gitaverse-api-remote` | 5 | kernel, domain, ports, application, api | serde, serde_json (dev: futures-lite, proptest, smol) |
+| `gitaverse-api-rewrite` | 5 | kernel, domain, patch, ports, application, api | futures-lite, serde, tracing (dev: proptest, serde_json, smol) |
+| `gitaverse-api-hosting` | 5 | kernel, domain, ports, application, api | futures-lite, serde (dev: proptest, serde_json, smol, tracing) |
+| `gitaverse-api-productivity` | 5 | kernel, domain, ports, application, api | futures-lite, serde, serde_json, tracing (dev: proptest, smol) |
+| `gitaverse-host` | 5 | every production crate | async-channel, async-lock, futures-lite, getrandom (the OS CSPRNG behind `SecureRandomPort`), serde, serde_json, tracing. No logging crate: installs the kernel `RedactingSubscriber` with the adapter's sinks (dev: proptest, smol, tempfile) |
+| `gitaverse-cli` | 5 | host, api, kernel, ports, adapter-os | async-signal (SIGINT and SIGTERM of `serve`), clap, serde (the JSON output types), serde_json, smol (the executor of the binary), tracing (dev: tempfile) |
 | `gitaverse-ui-model` | 6 | kernel, domain, graph, api (client types) | none from GPUI |
 | `gitaverse-desktop` | 6 | ui-model, host, api | gpui, gpui-component (git revision pins), alacritty_terminal |
 
@@ -181,9 +185,10 @@ Rules:
 - Test crates (`test-support`, `git-fixtures`, `testing`, `application-testing`) appear only in `[dev-dependencies]` of production crates. Every engine crate (`git-read`, `git-write`, `git-remote`, `git-rewrite`, `git-blame`, `git-engine`) has `git-fixtures`, `testing` and `test-support` as dev-dependencies. A crate may list itself as a dev-dependency to turn on its own `test-support` feature in its integration tests (`git-read`, `git-write`); that is not an edge. An entry marked `(dev)` in the third column (`patch (dev)`) is allowed only in `[dev-dependencies]`. The fourth column lists every third-party dependency: normal and build dependencies outside the `(dev: ...)` remark, dev-dependencies inside it.
 - Engine crates may depend only downwards in the engine split: `git-remote` → `git-write`; `git-rewrite` → `git-read`, `git-write`; `git-blame` → `git-read`; `git-engine` → all five. `git-read` and `git-write` do not depend on each other (as in TypeScript), so a helper both need is duplicated (as in TS) or moved down into `git-exec` by agreement, never shared sideways. Engine crates reuse each other's test helpers only through the `test-support` feature of `git-read`/`git-write`, enabled in `[dev-dependencies]`.
 - `gitaverse-test-support` depends on no workspace crate, so every crate, the kernel included, can use it without a cycle.
-- `kernel`, `domain`, `patch`, `graph`, `ports`, `git-parsers`, `application` and the application module crates (`app-session`, `app-appstate`, `app-commands`, `app-queries`, `app-settings`, `app-terminal`, `app-local`, `app-signing`, `app-maintenance`, `app-search`, `app-remote`, `app-rewrite`, `app-files`, `app-integrations`, `app-workspaces`) do no I/O and spawn nothing. Only adapters, `git-exec`, `git-engine`, hosts and test crates touch processes, files or the network. The xtask graph check enforces the dependency side (no `async-process`, `async-io` or `notify` in those crates). Each of those crates has a `clippy.toml` whose `disallowed-methods`/`disallowed-types` lists cover `std::fs`, `std::process`, `std::net`, `std::env`, `Instant`/`SystemTime` and thread spawning (rust-coding-standards.md §3).
+- `kernel`, `domain`, `patch`, `graph`, `ports`, `git-parsers`, `application` and the application module crates (`app-session`, `app-appstate`, `app-commands`, `app-queries`, `app-settings`, `app-terminal`, `app-local`, `app-signing`, `app-maintenance`, `app-search`, `app-remote`, `app-rewrite`, `app-files`, `app-integrations`, `app-workspaces`), `api` and the method-group crates (`api-local`, `api-remote`, `api-rewrite`, `api-hosting`, `api-productivity`) do no I/O and spawn nothing. Only adapters, `git-exec`, `git-engine`, hosts and test crates touch processes, files or the network. The xtask graph check enforces the dependency side (no `async-process`, `async-io` or `notify` in those crates). Each of those crates has a `clippy.toml` whose `disallowed-methods`/`disallowed-types` lists cover `std::fs`, `std::process`, `std::net`, `std::env`, `Instant`/`SystemTime` and thread spawning (rust-coding-standards.md §3).
 - Adapters never depend on `application`, the `app-*` crates, `api` or hosts. No core crate depends on GPUI.
 - Application module crates (`app-*`) depend on each other only along the TypeScript module imports (the rows above; [rust-coding-standards.md §13](../documentation/rust-coding-standards.md#13-application-layer)): `commands`, `queries` and `terminal` → `session`; `settings` → `appstate`; `local` → `commands`, `queries`, `session`; `signing` and `maintenance` → `commands`, `session`; `search` and `rewrite` → `commands`, `queries`, `session`; `remote` → `commands`, `local`, `session`; `files` → `commands`, `session`; `integrations` → `commands`, `local`, `remote`, `session`; `workspaces` → `commands`, `integrations`, `local`, `queries`, `remote`, `session`. They use only each other's root items. They depend on `git-engine` and `adapter-os` only as dev-dependencies (real-git tests), and on `application-testing` as a dev-dependency whose tests live in `tests/` (it depends on them: a dev-dependency cycle, which Cargo allows).
+- API method-group crates (`api-*`) depend on `api` and the application layer only, never on each other (no TS group imports another); `host` wires them and `cli` uses `host` ([rust-coding-standards.md §14.1](../documentation/rust-coding-standards.md#141-crates-and-boundaries)). Their tests reach real git through `application-testing`; the one shared test module is `gitaverse_host::test_support` (feature `test-support`), which `cli`'s tests use and which uses no test crate.
 - Hosting adapters do not depend on `adapter-os`, as the TypeScript packages do not import `adapter-node`: their integration tests use the loopback server and test client of `gitaverse-hosting-common` (feature `test-support`, enabled in `[dev-dependencies]`), and code they share lives in `gitaverse-hosting-common`, never in one adapter that the others import.
 - Port consolidation: in Round 2, some port interfaces live with their first implementer or consumer (`RemotePort`, `BlamePort` and the rewrite ports in `git-cli-engine`, `CredentialStorePort` in `adapter-credentials`, `PtyPort` in `adapter-pty`, `HostingProviderPort`, `ProviderFactory`, `LoopbackListenerPort`, `SecureRandomPort`, `AskpassStarterPort`, `ExternalLauncherPort`, `MaintenanceExtrasPort` and structural copies in `application`, and copies in the hosting adapters). In Rust they all live in `gitaverse-ports` (done, first step of wave 2; the list and the deviations are in `crates/gitaverse-ports/PARITY.md`), so no other crate declares a port. Contract suites shared by several implementations live in `gitaverse_testing::contracts`; engine-only suites stay with the engine crate's tests.
 
@@ -216,14 +221,14 @@ A wave starts when every crate it depends on is integrated. Inside a wave, crate
 
 | Crate | Directory | TS source | Depends on | Scope notes |
 |---|---|---|---|---|
-| `gitaverse-kernel` | 1 | none | serde, futures-lite, event-listener, tracing (`RedactingSubscriber` implements `tracing::Subscriber`; no tracing-subscriber) (dev: proptest, serde_json, smol) |
-| `gitaverse-domain` | 1 | kernel | serde, memchr, unicode-normalization, unicode-properties (dev: proptest, serde_json) |
-| `gitaverse-patch` | 1 | kernel, domain | serde, memchr (dev: proptest, serde_json) |
-| `gitaverse-graph` | 1 | kernel, domain | serde (dev: proptest, serde_json, smol) |
-| `gitaverse-ports` | 1 | kernel, domain, graph | serde, serde_json, futures-lite (dev: proptest, smol) |
-| `gitaverse-git-parsers` | 1 | kernel, domain, graph | memchr, serde (dev: proptest, serde_json, smol) |
-| `gitaverse-git-exec` | 1 | kernel, domain, ports | futures-lite, async-lock, serde, tracing, regex (dev: async-channel, proptest, serde_json, smol, tracing-subscriber) |
-| `gitaverse-test-support` | 1 | none | proptest, serde, serde_json, tempfile |
+| `gitaverse-kernel` | `crates/gitaverse-kernel` | `packages/kernel/src` | none | `AppError`/`ErrorCode`/`Message`, `Result` helpers, `ResultStream`, `Secret` + `redact`, `CancellationToken`, `CallOptions`, `Priority`, `EventBus`, `Lru`, `ByteBudget`, `ByteBoundedLru`, `SingleValueCache`, `single_flight`, `yield_every`, `Metrics`, `TimerSource`, `BoxFuture`, `invariant`, `RedactingSubscriber` and `LogSink` (the port of `createLogger`). Port `__fixtures__/manual-clock.ts` as a test helper |
+| `gitaverse-domain` | `crates/gitaverse-domain` | `packages/domain/src/{model,text}` | kernel | Newtypes with `parse_*`, records, trailers, `text` codecs. `refname-vs-git.int.test.ts` becomes a real-git test |
+| `gitaverse-patch` | `crates/gitaverse-patch` | `packages/domain/src/{patch,conflicts}` | kernel, domain | `patch-oracle.int.test.ts` and `conflicts-oracle.int.test.ts` become real-git tests. Conflict goldens in `domain/src/conflicts/__golden__` |
+| `gitaverse-graph` | `crates/gitaverse-graph` | `packages/domain/src/graph` | kernel, domain | ASCII goldens in `domain/src/graph/__golden__/*.txt`. `graph.bench.ts` is not a parity case; it is re-created with the bench runner in wave 2 |
+| `gitaverse-ports` | `crates/gitaverse-ports` | `packages/ports/src` | kernel, domain, graph | Traits and their value types, `GitEngine` record, capabilities. `engine.test.ts` and `engine.prop.test.ts` are ported. `ports.type.test.ts` is waived (the compiler checks it) |
+| `gitaverse-git-parsers` | `crates/gitaverse-git-parsers` | `packages/git-cli-parsers/src` | kernel, domain, graph | Every parser with golden and chunk-invariance tests over the TS corpora. `golden-record.ts` is ported in wave 2 (xtask) |
+| `gitaverse-git-exec` | `crates/gitaverse-git-exec` | `packages/git-cli-exec/src` | kernel, domain, ports | Builder, env allowlist (ADR-0002 amendment), stderr classifier with its corpus, executor, scheduler, locator, cat-file pool. The real spawner for its integration tests lives in `tests/common/` |
+| `gitaverse-test-support` | `crates/gitaverse-test-support` | parts of `git-fixtures` and `testing` | none | Done in the scaffold (section 4) |
 
 Gate to wave 2:
 
@@ -258,7 +263,13 @@ Gate: lock, cache and refresh interleaving properties green; every command undon
 
 ### Wave 5: API surface and host
 
-`gitaverse-api`, the five method-group crates, `gitaverse-host` and `gitaverse-cli`. Gate: the 46 end-to-end flows of Round 2 pass through the in-process client; `gitaverse-core open . graph --json` works on all three operating systems. This is the **Rust core parity milestone**: the whole TypeScript core then has a Rust twin.
+`gitaverse-api`, the five method-group crates, `gitaverse-host` and `gitaverse-cli`. The split follows the TS imports: `api` → each group (`api-local`, `api-remote`, `api-rewrite`, `api-hosting`, `api-productivity`; no group imports another) → `host` (`host-node` without `src/cli`) → `cli` (`src/cli` and `bin.ts`, the `gitaverse-core` binary). The shared rules (typed method and event markers, the erased registry, envelope and error mapping, zod to serde plus `Validate`, the event stream, the in-process and channel transports, the typed client, the host's spawner and the CLI) are [rust-coding-standards.md §14](../documentation/rust-coding-standards.md#14-api-layer).
+
+The scaffold (2026-10-26) created the eight crates as compiling skeletons with their `PARITY.md` (every TS test file Not started, and where each `__fixtures__` and `__e2e__` support file goes), and wrote the contract every group needs before the `api` porter finishes: `Method`/`Event` with `api_method!`/`api_event!`, `MethodGroup` and its builder, `RequestContext`, `EventSink`, `Validate`/`Issues` with `decode_params` and `invalid_params`, `Envelope`/`Payload` and `ErrorDto` (with 11 unit tests). The CLI skeleton declares its commands on `clap`. New workspace dependencies: `serde_path_to_error` 0.1.20 and `clap` 4.6.7 (MIT OR Apache-2.0).
+
+Order inside the wave: `gitaverse-api` first (server, client and in-process transport before the rest, because every group's tests run through them); the five groups in parallel against the scaffolded contract; then `gitaverse-host` (it needs every group), then `gitaverse-cli`. A dependant may start against its dependencies' skeletons and integrates after them, as in waves 2 and 4.
+
+Gate: the end-to-end flows of `packages/api/src/__e2e__` and `packages/host-node/src/__e2e__` (46 in Round 2) pass through the in-process client; `gitaverse-core open . graph --json` works on all three operating systems; line coverage 85% per crate (ADR-0003, `api`, `api-*` and `host-node` group). This is the **Rust core parity milestone**: the whole TypeScript core then has a Rust twin.
 
 ### Wave 6: GPUI app
 
@@ -272,7 +283,8 @@ Gate: lock, cache and refresh interleaving properties green; every command undon
 | 2 | ports consolidation, git-fixtures, testing, git-read, git-write, git-remote, git-rewrite, git-blame, git-engine, xtask | Ported and integrated (2026-10-25), audit gaps closed. Gate green on Linux with git 2.43.0 and the coverage gate met; the git 2.39 and latest-git runs of the gate are CI jobs that have not run yet (see [Wave 2 status](#wave-2-status), open items) |
 | 3 | adapter-os, adapter-gpg, adapter-credentials, adapter-pty, adapter-git-bundled, hosting-common, the six hosting adapters | Done: ported and integrated (2026-10-26), audit gaps closed. Gate green on Linux (the hosting contract suite green for all six providers on recorded fixtures and over loopback; spawner, watcher, HTTP and pty integration tests green) and the coverage gate met. The Windows and macOS test runs are the `rust-os-matrix` CI job, which has not run yet (see [Wave 3 status](#wave-3-status), open items) |
 | 4 | the fifteen `app-*` module crates, application (facade), application-testing | Done: ported and integrated (2026-10-26), audit gaps closed. Gate green on Linux with git 2.43.0 (interleaving properties, every command undone and redone against `observable_state`, journal-before-refresh and CAS tests) and the coverage gate met (90% lines per module crate). The undo guarantee rows of the remote and rewrite kinds are missing in TS too, and the git matrix and the Windows and macOS runs are CI jobs that have not run yet (see [Wave 4 status](#wave-4-status), open items) |
-| 5 and 6 | as above | Planned |
+| 5 | api, api-local, api-remote, api-rewrite, api-hosting, api-productivity, host, cli | Done: ported and integrated (2026-10-27), audit gaps closed except one test-infrastructure item. Gate green on Linux with git 2.43.0: the 37 end-to-end flows of `packages/api/src/__e2e__` and `packages/host-node/src/__e2e__` (69 runs over their transports) pass through the in-process client, `gitaverse-core open . graph --json` works on this repository, and the coverage gate is met (90% lines for `api`, the groups and `host`, 85% for `cli`). The Windows and macOS runs of the binary are the `rust-os-matrix` CI job, which has not run yet (see [Wave 5 status](#wave-5-status), open items). This is the Rust core parity milestone |
+| 6 | ui-model, desktop | Planned |
 
 ## 6. Parity
 
@@ -331,14 +343,14 @@ TS test cases count every `it`/`test` call, every `it.each` row and every `fc.as
 
 | Crate | TS test cases | Rust tests | Not ported | Status |
 |---|---|---|---|---|
-| `gitaverse-kernel` | 1 | none | serde, futures-lite, event-listener, tracing (`RedactingSubscriber` implements `tracing::Subscriber`; no tracing-subscriber) (dev: proptest, serde_json, smol) |
-| `gitaverse-domain` | 1 | kernel | serde, memchr, unicode-normalization, unicode-properties (dev: proptest, serde_json) |
-| `gitaverse-patch` | 1 | kernel, domain | serde, memchr (dev: proptest, serde_json) |
-| `gitaverse-graph` | 1 | kernel, domain | serde (dev: proptest, serde_json, smol) |
-| `gitaverse-ports` | 1 | kernel, domain, graph | serde, serde_json, futures-lite (dev: proptest, smol) |
-| `gitaverse-git-parsers` | 1 | kernel, domain, graph | memchr, serde (dev: proptest, serde_json, smol) |
-| `gitaverse-git-exec` | 1 | kernel, domain, ports | futures-lite, async-lock, serde, tracing, regex (dev: async-channel, proptest, serde_json, smol, tracing-subscriber) |
-| `gitaverse-test-support` | 1 | none | proptest, serde, serde_json, tempfile |
+| `gitaverse-kernel` | 324 (226 call sites) | 211 + 1 doctest | 64 waived: type-level (10), JS truthiness, NaN and negative numbers unrepresentable in `usize`/`Duration`/`bool`, `AbortedError`, `fromThrowable`/`fromPromise`, JS object, `Error`, `Map` and `Set` mechanics of `redact`, listener exceptions, concurrent `next()` | Parity. `logger.test.ts` (10) is now ported against `RedactingSubscriber` |
+| `gitaverse-domain` | 383 (188 call sites) | 199 (3 real-git) | 13 waived: `unsafe*` constructors (6), type-level (6), lone surrogate (1) | Parity. One bug fix beyond TS (drive prefix after normalisation, see its `PARITY.md`) |
+| `gitaverse-patch` | 307 (204 call sites) | 258 (35 real-git) | 16 waived: negative, fractional or NaN positions that `usize` cannot represent | Parity. 22 conflict goldens pass; revert oracle fixture de-flaked |
+| `gitaverse-graph` | 141 (140 call sites) | 146 (8 real-git) | 5 waived: type-level | Parity. 15 ASCII goldens match byte for byte |
+| `gitaverse-ports` | 42 (42 call sites) | 29 | 32 waived: type-level (31), one JS `null` member | Parity |
+| `gitaverse-git-parsers` | 452 (247 call sites) | 258 (9 real-git) | 8 waived: recording driver, `concatBytes`, lone surrogates, negative byte cap, type-level (4) | Parity. 75 goldens and chunk invariance pass |
+| `gitaverse-git-exec` | 519 (241 call sites) | 246 on Linux (33 real-git; 2 more are Windows/macOS only) | 5 waived: type-level (4), a monkey-patched scheduler throw (1) | Parity |
+| `gitaverse-test-support` | (helpers of `git-fixtures` and `testing`) | 12 (2 real-git) | none | Done |
 
 ### Gate results
 
@@ -597,3 +609,90 @@ Measure after `cargo llvm-cov clean --workspace`: profiles left in `target/llvm-
 - **Remaining stand-ins.** The terminal tests open several repositories in one registry (a local session builder), the settings launcher tests are Unix-only (POSIX shell recorder), and `journal_schema_tests.rs` stays a unit test (§13.1).
 - **Other platforms and git versions.** The wave-4 crates do no I/O, but their real-git tests have run only on Linux with git 2.43.0; the `rust-git-matrix` and `rust-os-matrix` CI jobs will be the first runs with git 2.39, latest git, Windows and macOS.
 - **Interest workarounds.** With `keep_tracing_interest` in `gitaverse-testing`, the local copies in `adapter-os`, `adapter-git-bundled`, `hosting-github` and `hosting-bitbucket-dc` are redundant and can be removed.
+
+## Wave 5 status
+
+Recorded on 2026-10-27 after the parity audit of the API and host crates, the fixes that closed its gaps and the final integration. Measured on Linux with git 2.43.0, gpg 2.4.4, OpenSSH 9.6p1, Rust 1.99.1 and cargo-llvm-cov 0.9.1. Wave 5 is done: every TS test file of `packages/api`, the five `packages/api-*` and `packages/host-node` is ported or waived with a reason, and the gate is green. With it the whole TypeScript core has a Rust twin (the Rust core parity milestone of section 5). The open items below are one test-infrastructure gap, observations outside the wave-5 crates and runs that could not happen on this machine.
+
+### Parity
+
+TS test cases count every `it`/`test` call, every `it.each` row and every `fc.assert` property (section 6). Rust tests are the test functions `cargo test -p <crate> --all-features -- --list --include-ignored` reports on Linux (doc tests included); in brackets, the tests marked `#[ignore = "real-git"]`. Each crate's `PARITY.md` has the per-file rows and the reason for every waiver.
+
+| Crate | TS test cases | Rust tests (real-git) | Waived | Status |
+|---|---|---|---|---|
+| `gitaverse-api` | 186 | 197 (6) | 4 server, 4 transport and 6 type-level cases (Node and MessagePort mechanics, the method tables as types, result-schema stripping) | Parity. Method and event names of the read, app-state and log groups identical to TS (31); `wire-json.test.ts` ported against `envelope_to_json` |
+| `gitaverse-api-local` | 340 | 128 (33) | 2: type-level | Parity. 70 method and event names identical, in TS order; `signing.signers.add`/`remove` tested (TS has no test for them) |
+| `gitaverse-api-remote` | 222 | 154 (31) | 3: type-level | Parity. 36 names identical |
+| `gitaverse-api-rewrite` | 156 | 118 (34) | 2: type-level | Parity. 26 names identical |
+| `gitaverse-api-hosting` | 207 | 149 (15, each over both transports) | 3: type-level | Parity. 47 names identical |
+| `gitaverse-api-productivity` | 224 | 185 (22) | 3: type-level | Parity. 64 names identical |
+| `gitaverse-host` | 202 (the `__e2e__` flows included) | 136 (51) | 13 `config` rows the Rust types cannot express | Parity. `create_core` wiring compared step by step with `core.ts` and `features.ts`; `doctor` field for field |
+| `gitaverse-cli` | 101 | 100 (23) | none (the usage-error table identical, 17 rows) | Parity. Output of `open . graph --json` byte-identical to the TS CLI on this repository |
+
+In all: 1,638 TS cases, 1,167 Rust tests (215 real-git) in the eight wave-5 crates. Every TS error key, fallback text, refinement message and log message of the six API packages is present byte for byte, except 3 log messages waived in `gitaverse-api`'s `PARITY.md`.
+
+End-to-end flows (the gate):
+
+| TS file | TS flows | Rust | Transports, as in TS | Runs |
+|---|---|---|---|---|
+| `api/src/__e2e__/flows.e2e.test.ts` | 4 | `gitaverse-api` `tests/e2e_flows.rs`: 4 | in process, in process through the JSON codec, channel | 12 |
+| `api/src/__e2e__/offline.e2e.test.ts` | 2 | `tests/e2e_offline.rs`: 2 | in process | 2 |
+| `host-node/src/__e2e__/ui-flows.e2e.test.ts` | 8 | `gitaverse-host` `tests/e2e_ui.rs`: 8 | the first over in process and channel, the other 7 in process | 9 |
+| `host-node/src/__e2e__/remote-flows.e2e.test.ts` | 7 | `tests/e2e_remote.rs`: 7 | in process, channel (local bare repositories and a 127.0.0.1 git server only) | 14 |
+| `host-node/src/__e2e__/rewrite-flows.e2e.test.ts` | 5 | `tests/e2e_rewrite.rs`: 5 | in process, channel | 10 |
+| `host-node/src/__e2e__/productivity-flows.e2e.test.ts` | 7 | `tests/e2e_productivity.rs`: 7 | in process, channel (the terminal flow runs a real pty, which TS skipped without node-pty) | 14 |
+| `host-node/src/__e2e__/hosting-flows.e2e.test.ts` | 4 | `tests/e2e_hosting.rs`: 4 | in process, channel (loopback hosting fixtures, no live endpoint) | 8 |
+
+All 37 flows are ported (TS 37 call sites; the "46" of section 5 counted otherwise) and pass in all 69 runs.
+
+### Gate results
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check` | pass |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` (and without `--all-features`, as `npm run rust:check`) | pass |
+| `cargo test --workspace --all-features -- --include-ignored` (real git 2.43.0) | pass twice in a row: 9,728 tests in 403 test binaries, 0 failures each run (before the 3 host tests added for coverage; the host suite, 136 tests, passed twice more after them) |
+| End-to-end flows of `api/src/__e2e__` and `host-node/src/__e2e__` | pass: 37 of 37 flows, 69 runs (table above) |
+| `cargo run -p gitaverse-cli -- open . graph --json` on this repository | pass: exit 0, 50 rows of 51 (the default limit), the first a synthetic WIP row; byte-identical to the TS CLI (audit). `--limit 5` also works |
+| `cargo xtask check-crate-graph --strict` | pass: 54 crates, 809 dependency declarations, 0 errors, 0 warnings |
+| `cargo xtask check-traceability --strict` | pass: 137 features targeted at <= 0.6, 0 without an owner row |
+| Line coverage, `cargo llvm-cov` after `cargo llvm-cov clean --workspace`, the eight wave-5 crates' tests with the real-git tests, test-only modules excluded | gate met: 90% for `api`, the five groups and `host`, 85% for `cli` (ADR-0003 asks 85% for the group; CI holds the stricter values). See the table below |
+| Branch coverage, mutation score | not measured (nightly toolchain; ADR-0003 runs no mutation testing for this group) |
+| CI | `.github/workflows/check.yml`: `rust-coverage` gates the eight wave-5 crates; `rust` builds `gitaverse-core` and runs `open . graph --json --limit 5` on the checkout; `rust-os-matrix` does the same on Windows and macOS |
+
+| Crate | Lines | Missed | Coverage |
+|---|---|---|---|
+| `gitaverse-api` | 5,779 | 433 | 92.51% |
+| `gitaverse-api-local` | 1,558 | 47 | 96.98% |
+| `gitaverse-api-remote` | 1,898 | 85 | 95.52% |
+| `gitaverse-api-rewrite` | 1,631 | 43 | 97.36% |
+| `gitaverse-api-hosting` | 1,492 | 26 | 98.26% |
+| `gitaverse-api-productivity` | 2,448 | 101 | 95.87% |
+| `gitaverse-host` | 2,000 | 106 | 94.70% (90.05% before the integration added tests for the `Debug` output of the core and feature types and for a JSON-lines file sink flushed on dispose) |
+| `gitaverse-cli` | 1,658 | 127 | 92.34% (`main.rs` and the process streams count as uncovered: the process tests run the binary with a cleared environment) |
+
+### Audit gaps closed
+
+- **Parameters read from JSON arrays.** serde read a JSON array as a struct's fields in order, so `repos.close ["r1"]` and similar calls were accepted where zod refuses every non-object. `gitaverse-api` decodes parameters and wire values through a strict deserializer (`src/strict.rs`) that reads structs and internally tagged enums from objects only; `object_only!` moved into `gitaverse-api` for structs inside untagged unions. Every group has a test that every method refuses non-objects. The api-remote credential "decline" answer now accepts only `null`.
+- **`null` for an optional parameter.** `wire::present` and `wire::present_keyed` refuse `null` for every zod `.optional()` member in api, api-local, api-productivity and api-hosting, as api-remote and api-rewrite already did.
+- **Number text.** `wire::js_number_text` writes numbers as `JSON.stringify` does above 2^53 and for small fractions (`100000000000000000000`, `0.000001`); `envelope_to_json` uses it, and `GraphRowDto.time` uses `wire::num`.
+- **`$`-key escaping at every depth.** `wire::json_map`/`opt_json_map` on `ErrorDto.message.params` and the warning details of api-local and api-remote.
+- **Transport tests.** The close semantics run over in process, in process through the JSON codec and the channel transport (rust-coding-standards.md §14.6); the event-shaper test asserts delivery order again.
+- **CLI `--limit` above `u32::MAX`.** Clamped before `graph.open`, so the server answers `InvalidArgument` `error.api.invalidParams` as TS does, not `Internal`.
+- **Askpass of the binary.** `gitaverse-core` is its own askpass helper (`--gitaverse-askpass-helper`, `gitaverse_host::run_askpass_helper_mode`), as TS ran `process.execPath` with its helper script; a sibling `gitaverse-askpass` file is no longer needed.
+- **Graph-service dispose.** Asserted in `tests/core.rs` and, on a real repository, in `core_int.rs` (`dispose_stops_the_graph_service_and_closes_its_handles`).
+- **Dependencies.** Unused dependencies removed or moved to dev-dependencies in all six API crates; the eight §3 rows rewritten from the manifests (one row per API crate; `getrandom` for the host, `async-signal` and `serde` for the CLI), so `check-crate-graph --strict` has no warnings.
+- **Standards.** rust-coding-standards.md §14.1 (the CLI's third-party dependencies, the CI coverage gates), §14.2 to §14.4 (`NoParams` versus `EmptyParams`, `MethodGroupBuilder::task`, escaping at every depth, number text, `present`, objects only) and §14.8 (the root token is cancelled in the `services` step; the operation-state banner is a task of the rewrite group and no conflict-prevention watch is wired, as in TS; the CLI runs each command under `WithSubscriber` instead of installing a process default; the askpass helper mode) now match the code.
+- **Found while integrating: disk.** The shared `target/` had grown to 198 GB and the volume was full (422 MB free); the regenerable `target/debug/incremental` (81 GB) and `target/llvm-cov-target` (30 GB) were deleted before the gate runs, which then ran with `CARGO_INCREMENTAL=0`.
+- **Profiles.** The `.profraw` files the instrumented test children left in the working tree (9 at the root after each coverage run) were deleted; `.gitignore` already ignores them.
+
+### Open items
+
+- **Askpass in api-remote's credential tests.** `crates/gitaverse-api-remote/tests/credentials_int.rs` is `#![cfg(unix)]` and answers prompts with a script askpass instead of the engine's `AskpassBridge`, because `git-engine` is not an allowed dev-dependency of a group and `gitaverse-application-testing` has no bridge helper. The credential flows are covered through the real bridge by the host's `e2e_remote.rs`, but not on Windows. Fix: a self-askpass helper in `gitaverse-application-testing` (feature `remote`: the real `AskpassBridge` over `current_exe` plus a helper flag, `run_askpass_helper_if_requested()`) and `harness = false` for that test, as `gitaverse-app-remote`'s credentials test does. Not done because of the disk incident.
+- **Askpass launcher on Windows.** With helper arguments (the binary as its own helper) the bridge writes an `sh` launcher script, as TS did; the Windows path of that launcher has not run.
+- **Strict decoding residual.** Structs nested inside the variants of internally tagged enums are not covered by the strict deserializer (serde buffers those values first); documented in `gitaverse-api`'s `PARITY.md`. A plain `serde_json::Value` still writes `1e20`-style numbers; only the envelope writers use JS number text.
+- **CLI number formatting.** `gitaverse-cli` has its own `to_js_json`/`js_number` in `format.rs`; it could use `gitaverse_api::wire::js_number_text`/`to_js_json`.
+- **`float_roundtrip`.** `gitaverse-api` enables serde_json's `float_roundtrip`, and Cargo unifies features, so every crate in a build with `gitaverse-api` parses floats that way (exact, slightly slower).
+- **Watcher overflow on large ignored trees.** `gitaverse-core open . status --log-level warn` on this repository logs `too many directories to watch; reporting overflow {limit:20000}`: `OsFileWatcher` (backend `fs`) walks the ignored `target/`, where TS used parcel. Behaviour is still correct (overflow means a full refresh); an `adapter-os` item.
+- **Other platforms and git versions.** The gate ran on Linux with git 2.43.0 only. `rust-os-matrix` now builds `gitaverse-core` and runs `open . graph --json` on Windows and macOS, and `rust-git-matrix` runs the wave-5 tests on git 2.39 and the latest git; neither job has run yet.
+- **Coverage scope.** The local measurement ran the eight wave-5 crates' own tests; CI measures with the whole workspace's tests, which can only raise the numbers.

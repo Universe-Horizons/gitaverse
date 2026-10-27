@@ -1,0 +1,31 @@
+[package]
+name = "gitaverse-api-hosting"
+description = "Gitaverse L5: the `hosting` method group (hosting accounts, OAuth, pull requests, issues and CI (0.5)), the port of packages/api-hosting."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-application.workspace = true
+gitaverse-api.workspace = true
+futures-lite.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+# Test sessions, scenarios and the real-git stacks of the application layer (TS
+# `@gitaverse/application-testing`): `open_local_stack`, `real_remote_engine`, `real_blame`.
+gitaverse-application-testing = { workspace = true, features = ["remote"] }
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+proptest.workspace = true
+smol.workspace = true
+serde_json.workspace = true
+tracing.workspace = true

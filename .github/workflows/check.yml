@@ -43,6 +43,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm run rust:check
       - run: npm run rust:test:int
+      # Wave 5 gate: the gitaverse-core binary builds and reads the commit graph of this checkout.
+      - run: cargo build -p gitaverse-cli --bin gitaverse-core
+      - run: cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limit 5
       # rust-port-plan.md §3: the dependency table, the test-crate and no-I/O rules and the
       # banned crates (transitively), with every third-party dependency listed.
       - run: cargo xtask check-crate-graph --strict
@@ -86,6 +89,9 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p gitaverse-adapter-os -p gitaverse-adapter-pty -p gitaverse-adapter-git-bundled -- --include-ignored
+      # Wave 5 gate (rust-port-plan.md §5): `gitaverse-core open . graph --json` on Windows and macOS.
+      - run: cargo build -p gitaverse-cli --bin gitaverse-core
+      - run: cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limit 5
 
   # The cfg(windows) and macOS code paths compile and pass clippy on Linux (the tests run in
   # rust-os-matrix).
@@ -126,7 +132,9 @@ jobs:
   # domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec, the
   # wave-2 engine crates (read, write, remote, rewrite, blame) and the wave-3 adapters
   # (hosting-common, os, gpg, credentials, pty, git-bundled and the six hosting adapters);
-  # 90% for the fifteen wave-4 application module crates (`gitaverse-app-*`).
+  # 90% for the fifteen wave-4 application module crates (`gitaverse-app-*`); 90% for the
+  # wave-5 API crates (`gitaverse-api`, `gitaverse-api-*`) and `gitaverse-host`, 85% for
+  # `gitaverse-cli` (ADR-0003 asks 85% for the group).
   # Branch coverage needs a nightly toolchain and is not measured yet.
   rust-coverage:
     name: rust coverage
@@ -161,3 +169,8 @@ jobs:
           for crate in gitaverse-app-session gitaverse-app-appstate gitaverse-app-commands gitaverse-app-queries gitaverse-app-settings gitaverse-app-terminal gitaverse-app-local gitaverse-app-signing gitaverse-app-maintenance gitaverse-app-search gitaverse-app-remote gitaverse-app-rewrite gitaverse-app-files gitaverse-app-integrations gitaverse-app-workspaces; do
             cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 90
           done
+          # Wave 5: the API crates and the host (90%), the CLI and its gitaverse-core binary (85%).
+          for crate in gitaverse-api gitaverse-api-local gitaverse-api-remote gitaverse-api-rewrite gitaverse-api-hosting gitaverse-api-productivity gitaverse-host; do
+            cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 90
+          done
+          cargo llvm-cov report -p gitaverse-cli --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85

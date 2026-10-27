@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Rust port, wave 4: the application layer, one crate per module (`gitaverse-app-session`, `-appstate`, `-commands`, `-queries`, `-settings`, `-terminal`, `-local`, `-signing`, `-maintenance`, `-search`, `-files`, `-rewrite`, `-remote`, `-integrations`, `-workspaces`), the `gitaverse-application` facade and `gitaverse-application-testing`. 8,564 Rust tests pass and every application crate has at least 92 % line coverage, which CI now gates at 90 %.
 
+- Rust port, wave 5: the API surface (`gitaverse-api` with the in-process and channel transports, and `gitaverse-api-local`, `-remote`, `-rewrite`, `-hosting`, `-productivity`), the `gitaverse-host` composition root and `gitaverse-cli`, which builds the `gitaverse-core` binary (`gitaverse-core open . graph --json`). All 37 end-to-end flows of the TypeScript core pass in Rust; this is the Rust core parity milestone. 9,731 Rust tests pass.
+
 ### Changed
 - Desktop graph readability.
   - Star size grows with the logarithm of lines changed and is capped at 32 px, so big commits no longer swallow their neighbours; glows and the selection halo are smaller.

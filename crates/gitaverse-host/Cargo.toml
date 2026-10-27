@@ -1,0 +1,75 @@
+[package]
+name = "gitaverse-host"
+description = "Gitaverse L6: the composition root create_core (config, features, doctor, maintenance methods, app-state store), the port of packages/host-node without its CLI."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+# The askpass helper of the host's credential end-to-end flows (`tests/e2e_remote.rs`); built only
+# with `test-support`, which the crate's own dev-dependency on itself turns on.
+name = "gitaverse-host-test-askpass"
+path = "src/bin/test_askpass.rs"
+required-features = ["test-support"]
+test = false
+doc = false
+
+[features]
+# Helpers the CLI's tests share with the host's own tests (TS `host-node/src/__fixtures__`
+# imported by `cli/*.test.ts`): a `test_support` module. It may not use test crates (they are
+# dev-dependencies only, rust-port-plan.md §3), so it takes plain values (paths, environments).
+test-support = []
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-graph.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-git-exec.workspace = true
+gitaverse-git-engine.workspace = true
+gitaverse-application.workspace = true
+gitaverse-adapter-os.workspace = true
+gitaverse-adapter-gpg.workspace = true
+gitaverse-adapter-credentials.workspace = true
+gitaverse-adapter-pty.workspace = true
+gitaverse-adapter-git-bundled.workspace = true
+gitaverse-adapter-hosting-github.workspace = true
+gitaverse-adapter-hosting-gitlab.workspace = true
+gitaverse-adapter-hosting-bitbucket-cloud.workspace = true
+gitaverse-adapter-hosting-bitbucket-dc.workspace = true
+gitaverse-adapter-hosting-azure.workspace = true
+gitaverse-adapter-hosting-gitea.workspace = true
+gitaverse-api.workspace = true
+gitaverse-api-local.workspace = true
+gitaverse-api-remote.workspace = true
+gitaverse-api-rewrite.workspace = true
+gitaverse-api-hosting.workspace = true
+gitaverse-api-productivity.workspace = true
+async-channel.workspace = true
+async-lock.workspace = true
+futures-lite.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# The crate's own `test_support` module for its integration tests (`tests/`).
+gitaverse-host = { workspace = true, features = ["test-support"] }
+# The loopback HTTP server and test client of the hosting flows (TS `hosting-sim.ts` used
+# undici's MockAgent).
+gitaverse-hosting-common = { workspace = true, features = ["test-support"] }
+gitaverse-application-testing = { workspace = true, features = ["remote"] }
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+gitaverse-test-support.workspace = true
+# The conflict model the UI flow of `tests/e2e_rewrite.rs` resolves chunks with on the client.
+gitaverse-patch.workspace = true
+proptest.workspace = true
+smol.workspace = true
+tempfile.workspace = true
