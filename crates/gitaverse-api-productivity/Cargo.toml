@@ -1,0 +1,32 @@
+[package]
+name = "gitaverse-api-productivity"
+description = "Gitaverse L5: the `productivity` method group (blame, search, settings, profiles, workspaces, files and the terminal (0.6)), the port of packages/api-productivity."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-application.workspace = true
+gitaverse-api.workspace = true
+futures-lite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Test sessions, scenarios and the real-git stacks of the application layer (TS
+# `@gitaverse/application-testing`): `open_remote_stack` (feature `remote`: the local stack plus
+# the remote services, for bulk fetches against bare remotes), `real_blame`, `real_clock`.
+gitaverse-application-testing = { workspace = true, features = ["remote"] }
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+proptest.workspace = true
+smol.workspace = true

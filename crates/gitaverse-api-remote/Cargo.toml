@@ -1,0 +1,30 @@
+[package]
+name = "gitaverse-api-remote"
+description = "Gitaverse L5: the `remote` method group (remotes, fetch, pull, push, clone and credentials (0.3)), the port of packages/api-remote."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-application.workspace = true
+gitaverse-api.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Test sessions, scenarios and the real-git stacks of the application layer (TS
+# `@gitaverse/application-testing`): `open_local_stack`, `real_remote_engine`, `real_blame`.
+gitaverse-application-testing = { workspace = true, features = ["remote"] }
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+proptest.workspace = true
+smol.workspace = true
+futures-lite.workspace = true

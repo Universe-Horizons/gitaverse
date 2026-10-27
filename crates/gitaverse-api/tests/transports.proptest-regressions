@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 7f748faf7a967fb9c48439d4607b3d32596907971e14913ce86c078d6753ca88 # shrinks to e = Request { id: "¡", method: "a", params: Value(Object({"": Array([Number(-4.07649883855996e-309)])})), meta: None }
+cc 180f345ba85e2a9e01dba59ec113c4306f96aee516f099b2e091aa23a74ee505 # shrinks to e = Response { id: "", result: Value(Object({"": Array([Number(9.095647590121538e-246)])})) }
+cc f81ec6344fe1c98b316bc9e36c591d303acf55c996a61022f60be00efc7867a0 # shrinks to e = Request { id: "\u{1}", method: "a", params: Value(Array([Number(-1.0102336730923891e206)])), meta: None }

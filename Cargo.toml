@@ -97,6 +97,16 @@ gitaverse-app-integrations = { path = "crates/gitaverse-app-integrations" }
 gitaverse-app-workspaces = { path = "crates/gitaverse-app-workspaces" }
 gitaverse-application = { path = "crates/gitaverse-application" }
 gitaverse-application-testing = { path = "crates/gitaverse-application-testing" }
+# Wave 5 crates (intra-workspace): the API boundary (`packages/api`), one crate per method group
+# (`packages/api-<group>`) and the host (`packages/host-node` without its CLI; rust-port-plan.md
+# §2). `gitaverse-cli` (the `gitaverse-core` binary) has no dependants and no entry here.
+gitaverse-api = { path = "crates/gitaverse-api" }
+gitaverse-api-local = { path = "crates/gitaverse-api-local" }
+gitaverse-api-remote = { path = "crates/gitaverse-api-remote" }
+gitaverse-api-rewrite = { path = "crates/gitaverse-api-rewrite" }
+gitaverse-api-hosting = { path = "crates/gitaverse-api-hosting" }
+gitaverse-api-productivity = { path = "crates/gitaverse-api-productivity" }
+gitaverse-host = { path = "crates/gitaverse-host" }
 
 # Errors and data.
 thiserror = "2.0.21"
@@ -151,6 +161,22 @@ notify = { version = "8.2.0", default-features = false, features = ["macos_fseve
 portable-pty = "0.9.0"
 # WHATWG URL parsing for the hosting adapters (TS `new URL`, `URLSearchParams`, origins).
 url = "2.5.8"
+
+# Wave 5 (API surface and host). Licences: serde_path_to_error MIT OR Apache-2.0; clap MIT OR
+# Apache-2.0 (with clap_builder, clap_derive, clap_lex, anstyle).
+# Field paths of structural parameter errors in the API server (the zod issue paths).
+serde_path_to_error = "0.1.20"
+# Argument parsing of the `gitaverse-core` CLI (replaces commander). No colour, no terminal
+# detection: help and errors are plain text, as with commander.
+clap = { version = "4.6.7", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+# The operating system's CSPRNG for the host's `SecureRandomPort` (OAuth PKCE and state, askpass
+# session tokens; TS `node:crypto` `randomBytes`). MIT OR Apache-2.0; already in the lock file
+# through proptest's `rand`.
+getrandom = { version = "0.4.3", default-features = false }
+# SIGINT/SIGTERM (Ctrl-C on Windows) as a cancellation in the `gitaverse-core` binary (TS
+# `process.once('SIGINT')`). smol family, MIT OR Apache-2.0; already in the lock file through
+# async-process.
+async-signal = "0.2.14"
 
 [profile.dev]
 # Keep debug builds usable for parser and graph benchmarks run from tests.
