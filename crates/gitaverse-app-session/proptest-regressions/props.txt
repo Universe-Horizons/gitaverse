@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 241ac256af2a1d0a70a5c3788ecbf03ee0077e3a0eb58ba71ac874a5e20443c2 # shrinks to s = Scheduler { choices: [81211816, 479681940], trace: [], .. }, ops = [Write, Snapshot, Snapshot, Snapshot, Write, Snapshot]
+cc e5a9075ee1d3bdc1046a39af772fdaac0ac4605a94603c90af44cbda3a681cb1 # shrinks to steps = [Write(0, true), Mutate(0)]

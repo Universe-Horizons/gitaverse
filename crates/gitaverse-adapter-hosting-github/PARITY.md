@@ -53,3 +53,7 @@ Totals: 267 TS cases of the package's own tests plus 96 contract-case runs (6 bi
 ## Dependencies
 
 A subset of the scaffold's (rust-port-plan.md §3 row `gitaverse-adapter-hosting-*`): kernel, ports, hosting-common, serde_json, tracing, url; dev: hosting-common with `test-support`, testing, test-support, futures-lite (`block_on` in tests), serde (`Serialize` bound in the mapper tests), proptest. The scaffold's `domain` and `smol` were unused and are dropped, and `futures-lite` and `serde` moved to dev, as in the other hosting adapters. No new third-party dependency. `cargo xtask check-crate-graph --strict` reports nothing for this crate.
+
+## Wave 4 scaffold
+
+`HostedMergeSpec::delete_branch` became an `Option<bool>` in `gitaverse-ports` (TS `deleteBranch?: boolean`, the GitLab tri-state flagged by wave 3). This adapter deletes the source branch only on `Some(true)`, as TS `spec.deleteBranch === true`. One Rust-only test was added for the unset and `false` cases: `an_unset_or_false_delete_branch_keeps_the_head_branch` (`tests/provider.rs`). The counts above are those of wave 3; add this test to them.

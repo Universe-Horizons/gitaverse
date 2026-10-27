@@ -1,0 +1,26 @@
+[package]
+name = "gitaverse-app-terminal"
+description = "Gitaverse L3: terminal service (port of packages/application/src/terminal)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-app-session.workspace = true
+serde.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+futures-lite.workspace = true
+gitaverse-testing.workspace = true
+proptest.workspace = true
+smol.workspace = true

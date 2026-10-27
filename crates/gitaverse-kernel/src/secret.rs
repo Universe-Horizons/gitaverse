@@ -49,6 +49,16 @@ impl Secret {
         Self(value)
     }
 
+    /// Wraps `value` **without** registering it for redaction.
+    ///
+    /// For values that travel through a `Secret`-typed channel (an askpass answer) but are not
+    /// credentials: a user name or ssh's `yes` to a host-key prompt. Registering those would
+    /// make [`redact`] mask every later occurrence of the word, process-wide. TS brands such
+    /// values with a cast (`value as Secret`) without registering them.
+    pub fn unregistered(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
     /// The secret value. Every call site is a place where the secret may leave the core.
     pub fn expose(&self) -> &str {
         &self.0
@@ -522,6 +532,17 @@ mod tests {
         let s = Secret::new("pa55word-kernel-unit");
         assert_eq!(s.expose(), "pa55word-kernel-unit");
         assert_eq!(format!("{s:?}"), "Secret(***)");
+    }
+
+    #[test]
+    fn an_unregistered_secret_is_wrapped_but_not_masked() {
+        let s = Secret::unregistered("kernel-unregistered-value-7Qx");
+        assert_eq!(s.expose(), "kernel-unregistered-value-7Qx");
+        assert_eq!(format!("{s:?}"), "Secret(***)");
+        assert_eq!(
+            r("said kernel-unregistered-value-7Qx"),
+            "said kernel-unregistered-value-7Qx"
+        );
     }
 
     #[test]

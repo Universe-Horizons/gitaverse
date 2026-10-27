@@ -1,0 +1,507 @@
+//! Per-session caches versioned by area generations (architecture.md §9.3). Port of
+//! `session/session-caches.ts`.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use gitaverse_domain::{
+    Blob, CHANGE_AREAS, ChangeArea, Commit, Diff, FileDiff, Generations, Oid, Ref,
+    RepositoryOperationState, WorkingTreeStatus,
+};
+use gitaverse_kernel::{
+    ByteBoundedLru, ByteBudgetSlice, GenerationVector, Lru, Result, SingleValueCache,
+};
+
+use crate::generation_clock::GenerationClock;
+
+/// The lazily loaded commit tier next to the columnar graph. Domain has no separate
+/// `CommitDetails` record; a fully loaded `Commit` is exactly that.
+pub type CommitDetails = Commit;
+
+/// Name of a generation-checked cache of [`SessionCaches`] (TS `SessionCacheName`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SessionCacheName {
+    /// `refs`: the ref listing.
+    Refs,
+    /// `status`: the working tree status.
+    Status,
+    /// `opState`: the in-progress operation.
+    OpState,
+}
+
+/// Areas each single-value cache depends on (TS `sessionCacheAreas`). Status also reports
+/// upstream tracking, the stash count and the in-progress operation, so refs, stash and config
+/// changes invalidate it too.
+pub const fn session_cache_areas(name: SessionCacheName) -> &'static [ChangeArea] {
+    match name {
+        SessionCacheName::Refs => &[ChangeArea::Refs],
+        SessionCacheName::Status => &[
+            ChangeArea::Head,
+            ChangeArea::Index,
+            ChangeArea::Worktree,
+            ChangeArea::OpState,
+            ChangeArea::Refs,
+            ChangeArea::Stash,
+            ChangeArea::Config,
+        ],
+        SessionCacheName::OpState => &[ChangeArea::OpState],
+    }
+}
+
+/// Key prefix of diff and blob entries that depend on the index or the working tree (e.g.
+/// `live:worktree:src/a.ts`). Such entries are dropped when `head`, `index` or `worktree`
+/// change; every other key must name immutable objects (commit or blob ids) and stays cached.
+pub const LIVE_CACHE_KEY_PREFIX: &str = "live:";
+
+const LIVE_AREAS: [ChangeArea; 3] = [ChangeArea::Head, ChangeArea::Index, ChangeArea::Worktree];
+
+/// Options of [`SessionCaches`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SessionCachesOptions {
+    /// Capacity of the commit details LRU (default 512, at least 1).
+    pub details_max: Option<usize>,
+}
+
+/// Statistics of [`SessionCaches`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SessionCachesStats {
+    /// Loads answered from the cache.
+    pub hits: u64,
+    /// Loader runs.
+    pub loads: u64,
+    /// Loads whose result was discarded because an area changed while they ran.
+    pub cas_rejected: u64,
+}
+
+/// A cached value and the generations it was read at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionCached<T> {
+    /// The value.
+    pub value: T,
+    /// The generations at which it was read.
+    pub generations: Generations,
+}
+
+fn to_vector(g: &Generations) -> GenerationVector<ChangeArea> {
+    CHANGE_AREAS.iter().map(|a| (*a, g.get(*a))).collect()
+}
+
+fn from_vector(v: &GenerationVector<ChangeArea>) -> Generations {
+    let mut g = Generations::zero();
+    for (area, n) in v {
+        *g.get_mut(*area) = *n;
+    }
+    g
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A generation-checked single-value cache (the kernel `SingleValueCache` over the session's
+/// change areas, shareable).
+pub struct SessionValueCache<T> {
+    inner: Mutex<SingleValueCache<T, ChangeArea>>,
+}
+
+impl<T> fmt::Debug for SessionValueCache<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionValueCache")
+            .field("cached", &lock(&self.inner).get().is_some())
+            .finish()
+    }
+}
+
+impl<T: Clone> SessionValueCache<T> {
+    fn new(areas: &[ChangeArea]) -> Self {
+        Self {
+            inner: Mutex::new(SingleValueCache::with_areas(areas)),
+        }
+    }
+
+    /// The cached value and the generations it was read at.
+    pub fn get(&self) -> Option<SessionCached<T>> {
+        lock(&self.inner).get().map(|c| SessionCached {
+            value: c.value.clone(),
+            generations: from_vector(&c.generations),
+        })
+    }
+
+    /// Stores `value` read at `seen` when its areas are unchanged in `current`; see
+    /// `SingleValueCache::set_if_unchanged`.
+    pub fn set_if_unchanged(&self, value: T, seen: &Generations, current: &Generations) -> bool {
+        lock(&self.inner).set_if_unchanged(value, to_vector(seen), &to_vector(current))
+    }
+
+    /// Drops the cached value.
+    pub fn invalidate(&self) {
+        lock(&self.inner).invalidate();
+    }
+}
+
+/// The commit details LRU (count-bounded, keyed by immutable commit id), shareable.
+pub struct CommitDetailsCache {
+    inner: Mutex<Lru<Oid, CommitDetails>>,
+}
+
+impl fmt::Debug for CommitDetailsCache {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommitDetailsCache")
+            .field("len", &self.len())
+            .finish()
+    }
+}
+
+impl CommitDetailsCache {
+    #[expect(clippy::expect_used, reason = "max is clamped to at least 1")]
+    fn new(max: usize) -> Self {
+        Self {
+            inner: Mutex::new(Lru::new(max.max(1)).expect("invariant: an LRU of at least 1")),
+        }
+    }
+
+    /// The details of `oid`, marking them most recently used.
+    pub fn get(&self, oid: &Oid) -> Option<CommitDetails> {
+        lock(&self.inner).get(oid).cloned()
+    }
+
+    /// Whether `oid` is cached (recency unchanged).
+    pub fn has(&self, oid: &Oid) -> bool {
+        lock(&self.inner).has(oid)
+    }
+
+    /// Stores `details`, evicting the least recently used entry beyond the capacity.
+    pub fn set(&self, oid: Oid, details: CommitDetails) {
+        lock(&self.inner).set(oid, details);
+    }
+
+    /// Removes `oid`; returns whether it was cached.
+    pub fn delete(&self, oid: &Oid) -> bool {
+        lock(&self.inner).delete(oid)
+    }
+
+    /// Number of entries.
+    pub fn len(&self) -> usize {
+        lock(&self.inner).len()
+    }
+
+    /// Whether the cache is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Removes every entry.
+    pub fn clear(&self) {
+        lock(&self.inner).clear();
+    }
+}
+
+/// A diff cache value (TS `Diff | FileDiff`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiffValue {
+    /// A diff summary.
+    Diff(Diff),
+    /// One file's diff.
+    File(FileDiff),
+}
+
+/// A byte-bounded LRU that remembers which of its keys are `live:` so they can be dropped by
+/// area without scanning (TS private class `LiveKeyLru`, exposed as `ByteBoundedLru`).
+pub struct LiveKeyLru<V> {
+    lru: ByteBoundedLru<String, V>,
+    live: Arc<Mutex<HashSet<String>>>,
+}
+
+impl<V> fmt::Debug for LiveKeyLru<V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LiveKeyLru")
+            .field("live", &lock(&self.live).len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<V: Clone + Send + 'static> LiveKeyLru<V> {
+    fn new(slice: &ByteBudgetSlice, size_of: fn(&V) -> u64) -> Self {
+        let live: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let evicted = Arc::clone(&live);
+        let lru = ByteBoundedLru::with_on_evict(slice, size_of, move |key: &String, _: &V| {
+            lock(&evicted).remove(key);
+        });
+        Self { lru, live }
+    }
+
+    /// The value of `key`, marking it most recently used.
+    pub fn get(&self, key: &str) -> Option<V> {
+        self.lru.get(&key.to_owned())
+    }
+
+    /// The value of `key` without changing recency.
+    pub fn peek(&self, key: &str) -> Option<V> {
+        self.lru.peek(&key.to_owned())
+    }
+
+    /// Whether `key` is present.
+    pub fn has(&self, key: &str) -> bool {
+        self.lru.has(&key.to_owned())
+    }
+
+    /// Stores `value` (see `ByteBoundedLru::set`); returns `false` when it does not fit.
+    pub fn set(&self, key: &str, value: V) -> bool {
+        let stored = self.lru.set(key.to_owned(), value);
+        if stored && key.starts_with(LIVE_CACHE_KEY_PREFIX) {
+            lock(&self.live).insert(key.to_owned());
+        }
+        stored
+    }
+
+    /// Removes `key`; returns whether it was present.
+    pub fn delete(&self, key: &str) -> bool {
+        lock(&self.live).remove(key);
+        self.lru.delete(&key.to_owned())
+    }
+
+    /// Removes every entry.
+    pub fn clear(&self) {
+        lock(&self.live).clear();
+        self.lru.clear();
+    }
+
+    /// Number of entries.
+    pub fn len(&self) -> usize {
+        self.lru.len()
+    }
+
+    /// Whether the cache is empty.
+    pub fn is_empty(&self) -> bool {
+        self.lru.is_empty()
+    }
+
+    /// Bytes held.
+    pub fn bytes(&self) -> u64 {
+        self.lru.bytes()
+    }
+
+    /// Removes every `live:` entry.
+    pub fn drop_live(&self) {
+        let keys: Vec<String> = lock(&self.live).iter().cloned().collect();
+        for key in keys {
+            self.delete(&key);
+        }
+    }
+
+    fn dispose(&self) {
+        lock(&self.live).clear();
+        self.lru.dispose();
+    }
+}
+
+/// Caches of one session. Single-value caches are compare-and-set by area generation
+/// ([`load_refs`](Self::load_refs), [`load_status`](Self::load_status),
+/// [`load_op_state`](Self::load_op_state), TS `load(name, loader)`); `diffs` and `blobs` share
+/// the session's slice of the global byte budget (`ResourceGovernor`); `details` is
+/// count-bounded and keyed by immutable commit id.
+pub struct SessionCaches {
+    /// The ref listing (areas `refs`).
+    pub refs: SessionValueCache<Vec<Ref>>,
+    /// The working tree status (see [`session_cache_areas`]).
+    pub status: SessionValueCache<WorkingTreeStatus>,
+    /// The in-progress operation (areas `opState`).
+    pub op_state: SessionValueCache<RepositoryOperationState>,
+    /// Commit details by id.
+    pub details: CommitDetailsCache,
+    /// Diffs and file diffs (keys naming immutable objects, or `live:` keys).
+    pub diffs: LiveKeyLru<DiffValue>,
+    /// Blobs (keys naming immutable objects, or `live:` keys).
+    pub blobs: LiveKeyLru<Blob>,
+    generations: Arc<GenerationClock>,
+    stats: Mutex<SessionCachesStats>,
+}
+
+impl fmt::Debug for SessionCaches {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionCaches")
+            .field("stats", &self.stats())
+            .finish_non_exhaustive()
+    }
+}
+
+impl SessionCaches {
+    /// Caches of a session whose generations are `generations`; diffs and blobs live in `slice`.
+    pub fn new(
+        generations: Arc<GenerationClock>,
+        slice: &ByteBudgetSlice,
+        opts: SessionCachesOptions,
+    ) -> Self {
+        Self {
+            refs: SessionValueCache::new(session_cache_areas(SessionCacheName::Refs)),
+            status: SessionValueCache::new(session_cache_areas(SessionCacheName::Status)),
+            op_state: SessionValueCache::new(session_cache_areas(SessionCacheName::OpState)),
+            details: CommitDetailsCache::new(opts.details_max.unwrap_or(512)),
+            diffs: LiveKeyLru::new(slice, diff_bytes),
+            blobs: LiveKeyLru::new(slice, blob_bytes),
+            generations,
+            stats: Mutex::default(),
+        }
+    }
+
+    /// Hit, load and compare-and-set counters.
+    pub fn stats(&self) -> SessionCachesStats {
+        *lock(&self.stats)
+    }
+
+    /// `load` of the ref listing.
+    ///
+    /// # Errors
+    ///
+    /// The loader's error unchanged (nothing is cached).
+    pub async fn load_refs<F, Fut>(&self, loader: F) -> Result<Vec<Ref>>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<Vec<Ref>>>,
+    {
+        self.load(&self.refs, SessionCacheName::Refs, loader).await
+    }
+
+    /// `load` of the working tree status.
+    ///
+    /// # Errors
+    ///
+    /// The loader's error unchanged (nothing is cached).
+    pub async fn load_status<F, Fut>(&self, loader: F) -> Result<WorkingTreeStatus>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<WorkingTreeStatus>>,
+    {
+        self.load(&self.status, SessionCacheName::Status, loader)
+            .await
+    }
+
+    /// `load` of the in-progress operation.
+    ///
+    /// # Errors
+    ///
+    /// The loader's error unchanged (nothing is cached).
+    pub async fn load_op_state<F, Fut>(&self, loader: F) -> Result<RepositoryOperationState>
+    where
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<RepositoryOperationState>>,
+    {
+        self.load(&self.op_state, SessionCacheName::OpState, loader)
+            .await
+    }
+
+    /// Returns the cached value when none of its areas changed since it was stored; otherwise
+    /// runs `loader` and stores its value only if those areas are still unchanged afterwards. A
+    /// read that raced with a change is discarded and retried once; the retry's value is
+    /// returned even when it raced again (it is then not stored).
+    async fn load<T, F, Fut>(
+        &self,
+        cache: &SessionValueCache<T>,
+        name: SessionCacheName,
+        mut loader: F,
+    ) -> Result<T>
+    where
+        T: Clone,
+        F: FnMut() -> Fut,
+        Fut: Future<Output = Result<T>>,
+    {
+        let areas = session_cache_areas(name);
+        if let Some(hit) = cache.get()
+            && !self.generations.changed_since(&hit.generations, areas)
+        {
+            lock(&self.stats).hits += 1;
+            return Ok(hit.value);
+        }
+        let mut attempt = 0;
+        loop {
+            let seen = self.generations.current();
+            lock(&self.stats).loads += 1;
+            let value = loader().await?;
+            if cache.set_if_unchanged(value.clone(), &seen, &self.generations.current()) {
+                return Ok(value);
+            }
+            lock(&self.stats).cas_rejected += 1;
+            if attempt >= 1 {
+                return Ok(value);
+            }
+            attempt += 1;
+        }
+    }
+
+    /// Drops what depends on `areas`; immutable entries (by object id) are kept.
+    pub fn invalidate(&self, areas: &[ChangeArea]) {
+        if areas.is_empty() {
+            return;
+        }
+        let hits = |name| session_cache_areas(name).iter().any(|a| areas.contains(a));
+        if hits(SessionCacheName::Refs) {
+            self.refs.invalidate();
+        }
+        if hits(SessionCacheName::Status) {
+            self.status.invalidate();
+        }
+        if hits(SessionCacheName::OpState) {
+            self.op_state.invalidate();
+        }
+        if areas.iter().any(|a| LIVE_AREAS.contains(a)) {
+            self.diffs.drop_live();
+            self.blobs.drop_live();
+        }
+    }
+
+    /// Empties every cache and detaches the byte-bounded ones from their slice. Idempotent.
+    pub fn dispose(&self) {
+        self.refs.invalidate();
+        self.status.invalidate();
+        self.op_state.invalidate();
+        self.details.clear();
+        self.diffs.dispose();
+        self.blobs.dispose();
+    }
+}
+
+/// UTF-16 length of `s`, as JavaScript's `length`.
+fn js_len(s: &str) -> u64 {
+    u64::try_from(s.encode_utf16().count()).unwrap_or(u64::MAX)
+}
+
+/// Approximate retained size of a diff or file diff (UTF-16 text plus per-record overhead).
+pub(crate) fn diff_bytes(value: &DiffValue) -> u64 {
+    match value {
+        DiffValue::Diff(diff) => {
+            let mut bytes = 64;
+            for file in &diff.files {
+                bytes += 160
+                    + (js_len(file.path.as_str())
+                        + file.orig_path.as_ref().map_or(0, |p| js_len(p.as_str())))
+                        * 2;
+            }
+            bytes
+        }
+        DiffValue::File(file) => {
+            let summary = &file.summary;
+            let mut bytes = 256
+                + (js_len(summary.path.as_str())
+                    + summary.orig_path.as_ref().map_or(0, |p| js_len(p.as_str())))
+                    * 2;
+            for hunk in &file.hunks {
+                bytes += 64 + hunk.header.section.as_deref().map_or(0, js_len) * 2;
+                for line in &hunk.lines {
+                    bytes += 48 + js_len(&line.text) * 2;
+                }
+            }
+            bytes
+        }
+    }
+}
+
+/// Approximate retained size of a blob (its bytes plus the record).
+pub(crate) fn blob_bytes(value: &Blob) -> u64 {
+    256 + u64::try_from(value.bytes.len()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+#[path = "session_caches_tests.rs"]
+mod tests;

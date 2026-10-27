@@ -640,7 +640,7 @@ fn spawns_the_command_exactly_as_built_and_returns_its_output() {
     assert_eq!(spec.args, cmd.args);
     assert_eq!(spec.cwd.unwrap().to_string_lossy(), "/repo");
     assert_eq!(spec.stdin, ProcessStdin::Ignore);
-    assert!(spec.windows_hide);
+    assert_eq!(spec.windows_hide, Some(true));
     assert_eq!(spec.env, cmd.env);
     assert!(!spec.env.contains_key("GIT_DIR"));
     assert_eq!(spec.env["GIT_OPTIONAL_LOCKS"], "0");

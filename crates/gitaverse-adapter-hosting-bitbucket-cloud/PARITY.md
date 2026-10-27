@@ -55,3 +55,7 @@ Partial rows (the case is ported, one input is not representable): `clamps perPa
 - OAuth: the TS package only describes its endpoints (`oauth()`); the flow itself (loopback listener, PKCE, secure random) lives in the application layer, so there is nothing here that uses `LoopbackListenerPort` or `SecureRandomPort`.
 - Dependencies: `gitaverse-domain`, `serde` and `smol` from the scaffold were not needed and are removed from `Cargo.toml` (the §3 row still allows them). No new third-party dependency.
 - Suggestion for `gitaverse-testing`: let `hosting_provider_contract!` take attributes for the generated tests (for example `#[ignore = "real-git"]`), so socket bindings can use it.
+
+## Wave 4 scaffold
+
+`HostedMergeSpec::delete_branch` became an `Option<bool>` in `gitaverse-ports` (TS `deleteBranch?: boolean`, the GitLab tri-state flagged by wave 3). This adapter deletes the source branch only on `Some(true)`, as TS `spec.deleteBranch === true`. One Rust-only test was added for the unset and `false` cases: `keeps_the_source_branch_unless_delete_branch_is_true` (`tests/provider.rs`). The counts above are those of wave 3; add this test to them.

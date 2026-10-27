@@ -1185,7 +1185,7 @@ fn passes_title_message_and_delete_branch_through() {
     let spec = HostedMergeSpec {
         title: Some("T".into()),
         message: Some("M\r\nN".into()),
-        delete_branch: true,
+        delete_branch: Some(true),
         ..HostedMergeSpec::new(HostedMergeMethod::Squash)
     };
     val(rig.run(
@@ -1203,6 +1203,30 @@ fn passes_title_message_and_delete_branch_through() {
         })
     );
     assert!(!rig.world.repo(&repo).has_branch("feature-1"));
+}
+
+/// Only `delete_branch: Some(true)` sends the flag (TS `spec.deleteBranch === true`).
+#[test]
+fn an_unset_or_false_delete_branch_sends_no_flag_and_keeps_the_branch() {
+    for delete_branch in [None, Some(false)] {
+        let (rig, repo) = seeded();
+        rig.world.add_pull(&repo, PullSpec::number(1));
+        let spec = HostedMergeSpec {
+            delete_branch,
+            ..HostedMergeSpec::new(HostedMergeMethod::Merge)
+        };
+        val(rig.run(
+            rig.provider
+                .pull_requests()
+                .merge(&app(), 1, &spec, &none()),
+        ));
+        assert_eq!(
+            body_of(&merge_post(&rig).unwrap()),
+            json!({ "Do": "merge" }),
+            "{delete_branch:?}"
+        );
+        assert!(rig.world.repo(&repo).has_branch("feature-1"));
+    }
 }
 
 #[test]

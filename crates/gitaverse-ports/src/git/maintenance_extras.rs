@@ -23,6 +23,12 @@ pub struct ExtraTaskOutcome {
 /// Both members are optional in TypeScript (`runMaintenance?`, `lfsPrune?`). Here each method
 /// returns `None` when the host does not provide the task (the default implementation), and
 /// the maintenance service then reports it as `skipped: unsupported`.
+///
+/// Contract: whether a task is provided must not depend on the arguments, and a method must do
+/// no work before it returns: all work happens when the returned future is polled. The
+/// maintenance service finds out which tasks exist (`capabilities`, TS `extras?.runMaintenance
+/// === undefined`) by calling each method with a cancelled token and dropping the future
+/// unpolled.
 pub trait MaintenanceExtrasPort: Send + Sync {
     /// `git maintenance run` (without `--auto`); `None` when not provided.
     fn run_maintenance<'a>(

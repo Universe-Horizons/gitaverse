@@ -1,0 +1,30 @@
+[package]
+name = "gitaverse-app-session"
+description = "Gitaverse L3: repository sessions (port of packages/application/src/session)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+futures-lite.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+# Real-git integration tests (`#[ignore = "real-git"]`).
+gitaverse-git-fixtures.workspace = true
+gitaverse-adapter-os.workspace = true
+proptest.workspace = true
+smol.workspace = true

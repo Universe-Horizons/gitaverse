@@ -1,0 +1,27 @@
+[package]
+name = "gitaverse-app-appstate"
+description = "Gitaverse L3: persisted app state (port of packages/application/src/appstate)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-graph.workspace = true
+futures-lite.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gitaverse-domain.workspace = true
+gitaverse-testing.workspace = true
+proptest.workspace = true
+smol.workspace = true

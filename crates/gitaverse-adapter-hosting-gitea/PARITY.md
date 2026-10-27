@@ -47,3 +47,7 @@ Tests added beyond TS (3, `src/provider_tests.rs`): `the_merge_message_matchers_
 - Test isolation: Rust's `Secret::new` registers the value in the process-wide redaction registry, as TS `secret()` did, so tests avoid very short tokens. `tracing-core` computes a callsite's interest from the registering thread's default subscriber while only one dispatcher is registered, which made the logging assertions flaky when other test threads ran without a subscriber; the logging tests (and `Rig`) keep a second `Dispatch` registered so every dispatcher is consulted.
 - Dependencies: kernel, ports, hosting-common, `serde_json`, `tracing`, `url`; dev: hosting-common with `test-support`, testing, test-support, `futures-lite` (`block_on` in tests), `proptest`. The scaffold's `domain`, `serde` and `smol` were unused and are dropped, and `futures-lite` moved to dev, as in the other hosting adapters.
 - Clippy is clean for the host, `x86_64-pc-windows-gnu` and `aarch64-apple-darwin` (the crate has no platform-specific code).
+
+## Wave 4 scaffold
+
+`HostedMergeSpec::delete_branch` became an `Option<bool>` in `gitaverse-ports` (TS `deleteBranch?: boolean`, the GitLab tri-state flagged by wave 3). This adapter deletes the source branch only on `Some(true)`, as TS `spec.deleteBranch === true`. One Rust-only test was added for the unset and `false` cases: `an_unset_or_false_delete_branch_sends_no_flag_and_keeps_the_branch` (`tests/provider.rs`). The counts above are those of wave 3; add this test to them.

@@ -775,8 +775,10 @@ impl GitlabProvider {
         } else if !message.is_empty() {
             body.insert("merge_commit_message".into(), message.into());
         }
-        if spec.delete_branch {
-            body.insert("should_remove_source_branch".into(), true.into());
+        // TS: `if (spec.deleteBranch !== undefined) body.should_remove_source_branch = ...`, so
+        // an unset flag keeps the merge request's own "delete source branch" setting.
+        if let Some(delete) = spec.delete_branch {
+            body.insert("should_remove_source_branch".into(), delete.into());
         }
         let r = self
             .client

@@ -819,7 +819,7 @@ impl BitbucketDcProvider {
                 })
             })(),
         )?;
-        if merged.merged && spec.delete_branch && pr.head.repo.is_some() {
+        if merged.merged && spec.delete_branch == Some(true) && pr.head.repo.is_some() {
             self.delete_source_branch(&pr, opts).await;
         }
         Ok(merged)

@@ -1,0 +1,45 @@
+[package]
+name = "gitaverse-app-integrations"
+description = "Gitaverse L3: integration core (port of packages/application/src/integrations)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-domain.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-graph.workspace = true
+gitaverse-app-commands.workspace = true
+gitaverse-app-local.workspace = true
+gitaverse-app-remote.workspace = true
+gitaverse-app-session.workspace = true
+futures-lite.workspace = true
+async-lock.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+# NFKD/NFC folding and the Unicode letter, number and mark classes of the branch-name and
+# fork-remote-name slugs (TS `normalize('NFKD')`, `\p{L}`, `\p{N}`, `\p{M}`); both are already
+# workspace dependencies of gitaverse-domain.
+unicode-normalization.workspace = true
+unicode-properties.workspace = true
+
+[dev-dependencies]
+# Test sessions, scenarios and the shared fixtures of other modules. A dev-dependency cycle
+# (application-testing depends on the module crates): tests that use it live in tests/,
+# never in src/ (rust-coding-standards.md section 13).
+gitaverse-application-testing = { workspace = true, features = ["remote"] }
+gitaverse-testing.workspace = true
+gitaverse-test-support.workspace = true
+# Real-git integration tests (`#[ignore = "real-git"]`).
+gitaverse-git-fixtures.workspace = true
+gitaverse-git-engine.workspace = true
+gitaverse-adapter-os.workspace = true
+proptest.workspace = true
+smol.workspace = true

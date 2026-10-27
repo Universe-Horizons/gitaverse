@@ -128,7 +128,7 @@ async fn capture(spec: RunSpec<'_>, opts: &CallOptions) -> Result<Captured> {
         cwd: spec.cwd.map(Path::to_path_buf),
         env: spec.env,
         stdin: spec.stdin.map_or(ProcessStdin::Ignore, ProcessStdin::Bytes),
-        windows_hide: true,
+        windows_hide: Some(true),
     };
     let child = match spec.spawner.spawn(&process, opts) {
         Ok(child) => child,

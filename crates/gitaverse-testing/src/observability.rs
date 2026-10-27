@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 use gitaverse_kernel::{
     Counter, Histogram, LogLevel, LogOptions, LogRecord, LogSink, Metrics, RedactingSubscriber,
@@ -14,7 +14,8 @@ use gitaverse_kernel::{
 };
 use regex::Regex;
 use tracing::field::{Field, Visit};
-use tracing::subscriber::DefaultGuard;
+use tracing::level_filters::LevelFilter;
+use tracing::subscriber::{DefaultGuard, Interest};
 use tracing::{Event, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
@@ -148,6 +149,56 @@ impl Metrics for FakeMetrics {
     }
 }
 
+// --- process-wide interest --------------------------------------------------------------------
+
+/// A global subscriber that records nothing but keeps every callsite's interest at "sometimes"
+/// and the maximum level at `TRACE`. `tracing` caches callsite interest process-wide: while
+/// parallel tests install and drop thread-local subscribers, a callsite first hit on another
+/// thread (with no subscriber, or racing the creation of the one under test) can be cached as
+/// "never", and the event then never reaches the subscriber of the test that waits for it.
+struct KeepInterest;
+
+impl Subscriber for KeepInterest {
+    fn register_callsite(&self, _metadata: &'static tracing::Metadata<'static>) -> Interest {
+        Interest::sometimes()
+    }
+
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        Some(LevelFilter::TRACE)
+    }
+
+    fn enabled(&self, _metadata: &tracing::Metadata<'_>) -> bool {
+        false
+    }
+
+    fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+
+    fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+
+    fn event(&self, _event: &Event<'_>) {}
+
+    fn enter(&self, _span: &tracing::span::Id) {}
+
+    fn exit(&self, _span: &tracing::span::Id) {}
+}
+
+/// Installs, once per process, the global subscriber that keeps every callsite's interest (see
+/// `KeepInterest`), then rebuilds the interest cache. [`RecordingLogger::with_default`],
+/// [`RecordingLogger::install`] and [`capture_raw_logs`] call it, so a test that reads logs
+/// never misses an event because of a parallel test. If a global subscriber is already set
+/// (a test helper of its own), that one is kept.
+pub fn keep_tracing_interest() {
+    static KEEPER: Once = Once::new();
+    KEEPER.call_once(|| {
+        drop(tracing::subscriber::set_global_default(KeepInterest));
+    });
+    tracing::callsite::rebuild_interest_cache();
+}
+
 // --- RecordingLogger --------------------------------------------------------------------------
 
 #[derive(Default)]
@@ -207,12 +258,17 @@ impl RecordingLogger {
 
     /// Runs `f` with this logger as the thread's default subscriber.
     pub fn with_default<T>(&self, f: impl FnOnce() -> T) -> T {
-        tracing::subscriber::with_default(self.subscriber.clone(), f)
+        tracing::subscriber::with_default(self.subscriber.clone(), || {
+            keep_tracing_interest();
+            f()
+        })
     }
 
     /// Makes this logger the thread's default subscriber until the guard is dropped.
     pub fn install(&self) -> DefaultGuard {
-        tracing::subscriber::set_default(self.subscriber.clone())
+        let guard = tracing::subscriber::set_default(self.subscriber.clone());
+        keep_tracing_interest();
+        guard
     }
 
     /// Every record in order.
@@ -311,7 +367,10 @@ impl<S: Subscriber> Layer<S> for RawCapture {
 pub fn capture_raw_logs<T>(f: impl FnOnce() -> T) -> (T, Vec<RawLogRecord>) {
     let records: Arc<Mutex<Vec<RawLogRecord>>> = Arc::default();
     let subscriber = tracing_subscriber::registry().with(RawCapture(Arc::clone(&records)));
-    let out = tracing::subscriber::with_default(subscriber, f);
+    let out = tracing::subscriber::with_default(subscriber, || {
+        keep_tracing_interest();
+        f()
+    });
     let records = lock(&records).clone();
     (out, records)
 }

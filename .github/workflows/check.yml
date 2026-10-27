@@ -125,7 +125,8 @@ jobs:
   # Coverage gate (ADR-0003 thresholds, rust-port-plan.md §5): 95% lines for the kernel,
   # domain (gitaverse-domain, -patch, -graph), ports and parsers group; 85% for git-exec, the
   # wave-2 engine crates (read, write, remote, rewrite, blame) and the wave-3 adapters
-  # (hosting-common, os, gpg, credentials, pty, git-bundled and the six hosting adapters).
+  # (hosting-common, os, gpg, credentials, pty, git-bundled and the six hosting adapters);
+  # 90% for the fifteen wave-4 application module crates (`gitaverse-app-*`).
   # Branch coverage needs a nightly toolchain and is not measured yet.
   rust-coverage:
     name: rust coverage
@@ -153,4 +154,10 @@ jobs:
           done
           for crate in gitaverse-hosting-common gitaverse-adapter-os gitaverse-adapter-gpg gitaverse-adapter-credentials gitaverse-adapter-pty gitaverse-adapter-git-bundled gitaverse-adapter-hosting-github gitaverse-adapter-hosting-gitlab gitaverse-adapter-hosting-bitbucket-cloud gitaverse-adapter-hosting-bitbucket-dc gitaverse-adapter-hosting-azure gitaverse-adapter-hosting-gitea; do
             cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 85
+          done
+          # Wave 4: the application module crates (90%, ADR-0003 application group). The facade
+          # `gitaverse-application` holds only re-exports and `gitaverse-application-testing` is a
+          # test crate, so neither is gated.
+          for crate in gitaverse-app-session gitaverse-app-appstate gitaverse-app-commands gitaverse-app-queries gitaverse-app-settings gitaverse-app-terminal gitaverse-app-local gitaverse-app-signing gitaverse-app-maintenance gitaverse-app-search gitaverse-app-remote gitaverse-app-rewrite gitaverse-app-files gitaverse-app-integrations gitaverse-app-workspaces; do
+            cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 90
           done

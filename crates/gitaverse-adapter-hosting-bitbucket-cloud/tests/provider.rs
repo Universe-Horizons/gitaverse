@@ -1072,7 +1072,7 @@ fn merge_method_uses_the_bitbucket_strategy() {
         let spec = HostedMergeSpec {
             title: Some("T".into()),
             message: Some("M".into()),
-            delete_branch: true,
+            delete_branch: Some(true),
             ..HostedMergeSpec::new(method)
         };
         let m = val(merge(&w, &spec, 1));
@@ -1087,6 +1087,25 @@ fn merge_method_uses_the_bitbucket_strategy() {
                 "message": "T\n\nM",
             })),
             "{method:?}"
+        );
+    }
+}
+
+/// `deleteBranch` unset or `false` keeps the source branch (TS `spec.deleteBranch === true`).
+#[test]
+fn keeps_the_source_branch_unless_delete_branch_is_true() {
+    for delete_branch in [None, Some(false)] {
+        let w = world();
+        w.add_pull("acme/app");
+        let spec = HostedMergeSpec {
+            delete_branch,
+            ..merge_spec()
+        };
+        val(merge(&w, &spec, 1));
+        assert_eq!(
+            w.last().body.unwrap()["close_source_branch"],
+            json!(false),
+            "{delete_branch:?}"
         );
     }
 }

@@ -668,6 +668,405 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitaverse-app-appstate"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-domain",
+ "gitaverse-graph",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-commands"
+version = "0.0.0"
+dependencies = [
+ "futures-lite",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-files"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-integrations"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-local",
+ "gitaverse-app-remote",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-graph",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+ "unicode-normalization",
+ "unicode-properties",
+]
+
+[[package]]
+name = "gitaverse-app-local"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-queries",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-patch",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-maintenance"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-queries"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-fixtures",
+ "gitaverse-graph",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-remote"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-local",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-rewrite"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-queries",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-patch",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-search"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-queries",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "gitaverse-app-session"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-domain",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-settings"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-appstate",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-signing"
+version = "0.0.0"
+dependencies = [
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-terminal"
+version = "0.0.0"
+dependencies = [
+ "futures-lite",
+ "gitaverse-app-session",
+ "gitaverse-domain",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-workspaces"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-integrations",
+ "gitaverse-app-local",
+ "gitaverse-app-queries",
+ "gitaverse-app-remote",
+ "gitaverse-app-session",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tracing",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "gitaverse-application"
+version = "0.0.0"
+dependencies = [
+ "gitaverse-app-appstate",
+ "gitaverse-app-commands",
+ "gitaverse-app-files",
+ "gitaverse-app-integrations",
+ "gitaverse-app-local",
+ "gitaverse-app-maintenance",
+ "gitaverse-app-queries",
+ "gitaverse-app-remote",
+ "gitaverse-app-rewrite",
+ "gitaverse-app-search",
+ "gitaverse-app-session",
+ "gitaverse-app-settings",
+ "gitaverse-app-signing",
+ "gitaverse-app-terminal",
+ "gitaverse-app-workspaces",
+]
+
+[[package]]
+name = "gitaverse-application-testing"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-commands",
+ "gitaverse-app-local",
+ "gitaverse-app-queries",
+ "gitaverse-app-remote",
+ "gitaverse-app-session",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-exec",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-test-support",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
 name = "gitaverse-domain"
 version = "0.0.0"
 dependencies = [

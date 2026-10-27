@@ -376,9 +376,11 @@ pub struct HostedMergeSpec {
     /// Commit message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// Delete the head branch afterwards.
-    #[serde(default)]
-    pub delete_branch: bool,
+    /// Delete the head branch afterwards. `None` (TS `deleteBranch` absent) leaves it to the
+    /// provider's default (GitLab: the merge request's own "delete source branch" flag);
+    /// `Some(false)` asks to keep it where the provider lets the request say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_branch: Option<bool>,
 }
 
 impl HostedMergeSpec {
@@ -389,7 +391,7 @@ impl HostedMergeSpec {
             expected_head_sha: None,
             title: None,
             message: None,
-            delete_branch: false,
+            delete_branch: None,
         }
     }
 }
@@ -632,6 +634,13 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(HostedCiState::None).unwrap(), "none");
         let merge = HostedMergeSpec::new(HostedMergeMethod::Squash);
-        assert!(merge.expected_head_sha.is_none() && !merge.delete_branch);
+        assert!(merge.expected_head_sha.is_none() && merge.delete_branch.is_none());
+        let json = serde_json::to_value(&merge).unwrap();
+        assert!(json.get("deleteBranch").is_none());
+        let keep = HostedMergeSpec {
+            delete_branch: Some(false),
+            ..merge
+        };
+        assert_eq!(serde_json::to_value(&keep).unwrap()["deleteBranch"], false);
     }
 }
