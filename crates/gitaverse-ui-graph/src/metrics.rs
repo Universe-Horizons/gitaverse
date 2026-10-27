@@ -1,0 +1,114 @@
+//! The sizes the graph's TSX and `app.css` rules set that the theme's shared metrics
+//! (`gitaverse_ui_theme::metrics`) do not have, named after their CSS rule or TS element
+//! (rust-coding-standards.md §15.3: no magic numbers). Sizes the theme has (`PILL_HEIGHT`, the
+//! icon sizes, spacing, radii) come from the theme.
+
+use gpui::{Pixels, px};
+
+/// The header (`.pane-head` of `Universe.tsx`).
+pub mod header {
+    use super::{Pixels, px};
+
+    /// The search box's flex basis (`.search-box { flex: 1 1 160px }`).
+    pub const SEARCH_BASIS: Pixels = px(160.0);
+    /// The narrowest search box: CSS never shrinks a box below its padding and border
+    /// (`padding: 0 8px`, `border: 1px`), which taffy allows.
+    pub const SEARCH_MIN_WIDTH: Pixels = px(18.0);
+    /// The zoom reset button (`minWidth: 44`).
+    pub const ZOOM_RESET_MIN_WIDTH: Pixels = px(44.0);
+}
+
+/// The canvas elements (`Universe.tsx`).
+pub mod canvas {
+    use super::{Pixels, px};
+
+    /// Month tick labels sit this far below the canvas top (`.tick-label { top: 10px }`).
+    pub const TICK_TOP: Pixels = px(10.0);
+    /// The "Load older" strip at the history's left edge (`.load-older { width: 22px }`).
+    pub const LOAD_OLDER_WIDTH: Pixels = px(22.0);
+    /// Its chevron (`fontSize: 18`).
+    pub const LOAD_OLDER_ICON: Pixels = px(18.0);
+    /// A stash marker's target (`.stash-node { width: 11px; height: 11px }`).
+    pub const STASH_NODE: Pixels = px(11.0);
+    /// The working-changes node (`.wip-node { width: 26px; height: 26px }`).
+    pub const WIP_NODE: Pixels = px(26.0);
+    /// Its icon (`size={14}`).
+    pub const WIP_ICON: Pixels = px(14.0);
+    /// Its selection ring: the accent band (`0 0 0 5px`) over the background band (`3px`).
+    pub const WIP_RING_OUTER: Pixels = px(5.0);
+    /// The background band between the node and the accent ring.
+    pub const WIP_RING_INNER: Pixels = px(3.0);
+    /// The label beside the node: offset right of its centre (`left: x + 20`).
+    pub const WIP_LABEL_X: Pixels = px(20.0);
+    /// And above its centre (`top: y - 15`).
+    pub const WIP_LABEL_Y: Pixels = px(15.0);
+    /// The gap between the label's two lines (`gap: 1`).
+    pub const WIP_LABEL_GAP: Pixels = px(1.0);
+}
+
+/// Ref pills above a star (`.ref-pills`, `.ref-pill`).
+pub mod pill {
+    use super::{Pixels, px};
+
+    /// Pill height (`.ref-pill { height: 15px }`).
+    pub const HEIGHT: Pixels = px(15.0);
+    /// Horizontal padding (`padding: 0 5px`).
+    pub const PADDING_X: Pixels = px(5.0);
+    /// Between pills, and between a pill's icon and text (`gap: 3px`).
+    pub const GAP: Pixels = px(3.0);
+    /// The pill icon (`size={11}`).
+    pub const ICON: Pixels = px(11.0);
+    /// The pull request pill of a lane row (`.pr-pill { padding: 1px 5px }`).
+    pub const PR_PADDING_Y: Pixels = px(1.0);
+    /// Its icon (`size={12}`).
+    pub const PR_ICON: Pixels = px(12.0);
+    /// Its review-state dot (`width: 6, height: 6`).
+    pub const PR_DOT: Pixels = px(6.0);
+    /// The conflict pill's icon (`size={13}`).
+    pub const CONFLICT_ICON: Pixels = px(13.0);
+}
+
+/// The lane column (`.lane-row`, the drag preview).
+pub mod lane {
+    use super::{Pixels, px};
+
+    /// The coloured bar at a lane row's left (`.lane-bar { width: 3px; border-radius: 0 3px
+    /// 3px 0 }`).
+    pub const BAR_WIDTH: Pixels = px(3.0);
+    /// The bar's corner radius.
+    pub const BAR_RADIUS: Pixels = px(3.0);
+    /// The drag preview's height.
+    pub const PREVIEW_HEIGHT: Pixels = px(24.0);
+    /// The colour bar inside the drag preview.
+    pub const PREVIEW_BAR_HEIGHT: Pixels = px(14.0);
+}
+
+/// The floating tooltip card (`.tooltip`).
+pub mod tip {
+    use super::{Pixels, px};
+
+    /// The message line (`fontSize: 12.5` in the tooltip JSX).
+    pub const MESSAGE_FONT: Pixels = px(12.5);
+    /// The author's avatar (`size={16}`).
+    pub const AVATAR: Pixels = px(16.0);
+    /// Its initials (`fontSize: 7.5`).
+    pub const AVATAR_FONT: Pixels = px(7.5);
+    /// The churn bar of the tooltip (`height: 4`).
+    pub const BAR_HEIGHT: Pixels = px(4.0);
+    /// The card slides up this far while it fades in (`gaFadeIn`: `translateY(2px)`).
+    pub const FADE_SHIFT: f32 = 2.0;
+}
+
+/// The month axis and the stash diamond, painted on the canvas.
+pub mod paint {
+    use super::{Pixels, px};
+
+    /// The axis band's bottom border and the month tick lines (`1px`).
+    pub const HAIRLINE: Pixels = px(1.0);
+    /// Half the stash diamond's side (`11px` square turned 45°).
+    pub const STASH_HALF: f64 = 5.5;
+    /// The diamond's dashed outline (`stroke-width 1.5`, `stroke-dasharray 3 2`).
+    pub const STASH_STROKE: Pixels = px(1.5);
+    /// Dash and gap of that outline.
+    pub const STASH_DASH: (Pixels, Pixels) = (px(3.0), px(2.0));
+}

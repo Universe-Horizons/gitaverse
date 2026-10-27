@@ -100,13 +100,15 @@ fn commit_keeps_every_wire_field_and_drops_unknown_ones() {
     round_trip(&d);
     assert_eq!(d.parents, ["b".repeat(40), "c".repeat(40)]);
     assert!(d.body.contains("\r\n"));
-    let keys: Vec<String> = serde_json::to_value(&d)
+    let mut keys: Vec<String> = serde_json::to_value(&d)
         .unwrap()
         .as_object()
         .unwrap()
         .keys()
         .cloned()
         .collect();
+    // The set of wire fields (serde_json keeps declaration order since `preserve_order`).
+    keys.sort();
     assert_eq!(
         keys,
         [

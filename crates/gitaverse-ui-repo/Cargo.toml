@@ -1,0 +1,48 @@
+[package]
+name = "gitaverse-ui-repo"
+description = "Gitaverse UI: the real-repository backend of the desktop app (repository service and Universe layout over the core), the port of apps/desktop/electron/repo, replacing the Electron bridge."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+# The records the core's DTOs carry (`Signature`, `StatusCode`, `HeadKind`, ...).
+gitaverse-domain.workspace = true
+# `AskpassKind` of the core's credential prompts.
+gitaverse-ports.workspace = true
+gitaverse-ui-model.workspace = true
+# The typed in-process client (`client.call::<Marker>(..)`, events) and the read and app-state
+# DTOs.
+gitaverse-api.workspace = true
+# The parameter and result types of the operation groups the bridge calls (TS typed them all
+# through `HostMethods`): local operations, remotes, rewrites and the productivity group's
+# `files.read` (untracked files shown as all-added diffs).
+gitaverse-api-local.workspace = true
+gitaverse-api-remote.workspace = true
+gitaverse-api-rewrite.workspace = true
+gitaverse-api-productivity.workspace = true
+# The application enums those parameters use (`LocalPathList`, `CheckoutPolicy`, `PullMode`,
+# `PushForce`, `CredentialRemember`, `LocalResetMode`).
+gitaverse-application.workspace = true
+# `Core` and the method and event markers of every group (TS `HostMethods`, `HostEvents`).
+gitaverse-host.workspace = true
+futures-lite.workspace = true
+async-channel.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# `boot_real_core` (TS `bootRealCore` of the service's integration test).
+gitaverse-host = { workspace = true, features = ["test-support"] }
+gitaverse-ui-model = { workspace = true, features = ["test-support"] }
+# `SystemClock`: the store's timers in the real-repository flows (the app's clock).
+gitaverse-adapter-os.workspace = true
+gitaverse-testing.workspace = true
+gitaverse-git-fixtures.workspace = true
+smol.workspace = true
+tempfile.workspace = true

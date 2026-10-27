@@ -107,11 +107,26 @@ gitaverse-api-rewrite = { path = "crates/gitaverse-api-rewrite" }
 gitaverse-api-hosting = { path = "crates/gitaverse-api-hosting" }
 gitaverse-api-productivity = { path = "crates/gitaverse-api-productivity" }
 gitaverse-host = { path = "crates/gitaverse-host" }
+# Wave 6 crates (intra-workspace): the desktop app (`apps/desktop`), split so that agents can port
+# the views in parallel (rust-port-plan.md §2, rust-coding-standards.md §15). `gitaverse-desktop`
+# (the binary) has no dependants and no entry here.
+gitaverse-ui-model = { path = "crates/gitaverse-ui-model" }
+gitaverse-ui-repo = { path = "crates/gitaverse-ui-repo" }
+gitaverse-ui-theme = { path = "crates/gitaverse-ui-theme" }
+gitaverse-ui-graph = { path = "crates/gitaverse-ui-graph" }
+gitaverse-ui-panels = { path = "crates/gitaverse-ui-panels" }
+gitaverse-ui-diff = { path = "crates/gitaverse-ui-diff" }
+gitaverse-ui-overlays = { path = "crates/gitaverse-ui-overlays" }
 
 # Errors and data.
 thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+# `preserve_order` (objects keep insertion order, as JavaScript objects do) and `raw_value`: GPUI
+# turns both on, and Cargo unifies features in every build that includes the UI crates (the
+# workspace gate does), so the workspace enables them for every build. That keeps `cargo test
+# -p <crate>` and `cargo test --workspace` on the same serde_json (wave 6 scaffold,
+# rust-coding-standards.md §15.8).
+serde_json = { version = "1.0.154", features = ["preserve_order", "raw_value"] }
 memchr = "2.8.3"
 
 # Text (wave 1 integration). Licences: regex MIT OR Apache-2.0; unicode-normalization
@@ -177,6 +192,26 @@ getrandom = { version = "0.4.3", default-features = false }
 # `process.once('SIGINT')`). smol family, MIT OR Apache-2.0; already in the lock file through
 # async-process.
 async-signal = "0.2.14"
+
+# Wave 6 (the GPUI desktop app; ADR-0004 decision 2, rust-coding-standards.md §15). Licences:
+# Apache-2.0 for every gpui-pre and GPUI Kit crate. GPUI comes from the `gpui-pre` snapshots of
+# Zed's crates that GPUI Kit publishes (gpui-pre 0.3.9 is zed@93d7456): an exact crates.io
+# version is an immutable pin of one Zed revision, with a Cargo.lock checksum, and it is the
+# snapshot gpui-component 0.8.0 was built against (it requires `gpui-pre =0.3.9`). Every pin
+# below is exact and moves together, in its own pull request (ADR-0004 risk table).
+# The UI framework (crate name `gpui`).
+gpui = { package = "gpui-pre", version = "=0.3.9" }
+# The platform backends and `application()` (crate name `gpui_platform`). Linux builds X11 and
+# Wayland; `runtime_shaders` compiles the macOS Metal shaders at run time, so no Xcode `metal`
+# tool is needed to build. Its Linux backend renders with wgpu (Vulkan, loaded at run time) and
+# links libxkbcommon(-x11) by name (`cargo xtask syslibs` covers a missing -dev package).
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", default-features = false, features = ["x11", "wayland", "font-kit", "runtime_shaders"] }
+# GPUI Kit widgets (buttons, inputs, lists, virtual lists, popovers, dialogs, tooltips).
+gpui-component = "=0.8.0"
+# GPUI Kit's own icons (Lucide, ISC; the crate is Apache-2.0), the fallback asset source the
+# desktop installs behind `gitaverse_ui_theme::Assets` so Kit widgets draw their check marks and
+# clear buttons. Already in the lock file through gpui-component; moves with the pins above.
+gpui-kit-assets = "=0.8.0"
 
 [profile.dev]
 # Keep debug builds usable for parser and graph benchmarks run from tests.

@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Rust port, wave 5: the API surface (`gitaverse-api` with the in-process and channel transports, and `gitaverse-api-local`, `-remote`, `-rewrite`, `-hosting`, `-productivity`), the `gitaverse-host` composition root and `gitaverse-cli`, which builds the `gitaverse-core` binary (`gitaverse-core open . graph --json`). All 37 end-to-end flows of the TypeScript core pass in Rust; this is the Rust core parity milestone. 9,731 Rust tests pass.
 
+- Rust port, wave 6: the desktop app in GPUI (`gitaverse` binary). `gitaverse-ui-model` (store, keyboard, graph, diff, merge and rebase models), `gitaverse-ui-repo` (real repositories through `gitaverse-host`), `gitaverse-ui-theme` (dark, light and high-contrast themes from the design tokens, Geist fonts, icons), and the `-ui-graph`, `-ui-panels`, `-ui-diff` and `-ui-overlays` views reach feature parity with the Electron prototype. ADR-0006 (proposed) records the GPUI spike: a 100,000-commit graph, a 10,000-line diff, start-up in under 0.4 s, and accessibility through AccessKit. `cargo xtask syslibs` builds without the xkbcommon development packages. 10,265 Rust tests pass.
+
 ### Changed
 - Desktop graph readability.
   - Star size grows with the logarithm of lines changed and is capped at 32 px, so big commits no longer swallow their neighbours; glows and the selection halo are smaller.

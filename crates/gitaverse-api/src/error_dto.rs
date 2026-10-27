@@ -162,6 +162,76 @@ fn head(text: &str, max: usize) -> String {
     text.get(..end).unwrap_or_default().to_owned()
 }
 
+/// `message.fallback` with its `{name}` placeholders filled from `params`; unknown names and
+/// unclosed braces stay as they are (TS `renderMessage` of `@gitaverse/host-node`; a name is
+/// `\w+`). A value is written as JavaScript's `String(v)` writes it: strings as they are,
+/// numbers as JS number text, `true`, `false`, `null`, arrays joined with `,` (a `null` item
+/// empty) and objects as `[object Object]`.
+///
+/// The one home of message rendering for the core's embedders (the CLI and the desktop app's
+/// repository backend), next to the [`MessageDto`] it renders.
+pub fn render_message(message: &MessageDto) -> String {
+    let Some(params) = &message.params else {
+        return message.fallback.clone();
+    };
+    let text = &message.fallback;
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let name_len = after
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .count();
+        if name_len > 0 && after.as_bytes().get(name_len) == Some(&b'}') {
+            let name = &after[..name_len];
+            if let Some(v) = params.get(name) {
+                out.push_str(&js_string(v));
+            } else {
+                out.push('{');
+                out.push_str(name);
+                out.push('}');
+            }
+            rest = &after[name_len + 1..];
+        } else {
+            out.push('{');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A value as JavaScript's `String(v)` writes it (see [`render_message`]).
+fn js_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => {
+            if n.is_f64() {
+                crate::wire::js_number_text(n.as_f64().unwrap_or(f64::NAN))
+            } else {
+                n.to_string()
+            }
+        }
+        Value::Bool(b) => b.to_string(),
+        Value::Null => "null".to_owned(),
+        // `Array.prototype.join`: `null` items are empty.
+        Value::Array(items) => items
+            .iter()
+            .map(|v| {
+                if v.is_null() {
+                    String::new()
+                } else {
+                    js_string(v)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Value::Object(_) => "[object Object]".to_owned(),
+    }
+}
+
 /// The last `max` bytes of `text`, moved forward to a character boundary.
 fn tail(text: &str, max: usize) -> String {
     if text.len() <= max {
@@ -180,6 +250,43 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn message(fallback: &str, params: &Value) -> MessageDto {
+        MessageDto {
+            key: "k".to_owned(),
+            fallback: fallback.to_owned(),
+            params: params.as_object().map(|o| {
+                o.iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect::<BTreeMap<_, _>>()
+            }),
+        }
+    }
+
+    #[test]
+    fn renders_placeholders_as_javascript_string_writes_the_values() {
+        // Rust test: TS `renderMessage` (host-node `cli/format.ts`).
+        let p = json!({
+            "s": "x", "i": -3, "u": 7, "f": 0.5, "big": 1e21, "tiny": 1.5e-7,
+            "t": true, "z": null, "a": [1, null, "b", [2, 3]], "o": { "k": 1 }
+        });
+        assert_eq!(
+            render_message(&message("{s} {i} {u} {f} {big} {tiny}", &p)),
+            "x -3 7 0.5 1e+21 1.5e-7"
+        );
+        assert_eq!(
+            render_message(&message("{t} {z} {a} {o}", &p)),
+            "true null 1,,b,2,3 [object Object]"
+        );
+        assert_eq!(
+            render_message(&message("{s}{s} {missing} {s {} {2x}", &p)),
+            "xx {missing} {s {} {2x}"
+        );
+        assert_eq!(
+            render_message(&message("No {params}", &Value::Null)),
+            "No {params}"
+        );
+    }
 
     #[test]
     fn maps_code_message_params_retryable_and_details() {

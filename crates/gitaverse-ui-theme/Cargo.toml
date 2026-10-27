@@ -1,0 +1,29 @@
+[package]
+name = "gitaverse-ui-theme"
+description = "Gitaverse UI: the GPUI theme (design tokens of tokens.css and app.css for dark, light and high contrast), the embedded Geist fonts, the icons and the widgets several views share, plus the store handle every view observes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+# The Geist font files under assets/fonts are SIL OFL 1.1 (assets/fonts/OFL.txt), embedded with
+# include_bytes!; the OFL allows bundling them with software under any licence. The icons under
+# assets/icons are Material Symbols Rounded glyphs (material-symbols 0.48.1) as SVG, Apache-2.0
+# (assets/icons/LICENSE).
+include = ["src/**", "assets/**", "Cargo.toml", "PARITY.md"]
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ui-model.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+# Store changes reach the foreground thread over a channel (StoreHandle).
+async-channel.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true

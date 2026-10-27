@@ -1,0 +1,70 @@
+//! Gitaverse UI: the toolkit-agnostic view model of the desktop app.
+//!
+//! Port of `apps/desktop/src/{model,state,data}` and the contract `apps/desktop/shared/bridge.ts`
+//! (rust-port-plan.md §2, wave 6; ADR-0004 decision 6). Everything the window shows and every
+//! user action lives here, testable without a window; the GPUI view crates
+//! (`gitaverse-ui-theme`, `-graph`, `-panels`, `-diff`, `-overlays`) render it and
+//! `gitaverse-desktop` wires it to the core. No GPUI dependency, no I/O (a pure crate,
+//! rust-coding-standards.md §3 and §15).
+//!
+//! | TypeScript | Rust |
+//! |---|---|
+//! | `src/model/types.ts` | [`types`] |
+//! | `shared/bridge.ts` | [`bridge`]: the records and the [`GitBridge`] trait |
+//! | `src/state/types.ts` | [`state`] |
+//! | `src/state/store.ts` | [`store`]: [`AppStore`] and its actions, [`initial_state`], [`snapshot_of`], [`PaletteItem`], [`ViewHooks`] |
+//! | `src/state/keyboard.ts` | [`keyboard`]: [`handle_key`] over a toolkit-neutral [`KeyInput`] |
+//! | `src/state/clock.ts` | the kernel [`TimerSource`](gitaverse_kernel::TimerSource) in [`StoreDeps`] |
+//! | `src/state/bridge.ts` (`detectBridge`) | [`StoreDeps::bridge`] |
+//! | `src/state/context.tsx` | `gitaverse_ui_theme::StoreHandle` (the GPUI side) |
+//! | `src/model/graph.ts` | [`graph`] |
+//! | `src/model/diff.ts` | [`diff`] |
+//! | `src/model/merge.ts` | [`merge`] |
+//! | `src/model/rebase.ts` | [`rebase`] |
+//! | `src/model/fuzzy.ts` | [`fuzzy`] |
+//! | `src/data/demo.ts` | [`demo`] |
+//! | `src/test/fakeBridge.ts` | `test_support::FakeBridge` (feature `test-support`) |
+//! | `src/test/manualClock.ts` | `gitaverse_testing::FakeClock` |
+//! | (new) the copy-on-write list of the state's commits and lanes | [`Shared`] |
+
+pub mod bridge;
+pub mod demo;
+pub mod diff;
+pub mod fuzzy;
+pub mod graph;
+pub mod keyboard;
+pub mod merge;
+pub mod rebase;
+pub mod shared;
+pub mod state;
+pub mod store;
+pub mod types;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
+pub use crate::bridge::{
+    BridgeError, BridgeEvent, BridgeListener, BridgeResult, CheckoutPolicy, CommitDetail,
+    CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff, GitBridge, HeadState,
+    HunkSelection, JournalEntry, LocalBranch, OpOutcome, OperationKind, PathSet, PullStrategy,
+    RecentRepository, Remember, RemoteBranches, RepoOp, RepoOperation, RepoSnapshot, ResetMode,
+    SetUpstream,
+};
+pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
+pub use crate::shared::Shared;
+pub use crate::state::{
+    AppState, BottomPane, Callback, CloneForm, Confirm, ConflictChoice, ContextMenu, DiffMode,
+    DiffState, DropMenu, FileArea, FileSource, HistoryEntry, HookState, MergeChoices, Modal,
+    Operation, PrForm, PullMode, RebaseAction, RebaseState, RepoMeta, RightPanelMode, SelectedFile,
+    Selection, SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction, ToastKind,
+    ToastOptions, TodoItem,
+};
+pub use crate::store::{
+    AppStore, CheckoutMode, PaletteItem, RealRepo, SequencerStep, Spawner, StoreChanged, StoreDeps,
+    ViewHooks, initial_state, restore_snapshot, snapshot_of,
+};
+pub use crate::types::{
+    Author, Authors, BranchRef, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStatus,
+    Hunk, Lane, LaneKind, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment,
+    StageState, Stash, WipFile,
+};

@@ -1,0 +1,268 @@
+use gitaverse_ui_model::demo::lane;
+use gitaverse_ui_model::{HistoryEntry, Operation, RepoOperation, RepoSnapshot};
+
+use super::*;
+use crate::test_util::{Fixture, demo, shop, shop_snapshot};
+
+fn operation(kind: OperationKind, current: Option<u32>, total: Option<u32>) -> RepoOperation {
+    RepoOperation {
+        kind,
+        current,
+        total,
+        onto: None,
+    }
+}
+
+fn in_progress(op: RepoOperation, conflicted: &[&str]) -> RepoSnapshot {
+    RepoSnapshot {
+        operation: op,
+        conflicted: conflicted.iter().map(|p| (*p).to_owned()).collect(),
+        ..shop_snapshot()
+    }
+}
+
+#[test]
+fn tabs_show_their_path_their_shortcut_and_a_close_label() {
+    let s = demo();
+    assert_eq!(tab_title(&s.tabs[0]), "~/code/gitaverse-demo");
+    assert_eq!(tab_title(&s.tabs[1]), "linux");
+    assert_eq!(tab_key(0), "Ctrl 1");
+    assert_eq!(tab_key(8), "Ctrl 9");
+    assert_eq!(tab_key(9), "");
+    assert_eq!(close_tab_label(&s.tabs[1]), "Close linux");
+}
+
+#[test]
+fn undo_and_redo_name_the_last_entry_or_say_there_is_nothing() {
+    let mut s = demo();
+    assert_eq!(undo_title(&s), ("Nothing to undo".to_owned(), true));
+    assert_eq!(redo_title(&s), ("Nothing to redo".to_owned(), true));
+    s.hist.push(HistoryEntry {
+        label: "stage lanes.ts".to_owned(),
+        snap: None,
+    });
+    s.fut.push(HistoryEntry {
+        label: "commit".to_owned(),
+        snap: None,
+    });
+    assert_eq!(
+        undo_title(&s),
+        ("Undo: stage lanes.ts (Ctrl+Z)".to_owned(), false)
+    );
+    assert_eq!(
+        redo_title(&s),
+        ("Redo: commit (Ctrl+Shift+Z)".to_owned(), false)
+    );
+}
+
+#[test]
+fn pull_and_push_count_the_head_lane_against_its_upstream() {
+    let mut s = demo();
+    // `develop` is one ahead and one behind.
+    assert_eq!(pull_count(&s), "↓1");
+    assert_eq!(push_count(&s), "↑1");
+    s.head = lane::MAIN;
+    assert_eq!(pull_count(&s), "");
+    assert_eq!(push_count(&s), "");
+    s.head = 99;
+    assert_eq!(pull_count(&s), "");
+}
+
+#[test]
+fn the_pull_button_describes_the_default_mode() {
+    assert_eq!(pull_title(PullMode::Ff), "Pull · fast-forward if possible");
+    assert_eq!(pull_title(PullMode::FfOnly), "Pull · fast-forward only");
+    assert_eq!(pull_title(PullMode::Rebase), "Pull · rebase with autostash");
+    assert_eq!(
+        PULL_MODES.map(|(m, label, _)| (m, label)),
+        [
+            (PullMode::Ff, "Fast-forward if possible"),
+            (PullMode::FfOnly, "Fast-forward only"),
+            (PullMode::Rebase, "Rebase"),
+        ]
+    );
+}
+
+#[test]
+fn the_demo_status_bar_shows_the_lane_the_notes_and_the_theme() {
+    let mut s = demo();
+    let m = status_model(&s);
+    assert_eq!(m.branch, "develop");
+    assert_eq!(m.ahead_behind.as_deref(), Some("↑1 ↓1"));
+    assert_eq!(m.operation, NO_OPERATION);
+    assert!(!m.busy);
+    assert_eq!(m.progress, None);
+    assert_eq!(m.path, None);
+    assert_eq!(m.last_fetch, None);
+    assert_eq!(
+        m.demo_notes,
+        Some((
+            format!("Auto-fetch every 5 min · last {}", s.last_fetch),
+            "LFS · 3 objects"
+        ))
+    );
+    assert_eq!(m.theme, "Dark");
+    s.theme = ThemeKind::HighContrast;
+    s.op = Some(Operation {
+        label: "Fetching origin, upstream".to_owned(),
+        pct: 40,
+    });
+    let m = status_model(&s);
+    assert_eq!(m.theme, "High contrast");
+    assert_eq!(
+        m.progress,
+        Some(OperationProgress {
+            label: "Fetching origin, upstream".to_owned(),
+            pct: Some(40),
+            cancellable: true,
+        })
+    );
+    s.op = Some(Operation {
+        label: "Pushing".to_owned(),
+        pct: -1,
+    });
+    assert_eq!(status_model(&s).progress.and_then(|p| p.pct), None);
+}
+
+#[test]
+fn the_demo_rebase_is_busy_in_the_status_bar_and_shows_its_banner() {
+    let f = Fixture::new(None);
+    assert_eq!(banner_model(&f.state()), BannerModel::Hidden);
+    f.store.rebase_onto(lane::CRLF, lane::MAIN);
+    f.advance(1000);
+    let s = f.state();
+    let m = status_model(&s);
+    assert_eq!(m.operation, "Rebase in progress");
+    assert!(m.busy);
+    assert_eq!(banner_model(&s), BannerModel::Demo { resolved: false });
+    assert_eq!(
+        demo_banner_detail(false),
+        "Stopped at \"Handle mixed line endings in one file\" · 1 conflicted file: src/diff/eol.ts"
+    );
+    assert_eq!(
+        demo_banner_detail(true),
+        "All conflicts resolved — continue to finish"
+    );
+    assert_eq!(demo_continue_title(false), "Resolve all conflicts first");
+    assert_eq!(demo_continue_title(true), "Continue rebase");
+}
+
+#[test]
+fn the_demo_banner_needs_a_repository_tab() {
+    let f = Fixture::new(None);
+    f.store.rebase_onto(lane::CRLF, lane::MAIN);
+    f.advance(1000);
+    f.store.update(|s| {
+        s.active = 1;
+        true
+    });
+    assert_eq!(banner_model(&f.state()), BannerModel::Hidden);
+}
+
+#[test]
+fn a_real_repository_shows_its_head_path_and_last_fetch() {
+    let f = shop(None);
+    let s = f.state();
+    let m = status_model(&s);
+    assert_eq!(m.branch, "main");
+    // `main` tracks origin/main and is one ahead.
+    assert_eq!(m.ahead_behind.as_deref(), Some("↑1 ↓0"));
+    assert_eq!(m.path.as_deref(), Some("/home/ana/code/shop"));
+    assert_eq!(m.demo_notes, None);
+    assert_eq!(m.last_fetch, Some(format!("Last fetch · {}", s.last_fetch)));
+    assert_eq!(m.operation, NO_OPERATION);
+    assert_eq!(banner_model(&s), BannerModel::Hidden);
+}
+
+#[test]
+fn real_operations_are_not_cancellable_from_the_status_bar() {
+    let f = shop(None);
+    f.store.update(|s| {
+        s.op = Some(Operation {
+            label: "Fetching".to_owned(),
+            pct: 10,
+        });
+        true
+    });
+    assert_eq!(
+        status_model(&f.state()).progress.map(|p| p.cancellable),
+        Some(false)
+    );
+}
+
+#[test]
+fn a_real_merge_with_a_conflict_blocks_continue() {
+    let f = shop(Some(in_progress(
+        operation(OperationKind::Merge, None, None),
+        &["src/cart.ts"],
+    )));
+    let s = f.state();
+    let m = status_model(&s);
+    assert_eq!(m.operation, "Merge in progress");
+    assert!(m.busy);
+    let BannerModel::Operation(op) = banner_model(&s) else {
+        panic!("no operation banner");
+    };
+    assert_eq!(op.verb(), "Merging");
+    assert_eq!(op.head_name, "main");
+    assert_eq!(op.step, "");
+    assert!(!op.ready());
+    assert!(op.is_merge());
+    assert!(!op.can_skip());
+    assert_eq!(
+        op.detail(),
+        "1 conflicted file: resolve in your editor, then stage it"
+    );
+    assert_eq!(op.continue_title(), CONTINUE_BLOCKED);
+}
+
+#[test]
+fn a_real_rebase_shows_its_step_and_offers_skip() {
+    let f = shop(Some(in_progress(
+        operation(OperationKind::Rebase, Some(2), Some(5)),
+        &["a.ts", "b.ts"],
+    )));
+    let BannerModel::Operation(op) = banner_model(&f.state()) else {
+        panic!("no operation banner");
+    };
+    assert_eq!(op.verb(), "Rebasing");
+    assert_eq!(op.step, " — 2 of 5");
+    assert!(op.can_skip());
+    assert!(!op.is_merge());
+    assert_eq!(
+        op.detail(),
+        "2 conflicted files: resolve in your editor, then stage them"
+    );
+    let f = shop(Some(in_progress(
+        operation(OperationKind::CherryPick, None, Some(3)),
+        &[],
+    )));
+    let BannerModel::Operation(op) = banner_model(&f.state()) else {
+        panic!("no operation banner");
+    };
+    assert!(op.ready());
+    assert_eq!(op.step, "");
+    assert_eq!(op.detail(), "No conflicts left — continue to finish");
+    assert_eq!(op.continue_title(), "Continue");
+    assert!(op.can_skip());
+}
+
+#[test]
+fn every_operation_has_its_texts() {
+    for (kind, text, verb) in [
+        (OperationKind::Merge, "Merge in progress", "Merging"),
+        (OperationKind::Rebase, "Rebase in progress", "Rebasing"),
+        (
+            OperationKind::CherryPick,
+            "Cherry-pick in progress",
+            "Cherry-picking",
+        ),
+        (OperationKind::Revert, "Revert in progress", "Reverting"),
+        (OperationKind::Bisect, "Bisect in progress", "Bisecting"),
+        (OperationKind::None, NO_OPERATION, ""),
+    ] {
+        assert_eq!(operation_text(kind), text);
+        assert_eq!(operation_verb(kind), verb);
+    }
+    assert_eq!(theme_label(ThemeKind::Light), "Light");
+}

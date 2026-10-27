@@ -1,0 +1,45 @@
+//! `gitaverse [--smoke-test] [--dump-a11y <file>] [<folder>...]`: the Gitaverse desktop app
+//! (see the `gitaverse_desktop` library).
+//!
+//! It is also git's askpass helper (TS ran `process.execPath` with its helper script): the
+//! core runs this executable with `--gitaverse-askpass-helper` before a git or ssh prompt, and
+//! that mode relays the prompt to the window and prints the answer, nothing else.
+
+use std::io::Write;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned());
+    let env = |key: &str| std::env::var(key).ok();
+    if let Some(code) =
+        gitaverse_host::run_askpass_helper_mode(args, &env, &mut std::io::stdout().lock())
+    {
+        return ExitCode::from(code);
+    }
+    let options = gitaverse_desktop::LaunchOptions::parse(
+        std::env::args_os()
+            .skip(1)
+            .map(|a| a.to_string_lossy().into_owned()),
+    );
+    let code = gitaverse_desktop::run(&options);
+    if options.smoke_test {
+        let verdict = if code == ExitCode::SUCCESS {
+            "passed: the first frame was drawn"
+        } else {
+            "failed: no frame was drawn"
+        };
+        // The report of the smoke run is the binary's only console output.
+        let _ = writeln!(std::io::stdout(), "gitaverse --smoke-test {verdict}");
+    }
+    if let Some(path) = &options.dump_a11y {
+        let verdict = if code == ExitCode::SUCCESS {
+            format!("wrote the accessibility tree to {}", path.display())
+        } else {
+            "failed: accessibility was not activated or the tree could not be written".to_owned()
+        };
+        let _ = writeln!(std::io::stdout(), "gitaverse --dump-a11y {verdict}");
+    }
+    code
+}

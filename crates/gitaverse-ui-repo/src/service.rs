@@ -1,0 +1,1126 @@
+//! The window's side of the core: calls the headless core and returns view models. Port of
+//! `apps/desktop/electron/repo/service.ts` (`RepoService` and its helpers).
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use futures_lite::future::zip;
+use gitaverse_api::methods::{
+    AppstateGet, AppstateSet, CommitDetails, CommitsSearch, DiffFile, DiffSummary, RefsList,
+    ReposClose, ReposOpen, StatusGet,
+};
+use gitaverse_api::{
+    ApiCallOptions, ApiClient, AppstateGetParams, AppstateGetResult, AppstateSetParams,
+    CommitDetailsParams, CommitQueryParam, CommitSummaryDto, CommitsSearchParams,
+    DiffFileOptionsParam, DiffFileParams, DiffOptionsParam, DiffSpecParam, DiffSummaryParams,
+    ErrorDto, FileDiffDto, FileDiffSummaryDto, MessageDto, RecentsOp, RefsParam, RepoIdParams,
+    ReposOpenParams,
+};
+use gitaverse_api_local::methods::{
+    BranchCheckout, BranchCreate, BranchDelete, CommitCreate, HistoryReset, HistoryRevert,
+    StagingDiscard, StagingStage, StagingStageHunks, StagingUnstage, StagingUnstageHunks,
+    StashApply, StashDrop, StashPop, StashPush, TagCreate, UndoEntries, UndoRedo, UndoUndo,
+};
+use gitaverse_api_local::{
+    BranchCheckoutParams, BranchCreateParams, BranchDeleteParams, CommitCreateParams,
+    DiscardTargetParam, HistoryResetParams, HistoryRevertParams, SelectedHunkParam, SelectionParam,
+    StagingDiscardParams, StagingStageHunksParams, StagingStageParams, StagingUnstageHunksParams,
+    StagingUnstageParams, StashApplyParams, StashDropParams, StashPopParams, StashPushParams,
+    TagCreateParams,
+};
+use gitaverse_api_productivity::FilesReadParams;
+use gitaverse_api_productivity::methods::FilesRead;
+use gitaverse_api_remote::methods::{CredentialRespond, FetchRun, PullRun, PushRun};
+use gitaverse_api_remote::{
+    CredentialAnswerParam, CredentialRespondParams, FetchRunParams, NamesOrAll, PullRunParams,
+    PushRunParams, SetUpstreamParam, UpstreamTarget,
+};
+use gitaverse_api_rewrite::methods::{
+    CherryPickRun, MergeRun, OperationAbort, OperationContinue, OperationSkip, RebaseRun,
+};
+use gitaverse_api_rewrite::{
+    CherryPickRunParams, MergeRunParams, RebaseRangeDto, RebaseRunParams, SequencerParams,
+};
+use gitaverse_application::{
+    CheckoutPolicy as CorePolicy, CredentialRemember, EntryStatus, LocalPathList, LocalResetMode,
+    PullMode, PushForce,
+};
+use gitaverse_domain::{DiffLineKind, HeadKind, SignatureState};
+use gitaverse_kernel::{CallOptions, CancellationToken, ErrorCode, LinkedToken};
+use gitaverse_ui_model::{
+    Author, BridgeError, BridgeResult, CheckoutPolicy, Churn, CommitDetail, CredentialAnswer,
+    DiffLine, DiffTarget, FileChange, FileDiff, FileStatus, Hunk, HunkSelection, JournalEntry,
+    LineKind, OpOutcome, PathSet, PullStrategy, RecentRepository, Remember, RepoOp, RepoSnapshot,
+    ResetMode,
+};
+
+use crate::layout::{LayoutInput, author_key, base_name, build_snapshot, make_author};
+
+/// Commits loaded when a repository opens; "Load older" adds more (TS `DEFAULT_LIMIT`).
+pub const DEFAULT_LIMIT: usize = 600;
+/// Page size of `commits.search` (its maximum).
+const PAGE: usize = 1000;
+/// `diff.summary` calls in flight while loading churn (four `zip`ped workers in `churn`).
+pub const CHURN_CONCURRENCY: usize = 4;
+/// Largest untracked file shown as an all-added diff (TS `MAX_UNTRACKED_BYTES`).
+pub const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// TS `renderMessage` of `@gitaverse/host-node`: one home in `gitaverse-api`, shared with the
+/// CLI (re-exported here for the desktop app).
+pub use gitaverse_api::render_message;
+
+/// A core error as the window shows it (TS `fail`).
+pub fn bridge_error(e: &ErrorDto) -> BridgeError {
+    BridgeError {
+        code: e.code.as_str().to_owned(),
+        message: render_message(&e.message),
+    }
+}
+
+fn file_status(s: gitaverse_domain::DiffStatus) -> FileStatus {
+    use gitaverse_domain::DiffStatus;
+    match s {
+        DiffStatus::Added => FileStatus::Added,
+        DiffStatus::Deleted => FileStatus::Deleted,
+        DiffStatus::Renamed => FileStatus::Renamed,
+        DiffStatus::Copied => FileStatus::Copied,
+        _ => FileStatus::Modified,
+    }
+}
+
+/// The hunks of a core file diff as the view model draws them (TS `toHunks`).
+pub fn to_hunks(d: &FileDiffDto) -> Vec<Hunk> {
+    d.hunks
+        .iter()
+        .map(|h| {
+            let hd = &h.header;
+            let head = format!(
+                "@@ -{},{} +{},{} @@",
+                hd.old_start, hd.old_lines, hd.new_start, hd.new_lines
+            );
+            let lines = h
+                .lines
+                .iter()
+                .map(|l| DiffLine {
+                    kind: match l.kind {
+                        DiffLineKind::Add => LineKind::Add,
+                        DiffLineKind::Del => LineKind::Del,
+                        DiffLineKind::Context => LineKind::Context,
+                    },
+                    old: l.old_no,
+                    new: l.new_no,
+                    text: l.text.clone(),
+                })
+                .collect();
+            Hunk {
+                h: match hd.section.as_deref() {
+                    Some(section) if !section.is_empty() => format!("{head} {section}"),
+                    _ => head,
+                },
+                lines,
+            }
+        })
+        .collect()
+}
+
+/// A text file as one all-added hunk: untracked files have no git diff (TS `addedFileHunk`).
+pub fn added_file_hunk(text: &str) -> Vec<Hunk> {
+    let normalized = text.replace("\r\n", "\n");
+    let mut lines: Vec<&str> = normalized.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    vec![Hunk {
+        h: format!("@@ -0,0 +1,{} @@", lines.len()),
+        lines: lines
+            .iter()
+            .zip(1_u32..)
+            .map(|(t, n)| DiffLine {
+                kind: LineKind::Add,
+                old: None,
+                new: Some(n),
+                text: (*t).to_owned(),
+            })
+            .collect(),
+    }]
+}
+
+/// Whether `line` reads as a trailer (`/^[A-Za-z][A-Za-z0-9-]*:\s+\S/`).
+fn is_trailer(line: &str) -> bool {
+    let mut chars = line.char_indices();
+    if !chars.next().is_some_and(|(_, c)| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    let Some(colon) = line.find(':') else {
+        return false;
+    };
+    if !line[..colon]
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return false;
+    }
+    let after = &line[colon + 1..];
+    let value = after.trim_start();
+    value.len() < after.len() && value.chars().next().is_some_and(|c| !c.is_whitespace())
+}
+
+/// Splits on blank lines (TS `split(/\n\s*\n/)`): a newline, any whitespace, a newline.
+fn paragraphs(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            // The whitespace run after this newline; it separates paragraphs when it holds
+            // another newline (backtrack to the last newline in the run, as the regex does).
+            let run_end = text[i + 1..]
+                .char_indices()
+                .find(|(_, c)| !c.is_whitespace())
+                .map_or(text.len(), |(k, _)| i + 1 + k);
+            if let Some(last_nl) = text[i + 1..run_end].rfind('\n') {
+                out.push(&text[start..i]);
+                start = i + 1 + last_nl + 1;
+                i = start;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push(&text[start..]);
+    out
+}
+
+/// The message body without its trailer block (`Co-authored-by:`, `Signed-off-by:`, ...): the
+/// details panel shows co-authors as avatars, so the raw lines would only repeat them (TS
+/// `bodyWithoutTrailers`).
+pub fn body_without_trailers(body: &str) -> String {
+    let paragraphs = paragraphs(body.trim());
+    let last = paragraphs.last().copied().unwrap_or("");
+    let lines: Vec<&str> = last.split('\n').filter(|l| !l.trim().is_empty()).collect();
+    let trailers = !lines.is_empty() && lines.iter().all(|l| is_trailer(l));
+    let kept = if trailers {
+        &paragraphs[..paragraphs.len() - 1]
+    } else {
+        &paragraphs[..]
+    };
+    kept.join("\n\n").trim().to_owned()
+}
+
+fn churn_of(files: &[FileDiffSummaryDto]) -> Churn {
+    Churn {
+        add: files
+            .iter()
+            .map(|f| u64::from(f.additions.unwrap_or(0)))
+            .sum(),
+        del: files
+            .iter()
+            .map(|f| u64::from(f.deletions.unwrap_or(0)))
+            .sum(),
+        files: files.len() as u64,
+    }
+}
+
+/// A warning's message, whichever group's DTO carries it.
+trait WarningText {
+    fn rendered(&self) -> String;
+}
+
+impl WarningText for MessageDto {
+    fn rendered(&self) -> String {
+        render_message(self)
+    }
+}
+
+impl WarningText for gitaverse_api_remote::WarningMessageDto {
+    fn rendered(&self) -> String {
+        render_message(&MessageDto {
+            key: self.key.clone(),
+            fallback: self.fallback.clone(),
+            params: self.params.clone(),
+        })
+    }
+}
+
+fn warnings<'a, W: WarningText + 'a>(messages: impl Iterator<Item = &'a W>) -> Vec<String> {
+    messages.map(WarningText::rendered).collect()
+}
+
+fn ok_note(path: &str, binary: bool, note: &str) -> FileDiff {
+    FileDiff {
+        path: path.to_owned(),
+        hunks: Vec::new(),
+        binary,
+        note: Some(note.to_owned()),
+    }
+}
+
+/// Options of one core call: the caller's, linked to the repository session's token, so closing
+/// the repository cancels its work (rust-coding-standards.md §15.4).
+struct Scoped {
+    opts: ApiCallOptions,
+    _link: Option<LinkedToken>,
+}
+
+#[derive(Default)]
+struct Sessions {
+    /// Commits to load per repository (grows with "Load older").
+    limits: HashMap<String, usize>,
+    /// The repository roots.
+    paths: HashMap<String, String>,
+    /// Cancelled when the repository closes.
+    tokens: HashMap<String, CancellationToken>,
+}
+
+/// The repository backend of the window over the core's in-process client (TS `RepoService`).
+///
+/// Every method takes the caller's [`CallOptions`] last; the core sees its token linked to the
+/// repository's, so [`close`](Self::close) cancels the repository's calls in flight. Failures
+/// are [`BridgeError`]s with the core's code and rendered message.
+pub struct RepoService {
+    client: ApiClient,
+    sessions: Mutex<Sessions>,
+}
+
+impl std::fmt::Debug for RepoService {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RepoService").finish_non_exhaustive()
+    }
+}
+
+impl RepoService {
+    /// A service over a client of the core (TS `new RepoService(core.client)`).
+    pub fn new(client: ApiClient) -> Self {
+        Self {
+            client,
+            sessions: Mutex::default(),
+        }
+    }
+
+    /// The core's client.
+    pub fn client(&self) -> &ApiClient {
+        &self.client
+    }
+
+    fn scoped(&self, repo_id: Option<&str>, o: &CallOptions) -> Scoped {
+        let repo = repo_id.and_then(|id| lock(&self.sessions).tokens.get(id).cloned());
+        let link = repo.map(|t| CancellationToken::linked(&[&o.cancel, &t]));
+        let cancel = link
+            .as_ref()
+            .map_or_else(|| o.cancel.clone(), |l| l.token().clone());
+        Scoped {
+            opts: ApiCallOptions {
+                cancel: Some(cancel),
+                timeout: o.timeout,
+                priority: o.priority,
+                correlation_id: o.correlation_id.clone(),
+                request_id: None,
+            },
+            _link: link,
+        }
+    }
+
+    /// Recent and favourite repositories (TS `recents`).
+    ///
+    /// # Errors
+    ///
+    /// The core's error when the recents cannot be read.
+    pub async fn recents(&self, o: &CallOptions) -> BridgeResult<Vec<RecentRepository>> {
+        let s = self.scoped(None, o);
+        let (recents, favourites) = zip(
+            self.client
+                .call::<AppstateGet>(AppstateGetParams::Recents {}, &s.opts),
+            self.client
+                .call::<AppstateGet>(AppstateGetParams::Favourites {}, &s.opts),
+        )
+        .await;
+        let recents = recents.map_err(|e| bridge_error(&e))?;
+        let favs: Vec<String> = match favourites {
+            Ok(AppstateGetResult::Favourites { value }) => {
+                value.into_iter().map(|f| f.path).collect()
+            }
+            _ => Vec::new(),
+        };
+        let AppstateGetResult::Recents { value } = recents else {
+            return Ok(Vec::new());
+        };
+        Ok(value
+            .into_iter()
+            .map(|r| RecentRepository {
+                name: r
+                    .alias
+                    .clone()
+                    .unwrap_or_else(|| base_name(&r.path).to_owned()),
+                last_opened_at: i64::try_from(r.last_opened_at).unwrap_or(i64::MAX),
+                missing: r.missing,
+                favourite: favs.contains(&r.path),
+                path: r.path,
+            })
+            .collect())
+    }
+
+    /// Opens a repository and loads its snapshot; records it in the recents (TS `open`).
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for a relative path; the core's error when it is no repository.
+    pub async fn open(&self, path: &str, o: &CallOptions) -> BridgeResult<RepoSnapshot> {
+        if !Path::new(path).is_absolute() {
+            return Err(BridgeError {
+                code: ErrorCode::InvalidArgument.as_str().to_owned(),
+                message: format!("Not an absolute path: {path}"),
+            });
+        }
+        let s = self.scoped(None, o);
+        let opened = self
+            .client
+            .call::<ReposOpen>(
+                ReposOpenParams {
+                    path: path.to_owned(),
+                    visibility: None,
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        let repo_id = opened.repo_id;
+        let root = opened.info.worktree.unwrap_or(opened.info.git_dir);
+        {
+            let mut sessions = lock(&self.sessions);
+            sessions.paths.insert(repo_id.clone(), root.clone());
+            sessions.limits.insert(repo_id.clone(), DEFAULT_LIMIT);
+            sessions.tokens.entry(repo_id.clone()).or_default();
+        }
+        let touched = self
+            .client
+            .call::<AppstateSet>(
+                AppstateSetParams::Recents {
+                    op: RecentsOp::Touch,
+                    path: root,
+                    alias: None,
+                },
+                &s.opts,
+            )
+            .await;
+        if let Err(e) = touched {
+            tracing::debug!(code = e.code.as_str(), "ui.repo.recentsTouchFailed");
+        }
+        self.snapshot(&repo_id, None, o).await
+    }
+
+    /// Closes a repository session, cancelling its calls in flight (TS `close`).
+    pub async fn close(&self, repo_id: &str, o: &CallOptions) {
+        let token = {
+            let mut sessions = lock(&self.sessions);
+            sessions.limits.remove(repo_id);
+            sessions.paths.remove(repo_id);
+            sessions.tokens.remove(repo_id)
+        };
+        if let Some(t) = token {
+            t.cancel();
+        }
+        let s = self.scoped(None, o);
+        let closed = self
+            .client
+            .call::<ReposClose>(
+                RepoIdParams {
+                    repo_id: repo_id.to_owned(),
+                },
+                &s.opts,
+            )
+            .await;
+        if let Err(e) = closed {
+            tracing::debug!(code = e.code.as_str(), "ui.repo.closeFailed");
+        }
+    }
+
+    /// Up to `limit` commits of every ref, newest first; `complete` when the history ended.
+    async fn commits(
+        &self,
+        repo_id: &str,
+        limit: usize,
+        opts: &ApiCallOptions,
+    ) -> Result<(Vec<CommitSummaryDto>, bool), ErrorDto> {
+        let mut items: Vec<CommitSummaryDto> = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let want = PAGE.min(limit.saturating_sub(items.len())).max(1);
+            let page = self
+                .client
+                .call::<CommitsSearch>(
+                    CommitsSearchParams {
+                        repo_id: repo_id.to_owned(),
+                        query: CommitQueryParam {
+                            refs: Some(RefsParam::All),
+                            ..CommitQueryParam::default()
+                        },
+                        cursor: cursor.take(),
+                        limit: Some(u32::try_from(want).unwrap_or(1000)),
+                    },
+                    opts,
+                )
+                .await?;
+            items.extend(page.items);
+            cursor = page.next;
+            if cursor.is_none() {
+                return Ok((items, true));
+            }
+            if items.len() >= limit {
+                return Ok((items, false));
+            }
+        }
+    }
+
+    /// Reloads everything the window shows; `limit` (when given) changes how many commits load
+    /// (TS `snapshot`, the `refresh` of the bridge).
+    ///
+    /// # Errors
+    ///
+    /// The core's error when the refs, the status or the history cannot be read.
+    pub async fn snapshot(
+        &self,
+        repo_id: &str,
+        limit: Option<usize>,
+        o: &CallOptions,
+    ) -> BridgeResult<RepoSnapshot> {
+        let (n, path) = {
+            let mut sessions = lock(&self.sessions);
+            if let Some(l) = limit {
+                sessions.limits.insert(repo_id.to_owned(), l);
+            }
+            (
+                sessions
+                    .limits
+                    .get(repo_id)
+                    .copied()
+                    .unwrap_or(DEFAULT_LIMIT),
+                sessions.paths.get(repo_id).cloned().unwrap_or_default(),
+            )
+        };
+        let s = self.scoped(Some(repo_id), o);
+        let id = || RepoIdParams {
+            repo_id: repo_id.to_owned(),
+        };
+        let ((refs, status), journal) = zip(
+            zip(
+                self.client.call::<RefsList>(id(), &s.opts),
+                self.client.call::<StatusGet>(id(), &s.opts),
+            ),
+            self.client.call::<UndoEntries>(id(), &s.opts),
+        )
+        .await;
+        let refs = refs.map_err(|e| bridge_error(&e))?;
+        let status = status.map_err(|e| bridge_error(&e))?;
+        // An unborn branch has no history to search.
+        let (commits, complete) = if refs.head.kind == HeadKind::Unborn && refs.local.is_empty() {
+            (Vec::new(), true)
+        } else {
+            self.commits(repo_id, n, &s.opts)
+                .await
+                .map_err(|e| bridge_error(&e))?
+        };
+        let journal: Vec<JournalEntry> = journal
+            .map(|j| {
+                j.entries
+                    .iter()
+                    .map(|e| JournalEntry {
+                        id: e.id.clone(),
+                        label: render_message(&e.description),
+                        undone: e.status == EntryStatus::Undone,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(build_snapshot(LayoutInput {
+            repo_id,
+            path: &path,
+            commits: &commits,
+            complete,
+            refs: &refs,
+            status: &status,
+            journal,
+        }))
+    }
+
+    /// Details of a commit: body without trailers, files, churn, co-authors, signature (TS
+    /// `details`).
+    ///
+    /// # Errors
+    ///
+    /// The core's error (unknown commit, ...).
+    pub async fn details(
+        &self,
+        repo_id: &str,
+        oid: &str,
+        o: &CallOptions,
+    ) -> BridgeResult<CommitDetail> {
+        let s = self.scoped(Some(repo_id), o);
+        let d = self
+            .client
+            .call::<CommitDetails>(
+                CommitDetailsParams {
+                    repo_id: repo_id.to_owned(),
+                    oid: oid.to_owned(),
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        let files: Vec<FileChange> = d
+            .files
+            .files
+            .iter()
+            .map(|f| FileChange {
+                p: f.path.clone(),
+                s: file_status(f.status),
+            })
+            .collect();
+        let mut authors: BTreeMap<String, Author> = BTreeMap::new();
+        let co_authors = d
+            .co_authors
+            .iter()
+            .map(|a| {
+                let key = author_key(&a.email, &a.name);
+                authors.insert(key.clone(), make_author(&a.name, &a.email));
+                key
+            })
+            .collect();
+        let sig = d.signature.as_ref().or(d.commit.signature.as_ref());
+        Ok(CommitDetail {
+            oid: oid.to_owned(),
+            body: body_without_trailers(&d.commit.body),
+            churn: churn_of(&d.files.files),
+            files,
+            co_authors,
+            authors,
+            signed: sig.is_some_and(|s| s.state == SignatureState::Good),
+        })
+    }
+
+    /// Lines and files changed per commit; merges compare with their first parent. Commits whose
+    /// diff fails are left out (TS `churn`).
+    ///
+    /// # Errors
+    ///
+    /// None so far: failures of single commits are skipped, as in TS.
+    pub async fn churn(
+        &self,
+        repo_id: &str,
+        oids: &[String],
+        o: &CallOptions,
+    ) -> BridgeResult<BTreeMap<String, Churn>> {
+        let s = self.scoped(Some(repo_id), o);
+        let queue: Mutex<VecDeque<String>> = Mutex::new(oids.iter().cloned().collect());
+        let out: Mutex<BTreeMap<String, Churn>> = Mutex::default();
+        let worker = || async {
+            loop {
+                let next = lock(&queue).pop_front();
+                let Some(oid) = next else { break };
+                let r = self
+                    .client
+                    .call::<DiffSummary>(
+                        DiffSummaryParams {
+                            repo_id: repo_id.to_owned(),
+                            spec: DiffSpecParam::Commit {
+                                oid: oid.clone(),
+                                parent: Some("first".to_owned()),
+                            },
+                            options: Some(DiffOptionsParam {
+                                renames: Some(true),
+                                ..DiffOptionsParam::default()
+                            }),
+                        },
+                        &s.opts,
+                    )
+                    .await;
+                if let Ok(d) = r {
+                    lock(&out).insert(oid, churn_of(&d.files));
+                }
+            }
+        };
+        // CHURN_CONCURRENCY workers.
+        zip(zip(worker(), worker()), zip(worker(), worker())).await;
+        Ok(out.into_inner().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// The diff of one file: working copy, index, or a commit against its first parent. An
+    /// untracked file shows as all added (TS `diff`).
+    ///
+    /// # Errors
+    ///
+    /// The core's error.
+    pub async fn diff(
+        &self,
+        repo_id: &str,
+        target: &DiffTarget,
+        path: &str,
+        o: &CallOptions,
+    ) -> BridgeResult<FileDiff> {
+        let s = self.scoped(Some(repo_id), o);
+        let spec = match target {
+            DiffTarget::Commit { oid } => DiffSpecParam::Commit {
+                oid: oid.clone(),
+                parent: Some("first".to_owned()),
+            },
+            DiffTarget::Staged => DiffSpecParam::Index {},
+            DiffTarget::Unstaged => DiffSpecParam::Worktree {},
+        };
+        let unstaged = *target == DiffTarget::Unstaged;
+        let r = self
+            .client
+            .call::<DiffFile>(
+                DiffFileParams {
+                    repo_id: repo_id.to_owned(),
+                    spec,
+                    path: path.to_owned(),
+                    options: Some(DiffFileOptionsParam {
+                        renames: Some(true),
+                        ..DiffFileOptionsParam::default()
+                    }),
+                },
+                &s.opts,
+            )
+            .await;
+        let d = match r {
+            Ok(d) => d,
+            // An untracked file is not in git's diff; show it as all-added from disk.
+            Err(e) if unstaged && e.code == ErrorCode::NotFound => {
+                return Ok(self.untracked(repo_id, path, &s.opts).await);
+            }
+            Err(e) => return Err(bridge_error(&e)),
+        };
+        let hunks = to_hunks(&d);
+        let binary = d.summary.binary;
+        if hunks.is_empty() && unstaged && !binary {
+            return Ok(self.untracked(repo_id, path, &s.opts).await);
+        }
+        let note = if binary {
+            Some("Binary file".to_owned())
+        } else if d.truncated {
+            Some("Diff truncated".to_owned())
+        } else {
+            None
+        };
+        Ok(FileDiff {
+            path: path.to_owned(),
+            hunks,
+            binary,
+            note,
+        })
+    }
+
+    /// An untracked file read through the core's `files.read` (its size limit and encoding
+    /// rules), as one all-added hunk (TS `#untracked`, which read the file with `node:fs`).
+    async fn untracked(&self, repo_id: &str, path: &str, opts: &ApiCallOptions) -> FileDiff {
+        if !lock(&self.sessions).paths.contains_key(repo_id) {
+            return ok_note(path, false, "No changes");
+        }
+        let read = self
+            .client
+            .call::<FilesRead>(
+                FilesReadParams {
+                    repo_id: repo_id.to_owned(),
+                    path: path.to_owned(),
+                    encoding: None,
+                    max_bytes: Some(MAX_UNTRACKED_BYTES),
+                },
+                opts,
+            )
+            .await;
+        match read {
+            Ok(f) if f.binary => ok_note(path, true, "Binary file"),
+            Ok(f) => FileDiff {
+                path: path.to_owned(),
+                hunks: added_file_hunk(&f.content),
+                binary: false,
+                note: None,
+            },
+            Err(e) if e.message.key == "files.tooLarge" => {
+                ok_note(path, false, "File too large to show")
+            }
+            Err(e) if e.message.key == "files.notAFile" => {
+                ok_note(path, false, "Not a regular file")
+            }
+            Err(_) => ok_note(path, false, "No changes"),
+        }
+    }
+
+    /// Runs an operation and reloads the snapshot (TS `run`).
+    ///
+    /// # Errors
+    ///
+    /// The core's error of the operation, or of the reload after it.
+    pub async fn run(
+        &self,
+        repo_id: &str,
+        op: &RepoOp,
+        o: &CallOptions,
+    ) -> BridgeResult<OpOutcome> {
+        let s = self.scoped(Some(repo_id), o);
+        let warnings = self
+            .call(repo_id, op, &s.opts)
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        let snapshot = self.snapshot(repo_id, None, o).await?;
+        Ok(OpOutcome {
+            message: String::new(),
+            warnings,
+            conflicts: !snapshot.conflicted.is_empty(),
+            snapshot,
+        })
+    }
+
+    /// The core call of `op`; resolves with its rendered warnings (TS `#call`).
+    async fn call(
+        &self,
+        repo_id: &str,
+        op: &RepoOp,
+        opts: &ApiCallOptions,
+    ) -> Result<Vec<String>, ErrorDto> {
+        let c = &self.client;
+        let repo = || repo_id.to_owned();
+        let sel = |path: &str, hunks: &[HunkSelection]| SelectionParam {
+            path: path.to_owned(),
+            hunks: hunks
+                .iter()
+                .map(|h| SelectedHunkParam {
+                    index: h.hunk,
+                    lines: h.lines.clone().filter(|l| !l.is_empty()),
+                })
+                .collect(),
+        };
+        let paths = |p: &PathSet| match p {
+            PathSet::All => LocalPathList::All,
+            PathSet::Paths(p) => LocalPathList::Paths(p.clone()),
+        };
+        macro_rules! local {
+            ($m:ty, $p:expr) => {
+                c.call::<$m>($p, opts)
+                    .await
+                    .map(|r| warnings(r.warnings.iter().map(|w| &w.message)))
+            };
+        }
+        match op {
+            RepoOp::Stage { paths: p } => local!(
+                StagingStage,
+                StagingStageParams {
+                    repo_id: repo(),
+                    paths: paths(p),
+                }
+            ),
+            RepoOp::Unstage { paths: p } => local!(
+                StagingUnstage,
+                StagingUnstageParams {
+                    repo_id: repo(),
+                    paths: paths(p),
+                }
+            ),
+            RepoOp::Discard { paths: p } => local!(
+                StagingDiscard,
+                StagingDiscardParams {
+                    repo_id: repo(),
+                    target: DiscardTargetParam::Paths {
+                        paths: LocalPathList::Paths(p.clone()),
+                    },
+                    staged: None,
+                    untracked: Some(true),
+                    ignored: None,
+                }
+            ),
+            RepoOp::StageHunks { path, hunks } => local!(
+                StagingStageHunks,
+                StagingStageHunksParams {
+                    repo_id: repo(),
+                    selection: sel(path, hunks),
+                    context: None,
+                }
+            ),
+            RepoOp::UnstageHunks { path, hunks } => local!(
+                StagingUnstageHunks,
+                StagingUnstageHunksParams {
+                    repo_id: repo(),
+                    selection: sel(path, hunks),
+                    context: None,
+                }
+            ),
+            RepoOp::DiscardHunks { path, hunks } => local!(
+                StagingDiscard,
+                StagingDiscardParams {
+                    repo_id: repo(),
+                    target: DiscardTargetParam::Hunks {
+                        selection: sel(path, hunks),
+                        context: None,
+                    },
+                    staged: None,
+                    untracked: None,
+                    ignored: None,
+                }
+            ),
+            RepoOp::Commit {
+                message,
+                amend,
+                no_verify,
+            } => local!(
+                CommitCreate,
+                CommitCreateParams {
+                    repo_id: repo(),
+                    message: message.clone(),
+                    amend: Some(*amend),
+                    no_verify: Some(*no_verify),
+                    sign: None,
+                    co_authors: None,
+                    allow_empty: None,
+                }
+            ),
+            RepoOp::Checkout {
+                target,
+                policy,
+                detach,
+            } => local!(
+                BranchCheckout,
+                BranchCheckoutParams {
+                    repo_id: repo(),
+                    target: target.clone(),
+                    policy: Some(match policy.unwrap_or(CheckoutPolicy::Refuse) {
+                        CheckoutPolicy::Refuse => CorePolicy::Refuse,
+                        CheckoutPolicy::Autostash => CorePolicy::Autostash,
+                    }),
+                    create_branch: None,
+                    detach: (*detach == Some(true)).then_some(true),
+                }
+            ),
+            RepoOp::CreateBranch { name, at, checkout } => {
+                let created = local!(
+                    BranchCreate,
+                    BranchCreateParams {
+                        repo_id: repo(),
+                        name: name.clone(),
+                        start_point: Some(at.clone()),
+                        force: None,
+                        track: None,
+                    }
+                );
+                if created.is_err() || !checkout {
+                    return created;
+                }
+                local!(
+                    BranchCheckout,
+                    BranchCheckoutParams {
+                        repo_id: repo(),
+                        target: name.clone(),
+                        policy: Some(CorePolicy::Refuse),
+                        create_branch: None,
+                        detach: None,
+                    }
+                )
+            }
+            RepoOp::DeleteBranch { name, force } => local!(
+                BranchDelete,
+                BranchDeleteParams {
+                    repo_id: repo(),
+                    names: vec![name.clone()],
+                    force: Some(*force),
+                    remote: None,
+                }
+            ),
+            RepoOp::CreateTag { name, at } => local!(
+                TagCreate,
+                TagCreateParams {
+                    repo_id: repo(),
+                    name: name.clone(),
+                    target: Some(at.clone()),
+                    message: None,
+                    sign: None,
+                    force: None,
+                }
+            ),
+            RepoOp::StashPush { message } => local!(
+                StashPush,
+                StashPushParams {
+                    repo_id: repo(),
+                    message: message.clone(),
+                    paths: None,
+                    include_untracked: Some(true),
+                    keep_index: None,
+                    staged: None,
+                }
+            ),
+            RepoOp::StashPop { index } => local!(
+                StashPop,
+                StashPopParams {
+                    repo_id: repo(),
+                    index: stash_index(*index),
+                    reinstate_index: None,
+                }
+            ),
+            RepoOp::StashApply { index } => local!(
+                StashApply,
+                StashApplyParams {
+                    repo_id: repo(),
+                    index: stash_index(*index),
+                    reinstate_index: None,
+                }
+            ),
+            RepoOp::StashDrop { index } => local!(
+                StashDrop,
+                StashDropParams {
+                    repo_id: repo(),
+                    indices: vec![stash_index(*index)],
+                }
+            ),
+            RepoOp::Fetch => local!(
+                FetchRun,
+                FetchRunParams {
+                    repo_id: repo(),
+                    remotes: Some(NamesOrAll::All),
+                    prune: Some(true),
+                    prune_tags: None,
+                    tags: None,
+                    depth: None,
+                    unshallow: None,
+                    record: None,
+                }
+            ),
+            RepoOp::Pull { mode } => local!(
+                PullRun,
+                PullRunParams {
+                    repo_id: repo(),
+                    mode: Some(match mode {
+                        PullStrategy::Auto => PullMode::Auto,
+                        PullStrategy::FfOnly => PullMode::FfOnly,
+                        PullStrategy::Rebase => PullMode::Rebase,
+                    }),
+                    autostash: Some(true),
+                }
+            ),
+            RepoOp::Push {
+                force,
+                set_upstream,
+            } => local!(
+                PushRun,
+                PushRunParams {
+                    repo_id: repo(),
+                    branch: None,
+                    force: Some(if *force {
+                        PushForce::Lease
+                    } else {
+                        PushForce::No
+                    }),
+                    expect: None,
+                    set_upstream: set_upstream.as_ref().map(|u| {
+                        SetUpstreamParam::To(UpstreamTarget {
+                            remote: u.remote.clone(),
+                            branch: u.branch.clone(),
+                        })
+                    }),
+                    follow_tags: None,
+                    no_verify: None,
+                }
+            ),
+            RepoOp::CherryPick { oid } => local!(
+                CherryPickRun,
+                CherryPickRunParams::new(repo(), vec![oid.clone()])
+            ),
+            RepoOp::Revert { oid } => local!(
+                HistoryRevert,
+                HistoryRevertParams {
+                    repo_id: repo(),
+                    oids: vec![oid.clone()],
+                    no_commit: None,
+                    mainline: None,
+                }
+            ),
+            RepoOp::Reset { oid, mode } => local!(
+                HistoryReset,
+                HistoryResetParams {
+                    repo_id: repo(),
+                    target: oid.clone(),
+                    mode: Some(match mode {
+                        ResetMode::Soft => LocalResetMode::Soft,
+                        ResetMode::Mixed => LocalResetMode::Mixed,
+                        ResetMode::Hard => LocalResetMode::Hard,
+                    }),
+                }
+            ),
+            RepoOp::Merge { source } => {
+                local!(MergeRun, MergeRunParams::new(repo(), source.clone()))
+            }
+            RepoOp::Rebase { onto } => local!(
+                RebaseRun,
+                RebaseRunParams {
+                    autostash: Some(true),
+                    ..RebaseRunParams::of_range(
+                        repo(),
+                        RebaseRangeDto {
+                            upstream: Some(onto.clone()),
+                            ..RebaseRangeDto::default()
+                        },
+                    )
+                }
+            ),
+            RepoOp::Continue => local!(OperationContinue, SequencerParams::new(repo())),
+            RepoOp::Abort => local!(OperationAbort, SequencerParams::new(repo())),
+            RepoOp::Skip => local!(OperationSkip, SequencerParams::new(repo())),
+            RepoOp::Undo => local!(UndoUndo, RepoIdParams { repo_id: repo() }),
+            RepoOp::Redo => local!(UndoRedo, RepoIdParams { repo_id: repo() }),
+        }
+    }
+
+    /// Answers a credential prompt of the core's askpass bridge. The password travels as text
+    /// to the core, whose handler wraps it in a kernel `Secret` (TS `respondCredential`).
+    pub async fn respond_credential(
+        &self,
+        request_id: &str,
+        answer: &CredentialAnswer,
+        o: &CallOptions,
+    ) {
+        let s = self.scoped(None, o);
+        let answer = match answer {
+            CredentialAnswer::Credentials {
+                username,
+                password,
+                remember,
+            } => CredentialAnswerParam::Credentials {
+                username: username.clone(),
+                password: password.clone(),
+                remember: remember.map(|r| match r {
+                    Remember::Session => CredentialRemember::Session,
+                    Remember::Never => CredentialRemember::Never,
+                }),
+            },
+            CredentialAnswer::HostKey { accept } => {
+                CredentialAnswerParam::HostKey { accept: *accept }
+            }
+            CredentialAnswer::Decline => CredentialAnswerParam::Decline,
+        };
+        let r = self
+            .client
+            .call::<CredentialRespond>(
+                CredentialRespondParams {
+                    request_id: request_id.to_owned(),
+                    answer,
+                },
+                &s.opts,
+            )
+            .await;
+        if let Err(e) = r {
+            tracing::debug!(code = e.code.as_str(), "ui.repo.credentialAnswerFailed");
+        }
+    }
+}
+
+fn stash_index(index: usize) -> u32 {
+    u32::try_from(index).unwrap_or(u32::MAX)
+}
+
+#[cfg(test)]
+mod tests;

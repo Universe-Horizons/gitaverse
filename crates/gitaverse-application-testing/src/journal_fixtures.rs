@@ -32,6 +32,10 @@ pub struct JournalDescription {
 /// (key order aside).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a test fixture mirroring the TS line union; its `serde_json` maps are IndexMaps since `preserve_order` (wave 6)"
+)]
 pub enum JournalLine {
     /// The first line.
     Header {

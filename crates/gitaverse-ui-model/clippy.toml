@@ -1,0 +1,72 @@
+# Clippy configuration of a pure crate (no I/O: rust-coding-standards.md §3, rust-port-plan.md
+# §3). A crate-level clippy.toml replaces the root one, so the root settings are repeated here;
+# keep the two in sync (`cargo xtask check-crate-graph` does not read this file).
+
+# Root settings (clippy.toml at the repository root).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+doc-valid-idents = ["Gitaverse", "GitKraken", "GitHub", "GitLab", "AccessKit", "TypeScript", "JavaScript", "..", "SHA-1", "SHA-256", "OIDs"]
+# `ErrorDto` (the TS wire error, rust-coding-standards.md §14.3) is about 200 bytes since
+# serde_json's `preserve_order` (wave 6) made its maps IndexMaps; the API returns it in
+# `Result<T, ErrorDto>` by design, so the threshold of `result_large_err` is raised from 128.
+large-error-threshold = 256
+
+# No I/O in this crate (gitaverse-ui-model is UI-agnostic and pure, rust-coding-standards.md §15):
+# time comes from ClockPort/TimerSource, the environment from EnvPort,
+# processes from ProcessSpawnerPort, files from FileSystemPort. Tests that read golden files
+# or run real git opt out per file with `#![allow(clippy::disallowed_methods,
+# clippy::disallowed_types, reason = "...")]`.
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "pure crate: use the injected TimerSource/ClockPort" },
+    { path = "std::time::SystemTime::now", reason = "pure crate: use the injected ClockPort" },
+    { path = "std::env::var", reason = "pure crate: use EnvPort" },
+    { path = "std::env::var_os", reason = "pure crate: use EnvPort" },
+    { path = "std::env::vars", reason = "pure crate: use EnvPort" },
+    { path = "std::env::vars_os", reason = "pure crate: use EnvPort" },
+    { path = "std::env::args", reason = "pure crate: no process state" },
+    { path = "std::env::args_os", reason = "pure crate: no process state" },
+    { path = "std::env::current_dir", reason = "pure crate: no process state" },
+    { path = "std::env::set_current_dir", reason = "pure crate: no process state" },
+    { path = "std::env::temp_dir", reason = "pure crate: use EnvPort" },
+    { path = "std::env::home_dir", reason = "pure crate: use EnvPort" },
+    { path = "std::env::current_exe", reason = "pure crate: no process state" },
+    { path = "std::fs::read", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::read_to_string", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::read_dir", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::read_link", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::write", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::copy", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::rename", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::create_dir", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::create_dir_all", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::remove_file", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::remove_dir", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::remove_dir_all", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::metadata", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::symlink_metadata", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::canonicalize", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::set_permissions", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::hard_link", reason = "pure crate: use FileSystemPort" },
+    { path = "std::path::Path::exists", reason = "pure crate: use FileSystemPort" },
+    { path = "std::path::Path::is_file", reason = "pure crate: use FileSystemPort" },
+    { path = "std::path::Path::is_dir", reason = "pure crate: use FileSystemPort" },
+    { path = "std::path::Path::metadata", reason = "pure crate: use FileSystemPort" },
+    { path = "std::path::Path::read_dir", reason = "pure crate: use FileSystemPort" },
+    { path = "std::path::Path::canonicalize", reason = "pure crate: use FileSystemPort" },
+    { path = "std::thread::spawn", reason = "pure crate: libraries never spawn (rust-coding-standards.md §9)" },
+    { path = "std::thread::sleep", reason = "pure crate: never block (rust-coding-standards.md §9)" },
+]
+disallowed-types = [
+    { path = "std::fs::File", reason = "pure crate: use FileSystemPort" },
+    { path = "std::fs::OpenOptions", reason = "pure crate: use FileSystemPort" },
+    { path = "std::process::Command", reason = "pure crate: use ProcessSpawnerPort" },
+    { path = "std::process::Child", reason = "pure crate: use ProcessSpawnerPort" },
+    { path = "std::net::TcpStream", reason = "pure crate: no network" },
+    { path = "std::net::TcpListener", reason = "pure crate: no network" },
+    { path = "std::net::UdpSocket", reason = "pure crate: no network" },
+    { path = "std::time::Instant", reason = "pure crate: use the injected TimerSource/ClockPort" },
+    { path = "std::time::SystemTime", reason = "pure crate: use the injected ClockPort" },
+]

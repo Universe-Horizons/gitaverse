@@ -8,6 +8,7 @@
 //! | `scripts/check-traceability.ts`, `src/traceability.ts` | `check-traceability`: features of `features.md` against the owner table of `implementation-plan.md` ([`traceability`]) |
 //! | `package-graph.json` + dependency-cruiser | `check-crate-graph`: every crate's dependencies (from `cargo metadata`) against rust-port-plan.md §3 ([`crate_graph`]) |
 //! | `vitest bench` | `bench`: runs the bench targets and compares them with their targets and a baseline ([`bench`]) |
+//! | none (wave 6) | `syslibs`: the repository-local shim for GPUI's Linux system libraries when their `-dev` packages are missing ([`syslibs`]) |
 //!
 //! `typecheck-dir` and the custom `ESLint` rules have no counterpart: the compiler and clippy
 //! cover them.
@@ -24,6 +25,7 @@ pub mod bench;
 pub mod crate_graph;
 pub mod golden;
 mod markdown;
+pub mod syslibs;
 pub mod traceability;
 
 /// An error of a task, with its text as the message fallback (the constructor redacts it).
@@ -181,7 +183,7 @@ struct Task {
     run: fn(&mut Args, &Path, &mut dyn Write) -> Result<u8>,
 }
 
-const TASKS: [Task; 4] = [
+const TASKS: [Task; 5] = [
     Task {
         names: &["golden-record"],
         summary: "re-record golden corpora from real git",
@@ -207,6 +209,12 @@ const TASKS: [Task; 4] = [
         usage: "[-p <crate>]... [--filter <text>] [--save <file>] [--baseline <file>] \
                 [--tolerance <percent>]",
         run: bench::command,
+    },
+    Task {
+        names: &["syslibs"],
+        summary: "create the Linux system-library shim GPUI needs without -dev packages",
+        usage: "[--quiet]",
+        run: syslibs::command,
     },
 ];
 

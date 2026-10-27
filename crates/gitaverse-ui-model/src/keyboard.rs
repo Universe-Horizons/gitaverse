@@ -1,0 +1,314 @@
+//! The window's keyboard map: the port of `apps/desktop/src/state/keyboard.ts` (the Keyboard
+//! shortcuts sheet, Ctrl+/).
+//!
+//! [`KeyInput`] is a toolkit-neutral key press: `gitaverse-desktop` translates GPUI keystrokes
+//! into it (DOM key names: `Enter`, `Escape`, `ArrowDown`, a printable character) and applies
+//! the [`KeyOutcome`]. TS read the DOM event's `target` to know whether the user was typing in
+//! a field; the caller says so with [`KeyInput::typing`] instead, and TS `target.blur()` is
+//! [`KeyOutcome::blur`].
+
+use crate::fuzzy::{FUZZY_LIMIT, fuzzy_filter};
+use crate::rebase::{action_for_key, move_item};
+use crate::state::{Modal, Selection};
+use crate::store::{AppStore, PaletteItem};
+use crate::types::StageState;
+
+/// A key press (TS `KeyInput`, the part of a `KeyboardEvent` the handler needs).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the modifier flags of a KeyboardEvent, field for field"
+)]
+pub struct KeyInput {
+    /// The DOM key name: `a`, `A`, `/`, `1`, `Enter`, `Escape`, `ArrowUp`, ...
+    pub key: String,
+    /// Control held.
+    pub ctrl_key: bool,
+    /// Command (macOS) or Windows key held.
+    pub meta_key: bool,
+    /// Shift held.
+    pub shift_key: bool,
+    /// Alt (Option) held.
+    pub alt_key: bool,
+    /// Focus is in a text field, text area or select (TS `isTyping(target)`).
+    pub typing: bool,
+}
+
+impl KeyInput {
+    /// A plain press of `key`.
+    pub fn new(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            ..Self::default()
+        }
+    }
+
+    /// With Control.
+    #[must_use]
+    pub fn ctrl(mut self) -> Self {
+        self.ctrl_key = true;
+        self
+    }
+
+    /// With Command (Meta).
+    #[must_use]
+    pub fn meta(mut self) -> Self {
+        self.meta_key = true;
+        self
+    }
+
+    /// With Shift.
+    #[must_use]
+    pub fn shift(mut self) -> Self {
+        self.shift_key = true;
+        self
+    }
+
+    /// With Alt.
+    #[must_use]
+    pub fn alt(mut self) -> Self {
+        self.alt_key = true;
+        self
+    }
+
+    /// While focus is in a text field.
+    #[must_use]
+    pub fn typing(mut self) -> Self {
+        self.typing = true;
+        self
+    }
+}
+
+/// What the caller does with the key event after [`handle_key`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct KeyOutcome {
+    /// The key was handled: stop its default action and propagation (TS `preventDefault`).
+    pub prevent_default: bool,
+    /// Move focus out of the text field (TS `target.blur()` on Escape while typing).
+    pub blur: bool,
+}
+
+impl KeyOutcome {
+    const HANDLED: Self = Self {
+        prevent_default: true,
+        blur: false,
+    };
+    const IGNORED: Self = Self {
+        prevent_default: false,
+        blur: false,
+    };
+}
+
+/// The palette's entries for its query, best first (TS `paletteResults`).
+pub fn palette_results(store: &AppStore) -> Vec<PaletteItem> {
+    let query = store.state().pq.clone();
+    fuzzy_filter(
+        &store.palette_items(),
+        &query,
+        |it: &PaletteItem| it.label.as_str(),
+        FUZZY_LIMIT,
+    )
+}
+
+/// Handles a key press for the whole window (TS `handleKey`).
+pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
+    let s = store.state();
+    let mods = e.meta_key || e.ctrl_key;
+    let k = e.key.as_str();
+    let kl = k.to_lowercase();
+    let kl = kl.as_str();
+    let typing = e.typing;
+
+    if mods && kl == "p" && !e.shift_key {
+        store.update(|s| {
+            s.palette = !s.palette;
+            s.pq.clear();
+            s.p_idx = 0;
+            true
+        });
+        return KeyOutcome::HANDLED;
+    }
+    if mods && k == "/" {
+        store.open_shortcuts();
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "f" && !e.shift_key {
+        store.focus_search();
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "j" {
+        store.update(|s| {
+            s.left_open = !s.left_open;
+            true
+        });
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "k" {
+        store.update(|s| {
+            s.right_open = !s.right_open;
+            true
+        });
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "b" {
+        store.new_branch_here();
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "o" && !e.shift_key {
+        store.spawn(store.pick_repository());
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "o" && e.shift_key {
+        store.open_modal(Modal::Clone);
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "t" {
+        store.new_tab();
+        return KeyOutcome::HANDLED;
+    }
+    if mods && k.len() == 1 && matches!(k.as_bytes()[0], b'1'..=b'9') {
+        let i = usize::from(k.as_bytes()[0] - b'1');
+        if i < s.tabs.len() {
+            store.activate_tab(i);
+            return KeyOutcome::HANDLED;
+        }
+        return KeyOutcome::IGNORED;
+    }
+    if mods && k == "Enter" {
+        if e.shift_key {
+            store.stage_all();
+        }
+        store.commit(false);
+        return KeyOutcome::HANDLED;
+    }
+    if k == "Escape" {
+        if store.close_all_overlays() {
+            return KeyOutcome::IGNORED;
+        }
+        if typing {
+            return KeyOutcome {
+                prevent_default: false,
+                blur: true,
+            };
+        }
+        if s.bottom == crate::state::BottomPane::Merge {
+            store.update(|s| {
+                s.bottom = crate::state::BottomPane::Diff;
+                true
+            });
+        }
+        return KeyOutcome::IGNORED;
+    }
+
+    if s.palette {
+        let items = palette_results(store);
+        match k {
+            "ArrowDown" => {
+                let last = items.len().saturating_sub(1);
+                store.update(|s| {
+                    s.p_idx = last.min(s.p_idx + 1);
+                    true
+                });
+                return KeyOutcome::HANDLED;
+            }
+            "ArrowUp" => {
+                store.update(|s| {
+                    s.p_idx = s.p_idx.saturating_sub(1);
+                    true
+                });
+                return KeyOutcome::HANDLED;
+            }
+            "Enter" => {
+                if let Some(it) = items.get(s.p_idx) {
+                    store.run_palette_item(it);
+                    return KeyOutcome::HANDLED;
+                }
+            }
+            _ => {}
+        }
+        return KeyOutcome::IGNORED;
+    }
+
+    if mods && kl == "z" && !typing {
+        if e.shift_key {
+            store.redo();
+        } else {
+            store.undo();
+        }
+        return KeyOutcome::HANDLED;
+    }
+
+    if s.modal == Some(Modal::InteractiveRebase) && !typing {
+        if let Some(action) = action_for_key(kl)
+            && !mods
+        {
+            store.update(|s| {
+                let focus = s.ir_focus;
+                if let Some(item) = s.ir.get_mut(focus) {
+                    item.action = action;
+                }
+                true
+            });
+            return KeyOutcome::HANDLED;
+        }
+        if k == "ArrowDown" || k == "ArrowUp" {
+            let target = if k == "ArrowDown" {
+                s.ir_focus.checked_add(1)
+            } else {
+                s.ir_focus.checked_sub(1)
+            };
+            if let Some(j) = target.filter(|j| *j < s.ir.len()) {
+                let reorder = e.alt_key;
+                store.update(|s| {
+                    if reorder {
+                        s.ir = move_item(&s.ir, s.ir_focus, j);
+                    }
+                    s.ir_focus = j;
+                    true
+                });
+            }
+            return KeyOutcome::HANDLED;
+        }
+        if k == "Enter" {
+            store.run_interactive_rebase();
+            return KeyOutcome::HANDLED;
+        }
+        return KeyOutcome::IGNORED;
+    }
+
+    if typing || s.modal.is_some() || s.confirm.is_some() {
+        return KeyOutcome::IGNORED;
+    }
+
+    if kl == "l" || k == "ArrowRight" || kl == "h" || k == "ArrowLeft" {
+        store.step_time(kl == "l" || k == "ArrowRight");
+        return KeyOutcome::HANDLED;
+    }
+    if kl == "j" || k == "ArrowDown" || kl == "k" || k == "ArrowUp" {
+        store.step_lane(kl == "j" || k == "ArrowDown");
+        return KeyOutcome::HANDLED;
+    }
+    if (kl == "s" || kl == "u")
+        && let Some(f) = s
+            .sel_file
+            .as_ref()
+            .filter(|f| f.src == crate::state::FileSource::Wip)
+    {
+        store.set_stage(
+            &f.p,
+            if kl == "s" {
+                StageState::Staged
+            } else {
+                StageState::Unstaged
+            },
+        );
+        return KeyOutcome::HANDLED;
+    }
+    if k == "Enter" && s.sel == Selection::Wip {
+        store.commit(false);
+    }
+    KeyOutcome::IGNORED
+}
+
+#[cfg(test)]
+mod tests;

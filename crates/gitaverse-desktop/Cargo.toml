@@ -1,0 +1,110 @@
+[package]
+name = "gitaverse-desktop"
+description = "Gitaverse desktop app on GPUI: the window, tabs, keyboard dispatch, the core wiring on GPUI's background executor, the folder picker, recent list, dropped folders and command-line paths (the port of apps/desktop App.tsx, main.tsx and electron/main.ts)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "gitaverse_desktop"
+path = "src/lib.rs"
+
+# The product binary: `gitaverse [<folder>...]` (TS `electron . <path>`).
+[[bin]]
+name = "gitaverse"
+path = "src/main.rs"
+
+[dependencies]
+gitaverse-kernel.workspace = true
+# `ErrorDto`: the core's start-up error, rendered for the bridge (TS `renderMessage`).
+gitaverse-api.workspace = true
+# `create_core`, `Core::dispose` and the askpass helper mode of the binary.
+gitaverse-host.workspace = true
+# SystemClock: the store's timers (TS `browserClock`).
+gitaverse-adapter-os.workspace = true
+gitaverse-ui-model.workspace = true
+# The real-repository bridge (`RepoBridge`) and its window half (`WindowHost`).
+gitaverse-ui-repo.workspace = true
+gitaverse-ui-theme.workspace = true
+gitaverse-ui-graph.workspace = true
+gitaverse-ui-panels.workspace = true
+gitaverse-ui-diff.workspace = true
+gitaverse-ui-overlays.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+gpui-component.workspace = true
+# GPUI Kit's icons behind `gitaverse_ui_theme::Assets` (Kit check marks, clear buttons).
+gpui-kit-assets.workspace = true
+# Requests from the bridge's window half (any thread) to the foreground (the folder picker).
+async-channel.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+gitaverse-ui-model = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true
+
+# Installers (ADR-0006 decision 3): cargo-packager 0.11 runs in CI as a tool, it is not a
+# dependency. `cargo packager --release -p gitaverse-desktop` from the repository root builds
+# them; each platform builds its own formats (Linux: deb, AppImage, pacman; Windows: NSIS, WiX;
+# macOS: .app, dmg). rpm comes from cargo-generate-rpm and Flatpak from its own manifest. The
+# app icons come with the brand kit (docs/documentation/brand-brief.md); until then the
+# packages use the platform's default icon.
+[package.metadata.packager]
+product-name = "Gitaverse"
+identifier = "org.gitaverse.Gitaverse"
+description = "A free, open-source Git client that shows a repository's history as a universe."
+long-description = "Gitaverse is a desktop Git client. Commits are stars sized by how much they change and branches are coloured lanes; staging, committing, branching, merging, rebasing, stashing and remotes run through the real git."
+category = "DeveloperTool"
+# `homepage` is added with the project's public URL (none is published yet).
+authors = ["The Gitaverse contributors"]
+publisher = "The Gitaverse contributors"
+copyright = "Copyright © The Gitaverse contributors"
+out-dir = "../../target/packages"
+binaries-dir = "../../target/release"
+before-packaging-command = "cargo build --release --package gitaverse-desktop --bin gitaverse"
+binaries = [{ path = "gitaverse", main = true }]
+formats = ["deb", "appimage", "pacman", "nsis", "wix", "app", "dmg"]
+
+[package.metadata.packager.deb]
+# git is the engine (ADR-0004 decision 3). GPUI links libxkbcommon(-x11) and libxcb, and loads
+# Vulkan, Wayland, fontconfig and freetype at run time (rust-coding-standards.md §15.8).
+depends = [
+  "git",
+  "libxkbcommon0",
+  "libxkbcommon-x11-0",
+  "libxcb1",
+  "libvulkan1",
+  "libwayland-client0",
+  "libfontconfig1",
+  "libfreetype6",
+]
+section = "vcs"
+priority = "optional"
+# The default entry plus `%F` (folders opened with Gitaverse arrive as command-line paths) and
+# the window's application id, so the window groups under its launcher.
+desktop-template = "packaging/gitaverse.desktop"
+
+[package.metadata.packager.pacman]
+depends = [
+  "git",
+  "libxkbcommon",
+  "libxkbcommon-x11",
+  "libxcb",
+  "vulkan-icd-loader",
+  "wayland",
+  "fontconfig",
+  "freetype2",
+]
+
+[package.metadata.packager.nsis]
+# Per-user install by default (no administrator rights); WiX gives the per-machine MSI.
+installer-mode = "currentUser"
+
+[package.metadata.packager.macos]
+minimum-system-version = "11.0"

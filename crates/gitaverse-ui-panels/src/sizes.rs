@@ -1,0 +1,73 @@
+//! Sizes the TS components wrote inline (`style={{ ... }}`) rather than in `app.css`, named
+//! after where they come from. The stylesheet's own sizes are `gitaverse_ui_theme::metrics`.
+
+use gpui::{Pixels, px};
+
+/// `TitleBar.tsx`: the profile avatar (`size={20}`).
+pub(crate) const PROFILE_AVATAR: Pixels = px(20.0);
+/// `TitleBar.tsx`: the profile avatar's initials (`fontSize={9}`).
+pub(crate) const PROFILE_AVATAR_FONT: Pixels = px(9.0);
+/// `.brand` right padding.
+pub(crate) const BRAND_GAP: Pixels = px(16.0);
+/// `.palette-trigger`: `flex: 0 1 340px`.
+pub(crate) const PALETTE_TRIGGER_BASIS: Pixels = px(340.0);
+/// `.palette-trigger`: `min-width: 84px`.
+pub(crate) const PALETTE_TRIGGER_MIN: Pixels = px(84.0);
+/// `Toolbar.tsx`: the pull menu (`top: 36, width: 280`).
+pub(crate) const PULL_MENU_TOP: Pixels = px(36.0);
+/// The pull menu width.
+pub(crate) const PULL_MENU_WIDTH: Pixels = px(280.0);
+/// `Toolbar.tsx`: the palette trigger's search glyph (`size={17}`).
+pub(crate) const PALETTE_ICON: Pixels = px(17.0);
+/// `StatusBar.tsx`: the progress bar (`width: 120`).
+pub(crate) const STATUS_PROGRESS: Pixels = px(120.0);
+/// `.statusbar` gap.
+pub(crate) const STATUS_GAP: Pixels = px(16.0);
+/// `.banner` gap.
+pub(crate) const BANNER_GAP: Pixels = px(14.0);
+/// `LeftPanel.tsx` `TreeRow`: the row glyph (`size={15}`).
+pub(crate) const TREE_ICON: Pixels = px(15.0);
+/// `LeftPanel.tsx`: a hidden lane's row (`opacity: 0.45`).
+pub(crate) const DIM_OPACITY: f32 = 0.45;
+/// `RightPanel.tsx`: the lane dot in the commit header (`width: 8, height: 8`).
+pub(crate) const LANE_DOT: Pixels = px(8.0);
+/// `RightPanel.tsx`: the author avatar (`size={30} fontSize={10}`).
+pub(crate) const AUTHOR_AVATAR: Pixels = px(30.0);
+/// The author avatar's initials.
+pub(crate) const AUTHOR_AVATAR_FONT: Pixels = px(10.0);
+/// `RightPanel.tsx`: comment avatars (`size={24} fontSize={8.5}`).
+pub(crate) const COMMENT_AVATAR: Pixels = px(24.0);
+/// Comment avatar initials.
+pub(crate) const COMMENT_AVATAR_FONT: Pixels = px(8.5);
+/// `RightPanel.tsx`: the glow of the churn star (`0 0 14px 2px`).
+pub(crate) const STAR_GLOW_BLUR: Pixels = px(14.0);
+/// The spread of the churn star's glow.
+pub(crate) const STAR_GLOW_SPREAD: Pixels = px(2.0);
+/// The alpha of the churn star's glow (TS `${laneColor}66`).
+pub(crate) const STAR_GLOW_ALPHA: f32 = 0.4;
+/// `RightPanel.tsx`: the indent of a file under its folder in the tree view (`paddingLeft: 12`).
+pub(crate) const TREE_FILE_INDENT: Pixels = px(12.0);
+/// `RightPanel.tsx`: the files bar under the commit header (`height: 36`).
+pub(crate) const FILES_BAR: Pixels = px(36.0);
+/// `RightPanel.tsx`: the clean working copy note (`margin: 24px 8px`, `padding: 20`).
+pub(crate) const CLEAN_NOTE_MARGIN: Pixels = px(24.0);
+/// `RightPanel.tsx`: the summary input (`height: 34`).
+pub(crate) const SUMMARY_HEIGHT: Pixels = px(34.0);
+/// `RightPanel.tsx`: the description (`height: 64`).
+pub(crate) const DESCRIPTION_HEIGHT: Pixels = px(64.0);
+/// The description's line height (TS `lineHeight: 1.5`), for its wrapped placeholder.
+pub(crate) const DESCRIPTION_LINE_HEIGHT: f32 = 1.5;
+/// `RightPanel.tsx`: the guide bar under the summary (`height: 2`).
+pub(crate) const GUIDE_HEIGHT: Pixels = px(2.0);
+/// `RightPanel.tsx`: the PR state pill (`height: 22`, `borderRadius: 11`).
+pub(crate) const PR_PILL_HEIGHT: Pixels = px(22.0);
+/// `RightPanel.tsx`: the conflict panel's padding and gap (`padding: 16`, `gap: 14`).
+pub(crate) const CONFLICT_GAP: Pixels = px(14.0);
+/// `RightPanel.tsx`: the copy glyph of the SHA button (`size={13}`).
+pub(crate) const SHA_COPY_ICON: Pixels = px(13.0);
+/// `RightPanel.tsx`: the reply field and Comment button (`height: 32`).
+pub(crate) const REPLY_HEIGHT: Pixels = px(32.0);
+/// `RightPanel.tsx`: the dimmed shortcut hint on the commit button (`opacity: 0.7`).
+pub(crate) const HINT_OPACITY: f32 = 0.7;
+/// `RightPanel.tsx`: the line height of notes and comments (`lineHeight: 1.5`).
+pub(crate) const NOTE_LINE_HEIGHT: f32 = 1.5;
