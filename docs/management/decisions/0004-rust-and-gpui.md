@@ -1,6 +1,6 @@
 # ADR-0004: Rust and GPUI
 
-- **Status:** Accepted (2026-10-25, by the user)
+- **Status:** Accepted (2026-10-25, by the user); decisions 2 and 6 amended by [ADR-0006](0006-gpui-spike.md) (2026-10-27)
 - **Date:** 2026-10-25
 - **Supersedes in part:** [ADR-0001](0001-tech-stack.md) (the Electron + TypeScript choice). [ADR-0002](0002-core-architecture.md) and [ADR-0003](0003-testing-strategy.md) still apply, translated to Rust as described below.
 
@@ -50,11 +50,11 @@ Constraints:
 ## Decision
 
 1. **Rust for everything.** The core, the adapters, the API surface and the desktop app are rewritten in Rust (edition 2024, toolchain pinned in `rust-toolchain.toml`). The workspace is at the repository root (`Cargo.toml`, members `crates/*`); each crate is named `gitaverse-<name>` and lives in `crates/gitaverse-<name>`.
-2. **GPUI for the desktop UI**, with GPUI Kit (gpui-component) for widgets. GPUI is pinned to a git revision (not a crates.io release), upgraded on a fixed schedule in its own pull request.
+2. **GPUI for the desktop UI**, with GPUI Kit (gpui-component) for widgets. GPUI is pinned to an exact `gpui-pre` snapshot of one Zed revision (amended by ADR-0006; originally a Zed git revision), upgraded on a fixed schedule in its own pull request.
 3. **The git CLI stays the engine.** The TypeScript runner (`git-cli-exec`) and porcelain parsers (`git-cli-parsers`) are ported, not replaced. No `git2`/libgit2 and no `gix`/gitoxide. The deferred `adapter-gix` (M-51) is dropped. Reconsidering it needs a new ADR backed by benchmarks against the `GraphSourcePort` contract.
 4. **Side by side until parity.** The TypeScript packages stay in place and untouched while their Rust crates are built. A TypeScript package is deleted only when its crate passes the parity gate in the [Rust port plan](../rust-port-plan.md). Golden corpora are read in place from the TypeScript packages until then.
 5. **Architecture carries over.** ADR-0002's layers (kernel, domain, ports, application, adapters, api, hosts), the record-of-ports engine, the error model, the concurrency model, undo storage and the env amendment of 2026-10-21 all still apply. Crates replace packages, and Cargo's dependency graph replaces dependency-cruiser. ADR-0003's test layers, thresholds and principles still apply. The tools change from Vitest and fast-check to `cargo test` and `proptest`. See [rust-coding-standards.md](../../documentation/rust-coding-standards.md).
-6. **The UI is isolated behind a view-model layer.** The core crates never depend on GPUI. A UI-agnostic `gitaverse-ui-model` crate (the port of `apps/desktop/src/{model,state}`) holds state, commands and keyboard maps. Only `gitaverse-desktop` touches GPUI. Swapping the toolkit (iced, Slint) would then replace one crate, not the product.
+6. **The UI is isolated behind a view-model layer.** The core crates never depend on GPUI. A UI-agnostic `gitaverse-ui-model` crate (the port of `apps/desktop/src/{model,state}`) holds state, commands and keyboard maps. Only the theme, view and desktop crates touch GPUI (amended by ADR-0006; originally `gitaverse-desktop` alone). Swapping the toolkit (iced, Slint) would then replace those crates, not the product.
 7. **Async model: runtime-agnostic.** The core uses standard futures and the smol family of crates. It never depends on tokio and never assumes a particular executor:
    - Library code does not spawn tasks on a global executor. Long-lived work is a future (or a struct with an `async fn run`) that the host spawns: the GPUI app on `cx.background_executor()`, tests on `smol`.
    - Futures returned by the core are `Send`, so they can run on GPUI's background executor. Port traits are object-safe, because the `GitEngine` record, the composite engine and the fakes hold them as `Arc<dyn Port>`: their async methods return the kernel's `BoxFuture<'_, T>` (one allocation per call, negligible next to a process spawn). Other traits use native return-position `impl Future<Output = T> + Send` (no `async-trait` crate). Plain `async fn` is fine in inherent methods and free functions.

@@ -7,6 +7,6 @@ One file per decision: `NNNN-short-title.md`, using [`_template.md`](_template.m
 | [0001](0001-tech-stack.md) | Tech stack | Accepted; superseded in part by ADR-0004 |
 | [0002](0002-core-architecture.md) | Core architecture and package boundaries | Accepted |
 | [0003](0003-testing-strategy.md) | Testing strategy | Accepted |
-| [0004](0004-rust-and-gpui.md) | Rust and GPUI | Accepted |
+| [0004](0004-rust-and-gpui.md) | Rust and GPUI | Accepted; amended by ADR-0006 |
 | [0005](0005-http-and-watcher.md) | HTTP client and file watcher | Accepted |
-| [0006](0006-gpui-spike.md) | GPUI spike, revision policy, packaging, updater and accessibility | Proposed |
+| [0006](0006-gpui-spike.md) | GPUI spike, revision policy, packaging, updater and accessibility | Accepted |

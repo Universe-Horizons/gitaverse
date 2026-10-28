@@ -1,6 +1,6 @@
 # ADR-0006: GPUI spike, revision policy, packaging, updater and accessibility
 
-- **Status:** Proposed (needs the user's acceptance; it amends ADR-0004 decision 2)
+- **Status:** Accepted (2026-10-27, by the user). It amends ADR-0004 decisions 2 and 6
 - **Date:** 2026-10-27
 
 ## Context
@@ -326,3 +326,8 @@ ADR-0001's spike proposed these budgets, and ADR-0004 and the plan carry them as
 - **CI.** The AT-SPI job (apt: `at-spi2-core`, `openbox`, `orca`) and the nightly benchmark job.
 - **Packaging PR.** cargo-packager configuration, `[profile.release]`, allocator measurement, signing secrets.
 - **`gitaverse-updater`.** A new crate: plan §3 row, port and contract tests.
+
+## Amendment (2026-10-27, on acceptance)
+
+- **ADR-0004 decision 6.** GPUI is used by `gitaverse-ui-theme`, the four view crates (`-ui-graph`, `-ui-panels`, `-ui-diff`, `-ui-overlays`) and `gitaverse-desktop`, not by `gitaverse-desktop` alone. The intent holds: the core crates, `gitaverse-ui-model` and `gitaverse-ui-repo` never depend on GPUI, so a toolkit swap replaces the theme, view and desktop crates only.
+- **JSON key order.** Objects keep insertion order in every crate (serde_json `preserve_order`, enabled workspace-wide), not sorted order. This matches JavaScript objects, so the wire format stays byte-compatible with the TypeScript core and its golden files, and it is the only order that is the same whether a crate is built alone or together with GPUI.
