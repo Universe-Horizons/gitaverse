@@ -84,7 +84,8 @@ impl PtyBackend for NativePtyBackend {
         let (eof_tx, eof_rx) = mpsc::channel::<()>();
 
         let output_events = events.clone();
-        blocking::unblock(move || read_loop(reader, &output_events, &eof_tx)).detach();
+        let replies = input.clone();
+        blocking::unblock(move || read_loop(reader, &output_events, &replies, &eof_tx)).detach();
         blocking::unblock(move || write_loop(writer, &queued)).detach();
         let closing_master = Arc::clone(&master);
         let closing_input = input.clone();
@@ -126,15 +127,34 @@ fn command(
     cmd
 }
 
-fn read_loop(mut reader: Box<dyn Read + Send>, events: &PtyEvents, eof: &mpsc::Sender<()>) {
+/// The cursor position request `ConPTY` sends when it starts.
+const CURSOR_POSITION_REQUEST: &str = "\x1b[6n";
+
+fn read_loop(
+    mut reader: Box<dyn Read + Send>,
+    events: &PtyEvents,
+    replies: &async_channel::Sender<String>,
+    eof: &mpsc::Sender<()>,
+) {
     let mut buf = vec![0_u8; READ_CHUNK];
     let mut decoder = Utf8Stream::default();
+    // portable-pty opens `ConPTY` with `PSEUDOCONSOLE_INHERIT_CURSOR`, so the console asks for the
+    // cursor position first and starts the shell only once answered. node-pty (the TS adapter)
+    // never asked, so the request is answered here and not passed on.
+    let mut awaiting_cursor_request = cfg!(windows);
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
-                let text = decoder.push(buf.get(..n).unwrap_or_default());
-                events.data(&text);
+                let mut text = decoder.push(buf.get(..n).unwrap_or_default());
+                if awaiting_cursor_request && let Some(at) = text.find(CURSOR_POSITION_REQUEST) {
+                    awaiting_cursor_request = false;
+                    text.replace_range(at..at + CURSOR_POSITION_REQUEST.len(), "");
+                    let _ = replies.try_send("\x1b[1;1R".to_owned());
+                }
+                if !text.is_empty() {
+                    events.data(&text);
+                }
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             // EIO on Linux once the slave side is closed: the end of the output.

@@ -300,6 +300,9 @@ fn index_locked_optional_lock_reads_pass_a_locked_read_is_retried_once_writes_fa
             .build(),
     )
     .unwrap();
+    // Rewriting the file changes its stat data, so the refresh has to write the index (and
+    // take its lock) however long ago the index was written.
+    r.write("f.txt", "1\n");
     let before = stack.spawner.spawned_count();
     let refresh = run(
         &stack,
