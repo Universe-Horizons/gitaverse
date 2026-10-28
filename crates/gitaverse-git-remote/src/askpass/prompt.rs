@@ -12,8 +12,11 @@ use crate::validate::{matches, pattern};
 /// Longest prompt kept, in UTF-16 code units (as in TypeScript).
 pub(crate) const MAX_PROMPT_UNITS: usize = 4096;
 
+/// Git writes `<what> for '<description>': ` without quoting the description. Older git (2.39)
+/// does not percent-encode the user name in it, so the description may itself contain `'`: it is
+/// everything up to the last `':`.
 static GIT_PROMPT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| pattern(r"^(Username|Password) for '([^']*)':\s*$"));
+    LazyLock::new(|| pattern(r"^(Username|Password) for '(.*)':\s*$"));
 static HOST_OF: LazyLock<Option<Regex>> =
     LazyLock::new(|| pattern(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:([^/?#@\s]*)@)?([^/?#:\s]+)"));
 static USER_OF: LazyLock<Option<Regex>> =

@@ -15,7 +15,7 @@ actions!(
     [
         /// Closes the window and quits once the core is disposed (TS `before-quit`).
         Quit,
-        /// Focuses the filter of the left panel (Ctrl+Alt+F), showing the panel if hidden.
+        /// Focuses the filter of the left panel (Ctrl+Alt+F; Cmd+Alt+F on macOS), showing the panel if hidden.
         FocusFilter,
     ]
 );

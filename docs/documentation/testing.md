@@ -17,7 +17,7 @@ How to write and run the tests of Gitaverse (Rust, `crates/`). The strategy is d
 | `cargo llvm-cov --workspace --no-report` then `cargo llvm-cov report -p <crate>` | Line coverage, measured once over the workspace and reported per crate (CI job `rust-coverage`) |
 | `xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test` | The desktop window opens on a virtual display and draws its first frame |
 
-Environment variables: `GITAVERSE_TEST_GIT` (the git binary of the fixtures and the engine under test), `GITAVERSE_TEST_KEEP_TMP=1` (keep temporary repositories), `GITAVERSE_TEST_LARGE=1` (enable the 100k- and 1M-commit repository tests), `PROPTEST_CASES` (raise the property case count, for nightly-strength runs), `GOLDEN_RECORD=1` (the self-recording golden tests rewrite their expectations).
+Environment variables: `GITAVERSE_TEST_GIT` (the git binary of the fixtures and the engine under test; an explicit path also goes first on the isolated environment's `PATH`, so code that locates `git` on `PATH` finds the same one), `GITAVERSE_TEST_KEEP_TMP=1` (keep temporary repositories), `GITAVERSE_TEST_LARGE=1` (enable the 100k- and 1M-commit repository tests), `PROPTEST_CASES` (raise the property case count, for nightly-strength runs), `GOLDEN_RECORD=1` (the self-recording golden tests rewrite their expectations).
 
 ## 2. Layers and where they live
 

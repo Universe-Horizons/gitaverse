@@ -13,8 +13,8 @@ use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Result, Resu
 use gitaverse_ports::{CommitLogPort, CommitQuery, CommitRefs, CommitTextField, ContainingRefKind};
 
 use crate::internal::{
-    ReadContext, StreamPipeline, decode_text, escape_ere, is_abort, lines, read_command, run_git,
-    settled_stream, stream_parsed,
+    ReadContext, StreamPipeline, decode_text, escape_ere, git_count, is_abort, lines, read_command,
+    run_git, settled_stream, stream_parsed,
 };
 use crate::read_engine_error;
 use crate::refs::INTERNAL_REF_PREFIX;
@@ -180,10 +180,10 @@ impl SearchPlan {
         }
         if self.filter.is_none() {
             if let Some(limit) = q.limit {
-                b = b.opt("--max-count", &limit.to_string());
+                b = b.opt("--max-count", &git_count(limit));
             }
             if let Some(skip) = q.skip.filter(|s| *s > 0) {
-                b = b.opt("--skip", &skip.to_string());
+                b = b.opt("--skip", &git_count(skip));
             }
         }
         match &q.refs {

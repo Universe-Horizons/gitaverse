@@ -9,7 +9,9 @@ use gitaverse_git_parsers::{FileHistoryParser, FormatSpec};
 use gitaverse_kernel::{CallOptions, ErrorCode, Result, ResultStream, StreamSummary};
 use gitaverse_ports::{FileHistoryOptions, FileHistoryPort, Pathspec};
 
-use crate::internal::{ReadContext, StreamPipeline, read_command, settled_stream, stream_parsed};
+use crate::internal::{
+    ReadContext, StreamPipeline, git_count, read_command, settled_stream, stream_parsed,
+};
 use crate::read_engine_error;
 
 /// Commits that touched one file, newest first, each with the file's name at that commit.
@@ -97,10 +99,10 @@ pub(crate) fn file_history_command(
         b = b.flag("--follow").flag("--find-renames");
     } else {
         if let Some(limit) = o.limit {
-            b = b.opt("--max-count", &limit.to_string());
+            b = b.opt("--max-count", &git_count(limit));
         }
         if let Some(skip) = o.skip.filter(|s| *s > 0) {
-            b = b.opt("--skip", &skip.to_string());
+            b = b.opt("--skip", &git_count(skip));
         }
     }
     let start = match &o.since {

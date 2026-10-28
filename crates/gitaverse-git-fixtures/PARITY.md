@@ -47,6 +47,7 @@ Built on `gitaverse-test-support`: `IsolatedGitEnv`, `assemble_env`, `render_glo
 - **`version_satisfies`** returns `Result` (TS throws); it short-circuits like TS, so a malformed comparator after a decided alternative is not reported. **Skip helpers** return `Option<Skip>`; the test calls `skip.report()` and returns. Platforms use the Node.js names (`current_platform()`).
 - **Runner.** `run_git` has no stdin pipe when no stdin is given (`/dev/null`, equivalent EOF); a process killed by a signal reports exit code 128 as in TS.
 - **`real_os` spawner** follows git-exec's test spawner (and TS `read/__fixtures__/real-spawner.ts`): a tree kill sends `SIGTERM` to the process group, then `SIGKILL` after 500 ms, and `CallOptions::timeout` is honoured. TS `write/__fixtures__/real-os.ts` sends `SIGKILL` at once and ignores timeouts; the difference only affects timing. `RealClock::now` is clamped so it never decreases (standards §9).
+- **Version-neutral date checks.** `timestamps_commits_from_the_counter`, `annotated_tags_use_the_counter_date_as_the_tagger_date` and `exec_runs_arbitrary_git_with_the_counter_date` read dates with `%ai`/`%ci`/`%(taggerdate:iso)`: git 2.56 prints UTC as `Z` in the strict ISO formats (`+00:00` before).
 
 ## Shared helpers (consolidated in the wave 2 audit)
 

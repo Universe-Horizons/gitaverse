@@ -58,6 +58,7 @@ Totals: 234 TS cases, 239 Rust tests (171 unit, 68 real-git). `cargo test -p git
 - **Types.** `OperationKind | 'none'` is `RewriteOperation`; the `target` and `staged` records of `RewriteOutcome` are `RewriteTarget` and `StagedIndex`; `SequenceResult.status` is `SequenceStatus`; gitflow prefixes are `GitflowPrefixes`. `CherryPickResult` flattens a `RewriteOutcome` (TS `extends`). `PreventionTarget.error` is an `ErrorCode` (it serialises as the TS code string). `RewriteUndoStep::Blocked` carries `OperationKind::Bisect`. `GitflowInitResult.previous` is a `BTreeMap` (same JSON keys; TS keeps insertion order). `ConflictPreventionDeps` holds the common deps as `base` (TS `extends`). JSON shapes are the TS ones (`src/types_tests.rs`).
 - **Todo comments.** `from_todo` reads a message comment exactly as TS `trimmed.slice(planMessagePrefix.length)` does (the character after `# gitaverse message:` is skipped whatever it is) and JSON strings with `serde_json` (lone UTF-16 surrogates, which `JSON.parse` accepts, are refused: a Rust string cannot hold them).
 - **Logging.** TS `ctx.logger` / `session.logger` calls are `tracing` events with the same messages (`ref rollback failed`, `gitflow rollback: abort failed`, ...).
+- **Todo subjects.** git 2.50+ writes `pick <oid> # <subject>`; `from_todo` drops the `#` before the subject, so a todo git wrote parses to the same plan on every git version. With older git, a subject that itself starts with `#` loses it; subjects are display text that git ignores when it runs the todo.
 
 ## Not ported
 

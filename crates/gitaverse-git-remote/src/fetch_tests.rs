@@ -148,6 +148,8 @@ fn one_remote_progress_end_of_options_kill_class_no_default_timeout() {
         run_fetch(&origin()),
         strings(&[
             "--literal-pathspecs",
+            "-c",
+            "remote.origin.followRemoteHEAD=never",
             "fetch",
             "--progress",
             "--end-of-options",
@@ -167,6 +169,8 @@ fn prune_prune_tags_tags_depth() {
         }),
         strings(&[
             "--literal-pathspecs",
+            "-c",
+            "remote.origin.followRemoteHEAD=never",
             "fetch",
             "--prune",
             "--tags",
@@ -184,6 +188,8 @@ fn prune_prune_tags_tags_depth() {
         }),
         strings(&[
             "--literal-pathspecs",
+            "-c",
+            "remote.origin.followRemoteHEAD=never",
             "fetch",
             "--prune",
             "--prune-tags",
@@ -208,6 +214,10 @@ fn several_remotes_use_multiple_all_remotes_use_all() {
         run_fetch(&names(&["origin", "up"])),
         strings(&[
             "--literal-pathspecs",
+            "-c",
+            "remote.origin.followRemoteHEAD=never",
+            "-c",
+            "remote.up.followRemoteHEAD=never",
             "fetch",
             "--multiple",
             "--progress",
@@ -226,6 +236,39 @@ fn several_remotes_use_multiple_all_remotes_use_all() {
             "--literal-pathspecs",
             "fetch",
             "--prune",
+            "--all",
+            "--progress"
+        ])
+    );
+}
+
+#[test]
+fn all_remotes_pin_follow_remote_head_for_every_configured_remote() {
+    // The remotes come from the configuration; an unreadable configuration (above: the fake
+    // spawner has no answer for it) only drops the pins.
+    let s = fake_stack();
+    s.spawner
+        .on(["config"])
+        .stdout("remote.origin.url\n/srv/a.git\0remote.up.url\n/srv/b.git\0");
+    s.spawner.on(["for-each-ref"]).stdout("").times(2);
+    s.spawner.on(["fetch"]).exit(0);
+    unwrap(fetch_result(
+        &s,
+        &FetchOptions {
+            remotes: FetchRemotes::All,
+            ..FetchOptions::default()
+        },
+        &NetworkOptions::default(),
+    ));
+    assert_eq!(
+        fetch_args(&s),
+        strings(&[
+            "--literal-pathspecs",
+            "-c",
+            "remote.origin.followRemoteHEAD=never",
+            "-c",
+            "remote.up.followRemoteHEAD=never",
+            "fetch",
             "--all",
             "--progress"
         ])

@@ -131,7 +131,8 @@ impl IsolatedGitEnv {
         fs::write(&config_path, render_global_config(options.autocrlf))
             .expect("write the pinned global config");
         let parent: BTreeMap<String, String> = std::env::vars().collect();
-        let env = assemble_env(&home, &config_path, &parent);
+        let mut env = assemble_env(&home, &config_path, &parent);
+        prepend_git_dir(&mut env, &git);
         let this = Self {
             root,
             _guard: guard,
@@ -280,6 +281,31 @@ impl Default for IsolatedGitEnv {
 /// True when `GITAVERSE_TEST_KEEP_TMP=1`: temporary directories are left behind for inspection.
 pub fn keep_temporary_files() -> bool {
     std::env::var("GITAVERSE_TEST_KEEP_TMP").is_ok_and(|v| v == "1")
+}
+
+/// Puts the directory of an explicit git executable (`GITAVERSE_TEST_GIT=/opt/git/bin/git`)
+/// first on `PATH`, so code that locates `git` on `PATH` (the locator, hooks and aliases that run
+/// `git`) finds the git under test rather than the system one. A bare program name changes
+/// nothing.
+fn prepend_git_dir(env: &mut BTreeMap<String, String>, git: &OsString) {
+    let Some(dir) = Path::new(git)
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+    else {
+        return;
+    };
+    let key = if env.contains_key("PATH") || !env.contains_key("Path") {
+        "PATH"
+    } else {
+        "Path"
+    };
+    let mut dirs = vec![dir.to_path_buf()];
+    if let Some(old) = env.get(key) {
+        dirs.extend(std::env::split_paths(old));
+    }
+    if let Ok(joined) = std::env::join_paths(dirs) {
+        env.insert(key.to_owned(), joined.to_string_lossy().into_owned());
+    }
 }
 
 /// Pure assembly of the child environment: pinned keys plus a short list of parent variables.

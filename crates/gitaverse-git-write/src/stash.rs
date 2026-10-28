@@ -17,7 +17,7 @@ use gitaverse_ports::{
 
 use crate::internal::{
     Refinement, WriteContext, aborted, engine_error, head_rev, invalid_argument, oid_from_output,
-    oid_rev, stash_selector, text, without_signal,
+    oid_rev, recode, stash_selector, stderr_of, text, without_signal,
 };
 use crate::ref_update::{RefUpdateCli, one_line};
 
@@ -247,7 +247,49 @@ impl StashCli {
             .ctx
             .exec(b.rev(&stash_selector(index)?), opts, &*STASH_RULES)
             .await;
+        let r = self.explain_silent_conflict(repo, r, opts).await;
         self.ctx.explain_silent_lock(repo, r, opts).await
+    }
+
+    /// Git 2.56's `stash apply -q`/`pop -q` reports a conflicted apply by its exit status only
+    /// (older git printed `CONFLICT (...)` on stdout even with `-q`, which the classifier reads):
+    /// a failure without a message that left unmerged entries in the index is `Conflict`.
+    async fn explain_silent_conflict(
+        &self,
+        repo: &RepositoryInfo,
+        r: Result<()>,
+        opts: &CallOptions,
+    ) -> Result<()> {
+        let error = match r {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        if error.code() != ErrorCode::GitFailed || !stderr_of(&error).trim().is_empty() {
+            return Err(error);
+        }
+        let unmerged = self
+            .ctx
+            .run(
+                self.ctx
+                    .git(repo)
+                    .sub("ls-files")
+                    .flag("-u")
+                    .flag("-z")
+                    .read_only(),
+                &without_signal(opts),
+                &[],
+            )
+            .await;
+        match unmerged {
+            Ok(out) if !out.stdout.is_empty() => Err(recode(
+                &error,
+                ErrorCode::Conflict,
+                "error.git.stashConflict",
+                "The stash entry did not apply cleanly; resolve the conflicts.",
+                Vec::new(),
+            )),
+            _ => Err(error),
+        }
     }
 
     /// `git stash drop stash@{n}`.

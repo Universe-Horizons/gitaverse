@@ -147,6 +147,45 @@ fn fetches_journals_the_ref_changes_undo_moves_the_remote_tracking_ref_back_redo
 }
 
 #[test]
+fn with_a_remote_head_symbolic_ref_the_fetch_reports_and_undoes_only_its_target() {
+    // A clone has `refs/remotes/origin/HEAD -> refs/remotes/origin/main`. The alias moves with
+    // its target; reporting it too made the undo move the target twice and conflict.
+    let s = open();
+    s.git_in(
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+        None,
+    );
+    let before = s.rev("refs/remotes/origin/main");
+    let other = other_clone(&s, &s.bare("origin"), "other");
+    let theirs = other.commit_and_push(&[("b.txt", "b\n")], None);
+    let r = value(block(s.remote.fetch.fetch(
+        &s.session,
+        &FetchRequest::default(),
+        &FetchCallOptions::default(),
+    )));
+    assert_eq!(
+        r.updates
+            .iter()
+            .map(|u| u.ref_name.as_str())
+            .collect::<Vec<_>>(),
+        ["refs/remotes/origin/main"]
+    );
+    value(block(s.undo()));
+    assert_eq!(s.rev("refs/remotes/origin/main"), before);
+    assert_eq!(
+        s.git_in(&["symbolic-ref", "refs/remotes/origin/HEAD"], None)
+            .trim(),
+        "refs/remotes/origin/main"
+    );
+    value(block(s.redo()));
+    assert_eq!(s.rev("refs/remotes/origin/main"), theirs);
+}
+
+#[test]
 fn prunes_stale_tracking_refs_and_tags_undo_recreates_them() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
