@@ -2,7 +2,7 @@
 
 Port of `packages/application/src/signing` (rust-port-plan.md §2, §6; TS module M-21): signing status, GPG key listing and generation, SSH public keys of `~/.ssh`, the `signing.configure` command with its custom undo/redo, allowed signers files and verification badges (F-049, F-050, F-054). Status: **ported** (wave 4, 2026-10-26).
 
-Every TS case is ported (one row of an `it.each` is one case; each `fc.assert` property is one proptest), except the single row waived below. Real-git cases are `#[ignore = "real-git"]` and run with `cargo test -p gitaverse-app-signing -- --include-ignored`. Those that need `gpg` or `ssh-keygen` print `skipped: ...` and return when the tool is missing, as TS `skipUnlessTool` / `describe.skipIf` do.
+Every TS case is ported (one row of an `it.each` is one case; each `fc.assert` property is one proptest), except the single row waived below. Real-git cases run with the other tests (`cargo test -p gitaverse-app-signing`). Those that need `gpg` or `ssh-keygen` print `skipped: ...` and return when the tool is missing, as TS `skipUnlessTool` / `describe.skipIf` do.
 
 | TS test file                   | TS call sites | TS cases                                                                          | Rust tests                                                         | Rust cases | Status               |
 | ------------------------------ | ------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------- | -------------------- |

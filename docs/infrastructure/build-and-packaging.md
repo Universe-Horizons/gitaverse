@@ -1,9 +1,9 @@
 # Build & Packaging
 
-_Planned — depends on [ADR-0001](../management/decisions/0001-tech-stack.md)._
+Builds use cargo; packaging uses cargo-packager 0.11 as a CI tool ([ADR-0006](../management/decisions/0006-gpui-spike.md) decision 3). Commands are in [desktop-ui.md § Package](../documentation/desktop-ui.md#package). Signing, notarisation, the release profile and the updater are not set up yet.
 
 | OS | Formats |
 |---|---|
-| Linux | AppImage, `.deb`, `.rpm`, Flatpak |
-| Windows | `.msi` / `.exe` installer, winget |
-| macOS | `.dmg` (universal: x64 + arm64), Homebrew cask |
+| Linux | AppImage, `.deb`, `.rpm` (`cargo-generate-rpm`), Flatpak (own manifest) |
+| Windows | NSIS `.exe` and WiX `.msi` installers, winget |
+| macOS | `.app` and `.dmg` (x64 and arm64), Homebrew cask |

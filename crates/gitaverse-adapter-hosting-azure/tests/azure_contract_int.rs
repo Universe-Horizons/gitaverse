@@ -2,8 +2,8 @@
 //! (a) through `FakeHttpClient` routing only the Azure DevOps Services origins to the in-memory
 //! Azure (the TS undici `MockAgent` with network access disabled), and (b) through the plain-HTTP
 //! test client against a real loopback server (`127.0.0.1`, ephemeral port) playing a
-//! self-hosted server. The loopback tests open sockets and are `#[ignore = "real-git"]`; no
-//! external service is contacted.
+//! self-hosted server. The loopback tests open sockets on ephemeral ports;
+//! no external service is contacted.
 
 #![allow(
     clippy::assert_is_empty,
@@ -230,7 +230,6 @@ macro_rules! loopback_contract {
             use super::*;
             $(
                 #[test]
-                #[ignore = "real-git"]
                 fn $case() {
                     let loopback = Loopback::start(|_| None);
                     block_on(gitaverse_testing::contracts::hosting_provider::$case(
@@ -274,7 +273,6 @@ fn none() -> CallOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn retries_a_transient_503_over_the_wire_and_then_succeeds() {
     let n = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&n);
@@ -295,7 +293,6 @@ fn retries_a_transient_503_over_the_wire_and_then_succeeds() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn honours_retry_after_on_429_over_the_wire() {
     let n = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&n);
@@ -309,7 +306,6 @@ fn honours_retry_after_on_429_over_the_wire() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_follow_a_redirect_to_another_host_and_keeps_the_credential_at_home() {
     let seen_auth: Arc<Mutex<Option<String>>> = Arc::default();
     let record = Arc::clone(&seen_auth);
@@ -327,7 +323,6 @@ fn refuses_to_follow_a_redirect_to_another_host_and_keeps_the_credential_at_home
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follows_a_same_host_redirect() {
     let azure = FakeAzure::new();
     let fake = azure.clone();
@@ -358,7 +353,6 @@ fn follows_a_same_host_redirect() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fails_with_a_retryable_io_error_when_the_server_drops_the_connection() {
     let lb = Loopback::start(|_| Some(Reply::Close));
     let r = block_on(lb.make(Some(FAKE_TOKEN)).repo(&lb.repo(), &none()));
@@ -367,7 +361,6 @@ fn fails_with_a_retryable_io_error_when_the_server_drops_the_connection() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancels_an_in_flight_request_whose_response_never_arrives() {
     // Never answers.
     let lb = Loopback::start(|_| Some(Reply::Hang));
@@ -386,7 +379,6 @@ fn cancels_an_in_flight_request_whose_response_never_arrives() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_an_oversized_json_response_instead_of_buffering_it() {
     let lb = Loopback::start(|_| {
         let mut body = String::from("{\"value\":[");
@@ -411,7 +403,6 @@ fn rejects_an_oversized_json_response_instead_of_buffering_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn streams_a_large_pull_request_diff_from_many_files_within_limits() {
     let lb = Loopback::start(|_| None);
     {
@@ -435,7 +426,6 @@ fn streams_a_large_pull_request_diff_from_many_files_within_limits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn never_sends_the_token_anywhere_but_the_authorization_header() {
     let lb = Loopback::start(|_| None);
     let _ = block_on(lb.make(Some(FAKE_TOKEN)).repo(&lb.repo(), &none()));

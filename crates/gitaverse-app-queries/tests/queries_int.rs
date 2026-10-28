@@ -108,7 +108,6 @@ async fn consistent(s: &RealQuerySession, svc: &Services, handle: &str) -> Worki
 }
 
 #[test]
-#[ignore = "real-git"]
 fn graph_refs_and_status_stay_consistent_after_fixture_edits() {
     run(async {
         let env = IsolatedGitEnv::new();
@@ -169,7 +168,6 @@ fn graph_refs_and_status_stay_consistent_after_fixture_edits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_commit_made_by_another_tool_yields_graph_replaced_whose_anchor_map_keeps_the_selection() {
     run(async {
         let env = IsolatedGitEnv::new();
@@ -217,7 +215,6 @@ fn a_commit_made_by_another_tool_yields_graph_replaced_whose_anchor_map_keeps_th
 }
 
 #[test]
-#[ignore = "real-git"]
 fn without_a_commit_graph_the_graph_opens_in_date_order_and_schedules_one_then_topo() {
     run(async {
         let env = IsolatedGitEnv::new();
@@ -245,7 +242,6 @@ fn without_a_commit_graph_the_graph_opens_in_date_order_and_schedules_one_then_t
 }
 
 #[test]
-#[ignore = "real-git"]
 fn combined_summary_with_include_wip_unions_selected_commits_and_uncommitted_changes() {
     run(async {
         let env = IsolatedGitEnv::new();
@@ -325,7 +321,6 @@ fn combined_summary_with_include_wip_unions_selected_commits_and_uncommitted_cha
 }
 
 #[test]
-#[ignore = "real-git"]
 fn file_history_follows_a_rename() {
     run(async {
         let env = IsolatedGitEnv::new();
@@ -363,7 +358,6 @@ fn file_history_follows_a_rename() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn decodes_utf16_and_crlf_blobs_written_by_git() {
     run(async {
         let env = IsolatedGitEnv::new();
@@ -420,7 +414,6 @@ fn decodes_utf16_and_crlf_blobs_written_by_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn search_by_s_finds_the_fixture_change() {
     run(async {
         let env = IsolatedGitEnv::new();

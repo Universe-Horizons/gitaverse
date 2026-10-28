@@ -4,7 +4,7 @@
 //!
 //! Two parts:
 //!
-//! - **The git-parsers corpus** (`packages/git-cli-parsers/src/<dir>/__golden__/git-<version>/`)
+//! - **The git-parsers corpus** (`crates/gitaverse-git-parsers/tests/golden/<dir>/git-<version>/`)
 //!   is recorded here: every case of the corpus (`gitaverse_git_fixtures::parsers_corpus`,
 //!   feature `parsers-corpus`, which the git-parsers golden tests verify) builds its fixture
 //!   repository, runs its git commands, normalises temporary paths to `/FIXTURE`, parses the
@@ -32,8 +32,8 @@ use gitaverse_git_fixtures::parsers_corpus::{
 };
 use ordered::{OrderedJson, expected_json_text};
 
-/// The TypeScript package and source directory of the parser corpus.
-const PARSERS_PACKAGE: &str = "git-cli-parsers";
+/// The crate that owns the parser corpus.
+const PARSERS_CRATE: &str = "gitaverse-git-parsers";
 
 /// Which parts [`command`] runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,9 +49,10 @@ pub enum Part {
 pub struct ParsersOptions {
     /// The git executable (default: `GITAVERSE_TEST_GIT`, then `git` from `PATH`).
     pub git: Option<PathBuf>,
-    /// The root that stands for `packages/`: files go to
-    /// `<root>/git-cli-parsers/src/<dir>/__golden__/git-<version>/`.
-    pub packages_root: PathBuf,
+    /// The corpus root: files go to `<root>/<dir>/git-<version>/`. The checked-in corpus is
+    /// `gitaverse_git_fixtures::parsers_corpus::corpus_root()`
+    /// (`crates/gitaverse-git-parsers/tests/golden`).
+    pub corpus_root: PathBuf,
     /// Record only cases whose `<dir>/<name>` contains one of these (all when empty).
     pub filters: Vec<String>,
 }
@@ -76,8 +77,8 @@ fn input_file(name: &str, key: &str) -> String {
 }
 
 /// The checked-in file whose key order a new `.expected.json` follows: the file being
-/// replaced, else the same case in the corpus under `packages/` (same version folder first,
-/// then the newest folder that has the case).
+/// replaced, else the same case in the checked-in corpus (same version folder first, then the
+/// newest folder that has the case).
 fn key_order_template(dest: &Path, dir: &str, folder: &str, name: &str) -> Option<OrderedJson> {
     let read = |path: &Path| {
         fs::read_to_string(path)
@@ -158,13 +159,7 @@ pub fn record_parsers_corpus(opts: &ParsersOptions) -> Result<ParsersSummary> {
                 continue;
             }
         };
-        let base = opts
-            .packages_root
-            .join(PARSERS_PACKAGE)
-            .join("src")
-            .join(case.dir)
-            .join("__golden__")
-            .join(&folder);
+        let base = opts.corpus_root.join(case.dir).join(&folder);
         for (key, bytes) in &inputs {
             write_file(&base.join(input_file(&case.name, key)), bytes)?;
         }
@@ -230,19 +225,24 @@ pub fn command(args: &mut Args, root: &Path, out: &mut dyn Write) -> Result<u8> 
     };
     let mut failed = false;
     if only != Some(Part::Tests) {
-        let packages_root = out_dir.clone().unwrap_or_else(|| root.join("packages"));
+        let corpus_root = out_dir.clone().unwrap_or_else(|| {
+            root.join("crates")
+                .join(PARSERS_CRATE)
+                .join("tests")
+                .join("golden")
+        });
         let summary = record_parsers_corpus(&ParsersOptions {
             git: git.clone(),
-            packages_root: packages_root.clone(),
+            corpus_root: corpus_root.clone(),
             filters,
         })?;
         report(
             out,
             format!(
-                "golden-record: {} {PARSERS_PACKAGE} cases recorded for {} under {}",
+                "golden-record: {} {PARSERS_CRATE} cases recorded for {} under {}",
                 summary.recorded.len(),
                 summary.folder,
-                packages_root.display()
+                corpus_root.display()
             ),
         )?;
         for (label, error) in &summary.failed {

@@ -89,7 +89,6 @@ fn exit_code(s: &Stack, args: &[&str]) -> i32 {
 // worktrees
 
 #[test]
-#[ignore = "real-git"]
 fn adds_a_worktree_with_a_new_branch_undo_removes_both_redo_adds_them_again() {
     block(async {
         let s = open(|b| b).await;
@@ -134,7 +133,6 @@ fn adds_a_worktree_with_a_new_branch_undo_removes_both_redo_adds_them_again() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn shares_the_pipeline_with_a_session_on_the_linked_worktree() {
     block(async {
         let s = open(|b| b).await;
@@ -205,7 +203,6 @@ fn shares_the_pipeline_with_a_session_on_the_linked_worktree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn locks_and_unlocks_undo_restores_the_lock_and_its_reason() {
     block(async {
         let s = open(|b| b).await;
@@ -272,7 +269,6 @@ fn locks_and_unlocks_undo_restores_the_lock_and_its_reason() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn removes_a_worktree_and_its_branch_undo_re_adds_a_fresh_checkout() {
     block(async {
         let s = open(|b| b).await;
@@ -335,7 +331,6 @@ fn removes_a_worktree_and_its_branch_undo_re_adds_a_fresh_checkout() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn prunes_missing_worktrees_not_undoable() {
     block(async {
         let s = open(|b| b).await;
@@ -365,7 +360,6 @@ fn prunes_missing_worktrees_not_undoable() {
 // submodules
 
 #[test]
-#[ignore = "real-git"]
 fn adds_updates_and_removes_a_submodule_undo_restores_gitmodules_and_the_index() {
     block(async {
         let s = open(|b| b).await;
@@ -459,7 +453,6 @@ fn adds_updates_and_removes_a_submodule_undo_restores_gitmodules_and_the_index()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn initialises_submodules_undo_unregisters_them() {
     block(async {
         let env = IsolatedGitEnv::new();
@@ -496,7 +489,6 @@ fn initialises_submodules_undo_unregisters_them() {
 // ignore
 
 #[test]
-#[ignore = "real-git"]
 fn adds_patterns_to_the_root_nested_and_exclude_files_preserving_lines_undo_restores() {
     block(async {
         let s = open(|b| {
@@ -588,7 +580,6 @@ fn adds_patterns_to_the_root_nested_and_exclude_files_preserving_lines_undo_rest
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_nested_ignore_file_behind_a_symlink_that_leads_outside_the_worktree() {
     block(async {
         let s = open(|b| b).await;
@@ -608,7 +599,6 @@ fn refuses_a_nested_ignore_file_behind_a_symlink_that_leads_outside_the_worktree
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_undo_when_the_ignore_file_changed_since() {
     block(async {
         let s = open(|b| b).await;
@@ -626,7 +616,6 @@ fn refuses_to_undo_when_the_ignore_file_changed_since() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_tracking_files_keeping_them_undo_tracks_them_again() {
     block(async {
         let s = open(|b| b).await;
@@ -650,7 +639,6 @@ fn stops_tracking_files_keeping_them_undo_tracks_them_again() {
 // hooks
 
 #[test]
-#[ignore = "real-git"]
 fn lists_disables_and_enables_hooks_undo_restores_the_state() {
     block(async {
         let s = open(|b| b.hook("pre-commit", "exit 0", 0)).await;
@@ -718,7 +706,6 @@ fn lists_disables_and_enables_hooks_undo_restores_the_state() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sets_core_hooks_path_undo_restores_the_default() {
     block(async {
         let s = open(|b| b).await;
@@ -769,7 +756,6 @@ async fn init_service(s: &Stack) -> (InitService, gitaverse_git_fixtures::Repo) 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_repository_with_gitignore_licence_and_readme_from_the_catalogue() {
     block(async {
         let s = open(|b| b).await;
@@ -825,7 +811,6 @@ fn creates_a_repository_with_gitignore_licence_and_readme_from_the_catalogue() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_existing_files_and_creates_bare_repositories_without_files() {
     block(async {
         let s = open(|b| b).await;

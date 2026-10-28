@@ -69,7 +69,6 @@ macro_rules! case_tests {
     ($cache:expr; $($case:ident),* $(,)?) => {
         $(
             #[test]
-            #[ignore = "real-git"]
             fn $case() {
                 let make = ContractMake::new(crate::factory($cache));
                 smol::block_on(run_contract_case(&make, crate::blame::$case(&make)));
@@ -83,7 +82,6 @@ macro_rules! sweep_tests {
     ($cache:expr; $($name:ident => $scenario:ident),* $(,)?) => {
         $(
             #[test]
-            #[ignore = "real-git"]
             fn $name() {
                 assert!(crate::blame::SCENARIOS.contains(&S::$scenario));
                 let make = ContractMake::new(crate::factory($cache));

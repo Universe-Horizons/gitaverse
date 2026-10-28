@@ -112,7 +112,6 @@ fn files<const N: usize>(f: [(&str, String); N]) -> CommitOptions {
 // --- blame over real git ----------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn whitespace_only_changes_w_keeps_the_original_attribution() {
     let h = Harness::new();
     let repo = h.build("ws", |b| {
@@ -147,7 +146,6 @@ fn whitespace_only_changes_w_keeps_the_original_attribution() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn moves_m_attributes_reordered_lines_to_their_original_commit() {
     let h = Harness::new();
     let block: Vec<String> = ["one", "two", "three", "four", "five"]
@@ -184,7 +182,6 @@ fn moves_m_attributes_reordered_lines_to_their_original_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn copies_c_attributes_lines_copied_from_another_file_of_the_same_commit() {
     let h = Harness::new();
     let block: Vec<String> = (0..8).map(|i| long(&format!("line {i}"))).collect();
@@ -222,7 +219,6 @@ fn copies_c_attributes_lines_copied_from_another_file_of_the_same_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn copies_from_a_commit_with_several_paths_previous_is_reported_per_path() {
     let h = Harness::new();
     let kept: Vec<String> = (0..6).map(|i| long(&format!("kept {i}"))).collect();
@@ -282,7 +278,6 @@ fn copies_from_a_commit_with_several_paths_previous_is_reported_per_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn merges_every_line_is_attributed_to_the_commit_that_wrote_it() {
     let h = Harness::new();
     let base: Vec<String> = (0..12).map(|i| format!("base {i}")).collect();
@@ -314,7 +309,6 @@ fn merges_every_line_is_attributed_to_the_commit_that_wrote_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follows_a_chain_of_renames_and_reports_the_name_at_each_commit() {
     let h = Harness::new();
     let body = (0..10)
@@ -360,7 +354,6 @@ fn follows_a_chain_of_renames_and_reports_the_name_at_each_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn tags_annotated_tags_and_expressions_are_resolved_to_commits() {
     let h = Harness::new();
     let repo = h.build("tags", |b| {
@@ -385,7 +378,6 @@ fn tags_annotated_tags_and_expressions_are_resolved_to_commits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn file_shapes_empty_blank_lines_no_final_newline_bom_tabs_crlf() {
     let h = Harness::new();
     let repo = h.build("shapes", |b| {
@@ -424,7 +416,6 @@ fn file_shapes_empty_blank_lines_no_final_newline_bom_tabs_crlf() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lines_that_look_like_porcelain_headers_are_content() {
     let h = Harness::new();
     let fake = format!("{} 1 1 1", "a".repeat(40));
@@ -451,7 +442,6 @@ fn lines_that_look_like_porcelain_headers_are_content() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn binary_and_invalid_utf_8_content_does_not_break_the_stream() {
     let h = Harness::new();
     let bytes: [u8; 9] = [0x61, 0x0a, 0xff, 0xfe, 0x00, 0x62, 0x0a, 0x80, 0x0a];
@@ -463,7 +453,6 @@ fn binary_and_invalid_utf_8_content_does_not_break_the_stream() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn file_names_that_git_quotes_quotes_backslashes_tabs_unicode_leading_dashes() {
     let h = Harness::new();
     let names: Vec<&str> = if cfg!(windows) {
@@ -492,7 +481,6 @@ fn file_names_that_git_quotes_quotes_backslashes_tabs_unicode_leading_dashes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_renamed_file_whose_new_name_needs_quoting_reports_the_old_and_new_names() {
     if cfg!(windows) {
         return;
@@ -514,7 +502,6 @@ fn a_renamed_file_whose_new_name_needs_quoting_reports_the_old_and_new_names() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn different_authors_committers_and_time_zones_are_reported() {
     let h = Harness::new();
     let repo = h.build("people", |b| {
@@ -551,7 +538,6 @@ fn different_authors_committers_and_time_zones_are_reported() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn large_file_30000_lines_alternating_between_two_commits() {
     let h = Harness::new();
     let n = 30_000;
@@ -579,7 +565,6 @@ fn large_file_30000_lines_alternating_between_two_commits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn one_very_long_line_2_mb_survives_chunking() {
     let h = Harness::new();
     let big = "x".repeat(2_000_000);
@@ -592,7 +577,6 @@ fn one_very_long_line_2_mb_survives_chunking() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancelling_a_running_blame_yields_cancelled_and_does_not_hang() {
     let h = Harness::new();
     let n = 60_000;
@@ -623,7 +607,6 @@ fn cancelling_a_running_blame_yields_cancelled_and_does_not_hang() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_repository_record_without_a_worktree_git_dir_access_blames_the_same() {
     let h = Harness::new();
     let repo = h.build("norepo", |b| {
@@ -690,7 +673,6 @@ fn counting_blame(h: &Harness) -> (GitCliBlame, Arc<AtomicUsize>) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn serves_repeats_from_the_cache_but_never_a_stale_moving_ref() {
     let h = Harness::new();
     let repo = h.build("cache", |b| {
@@ -726,7 +708,6 @@ fn serves_repeats_from_the_cache_but_never_a_stale_moving_ref() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cached_and_uncached_ports_return_identical_hunks_for_a_rename_scenario() {
     let h = Harness::new();
     let body = (0..12)

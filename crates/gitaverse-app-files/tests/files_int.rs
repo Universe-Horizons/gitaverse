@@ -172,7 +172,6 @@ fn row(path: &str, index: &str, worktree: &str) -> (String, String, String) {
 // save and stage
 
 #[test]
-#[ignore = "real-git"]
 fn stages_the_file_status_shows_it_staged_undo_and_redo_restore_index_and_content() {
     block(async {
         let s = open().await;
@@ -197,7 +196,6 @@ fn stages_the_file_status_shows_it_staged_undo_and_redo_restore_index_and_conten
 }
 
 #[test]
-#[ignore = "real-git"]
 fn shows_the_file_as_staged_in_status_right_after_the_save() {
     block(async {
         let s = open().await;
@@ -209,7 +207,6 @@ fn shows_the_file_as_staged_in_status_right_after_the_save() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn stages_only_the_named_file_when_its_name_looks_like_a_pathspec_pattern_or_an_option() {
     block(async {
         let s = open().await;
@@ -229,7 +226,6 @@ fn stages_only_the_named_file_when_its_name_looks_like_a_pathspec_pattern_or_an_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn saves_without_staging_the_change_stays_in_the_worktree_and_undo_restores_it() {
     block(async {
         let s = open().await;
@@ -248,7 +244,6 @@ fn saves_without_staging_the_change_stays_in_the_worktree_and_undo_restores_it()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn restores_uncommitted_edits_made_before_the_save_byte_for_byte_dirty_backup() {
     block(async {
         let s = open().await;
@@ -266,7 +261,6 @@ fn restores_uncommitted_edits_made_before_the_save_byte_for_byte_dirty_backup() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_a_file_that_was_staged_before_the_save_in_its_earlier_state_on_undo() {
     block(async {
         let s = open().await;
@@ -283,7 +277,6 @@ fn keeps_a_file_that_was_staged_before_the_save_in_its_earlier_state_on_undo() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_new_file_in_new_directories_undo_removes_the_file_and_the_directories() {
     block(async {
         let s = open().await;
@@ -302,7 +295,6 @@ fn creates_a_new_file_in_new_directories_undo_removes_the_file_and_the_directori
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_file_without_staging_it_it_shows_as_untracked_and_undo_removes_it() {
     block(async {
         let s = open().await;
@@ -323,7 +315,6 @@ fn creates_a_file_without_staging_it_it_shows_as_untracked_and_undo_removes_it()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn writes_a_file_that_is_ignored_and_restores_its_previous_content_on_undo() {
     block(async {
         let s = open().await;
@@ -339,7 +330,6 @@ fn writes_a_file_that_is_ignored_and_restores_its_previous_content_on_undo() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn works_for_names_with_spaces_and_unicode() {
     block(async {
         let s = open().await;
@@ -355,7 +345,6 @@ fn works_for_names_with_spaces_and_unicode() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_an_absolute_path_inside_the_worktree() {
     block(async {
         let s = open().await;
@@ -367,7 +356,6 @@ fn accepts_an_absolute_path_inside_the_worktree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_journaled_as_one_entry_with_the_command_type_and_the_content() {
     block(async {
         let s = open().await;
@@ -386,7 +374,6 @@ fn is_journaled_as_one_entry_with_the_command_type_and_the_content() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_save_of_identical_bytes_is_a_no_op_that_still_undoes_cleanly() {
     block(async {
         let s = open().await;
@@ -401,7 +388,6 @@ fn a_save_of_identical_bytes_is_a_no_op_that_still_undoes_cleanly() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_the_undo_chain_consistent_over_several_saves() {
     block(async {
         let s = open().await;
@@ -427,7 +413,6 @@ fn keeps_the_undo_chain_consistent_over_several_saves() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn saves_and_undoes_a_3_mb_file() {
     block(async {
         let s = open().await;
@@ -449,7 +434,6 @@ fn saves_and_undoes_a_3_mb_file() {
 // encodings and line endings
 
 #[test]
-#[ignore = "real-git"]
 fn round_trips_crlf_content_read_edit_one_line_save_with_the_same_endings() {
     block(async {
         let s = open().await;
@@ -465,7 +449,6 @@ fn round_trips_crlf_content_read_edit_one_line_save_with_the_same_endings() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn converts_endings_on_save() {
     block(async {
         let s = open().await;
@@ -480,7 +463,6 @@ fn converts_endings_on_save() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn preserves_a_utf_16le_file_with_bom_through_read_and_save() {
     block(async {
         let s = open().await;
@@ -504,7 +486,6 @@ fn preserves_a_utf_16le_file_with_bom_through_read_and_save() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn preserves_a_utf_8_bom_and_a_latin1_file() {
     block(async {
         let s = open().await;
@@ -527,7 +508,6 @@ fn preserves_a_utf_8_bom_and_a_latin1_file() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_save_characters_the_file_encoding_cannot_hold_leaving_the_file_alone() {
     block(async {
         let s = open().await;
@@ -545,7 +525,6 @@ fn refuses_to_save_characters_the_file_encoding_cannot_hold_leaving_the_file_alo
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reads_binary_files_as_binary() {
     block(async {
         let s = open().await;
@@ -566,7 +545,6 @@ fn touch_later(path: &std::path::Path) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_overwrite_a_file_changed_on_disk_since_it_was_read() {
     block(async {
         let s = open().await;
@@ -602,7 +580,6 @@ fn refuses_to_overwrite_a_file_changed_on_disk_since_it_was_read() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_the_save_when_the_version_still_matches_and_chains_versions() {
     block(async {
         let s = open().await;
@@ -645,7 +622,6 @@ fn accepts_the_save_when_the_version_still_matches_and_chains_versions() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_deletion_and_creation() {
     block(async {
         let s = open().await;
@@ -705,7 +681,6 @@ fn reports_deletion_and_creation() {
 // undo and redo refusals
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_undo_over_an_edit_made_after_the_save_and_changes_nothing() {
     block(async {
         let s = open().await;
@@ -723,7 +698,6 @@ fn refuses_to_undo_over_an_edit_made_after_the_save_and_changes_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_undo_when_the_index_changed_after_the_save() {
     block(async {
         let s = open().await;
@@ -737,7 +711,6 @@ fn refuses_to_undo_when_the_index_changed_after_the_save() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_undo_when_head_moved_after_the_save() {
     block(async {
         let s = open().await;
@@ -750,7 +723,6 @@ fn refuses_to_undo_when_head_moved_after_the_save() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_redo_over_an_edit_made_between_undo_and_redo() {
     block(async {
         let s = open().await;
@@ -766,7 +738,6 @@ fn refuses_to_redo_over_an_edit_made_between_undo_and_redo() {
 // path protection
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_traversal_and_outside_paths_on_read_and_write() {
     block(async {
         let s = open().await;
@@ -780,7 +751,6 @@ fn refuses_traversal_and_outside_paths_on_read_and_write() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_anything_inside_git_hooks_config_and_directories() {
     block(async {
         let s = open().await;
@@ -812,7 +782,6 @@ mod symbolic_links {
     use super::*;
 
     #[test]
-    #[ignore = "real-git"]
     fn does_not_write_through_a_file_symlink_that_points_outside_the_worktree() {
         block(async {
             let s = open().await;
@@ -830,7 +799,6 @@ mod symbolic_links {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn does_not_create_files_through_a_directory_symlink_that_points_outside() {
         block(async {
             let s = open().await;
@@ -852,7 +820,6 @@ mod symbolic_links {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn refuses_to_write_a_link_inside_the_worktree_but_reads_it_as_a_link() {
         block(async {
             let s = open().await;
@@ -871,7 +838,6 @@ mod symbolic_links {
 
     #[cfg(target_os = "linux")]
     #[test]
-    #[ignore = "real-git"]
     fn treats_a_link_whose_name_differs_from_its_target_only_in_case_as_a_link() {
         block(async {
             let s = open().await;
@@ -887,7 +853,6 @@ mod symbolic_links {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn refuses_a_dangling_link() {
         block(async {
             let s = open().await;
@@ -904,7 +869,6 @@ mod symbolic_links {
 // merge conflicts
 
 #[test]
-#[ignore = "real-git"]
 fn resolves_a_conflicted_file_and_stages_it_during_the_merge() {
     block(async {
         let s = open_with(|b| b.conflict(ConflictSpec::default())).await;
@@ -927,7 +891,6 @@ fn resolves_a_conflicted_file_and_stages_it_during_the_merge() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn does_not_offer_undo_while_the_merge_is_still_in_progress_and_keeps_the_saved_content() {
     block(async {
         let s = open_with(|b| b.conflict(ConflictSpec::default())).await;
@@ -941,7 +904,6 @@ fn does_not_offer_undo_while_the_merge_is_still_in_progress_and_keeps_the_saved_
 // locks and cancellation
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_stale_index_lock_when_staging_and_leaves_the_file_alone() {
     block(async {
         let s = open().await;
@@ -959,7 +921,6 @@ fn reports_a_stale_index_lock_when_staging_and_leaves_the_file_alone() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn does_not_run_when_cancelled_before_the_lock_is_taken() {
     block(async {
         let s = open().await;
@@ -982,7 +943,6 @@ fn does_not_run_when_cancelled_before_the_lock_is_taken() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn serialises_concurrent_saves_each_is_its_own_undo_step_and_no_content_is_lost() {
     block(async {
         let s = open().await;
@@ -1029,7 +989,6 @@ fn serialises_concurrent_saves_each_is_its_own_undo_step_and_no_content_is_lost(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reads_while_a_save_is_in_flight_without_ever_seeing_partial_content() {
     block(async {
         let s = open().await;
@@ -1059,7 +1018,6 @@ fn reads_while_a_save_is_in_flight_without_ever_seeing_partial_content() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn never_opens_a_fifo_reading_and_saving_are_refused_instead_of_hanging() {
     block(async {
         let s = open().await;

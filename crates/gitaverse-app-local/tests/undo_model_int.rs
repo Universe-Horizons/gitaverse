@@ -390,7 +390,6 @@ async fn play(env: &IsolatedGitEnv, actions: &[Action], exercised: &Mutex<Exerci
 // undo model over the local handlers
 
 #[test]
-#[ignore = "real-git"]
 fn random_command_undo_redo_sequences_restore_observable_state_exactly() {
     let runs: u32 = std::env::var("FC_NUM_RUNS")
         .ok()

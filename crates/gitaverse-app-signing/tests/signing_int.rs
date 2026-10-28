@@ -472,7 +472,6 @@ fn ada() -> Identity {
 // --- signing with real gpg --------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn generates_a_key_configures_signing_commits_through_the_engine_and_verifies_good() {
     if let Some(skip) = skip_unless_tool("gpg") {
         skip.report();
@@ -526,7 +525,6 @@ fn generates_a_key_configures_signing_commits_through_the_engine_and_verifies_go
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_none_for_an_unsigned_commit_bad_key_problems_in_status_and_undoes_the_preset() {
     if let Some(skip) = skip_unless_tool("gpg") {
         skip.report();
@@ -573,7 +571,6 @@ fn reports_none_for_an_unsigned_commit_bad_key_problems_in_status_and_undoes_the
 }
 
 #[test]
-#[ignore = "real-git"]
 fn undo_restores_previously_set_values_and_refuses_after_a_manual_change() {
     smol::block_on(async {
         let rig = open().await;
@@ -600,7 +597,6 @@ fn undo_restores_previously_set_values_and_refuses_after_a_manual_change() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn writes_global_scope_into_the_isolated_global_config_only() {
     smol::block_on(async {
         let rig = open().await;
@@ -628,7 +624,6 @@ fn writes_global_scope_into_the_isolated_global_config_only() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn answers_invalid_params_through_the_pipeline_without_touching_config() {
     smol::block_on(async {
         let rig = open().await;
@@ -660,7 +655,6 @@ fn has_ssh_keygen() -> bool {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lists_the_key_configures_ssh_signing_adds_the_signer_and_verifies_good() {
     if !has_ssh_keygen() {
         return;
@@ -727,7 +721,6 @@ fn lists_the_key_configures_ssh_signing_adds_the_signer_and_verifies_good() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_a_literal_public_key_as_signing_key() {
     if !has_ssh_keygen() {
         return;
@@ -746,7 +739,6 @@ fn accepts_a_literal_public_key_as_signing_key() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_hand_written_lines_of_an_existing_allowed_signers_file() {
     if !has_ssh_keygen() {
         return;

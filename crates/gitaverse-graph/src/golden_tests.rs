@@ -1,6 +1,6 @@
 //! ASCII golden renderings of the lane layout (F-001, F-002, F-004, F-011, F-014, F-016). Port of
-//! `graph.golden.test.ts`; reads the TypeScript goldens in place
-//! (`packages/domain/src/graph/__golden__/*.txt`).
+//! `graph.golden.test.ts`; reads the goldens the TypeScript suite recorded, kept in
+//! `tests/golden/graph/*.txt` of this crate.
 
 #![allow(
     clippy::disallowed_methods,
@@ -25,8 +25,7 @@ use crate::{
 };
 
 fn golden(name: &str) -> PathBuf {
-    gitaverse_test_support::ts_package_dir("domain")
-        .join("src/graph/__golden__")
+    gitaverse_test_support::golden::golden_dir(env!("CARGO_MANIFEST_DIR"), "graph")
         .join(format!("{name}.txt"))
 }
 

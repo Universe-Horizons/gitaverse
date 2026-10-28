@@ -1,6 +1,6 @@
 //! Golden tests (G), port of `blame/golden.test.ts`: the porcelain parser against
 //! `git blame --porcelain` output recorded from real git (2.43.0) on scripted repositories,
-//! read in place from `packages/git-cli-engine/src/blame/__golden__/`. `<case>.porcelain` is
+//! kept in `tests/golden/blame/` of this crate. `<case>.porcelain` is
 //! git's raw output, `<case>.expected.json` the parsed hunks. `GOLDEN_RECORD=1` rewrites the
 //! expected files (`cargo xtask golden-record`); review the diff before committing.
 
@@ -35,7 +35,7 @@ impl Case {
 }
 
 fn root() -> PathBuf {
-    golden_dir("git-cli-engine", "blame")
+    golden_dir(env!("CARGO_MANIFEST_DIR"), "blame")
 }
 
 fn is_version_folder(name: &str) -> bool {

@@ -1,5 +1,5 @@
-//! Shared helpers of the integration tests: recorded payloads read in place from the TypeScript
-//! package (TS `__fixtures__/load.ts`), the recorded-shape GitLab router for `FakeHttpClient`
+//! Shared helpers of the integration tests: recorded payloads from `tests/fixtures/payloads/`
+//! (TS `__fixtures__/load.ts`), the recorded-shape GitLab router for `FakeHttpClient`
 //! (TS `__fixtures__/recorded-gitlab.ts`, a `MockAgent` there) and the stateful local GitLab API
 //! (TS `__fixtures__/fake-gitlab-server.ts`).
 
@@ -16,9 +16,9 @@ use gitaverse_ports::TokenSource;
 use serde_json::Value;
 
 fn payloads_dir() -> PathBuf {
-    gitaverse_test_support::ts_package_dir("adapter-hosting-gitlab")
-        .join("src")
-        .join("__fixtures__")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
         .join("payloads")
 }
 

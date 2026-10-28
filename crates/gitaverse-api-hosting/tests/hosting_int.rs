@@ -63,7 +63,6 @@ fn kind_name(kind: TransportKind) -> &'static str {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn connects_an_account_lists_pull_requests_and_answers_hosted_remotes() {
     each_transport(|rig| async move {
         let connected = rig.connect().await;
@@ -94,7 +93,6 @@ fn connects_an_account_lists_pull_requests_and_answers_hosted_remotes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checks_out_a_same_repository_pull_request_each_journal_entry_undoes_it() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -127,7 +125,6 @@ fn checks_out_a_same_repository_pull_request_each_journal_entry_undoes_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checks_out_a_fork_pull_request_adds_the_fork_remote_and_tracks_it_undo_removes_both() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -152,7 +149,6 @@ fn checks_out_a_fork_pull_request_adds_the_fork_remote_and_tracks_it_undo_remove
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checks_out_a_pull_request_whose_fork_was_deleted_through_its_pr_ref() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -170,7 +166,6 @@ fn checks_out_a_pull_request_whose_fork_was_deleted_through_its_pr_ref() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checks_out_into_a_new_worktree_and_leaves_the_main_worktree_alone() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -203,7 +198,6 @@ fn checks_out_into_a_new_worktree_and_leaves_the_main_worktree_alone() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_refused_switch_local_changes_rolls_the_fork_remote_back_autostash_then_succeeds() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -234,7 +228,6 @@ fn a_refused_switch_local_changes_rolls_the_fork_remote_back_autostash_then_succ
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_name_taken_by_an_unrelated_branch_is_refused_and_nothing_stays_behind() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -261,7 +254,6 @@ fn a_name_taken_by_an_unrelated_branch_is_refused_and_nothing_stays_behind() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_an_invalid_explicit_branch_name_before_anything_happens() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -278,7 +270,6 @@ fn refuses_an_invalid_explicit_branch_name_before_anything_happens() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_branch_from_an_issue_journaled_linked_and_switches_to_it() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -322,7 +313,6 @@ fn creates_a_branch_from_an_issue_journaled_linked_and_switches_to_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn decorations_and_ci_status_reflect_the_hosting_service() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -352,7 +342,6 @@ fn decorations_and_ci_status_reflect_the_hosting_service() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn issues_round_trip_create_update_list_and_the_tracker_setting() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -398,7 +387,6 @@ fn issues_round_trip_create_update_list_and_the_tracker_setting() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn merges_a_pull_request_through_the_api_server_side_only_the_repository_is_untouched() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -424,7 +412,6 @@ fn merges_a_pull_request_through_the_api_server_side_only_the_repository_is_unto
 }
 
 #[test]
-#[ignore = "real-git"]
 fn oauth_pkce_flow_events_cross_the_transport_and_no_secret_does() {
     each_transport(|rig| async move {
         rig.http.route(
@@ -471,7 +458,6 @@ fn oauth_pkce_flow_events_cross_the_transport_and_no_secret_does() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancelling_a_long_provider_call_answers_cancelled_and_the_group_stays_usable() {
     each_transport(|rig| async move {
         rig.connect().await;
@@ -500,7 +486,6 @@ fn cancelling_a_long_provider_call_answers_cancelled_and_the_group_stays_usable(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn errors_keep_their_codes_and_details_across_the_transport() {
     each_transport(|rig| async move {
         rig.connect().await;

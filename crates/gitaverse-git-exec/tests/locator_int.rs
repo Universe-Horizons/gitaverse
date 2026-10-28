@@ -26,7 +26,6 @@ fn git_version_text(env: &IsolatedGitEnv) -> String {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn finds_git_on_path_and_parses_its_version_and_capabilities() {
     let env = IsolatedGitEnv::new();
     let inst = locate(env.env(), None).unwrap();
@@ -42,7 +41,6 @@ fn finds_git_on_path_and_parses_its_version_and_capabilities() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn uses_a_preferred_absolute_path() {
     let env = IsolatedGitEnv::new();
     let found = locate(env.env(), None).unwrap();
@@ -54,7 +52,6 @@ fn uses_a_preferred_absolute_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn falls_back_to_well_known_locations_when_path_has_no_git() {
     let env = IsolatedGitEnv::new();
     let mut vars = env.env().clone();
@@ -72,7 +69,6 @@ fn falls_back_to_well_known_locations_when_path_has_no_git() {
 
 #[cfg(windows)]
 #[test]
-#[ignore = "real-git"]
 fn finds_git_exe_in_program_files_on_windows() {
     let env = IsolatedGitEnv::new();
     let mut vars = env.env().clone();
@@ -88,7 +84,6 @@ fn finds_git_exe_in_program_files_on_windows() {
 
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "real-git"]
 fn finds_homebrew_git_or_the_clt_git_on_macos_without_path() {
     let env = IsolatedGitEnv::new();
     let mut vars = env.env().clone();
@@ -99,7 +94,6 @@ fn finds_homebrew_git_or_the_clt_git_on_macos_without_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_git_not_found_for_a_missing_preferred_executable() {
     let env = IsolatedGitEnv::new();
     let r = locate(env.env(), Some("/definitely/not/here/git"));
@@ -118,7 +112,6 @@ fn probe(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn probe_repo_detects_object_format_commit_graph_and_bloom_filters() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
@@ -145,7 +138,6 @@ fn probe_repo_detects_object_format_commit_graph_and_bloom_filters() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn probe_repo_detects_a_split_commit_graph_chain_and_a_sha256_repository() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
@@ -172,7 +164,6 @@ fn probe_repo_detects_a_split_commit_graph_chain_and_a_sha256_repository() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn probe_repo_reports_not_a_repository_outside_a_repository() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);

@@ -27,7 +27,6 @@ fn runner(cases: u32) -> TestRunner {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn arb_unified_diff_patches_apply_with_git_apply_and_produce_the_new_text() {
     let repo = Fixture::build(|b| b.commit("init", CommitOptions::with_files([(".keep", "")])));
     let apply = |args: &[&str], patch: &str| {
@@ -78,7 +77,6 @@ fn arb_unified_diff_patches_apply_with_git_apply_and_produce_the_new_text() {
 }
 
 #[test]
-#[ignore = "real-git"]
 // TS skips this case on win32: these names are not valid Windows file names.
 #[cfg(not(windows))]
 fn cquote_path_quotes_exactly_like_git_ls_files() {
@@ -114,7 +112,6 @@ fn cquote_path_quotes_exactly_like_git_ls_files() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn arb_ref_name_names_pass_git_check_ref_format() {
     let repo = Fixture::build(|b| b.commit("init", CommitOptions::with_files([(".keep", "")])));
     runner(60)

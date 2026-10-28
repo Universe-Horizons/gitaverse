@@ -7,8 +7,8 @@
 //! the tests of `gitaverse-git-remote` can locate (`CARGO_BIN_EXE_*`). This test binary is its
 //! own helper instead: it is built without the libtest harness (`harness = false`), and `main`
 //! runs `run_askpass_helper` when git starts it with `--gitaverse-askpass-helper`. Otherwise
-//! `main` is a minimal test runner with libtest's conventions: `--list`, name filters, and the
-//! tests count as `#[ignore = "real-git"]` (they run with `--ignored` or `--include-ignored`).
+//! `main` is a minimal test runner with libtest's conventions: `--list`, name filters and `--skip`;
+//! every test runs by default (`--ignored` selects none, since none is ignored).
 
 #![allow(
     clippy::needless_pass_by_value,
@@ -426,22 +426,21 @@ fn main() -> ExitCode {
         .filter(|(name, _)| filters.is_empty() || filters.iter().any(|f| matches(name, f)))
         .filter(|(name, _)| !skips.iter().any(|f| matches(name, f)))
         .collect();
+    // No test is ignored: `--ignored` (only the ignored tests) selects none, like libtest.
+    let selected: Vec<&Test> = if flag("--ignored") {
+        Vec::new()
+    } else {
+        selected
+    };
     if flag("--list") {
-        // Every test is a real-git test (ignored by default), so `--ignored` lists them all too.
         for (name, _) in &selected {
             println!("{name}: test");
         }
         return ExitCode::SUCCESS;
     }
-    let run = flag("--ignored") || flag("--include-ignored");
     println!("\nrunning {} tests", selected.len());
-    let (mut passed, mut failed, mut ignored) = (0, Vec::new(), 0);
+    let (mut passed, mut failed) = (0, Vec::new());
     for (name, test) in &selected {
-        if !run {
-            println!("test {name} ... ignored, real-git");
-            ignored += 1;
-            continue;
-        }
         if catch_unwind(AssertUnwindSafe(test)).is_ok() {
             println!("test {name} ... ok");
             passed += 1;
@@ -457,7 +456,7 @@ fn main() -> ExitCode {
         }
     }
     println!(
-        "\ntest result: {}. {passed} passed; {} failed; {ignored} ignored; 0 measured; {} filtered out\n",
+        "\ntest result: {}. {passed} passed; {} failed; 0 ignored; 0 measured; {} filtered out\n",
         if failed.is_empty() { "ok" } else { "FAILED" },
         failed.len(),
         TESTS.len() - selected.len()

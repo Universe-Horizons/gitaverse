@@ -412,8 +412,7 @@ pub async fn an_aborted_signal_is_cancelled(make: &ContractMake<Subject>) {
 /// Binds the read-engine smoke contract: expands to a module `$label` with one `#[test]` per
 /// case. `$make` is a factory `|scenario: ContractScenarioName| async move { .. }` returning a
 /// [`ContractSubject<ReadEngine>`](crate::contract::ContractSubject) for the `basic` scenario.
-/// Attributes before the label (`#[ignore = "real-git"]` for a real-git binding) go on every
-/// test.
+/// Attributes before the label (for example `#[cfg(unix)]`) go on every test.
 #[macro_export]
 macro_rules! read_engine_smoke_contract {
     ($(#[$attr:meta])* $label:ident, $make:expr) => {

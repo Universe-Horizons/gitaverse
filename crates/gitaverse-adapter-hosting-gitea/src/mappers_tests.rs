@@ -1,5 +1,4 @@
-//! Port of `mappers.test.ts`. Goldens are read in place from
-//! `packages/adapter-hosting-gitea/src/__golden__`.
+//! Port of `mappers.test.ts`. The goldens are in `tests/golden/` of this crate.
 
 #![allow(
     clippy::assert_is_empty,
@@ -13,7 +12,7 @@ use super::*;
 use crate::test_util::{code, fail, val};
 
 fn golden(name: &str) -> Value {
-    read_json(&golden_dir("adapter-hosting-gitea", "").join(name))
+    read_json(&golden_dir(env!("CARGO_MANIFEST_DIR"), "").join(name))
 }
 
 const CTX: MapContext<'static> = MapContext {

@@ -199,7 +199,6 @@ async fn every_flow(client: &ApiClient, repo: &Repo) -> Vec<&'static str> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn no_http_request_during_the_0_1_flows_avatars_disabled() {
     run(|spawn| async move {
         let env = IsolatedGitEnv::new();
@@ -215,7 +214,6 @@ fn no_http_request_during_the_0_1_flows_avatars_disabled() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn control_enabling_gravatar_does_reach_the_http_client() {
     run(|spawn| async move {
         let env = IsolatedGitEnv::new();

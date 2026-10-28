@@ -67,7 +67,6 @@ fn untracked() -> DiscardRequest {
 // stage / unstage
 
 #[test]
-#[ignore = "real-git"]
 fn stages_and_unstages_files_with_spaces_and_unicode_names_undo_and_redo_restore_the_index() {
     block(async {
         let s = open(|b| b).await;
@@ -96,7 +95,6 @@ fn stages_and_unstages_files_with_spaces_and_unicode_names_undo_and_redo_restore
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_absolute_paths_inside_the_worktree_and_refuses_paths_outside() {
     block(async {
         let s = open(|b| b).await;
@@ -127,7 +125,6 @@ fn accepts_absolute_paths_inside_the_worktree_and_refuses_paths_outside() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stages_everything_with_a_new_file_then_unstages_before_the_first_commit() {
     block(async {
         let s = open_with(|b| b.files([("new.txt", "x\n"), ("b.txt", "y\n")])).await;
@@ -166,7 +163,6 @@ async fn file_diff(s: &Stack, spec: DiffSpec, path: &str) -> gitaverse_domain::F
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stages_and_unstages_selected_lines_of_a_hunk() {
     block(async {
         let s = open(|b| b).await;
@@ -225,7 +221,6 @@ fn stages_and_unstages_selected_lines_of_a_hunk() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_selection_that_no_longer_matches_the_diff() {
     block(async {
         let s = open(|b| b).await;
@@ -245,7 +240,6 @@ fn refuses_a_selection_that_no_longer_matches_the_diff() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn applies_a_raw_patch_to_the_index_and_the_worktree_undo_reverses_it() {
     block(async {
         let s = open(|b| b).await;
@@ -290,7 +284,6 @@ fn applies_a_raw_patch_to_the_index_and_the_worktree_undo_reverses_it() {
 // discard
 
 #[test]
-#[ignore = "real-git"]
 fn discards_tracked_changes_undo_restores_them_from_the_backup() {
     block(async {
         let s = open(|b| b).await;
@@ -319,7 +312,6 @@ fn discards_tracked_changes_undo_restores_them_from_the_backup() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn discards_staged_and_unstaged_changes_with_staged() {
     block(async {
         let s = open(|b| b).await;
@@ -350,7 +342,6 @@ fn discards_staged_and_unstaged_changes_with_staged() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn deletes_untracked_and_ignored_files_undo_brings_them_back() {
     block(async {
         let s = open(|b| {
@@ -391,7 +382,6 @@ fn deletes_untracked_and_ignored_files_undo_brings_them_back() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_ignored_files_unless_asked() {
     block(async {
         let s = open(|b| {
@@ -422,7 +412,6 @@ fn keeps_ignored_files_unless_asked() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn discards_selected_lines_only_undo_restores_the_file() {
     block(async {
         let s = open(|b| b).await;
@@ -457,7 +446,6 @@ fn discards_selected_lines_only_undo_restores_the_file() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn discards_a_crlf_file_and_restores_its_bytes_exactly() {
     block(async {
         let s = open(|b| {
@@ -492,7 +480,6 @@ fn discards_a_crlf_file_and_restores_its_bytes_exactly() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cleans_untracked_files_undo_restores_them() {
     block(async {
         let s = open(|b| b.files([("tmp/a.txt", "a\n"), ("b.txt", "b\n")])).await;
@@ -516,7 +503,6 @@ fn cleans_untracked_files_undo_restores_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_while_another_process_holds_index_lock() {
     block(async {
         let s = open(|b| b).await;
@@ -549,7 +535,6 @@ fn refuses_while_another_process_holds_index_lock() {
 // restore and revert from a commit
 
 #[test]
-#[ignore = "real-git"]
 fn restores_files_as_they_were_in_an_older_commit_undo_restores_index_and_worktree() {
     block(async {
         let s = open(|b| {
@@ -586,7 +571,6 @@ fn restores_files_as_they_were_in_an_older_commit_undo_restores_index_and_worktr
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reverts_selected_lines_of_a_commit_into_the_worktree_and_the_index() {
     block(async {
         let s = open(|b| {
@@ -641,7 +625,6 @@ fn reverts_selected_lines_of_a_commit_into_the_worktree_and_the_index() {
 
 #[cfg(windows)]
 #[test]
-#[ignore = "real-git"]
 fn accepts_backslash_and_drive_letter_paths_and_restores_crlf_files_exactly() {
     block(async {
         let s = open(|b| b).await;

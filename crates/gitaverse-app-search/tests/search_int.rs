@@ -163,7 +163,6 @@ fn base(b: RepoFixtureBuilder) -> RepoFixtureBuilder {
 // --- SearchIndex on a real repository ------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn indexes_branches_tags_files_and_commands_and_finds_them_fuzzily() {
     run(async {
         let s = open(base).await;
@@ -212,7 +211,6 @@ fn indexes_branches_tags_files_and_commands_and_finds_them_fuzzily() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follows_real_commands_branches_appear_and_disappear_undo_included() {
     run(async {
         let s = open(base).await;
@@ -256,7 +254,6 @@ fn follows_real_commands_branches_appear_and_disappear_undo_included() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn picks_up_files_of_a_new_commit_and_marks_the_new_current_branch() {
     run(async {
         let s = open(base).await;
@@ -296,7 +293,6 @@ fn picks_up_files_of_a_new_commit_and_marks_the_new_current_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn leaves_out_the_entries_of_other_repositories_and_of_forgotten_ones() {
     run(async {
         let s = open(base).await;
@@ -333,7 +329,6 @@ fn leaves_out_the_entries_of_other_repositories_and_of_forgotten_ones() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn indexes_an_empty_repository_unborn_head_without_files_or_branches() {
     run(async {
         let s = open(|b| b).await;
@@ -447,7 +442,6 @@ fn authors(b: RepoFixtureBuilder) -> RepoFixtureBuilder {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn groups_authors_across_all_branches_case_insensitively_and_by_name() {
     run(async {
         let s = open(authors).await;
@@ -493,7 +487,6 @@ async fn subjects(s: &Stack, filter: &[String]) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn produces_patterns_that_git_matches_as_written_for_graph_filters_and_commit_search() {
     run(async {
         let s = open(authors).await;
@@ -528,7 +521,6 @@ fn produces_patterns_that_git_matches_as_written_for_graph_filters_and_commit_se
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follows_new_commits_when_attached() {
     run(async {
         let s = open(authors).await;

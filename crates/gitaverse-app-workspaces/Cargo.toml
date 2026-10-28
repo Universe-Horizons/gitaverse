@@ -35,7 +35,7 @@ unicode-normalization.workspace = true
 gitaverse-application-testing = { workspace = true, features = ["remote"] }
 gitaverse-testing.workspace = true
 gitaverse-test-support.workspace = true
-# Real-git integration tests (`#[ignore = "real-git"]`).
+# Real-git integration tests (`tests/*_int.rs`).
 gitaverse-git-fixtures.workspace = true
 gitaverse-git-engine.workspace = true
 gitaverse-adapter-os.workspace = true

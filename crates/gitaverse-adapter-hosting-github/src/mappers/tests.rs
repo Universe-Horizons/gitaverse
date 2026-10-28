@@ -1,5 +1,4 @@
-//! Port of `mappers.test.ts`; the golden payloads are read in place from
-//! `packages/adapter-hosting-github/src/__golden__`.
+//! Port of `mappers.test.ts`; the golden payloads are in `tests/golden/` of this crate.
 
 #![allow(
     clippy::assert_is_empty,
@@ -14,7 +13,7 @@ use super::*;
 use crate::test_util::render;
 
 fn golden(name: &str) -> Value {
-    read_json(&golden_dir("adapter-hosting-github", "").join(name))
+    read_json(&golden_dir(env!("CARGO_MANIFEST_DIR"), "").join(name))
 }
 
 fn with_fields(extra: &Value) -> Value {

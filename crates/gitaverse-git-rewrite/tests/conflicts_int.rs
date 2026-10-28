@@ -374,25 +374,21 @@ macro_rules! conflict_type_tests {
                 use super::*;
 
                 #[test]
-                #[ignore = "real-git"]
                 fn merge_stops_with_the_conflicts_git_status_reports() {
                     super::merge_stops_with_the_conflicts_git_status_reports($name);
                 }
 
                 #[test]
-                #[ignore = "real-git"]
                 fn reads_every_stage_with_the_blob_bytes_git_stores() {
                     super::reads_every_stage_with_the_blob_bytes_git_stores($name);
                 }
 
                 #[test]
-                #[ignore = "real-git"]
                 fn take_side_ours_resolves_index_and_worktree_to_that_side() {
                     take_side_resolves_index_and_worktree_to_that_side($name, ConflictSide::Ours);
                 }
 
                 #[test]
-                #[ignore = "real-git"]
                 fn take_side_theirs_resolves_index_and_worktree_to_that_side() {
                     take_side_resolves_index_and_worktree_to_that_side(
                         $name,
@@ -401,13 +397,11 @@ macro_rules! conflict_type_tests {
                 }
 
                 #[test]
-                #[ignore = "real-git"]
                 fn mark_resolved_stages_hand_edited_results_and_deletions() {
                     super::mark_resolved_stages_hand_edited_results_and_deletions($name);
                 }
 
                 #[test]
-                #[ignore = "real-git"]
                 fn cherry_pick_stops_with_the_same_conflicts_and_abort_restores_head() {
                     super::cherry_pick_stops_with_the_same_conflicts_and_abort_restores_head(
                         $name,
@@ -415,7 +409,6 @@ macro_rules! conflict_type_tests {
                 }
 
                 #[test]
-                #[ignore = "real-git"]
                 fn rebase_stops_in_rebase_state_skip_finishes_abort_restores_the_branch() {
                     super::rebase_stops_in_rebase_state_skip_finishes_abort_restores_the_branch(
                         $name,
@@ -441,7 +434,6 @@ conflict_type_tests! {
 // conflict port edge cases
 
 #[test]
-#[ignore = "real-git"]
 fn stages_honours_max_bytes_and_reports_truncation() {
     let Case { stack, info, .. } = &merged("content");
     let e = &stack.engine;
@@ -466,7 +458,6 @@ fn stages_honours_max_bytes_and_reports_truncation() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_paths_that_are_not_conflicted_changing_nothing() {
     let Case {
         stack, repo, info, ..
@@ -506,7 +497,6 @@ fn refuses_paths_that_are_not_conflicted_changing_nothing() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn take_side_never_deletes_through_a_symlinked_parent_directory() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -546,7 +536,6 @@ fn take_side_never_deletes_through_a_symlinked_parent_directory() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lists_nothing_in_a_clean_repository() {
     let Case { stack, info, .. } = &case("content");
     let e = &stack.engine;
@@ -563,7 +552,6 @@ fn lists_nothing_in_a_clean_repository() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn handles_many_conflicted_paths_in_one_call_pathspecs_through_stdin() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);

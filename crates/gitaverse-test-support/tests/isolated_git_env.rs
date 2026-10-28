@@ -3,7 +3,6 @@
 use gitaverse_test_support::git_env::IsolatedGitEnv;
 
 #[test]
-#[ignore = "real-git"]
 fn object_ids_are_identical_across_environments() {
     let make = || {
         let env = IsolatedGitEnv::new();
@@ -16,7 +15,6 @@ fn object_ids_are_identical_across_environments() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_developer_configuration_is_ignored() {
     let env = IsolatedGitEnv::new();
     let repo = env.init_repo("repo");

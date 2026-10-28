@@ -385,7 +385,6 @@ fn gitlab_flow(kind: TransportKind) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn github_connects_lists_pull_requests_page_by_page_and_issues_creates_a_pull_request() {
     for kind in TRANSPORT_KINDS {
         github_connect_list_create(kind);
@@ -393,7 +392,6 @@ fn github_connects_lists_pull_requests_page_by_page_and_issues_creates_a_pull_re
 }
 
 #[test]
-#[ignore = "real-git"]
 fn github_waits_out_a_short_rate_limit_a_long_one_is_a_retryable_io_error_with_the_wait() {
     for kind in TRANSPORT_KINDS {
         github_rate_limits(kind);
@@ -401,7 +399,6 @@ fn github_waits_out_a_short_rate_limit_a_long_one_is_a_retryable_io_error_with_t
 }
 
 #[test]
-#[ignore = "real-git"]
 fn github_a_refused_token_is_auth_failed_and_stores_nothing() {
     for kind in TRANSPORT_KINDS {
         github_refused_token(kind);
@@ -409,7 +406,6 @@ fn github_a_refused_token_is_auth_failed_and_stores_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gitlab_connects_pages_merge_requests_by_x_next_page_lists_issues_creates_one_rides_out_a_429() {
     for kind in TRANSPORT_KINDS {
         gitlab_flow(kind);

@@ -608,8 +608,8 @@ pub async fn stops_tracking_a_file_and_a_directory_but_keeps_them_on_disk(make: 
     unwrap(s.port.remove_from_index(&s.info, &[], &o()).await);
 }
 
-/// Binds the suite: one `#[test]` per case (attributes such as `#[ignore = "real-git"]` go
-/// before the label).
+/// Binds the suite: one `#[test]` per case (attributes such as `#[cfg(unix)]` go before
+/// the label).
 macro_rules! working_tree_contract {
     ($(#[$attr:meta])* $label:ident, $make:expr) => {
         gitaverse_testing::bind_contract!(

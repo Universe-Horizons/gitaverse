@@ -538,7 +538,6 @@ fn ui_session(kind: TransportKind) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_ui_session_reads_stages_commits_branches_tags_stashes_resets_reverts_undoes_and_redoes() {
     for kind in TRANSPORT_KINDS {
         ui_session(kind);
@@ -546,7 +545,6 @@ fn a_ui_session_reads_stages_commits_branches_tags_stashes_resets_reverts_undoes
 }
 
 #[test]
-#[ignore = "real-git"]
 fn soft_and_mixed_resets_the_pushed_commit_warning_and_checking_out_a_tag_detached_each_undone() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -634,7 +632,6 @@ fn soft_and_mixed_resets_the_pushed_commit_warning_and_checking_out_a_tag_detach
 // --- error paths -----------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn opening_a_directory_that_is_not_a_repository_answers_not_a_repository() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -659,7 +656,6 @@ fn opening_a_directory_that_is_not_a_repository_answers_not_a_repository() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_present_index_lock_makes_writes_fail_with_index_locked_and_change_nothing() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -700,7 +696,6 @@ fn a_present_index_lock_makes_writes_fail_with_index_locked_and_change_nothing()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checkout_a_clean_tree_switches_a_dirty_tree_is_refused_unless_autostashed() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -747,7 +742,6 @@ fn checkout_a_clean_tree_switches_a_dirty_tree_is_refused_unless_autostashed() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_declined_commit_hook_answers_hook_rejected_and_leaves_head_where_it_was() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -780,7 +774,6 @@ fn a_declined_commit_hook_answers_hook_rejected_and_leaves_head_where_it_was() {
 // --- cancellation ------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn an_aborted_read_answers_cancelled_the_connection_stays_usable() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -809,7 +802,6 @@ fn an_aborted_read_answers_cancelled_the_connection_stays_usable() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commands_queued_behind_a_running_one_are_cancelled_by_signal_and_by_commands_cancel() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();

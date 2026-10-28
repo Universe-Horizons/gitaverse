@@ -112,7 +112,6 @@ fn eventually(mut pred: impl FnMut() -> bool, what: &str) {
 // --- NodeProcessSpawner (unit) ------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn passes_env_verbatim_nothing_is_inherited_from_the_parent() {
     let (out, _, exit) = run(spawn_ok(&child(&["env"], &[("ONLY", "this")])));
     assert_eq!(exit.code, Some(0));
@@ -132,7 +131,6 @@ fn passes_env_verbatim_nothing_is_inherited_from_the_parent() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn passes_arguments_verbatim_no_shell_no_quoting() {
     let args = [
         "a b",
@@ -155,7 +153,6 @@ fn passes_arguments_verbatim_no_shell_no_quoting() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn returns_cancelled_when_the_signal_already_aborted() {
     let opts = CallOptions::default();
     opts.cancel.cancel();
@@ -166,7 +163,6 @@ fn returns_cancelled_when_the_signal_already_aborted() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn returns_not_found_for_a_missing_executable_or_cwd() {
     let s = spawner();
     let o = CallOptions::default();
@@ -194,7 +190,6 @@ fn returns_not_found_for_a_missing_executable_or_cwd() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_bare_name_is_not_found_when_the_child_env_has_no_path() {
     let spec = ProcessSpec {
         executable: PathBuf::from("gitaverse-os-test-child"),
@@ -206,7 +201,6 @@ fn a_bare_name_is_not_found_when_the_child_env_has_no_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resolves_a_bare_name_on_the_child_path() {
     let spec = ProcessSpec {
         executable: PathBuf::from("gitaverse-os-test-child"),
@@ -217,7 +211,6 @@ fn resolves_a_bare_name_on_the_child_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_nul_bytes_and_equals_in_env_names_with_invalid_argument() {
     let base = child(&["exit", "0"], &[]);
     let mut specs = Vec::new();
@@ -246,7 +239,6 @@ fn rejects_nul_bytes_and_equals_in_env_names_with_invalid_argument() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_io_when_the_os_refuses_to_start_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let not_exe = dir.path().join("not-a-binary");
@@ -270,7 +262,6 @@ fn reports_io_when_the_os_refuses_to_start_the_file() {
 // --- NodeProcessSpawner with real processes -----------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn preserves_the_order_of_each_stream_while_stdout_and_stderr_interleave() {
     let (out, err, exit) = run(spawn_ok(&child(&["interleave", "2000"], &[])));
     let expected = |p: &str| {
@@ -288,7 +279,6 @@ fn preserves_the_order_of_each_stream_while_stdout_and_stderr_interleave() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn applies_back_pressure_50_mb_through_a_slow_consumer() {
     let handle = spawn_ok(&child(&["pattern", "50"], &[]));
     let ChildProcessHandle {
@@ -314,7 +304,6 @@ fn applies_back_pressure_50_mb_through_a_slow_consumer() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_child_blocks_while_nobody_reads() {
     let handle = spawn_ok(&child(&["fill", "200"], &[]));
     let ChildProcessHandle {
@@ -329,7 +318,6 @@ fn the_child_blocks_while_nobody_reads() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn writes_stdin_incrementally_and_closes_it() {
     let handle = spawn_ok(&child(&["stdin-echo"], &[]));
     let control = Arc::clone(&handle.control);
@@ -345,7 +333,6 @@ fn writes_stdin_incrementally_and_closes_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn feeds_spec_stdin_bytes_and_closes_the_pipe() {
     let input = vec![97u8; 3 * 1024 * 1024];
     let spec = ProcessSpec {
@@ -357,7 +344,6 @@ fn feeds_spec_stdin_bytes_and_closes_the_pipe() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stdin_ignore_gives_the_child_no_input() {
     let spec = ProcessSpec {
         stdin: ProcessStdin::Ignore,
@@ -372,7 +358,6 @@ fn stdin_ignore_gives_the_child_no_input() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn survives_the_child_exiting_before_reading_its_stdin_epipe() {
     let handle = spawn_ok(&child(&["exit", "0"], &[]));
     let control = Arc::clone(&handle.control);
@@ -383,7 +368,6 @@ fn survives_the_child_exiting_before_reading_its_stdin_epipe() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_exit_codes() {
     for code in [0, 1, 2, 128, 255] {
         let (_, _, exit) = run(spawn_ok(&child(&["exit", &code.to_string()], &[])));
@@ -394,7 +378,6 @@ fn reports_exit_codes() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn reports_the_terminating_signal() {
     let (_, _, exit) = run(spawn_ok(&child(&["self-kill"], &[])));
     assert_eq!(exit.code, None);
@@ -402,7 +385,6 @@ fn reports_the_terminating_signal() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn kill_graceful_sends_sigterm_to_the_child() {
     let mut handle = spawn_ok(&child(&["ready-sleep"], &[]));
     ready(&mut handle.stdout);
@@ -421,7 +403,6 @@ fn kill_graceful_sends_sigterm_to_the_child() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn kill_tree_terminates_grandchildren() {
     let mut handle = spawn_ok(&child(&["grandchild"], &[]));
     let mut line = String::new();
@@ -439,7 +420,6 @@ fn kill_tree_terminates_grandchildren() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn kill_tree_escalates_to_sigkill_for_children_that_ignore_sigterm() {
     let spec = ProcessSpec {
         executable: PathBuf::from("sh"),
@@ -459,7 +439,6 @@ fn kill_tree_escalates_to_sigkill_for_children_that_ignore_sigterm() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn the_sigkill_escalation_fires_after_the_spawner_and_the_handle_are_dropped() {
     // Rust only: the escalation timer must outlive the spawner's clock handles (TS used an
     // unref'd Node timer, which fired for as long as the process lived).
@@ -494,7 +473,6 @@ fn the_sigkill_escalation_fires_after_the_spawner_and_the_handle_are_dropped() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn kills_the_tree_when_the_signal_aborts_and_exit_still_resolves() {
     let opts = CallOptions::default();
     let mut handle = spawner()
@@ -507,7 +485,6 @@ fn kills_the_tree_when_the_signal_aborts_and_exit_still_resolves() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn kills_the_tree_after_the_timeout() {
     let opts = CallOptions {
         timeout: Some(Duration::from_millis(100)),
@@ -519,7 +496,6 @@ fn kills_the_tree_after_the_timeout() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn runs_in_a_cwd_with_spaces_and_non_ascii_characters() {
     let dir = tempfile::tempdir().unwrap();
     let cwd = std::fs::canonicalize(dir.path())
@@ -535,7 +511,6 @@ fn runs_in_a_cwd_with_spaces_and_non_ascii_characters() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn exposes_the_pid_and_handles_many_short_lived_processes() {
     let handles: Vec<ChildProcessHandle> = (0..20)
         .map(|_| spawn_ok(&child(&["argv", "x"], &[])))
@@ -548,7 +523,6 @@ fn exposes_the_pid_and_handles_many_short_lived_processes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_unread_stderr_does_not_lose_stdout_after_an_early_break() {
     let ChildProcessHandle {
         mut stdout,

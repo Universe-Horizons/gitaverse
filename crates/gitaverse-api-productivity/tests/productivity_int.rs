@@ -187,7 +187,6 @@ async fn add_repo(r: &ProductivityRig, workspace_id: &str, path: &Path) {
 // --- blame --------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn attributes_every_line_once_to_the_right_commit_and_author() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -231,7 +230,6 @@ fn attributes_every_line_once_to_the_right_commit_and_author() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn blames_an_older_revision_and_omits_the_line_texts_on_request() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -247,7 +245,6 @@ fn blames_an_older_revision_and_omits_the_line_texts_on_request() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_cr_of_crlf_endings_and_unicode_content() {
     each_transport(|env, kind, spawn| async move {
         let build = |b: RepoFixtureBuilder| {
@@ -274,7 +271,6 @@ fn keeps_cr_of_crlf_endings_and_unicode_content() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follows_a_rename_the_hunk_reports_the_file_name_at_its_commit() {
     each_transport(|env, kind, spawn| async move {
         let build = |b: RepoFixtureBuilder| {
@@ -302,7 +298,6 @@ fn follows_a_rename_the_hunk_reports_the_file_name_at_its_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_empty_file_has_no_hunks_a_missing_path_and_an_unknown_revision_are_errors() {
     each_transport(|env, kind, spawn| async move {
         let build = |b: RepoFixtureBuilder| b.commit("e", commit(&[("empty.txt", "")], ADA));
@@ -332,7 +327,6 @@ fn an_empty_file_has_no_hunks_a_missing_path_and_an_unknown_revision_are_errors(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_request_cancelled_up_front_answers_cancelled_and_runs_no_blame() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -354,7 +348,6 @@ fn a_request_cancelled_up_front_answers_cancelled_and_runs_no_blame() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn max_lines_cuts_a_long_file_on_a_hunk_boundary() {
     each_transport(|env, kind, spawn| async move {
         let lines: String = (0..3000)
@@ -420,7 +413,6 @@ async fn rebuild(r: &ProductivityRig) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn finds_branches_tags_files_and_repositories_and_follows_a_new_branch() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -474,7 +466,6 @@ fn finds_branches_tags_files_and_repositories_and_follows_a_new_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn groups_the_authors_of_the_repository_by_e_mail_and_name_spelling() {
     each_transport(|env, kind, spawn| async move {
         let build = |b: RepoFixtureBuilder| {
@@ -522,7 +513,6 @@ fn groups_the_authors_of_the_repository_by_e_mail_and_name_spelling() {
 // --- working files ------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn saves_with_crlf_and_stages_in_one_undoable_step() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -561,7 +551,6 @@ fn saves_with_crlf_and_stages_in_one_undoable_step() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_file_in_a_new_directory_undo_removes_both() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -581,7 +570,6 @@ fn creates_a_file_in_a_new_directory_undo_removes_both() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_stale_save_and_leaves_the_file_as_the_other_writer_left_it() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -632,7 +620,6 @@ fn refuses_a_stale_save_and_leaves_the_file_as_the_other_writer_left_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn round_trips_utf16_with_a_bom_and_detects_it_on_read() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -657,7 +644,6 @@ fn round_trips_utf16_with_a_bom_and_detects_it_on_read() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_paths_that_escape_the_worktree_git_in_any_spelling_and_oversize_reads() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -692,7 +678,6 @@ fn refuses_paths_that_escape_the_worktree_git_in_any_spelling_and_oversize_reads
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn never_writes_through_a_symbolic_link() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -710,7 +695,6 @@ fn never_writes_through_a_symbolic_link() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_binary_file_is_flagged_and_not_decoded() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -728,7 +712,6 @@ fn a_binary_file_is_flagged_and_not_decoded() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_failing_stage_restores_the_file_nothing_half_saved() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -751,7 +734,6 @@ fn a_failing_stage_restores_the_file_nothing_half_saved() {
 // --- workspaces ---------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn lists_wip_across_repositories_the_inbox_shows_it_and_a_synced_folder_follows_the_disk() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 2, &spawn).await;
@@ -863,7 +845,6 @@ fn lists_wip_across_repositories_the_inbox_shows_it_and_a_synced_folder_follows_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn bulk_fetch_updates_remote_tracking_refs_with_a_missing_repository_as_a_skipped_item() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 2, &spawn).await;
@@ -925,7 +906,6 @@ fn bulk_fetch_updates_remote_tracking_refs_with_a_missing_repository_as_a_skippe
 // --- terminal over the wire ---------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn binary_frames_arrive_as_bytes_replay_and_input_work_through_the_transport() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -987,7 +967,6 @@ fn binary_frames_arrive_as_bytes_replay_and_input_work_through_the_transport() {
 // --- settings over the wire ---------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn stores_a_value_announces_it_and_applies_it_to_the_notification_policy() {
     each_transport(|env, kind, spawn| async move {
         let r = open(&env, history, kind, 0, &spawn).await;
@@ -1037,7 +1016,6 @@ fn stores_a_value_announces_it_and_applies_it_to_the_notification_policy() {
 // --- file timestamps ----------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn detects_a_change_that_keeps_the_size_by_the_modification_time() {
     run(|spawn| async move {
         let env = IsolatedGitEnv::new();

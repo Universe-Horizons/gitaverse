@@ -1,4 +1,4 @@
-//! Helpers of the real-git integration tests (`*_int.rs`, `#[ignore = "real-git"]`): an isolated
+//! Helpers of the real-git integration tests (`*_int.rs`): an isolated
 //! git environment per test (TS shares one per file; Rust tests run in parallel) and the local
 //! stack on a fixture repository built in it.
 

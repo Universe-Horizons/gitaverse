@@ -15,7 +15,6 @@ use gitaverse_git_parsers::parse_git_version;
 use gitaverse_test_support::git_env::IsolatedGitEnv;
 
 #[test]
-#[ignore = "real-git"]
 fn golden_recording_driver_parses_the_output_of_the_git_under_test() {
     let env = IsolatedGitEnv::new();
     let root = env.root().to_path_buf();

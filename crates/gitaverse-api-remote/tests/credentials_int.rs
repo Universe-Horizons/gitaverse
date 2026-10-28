@@ -195,7 +195,6 @@ fn long() -> EventuallyOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn asks_once_per_host_user_name_and_password_in_one_answer_and_the_fetch_succeeds() {
     let logs = RecordingLogger::new();
     let _guard = logs.install();
@@ -225,7 +224,6 @@ fn asks_once_per_host_user_name_and_password_in_one_answer_and_the_fetch_succeed
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_wrong_password_fails_with_auth_failed_and_the_error_does_not_echo_it() {
     let logs = RecordingLogger::new();
     let _guard = logs.install();
@@ -248,7 +246,6 @@ fn a_wrong_password_fails_with_auth_failed_and_the_error_does_not_echo_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn declining_fails_with_auth_failed_and_resolves_the_prompt_as_declined() {
     flows(None, async |_, t, _| {
         t.answer_with(|_| Some(Value::Null));
@@ -262,7 +259,6 @@ fn declining_fails_with_auth_failed_and_resolves_the_prompt_as_declined() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_unanswered_prompt_times_out_is_declined_and_the_fetch_fails() {
     flows(Some(Duration::from_millis(300)), async |_, t, _| {
         assert_eq!(
@@ -283,7 +279,6 @@ fn an_unanswered_prompt_times_out_is_declined_and_the_fetch_fails() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancelling_the_fetch_while_the_prompt_is_open_declines_the_prompt() {
     flows(None, async |_, t, _| {
         let pending = t.r.client.call::<m::FetchRun>(
@@ -307,7 +302,6 @@ fn cancelling_the_fetch_while_the_prompt_is_open_declines_the_prompt() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remember_session_serves_later_operations_without_asking_forget_all_clears_it() {
     flows(None, async |_, t, _| {
         t.answer_with(|_| {
@@ -341,7 +335,6 @@ fn remember_session_serves_later_operations_without_asking_forget_all_clears_it(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn clones_over_http_with_prompted_credentials_the_prompt_has_no_repository_every_connection_sees_it()
  {
     flows(None, async |_, t, kind| {
@@ -365,7 +358,6 @@ fn clones_over_http_with_prompted_credentials_the_prompt_has_no_repository_every
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_over_http_with_prompted_credentials() {
     flows(None, async |_, t, _| {
         t.answer_with(login);
@@ -376,7 +368,6 @@ fn pushes_over_http_with_prompted_credentials() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_refs_by_url_asks_for_credentials_too() {
     flows(None, async |_, t, _| {
         t.answer_with(login);

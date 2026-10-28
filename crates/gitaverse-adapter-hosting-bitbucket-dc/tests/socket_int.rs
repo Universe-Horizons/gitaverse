@@ -1,7 +1,6 @@
 //! Port of `socket.int.test.ts`: integration over a real socket. A loopback HTTP server bound
 //! to 127.0.0.1 (ephemeral port) mimics a Data Center installation under a `/stash` context
 //! path; the provider talks to it through the test HTTP client of `gitaverse-hosting-common`.
-//! Marked `#[ignore = "real-git"]` like every test that opens real sockets.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -112,7 +111,6 @@ fn none() -> CallOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reads_the_current_user_and_a_repository_through_the_context_path() {
     let server = start();
     let p = stash(&server);
@@ -128,7 +126,6 @@ fn reads_the_current_user_and_a_repository_through_the_context_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn maps_a_404_body_to_not_found() {
     let server = start();
     let r = block_on(stash(&server).repo(&id("missing"), &none()));
@@ -136,7 +133,6 @@ fn maps_a_404_body_to_not_found() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn does_not_follow_redirects_login_redirect_is_auth_failed() {
     let server = start();
     let before = server.requests().len();
@@ -146,7 +142,6 @@ fn does_not_follow_redirects_login_redirect_is_auth_failed() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_timeout_is_timeout_and_an_abort_is_cancelled() {
     let server = start();
     let p = stash(&server);
@@ -170,7 +165,6 @@ fn a_timeout_is_timeout_and_an_abort_is_cancelled() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_refused_connection_is_a_retryable_io_error() {
     let port = {
         let dead = TcpListener::bind(("127.0.0.1", 0)).unwrap();

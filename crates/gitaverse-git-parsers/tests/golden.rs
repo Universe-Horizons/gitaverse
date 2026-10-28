@@ -1,7 +1,7 @@
 //! Golden tests (G): every parser against output recorded from real git on fixture scenarios.
 //! Port of `src/golden.test.ts`.
 //!
-//! Normal runs only read `packages/git-cli-parsers/src/<dir>/__golden__/git-<version>/` and need
+//! Normal runs only read `tests/golden/<dir>/git-<version>/` of this crate and need
 //! no git. The corpus definition is `gitaverse_git_fixtures::parsers_corpus` (feature
 //! `parsers-corpus`), shared with `cargo xtask golden-record`, which re-records it;
 //! `tests/golden_int.rs` checks it against the git under test.

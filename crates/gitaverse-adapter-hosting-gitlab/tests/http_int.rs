@@ -1,6 +1,5 @@
 //! The adapter over real HTTP against a local stateful GitLab API (127.0.0.1, ephemeral port);
-//! port of `gitlab.http.int.test.ts`. Every test that opens sockets is `#[ignore = "real-git"]`
-//! (run with `-- --include-ignored`); only the guard on the contract case list runs by default.
+//! port of `gitlab.http.int.test.ts`. the tests open loopback sockets only.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -95,18 +94,16 @@ fn mutable_subject() -> HostingContractSubject {
     }
 }
 
-/// `gitaverse_testing::hosting_provider_contract!` with every case marked
-/// `#[ignore = "real-git"]` (the binding macro has no attribute slot).
+/// `gitaverse_testing::hosting_provider_contract!` that also records the bound case names.
 /// [`the_local_server_binding_covers_every_contract_case`] keeps the case list in step with the
 /// suite.
-macro_rules! ignored_contract {
+macro_rules! local_server_contract {
     ($label:ident, $make:expr; $($case:ident),+ $(,)?) => {
         const LOCAL_SERVER_CASES: &[&str] = &[$(stringify!($case)),+];
         mod $label {
             use super::*;
             $(
                 #[test]
-                #[ignore = "real-git"]
                 fn $case() {
                     block_on(gitaverse_testing::contracts::hosting_provider::$case($make()));
                 }
@@ -115,7 +112,7 @@ macro_rules! ignored_contract {
     };
 }
 
-ignored_contract!(local_server_mutable, mutable_subject;
+local_server_contract!(local_server_mutable, mutable_subject;
     has_an_id_and_matches_its_own_host,
     current_user_returns_the_authenticated_login,
     a_refused_token_is_auth_failed_anonymous_current_user_is_auth_failed,
@@ -145,7 +142,6 @@ fn the_local_server_binding_covers_every_contract_case() {
 // --- over real HTTP -------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn sends_the_token_only_in_the_authorization_header() {
     let server = Arc::new(FakeGitlabServer::start());
     let p = connect(&server);
@@ -169,7 +165,6 @@ fn sends_the_token_only_in_the_authorization_header() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_revoked_token_is_auth_failed_for_every_call() {
     let server = Arc::new(FakeGitlabServer::start());
     let p = connect_to(&server, Some("glpat-FAKE-revoked"), FakeClock::new());
@@ -193,7 +188,6 @@ fn a_revoked_token_is_auth_failed_for_every_call() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn crlf_and_unicode_bodies_round_trip_byte_for_byte() {
     let server = Arc::new(FakeGitlabServer::start());
     let p = connect(&server);
@@ -219,7 +213,6 @@ fn crlf_and_unicode_bodies_round_trip_byte_for_byte() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_huge_response_is_refused_instead_of_buffered() {
     let server = Arc::new(FakeGitlabServer::start());
     server.set_override("/user", || {
@@ -236,7 +229,6 @@ fn a_huge_response_is_refused_instead_of_buffered() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn redirects_are_not_followed_and_the_token_is_not_sent_on() {
     let server = Arc::new(FakeGitlabServer::start());
     let elsewhere = format!("{}/elsewhere", server.origin());
@@ -253,7 +245,6 @@ fn redirects_are_not_followed_and_the_token_is_not_sent_on() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_non_json_success_page_proxy_login_is_parse_error() {
     let server = Arc::new(FakeGitlabServer::start());
     server.set_override("/user", || {
@@ -267,7 +258,6 @@ fn a_non_json_success_page_proxy_login_is_parse_error() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancelling_an_in_flight_call_returns_cancelled_promptly_and_leaves_no_timers() {
     let server = Arc::new(FakeGitlabServer::start());
     // TS delays every answer by 2 s; a hung answer is the stronger version.
@@ -293,7 +283,6 @@ fn cancelling_an_in_flight_call_returns_cancelled_promptly_and_leaves_no_timers(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_connection_refused_is_a_retryable_io_after_the_retries() {
     let dead = Arc::new(FakeGitlabServer::start());
     let (origin, host) = (dead.origin(), dead.host());
@@ -324,7 +313,6 @@ fn a_connection_refused_is_a_retryable_io_after_the_retries() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn merge_with_a_stale_head_is_precondition_failed_head_changed_and_leaves_the_request_open() {
     let server = Arc::new(FakeGitlabServer::start());
     let p = connect(&server);
@@ -362,7 +350,6 @@ fn merge_with_a_stale_head_is_precondition_failed_head_changed_and_leaves_the_re
 }
 
 #[test]
-#[ignore = "real-git"]
 fn diff_and_ci_over_real_http() {
     let server = Arc::new(FakeGitlabServer::start());
     let p = connect(&server);

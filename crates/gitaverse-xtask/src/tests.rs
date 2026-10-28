@@ -79,6 +79,8 @@ fn help_lists_every_task() {
     let (code, out, _) = run_task(&[], Path::new("."));
     assert_eq!(code, 0);
     for task in [
+        "check",
+        "check-docs",
         "golden-record",
         "check-traceability",
         "check-crate-graph",

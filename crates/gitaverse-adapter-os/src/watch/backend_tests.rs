@@ -191,7 +191,6 @@ fn translates_canonical_paths_back_to_the_registered_form() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_notify_hub_watches_and_unwatches_real_directories() {
     let dir = tempfile::tempdir().unwrap();
     let hub = NotifyFsWatch::new();

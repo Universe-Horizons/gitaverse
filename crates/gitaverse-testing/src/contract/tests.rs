@@ -171,15 +171,10 @@ fn a_suite_may_narrow_the_subject() {
 
 #[test]
 fn lists_the_same_scenarios_in_the_same_order_as_git_fixtures() {
-    // Read in place from the TypeScript catalogue (`scenarioNames` of git-fixtures), until the
-    // Rust git-fixtures crate exports its own.
-    let source = std::fs::read_to_string(
-        gitaverse_test_support::ts_package_dir("git-fixtures").join("src/scenarios.ts"),
-    )
-    .unwrap();
-    let start = source.find("export const scenarioNames = [").unwrap();
-    let end = start + source[start..].find("] as const").unwrap();
-    let names: Vec<&str> = source[start..end].split('\'').skip(1).step_by(2).collect();
+    let names: Vec<&str> = gitaverse_git_fixtures::scenario_names()
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
     let ours: Vec<&str> = ContractScenarioName::ALL
         .iter()
         .map(|s| s.as_str())

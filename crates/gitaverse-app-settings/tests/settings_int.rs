@@ -225,7 +225,6 @@ mod global_git_config_sync_through_real_git {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn writes_user_to_the_temporary_home_only_and_never_to_the_developer_config() {
         let before = real_home_git_config_state();
         let t = stack();
@@ -254,7 +253,6 @@ mod global_git_config_sync_through_real_git {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn switching_to_a_profile_without_a_signing_key_removes_it_switching_back_restores() {
         let t = stack();
         t.create_synced("A", identity("A", "a@x.org", Some("KEYA")));
@@ -269,7 +267,6 @@ mod global_git_config_sync_through_real_git {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn round_trips_awkward_values_through_real_git() {
         let t = stack();
         let names = [
@@ -294,7 +291,6 @@ mod global_git_config_sync_through_real_git {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn rolls_the_real_config_back_when_the_tabs_cannot_be_restored() {
         let t = stack();
         t.repo
@@ -316,7 +312,6 @@ mod global_git_config_sync_through_real_git {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn commits_made_after_a_sync_carry_the_synced_identity() {
         let t = stack();
         t.create_synced("Work", identity("Sync Author", "sync@work.example", None));
@@ -453,7 +448,6 @@ exit 0
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn runs_the_command_template_with_exact_arguments_the_repo_as_cwd_and_no_shell_expansion() {
         let t = tools();
         let out = t.dir.join("out1.json");
@@ -498,7 +492,6 @@ exit 0
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn the_child_gets_the_isolated_environment_not_the_developer_home() {
         let t = tools();
         let out = t.dir.join("out2.json");
@@ -513,7 +506,6 @@ exit 0
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn reports_the_exit_code_of_a_merge_tool() {
         let t = tools();
         let out = t.dir.join("out3.json");
@@ -539,7 +531,6 @@ exit 0
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn a_missing_program_is_not_found() {
         let t = tools();
         t.custom(
@@ -560,7 +551,6 @@ exit 0
     /// TS expected `SIGKILL` from its test spawner; the real adapter stops the process tree
     /// (`SIGTERM`, then `SIGKILL` after a grace period), so any terminating signal passes.
     #[test]
-    #[ignore = "real-git"]
     fn aborting_the_signal_terminates_a_running_tool() {
         let t = tools();
         t.custom(
@@ -579,7 +569,6 @@ exit 0
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn refuses_unsafe_paths_before_spawning_anything() {
         let t = tools();
         t.custom(
@@ -607,7 +596,6 @@ mod editor_detection_on_a_real_directory_tree {
     use super::*;
 
     #[test]
-    #[ignore = "real-git"]
     fn finds_executables_on_path_and_ignores_non_files() {
         let env = IsolatedGitEnv::new();
         let dir = env.root().join("ga-editors");

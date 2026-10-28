@@ -105,9 +105,18 @@ pub fn folder_for(version: &GitVersion) -> String {
     format!("git-{}.{}.{}", version.major, version.minor, version.patch)
 }
 
-/// `packages/git-cli-parsers/src/<dir>/__golden__`.
+/// The corpus root, `crates/gitaverse-git-parsers/tests/golden/` (the corpus belongs to the
+/// parsers crate; it is defined here for the reasons in the module documentation).
+pub fn corpus_root() -> PathBuf {
+    golden_dir(
+        gitaverse_test_support::workspace_root().join("crates/gitaverse-git-parsers"),
+        "",
+    )
+}
+
+/// `crates/gitaverse-git-parsers/tests/golden/<dir>`: the corpus of one parser directory.
 pub fn corpus_dir(dir: &str) -> PathBuf {
-    golden_dir("git-cli-parsers", dir)
+    corpus_root().join(dir)
 }
 
 /// Version folders recorded for one parser directory.

@@ -40,19 +40,15 @@ pub(crate) const PROJECT_API: &str = "projects/acme%2Fplatform%2Fapp";
 
 // --- payloads (TS `load.ts`) -------------------------------------------------------------------
 
-fn package_src() -> PathBuf {
-    gitaverse_test_support::ts_package_dir("adapter-hosting-gitlab").join("src")
-}
-
-/// The raw text of `__fixtures__/payloads/<name>.json`.
+/// `tests/fixtures/payloads/<name>.json` of this crate.
 pub(crate) fn payload_text(name: &str) -> String {
-    let path = package_src()
-        .join("__fixtures__/payloads")
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/payloads")
         .join(format!("{name}.json"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-/// Parsed `__fixtures__/payloads/<name>.json` (a fresh copy per call).
+/// Parsed `tests/fixtures/payloads/<name>.json` (a fresh copy per call).
 pub(crate) fn payload(name: &str) -> Value {
     serde_json::from_str(&payload_text(name)).unwrap()
 }
@@ -77,9 +73,9 @@ pub(crate) fn without(mut value: Value, keys: &[&str]) -> Value {
     value
 }
 
-/// A golden file of `src/__golden__`.
+/// A golden file of `tests/golden/`.
 pub(crate) fn golden_path(name: &str) -> PathBuf {
-    gitaverse_test_support::golden::golden_dir("adapter-hosting-gitlab", "").join(name)
+    gitaverse_test_support::golden::golden_dir(env!("CARGO_MANIFEST_DIR"), "").join(name)
 }
 
 // --- responses ---------------------------------------------------------------------------------

@@ -6,7 +6,6 @@
 use gitaverse_git_fixtures::{CommitOptions, IsolatedGitEnv, RepoFixture, skip_unless_os};
 
 #[test]
-#[ignore = "real-git"]
 fn on_windows_retries_ebusy_until_the_handle_is_released() {
     if let Some(skip) = skip_unless_os(&["win32"]) {
         skip.report();
@@ -28,7 +27,6 @@ fn on_windows_retries_ebusy_until_the_handle_is_released() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn on_posix_an_open_handle_does_not_prevent_removal() {
     if let Some(skip) = skip_unless_os(&["linux", "darwin"]) {
         skip.report();

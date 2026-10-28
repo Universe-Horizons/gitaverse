@@ -111,7 +111,6 @@ fn gitaverse_golden_git_version_selects_the_folder() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn records_into_the_version_of_the_git_under_test_when_none_is_given() {
     let dir = tempdir();
     let mut opts = GoldenOptions::new(dir.path());

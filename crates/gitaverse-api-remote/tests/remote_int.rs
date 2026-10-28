@@ -135,7 +135,6 @@ async fn remote_names(r: &RemoteRig) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn clone_fetch_pull_push_against_a_local_bare_remote() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("other-{}", suffix(kind)));
@@ -195,7 +194,6 @@ fn clone_fetch_pull_push_against_a_local_bare_remote() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fetch_is_undoable_through_the_pipeline_and_journaled_once() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("u-{}", suffix(kind)));
@@ -216,7 +214,6 @@ fn fetch_is_undoable_through_the_pipeline_and_journaled_once() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fetch_with_nothing_new_answers_an_empty_outcome_and_journals_nothing() {
     flows(async |_, r, _| {
         let f = must(
@@ -231,7 +228,6 @@ fn fetch_with_nothing_new_answers_an_empty_outcome_and_journals_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fetch_of_an_unknown_remote_is_not_found_invalid_argument_and_changes_nothing() {
     flows(async |_, r, _| {
         let res = call::<m::FetchRun>(r, json!({ "repoId": r.repo_id, "remotes": ["nope"] })).await;
@@ -241,7 +237,6 @@ fn fetch_of_an_unknown_remote_is_not_found_invalid_argument_and_changes_nothing(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn clone_emits_network_progress_events_to_the_connection() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("p-{}", suffix(kind)));
@@ -279,7 +274,6 @@ fn clone_emits_network_progress_events_to_the_connection() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn upstream_prompt_flow_no_upstream_details_preview_push_with_set_upstream() {
     flows(async |_, r, _| {
         r.git(&["checkout", "-q", "-b", "feature/x"], None);
@@ -314,7 +308,6 @@ fn upstream_prompt_flow_no_upstream_details_preview_push_with_set_upstream() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn non_fast_forward_rejection_suggests_a_lease_the_lease_push_then_succeeds() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("n-{}", suffix(kind)));
@@ -355,7 +348,6 @@ fn non_fast_forward_rejection_suggests_a_lease_the_lease_push_then_succeeds() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pull_of_diverged_histories_without_a_merge_port_is_unsupported_ff_only_is_non_fast_forward() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("d-{}", suffix(kind)));
@@ -376,7 +368,6 @@ fn pull_of_diverged_histories_without_a_merge_port_is_unsupported_ff_only_is_non
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pull_on_a_branch_without_upstream_is_precondition_failed() {
     flows(async |_, r, _| {
         r.git(&["checkout", "-q", "-b", "loose"], None);
@@ -389,7 +380,6 @@ fn pull_on_a_branch_without_upstream_is_precondition_failed() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_and_deletes_tags_and_branches_on_the_remote() {
     flows(async |_, r, _| {
         let bare = r.bare();
@@ -440,7 +430,6 @@ fn pushes_and_deletes_tags_and_branches_on_the_remote() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_management_add_rename_set_url_remove_each_undoable() {
     flows(async |_, r, kind| {
         let other = r.root().join(format!("second-{}.git", suffix(kind)));
@@ -490,7 +479,6 @@ fn remote_management_add_rename_set_url_remove_each_undoable() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_management_errors_duplicate_name_unknown_remote_bad_name_url_with_credentials() {
     flows(async |_, r, _| {
         assert_eq!(
@@ -532,7 +520,6 @@ fn remote_management_errors_duplicate_name_unknown_remote_bad_name_url_with_cred
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_refs_lists_the_refs_of_a_remote_by_name_and_of_a_bare_repository_by_path() {
     flows(async |_, r, _| {
         r.git(&["tag", "-a", "v9", "-m", "nine"], None);
@@ -571,7 +558,6 @@ fn remote_refs_lists_the_refs_of_a_remote_by_name_and_of_a_bare_repository_by_pa
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commit_and_push_completed_then_partial_when_the_push_fails_the_commit_stays_undoable() {
     flows(async |_, r, _| {
         write(r, "c.txt", "c\n");
@@ -615,7 +601,6 @@ fn commit_and_push_completed_then_partial_when_the_push_fails_the_commit_stays_u
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commit_and_push_with_nothing_staged_fails_on_the_commit_and_pushes_nothing() {
     flows(async |_, r, _| {
         let head_before = r.git(&["rev-parse", "main"], Some(&r.bare()));
@@ -630,7 +615,6 @@ fn commit_and_push_with_nothing_staged_fails_on_the_commit_and_pushes_nothing() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lfs_status_track_and_untrack_patterns_in_gitattributes() {
     flows(async |_, r, _| {
         let s0 = must(call::<m::LfsStatus>(r, json!({ "repoId": r.repo_id })).await);
@@ -662,7 +646,6 @@ fn lfs_status_track_and_untrack_patterns_in_gitattributes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn proxy_per_command_settings_validate_git_config_round_trips_credentials_in_the_url_are_refused() {
     flows(async |_, r, _| {
         must(
@@ -727,7 +710,6 @@ fn proxy_per_command_settings_validate_git_config_round_trips_credentials_in_the
 }
 
 #[test]
-#[ignore = "real-git"]
 fn auto_fetch_configure_immediate_emits_started_finished_events_interval_0_stops_it() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("af-{}", suffix(kind)));
@@ -780,7 +762,6 @@ fn auto_fetch_configure_immediate_emits_started_finished_events_interval_0_stops
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancelling_a_running_fetch_kills_git_the_repository_stays_valid_and_the_next_fetch_works() {
     flows(async |rt, r, kind| {
         let dest = r.root().join(format!("c-{}", suffix(kind)));
@@ -816,7 +797,6 @@ fn cancelling_a_running_fetch_kills_git_the_repository_stays_valid_and_the_next_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_clone_into_a_non_empty_directory_is_refused_and_the_directory_is_untouched() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("busy-{}", suffix(kind)));
@@ -833,7 +813,6 @@ fn a_clone_into_a_non_empty_directory_is_refused_and_the_directory_is_untouched(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_clone_of_a_missing_repository_fails_without_leaving_a_directory_behind() {
     flows(async |_, r, kind| {
         let dest = r.root().join(format!("ghost-{}", suffix(kind)));
@@ -848,7 +827,6 @@ fn a_clone_of_a_missing_repository_fails_without_leaving_a_directory_behind() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn clone_variants_shallow_partial_bare_single_branch_sparse() {
     flows(async |_, r, kind| {
         r.git(&["push", "-q", "origin", "main"], None);

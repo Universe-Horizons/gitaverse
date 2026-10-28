@@ -1,10 +1,9 @@
 //! Port of `golden.test.ts` (ADR-0003 layer G): `--with-colons` output of real gpg 2.4.4
 //! (recorded from a throwaway keyring) and of the gpg 2.2 format (hand-assembled from the 2.2
-//! documentation), read in place from `packages/adapter-gpg/src/__golden__/gpg-<version>/`.
-//! The TS corpus is named after the gpg version, not git's, so the cases are listed here rather
-//! than with `golden_cases`. The TS `GOLDEN_RECORD=1` mode is not ported: the corpus belongs to
-//! the TypeScript package until it is deleted (rust-coding-standards.md §10), so it is recorded
-//! there.
+//! documentation), in `tests/golden/gpg-<version>/` of this crate (moved from the TypeScript
+//! package byte for byte). The corpus is named after the gpg version, not git's, so the cases
+//! are listed here rather than with `golden_cases`. The TS `GOLDEN_RECORD=1` mode is not
+//! ported: the files are recorded by hand from a throwaway keyring.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -15,7 +14,7 @@ use gitaverse_adapter_gpg::parse_colons;
 use gitaverse_test_support::golden::{assert_json_matches, golden_dir, read_json};
 
 fn root() -> PathBuf {
-    golden_dir("adapter-gpg", "")
+    golden_dir(env!("CARGO_MANIFEST_DIR"), "")
 }
 
 /// The `gpg-*` version directories, sorted.

@@ -558,7 +558,6 @@ fn maintenance_and_diagnostics(kind: TransportKind) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn productivity_blame_attributes_every_line_to_its_commit_and_author_cached_second_call_agrees() {
     for kind in TRANSPORT_KINDS {
         blame(kind);
@@ -566,7 +565,6 @@ fn productivity_blame_attributes_every_line_to_its_commit_and_author_cached_seco
 }
 
 #[test]
-#[ignore = "real-git"]
 fn productivity_search_finds_branches_tags_files_and_commands_and_follows_a_new_branch() {
     for kind in TRANSPORT_KINDS {
         search(kind);
@@ -574,7 +572,6 @@ fn productivity_search_finds_branches_tags_files_and_commands_and_follows_a_new_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn productivity_settings_and_profiles_round_trip_and_survive_a_restart_of_the_core() {
     for kind in TRANSPORT_KINDS {
         settings_and_profiles(kind);
@@ -582,7 +579,6 @@ fn productivity_settings_and_profiles_round_trip_and_survive_a_restart_of_the_co
 }
 
 #[test]
-#[ignore = "real-git"]
 fn productivity_workspaces_group_repositories_and_report_their_work_in_progress() {
     for kind in TRANSPORT_KINDS {
         workspaces(kind);
@@ -590,7 +586,6 @@ fn productivity_workspaces_group_repositories_and_report_their_work_in_progress(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn productivity_working_files_read_and_write_inside_the_worktree_undoable_refusal_outside() {
     for kind in TRANSPORT_KINDS {
         working_files(kind);
@@ -598,7 +593,6 @@ fn productivity_working_files_read_and_write_inside_the_worktree_undoable_refusa
 }
 
 #[test]
-#[ignore = "real-git"]
 fn productivity_terminal_open_a_real_pty_run_a_command_resize_close() {
     for kind in TRANSPORT_KINDS {
         terminal(kind);
@@ -606,7 +600,6 @@ fn productivity_terminal_open_a_real_pty_run_a_command_resize_close() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn productivity_maintenance_runs_gc_and_commit_graph_diagnostics_export_a_redacted_bundle() {
     for kind in TRANSPORT_KINDS {
         maintenance_and_diagnostics(kind);

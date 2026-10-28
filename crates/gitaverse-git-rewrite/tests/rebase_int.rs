@@ -139,7 +139,6 @@ fn stop_reason(out: &SequenceOutcome) -> StopReason {
 // plain rebase
 
 #[test]
-#[ignore = "real-git"]
 fn replays_the_branch_onto_its_upstream() {
     let c = case(topic);
     let out = unwrap(run(c.stack.engine.rebase.start(
@@ -169,7 +168,6 @@ fn replays_the_branch_onto_its_upstream() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_up_to_date() {
     let c = case(topic);
     let out = unwrap(run(c.stack.engine.rebase.start(
@@ -186,7 +184,6 @@ fn reports_up_to_date() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn replays_only_a_range_onto_a_target_checking_out_the_range_end() {
     let c = case(|b| topic(b).checkout("main", CheckoutOptions::default()));
     let opts = RebaseStartOptions {
@@ -212,7 +209,6 @@ fn replays_only_a_range_onto_a_target_checking_out_the_range_end() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn onto_moves_the_upstream_head_commits_to_another_base() {
     let c = case(topic);
     let opts = RebaseStartOptions {
@@ -228,7 +224,6 @@ fn onto_moves_the_upstream_head_commits_to_another_base() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_merges_with_rebase_merges() {
     let c = case(with_side_merge);
     let opts = RebaseStartOptions {
@@ -262,7 +257,6 @@ fn keeps_merges_with_rebase_merges() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn autostash_restores_local_changes_without_it_a_dirty_tree_is_refused() {
     let c = case(topic);
     c.repo.write_file("f1.txt", "dirty\n").unwrap();
@@ -302,7 +296,6 @@ fn autostash_restores_local_changes_without_it_a_dirty_tree_is_refused() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn update_refs_moves_branches_that_point_into_the_rebased_commits() {
     let c = case(|b| topic(b).branch("part", BranchOptions::at("c2")));
     let opts = RebaseStartOptions {
@@ -325,7 +318,6 @@ fn update_refs_moves_branches_that_point_into_the_rebased_commits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_invalid_option_sets_before_running_git() {
     let c = case(topic);
     let range = |to: Option<&str>| {
@@ -361,7 +353,6 @@ fn refuses_invalid_option_sets_before_running_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_an_unknown_upstream() {
     let c = case(topic);
     let r = run(c
@@ -375,7 +366,6 @@ fn reports_an_unknown_upstream() {
 // interactive rebase through the bridge
 
 #[test]
-#[ignore = "real-git"]
 fn reorders_drops_rewords_squashes_and_fixes_up_exactly_as_the_todo_says() {
     let c = case(|b| {
         topic(b)
@@ -424,7 +414,6 @@ fn reorders_drops_rewords_squashes_and_fixes_up_exactly_as_the_todo_says() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fixup_discards_fixup_c_keeps_and_fixup_with_a_message_replaces() {
     let c = case(topic);
     let r = &c.repo;
@@ -466,7 +455,6 @@ fn fixup_discards_fixup_c_keeps_and_fixup_with_a_message_replaces() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_at_edit_reports_where_and_continues_with_the_amended_commit() {
     let c = case(topic);
     let r = &c.repo;
@@ -506,7 +494,6 @@ fn stops_at_edit_reports_where_and_continues_with_the_amended_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_at_break_and_at_a_failed_exec_continue_finishes() {
     let c = case(topic);
     let r = &c.repo;
@@ -540,7 +527,6 @@ fn stops_at_break_and_at_a_failed_exec_continue_finishes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_reword_that_conflicts_gets_its_message_after_the_conflict_is_resolved() {
     let c =
         case(|b| conflict_scenario(b, "content").checkout("theirs", CheckoutOptions::default()));
@@ -576,7 +562,6 @@ fn a_reword_that_conflicts_gets_its_message_after_the_conflict_is_resolved() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn recreates_merges_from_a_rebase_merges_todo_with_labels() {
     let c = case(|b| with_side_merge(b).commit("after", commit("z.txt", "z\n", "after merge")));
     let r = &c.repo;
@@ -626,7 +611,6 @@ fn recreates_merges_from_a_rebase_merges_todo_with_labels() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewords_the_root_commit_with_root() {
     let c = case(topic);
     let r = &c.repo;
@@ -647,7 +631,6 @@ fn rewords_the_root_commit_with_root() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_an_invalid_todo_without_writing_the_bridge() {
     let c = case(topic);
     let r = &c.repo;
@@ -676,7 +659,6 @@ fn refuses_an_invalid_todo_without_writing_the_bridge() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_rejecting_the_todo_leaves_no_rebase_and_no_bridge_behind() {
     let c = case(topic);
     let res = run(c.stack.engine.rebase.start(
@@ -693,7 +675,6 @@ fn git_rejecting_the_todo_leaves_no_rebase_and_no_bridge_behind() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn does_not_start_an_interactive_rebase_over_an_operation_in_progress() {
     let c = case(|b| conflict_scenario(b, "content"));
     git_fail(&c.repo, &["merge", "theirs"]);
@@ -736,7 +717,6 @@ fn kill_midway() -> (Case, String) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_detected_as_a_rebase_in_progress() {
     let (c, _) = kill_midway();
     let state = unwrap(run(c.stack.engine.sequencer.state(&c.info, &o())));
@@ -753,7 +733,6 @@ fn is_detected_as_a_rebase_in_progress() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn can_be_continued_the_bridge_still_supplies_messages_or_aborted() {
     let (first, _) = kill_midway();
     completed(&unwrap(run(first

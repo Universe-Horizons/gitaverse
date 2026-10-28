@@ -89,7 +89,6 @@ fn no_ff() -> MergeRequest {
 // --- merge ---
 
 #[test]
-#[ignore = "real-git"]
 fn fast_forwards_when_possible_undo_puts_the_branch_back_redo_forward_again() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -127,7 +126,6 @@ fn fast_forwards_when_possible_undo_puts_the_branch_back_redo_forward_again() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn makes_a_merge_commit_with_a_unicode_message_no_ff_undo_and_redo_round_trip() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -156,7 +154,6 @@ fn makes_a_merge_commit_with_a_unicode_message_no_ff_undo_and_redo_round_trip() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_ff_only_when_diverged_non_fast_forward_changing_nothing() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -178,7 +175,6 @@ fn refuses_ff_only_when_diverged_non_fast_forward_changing_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_up_to_date_for_an_ancestor_and_undo_is_a_no_op() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -191,7 +187,6 @@ fn reports_up_to_date_for_an_ancestor_and_undo_is_a_no_op() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_on_conflicts_the_undo_service_aborts_and_restores_the_state_before() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, conflicting);
@@ -222,7 +217,6 @@ fn stops_on_conflicts_the_undo_service_aborts_and_restores_the_state_before() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_conflicted_merge_concluded_with_continue_is_undone_through_its_entry() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, conflicting);
@@ -245,7 +239,6 @@ fn a_conflicted_merge_concluded_with_continue_is_undone_through_its_entry() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_undo_when_the_branch_moved_after_the_merge_undo_conflict_nothing_changes() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -258,7 +251,6 @@ fn refuses_undo_when_the_branch_moved_after_the_merge_undo_conflict_nothing_chan
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_uncommitted_work_across_undo_reset_keep() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -271,7 +263,6 @@ fn keeps_uncommitted_work_across_undo_reset_keep() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_unrelated_histories_unless_allowed() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -297,7 +288,6 @@ fn refuses_unrelated_histories_unless_allowed() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_an_unknown_source_before_running_unknown_revision() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -326,7 +316,6 @@ fn analyze(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn matches_the_actual_merge_same_tree_for_a_clean_merge() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -345,7 +334,6 @@ fn matches_the_actual_merge_same_tree_for_a_clean_merge() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn predicts_the_conflicted_paths_of_the_actual_merge() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, conflicting);
@@ -375,7 +363,6 @@ fn predicts_the_conflicted_paths_of_the_actual_merge() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn says_fast_forward_and_up_to_date_without_a_preview() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -392,7 +379,6 @@ fn says_fast_forward_and_up_to_date_without_a_preview() {
 // --- fast-forward ---
 
 #[test]
-#[ignore = "real-git"]
 fn moves_a_branch_that_is_not_checked_out_undo_and_redo_with_compare_and_swap() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -419,7 +405,6 @@ fn moves_a_branch_that_is_not_checked_out_undo_and_redo_with_compare_and_swap() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fast_forwards_the_checked_out_branch_worktree_follows() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -439,7 +424,6 @@ fn fast_forwards_the_checked_out_branch_worktree_follows() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_diverged_branch_non_fast_forward_and_a_branch_checked_out_elsewhere() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -471,7 +455,6 @@ fn refuses_a_diverged_branch_non_fast_forward_and_a_branch_checked_out_elsewhere
 // --- squash merge ---
 
 #[test]
-#[ignore = "real-git"]
 fn stages_the_changes_without_committing_undo_restores_index_and_files_redo_stages_again() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -502,7 +485,6 @@ fn stages_the_changes_without_committing_undo_restores_index_and_files_redo_stag
 }
 
 #[test]
-#[ignore = "real-git"]
 fn suggests_a_message_listing_the_squashed_commits() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -516,7 +498,6 @@ fn suggests_a_message_listing_the_squashed_commits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_undo_when_a_squashed_file_was_edited_afterwards() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, diverged);
@@ -533,7 +514,6 @@ fn refuses_undo_when_a_squashed_file_was_edited_afterwards() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_conflicted_squash_merge_is_undone_too_no_operation_in_progress() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, conflicting);

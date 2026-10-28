@@ -1,6 +1,6 @@
 [package]
 name = "gitaverse-test-support"
-description = "Gitaverse test helpers (dev-dependency only): isolated git environment, golden files from the TypeScript packages, chunked-input strategies."
+description = "Gitaverse test helpers (dev-dependency only): isolated git environment, golden corpora under each crate's tests/golden, chunked-input strategies."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

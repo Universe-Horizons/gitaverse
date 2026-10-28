@@ -1,10 +1,10 @@
-//! Golden corpora shared with the TypeScript packages.
+//! Golden corpora.
 //!
-//! Until a TypeScript package is deleted, its golden data stays where it is
-//! (`packages/<pkg>/src/<area>/__golden__/git-<version>/<case>.input` and
-//! `<case>.expected.json`) and the Rust tests read it in place. Rust output is serialised with
-//! serde (camelCase field names, absent optional fields skipped) and compared with the expected
-//! JSON as a `serde_json::Value`, so both implementations are held to the same corpus.
+//! Each crate keeps the corpora it owns in `crates/<crate>/tests/golden/<area>/`
+//! (`git-<version>/<case>.input` and `<case>.expected.json`), moved byte for byte from the
+//! TypeScript packages (rust-port-plan.md §6). Rust output is serialised with serde (camelCase
+//! field names, absent optional fields skipped) and compared with the expected JSON as a
+//! `serde_json::Value`, so the port is held to the corpus the TypeScript implementation recorded.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,12 +15,16 @@ use serde_json::Value;
 /// The git version the corpora were recorded with on the development machine.
 pub const DEFAULT_GIT_VERSION: &str = "2.43.0";
 
-/// `<root>/packages/<package>/src/<area>/__golden__`. Use an empty `area` for a corpus at
-/// `src/__golden__`.
-pub fn golden_dir(package: &str, area: &str) -> PathBuf {
-    let src = crate::ts_package_dir(package).join("src");
-    let base = if area.is_empty() { src } else { src.join(area) };
-    base.join("__golden__")
+/// `<crate_dir>/tests/golden/<area>`, or `<crate_dir>/tests/golden` for an empty `area`: where
+/// the crate at `crate_dir` keeps a golden corpus. Pass the owning crate's
+/// `env!("CARGO_MANIFEST_DIR")`; each crate wraps this in one function per corpus.
+pub fn golden_dir(crate_dir: impl AsRef<Path>, area: &str) -> PathBuf {
+    let base = crate_dir.as_ref().join("tests").join("golden");
+    if area.is_empty() {
+        base
+    } else {
+        base.join(area)
+    }
 }
 
 /// One recorded case: `<name>.input` (raw bytes as git wrote them) and `<name>.expected.json`.
@@ -116,13 +120,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn finds_the_parser_corpus_of_the_typescript_package() {
-        let dir = golden_dir("git-cli-parsers", "status");
-        let cases = golden_cases(&dir, DEFAULT_GIT_VERSION);
-        assert!(cases.len() > 1, "{cases:?}");
-        let first = &cases[0];
-        assert!(first.input.is_file());
-        assert!(first.expected_json().is_object() || first.expected_json().is_array());
+    fn golden_dir_is_under_the_crate_tests_folder() {
+        assert_eq!(
+            golden_dir("/w/crates/c", "status"),
+            Path::new("/w/crates/c/tests/golden/status")
+        );
+        assert_eq!(
+            golden_dir("/w/crates/c", ""),
+            Path::new("/w/crates/c/tests/golden")
+        );
+    }
+
+    #[test]
+    fn golden_cases_pairs_inputs_with_expected_files_in_name_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let version = dir.path().join(format!("git-{DEFAULT_GIT_VERSION}"));
+        fs::create_dir_all(&version).unwrap();
+        for name in ["b", "a"] {
+            fs::write(version.join(format!("{name}.input")), b"raw\r\n").unwrap();
+            fs::write(version.join(format!("{name}.expected.json")), "{\"n\":1}").unwrap();
+        }
+        let cases = golden_cases(dir.path(), DEFAULT_GIT_VERSION);
+        let names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["a", "b"]);
+        assert_eq!(cases[0].input_bytes(), b"raw\r\n");
+        assert_eq!(cases[0].expected_json(), serde_json::json!({ "n": 1 }));
+    }
+
+    #[test]
+    #[should_panic(expected = "unpaired")]
+    fn golden_cases_rejects_a_half_recorded_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let version = dir.path().join(format!("git-{DEFAULT_GIT_VERSION}"));
+        fs::create_dir_all(&version).unwrap();
+        fs::write(version.join("a.input"), b"x").unwrap();
+        let _ = golden_cases(dir.path(), DEFAULT_GIT_VERSION);
     }
 
     #[test]

@@ -73,7 +73,6 @@ fn opts(list: Option<&[&str]>) -> PreventionOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn classifies_every_target_and_writes_nothing_but_objects() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, targets);
@@ -96,7 +95,6 @@ fn classifies_every_target_and_writes_nothing_but_objects() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checks_the_upstream_by_default_also_after_a_fetch_from_a_local_bare_remote() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -154,7 +152,6 @@ fn checks_the_upstream_by_default_also_after_a_fetch_from_a_local_bare_remote() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_nothing_for_no_matching_targets() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, targets);

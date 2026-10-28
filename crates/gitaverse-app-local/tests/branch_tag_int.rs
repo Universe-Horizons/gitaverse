@@ -86,7 +86,6 @@ fn checkout(policy: CheckoutPolicy) -> CheckoutRequest {
 // branches
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_branch_undo_deletes_it_redo_re_creates_it_at_the_same_commit() {
     block(async {
         let s = open().await;
@@ -135,7 +134,6 @@ fn creates_a_branch_undo_deletes_it_redo_re_creates_it_at_the_same_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn force_moves_an_existing_branch_undo_moves_it_back() {
     block(async {
         let s = open().await;
@@ -159,7 +157,6 @@ fn force_moves_an_existing_branch_undo_moves_it_back() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_tracking_branch_undo_removes_its_upstream_config_too() {
     block(async {
         let s = open().await;
@@ -204,7 +201,6 @@ fn creates_a_tracking_branch_undo_removes_its_upstream_config_too() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn deletes_several_branches_undo_re_creates_them_with_their_upstream() {
     block(async {
         let s = open().await;
@@ -250,7 +246,6 @@ fn deletes_several_branches_undo_re_creates_them_with_their_upstream() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_delete_an_unmerged_branch_without_force() {
     block(async {
         let s = open().await;
@@ -266,7 +261,6 @@ fn refuses_to_delete_an_unmerged_branch_without_force() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_failing_bulk_delete_puts_back_the_branches_it_already_deleted() {
     block(async {
         let s = open().await;
@@ -303,7 +297,6 @@ fn a_failing_bulk_delete_puts_back_the_branches_it_already_deleted() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn deletes_a_remote_tracking_branch_locally_undo_restores_it() {
     block(async {
         let s = open().await;
@@ -321,7 +314,6 @@ fn deletes_a_remote_tracking_branch_locally_undo_restores_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn renames_the_checked_out_branch_head_follows_undo_renames_back() {
     block(async {
         let s = open().await;
@@ -360,7 +352,6 @@ fn renames_the_checked_out_branch_head_follows_undo_renames_back() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn renames_over_an_existing_branch_with_force_undo_restores_both() {
     block(async {
         let s = open().await;
@@ -386,7 +377,6 @@ fn renames_over_an_existing_branch_with_force_undo_restores_both() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sets_and_unsets_the_upstream_undo_restores_the_previous_one() {
     block(async {
         let s = open().await;
@@ -439,7 +429,6 @@ fn sets_and_unsets_the_upstream_undo_restores_the_previous_one() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn undo_refuses_undo_conflict_after_the_branch_moved_behind_our_back() {
     block(async {
         let s = open().await;
@@ -459,7 +448,6 @@ fn undo_refuses_undo_conflict_after_the_branch_moved_behind_our_back() {
 // checkout
 
 #[test]
-#[ignore = "real-git"]
 fn switches_branches_on_a_clean_tree_undo_switches_back() {
     block(async {
         let s = open().await;
@@ -483,7 +471,6 @@ fn switches_branches_on_a_clean_tree_undo_switches_back() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_with_local_changes_under_refuse_journaling_nothing() {
     block(async {
         let s = open().await;
@@ -507,7 +494,6 @@ fn refuses_with_local_changes_under_refuse_journaling_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn carries_local_changes_over_with_autostash_undo_brings_them_back_to_the_old_branch() {
     block(async {
         let s = open().await;
@@ -536,7 +522,6 @@ fn carries_local_changes_over_with_autostash_undo_brings_them_back_to_the_old_br
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_the_autostash_when_it_conflicts_with_the_new_branch() {
     block(async {
         let s = open().await;
@@ -562,7 +547,6 @@ fn keeps_the_autostash_when_it_conflicts_with_the_new_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn discards_local_changes_with_force_undo_restores_them() {
     block(async {
         let s = open().await;
@@ -593,7 +577,6 @@ fn discards_local_changes_with_force_undo_restores_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_and_checks_out_a_branch_or_detaches_undo_removes_the_branch() {
     block(async {
         let s = open().await;
@@ -647,7 +630,6 @@ fn creates_and_checks_out_a_branch_or_detaches_undo_removes_the_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn returns_from_a_detached_head_on_undo() {
     block(async {
         let s = open().await;
@@ -669,7 +651,6 @@ fn returns_from_a_detached_head_on_undo() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_an_unknown_target() {
     block(async {
         let s = open().await;
@@ -692,7 +673,6 @@ fn refuses_an_unknown_target() {
 // tags
 
 #[test]
-#[ignore = "real-git"]
 fn creates_lightweight_and_annotated_tags_undo_deletes_them() {
     block(async {
         let s = open().await;
@@ -732,7 +712,6 @@ fn creates_lightweight_and_annotated_tags_undo_deletes_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn deletes_tags_undo_brings_them_back_annotated_objects_included() {
     block(async {
         let s = open().await;
@@ -758,7 +737,6 @@ fn deletes_tags_undo_brings_them_back_annotated_objects_included() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn renames_in_one_command_create_plus_delete_annotations_are_kept() {
     block(async {
         let s = open().await;
@@ -805,7 +783,6 @@ fn renames_in_one_command_create_plus_delete_annotations_are_kept() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn moves_lightweight_and_annotated_tags_undo_moves_them_back() {
     block(async {
         let s = open().await;

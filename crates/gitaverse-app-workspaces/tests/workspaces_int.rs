@@ -82,7 +82,6 @@ mod bulk_fetch {
     use super::*;
 
     #[test]
-    #[ignore = "real-git"]
     fn fetches_every_repository_of_a_workspace_and_leaves_no_session_open() {
         let s = open(3);
         let (one, two, three) = (&s.repos[0], &s.repos[1], &s.repos[2]);
@@ -152,7 +151,6 @@ mod bulk_fetch {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn shares_sessions_between_a_bulk_fetch_and_the_wip_view_running_at_the_same_time() {
         let s = open(3);
         s.repos[0].write_file("one.txt", "dirty\n").unwrap();
@@ -185,7 +183,6 @@ mod bulk_fetch {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn reports_a_repository_whose_remote_vanished_and_still_fetches_the_others() {
         let s = open(3);
         s.push_from_elsewhere(&s.repos[0], &[("x.txt", "x\n")]);
@@ -208,7 +205,6 @@ mod bulk_fetch {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn skips_repositories_whose_folder_moved_away_and_aborts_cleanly() {
         let s = open(2);
         let ws = workspace_of(&s, "gone", &s.repos);
@@ -240,7 +236,6 @@ mod bulk_pull {
     use super::*;
 
     #[test]
-    #[ignore = "real-git"]
     fn fast_forwards_repositories_that_are_behind_and_skips_the_ones_that_cannot_pull() {
         let s = open(3);
         let (one, two, three) = (&s.repos[0], &s.repos[1], &s.repos[2]);
@@ -265,7 +260,6 @@ mod bulk_open {
     use super::*;
 
     #[test]
-    #[ignore = "real-git"]
     fn opens_the_repositories_as_hidden_sessions_and_keeps_them() {
         let s = open(2);
         let ws = workspace_of(&s, "open", &s.repos);
@@ -283,7 +277,6 @@ mod wip_view {
     use super::*;
 
     #[test]
-    #[ignore = "real-git"]
     fn lists_repositories_with_uncommitted_changes() {
         let s = open(4);
         let (one, two, three) = (&s.repos[0], &s.repos[1], &s.repos[2]);
@@ -344,7 +337,6 @@ mod wip_view {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn reports_behind_ahead_after_a_fetch_and_an_in_progress_operation_as_dirty() {
         let s = open(1);
         let one = &s.repos[0];
@@ -369,7 +361,6 @@ mod synced_workspaces_on_disk {
     use super::*;
 
     #[test]
-    #[ignore = "real-git"]
     fn syncs_a_folder_follows_additions_and_removals_relocates_a_moved_repository() {
         let s = open(2);
         let root = s.scratch.join("code");
@@ -443,7 +434,6 @@ mod synced_workspaces_on_disk {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn imports_a_code_workspace_file_with_relative_folders_and_sub_folders() {
         let s = open(2);
         let (one, two) = (&s.repos[0], &s.repos[1]);
@@ -488,7 +478,6 @@ mod synced_workspaces_on_disk {
     }
 
     #[test]
-    #[ignore = "real-git"]
     fn adds_only_real_repositories_to_a_manual_workspace() {
         let s = open(1);
         let w = &s.services.workspaces;

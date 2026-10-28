@@ -21,7 +21,6 @@ use gitaverse_kernel::{CallOptions, ErrorCode};
 use gitaverse_ports::BlameOptions;
 
 #[test]
-#[ignore = "real-git"]
 fn the_factory_discovers_hands_out_tracked_engines_and_disposes_them() {
     let env = IsolatedGitEnv::new();
     // `RepoBuilder` (TS `RepoBuilder`) builds a `RepoFixtureBuilder`.
@@ -86,7 +85,6 @@ impl gitaverse_ports::AskpassStarterPort for RefusingStarter {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_remote_engine_runs_on_the_factory_and_has_no_askpass_unless_given() {
     let env = IsolatedGitEnv::new();
     let repo = RepoFixture::in_env(&env)
@@ -129,7 +127,6 @@ fn the_remote_engine_runs_on_the_factory_and_has_no_askpass_unless_given() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_rewrite_engine_and_blame_run_on_the_factory() {
     let env = IsolatedGitEnv::new();
     let repo = RepoFixture::in_env(&env)

@@ -66,7 +66,6 @@ fn oid(s: &Stack, label: &str) -> Oid {
 // stash
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_everything_undo_re_applies_index_included_and_drops_the_entry() {
     block(async {
         let s = open(|b| b).await;
@@ -103,7 +102,6 @@ fn pushes_everything_undo_re_applies_index_included_and_drops_the_entry() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_selected_paths_and_untracked_files_only() {
     block(async {
         let s = open(|b| b).await;
@@ -149,7 +147,6 @@ fn pushes_selected_paths_and_untracked_files_only() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_with_keep_index_undo_restores_staged_and_unstaged_parts() {
     block(async {
         let s = open(|b| b).await;
@@ -203,7 +200,6 @@ async fn push_keeping_index(s: &Stack) -> String {
 // Rust-only regression (shared defect fixed in the port, PARITY.md): the undo used to reset the
 // kept paths to the base before `apply --index`, overwriting a later edit nothing backed up.
 #[test]
-#[ignore = "real-git"]
 fn keep_index_undo_refuses_when_a_kept_path_changed_since_and_keeps_the_edit() {
     block(async {
         let s = open(|b| b).await;
@@ -233,7 +229,6 @@ fn keep_index_undo_refuses_when_a_kept_path_changed_since_and_keeps_the_edit() {
 // Rust-only regression: when `apply` refuses (a later edit of a stashed path is in the way), the
 // kept paths reset before it are put back, so the refusal changes nothing.
 #[test]
-#[ignore = "real-git"]
 fn keep_index_undo_leaves_everything_unchanged_when_apply_refuses() {
     block(async {
         let s = open(|b| b).await;
@@ -251,7 +246,6 @@ fn keep_index_undo_leaves_everything_unchanged_when_apply_refuses() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_nothing_to_stash_as_a_null_entry() {
     block(async {
         let s = open(|b| b).await;
@@ -268,7 +262,6 @@ fn reports_nothing_to_stash_as_a_null_entry() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn applies_an_entry_undo_restores_the_worktree_dirty_files_included() {
     block(async {
         let s = open(|b| b).await;
@@ -292,7 +285,6 @@ fn applies_an_entry_undo_restores_the_worktree_dirty_files_included() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pops_a_middle_entry_undo_puts_it_back_at_its_position_with_its_object_id() {
     block(async {
         let s = open(|b| b).await;
@@ -313,7 +305,6 @@ fn pops_a_middle_entry_undo_puts_it_back_at_its_position_with_its_object_id() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn drops_several_entries_bulk_undo_restores_the_exact_list() {
     block(async {
         let s = open(|b| b).await;
@@ -338,7 +329,6 @@ fn drops_several_entries_bulk_undo_restores_the_exact_list() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn applies_single_paths_from_an_entry_undo_restores_them() {
     block(async {
         let s = open(|b| b).await;
@@ -368,7 +358,6 @@ fn applies_single_paths_from_an_entry_undo_restores_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn renames_an_entry_in_place_undo_restores_the_original_entry_and_order() {
     block(async {
         let s = open(|b| b).await;
@@ -421,31 +410,26 @@ fn resets_and_undoes(mode: LocalResetMode) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resets_soft_and_undoes_it() {
     resets_and_undoes(LocalResetMode::Soft);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resets_mixed_and_undoes_it() {
     resets_and_undoes(LocalResetMode::Mixed);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resets_hard_and_undoes_it() {
     resets_and_undoes(LocalResetMode::Hard);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resets_keep_and_undoes_it() {
     resets_and_undoes(LocalResetMode::Keep);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn hard_reset_discards_staged_and_untracked_safe_changes_undo_restores_them() {
     block(async {
         let s = open(|b| b).await;
@@ -475,7 +459,6 @@ fn hard_reset_discards_staged_and_untracked_safe_changes_undo_restores_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keep_refuses_when_local_changes_would_be_overwritten() {
     block(async {
         let s = open(|b| b).await;
@@ -493,7 +476,6 @@ fn keep_refuses_when_local_changes_would_be_overwritten() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn warns_before_dropping_published_commits_not_when_moving_forward() {
     block(async {
         let s = open(|b| b).await;
@@ -519,7 +501,6 @@ fn warns_before_dropping_published_commits_not_when_moving_forward() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn warns_when_a_published_commit_lies_below_unpublished_local_commits() {
     block(async {
         let s = open(|b| b).await;
@@ -551,7 +532,6 @@ fn warns_when_a_published_commit_lies_below_unpublished_local_commits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn works_on_a_detached_head() {
     block(async {
         let s = open(|b| b).await;
@@ -571,7 +551,6 @@ fn works_on_a_detached_head() {
 // revert
 
 #[test]
-#[ignore = "real-git"]
 fn reverts_a_commit_undo_removes_the_revert_commit_redo_keeps_the_recorded_commit() {
     block(async {
         let s = open(|b| b).await;
@@ -593,7 +572,6 @@ fn reverts_a_commit_undo_removes_the_revert_commit_redo_keeps_the_recorded_commi
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reverts_several_commits_without_committing_the_revert_stays_in_progress_until_committed() {
     block(async {
         let s = open(|b| b).await;
@@ -640,7 +618,6 @@ fn reverts_several_commits_without_committing_the_revert_stays_in_progress_until
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reverts_a_merge_with_a_mainline_parent_refuses_without_one() {
     block(async {
         let s = open(|b| {

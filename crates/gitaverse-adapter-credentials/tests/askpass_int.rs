@@ -12,7 +12,6 @@ use gitaverse_adapter_credentials::{PASSPHRASE_VARIABLE, create_temp_askpass};
 use gitaverse_ports::Platform;
 
 #[test]
-#[ignore = "real-git"]
 fn creates_an_executable_private_script_that_prints_the_passphrase_and_is_removed_on_dispose() {
     let tmp = tempfile::tempdir().unwrap();
     let mut script = create_temp_askpass(tmp.path(), Platform::Linux).unwrap();

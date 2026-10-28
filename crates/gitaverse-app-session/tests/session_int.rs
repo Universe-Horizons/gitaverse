@@ -378,7 +378,6 @@ fn quiet(session: &RepositorySession) -> bool {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_file_edit_produces_repo_changed_with_worktree() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -412,7 +411,6 @@ fn a_file_edit_produces_repo_changed_with_worktree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_commit_by_an_external_git_produces_head_refs_and_index() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -451,7 +449,6 @@ fn a_commit_by_an_external_git_produces_head_refs_and_index() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creating_a_branch_produces_refs_with_the_ref_name() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -487,7 +484,6 @@ fn creating_a_branch_produces_refs_with_the_ref_name() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_stash_produces_stash_and_refs() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -521,7 +517,6 @@ fn a_stash_produces_stash_and_refs() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn two_worktrees_share_one_git_dir_watch_and_both_sessions_receive_events() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -608,7 +603,6 @@ fn two_worktrees_share_one_git_dir_watch_and_both_sessions_receive_events() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn chaos_external_commits_checkouts_and_gc_while_the_session_refreshes() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -790,7 +784,6 @@ impl MaintenancePort for RealMaintenance {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn writes_a_commit_graph_through_the_maintenance_port_and_then_reports_it_present() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)

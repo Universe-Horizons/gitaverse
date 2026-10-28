@@ -23,7 +23,7 @@ tracing.workspace = true
 serde_json.workspace = true
 gitaverse-testing.workspace = true
 gitaverse-test-support.workspace = true
-# Real-git integration tests (`#[ignore = "real-git"]`).
+# Real-git integration tests (`tests/*_int.rs`).
 gitaverse-git-fixtures.workspace = true
 gitaverse-adapter-os.workspace = true
 proptest.workspace = true

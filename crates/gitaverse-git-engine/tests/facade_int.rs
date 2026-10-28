@@ -72,7 +72,6 @@ fn case(name: ScenarioName) -> Case {
 }
 
 gitaverse_testing::read_engine_smoke_contract!(
-    #[ignore = "real-git"]
     git_cli_read_engine_through_the_facade,
     |scenario: ContractScenarioName| async move {
         let name = SCENARIO_NAMES
@@ -90,7 +89,6 @@ gitaverse_testing::read_engine_smoke_contract!(
 );
 
 #[test]
-#[ignore = "real-git"]
 fn the_root_write_and_blame_factories_build_working_engines() {
     let c = case(ScenarioName::Basic);
     let ports = &c.stack.ports;
@@ -144,7 +142,6 @@ fn the_root_write_and_blame_factories_build_working_engines() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_root_remote_and_rewrite_factories_build_working_engines() {
     let c = case(ScenarioName::TrackedBranch);
     let ports = &c.stack.ports;

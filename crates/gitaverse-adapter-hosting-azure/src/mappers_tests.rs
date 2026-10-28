@@ -1,16 +1,14 @@
-//! Port of `mappers.test.ts`. Recorded payloads and goldens are read in place from the TS
-//! package (`src/__fixtures__/recorded`, `src/__golden__`); `GOLDEN_RECORD=1` rewrites the
-//! goldens as `expectGolden` does.
+//! Port of `mappers.test.ts`. Recorded payloads are in `tests/fixtures/recorded/` and goldens in
+//! `tests/golden/` of this crate; `GOLDEN_RECORD=1` rewrites the goldens as `expectGolden` does.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gitaverse_hosting_common::json::JsonObject;
 use gitaverse_ports::{
     HostedCiCheck, HostedCiState, HostedPrState, HostedRepoId, HostedReviewState, HostedUser,
 };
 use gitaverse_test_support::golden::{assert_json_matches, golden_dir, read_json};
-use gitaverse_test_support::ts_package_dir;
 use gitaverse_testing::golden::is_recording_golden;
 use proptest::prelude::*;
 use serde::Serialize;
@@ -22,8 +20,6 @@ use crate::mappers::{
     remote_to_id, review_state_of, split_tags, strip_user_info, value_objects,
 };
 use crate::remote_path::{AzureLocation, locate};
-
-const PACKAGE: &str = "adapter-hosting-azure";
 
 fn env() -> MapEnv {
     MapEnv {
@@ -41,11 +37,11 @@ fn base() -> AzureLocation {
     locate(&id, &env().root).unwrap()
 }
 
-/// A recorded response body (`__fixtures__/recorded/<name>.json`).
+/// A recorded response body (`tests/fixtures/recorded/<name>.json`).
 fn recorded(name: &str) -> Value {
     read_json(
-        &ts_package_dir(PACKAGE)
-            .join("src/__fixtures__/recorded")
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/recorded")
             .join(format!("{name}.json")),
     )
 }
@@ -58,9 +54,10 @@ fn as_obj(v: Value) -> JsonObject {
     v.as_object().cloned().unwrap()
 }
 
-/// Compares `actual` with `__golden__/<name>.expected.json` (TS `expectGolden`).
+/// Compares `actual` with `tests/golden/<name>.expected.json` (TS `expectGolden`).
 fn expect_golden<T: Serialize>(name: &str, actual: &T) {
-    let file: PathBuf = golden_dir(PACKAGE, "").join(format!("{name}.expected.json"));
+    let file: PathBuf =
+        golden_dir(env!("CARGO_MANIFEST_DIR"), "").join(format!("{name}.expected.json"));
     if is_recording_golden() {
         let text = serde_json::to_string_pretty(actual).unwrap();
         fs::write(&file, format!("{text}\n")).unwrap();

@@ -254,7 +254,6 @@ fn flow_concurrent_requests_with_one_cancelled(kind: TransportKind) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn flows_through_create_core_repos_open_graph_write_a_file_repo_changed_status_blob_diff_history() {
     for kind in TRANSPORT_KINDS {
         flow_writes_a_file_and_follows_it(kind);
@@ -262,7 +261,6 @@ fn flows_through_create_core_repos_open_graph_write_a_file_repo_changed_status_b
 }
 
 #[test]
-#[ignore = "real-git"]
 fn flows_through_create_core_graph_replaced_after_an_external_commit_the_old_handle_keeps_answering()
  {
     for kind in TRANSPORT_KINDS {
@@ -271,7 +269,6 @@ fn flows_through_create_core_graph_replaced_after_an_external_commit_the_old_han
 }
 
 #[test]
-#[ignore = "real-git"]
 fn flows_through_create_core_concurrent_requests_with_one_cancelled_the_connection_stays_healthy() {
     for kind in TRANSPORT_KINDS {
         flow_concurrent_requests_with_one_cancelled(kind);
@@ -281,7 +278,6 @@ fn flows_through_create_core_concurrent_requests_with_one_cancelled_the_connecti
 // --- the whole API against real repositories ------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn scenario_open_graph_refs_status_close() {
     for name in SCENARIO_NAMES {
         if name == ScenarioName::HooksReject {
@@ -322,7 +318,6 @@ fn scenario_open_graph_refs_status_close() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn every_read_method_once_no_http_request_is_made_offline_suite() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -419,7 +414,6 @@ fn every_read_method_once_no_http_request_is_made_offline_suite() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn opening_a_subdirectory_returns_the_session_of_its_repository() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -440,7 +434,6 @@ fn opening_a_subdirectory_returns_the_session_of_its_repository() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn errors_are_values_not_a_repository_missing_path_bad_ids() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -468,7 +461,6 @@ fn errors_are_values_not_a_repository_missing_path_bad_ids() {
 // --- composition ---------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn each_session_has_the_write_ports_a_branch_created_through_its_engine_shows_in_refs_list() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -511,7 +503,6 @@ fn each_session_has_the_write_ports_a_branch_created_through_its_engine_shows_in
 }
 
 #[test]
-#[ignore = "real-git"]
 fn app_state_survives_a_restart_on_the_same_app_data_directory() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -537,7 +528,6 @@ fn app_state_survives_a_restart_on_the_same_app_data_directory() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_app_data_directory_defaults_to_the_environment_isolated_xdg_directory() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -565,7 +555,6 @@ fn the_app_data_directory_defaults_to_the_environment_isolated_xdg_directory() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_not_found_for_a_git_path_that_does_not_exist() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -586,7 +575,6 @@ fn git_not_found_for_a_git_path_that_does_not_exist() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn dispose_closes_the_repositories_and_the_client_afterwards_fails_cleanly() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -610,7 +598,6 @@ fn dispose_closes_the_repositories_and_the_client_afterwards_fails_cleanly() {
 /// alone), so the handle count dropping to 0 and `rows` answering `Stale` show that
 /// `CommitGraphService::dispose` ran.
 #[test]
-#[ignore = "real-git"]
 fn dispose_stops_the_graph_service_and_closes_its_handles() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -637,7 +624,6 @@ fn dispose_stops_the_graph_service_and_closes_its_handles() {
 /// registry, the registry before the pools`): with a repository open, the server step releases
 /// the groups before the registry step closes the repository.
 #[test]
-#[ignore = "real-git"]
 fn the_server_stops_before_the_registry_closes_an_open_repository() {
     run(|spawn| async move {
         let iso = IsolatedGitEnv::new();
@@ -680,7 +666,6 @@ fn alive(pid: u32) -> bool {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn dispose_cancels_the_request_kills_the_child_and_returns_promptly() {
     use std::os::unix::fs::PermissionsExt;
 

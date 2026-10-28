@@ -140,7 +140,7 @@ pub fn never_rejects_with_an_exception_and_returns_app_error_shaped_failures(s: 
 }
 
 /// Binds the contract: a module `$label` with one `#[test]` per case, each carrying the given
-/// attributes (for example `#[ignore = "real-git"]`). `$make` builds a fresh [`Subject`].
+/// attributes (for example `#[cfg(unix)]`). `$make` builds a fresh [`Subject`].
 macro_rules! gpg_port_contract {
     ($label:ident, [$(#[$attr:meta])*], $make:expr) => {
         mod $label {

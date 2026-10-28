@@ -265,7 +265,6 @@ fn dispose(w: World) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn same_repository_fetches_origin_creates_the_head_branch_tracking_it_undo_restores() {
     let w = open();
     let before = w.head();
@@ -288,7 +287,6 @@ fn same_repository_fetches_origin_creates_the_head_branch_tracking_it_undo_resto
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checking_out_the_same_pr_again_reuses_the_tracking_branch() {
     let w = open();
     must(w.checkout(1, PullRequestCheckoutOptions::default()));
@@ -308,7 +306,6 @@ fn checking_out_the_same_pr_again_reuses_the_tracking_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fork_adds_the_fork_remote_with_its_hosted_url_fetches_and_tracks_bob_fix() {
     let w = open();
     let r = must(w.checkout(2, PullRequestCheckoutOptions::default()));
@@ -324,7 +321,6 @@ fn fork_adds_the_fork_remote_with_its_hosted_url_fetches_and_tracks_bob_fix() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn deleted_fork_fetches_refs_pull_3_head_from_origin_into_origin_pr_3() {
     let w = open();
     let r = must(w.checkout(3, PullRequestCheckoutOptions::default()));
@@ -340,7 +336,6 @@ fn deleted_fork_fetches_refs_pull_3_head_from_origin_into_origin_pr_3() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn worktree_mode_a_new_linked_worktree_on_the_pr_branch_the_main_worktree_is_untouched() {
     let w = open();
     let before = w.head();
@@ -366,7 +361,6 @@ fn worktree_mode_a_new_linked_worktree_on_the_pr_branch_the_main_worktree_is_unt
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rollback_when_the_fork_cannot_be_fetched_the_added_remote_is_removed_again() {
     let w = open();
     let missing = format!("{}/missing", w.fork_path);
@@ -383,7 +377,6 @@ fn rollback_when_the_fork_cannot_be_fetched_the_added_remote_is_removed_again() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rollback_local_changes_refuse_the_switch_and_the_fork_remote_goes_away() {
     let w = open();
     std::fs::write(w.s.local.repo.path().join("a.txt"), "local edit\n").unwrap();
@@ -413,7 +406,6 @@ fn rollback_local_changes_refuse_the_switch_and_the_fork_remote_goes_away() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn runs_the_whole_flow_against_the_fake_provider_and_real_git() {
     let w = open();
     let o = CallOptions::default();
@@ -490,7 +482,6 @@ fn runs_the_whole_flow_against_the_fake_provider_and_real_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn branch_from_issue_creates_the_branch_through_the_journal_and_records_the_link() {
     let w = open();
     let o = CallOptions::default();

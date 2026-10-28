@@ -1,6 +1,6 @@
 [package]
 name = "gitaverse-xtask"
-description = "Gitaverse developer tasks (cargo xtask): golden recording, traceability check, crate-graph check and bench runner (port of packages/tooling)."
+description = "Gitaverse developer tasks (cargo xtask): the workspace gate, golden recording, traceability, crate-graph and Markdown checks and the bench runner (port of packages/tooling)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

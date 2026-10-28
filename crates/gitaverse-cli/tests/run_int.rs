@@ -1,7 +1,7 @@
 //! Port of `cli/run.int.test.ts`: the developer CLI against real repositories, in process
 //! through `run_cli`, and as a real process (the `gitaverse-core` binary) for exit codes,
 //! streams and signals; plus `start_core_worker` (the TS worker thread is a thread with its own
-//! executor over the channel transport). Every test needs real git: `#[ignore = "real-git"]`.
+//! executor over the channel transport). Every test runs real git.
 
 #![allow(
     clippy::assert_is_empty,
@@ -96,7 +96,6 @@ fn basic(iso: &IsolatedGitEnv) -> Repo {
 // --- run_cli in process -------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn doctor_json_git_path_version_capabilities_scheduler_defaults_watcher_backend() {
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
@@ -128,7 +127,6 @@ fn doctor_json_git_path_version_capabilities_scheduler_defaults_watcher_backend(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn doctor_as_text_prints_one_line_per_check() {
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
@@ -146,7 +144,6 @@ fn doctor_as_text_prints_one_line_per_check() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn open_path_status_json_is_schema_valid() {
     let iso = IsolatedGitEnv::new();
     let repo = ScenarioName::Basic
@@ -190,7 +187,6 @@ struct GraphOutput {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn open_path_graph_json_limit_50_is_schema_valid_and_bounded() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);
@@ -221,7 +217,6 @@ fn open_path_graph_json_limit_50_is_schema_valid_and_bounded() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn limit_really_limits() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);
@@ -248,7 +243,6 @@ fn limit_really_limits() {
 /// (`InvalidArgument` `error.api.invalidParams` on `initialLimit`, `too_big`), not as an
 /// `Internal` error of the CLI.
 #[test]
-#[ignore = "real-git"]
 fn a_limit_above_u32_max_is_invalid_params_as_in_ts() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);
@@ -298,7 +292,6 @@ fn a_limit_above_u32_max_is_invalid_params_as_in_ts() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refs_diff_history_and_details_views_are_schema_valid() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);
@@ -341,7 +334,6 @@ fn refs_diff_history_and_details_views_are_schema_valid() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn text_output_of_every_view_is_non_empty_and_free_of_json() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);
@@ -368,7 +360,6 @@ fn text_output_of_every_view_is_non_empty_and_free_of_json() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn works_with_a_repository_path_with_spaces_unicode_and_crlf_content() {
     let iso = IsolatedGitEnv::new();
     let repo = ScenarioName::UnicodePaths
@@ -409,7 +400,6 @@ fn works_with_a_repository_path_with_spaces_unicode_and_crlf_content() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_empty_repository_graph_and_status_work_details_says_there_are_no_commits() {
     let iso = IsolatedGitEnv::new();
     let repo = RepoFixture::in_env(&iso).build().unwrap();
@@ -426,7 +416,6 @@ fn an_empty_repository_graph_and_status_work_details_says_there_are_no_commits()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn errors_not_a_repository_missing_path_wrong_git() {
     let iso = IsolatedGitEnv::new();
     let plain = plain_dir();
@@ -476,7 +465,6 @@ fn errors_not_a_repository_missing_path_wrong_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn usage_errors_exit_2() {
     let iso = IsolatedGitEnv::new();
     let r = cli(&iso, &["open", "."]);
@@ -526,7 +514,6 @@ impl Drop for Killed {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn doctor() {
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
@@ -541,7 +528,6 @@ fn doctor() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn open_status_json_and_open_graph_json_limit_50_from_inside_the_repository() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);
@@ -576,7 +562,6 @@ fn open_status_json_and_open_graph_json_limit_50_from_inside_the_repository() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn exit_codes_1_for_a_failure_with_a_redacted_message_on_stderr_2_for_usage() {
     let iso = IsolatedGitEnv::new();
     let plain = plain_dir();
@@ -603,7 +588,6 @@ fn exit_codes_1_for_a_failure_with_a_redacted_message_on_stderr_2_for_usage() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn serve_message_port_once_starts_the_worker_reports_and_exits_0() {
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
@@ -626,7 +610,6 @@ fn serve_message_port_once_starts_the_worker_reports_and_exits_0() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn sigint_stops_a_serving_process_with_130_after_shutting_the_worker_down() {
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
@@ -662,7 +645,6 @@ fn sigint_stops_a_serving_process_with_130_after_shutting_the_worker_down() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn serve_with_a_git_that_does_not_exist_fails_with_the_worker_error() {
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
@@ -685,7 +667,6 @@ fn serve_with_a_git_that_does_not_exist_fails_with_the_worker_error() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gitaverse_log_of_the_process_environment_turns_logs_on() {
     // The process-environment half of `run.test.ts` › "the default log level is error, unless
     // GITAVERSE_LOG is set in the environment used" (TS `vi.stubEnv`): without the variable the
@@ -723,7 +704,6 @@ fn opts() -> ApiCallOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_api_client_over_the_channel_transport_drives_the_core_in_the_worker() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);
@@ -805,7 +785,6 @@ fn an_api_client_over_the_channel_transport_drives_the_core_in_the_worker() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_the_worker_startup_error_as_a_value() {
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
@@ -825,7 +804,6 @@ fn reports_the_worker_startup_error_as_a_value() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_worker_that_crashes_after_it_is_ready_ends_exited_and_does_not_crash_the_host() {
     run(|spawn: Spawner| async move {
         let main = Arc::new(|start: WorkerStart| {
@@ -858,7 +836,6 @@ fn a_worker_that_crashes_after_it_is_ready_ends_exited_and_does_not_crash_the_ho
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_worker_that_ends_before_it_is_ready_is_an_err_not_an_exception() {
     // TS: a worker file that does not exist. A Rust worker is a function: one that returns
     // without reporting is the same failure.

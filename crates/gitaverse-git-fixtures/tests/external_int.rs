@@ -16,7 +16,6 @@ fn one_commit(env: &IsolatedGitEnv) -> Repo {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn changes_the_repository_behind_the_back_and_returns_the_callback_value() {
     let env = IsolatedGitEnv::new();
     let repo = one_commit(&env);
@@ -38,7 +37,6 @@ fn changes_the_repository_behind_the_back_and_returns_the_callback_value() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn uses_counter_dates_that_continue_after_the_build_so_external_commits_stay_deterministic() {
     let env = IsolatedGitEnv::new();
     let run = || {
@@ -56,7 +54,6 @@ fn uses_counter_dates_that_continue_after_the_build_so_external_commits_stay_det
 }
 
 #[test]
-#[ignore = "real-git"]
 fn propagates_a_failing_git_command_and_still_returns_through_fn_errors() {
     let env = IsolatedGitEnv::new();
     let repo = one_commit(&env);
@@ -73,7 +70,6 @@ fn propagates_a_failing_git_command_and_still_returns_through_fn_errors() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn can_simulate_a_concurrent_index_lock_holder_and_a_deleted_branch() {
     let env = IsolatedGitEnv::new();
     let repo = RepoFixture::in_env(&env)

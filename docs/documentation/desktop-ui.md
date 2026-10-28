@@ -1,73 +1,46 @@
-# Desktop UI (`apps/desktop`)
+# Desktop app (`gitaverse`)
 
-The Electron window and React renderer. It implements the Claude Design prototype **"Gitaverse v2"** (project `97f8ccce-61cf-4b10-8519-d8f09ff7feca`, file `Gitaverse v2.dc.html`, imported 2026-10-23). The prototype was built from the [UI prototype brief](ui-prototype-brief.md).
+The Gitaverse desktop app: the `gitaverse` binary of the `gitaverse-desktop` crate, built on GPUI and GPUI Kit ([ADR-0004](../management/decisions/0004-rust-and-gpui.md), [ADR-0006](../management/decisions/0006-gpui-spike.md)). It implements the Claude Design prototype **"Gitaverse v2"** (project `97f8ccce-61cf-4b10-8519-d8f09ff7feca`, file `Gitaverse v2.dc.html`, imported 2026-10-23), which was built from the [UI prototype brief](ui-prototype-brief.md). It runs the headless core in the same process and calls it through the typed API client. The coding rules are in [rust-coding-standards.md §15](rust-coding-standards.md#15-ui-layer). It was ported in wave 6 of the [Rust port plan](../management/rust-port-plan.md#wave-6-gpui-app) from the Electron and React prototype, which was retired on 2026-10-27 ([History](#history-the-electron-prototype)).
 
-> **Status:** the desktop app opens **real repositories** through the headless core: open a folder, use the recent list, drop a folder on the window, or pass a path on the command line. Everyday operations run in git: staging, commits, branches, stashes, fetch, pull, push, merge, rebase and undo. A few features are still demo-only (see [Real repositories](#real-repositories)). The prototype's in-memory demo repository (`gitaverse-demo`) is still one click away on the start screen, and it is what a plain browser shows.
+> **Status:** the desktop app opens **real repositories** through the headless core: open a folder, use the recent list, drop a folder on the window, or pass a path on the command line. Everyday operations run in git: staging, commits, branches, stashes, fetch, pull, push, merge, rebase and undo. A few features are still demo-only (see [Real repositories](#real-repositories)). The prototype's in-memory demo repository (`gitaverse-demo`) is still one click away on the start screen.
 
 ## Run it
 
+On Linux, GPUI needs the `libxkbcommon`, `libxkbcommon-x11` and `libwayland` development files (`sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev`). Without root, `cargo xtask syslibs` creates a local shim under `target/syslibs` that `.cargo/config.toml` already points at (rust-coding-standards.md §15.8). Windows and macOS need no extra packages.
+
 ```sh
-npm run desktop:dev     # Vite dev server on http://localhost:5173 (browser, hot reload)
-npm run desktop:start   # build, then open the Electron window (start screen)
-npm run desktop:build   # renderer → apps/desktop/dist; main + preload (esbuild) → apps/desktop/dist-electron
-npm test                # includes the renderer (jsdom) and main-process unit tests
-npm run test:int        # includes the main process against the real core and real git
+cargo run -p gitaverse-desktop                         # start screen; the demo repository is one click away
+cargo run -p gitaverse-desktop -- ~/code/my-repo       # open folders straight away (one tab each)
+cargo run --release -p gitaverse-desktop -- .          # optimised build (much faster graph and diffs)
+cargo build --release -p gitaverse-desktop --bin gitaverse   # → target/release/gitaverse
 
-# open a repository straight away (after a build):
-cd apps/desktop && npx electron . ~/code/my-repo
+# checks
+cargo test -p gitaverse-ui-model -p gitaverse-ui-repo -p gitaverse-ui-theme -p gitaverse-ui-graph \
+  -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop \
+  --all-features                                       # headless: no display needed
+xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test   # first frame on a virtual display, exit 0
 ```
 
-In the browser (`desktop:dev` without Electron) there is no file-system access, so only the demo repository is available.
+Command-line options: `--smoke-test` opens the window, waits for the first frame and quits (exit code 0 when a frame was drawn); `--dump-a11y <file>` writes GPUI's accessibility tree to `file` once an assistive technology has turned accessibility on (the AT-SPI job of [ADR-0006](../management/decisions/0006-gpui-spike.md) decision 5); other options are ignored. Recent and favourite repositories live in the core's app state, as in the Electron app.
 
-On Linux, Electron's sandbox needs `chrome-sandbox` to be owned by root with mode 4755. Packaging will set this; for a quick local run, `electron --no-sandbox .` works.
+Short form: `cargo desktop [<path>...]` is a cargo alias (`.cargo/config.toml`) for `cargo run -p gitaverse-desktop --bin gitaverse --`.
 
-## Stack
+## Crates
 
-| Concern | Choice |
-|---|---|
-| Shell | Electron (hardened window: `contextIsolation`, `sandbox`, no Node in the renderer, external links open in the browser, navigation blocked). The main process runs the headless core (`createCore()`), bundled by esbuild from the workspace sources |
-| Bridge | `shared/bridge.ts` is the typed contract. The sandboxed preload exposes it as `window.gitaverse` over IPC; the main process accepts calls only from its own window and from a fixed list of methods. The core's own schemas validate every parameter again |
-| Renderer | React 19 and TypeScript (strict, same compiler flags as the core), bundled by Vite 6 |
-| State | One `AppStore` read through `useSyncExternalStore`; no state library |
-| Styling | Plain CSS: theme tokens in `styles/tokens.css` (dark, light, high contrast) and component classes in `styles/app.css` |
-| Fonts and icons | Geist, Geist Mono and Material Symbols Rounded, bundled from npm (no network at runtime) |
-| Security | A strict CSP is injected into production builds only, because dev mode needs Vite's inline React-refresh script |
-| Tests | Vitest with jsdom and Testing Library; a manual clock makes simulated operations deterministic |
-| Lint | Its own flat config: typescript-eslint strict type-checked plus React Hooks (React Compiler rules). The root config ignores `apps/**`, because the core's Node-only rules (no timers, no DOM) do not apply to a renderer |
+| Crate | What it holds | Port of (retired `apps/desktop`) |
+|---|---|---|
+| `gitaverse-ui-model` | The view model: types, graph, diff, merge and rebase models, fuzzy finder, demo data, the store with every user action, the keyboard map, the `GitBridge` contract (no GPUI, no I/O) | `src/model`, `src/state`, `src/data/demo.ts`, `shared/bridge.ts` |
+| `gitaverse-ui-repo` | The real-repository backend: `RepoService` over the in-process core and the "Universe" layout (no GPUI) | `electron/repo` (`service.ts`, `layout.ts`) and the bridge half of `electron/main.ts` |
+| `gitaverse-ui-theme` | Dark, light and high-contrast themes from the design tokens, the embedded Geist fonts, the icons, shared widgets, text helpers for screen readers, and `StoreHandle` | `styles/tokens.css`, `styles/app.css`, `components/Icon.tsx`, `state/context.tsx` |
+| `gitaverse-ui-graph` | The Universe canvas: lanes, stars, edges, tooltips, search, zoom, lane drag and drop; virtualised, one accessible row per visible commit | `components/graph` |
+| `gitaverse-ui-panels` | Title bar and tabs, toolbar, status bar, operation banner, left panel, right panel | `components/{panels,TitleBar,Toolbar,StatusBar,RebaseBanner}` |
+| `gitaverse-ui-diff` | Unified and split diff, word highlights, hunk and line staging, the 3-pane merge tool | `components/diff` |
+| `gitaverse-ui-overlays` | Command palette, context and drop menus, start and loading screens, toasts, every dialog | `components/{overlays,modals}` |
+| `gitaverse-desktop` | The `gitaverse` binary: window, tabs, keyboard dispatch, core lifecycle, folder picker, recent list, dropped folders, command-line paths, `--smoke-test`, `--dump-a11y` | `App.tsx`, `main.tsx` and the window half of `electron/main.ts` |
 
-## Layout of the code
+Only `gitaverse-ui-theme`, the four view crates and `gitaverse-desktop` depend on GPUI; the view model and the backend are tested without a window.
 
-```
-apps/desktop/
-  shared/bridge.ts          renderer ↔ main contract: RepoSnapshot, RepoOp, GitBridge, channels
-  electron/
-    main.ts                 window, core lifecycle, IPC handlers, folder picker, terminal, events
-    preload.ts              window.gitaverse (contextBridge), dropped-file paths (webUtils)
-    build.mjs               esbuild bundle of main (ESM) and preload (CommonJS)
-    repo/layout.ts          pure: core DTOs → "Universe" snapshot (branch lanes, merged rows, files)
-    repo/service.ts         RepoService: open, snapshot, details, churn, diffs, operations
-  src/
-    main.tsx                entry: fonts, styles, <StoreProvider><App/>
-    App.tsx                 window grid, theme, global keyboard, overlays
-    data/demo.ts            demo repository from the prototype (commits, lanes, diffs, PR #42, merge conflict)
-    model/                  pure logic, fully unit-tested
-      graph.ts              geometry, star size and class, visible lanes, lineage, edge paths, month ticks
-      fuzzy.ts              command-palette matcher
-      rebase.ts             interactive-rebase plan (squash/fixup/drop), replaying a lane
-      diff.ts               word-level highlights, split-view rows
-      merge.ts              3-pane merge output and conflict markers
-    state/
-      store.ts              AppStore: per-tab state, every user action (demo simulation or the core via the bridge)
-      bridge.ts             window.gitaverse when running in Electron
-      keyboard.ts           global shortcuts (palette, H/J/K/L, S/U, Ctrl+Enter, interactive-rebase keys)
-      clock.ts              injectable time and timers
-    components/             TitleBar, Toolbar, RebaseBanner, StatusBar,
-                            graph/Universe, diff/DiffView, diff/MergeTool,
-                            panels/LeftPanel, panels/RightPanel,
-                            overlays/(CommandPalette, Menus, Screens, Toasts), modals/Modals
-```
-
-## What the prototype covers
+## What the app covers
 
 | Area | In the UI |
 |---|---|
@@ -87,7 +60,7 @@ apps/desktop/
 
 ### How a repository becomes the "Universe"
 
-`electron/repo/layout.ts` turns the core's commits (`commits.search` over all refs, newest 600 first, then 1,000 more per "Load older"), refs and status into the view model:
+`gitaverse-ui-repo` (`layout.rs`, the port of `electron/repo/layout.ts`) turns the core's commits (`commits.search` over all refs, newest 600 first, then 1,000 more per "Load older"), refs and status into the view model:
 
 - **Lanes.** Each branch claims its first-parent chain from its tip. Primary branches (`main`, `master`, `trunk`, `develop`, `dev`) claim first, so the trunk keeps its history whatever is checked out. Then come the checked-out branch, other local branches by recency (up to 16) and remote-only branches (up to 8).
 - **Pills.** A branch whose tip another lane already owns appears as a pill on that commit.
@@ -119,7 +92,7 @@ apps/desktop/
 
 ### Not connected yet
 
-When one of these is used on a real repository, the app says so instead of pretending:
+These are demo-only in the Rust app as they were in the Electron prototype; the core has them all. When one of these is used on a real repository, the app says so instead of pretending:
 
 - clone and init;
 - interactive rebase;
@@ -131,9 +104,97 @@ When one of these is used on a real repository, the app says so instead of prete
 - worktree and submodule panels;
 - the 3-pane merge tool for real conflicts (resolve in an editor, then stage).
 
-## Differences from the prototype file
+## Tests
 
-These are deliberate:
+Every crate's tests run in the workspace `cargo test`, without a display: unit tests of the view model and the layout, the backend over real git in an isolated environment, and GPUI's headless `TestAppContext` view and whole-window tests on the demo and on real repositories. At the wave 6 audit there were 525 of them (172 `ui-model`, 42 `ui-repo`, 41 `ui-theme`, 48 `ui-graph`, 79 `ui-panels`, 43 `ui-diff`, 58 `ui-overlays`, 42 `desktop`; the breakdown is in [rust-port-plan.md, Wave 6 status](../management/rust-port-plan.md#wave-6-status)). The smoke run (`xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test`) opens the real window and draws one frame; CI runs it on every push. Coverage gates: 90% lines for `ui-model` and `ui-repo`, 70% for the GPUI crates.
+
+## Package
+
+[ADR-0006](../management/decisions/0006-gpui-spike.md) decision 3: cargo-packager 0.11, run as a tool (not a dependency) with the metadata in `crates/gitaverse-desktop/Cargo.toml`:
+
+```sh
+cargo install cargo-packager --version ^0.11 --locked
+cargo packager --release -p gitaverse-desktop          # → target/packages
+```
+
+Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS and WiX (MSI) on Windows, `.app` and dmg on macOS. rpm comes from `cargo-generate-rpm` and Flatpak from its own manifest. Not set up yet: code signing and notarisation, the release profile (thin LTO, one codegen unit, strip), the app icons (brand kit) and the updater (decision 4).
+
+## Next steps
+
+1. **Connect the rest.** Clone and init, interactive rebase, reword and drop, tags, the merge tool for real conflicts, restore and file history, worktrees and submodules, hosting accounts and pull requests. All of these exist in the core already.
+2. **Release packaging.** Code signing and notarisation, the release profile (thin LTO, one codegen unit, strip), the app icons (brand kit), and the updater of ADR-0006 decision 4 (`gitaverse-updater`).
+3. **Accessibility gate.** The screen-reader checklist of ADR-0004 decision 9 (NVDA and Narrator, VoiceOver, Orca) before any release.
+4. **Memory budget.** An empty window measured 238 MB PSS on the wave 6 machine, about 140 MB of it GPU drivers; the allocator work of ADR-0006 decision 6 continues.
+5. **Windows and macOS.** The `rust-os-matrix` CI job builds and tests the app there; its first runs are pending.
+
+## History: the Electron prototype
+
+Until 2026-10-27 the desktop app was an Electron window with a React renderer in `apps/desktop`, running the TypeScript core in Electron's main process (`npm run desktop:dev` for the renderer in a browser, `npm run desktop:start` for the window). It was the first implementation of the "Gitaverse v2" design and the reference the Rust app was ported against: the Rust app reached feature parity with it on the demo and on real repositories, and every row of the eight crates' `PARITY.md` files, which map its test files, is Ported. The prototype was then deleted together with the TypeScript core; its source is in the git history (for example `git show 6d2587e:apps/desktop/src/App.tsx`).
+
+### How the Rust app differs from the Electron prototype
+
+Feature by feature the Rust app does what the tables above say, on the demo and on real repositories; the features listed under [Not connected yet](#not-connected-yet) are demo-only in both. The differences:
+
+- **No Electron, no IPC.** The core runs in the same process, on GPUI's background executor, and the window calls it through the typed API client; there is no preload, sandbox or CSP. The core starts with the app instead of on the first request, and quitting waits at most 5 s for it to shut down. Closing the last window quits on every platform, macOS included.
+- **Cancellation.** Superseded diff, details and churn loads are cancelled, and closing a tab cancels its work (TS let them finish and dropped the result).
+- **Graph.** Painted by one custom GPUI element that draws only what is on screen (TS rendered every commit as DOM), so long histories stay smooth. Lane nebulae are not drawn, which matches what the prototype actually showed (its SVG filter region was empty). A star's glow is a soft disc where CSS drew a faint ring.
+- **Accessibility.** AccessKit instead of ARIA: interactive elements have roles and names, and static text (commit details, the status bar, section headings, dialog bodies) is exposed through the theme's text helpers. The graph is a list with one item per visible commit; commits outside the viewport have no node.
+- **Keyboard.** Keys reach the window wherever focus is, as in TS. Ctrl+Alt+F focuses the left panel's filter. While the start or loading screen is shown, nothing behind it takes focus, so Tab goes straight from the title bar into the screen.
+- **Drops.** Folders can be dropped anywhere, including on the start screen and over dialogs.
+- **Icons and fonts.** The about 70 Material Symbols glyphs the app uses are embedded as SVGs (no 5.4 MB icon font); Geist and Geist Mono are embedded in the binary.
+- **Dates.** Real repositories use the local time zone from `TZ` or `/etc/localtime`; Windows shows UTC until a Windows time-zone source is added.
+
+Each crate's `PARITY.md` lists its deviations in full.
+
+### Stack
+
+| Concern | Choice |
+|---|---|
+| Shell | Electron (hardened window: `contextIsolation`, `sandbox`, no Node in the renderer, external links open in the browser, navigation blocked). The main process runs the headless core (`createCore()`), bundled by esbuild from the workspace sources |
+| Bridge | `shared/bridge.ts` is the typed contract. The sandboxed preload exposes it as `window.gitaverse` over IPC; the main process accepts calls only from its own window and from a fixed list of methods. The core's own schemas validate every parameter again |
+| Renderer | React 19 and TypeScript (strict, same compiler flags as the core), bundled by Vite 6 |
+| State | One `AppStore` read through `useSyncExternalStore`; no state library |
+| Styling | Plain CSS: theme tokens in `styles/tokens.css` (dark, light, high contrast) and component classes in `styles/app.css` |
+| Fonts and icons | Geist, Geist Mono and Material Symbols Rounded, bundled from npm (no network at runtime) |
+| Security | A strict CSP is injected into production builds only, because dev mode needs Vite's inline React-refresh script |
+| Tests | Vitest with jsdom and Testing Library; a manual clock makes simulated operations deterministic |
+| Lint | Its own flat config: typescript-eslint strict type-checked plus React Hooks (React Compiler rules). The root config ignores `apps/**`, because the core's Node-only rules (no timers, no DOM) do not apply to a renderer |
+
+### Layout of the code
+
+```
+apps/desktop/
+  shared/bridge.ts          renderer ↔ main contract: RepoSnapshot, RepoOp, GitBridge, channels
+  electron/
+    main.ts                 window, core lifecycle, IPC handlers, folder picker, terminal, events
+    preload.ts              window.gitaverse (contextBridge), dropped-file paths (webUtils)
+    build.mjs               esbuild bundle of main (ESM) and preload (CommonJS)
+    repo/layout.ts          pure: core DTOs → "Universe" snapshot (branch lanes, merged rows, files)
+    repo/service.ts         RepoService: open, snapshot, details, churn, diffs, operations
+  src/
+    main.tsx                entry: fonts, styles, <StoreProvider><App/>
+    App.tsx                 window grid, theme, global keyboard, overlays
+    data/demo.ts            demo repository from the prototype (commits, lanes, diffs, PR #42, merge conflict)
+    model/                  pure logic, fully unit-tested
+      graph.ts              geometry, star size and class, visible lanes, lineage, edge paths, month ticks
+      fuzzy.ts              command-palette matcher
+      rebase.ts             interactive-rebase plan (squash/fixup/drop), replaying a lane
+      diff.ts               word-level highlights, split-view rows
+      merge.ts              3-pane merge output and conflict markers
+    state/
+      store.ts              AppStore: per-tab state, every user action (demo simulation or the core via the bridge)
+      bridge.ts             window.gitaverse when running in Electron
+      keyboard.ts           global shortcuts (palette, H/J/K/L, S/U, Ctrl+Enter, interactive-rebase keys)
+      clock.ts              injectable time and timers
+    components/             TitleBar, Toolbar, RebaseBanner, StatusBar,
+                            graph/Universe, diff/DiffView, diff/MergeTool,
+                            panels/LeftPanel, panels/RightPanel,
+                            overlays/(CommandPalette, Menus, Screens, Toasts), modals/Modals
+```
+
+### How the Electron prototype differed from the prototype file
+
+These were deliberate, and the Rust app keeps their intent (accessible roles and names, bundled fonts and icons, contrast, scrolling, shortcuts):
 
 - **Accessibility.** Clickable elements are real `<button>`s, or have a role and keyboard handling. Tabs, menus, dialogs, the tree, toasts (live region) and the palette (combobox and listbox) have ARIA roles and labels.
 - **Offline.** Fonts and icons are bundled instead of loaded from Google Fonts.
@@ -142,9 +203,9 @@ These are deliberate:
 - **Shortcuts.** Ctrl+T and Ctrl+1–9 work, as the shortcut sheet promises.
 - **React keys.** Month ticks get unique keys, because rebased commits keep their dates and a month can appear twice.
 
-## Tests
+### Tests
 
-There are 204 tests in `apps/desktop`, all of which run in the root `npm test` / `npm run test:int`.
+There are 204 tests in `apps/desktop`, which ran in the root `npm test` and `npm run test:int`; the `PARITY.md` files of the eight UI crates map them to their Rust tests.
 
 - **`desktop` (183, jsdom):**
   - the model (33);
@@ -164,68 +225,3 @@ There are 204 tests in `apps/desktop`, all of which run in the root `npm test` /
   - a conflicting merge, then abort.
 
 The built app was also driven on real repositories through Chromium's DevTools protocol: stage, commit, push to a remote, undo, stash, and checkout with conflicting local changes. The results were checked with plain git.
-
-## Rust desktop app
-
-The Rust port of this app ([ADR-0004](../management/decisions/0004-rust-and-gpui.md), wave 6 of the [Rust port plan](../management/rust-port-plan.md#wave-6-gpui-app)) is the `gitaverse` binary of the `gitaverse-desktop` crate, built on GPUI and GPUI Kit. It runs the same headless core in the same process, through the typed API client. It lives next to the Electron prototype until the prototype is removed, and it has no npm script: use cargo directly. The coding rules are in [rust-coding-standards.md §15](rust-coding-standards.md#15-ui-layer).
-
-| Crate | Port of |
-|---|---|
-| `gitaverse-ui-model` | `src/model`, `src/state`, `src/data/demo.ts`, `shared/bridge.ts` (no GPUI) |
-| `gitaverse-ui-repo` | `electron/repo` (`service.ts`, `layout.ts`) and the bridge half of `electron/main.ts` (no GPUI) |
-| `gitaverse-ui-theme` | `styles/tokens.css`, `styles/app.css`, `components/Icon.tsx`, fonts and the shared widgets |
-| `gitaverse-ui-graph`, `-panels`, `-diff`, `-overlays` | `components/graph`, the title bar, toolbar, banner, status bar and panels, `components/diff`, the overlays and modals |
-| `gitaverse-desktop` | `App.tsx`, `main.tsx` and the window half of `electron/main.ts` |
-
-### Build and run
-
-On Linux, GPUI needs the `libxkbcommon`, `libxkbcommon-x11` and `libwayland` development files (`sudo apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev`). Without root, `cargo xtask syslibs` creates a local shim under `target/syslibs` that `.cargo/config.toml` already points at (rust-coding-standards.md §15.8). Windows and macOS need no extra packages.
-
-```sh
-cargo run -p gitaverse-desktop                         # start screen; the demo repository is one click away
-cargo run -p gitaverse-desktop -- ~/code/my-repo       # open folders straight away (one tab each)
-cargo run --release -p gitaverse-desktop -- .          # optimised build (much faster graph and diffs)
-cargo build --release -p gitaverse-desktop --bin gitaverse   # → target/release/gitaverse
-
-# checks
-cargo test -p gitaverse-ui-model -p gitaverse-ui-repo -p gitaverse-ui-theme -p gitaverse-ui-graph \
-  -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop \
-  --all-features -- --include-ignored                  # headless: no display needed
-xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test   # first frame on a virtual display, exit 0
-```
-
-Command-line options: `--smoke-test` opens the window, waits for the first frame and quits (exit code 0 when a frame was drawn); `--dump-a11y <file>` writes GPUI's accessibility tree to `file` once an assistive technology has turned accessibility on (the AT-SPI job of [ADR-0006](../management/decisions/0006-gpui-spike.md) decision 5); other options are ignored. Recent and favourite repositories live in the core's app state, as in the Electron app.
-
-### Package
-
-[ADR-0006](../management/decisions/0006-gpui-spike.md) decision 3: cargo-packager 0.11, run as a tool (not a dependency) with the metadata in `crates/gitaverse-desktop/Cargo.toml`:
-
-```sh
-cargo install cargo-packager --version ^0.11 --locked
-cargo packager --release -p gitaverse-desktop          # → target/packages
-```
-
-Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS and WiX (MSI) on Windows, `.app` and dmg on macOS. rpm comes from `cargo-generate-rpm` and Flatpak from its own manifest. Not set up yet: code signing and notarisation, the release profile (thin LTO, one codegen unit, strip), the app icons (brand kit) and the updater (decision 4).
-
-### Differences from the Electron prototype
-
-Feature by feature the Rust app does what the tables above say, on the demo and on real repositories, including the features that are still demo-only in TS ([Not connected yet](#not-connected-yet)). The differences:
-
-- **No Electron, no IPC.** The core runs in the same process, on GPUI's background executor, and the window calls it through the typed API client; there is no preload, sandbox or CSP. The core starts with the app instead of on the first request, and quitting waits at most 5 s for it to shut down. Closing the last window quits on every platform, macOS included.
-- **Cancellation.** Superseded diff, details and churn loads are cancelled, and closing a tab cancels its work (TS let them finish and dropped the result).
-- **Graph.** Painted by one custom GPUI element that draws only what is on screen (TS rendered every commit as DOM), so long histories stay smooth. Lane nebulae are not drawn, which matches what the prototype actually showed (its SVG filter region was empty). A star's glow is a soft disc where CSS drew a faint ring.
-- **Accessibility.** AccessKit instead of ARIA: interactive elements have roles and names, and static text (commit details, the status bar, section headings, dialog bodies) is exposed through the theme's text helpers. The graph is a list with one item per visible commit; commits outside the viewport have no node.
-- **Keyboard.** Keys reach the window wherever focus is, as in TS. Ctrl+Alt+F focuses the left panel's filter. While the start or loading screen is shown, nothing behind it takes focus, so Tab goes straight from the title bar into the screen.
-- **Drops.** Folders can be dropped anywhere, including on the start screen and over dialogs.
-- **Icons and fonts.** The about 70 Material Symbols glyphs the app uses are embedded as SVGs (no 5.4 MB icon font); Geist and Geist Mono are embedded in the binary.
-- **Dates.** Real repositories use the local time zone from `TZ` or `/etc/localtime`; Windows shows UTC until a Windows time-zone source is added.
-
-Each crate's `PARITY.md` lists its deviations in full.
-
-## Next steps
-
-1. **Connect the rest.** Clone and init, interactive rebase, reword and drop, tags, the merge tool for real conflicts, restore and file history, worktrees and submodules, hosting accounts and pull requests. All of these exist in the core already.
-2. **Virtualise the graph.** Real repositories load 600 commits at a time, each rendered as DOM. Very long histories need windowed rendering (canvas or virtualised DOM) on the core's columnar graph store, keeping the "Universe" look.
-3. **Move the core off the main process.** It runs in Electron's main process today. A utility process (the MessagePort transport already exists) keeps the window responsive during heavy work.
-4. **Package the app.** electron-builder for Windows, macOS and Linux, with code signing and the sandbox helper. Today the main bundle loads third-party packages (including native ones) from `node_modules`.
-5. **Subset the icon font.** Material Symbols is 5.4 MB as shipped. Only about 70 glyphs are used.

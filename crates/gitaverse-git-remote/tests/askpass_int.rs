@@ -203,7 +203,6 @@ fn merged(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_real_helper_prints_the_handler_answer_for_a_prompt() {
     let w = world();
     let (s, _) = w.session(|_| Some(Secret::new("helper-answer-1")));
@@ -218,7 +217,6 @@ fn the_real_helper_prints_the_handler_answer_for_a_prompt() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_launcher_forwards_a_raw_prompt_full_of_shell_and_cmd_metacharacters_verbatim() {
     let w = world();
     let work = tempfile::Builder::new()
@@ -277,7 +275,6 @@ fn percent_decode(s: &str) -> String {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_spawns_the_launcher_with_a_hostile_prompt_it_arrives_verbatim_nothing_runs() {
     // Shell and cmd.exe metacharacters in a URL user name, as a repository-controlled submodule
     // URL or redirect could put in a prompt.
@@ -330,7 +327,6 @@ fn git_spawns_the_launcher_with_a_hostile_prompt_it_arrives_verbatim_nothing_run
 }
 
 #[test]
-#[ignore = "real-git"]
 fn ls_remote_clone_fetch_and_push_authenticate_through_the_bridge() {
     let w = world();
     let (s, seen) = w.session(good);
@@ -419,7 +415,6 @@ fn ls_remote_clone_fetch_and_push_authenticate_through_the_bridge() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_wrong_password_is_auth_failed_and_the_secret_never_appears_in_the_error() {
     let w = world();
     let wrong = "fake-wrong-password-0000";
@@ -436,7 +431,6 @@ fn a_wrong_password_is_auth_failed_and_the_secret_never_appears_in_the_error() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_declined_prompt_is_auth_failed() {
     let w = world();
     let (s, seen) = w.session(|_| None);
@@ -446,14 +440,12 @@ fn a_declined_prompt_is_auth_failed() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn without_a_session_the_fixture_askpass_answers_nothing_auth_failed_never_a_hang() {
     let w = world();
     expect_err(w.ls(None), ErrorCode::AuthFailed);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_released_session_makes_the_helper_fail_auth_failed() {
     let w = world();
     let (s, _) = w.session(good);

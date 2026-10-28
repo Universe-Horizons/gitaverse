@@ -239,12 +239,12 @@ pub async fn returns_app_error_failures_and_never_panics(store: Store) {
 
 /// Binds the `CredentialStorePort` contract: expands to a module `$label` with one `#[test]`
 /// per case. `$make` is an async closure returning a fresh `Arc<dyn CredentialStorePort>`.
-/// Attributes before `$label` go on every test, for example `#[ignore = "real-git"]` for a
-/// binding over real git:
+/// Attributes before `$label` go on every test, for example `#[cfg(unix)]` for a binding
+/// that only works there:
 ///
 /// ```ignore
 /// gitaverse_testing::credential_store_contract!(
-///     #[ignore = "real-git"]
+///     #[cfg(unix)]
 ///     over_real_git,
 ///     async || real_git_store()
 /// );

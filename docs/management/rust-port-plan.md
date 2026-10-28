@@ -1,14 +1,14 @@
 # Rust port plan
 
-How the TypeScript code base moves to Rust, crate by crate, per [ADR-0004](decisions/0004-rust-and-gpui.md). This page maps every TypeScript package to its Rust crate and sets the crate dependency graph, the waves, how parity is measured and when a TypeScript package may be deleted. The rules for writing the Rust code are in [rust-coding-standards.md](../documentation/rust-coding-standards.md). Last updated: 2026-10-27 (waves 1 to 6 integrated, see [Wave 1 status](#wave-1-status), [Wave 2 status](#wave-2-status), [Wave 3 status](#wave-3-status), [Wave 4 status](#wave-4-status), [Wave 5 status](#wave-5-status) and [Wave 6 status](#wave-6-status); the wave 3 decisions are in [ADR-0005](decisions/0005-http-and-watcher.md)).
+How the TypeScript code base moves to Rust, crate by crate, per [ADR-0004](decisions/0004-rust-and-gpui.md). This page maps every TypeScript package to its Rust crate and sets the crate dependency graph, the waves, how parity is measured and when a TypeScript package may be deleted. The rules for writing the Rust code are in [rust-coding-standards.md](../documentation/rust-coding-standards.md). Last updated: 2026-10-27 (**the TypeScript implementation is retired**: `packages/`, `apps/` and the Node tooling were deleted on 2026-10-27, see [TypeScript retirement](#typescript-retirement); waves 1 to 6 integrated, see [Wave 1 status](#wave-1-status), [Wave 2 status](#wave-2-status), [Wave 3 status](#wave-3-status), [Wave 4 status](#wave-4-status), [Wave 5 status](#wave-5-status) and [Wave 6 status](#wave-6-status); the wave 3 decisions are in [ADR-0005](decisions/0005-http-and-watcher.md)).
 
 ## 1. Principles
 
-- **Side by side until parity.** The TypeScript packages under `packages/` and `apps/desktop` stay in place, untouched, and keep passing their tests while the Rust crates are built. Nothing under `packages/` or `apps/` changes during a port, except bug fixes, and each of those also gets a Rust test.
+- **Side by side until parity** (done). The TypeScript packages under `packages/` and `apps/desktop` stayed in place, untouched, and kept passing their tests while the Rust crates were built. Nothing under `packages/` or `apps/` changed during a port, except bug fixes, and each of those also got a Rust test. Once every crate had reached parity, the whole TypeScript tree was deleted on 2026-10-27 ([TypeScript retirement](#typescript-retirement)); the repository is Rust only.
 - **Port, do not redesign.** Each crate implements the same behaviour, error codes and invariants as its TypeScript source ([architecture.md](../documentation/architecture.md), ADR-0002, the ADR-0002 env amendment). Changes are limited to what Rust idioms require (see the naming map in the coding standards). Any behaviour change needs an ADR or an entry in the crate's `PARITY.md`.
-- **Same tests, same corpora.** Every TypeScript test case is ported or explicitly waived (section 6). Golden corpora are read in place from `packages/**/__golden__/` until the TypeScript package is deleted.
+- **Same tests, same corpora.** Every TypeScript test case is ported or explicitly waived (section 6). Golden corpora were read in place from `packages/**/__golden__/` during the port; they now live in `crates/<crate>/tests/golden/` (section 6).
 - **Git CLI only.** No `git2` or `gix`. The runner and parsers are ported.
-- **One crate per directory, one owner per crate.** A porting agent edits only `crates/gitaverse-<name>/`. Root files (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, the npm scripts) and this plan are changed by the orchestrator at the integration step. A crate that needs a new third-party dependency declares it in its own `Cargo.toml` with an exact version, and the orchestrator moves it into `[workspace.dependencies]` at integration.
+- **One crate per directory, one owner per crate.** A porting agent edits only `crates/gitaverse-<name>/`. Root files (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`, `.cargo/config.toml` and its aliases, the npm scripts while they existed) and this plan are changed by the orchestrator at the integration step. A crate that needs a new third-party dependency declares it in its own `Cargo.toml` with an exact version, and the orchestrator moves it into `[workspace.dependencies]` at integration.
 
 ## 2. Crate map
 
@@ -21,9 +21,9 @@ All crates live in `crates/gitaverse-<name>/` and are named `gitaverse-<name>`. 
 | `packages/domain/src/text` | (above) | `gitaverse-domain` (module `text`) | L1 | 1 | Encoding, EOL, MIME sniffing, Myers, word and intraline diff |
 | `packages/domain/src/patch` | 204 (patch and conflicts) | `gitaverse-patch` | L1 | 1 | Oracle tests against real `git apply` |
 | `packages/domain/src/conflicts` | (above) | `gitaverse-patch` (module `conflicts`) | L1 | 1 | Oracle tests against real `git merge-file` |
-| `packages/domain/src/graph` | 140 | `gitaverse-graph` | L1 | 1 | Typed arrays become `Vec<u32>`, `Vec<u8>` and `Box<[u8]>`. ASCII goldens in `domain/src/graph/__golden__` |
+| `packages/domain/src/graph` | 140 | `gitaverse-graph` | L1 | 1 | Typed arrays become `Vec<u32>`, `Vec<u8>` and `Box<[u8]>`. ASCII goldens in `tests/golden/graph` (from `domain/src/graph/__golden__`) |
 | `packages/ports` | 42 | `gitaverse-ports` | L2 | 1 | Traits only. Type-level tests become compile checks |
-| `packages/git-cli-parsers` | 247 | `gitaverse-git-parsers` | L4 (pure) | 1 | No I/O. Golden corpora under `src/*/__golden__/git-2.43.0` |
+| `packages/git-cli-parsers` | 247 | `gitaverse-git-parsers` | L4 (pure) | 1 | No I/O. Golden corpora under `tests/golden/*/git-2.43.0` (from `src/*/__golden__`) |
 | `packages/git-cli-exec` | 241 | `gitaverse-git-exec` | L4 | 1 | Spawns only through `ProcessSpawnerPort`. The test-only real spawner is ported into its tests, as in TS (`__fixtures__/real-spawner.ts`) |
 | `packages/git-fixtures` (subset) and `packages/testing` (golden, chunk helpers) | (part of below) | `gitaverse-test-support` | test | 1 | Created by the scaffold: isolated git env, fixture dates, a sync git runner, golden-file access, chunking helpers. No workspace dependencies |
 | `packages/git-fixtures` | 212 (284 cases) | `gitaverse-git-fixtures` | test | 2 | `RepoFixture` builder, scenarios, `observable_state`, large-repo generator (`fast-import`), hooks, external-process helpers. Built on `gitaverse-test-support`. Also hosts `real_os`, the test-only real OS ports (spawner, file system, clock, env) of the engine crates' real-git tests, ported from `git-cli-engine/src/{read,write}/__fixtures__/real-*.ts` (and git-exec's `tests/common`) |
@@ -85,7 +85,7 @@ Dropped, with no crate: `adapter-gix` (M-51, deferred in TS, out of scope by ADR
 
 ## 3. Crate dependency graph
 
-Dependencies point downwards only, as in [architecture.md §4](../documentation/architecture.md#4-package-map-and-dependency-rules). Cargo rejects cycles. `cargo xtask check-crate-graph` reads every crate's dependencies from `cargo metadata` and enforces the table below and the rules under it, test crates and dev-dependencies included. Errors: a workspace edge the crate's row does not list, a workspace dev-dependency that is neither listed nor a test crate, a test crate outside `[dev-dependencies]` of a production crate, an engine crate without the dev-dependencies the rules below require, an I/O crate in a pure crate, a banned crate (`git2`, `gix`, `tokio`, `async-std`, `async-trait`) declared by a workspace crate or anywhere in the resolved dependency graph (`cargo metadata` with dependencies, every platform), and a crate without a row. A third-party dependency (normal, build or dev) that its row does not mention is a warning (an error with `--strict`). CI runs `cargo xtask check-crate-graph --strict`. The check parses this page, so keep the shapes it reads: backticked crate names in the first column (`` `-credentials` `` continues the previous name, `-*` is a prefix pattern), comma-separated short names or `none`, `as` another crate, `every production crate`, `(and its parts)` or `(dev)` in the third, `(dev: ...)` in the fourth, and the wording of the test-crate, engine dev-dependency and no-I/O rules.
+Dependencies point downwards only, as in [architecture.md §4](../documentation/architecture.md#4-crate-map-and-dependency-rules). Cargo rejects cycles. `cargo xtask check-crate-graph` reads every crate's dependencies from `cargo metadata` and enforces the table below and the rules under it, test crates and dev-dependencies included. Errors: a workspace edge the crate's row does not list, a workspace dev-dependency that is neither listed nor a test crate, a test crate outside `[dev-dependencies]` of a production crate, an engine crate without the dev-dependencies the rules below require, an I/O crate in a pure crate, a banned crate (`git2`, `gix`, `tokio`, `async-std`, `async-trait`) declared by a workspace crate or anywhere in the resolved dependency graph (`cargo metadata` with dependencies, every platform), and a crate without a row. A third-party dependency (normal, build or dev) that its row does not mention is a warning (an error with `--strict`). CI runs `cargo xtask check-crate-graph --strict`. The check parses this page, so keep the shapes it reads: backticked crate names in the first column (`` `-credentials` `` continues the previous name, `-*` is a prefix pattern), comma-separated short names or `none`, `as` another crate, `every production crate`, `(and its parts)` or `(dev)` in the third, `(dev: ...)` in the fourth, and the wording of the test-crate, engine dev-dependency and no-I/O rules.
 
 ```mermaid
 graph TD
@@ -211,7 +211,7 @@ Rules:
 The foundation crates need a few helpers from `packages/git-fixtures` and `packages/testing`. The scaffold created `gitaverse-test-support` for them (dev-dependency only):
 
 - `git_env::IsolatedGitEnv`: temporary `HOME`, the pinned global config of `makeIsolatedGitEnv`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL`, no inherited `GIT_*` variables, counter-based `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`, `GITAVERSE_TEST_GIT` and `GITAVERSE_TEST_KEEP_TMP`. It also has a small synchronous runner (`run`, `run_ok`, `init_repo`, `commit_files`) for building fixtures.
-- `golden`: `golden_dir(package, area)`, `golden_cases(dir, version)`, `GoldenCase::assert_matches(&output)` (compares serde JSON with `.expected.json`).
+- `golden`: `golden_dir(crate_dir, area)` (`<crate_dir>/tests/golden/<area>`), `golden_cases(dir, version)`, `GoldenCase::assert_matches(&output)` (compares serde JSON with `.expected.json`).
 - `chunks`: `split_at_cuts`, `byte_by_byte`, `standard_variants` and the `arb_cuts` proptest strategy for chunk-invariance properties.
 
 Rules: a wave-1 crate that needs more test helpers writes them in its own `tests/common/` or `src/**/tests.rs`. It does not add them to `gitaverse-test-support`. Anything worth sharing is proposed in the crate's `PARITY.md` under "Shared helpers", and the orchestrator moves it into `gitaverse-test-support` (or, from wave 2, `gitaverse-testing`/`gitaverse-git-fixtures`) at integration.
@@ -227,6 +227,8 @@ From wave 2, shared test helpers have fixed homes:
 | Engine plumbing both a lower and a higher engine crate need (`PathApi`; the operation-state file-system adapter) | moved down: `gitaverse_git_exec::PathApi`, `gitaverse_git_read::internal::PortFs` |
 | Engine contract suites (read, write, remote, rewrite, blame) | the engine crate's own `tests/` support module, as in TypeScript |
 
+Integration and end-to-end tests always run (decided after wave 6, with the retirement of the TypeScript tree): the `#[ignore = "real-git"]` marker the waves used is removed, plain `cargo test --workspace` runs the real-git, process, socket, pty, gpg and ssh-keygen tests in parallel with the rest, and CI has one test step instead of a separate `--include-ignored` run (rust-coding-standards.md §10). The wave status sections below keep the commands of their time (`-- --include-ignored`, "(real-git)" counts); today those tests are part of every `cargo test`.
+
 ## 5. Waves
 
 A wave starts when every crate it depends on is integrated. Inside a wave, crates are ported in parallel by different agents, each owning one crate directory. The orchestrator integrates at the end of each wave: workspace dependencies, `Cargo.lock`, this plan's status table, and the gate.
@@ -237,8 +239,8 @@ A wave starts when every crate it depends on is integrated. Inside a wave, crate
 |---|---|---|---|---|
 | `gitaverse-kernel` | `crates/gitaverse-kernel` | `packages/kernel/src` | none | `AppError`/`ErrorCode`/`Message`, `Result` helpers, `ResultStream`, `Secret` + `redact`, `CancellationToken`, `CallOptions`, `Priority`, `EventBus`, `Lru`, `ByteBudget`, `ByteBoundedLru`, `SingleValueCache`, `single_flight`, `yield_every`, `Metrics`, `TimerSource`, `BoxFuture`, `invariant`, `RedactingSubscriber` and `LogSink` (the port of `createLogger`). Port `__fixtures__/manual-clock.ts` as a test helper |
 | `gitaverse-domain` | `crates/gitaverse-domain` | `packages/domain/src/{model,text}` | kernel | Newtypes with `parse_*`, records, trailers, `text` codecs. `refname-vs-git.int.test.ts` becomes a real-git test |
-| `gitaverse-patch` | `crates/gitaverse-patch` | `packages/domain/src/{patch,conflicts}` | kernel, domain | `patch-oracle.int.test.ts` and `conflicts-oracle.int.test.ts` become real-git tests. Conflict goldens in `domain/src/conflicts/__golden__` |
-| `gitaverse-graph` | `crates/gitaverse-graph` | `packages/domain/src/graph` | kernel, domain | ASCII goldens in `domain/src/graph/__golden__/*.txt`. `graph.bench.ts` is not a parity case; it is re-created with the bench runner in wave 2 |
+| `gitaverse-patch` | `crates/gitaverse-patch` | `packages/domain/src/{patch,conflicts}` | kernel, domain | `patch-oracle.int.test.ts` and `conflicts-oracle.int.test.ts` become real-git tests. Conflict goldens in `tests/golden/conflicts` (from `domain/src/conflicts/__golden__`) |
+| `gitaverse-graph` | `crates/gitaverse-graph` | `packages/domain/src/graph` | kernel, domain | ASCII goldens in `tests/golden/graph/*.txt` (from `domain/src/graph/__golden__`). `graph.bench.ts` is not a parity case; it is re-created with the bench runner in wave 2 |
 | `gitaverse-ports` | `crates/gitaverse-ports` | `packages/ports/src` | kernel, domain, graph | Traits and their value types, `GitEngine` record, capabilities. `engine.test.ts` and `engine.prop.test.ts` are ported. `ports.type.test.ts` is waived (the compiler checks it) |
 | `gitaverse-git-parsers` | `crates/gitaverse-git-parsers` | `packages/git-cli-parsers/src` | kernel, domain, graph | Every parser with golden and chunk-invariance tests over the TS corpora. `golden-record.ts` is ported in wave 2 (xtask) |
 | `gitaverse-git-exec` | `crates/gitaverse-git-exec` | `packages/git-cli-exec/src` | kernel, domain, ports | Builder, env allowlist (ADR-0002 amendment), stderr classifier with its corpus, executor, scheduler, locator, cat-file pool. The real spawner for its integration tests lives in `tests/common/` |
@@ -289,13 +291,13 @@ Gate: the end-to-end flows of `packages/api/src/__e2e__` and `packages/host-node
 
 `apps/desktop` is split into eight crates so that agents can port the app in parallel (section 2): `gitaverse-ui-model` (the view model, no GPUI), `gitaverse-ui-repo` (the real-repository backend over the core, no GPUI), `gitaverse-ui-theme` (theme, fonts, icons, shared widgets and the store handle), the four view crates `gitaverse-ui-graph`, `-panels`, `-diff` and `-overlays`, and `gitaverse-desktop` (the `gitaverse` binary). The split follows the TS directories; view crates never depend on each other. The shared rules (entities and views, store observation, theme tokens, async work and cancellation, accessibility, tests, naming, the GPUI pin and the Linux build environment) are [rust-coding-standards.md §15](../documentation/rust-coding-standards.md#15-ui-layer).
 
-ADR-0004 decision 6 says that only `gitaverse-desktop` touches GPUI. The split keeps its intent (the core and the view model never see GPUI, and a toolkit swap replaces only the GPUI crates) but spreads the GPUI code over six crates; the ADR text is to be amended when the user accepts the split.
+ADR-0004 decision 6 said that only `gitaverse-desktop` touches GPUI. The split keeps its intent (the core and the view model never see GPUI, and a toolkit swap replaces only the GPUI crates) but spreads the GPUI code over six crates; ADR-0006 amended the ADR text accordingly when the user accepted it (2026-10-27).
 
 The scaffold (2026-10-27) chose and proved the GPUI pin (section "Wave 6 scaffold" below), set up the Linux build environment, created the eight crates as compiling skeletons with lints, dependencies and a `PARITY.md` each (every TS test file Not started, and the owner crate of each whole-window test case), and wrote the contract the crates share before their porters finish: the `gitaverse-ui-model` types (`model/types.ts`, `state/types.ts`), the `GitBridge` contract (`shared/bridge.ts`), the store plumbing (`AppStore::state`, `update`, `subscribe`, `StoreDeps`), the theme tokens of `tokens.css`, the embedded Geist fonts and `StoreHandle`. The desktop skeleton opens a themed window and passes `--smoke-test` under `xvfb-run`.
 
 Order inside the wave: `gitaverse-ui-model` first (every crate renders its state and calls its actions; the view porters start against the scaffold contract and pick up the actions as they land), with `gitaverse-ui-repo` and `gitaverse-ui-theme` in parallel; then the four view crates in parallel; `gitaverse-desktop` integrates last (the window grid, keyboard dispatch, the bridge composition and its window-level test cases). A dependant may start against its dependencies' skeletons and integrates after them, as in waves 2, 4 and 5.
 
-The GPUI revision policy, packaging (cargo-packager) and the updater were decided after the spike (a 100k-commit graph, a large diff view, an accessibility-tree check with Orca) in [ADR-0006](decisions/0006-gpui-spike.md), status Proposed until the user accepts it; it amends ADR-0004 decision 2 (exact crates.io pins of the GPUI triple) and the packaging list (rpm through `cargo-generate-rpm`), and adds a `gitaverse-updater` crate that has no row in section 3 yet.
+The GPUI revision policy, packaging (cargo-packager) and the updater were decided after the spike (a 100k-commit graph, a large diff view, an accessibility-tree check with Orca) in [ADR-0006](decisions/0006-gpui-spike.md), accepted by the user on 2026-10-27; it amends ADR-0004 decision 2 (exact crates.io pins of the GPUI triple) and the packaging list (rpm through `cargo-generate-rpm`), and adds a `gitaverse-updater` crate that has no row in section 3 yet.
 
 Gate: feature parity with the Electron prototype (`docs/documentation/desktop-ui.md`), every `PARITY.md` row Ported or Waived, the smoke run green on Linux (and the build green on Windows and macOS), line coverage 90% for `ui-model` and `ui-repo` and 70% for `ui-theme`, the four view crates and `desktop` (their window code is also covered by the smoke run), the memory and start-up budgets of ADR-0006 (reported, see its decision 6), and the accessibility gate of ADR-0004 (decision 9) before any release: a release gate, not a wave gate.
 
@@ -335,31 +337,68 @@ Each crate keeps `crates/gitaverse-<name>/PARITY.md`, owned by the crate's porte
 - Property tests keep their invariant (the property name says it). `proptest` runs with the default 256 cases. `PROPTEST_CASES` raises it in nightly runs.
 - Benchmarks (`*.bench.ts`) are not parity cases. They are re-created when the xtask bench runner exists, and they must meet the same targets.
 
-A crate reaches **parity** when its `PARITY.md` has no row left that is not Ported or Waived, the golden corpora pass, `npm run rust:check` and `npm run rust:test:int` are green, and coverage meets the ADR-0003 threshold for its package group.
+A crate reaches **parity** when its `PARITY.md` has no row left that is not Ported or Waived, the golden corpora pass, the workspace gate of section 7 is green, and coverage meets the ADR-0003 threshold for its package group.
 
 ### When a TypeScript package may be deleted
 
-All of these must hold, and the deletion is its own pull request:
+The rules of the side-by-side period (the retirement that ended it is recorded in [TypeScript retirement](#typescript-retirement)). All of these had to hold, and the deletion is its own pull request:
 
 1. Every crate that ports the package has reached parity. For `packages/domain`, that means `gitaverse-domain`, `gitaverse-patch` and `gitaverse-graph`. For `packages/host-node`, it means `gitaverse-host` and `gitaverse-cli`.
 2. The mutation score of ADR-0003 is met for the crates in its scope (`cargo-mutants`): parsers ≥ 80%, patch ≥ 80%, graph ≥ 75%, kernel ≥ 80%, application commands ≥ 75%.
 3. No remaining TypeScript package or app depends on it (production or dev dependency). Because `apps/desktop` depends on `host-node`, which depends on every production package, in practice the TypeScript tree is deleted from the top down once the GPUI app replaces the Electron app: `apps/desktop`, then `host-node` and the `api-*` packages, then the application, the adapters and the engine, and finally `ports`, `domain` and `kernel`. Test-only packages go once nothing uses them.
-4. Its golden data is moved with `git mv` from `packages/<pkg>/src/<area>/__golden__/` into `crates/gitaverse-<name>/tests/golden/<area>/`, and the Rust tests point at the new paths (they stop using `golden_dir`, which looks under `packages/`).
+4. Its golden data is moved from `packages/<pkg>/src/<area>/__golden__/` into `crates/gitaverse-<name>/tests/golden/<area>/` (byte for byte), and the Rust tests point at the new paths through `golden_dir(env!("CARGO_MANIFEST_DIR"), area)`. Done for every corpus before the TypeScript tree was retired; see [Golden corpora](#golden-corpora).
 5. The root `package.json` workspaces, scripts and configs still work without it, and the docs no longer link to it.
 
 Bug fixes on a TypeScript package during the side-by-side period also land in its crate (with a test) if the crate exists already. Otherwise the porter picks the fix up from the TypeScript test that comes with it.
+
+### Golden corpora
+
+Every corpus the Rust tests read now lives in the crate that owns it, copied byte for byte (same blob ids) from the TypeScript packages, so no Rust code, test, bench, build script, xtask task or CI step reads `packages/` or `apps/`. `.gitattributes` keeps `crates/*/tests/golden/**` out of line-ending conversion (`-text`, `.expected.json` stays `eol=lf`).
+
+| From (`packages/...`) | To (`crates/...`) | Loader |
+|---|---|---|
+| `git-cli-parsers/src/<dir>/__golden__/` (`diff`, `format`, `log`, `objects`, `refs`, `repo`, `status`) | `gitaverse-git-parsers/tests/golden/<dir>/` | `gitaverse_git_fixtures::parsers_corpus::{corpus_root, corpus_dir}`; `cargo xtask golden-record` writes here |
+| `git-cli-exec/src/{command,errors}/__golden__/` | `gitaverse-git-exec/tests/golden/{command,errors}/` | `src/command/tests.rs`, `golden_root()` in `src/errors/tests.rs` |
+| `git-cli-engine/src/blame/__golden__/` | `gitaverse-git-blame/tests/golden/blame/` | `root()` in `tests/golden.rs` |
+| `git-cli-engine/src/remote/__golden__/` | `gitaverse-git-remote/tests/golden/remote/` | `corpus_dir()` in `tests/progress_golden.rs` |
+| `git-cli-engine/src/rewrite/__golden__/` | `gitaverse-git-rewrite/tests/golden/rewrite/` | `corpus_dir()` in `tests/parse_golden.rs` |
+| `domain/src/conflicts/__golden__/` | `gitaverse-patch/tests/golden/conflicts/` | `corpus_dir()` in `tests/conflicts_golden.rs` |
+| `domain/src/graph/__golden__/` | `gitaverse-graph/tests/golden/graph/` | `golden()` in `src/golden_tests.rs` |
+| `application/src/rewrite/__golden__/` | `gitaverse-app-rewrite/tests/golden/rewrite/` | `golden()` in `src/plan_tests.rs` |
+| `adapter-gpg/src/__golden__/` | `gitaverse-adapter-gpg/tests/golden/` | `root()` in `tests/golden.rs` |
+| `adapter-hosting-<forge>/src/__golden__/` (github, gitlab, gitea, azure, bitbucket-cloud, bitbucket-dc) | `gitaverse-adapter-hosting-<forge>/tests/golden/` | the `golden` helper of each crate's mapper tests (`golden_path` in gitlab's `src/test_harness.rs`) |
+| `adapter-hosting-gitlab/src/__fixtures__/payloads/` | `gitaverse-adapter-hosting-gitlab/tests/fixtures/payloads/` | `payload_text` in `src/test_harness.rs` and `tests/support/mod.rs` |
+| `adapter-hosting-azure/src/__fixtures__/recorded/` | `gitaverse-adapter-hosting-azure/tests/fixtures/recorded/` | `recorded()` in `src/mappers_tests.rs` |
+
+`gitaverse_test_support::ts_package_dir` is gone. The scenario-order check of `gitaverse-testing` compares with `gitaverse_git_fixtures::scenario_names()` instead of parsing `packages/git-fixtures/src/scenarios.ts`.
+
+### TypeScript retirement
+
+On 2026-10-27, after wave 6, the user decided to retire the TypeScript implementation in one step instead of package by package. Deleted: `packages/` (the 29 npm workspace packages of the headless core, its test packages and `tooling`), `apps/` (the Electron and React prototype), `node_modules/`, `coverage/`, and the Node tooling at the root (`package.json`, `package-lock.json`, `tsconfig*.json`, `vitest.config.ts`, `vitest.setup.ts`, `vitest.shared.ts`, `eslint.config.js`, `stryker.config.json`, `.dependency-cruiser.cjs`, `.prettierrc`, `.prettierignore`, `.nvmrc`), about 690 MB on disk. The CI jobs `check (node 18.20, 22)` and the Stryker workflow went with them, and `.gitignore`, `.editorconfig`, `.gitattributes` and `.github/CODEOWNERS` lost their TypeScript entries (CODEOWNERS now lists one entry per crate). The tree is in the git history up to the retirement commit.
+
+Against the deletion rules above:
+
+1. Parity: met for every crate (waves 1 to 6, every `PARITY.md` row Ported or Waived).
+2. Mutation scores: not measured before the deletion. Stryker is replaced by the weekly `cargo-mutants` workflow (`.github/workflows/mutation.yml`) over the same scope and thresholds (git-parsers and patch ≥ 80%, graph ≥ 75%, kernel ≥ 80%, app-commands ≥ 75%); its first runs are an open item.
+3. Dependants: moot, since the whole tree went at once.
+4. Golden data: moved into the crates before the deletion ([Golden corpora](#golden-corpora)); the Rust workspace was proven to build and pass every test with `packages/` and `apps/` moved aside.
+5. Root scripts and docs: the npm scripts are replaced by cargo aliases and `cargo xtask` tasks (the table in [contributing.md](../documentation/contributing.md#3-commands-for-a-crate-owner)); the current docs no longer present the TypeScript tree as current and no longer link into it. Historical records (ADRs, round reports, sprints, research, the wave status sections below) keep their wording; `PARITY.md` files and doc comments keep naming the TypeScript sources as provenance.
+
+With the retirement, integration and end-to-end tests always run (section 4), and `cargo xtask check` is the one-command gate.
 
 ## 7. Commands
 
 | Command | What it runs |
 |---|---|
-| `npm run rust:check` | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (unit, property and golden tests; real-git tests are ignored) |
-| `npm run rust:test:int` | `cargo test --workspace -- --include-ignored`: everything, including the tests marked `#[ignore = "real-git"]` |
-| `GITAVERSE_TEST_GIT=<git> cargo test --workspace -- --include-ignored` | The same with another git (CI job `rust-git-matrix`: 2.39.5 and 2.56.0 built from source) |
+| `cargo xtask check [--fix] [--no-test] [--keep-going]` | The whole gate in one command: the next line, plus the crate-graph, traceability and Markdown checks below. The cargo aliases of `.cargo/config.toml` name the steps (`cargo fmt-check`, `cargo lint`, `cargo test-all`, `cargo crate-graph`, `cargo traceability`, `cargo check-docs`) |
+| `cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features` | The workspace gate (CI job `rust`). `cargo test` runs every test: unit, property, golden, and the real-git, process, socket and pty integration and end-to-end tests |
+| `GITAVERSE_TEST_GIT=<git> cargo test --workspace` | The same tests with another git (CI job `rust-git-matrix`: 2.39.5 and 2.56.0 built from source) |
 | `cargo test -p gitaverse-<name>` | One crate (porters use this, never `--workspace`-wide formatting) |
 | `cargo xtask check-crate-graph [--strict]` | The dependency check of section 3 (replaces dependency-cruiser and `package-graph.json`) |
-| `cargo xtask check-traceability [--strict] [--max-version 0.6]` | Every feature of `features.md` up to the version has an owner row in the implementation plan (same output as `npm run check:traceability`) |
-| `cargo xtask golden-record [--git <binary>] [--out <dir>] [--only parsers\|tests]` | Re-records the git-parsers corpus with that git (in place, or under `<dir>` with the `packages/` layout) and runs the `*golden*` test targets with `GOLDEN_RECORD=1` |
+| `cargo xtask check-traceability [--strict] [--max-version 0.6]` | Every feature of `features.md` up to the version has an owner row in the implementation plan (same output as the retired `npm run check:traceability`) |
+| `cargo xtask golden-record [--git <binary>] [--out <dir>] [--only parsers\|tests]` | Re-records the git-parsers corpus with that git (in place in `crates/gitaverse-git-parsers/tests/golden/`, or under `<dir>` with the same `<area>/git-<version>/` layout) and runs the `*golden*` test targets with `GOLDEN_RECORD=1` |
+| `cargo xtask check-docs` | Every relative link and heading anchor of every Markdown file resolves and `docs/` holds only Markdown (replaces Prettier's check, which ignored the docs) |
+| `cargo mutants --package <crate> --test-workspace=false` | Mutation testing of one crate (workflow `mutation.yml`, weekly, for the ADR-0003 mutation scope of §6) |
 | `cargo xtask syslibs [--quiet]` | Creates the Linux system-library shim GPUI needs when `-dev` packages are missing (rust-coding-standards.md §15.8) |
 | `xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test` | Opens the desktop window on a virtual display, draws one frame and quits |
 | `cargo xtask bench [-p <crate>] [--save <file>] [--baseline <file>]` | Runs the `harness = false` bench targets, collects their `gitaverse-bench` protocol lines and fails on a missed target or a regression against the baseline |
@@ -542,7 +581,7 @@ Wave-2 crate changed by the audit: `gitaverse-testing` (`credential_store_contra
 - **Windows askpass named pipe.** The askpass transport is still token-protected loopback TCP on Windows. A named pipe needs a listener port (or a listener abstraction in `adapter-os`) and a crate such as `interprocess`; this is a decision for the next wave's orchestrator.
 - **GitLab `delete_branch` tri-state.** Resolved by the wave 4 scaffold: `HostedMergeSpec::delete_branch` is an `Option<bool>` in `gitaverse-ports`, GitLab sends `should_remove_source_branch` only when it is set (an explicit `false` too), and the other five adapters delete only on `Some(true)`, as in TS; each adapter has a test for the unset and `false` cases. The same audit made `ProcessSpec::windows_hide` an `Option<bool>` (TS `windowsHide ?? true`).
 - **`RecordingLogger` and the tracing callsite cache.** Resolved by the wave 4 integration (`gitaverse_testing::keep_tracing_interest`, see [Wave 4 status](#wave-4-status)). With one registered dispatcher, a callsite first hit on another thread can be cached as "never", so `gitaverse_testing::RecordingLogger` may miss records under parallel tests. `adapter-os` and `adapter-git-bundled` work around it locally; the shared fix belongs in `gitaverse-testing`. No failure was seen in any run.
-- **`hosting_provider_contract!` attribute slot.** It cannot take `#[ignore = "real-git"]`, so four hosting crates keep a local binding macro (each with a `CASES` guard). Adding the slot, as was done for `credential_store_contract!`, would remove them.
+- **`hosting_provider_contract!` attribute slot.** It cannot take `#[ignore = "real-git"]`, so four hosting crates keep a local binding macro (each with a `CASES` guard). Adding the slot, as was done for `credential_store_contract!`, would remove them. (No longer needed since integration tests always run, see section 4; the local macros remain only as bindings with a `CASES` guard.)
 - **ureq internals.** The proxy tunnel uses ureq's `unversioned` connector and resolver API; a ureq upgrade must re-run the proxy tests.
 
 ## Wave 4 status

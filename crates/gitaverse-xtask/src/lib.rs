@@ -9,6 +9,8 @@
 //! | `package-graph.json` + dependency-cruiser | `check-crate-graph`: every crate's dependencies (from `cargo metadata`) against rust-port-plan.md §3 ([`crate_graph`]) |
 //! | `vitest bench` | `bench`: runs the bench targets and compares them with their targets and a baseline ([`bench`]) |
 //! | none (wave 6) | `syslibs`: the repository-local shim for GPUI's Linux system libraries when their `-dev` packages are missing ([`syslibs`]) |
+//! | `npm run check`, `npm run rust:check` (root `package.json`) | `check`: the whole workspace gate (fmt, clippy, crate graph, traceability, docs, tests) ([`check`]) |
+//! | `prettier --check` (which ignored the Markdown docs) | `check-docs`: relative links and heading anchors of every Markdown file resolve, `docs/` holds only Markdown ([`docs`]) |
 //!
 //! `typecheck-dir` and the custom `ESLint` rules have no counterpart: the compiler and clippy
 //! cover them.
@@ -22,7 +24,9 @@ use std::path::{Path, PathBuf};
 use gitaverse_kernel::{AppError, ErrorCode, Message, Result};
 
 pub mod bench;
+pub mod check;
 pub mod crate_graph;
+pub mod docs;
 pub mod golden;
 mod markdown;
 pub mod syslibs;
@@ -183,7 +187,13 @@ struct Task {
     run: fn(&mut Args, &Path, &mut dyn Write) -> Result<u8>,
 }
 
-const TASKS: [Task; 5] = [
+const TASKS: [Task; 7] = [
+    Task {
+        names: &["check"],
+        summary: "run the whole gate: fmt, clippy, crate graph, traceability, docs, tests",
+        usage: "[--fix] [--no-test] [--keep-going] [-- <cargo test args>]",
+        run: check::command,
+    },
     Task {
         names: &["golden-record"],
         summary: "re-record golden corpora from real git",
@@ -202,6 +212,12 @@ const TASKS: [Task; 5] = [
         summary: "check crate dependencies against rust-port-plan.md section 3",
         usage: "[--strict]",
         run: crate_graph::command,
+    },
+    Task {
+        names: &["check-docs"],
+        summary: "check the relative links and anchors of every Markdown file; docs/ is Markdown only",
+        usage: "",
+        run: docs::command,
     },
     Task {
         names: &["bench"],

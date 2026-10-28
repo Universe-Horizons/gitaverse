@@ -251,7 +251,6 @@ fn body_json(r: &HttpResponse) -> Value {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gets_a_body_with_lower_cased_joined_headers_and_the_user_agent() {
     let s = server();
     let r = send(
@@ -275,7 +274,6 @@ fn gets_a_body_with_lower_cased_joined_headers_and_the_user_agent() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn posts_string_and_byte_bodies_caller_headers_including_secret_values_and_user_agent_win() {
     let s = server();
     let c = client();
@@ -296,7 +294,6 @@ fn posts_string_and_byte_bodies_caller_headers_including_secret_values_and_user_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn head_has_an_empty_body_non_2xx_statuses_are_ok() {
     let s = server();
     let c = client();
@@ -313,7 +310,6 @@ fn head_has_an_empty_body_non_2xx_statuses_are_ok() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follows_redirects_and_reports_the_final_url() {
     let s = server();
     let c = client();
@@ -337,7 +333,6 @@ fn follows_redirects_and_reports_the_final_url() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn redirect_303_and_302_for_post_switch_to_get_without_a_body_307_keeps_method_and_body() {
     let s = server();
     let c = client();
@@ -372,7 +367,6 @@ fn redirect_303_and_302_for_post_switch_to_get_without_a_body_307_keeps_method_a
 }
 
 #[test]
-#[ignore = "real-git"]
 fn drops_credentials_on_a_cross_origin_redirect_but_keeps_them_on_the_same_origin() {
     let s = server();
     let c = client();
@@ -392,7 +386,6 @@ fn drops_credentials_on_a_cross_origin_redirect_but_keeps_them_on_the_same_origi
 }
 
 #[test]
-#[ignore = "real-git"]
 fn can_return_the_redirect_itself() {
     let s = server();
     let mut r = req(HttpMethod::Get, &format!("{}/redirect?to=/hello", s.base));
@@ -406,7 +399,6 @@ fn can_return_the_redirect_itself() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fails_with_io_on_redirect_loops_and_invalid_argument_on_non_http_redirect_targets() {
     let s = server();
     let c = client();
@@ -425,7 +417,6 @@ fn fails_with_io_on_redirect_loops_and_invalid_argument_on_non_http_redirect_tar
 }
 
 #[test]
-#[ignore = "real-git"]
 fn enforces_max_response_bytes() {
     let s = server();
     let c = client();
@@ -446,7 +437,6 @@ fn enforces_max_response_bytes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn times_out_with_timeout_call_option_and_constructor_default() {
     let s = server();
     let opts = CallOptions {
@@ -464,7 +454,6 @@ fn times_out_with_timeout_call_option_and_constructor_default() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancels_with_cancelled() {
     let s = server();
     let c = client();
@@ -486,7 +475,6 @@ fn cancels_with_cancelled() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_refused_connection_as_retryable_io() {
     let port = {
         let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -502,7 +490,6 @@ fn reports_a_refused_connection_as_retryable_io() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn never_leaks_url_credentials_into_errors() {
     let e = send(
         &client(),
@@ -515,7 +502,6 @@ fn never_leaks_url_credentials_into_errors() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fails_with_io_after_dispose() {
     // The missing-CA case runs without a server in `src/http_tests.rs`.
     let s = server();
@@ -529,7 +515,6 @@ fn fails_with_io_after_dispose() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn tunnels_requests_through_the_configured_proxy_with_proxy_credentials() {
     let s = server();
     let (proxy_url, tunnels) = proxy();
@@ -545,7 +530,6 @@ fn tunnels_requests_through_the_configured_proxy_with_proxy_credentials() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sends_percent_decoded_proxy_credentials_as_undici_does() {
     // Rust only (no TS case): undici sends `decodeURIComponent` of both parts, so a corporate
     // password with `@`, `:`, `/`, `#`, `%`, a space or non-ASCII authenticates.
@@ -563,7 +547,6 @@ fn sends_percent_decoded_proxy_credentials_as_undici_does() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn tunnels_https_through_the_proxy_and_speaks_tls_inside_the_tunnel() {
     // The target is the plain HTTP server: a TLS client hello inside the tunnel gets no valid
     // answer, so the request fails (a plaintext request would have returned 200).
@@ -582,7 +565,6 @@ fn tunnels_https_through_the_proxy_and_speaks_tls_inside_the_tunnel() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn honours_the_deadline_through_the_proxy() {
     let s = server();
     let (proxy_url, _tunnels) = proxy();
@@ -595,7 +577,6 @@ fn honours_the_deadline_through_the_proxy() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_dead_proxy_is_a_retryable_io_error() {
     let s = server();
     let mut options = OsHttpClientOptions::new("x");

@@ -27,7 +27,6 @@ fn msgs(s: &RepoSnapshot) -> Vec<&str> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn opens_a_repository_lanes_commits_head_recents() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -54,7 +53,6 @@ fn opens_a_repository_lanes_commits_head_recents() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_relative_paths_and_non_repositories() {
     let iso = IsolatedGitEnv::new();
     run(|spawn| async move {
@@ -73,7 +71,6 @@ fn refuses_relative_paths_and_non_repositories() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stages_commits_and_undoes_the_commit() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -162,7 +159,6 @@ fn stages_commits_and_undoes_the_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commit_details_churn_and_commit_diffs() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -213,7 +209,6 @@ fn commit_details_churn_and_commit_diffs() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn branches_create_checkout_stash_and_pop() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -256,7 +251,6 @@ fn branches_create_checkout_stash_and_pop() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_failures_as_readable_messages() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -277,7 +271,6 @@ fn reports_failures_as_readable_messages() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn merge_with_conflicts_reports_them_abort_restores_the_branch() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Conflict);

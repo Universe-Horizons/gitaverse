@@ -78,7 +78,6 @@ fn head_ref(s: &RewriteStack) -> Option<String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_not_set_up_at_first_defaults_name_main_and_develop() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);
@@ -99,7 +98,6 @@ fn is_not_set_up_at_first_defaults_name_main_and_develop() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn init_writes_avh_config_and_creates_develop_undo_removes_both_redo_restores() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);
@@ -127,7 +125,6 @@ fn init_writes_avh_config_and_creates_develop_undo_removes_both_redo_restores() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn starts_and_finishes_a_feature_merge_no_ff_into_develop_branch_deleted_undo_redo() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);
@@ -169,7 +166,6 @@ fn starts_and_finishes_a_feature_merge_no_ff_into_develop_branch_deleted_undo_re
 }
 
 #[test]
-#[ignore = "real-git"]
 fn finishes_a_release_into_main_and_develop_with_an_annotated_tag() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);
@@ -206,7 +202,6 @@ fn finishes_a_release_into_main_and_develop_with_an_annotated_tag() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_the_branch_when_asked_and_rebases_a_feature_first() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);
@@ -231,7 +226,6 @@ fn keeps_the_branch_when_asked_and_rebases_a_feature_first() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rolls_everything_back_when_a_merge_conflicts_conflict_state_unchanged() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);
@@ -266,7 +260,6 @@ fn rolls_everything_back_when_a_merge_conflicts_conflict_state_unchanged() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_dirty_tree_a_missing_branch_and_an_existing_tag() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);

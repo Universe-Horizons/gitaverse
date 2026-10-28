@@ -102,7 +102,6 @@ fn paths(list: &[&str]) -> Vec<String> {
 // --- conflict list and model ---
 
 #[test]
-#[ignore = "real-git"]
 fn lists_the_conflicted_paths_with_branch_named_sides() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clash);
@@ -150,7 +149,6 @@ fn lists_the_conflicted_paths_with_branch_named_sides() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn parses_the_file_resolves_it_through_the_model_and_continues_the_merge() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clash);
@@ -204,7 +202,6 @@ fn parses_the_file_resolves_it_through_the_model_and_continues_the_merge() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reads_diff3_markers_and_keeps_crlf_line_endings_of_a_text_resolution() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| clash(b).config("merge.conflictStyle", "diff3"));
@@ -227,7 +224,6 @@ fn reads_diff3_markers_and_keeps_crlf_line_endings_of_a_text_resolution() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn takes_ours_for_every_path_at_once() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clash);
@@ -251,7 +247,6 @@ fn takes_ours_for_every_path_at_once() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn warns_when_a_path_marked_resolved_still_holds_conflict_markers() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clash);
@@ -279,7 +274,6 @@ fn warns_when_a_path_marked_resolved_still_holds_conflict_markers() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_paths_that_are_not_conflicted_or_lead_outside() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clash);
@@ -313,7 +307,6 @@ fn refuses_paths_that_are_not_conflicted_or_lead_outside() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_parse_binary_and_non_utf_8_conflicts_take_a_side_instead() {
     let env = IsolatedGitEnv::new();
     let bytes = |b: &[u8]| b.to_vec();
@@ -358,7 +351,6 @@ fn refuses_to_parse_binary_and_non_utf_8_conflicts_take_a_side_instead() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_write_through_a_symlinked_directory() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -389,7 +381,6 @@ fn refuses_to_write_through_a_symlinked_directory() {
 // --- banner watch ---
 
 #[test]
-#[ignore = "real-git"]
 fn reports_the_banner_now_and_after_each_change_once_per_distinct_banner() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clash);

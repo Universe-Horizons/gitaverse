@@ -2114,7 +2114,7 @@ fn every_rejection_carries_a_complete_translatable_message() {
         },
     ];
     let golden = gitaverse_test_support::golden::read_json(
-        &gitaverse_test_support::golden::golden_dir("git-cli-exec", "command")
+        &gitaverse_test_support::golden::golden_dir(env!("CARGO_MANIFEST_DIR"), "command")
             .join("git-2.43.0")
             .join("messages.expected.json"),
     );
