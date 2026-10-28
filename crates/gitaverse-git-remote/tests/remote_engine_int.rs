@@ -898,20 +898,25 @@ fn ls_remote_with_patterns_lfs_status_of_a_repository_using_lfs_attributes() {
         r.refs.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
         ["refs/tags/v1"]
     );
-    // `installed` reads the `filter.lfs.*` config the stack's git sees; a host with git-lfs
-    // set up (as GitHub's runners are) may supply it, so the expectation follows that config.
-    let preset = env.run(
-        repo.path(),
-        &["config", "--show-origin", "--get-regexp", r"^filter\.lfs\."],
-    );
+    // `installed` reads the `filter.lfs.*` config the stack's git sees. The stack does not pass
+    // the isolated env's GIT_CONFIG_NOSYSTEM on, so a host with git-lfs set up system-wide (as
+    // GitHub's runners are) supplies it; the expectation follows that config.
+    let lfs_config = |scope: &[&str]| {
+        let mut args = vec!["config"];
+        args.extend_from_slice(scope);
+        args.extend(["--show-origin", "--get-regexp", r"^filter\.lfs\."]);
+        env.run(repo.path(), &args)
+    };
+    let (seen, system) = (lfs_config(&[]), lfs_config(&["--system"]));
     assert_eq!(
         unwrap(run(stack.remote.lfs_status(&info, &o()))),
         LfsStatus {
-            installed: preset.code == 0,
+            installed: seen.code == 0 || system.code == 0,
             ..LfsStatus::default()
         },
-        "filter.lfs config seen by git: {}",
-        String::from_utf8_lossy(&preset.stdout)
+        "filter.lfs config: {}{}",
+        String::from_utf8_lossy(&seen.stdout),
+        String::from_utf8_lossy(&system.stdout)
     );
     repo.write_file(
         ".gitattributes",

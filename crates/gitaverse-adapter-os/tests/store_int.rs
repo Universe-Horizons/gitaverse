@@ -49,12 +49,17 @@ fn notifies_when_another_process_writes_the_document_through_its_own_store() {
     );
     // The other process does what a second store instance does: an atomic replace.
     let file = dir.join("settings.json");
-    let spec = ProcessSpec {
+    // Each replace differs (trailing spaces): a replace that lands before the watch has taken
+    // its first fingerprint is the baseline, and only a later, different one is a change.
+    let spec = |round: usize| ProcessSpec {
         executable: PathBuf::from(CHILD),
         args: vec![
             "replace".into(),
             file.to_string_lossy().into_owned(),
-            r#"{"version":2,"doc":{"theme":"light"}}"#.into(),
+            format!(
+                r#"{{"version":2,"doc":{{"theme":"light"}}}}{}"#,
+                " ".repeat(round)
+            ),
         ],
         env: BTreeMap::new(),
         ..ProcessSpec::default()
@@ -64,7 +69,9 @@ fn notifies_when_another_process_writes_the_document_through_its_own_store() {
     while calls.load(Ordering::SeqCst) == 0 {
         assert!(Instant::now() < deadline, "no external change notification");
         if attempts % 10 == 0 {
-            let child = OsProcessSpawner::new().spawn(&spec, &o()).unwrap();
+            let child = OsProcessSpawner::new()
+                .spawn(&spec(attempts / 10), &o())
+                .unwrap();
             assert_eq!(block_on(child.exit).code, Some(0));
         }
         attempts += 1;
