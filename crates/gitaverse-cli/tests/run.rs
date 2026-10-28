@@ -381,7 +381,9 @@ fn status_json_opens_reads_closes_prints_exactly_one_json_line() {
     let h = rig(vec![("status.get", ok(status_dto()))]);
     assert_eq!(h.run(&["open", "/work/my repo", "status", "--json"]), 0);
     assert_eq!(h.methods(), ["repos.open", "status.get", "repos.close"]);
-    assert_eq!(h.call(0).params, json!({ "path": "/work/my repo" }));
+    // Made absolute natively: `/work/my repo` gains the current drive on Windows.
+    let path = std::path::absolute("/work/my repo").unwrap();
+    assert_eq!(h.call(0).params, json!({ "path": path.to_string_lossy() }));
     assert_eq!(h.call(1).params, json!({ "repoId": "repo-1" }));
     assert_eq!(h.stdout.writes().len(), 1);
     assert!(h.out().ends_with('\n'));

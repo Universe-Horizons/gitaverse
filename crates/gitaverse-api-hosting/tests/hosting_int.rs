@@ -186,7 +186,13 @@ fn checks_out_into_a_new_worktree_and_leaves_the_main_worktree_alone() {
             )
             .await,
         );
-        assert_eq!(r["checkout"]["worktreePath"], json!(path_text));
+        // The path as `git worktree list` reports it: `C:/...` on Windows.
+        assert_eq!(
+            r["checkout"]["worktreePath"]
+                .as_str()
+                .map(|p| p.replace('\\', "/")),
+            Some(path_text.replace('\\', "/"))
+        );
         assert!(path.join("fix.txt").exists());
         assert_eq!(rig.head(), before);
         assert!(

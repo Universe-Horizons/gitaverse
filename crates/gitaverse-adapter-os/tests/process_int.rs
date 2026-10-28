@@ -241,7 +241,13 @@ fn rejects_nul_bytes_and_equals_in_env_names_with_invalid_argument() {
 #[test]
 fn reports_io_when_the_os_refuses_to_start_the_file() {
     let dir = tempfile::tempdir().unwrap();
-    let not_exe = dir.path().join("not-a-binary");
+    // Windows resolves only `.com`/`.exe` names, so there the file needs the extension to be
+    // found and handed to `CreateProcessW`.
+    let not_exe = dir.path().join(if cfg!(windows) {
+        "not-a-binary.exe"
+    } else {
+        "not-a-binary"
+    });
     std::fs::write(&not_exe, "garbage").unwrap();
     #[cfg(unix)]
     {
@@ -252,7 +258,8 @@ fn reports_io_when_the_os_refuses_to_start_the_file() {
         executable: not_exe,
         ..ProcessSpec::default()
     };
-    // execve fails with ENOEXEC (no shebang): a synchronous spawn failure.
+    // execve fails with ENOEXEC (no shebang), `CreateProcessW` with ERROR_BAD_EXE_FORMAT: a
+    // synchronous spawn failure.
     match spawner().spawn(&spec, &CallOptions::default()) {
         Err(e) => assert_eq!(e.code(), ErrorCode::Io),
         Ok(handle) => assert_ne!(run(handle).2.code, Some(0)),
@@ -507,7 +514,10 @@ fn runs_in_a_cwd_with_spaces_and_non_ascii_characters() {
         ..child(&["cwd"], &[])
     };
     let (out, _, _) = run(spawn_ok(&spec));
-    assert_eq!(out, cwd.to_string_lossy());
+    // `canonicalize` gives a verbatim `\\?\C:\...` path on Windows; the child's working
+    // directory is the plain form.
+    let expected = cwd.to_string_lossy();
+    assert_eq!(out, expected.strip_prefix(r"\\?\").unwrap_or(&expected));
 }
 
 #[test]

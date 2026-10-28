@@ -43,6 +43,13 @@ use support::block;
 struct Rig {
     stack: LocalStack,
     files: WorkingFileService,
+    #[cfg_attr(
+        not(unix),
+        expect(
+            dead_code,
+            reason = "read only by the unix symlink tests; held to keep the env alive"
+        )
+    )]
     env: IsolatedGitEnv,
 }
 

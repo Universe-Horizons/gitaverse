@@ -452,6 +452,10 @@ fn absolute(root: &str, path: &str) -> String {
     if root.contains('\\') && !root.contains('/') {
         return format!("{root}\\{}", path.replace('/', "\\"));
     }
+    // A POSIX root (the in-memory sessions' `/repo`) keeps `/`, also on a Windows host.
+    if root.starts_with('/') && !root.contains('\\') {
+        return format!("{}/{path}", root.trim_end_matches('/'));
+    }
     Path::new(root).join(path).to_string_lossy().into_owned()
 }
 

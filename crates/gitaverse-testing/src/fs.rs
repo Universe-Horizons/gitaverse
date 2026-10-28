@@ -611,7 +611,9 @@ impl InMemoryFileSystem {
         if path.contains('\0') {
             return None;
         }
-        let mut s: String = if self.windows {
+        // On a Windows host the code under test joins POSIX fake paths natively (`/o\d`), so
+        // `\` is a separator there in POSIX mode too.
+        let mut s: String = if self.windows || cfg!(windows) {
             path.replace('\\', "/")
         } else {
             path.to_owned()

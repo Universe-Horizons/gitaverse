@@ -75,7 +75,10 @@ fn wip_only() -> InboxFilters {
 }
 
 fn name_of(path: &str) -> String {
-    path.rsplit('/').next().unwrap_or_default().to_owned()
+    path.rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 mod bulk_fetch {

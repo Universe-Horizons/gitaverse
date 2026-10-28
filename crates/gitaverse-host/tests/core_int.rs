@@ -16,7 +16,6 @@ mod support;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use gitaverse_api::{ApiCallOptions, ApiClient, READ_METHOD_NAMES, Spawner};
 use gitaverse_domain::RefName;
@@ -710,7 +709,7 @@ fn dispose_cancels_the_request_kills_the_child_and_returns_promptly() {
         }
         let pid = *lock(&pid);
         assert!(alive(pid));
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         rc.core.dispose().await;
         assert!(started.elapsed() < rc.core.limits.shutdown_grace);
         eventually(|| !alive(pid)).await;

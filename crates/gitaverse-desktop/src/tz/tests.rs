@@ -142,8 +142,9 @@ fn tzif_files_use_their_transitions_then_their_footer() {
 #[test]
 fn the_zone_comes_from_tz_or_etc_localtime() {
     let madrid = tzif(&[], &[(3600, false)], "CET-1CEST,M3.5.0,M10.5.0/3");
+    // Zone paths are joined natively (`\` on Windows), so the fake compares with `/`.
     let files = |path: &Path| -> Option<Vec<u8>> {
-        match path.to_str()? {
+        match path.to_str()?.replace('\\', "/").as_str() {
             "/etc/localtime" | "/usr/share/zoneinfo/Europe/Madrid" | "/zones/madrid" => {
                 Some(madrid.clone())
             }

@@ -190,7 +190,8 @@ mod tests {
 
     #[test]
     fn also_retries_eperm() {
-        also_retries(io::Error::from_raw_os_error(1).kind());
+        // EPERM and EACCES are both `PermissionDenied`; raw errno values are POSIX-only.
+        also_retries(io::ErrorKind::PermissionDenied);
     }
 
     #[test]
@@ -200,7 +201,7 @@ mod tests {
 
     #[test]
     fn also_retries_eacces() {
-        also_retries(io::Error::from_raw_os_error(13).kind());
+        also_retries(io::ErrorKind::PermissionDenied);
     }
 
     #[test]
@@ -227,13 +228,14 @@ mod tests {
     #[test]
     fn does_not_retry_unrelated_errors() {
         let mut calls = 0;
-        // EIO
+        // EIO; on Windows ERROR_IO_DEVICE (raw 5 is ERROR_ACCESS_DENIED there).
+        let eio = if cfg!(windows) { 1117 } else { 5 };
         let e = remove_with_retry_using(
             Path::new("/x"),
             RemoveOptions::default(),
             |_| {
                 calls += 1;
-                Err(io::Error::from_raw_os_error(5))
+                Err(io::Error::from_raw_os_error(eio))
             },
             |_| {},
         )

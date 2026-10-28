@@ -160,7 +160,8 @@ pub(crate) fn subcommand_root(name: &str) -> &str {
 /// 2.43): `checkout`/`reset` treat it as a path or refuse it after other options, `restore` and
 /// `stash push` take only pathspecs, `blame`, `check-attr`, `check-ref-format`, `var` and the
 /// `submodule` family have their own usage parsers, and `archive`/`update-index` stop treating a
-/// later `--` as the pathspec separator. For these the builder omits the marker and instead
+/// later `--` as the pathspec separator; `stash store` refuses it since git 2.4x ("requires one
+/// <commit> argument", seen with 2.56). For these the builder omits the marker and instead
 /// refuses positional values that start with `-`.
 const NO_END_OF_OPTIONS: &[&str] = &[
     "archive",
@@ -171,6 +172,7 @@ const NO_END_OF_OPTIONS: &[&str] = &[
     "reset",
     "restore",
     "stash push",
+    "stash store",
     "stash",
     "update-index",
     "var",

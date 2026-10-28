@@ -44,6 +44,22 @@ fn text(e: &gitaverse_kernel::AppError, key: &str) -> Option<String> {
 // ---- StderrClassifier ----
 
 #[test]
+fn not_fully_merged_is_recognised_with_and_without_the_period_of_old_git() {
+    for stderr in [
+        "error: The branch 'topic' is not fully merged.\n",
+        "error: the branch 'topic' is not fully merged\nhint: If you are sure you want to delete it, run 'git branch -D topic'\n",
+    ] {
+        let e = c().classify(&cmd("branch"), Some(1), None, stderr, "");
+        assert_eq!(e.code(), ErrorCode::PreconditionFailed, "{stderr}");
+        assert_eq!(
+            text(&e, "reason").as_deref(),
+            Some("notFullyMerged"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn falls_through_to_git_failed_with_exit_code_and_redacted_details() {
     let e = c().classify(&cmd("log"), Some(2), None, "weird\n", "");
     assert_eq!(e.code(), ErrorCode::GitFailed);

@@ -9,11 +9,9 @@
     reason = "tests fail loudly; plain emptiness assertions as in TS"
 )]
 
-use std::path::Path;
-
 use gitaverse_application_testing::node_file_system;
 use gitaverse_kernel::{CallOptions, ErrorCode, Result};
-use gitaverse_ports::{DirEntry, FileKind, RemoveOptions};
+use gitaverse_ports::{FileKind, RemoveOptions};
 
 fn code<T>(r: &Result<T>) -> Option<ErrorCode> {
     r.as_ref().err().map(gitaverse_kernel::AppError::code)
@@ -111,7 +109,7 @@ fn lists_entries_with_their_kinds_without_following_symbolic_links() {
             .await
             .unwrap();
         std::os::unix::fs::symlink("f.txt", root.join("link")).unwrap();
-        let mut entries: Vec<DirEntry> = fs.read_dir(&root, &o).await.unwrap();
+        let mut entries: Vec<gitaverse_ports::DirEntry> = fs.read_dir(&root, &o).await.unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         let shape: Vec<(String, FileKind)> = entries
             .iter()
@@ -128,7 +126,7 @@ fn lists_entries_with_their_kinds_without_following_symbolic_links() {
         let via_link = fs.stat(&root.join("link"), &o).await.unwrap().unwrap();
         assert_eq!(via_link.kind, FileKind::File);
         let real = fs.realpath(&root.join("link"), &o).await.unwrap();
-        assert!(real.ends_with(Path::new("list").join("f.txt")));
+        assert!(real.ends_with(std::path::Path::new("list").join("f.txt")));
     });
 }
 

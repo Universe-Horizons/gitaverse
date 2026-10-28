@@ -863,7 +863,7 @@ Not met, and not required for the wave. In place: roles and names on every inter
 `.github/workflows/check.yml` after the integration (none of the wave 6 steps has run on GitHub yet):
 
 - `rust`: the GPUI `-dev` packages, `xvfb` and the software Vulkan driver are installed, and the desktop smoke run `xvfb-run -a cargo run -q -p gitaverse-desktop -- --smoke-test` follows the workspace gate.
-- `rust-git-matrix` and `rust-coverage` install the GPUI `-dev` packages too (every Linux job that builds GPUI); `rust-cross` leaves the GPUI crates out.
+- `rust-git-matrix` and `rust-coverage` install the GPUI `-dev` packages too (every Linux job that builds GPUI); `rust-cross` left the GPUI crates out until 2026-10-28 (see [Windows and macOS from Linux](#windows-and-macos-from-linux)).
 - `rust-coverage` gates the wave-6 crates: 90% for `ui-model` and `ui-repo`, 70% for `ui-theme`, the four view crates and `desktop`.
 - `rust-os-matrix` (Windows and macOS): clippy of the GPUI crates, `cargo build -p gitaverse-desktop --bin gitaverse`, and the eight wave-6 crates' tests (headless; `ui-repo`'s over real git).
 
@@ -891,7 +891,7 @@ Second audit (the theme, view and desktop crates):
 
 - **Accessibility release gate.** See above: the screen-reader checklist, a node for every commit (not only the visible ones), the AT-SPI CI job and names in view tests.
 - **Memory budget.** Missed with the default driver set on this machine (263 MB PSS with the 100k repository). ADR-0006 decision 6: the packaging PR chooses between `mimalloc` and an allocator cap, the GL-enumeration fix goes upstream to GPUI, and a nightly benchmark job on lavapipe tracks the budgets.
-- **Windows and macOS.** The `rust-os-matrix` build and tests of the desktop app have not run. Dates on Windows show UTC until a Windows time-zone source is added; GPUI's Windows and macOS platform crates are not cross-checked from Linux (`rust-cross` leaves the GPUI crates out).
+- **Windows and macOS.** The `rust-os-matrix` build and tests of the desktop app have not run on real machines. Dates on Windows show UTC until a Windows time-zone source is added. GPUI's Windows and macOS platform crates are now cross-checked from Linux, and the Windows tests ran under Wine: see [Windows and macOS from Linux](#windows-and-macos-from-linux).
 - **ADR-0006** is Proposed: accepting it amends ADR-0004 decision 2 (exact crates.io pins of the GPUI triple) and its packaging list (rpm through `cargo-generate-rpm`), and adds a `gitaverse-updater` crate without a section 3 row yet. **ADR-0004 decision 6** still says only `gitaverse-desktop` touches GPUI; it is to be amended when the user accepts the six-crate split (section 5, wave 6).
 - **Packaging.** The `cargo packager` metadata is in `gitaverse-desktop`, but no package has been built: signing and notarisation, the release profile, the app icons (brand kit), Flatpak and the updater are still to do.
 - **`gpui-kit-assets` licence.** The crate is Apache-2.0 but ships Lucide's icons under ISC; the licence inventory needs that entry before a release, and its `=0.8.0` pin moves with the GPUI triple (rust-coding-standards.md §15.7).
@@ -899,3 +899,44 @@ Second audit (the theme, view and desktop crates):
 - **Visual regressions** are checked by hand against the prototype's screenshots; there is no screenshot test.
 - **Real-repository features that are demo-only in TS too** (clone, init, interactive rebase, reword, drop, tags, pull requests, restore, file history, worktrees, submodules, the 3-pane merge tool on real conflicts) stay "not connected yet"; connecting them is product work after parity.
 - **CLI number formatting** (wave 5 item) is unchanged: `gitaverse-cli`'s `to_js_json` still has its own number normalizer.
+
+## Windows and macOS from Linux
+
+Recorded on 2026-10-28: how far the Windows and macOS CI jobs (`rust-os-matrix`, `rust-cross`) can be exercised from a Linux machine, and what that found. Rust 1.99.1, zig 0.17.0 as the C cross compiler, Wine 9.0 and MinGW-w64 11 (gcc 13) from Ubuntu 24.04 in a Docker container, Git for Windows MinGit 2.56.0.4 (and 2.43.0 for comparison) inside Wine, both checksum-verified against the release notes.
+
+### Cross clippy (`rust-cross`)
+
+| Target | Result |
+|---|---|
+| `x86_64-pc-windows-gnu`, whole workspace including the GPUI crates | pass, after fixing unused imports and dead code that only show without `cfg(unix)` (four test files). GPUI's Windows build script embeds its manifest with `windres` (`embed-resource`), which preprocesses with the MinGW gcc, so the job installs `gcc-mingw-w64-x86-64`; no Linux GPUI packages are needed |
+| `aarch64-apple-darwin`, whole workspace including the GPUI crates | pass. `gpui-pre-apple`'s build script is gated on the host OS (`#[cfg(target_os = "macos")]` on its `main`), so from Linux it writes neither `scene.h` nor the stitched Metal source that the `runtime_shaders` feature (already on) `include_str!`s. `runtime_shaders` therefore does not help; the job runs clippy once to create the build script's `OUT_DIR`, writes an empty `stitched_shaders.metal` there and runs clippy again. Fixing the build script upstream (test `CARGO_CFG_TARGET_OS`) would remove the step |
+
+### Windows tests under Wine
+
+The test binaries are cross-built for `x86_64-pc-windows-gnu` and run with `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine` and MinGit on `WINEPATH`. CI's `windows-latest` uses the MSVC target, so linking and the CRT differ. Wine 9.0 has no `icuuc.dll` (Windows 10 1903+ ships one); GPUI imports only `u_strlen` from it, so a stub DLL exporting that function is put in the prefix. `LANG=C.UTF-8` is needed, or Wine cannot map non-ASCII file names.
+
+Scope of `rust-os-matrix`: every `adapter-os` test but one passes (244 of 245; the other is a Wine limitation), `adapter-pty` 48 of 51 (three Wine), `adapter-git-bundled` 22 of 23 (one Wine), the eight wave-6 crates every test (GPUI's headless view tests included), the `gitaverse` binary builds, and `gitaverse-core open . graph --json --limit 5` prints the graph of this repository. The new `rust-wine` CI job runs this scope with those five tests skipped, and a sixth: `concurrent_atomic_writes_never_interleave_content` (20 threads replacing one file) failed in one of four Wine runs after the retries, so it is left to `windows-latest`.
+
+Whole workspace: most binaries pass; the failures fall into these groups.
+
+| Group | Classification | Evidence and status |
+|---|---|---|
+| A missing directory given to the `notify` watch hub was an error, not "vanished" | Windows bug (also seen on `windows-latest`) | notify's Windows backend reports it as a generic error without an errno. Fixed: `watch_failed` in `adapter-os/src/watch/backend.rs` classifies by the directory itself |
+| Reading a directory as a file gave `EPERM` instead of `EISDIR` | Windows bug | `CreateFileW` refuses a directory with `ERROR_ACCESS_DENIED`; libuv (TS) reported `EISDIR`. Fixed in `adapter-os/src/fs/ops.rs` |
+| `git stash store --end-of-options <oid>` fails ("requires one <commit> argument"), so stash undo failed | git 2.56 (not Windows) | Host git 2.43 accepts the marker. Fixed: `stash store` joins `NO_END_OF_OPTIONS` |
+| `error: the branch 'x' is not fully merged` (no period, git 2.45+) was not `PreconditionFailed` | git 2.45+ (not Windows) | Fixed: the `notFullyMerged` pattern no longer needs the period |
+| `git fetch` creates `refs/remotes/origin/HEAD` (git 2.48+ `followRemoteHEAD`): fetch outcomes report one more update, fetch undo answers `UndoConflict` | git 2.48+ (not Windows) | `api-remote`, `api-hosting`, `app-workspaces`, `git-remote` contract and `host` e2e tests. With MinGit 2.43 under Wine they pass. Open: affects `rust-git-matrix` with git 2.56 too |
+| Tests assuming POSIX paths: the in-memory file system in POSIX mode keyed `/o\d` apart from `/o/d`; `/repo` joined natively in `TestSession::emit_change`; `name_of` split on `/`; `/work/my repo` not absolute on Windows; git's quoted `--show-origin` paths; `C:/` worktree paths from `git worktree list`; raw POSIX errno values; `canonicalize`'s `\\?\` prefix; a `.exe`-less executable; `/usr/share/zoneinfo` joined natively | test portability (would fail on real Windows too) | Fixed in `gitaverse-testing` (`fs.rs`), `application-testing`, `adapter-os`, `api-hosting`, `app-integrations`, `app-workspaces`, `cli`, `desktop` (`tz`), `git-fixtures` and `test-support` tests |
+| MSYS2 `sh` (Cygwin runtime) hangs on `fork` (any `$(...)`) | Wine limitation | `sh -c 'x=$(echo a)'` never returns ("Couldn't compute FAST_CWD pointer"). Every git path through `sh` hangs or times out: the rebase editor bridge, hooks, the askpass launcher, `git submodule`, aliases. The rewrite, rebase, cherry-pick and blame suites, most engine contract suites (10-minute runner timeout) and the askpass and credential tests cannot run under Wine |
+| `std::fs::remove_dir_all` fails with "Access denied" on read-only files (git objects) | Wine limitation | Probe: a plain tree is removed, a tree with one read-only file is not. Real Windows Rust removes read-only files. Fixture cleanup, `TestSession::dispose` and the synced-folder tests fail on it |
+| `ReadDirectoryChangesW` with `bWatchSubtree` reports nothing below the top directory | Wine limitation | C probe: a write in the watched directory is reported, one in a subdirectory is not. One `watcher_int` test |
+| ConPTY (`CreatePseudoConsole`) | Wine limitation | C probe: the child cmd.exe writes to the parent's console instead of the pseudo console and exits 0 without reading input. Three `pty_int` tests |
+| `mklink /J` | Wine limitation | Wine's `cmd` prints "Failed to open" and creates nothing. One `bundled_git_int` test |
+| `read_dir` of a file gives `ERROR_INVALID_NAME` (123) | Wine (probably) | Real Windows is expected to give `ERROR_DIRECTORY`; one `git-fixtures` test |
+| `cargo metadata` from a Windows test binary (`xtask` `plan.rs`), a sharing violation renaming a cached large repository, `eventually` (20,000 yields) in one `api-hosting` test, a staged CRLF path and `run.sh`'s mode in the patch oracle | environment or unexplained | No Windows `cargo` in the Wine prefix; the others need a run on real Windows |
+
+### What cannot be verified from Linux
+
+- **macOS: nothing runs.** Apple's licence allows macOS virtual machines only on Apple hardware, so the macOS check is the cross clippy alone: the `cfg(target_os = "macos")` code type-checks and lints, but nothing links (no Apple SDK) and no test runs. FSEvents path translation, `waitid(WNOWAIT)`, the Metal shaders (compiled at run time), the pty and the desktop window are verified only by `rust-os-matrix` on `macos-latest`.
+- **Windows: what Wine does not implement.** Recursive watches, ConPTY, junctions, the MSYS `sh` (so the rebase editor bridge, hooks, askpass and `git submodule`), deleting read-only files, and the MSVC target itself. These are verified only by `rust-os-matrix` on `windows-latest`.
+

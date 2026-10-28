@@ -19,8 +19,8 @@ mod support;
 
 use gitaverse_app_commands::{OperationKind, RunOptions};
 use gitaverse_app_rewrite::{
-    BannerActions, ConflictResolution, ConflictSides, FixupOptions, FromTodoOptions, PlanEntry,
-    RebasePlan, RebasePlanOptions, RebaseRange, RebaseRunOptions, RewriteOperation, RewriteStatus,
+    BannerActions, ConflictResolution, ConflictSides, FixupOptions, PlanEntry, RebasePlan,
+    RebasePlanOptions, RebaseRange, RebaseRunOptions, RewriteOperation, RewriteStatus,
     RewriteTarget, SequenceStatus, StopReason,
 };
 use gitaverse_git_fixtures::{
@@ -115,6 +115,7 @@ fn run_plan(
         .run(s.session(), p, &RebaseRunOptions::default()))
 }
 
+#[cfg(unix)]
 fn subjects_of(p: &RebasePlan) -> Vec<String> {
     p.entries()
         .iter()
@@ -303,7 +304,7 @@ fn plan_equals_the_todo_git_writes_for_the_same_range() {
         .collect();
     let parsed = expect_ok(RebasePlan::from_todo(
         &text,
-        &FromTodoOptions::expanding(move |prefix| {
+        &gitaverse_app_rewrite::FromTodoOptions::expanding(move |prefix| {
             oids.iter().find(|o| o.starts_with(prefix)).cloned()
         }),
     ));

@@ -39,10 +39,20 @@ fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
         .unwrap_or(0)
 }
 
+/// Windows refuses to open a directory as a file with `ERROR_ACCESS_DENIED`; libuv (and so TS)
+/// reported `EISDIR` there, as on POSIX.
+fn directory_read_error(path: &Path, e: io::Error) -> io::Error {
+    if cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied && path.is_dir() {
+        io::Error::from(io::ErrorKind::IsADirectory)
+    } else {
+        e
+    }
+}
+
 /// Blocking file operations; every method defaults to `std::fs`.
 pub(crate) trait FsOps: Send + Sync {
     fn read_file(&self, path: &Path) -> io::Result<Vec<u8>> {
-        std::fs::read(path)
+        std::fs::read(path).map_err(|e| directory_read_error(path, e))
     }
 
     /// Creates `path`, which must not exist (`O_EXCL`), with permission bits `mode` (before

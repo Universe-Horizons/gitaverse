@@ -355,17 +355,9 @@ fn builds_the_selector_after_end_of_options() {
                 "-q",
                 "-m",
                 "line1 line2",
-                "--end-of-options",
                 s2().as_str(),
             ]),
-            argv(&[
-                "--literal-pathspecs",
-                "stash",
-                "store",
-                "-q",
-                "--end-of-options",
-                s2().as_str()
-            ]),
+            argv(&["--literal-pathspecs", "stash", "store", "-q", s2().as_str()]),
         ]
     );
 }
@@ -649,7 +641,6 @@ fn drops_entries_0_to_n_and_stores_them_back_oldest_first_with_the_new_message()
                 "-q",
                 "-m",
                 "renamed",
-                "--end-of-options",
                 s1().as_str()
             ]),
             argv(&[
@@ -659,7 +650,6 @@ fn drops_entries_0_to_n_and_stores_them_back_oldest_first_with_the_new_message()
                 "-q",
                 "-m",
                 "On main: three",
-                "--end-of-options",
                 s0().as_str(),
             ]),
         ]
