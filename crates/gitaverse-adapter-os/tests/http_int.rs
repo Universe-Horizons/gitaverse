@@ -581,7 +581,8 @@ fn a_dead_proxy_is_a_retryable_io_error() {
     let s = server();
     let mut options = OsHttpClientOptions::new("x");
     options.proxy = Some("http://127.0.0.1:1".into());
-    options.timeout = Some(Duration::from_secs(2));
+    // Windows retries a refused loopback connect for about two seconds before failing it.
+    options.timeout = Some(Duration::from_secs(10));
     let dead = OsHttpClient::new(options);
     let e = send(&dead, &req(HttpMethod::Get, &format!("{}/hello", s.base))).unwrap_err();
     assert_eq!(e.code(), ErrorCode::Io);

@@ -123,8 +123,9 @@ impl RefUpdateCli {
         self.ctx.exec(b, opts, &*CAS_RULES).await
     }
 
-    /// `git update-ref -d <ref> [<old>]`; deleting a missing ref without `expected_old`
-    /// succeeds.
+    /// `git update-ref --no-deref -d <ref> [<old>]`; deleting a missing ref without
+    /// `expected_old` succeeds. A symbolic ref is deleted itself, never its target (`<old>` is
+    /// compared with the value it resolves to).
     async fn delete_impl(
         &self,
         repo: &RepositoryInfo,
@@ -136,6 +137,7 @@ impl RefUpdateCli {
             .ctx
             .git(repo)
             .sub("update-ref")
+            .flag("--no-deref")
             .flag("-d")
             .arg(name.as_str());
         if let Some(old) = expected_old {

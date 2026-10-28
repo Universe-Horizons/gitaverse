@@ -42,6 +42,9 @@ Tests added beyond TS: the branch contract case `sets_no_upstream_with_track_fal
 - **Literal-only options dropped** by the ports: `removeFromIndex`'s `{ cached: true }` and `hashObject`'s `{ write: true }`.
 - **Contract suites** live in `tests/contracts/` (rust-port-plan.md §4: engine suites stay with the engine crate): each suite is a module of `pub async fn` cases over `gitaverse_testing::contract::ContractMake` plus a binding macro (`working_tree_contract!(label, make)` and so on) that expands to one `#[test]` per case. Each test builds its own isolated environment and real-git engine (TS shared one per file); the subjects of one test share them. TS binds the write suites only to the real engine, so no fake is bound.
 - **Integration tests use this crate's `test-support` feature** through a self dev-dependency (`gitaverse-git-write = { workspace = true, features = ["test-support"] }`).
+- **`RefUpdatePort::delete` never dereferences.** It runs `update-ref --no-deref -d` (TS: `update-ref -d`), so deleting a symbolic ref such as `refs/remotes/origin/HEAD` removes the alias, not the branch it points at; the expected old value is still compared with the value the ref resolves to.
+- **Silent stash conflicts.** git 2.56's `stash apply -q`/`pop -q` reports a conflicted apply by its exit status only (older git printed `CONFLICT (...)` on stdout, which the classifier reads). A failure without a message that left unmerged entries (`ls-files -u`) is recoded to `Conflict` (`error.git.stashConflict`).
+- **Version-neutral test dates.** `commit::sets_the_author_and_date_and_resets_the_author_on_amend` reads the author date with `%ai`, because git 2.56 prints UTC as `Z` in `%aI` (`+00:00` before).
 
 ## Shared helpers
 

@@ -7,6 +7,17 @@
 
 use gitaverse_kernel::{AppError, ErrorCode, Message, Result};
 
+/// The largest count git accepts for `--max-count`/`--skip` (git 2.53+ parses them as `int` and
+/// rejects anything larger with "not an integer"; older git wrapped silently).
+const MAX_GIT_COUNT: u32 = 2_147_483_647;
+
+/// `n` as the argument of a git count option (`--max-count`, `--skip`), clamped to what every
+/// supported git accepts. No repository has more than 2^31 - 1 commits, so the clamp never
+/// changes a result.
+pub fn git_count(n: u32) -> String {
+    n.min(MAX_GIT_COUNT).to_string()
+}
+
 /// The first 200 characters of `s` (what an error message quotes of a rejected value).
 fn quoted(s: &str) -> String {
     s.chars().take(200).collect()

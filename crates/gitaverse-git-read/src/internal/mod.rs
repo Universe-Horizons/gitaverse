@@ -8,7 +8,7 @@ mod args;
 mod context;
 
 pub use crate::op_state::PortFs;
-pub use args::{escape_ere, has_control_char, valid_config_key, valid_pattern};
+pub use args::{escape_ere, git_count, has_control_char, valid_config_key, valid_pattern};
 pub use context::{
     GitErrorHook, PoolSource, ReadContext, RecordMap, StreamPipeline, aborted_result, decode_text,
     engine_error, format_caps, forward_stream, is_abort, lines, map_limit, param, read_command,

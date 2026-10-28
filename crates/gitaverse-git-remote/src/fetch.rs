@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gitaverse_domain::{Oid, RepositoryInfo};
+use gitaverse_git_exec::is_allowed_config_key;
 use gitaverse_git_write::internal::{text, without_signal};
 use gitaverse_kernel::{CallOptions, MessageParam, Result};
 use gitaverse_ports::{
@@ -16,6 +17,7 @@ use crate::context::{PoolDisposalPolicy, RemoteContext};
 use crate::locks::LockScope;
 use crate::network::{NetworkSpec, run_network};
 use crate::operation::{OperationControl, start_operation};
+use crate::remotes::list as list_remotes;
 use crate::validate::{check_positive_int, check_refspec, check_remote_name, invalid};
 
 /// Refs owned by the core (undo journal); never reported.
@@ -24,15 +26,28 @@ const INTERNAL_PREFIX: &str = "refs/gitaverse/";
 /// A ref name → object id snapshot.
 pub(crate) type RefSnapshot = BTreeMap<String, Oid>;
 
-/// Parses `for-each-ref --format=%(objectname) %(refname)` output (internal refs and junk
-/// lines skipped).
+/// The `for-each-ref` format of a snapshot: object id, ref name and, for a symbolic ref, its
+/// target.
+const SNAPSHOT_FORMAT: &str = "%(objectname) %(refname) %(symref)";
+
+/// Parses `for-each-ref --format=%(objectname) %(refname) %(symref)` output (internal refs,
+/// symbolic refs and junk lines skipped; a line without the third field is a direct ref).
+///
+/// Symbolic refs (`refs/remotes/origin/HEAD`) are left out: they are aliases whose value moves
+/// with their target, which the snapshot already holds. Counting them would report the same
+/// move twice, and moving the alias back on undo would move its target (git dereferences it).
 pub(crate) fn parse_ref_snapshot(bytes: &[u8]) -> RefSnapshot {
     let mut out = RefSnapshot::new();
     for line in text(bytes).split('\n') {
-        let Some((oid, name)) = line.split_once(' ') else {
+        let Some((oid, rest)) = line.split_once(' ') else {
             continue;
         };
-        if oid.is_empty() || name.is_empty() || name.starts_with(INTERNAL_PREFIX) {
+        let (name, symref) = rest.split_once(' ').unwrap_or((rest, ""));
+        if oid.is_empty()
+            || name.is_empty()
+            || !symref.is_empty()
+            || name.starts_with(INTERNAL_PREFIX)
+        {
             continue;
         }
         if let Ok(oid) = Oid::parse(oid) {
@@ -76,7 +91,7 @@ pub(crate) fn diff_snapshots(before: &RefSnapshot, after: &RefSnapshot) -> Vec<R
     changes
 }
 
-/// Every ref of `repo` (internal refs excluded).
+/// Every direct ref of `repo` (internal and symbolic refs excluded).
 pub(crate) async fn snapshot_refs(
     ctx: &RemoteContext,
     repo: &RepositoryInfo,
@@ -86,7 +101,7 @@ pub(crate) async fn snapshot_refs(
         .run(
             &ctx.git(Some(repo))
                 .sub("for-each-ref")
-                .opt("--format", "%(objectname) %(refname)")
+                .opt("--format", SNAPSHOT_FORMAT)
                 .read_only(),
             opts,
             &[],
@@ -111,6 +126,8 @@ pub(crate) fn fetch_lock_scope(ctx: &RemoteContext, repo: &RepositoryInfo) -> Lo
 }
 
 struct ValidFetch {
+    /// The named remotes (empty for `--all`).
+    remotes: Vec<String>,
     args: Vec<String>,
     flags: Vec<&'static str>,
     depth: Option<u64>,
@@ -146,6 +163,7 @@ fn validate(opts: &FetchOptions) -> Result<ValidFetch> {
         .map(|d| check_positive_int(u64::from(d), "depth"))
         .transpose()?;
     let mut args = Vec::new();
+    let mut remotes = Vec::new();
     match &opts.remotes {
         FetchRemotes::All => {
             if !opts.refspecs.is_empty() {
@@ -170,6 +188,7 @@ fn validate(opts: &FetchOptions) -> Result<ValidFetch> {
             for r in names {
                 args.push(check_remote_name(r)?.to_owned());
             }
+            remotes.clone_from(&args);
             if args.iter().collect::<BTreeSet<_>>().len() != args.len() {
                 return Err(invalid(
                     "error.remote.duplicateRemote",
@@ -194,7 +213,12 @@ fn validate(opts: &FetchOptions) -> Result<ValidFetch> {
             }
         }
     }
-    Ok(ValidFetch { args, flags, depth })
+    Ok(ValidFetch {
+        remotes,
+        args,
+        flags,
+        depth,
+    })
 }
 
 /// Whether the read engine's `cat-file` pools are closed before this fetch.
@@ -224,8 +248,28 @@ async fn run_fetch(
     {
         tracing::warn!(code = e.code().as_str(), "remote.fetch.poolsDisposeFailed");
     }
+    let fetched_remotes = match &fetch.remotes {
+        FetchRemotes::Names(_) => valid.remotes.clone(),
+        FetchRemotes::All => match list_remotes(&ctx, &repo, &signalled).await {
+            Ok(all) => all.into_iter().map(|r| r.name).collect(),
+            Err(e) => {
+                tracing::warn!(code = e.code().as_str(), "remote.fetch.remotesUnreadable");
+                Vec::new()
+            }
+        },
+    };
     let before = snapshot_refs(&ctx, &repo, &signalled).await?;
     let mut b = ctx.git(Some(&repo)).sub("fetch").progress();
+    // git 2.48+ creates `refs/remotes/<name>/HEAD` when it is missing (and moves it with
+    // `followRemoteHEAD=always`); older git and the TypeScript original never touch it. Pinning
+    // `never` keeps a fetch's ref changes the same on every git version, so its undo restores
+    // exactly the refs it reports. `remote set-head` still sets it on demand.
+    for name in &fetched_remotes {
+        let key = format!("remote.{name}.followRemoteHEAD");
+        if is_allowed_config_key(&key) {
+            b = b.config(&key, "never");
+        }
+    }
     for f in &valid.flags {
         b = b.flag(f);
     }

@@ -12,7 +12,9 @@ use gitaverse_graph::GraphOrder;
 use gitaverse_kernel::{CallOptions, Result, ResultStream, StreamSummary};
 use gitaverse_ports::{ColumnarBatch, GraphQuery, GraphSourcePort};
 
-use crate::internal::{ReadContext, StreamPipeline, read_command, settled_stream, stream_parsed};
+use crate::internal::{
+    ReadContext, StreamPipeline, git_count, read_command, settled_stream, stream_parsed,
+};
 
 /// Streams a revision walk:
 ///
@@ -93,10 +95,10 @@ pub(crate) fn graph_command(
         b = b.flag("--first-parent");
     }
     if let Some(limit) = q.limit {
-        b = b.opt("--max-count", &limit.to_string());
+        b = b.opt("--max-count", &git_count(limit));
     }
     if let Some(skip) = q.skip.filter(|s| *s > 0) {
-        b = b.opt("--skip", &skip.to_string());
+        b = b.opt("--skip", &git_count(skip));
     }
     if let Some(since) = q.since {
         b = b.opt("--since", &format!("@{since}"));

@@ -84,8 +84,8 @@ pub async fn sets_the_author_and_date_and_resets_the_author_on_amend(make: &Make
     };
     unwrap(s.port.commit(&s.info, &authored, &o()).await);
     assert_eq!(
-        git(repo, &["log", "-1", "--format=%an <%ae> %aI"]),
-        "Ada Lovelace <ada@example.com> 2020-01-02T03:04:05+00:00"
+        git(repo, &["log", "-1", "--format=%an <%ae> %ai"]),
+        "Ada Lovelace <ada@example.com> 2020-01-02 03:04:05 +0000"
     );
     let reset = CommitOptions {
         amend: true,

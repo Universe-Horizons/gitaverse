@@ -1297,6 +1297,18 @@ fn is_case_insensitive_and_restricts_core_fsmonitor_to_booleans() {
     assert!(is_allowed_config_value("user.name", "anything at all"));
 }
 
+#[test]
+fn allows_follow_remote_head_for_any_remote_name_and_nothing_else_per_remote() {
+    assert!(is_allowed_config_key("remote.origin.followRemoteHEAD"));
+    assert!(is_allowed_config_key("REMOTE.my.fork.followremotehead"));
+    assert!(!is_allowed_config_key("remote..followRemoteHEAD"));
+    assert!(!is_allowed_config_key("remote.a=b.followRemoteHEAD"));
+    assert!(!is_allowed_config_key("remote.origin.url"));
+    assert!(!is_allowed_config_key("remote.origin.uploadpack"));
+    assert!(!is_allowed_config_key("remote.origin.receivepack"));
+    assert!(!is_allowed_config_key("remote.followRemoteHEAD"));
+}
+
 // ---- environment helpers ----
 
 const NO_TRACE: EnvPolicy = EnvPolicy {

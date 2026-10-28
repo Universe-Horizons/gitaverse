@@ -317,6 +317,7 @@ fn passes_cas_arguments_to_update_ref_with_create_reflog() {
             argv(&[
                 "--literal-pathspecs",
                 "update-ref",
+                "--no-deref",
                 "-d",
                 "--end-of-options",
                 "refs/heads/x",
@@ -325,6 +326,7 @@ fn passes_cas_arguments_to_update_ref_with_create_reflog() {
             argv(&[
                 "--literal-pathspecs",
                 "update-ref",
+                "--no-deref",
                 "-d",
                 "--end-of-options",
                 "refs/heads/x"

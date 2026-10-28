@@ -28,6 +28,7 @@ use gitaverse_domain::{
 use gitaverse_git_fixtures::{
     BranchOptions, CommitOptions, GitCallOptions, IsolatedGitEnv, LargeRepoGenerator,
     LargeRepoOptions, Repo, RepoFixture, RepoFixtureBuilder, ScenarioName, StashOptions,
+    git_satisfies,
 };
 use gitaverse_git_read::test_support::IntEngineOptions;
 use gitaverse_git_read::{CapabilitiesOverride, GitCliReadEngine};
@@ -157,20 +158,24 @@ fn the_rev_list_fallback_ahead_behind_format_false_gives_identical_refs() {
             &o(),
         ))));
         let fields = [RefEnrichField::AheadBehindHead, RefEnrichField::Annotation];
-        let a = ok(smol::block_on(modern.refs.enrich(
-            &modern_info,
-            &all,
-            &fields,
-            &o(),
-        )));
         let b = ok(smol::block_on(legacy.refs.enrich(
             &legacy_info,
             &all,
             &fields,
             &o(),
         )));
-        assert_eq!(b, a, "{name}");
-        assert!(a.iter().all(|r| r.ahead_behind_head.is_some()), "{name}");
+        assert!(b.iter().all(|r| r.ahead_behind_head.is_some()), "{name}");
+        // `%(ahead-behind:...)` needs git 2.41: older git (the 2.39 CI leg) has only the
+        // fallback, so there is nothing to compare it with.
+        if git_satisfies(">=2.41", None) {
+            let a = ok(smol::block_on(modern.refs.enrich(
+                &modern_info,
+                &all,
+                &fields,
+                &o(),
+            )));
+            assert_eq!(b, a, "{name}");
+        }
         smol::block_on(modern.dispose());
         smol::block_on(legacy.dispose());
     }

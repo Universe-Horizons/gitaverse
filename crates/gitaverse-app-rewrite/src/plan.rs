@@ -537,6 +537,9 @@ fn render_entry(e: &PlanEntry) -> String {
         };
         return match &c.subject {
             None => format!("{verb} {}", c.oid),
+            // A subject starting with `#` gets git 2.50's `# ` marker, so reading the line back
+            // (which drops that marker) keeps it.
+            Some(s) if s.starts_with('#') => format!("{verb} {} # {s}", c.oid),
             Some(s) => format!("{verb} {} {s}", c.oid),
         };
     }
@@ -728,6 +731,12 @@ fn parse_line(
         }
         let oid = expand_oid(tokens.get(at).copied(), line, o)?;
         let subject = rest_after(trimmed, at + 1);
+        // git 2.50+ writes `pick <oid> # <subject>`; the `# ` marker is not part of the subject.
+        let subject = if subject == "#" {
+            ""
+        } else {
+            subject.strip_prefix("# ").map_or(subject, js_trim)
+        };
         state.entries.push(PlanEntry::commit(
             action,
             PlanCommitEntry {

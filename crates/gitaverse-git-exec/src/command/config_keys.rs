@@ -68,11 +68,36 @@ pub(crate) const PINNED_CONFIG: [(&str, &str); 3] = [
     ("i18n.logOutputEncoding", "UTF-8"),
 ];
 
-/// True when `key` is in [`ALLOWED_CONFIG_KEYS`]; git config keys are case-insensitive.
+/// Per-remote keys (`remote.<name>.<variable>`) accepted for any remote name: the variable part
+/// (lower case). `followRemoteHEAD` (git 2.48+) decides whether `git fetch` creates or moves
+/// `refs/remotes/<name>/HEAD`; none of its values runs a program.
+const ALLOWED_REMOTE_CONFIG_VARIABLES: [&str; 1] = ["followremotehead"];
+
+/// True for `remote.<name>.<variable>` with `<variable>` in `ALLOWED_REMOTE_CONFIG_VARIABLES` and a remote name without `=` (git splits `-c` at the
+/// first `=`) or control characters.
+fn is_allowed_remote_config_key(key: &str) -> bool {
+    let Some((section, rest)) = key.split_once('.') else {
+        return false;
+    };
+    let Some((name, variable)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    section.eq_ignore_ascii_case("remote")
+        && !name.is_empty()
+        && !name.contains('=')
+        && !name.chars().any(char::is_control)
+        && ALLOWED_REMOTE_CONFIG_VARIABLES
+            .iter()
+            .any(|v| v.eq_ignore_ascii_case(variable))
+}
+
+/// True when `key` is in [`ALLOWED_CONFIG_KEYS`] or is an allowed per-remote key
+/// (`remote.<name>.followRemoteHEAD`); git config sections and variables are case-insensitive.
 pub fn is_allowed_config_key(key: &str) -> bool {
     ALLOWED_CONFIG_KEYS
         .iter()
         .any(|k| k.to_lowercase() == key.to_lowercase())
+        || is_allowed_remote_config_key(key)
 }
 
 /// Keys whose value is restricted further because another value would run a program:

@@ -261,7 +261,7 @@ fn a_click_anywhere_closes_the_menus(cx: &mut TestAppContext) {
 #[gpui::test]
 fn keys_typed_into_a_field_are_text_until_escape(cx: &mut TestAppContext) {
     let mut w = demo(cx);
-    w.keys("ctrl-alt-f");
+    w.keys("secondary-alt-f");
     assert!(filter_focused(&mut w));
     let lane = w.st().head;
     let sel = w.st().sel.clone();
@@ -286,7 +286,7 @@ fn ctrl_alt_f_shows_and_focuses_the_branch_filter(cx: &mut TestAppContext) {
     let mut w = demo(cx);
     w.keys("ctrl-j");
     assert!(!w.st().left_open);
-    w.keys("ctrl-alt-f");
+    w.keys("secondary-alt-f");
     assert!(w.st().left_open);
     assert!(w.has("left-filter"));
     assert!(filter_focused(&mut w));

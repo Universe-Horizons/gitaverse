@@ -296,6 +296,20 @@ async fn read_header(reader: &mut ByteReader<GitStdout>, spec: &str) -> Result<O
                 .with_param("spec", spec),
         ));
     }
+    // Newer git (2.56) answers a path that names a submodule (a gitlink whose commit is not in
+    // this repository) with `<commit id> submodule`; older git says `<spec> missing`.
+    if let Some(oid) = text.strip_suffix(" submodule")
+        && Oid::parse(oid).is_ok()
+    {
+        return Err(AppError::new(
+            ErrorCode::NotFound,
+            Message::new(
+                "error.catFile.submodule",
+                "The object {spec} is a submodule commit that is not in this repository.",
+            )
+            .with_param("spec", spec),
+        ));
+    }
     if text == format!("{spec} ambiguous") {
         return Err(AppError::new(
             ErrorCode::UnknownRevision,

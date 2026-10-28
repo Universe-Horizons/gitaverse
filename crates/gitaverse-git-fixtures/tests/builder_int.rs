@@ -209,12 +209,12 @@ fn timestamps_commits_from_the_counter() {
             .commit("b", files(&[("f", "2")]))
     })
     .unwrap();
-    let dates = out(&repo, &["log", "--format=%aI|%cI", "--reverse"]);
+    let dates = out(&repo, &["log", "--format=%ai|%ci", "--reverse"]);
     assert_eq!(
         dates.split('\n').collect::<Vec<_>>(),
         [
-            "2024-01-01T00:00:00+00:00|2024-01-01T00:00:00+00:00",
-            "2024-01-01T00:01:00+00:00|2024-01-01T00:01:00+00:00",
+            "2024-01-01 00:00:00 +0000|2024-01-01 00:00:00 +0000",
+            "2024-01-01 00:01:00 +0000|2024-01-01 00:01:00 +0000",
         ]
     );
 }
@@ -504,13 +504,9 @@ fn annotated_tags_use_the_counter_date_as_the_tagger_date() {
     assert_eq!(
         out(
             &repo,
-            &[
-                "for-each-ref",
-                "--format=%(taggerdate:iso-strict)",
-                "refs/tags/t"
-            ]
+            &["for-each-ref", "--format=%(taggerdate:iso)", "refs/tags/t"]
         ),
-        "2024-01-01T00:01:00+00:00"
+        "2024-01-01 00:01:00 +0000"
     );
 }
 
@@ -1169,8 +1165,8 @@ fn exec_runs_arbitrary_git_with_the_counter_date() {
     })
     .unwrap();
     assert_eq!(
-        out(&repo, &["log", "-1", "--format=%s|%cI"]),
-        "via exec|2024-01-01T00:01:00+00:00"
+        out(&repo, &["log", "-1", "--format=%s|%ci"]),
+        "via exec|2024-01-01 00:01:00 +0000"
     );
     assert_git_error(build(&env, |b| b.exec(["definitely-not-a-command"])));
 }

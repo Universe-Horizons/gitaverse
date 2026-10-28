@@ -591,6 +591,86 @@ fn fetches_several_remotes_all_remotes_explicit_refspecs_and_deepens_a_shallow_c
 }
 
 #[test]
+fn a_fetch_never_creates_the_remote_head_and_never_reports_a_symbolic_ref() {
+    // git 2.48+ would create `refs/remotes/origin/HEAD` (followRemoteHEAD=create); the engine
+    // pins `never`, so every git version reports the same changes.
+    let env = IsolatedGitEnv::new();
+    let stack = int_stack(&env);
+    let repo = upstream(&env);
+    let info = info_of(&repo, "remote-head");
+    let has_head = || {
+        !git_text(
+            &repo,
+            &[
+                "for-each-ref",
+                "--format=%(refname)",
+                "refs/remotes/origin/HEAD",
+            ],
+            None,
+        )
+        .is_empty()
+    };
+    git_ok(
+        &repo,
+        &["update-ref", "-d", "refs/remotes/origin/HEAD"],
+        None,
+    );
+    git_ok(
+        &repo,
+        &["update-ref", "refs/remotes/origin/main", "HEAD~1"],
+        None,
+    );
+    let named = unwrap(fetch(&stack, &info, &names(&["origin"])));
+    assert_eq!(
+        named
+            .updates
+            .iter()
+            .map(|u| (u.ref_name.as_str(), u.kind))
+            .collect::<Vec<_>>(),
+        [("refs/remotes/origin/main", RefChangeKind::Updated)]
+    );
+    assert!(!has_head());
+    let all = unwrap(fetch(
+        &stack,
+        &info,
+        &FetchOptions {
+            remotes: FetchRemotes::All,
+            ..FetchOptions::default()
+        },
+    ));
+    assert!(all.updates.is_empty());
+    assert!(!has_head());
+    // An existing symbolic ref (a clone's) moves with its target: only the target is reported.
+    git_ok(
+        &repo,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+        None,
+    );
+    git_ok(
+        &repo,
+        &["update-ref", "refs/remotes/origin/main", "HEAD~1"],
+        None,
+    );
+    let moved = unwrap(fetch(&stack, &info, &names(&["origin"])));
+    assert_eq!(
+        moved
+            .updates
+            .iter()
+            .map(|u| (u.ref_name.as_str(), u.kind))
+            .collect::<Vec<_>>(),
+        [("refs/remotes/origin/main", RefChangeKind::Updated)]
+    );
+    assert_eq!(
+        git_text(&repo, &["symbolic-ref", "refs/remotes/origin/HEAD"], None),
+        "refs/remotes/origin/main"
+    );
+}
+
+#[test]
 fn prune_tags_removes_local_tags_that_are_gone_upstream() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);

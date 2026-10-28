@@ -9,9 +9,10 @@ jobs:
   # clippy with warnings as errors, then one `cargo test` that runs every test: unit, property,
   # golden, and the real-git, process, socket and pty integration and end-to-end tests (none is
   # `#[ignore]`d).
-  # ubuntu-24.04 ships git 2.43, the version the golden corpora were recorded with.
+  # The runner's git is the ubuntu-24.04 image's (a recent release from the git-core PPA, not
+  # Ubuntu's 2.43); rust-git-matrix pins the oldest and newest supported versions.
   rust:
-    name: rust (git 2.43)
+    name: rust (runner git)
     runs-on: ubuntu-24.04
     env:
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -190,7 +191,8 @@ jobs:
           echo "$MINGIT_SHA256  $RUNNER_TEMP/mingit.zip" | sha256sum -c -
           mkdir "$RUNNER_TEMP/mingit"
           unzip -q "$RUNNER_TEMP/mingit.zip" -d "$RUNNER_TEMP/mingit"
-          echo "WINEPATH=$(winepath -w "$RUNNER_TEMP/mingit/cmd")" >> "$GITHUB_ENV"
+          export WINEPATH="$(winepath -w "$RUNNER_TEMP/mingit/cmd")"
+          echo "WINEPATH=$WINEPATH" >> "$GITHUB_ENV"
           printf 'int u_strlen(const unsigned short *s) { int n = 0; while (s[n]) n++; return n; }\n' > "$RUNNER_TEMP/icuuc.c"
           x86_64-w64-mingw32-gcc -shared -O1 -o "$WINEPREFIX/drive_c/windows/system32/icuuc.dll" "$RUNNER_TEMP/icuuc.c"
           wine git --version

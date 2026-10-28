@@ -100,7 +100,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Windows: watching a directory that does not exist reported an error instead of "vanished"; reading a directory as a file reported `EPERM` instead of `EISDIR`.
 - Newer git: stash undo failed with git 2.56 (`git stash store` refuses `--end-of-options`), and an unmerged branch delete was not recognised with git 2.45+ (the message lost its period).
-- Tests that assumed POSIX paths, errno values or `cfg(unix)` imports now build and pass on Windows.
+- Fetch with git 2.48+: git now creates `refs/remotes/<remote>/HEAD`, so a fetch reported one extra ref and its undo failed with `UndoConflict` (and could delete the remote-tracking branch through the alias). Fetches now leave the remote HEAD alone on every git version (`followRemoteHEAD=never`), never report symbolic refs (this also fixes fetch undo in clones, which conflicted on every git version), and ref deletion no longer follows symbolic refs. Other git 2.56 and 2.39 fixes: graph and log limits above 2^31-1, `cat-file`'s `submodule` answer, silent stash-apply conflicts, the `pick <oid> # <subject>` rebase todo, and askpass prompts whose user name contains `'` (git 2.39).
 - File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.
 - Signing with a non-default `GNUPGHOME`, and the user's `GIT_SSH_COMMAND` and askpass programs, now reach git.
 - Undo journal: linked worktrees could share another worktree's cached journal entries.
