@@ -101,7 +101,10 @@ fn child_ignores_a_planted_gitconfig() {
         git_in_home(&env, &["config", "--get", "core.autocrlf"]),
         "false"
     );
-    let origins = git_in_home(&env, &["config", "--list", "--show-origin"]);
+    // Git quotes an origin holding `\` (Windows paths): `file:"C:\\x\\.gitconfig"`.
+    let origins = git_in_home(&env, &["config", "--list", "--show-origin"])
+        .replace('"', "")
+        .replace("\\\\", "\\");
     assert!(!origins.contains("Planted"));
     assert!(!origins.contains(fake_home.to_string_lossy().as_ref()));
     let prefix = format!("file:{}", env.home().join(".gitconfig").display());

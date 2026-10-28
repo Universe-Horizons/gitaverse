@@ -111,6 +111,20 @@ impl From<&notify::Error> for WatchError {
     }
 }
 
+/// The error of a failed `watch(dir)`. notify's Windows backend reports a missing directory as a
+/// generic error without an errno, so the directory itself tells `ENOENT`/`ENOTDIR` apart.
+fn watch_failed(dir: &Path, e: &notify::Error) -> WatchError {
+    let mut error = WatchError::from(e);
+    if error.errno.is_none() {
+        error.errno = match std::fs::metadata(dir) {
+            Err(io) if io.kind() == std::io::ErrorKind::NotFound => Some("ENOENT"),
+            Ok(meta) if !meta.is_dir() => Some("ENOTDIR"),
+            _ => None,
+        };
+    }
+    error
+}
+
 /// One live watch; closing it stops its events.
 pub(crate) trait DirWatchHandle: Send + Sync {
     fn close(&self) -> Result<(), WatchError>;
@@ -409,7 +423,7 @@ impl FsWatch for NotifyFsWatch {
                         // Keep the shallow watch the other registrations rely on.
                         let _ = watcher.watch(dir, RecursiveMode::NonRecursive);
                     }
-                    return Err(WatchError::from(&e));
+                    return Err(watch_failed(dir, &e));
                 }
             }
         }

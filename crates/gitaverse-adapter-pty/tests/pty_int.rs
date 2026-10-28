@@ -33,6 +33,8 @@ fn env() -> Arc<dyn EnvPort> {
                 Some(std::env::temp_dir().to_string_lossy().into_owned()),
             ),
             ("SHELL".into(), Some("/bin/sh".into())),
+            // macOS's /bin/sh (bash 3.2) mangles non-ASCII input in the C locale.
+            ("LANG".into(), Some("en_US.UTF-8".into())),
             ("GITHUB_TOKEN".into(), Some("ghp_fake_not_real".into())),
         ]
     };

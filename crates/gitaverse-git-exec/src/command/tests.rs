@@ -1250,6 +1250,7 @@ fn knows_end_of_options_progress_and_pathspec_from_file_support() {
     assert!(!supports_end_of_options("checkout"));
     assert!(!supports_end_of_options("stash push"));
     assert!(supports_end_of_options("stash apply"));
+    assert!(!supports_end_of_options("stash store"));
     assert!(!supports_end_of_options("archive"));
     assert!(!supports_end_of_options("submodule status"));
     assert!(supports_end_of_options("worktree add"));

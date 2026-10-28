@@ -23,7 +23,13 @@ fn the_developer_configuration_is_ignored() {
     let origin = env
         .run_ok(&repo, &["config", "--show-origin", "user.email"])
         .stdout_text();
-    assert!(origin.contains(&*env.home().to_string_lossy()), "{origin}");
+    // Git quotes an origin holding `\` (Windows paths) and doubles each one.
+    assert!(
+        origin
+            .replace("\\\\", "\\")
+            .contains(&*env.home().to_string_lossy()),
+        "{origin}"
+    );
     let branch = env.run_ok(&repo, &["symbolic-ref", "HEAD"]).stdout_text();
     assert_eq!(branch, "refs/heads/main");
 }

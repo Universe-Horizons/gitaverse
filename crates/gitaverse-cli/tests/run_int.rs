@@ -13,11 +13,10 @@
 
 mod support;
 
-use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gitaverse_api::dto::{GraphRowDto, graph_rows_from_dto};
 use gitaverse_api::methods::{AppVersion, GraphOpen, GraphRows, ReposOpen, StatusGet};
@@ -504,8 +503,10 @@ fn run_bin(iso: &IsolatedGitEnv, args: &[&str], cwd: &Path) -> (i32, String, Str
 }
 
 /// Kills the child when dropped (TS `cleanup` with `SIGKILL`).
-struct Killed(Child);
+#[cfg(unix)]
+struct Killed(std::process::Child);
 
+#[cfg(unix)]
 impl Drop for Killed {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -611,6 +612,9 @@ fn serve_message_port_once_starts_the_worker_reports_and_exits_0() {
 #[cfg(unix)]
 #[test]
 fn sigint_stops_a_serving_process_with_130_after_shutting_the_worker_down() {
+    use std::io::{BufRead as _, BufReader, Read as _};
+    use std::time::Instant;
+
     let iso = IsolatedGitEnv::new();
     let data = data_dir();
     let mut child = Killed(

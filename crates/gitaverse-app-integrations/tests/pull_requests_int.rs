@@ -349,7 +349,11 @@ fn worktree_mode_a_new_linked_worktree_on_the_pr_branch_the_main_worktree_is_unt
             ..PullRequestCheckoutOptions::default()
         },
     ));
-    assert_eq!(r.worktree_path.as_deref(), Some(path_str.as_str()));
+    // The path as `git worktree list` reports it: `C:/...` on Windows.
+    assert_eq!(
+        r.worktree_path.map(|p| p.replace('\\', "/")),
+        Some(path_str.replace('\\', "/"))
+    );
     assert!(path.join("fix.txt").exists());
     assert_eq!(w.s.git_in(&["rev-parse", "HEAD"], Some(&path)), w.shas.fix);
     assert_eq!(w.head(), before);

@@ -325,7 +325,8 @@ static SPECS: &[Spec] = &[
     }),
     spec!("notFullyMerged", PreconditionFailed, "The branch is not fully merged.", {
         details: &[("reason", "notFullyMerged")],
-        stderr: &[Pattern(r"^error: [Tt]he branch '[^']*' is not fully merged\.", M)],
+        // Git 2.45+ dropped the trailing period (and adds a hint line).
+        stderr: &[Pattern(r"^error: [Tt]he branch '[^']*' is not fully merged", M)],
     }),
     spec!("branchCheckedOut", PreconditionFailed, "The branch is checked out in a worktree.", {
         details: &[("reason", "branchCheckedOut")],

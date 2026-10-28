@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Windows and macOS checks from Linux: the `rust-cross` CI job now lints the GPUI crates for both targets too, and a new `rust-wine` job runs the Windows adapter, pty, bundled-git and UI tests under Wine with Git for Windows. Results and the Wine limitations are in `rust-port-plan.md` ("Windows and macOS from Linux").
 - Project hub in `docs/` for management, sprints, versions, documentation and infrastructure.
 - Vision, roadmap, backlog, Sprint 00 and ADR-0001 (tech stack, proposed).
 - Desktop stack research in `docs/research/desktop-stack/` (18 candidates scored), with the recommendation added to ADR-0001 and `architecture.md`.
@@ -97,6 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The TypeScript implementation, retired after the Rust port reached parity (2026-10-27): the headless core in `packages/` (29 npm workspace packages), the Electron and React prototype in `apps/desktop`, and the Node tooling (`package.json`, `package-lock.json`, `tsconfig*.json`, Vitest, ESLint, Prettier, Stryker and dependency-cruiser configuration, `.nvmrc`, `node_modules/`, `coverage/`). The `check (node)` CI job is gone; golden corpora live in the crates (`crates/*/tests/golden/`). The TypeScript coding standards (`docs/documentation/coding-standards.md`) are retired with it.
 
 ### Fixed
+- Windows: watching a directory that does not exist reported an error instead of "vanished"; reading a directory as a file reported `EPERM` instead of `EISDIR`.
+- Newer git: stash undo failed with git 2.56 (`git stash store` refuses `--end-of-options`), and an unmerged branch delete was not recognised with git 2.45+ (the message lost its period).
+- Tests that assumed POSIX paths, errno values or `cfg(unix)` imports now build and pass on Windows.
 - File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.
 - Signing with a non-default `GNUPGHOME`, and the user's `GIT_SSH_COMMAND` and askpass programs, now reach git.
 - Undo journal: linked worktrees could share another worktree's cached journal entries.

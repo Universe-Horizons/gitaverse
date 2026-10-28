@@ -191,6 +191,23 @@ fn translates_canonical_paths_back_to_the_registered_form() {
 }
 
 #[test]
+fn a_generic_watch_failure_is_classified_by_the_directory_itself() {
+    // notify's Windows backend reports a missing path as a generic error without an errno.
+    let dir = tempfile::tempdir().unwrap();
+    let generic = notify::Error::generic("Input watch path is neither a file nor a directory.");
+    let missing = watch_failed(&dir.path().join("missing"), &generic);
+    assert_eq!(missing.errno, Some("ENOENT"));
+    assert!(missing.is_vanished());
+    let file = dir.path().join("f");
+    std::fs::write(&file, "x").unwrap();
+    assert_eq!(watch_failed(&file, &generic).errno, Some("ENOTDIR"));
+    assert_eq!(watch_failed(dir.path(), &generic).errno, None);
+    // An errno notify already gave is kept.
+    let io = notify::Error::io(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+    assert_eq!(watch_failed(dir.path(), &io), WatchError::from(&io));
+}
+
+#[test]
 fn the_notify_hub_watches_and_unwatches_real_directories() {
     let dir = tempfile::tempdir().unwrap();
     let hub = NotifyFsWatch::new();
