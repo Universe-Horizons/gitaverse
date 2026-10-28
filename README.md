@@ -2,7 +2,7 @@
 
 > A free and open-source Git GUI client — an alternative to GitKraken, with no paywalls.
 
-**Status:** 🚧 Pre-alpha — planning and research phase. Nothing to install yet.
+**Status:** 🚧 Pre-alpha. The Rust core and desktop app build and open real repositories; there are no releases or installers yet.
 
 ## Why
 
@@ -37,24 +37,45 @@ All project management lives in [`docs/`](docs/README.md) (Markdown only):
 
 ## Development
 
-The headless core lives in npm workspaces under [`packages/`](packages/) (TypeScript, ESM, Vitest). Requirements: Node 22 via [nvm](https://github.com/nvm-sh/nvm) (the code also supports the Node 18.20 floor), npm 10, and git ≥ 2.39 for integration tests.
+Gitaverse is written in Rust: a headless core (git CLI engine, application services, typed API) in a Cargo workspace under [`crates/`](crates/), and a desktop app on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) that runs the core in process ([ADR-0004](docs/management/decisions/0004-rust-and-gpui.md)). There is no Node.js tooling; the TypeScript implementation and its Electron prototype were retired on 2026-10-27 after the Rust port reached parity.
+
+### Prerequisites
+
+- **Rust** through [rustup](https://rustup.rs/). `rust-toolchain.toml` pins the toolchain (1.99.1 with clippy and rustfmt), and rustup installs it on the first `cargo` command.
+- **git ≥ 2.39** on `PATH` (the tests run real git).
+- **A C compiler** (`cc`; MSVC on Windows, the Xcode command-line tools on macOS).
+- **Linux system packages** for GPUI. On Debian or Ubuntu:
+
+  ```sh
+  sudo apt install build-essential pkg-config git \
+    libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig-dev libfreetype-dev libxcb1-dev
+  # optional: xvfb and mesa-vulkan-drivers (headless smoke test, software Vulkan),
+  #           gnupg and openssh-client (signing and SSH key tests)
+  ```
+
+  Without root, `cargo xtask syslibs` creates a local shim for the missing development files under `target/syslibs`. Windows and macOS need no extra packages.
+
+### Build and run
 
 ```sh
-nvm install && nvm use   # Node 22 from .nvmrc
-npm install              # install all workspaces
-npm test                 # unit, property, golden and contract tests
-npm run test:int         # integration and end-to-end tests against real git
-npm run check            # build, typecheck, lint, format, boundaries, traceability
+cargo run --release -p gitaverse-desktop --bin gitaverse          # the desktop app (start screen, demo repository one click away)
+cargo run --release -p gitaverse-desktop --bin gitaverse -- ~/code/my-repo   # open repositories straight away
+cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limit 5   # the headless core's command line
+cargo build --release -p gitaverse-desktop -p gitaverse-cli       # → target/release/gitaverse, target/release/gitaverse-core
 ```
 
-The desktop app lives in [`apps/desktop`](apps/desktop/) (Electron + React). It implements the "Gitaverse v2" design and opens real repositories through the core (a demo repository is also built in):
+The short forms `cargo desktop [<path>...]` and `cargo core <command>` are cargo aliases (`.cargo/config.toml`); `cargo core --help` lists the commands of `gitaverse-core`. See [desktop-ui.md](docs/documentation/desktop-ui.md) for the app.
+
+### Check and test
 
 ```sh
-npm run desktop:dev      # renderer in the browser with hot reload (http://localhost:5173)
-npm run desktop:start    # build and open the Electron window, then Open folder (Ctrl+O)
+cargo xtask check        # the whole gate: fmt, clippy, crate graph, traceability, Markdown links, every test
+cargo test-all           # every test, including the real-git, process, socket and pty integration tests
+cargo test -p gitaverse-git-parsers   # one crate
+cargo xtask --help       # every developer task (golden recording, benchmarks, ...)
 ```
 
-See [desktop-ui.md](docs/documentation/desktop-ui.md). Packages are consumed from source (no build needed). Per-module commands and the workspace conventions are in [contributing.md](docs/documentation/contributing.md).
+Per-crate commands, the replacements of the old npm scripts and the workspace conventions are in [contributing.md](docs/documentation/contributing.md); the code rules are in [rust-coding-standards.md](docs/documentation/rust-coding-standards.md) and the test how-to in [testing.md](docs/documentation/testing.md).
 
 ## Contributing
 

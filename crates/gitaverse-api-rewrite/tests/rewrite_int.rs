@@ -137,7 +137,6 @@ macro_rules! over_transports {
         mod in_process {
             $(
                 #[test]
-                #[ignore = "real-git"]
                 fn $flow() {
                     super::$flow(super::TransportKind::InProcess);
                 }
@@ -146,7 +145,6 @@ macro_rules! over_transports {
         mod channel {
             $(
                 #[test]
-                #[ignore = "real-git"]
                 fn $flow() {
                     super::$flow(super::TransportKind::Channel);
                 }
@@ -476,7 +474,6 @@ fn a_range_rebase_onto_and_the_root(kind: TransportKind) {
 // --- merge ------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn analyze_reports_up_to_date_fast_forward_and_a_conflicting_merge_with_its_preview() {
     run(|spawn| async move {
         let r = boot_rewrite(clashing, TransportKind::InProcess, &spawn).await;
@@ -507,7 +504,6 @@ fn analyze_reports_up_to_date_fast_forward_and_a_conflicting_merge_with_its_prev
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_clean_merge_creates_a_merge_commit_ff_only_refuses_undo_restores() {
     run(|spawn| async move {
         let r = boot_rewrite(on_main, TransportKind::InProcess, &spawn).await;
@@ -548,7 +544,6 @@ fn a_clean_merge_creates_a_merge_commit_ff_only_refuses_undo_restores() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fast_forwards_a_branch_to_a_descendant() {
     run(|spawn| async move {
         let r = boot_rewrite(
@@ -577,7 +572,6 @@ fn fast_forwards_a_branch_to_a_descendant() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_conflicting_merge_stops_take_a_side_for_one_path_resolve_another_continue() {
     run(|spawn| async move {
         let r = boot_rewrite(
@@ -655,7 +649,6 @@ fn a_conflicting_merge_stops_take_a_side_for_one_path_resolve_another_continue()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn abort_of_a_conflicting_merge_restores_the_tree_resolving_a_clean_path_is_refused() {
     run(|spawn| async move {
         let r = boot_rewrite(one_file_clash, TransportKind::InProcess, &spawn).await;
@@ -682,7 +675,6 @@ fn abort_of_a_conflicting_merge_restores_the_tree_resolving_a_clean_path_is_refu
 }
 
 #[test]
-#[ignore = "real-git"]
 fn squash_merge_stages_the_changes_without_committing_and_suggests_a_message() {
     run(|spawn| async move {
         let r = boot_rewrite(on_main, TransportKind::InProcess, &spawn).await;
@@ -729,7 +721,6 @@ fn squash_merge_stages_the_changes_without_committing_and_suggests_a_message() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_dirty_tree_conflict_and_an_unknown_revision_with_typed_errors() {
     run(|spawn| async move {
         let r = boot_rewrite(on_main, TransportKind::InProcess, &spawn).await;
@@ -762,7 +753,6 @@ fn refuses_a_dirty_tree_conflict_and_an_unknown_revision_with_typed_errors() {
 // --- cherry-pick ------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn picks_one_commit_undo_restores() {
     run(|spawn| async move {
         let r = boot_rewrite(on_main, TransportKind::InProcess, &spawn).await;
@@ -782,7 +772,6 @@ fn picks_one_commit_undo_restores() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_conflicting_pick_stops_skip_ends_it_record_origin_writes_the_trailer() {
     run(|spawn| async move {
         let r = boot_rewrite(
@@ -838,7 +827,6 @@ fn a_conflicting_pick_stops_skip_ends_it_record_origin_writes_the_trailer() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn no_commit_stages_the_changes_only() {
     run(|spawn| async move {
         let r = boot_rewrite(on_main, TransportKind::InProcess, &spawn).await;
@@ -862,7 +850,6 @@ fn no_commit_stages_the_changes_only() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_multi_commit_pick_through_a_plan_reorder_squash_and_reword() {
     run(|spawn| async move {
         let r = boot_rewrite(on_main, TransportKind::InProcess, &spawn).await;
@@ -923,7 +910,6 @@ fn a_multi_commit_pick_through_a_plan_reorder_squash_and_reword() {
 // --- conflict resolution details --------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn parse_refuses_a_path_that_is_not_conflicted_stages_of_a_clean_path_are_refused() {
     run(|spawn| async move {
         let r = boot_rewrite(clashing, TransportKind::InProcess, &spawn).await;
@@ -955,7 +941,6 @@ fn parse_refuses_a_path_that_is_not_conflicted_stages_of_a_clean_path_are_refuse
 }
 
 #[test]
-#[ignore = "real-git"]
 fn paths_outside_the_repository_are_refused() {
     run(|spawn| async move {
         let r = boot_rewrite(clashing, TransportKind::InProcess, &spawn).await;
@@ -984,7 +969,6 @@ fn paths_outside_the_repository_are_refused() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn mark_resolved_warns_when_conflict_markers_remain_and_keeps_the_text() {
     run(|spawn| async move {
         let r = boot_rewrite(one_file_clash, TransportKind::InProcess, &spawn).await;
@@ -1002,7 +986,6 @@ fn mark_resolved_warns_when_conflict_markers_remain_and_keeps_the_text() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_binary_or_non_utf8_conflicted_file_cannot_be_parsed_but_has_stages() {
     run(|spawn| async move {
         let r = boot_rewrite(
@@ -1088,7 +1071,6 @@ fn tool(
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "real-git"]
 fn an_external_merge_tool_resolves_a_path_that_is_then_marked_resolved() {
     run(|spawn| async move {
         let r = boot_rewrite(one_file_clash, TransportKind::InProcess, &spawn).await;
@@ -1127,7 +1109,6 @@ fn an_external_merge_tool_resolves_a_path_that_is_then_marked_resolved() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_unknown_merge_tool_executable_is_an_error_not_a_crash() {
     run(|spawn| async move {
         let r = boot_rewrite(one_file_clash, TransportKind::InProcess, &spawn).await;
@@ -1144,7 +1125,6 @@ fn an_unknown_merge_tool_executable_is_an_error_not_a_crash() {
 // --- guards -----------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn a_second_rewrite_while_one_is_in_progress_is_refused_the_first_is_untouched() {
     run(|spawn| async move {
         let r = boot_rewrite(clashing, TransportKind::InProcess, &spawn).await;
@@ -1158,7 +1138,6 @@ fn a_second_rewrite_while_one_is_in_progress_is_refused_the_first_is_untouched()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn continue_with_nothing_in_progress_fails_with_a_typed_error() {
     run(|spawn| async move {
         let r = boot_rewrite(topic, TransportKind::InProcess, &spawn).await;
@@ -1174,7 +1153,6 @@ fn continue_with_nothing_in_progress_fails_with_a_typed_error() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_dirty_tree_blocks_a_plain_rebase_without_autostash() {
     run(|spawn| async move {
         let r = boot_rewrite(topic, TransportKind::InProcess, &spawn).await;
@@ -1208,7 +1186,6 @@ fn a_dirty_tree_blocks_a_plain_rebase_without_autostash() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn plans_with_unknown_or_foreign_commits_are_refused_before_anything_runs() {
     run(|spawn| async move {
         let r = boot_rewrite(topic, TransportKind::InProcess, &spawn).await;
@@ -1244,7 +1221,6 @@ fn plans_with_unknown_or_foreign_commits_are_refused_before_anything_runs() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn operation_changed_is_sent_for_a_merge_that_stops_and_when_it_is_aborted() {
     run(|spawn| async move {
         let r = boot_rewrite(one_file_clash, TransportKind::InProcess, &spawn).await;

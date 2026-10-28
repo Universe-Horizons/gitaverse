@@ -26,7 +26,7 @@ Additional Rust tests (no TS counterpart): `util::tests` (3: JavaScript number c
 - `tests/support/fake_dc_server.rs` ports `__fixtures__/fake-dc-server.ts`: the same stateful model (projects, repositories, pull requests with version counter, merge strategies and vetoes, build statuses, SSH keys, raw files, tokens, rate limiting, failure injection) under the `/bitbucket` context path. TS served it through undici's `MockAgent`; Rust implements `HttpClientPort` on the server itself (per-request cancellation, `max_response_bytes` and the "net connect disabled" error as `undici-http.ts` did). TS `failNext(regex, …)` takes a predicate over the decoded path (the crate does not depend on `regex`); TS `server.prJson = …` is `State::pr_json_hook`.
 - `tests/support/mod.rs` ports `__fixtures__/harness.ts`. The TS inline `http` overrides (spy on `maxResponseBytes`, a 10-byte cap, cancel after the first POST) are one `WrappedHttp` in `tests/provider.rs`.
 - `__fixtures__/undici-http.ts` is `gitaverse_hosting_common::test_support::TestHttpClient`, and the `node:http` server of `socket.int.test.ts` is `LoopbackServer`.
-- Golden payloads are read in place from `packages/adapter-hosting-bitbucket-dc/src/__golden__` through `gitaverse_test_support::golden::golden_dir` and compared as serde JSON.
+- Golden payloads are in `tests/golden/` (copied byte for byte from `packages/adapter-hosting-bitbucket-dc/src/__golden__`), read through `gitaverse_test_support::golden::golden_dir` and compared as serde JSON.
 - Unit tests use `gitaverse_testing::{FakeHttpClient, FakeClock, RecordingLogger}`. Waits are driven with `poll_once` plus `FakeClock::advance`, the counterpart of `await clock.advance(...)`.
 
 ## Deviations from TypeScript

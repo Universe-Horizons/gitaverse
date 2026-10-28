@@ -182,7 +182,6 @@ where
 // branch.*
 
 #[test]
-#[ignore = "real-git"]
 fn creates_renames_checks_out_and_deletes_branches_each_undoable() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -247,7 +246,6 @@ fn creates_renames_checks_out_and_deletes_branches_each_undoable() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn set_upstream_sets_and_unsets_the_tracking_branch() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -285,7 +283,6 @@ fn set_upstream_sets_and_unsets_the_tracking_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_checkout_over_local_changes_with_the_refuse_policy_typed_error() {
     run(|spawn| async move {
         let rig = boot_with(&spawn, |b| b.branch("other", BranchOptions::at("a"))).await;
@@ -303,7 +300,6 @@ fn refuses_a_checkout_over_local_changes_with_the_refuse_policy_typed_error() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn invalid_names_are_rejected_by_the_handler_as_invalid_argument() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -318,7 +314,6 @@ fn invalid_names_are_rejected_by_the_handler_as_invalid_argument() {
 // tag.*
 
 #[test]
-#[ignore = "real-git"]
 fn creates_lightweight_and_annotated_moves_renames_and_deletes_tags() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -349,7 +344,6 @@ async fn stash_messages(rig: &LocalRig) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_lists_applies_pops_renames_and_drops() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -421,7 +415,6 @@ fn pushes_lists_applies_pops_renames_and_drops() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn apply_paths_restores_single_files_from_an_entry() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -446,7 +439,6 @@ fn apply_paths_restores_single_files_from_an_entry() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_missing_entry_is_not_found() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -461,7 +453,6 @@ fn a_missing_entry_is_not_found() {
 // history.*
 
 #[test]
-#[ignore = "real-git"]
 fn resets_in_every_mode_and_reverts_a_commit() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -495,7 +486,6 @@ fn resets_in_every_mode_and_reverts_a_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn revert_with_a_bad_object_id_is_rejected_at_the_boundary_with_the_field_path() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -519,7 +509,6 @@ fn forty_lines() -> Vec<String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stage_hunks_unstage_clean_and_restore() {
     run(|spawn| async move {
         let rig = boot_with(&spawn, |b| {
@@ -603,7 +592,6 @@ fn stage_hunks_unstage_clean_and_restore() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn apply_patch_and_revert_hunk() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -645,7 +633,6 @@ fn apply_patch_and_revert_hunk() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_absolute_paths_inside_the_worktree_and_refuses_paths_outside() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -664,7 +651,6 @@ fn accepts_absolute_paths_inside_the_worktree_and_refuses_paths_outside() {
 // commit.*
 
 #[test]
-#[ignore = "real-git"]
 fn amend_message_rewords_preview_trailers_and_template_answer() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -705,7 +691,6 @@ fn amend_message_rewords_preview_trailers_and_template_answer() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_nothing_to_commit() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -718,7 +703,6 @@ fn reports_nothing_to_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reads_the_commit_template_without_comment_lines() {
     run(|spawn| async move {
         let rig = boot_with(&spawn, |b| b.config("commit.template", ".gitmessage")).await;
@@ -733,7 +717,6 @@ fn reads_the_commit_template_without_comment_lines() {
 // worktree.*
 
 #[test]
-#[ignore = "real-git"]
 fn adds_lists_locks_unlocks_and_removes_a_worktree() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -807,7 +790,6 @@ fn adds_lists_locks_unlocks_and_removes_a_worktree() {
 // submodule.*
 
 #[test]
-#[ignore = "real-git"]
 fn adds_lists_and_removes_a_submodule() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -848,7 +830,6 @@ fn adds_lists_and_removes_a_submodule() {
 // ignore.*, hooks.*
 
 #[test]
-#[ignore = "real-git"]
 fn ignore_add_and_stop_tracking() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -889,7 +870,6 @@ fn ignore_add_and_stop_tracking() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn hooks_list_set_enabled_and_set_path() {
     run(|spawn| async move {
         let rig = boot_with(&spawn, |b| b.hook("pre-commit", "exit 0", 0)).await;
@@ -933,7 +913,6 @@ fn hooks_list_set_enabled_and_set_path() {
 // init.*
 
 #[test]
-#[ignore = "real-git"]
 fn init_templates_lists_the_catalogue_init_create_creates_a_repository_with_templates() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -977,7 +956,6 @@ fn init_templates_lists_the_catalogue_init_create_creates_a_repository_with_temp
 // commands.*
 
 #[test]
-#[ignore = "real-git"]
 fn commands_run_runs_any_kind_commands_list_describes_the_registered_handlers() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -1005,7 +983,6 @@ fn commands_run_runs_any_kind_commands_list_describes_the_registered_handlers() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commands_run_rejects_bad_params_with_the_field_path_and_unknown_kinds() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;
@@ -1034,7 +1011,6 @@ fn commands_run_rejects_bad_params_with_the_field_path_and_unknown_kinds() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn undo_prune_keeps_the_newest_entries_undo_on_an_empty_journal_is_not_found() {
     run(|spawn| async move {
         let rig = boot(&spawn).await;

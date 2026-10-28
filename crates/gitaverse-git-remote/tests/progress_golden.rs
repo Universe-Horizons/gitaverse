@@ -4,7 +4,7 @@
 //! produce (a TERM-enabled sideband with `ESC[K`, Windows CRLF, the Git LFS filter meter). Every
 //! input is also fed through `chunked_variants`.
 //!
-//! The corpus is read in place from `packages/git-cli-engine/src/remote/__golden__`.
+//! The corpus is in `tests/golden/remote/` of this crate.
 //! `GOLDEN_RECORD=1` re-records it with real git (`cargo xtask golden-record`).
 
 #![allow(
@@ -161,8 +161,13 @@ fn parse_chunks<C: AsRef<[u8]>>(chunks: &[C]) -> Vec<ProgressEvent> {
     out
 }
 
+/// The corpus root, `tests/golden/remote/`.
+fn corpus_dir() -> std::path::PathBuf {
+    golden_dir(env!("CARGO_MANIFEST_DIR"), "remote")
+}
+
 fn check(name: &str) {
-    let opts = GoldenOptions::from_env(golden_dir("git-cli-engine", "remote"));
+    let opts = GoldenOptions::from_env(corpus_dir());
     let golden = format!("progress/{name}");
     let input = record_golden(&golden, || produce(name), &opts);
     let events = parse_chunks(&[&input]);

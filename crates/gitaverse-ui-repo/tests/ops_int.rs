@@ -64,7 +64,6 @@ fn whole(hunk: usize) -> Vec<HunkSelection> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn staging_operations_reach_the_core_by_file_and_by_hunk() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -200,7 +199,6 @@ fn staging_operations_reach_the_core_by_file_and_by_hunk() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn branch_tag_stash_and_history_operations_reach_the_core() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -418,7 +416,6 @@ fn branch_tag_stash_and_history_operations_reach_the_core() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_operations_reach_the_core() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::TrackedBranch);
@@ -518,7 +515,6 @@ fn remote_operations_reach_the_core() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn binary_large_renamed_and_unborn_cases() {
     let iso = IsolatedGitEnv::new();
     let binary = scenario(&iso, ScenarioName::Binary);

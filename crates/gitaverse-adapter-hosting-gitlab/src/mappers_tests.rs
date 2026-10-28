@@ -1,5 +1,4 @@
-//! Port of `mappers.test.ts`; the golden cases compare with `src/__golden__` of the TypeScript
-//! package (read in place).
+//! Port of `mappers.test.ts`; the golden cases compare with `tests/golden/` of this crate.
 
 use gitaverse_hosting_common::js::date_parse;
 use gitaverse_test_support::golden::{assert_json_matches, read_json};

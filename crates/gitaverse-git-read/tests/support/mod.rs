@@ -127,7 +127,6 @@ macro_rules! bind_read_contract {
 
             $(
                 #[test]
-                #[ignore = "real-git"]
                 fn $case() {
                     let make = gitaverse_testing::contract::ContractMake::new(
                         $crate::support::factory($select),
@@ -166,102 +165,82 @@ macro_rules! sweep_tests {
             }
 
             #[test]
-            #[ignore = "real-git"]
             fn basic() {
                 sweep(S::Basic);
             }
             #[test]
-            #[ignore = "real-git"]
             fn tracked_branch() {
                 sweep(S::TrackedBranch);
             }
             #[test]
-            #[ignore = "real-git"]
             fn detached() {
                 sweep(S::Detached);
             }
             #[test]
-            #[ignore = "real-git"]
             fn bare() {
                 sweep(S::Bare);
             }
             #[test]
-            #[ignore = "real-git"]
             fn shallow() {
                 sweep(S::Shallow);
             }
             #[test]
-            #[ignore = "real-git"]
             fn worktrees() {
                 sweep(S::Worktrees);
             }
             #[test]
-            #[ignore = "real-git"]
             fn submodules() {
                 sweep(S::Submodules);
             }
             #[test]
-            #[ignore = "real-git"]
             fn sha256() {
                 sweep(S::Sha256);
             }
             #[test]
-            #[ignore = "real-git"]
             fn unicode_paths() {
                 sweep(S::UnicodePaths);
             }
             #[test]
-            #[ignore = "real-git"]
             fn crlf() {
                 sweep(S::Crlf);
             }
             #[test]
-            #[ignore = "real-git"]
             fn conflict() {
                 sweep(S::Conflict);
             }
             #[test]
-            #[ignore = "real-git"]
             fn octopus() {
                 sweep(S::Octopus);
             }
             #[test]
-            #[ignore = "real-git"]
             fn orphan() {
                 sweep(S::Orphan);
             }
             #[test]
-            #[ignore = "real-git"]
             fn large_tags() {
                 sweep(S::LargeTags);
             }
             #[test]
-            #[ignore = "real-git"]
             fn hooks_reject() {
                 sweep(S::HooksReject);
             }
             #[test]
-            #[ignore = "real-git"]
             fn index_locked() {
                 sweep(S::IndexLocked);
             }
             #[test]
-            #[ignore = "real-git"]
             fn dirty_tree() {
                 sweep(S::DirtyTree);
             }
             #[test]
-            #[ignore = "real-git"]
             fn binary() {
                 sweep(S::Binary);
             }
             #[test]
-            #[ignore = "real-git"]
             fn renames() {
                 sweep(S::Renames);
             }
             #[test]
-            #[ignore = "real-git"]
             fn empty() {
                 sweep(S::Empty);
             }

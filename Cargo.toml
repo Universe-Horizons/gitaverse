@@ -1,8 +1,7 @@
 # Gitaverse Rust workspace.
 #
-# The Rust port runs side by side with the TypeScript packages under packages/ until each crate
-# reaches parity (ADR-0004, docs/management/rust-port-plan.md). Rules for code in crates/ are in
-# docs/documentation/rust-coding-standards.md.
+# The Rust port (ADR-0004, docs/management/rust-port-plan.md) replaced the TypeScript tree, which
+# has been retired. Rules for code in crates/ are in docs/documentation/rust-coding-standards.md.
 
 [workspace]
 resolver = "3"

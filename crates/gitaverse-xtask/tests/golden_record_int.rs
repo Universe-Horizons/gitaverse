@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use gitaverse_git_fixtures::parsers_corpus::corpus_root;
 use gitaverse_xtask::golden::{ParsersOptions, record_parsers_corpus};
 use gitaverse_xtask::repo_root;
 
@@ -28,27 +29,26 @@ fn files_under(root: &Path) -> BTreeSet<PathBuf> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn re_recording_the_parsers_corpus_reproduces_the_checked_in_files() {
     let out = tempfile::tempdir().unwrap();
     let summary = record_parsers_corpus(&ParsersOptions {
         git: None,
-        packages_root: out.path().to_path_buf(),
+        corpus_root: out.path().to_path_buf(),
         filters: Vec::new(),
     })
     .unwrap();
     assert!(summary.failed.is_empty(), "{:?}", summary.failed);
     assert!(summary.recorded.len() >= 75, "{}", summary.recorded.len());
 
-    let src = repo_root().join("packages/git-cli-parsers/src");
-    let recorded_root = out.path().join("git-cli-parsers/src");
-    let recorded = files_under(&recorded_root);
+    let src = repo_root().join("crates/gitaverse-git-parsers/tests/golden");
+    assert_eq!(src, corpus_root());
+    let recorded_root = out.path();
+    let recorded = files_under(recorded_root);
     let checked_in: BTreeSet<PathBuf> = files_under(&src)
         .into_iter()
         .filter(|p| {
             p.components()
                 .any(|c| c.as_os_str() == summary.folder.as_str())
-                && p.components().any(|c| c.as_os_str() == "__golden__")
         })
         .collect();
     if checked_in.is_empty() {
@@ -72,12 +72,11 @@ fn re_recording_the_parsers_corpus_reproduces_the_checked_in_files() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_filter_records_only_the_matching_cases() {
     let out = tempfile::tempdir().unwrap();
     let summary = record_parsers_corpus(&ParsersOptions {
         git: None,
-        packages_root: out.path().to_path_buf(),
+        corpus_root: out.path().to_path_buf(),
         filters: vec!["status/status-empty".to_owned()],
     })
     .unwrap();

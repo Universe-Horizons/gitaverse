@@ -97,7 +97,6 @@ fn prepare(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn seq_mode_replaces_the_todo_git_proposes() {
     let f = fixture();
     let env = prepare(
@@ -115,7 +114,6 @@ fn seq_mode_replaces_the_todo_git_proposes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn msg_mode_supplies_the_message_of_the_last_replayed_commit() {
     let (a, b) = (a(), b());
     let rows = [
@@ -146,7 +144,6 @@ fn msg_mode_supplies_the_message_of_the_last_replayed_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn msg_mode_without_a_done_file_leaves_the_message_alone() {
     let f = fixture();
     let env = prepare(&f, "break\n", vec![]);
@@ -158,7 +155,6 @@ fn msg_mode_without_a_done_file_leaves_the_message_alone() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sh_quote_survives_any_string_under_sh() {
     let mut runner = TestRunner::new(Config::with_cases(60));
     let strings =

@@ -2,8 +2,8 @@
 * text=auto eol=lf
 
 # Golden inputs are raw bytes exactly as git wrote them (CRLF, NUL, invalid UTF-8): never convert.
-**/__golden__/** -text
-**/__golden__/**/*.expected.json text eol=lf
+crates/*/tests/golden/** -text
+crates/*/tests/golden/**/*.expected.json text eol=lf
 
 # Binary assets
 *.png binary

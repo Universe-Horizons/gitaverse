@@ -1,5 +1,11 @@
 name: mutation
 
+# Mutation testing (ADR-0003; rust-port-plan.md §6) with cargo-mutants, weekly and on demand.
+# It replaces the Stryker run of the retired TypeScript tree, over the same scope: the parsers,
+# the patch and graph algebra, the kernel and the command pipeline. Each crate's mutants are
+# tested with that crate's own tests (`--test-workspace=false`). The score counts timeouts as
+# caught, as Stryker did; unviable mutants (that do not compile) are left out.
+
 on:
   schedule:
     - cron: '0 3 * * 1'
@@ -7,17 +13,44 @@ on:
 
 jobs:
   mutation:
-    runs-on: ubuntu-latest
+    name: mutants (${{ matrix.crate }}, score >= ${{ matrix.min }}%)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { crate: gitaverse-git-parsers, min: 80 }
+          - { crate: gitaverse-patch, min: 80 }
+          - { crate: gitaverse-graph, min: 75 }
+          - { crate: gitaverse-kernel, min: 80 }
+          - { crate: gitaverse-app-commands, min: 75 }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - run: git --version
+      - run: rustup toolchain install
+      - uses: taiki-e/install-action@v2
         with:
-          node-version: '22'
-          cache: npm
-      - run: npm ci
-      - run: npm run mutation
+          tool: cargo-mutants
+      - uses: Swatinem/rust-cache@v2
+      # Exit code 2 means some mutants were missed and 3 that some timed out: the score step
+      # below decides. Any other failure (the unmutated tests failing) stops the job.
+      - name: cargo mutants
+        run: |
+          code=0
+          cargo mutants --package ${{ matrix.crate }} --test-workspace=false --no-shuffle --jobs 2 --output mutants-report || code=$?
+          case "$code" in 0|2|3) ;; *) exit "$code" ;; esac
+      - name: mutation score
+        run: |
+          out=mutants-report/mutants.out
+          count() { if [ -f "$out/$1" ]; then grep -c . "$out/$1" || true; else echo 0; fi; }
+          caught=$(count caught.txt); missed=$(count missed.txt); timeout=$(count timeout.txt)
+          total=$((caught + missed + timeout))
+          score=$(( total == 0 ? 100 : (caught + timeout) * 100 / total ))
+          echo "caught $caught, timeout $timeout, missed $missed: score $score% (minimum ${{ matrix.min }}%)"
+          test "$score" -ge ${{ matrix.min }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mutation-report
-          path: reports/mutation/
+          name: mutants-${{ matrix.crate }}
+          path: mutants-report/mutants.out/

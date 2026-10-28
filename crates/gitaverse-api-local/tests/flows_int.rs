@@ -105,7 +105,6 @@ where
 }
 
 #[test]
-#[ignore = "real-git"]
 fn staging_stage_then_commit_create_then_undo_undo_restores_the_state_redo_reapplies_it() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| b).await;
@@ -174,7 +173,6 @@ fn staging_stage_then_commit_create_then_undo_undo_restores_the_state_redo_reapp
 }
 
 #[test]
-#[ignore = "real-git"]
 fn staging_discard_of_untracked_files_is_undoable() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| b).await;
@@ -210,7 +208,6 @@ fn staging_discard_of_untracked_files_is_undoable() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_declining_hook_answers_hook_rejected_with_the_hook_output_in_the_error_dto() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| {
@@ -246,7 +243,6 @@ fn a_declining_hook_answers_hook_rejected_with_the_hook_output_in_the_error_dto(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn events_carry_the_op_id_of_the_request_its_correlation_id_in_order() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| b).await;
@@ -287,7 +283,6 @@ fn events_carry_the_op_id_of_the_request_its_correlation_id_in_order() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn signing_configure_is_journaled_and_undoable_signing_status_follows_the_config() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| b).await;
@@ -341,7 +336,6 @@ fn signing_configure_is_journaled_and_undoable_signing_status_follows_the_config
 }
 
 #[test]
-#[ignore = "real-git"]
 fn signing_list_ssh_keys_lists_the_public_keys_of_the_home_directory() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| b).await;
@@ -386,7 +380,6 @@ fn signing_list_ssh_keys_lists_the_public_keys_of_the_home_directory() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn signing_signers_list_is_precondition_failed_until_an_allowed_signers_file_is_configured() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| b).await;
@@ -401,7 +394,6 @@ fn signing_signers_list_is_precondition_failed_until_an_allowed_signers_file_is_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn signing_signers_add_and_remove_edit_the_configured_allowed_signers_file() {
     // Rust addition (TS has no test of `signing.signers.add` / `.remove`): every method of the
     // group is exercised.
@@ -516,7 +508,6 @@ fn signing_signers_add_and_remove_edit_the_configured_allowed_signers_file() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_unknown_repository_id_is_not_found() {
     each_transport(|spawn, kind| async move {
         let rig = boot(&spawn, kind, |b| b).await;

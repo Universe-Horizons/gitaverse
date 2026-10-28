@@ -1,104 +1,92 @@
 # Testing guide
 
-How to write and run tests for the headless core. The strategy is decided in [ADR-0003](../management/decisions/0003-testing-strategy.md); this page is the how-to.
+How to write and run the tests of Gitaverse (Rust, `crates/`). The strategy is decided in [ADR-0003](../management/decisions/0003-testing-strategy.md), carried over to Rust by [ADR-0004](../management/decisions/0004-rust-and-gpui.md); the binding rules are [rust-coding-standards.md §10](rust-coding-standards.md#10-testing) (and §15.6 for the UI). This page is the how-to. Last updated: 2026-10-27, when the TypeScript test suites were retired with the TypeScript implementation (their cases live on as the Rust tests listed in each crate's `PARITY.md`).
 
 ## 1. Running
 
 | Command | What it runs |
 |---|---|
-| `npm test` | Unit, type, property, golden and contract tests of every package (Vitest workspace, threads pool) |
-| `npm run test:int` | Integration and end-to-end suites (`*.int.test.ts`, `*.e2e.test.ts`) with `--pool=forks --maxWorkers=4`; needs `git` ≥ 2.39 on `PATH` |
-| `npm run test:all` | Both of the above |
-| `npm run test -w packages/git-cli-parsers` | One package |
-| `npx vitest run -t "status v2" --project parsers` | One test name in one project |
-| `npm run golden:record -- --git /usr/bin/git` | Re-record golden corpora with a specific git binary (writes a `git-<version>/` folder; commit the diff) |
-| `npm run bench` | Benchmarks (`*.bench.ts`); generated repositories are cached under `.cache/repos/` |
-| `npm run mutation -w packages/git-cli-parsers` | Stryker on one of the scoped packages |
-| `npm run coverage` | Coverage per package, merged report in `coverage/` |
+| `cargo test --workspace --all-features` (`cargo test-all`) | Every test: unit, property, golden, contract, integration and end-to-end, the real-git, process, socket, pty, gpg and ssh-keygen tests included. Needs `git` ≥ 2.39 on `PATH`. No test is `#[ignore]`d |
+| `cargo xtask check` | The whole gate: fmt, clippy, crate graph, traceability, Markdown links, then the line above |
+| `cargo test -p gitaverse-git-parsers` | One crate |
+| `cargo test -p gitaverse-git-read --test refs_contract_int` | One integration test file (`tests/refs_contract_int.rs`) |
+| `cargo test -p gitaverse-git-parsers status_v2` | Tests whose name contains `status_v2` |
+| `cargo xtask golden-record --git /usr/bin/git` | Re-records golden corpora with a specific git binary (writes a `git-<version>/` folder; review and commit the diff) |
+| `cargo xtask bench [-p <crate>] [--baseline <file>]` | Benchmarks (`[[bench]]` targets); generated repositories are cached under `.cache/repos/` |
+| `cargo mutants --package gitaverse-git-parsers --test-workspace=false` | Mutation testing of one crate in the mutation scope (weekly in CI, workflow `mutation.yml`) |
+| `cargo llvm-cov --workspace --no-report` then `cargo llvm-cov report -p <crate>` | Line coverage, measured once over the workspace and reported per crate (CI job `rust-coverage`) |
+| `xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test` | The desktop window opens on a virtual display and draws its first frame |
 
-Environment variables: `GITAVERSE_TEST_GIT` (path to the git binary for fixtures), `GITAVERSE_TEST_KEEP_TMP=1` (do not delete temporary repositories on failure), `FC_SEED` (fast-check seed to replay a failure), `GITAVERSE_TEST_LARGE=1` (enable 100k/1M repository tests locally).
+Environment variables: `GITAVERSE_TEST_GIT` (the git binary of the fixtures and the engine under test), `GITAVERSE_TEST_KEEP_TMP=1` (keep temporary repositories), `GITAVERSE_TEST_LARGE=1` (enable the 100k- and 1M-commit repository tests), `PROPTEST_CASES` (raise the property case count, for nightly-strength runs), `GOLDEN_RECORD=1` (the self-recording golden tests rewrite their expectations).
 
 ## 2. Layers and where they live
 
-| Layer | File pattern | Package used | Typical subject |
+| Layer | Where | Support crate | Typical subject |
 |---|---|---|---|
-| Unit (U) | `*.test.ts` next to the unit | `@gitaverse/testing` fakes | one class or function |
-| Type (T) | `*.type.test.ts` | Vitest `expectTypeOf` | public API shapes, `Pick<GitEngine, …>` minimality, schema/handler key equality |
-| Property (P) | `*.prop.test.ts` | fast-check + `@gitaverse/testing/arb` | parsers, builders, layout, patch algebra, locks and caches |
-| Golden (G) | `*.golden.test.ts` + `__golden__/git-<version>/` | `recordGolden`, `verifyGolden` | parser outputs, stderr classification |
-| Contract (C) | `*.contract.ts` (suite) + `*.contract.test.ts` (binding) | `defineContract` | every port implementation |
-| Integration (I) | `*.int.test.ts` | `@gitaverse/git-fixtures` | real git, watchers, processes |
-| End-to-end (E) | `*.e2e.test.ts` | `@gitaverse/api` client + `git-fixtures` | API flows through each transport |
-| Benchmark (B) | `*.bench.ts` | `vitest bench`, `LargeRepoGenerator` | timings and memory |
+| Unit (U) | `#[cfg(test)] mod tests` next to the code (`src/<module>/tests.rs` or `src/<module>_tests.rs`) | `gitaverse-testing` fakes | one type or function |
+| Compile checks (T) | `compile_checks.rs`, doc tests | the compiler | public API shapes, object safety, `Send` futures |
+| Property (P) | `props.rs` or `proptest!` blocks in the tests | `proptest`, `gitaverse_testing::arb` | parsers, builders, layout, patch algebra, locks and caches |
+| Golden (G) | `tests/golden.rs`-style loaders over `tests/golden/<area>/git-<version>/` | `gitaverse_test_support::golden` | parser outputs, stderr classification, mapper outputs |
+| Contract (C) | a suite module (`tests/contracts/<port>.rs` or `gitaverse_testing::contracts`) and one binding per implementation (`tests/<port>_contract_int.rs`) | `gitaverse_testing::contract` | every port implementation |
+| Integration (I) | `tests/*.rs` (by convention `*_int.rs`) | `gitaverse-git-fixtures` | real git, watchers, processes, sockets, a pty |
+| End-to-end (E) | `tests/e2e_*.rs` in `gitaverse-api` and `gitaverse-host` | `ApiClient` plus `gitaverse-git-fixtures` | API flows through each transport |
+| View (UI) | GPUI `TestAppContext` tests in the UI crates | `gpui` test support | one view or the whole window (rust-coding-standards.md §15.6) |
+| Benchmark (B) | `benches/*.rs` with `harness = false` | `gitaverse_test_support::bench`, `LargeRepoGenerator` | timings and memory |
 
-Tests import only the public barrel of other packages and the test packages. A test never reaches into another package's `src/`.
+Tests use only the public API of other crates and the test crates. A test crate is always a `[dev-dependencies]` entry, never a normal dependency of production code (`cargo xtask check-crate-graph` enforces it). Integration tests of the application crates that use `gitaverse-application-testing` are files under `tests/`, never `#[cfg(test)]` modules (see that crate's documentation for why).
+
+Test names are the snake-case descriptions of the TypeScript cases they port, so a crate's `PARITY.md` maps every TypeScript test file to its Rust tests.
 
 ## 3. Fixture DSL for temporary git repositories
 
-`@gitaverse/git-fixtures` builds real repositories with real git, deterministically.
+`gitaverse-git-fixtures` builds real repositories with real git, deterministically, inside an `IsolatedGitEnv` (temporary `HOME`, pinned global config, `GIT_CONFIG_NOSYSTEM=1`, no inherited `GIT_*` variables, fixed identity, counter-based dates).
 
-```ts
-import { makeIsolatedGitEnv, RepoFixture } from '@gitaverse/git-fixtures';
+```rust
+use gitaverse_git_fixtures::{BranchOptions, CommitOptions, IsolatedGitEnv, RepoFixture};
 
-const env = await makeIsolatedGitEnv();            // temp HOME, pinned config, counter-based dates
-afterAll(() => env.dispose());
-
-const repo = await RepoFixture.in(env)
-  .commit('a', { files: { 'README.md': 'hello\n' } })
-  .branch('feature', { checkout: true })
-  .commit('b', { files: { 'src/x.ts': 'export {};\n' }, author: { name: 'Bob', email: 'bob@example.com' } })
-  .checkout('main')
-  .commit('c', { files: { 'README.md': 'hello world\n' } })
-  .merge('feature', { noFf: true, label: 'm' })
-  .tag('v1.0.0', { at: 'm', message: 'release' })
-  .stash({ message: 'wip', files: { 'README.md': 'dirty\n' } })
-  .worktree('wt-1', { branch: 'feature' })
-  .build();
-
-repo.path;                  // worktree path (native, absolute)
-repo.gitDir;                // .git directory
-repo.oid('b');              // Oid of the labelled commit
-await repo.git(['status', '--porcelain=v2']);  // run git in the fixture env
-await repo.state();         // observableState: { head, refs, index, trackedHashes }
-await repo.writeFile('src/x.ts', 'changed\n');  // mutate the worktree
-await repo.dispose();       // removed with EBUSY retry
+let env = IsolatedGitEnv::new();
+let repo = RepoFixture::in_env(&env)
+    .commit("a", CommitOptions::with_files([("README.md", "hello\n")]))
+    .branch("feature", BranchOptions::default())
+    .build()?;
+assert_eq!(repo.state()?.refs["refs/heads/feature"], repo.oid("a"));
 ```
 
-Builder steps: `commit`, `branch`, `checkout`, `merge`, `tag`, `stash`, `worktree`, `submodule`, `remote` (bare remote on disk), `config`, `hook` (writes an executable hook, Windows-safe), `lock` (creates `index.lock`), `conflict` (two branches touching the same lines), `detach`, `orphan`, `files` (bulk), `binary`, `crlf`, `largeFile`, `exec` (escape hatch; prefer a named step). Every commit gets the next counter date, so OIDs are stable across runs and OSes.
+`Repo` gives the worktree path, the git directory, `oid(label)` for a labelled commit, `git(args)` to run git in the fixture environment, `state()` (the `observable_state`: HEAD, refs, index and tracked file hashes) and file helpers. The builder has the TypeScript steps in snake case: commits, branches, checkout, merge, tags, stashes, worktrees, submodules, bare remotes on disk, config, hooks (Windows-safe scripts), a held `index.lock`, conflicts, detached HEAD, orphan branches, bulk and binary files, CRLF content and large files. Every commit gets the next counter date, so object ids are stable across runs and operating systems; golden files and end-to-end assertions may hard-code them, but prefer `repo.oid("label")`.
 
-Deterministic OIDs are an asset: golden files and e2e assertions may hard-code them, but prefer `repo.oid('label')`.
-
-`LargeRepoGenerator.generate({ commits: 100_000, branches: 200, files: 20_000, seed })` builds repositories through `git fast-import` and caches them by parameter hash; used by benchmarks and by `GITAVERSE_TEST_LARGE` suites.
+`LargeRepoGenerator` builds repositories with `git fast-import` and caches them by parameter hash under `.cache/repos/`; benchmarks and the `GITAVERSE_TEST_LARGE` tests use it. `with_external_git` runs git from a separate process while the code under test reads (chaos tests). `skip_unless_git` and its friends gate a case on the installed git version or the OS.
 
 ## 4. Contract tests
 
-A contract suite is the executable specification of a port. It is written once and bound to every implementation.
+A contract suite is the executable specification of a port. It is written once and bound to every implementation. Cases are async functions that take a maker and a scenario name:
 
-```ts
-// packages/ports/src/git/refs.contract.ts  (shipped with the port's module)
-export const refsPortContract = defineContract<RefsPort>('RefsPort', (make) => {
-  it('lists local branches with upstream tracking', async () => {
-    const { port, repo } = await make('tracked-branch');     // scenario name → fixture recipe
-    const refs = await unwrap(port.list(repo.info));
-    expect(refs.find((r) => r.name === 'refs/heads/main')?.upstream).toBe('refs/remotes/origin/main');
-  });
-  it('never returns refs/gitaverse/*', async () => { /* ... */ });
-});
+```rust
+// crates/gitaverse-git-read/tests/contracts/refs.rs (the suite)
+pub(crate) async fn well_formed_refs_at_most_one_head_no_internal_refs(make: &Make, scenario: S) {
+    let s = make.make(scenario).await;
+    let refs = ok(list(&s, &[]).await);
+    assert!(refs.iter().all(|r| !r.name.as_str().starts_with("refs/gitaverse/")));
+    // ...
+}
 ```
 
-```ts
-// packages/git-cli-engine/src/read/refs.contract.test.ts
-refsPortContract.bind({ make: (scenario) => makeCliRefsPort(scenario) });   // real git
-// packages/testing/src/read-model/refs.contract.test.ts
-refsPortContract.bind({ make: (scenario) => makeInMemoryRefsPort(scenario) });   // fake, from the same scenario recipes
+A binding file names the implementation and lists the cases (one test each) and the sweeps (one test per scenario); the macro checks that the list matches the suite:
+
+```rust
+// crates/gitaverse-git-read/tests/refs_contract_int.rs (the binding to the real engine)
+bind_read_contract!(
+    crate::refs, |e: &gitaverse_ports::ReadEngine| std::sync::Arc::clone(&e.refs);
+    cases: basic_branches_with_head_marker_filtered_by_pattern, /* ... */ an_aborted_signal_is_cancelled;
+    sweeps: well_formed_refs_at_most_one_head_no_internal_refs
+);
 ```
 
-Scenario recipes (`basic`, `tracked-branch`, `detached`, `bare`, `shallow`, `worktrees`, `submodules`, `sha256`, `unicode-paths`, `crlf`, `conflict`, …) are defined once in `git-fixtures` and reused by every contract. The real-git binding is written first; the fake binding must pass without changing the suite. The composite engine binds the same suites.
+Scenario recipes (`basic`, `tracked-branch`, `detached`, `bare`, `shallow`, `worktrees`, `submodules`, `sha256`, `unicode-paths`, `crlf`, `conflict`, …; `gitaverse_git_fixtures::scenario_names()`) are defined once and reused by every contract. The real-git binding is written first; a fake's binding must pass without changing the suite. The composite engine binds the same suites. Suites shared by several crates (`read_engine_smoke`, `credential_store`, `hosting_provider`) live in `gitaverse_testing::contracts`; the engine suites stay in the engine crates' `tests/`.
 
 ## 5. Golden files
 
 ```
-packages/git-cli-parsers/src/status/__golden__/
+crates/gitaverse-git-parsers/tests/golden/status/
   git-2.43.0/
     basic.input            # raw bytes exactly as git wrote them
     basic.expected.json    # parsed records
@@ -106,14 +94,15 @@ packages/git-cli-parsers/src/status/__golden__/
     ...
 ```
 
-- `recordGolden(name, async () => bytesFromGit(...))` writes `.input` when `GOLDEN_RECORD=1`, otherwise reads it; `verifyGolden(name, parsed)` compares with `.expected.json` and prints a readable diff.
-- Inputs are produced from fixture scenarios so they can be re-recorded with any git version (`npm run golden:record`). A new git version in the CI matrix adds a folder; differences between versions are reviewed in the PR.
-- Every golden input is also fed through `chunkedVariants()` in the parser's property test.
-- The stderr corpus (`git-cli-exec/src/errors/__golden__/stderr/*.txt` with `expected.json`) asserts `ErrorCode` per case and that unrelated stderr maps to `GitFailed`.
+- Each corpus has one loader in the crate's tests, starting at `gitaverse_test_support::golden::golden_dir(env!("CARGO_MANIFEST_DIR"), area)`. Plain corpora use `golden_cases(&dir, DEFAULT_GIT_VERSION)` and `case.assert_matches(&records)`, which compares serde JSON and prints a readable diff. Recorded API payloads that are inputs rather than goldens live in `tests/fixtures/`.
+- Inputs are produced from fixture scenarios so they can be re-recorded with any git version (`cargo xtask golden-record --git <binary>`). A new git version adds a folder; differences between versions are reviewed in the pull request.
+- Every golden input is also fed through the chunk variants (`chunks::standard_variants`, and a `proptest` over `chunks::arb_cuts`) in the parser's property tests.
+- The stderr corpus of `gitaverse-git-exec` (`tests/golden/errors/`) asserts the `ErrorCode` of each case and that unrelated stderr maps to `GitFailed`.
+- Golden inputs are raw bytes (CRLF, NUL, invalid UTF-8); `.gitattributes` and `.editorconfig` keep `crates/*/tests/golden/**` untouched. Change a corpus only by re-recording it.
 
 ## 6. Property tests
 
-Arbitraries from `@gitaverse/testing/arb`: `arbOid({ format })`, `arbRefFragment`, `arbRefName`, `arbRepoRelativePath` (including LF, TAB, quotes, spaces, non-ASCII and invalid UTF-8 bytes), `arbPorcelainV2Entry`, `arbCommitDag({ maxCommits, octopus, crissCross })`, `arbUnifiedDiff`, `arbHunkSelection(fileDiff)`, `arbChunking(bytes)`, `arbCommandSequence` (model-based undo), `arbWatcherEvents`.
+Strategies from `gitaverse_testing::arb`: `arb_oid`, `arb_ref_fragment`, `arb_ref_name`, `arb_branch_name`, `arb_repo_relative_path` and `arb_repo_relative_path_bytes` (LF, TAB, quotes, spaces, non-ASCII and invalid UTF-8 bytes), `arb_porcelain_v2_entry`, `arb_status_v2_output`, `arb_for_each_ref_output`, `arb_commit_dag`, `arb_unified_diff`, `arb_hunk_selection`, `arb_chunking`, `arb_command_sequence` (model-based undo), `arb_watcher_events`, `arb_generations`.
 
 Mandatory properties:
 
@@ -122,80 +111,68 @@ Mandatory properties:
 | Every streaming parser | `parse(chunked(bytes)) == parse([bytes])` for any chunking |
 | Status, for-each-ref, log formats | `parse(render(records)) == records` |
 | `GitCommandBuilder` | no revision starts with `-` without `--end-of-options`; pathspecs always follow `--`; env contains only allowlisted keys; a `Secret` never appears in argv |
-| `unquoteCPath` | `unquote(cquote(path)) == path` for all byte strings |
+| `unquote_c_path` | `unquote(cquote(path)) == path` for all byte strings |
 | `LaneLayout` | incremental == batch; a commit's lane is stable while its ancestors are unchanged; no two live lanes share a column at the same row; parent edges never cross a row they do not pass; pinned branch stays leftmost |
-| `PatchAlgebra` | `git apply --check` accepts every generated patch (integration oracle); `reverse(reverse(p)) == p`; selecting all lines equals the original hunk; line counts match the body |
-| `RepoLock` + `SessionCaches` + `RefreshScheduler` | after quiescence, cache contents equal a fresh read; a writer never waits for a snapshot read; a preempted worktree read is re-run |
-| `UndoJournal` | random sequences of commands/undo/redo restore `observableState` per the guarantees table; CAS refusal when an external change intervenes |
-| Transports | envelope encode/decode round-trip including typed arrays and errors |
+| Patch algebra | `git apply --check` accepts every generated patch (integration oracle); `reverse(reverse(p)) == p`; selecting all lines equals the original hunk; line counts match the body |
+| `RepoLock` + session caches + refresh | after quiescence, cache contents equal a fresh read; a writer never waits for a snapshot read; a preempted worktree read is re-run |
+| Undo journal | random sequences of commands, undo and redo restore the observable state per the guarantees table; CAS refusal when an external change intervenes |
+| Transports | envelope encode and decode round-trip, errors included |
 
-Replay a failure with `FC_SEED=<seed> npx vitest run <file>`; the seed is printed in the failure output. Keep `numRuns` at the default (100) in gating tests and raise it in nightly runs through `FC_NUM_RUNS`.
+`proptest` runs 256 cases by default; `PROPTEST_CASES` raises it. A failure is shrunk and saved in a regressions file (`proptest-regressions/<module>.txt`, or `<test>.proptest-regressions` next to an integration test), which is committed so the case is replayed on every run.
 
 ## 7. Unit tests with fakes
 
-`@gitaverse/testing` provides:
+`gitaverse-testing` provides:
 
-- `FakeProcessSpawner` — scripted: `.on(['status', ...]).stdout(bytes).exit(0)`; records every spawn (`argv`, `env`, `stdin`); supports chunked stdout and delayed exit.
-- `ControllableProcessSpawner` — each spawned process is a handle you drive manually (`emitStdout`, `emitStderr`, `exit`, `expectKilled`), for races and cancellation.
-- `FakeClock` — `now()`, `advance(ms)`, timers that fire on `advance`; `timeoutSignal` is built on it.
-- `InMemoryFileSystem`, `FakeFileWatcher` (`emit(path)`), `FakeEnv`, `InMemoryDocumentStore`, `RecordingLogger`, `FakeMetrics`.
-- `InMemoryReadModel` — data-driven implementation of the read ports (`log`, `refs`, `status`, `diff`, `blob`, `history`, `config`, `graphSource`) built from a `ScenarioData` object or from `RepoFixture.snapshot()`.
-- `scriptedPort<T>()` — recording stub for write ports: `expectCall('commit', matcher).returns(ok(oid))`, `.verifyNoUnexpectedCalls()`.
-- `eventually(predicate, { timeoutMs = 5000, clock? })` and `interleave(fc, tasks)` built on `fc.scheduler()`.
+- `FakeProcessSpawner`: scripted output per argv pattern; records every spawn (argv, env, stdin); chunked stdout and delayed exit.
+- `ControllableProcessSpawner`: each spawned process is a handle the test drives (stdout, stderr, exit, expected kill), for races and cancellation.
+- `FakeClock`: a manual `ClockPort` whose timers fire when the test advances it.
+- `InMemoryFileSystem`, `FakeFileWatcher`, `FakeEnv`, `InMemoryDocumentStore`, `FakeHttpClient`, `RecordingLogger`, `FakeMetrics`.
+- `read_model::InMemoryReadModel`: every read port from data, built with `ScenarioBuilder` (object ids as git computes them) or from a fixture snapshot.
+- `scripted_port!`: recording stubs for write ports.
+- `eventually` and `interleave` (a proptest-chosen scheduler) for asynchronous assertions and interleavings.
 
-`@gitaverse/application-testing` adds `createTestSession({ readModel, spawner?, clock?, watcher?, store?, engineFactory? })`, the `scenario()` DSL used by command-pipeline and service tests, and the shared real engine of §8.1:
+Every fake is `Send + Sync`, takes `&CallOptions` like the port it implements, answers `Cancelled` for a cancelled token, and injects failures with `fail_next`.
 
-```ts
-const s = await scenario().repo('basic').open();
-await s.run({ type: 'commit', params: { message: 'x' } });
-expect(s.events.ofType('repo.changed').map((e) => e.areas)).toEqual([['head', 'refs', 'index']]);
-await s.undo();
-expect(await s.state()).toEqual(s.stateBefore);
-```
+`gitaverse-application-testing` adds `create_test_session` (a session over a read model or a real engine), the `scenario()` DSL used by command-pipeline and service tests (run a command, read the recorded events, undo, compare the observable state), journal fixtures and the shared real engine of §8.1.
 
 ## 8. Integration and end-to-end tests
 
 - Use `RepoFixture`; never the developer's repositories.
 - Assert classification and ordering; wait with `eventually`. No sleeps, no latency assertions.
-- Cross-platform cases that must exist for modules touching processes or paths: Windows path with drive letter and backslashes, path with spaces and non-ASCII, CRLF content, `EBUSY` on delete, process kill with a child tree, `index.lock` held by another process.
-- Chaos: `withExternalGit(repo, async (git) => { ... })` runs commits, checkouts and `gc --prune=now` from a separate process while our session reads; the test asserts no stale cache and no crash.
-- E2E flows live in `api/src/__e2e__/` and are parametrised over transports: open → graph.open → graph.rows → write file → `repo.changed` → status.get; commands.run(commit) → journal → undo → state restored.
-- Skip, do not fail, when a capability is missing on the runner (`skipUnlessGit('>=2.45')`, `skipUnlessOs('win32')`); the matrix job treats an unexpected skip as a failure.
+- Cross-platform cases that must exist for crates touching processes or paths: Windows path with drive letter and backslashes, path with spaces and non-ASCII, CRLF content, `EBUSY` on delete, process kill with a child tree, `index.lock` held by another process.
+- Chaos: `with_external_git` runs commits, checkouts and `gc --prune=now` from a separate process while our session reads; the test asserts no stale cache and no crash.
+- End-to-end flows live in `gitaverse-api` and `gitaverse-host` (`tests/e2e_*.rs`) and run over each transport: open, `graph.open`, `graph.rows`, write a file, `repo.changed`, `status.get`; `commands.run` (commit), journal, undo, state restored.
+- They always run. A case whose tool may be missing (gpg, ssh-keygen, ssh-agent, a pty) returns early with a `skipped: <reason>` line on stderr, only where the TypeScript suite skipped too; a case that needs a newer git checks the version and asserts the engine's `Unsupported` answer on older git. Git itself is required.
+- No test uses real network services, credentials, keychains or the developer's GPG or SSH configuration. Network tests use local bare repositories, `git daemon` or `git http-backend` on 127.0.0.1, and the hosting adapters run against recorded fixtures and a loopback server.
 
 ### 8.1 Shared real engine
 
-There is one git engine for integration tests above the adapters: the production one. `@gitaverse/application-testing` composes it, so packages that may not import `git-cli-engine` themselves (`application`, `api-local`, `api`) still test against real git through it. Hand-written test-only git engines are not allowed; extend the shared stack instead.
+There is one git engine for integration tests above the adapters: the production one. `gitaverse-application-testing` composes it, so the application and API crates, which may not depend on the engine, still test against real git through it. Hand-written test-only git engines are not allowed; extend the shared stack instead.
 
-- `realGitEngineFactory(repo)` builds `GitLocator` → `GitExecutor` (with `ProcessScheduler`, `StderrClassifier`) → `createGitCliReadEngine` + `createGitCliWriteEngine` → `createCompositeEngine`, over `adapter-node`'s `NodeProcessSpawner`, `NodeFileSystem` and `SystemClock`, the way `host-node`'s `createCore` does. The installation's environment is always the fixture's (`repo.env`: temporary HOME, pinned global config, no system config), so git never sees the developer's configuration, credential helpers, keychain, agents or GnuPG home. The result is an `EngineFactory` for `createTestSession({ engineFactory, repo })`; `engine()` returns a standalone engine; `dispose()` closes every engine it made.
-- `openLocalStack(builder)` wires a session on that engine with the full command pipeline (`CommandRegistry` with `localHandlers`, `SnapshotStore`, `UndoJournal`, `CommandExecutor`) and `createLocalServices`, plus `run`/`undo`/`redo`, `state()` (observable state without `refs/gitaverse/*`), `openAt(path)` for a linked worktree and `dispose()`. `application/src/local` and `api-local` integration tests use it; `realClock` and `visibleState` are exported beside it.
+- `real_git_engine_factory(repo)` builds the git locator, executor (with the process scheduler and stderr classifier), the read and write engines and the composite engine over `gitaverse-adapter-os`'s spawner, file system and clock, the way `gitaverse-host`'s `create_core` does. The installation's environment is always the fixture's, so git never sees the developer's configuration, credential helpers, keychain, agents or GnuPG home.
+- `open_local_stack(builder)` (feature `local`) wires a session on that engine with the full command pipeline and the local services, plus run, undo and redo, `state()` (observable state without `refs/gitaverse/*`), opening a linked worktree, and dispose. `real_remote_engine`, `real_rewrite_engine` and `real_blame` do the same for the remote, rewrite and blame engines.
 
-```ts
-const s = await openLocalStack(RepoFixture.in(env).commit('a', { files: { 'a.txt': 'a\n' } }));
-expectOk(await s.services.branch.create(s.session, { name: 'feature' }));
-expectOk(await s.undo());
-await s.dispose();
-```
+The crate graph allows the test crate `gitaverse-application-testing` to depend on `gitaverse-git-exec`, `gitaverse-git-engine` and `gitaverse-adapter-os`. Production crates never depend on a test crate, so the edge is test-only by construction, and there is no cycle in production code.
 
-Why the boundary allows it: `package-graph.json` lets the test package `application-testing` import `git-cli-exec`, `git-cli-engine` and `adapter-node`. Production code never imports a test package (`not-to-test-packages`), so the edge is test-only by construction, and there is no cycle (none of those packages depends on `application` or on `application-testing`).
-
-What stays on fakes: unit tests (`*.test.ts`) keep `createTestSession({ readModel })`, `InMemoryReadModel`, `FakeGit` and `scriptedPort`; the session watcher integration tests and the `api` e2e flows still serve real repositories through the in-memory read model.
+What stays on fakes: unit tests keep `create_test_session` over `InMemoryReadModel`, the fake engine and scripted ports.
 
 ## 9. Benchmarks
 
-Benchmarks live in `*.bench.ts`, run in the `bench` CI job and compare against `bench/baseline.json` with a tolerance band (10% time, 5% memory). Targets tracked: graph open first 2000 rows (< 300 ms with a commit-graph, < 1.5 s without), full 100k layout (< 1.5 s, < 40 MB), 1M rows resident (≤ 150 MB), status on 100k files, spawn cost per OS, event-loop lag p99 during open (< 50 ms), p95 diff latency while 30 auto-fetches run (0.3). Never assert these numbers in unit tests.
+Benchmarks are `[[bench]]` targets with `harness = false` in the crate they measure, built on `gitaverse_test_support::bench`; each prints one `gitaverse-bench {json}` line with its median and target. `cargo xtask bench` runs them, fails on a missed target and compares with a saved baseline (`--save`, `--baseline`, `--tolerance`). Targets tracked: graph open first 2000 rows (< 300 ms with a commit-graph, < 1.5 s without), full 100k layout (< 1.5 s, < 40 MB), 1M rows resident (≤ 150 MB), status on 100k files, spawn cost per OS, p95 diff latency while auto-fetches run. Time budgets are never asserted in `cargo test`. The UI budgets (start-up, memory, frame time) are measured with the GPUI spike example (ADR-0006).
 
 ## 10. Coverage, mutation and the audit
 
-- Thresholds per package group are in ADR-0003 and configured in each `vitest.config.ts`.
-- Stryker runs only on `git-cli-parsers`, `domain/patch`, `domain/graph`, `kernel` and `application/commands`.
-- The test auditor's per-wave report lists: coverage per package, mutation score where applicable, quarantined tests, retry rate, slowest suites, and missing cases from the module's plan row.
+- Line coverage thresholds per crate group are those of ADR-0003, gated in CI with `cargo llvm-cov report --fail-under-lines` (95% kernel, domain, patch, graph, ports, git-parsers; 90% application, API, host, `ui-model`, `ui-repo`; 85% git-exec, the engine crates, the adapters and `cli`; 70% the GPUI crates). Test-only modules are excluded by name (rust-coding-standards.md §10).
+- `cargo-mutants` runs weekly (workflow `mutation.yml`) on `gitaverse-git-parsers` (≥ 80%), `gitaverse-patch` (≥ 80%), `gitaverse-graph` (≥ 75%), `gitaverse-kernel` (≥ 80%) and `gitaverse-app-commands` (≥ 75%).
+- The test auditor's report lists coverage per crate, the mutation score where applicable, retry rate, slowest tests, and cases missing from the crate's `PARITY.md` or plan row.
 
 ## 11. Checklist for a new test
 
-- [ ] Right layer and file pattern; placed next to the unit or under `__e2e__`.
-- [ ] Uses fakes or fixtures from the test packages, not hand-rolled mocks.
-- [ ] Deterministic: no wall clock, no network, no real home directory, seeded randomness.
+- [ ] Right layer and place: `mod tests` next to the unit, `tests/` for integration, contract and end-to-end.
+- [ ] Uses fakes or fixtures from the test crates, not hand-rolled mocks.
+- [ ] Deterministic: no wall clock, no network, no real home directory, no fixed temporary paths, no `set_var`; property tests keep their regressions file.
 - [ ] Error path covered (at least one `Err` case).
 - [ ] Cancellation covered for anything taking `CallOptions`.
 - [ ] Golden input re-recordable; property has a stated invariant in its name.
-- [ ] Cleans up (fixture `dispose`, `Release` handles) in `afterEach`/`afterAll`.
+- [ ] Not `#[ignore]`d; cleans up (temporary directories, `Release` handles) by dropping them.

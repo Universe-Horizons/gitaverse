@@ -57,7 +57,6 @@ fn assert_git_error(r: Result<Repo, AppError>) {
 // ---- commit ----
 
 #[test]
-#[ignore = "real-git"]
 fn writes_nested_files_commits_them_and_labels_the_commit() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -76,7 +75,6 @@ fn writes_nested_files_commits_them_and_labels_the_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn uses_a_custom_message_and_author_keeping_the_pinned_committer() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -96,7 +94,6 @@ fn uses_a_custom_message_and_author_keeping_the_pinned_committer() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn removes_files() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -108,7 +105,6 @@ fn removes_files() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn removes_whole_directories() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -120,7 +116,6 @@ fn removes_whole_directories() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn supports_empty_commits_only_when_asked() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -136,7 +131,6 @@ fn supports_empty_commits_only_when_asked() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn amends_the_last_commit_and_moves_the_label() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -150,7 +144,6 @@ fn amends_the_last_commit_and_moves_the_label() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_duplicate_and_empty_labels() {
     let env = IsolatedGitEnv::new();
     let e = assert_err_contains(
@@ -165,7 +158,6 @@ fn rejects_duplicate_and_empty_labels() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stores_binary_and_empty_content_exactly() {
     let env = IsolatedGitEnv::new();
     let bytes = [0u8, 255, 10, 13, 0, 1];
@@ -188,7 +180,6 @@ fn stores_binary_and_empty_content_exactly() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn treats_glob_characters_and_unicode_in_paths_literally() {
     // `[x]+.txt` as a glob pathspec would only match a file named `x+.txt`; the name is valid
     // on Windows too (unlike `*`).
@@ -211,7 +202,6 @@ fn treats_glob_characters_and_unicode_in_paths_literally() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn timestamps_commits_from_the_counter() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -230,7 +220,6 @@ fn timestamps_commits_from_the_counter() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_paths_that_escape_the_repository() {
     let env = IsolatedGitEnv::new();
     assert_err_contains(
@@ -246,7 +235,6 @@ fn refuses_paths_that_escape_the_repository() {
 // ---- branch, checkout, detach, orphan ----
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_branch_at_a_label_and_optionally_checks_it_out() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -262,7 +250,6 @@ fn creates_a_branch_at_a_label_and_optionally_checks_it_out() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn checks_out_branches_labels_detached_and_explicit_detach() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -287,7 +274,6 @@ fn checks_out_branches_labels_detached_and_explicit_detach() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn detach_defaults_to_head_and_accepts_a_label() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -310,7 +296,6 @@ fn detach_defaults_to_head_and_accepts_a_label() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn orphan_starts_an_unborn_branch_with_an_empty_index_and_worktree() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b.commit("a", files(&[("f", "1")])).orphan("free")).unwrap();
@@ -321,7 +306,6 @@ fn orphan_starts_an_unborn_branch_with_an_empty_index_and_worktree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fails_clearly_when_the_branch_already_exists() {
     let env = IsolatedGitEnv::new();
     assert_git_error(build(&env, |b| {
@@ -331,7 +315,6 @@ fn fails_clearly_when_the_branch_already_exists() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_names_and_revisions_that_would_be_parsed_as_git_options() {
     let env = IsolatedGitEnv::new();
     let b = || RepoFixture::in_env(&env).commit("a", files(&[("f", "1")]));
@@ -411,7 +394,6 @@ fn diverged(b: RepoFixtureBuilder) -> RepoFixtureBuilder {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_merge_commit_with_two_parents_and_a_label() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -426,7 +408,6 @@ fn creates_a_merge_commit_with_two_parents_and_a_label() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fast_forwards_by_default_and_creates_a_commit_with_no_ff() {
     let env = IsolatedGitEnv::new();
     let ff = |b: RepoFixtureBuilder| {
@@ -446,7 +427,6 @@ fn fast_forwards_by_default_and_creates_a_commit_with_no_ff() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn squashes_into_a_single_parent_commit() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -461,7 +441,6 @@ fn squashes_into_a_single_parent_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn merges_several_branches_at_once_octopus() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -481,7 +460,6 @@ fn merges_several_branches_at_once_octopus() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resolves_labels_as_merge_sources() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -499,7 +477,6 @@ fn resolves_labels_as_merge_sources() {
 // ---- tag ----
 
 #[test]
-#[ignore = "real-git"]
 fn creates_lightweight_and_annotated_tags_at_head_or_a_label() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -517,7 +494,6 @@ fn creates_lightweight_and_annotated_tags_at_head_or_a_label() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn annotated_tags_use_the_counter_date_as_the_tagger_date() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -539,7 +515,6 @@ fn annotated_tags_use_the_counter_date_as_the_tagger_date() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn signing_without_a_usable_key_fails_with_a_git_error_rather_than_silently_succeeding() {
     let env = IsolatedGitEnv::new();
     assert_git_error(build(&env, |b| {
@@ -556,7 +531,6 @@ fn signing_without_a_usable_key_fails_with_a_git_error_rather_than_silently_succ
 // ---- stash ----
 
 #[test]
-#[ignore = "real-git"]
 fn stashes_tracked_modifications_with_a_message() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -569,7 +543,6 @@ fn stashes_tracked_modifications_with_a_message() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn includes_untracked_files_only_when_asked() {
     let env = IsolatedGitEnv::new();
     let with_u = build(&env, |b| {
@@ -590,7 +563,6 @@ fn includes_untracked_files_only_when_asked() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stacks_several_stashes_newest_first() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -609,7 +581,6 @@ fn stacks_several_stashes_newest_first() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn default_message_and_no_stash_without_changes() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -633,7 +604,6 @@ fn default_message_and_no_stash_without_changes() {
 // ---- worktree ----
 
 #[test]
-#[ignore = "real-git"]
 fn adds_worktrees_for_new_branches_existing_branches_and_detached_heads() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -664,7 +634,6 @@ fn adds_worktrees_for_new_branches_existing_branches_and_detached_heads() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lives_outside_the_main_worktree_and_is_removed_on_dispose() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -686,7 +655,6 @@ fn lives_outside_the_main_worktree_and_is_removed_on_dispose() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_names_with_path_separators() {
     let env = IsolatedGitEnv::new();
     assert_err_contains(
@@ -701,7 +669,6 @@ fn rejects_names_with_path_separators() {
 // ---- submodule ----
 
 #[test]
-#[ignore = "real-git"]
 fn adds_an_initialised_submodule_with_a_stable_gitmodules() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -738,7 +705,6 @@ fn adds_an_initialised_submodule_with_a_stable_gitmodules() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_an_existing_repository_path_and_defaults_the_path_to_the_name() {
     let env = IsolatedGitEnv::new();
     let source = build(&env, |b| b.commit("l", files(&[("lib.txt", "x\n")]))).unwrap();
@@ -753,7 +719,6 @@ fn accepts_an_existing_repository_path_and_defaults_the_path_to_the_name() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_superproject_can_update_the_submodule_after_a_fresh_clone() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -775,7 +740,6 @@ fn the_superproject_can_update_the_submodule_after_a_fresh_clone() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_invalid_names_option_like_sources_and_escaping_paths() {
     let env = IsolatedGitEnv::new();
     for name in ["bad name", "..", "-dash", ".hidden"] {
@@ -806,7 +770,6 @@ fn rejects_invalid_names_option_like_sources_and_escaping_paths() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn disposing_the_superproject_disposes_the_submodule_source() {
     let env = IsolatedGitEnv::new();
     let mut parent = RepoFixture::in_env(&env)
@@ -828,7 +791,6 @@ fn disposing_the_superproject_disposes_the_submodule_source() {
 // ---- remote ----
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_bare_remote_pushes_everything_and_tracks_the_current_branch() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -859,7 +821,6 @@ fn creates_a_bare_remote_pushes_everything_and_tracks_the_current_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn later_commits_leave_the_branch_ahead() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -875,7 +836,6 @@ fn later_commits_leave_the_branch_ahead() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn supports_an_explicit_url_and_an_unborn_repository() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -895,7 +855,6 @@ fn supports_an_explicit_url_and_an_unborn_repository() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn can_have_several_remotes_and_removes_them_on_dispose() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -914,7 +873,6 @@ fn can_have_several_remotes_and_removes_them_on_dispose() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_detached_head_pushes_branches_without_setting_an_upstream() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -929,7 +887,6 @@ fn a_detached_head_pushes_branches_without_setting_an_upstream() {
 // ---- config ----
 
 #[test]
-#[ignore = "real-git"]
 fn sets_repository_local_configuration() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -946,7 +903,6 @@ fn sets_repository_local_configuration() {
 // ---- hook ----
 
 #[test]
-#[ignore = "real-git"]
 fn writes_an_executable_hook_that_rejects_commits_with_its_exit_status() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -974,7 +930,6 @@ fn writes_an_executable_hook_that_rejects_commits_with_its_exit_status() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_hook_with_exit_0_lets_the_commit_through_and_sees_the_environment() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -988,7 +943,6 @@ fn a_hook_with_exit_0_lets_the_commit_through_and_sees_the_environment() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn converts_crlf_scripts_so_sh_can_run_them() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1005,7 +959,6 @@ fn converts_crlf_scripts_so_sh_can_run_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_invalid_hook_names_and_exit_codes() {
     let env = IsolatedGitEnv::new();
     assert_err_contains(
@@ -1017,7 +970,6 @@ fn rejects_invalid_hook_names_and_exit_codes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn can_be_removed_again_not_executable_hooks_are_ignored_by_git() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1042,7 +994,6 @@ fn can_be_removed_again_not_executable_hooks_are_ignored_by_git() {
 // ---- lock and unlock ----
 
 #[test]
-#[ignore = "real-git"]
 fn creates_index_lock_which_blocks_index_writes() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b.commit("a", files(&[("f", "1")])).lock()).unwrap();
@@ -1056,7 +1007,6 @@ fn creates_index_lock_which_blocks_index_writes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn unlock_removes_it_and_is_idempotent() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1071,7 +1021,6 @@ fn unlock_removes_it_and_is_idempotent() {
 // ---- conflict ----
 
 #[test]
-#[ignore = "real-git"]
 fn leaves_a_merge_in_progress_with_three_index_stages_and_labels() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1105,7 +1054,6 @@ fn leaves_a_merge_in_progress_with_three_index_stages_and_labels() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn honours_custom_spec_values() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1125,7 +1073,6 @@ fn honours_custom_spec_values() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn works_from_a_detached_head() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1142,7 +1089,6 @@ fn works_from_a_detached_head() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fails_when_the_sides_do_not_conflict() {
     let env = IsolatedGitEnv::new();
     let e = assert_err_contains(
@@ -1161,7 +1107,6 @@ fn fails_when_the_sides_do_not_conflict() {
 // ---- file helpers ----
 
 #[test]
-#[ignore = "real-git"]
 fn files_writes_without_staging_binary_keeps_bytes_crlf_converts_large_file_is_deterministic() {
     let env = IsolatedGitEnv::new();
     let bytes = [1u8, 2, 0, 3];
@@ -1191,7 +1136,6 @@ fn files_writes_without_staging_binary_keeps_bytes_crlf_converts_large_file_is_d
 }
 
 #[test]
-#[ignore = "real-git"]
 fn large_file_supports_multi_megabyte_files() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1207,7 +1151,6 @@ fn large_file_supports_multi_megabyte_files() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn delete_files_removes_from_the_worktree_only() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1218,7 +1161,6 @@ fn delete_files_removes_from_the_worktree_only() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn exec_runs_arbitrary_git_with_the_counter_date() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1236,7 +1178,6 @@ fn exec_runs_arbitrary_git_with_the_counter_date() {
 // ---- repo handle ----
 
 #[test]
-#[ignore = "real-git"]
 fn git_returns_bytes_supports_stdin_and_cwd_and_fails_unless_expect_fail() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b.commit("a", files(&[("sub/f", "1")]))).unwrap();
@@ -1278,7 +1219,6 @@ fn git_returns_bytes_supports_stdin_and_cwd_and_fails_unless_expect_fail() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_returns_binary_stdout_untouched() {
     let env = IsolatedGitEnv::new();
     let bytes = [0xffu8, 0xfe, 0, 1, 2];
@@ -1295,7 +1235,6 @@ fn git_returns_binary_stdout_untouched() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_fixture_error_carries_args_exit_code_and_stderr() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b).unwrap();
@@ -1307,7 +1246,6 @@ fn git_fixture_error_carries_args_exit_code_and_stderr() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn exposes_native_absolute_paths_for_path_git_dir_and_common_dir() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1323,7 +1261,6 @@ fn exposes_native_absolute_paths_for_path_git_dir_and_common_dir() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn write_file_and_delete_file_mutate_the_worktree() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b.commit("a", files(&[("f", "1")]))).unwrap();
@@ -1344,7 +1281,6 @@ fn write_file_and_delete_file_mutate_the_worktree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn oid_names_the_known_labels_when_a_label_is_unknown() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b.commit("a", files(&[("f", "1")]))).unwrap();
@@ -1364,7 +1300,6 @@ fn oid_names_the_known_labels_when_a_label_is_unknown() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn next_date_continues_the_build_counter() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b.commit("a", files(&[("f", "1")]))).unwrap();
@@ -1374,7 +1309,6 @@ fn next_date_continues_the_build_counter() {
 // ---- repository options ----
 
 #[test]
-#[ignore = "real-git"]
 fn names_the_directory_including_spaces_and_unicode() {
     let env = IsolatedGitEnv::new();
     let repo = build_with(
@@ -1391,7 +1325,6 @@ fn names_the_directory_including_spaces_and_unicode() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_invalid_and_duplicate_names() {
     let env = IsolatedGitEnv::new();
     assert_err_contains(
@@ -1413,7 +1346,6 @@ fn rejects_invalid_and_duplicate_names() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn bare_true_builds_a_bare_repository_with_branches_and_tags() {
     let env = IsolatedGitEnv::new();
     let options = RepoFixtureOptions {
@@ -1438,7 +1370,6 @@ fn bare_true_builds_a_bare_repository_with_branches_and_tags() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn bare_disposal_removes_the_staging_work_repository_too() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::with_options(
@@ -1460,7 +1391,6 @@ fn bare_disposal_removes_the_staging_work_repository_too() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn object_format_sha256_yields_64_hex_digit_ids() {
     let env = IsolatedGitEnv::new();
     let options = RepoFixtureOptions {
@@ -1481,7 +1411,6 @@ fn object_format_sha256_yields_64_hex_digit_ids() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn init_sets_creation_options_after_the_fact() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1504,7 +1433,6 @@ fn init_sets_creation_options_after_the_fact() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn shallow_n_makes_the_repository_shallow_with_n_commits_of_history() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -1525,7 +1453,6 @@ fn shallow_n_makes_the_repository_shallow_with_n_commits_of_history() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_failing_build_leaves_nothing_behind() {
     let env = IsolatedGitEnv::new();
     let mut before = RepoFixture::with_options(&env, RepoFixtureOptions::named("failing"))
@@ -1544,7 +1471,6 @@ fn a_failing_build_leaves_nothing_behind() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn dispose_is_idempotent() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)
@@ -1557,7 +1483,6 @@ fn dispose_is_idempotent() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_failing_bare_build_leaves_neither_the_staging_nor_the_final_directory() {
     let env = IsolatedGitEnv::new();
     let r = RepoFixture::with_options(
@@ -1578,7 +1503,6 @@ fn a_failing_bare_build_leaves_neither_the_staging_nor_the_final_directory() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn dispose_removes_every_directory_even_when_a_child_fails_then_reports_the_failure() {
     let env = IsolatedGitEnv::new();
     let mut repo = RepoFixture::in_env(&env)

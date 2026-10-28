@@ -45,7 +45,6 @@ fn text(b: Option<&Vec<u8>>) -> String {
 // --- scenario().with_fakes() -------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn opens_a_named_scenario_as_an_in_memory_read_model_built_from_the_repository_snapshot() {
     block_on(async {
         let s = scenario()
@@ -81,7 +80,6 @@ fn opens_a_named_scenario_as_an_in_memory_read_model_built_from_the_repository_s
 }
 
 #[test]
-#[ignore = "real-git"]
 fn loads_file_contents_of_every_commit_into_the_model() {
     block_on(async {
         let s = scenario().repo(ScenarioName::Basic).open().await.unwrap();
@@ -113,7 +111,6 @@ fn loads_file_contents_of_every_commit_into_the_model() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn defaults_to_the_basic_scenario_and_with_fakes() {
     block_on(async {
         let s = scenario().open().await.unwrap();
@@ -124,7 +121,6 @@ fn defaults_to_the_basic_scenario_and_with_fakes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn removes_the_repository_and_its_git_environment_on_dispose() {
     block_on(async {
         let s = scenario().repo(ScenarioName::Basic).open().await.unwrap();
@@ -136,7 +132,6 @@ fn removes_the_repository_and_its_git_environment_on_dispose() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_a_fixture_builder_and_leaves_its_environment_to_the_caller() {
     let env = IsolatedGitEnv::new();
     block_on(async {
@@ -161,7 +156,6 @@ fn accepts_a_fixture_builder_and_leaves_its_environment_to_the_caller() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn opens_every_named_scenario() {
     for &name in scenario_names() {
         block_on(async {
@@ -178,7 +172,6 @@ fn opens_every_named_scenario() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn emit_change_on_a_fixture_repository_refreshes_through_the_real_scheduler() {
     block_on(async {
         let s = scenario().repo(ScenarioName::Basic).open().await.unwrap();
@@ -190,7 +183,6 @@ fn emit_change_on_a_fixture_repository_refreshes_through_the_real_scheduler() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn uses_the_clock_given_through_configure() {
     block_on(async {
         let clock = FakeClock::new();
@@ -210,7 +202,6 @@ fn uses_the_clock_given_through_configure() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn run_undo_redo_answer_unsupported_until_a_pipeline_is_bound() {
     block_on(async {
         let s = scenario().repo(ScenarioName::Basic).open().await.unwrap();
@@ -259,7 +250,6 @@ impl CommandRunner for MutatingRunner {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn run_undo_redo_delegate_to_the_bound_runner_and_state_sees_what_it_changed() {
     block_on(async {
         let log: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -321,7 +311,6 @@ impl EngineFactory for Counting {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn opens_a_repo_fixture_scenario_end_to_end_on_the_real_repository() {
     let env = IsolatedGitEnv::new();
     block_on(async {
@@ -412,7 +401,6 @@ impl EngineFactory for FailingCreate {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cleans_up_and_rejects_when_the_engine_cannot_be_created() {
     let env = IsolatedGitEnv::new();
     block_on(async {

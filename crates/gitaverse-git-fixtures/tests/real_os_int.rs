@@ -37,7 +37,6 @@ fn git_spec(env: &IsolatedGitEnv, args: &[&str], stdin: ProcessStdin) -> Process
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_spawner_runs_git_with_exactly_the_given_environment_and_stdin() {
     let env = IsolatedGitEnv::new();
     let spawner = RealProcessSpawner::new();
@@ -72,7 +71,6 @@ fn the_spawner_runs_git_with_exactly_the_given_environment_and_stdin() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_spawner_pipes_stdin_through_the_control_and_reports_missing_executables() {
     let env = IsolatedGitEnv::new();
     let spawner = RealProcessSpawner::default();
@@ -98,7 +96,6 @@ fn the_spawner_pipes_stdin_through_the_control_and_reports_missing_executables()
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn tree_kill_cancellation_and_timeout_stop_a_hanging_process() {
     let env = IsolatedGitEnv::new();
     let clock = RealClock::new();
@@ -140,7 +137,6 @@ fn tree_kill_cancellation_and_timeout_stop_a_hanging_process() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn env_and_file_system_see_the_isolated_environment() {
     let env = IsolatedGitEnv::new();
     let real_env = RealEnv::new(env.env().clone());
@@ -154,7 +150,6 @@ fn env_and_file_system_see_the_isolated_environment() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn blob_oid_matches_git_hash_object() {
     let env = IsolatedGitEnv::new();
     for format in [ObjectFormat::Sha1, ObjectFormat::Sha256] {

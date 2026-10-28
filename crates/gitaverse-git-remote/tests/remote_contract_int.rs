@@ -52,8 +52,4 @@ fn maker() -> Factory {
     })
 }
 
-remote_contract!(
-    #[ignore = "real-git"]
-    git_cli,
-    maker()
-);
+remote_contract!(git_cli, maker());

@@ -148,7 +148,6 @@ fn topic() -> RefName {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_none_for_a_clean_repository() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| b.commit("a", files(&[("a.txt", "a\n")])));
@@ -156,7 +155,6 @@ fn reports_none_for_a_clean_repository() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_conflicted_merge_with_its_head_and_the_unmerged_entry() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, diverged);
@@ -186,7 +184,6 @@ fn reports_a_conflicted_merge_with_its_head_and_the_unmerged_entry() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_stopped_merge_backend_rebase_with_progress() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -209,7 +206,6 @@ fn reports_a_stopped_merge_backend_rebase_with_progress() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_an_interactive_rebase() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -229,7 +225,6 @@ fn reports_an_interactive_rebase() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_an_apply_backend_rebase() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -252,7 +247,6 @@ fn reports_an_apply_backend_rebase() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_conflicted_cherry_pick_and_revert() {
     let env = IsolatedGitEnv::new();
     let pick = build(&env, diverged);
@@ -283,7 +277,6 @@ fn reports_a_conflicted_cherry_pick_and_revert() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_bisect() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -300,7 +293,6 @@ fn reports_bisect() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reads_the_per_worktree_state_of_a_linked_worktree() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {

@@ -72,7 +72,6 @@ fn apply(flags: (bool, bool, bool, bool)) -> ApplyPatchOptions {
 // argv hygiene on real processes
 
 #[test]
-#[ignore = "real-git"]
 fn never_puts_commit_tag_or_commit_tree_messages_in_argv() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -145,7 +144,6 @@ fn never_puts_commit_tag_or_commit_tree_messages_in_argv() {
 // maintenance and pools
 
 #[test]
-#[ignore = "real-git"]
 fn disposes_the_repository_pools_before_gc_and_commit_graph_write() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -188,7 +186,6 @@ fn disposes_the_repository_pools_before_gc_and_commit_graph_write() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn returns_cancelled_and_changes_nothing_when_aborted_before_gc_starts() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -209,7 +206,6 @@ fn returns_cancelled_and_changes_nothing_when_aborted_before_gc_starts() {
 // patch algebra output applied by git
 
 #[test]
-#[ignore = "real-git"]
 fn stages_exactly_the_selected_lines_index_only() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -253,7 +249,6 @@ fn stages_exactly_the_selected_lines_index_only() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stages_any_selection_of_single_lines_and_discards_the_rest_property_real_git() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -327,7 +322,6 @@ fn stages_any_selection_of_single_lines_and_discards_the_rest_property_real_git(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn discards_a_hunk_from_the_worktree_with_a_reversed_discard_patch() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -362,7 +356,6 @@ fn discards_a_hunk_from_the_worktree_with_a_reversed_discard_patch() {
 // Windows line endings (core.autocrlf=true)
 
 #[test]
-#[ignore = "real-git"]
 fn stages_commits_and_discards_crlf_files_without_changing_their_bytes() {
     let env = IsolatedGitEnv::with_options(IsolatedGitEnvOptions {
         autocrlf: true,
@@ -442,7 +435,6 @@ fn stages_commits_and_discards_crlf_files_without_changing_their_bytes() {
 // real stderr classification
 
 #[test]
-#[ignore = "real-git"]
 fn reports_index_locked_for_commit_stash_and_reset_while_index_lock_exists() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -494,7 +486,6 @@ fn reports_index_locked_for_commit_stash_and_reset_while_index_lock_exists() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_hook_rejected_for_a_failing_pre_commit_hook_with_its_output_and_not_found_for_a_missing_hook()
  {
     let env = IsolatedGitEnv::new();
@@ -549,7 +540,6 @@ fn reports_hook_rejected_for_a_failing_pre_commit_hook_with_its_output_and_not_f
 }
 
 #[test]
-#[ignore = "real-git"]
 fn applies_and_stashes_paths_with_spaces_and_unicode() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);

@@ -223,7 +223,6 @@ fn code<T: std::fmt::Debug>(r: Result<T>) -> ErrorCode {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn undo_and_redo_of_ref_moving_commands_restore_observable_state() {
     smol::block_on(async {
         let p = open().await;
@@ -257,7 +256,6 @@ fn undo_and_redo_of_ref_moving_commands_restore_observable_state() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refs_gitaverse_undo_is_the_only_extra_ref_and_is_never_listed_by_the_refs_port() {
     smol::block_on(async {
         let p = open().await;
@@ -290,7 +288,6 @@ fn refs_gitaverse_undo_is_the_only_extra_ref_and_is_never_listed_by_the_refs_por
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_snapshot_chain_survives_git_gc_prune_now_with_index_trees_and_backups() {
     smol::block_on(async {
         let p = open().await;
@@ -336,7 +333,6 @@ fn the_snapshot_chain_survives_git_gc_prune_now_with_index_trees_and_backups() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_with_undo_conflict_after_an_external_commit_and_changes_nothing() {
     smol::block_on(async {
         let p = open().await;
@@ -361,7 +357,6 @@ fn refuses_with_undo_conflict_after_an_external_commit_and_changes_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn backs_up_untracked_and_ignored_files_and_restores_them_on_undo() {
     smol::block_on(async {
         let p = open_with(|b| {
@@ -411,7 +406,6 @@ fn backs_up_untracked_and_ignored_files_and_restores_them_on_undo() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_journal_survives_a_restart_a_second_undo_journal_over_the_same_store() {
     smol::block_on(async {
         let p = open().await;
@@ -460,7 +454,6 @@ fn the_journal_survives_a_restart_a_second_undo_journal_over_the_same_store() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn prune_keeps_the_newest_snapshots_the_old_ones_become_unreachable() {
     smol::block_on(async {
         let p = open().await;
@@ -523,7 +516,6 @@ fn prune_keeps_the_newest_snapshots_the_old_ones_become_unreachable() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_with_index_locked_while_another_process_holds_index_lock() {
     smol::block_on(async {
         let p = open().await;
@@ -538,7 +530,6 @@ fn refuses_with_index_locked_while_another_process_holds_index_lock() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn opening_and_reading_never_write_the_repository_identity() {
     smol::block_on(async {
         let p = open().await;

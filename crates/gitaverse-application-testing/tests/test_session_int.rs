@@ -58,7 +58,6 @@ fn text(b: Option<&Vec<u8>>) -> String {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn read_model_of_repo_loads_every_file_of_every_commit_sharing_listings_between_commits_with_one_tree()
  {
     let f = fixture();
@@ -92,7 +91,6 @@ fn read_model_of_repo_loads_every_file_of_every_commit_sharing_listings_between_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn create_test_session_with_repo_derives_the_same_observable_state_as_the_real_repository() {
     let f = fixture();
     smol::block_on(async {

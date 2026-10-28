@@ -75,7 +75,6 @@ fn arb_name() -> impl Strategy<Value = String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn parse_ref_name_agrees_with_git_check_ref_format_on_fixed_cases() {
     let oracle = Oracle::new();
     let fixed = [
@@ -146,13 +145,11 @@ fn agree_on_generated_names(pattern_mode: bool) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn generated_names_strict() {
     agree_on_generated_names(false);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn generated_names_refspec_pattern() {
     agree_on_generated_names(true);
 }

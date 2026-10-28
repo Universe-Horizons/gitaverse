@@ -26,7 +26,6 @@ fn options(commits: u32, branches: u32, files: u32, seed: u32, cache: &Path) -> 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn generates_10k_commits_in_under_10_s_and_hits_the_cache_on_the_second_call() {
     let env = IsolatedGitEnv::new();
     let cache = tempfile::Builder::new()
@@ -57,7 +56,6 @@ fn generates_10k_commits_in_under_10_s_and_hits_the_cache_on_the_second_call() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn produces_the_requested_branches_files_and_a_clean_checked_out_worktree() {
     let env = IsolatedGitEnv::new();
     let cache = tempfile::tempdir().unwrap();
@@ -92,7 +90,6 @@ fn produces_the_requested_branches_files_and_a_clean_checked_out_worktree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_deterministic_across_cache_directories_same_seed_gives_the_same_oids() {
     let env = IsolatedGitEnv::new();
     let cache = tempfile::tempdir().unwrap();
@@ -112,7 +109,6 @@ fn is_deterministic_across_cache_directories_same_seed_gives_the_same_oids() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn returns_independent_clones_mutating_one_does_not_touch_the_cache_or_siblings() {
     let env = IsolatedGitEnv::new();
     let cache = tempfile::tempdir().unwrap();
@@ -126,7 +122,6 @@ fn returns_independent_clones_mutating_one_does_not_touch_the_cache_or_siblings(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn survives_concurrent_generation_of_the_same_cache_entry() {
     let env = IsolatedGitEnv::new();
     let shared = FixtureEnv::from(&env);
@@ -146,7 +141,6 @@ fn survives_concurrent_generation_of_the_same_cache_entry() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn leaves_no_temporary_directories_in_the_cache() {
     let env = IsolatedGitEnv::new();
     let dir = tempfile::Builder::new()
@@ -169,7 +163,6 @@ fn leaves_no_temporary_directories_in_the_cache() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn single_commit_single_file_edge_case() {
     let env = IsolatedGitEnv::new();
     let cache = tempfile::tempdir().unwrap();
@@ -179,7 +172,6 @@ fn single_commit_single_file_edge_case() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gitaverse_test_large_100k_commits_opt_in() {
     if std::env::var("GITAVERSE_TEST_LARGE").as_deref() != Ok("1") {
         return;

@@ -6,9 +6,9 @@
 //! - [`git_env`]: an isolated git environment (temporary `HOME`, pinned global config,
 //!   `GIT_CONFIG_NOSYSTEM`, counter-based dates) and a small synchronous git runner, ported from
 //!   `packages/git-fixtures/src/{env,dates,git-runner}.ts`.
-//! - [`golden`]: locating and reading the golden corpora of the TypeScript packages
-//!   (`packages/<pkg>/src/<area>/__golden__/git-<version>/`) and comparing serialised Rust output
-//!   with their `.expected.json` files.
+//! - [`golden`]: locating and reading the golden corpora each crate keeps in
+//!   `crates/<crate>/tests/golden/<area>/` (moved there from the TypeScript packages, byte for
+//!   byte) and comparing serialised Rust output with their `.expected.json` files.
 //! - [`chunks`]: splitting inputs into chunks, and a proptest strategy for chunk boundaries, for
 //!   the chunk-invariance properties of streaming parsers.
 //! - [`bench`]: the bench protocol (`gitaverse-bench {json}` lines) and the harness bench
@@ -34,7 +34,7 @@ pub mod golden;
 
 use std::path::{Path, PathBuf};
 
-/// Absolute path of the repository root (the Cargo workspace root, which is also the npm root).
+/// Absolute path of the repository root (the Cargo workspace root).
 pub fn workspace_root() -> PathBuf {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     manifest
@@ -42,18 +42,4 @@ pub fn workspace_root() -> PathBuf {
         .nth(2)
         .expect("crates/gitaverse-test-support has two ancestors")
         .to_path_buf()
-}
-
-/// Absolute path of a TypeScript package directory, for example `ts_package_dir("kernel")` is
-/// `<root>/packages/kernel`. Panics when the package no longer exists: once a TypeScript package
-/// is deleted, its golden data must have moved into the crate (rust-port-plan.md, "Deleting a
-/// TypeScript package").
-pub fn ts_package_dir(package: &str) -> PathBuf {
-    let dir = workspace_root().join("packages").join(package);
-    assert!(
-        dir.is_dir(),
-        "TypeScript package {} not found; move its golden data into the crate before deleting it",
-        dir.display()
-    );
-    dir
 }

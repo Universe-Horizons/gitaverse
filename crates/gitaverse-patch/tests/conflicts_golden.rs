@@ -1,13 +1,13 @@
 //! Port of `packages/domain/src/conflicts/conflicts.golden.test.ts` (ADR-0003 layer G):
 //! conflicted files exactly as git wrote them for every marker style and for merges, rebases,
 //! cherry-picks, stash applies, renames, criss-cross histories, CRLF, unicode, custom marker
-//! sizes and missing final newlines, read in place from the TypeScript corpus
-//! (`packages/domain/src/conflicts/__golden__/git-2.43.0/`).
+//! sizes and missing final newlines, kept in `tests/golden/conflicts/git-2.43.0/` of this crate
+//! (moved from the TypeScript package byte for byte).
 //!
 //! Each case checks the parsed model against `<case>.expected.json`, and three invariants against
 //! the recorded bytes: render after parse is the identity, and resolving every chunk to ours
 //! (theirs) gives what `git merge-file --ours` (`--theirs`) computed from the same index stages
-//! (`<case>.ours.input`, `<case>.theirs.input`). Recording is done by the TypeScript suite.
+//! (`<case>.ours.input`, `<case>.theirs.input`). The TypeScript suite recorded the corpus.
 
 #![allow(
     clippy::disallowed_methods,
@@ -32,7 +32,7 @@ use gitaverse_test_support::golden::{
 use support::corpus::{corpus, corpus_case};
 
 fn corpus_dir() -> PathBuf {
-    golden_dir("domain", "conflicts").join(format!("git-{DEFAULT_GIT_VERSION}"))
+    golden_dir(env!("CARGO_MANIFEST_DIR"), "conflicts").join(format!("git-{DEFAULT_GIT_VERSION}"))
 }
 
 fn read_text(name: &str) -> String {

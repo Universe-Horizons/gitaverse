@@ -137,7 +137,6 @@ macro_rules! per_scenario {
     (@tests $check:ident: $($test:ident => $variant:ident),* $(,)?) => {
         $(
             #[test]
-            #[ignore = "real-git"]
             fn $test() {
                 super::$check(ScenarioName::$variant);
             }
@@ -150,7 +149,6 @@ per_scenario!(is_deterministic);
 per_scenario!(matches_the_typescript_object_ids);
 
 #[test]
-#[ignore = "real-git"]
 fn builds_are_identical_across_separate_environments() {
     let env = IsolatedGitEnv::new();
     let other = IsolatedGitEnv::new();
@@ -172,7 +170,6 @@ fn builds_are_identical_across_separate_environments() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_explicit_autocrlf_false_environment_stores_the_same_crlf_blobs() {
     let env = IsolatedGitEnv::new();
     let crlf_env = IsolatedGitEnv::with_options(IsolatedGitEnvOptions {
@@ -187,7 +184,6 @@ fn an_explicit_autocrlf_false_environment_stores_the_same_crlf_blobs() {
 // ---- scenario contents ----
 
 #[test]
-#[ignore = "real-git"]
 fn basic_three_commits_on_main_and_a_branch_at_b() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Basic, &env);
@@ -215,7 +211,6 @@ fn basic_three_commits_on_main_and_a_branch_at_b() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn tracked_branch_main_tracks_origin_main_and_is_one_commit_ahead() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::TrackedBranch, &env);
@@ -242,7 +237,6 @@ fn tracked_branch_main_tracks_origin_main_and_is_one_commit_ahead() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn detached_head_is_detached_at_b() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Detached, &env);
@@ -253,7 +247,6 @@ fn detached_head_is_detached_at_b() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn bare_bare_repository_with_a_branch_and_an_annotated_tag() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Bare, &env);
@@ -272,7 +265,6 @@ fn bare_bare_repository_with_a_branch_and_an_annotated_tag() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn shallow_only_two_commits_are_reachable_and_the_repository_says_so() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Shallow, &env);
@@ -287,7 +279,6 @@ fn shallow_only_two_commits_are_reachable_and_the_repository_says_so() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn worktrees_main_worktree_plus_a_branch_worktree_and_a_detached_one() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Worktrees, &env);
@@ -302,7 +293,6 @@ fn worktrees_main_worktree_plus_a_branch_worktree_and_a_detached_one() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn submodules_a_clean_initialised_submodule_at_vendor_lib() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Submodules, &env);
@@ -319,7 +309,6 @@ fn submodules_a_clean_initialised_submodule_at_vendor_lib() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sha256_every_id_has_64_hex_digits() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Sha256, &env);
@@ -342,7 +331,6 @@ fn sha256_every_id_has_64_hex_digits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn unicode_paths_unusual_file_names_round_trip() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::UnicodePaths, &env);
@@ -382,7 +370,6 @@ fn unicode_paths_unusual_file_names_round_trip() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn crlf_line_endings_are_stored_byte_for_byte() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Crlf, &env);
@@ -397,7 +384,6 @@ fn crlf_line_endings_are_stored_byte_for_byte() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn conflict_merge_in_progress_with_an_unmerged_path() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Conflict, &env);
@@ -407,7 +393,6 @@ fn conflict_merge_in_progress_with_an_unmerged_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn octopus_the_merge_commit_has_three_merged_parents_plus_the_first_parent() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Octopus, &env);
@@ -419,7 +404,6 @@ fn octopus_the_merge_commit_has_three_merged_parents_plus_the_first_parent() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn orphan_a_second_root_commit_on_an_unrelated_branch() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Orphan, &env);
@@ -434,7 +418,6 @@ fn orphan_a_second_root_commit_on_an_unrelated_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn large_tags_120_tags_half_annotated() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::LargeTags, &env);
@@ -445,7 +428,6 @@ fn large_tags_120_tags_half_annotated() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn hooks_reject_commits_and_pushes_are_rejected_by_hooks() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::HooksReject, &env);
@@ -471,7 +453,6 @@ fn hooks_reject_commits_and_pushes_are_rejected_by_hooks() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn index_locked_index_lock_exists() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::IndexLocked, &env);
@@ -484,7 +465,6 @@ fn index_locked_index_lock_exists() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn dirty_tree_staged_unstaged_untracked_deleted_and_ignored_states() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::DirtyTree, &env);
@@ -506,7 +486,6 @@ fn dirty_tree_staged_unstaged_untracked_deleted_and_ignored_states() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn binary_git_treats_the_file_as_binary_and_keeps_the_bytes() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Binary, &env);
@@ -523,7 +502,6 @@ fn binary_git_treats_the_file_as_binary_and_keeps_the_bytes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn renames_git_detects_the_file_and_directory_renames() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Renames, &env);
@@ -550,7 +528,6 @@ fn renames_git_detects_the_file_and_directory_renames() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn empty_an_unborn_repository() {
     let env = IsolatedGitEnv::new();
     let repo = make(ScenarioName::Empty, &env);

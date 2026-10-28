@@ -436,7 +436,7 @@ fn every_default_matcher_has_a_translatable_message() {
 // ---- default matcher patterns ----
 
 fn golden_root() -> PathBuf {
-    gitaverse_test_support::golden::golden_dir("git-cli-exec", "errors")
+    gitaverse_test_support::golden::golden_dir(env!("CARGO_MANIFEST_DIR"), "errors")
 }
 
 /// Lines (from git and forges) for patterns the recorded corpus does not reach.

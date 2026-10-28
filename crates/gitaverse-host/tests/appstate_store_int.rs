@@ -116,7 +116,6 @@ fn read_json(path: PathBuf) -> Value {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn concurrent_instances_see_each_other_writes_via_watch() {
     run(|spawn| async move {
         let dir = temp_dir("gitaverse app state ");
@@ -204,7 +203,6 @@ fn concurrent_instances_see_each_other_writes_via_watch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_new_instance_restores_what_an_earlier_one_persisted() {
     run(|spawn| async move {
         let dir = temp_dir("gitaverse app state ");
@@ -246,7 +244,6 @@ fn a_new_instance_restores_what_an_earlier_one_persisted() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn upgrades_a_legacy_v0_file_on_disk_and_persists_the_upgrade() {
     run(|spawn| async move {
         let dir = temp_dir("gitaverse app state ");
@@ -281,7 +278,6 @@ fn upgrades_a_legacy_v0_file_on_disk_and_persists_the_upgrade() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn quarantines_a_schema_invalid_file_next_to_the_original_and_keeps_working() {
     run(|spawn| async move {
         let dir = temp_dir("gitaverse app state ");
@@ -318,7 +314,6 @@ fn quarantines_a_schema_invalid_file_next_to_the_original_and_keeps_working() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_file_that_is_not_json_as_parse_error() {
     run(|spawn| async move {
         let dir = temp_dir("gitaverse app state ");

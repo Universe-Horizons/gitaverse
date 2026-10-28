@@ -144,7 +144,6 @@ fn opts() -> CallOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_the_installed_version() {
     if skip() {
         return;
@@ -165,7 +164,6 @@ fn reports_the_installed_version() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lists_an_empty_keyring_as_an_empty_list() {
     if skip() {
         return;
@@ -175,7 +173,6 @@ fn lists_an_empty_keyring_as_an_empty_list() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn generates_and_lists_an_ed25519_key_round_trip() {
     if skip() {
         return;
@@ -199,7 +196,6 @@ fn generates_and_lists_an_ed25519_key_round_trip() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn generates_an_expiring_rsa_key() {
     if skip() {
         return;
@@ -220,7 +216,6 @@ fn generates_an_expiring_rsa_key() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn generates_a_passphrase_protected_key_without_prompting() {
     if skip() {
         return;
@@ -237,7 +232,6 @@ fn generates_a_passphrase_protected_key_without_prompting() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_unicode_names_and_a_keyring_path_with_spaces() {
     if skip() {
         return;
@@ -252,7 +246,6 @@ fn keeps_unicode_names_and_a_keyring_path_with_spaces() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lists_several_keys() {
     if skip() {
         return;
@@ -292,7 +285,6 @@ impl ProcessSpawnerPort for AbortOnSpawn {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancels_a_running_generation() {
     if skip() {
         return;
@@ -316,7 +308,6 @@ fn cancels_a_running_generation() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn maps_a_nonexistent_program_to_not_found_and_version_to_null() {
     if skip() {
         return;
@@ -341,7 +332,6 @@ fn maps_a_nonexistent_program_to_not_found_and_version_to_null() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fails_with_io_for_a_home_dir_gpg_cannot_use() {
     if skip() {
         return;
@@ -380,4 +370,4 @@ fn real_gpg() -> Subject {
     }
 }
 
-gpg_port_contract!(real_gpg_contract, [#[ignore = "real-git"]], real_gpg);
+gpg_port_contract!(real_gpg_contract, [], real_gpg);

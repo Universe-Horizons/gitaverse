@@ -2,8 +2,7 @@
 //! (ephemeral port) with a GHES-style `http://` base URL: redirects of renamed repositories,
 //! refusal of cross-origin redirects (the token must never reach the other server), transient
 //! failures with real backoff timers, request body and header integrity, and the shared
-//! contract. Every test opens sockets, so each is `#[ignore = "real-git"]` (run with
-//! `-- --include-ignored`).
+//! contract. Every test opens loopback sockets only (ephemeral ports).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(
@@ -184,7 +183,6 @@ macro_rules! loopback_contract {
         const BOUND: &[&str] = &[$(stringify!($case)),+];
         $(
             #[test]
-            #[ignore = "real-git"]
             fn $case() {
                 block_on(hosting_provider::$case(loopback_subject()));
             }
@@ -223,7 +221,6 @@ mod loopback_ghes_contract {
 // ---- over a real local server (GHES-style http base URL) --------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn follows_a_same_origin_301_renamed_repository_and_keeps_the_token() {
     let origin: Arc<OnceLock<String>> = Arc::new(OnceLock::new());
     let known = Arc::clone(&origin);
@@ -263,7 +260,6 @@ fn follows_a_same_origin_301_renamed_repository_and_keeps_the_token() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn never_sends_the_token_to_another_origin_on_a_cross_origin_redirect() {
     let other = LoopbackServer::start(|_| LoopbackResponse::new(200).body("{}").into()).unwrap();
     let steal = other.url("/steal");
@@ -277,7 +273,6 @@ fn never_sends_the_token_to_another_origin_on_a_cross_origin_redirect() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn retries_a_transient_503_on_a_read_with_real_backoff_and_then_succeeds() {
     let n = AtomicUsize::new(0);
     let s = LoopbackServer::start(move |_| {
@@ -295,7 +290,6 @@ fn retries_a_transient_503_on_a_read_with_real_backoff_and_then_succeeds() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sends_exact_json_bodies_unicode_crlf_and_per_request_headers() {
     let s = LoopbackServer::start(|_| {
         json_reply(
@@ -338,7 +332,6 @@ fn sends_exact_json_bodies_unicode_crlf_and_per_request_headers() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_aborted_request_is_cancelled_and_the_connection_is_not_left_hanging() {
     let s = LoopbackServer::start(|_| Reply::Hang).unwrap();
     let token = CancellationToken::new();
@@ -354,7 +347,6 @@ fn an_aborted_request_is_cancelled_and_the_connection_is_not_left_hanging() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_connection_refused_is_a_retryable_io_error_after_the_bounded_retries() {
     let s = LoopbackServer::start(|_| Reply::Close).unwrap();
     let origin = s.base_url().to_owned();

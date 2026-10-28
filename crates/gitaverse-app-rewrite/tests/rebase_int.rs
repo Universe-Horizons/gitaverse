@@ -125,7 +125,6 @@ fn subjects_of(p: &RebasePlan) -> Vec<String> {
 // --- plain rebase ---
 
 #[test]
-#[ignore = "real-git"]
 fn replays_the_branch_onto_main_undo_restores_the_branch_redo_moves_it_again() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -150,7 +149,6 @@ fn replays_the_branch_onto_main_undo_restores_the_branch_redo_moves_it_again() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_up_to_date_when_nothing_is_to_replay() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -161,7 +159,6 @@ fn reports_up_to_date_when_nothing_is_to_replay() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_dirty_tree_without_autostash_autostash_keeps_the_changes() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -192,7 +189,6 @@ fn refuses_a_dirty_tree_without_autostash_autostash_keeps_the_changes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rebases_a_range_of_another_branch_onto_main_to_undo_returns_to_the_old_branch() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -218,7 +214,6 @@ fn rebases_a_range_of_another_branch_onto_main_to_undo_returns_to_the_old_branch
 }
 
 #[test]
-#[ignore = "real-git"]
 fn moves_stacked_branches_with_update_refs_undo_restores_both() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -244,7 +239,6 @@ fn moves_stacked_branches_with_update_refs_undo_restores_both() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn warns_when_the_rebase_rewrites_published_commits() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -288,7 +282,6 @@ fn with_sequence_editor(s: &RewriteStack, editor: &str, args: &[&str], expect_fa
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn plan_equals_the_todo_git_writes_for_the_same_range() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -321,7 +314,6 @@ fn plan_equals_the_todo_git_writes_for_the_same_range() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn the_plan_s_todo_text_run_by_git_gives_the_same_history_as_the_service() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -361,7 +353,6 @@ fn the_plan_s_todo_text_run_by_git_gives_the_same_history_as_the_service() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn runs_reword_squash_with_a_new_message_exec_and_pick() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -391,7 +382,6 @@ fn runs_reword_squash_with_a_new_message_exec_and_pick() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fixup_c_keeps_the_fixup_commit_message_a_failing_exec_stops() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -423,7 +413,6 @@ fn fixup_c_keeps_the_fixup_commit_message_a_failing_exec_stops() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_an_invalid_plan_before_running_invalid_argument_changing_nothing() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -440,7 +429,6 @@ fn refuses_an_invalid_plan_before_running_invalid_argument_changing_nothing() {
 // --- stops ---
 
 #[test]
-#[ignore = "real-git"]
 fn stops_at_edit_continues_and_undo_finds_the_conclusion_through_orig_head() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -470,7 +458,6 @@ fn stops_at_edit_continues_and_undo_finds_the_conclusion_through_orig_head() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_on_conflicts_undo_aborts_the_rebase_and_restores_everything() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clashing);
@@ -505,7 +492,6 @@ fn stops_on_conflicts_undo_aborts_the_rebase_and_restores_everything() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resolves_a_conflict_continues_to_the_end_and_undo_restores_the_branch() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clashing);
@@ -530,7 +516,6 @@ fn resolves_a_conflict_continues_to_the_end_and_undo_restores_the_branch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn skips_the_conflicting_commit() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clashing);
@@ -542,7 +527,6 @@ fn skips_the_conflicting_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_stopped_rebase_cannot_be_redone() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clashing);
@@ -553,7 +537,6 @@ fn a_stopped_rebase_cannot_be_redone() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_continue_with_the_wrong_expected_operation_stale() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, clashing);
@@ -586,7 +569,6 @@ fn reword(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewords_a_middle_commit_descendants_are_replayed_undo_restores() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -604,7 +586,6 @@ fn rewords_a_middle_commit_descendants_are_replayed_undo_restores() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewords_the_root_commit_and_head_itself() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -617,7 +598,6 @@ fn rewords_the_root_commit_and_head_itself() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn drops_commits_from_the_history() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, topic);
@@ -631,7 +611,6 @@ fn drops_commits_from_the_history() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_commits_outside_head_merges_and_merges_in_between() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {

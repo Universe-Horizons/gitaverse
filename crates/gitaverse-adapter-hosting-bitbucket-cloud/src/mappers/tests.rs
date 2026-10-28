@@ -1,15 +1,13 @@
-//! Port of `mappers.test.ts`. The golden payloads are read in place from
-//! `packages/adapter-hosting-bitbucket-cloud/src/__golden__`.
+//! Port of `mappers.test.ts`. The golden payloads are in `tests/golden/` of this crate (moved
+//! from the TypeScript package's `src/__golden__`).
 
 use gitaverse_test_support::golden::{assert_json_matches, golden_dir, read_json};
 use serde_json::{Value, json};
 
 use super::*;
 
-const PACKAGE: &str = "adapter-hosting-bitbucket-cloud";
-
 fn golden(name: &str) -> Value {
-    read_json(&golden_dir(PACKAGE, "").join(name))
+    read_json(&golden_dir(env!("CARGO_MANIFEST_DIR"), "").join(name))
 }
 
 fn obj(v: &Value) -> &JsonObject {

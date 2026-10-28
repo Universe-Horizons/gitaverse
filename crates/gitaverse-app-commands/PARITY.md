@@ -2,7 +2,7 @@
 
 Port of `packages/application/src/commands` (rust-port-plan.md §2, §6; TS module M-18): handlers and their registry, the executor pipeline, snapshots, backups, the undo journal and its schema, the undo guarantees and the `internal/` helpers. Status: **ported** (wave 4, 2026-10-26).
 
-Every TS case is ported (a TS `it` is one case; there is no `it.each` in this module, and each `fc.assert` property is one proptest). Real-git cases are `#[ignore = "real-git"]` and run with `cargo test -p gitaverse-app-commands -- --include-ignored`.
+Every TS case is ported (a TS `it` is one case; there is no `it.each` in this module, and each `fc.assert` property is one proptest). Real-git cases run with the other tests (`cargo test -p gitaverse-app-commands`).
 
 | TS test file                | TS cases        | Rust tests                                                                                                                                                                                                                                        | Rust cases | Status |
 | --------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ |

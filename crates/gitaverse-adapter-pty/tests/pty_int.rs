@@ -153,7 +153,6 @@ impl Collector {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn echo_round_trip_including_unicode() {
     let h = start();
     let out = Collector::new(&*h);
@@ -168,7 +167,6 @@ fn echo_round_trip_including_unicode() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn runs_in_the_requested_cwd_and_gets_only_allowlisted_environment_plus_extras() {
     let h = start_with(&[("GA_EXTRA", "visible")], None);
     let out = Collector::new(&*h);
@@ -186,7 +184,6 @@ fn runs_in_the_requested_cwd_and_gets_only_allowlisted_environment_plus_extras()
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "real-git"]
 fn resize_is_visible_to_the_shell_stty_size_and_updates_the_handle() {
     let h = start_with(&[], Some((80, 24)));
     let out = Collector::new(&*h);
@@ -197,7 +194,6 @@ fn resize_is_visible_to_the_shell_stty_size_and_updates_the_handle() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_the_exit_code_then_rejects_writes() {
     let h = start();
     h.write(if IS_WIN { "exit 7\r\n" } else { "exit 7\n" })
@@ -211,7 +207,6 @@ fn reports_the_exit_code_then_rejects_writes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn kill_ends_the_session_signal_is_reported_on_posix() {
     let h = start();
     h.kill(PtySignal::Kill);
@@ -222,7 +217,6 @@ fn kill_ends_the_session_signal_is_reported_on_posix() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn abort_signal_kills_the_process() {
     let cwd = temp_cwd();
     let env = env();
@@ -258,7 +252,6 @@ fn burst_line(line: &str) -> Option<&str> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn streams_a_large_burst_of_output_without_loss() {
     if IS_WIN {
         return;
@@ -279,7 +272,6 @@ fn streams_a_large_burst_of_output_without_loss() {
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "real-git"]
 fn not_found_for_a_missing_executable() {
     let cwd = temp_cwd();
     let env = env();
@@ -298,7 +290,6 @@ fn not_found_for_a_missing_executable() {
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "real-git"]
 fn dropping_the_handle_hangs_up_the_shell() {
     let cwd = temp_cwd();
     let env = env();
@@ -320,7 +311,6 @@ fn dropping_the_handle_hangs_up_the_shell() {
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "real-git"]
 fn output_written_just_before_the_exit_is_delivered_before_the_exit() {
     let h = start();
     let out = Collector::new(&*h);
@@ -338,7 +328,6 @@ fn output_written_just_before_the_exit_is_delivered_before_the_exit() {
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "real-git"]
 fn a_relative_program_is_found_on_a_relative_path_entry_of_the_cwd() {
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;

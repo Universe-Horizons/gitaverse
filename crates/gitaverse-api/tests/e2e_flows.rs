@@ -390,7 +390,6 @@ fn flow_events_are_scoped_to_connections_that_opened_the_repository(kind: Transp
 }
 
 #[test]
-#[ignore = "real-git"]
 fn repos_open_graph_open_graph_rows_write_file_repo_changed_status_get() {
     for kind in TRANSPORT_KINDS {
         flow_writes_a_file_and_follows_it(kind);
@@ -398,7 +397,6 @@ fn repos_open_graph_open_graph_rows_write_file_repo_changed_status_get() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn graph_replaced_after_an_external_commit_the_old_handle_keeps_answering() {
     for kind in TRANSPORT_KINDS {
         flow_graph_replaced_after_an_external_commit(kind);
@@ -406,7 +404,6 @@ fn graph_replaced_after_an_external_commit_the_old_handle_keeps_answering() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn concurrent_requests_with_one_cancelled() {
     for kind in TRANSPORT_KINDS {
         flow_concurrent_requests_with_one_cancelled(kind);
@@ -414,7 +411,6 @@ fn concurrent_requests_with_one_cancelled() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn events_are_scoped_to_connections_that_opened_the_repository() {
     for kind in TRANSPORT_KINDS {
         flow_events_are_scoped_to_connections_that_opened_the_repository(kind);

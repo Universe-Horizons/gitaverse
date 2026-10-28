@@ -54,7 +54,6 @@ fn log_one(env: &IsolatedGitEnv, repo: &Path, format: &str) -> String {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn ignores_a_planted_gitconfig_with_user_name_and_core_autocrlf() {
     let fake_home = tempfile::Builder::new()
         .prefix("fx-planted-")
@@ -83,7 +82,6 @@ fn ignores_a_planted_gitconfig_with_user_name_and_core_autocrlf() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn child_ignores_a_planted_gitconfig() {
     if !in_child() {
         return;
@@ -132,7 +130,6 @@ const PLANTED_GIT_VARIABLES: [(&str, &str); 10] = [
 ];
 
 #[test]
-#[ignore = "real-git"]
 fn ignores_git_variables_of_the_parent_process() {
     let planted: Vec<(&str, &OsStr)> = PLANTED_GIT_VARIABLES
         .iter()
@@ -146,7 +143,6 @@ fn ignores_git_variables_of_the_parent_process() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn child_ignores_git_variables_of_the_parent_process() {
     if !in_child() {
         return;
@@ -169,7 +165,6 @@ fn child_ignores_git_variables_of_the_parent_process() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn honours_autocrlf_and_extra_config() {
     let env = IsolatedGitEnv::with_options(IsolatedGitEnvOptions {
         autocrlf: true,
@@ -194,7 +189,6 @@ fn honours_autocrlf_and_extra_config() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn autocrlf_true_really_converts_a_checkout_and_false_does_not() {
     let eol = |autocrlf: bool| -> Vec<u8> {
         let env = IsolatedGitEnv::with_options(IsolatedGitEnvOptions {
@@ -215,7 +209,6 @@ fn autocrlf_true_really_converts_a_checkout_and_false_does_not() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_an_invalid_extra_config_key_and_a_missing_git_binary_leaving_nothing_behind() {
     // A private temporary directory (`std::env::temp_dir` reads TMPDIR, TEMP or TMP) shows
     // what was left behind.
@@ -234,7 +227,6 @@ fn rejects_an_invalid_extra_config_key_and_a_missing_git_binary_leaving_nothing_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn child_rejects_invalid_environments() {
     if !in_child() {
         return;
@@ -265,7 +257,6 @@ fn child_rejects_invalid_environments() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn accepts_an_explicit_git_binary() {
     let env = IsolatedGitEnv::with_options(IsolatedGitEnvOptions {
         git: Some("git".into()),
@@ -285,7 +276,6 @@ fn absolute_git() -> PathBuf {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_defaults_from_gitaverse_test_git() {
     let git = absolute_git();
     run_child(
@@ -299,7 +289,6 @@ fn git_defaults_from_gitaverse_test_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn child_git_defaults_from_gitaverse_test_git() {
     if !in_child() {
         return;
@@ -314,7 +303,6 @@ fn child_git_defaults_from_gitaverse_test_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn next_date_is_environment_wide_monotonic_and_independent_of_builds() {
     let env = IsolatedGitEnv::new();
     let first = env.next_date();
@@ -338,7 +326,6 @@ fn next_date_is_environment_wide_monotonic_and_independent_of_builds() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn dispose_removes_home_and_repositories_and_is_idempotent() {
     let env = IsolatedGitEnv::new();
     let mut repo = one_commit(&env);
@@ -351,7 +338,6 @@ fn dispose_removes_home_and_repositories_and_is_idempotent() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gitaverse_test_keep_tmp_1_keeps_the_temporary_directories() {
     run_child(
         "child_gitaverse_test_keep_tmp_1_keeps_the_temporary_directories",
@@ -361,7 +347,6 @@ fn gitaverse_test_keep_tmp_1_keeps_the_temporary_directories() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn child_gitaverse_test_keep_tmp_1_keeps_the_temporary_directories() {
     if !in_child() {
         return;
@@ -377,7 +362,6 @@ fn child_gitaverse_test_keep_tmp_1_keeps_the_temporary_directories() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn two_environments_are_fully_separate() {
     let (a, b) = (IsolatedGitEnv::new(), IsolatedGitEnv::new());
     assert_ne!(a.home(), b.home());

@@ -15,8 +15,8 @@
 //! TypeScript reads the environment and the running test file's directory implicitly; Rust
 //! tests share one process and cannot set environment variables, so every input is a field of
 //! [`GoldenOptions`] ([`GoldenOptions::from_env`] reads the variables once). The corpus helpers
-//! of `gitaverse-test-support` (`golden_dir`, `golden_cases`, the chunking helpers) are
-//! re-exported here.
+//! of `gitaverse-test-support` (`golden_dir`, which resolves `<crate>/tests/golden/<area>`,
+//! `golden_cases`, the chunking helpers) are re-exported here.
 
 use std::ffi::OsString;
 use std::fs;

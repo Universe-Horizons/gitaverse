@@ -108,7 +108,6 @@ fn temp_in(repo: &Repo, prefix: &str) -> PathBuf {
 // clone variants
 
 #[test]
-#[ignore = "real-git"]
 fn full_clone_over_a_path_unicode_spaces_and_crlf_content_survive() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -147,7 +146,6 @@ fn full_clone_over_a_path_unicode_spaces_and_crlf_content_survive() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn streams_real_progress_over_the_file_transport() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -172,7 +170,6 @@ fn streams_real_progress_over_the_file_transport() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn shallow_by_depth_over_file_and_over_a_local_path_no_local() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -206,7 +203,6 @@ fn shallow_by_depth_over_file_and_over_a_local_path_no_local() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn shallow_since_a_date() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -233,7 +229,6 @@ fn shallow_since_a_date() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn partial_clones_blobless_treeless_and_blob_size_limit() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -282,7 +277,6 @@ fn partial_clones_blobless_treeless_and_blob_size_limit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sparse_cone_clone_checks_out_only_the_chosen_directories_blobless() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -324,7 +318,6 @@ fn sparse_cone_clone_checks_out_only_the_chosen_directories_blobless() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn single_branch_named_branch_custom_origin_no_tags_no_checkout() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -352,7 +345,6 @@ fn single_branch_named_branch_custom_origin_no_tags_no_checkout() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn bare_clone() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -379,7 +371,6 @@ fn bare_clone() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn recurses_into_submodules() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -410,7 +401,6 @@ fn recurses_into_submodules() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn clone_into_an_existing_empty_directory_a_missing_source_fails_and_leaves_nothing() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -440,7 +430,6 @@ fn clone_into_an_existing_empty_directory_a_missing_source_fails_and_leaves_noth
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lfs_skip_smudge_clones_normally_without_git_lfs_installed() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -460,7 +449,6 @@ fn lfs_skip_smudge_clones_normally_without_git_lfs_installed() {
 // SSH login URLs
 
 #[test]
-#[ignore = "real-git"]
 fn adds_a_remote_with_an_ssh_login_name_and_custom_port_and_reads_it_back_unredacted() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -508,7 +496,6 @@ fn fetch(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fetches_several_remotes_all_remotes_explicit_refspecs_and_deepens_a_shallow_clone() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -604,7 +591,6 @@ fn fetches_several_remotes_all_remotes_explicit_refspecs_and_deepens_a_shallow_c
 }
 
 #[test]
-#[ignore = "real-git"]
 fn prune_tags_removes_local_tags_that_are_gone_upstream() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -629,7 +615,6 @@ fn prune_tags_removes_local_tags_that_are_gone_upstream() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn unknown_remote_and_missing_repository_are_not_found() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -651,7 +636,6 @@ fn unknown_remote_and_missing_repository_are_not_found() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn closes_cat_file_pools_first_only_under_the_configured_policy() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -693,7 +677,6 @@ fn partial(e: &gitaverse_kernel::AppError) -> Option<bool> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_pre_receive_hook_rejection_is_hook_rejected_with_per_ref_details() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -720,7 +703,6 @@ fn a_pre_receive_hook_rejection_is_hook_rejected_with_per_ref_details() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn atomic_pushes_all_or_nothing_non_atomic_pushes_the_accepted_refs_partial() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -775,7 +757,6 @@ fn atomic_pushes_all_or_nothing_non_atomic_pushes_the_accepted_refs_partial() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follow_tags_pushes_annotated_tags_reachable_from_the_pushed_commits() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -800,7 +781,6 @@ fn follow_tags_pushes_annotated_tags_reachable_from_the_pushed_commits() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_push_to_an_unknown_remote_is_not_found_nonexistent_local_refspec_is_git_failed() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -819,7 +799,6 @@ fn a_push_to_an_unknown_remote_is_not_found_nonexistent_local_refspec_is_git_fai
 // lsRemote and lfsStatus
 
 #[test]
-#[ignore = "real-git"]
 fn ls_remote_with_patterns_lfs_status_of_a_repository_using_lfs_attributes() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -866,7 +845,6 @@ fn ls_remote_with_patterns_lfs_status_of_a_repository_using_lfs_attributes() {
 // git daemon (git:// on 127.0.0.1)
 
 #[test]
-#[ignore = "real-git"]
 fn ls_remote_clone_and_fetch_over_the_git_protocol() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -1010,7 +988,6 @@ fn cancel_after<R: Send + 'static>(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_fetch_killed_mid_transfer_leaves_a_valid_repository_and_the_next_fetch_succeeds() {
     let s = slow();
     let repo = slow_repo(&s.env);
@@ -1043,7 +1020,6 @@ fn a_fetch_killed_mid_transfer_leaves_a_valid_repository_and_the_next_fetch_succ
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_watchdog_kills_a_stalled_fetch_timeout_network_stalled_and_the_repo_stays_usable() {
     let s = slow();
     let repo = slow_repo(&s.env);
@@ -1072,7 +1048,6 @@ fn the_watchdog_kills_a_stalled_fetch_timeout_network_stalled_and_the_repo_stays
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_clone_killed_mid_transfer_removes_its_destination() {
     let s = slow();
     let repo = slow_repo(&s.env);
@@ -1091,7 +1066,6 @@ fn a_clone_killed_mid_transfer_removes_its_destination() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn removes_a_ref_lock_created_during_a_killed_fetch_keeps_a_pre_existing_one() {
     let s = slow();
     let repo = slow_repo(&s.env);
@@ -1121,7 +1095,6 @@ fn removes_a_ref_lock_created_during_a_killed_fetch_keeps_a_pre_existing_one() {
 /// killed and finished in the background, so the stale lock policy removes the ref lock it
 /// created (without a spawner the run is dropped and the lock stays; see PARITY.md).
 #[test]
-#[ignore = "real-git"]
 fn with_a_task_spawner_a_dropped_killed_fetch_still_removes_its_ref_lock() {
     let spawn: gitaverse_git_remote::TaskSpawner = std::sync::Arc::new(|task| {
         std::thread::spawn(move || futures_lite::future::block_on(task));

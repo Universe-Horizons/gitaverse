@@ -119,13 +119,11 @@ fn round_trips(format: ObjectFormat) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn round_trips_commits_trees_blobs_and_tags_sha1() {
     round_trips(ObjectFormat::Sha1);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn round_trips_commits_trees_blobs_and_tags_sha256() {
     round_trips(ObjectFormat::Sha256);
 }
@@ -165,19 +163,16 @@ fn concurrent(format: ObjectFormat) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn serves_concurrent_requests_with_at_most_max_processes_sha1() {
     concurrent(ObjectFormat::Sha1);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn serves_concurrent_requests_with_at_most_max_processes_sha256() {
     concurrent(ObjectFormat::Sha256);
 }
 
 #[test]
-#[ignore = "real-git"]
 fn streams_objects_above_the_inline_threshold_capped() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
@@ -215,7 +210,6 @@ fn streams_objects_above_the_inline_threshold_capped() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn idle_processes_exit_on_their_own() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
@@ -234,7 +228,6 @@ fn idle_processes_exit_on_their_own() {
 // Rust-only: the pool's reap timer releases the scheduler slot of an idle-stopped process
 // although nothing touches the pool again (no request, `stats()`, `dispose()` or `run`).
 #[test]
-#[ignore = "real-git"]
 fn an_idle_stopped_process_frees_its_scheduler_slot_without_any_pool_call() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
@@ -249,7 +242,6 @@ fn an_idle_stopped_process_frees_its_scheduler_slot_without_any_pool_call() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancel_mid_request_kills_and_evicts_the_pool_keeps_working() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
@@ -280,7 +272,6 @@ fn cancel_mid_request_kills_and_evicts_the_pool_keeps_working() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn after_dispose_gc_prune_now_succeeds_pack_files_are_not_held_open() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);

@@ -121,7 +121,6 @@ fn basename(p: &str) -> String {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn passes_the_three_stages_and_the_worktree_file_then_removes_the_temporary_files() {
     let c = case("content");
     let log = log_path(&c, 1);
@@ -195,7 +194,6 @@ fn passes_the_three_stages_and_the_worktree_file_then_removes_the_temporary_file
 }
 
 #[test]
-#[ignore = "real-git"]
 fn expands_braced_and_bare_forms_and_gives_an_empty_base_for_add_add() {
     let c = case("add-add");
     let log = log_path(&c, 2);
@@ -227,7 +225,6 @@ fn expands_braced_and_bare_forms_and_gives_an_empty_base_for_add_add() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn without_trust_exit_code_an_unchanged_file_is_not_resolved_with_it_the_exit_code_decides() {
     let c = case("content");
     let path = rel("f.txt");
@@ -277,7 +274,6 @@ fn without_trust_exit_code_an_unchanged_file_is_not_resolved_with_it_the_exit_co
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancellation_kills_the_tool_and_cleans_up() {
     let c = case("content");
     let log = log_path(&c, 4);
@@ -313,7 +309,6 @@ fn cancellation_kills_the_tool_and_cleans_up() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_deletions_and_submodules_and_reports_a_missing_tool() {
     let del = case("delete-modify");
     let t = tool(&del, "x", "0", false);
@@ -353,7 +348,6 @@ fn refuses_deletions_and_submodules_and_reports_a_missing_tool() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_unsupported_without_a_process_spawner() {
     let c = case_with("content", false);
     let t = tool(&c, "x", "0", false);

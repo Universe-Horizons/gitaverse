@@ -2,7 +2,7 @@
 
 Port of `packages/application/src/files` (rust-port-plan.md §2, §6; TS module M-45): `WorkingFileService` (read, write, version, changedSince), the `file.write` command handler with its custom compare-and-swap undo and redo, the path rules (`resolveWorktreePath`, `locate`), the codec (`decodeFile`, `encodeContent`) and the fingerprint. Status: **ported**.
 
-TS cases count every `it`/`test` call site, the two `it.skipIf(...)` cases of `files.int.test.ts` (which the scaffold's count of 185 missed) and every `fc.assert` property. Real-git cases are `#[ignore = "real-git"]` and pass with `cargo test -p gitaverse-app-files -- --include-ignored`. Line coverage (`cargo llvm-cov`, every test): 97.6%.
+TS cases count every `it`/`test` call site, the two `it.skipIf(...)` cases of `files.int.test.ts` (which the scaffold's count of 185 missed) and every `fc.assert` property. Real-git cases run with the other tests and pass with `cargo test -p gitaverse-app-files`. Line coverage (`cargo llvm-cov`, every test): 97.6%.
 
 | TS test file                                              | TS cases | Rust tests                      | Rust cases | Status                                                        |
 | --------------------------------------------------------- | -------- | ------------------------------- | ---------- | ------------------------------------------------------------- |

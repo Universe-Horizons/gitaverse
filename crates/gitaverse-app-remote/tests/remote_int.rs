@@ -109,7 +109,6 @@ fn commit_file(s: &Stack, rel: &str, text: &str, message: &str) {
 // --- fetch -------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn fetches_journals_the_ref_changes_undo_moves_the_remote_tracking_ref_back_redo_again() {
     let s = open();
     let before = s.rev("refs/remotes/origin/main");
@@ -148,7 +147,6 @@ fn fetches_journals_the_ref_changes_undo_moves_the_remote_tracking_ref_back_redo
 }
 
 #[test]
-#[ignore = "real-git"]
 fn prunes_stale_tracking_refs_and_tags_undo_recreates_them() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
@@ -185,7 +183,6 @@ fn prunes_stale_tracking_refs_and_tags_undo_recreates_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn undo_refuses_undo_conflict_when_the_tracking_ref_moved_again() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
@@ -201,7 +198,6 @@ fn undo_refuses_undo_conflict_when_the_tracking_ref_moved_again() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_fetch_that_changed_nothing_is_not_journaled() {
     let s = open();
     let r = value(fetch(&s, FetchRequest::default()));
@@ -210,7 +206,6 @@ fn a_fetch_that_changed_nothing_is_not_journaled() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_missing_remote_not_found_or_git_failed_and_changes_nothing() {
     let s = open();
     let refs = || s.git_in(&["for-each-ref", "--format=%(refname) %(objectname)"], None);
@@ -231,7 +226,6 @@ fn reports_a_missing_remote_not_found_or_git_failed_and_changes_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancellation_kills_git_the_repository_stays_valid_and_the_next_fetch_works() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
@@ -272,7 +266,6 @@ fn cancellation_kills_git_the_repository_stays_valid_and_the_next_fetch_works() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_running_auto_fetch_never_blocks_reads_30_status_reads_finish_while_it_transfers() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
@@ -350,7 +343,6 @@ fn pull(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fast_forwards_undo_moves_head_files_and_the_tracking_ref_back_redo_again() {
     let s = open();
     let base = s.rev("HEAD");
@@ -371,7 +363,6 @@ fn fast_forwards_undo_moves_head_files_and_the_tracking_ref_back_redo_again() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn keeps_unrelated_local_changes_across_the_fast_forward_and_its_undo() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
@@ -384,7 +375,6 @@ fn keeps_unrelated_local_changes_across_the_fast_forward_and_its_undo() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_overwrite_local_changes_would_overwrite_and_changes_nothing_locally() {
     let s = open();
     let base = s.rev("HEAD");
@@ -400,7 +390,6 @@ fn refuses_to_overwrite_local_changes_would_overwrite_and_changes_nothing_locall
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_up_to_date_when_nothing_is_new() {
     let s = open();
     assert_eq!(
@@ -410,7 +399,6 @@ fn is_up_to_date_when_nothing_is_new() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn diverged_ff_only_refuses_non_fast_forward_merge_without_a_merge_engine_is_unsupported() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
@@ -436,7 +424,6 @@ fn diverged_ff_only_refuses_non_fast_forward_merge_without_a_merge_engine_is_uns
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_branch_without_upstream_and_a_detached_head() {
     let s = open();
     s.git_in(&["checkout", "-q", "-b", "loose"], None);
@@ -465,7 +452,6 @@ fn push(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_the_current_branch_to_its_upstream() {
     let s = open();
     commit_file(&s, "new.txt", "n\n", "new");
@@ -481,7 +467,6 @@ fn pushes_the_current_branch_to_its_upstream() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn upstream_prompt_flow_a_new_branch_has_no_upstream_set_upstream_creates_it() {
     let s = open();
     s.git_in(&["checkout", "-q", "-b", "feature/x"], None);
@@ -517,7 +502,6 @@ fn upstream_prompt_flow_a_new_branch_has_no_upstream_set_upstream_creates_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn non_fast_forward_lease_suggestion_a_stale_lease_fails_a_lease_on_the_seen_value_forces() {
     let s = open();
     let other = other_clone(&s, &s.bare("origin"), "other");
@@ -578,7 +562,6 @@ fn non_fast_forward_lease_suggestion_a_stale_lease_fails_a_lease_on_the_seen_val
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pushes_tags_and_deletes_remote_branches_and_tags() {
     let s = open();
     let bare = s.bare("origin");
@@ -622,7 +605,6 @@ fn pushes_tags_and_deletes_remote_branches_and_tags() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_hook_rejecting_the_push_is_hook_rejected() {
     let s = open();
     let bare = s.bare("origin");
@@ -642,7 +624,6 @@ fn a_hook_rejecting_the_push_is_hook_rejected() {
 // --- commit and push (F-052) -------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn commits_then_pushes_when_the_push_fails_the_commit_stays_journaled_partial() {
     let s = open();
     let bare = s.bare("origin");
@@ -691,7 +672,6 @@ fn commits_then_pushes_when_the_push_fails_the_commit_stays_journaled_partial() 
 // --- clone -------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn clones_full_shallow_and_blobless_repositories_over_file_urls() {
     let s = open_with(|b| b.commit("b", CommitOptions::with_files([("b.txt", "b\n")])));
     s.git_in(&["push", "-q", "origin", "main"], None);
@@ -753,7 +733,6 @@ fn clones_full_shallow_and_blobless_repositories_over_file_urls() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_a_non_empty_destination_and_leaves_it_alone() {
     let s = open();
     let dest = s.repo.path().parent().unwrap().join("busy");
@@ -775,7 +754,6 @@ fn refuses_a_non_empty_destination_and_leaves_it_alone() {
 // --- remote management -------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn add_rename_set_url_and_remove_each_undone_with_its_refs_and_upstream() {
     let s = open();
     let bare = s.bare("origin").to_string_lossy().into_owned();
@@ -851,7 +829,6 @@ fn add_rename_set_url_and_remove_each_undone_with_its_refs_and_upstream() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_urls_with_credentials_before_git_sees_them() {
     let s = open();
     let r = block(s.remote.remotes.add(
@@ -869,7 +846,6 @@ fn refuses_urls_with_credentials_before_git_sees_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lists_the_refs_of_a_remote_by_name_and_by_url() {
     let s = open();
     let head = s.rev("HEAD");
@@ -900,7 +876,6 @@ fn lists_the_refs_of_a_remote_by_name_and_by_url() {
 // --- LFS and proxy configuration -------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn tracks_patterns_in_gitattributes_and_reports_them_through_the_engine() {
     let s = open();
     value(block(s.remote.lfs.track(
@@ -920,7 +895,6 @@ fn tracks_patterns_in_gitattributes_and_reports_them_through_the_engine() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn writes_and_reads_http_proxy_and_http_ssl_ca_info_in_the_repository_config() {
     let s = open();
     value(block(s.remote.proxy.write(

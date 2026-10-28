@@ -26,7 +26,6 @@ fn o() -> CallOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn notifies_when_another_process_writes_the_document_through_its_own_store() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = std::fs::canonicalize(tmp.path()).unwrap().join("app data");
@@ -86,7 +85,6 @@ fn notifies_when_another_process_writes_the_document_through_its_own_store() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn appended_journal_lines_survive_a_reopen() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("store");

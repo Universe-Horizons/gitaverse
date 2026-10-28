@@ -176,7 +176,6 @@ fn statuses(r: &MaintenanceReport) -> Vec<(MaintenanceTask, MaintenanceTaskStatu
 // --- gc ------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn gc_packs_loose_objects_reports_the_task_and_leaves_history_refs_and_worktree_alone() {
     smol::block_on(async {
         let g = open().await;
@@ -197,7 +196,6 @@ fn gc_packs_loose_objects_reports_the_task_and_leaves_history_refs_and_worktree_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gc_keeps_uncommitted_work_staged_changes_and_untracked_files() {
     smol::block_on(async {
         let g = open_with(
@@ -215,7 +213,6 @@ fn gc_keeps_uncommitted_work_staged_changes_and_untracked_files() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gc_prunes_unreachable_objects_only_with_prune_now() {
     smol::block_on(async {
         let g = open().await;
@@ -247,7 +244,6 @@ fn gc_prunes_unreachable_objects_only_with_prune_now() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gc_works_after_the_object_readers_were_used_pools_disposed_first() {
     smol::block_on(async {
         let g = open().await;
@@ -275,7 +271,6 @@ fn gc_works_after_the_object_readers_were_used_pools_disposed_first() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gc_survives_unicode_paths_and_crlf_content() {
     smol::block_on(async {
         let g = open_with(
@@ -299,7 +294,6 @@ fn gc_survives_unicode_paths_and_crlf_content() {
 // --- commit-graph --------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn commit_graph_writes_a_graph_with_changed_path_filters_and_says_so() {
     smol::block_on(async {
         let g = open().await;
@@ -340,7 +334,6 @@ fn commit_graph_writes_a_graph_with_changed_path_filters_and_says_so() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commit_graph_can_write_without_changed_path_filters() {
     smol::block_on(async {
         let g = open().await;
@@ -360,7 +353,6 @@ fn commit_graph_can_write_without_changed_path_filters() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commit_graph_is_skipped_in_a_shallow_repository_while_gc_still_runs() {
     smol::block_on(async {
         let g = open_with(
@@ -397,7 +389,6 @@ fn commit_graph_is_skipped_in_a_shallow_repository_while_gc_still_runs() {
 // --- bare repositories ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn bare_repositories_run_gc_and_the_commit_graph() {
     smol::block_on(async {
         let g = open_with(
@@ -425,7 +416,6 @@ fn bare_repositories_run_gc_and_the_commit_graph() {
 // --- pipeline behaviour --------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn is_not_journaled_or_undoable_and_takes_no_undo_snapshot() {
     smol::block_on(async {
         let g = open().await;
@@ -443,7 +433,6 @@ fn is_not_journaled_or_undoable_and_takes_no_undo_snapshot() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn emits_op_started_and_op_finished_for_maintenance_run() {
     smol::block_on(async {
         let g = open().await;
@@ -467,7 +456,6 @@ fn emits_op_started_and_op_finished_for_maintenance_run() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_bad_parameters_at_the_boundary_without_running_git() {
     smol::block_on(async {
         let g = open().await;
@@ -499,7 +487,6 @@ fn rejects_bad_parameters_at_the_boundary_without_running_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_cancelled_before_it_starts_nothing_runs() {
     smol::block_on(async {
         let g = open().await;
@@ -520,7 +507,6 @@ fn is_cancelled_before_it_starts_nothing_runs() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn can_be_cancelled_while_queued_behind_another_write() {
     smol::block_on(async {
         let g = open().await;
@@ -568,7 +554,6 @@ fn can_be_cancelled_while_queued_behind_another_write() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn serialises_with_other_writes_maintenance_holds_the_write_lock() {
     smol::block_on(async {
         let g = open().await;
@@ -603,7 +588,6 @@ fn serialises_with_other_writes_maintenance_holds_the_write_lock() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_while_a_merge_is_in_progress_and_changes_nothing() {
     smol::block_on(async {
         let g = open_with(|b| b.branch("side", BranchOptions::at("one")), false).await;
@@ -631,7 +615,6 @@ fn refuses_while_a_merge_is_in_progress_and_changes_nothing() {
 // --- extra tasks ---------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn runs_injected_extras_after_gc_and_commit_graph_in_canonical_order() {
     smol::block_on(async {
         let g = open_with(|b| b, true).await;
@@ -652,7 +635,6 @@ fn runs_injected_extras_after_gc_and_commit_graph_in_canonical_order() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_lfs_prune_and_maintenance_as_unsupported_without_extras() {
     smol::block_on(async {
         let g = open().await;
@@ -670,7 +652,6 @@ fn reports_lfs_prune_and_maintenance_as_unsupported_without_extras() {
 // --- capabilities --------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn capabilities_reflect_a_fresh_repository_then_one_with_a_graph() {
     smol::block_on(async {
         let g = open().await;
@@ -697,7 +678,6 @@ fn capabilities_reflect_a_fresh_repository_then_one_with_a_graph() {
 // --- report shape --------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn the_report_is_plain_json() {
     smol::block_on(async {
         let g = open().await;

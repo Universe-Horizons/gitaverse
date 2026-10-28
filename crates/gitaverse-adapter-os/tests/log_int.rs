@@ -52,7 +52,6 @@ fn record(level: LogLevel, msg: &str) -> LogRecord {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn writes_every_record_to_the_file_once_dispose_resolves() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("logs dir").join("core.log");
@@ -96,7 +95,6 @@ fn writes_every_record_to_the_file_once_dispose_resolves() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn flush_makes_buffered_records_visible_without_closing_the_file() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("flush.log");
@@ -120,7 +118,6 @@ fn flush_makes_buffered_records_visible_without_closing_the_file() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn drops_records_and_still_resolves_flush_and_dispose_when_the_log_file_cannot_be_created() {
     let tmp = tempfile::tempdir().unwrap();
     // The parent of the log directory is a regular file, so neither mkdir nor open succeeds.
@@ -149,7 +146,6 @@ fn drops_records_and_still_resolves_flush_and_dispose_when_the_log_file_cannot_b
 }
 
 #[test]
-#[ignore = "real-git"]
 fn silent_level_writes_nothing_stderr_destination_flushes_without_closing_stderr() {
     let tmp = tempfile::tempdir().unwrap();
     let file = tmp.path().join("silent.log");

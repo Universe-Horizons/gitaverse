@@ -166,7 +166,6 @@ fn dir_names(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn generates_an_ed25519_key_pair_that_ssh_keygen_accepts_and_lists_it() {
     if !has_keygen() {
         return;
@@ -203,7 +202,6 @@ fn generates_an_ed25519_key_pair_that_ssh_keygen_accepts_and_lists_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn defaults_the_name_and_honours_rsa_bits_and_ecdsa_curves() {
     if !has_keygen() {
         return;
@@ -237,7 +235,6 @@ fn defaults_the_name_and_honours_rsa_bits_and_ecdsa_curves() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_passphrase_protected_key_is_really_protected_and_the_passphrase_never_appears_in_argv_or_files()
  {
     if !has_keygen() {
@@ -282,7 +279,6 @@ fn a_passphrase_protected_key_is_really_protected_and_the_passphrase_never_appea
 }
 
 #[test]
-#[ignore = "real-git"]
 fn removes_the_temporary_askpass_helper_after_generating() {
     if !has_keygen() {
         return;
@@ -301,7 +297,6 @@ fn removes_the_temporary_askpass_helper_after_generating() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_overwrite_then_overwrites_on_request_with_a_new_key() {
     if !has_keygen() {
         return;
@@ -320,7 +315,6 @@ fn refuses_to_overwrite_then_overwrites_on_request_with_a_new_key() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn unicode_and_spaces_in_name_and_comment() {
     if !has_keygen() {
         return;
@@ -338,7 +332,6 @@ fn unicode_and_spaces_in_name_and_comment() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lists_keys_it_did_not_create_including_protected_legacy_keys() {
     if !has_keygen() {
         return;
@@ -384,7 +377,6 @@ fn lists_keys_it_did_not_create_including_protected_legacy_keys() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancelling_generation_leaves_no_half_made_key_behind() {
     if !has_keygen() {
         return;
@@ -410,7 +402,6 @@ fn cancelling_generation_leaves_no_half_made_key_behind() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_missing_ssh_keygen_is_not_found() {
     if !has_keygen() {
         return;
@@ -428,7 +419,6 @@ fn a_missing_ssh_keygen_is_not_found() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_unwritable_ssh_is_reported_as_io() {
     if !has_keygen() {
         return;
@@ -475,7 +465,6 @@ fn start_agent(sock: &Path) -> AgentProcess {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn sees_an_empty_agent_then_the_identities_that_were_added() {
     if !has_agent() {
         return;
@@ -518,7 +507,6 @@ fn sees_an_empty_agent_then_the_identities_that_were_added() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_dead_socket_is_reported_as_not_running() {
     if !has_agent() {
         return;
@@ -530,7 +518,6 @@ fn a_dead_socket_is_reported_as_not_running() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_socket_file_with_nobody_listening_is_not_running() {
     if !has_agent() {
         return;

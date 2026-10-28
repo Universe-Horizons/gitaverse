@@ -430,7 +430,6 @@ fn flow_cancel_fetch(kind: TransportKind) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_flows_add_remote_fetch_pull_ff_merge_rebase_ff_only_push_the_local_steps_are_journaled_and_undoable()
  {
     for kind in TRANSPORT_KINDS {
@@ -439,7 +438,6 @@ fn remote_flows_add_remote_fetch_pull_ff_merge_rebase_ff_only_push_the_local_ste
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_flows_force_with_lease_a_stale_lease_is_refused_after_a_fetch_the_lease_push_succeeds() {
     for kind in TRANSPORT_KINDS {
         flow_force_with_lease(kind);
@@ -447,7 +445,6 @@ fn remote_flows_force_with_lease_a_stale_lease_is_refused_after_a_fetch_the_leas
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_flows_clones_a_local_bare_repository_and_opens_the_clone() {
     for kind in TRANSPORT_KINDS {
         flow_clone(kind);
@@ -455,7 +452,6 @@ fn remote_flows_clones_a_local_bare_repository_and_opens_the_clone() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn remote_flows_cancelling_a_running_fetch_kills_git_the_repository_stays_valid_and_the_next_fetch_works()
  {
     for kind in TRANSPORT_KINDS {
@@ -624,7 +620,6 @@ fn credentials_remembered(kind: TransportKind) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn credentials_a_wrong_password_is_auth_failed_and_is_never_echoed_to_the_client_or_the_logs() {
     for kind in TRANSPORT_KINDS {
         credentials_wrong_password(kind);
@@ -632,7 +627,6 @@ fn credentials_a_wrong_password_is_auth_failed_and_is_never_echoed_to_the_client
 }
 
 #[test]
-#[ignore = "real-git"]
 fn credentials_declining_the_prompt_fails_with_auth_failed() {
     for kind in TRANSPORT_KINDS {
         credentials_declined(kind);
@@ -640,7 +634,6 @@ fn credentials_declining_the_prompt_fails_with_auth_failed() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn credentials_remembered_credentials_stay_in_the_session_store_nothing_reaches_disk_or_the_user_helpers()
  {
     for kind in TRANSPORT_KINDS {

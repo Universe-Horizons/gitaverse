@@ -87,7 +87,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - One short label per star (lines added and removed), hidden when zoomed too far out to fit.
   - The commit tooltip appears after a short pause, floats above every panel next to the star (never clipped), and hides while panning, scrolling or clicking.
   - Commit messages in the details panel no longer repeat their trailer lines.
+- Rust tests: integration and end-to-end tests (real git, processes, loopback sockets, pty, gpg, ssh-keygen) are no longer `#[ignore]`d; plain `cargo test --workspace` runs all of them, and CI has a single test step.
+- Developer commands are cargo only: `cargo xtask check` runs the whole gate (fmt, clippy, crate graph, traceability, Markdown links, tests), new `cargo xtask check-docs` checks every relative Markdown link and heading anchor and that `docs/` holds only Markdown, and `.cargo/config.toml` adds aliases for the steps and the two binaries (`cargo lint`, `cargo fmt-check`, `cargo test-all`, `cargo crate-graph`, `cargo traceability`, `cargo check-docs`, `cargo golden-record`, `cargo desktop`, `cargo core`).
+- Mutation testing moved from Stryker to a weekly `cargo-mutants` workflow over the same scope and thresholds.
+- Docs describe the Rust implementation as the only one: `README.md`, `contributing.md`, `testing.md`, `architecture.md` and `desktop-ui.md` rewritten for Rust (the Electron prototype is now a history section); the language-neutral rules of the TypeScript `coding-standards.md` (commits, definition of done) moved into `rust-coding-standards.md`.
 - Renamed to **Gitaverse** everywhere: the app title and text, docs, package scope (`@gitaverse/*`), environment variables (`GITAVERSE_*`), the undo refs (`refs/gitaverse/*`), the per-repository directory (`.git/gitaverse/`), the settings directory and the renderer bridge (`window.gitaverse`).
+
+### Removed
+- The TypeScript implementation, retired after the Rust port reached parity (2026-10-27): the headless core in `packages/` (29 npm workspace packages), the Electron and React prototype in `apps/desktop`, and the Node tooling (`package.json`, `package-lock.json`, `tsconfig*.json`, Vitest, ESLint, Prettier, Stryker and dependency-cruiser configuration, `.nvmrc`, `node_modules/`, `coverage/`). The `check (node)` CI job is gone; golden corpora live in the crates (`crates/*/tests/golden/`). The TypeScript coding standards (`docs/documentation/coding-standards.md`) are retired with it.
 
 ### Fixed
 - File watcher: on Linux, files in nested directories created while `@parcel/watcher` was not yet watching them raised no event. The adapter now watches and reports such directories, and the test retry is gone.

@@ -1,8 +1,20 @@
 # Cargo configuration for the Gitaverse workspace.
 
 [alias]
-# Developer tasks (crates/gitaverse-xtask): `cargo xtask <task>`.
+# Developer tasks (crates/gitaverse-xtask): `cargo xtask <task>`; `cargo xtask --help` lists them.
+# `cargo xtask check` runs the whole gate (fmt, clippy, crate graph, traceability, docs, tests).
 xtask = "run --quiet --package gitaverse-xtask --"
+# The steps of the gate one by one (the replacements of the retired npm scripts).
+lint = "clippy --workspace --all-targets --all-features -- -D warnings"
+fmt-check = "fmt --all --check"
+test-all = "test --workspace --all-features"
+crate-graph = "xtask check-crate-graph --strict"
+traceability = "xtask check-traceability --strict"
+check-docs = "xtask check-docs"
+golden-record = "xtask golden-record"
+# The two binaries: the `gitaverse` desktop app and the `gitaverse-core` command line.
+desktop = "run --package gitaverse-desktop --bin gitaverse --"
+core = "run --quiet --package gitaverse-cli --bin gitaverse-core --"
 
 [env]
 # Repository-local shim for GPUI's Linux system libraries when their -dev packages are missing

@@ -4,7 +4,7 @@ Port of `packages/application/src/local` (rust-port-plan.md §2, §6; TS module 
 
 ## Test cases
 
-TS cases are counted per case (every `it.each` row, every `describe.each` instance, every `fc.assert` property, every loop-generated `it`). Real-git tests (`*_int.rs`) are `#[ignore = "real-git"]`; run them with `cargo test -p gitaverse-app-local -- --include-ignored`.
+TS cases are counted per case (every `it.each` row, every `describe.each` instance, every `fc.assert` property, every loop-generated `it`). Real-git tests (`*_int.rs`) run with the other tests (`cargo test -p gitaverse-app-local`).
 
 | TS test file                                               | TS cases                       | Rust tests                                                                                                  | Rust cases                     | Status                                                                    |
 | ---------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------- |

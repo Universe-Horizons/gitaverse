@@ -533,19 +533,16 @@ macro_rules! scenario_tests {
     ($($scenario:ident: $covers:ident, $applies:ident, $whole:ident;)*) => {
         $(
             #[test]
-            #[ignore = "real-git"]
             fn $covers() {
                 the_fixture_diff_covers_every_shape_under_test(&$scenario);
             }
 
             #[test]
-            #[ignore = "real-git"]
             fn $applies() {
                 accepts_and_applies_every_generated_patch_exactly(&$scenario);
             }
 
             #[test]
-            #[ignore = "real-git"]
             fn $whole() {
                 whole_file_selections_of_every_file_apply(&$scenario);
             }

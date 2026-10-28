@@ -609,8 +609,8 @@ fn round_trips_a_plan_through_its_todo_text() {
 // --- golden (plan.golden.test.ts) ---
 
 fn golden(name: &str) -> String {
-    let dir =
-        gitaverse_test_support::golden::golden_dir("application", "rewrite").join("git-2.43.0");
+    let dir = gitaverse_test_support::golden::golden_dir(env!("CARGO_MANIFEST_DIR"), "rewrite")
+        .join("git-2.43.0");
     std::fs::read_to_string(dir.join(name)).unwrap()
 }
 

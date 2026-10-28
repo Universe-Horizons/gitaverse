@@ -56,7 +56,6 @@ fn merge(source: &str, ff: FastForwardMode) -> MergeOptions {
 // merge
 
 #[test]
-#[ignore = "real-git"]
 fn fast_forwards_with_ff_auto() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -77,7 +76,6 @@ fn fast_forwards_with_ff_auto() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn fast_forwards_with_ff_only_and_accepts_a_full_ref_name() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -97,7 +95,6 @@ fn fast_forwards_with_ff_only_and_accepts_a_full_ref_name() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn creates_a_merge_commit_with_ff_no_and_the_given_message_never_in_argv() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -143,7 +140,6 @@ fn creates_a_merge_commit_with_ff_no_and_the_given_message_never_in_argv() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn merges_diverged_branches_with_git_default_message_and_no_editor() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -162,7 +158,6 @@ fn merges_diverged_branches_with_git_default_message_and_no_editor() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_up_to_date() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -184,7 +179,6 @@ fn reports_up_to_date() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_ff_only_on_diverged_branches_with_non_fast_forward_changing_nothing() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -200,7 +194,6 @@ fn refuses_ff_only_on_diverged_branches_with_non_fast_forward_changing_nothing()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn squashes_stages_the_changes_commits_nothing_leaves_no_merge_state() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -231,7 +224,6 @@ fn squashes_stages_the_changes_commits_nothing_leaves_no_merge_state() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_conflicted_squash_stops_with_conflicts_but_no_operation() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -255,7 +247,6 @@ fn a_conflicted_squash_stops_with_conflicts_but_no_operation() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_local_changes_that_would_be_overwritten_changing_nothing() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -271,7 +262,6 @@ fn refuses_local_changes_that_would_be_overwritten_changing_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_unrelated_histories_unless_allowed() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -295,7 +285,6 @@ fn refuses_unrelated_histories_unless_allowed() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_an_unknown_source_as_unknown_revision() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -310,7 +299,6 @@ fn reports_an_unknown_source_as_unknown_revision() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_start_while_conflicts_are_unresolved_nothing_changes() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -334,7 +322,6 @@ fn refuses_to_start_while_conflicts_are_unresolved_nothing_changes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn no_verify_skips_the_pre_merge_commit_hook() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -368,7 +355,6 @@ fn no_verify_skips_the_pre_merge_commit_hook() {
 // merge-tree preview
 
 #[test]
-#[ignore = "real-git"]
 fn previews_a_clean_merge_without_touching_refs_index_or_worktree() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -392,7 +378,6 @@ fn previews_a_clean_merge_without_touching_refs_index_or_worktree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn previews_conflicts_with_stages_and_messages() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -429,7 +414,6 @@ fn previews_conflicts_with_stages_and_messages() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn agrees_with_a_real_merge_on_every_conflict_path() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -448,7 +432,6 @@ fn agrees_with_a_real_merge_on_every_conflict_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn honours_an_explicit_merge_base() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -478,7 +461,6 @@ fn honours_an_explicit_merge_base() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_unrelated_histories_and_unknown_revisions() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -497,7 +479,6 @@ fn reports_unrelated_histories_and_unknown_revisions() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn works_in_a_bare_repository_conflict_prevention_after_fetch() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);
@@ -525,7 +506,6 @@ fn works_in_a_bare_repository_conflict_prevention_after_fetch() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_cancelled_by_an_aborted_signal() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env);

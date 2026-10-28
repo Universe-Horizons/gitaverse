@@ -56,7 +56,6 @@ fn req(message: &str) -> CommitRequest {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commits_with_co_author_trailers_undo_moves_the_branch_back_keeping_the_staged_change() {
     block(async {
         let s = open(|b| b).await;
@@ -88,7 +87,6 @@ fn commits_with_co_author_trailers_undo_moves_the_branch_back_keeping_the_staged
 }
 
 #[test]
-#[ignore = "real-git"]
 fn makes_the_first_commit_of_an_unborn_branch_undo_makes_it_unborn_again() {
     block(async {
         let s = open_with(|b| b.files([("first.txt", "x\n")])).await;
@@ -105,7 +103,6 @@ fn makes_the_first_commit_of_an_unborn_branch_undo_makes_it_unborn_again() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_nothing_to_commit_and_journals_nothing() {
     block(async {
         let s = open(|b| b).await;
@@ -135,7 +132,6 @@ fn reports_nothing_to_commit_and_journals_nothing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn amends_a_published_commit_gets_a_warning_undo_restores_the_old_commit() {
     block(async {
         let s = open(|b| b).await;
@@ -165,7 +161,6 @@ fn amends_a_published_commit_gets_a_warning_undo_restores_the_old_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn amends_an_unpublished_commit_without_warnings() {
     block(async {
         let s = open(|b| b.commit("local", CommitOptions::with_files([("c.txt", "c\n")]))).await;
@@ -191,7 +186,6 @@ fn amends_an_unpublished_commit_without_warnings() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewords_head_keeping_its_tree_and_the_staged_changes() {
     block(async {
         let s = open(|b| b).await;
@@ -217,7 +211,6 @@ fn rewords_head_keeping_its_tree_and_the_staged_changes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_declining_hook_is_hook_rejected_with_its_output_op_output_carries_it_too() {
     block(async {
         let s = open(|b| b.hook("pre-commit", "echo \"lint failed: no semicolons\" >&2", 1)).await;
@@ -272,7 +265,6 @@ fn a_declining_hook_is_hook_rejected_with_its_output_op_output_carries_it_too() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reads_the_commit_template_without_comment_lines() {
     block(async {
         let s = open(|b| b).await;
@@ -313,7 +305,6 @@ fn reads_the_commit_template_without_comment_lines() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn concludes_a_merge_after_its_conflicts_were_resolved() {
     block(async {
         let s = open(|b| {

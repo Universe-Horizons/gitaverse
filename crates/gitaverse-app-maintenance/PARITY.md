@@ -2,7 +2,7 @@
 
 Port of `packages/application/src/maintenance` (rust-port-plan.md §2, §6; TS module M-49): the `maintenance.run` command and its handler, `MaintenanceService`, the diagnostics bundle (`DiagnosticsService`, `serialize_bundle`) and its sanitiser. Status: **ported** (wave 4, 2026-10-26).
 
-TS cases are counted per §6: a TS `it` is one case, every `it.each` row is one case, every `fc.assert` property is one case. Real-git cases are `#[ignore = "real-git"]` and run with `cargo test -p gitaverse-app-maintenance -- --include-ignored`.
+TS cases are counted per §6: a TS `it` is one case, every `it.each` row is one case, every `fc.assert` property is one case. Real-git cases run with the other tests (`cargo test -p gitaverse-app-maintenance`).
 
 | TS test file                  | TS cases                                                  | Rust tests                                                           | Rust cases | Status                      |
 | ----------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------- | ---------- | --------------------------- |

@@ -69,7 +69,6 @@ async fn join_all<F: Future>(futures: Vec<F>) -> Vec<F::Output> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn approve_stores_through_the_helper_and_fill_reads_it_back() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -92,7 +91,6 @@ fn approve_stores_through_the_helper_and_fill_reads_it_back() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn secrets_never_reach_the_helper_command_line_argv_is_the_bare_verb() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -118,7 +116,6 @@ fn secrets_never_reach_the_helper_command_line_argv_is_the_bare_verb() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_never_prompts_a_host_without_credentials_gives_ok_none_quickly() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::None);
@@ -131,7 +128,6 @@ fn git_never_prompts_a_host_without_credentials_gives_ok_none_quickly() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_helper_that_fails_on_get_surfaces_as_ok_none() {
     // git ignores helper errors on `get` and then cannot prompt: no credential.
     smol::block_on(async {
@@ -142,7 +138,6 @@ fn a_helper_that_fails_on_get_surfaces_as_ok_none() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_helper_that_fails_on_store_makes_approve_report_success_only_if_git_does() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Failing);
@@ -159,7 +154,6 @@ fn a_helper_that_fails_on_store_makes_approve_report_success_only_if_git_does() 
 }
 
 #[test]
-#[ignore = "real-git"]
 fn passwords_with_unusual_characters_round_trip_spaces_equals_quotes_unicode_hash_and_percent() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -188,7 +182,6 @@ fn passwords_with_unusual_characters_round_trip_spaces_equals_quotes_unicode_has
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_long_password_64_kib_round_trips() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -204,7 +197,6 @@ fn a_long_password_64_kib_round_trips() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn forget_all_rejects_remembered_credentials_and_erases_them_in_the_helper_untouched_hosts_stay() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -233,7 +225,6 @@ fn forget_all_rejects_remembered_credentials_and_erases_them_in_the_helper_untou
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_remembered_list_survives_a_restart_new_store_same_document_store() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -258,7 +249,6 @@ fn the_remembered_list_survives_a_restart_new_store_same_document_store() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_repository_local_credential_use_http_path_applies_only_when_cwd_is_the_repository() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -298,7 +288,6 @@ fn a_repository_local_credential_use_http_path_applies_only_when_cwd_is_the_repo
 }
 
 #[test]
-#[ignore = "real-git"]
 fn inherited_git_config_and_git_dir_never_reach_git_an_injected_helper_is_not_run() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -332,7 +321,6 @@ fn inherited_git_config_and_git_dir_never_reach_git_an_injected_helper_is_not_ru
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_cancelled_fill_kills_git_and_returns_cancelled() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -347,7 +335,6 @@ fn a_cancelled_fill_kills_git_and_returns_cancelled() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_missing_git_executable_is_not_found() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::None);
@@ -365,7 +352,6 @@ fn a_missing_git_executable_is_not_found() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn handles_concurrent_approvals_of_different_hosts_without_losing_remembered_entries() {
     smol::block_on(async {
         let home = CredentialHome::new(Helper::Fake);
@@ -438,7 +424,6 @@ fn contract_store() -> Arc<dyn CredentialStorePort> {
 }
 
 gitaverse_testing::credential_store_contract!(
-    #[ignore = "real-git"]
     git_credential_store_over_real_git_contract,
     async || contract_store()
 );

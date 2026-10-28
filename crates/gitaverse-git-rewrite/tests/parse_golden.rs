@@ -1,6 +1,6 @@
 //! Golden corpus of the conflict listing (`git ls-files -u -z`) and merge preview
 //! (`git merge-tree --write-tree -z`) parsers, one input per conflict type (port of
-//! `rewrite/parse.golden.test.ts`). The corpus is read in place from the TypeScript package
+//! `rewrite/parse.golden.test.ts`). The corpus is in `tests/golden/rewrite/` of this crate
 //! (`git-<version>/<command>/<case>.input` and `.expected.json`). With `GOLDEN_RECORD=1`
 //! (`cargo xtask golden-record`) the inputs are re-recorded from the conflict scenarios with
 //! the git under test (`GITAVERSE_TEST_GIT`) and the expectations rewritten, as TS
@@ -39,8 +39,13 @@ const SCENARIOS: [&str; 9] = [
     "unicode-path",
 ];
 
+/// The corpus root, `tests/golden/rewrite/`.
+fn corpus_dir() -> PathBuf {
+    golden_dir(env!("CARGO_MANIFEST_DIR"), "rewrite")
+}
+
 fn options() -> GoldenOptions {
-    GoldenOptions::from_env(golden_dir("git-cli-engine", "rewrite"))
+    GoldenOptions::from_env(corpus_dir())
 }
 
 /// The output of `args` (which may fail, as the merge does) in conflict scenario `name`, built
@@ -60,7 +65,7 @@ fn record(name: &str, before: &[&str], args: &[&str]) -> Vec<u8> {
 #[test]
 fn the_corpus_has_exactly_one_case_per_conflict_type() {
     for command in ["ls-files-u", "merge-tree"] {
-        let dir: PathBuf = golden_dir("git-cli-engine", "rewrite")
+        let dir: PathBuf = corpus_dir()
             .join(format!("git-{DEFAULT_GIT_VERSION}"))
             .join(command);
         let mut names: Vec<String> = std::fs::read_dir(&dir)
@@ -134,15 +139,13 @@ fn records_only_on_request() {
 /// recorded with (2.43.0), so `GOLDEN_RECORD=1` reproduces it instead of drifting. Other git
 /// versions skip (their output may legitimately differ; they record into their own folder).
 #[test]
-#[ignore = "real-git"]
 fn the_recorder_reproduces_the_corpus_with_the_recorded_git_version() {
     let env = IsolatedGitEnv::new();
     let version = env.run_ok(env.root(), &["--version"]).stdout_text();
     if !version.contains(&format!(" {DEFAULT_GIT_VERSION}")) {
         return;
     }
-    let dir: PathBuf =
-        golden_dir("git-cli-engine", "rewrite").join(format!("git-{DEFAULT_GIT_VERSION}"));
+    let dir: PathBuf = corpus_dir().join(format!("git-{DEFAULT_GIT_VERSION}"));
     for name in SCENARIOS {
         let ls = record(name, &["merge", "theirs"], &["ls-files", "-u", "-z"]);
         assert_eq!(

@@ -27,7 +27,6 @@ use gitaverse_ui_repo::{NoWindow, RepoBridge};
 use support::{eventually, ok, parts, path_of, run, scenario, sleep, write};
 
 #[test]
-#[ignore = "real-git"]
 fn the_core_s_repo_changed_events_reach_the_window() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -96,7 +95,6 @@ fn store_over(bridge: &RepoBridge, spawn: &Spawner) -> Arc<AppStore> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_store_opens_a_real_repository_follows_disk_changes_stages_commits_and_undoes() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);

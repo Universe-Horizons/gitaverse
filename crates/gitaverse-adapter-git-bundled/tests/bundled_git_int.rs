@@ -172,7 +172,6 @@ async fn drain(mut s: BoxStream<'static, Vec<u8>>) -> usize {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn locates_the_bundle_and_runs_git_through_the_core_command_path() {
     let b = Bundle::new();
     let deps = b.deps();
@@ -219,7 +218,6 @@ fn locates_the_bundle_and_runs_git_through_the_core_command_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn is_null_for_a_root_without_a_bundle_and_falls_back_to_the_system_git() {
     let env = IsolatedGitEnv::new();
     let empty = tempfile::Builder::new()
@@ -241,7 +239,6 @@ fn is_null_for_a_root_without_a_bundle_and_falls_back_to_the_system_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn honours_the_system_git_toggle() {
     let b = Bundle::new();
     let chain = default_locator_chain(b.deps(), bundled(&b.root()));
@@ -255,7 +252,6 @@ fn honours_the_system_git_toggle() {
 /// TS `it.skipIf(win)`: a shell script cannot stand in for `git.exe`.
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn rejects_a_bundle_that_is_not_executable_git() {
     use std::os::unix::fs::PermissionsExt;
     let env = IsolatedGitEnv::new();

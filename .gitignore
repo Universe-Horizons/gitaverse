@@ -1,18 +1,10 @@
-node_modules/
-dist/
-dist-electron/
-coverage/
-*.tsbuildinfo
-.vitest-cache/
-reports/
-.stryker-tmp*/
-*.log
-.DS_Store
-.cache/
-.eslintcache
-*.tgz
-
-# Rust build output
+# Rust build output (also holds the `cargo xtask syslibs` shim in target/syslibs)
 target/
 # Coverage data from cargo llvm-cov
 *.profraw
+# cargo-mutants output
+mutants.out*/
+# Cached large benchmark repositories (gitaverse-git-fixtures large_repo)
+.cache/
+*.log
+.DS_Store

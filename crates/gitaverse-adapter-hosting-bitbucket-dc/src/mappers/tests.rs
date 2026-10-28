@@ -1,4 +1,4 @@
-//! Port of `mappers.test.ts`; the golden cases read `src/__golden__` of the TS package in place.
+//! Port of `mappers.test.ts`; the golden cases read `tests/golden/` of this crate.
 
 use gitaverse_test_support::golden::golden_dir;
 use serde_json::{Value, json};
@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn read(name: &str) -> Value {
-    let path = golden_dir("adapter-hosting-bitbucket-dc", "").join(name);
+    let path = golden_dir(env!("CARGO_MANIFEST_DIR"), "").join(name);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap()
 }

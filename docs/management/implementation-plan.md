@@ -2,6 +2,8 @@
 
 Module-level plan for building the Gitaverse core before any UI, per [ADR-0002](decisions/0002-core-architecture.md) and [ADR-0003](decisions/0003-testing-strategy.md). The [architecture](../documentation/architecture.md) describes the design; this page says who builds what, in which order, with which tests. Last updated: 2026-10-21 (Round 1 closed; see the [Round 1 report](round-1-report.md)).
 
+> **Status (2026-10-27):** this plan was written for the TypeScript core of Rounds 1 and 2, and its module sections keep the TypeScript package paths (`packages/...`), interfaces and tooling as they were planned and built. That implementation was ported to Rust and retired on 2026-10-27. Each module now lives in the Rust crate mapped in [rust-port-plan.md §2](rust-port-plan.md#2-crate-map) (`.github/CODEOWNERS` lists module ID → crate); the scaffold of section 2 is replaced by the Cargo workspace ([contributing.md](../documentation/contributing.md)). The module IDs, features, test codes and the traceability table (section 7, checked by `cargo xtask check-traceability`) still apply.
+
 ## 1. How to read this plan
 
 - **Module** = one unit of work owned by one agent, with exactly one directory it may edit. Directories are disjoint, so modules in the same wave run in parallel without conflicts. Package barrels, `package.json` files and CI are edited only by the lead at the integration step that closes each wave.
@@ -18,7 +20,7 @@ The scaffold creates the workspace and shared tooling; no module may add root-le
 |---|---|
 | Root `package.json` | `"private": true`, `"type": "module"`, `"workspaces": ["packages/*"]`, `"engines": { "node": ">=18.20" }`, scripts: `build` (`tsc -b`), `check` (types + lint + format + boundaries), `test`, `test:int`, `test:all`, `coverage`, `bench`, `mutation`, `golden:record`, `clean` |
 | Root dev dependencies | `typescript@5`, `vitest@3`, `@vitest/coverage-v8@3`, `fast-check@4`, `@types/node@18`, `eslint@9`, `@eslint/js@9`, `typescript-eslint@8`, `eslint-plugin-import-x@4`, `eslint-plugin-boundaries@5`, `eslint-config-prettier@10`, `prettier@3`, `dependency-cruiser@16`, `@stryker-mutator/core@8`, `@stryker-mutator/vitest-runner@8`, `tsx@4`, `npm-run-all2@7` (≥ 7.0.1), `rimraf@5` |
-| `tsconfig.base.json` | strict set from [coding-standards.md §1](../documentation/coding-standards.md); `tsconfig.json` at the root with `references` to every package; each package has `tsconfig.json` (`composite: true`, `rootDir: src`, `outDir: dist`) and `tsconfig.test.json` |
+| `tsconfig.base.json` | strict set from coding-standards.md §1 (the TypeScript standards, retired 2026-10-27); `tsconfig.json` at the root with `references` to every package; each package has `tsconfig.json` (`composite: true`, `rootDir: src`, `outDir: dist`) and `tsconfig.test.json` |
 | `vitest.workspace.ts` | one project per package; `*.int.test.ts`/`*.e2e.test.ts` in a `forks` pool project; coverage thresholds per package group; `setupFiles` for `FC_SEED`/`FC_NUM_RUNS` |
 | `eslint.config.js` | flat config per coding standards; `boundaries` element types = packages; per-package `no-restricted-imports`/`no-restricted-globals` |
 | `.dependency-cruiser.cjs` | allowed edges from architecture §4; `no-circular`, `no-orphans`, `not-to-test-packages` |
@@ -75,7 +77,7 @@ Modules M-25 to M-50 are **Done**: implemented, reviewed by Opus and wired into 
 | 12 | M-49, M-50 (M-51 deferred) | Done | maintenance on real repos; bundled-git layouts for Windows and macOS not run |
 | Integration | `createCore` wiring, 46 e2e flows | Done | all four new API groups end-to-end over both transports; port-extension step still open (report §5) |
 
-The next phase is the Electron UI. It starts with the port consolidation step and the memory-gate spike (report §9).
+The next phase was the Electron UI. ADR-0004 replaced it with the Rust port (the port consolidation step became the first step of its wave 2) and the GPUI app; see the [Rust port plan](rust-port-plan.md).
 
 ## 4. Round 1 modules
 
@@ -626,7 +628,7 @@ Test layer abbreviations as above. "UI-only" features need no core module beyond
 | F-159, F-189 | post-1.0 | stdio transport + MCP (not designed) | — | |
 | F-120–F-122, F-128–F-133, F-160–F-188 | post-1.0 | not designed | — | |
 
-A CI script (`packages/tooling/scripts/check-traceability.ts`, part of the scaffold) parses `features.md` and this table and fails when a feature targeted at ≤ 0.6 has no owner row.
+`cargo xtask check-traceability --strict` (CI job `rust`; originally `packages/tooling/scripts/check-traceability.ts` of the scaffold) parses `features.md` and this table and fails when a feature targeted at ≤ 0.6 has no owner row.
 
 ## 8. Resolved questions
 
@@ -640,3 +642,5 @@ A CI script (`packages/tooling/scripts/check-traceability.ts`, part of the scaff
 | 6 | Non-UTF-8 paths | `pathLossy` limitation accepted and asserted in tests |
 | 7 | Licence | still open; all chosen dependencies are MIT/Apache-2.0/ISC |
 | 8 | Round 1 size | 24 modules in 8 waves; the extra modules are small Sonnet modules created by the package split, the testing split and the coverage gaps (app state, signing, text codecs) |
+
+Rows 2, 4 and 5 are the TypeScript choices. In Rust they became `notify` with the same two-level design ([ADR-0005](decisions/0005-http-and-watcher.md)), serde types with `Validate` and explicit versions, and the `tracing` facade with the kernel's redacting subscriber ([ADR-0004](decisions/0004-rust-and-gpui.md)).

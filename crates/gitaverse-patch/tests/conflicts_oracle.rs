@@ -78,7 +78,6 @@ macro_rules! live_corpus {
     ($($test:ident => $name:literal,)*) => {
         $(
             #[test]
-            #[ignore = "real-git"]
             fn $test() {
                 live_case($name);
             }
@@ -208,7 +207,6 @@ impl MergeFile<'_> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn parse_is_lossless_counts_git_regions_and_quick_resolve_equals_ours_theirs() {
     let env = IsolatedGitEnv::new();
     let repo = env.init_repo("merge-file-oracle");

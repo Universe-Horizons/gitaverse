@@ -22,7 +22,8 @@
 //! Conventions: every fake is `Send + Sync`, takes `&CallOptions` like the port it implements
 //! and returns `Cancelled` for a cancelled token; injected failures are [`ErrorLike`] values
 //! (`fail_next`); fakes record what they saw for assertions. Test helpers panic on a broken
-//! setup, like assertions. Tests that run real git are marked `#[ignore = "real-git"]`.
+//! setup, like assertions. Tests that run real git run with
+//! the rest (plain `cargo test`), each in its own isolated environment.
 
 // Test helpers report a broken test setup or a failed contract case by panicking with a clear
 // message, like an assertion (as in gitaverse-test-support). `assert!(x.is_empty())` is the

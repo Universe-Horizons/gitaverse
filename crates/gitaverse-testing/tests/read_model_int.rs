@@ -36,7 +36,6 @@ fn rev(s: &str) -> Revspec {
 }
 
 gitaverse_testing::read_engine_smoke_contract!(
-    #[ignore = "real-git"]
     in_memory_repo_fixture_snapshot,
     |scenario: ContractScenarioName| async move {
         let name = SCENARIO_NAMES
@@ -54,7 +53,6 @@ gitaverse_testing::read_engine_smoke_contract!(
 );
 
 #[test]
-#[ignore = "real-git"]
 fn for_the_basic_history_commits_trees_nested_directories() {
     let repo = Fixture::scenario(ScenarioName::Basic);
     let b = ScenarioBuilder::new()
@@ -74,7 +72,6 @@ fn for_the_basic_history_commits_trees_nested_directories() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn for_unicode_spaces_deletions_and_multi_paragraph_messages() {
     let entries: [(&str, &[u8]); 6] = [
         ("café.txt", b"accent\n"),
@@ -105,7 +102,6 @@ fn for_unicode_spaces_deletions_and_multi_paragraph_messages() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn for_sha256_repositories() {
     let repo = Fixture::scenario(ScenarioName::Sha256);
     let b = ScenarioBuilder::with_options(ScenarioBuilderOptions {
@@ -119,7 +115,6 @@ fn for_sha256_repositories() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn blob_ids_and_ls_tree_of_every_commit_unicode_paths() {
     let repo = Fixture::scenario(ScenarioName::UnicodePaths);
     let data = repo.scenario_data();
@@ -160,7 +155,6 @@ fn blob_ids_and_ls_tree_of_every_commit_unicode_paths() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commit_numstat_matches_git_diff_tree_numstat_renames_binary_unicode() {
     for name in [
         ScenarioName::Renames,
@@ -248,7 +242,6 @@ fn commit_numstat_matches_git_diff_tree_numstat_renames_binary_unicode() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn walk_orders_date_order_equals_git_topo_order_keeps_children_first_octopus() {
     let repo = Fixture::scenario(ScenarioName::Octopus);
     let data = repo.scenario_data();
@@ -299,7 +292,6 @@ fn walk_orders_date_order_equals_git_topo_order_keeps_children_first_octopus() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn annotated_tags_stashes_and_worktrees_come_through_the_snapshot() {
     let repo = Fixture::build(|b| {
         b.commit("a", CommitOptions::with_files([("f.txt", "1\n")]))
@@ -344,7 +336,6 @@ fn annotated_tags_stashes_and_worktrees_come_through_the_snapshot() {
 }
 
 #[test]
-#[ignore = "real-git"]
 // TS skips this case on win32: the executable bit does not exist on Windows.
 #[cfg(not(windows))]
 fn an_executable_file_keeps_its_mode() {

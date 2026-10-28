@@ -89,7 +89,6 @@ fn git(f: &Fixture) -> GitCommandBuilder {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_ssh_command_reaches_git_only_allowlisted_variables_reach_its_children() {
     let env = IsolatedGitEnv::new();
     let f = fixture(&env);
@@ -130,7 +129,6 @@ fn git_ssh_command_reaches_git_only_allowlisted_variables_reach_its_children() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gnupghome_reaches_the_signing_program_git_runs_for_commit_gpgsign() {
     let env = IsolatedGitEnv::new();
     let f = fixture(&env);
@@ -168,7 +166,6 @@ fn gnupghome_reaches_the_signing_program_git_runs_for_commit_gpgsign() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn git_trace_reaches_git_only_with_the_opt_in_with_git_trace_redact_pinned() {
     let env = IsolatedGitEnv::new();
     let f = fixture(&env);

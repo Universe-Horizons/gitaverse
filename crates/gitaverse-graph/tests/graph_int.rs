@@ -1,7 +1,6 @@
 //! The graph engine on real repositories: `git log` output turned into columnar batches (a
 //! minimal stand-in for the git-parsers crate), stored, laid out and checked against git itself.
-//! Port of `graph/graph.int.test.ts`. Every test runs real git in an `IsolatedGitEnv` and is
-//! marked `#[ignore = "real-git"]`.
+//! Port of `graph/graph.int.test.ts`. Every test runs real git in its own `IsolatedGitEnv`.
 
 #![allow(
     clippy::disallowed_methods,
@@ -294,7 +293,6 @@ fn history() -> Repo {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stores_git_log_rows_and_parents_exactly_as_git_reports_them() {
     let history = history();
     let (records, batch) = log_batch(&history, &["--branches", "--tags"], &["--topo-order"]);
@@ -329,7 +327,6 @@ fn stores_git_log_rows_and_parents_exactly_as_git_reports_them() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn lays_out_topo_and_date_order_without_breaking_lane_invariants() {
     let history = history();
     for order in ["--topo-order", "--date-order"] {
@@ -351,7 +348,6 @@ fn lays_out_topo_and_date_order_without_breaking_lane_invariants() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn pages_of_the_walk_n_skip_give_the_same_store_and_rows_as_one_walk() {
     let history = history();
     let revs = ["--branches", "--tags"];
@@ -377,7 +373,6 @@ fn pages_of_the_walk_n_skip_give_the_same_store_and_rows_as_one_walk() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn prepends_new_commits_on_top_after_a_refresh_log_new_old() {
     let mut repo = Repo::new(false);
     repo.commit("a", &[("a.txt", "a\n")])
@@ -419,7 +414,6 @@ fn prepends_new_commits_on_top_after_a_refresh_log_new_old() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn resolve_graph_query_tips_walk_exactly_the_commits_git_shows_for_the_same_refs() {
     let history = history();
     let (refs, head) = refs_of(&history);
@@ -490,7 +484,6 @@ fn resolve_graph_query_tips_walk_exactly_the_commits_git_shows_for_the_same_refs
 }
 
 #[test]
-#[ignore = "real-git"]
 fn labels_refs_at_their_commits_annotated_tags_peeled() {
     let history = history();
     let (refs, head) = refs_of(&history);
@@ -518,7 +511,6 @@ fn labels_refs_at_their_commits_annotated_tags_peeled() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_nearest_branch_always_contains_the_commit_git_branch_contains() {
     let history = history();
     let (_, batch) = log_batch(&history, &["--branches"], &["--topo-order"]);
@@ -559,7 +551,6 @@ fn the_nearest_branch_always_contains_the_commit_git_branch_contains() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn works_on_a_sha256_repository() {
     let mut repo = Repo::new(true);
     repo.commit("a", &[("a.txt", "a\n")])

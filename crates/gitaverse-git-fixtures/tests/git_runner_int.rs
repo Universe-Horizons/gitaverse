@@ -21,7 +21,6 @@ fn env() -> BTreeMap<String, String> {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn captures_stdout_stderr_and_the_exit_status_without_failing() {
     let env = env();
     let ok = run_git("git", &["--version"], &GitRunOptions::new(&env)).unwrap();
@@ -38,7 +37,6 @@ fn captures_stdout_stderr_and_the_exit_status_without_failing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn feeds_stdin_as_text_and_as_bytes() {
     let env = env();
     let text_input = "hello\n";
@@ -65,7 +63,6 @@ fn feeds_stdin_as_text_and_as_bytes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn tolerates_a_process_that_exits_without_reading_stdin() {
     let env = env();
     let big = vec![b'x'; 5_000_000];
@@ -82,7 +79,6 @@ fn tolerates_a_process_that_exits_without_reading_stdin() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_when_the_executable_does_not_exist() {
     let env = env();
     let e = run_git(
@@ -96,7 +92,6 @@ fn rejects_when_the_executable_does_not_exist() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn kills_the_process_after_the_timeout_and_reports_it() {
     // TypeScript hangs a `node -e setTimeout(...)` process; `sleep` is the portable POSIX hang.
     let env = env();
@@ -115,7 +110,6 @@ fn kills_the_process_after_the_timeout_and_reports_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn returns_large_outputs_completely() {
     let git_env = IsolatedGitEnv::new();
     let repo = git_env.init_repo("big");
@@ -138,7 +132,6 @@ fn returns_large_outputs_completely() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn run_git_ok_fails_with_the_command_status_and_stderr() {
     let env = env();
     let e = run_git_ok(
@@ -157,7 +150,6 @@ fn run_git_ok_fails_with_the_command_status_and_stderr() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn run_git_ok_returns_the_result_on_success() {
     let env = env();
     assert_eq!(

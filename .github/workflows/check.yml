@@ -5,32 +5,10 @@ on:
   pull_request:
 
 jobs:
-  check:
-    name: check (node ${{ matrix.node }})
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        node: ['18.20', '22']
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: git --version
-      - run: npm ci
-      - run: npm run build
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run format:check
-      - run: npm run depcruise
-      - run: npm run check:traceability
-      - run: npm test
-      - run: npm run test:int
-
-  # Rust workspace gate (ADR-0004, rust-port-plan.md §5): formatting, clippy with warnings as
-  # errors, unit/property/golden tests, then everything including the real-git tests.
+  # Workspace gate (ADR-0004, rust-port-plan.md §7; locally `cargo xtask check`): formatting,
+  # clippy with warnings as errors, then one `cargo test` that runs every test: unit, property,
+  # golden, and the real-git, process, socket and pty integration and end-to-end tests (none is
+  # `#[ignore]`d).
   # ubuntu-24.04 ships git 2.43, the version the golden corpora were recorded with.
   rust:
     name: rust (git 2.43)
@@ -47,8 +25,9 @@ jobs:
       # Installs the toolchain pinned in rust-toolchain.toml, with clippy and rustfmt.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: npm run rust:check
-      - run: npm run rust:test:int
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo test --workspace --all-features
       # Wave 5 gate: the gitaverse-core binary builds and reads the commit graph of this checkout.
       - run: cargo build -p gitaverse-cli --bin gitaverse-core
       - run: cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limit 5
@@ -58,8 +37,10 @@ jobs:
       # banned crates (transitively), with every third-party dependency listed.
       - run: cargo xtask check-crate-graph --strict
       - run: cargo xtask check-traceability --strict
+      # Relative links of every Markdown file resolve, and docs/ holds only Markdown.
+      - run: cargo xtask check-docs
 
-  # Wave 2 gate (rust-port-plan.md §5): the real-git suites (every engine contract suite
+  # Wave 2 gate (rust-port-plan.md §5): the whole test suite (every engine contract suite
   # included) on the oldest supported git and on the latest release, built from source.
   rust-git-matrix:
     name: rust (git ${{ matrix.git }})
@@ -81,8 +62,8 @@ jobs:
           "$HOME/git-${{ matrix.git }}/bin/git" --version
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - name: real-git suites
-        run: GITAVERSE_TEST_GIT="$HOME/git-${{ matrix.git }}/bin/git" cargo test --workspace -- --include-ignored
+      - name: tests on git ${{ matrix.git }}
+        run: GITAVERSE_TEST_GIT="$HOME/git-${{ matrix.git }}/bin/git" cargo test --workspace
 
   # Wave 3 gate (rust-port-plan.md §5): the spawner, watcher, HTTP and pty integration tests
   # (real processes, sockets and file watches) on Windows and macOS.
@@ -98,7 +79,7 @@ jobs:
       - run: git --version
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p gitaverse-adapter-os -p gitaverse-adapter-pty -p gitaverse-adapter-git-bundled -- --include-ignored
+      - run: cargo test -p gitaverse-adapter-os -p gitaverse-adapter-pty -p gitaverse-adapter-git-bundled
       # Wave 5 gate (rust-port-plan.md §5): `gitaverse-core open . graph --json` on Windows and macOS.
       - run: cargo build -p gitaverse-cli --bin gitaverse-core
       - run: cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limit 5
@@ -108,7 +89,7 @@ jobs:
       # macOS, and the wave-6 tests (view model, backend over real git, GPUI's headless view
       # tests) pass there.
       - run: cargo build -p gitaverse-desktop --bin gitaverse
-      - run: cargo test -p gitaverse-ui-model -p gitaverse-ui-repo -p gitaverse-ui-theme -p gitaverse-ui-graph -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop --all-features -- --include-ignored
+      - run: cargo test -p gitaverse-ui-model -p gitaverse-ui-repo -p gitaverse-ui-theme -p gitaverse-ui-graph -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop --all-features
 
   # The cfg(windows) and macOS code paths compile and pass clippy on Linux (the tests run in
   # rust-os-matrix).
@@ -175,12 +156,12 @@ jobs:
           tool: cargo-llvm-cov
       - uses: Swatinem/rust-cache@v2
       # Test-only modules (`tests.rs`, `*_tests.rs`, `props.rs`, fixtures, test support) are
-      # excluded, as `*.test.ts` and `__fixtures__` are in the TypeScript coverage config.
+      # excluded from the measured code.
       - name: cargo llvm-cov (lines per crate)
         env:
           IGNORE: '(^|/)(tests|props|fixtures|test_[a-z_]+|[a-z_]+_tests|compile_checks)\.rs$|/(fixtures|test_support)/|/engine/stub\.rs$|gitaverse-test-support/'
         run: |
-          cargo llvm-cov --workspace --no-report -- --include-ignored
+          cargo llvm-cov --workspace --no-report
           for crate in gitaverse-kernel gitaverse-domain gitaverse-patch gitaverse-graph gitaverse-ports gitaverse-git-parsers; do
             cargo llvm-cov report -p "$crate" --ignore-filename-regex "$IGNORE" --summary-only --fail-under-lines 95
           done

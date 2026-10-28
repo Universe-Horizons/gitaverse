@@ -1,7 +1,6 @@
 //! Port of `provider.int.test.ts`: the adapter over real HTTP, a loopback server speaking the
 //! imitation API on 127.0.0.1 and the plain-HTTP `TestHttpClient` (TS `UndiciHttpClient`).
-//! Every test that opens sockets is `#[ignore = "real-git"]` (the marker of tests that touch
-//! real OS resources); only the guard on the contract case list runs by default.
+//! Every test opens loopback sockets only (ephemeral ports); they run with plain `cargo test`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -213,7 +212,6 @@ macro_rules! http_contract {
         mod bitbucket_cloud_over_http {
             $(
                 #[test]
-                #[ignore = "real-git"]
                 fn $case() {
                     super::block_on(super::suite::$case(super::http_subject()));
                 }
@@ -251,7 +249,6 @@ fn the_http_binding_covers_every_contract_case() {
 // ---------------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn sends_the_expected_credentials_and_headers() {
     let live = serve(&seeded());
     let clock = InstantClock::new();
@@ -267,7 +264,6 @@ fn sends_the_expected_credentials_and_headers() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn transfers_a_multi_megabyte_unicode_diff_intact() {
     let w = seeded();
     let text = format!(
@@ -288,7 +284,6 @@ fn transfers_a_multi_megabyte_unicode_diff_intact() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_rate_limit_travels_as_retry_after_over_the_wire() {
     let w = seeded();
     w.world().rate_limit = 5;
@@ -307,7 +302,6 @@ fn a_rate_limit_travels_as_retry_after_over_the_wire() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn retries_503_over_the_wire_and_then_succeeds() {
     let w = seeded();
     w.world().failures.extend([
@@ -323,7 +317,6 @@ fn retries_503_over_the_wire_and_then_succeeds() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn connection_refused_is_a_retryable_io_error_retried_for_reads() {
     let base = {
         let live = serve(&seeded());
@@ -343,7 +336,6 @@ fn connection_refused_is_a_retryable_io_error_retried_for_reads() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_request_that_is_cancelled_in_flight_returns_cancelled_promptly() {
     // TS delays the answer by 2 s and bounds the call at 1.5 s. Here the server never answers,
     // so the call can only return through the cancellation: liveness without a wall-clock
@@ -367,7 +359,6 @@ fn a_request_that_is_cancelled_in_flight_returns_cancelled_promptly() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_timeout_surfaces_as_timeout() {
     let live = serve(&seeded());
     live.set_delay(1000);
@@ -383,7 +374,6 @@ fn a_timeout_surfaces_as_timeout() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn timeout_ms_is_one_deadline_across_retries_on_a_real_clock() {
     let w = seeded();
     w.world().failures.extend([
@@ -411,7 +401,6 @@ fn timeout_ms_is_one_deadline_across_retries_on_a_real_clock() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn follows_a_same_origin_redirect_and_never_sends_credentials_to_another_origin() {
     let evil_seen: Arc<Mutex<Vec<RecordedRequest>>> = Arc::default();
     let evil_log = Arc::clone(&evil_seen);
@@ -454,7 +443,6 @@ fn follows_a_same_origin_redirect_and_never_sends_credentials_to_another_origin(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_failed_write_is_not_repeated() {
     let w = seeded();
     w.world()
@@ -482,7 +470,6 @@ fn a_failed_write_is_not_repeated() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_full_review_flow_comment_approve_works_end_to_end() {
     let w = seeded();
     let live = serve(&w);

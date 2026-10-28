@@ -4,8 +4,8 @@
 //!
 //! Port of `packages/git-cli-parsers` (`@gitaverse/git-cli-parsers`, module M-05), see
 //! `docs/management/rust-port-plan.md`. This crate performs no I/O and spawns nothing; golden
-//! tests read the TypeScript corpora in `packages/git-cli-parsers/src/*/__golden__/` until that
-//! package is deleted. Rules: `docs/documentation/rust-coding-standards.md`; deviations from
+//! tests read the corpora in `tests/golden/<dir>/` (recorded by the TypeScript suite and by
+//! `cargo xtask golden-record`). Rules: `docs/documentation/rust-coding-standards.md`; deviations from
 //! TypeScript are listed in this crate's `PARITY.md`.
 //!
 //! | TypeScript | Rust |

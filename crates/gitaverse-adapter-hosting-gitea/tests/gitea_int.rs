@@ -4,8 +4,8 @@
 //!   wire carries (lower-case header names, secrets as plain text, a text body) and answers it
 //!   from the in-memory Gitea; requests to any other origin fail as a blocked network.
 //! - Local server (TS `node:http` on 127.0.0.1): the same in-memory Gitea behind
-//!   `LoopbackServer`, reached with `TestHttpClient` over real sockets. These tests are marked
-//!   `#[ignore = "real-git"]` (the marker of tests that use real sockets or processes).
+//!   `LoopbackServer`, reached with `TestHttpClient` over real sockets. These tests open loopback
+//!   sockets only (ephemeral ports).
 //!
 //! No external network is ever touched.
 
@@ -437,7 +437,6 @@ fn settle<F: Future>(fut: F, clock: &FakeClock) -> F::Output {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn local_server_lists_creates_and_merges_over_real_sockets() {
     let (server, world) = local_world();
     let r = world.add_repo("acme", "app", RepoOptions::default());
@@ -494,7 +493,6 @@ fn local_server_lists_creates_and_merges_over_real_sockets() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn local_server_a_refused_connection_nothing_listening_is_a_retryable_io() {
     let dead = LoopbackServer::start(|_| Reply::Close).unwrap();
     let origin = dead.base_url().to_owned();
@@ -513,7 +511,6 @@ fn local_server_a_refused_connection_nothing_listening_is_a_retryable_io() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn local_server_aborting_while_the_server_is_slow_returns_cancelled_promptly() {
     let server = LoopbackServer::start(|_| Reply::Hang).unwrap();
     let origin = server.base_url().to_owned();
@@ -537,7 +534,6 @@ fn local_server_aborting_while_the_server_is_slow_returns_cancelled_promptly() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn local_server_a_deadline_while_the_server_is_slow_returns_timeout() {
     let server = LoopbackServer::start(|_| Reply::Hang).unwrap();
     let origin = server.base_url().to_owned();
@@ -557,7 +553,6 @@ fn local_server_a_deadline_while_the_server_is_slow_returns_timeout() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn local_server_a_redirect_to_another_origin_is_refused_and_the_other_server_never_sees_the_token()
 {
     let stolen: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -589,7 +584,6 @@ fn local_server_a_redirect_to_another_origin_is_refused_and_the_other_server_nev
 }
 
 #[test]
-#[ignore = "real-git"]
 fn local_server_a_server_that_answers_garbage_html_login_page_gives_parse_error() {
     let server = LoopbackServer::start(|_| {
         Reply::Respond(
@@ -612,7 +606,6 @@ fn local_server_a_server_that_answers_garbage_html_login_page_gives_parse_error(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn local_server_a_transient_502_is_retried_over_the_wire_fake_clock_advances() {
     let hits = Arc::new(AtomicUsize::new(0));
     let h = Arc::clone(&hits);

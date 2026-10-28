@@ -87,7 +87,6 @@ fn names(refs: &[gitaverse_domain::Ref]) -> Vec<RefName> {
 // --- refs -------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn lists_10k_tags_in_under_a_second() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -130,7 +129,6 @@ fn lists_10k_tags_in_under_a_second() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_rev_list_fallback_ahead_behind_format_false_gives_identical_refs() {
     for name in [
         ScenarioName::Basic,
@@ -179,7 +177,6 @@ fn the_rev_list_fallback_ahead_behind_format_false_gives_identical_refs() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refs_gitaverse_is_never_returned_nor_walked() {
     let env = IsolatedGitEnv::new();
     let repo = scenario(&env, ScenarioName::Basic);
@@ -249,7 +246,6 @@ fn refs_gitaverse_is_never_returned_nor_walked() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stash_entries_and_their_diffs() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -310,7 +306,6 @@ fn stash_entries_and_their_diffs() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_local_upstream_whose_name_contains_a_slash_stays_a_local_branch() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -344,7 +339,6 @@ fn a_local_upstream_whose_name_contains_a_slash_stays_a_local_branch() {
 // --- discovery --------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn linked_worktrees_their_own_worktree_head_and_status_the_shared_common_dir() {
     let env = IsolatedGitEnv::new();
     let repo = scenario(&env, ScenarioName::Worktrees);
@@ -433,7 +427,6 @@ fn linked_worktrees_their_own_worktree_head_and_status_the_shared_common_dir() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn init_plain_bare_sha256_and_initial_branch_bad_branch_names_are_refused() {
     let env = IsolatedGitEnv::new();
     let root = env.home().join("init-target");
@@ -491,7 +484,6 @@ fn init_plain_bare_sha256_and_initial_branch_bad_branch_names_are_refused() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_directory_outside_any_repository_is_not_a_repository() {
     let env = IsolatedGitEnv::new();
     let outside = env.home().join("not-a-repo");
@@ -510,7 +502,6 @@ fn a_directory_outside_any_repository_is_not_a_repository() {
 /// carries the lossy text, as every `RepoPath` is UTF-8 (the same limit as Node's strings).
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn discovers_a_repository_under_a_directory_that_is_not_valid_utf8() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
@@ -547,7 +538,6 @@ fn discovers_a_repository_under_a_directory_that_is_not_valid_utf8() {
 // --- blobs ------------------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn streams_blobs_above_inline_max_bytes_with_the_truncation_flag() {
     let env = IsolatedGitEnv::new();
     let big: Vec<u8> = (0..200_000u32)
@@ -610,7 +600,6 @@ fn streams_blobs_above_inline_max_bytes_with_the_truncation_flag() {
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "real-git"]
 fn paths_with_a_line_break_are_read_through_rev_parse() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -660,7 +649,6 @@ fn paths_with_a_line_break_are_read_through_rev_parse() {
 // --- status and diffs -------------------------------------------------------------------------
 
 #[test]
-#[ignore = "real-git"]
 fn a_locked_config_file_makes_config_set_fail_with_io() {
     let env = IsolatedGitEnv::new();
     let repo = scenario(&env, ScenarioName::Basic);
@@ -680,7 +668,6 @@ fn a_locked_config_file_makes_config_set_fail_with_io() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn index_lock_status_and_worktree_diffs_still_read() {
     let env = IsolatedGitEnv::new();
     let repo = scenario(&env, ScenarioName::IndexLocked);
@@ -709,7 +696,6 @@ fn index_lock_status_and_worktree_diffs_still_read() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_unborn_branch_with_staged_files_diffs_head_against_the_empty_tree() {
     let env = IsolatedGitEnv::new();
     let repo = scenario(&env, ScenarioName::Empty);
@@ -745,7 +731,6 @@ fn an_unborn_branch_with_staged_files_diffs_head_against_the_empty_tree() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn whitespace_options_and_algorithms_change_what_a_diff_reports() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {
@@ -796,7 +781,6 @@ fn whitespace_options_and_algorithms_change_what_a_diff_reports() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn copies_are_reported_only_on_request() {
     let env = IsolatedGitEnv::new();
     let body = "a line long enough to make copy detection reliable\n".repeat(20);
@@ -869,7 +853,6 @@ fn large(env: &IsolatedGitEnv) -> Repo {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn graph_batches_stream_with_back_pressure_cancelling_mid_stream_kills_git() {
     let env = IsolatedGitEnv::new();
     let repo = large(&env);
@@ -923,7 +906,6 @@ fn graph_batches_stream_with_back_pressure_cancelling_mid_stream_kills_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn an_abort_signal_mid_stream_cancels_a_search_with_partial_results() {
     let env = IsolatedGitEnv::new();
     let repo = large(&env);
@@ -951,7 +933,6 @@ fn an_abort_signal_mid_stream_cancels_a_search_with_partial_results() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn client_side_search_filters_stop_git_once_the_limit_is_reached() {
     let env = IsolatedGitEnv::new();
     let repo = large(&env);
@@ -978,7 +959,6 @@ fn client_side_search_filters_stop_git_once_the_limit_is_reached() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commits_loads_many_ids_in_one_process() {
     let env = IsolatedGitEnv::new();
     let repo = large(&env);

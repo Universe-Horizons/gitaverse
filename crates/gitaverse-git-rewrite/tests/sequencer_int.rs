@@ -96,7 +96,6 @@ fn completed(out: &SequenceOutcome) {
 // cherry-pick
 
 #[test]
-#[ignore = "real-git"]
 fn picks_several_commits_in_order() {
     let c = case(picks);
     let out = unwrap(run(c.stack.engine.cherry_pick.pick(
@@ -115,7 +114,6 @@ fn picks_several_commits_in_order() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn picks_more_commits_than_fit_in_argv_ids_on_stdin_in_the_given_order() {
     let count = CHERRY_PICK_ARGV_LIMIT + 2;
     let c = case(|b| {
@@ -145,7 +143,6 @@ fn picks_more_commits_than_fit_in_argv_ids_on_stdin_in_the_given_order() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn record_origin_appends_the_origin_line_no_commit_stages_without_committing() {
     let c = case(picks);
     unwrap(run(c.stack.engine.cherry_pick.pick(
@@ -183,7 +180,6 @@ fn record_origin_appends_the_origin_line_no_commit_stages_without_committing() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_at_a_conflicting_commit_continue_picks_the_rest() {
     let c = case(picks);
     let r = &c.repo;
@@ -219,7 +215,6 @@ fn stops_at_a_conflicting_commit_continue_picks_the_rest() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_pick_that_became_empty_stops_as_empty_skip_drops_it_keep_redundant_keeps_it() {
     let c = case(|b| picks(b).commit("dup", commit("t1.txt", "1\n", "same change as t1")));
     let r = &c.repo;
@@ -248,7 +243,6 @@ fn a_pick_that_became_empty_stops_as_empty_skip_drops_it_keep_redundant_keeps_it
 }
 
 #[test]
-#[ignore = "real-git"]
 fn allow_empty_picks_a_commit_that_was_empty_to_begin_with() {
     let c = case(|b| {
         picks(b)
@@ -276,7 +270,6 @@ fn allow_empty_picks_a_commit_that_was_empty_to_begin_with() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn picks_a_merge_with_mainline_and_refuses_merges_without_it() {
     let c = case(|b| {
         picks(b)
@@ -332,7 +325,6 @@ fn picks_a_merge_with_mainline_and_refuses_merges_without_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_invalid_input_before_running_git() {
     let c = case(picks);
     let before = c.stack.spawner.spawned_count();
@@ -350,7 +342,6 @@ fn refuses_invalid_input_before_running_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_pre_aborted_signal_cancels_without_running_git() {
     let c = case(picks);
     let opts = CallOptions::default();
@@ -368,7 +359,6 @@ fn a_pre_aborted_signal_cancels_without_running_git() {
 // sequencer
 
 #[test]
-#[ignore = "real-git"]
 fn reports_no_operation_when_nothing_is_in_progress() {
     let c = case(picks);
     let e = &c.stack.engine;
@@ -384,7 +374,6 @@ fn reports_no_operation_when_nothing_is_in_progress() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_to_continue_while_conflicts_remain_and_cannot_skip_a_merge() {
     let c = scenario("content");
     let e = &c.stack.engine;
@@ -411,7 +400,6 @@ fn refuses_to_continue_while_conflicts_remain_and_cannot_skip_a_merge() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn continues_and_skips_a_revert_started_outside_the_engine() {
     let c = case(|b| {
         b.commit("base", CommitOptions::with_files([("f.txt", "1\n")]))
@@ -453,7 +441,6 @@ fn continues_and_skips_a_revert_started_outside_the_engine() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn continues_a_merge_whose_conflicts_were_resolved_with_git_default_message() {
     let c = scenario("add-add");
     let e = &c.stack.engine;

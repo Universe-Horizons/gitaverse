@@ -1,5 +1,4 @@
-//! Port of `exec/executor.int.test.ts`: the executor against real git (run with
-//! `cargo test -p gitaverse-git-exec -- --include-ignored`).
+//! Port of `exec/executor.int.test.ts`: the executor against real git.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -61,7 +60,6 @@ fn fixture(env: &IsolatedGitEnv) -> (IntStack, Repo) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn runs_hardened_commands_inherited_git_dir_git_work_tree_are_ignored_quotepath_is_off() {
     let env = IsolatedGitEnv::new();
     let (stack, repo) = fixture(&env);
@@ -82,7 +80,6 @@ fn runs_hardened_commands_inherited_git_dir_git_work_tree_are_ignored_quotepath_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn places_revisions_after_end_of_options_and_pathspecs_after_double_dash_also_for_rf() {
     let env = IsolatedGitEnv::new();
     let (stack, repo) = fixture(&env);
@@ -124,7 +121,6 @@ fn places_revisions_after_end_of_options_and_pathspecs_after_double_dash_also_fo
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_subcommands_that_accept_end_of_options_run_with_it() {
     let env = IsolatedGitEnv::new();
     let (stack, repo) = fixture(&env);
@@ -178,7 +174,6 @@ fn the_subcommands_that_accept_end_of_options_run_with_it() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn commits_with_a_message_on_stdin_a_secret_on_stdin_never_reaches_argv() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
@@ -210,7 +205,6 @@ fn commits_with_a_message_on_stdin_a_secret_on_stdin_never_reaches_argv() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn adds_thousands_of_pathspecs_through_pathspec_from_file() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
@@ -236,7 +230,6 @@ fn adds_thousands_of_pathspecs_through_pathspec_from_file() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn classifies_real_failures() {
     let env = IsolatedGitEnv::new();
     let (stack, repo) = fixture(&env);
@@ -291,7 +284,6 @@ fn classifies_real_failures() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn index_locked_optional_lock_reads_pass_a_locked_read_is_retried_once_writes_fail_at_once() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
@@ -334,7 +326,6 @@ fn index_locked_optional_lock_reads_pass_a_locked_read_is_retried_once_writes_fa
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn a_timeout_kills_a_hung_git_child_and_its_hook_process_tree_no_orphans() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);
@@ -377,7 +368,6 @@ fn cancel_after(token: &CancellationToken, ms: u64) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn cancelling_a_running_kill_class_command_kills_it_queued_only_commands_finish() {
     let env = IsolatedGitEnv::new();
     let (stack, repo) = fixture(&env);
@@ -418,7 +408,6 @@ fn cancelling_a_running_kill_class_command_kills_it_queued_only_commands_finish(
 }
 
 #[test]
-#[ignore = "real-git"]
 fn streams_large_output_with_back_pressure_and_hook_output_on_stderr() {
     let env = IsolatedGitEnv::new();
     let (stack, _) = fixture(&env);

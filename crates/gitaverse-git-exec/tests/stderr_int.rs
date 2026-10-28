@@ -41,7 +41,6 @@ fn fixture(env: &IsolatedGitEnv) -> (IntStack, Repo) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn maps_branch_ref_and_revision_failures() {
     let env = IsolatedGitEnv::new();
     let (stack, repo) = fixture(&env);
@@ -95,7 +94,6 @@ fn maps_branch_ref_and_revision_failures() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn maps_merge_conflicts_refusal_to_overwrite_and_unrelated_histories() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);
@@ -145,7 +143,6 @@ fn maps_merge_conflicts_refusal_to_overwrite_and_unrelated_histories() {
 
 #[cfg(unix)]
 #[test]
-#[ignore = "real-git"]
 fn maps_push_rejections_against_a_local_bare_remote() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -186,7 +183,6 @@ fn maps_push_rejections_against_a_local_bare_remote() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn maps_detached_and_unborn_states() {
     let env = IsolatedGitEnv::new();
     let stack = int_stack(&env, &[]);

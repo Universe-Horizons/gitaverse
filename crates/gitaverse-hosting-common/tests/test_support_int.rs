@@ -1,6 +1,5 @@
 //! Integration tests of the `test-support` helpers: the test client against the loopback
-//! server (the loopback interface only; `#[ignore = "real-git"]` like every test that opens real
-//! sockets or processes, run with `-- --include-ignored`).
+//! server (the loopback interface only, ephemeral ports).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -46,7 +45,6 @@ fn get(url: &str) -> HttpRequest {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn gets_a_body_with_lower_cased_joined_headers() {
     let server = echo_server();
     let res = block_on(
@@ -61,7 +59,6 @@ fn gets_a_body_with_lower_cased_joined_headers() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn posts_bodies_and_sends_secret_headers_without_a_default_user_agent() {
     let server = echo_server();
     let mut req = HttpRequest::new(HttpMethod::Post, server.url("/echo"));
@@ -80,7 +77,6 @@ fn posts_bodies_and_sends_secret_headers_without_a_default_user_agent() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn returns_redirects_and_error_statuses_as_responses() {
     let server = echo_server();
     let client = TestHttpClient::new();
@@ -100,7 +96,6 @@ fn returns_redirects_and_error_statuses_as_responses() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn enforces_max_response_bytes() {
     let server = echo_server();
     let mut req = get(&server.url("/big"));
@@ -113,7 +108,6 @@ fn enforces_max_response_bytes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn times_out_cancels_and_reports_network_failures() {
     let server = echo_server();
     let client = TestHttpClient::new();
@@ -151,7 +145,6 @@ fn times_out_cancels_and_reports_network_failures() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rejects_malformed_urls_and_requests() {
     let client = TestHttpClient::new();
     let err = block_on(client.request(&get("not a url"), &CallOptions::default())).unwrap_err();
@@ -164,7 +157,6 @@ fn rejects_malformed_urls_and_requests() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_refused_connection_is_retryable_io() {
     let port = {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -180,7 +172,6 @@ fn a_refused_connection_is_retryable_io() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn the_server_records_requests_and_closes_hung_connections_on_drop() {
     let server = echo_server();
     assert!(server.base_url().starts_with("http://127.0.0.1:"));

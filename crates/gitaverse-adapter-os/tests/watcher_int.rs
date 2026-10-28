@@ -109,7 +109,6 @@ fn worktree(w: &OsFileWatcher, root: &Path, ignore: &[&str], c: &Collector) -> R
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_file_write_produces_a_batch_containing_the_path() {
     let (_dir, root) = tmp();
     let w = OsFileWatcher::new();
@@ -121,7 +120,6 @@ fn a_file_write_produces_a_batch_containing_the_path() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn ignores_node_modules_and_dot_git() {
     let (_dir, root) = tmp();
     std::fs::create_dir_all(root.join("node_modules").join("pkg")).unwrap();
@@ -144,7 +142,6 @@ fn ignores_node_modules_and_dot_git() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn flags_overflow_on_a_burst_larger_than_max_batch_paths() {
     let (_dir, root) = tmp();
     let w = OsFileWatcher::with_options(OsFileWatcherOptions {
@@ -173,7 +170,6 @@ fn flags_overflow_on_a_burst_larger_than_max_batch_paths() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_delivering_after_release() {
     let (_dir, root) = tmp();
     let w = OsFileWatcher::new();
@@ -191,7 +187,6 @@ fn stops_delivering_after_release() {
 // Each round writes exactly once per file, so a missed directory or a lost event fails the
 // test instead of being retried away (TS: the gap @parcel/watcher had on inotify).
 #[test]
-#[ignore = "real-git"]
 fn sees_every_write_in_nested_directories_created_after_the_watch_started() {
     let (_dir, root) = tmp();
     let w = OsFileWatcher::with_options(OsFileWatcherOptions {
@@ -254,7 +249,6 @@ fn git_dir_watch(w: &OsFileWatcher, git_dir: &Path, common: &Path, c: &Collector
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_a_dot_git_index_change() {
     let r = repo();
     let w = OsFileWatcher::new();
@@ -279,7 +273,6 @@ fn reports_a_dot_git_index_change() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn reports_new_branches_including_ones_in_new_subdirectories_and_head_moves() {
     let r = repo();
     let w = OsFileWatcher::new();
@@ -327,7 +320,6 @@ fn reports_new_branches_including_ones_in_new_subdirectories_and_head_moves() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn does_not_report_object_writes() {
     let r = repo();
     let w = OsFileWatcher::new();
@@ -347,7 +339,6 @@ fn does_not_report_object_writes() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn watches_a_linked_worktree_git_dir_together_with_the_common_dir() {
     let r = repo();
     let wt_path = r.env.root().join("wt");

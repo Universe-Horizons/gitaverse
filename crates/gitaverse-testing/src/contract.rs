@@ -267,7 +267,7 @@ pub async fn run_contract_case<S: Disposable + 'static>(
 /// Binds a scenario-based suite: expands to a module `$label` with one `#[test]` per listed
 /// case of `$suite`, each building a fresh [`ContractMake`] from `$make` (a factory closure
 /// `|scenario| async move { ... }` returning the suite's subject type). Attributes written
-/// before the label (for example `#[ignore = "real-git"]`) are put on every test. Suites wrap
+/// before the label (for example `#[cfg(unix)]`) are put on every test. Suites wrap
 /// it in their own binding macro that lists their cases.
 #[macro_export]
 macro_rules! bind_contract {

@@ -416,7 +416,6 @@ fn plain_rebase_and_cherry_pick(kind: TransportKind) {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewrite_flows_a_clean_merge_creates_a_merge_commit_undo_and_redo_through_the_api() {
     for kind in TRANSPORT_KINDS {
         clean_merge(kind);
@@ -424,7 +423,6 @@ fn rewrite_flows_a_clean_merge_creates_a_merge_commit_undo_and_redo_through_the_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewrite_flows_a_conflicting_merge_conflict_model_read_resolve_continue_undo() {
     for kind in TRANSPORT_KINDS {
         conflicting_merge(kind);
@@ -432,7 +430,6 @@ fn rewrite_flows_a_conflicting_merge_conflict_model_read_resolve_continue_undo()
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewrite_flows_interactive_rebase_plan_reorder_squash_reword_and_drop_undo_restores_the_branch() {
     for kind in TRANSPORT_KINDS {
         interactive_rebase(kind);
@@ -440,7 +437,6 @@ fn rewrite_flows_interactive_rebase_plan_reorder_squash_reword_and_drop_undo_res
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewrite_flows_an_interactive_rebase_that_stops_on_a_conflict_is_aborted_back_to_where_it_started()
  {
     for kind in TRANSPORT_KINDS {
@@ -449,7 +445,6 @@ fn rewrite_flows_an_interactive_rebase_that_stops_on_a_conflict_is_aborted_back_
 }
 
 #[test]
-#[ignore = "real-git"]
 fn rewrite_flows_a_plain_rebase_and_a_cherry_pick_each_undone() {
     for kind in TRANSPORT_KINDS {
         plain_rebase_and_cherry_pick(kind);

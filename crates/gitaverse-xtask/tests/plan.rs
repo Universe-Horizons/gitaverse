@@ -82,7 +82,6 @@ fn the_engine_split_rows_allow_only_downward_edges() {
 /// The workspace itself passes `cargo xtask check-crate-graph --strict` (spawns `cargo
 /// metadata`, so it is a real-process test).
 #[test]
-#[ignore = "real-git"]
 fn the_workspace_passes_the_strict_crate_graph_check() {
     let plan = plan();
     let metadata = gitaverse_xtask::crate_graph::load_metadata(&repo_root()).unwrap();

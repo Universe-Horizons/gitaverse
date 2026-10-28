@@ -72,7 +72,6 @@ fn ro() -> RunOptions {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn applies_one_commit_undo_removes_it_redo_restores_the_same_commit() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, sources);
@@ -90,7 +89,6 @@ fn applies_one_commit_undo_removes_it_redo_restores_the_same_commit() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn applies_several_commits_in_the_given_order_with_x() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, sources);
@@ -114,7 +112,6 @@ fn applies_several_commits_in_the_given_order_with_x() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn stops_on_conflicts_undo_aborts_and_restores_skip_and_continue_also_work() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, sources);
@@ -154,7 +151,6 @@ fn stops_on_conflicts_undo_aborts_and_restores_skip_and_continue_also_work() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn a_conflicted_pick_continued_after_resolving_is_undone_through_its_entry() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, sources);
@@ -179,7 +175,6 @@ fn a_conflicted_pick_continued_after_resolving_is_undone_through_its_entry() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn no_commit_stages_the_changes_undo_puts_index_and_files_back() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, sources);
@@ -203,7 +198,6 @@ fn no_commit_stages_the_changes_undo_puts_index_and_files_back() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn picks_a_merge_with_a_mainline_and_refuses_one_without() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, |b| {
@@ -250,7 +244,6 @@ fn picks_a_merge_with_a_mainline_and_refuses_one_without() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn runs_a_multi_commit_plan_onto_head_reorder_squash_with_a_message_drop() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, sources);
@@ -288,7 +281,6 @@ fn runs_a_multi_commit_plan_onto_head_reorder_squash_with_a_message_drop() {
 }
 
 #[test]
-#[ignore = "real-git"]
 fn refuses_an_empty_selection_and_unknown_commits() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, sources);
