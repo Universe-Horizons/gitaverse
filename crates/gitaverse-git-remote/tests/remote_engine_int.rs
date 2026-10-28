@@ -898,9 +898,20 @@ fn ls_remote_with_patterns_lfs_status_of_a_repository_using_lfs_attributes() {
         r.refs.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(),
         ["refs/tags/v1"]
     );
+    // `installed` reads the `filter.lfs.*` config the stack's git sees; a host with git-lfs
+    // set up (as GitHub's runners are) may supply it, so the expectation follows that config.
+    let preset = env.run(
+        repo.path(),
+        &["config", "--show-origin", "--get-regexp", r"^filter\.lfs\."],
+    );
     assert_eq!(
         unwrap(run(stack.remote.lfs_status(&info, &o()))),
-        LfsStatus::default()
+        LfsStatus {
+            installed: preset.code == 0,
+            ..LfsStatus::default()
+        },
+        "filter.lfs config seen by git: {}",
+        String::from_utf8_lossy(&preset.stdout)
     );
     repo.write_file(
         ".gitattributes",
