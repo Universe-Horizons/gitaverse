@@ -14,11 +14,14 @@ use gitaverse_ports::{EnvPort, FileSystemPort, Platform, ProcessSpawnerPort, Rem
 use crate::askpass::{AskpassFactory, AskpassScript, PASSPHRASE_VARIABLE, default_askpass_factory};
 use crate::js::{is_js_whitespace, is_line_terminator, js_trim, random_hex, utf16_len};
 use crate::run::{Captured, RunSpec, run_to_completion, without_variables};
-use crate::ssh_keys::{describe_key, join_native, list_ssh_keys};
+use crate::ssh_keys::{describe_key, is_private_key_encrypted, join_native, list_ssh_keys};
 use crate::types::{
     AgentKey, ServiceState, SshAgentInfo, SshAgentKind, SshAgentStatus, SshKeyInfo, SshKeySpec,
     SshKeyType,
 };
+
+/// How often `generate` runs ssh-keygen before giving up on a key that came out unprotected.
+const MAX_PROTECTED_ATTEMPTS: u32 = 3;
 
 /// What an [`SshKeyService`] is built from.
 #[derive(Clone)]
@@ -414,30 +417,6 @@ impl SshKeyService {
             .as_ref()
             .map(Secret::expose)
             .filter(|p| !p.is_empty());
-        let mut child_env = without_variables(
-            env.inherited(),
-            &[PASSPHRASE_VARIABLE],
-            platform == Platform::Win32,
-        );
-        let mut script: Option<AskpassScript> = None;
-        if let Some(passphrase) = passphrase {
-            let factory = self
-                .opts
-                .askpass
-                .clone()
-                .unwrap_or_else(default_askpass_factory);
-            let created = factory(env.tmp_dir().to_path_buf(), platform).await?;
-            child_env.insert(
-                "SSH_ASKPASS".to_owned(),
-                created.path().to_string_lossy().into_owned(),
-            );
-            child_env.insert("SSH_ASKPASS_REQUIRE".to_owned(), "force".to_owned());
-            child_env
-                .entry("DISPLAY".to_owned())
-                .or_insert_with(|| ":0".to_owned());
-            child_env.insert(PASSPHRASE_VARIABLE.to_owned(), passphrase.to_owned());
-            script = Some(created);
-        }
         let mut args: Vec<String> =
             vec!["-q".into(), "-t".into(), resolved.key_type.as_str().into()];
         if let Some(bits) = resolved.bits {
@@ -452,13 +431,67 @@ impl SshKeyService {
         if passphrase.is_none() {
             args.extend(["-N".to_owned(), String::new()]);
         }
-        let result = self
-            .keygen_and_install(spec, &resolved, &dir, &staging, child_env, args, opts)
-            .await;
-        if let Some(mut script) = script {
-            script.dispose();
+        // ssh-keygen falls back to an empty passphrase when it cannot run the askpass script
+        // (on Linux a concurrent fork can still hold the script open for writing: ETXTBSY), so a
+        // key asked to be protected is checked and generated again with a fresh script.
+        let mut attempts = 0;
+        loop {
+            attempts += 1;
+            let mut child_env = without_variables(
+                env.inherited(),
+                &[PASSPHRASE_VARIABLE],
+                platform == Platform::Win32,
+            );
+            let mut script: Option<AskpassScript> = None;
+            if let Some(passphrase) = passphrase {
+                let factory = self
+                    .opts
+                    .askpass
+                    .clone()
+                    .unwrap_or_else(default_askpass_factory);
+                let created = factory(env.tmp_dir().to_path_buf(), platform).await?;
+                child_env.insert(
+                    "SSH_ASKPASS".to_owned(),
+                    created.path().to_string_lossy().into_owned(),
+                );
+                child_env.insert("SSH_ASKPASS_REQUIRE".to_owned(), "force".to_owned());
+                child_env
+                    .entry("DISPLAY".to_owned())
+                    .or_insert_with(|| ":0".to_owned());
+                child_env.insert(PASSPHRASE_VARIABLE.to_owned(), passphrase.to_owned());
+                script = Some(created);
+            }
+            let result = self
+                .keygen_and_install(
+                    spec,
+                    &resolved,
+                    &dir,
+                    &staging,
+                    child_env,
+                    args.clone(),
+                    passphrase.is_some(),
+                    opts,
+                )
+                .await;
+            if let Some(mut script) = script {
+                script.dispose();
+            }
+            match result {
+                Ok(Some(info)) => return Ok(info),
+                Ok(None) if attempts < MAX_PROTECTED_ATTEMPTS => {}
+                Ok(None) => {
+                    return Err(AppError::new(
+                        ErrorCode::Io,
+                        Message::new(
+                            "error.ssh.notProtected",
+                            "ssh-keygen did not protect the key with the passphrase.",
+                        ),
+                    )
+                    .with_path(&final_path));
+                }
+                Err(e) => return Err(e),
+            }
         }
-        result
     }
 
     #[expect(
@@ -473,8 +506,9 @@ impl SshKeyService {
         staging: &str,
         child_env: BTreeMap<String, String>,
         args: Vec<String>,
+        protected: bool,
         opts: &CallOptions,
-    ) -> Result<SshKeyInfo> {
+    ) -> Result<Option<SshKeyInfo>> {
         let fs = self.deps.fs.as_ref();
         let platform = self.deps.env.platform();
         let final_path = join_native(platform, &[dir, &resolved.name]);
@@ -511,6 +545,16 @@ impl SshKeyService {
         if run.code != Some(0) {
             cleanup().await;
             return Err(failure("ssh-keygen", &run, &args));
+        }
+        if protected {
+            let unprotected = match fs.read_text(Path::new(staging), &none).await {
+                Ok(text) => is_private_key_encrypted(&text) == Some(false),
+                Err(_) => false,
+            };
+            if unprotected {
+                cleanup().await;
+                return Ok(None);
+            }
         }
         // Under `overwrite`, the existing pair is set aside first and put back on any failure,
         // so the user never ends up with neither the old key nor the new one.
@@ -560,6 +604,7 @@ impl SshKeyService {
         }
         describe_key(fs, platform, dir, &resolved.name, &none)
             .await?
+            .map(Some)
             .ok_or_else(|| {
                 AppError::new(
                     ErrorCode::Io,
