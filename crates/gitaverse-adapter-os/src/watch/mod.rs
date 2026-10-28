@@ -337,6 +337,13 @@ impl GitDirWatch {
     }
 
     fn on_entry(&self, set: &DirWatchSet, dir: &Path, kind: DirEventKind, name: Option<&Path>) {
+        // A shallow watch on Windows also reports writes inside a child directory as a change
+        // of that child: `objects/` and `logs/` are not watched, so their own events are dropped.
+        if (dir == self.git_dir || dir == self.common_dir)
+            && name.is_some_and(|n| n == Path::new("objects") || n == Path::new("logs"))
+        {
+            return;
+        }
         let path = event_path(dir, name);
         if self.refs_truncated.load(Ordering::SeqCst) {
             self.coalescer.mark_overflow();

@@ -137,7 +137,7 @@ fn left_panel_filters_collapses_and_hides_lanes(cx: &mut TestAppContext) {
     );
     assert!(shown(window, "tree-row-b4"), "oauth-login stays");
     assert!(shown(window, "tree-row-pr42"));
-    window.simulate_keystrokes("ctrl-a backspace");
+    window.simulate_keystrokes("secondary-a backspace");
     window.run_until_parked();
     assert_eq!(f.state().filter, "");
     assert!(shown(window, "tree-row-b3"));
