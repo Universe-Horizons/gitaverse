@@ -74,8 +74,8 @@ Only `gitaverse-ui-theme`, the four view crates and `gitaverse-desktop` depend o
 
 | Area | What works on real repositories |
 |---|---|
-| Opening | Folder picker (Ctrl+O), recent and favourite repositories, drag a folder onto the window, paths on the command line, one tab per repository (opening it again switches to its tab), closing a tab closes the session |
-| Live updates | The core's watcher reports changes on disk; the active tab refreshes once per burst, and background tabs refresh when shown |
+| Opening | Folder picker (Ctrl+O), recent and favourite repositories, drag a folder onto the window, paths on the command line, one tab per repository (opening it again switches to its tab), closing a tab closes the session. While a folder opens, the start screen shows "Opening <folder>…" with a progress bar (the status bar when a repository tab is shown); one open runs at a time |
+| Live updates | The core's watcher reports changes on disk (directories git ignores, such as `target/`, are not watched); the active tab refreshes once per burst, and background tabs refresh when shown |
 | Graph and panels | Branch lanes, merged rows, remote-only lanes, tags, `origin` markers, stash markers, ahead/behind, lineage highlighting, search over the loaded commits, Load older. The left panel lists local branches in folders, remotes and their branches, tags and stashes |
 | Commit details | Body, files, lines changed, co-authors and a verified signature, loaded when a commit is selected |
 | Diffs | Unstaged (working copy vs index), staged (index vs HEAD), per commit (vs first parent). Untracked text files show as all-added |

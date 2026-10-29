@@ -321,6 +321,11 @@ impl Recorder {
         lock(&self.calls).is_empty()
     }
 
+    /// Forgets every call after the first `len`.
+    pub fn truncate(&self, len: usize) {
+        lock(&self.calls).truncate(len);
+    }
+
     /// Calls of `name` (`refs.enrich`), in order.
     pub fn calls_of(&self, name: &str) -> Vec<RecordedCall> {
         lock(&self.calls)
@@ -635,6 +640,20 @@ impl StatusPort for Rec<dyn StatusPort> {
         Box::pin(
             self.rec
                 .intercept(call, move || self.inner.status(repo, status, opts)),
+        )
+    }
+
+    fn ignored_directories<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let call = self
+            .rec
+            .record("status", "ignoredDirectories", Vec::new(), opts);
+        Box::pin(
+            self.rec
+                .intercept(call, move || self.inner.ignored_directories(repo, opts)),
         )
     }
 }

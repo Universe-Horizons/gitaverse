@@ -411,6 +411,16 @@ pub struct DropMenu {
     pub y: f64,
 }
 
+/// The last segment of a folder path (`/` or `\` separated, trailing separators ignored), or
+/// the path itself when it has none.
+pub fn folder_name(path: &str) -> &str {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    match trimmed.rsplit(['/', '\\']).next() {
+        Some(name) if !name.is_empty() => name,
+        _ => path,
+    }
+}
+
 /// A running operation in the status bar (TS `Operation`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Operation {
@@ -670,6 +680,9 @@ pub struct AppState {
     pub fut: Vec<HistoryEntry>,
     /// Running operation.
     pub op: Option<Operation>,
+    /// The folder being opened (`AppStore::open_repository`), until its tab shows or the open
+    /// failed; the start screen shows it while it covers the window.
+    pub opening: Option<String>,
     /// Last fetch text.
     pub last_fetch: String,
     /// Commit search.
@@ -797,6 +810,7 @@ impl AppState {
             hist: Vec::new(),
             fut: Vec::new(),
             op: None,
+            opening: None,
             last_fetch: "never".to_owned(),
             search: String::new(),
             ir: Vec::new(),

@@ -103,6 +103,18 @@ impl Ui {
     }
 }
 
+/// How many `repo.changed` events with the worktree area were recorded.
+fn worktree_changes(events: &Events) -> usize {
+    support::payloads(events, "repo.changed")
+        .iter()
+        .filter(|p| {
+            p["areas"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|x| x == "worktree"))
+        })
+        .count()
+}
+
 async fn open(
     iso: &IsolatedGitEnv,
     builder: RepoFixtureBuilder,
@@ -115,8 +127,9 @@ async fn open(
     let (events, subscription) = record(&client, &UI_EVENTS);
     let opened =
         ok(call::<ReposOpen>(&client, json!({ "path": repo.path().to_string_lossy() })).await);
-    // The OS watchers arm asynchronously; give them a moment before the first external change.
-    sleep(300).await;
+    // The worktree watch arms after the open and then refreshes the worktree once: wait for
+    // that refresh, so the first external change is seen by the watch and not mistaken for it.
+    eventually(|| worktree_changes(&events) > 0).await;
     Ui {
         repo_id: opened["repoId"].as_str().unwrap().to_owned(),
         repo,
@@ -248,16 +261,10 @@ fn ui_session(kind: TransportKind) {
         let edited = twelve()
             .replacen("line 1\n", "line one\n", 1)
             .replace("line 12\n", "line twelve\n");
+        let seen = worktree_changes(&ui.events);
         ui.write("notes.txt", &edited);
         ui.write("new file.txt", "brand new\n");
-        eventually(|| {
-            ui.events_named("repo.changed").iter().any(|p| {
-                p["areas"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|x| x == "worktree"))
-            })
-        })
-        .await;
+        eventually(|| worktree_changes(&ui.events) > seen).await;
         let dirty = ui.call::<StatusGet>(json!({ "repoId": id })).await;
         assert_eq!(
             status_triples(&dirty),

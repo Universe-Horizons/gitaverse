@@ -341,6 +341,56 @@ fn a_local_upstream_whose_name_contains_a_slash_stays_a_local_branch() {
     smol::block_on(engine.dispose());
 }
 
+#[test]
+fn ignored_directories_are_the_topmost_directories_an_ignore_pattern_matches() {
+    let env = IsolatedGitEnv::new();
+    let repo = build(&env, |b| {
+        b.commit(
+            "a",
+            CommitOptions::with_files([
+                (".gitignore", "target/\n*.log\nbuild/\n"),
+                ("sub/.gitignore", "cache/\n"),
+                ("sub/keep.txt", "k\n"),
+            ]),
+        )
+    });
+    for dir in [
+        "target/debug/deps/x",
+        "sub/cache/a",
+        "src",
+        "logs/old",
+        "newproj/build/out",
+        "empty-build/build",
+    ] {
+        std::fs::create_dir_all(repo.path().join(dir)).unwrap();
+    }
+    repo.write_file("target/debug/deps/x/lib.rlib", "x")
+        .unwrap();
+    repo.write_file("sub/cache/a/blob", "x").unwrap();
+    repo.write_file("src/main.rs", "fn main() {}").unwrap();
+    repo.write_file("src/run.log", "log").unwrap();
+    // Untracked, holding only ignored files: a new file there is not ignored.
+    repo.write_file("logs/old/a.log", "log").unwrap();
+    // An untracked project with its own build output.
+    repo.write_file("newproj/x.txt", "x").unwrap();
+    repo.write_file("newproj/build/out/o", "o").unwrap();
+    let (engine, info) = engine_for(&env, &repo, IntEngineOptions::default());
+    let mut dirs = ok(smol::block_on(
+        engine.status.ignored_directories(&info, &o()),
+    ));
+    dirs.sort();
+    assert_eq!(
+        dirs,
+        [
+            "empty-build/build/",
+            "newproj/build/",
+            "sub/cache/",
+            "target/"
+        ]
+    );
+    smol::block_on(engine.dispose());
+}
+
 // --- discovery --------------------------------------------------------------------------------
 
 #[test]

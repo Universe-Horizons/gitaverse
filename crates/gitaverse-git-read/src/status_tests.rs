@@ -313,3 +313,59 @@ fn parse_errors_and_failing_operation_state_reads_propagate() {
         ErrorCode::GitFailed
     );
 }
+
+#[test]
+fn ignored_directories_read_matching_ignored_entries_read_only_and_keep_directories() {
+    let u = unit();
+    u.spawner.on(["status"]).stdout(
+        "!! target/\0!! notes.log\0?? new/\0 M src/a.rs\0!! sub/cache/\0!! dir with space/\0",
+    );
+    let dirs = unwrap(smol::block_on(
+        u.engine.status.ignored_directories(&repo(), &o()),
+    ));
+    assert_eq!(dirs, ["target/", "sub/cache/", "dir with space/"]);
+    assert_eq!(
+        u.args(0),
+        [
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--ignored=matching",
+            "--untracked-files=normal",
+            "--no-renames",
+            "--ignore-submodules=all",
+        ]
+    );
+    let call = &u.calls()[0];
+    assert_eq!(
+        call.spec.env.get("GIT_OPTIONAL_LOCKS").map(String::as_str),
+        Some("0")
+    );
+    assert_eq!(call.spec.cwd, Some("/repo".into()));
+}
+
+#[test]
+fn ignored_directories_of_a_bare_or_cancelled_read_fail_without_running_git() {
+    let u = unit();
+    let bare = fake_repo(FakeRepoOptions {
+        bare: true,
+        ..FakeRepoOptions::default()
+    });
+    assert_eq!(
+        err_code(smol::block_on(
+            u.engine.status.ignored_directories(&bare, &o())
+        )),
+        ErrorCode::Unsupported
+    );
+    let token = CancellationToken::new();
+    token.cancel();
+    assert_eq!(
+        err_code(smol::block_on(
+            u.engine
+                .status
+                .ignored_directories(&repo(), &CallOptions::with_cancel(token))
+        )),
+        ErrorCode::Cancelled
+    );
+    assert!(u.calls().is_empty());
+}

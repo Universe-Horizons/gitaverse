@@ -50,10 +50,11 @@ cargo xtask check-a11y --dump target/a11y/tree.json   # check an existing dump o
 ```
 
 1. It builds `gitaverse` and runs `gitaverse --dump-a11y target/a11y/tree.json` inside `dbus-run-session`, with its own `at-spi-bus-launcher` and `org.a11y.Status.IsEnabled` set on it (what a screen reader starting does, so AccessKit activates), under `xvfb-run`. `HOME`, the XDG directories and `XDG_RUNTIME_DIR` point into `target/a11y`, and `DISPLAY`, `WAYLAND_DISPLAY` and the session and accessibility bus addresses are removed, so nothing of the user's session, configuration or display is used. The run's output is in `target/a11y/run.log`.
-2. The app walks 14 screens, driving the store as its own controls do: the start screen, the demo repository, the command palette, the shortcuts, branch, clone, push to a new remote branch, force push, pull request, reset, checkout and interactive rebase dialogs, a discard confirmation, and the toast that confirming leaves. After each step it writes GPUI's tree (`Window::debug_a11y_tree_json`), which is the tree the AT-SPI adapter serves.
+2. The app walks 15 screens, driving the store as its own controls do: the start screen, the start screen while a folder opens, the demo repository, the command palette, the shortcuts, branch, clone, push to a new remote branch, force push, pull request, reset, checkout and interactive rebase dialogs, a discard confirmation, and the toast that confirming leaves. After each step it writes GPUI's tree (`Window::debug_a11y_tree_json`), which is the tree the AT-SPI adapter serves.
 3. The task checks the trees against its rules (`RULES` in `crates/gitaverse-xtask/src/a11y.rs`, one entry per requirement, each tested on small fixture dumps):
    - every screen: the root is the `Gitaverse` window, and every interactive node (an interactive role, or anything that takes a click) has a non-empty name;
    - start screen: the "Open a repository" heading and the "Repositories" tab list;
+   - opening: a progress indicator named "Opening …" after the folder;
    - repository: the "Commit graph" list reports its size, each item has a name and its own position below the size, at most one is selected; the "Unstaged …" heading; the "Status" region and its "Branch …" text;
    - palette, every dialog and the confirmation: a `Dialog` with a name, holding the focus;
    - toast: a `Status` or `Alert` named "Discarded changes to …".

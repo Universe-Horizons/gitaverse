@@ -1,5 +1,6 @@
 //! `StatusCli`: [`StatusPort`] over `git status --porcelain=v2 -z` plus the operation-state
-//! files. Port of `read/status.ts`.
+//! files, and the ignored directories over `git status --ignored=matching`. Port of
+//! `read/status.ts`.
 
 use std::sync::Arc;
 
@@ -98,6 +99,41 @@ impl StatusCli {
         }
         Ok(parsed.into_working_tree_status(operation))
     }
+
+    async fn ignored_directories_impl(
+        &self,
+        repo: &RepositoryInfo,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        aborted_result(opts)?;
+        if repo.is_bare || repo.worktree.is_none() {
+            return Err(read_engine_error!(
+                ErrorCode::Unsupported,
+                "status.bare",
+                "A bare repository has no working tree status."
+            ));
+        }
+        // `--ignored=matching` reports a directory only when an ignore pattern matches it (so
+        // every file that appears below it later is ignored too), and does not walk into it.
+        // `ls-files --others --ignored --directory` would also report untracked directories
+        // that merely hold nothing but ignored files, where a new file is not ignored.
+        let b = read_command(&self.ctx, Some(repo))
+            .sub("status")
+            .flag("--porcelain=v1")
+            .flag("-z")
+            .flag("--ignored=matching")
+            .flag("--untracked-files=normal")
+            .flag("--no-renames")
+            .flag("--ignore-submodules=all");
+        let run = run_git(&self.ctx, &b, opts).await?;
+        Ok(run
+            .stdout
+            .split(|b| *b == 0)
+            .filter_map(|entry| entry.strip_prefix(b"!! "))
+            .filter(|path| path.last() == Some(&b'/'))
+            .map(decode_text)
+            .collect())
+    }
 }
 
 impl StatusPort for StatusCli {
@@ -108,5 +144,13 @@ impl StatusPort for StatusCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<WorkingTreeStatus>> {
         Box::pin(self.status_impl(repo, status, opts))
+    }
+
+    fn ignored_directories<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.ignored_directories_impl(repo, opts))
     }
 }

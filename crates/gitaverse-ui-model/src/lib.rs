@@ -57,7 +57,7 @@ pub use crate::state::{
     DiffState, DropMenu, FileArea, FileSource, HistoryEntry, HookState, MergeChoices, Modal,
     Operation, PrForm, PullMode, RebaseAction, RebaseState, RepoMeta, RightPanelMode, SelectedFile,
     Selection, SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction, ToastKind,
-    ToastOptions, TodoItem,
+    ToastOptions, TodoItem, folder_name,
 };
 pub use crate::store::{
     AppStore, CheckoutMode, PaletteItem, RealRepo, SequencerStep, Spawner, StoreChanged, StoreDeps,

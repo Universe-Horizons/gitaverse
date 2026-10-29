@@ -16,7 +16,7 @@ use crate::graph::{fmt_thousands, next_col};
 use crate::shared::{Extras, Shared};
 use crate::state::{
     AppState, DiffState, FileArea, FileSource, Operation, SelectedFile, Selection, Tab, TabKind,
-    ToastOptions,
+    ToastOptions, folder_name,
 };
 use crate::types::{Commit, StageState};
 
@@ -99,7 +99,9 @@ impl AppStore {
 
     /// Opens a repository folder in a tab, or switches to its tab if it is already open (TS
     /// `openRepository`). Resolves to whether a repository tab is now shown; failures are
-    /// toasted.
+    /// toasted. While it runs, `opening` names the folder (the start screen shows it); one open
+    /// runs at a time, so another one asked for meanwhile (a second click, drop or pick) is
+    /// refused with a toast.
     pub fn open_repository(&self, path: impl Into<String>) -> BoxFuture<'static, bool> {
         let path = path.into();
         let Some(bridge) = self.deps.bridge.clone() else {
@@ -118,8 +120,20 @@ impl AppStore {
             self.activate_tab(i);
             return ready(true);
         }
+        let busy = self.state().opening.clone();
+        if let Some(current) = busy {
+            self.toast(
+                format!("Still opening {}", folder_name(&current)),
+                ToastOptions::with_icon("hourglass_top"),
+            );
+            return ready(false);
+        }
         let label = format!("Opening {path}");
-        self.set(|s| s.op = Some(Operation { label, pct: -1 }));
+        let opening = path.clone();
+        self.set(|s| {
+            s.op = Some(Operation { label, pct: -1 });
+            s.opening = Some(opening);
+        });
         let pending = bridge.open(path.clone(), self.call_options());
         let me = self.me.clone();
         Box::pin(async move {
@@ -127,7 +141,10 @@ impl AppStore {
             let Some(store) = me.upgrade() else {
                 return false;
             };
-            store.set(|s| s.op = None);
+            store.set(|s| {
+                s.op = None;
+                s.opening = None;
+            });
             match result {
                 Err(e) => {
                     tracing::debug!(code = %e.code, "ui.store.openFailed");
