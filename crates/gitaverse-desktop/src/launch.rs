@@ -12,13 +12,16 @@ pub struct LaunchOptions {
     /// Folders to open as tabs, as given.
     pub paths: Vec<String>,
     /// `--smoke-test`: open the window, wait for the first frame, shut down cleanly and quit
-    /// (exit code 0 when a frame was drawn). CI runs it under `xvfb-run`.
+    /// (exit code 0 when a frame was drawn). The local Linux gate (docs/infrastructure/ci-cd.md)
+    /// runs it under `xvfb-run`.
     pub smoke_test: bool,
     /// `--dump-a11y <file>` (or `--dump-a11y=<file>`): once an assistive technology has
-    /// activated accessibility and the window settled, write GPUI's accessibility tree
-    /// (`Window::debug_a11y_tree_json`) to `file`, shut down cleanly and quit (exit code 0 when
-    /// the tree was written). The AT-SPI job of ADR-0006 decision 5 runs it under
-    /// `dbus-run-session` with its own AT-SPI bus, Xvfb and a window manager.
+    /// activated accessibility and the window settled, walk the screens of
+    /// [`crate::a11y_dump::SCREENS`] (start screen, demo, palette, dialogs, a confirmation, a
+    /// toast), write GPUI's accessibility tree of each (`Window::debug_a11y_tree_json`) to
+    /// `file`, shut down cleanly and quit (exit code 0 when the trees were written).
+    /// `cargo xtask check-a11y` runs it under `dbus-run-session` with its own AT-SPI bus and
+    /// `xvfb-run`, and checks the file.
     pub dump_a11y: Option<PathBuf>,
 }
 

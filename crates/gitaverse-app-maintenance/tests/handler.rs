@@ -505,6 +505,22 @@ fn is_a_non_undoable_maintenance_command_with_kill_cancellation() {
 }
 
 #[test]
+fn has_its_undo_guarantee_row_which_promises_nothing() {
+    // rust-coding-standards.md §13.4: the registered handler against the table.
+    let registry = gitaverse_app_commands::CommandRegistry::new();
+    registry
+        .register(maintenance_run_handler(MaintenanceHandlerDeps::new(
+            SteppingClock::new(),
+        )))
+        .unwrap()
+        .detach();
+    let gaps = gitaverse_app_commands::undo_guarantee_gaps(&registry);
+    assert!(gaps.is_empty(), "{gaps:?}");
+    let g = gitaverse_app_commands::undo_guarantee("maintenance.run").unwrap();
+    assert!(!g.undoable && !g.refs && !g.head);
+}
+
+#[test]
 fn declares_what_it_touches_and_that_it_never_discards_work() {
     let h = handler();
     let p = params(&[Gc]);

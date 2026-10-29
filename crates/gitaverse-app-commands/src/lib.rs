@@ -28,7 +28,7 @@
 //! | `ReadEngine & WriteEngine`, `commandEngine` | [`CommandEngine`], [`command_engine`] |
 //! | `OpEvents` | [`OpEvent`] (variants named after the TS events, `name()`) |
 //! | `Message` stored in journals and snapshots | [`RecordedMessage`] (kernel messages have static keys) |
-//! | `undoGuarantees` (a frozen record) | [`undo_guarantees`], [`undo_guarantee`] |
+//! | `undoGuarantees` (a frozen record) | [`undo_guarantees`], [`undo_guarantee`] (every registered kind, not only `commandKinds`; [`undo_guarantee_gaps`] checks a registry against them) |
 //! | `undoRefName`, `commandsFinishedMetric`, `commandsDurationMetric`, `undoJournalSchemaVersion` | [`UNDO_REF_NAME`], [`COMMANDS_FINISHED_METRIC`], [`COMMANDS_DURATION_METRIC`], [`UNDO_JOURNAL_SCHEMA_VERSION`] |
 //! | `StepRunner`, `StepSpec` | [`StepRunner`], [`StepSpec`] (+ [`StepKind`], [`StepOutcome`], [`StepBody`]) |
 //!
@@ -76,7 +76,8 @@ pub use executor::{
     COMMANDS_DURATION_METRIC, COMMANDS_FINISHED_METRIC, CommandExecutor, CommandExecutorDeps,
 };
 pub use guarantees::{
-    IndexGuarantee, UndoGuarantee, WorktreeGuarantee, undo_guarantee, undo_guarantees,
+    IndexGuarantee, UndoGuarantee, WorktreeGuarantee, undo_guarantee, undo_guarantee_gaps,
+    undo_guarantees,
 };
 pub use handler::{
     AnyCommandHandler, CommandContext, CommandHandler, ParamIssue, PreparedCommand, RefsTouched,

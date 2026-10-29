@@ -204,6 +204,13 @@ fn accepts_count_long_parent_offsets() {
     s.append(&b).unwrap();
     assert_eq!(parents(&s, 0), [1, UNLOADED_ROW]);
     assert_eq!(parents(&s, 1), [0u32; 0]);
+    // The last commit's parents run to the end of `parent_oids`.
+    let mut b = batch_of(&commits_of("x: y\ny: z"));
+    b.parent_offsets.truncate(b.count);
+    let mut s = store(SHA1, None);
+    s.append(&b).unwrap();
+    assert_eq!(parents(&s, 1), [UNLOADED_ROW]);
+    assert_eq!(s.parent_oid_at(1, 0).unwrap(), oid_for("z"));
 }
 
 type Patch = Box<dyn Fn(&mut ColumnarBatch)>;
@@ -235,6 +242,11 @@ fn rejects_malformed_batches_as_defects() {
     wrong.object_format = SHA256;
     assert!(s.prepend(&wrong).is_err());
     assert_eq!(s.len(), 0);
+    // Bytes past `count` ids are ignored.
+    let mut longer = good.clone();
+    longer.oids.extend([0; 20]);
+    assert_eq!(s.append(&longer).unwrap(), range(0, 6));
+    let mut s = store(SHA1, None);
     // An empty batch may have empty offsets.
     let mut empty = batch_of(&[]);
     empty.parent_offsets.clear();
@@ -309,6 +321,15 @@ fn widens_author_ids_past_65_536_distinct_authors() {
         &Identity::new("A65536", "65536@x")
     );
     assert_eq!(s.author_at(3).unwrap(), 3);
+    // Wide author ids take 4 bytes per row.
+    assert_eq!(
+        s.bytes(),
+        s.capacity * (20 + 4 + 4 + 4 + 1)
+            + 4
+            + s.parents.len() * 4
+            + s.index.bytes()
+            + s.pending_index.bytes()
+    );
     // prepend after widening keeps the wide column
     s.prepend(&batch_of(
         &[TestCommit::new("top", &["c0"]).by("A3", "3@x")],
@@ -332,6 +353,59 @@ fn grows_past_its_initial_capacity_and_accounts_for_its_bytes() {
 }
 
 #[test]
+fn grows_its_columns_by_half_and_accounts_for_every_column_in_its_bytes() {
+    let bytes_of = |s: &CommitGraphStore| {
+        // oids, parent_start, parents, times, author ids (u16), flags, indexes.
+        s.capacity * 20
+            + (s.capacity + 1) * 4
+            + s.parents.len() * 4
+            + s.capacity * 4
+            + s.capacity * 2
+            + s.capacity
+            + s.index.bytes()
+            + s.pending_index.bytes()
+    };
+    let mut s = store(SHA1, Some(4));
+    // Room for 4 rows and ceil(4 * 1.125) = 5 parents.
+    assert_eq!((s.capacity, s.parents.len()), (4, 5));
+    assert_eq!(s.bytes(), bytes_of(&s));
+    // 5 parents fit exactly; 5 rows grow the row columns to 4 * 1.5 = 6.
+    s.append(&batch_of(&commits_of("a: b c\nb: c\nc: d\nd: e\ne:")))
+        .unwrap();
+    assert_eq!((s.capacity, s.parents.len()), (6, 5));
+    assert_eq!(s.bytes(), bytes_of(&s));
+    // One more parent grows the parents column to 5 * 1.5 = 8.
+    s.append(&batch_of(&commits_of("f: a"))).unwrap();
+    assert_eq!((s.capacity, s.parents.len()), (6, 8));
+    assert_eq!(s.bytes(), bytes_of(&s));
+    assert_eq!(parents(&s, 5), [0]);
+}
+
+#[test]
+fn compacts_the_pending_table_once_at_most_half_of_64_groups_wait() {
+    let kids: Vec<TestCommit> = (0..64)
+        .map(|i| TestCommit::new(format!("k{i}"), &[format!("p{i}").as_str()]))
+        .collect();
+    let mut s = store_of(&kids);
+    let roots = |range: std::ops::Range<usize>| -> Vec<TestCommit> {
+        range
+            .map(|i| TestCommit::new(format!("p{i}"), &[]))
+            .collect()
+    };
+    // 33 of 64 still waiting: more than half, kept as is.
+    s.append(&batch_of(&roots(0..31))).unwrap();
+    assert_eq!(s.pending_parents().len(), 33);
+    assert_eq!(s.pending_groups.len(), 64);
+    // 32 of 64: rebuilt with only the live groups.
+    s.append(&batch_of(&roots(31..32))).unwrap();
+    assert_eq!(s.pending_groups.len(), 32);
+    assert_eq!(s.pending_parents().len(), 32);
+    s.append(&batch_of(&roots(32..64))).unwrap();
+    assert_eq!(s.pending_parents().len(), 0);
+    assert_eq!(parents(&s, 63), [u32::try_from(s.len() - 1).unwrap()]);
+}
+
+#[test]
 fn compacts_the_pending_table_after_many_resolutions() {
     // 200 roots each waiting for its own parent; then load 150 of those parents.
     let kids: Vec<TestCommit> = (0..200)
@@ -344,6 +418,7 @@ fn compacts_the_pending_table_after_many_resolutions() {
         .collect();
     s.append(&batch_of(&roots)).unwrap();
     assert_eq!(s.pending_parents().len(), 50);
+    assert_eq!(s.pending_groups.len(), 50);
     assert_eq!(s.parent_oid_at(199, 0).unwrap(), oid_for("p199"));
     s.append(&batch_of(&[TestCommit::new("p199", &[])]))
         .unwrap();

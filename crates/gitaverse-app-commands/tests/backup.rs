@@ -214,18 +214,28 @@ fn includes_ignored_files_only_when_asked() {
 fn keeps_the_executable_bit() {
     run(async {
         let h = setup().await;
-        seed(&h, &[("run.sh", "#!/bin/sh\n")]);
+        seed(&h, &[("run.sh", "#!/bin/sh\n"), ("plain.txt", "p\n")]);
         h.fake.fs().chmod(&format!("{FAKE_ROOT}/run.sh"), 0o755);
+        h.fake.fs().chmod(&format!("{FAKE_ROOT}/plain.txt"), 0o644);
         let r = h
             .backup
-            .capture(&h.context(), &[Pathspec::new("run.sh")], &BIG)
+            .capture(
+                &h.context(),
+                &[Pathspec::new("run.sh"), Pathspec::new("plain.txt")],
+                &BIG,
+            )
             .await
             .unwrap()
             .unwrap();
         let Some(GitObject::Commit { tree, .. }) = h.fake.object(r.as_str()) else {
             panic!("commit");
         };
-        assert_eq!(h.fake.flatten(&tree)["run.sh"].mode, "100755");
+        let files = h.fake.flatten(&tree);
+        assert_eq!(files["run.sh"].mode, "100755");
+        // Any other mode is stored as a regular file.
+        assert_eq!(files["plain.txt"].mode, "100644");
+        // The strategy's `Debug` names it without its port.
+        assert_eq!(format!("{:?}", h.backup), "UndoBackupStrategy { .. }");
         h.dispose().await;
     });
 }

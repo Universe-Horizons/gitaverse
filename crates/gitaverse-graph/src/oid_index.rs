@@ -529,7 +529,33 @@ mod tests {
         // Only the slot table is owned.
         assert_eq!(idx.bytes(), idx.slot_count() * 4);
         assert_eq!(idx.len(), 100);
-        assert_ne!(idx.len(), 0);
+        assert!(!idx.is_empty());
+        assert!(BorrowedOidIndex::new(SHA1, 0).is_empty());
+    }
+
+    #[test]
+    fn grows_past_four_fifths_load_and_accounts_for_its_key_copies() {
+        let mut idx = OidIndex::new(SHA1, 0);
+        assert!(idx.is_empty());
+        // 16 slots, room for 8 key and value copies.
+        assert_eq!(idx.bytes(), 16 * 4 + 8 * 20 + 8 * 4);
+        let keys: Vec<_> = (0..13)
+            .map(|i| oid_bytes_for(&format!("g{i}"), SHA1))
+            .collect();
+        for (i, k) in keys.iter().take(12).enumerate() {
+            idx.insert(k, 0, i as u32).unwrap();
+        }
+        assert!(!idx.is_empty());
+        // 12 keys fill 16 slots to 75%; the 9th key doubled the copies to 16.
+        assert_eq!(idx.slot_count(), 16);
+        assert_eq!(idx.bytes(), 16 * 4 + 16 * 20 + 16 * 4);
+        // A 13th key would pass 80%: the table doubles before inserting it.
+        idx.insert(&keys[12], 0, 12).unwrap();
+        assert_eq!(idx.slot_count(), 32);
+        assert_eq!(idx.bytes(), 32 * 4 + 16 * 20 + 16 * 4);
+        // The largest value is u32::MAX - 1 (u32::MAX is reserved).
+        idx.insert(&keys[0], 0, u32::MAX - 1).unwrap();
+        assert_eq!(idx.find(&keys[0], 0), Some(u32::MAX - 1));
     }
 
     #[test]

@@ -10,9 +10,10 @@
 //! The id must be unique among the elements under the nearest ancestor with an id (GPUI's
 //! global id); derive it from what the text describes (`commit-summary`, `status-branch`).
 
+use gpui::accesskit::Live;
 use gpui::{
     Div, ElementId, InteractiveElement as _, ParentElement as _, Role, SharedString, Stateful,
-    StatefulInteractiveElement as _, div,
+    StatefulInteractiveElement, div,
 };
 
 /// A text node (`Role::Label`) named by its text: `text` is drawn and read.
@@ -49,4 +50,22 @@ pub fn heading(
         .role(Role::Heading)
         .aria_level(level)
         .aria_label(name)
+}
+
+/// Makes `element` a live region: a screen reader announces its name when it appears and when
+/// the name changes (AT-SPI `object:announcement`, UI Automation notifications). A `Status` or
+/// `Alert` role alone is not announced: AccessKit only announces nodes whose `live` property is
+/// set, and GPUI has no builder for it (gpui-pre 0.3.9), so this sets it on the element's own
+/// node through `a11y_synthetic_children`, which the element must not use for anything else.
+/// `assertive` interrupts the reader (errors); otherwise it waits for a pause (`Polite`).
+///
+/// Descendants inherit the setting, and each is announced too when it appears: put it on the
+/// text to announce (a [`static_text`]), not on a container with buttons.
+pub fn announced<E: StatefulInteractiveElement>(element: E, assertive: bool) -> E {
+    let live = if assertive {
+        Live::Assertive
+    } else {
+        Live::Polite
+    };
+    element.a11y_synthetic_children(move |tree| tree.parent_node().set_live(live))
 }

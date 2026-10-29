@@ -251,6 +251,28 @@ mod tests {
     }
 
     #[test]
+    fn rejects_bad_object_ids_and_sizes_and_reports_the_failing_record() {
+        let z40 = "z".repeat(40);
+        for entry in [
+            "100644 blob abc\tx".to_owned(),
+            format!("100644 blob {z40}\tx"),
+            format!("100644 blob {OID_A} +5\tx"),
+        ] {
+            expect_parse_error(parse(&nul_join(&[entry])), "malformed entry");
+        }
+        let good = format!("100644 blob {OID_A}\tx");
+        let d = expect_parse_error(
+            parse(&nul_join(&[
+                good.clone(),
+                good,
+                format!("10064 blob {OID_A}\tx"),
+            ])),
+            "malformed entry",
+        );
+        assert_eq!(crate::test_util::record_of(&d), Some(2));
+    }
+
+    #[test]
     fn is_chunk_invariant() {
         let input = nul_join(&[
             format!("100644 blob {OID_A}      12\tä b"),

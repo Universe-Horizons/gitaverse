@@ -72,6 +72,36 @@ fn a_star_is_named_by_summary_author_date_refs_and_lane() {
     assert!(electron.name.ends_with(", lane main"), "{}", electron.name);
 }
 
+/// rust-coding-standards.md §15.5: each star knows its place in the whole history (its
+/// accessible position in set), also when only part of a large history is planned.
+#[test]
+fn a_star_carries_its_place_in_the_whole_history() {
+    let s = demo();
+    let p = plan(&s, None, None);
+    let mut ranks: Vec<usize> = p.stars.iter().map(|st| st.rank).collect();
+    ranks.sort_unstable();
+    assert_eq!(ranks, (0..s.commits.len()).collect::<Vec<_>>());
+    let oldest = s.commits.iter().min_by_key(|c| c.col).unwrap();
+    assert_eq!(star(&p, &oldest.id).rank, 0);
+
+    let mut big = demo();
+    big.commits = synthetic(20_000, 3).into();
+    let index = GraphIndex::new(&big.commits);
+    let m = GraphMetrics::new(&big, &index);
+    let vp = Viewport {
+        x: m.x(15_000.0) - 200.0,
+        y: 0.0,
+        width: 400.0,
+        height: m.height,
+    };
+    let p = plan(&big, None, Some(vp));
+    assert!(!p.stars.is_empty() && p.stars.len() < 100);
+    for st in &p.stars {
+        assert_eq!(st.rank, st.pos, "{}: one commit per column", st.id);
+        assert!((14_990..15_010).contains(&st.rank));
+    }
+}
+
 #[test]
 fn every_visible_commit_is_a_star_sized_by_its_lines() {
     let s = demo();

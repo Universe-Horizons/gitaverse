@@ -17,7 +17,7 @@ use std::time::Duration;
 use gitaverse_app_commands::undo_support::derived_identity;
 use gitaverse_app_commands::{
     CommandExecutor, CommandExecutorDeps, CommandRegistry, EntryStatus, JournalEntry, JournalKeep,
-    OpEvent, RecordedMessage, RepoSnapshot, SnapshotKeep, UndoJournal,
+    OpEvent, RecordedMessage, RefsMode, RefsTouched, RepoSnapshot, SnapshotKeep, UndoJournal,
 };
 use gitaverse_application_testing::commands::{
     FAKE_GIT_DIR, FAKE_ROOT, FakeGit, FakeGitOptions, Harness, HarnessOptions, make_harness, text,
@@ -30,7 +30,7 @@ use gitaverse_ports::{
 };
 use gitaverse_testing::{DocumentStoreOp, FileSystemOp, InMemoryDocumentStore};
 use serde_json::{Value, json};
-use support::{HookedStore, Probe, code, error, probe, ready, run};
+use support::{HookedStore, Probe, code, error, probe, ready, ref_name, run};
 
 fn none() -> CallOptions {
     CallOptions::default()
@@ -361,6 +361,12 @@ fn logs_dropped_corrupt_lines_and_keeps_the_valid_ones() {
     run(async {
         let h = setup_default().await;
         run_ok(&h, "branch.create", json!({"name": "feature"})).await;
+        h.journal.forget(&h.session);
+        assert_eq!(h.journal.load(&h.session, &none()).await.unwrap().len(), 1);
+        // A clean journal reads without the warning.
+        assert!(h.logs.find("undo journal lines dropped").is_empty());
+        // The journal's `Debug` shows how many sessions it caches, not their entries.
+        assert_eq!(format!("{:?}", h.journal), "UndoJournal { cached: 1, .. }");
         h.store
             .append_line(&journal_name(&h).await, "{corrupt", &none())
             .await
@@ -490,9 +496,30 @@ fn still_appends_when_the_id_cannot_be_pinned() {
         assert_eq!(h.journal.entries(&h.session).len(), 1);
         assert_eq!(h.logs.find("could not pin repository identity").len(), 1);
         h.fake.fs().fail_next(FileSystemOp::ReadText, ErrorCode::Io);
-        // An unreadable id file cannot be pinned (Io); the entry is still appended.
+        // An unreadable id file cannot be pinned (Io): nothing is written over it, and the
+        // entry is still appended.
         run_ok(&h, "branch.create", json!({"name": "other"})).await;
         assert_eq!(h.journal.entries(&h.session).len(), 2);
+        assert_eq!(h.logs.find("could not pin repository identity").len(), 2);
+        assert_eq!(h.fake.fs().peek(&id_file()), None);
+        h.dispose().await;
+    });
+}
+
+#[test]
+fn leaves_a_valid_pinned_id_file_untouched_on_a_write() {
+    run(async {
+        let h = setup_default().await;
+        h.fake.fs().seed_file(&id_file(), "  pinned-id_1.0  ");
+        run_ok(&h, "branch.create", json!({"name": "feature"})).await;
+        assert_eq!(
+            text(h.fake.fs().peek(&id_file())).as_deref(),
+            Some("  pinned-id_1.0  ")
+        );
+        assert_eq!(
+            h.journal.repo_identity(&h.session, &none()).await.unwrap(),
+            "pinned-id_1.0"
+        );
         h.dispose().await;
     });
 }
@@ -821,6 +848,41 @@ fn a_re_executing_redo_runs_the_handler_preconditions_again() {
 }
 
 #[test]
+fn a_re_executing_redo_snapshots_with_the_ref_scope_and_index_choice_of_the_original() {
+    run(async {
+        for (all, mode) in [(false, RefsMode::List), (true, RefsMode::All)] {
+            let refs = if all {
+                RefsTouched::All
+            } else {
+                RefsTouched::Names(vec![ref_name("refs/heads/main")])
+            };
+            let h = with_probes(vec![
+                probe()
+                    .of_type("clean")
+                    .touches(&[ChangeArea::Worktree, ChangeArea::Index])
+                    .refs_touched(refs)
+                    .discards(&["."]),
+            ])
+            .await;
+            seed(&h, &[("a.txt", "edit\n")]);
+            // The command's snapshot cannot capture the index (unmerged): the redo's snapshot
+            // does not capture it either, even though the index is mergeable by then.
+            h.fake.fail_next("refUpdate.writeTree", ErrorCode::Conflict);
+            run_ok(&h, "clean", json!({})).await;
+            assert!(h.undo().await.is_ok());
+            assert!(h.redo().await.is_ok());
+            let snaps = h.snapshots.list(&h.context(), &none()).await.unwrap();
+            assert_eq!(snaps.len(), 2, "all = {all}");
+            for s in &snaps {
+                assert_eq!(s.refs_mode, mode, "all = {all}");
+                assert!(!s.index_captured, "all = {all}");
+            }
+            h.dispose().await;
+        }
+    });
+}
+
+#[test]
 fn undoes_a_hard_reset_refs_index_and_the_dirty_worktree_files_backup_only() {
     run(async {
         let h = setup_default().await;
@@ -873,7 +935,7 @@ fn uses_the_handler_undo_and_redo_when_it_has_them() {
             let undos = undos.lock().unwrap();
             assert_eq!(undos.len(), 1);
             assert_eq!(undos[0].0, json!({"n": 7}));
-            assert_eq!(undos[0].1.refs_mode, gitaverse_app_commands::RefsMode::List);
+            assert_eq!(undos[0].1.refs_mode, RefsMode::List);
             assert_eq!(undos[0].2, json!("first"));
         }
         assert!(h.redo().await.is_ok());

@@ -211,6 +211,9 @@ gpui-component = "=0.8.0"
 # desktop installs behind `gitaverse_ui_theme::Assets` so Kit widgets draw their check marks and
 # clear buttons. Already in the lock file through gpui-component; moves with the pins above.
 gpui-kit-assets = "=0.8.0"
+# The X11 window icon: GPUI's `WindowOptions::icon` takes an `image::RgbaImage`, decoded from the
+# embedded 64 px PNG. MIT OR Apache-2.0; already in the lock file through gpui-pre (same version).
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
 
 [profile.dev]
 # Keep debug builds usable for parser and graph benchmarks run from tests.
@@ -222,3 +225,9 @@ opt-level = 1
 
 [profile.test]
 debug = "line-tables-only"
+
+[profile.release]
+# Shipped builds (packaging, the memory and start-up budgets): thin LTO across the workspace
+# and GPUI, no symbols in the binary.
+lto = "thin"
+strip = "symbols"

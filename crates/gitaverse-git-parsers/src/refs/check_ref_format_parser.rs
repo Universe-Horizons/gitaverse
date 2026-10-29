@@ -64,5 +64,8 @@ mod tests {
         for text in ["", "\n", "a\nb\n", "refs/heads/a..b\n"] {
             expect_parse_error(p.parse_all(text.as_bytes()), "");
         }
+        for text in ["", "\n", "refs/heads/a\nrefs/heads/b\n"] {
+            expect_parse_error(p.parse_all(text.as_bytes()), "exactly one line");
+        }
     }
 }

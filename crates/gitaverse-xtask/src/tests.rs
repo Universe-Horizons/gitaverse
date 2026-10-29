@@ -85,6 +85,8 @@ fn help_lists_every_task() {
         "check-traceability",
         "check-crate-graph",
         "bench",
+        "coverage",
+        "mutants",
     ] {
         assert!(out.contains(task), "{task} missing from:\n{out}");
     }

@@ -302,6 +302,32 @@ fn drops_corrupt_lines_json_shape_unknown_kinds_old_unknown_versions_and_blank_o
 }
 
 #[test]
+fn reads_an_integral_float_version_and_drops_fractional_or_huge_ones() {
+    // JSON numbers like `1.0` are integers to zod (the line is migrated); `1.5` and numbers
+    // beyond any version are not.
+    let with_v = |v: Value| {
+        let mut line: Value = serde_json::from_str(&entry("x", &json!({}))).unwrap();
+        line["v"] = v;
+        j(&line)
+    };
+    let r = parse_journal(&[with_v(json!(1.0)), with_v(json!(1.5)), with_v(json!(1e30))]).unwrap();
+    assert_eq!(r.lines.len(), 1);
+    assert_eq!(
+        r.dropped,
+        [
+            DroppedLine {
+                line: 2,
+                reason: DropReason::Schema
+            },
+            DroppedLine {
+                line: 3,
+                reason: DropReason::Schema
+            },
+        ]
+    );
+}
+
+#[test]
 fn drops_entries_that_break_the_zod_rules_beyond_structure() {
     // Rust addition: the zod rules serde cannot express (`.min(1)`, required nullable keys,
     // message params of strings and numbers).
@@ -326,6 +352,12 @@ fn drops_entries_that_break_the_zod_rules_beyond_structure() {
         let r = parse_journal(std::slice::from_ref(&bad)).unwrap();
         assert!(r.lines.is_empty(), "{bad}");
     }
+    // Message params of strings and numbers are kept.
+    let mixed = entry(
+        "x",
+        &json!({"description": {"key": "k", "fallback": "f", "params": {"s": "a", "n": 1}}}),
+    );
+    assert_eq!(parse_journal(&[mixed]).unwrap().lines.len(), 1);
     // A missing result or params is `null` (zod `z.unknown()` accepts undefined).
     let mut v: Value = serde_json::from_str(&entry("x", &json!({}))).unwrap();
     v.as_object_mut().unwrap().remove("result");

@@ -388,3 +388,61 @@ fn collect(node: &DirNode, out: &mut Vec<String>) {
         collect(d, out);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gitaverse_domain::StatusModes;
+
+    use super::*;
+
+    fn status(x: StatusCode, y: StatusCode, mode: &str) -> StatusEntry {
+        StatusEntry {
+            path: RepoRelativePath::parse("f").unwrap_or_else(|_| unreachable!()),
+            orig_path: None,
+            index: x,
+            worktree: y,
+            submodule: None,
+            modes: StatusModes {
+                head: "100644".to_owned(),
+                index: mode.to_owned(),
+                worktree: mode.to_owned(),
+            },
+            conflict: None,
+            path_lossy: false,
+        }
+    }
+
+    #[test]
+    fn a_file_is_dirty_when_it_exists_and_differs_from_head() {
+        use StatusCode::{Added, Deleted, Modified, Unmodified, Untracked};
+        let file = |x, y| is_dirty_file(&status(x, y, "100644"));
+        // Present and changed on either side.
+        assert!(file(Modified, Unmodified));
+        assert!(file(Unmodified, Modified));
+        assert!(file(Added, Modified));
+        assert!(file(Untracked, Untracked));
+        // Deleted from the worktree, or staged as deleted and absent: nothing to read.
+        assert!(!file(Unmodified, Deleted));
+        assert!(!file(Modified, Deleted));
+        assert!(!file(Deleted, Unmodified));
+        assert!(!file(Unmodified, Unmodified));
+        // Submodules (gitlinks) on either side are never backed up.
+        let mut sub = status(Modified, Modified, "100644");
+        sub.modes.index = "160000".to_owned();
+        assert!(!is_dirty_file(&sub));
+        sub.modes.index = "100644".to_owned();
+        sub.modes.worktree = "160000".to_owned();
+        assert!(!is_dirty_file(&sub));
+    }
+
+    #[test]
+    fn a_tree_component_is_one_path_segment() {
+        assert_eq!(
+            component("a.txt").map(|p| p.as_str().to_owned()).ok(),
+            Some("a.txt".to_owned())
+        );
+        let err = component("a/b").err().map(|e| e.code());
+        assert_eq!(err, Some(ErrorCode::InvalidArgument));
+        assert!(component("..").is_err());
+    }
+}

@@ -535,6 +535,58 @@ fn only_the_visible_part_of_a_hundred_thousand_commits_is_built(cx: &mut TestApp
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
+/// rust-coding-standards.md §15.5 and ADR-0004 decision 9: only the visible commits have an
+/// accessible item, so moving through the history with the keyboard scrolls the graph and the
+/// selected commit (the list's active descendant) is always built, even hundreds of columns
+/// away from where the walk started.
+#[gpui::test]
+fn walking_a_hundred_thousand_commits_with_the_keyboard_keeps_the_selection_built(
+    cx: &mut TestAppContext,
+) {
+    let mut state = initial_state(false);
+    state.commits = (0..100_000_u32)
+        .map(|i| Commit {
+            id: format!("s{i}"),
+            lane: (i % 6) as usize,
+            parents: if i >= 6 {
+                vec![format!("s{}", i - 6)]
+            } else {
+                Vec::new()
+            },
+            msg: format!("Commit {i}"),
+            author: "ana".to_owned(),
+            col: i,
+            ts: 1_700_000_000_000 + i64::from(i) * 3_600_000,
+            ..Commit::default()
+        })
+        .collect();
+    state.stashes.clear();
+    state.sel = Selection::Wip;
+    let mut ui = open_with(cx, state);
+    ui.store.select("s99999");
+    ui.settle();
+    for step in 1..=60_u32 {
+        handle_key(&ui.store, &KeyInput::new("ArrowLeft"));
+        ui.settle();
+        let id = format!("s{}", 99_999 - 6 * step);
+        assert_eq!(ui.st().sel, Selection::Commit(id.clone()), "step {step}");
+        assert!(
+            ui.bounds(&format!("star-{id}")).is_some(),
+            "step {step}: {id} is built"
+        );
+    }
+    // 360 columns to the left: the first viewport's stars are gone.
+    assert!(ui.bounds("star-s99999").is_none());
+
+    handle_key(&ui.store, &KeyInput::new("ArrowUp"));
+    ui.settle();
+    let Selection::Commit(id) = ui.st().sel.clone() else {
+        panic!("a commit stays selected");
+    };
+    assert_ne!(id, "s99639");
+    assert!(ui.bounds(&format!("star-{id}")).is_some());
+}
+
 /// Debug selectors of the stars the last frame built.
 fn drawn_stars(ui: &mut Ui<'_>) -> Vec<String> {
     let ids: Vec<String> = ui.st().commits.iter().map(|c| c.id.clone()).collect();

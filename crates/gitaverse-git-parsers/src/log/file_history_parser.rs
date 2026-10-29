@@ -437,6 +437,27 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_four_digit_score_and_reports_the_failing_record() {
+        expect_parse_error(
+            parse(&bytes!(
+                header(OID_A, "", "msg"),
+                entries(&["R1000", "a", "b"])
+            )),
+            "name-status letter",
+        );
+        let bad = record(&["zz", "", "a", "b", "1", "2023-01-01T00:00:00Z", "s"]);
+        let d = expect_parse_error(
+            parse(&bytes!(
+                header(OID_A, "", "one"),
+                header(OID_B, "", "two"),
+                bad
+            )),
+            "object id",
+        );
+        assert_eq!(crate::test_util::record_of(&d), Some(2));
+    }
+
+    #[test]
     fn is_chunk_invariant() {
         let input = bytes!(
             header(OID_B, OID_A, "ré"),

@@ -782,6 +782,20 @@ mod tests {
     }
 
     #[test]
+    fn set_weight_with_the_same_weight_asks_no_consumer_to_evict() {
+        let budget = ByteBudget::new(10);
+        let s = budget.reserve("s", 1);
+        assert!(s.acquire(10, None));
+        let stuck = Fixed::new(10, false);
+        let _att = s.attach(&stuck);
+        budget.resize(5);
+        let asked = *stuck.asked.lock().unwrap();
+        assert_eq!(asked, 1);
+        s.set_weight(1);
+        assert_eq!(*stuck.asked.lock().unwrap(), asked);
+    }
+
+    #[test]
     fn dropping_the_last_handle_releases_the_slice() {
         let budget = ByteBudget::new(100);
         let a = budget.reserve("a", 1);
@@ -1111,6 +1125,119 @@ mod tests {
         assert_eq!(sl.used(), 3);
         drop(cache);
         assert_eq!(sl.used(), 0);
+    }
+
+    #[test]
+    fn a_slice_that_shrinks_by_fewer_bytes_than_another_grows_still_shrinks_first() {
+        // Ordering by the change of limit, not by its size: a grows 10 -> 18 while b shrinks
+        // 90 -> 81, so b must evict before a's limit grows.
+        let budget = ByteBudget::new(100);
+        let a = budget.reserve("a", 1);
+        let b = budget.reserve("b", 9);
+        let held: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let (a2, b2, h2) = (a.clone(), b.clone(), held.clone());
+        let cache: ByteBoundedLru<u64, u64> = ByteBoundedLru::with_on_evict(&b, id, move |_, _| {
+            h2.lock().unwrap().push(a2.limit() + b2.used());
+        });
+        for i in 0..90 {
+            cache.set(i, 1);
+        }
+        a.set_weight(2);
+        let held = held.lock().unwrap().clone();
+        assert_eq!(held.len(), 9);
+        assert!(held.iter().all(|&bytes| bytes <= 100), "{held:?}");
+        assert_eq!([a.limit(), b.limit(), b.used()], [18, 81, 81]);
+    }
+
+    #[test]
+    fn detaching_one_consumer_keeps_the_others_attached() {
+        let sl = ByteBudget::new(10).reserve("s", 1);
+        assert!(sl.acquire(10, None));
+        let first = Fixed::new(5, false);
+        let second = Fixed::new(5, false);
+        let first_att = sl.attach(&first);
+        let second_att = sl.attach(&second);
+        assert_ne!(first_att.id(), second_att.id());
+        drop(first_att);
+        assert!(!sl.acquire(1, None));
+        assert_eq!(*first.asked.lock().unwrap(), 0);
+        assert_eq!(*second.asked.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn a_requester_or_consumer_without_bytes_is_never_asked_to_evict() {
+        let sl = ByteBudget::new(10).reserve("s", 1);
+        assert!(sl.acquire(10, None));
+        let empty = Fixed::new(0, true);
+        let att = sl.attach(&empty);
+        assert!(!sl.acquire(1, Some(att.id())));
+        assert!(!sl.acquire(1, None));
+        assert_eq!(*empty.asked.lock().unwrap(), 0);
+        let other = Fixed::new(5, false);
+        let _other_att = sl.attach(&other);
+        assert!(!sl.acquire(1, Some(att.id())));
+        assert_eq!(*empty.asked.lock().unwrap(), 0);
+        assert_eq!(*other.asked.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn of_equally_large_consumers_the_first_attached_is_asked() {
+        let sl = ByteBudget::new(10).reserve("s", 1);
+        assert!(sl.acquire(10, None));
+        let first = Fixed::new(5, false);
+        let second = Fixed::new(5, false);
+        let _a = sl.attach(&first);
+        let _b = sl.attach(&second);
+        assert!(!sl.acquire(1, None));
+        assert_eq!(*first.asked.lock().unwrap(), 1);
+        assert_eq!(*second.asked.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_set_of_the_same_key_from_an_eviction_callback_keeps_the_accounting() {
+        // The callback stores `k` while the outer `set("k")` is acquiring its bytes, so the
+        // outer insert replaces a value it did not delete itself.
+        let sl = ByteBudget::new(10).reserve("s", 1);
+        let cell: Arc<std::sync::OnceLock<Weak<ByteBoundedLru<String, String>>>> = Arc::default();
+        let c2 = Arc::clone(&cell);
+        let cache = Arc::new(ByteBoundedLru::with_on_evict(
+            &sl,
+            len,
+            move |k: &String, _| {
+                if k == "a"
+                    && let Some(cache) = c2.get().and_then(Weak::upgrade)
+                {
+                    assert!(cache.set(s("k"), s("12")));
+                }
+            },
+        ));
+        assert!(cell.set(Arc::downgrade(&cache)).is_ok());
+        assert!(cache.set(s("a"), s("12345")));
+        assert!(cache.set(s("k"), s("12345678")));
+        assert_eq!(cache.get(&s("k")), Some(s("12345678")));
+        assert_eq!((cache.len(), cache.bytes(), sl.used()), (1, 8, 8));
+    }
+
+    #[test]
+    fn debug_shows_sizes_and_never_entries() {
+        let budget = ByteBudget::new(10);
+        let sl = budget.reserve("s", 1);
+        let cache = lru(&sl);
+        assert!(cache.is_empty());
+        cache.set(s("key"), s("value"));
+        assert!(!cache.is_empty());
+        assert_eq!(
+            format!("{budget:?}"),
+            "ByteBudget { total_bytes: 10, used: 5 }"
+        );
+        assert_eq!(
+            format!("{sl:?}"),
+            "ByteBudgetSlice { owner: \"s\", weight: 1, limit: 10, used: 5 }"
+        );
+        assert_eq!(
+            format!("{cache:?}"),
+            "ByteBoundedLru { len: 1, bytes: 5, .. }"
+        );
     }
 
     #[derive(Debug, Clone)]

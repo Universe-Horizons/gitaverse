@@ -176,6 +176,14 @@ fn does_not_propagate_through_unloaded_parents_or_upward_edges() {
     );
     assert_eq!(f.nearest("x"), Some("refs/heads/x".to_owned()));
     assert_eq!(f.nearest("b"), None);
+    // Also when c has been propagated before b is asked.
+    let mut resolver = f.resolver();
+    let row = |name: &str| f.store.index_of(&oid_for(name)).unwrap();
+    assert_eq!(
+        resolver.nearest(row("c")).unwrap().map(ToString::to_string),
+        Some("refs/heads/c".to_owned())
+    );
+    assert_eq!(resolver.nearest(row("b")).unwrap(), None);
 }
 
 #[test]

@@ -65,6 +65,9 @@ pub struct RemoteStackOptions {
     pub stall_timeout: StallTimeout,
     /// The askpass bridge (none: prompts fail with `AuthFailed`).
     pub askpass: Option<Arc<dyn AskpassStarterPort>>,
+    /// Gives pull the real merge and rebase ports, as the host wires them (default: none, so a
+    /// diverged pull is `Unsupported`).
+    pub integrate: bool,
 }
 
 impl fmt::Debug for RemoteStackOptions {
@@ -73,6 +76,7 @@ impl fmt::Debug for RemoteStackOptions {
             .field("credential_timeout", &self.credential_timeout)
             .field("stall_timeout", &self.stall_timeout)
             .field("askpass", &self.askpass.is_some())
+            .field("integrate", &self.integrate)
             .finish()
     }
 }
@@ -164,6 +168,18 @@ pub async fn open_remote_stack(builder: RepoFixtureBuilder, o: RemoteStackOption
     deps.askpass = o.askpass;
     deps.credential_timeout = o.credential_timeout;
     deps.stall_timeout = o.stall_timeout;
+    if o.integrate {
+        let factory =
+            crate::real_git_engine_factory(&local.repo, crate::RealGitEngineOptions::default())
+                .await
+                .unwrap_or_else(|e| {
+                    panic!("open_remote_stack: locate git: {}", e.message().fallback)
+                });
+        let rewrite =
+            crate::real_rewrite_engine(&factory, crate::RealRewriteEngineOptions::default());
+        deps.merge = Some(Arc::clone(&rewrite.merge));
+        deps.rebase = Some(Arc::clone(&rewrite.rebase));
+    }
     let remote = create_remote_services(&deps);
     for h in &remote.handlers {
         local

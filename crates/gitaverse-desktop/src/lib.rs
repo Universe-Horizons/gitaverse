@@ -26,6 +26,7 @@
 //! in the background and restored when it is shown again (TS `AppStore` per-tab slices), so the
 //! title bar, the palette and the keyboard see every tab.
 
+mod a11y_dump;
 mod app;
 mod host;
 pub mod keys;

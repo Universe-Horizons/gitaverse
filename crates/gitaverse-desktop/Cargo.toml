@@ -40,6 +40,8 @@ gpui_platform.workspace = true
 gpui-component.workspace = true
 # GPUI Kit's icons behind `gitaverse_ui_theme::Assets` (Kit check marks, clear buttons).
 gpui-kit-assets.workspace = true
+# Decodes the embedded app icon for the X11 window (`WindowOptions::icon`).
+image.workspace = true
 # Requests from the bridge's window half (any thread) to the foreground (the folder picker).
 async-channel.workspace = true
 tracing.workspace = true
@@ -49,16 +51,15 @@ gpui = { workspace = true, features = ["test-support"] }
 gitaverse-ui-model = { workspace = true, features = ["test-support"] }
 gitaverse-testing.workspace = true
 
-# Installers (ADR-0006 decision 3): cargo-packager 0.11 runs in CI as a tool, it is not a
-# dependency. `cargo packager --release -p gitaverse-desktop` from the repository root builds
-# them; each platform builds its own formats (Linux: deb, AppImage, pacman; Windows: NSIS, WiX;
-# macOS: .app, dmg). rpm comes from cargo-generate-rpm and Flatpak from its own manifest. The
-# app icons come with the brand kit (docs/documentation/brand-brief.md); until then the
-# packages use the platform's default icon.
+# Installers (ADR-0006 decision 3; docs/documentation/packaging.md): cargo-packager 0.11 is a
+# tool, not a dependency. `cargo packager --release -p gitaverse-desktop -f deb,appimage,pacman`
+# from the repository root builds the Linux packages; rpm comes from cargo-generate-rpm (below)
+# and Flatpak from packaging/linux/org.gitaverse.Gitaverse.yml. The Windows (NSIS, WiX) and
+# macOS (.app, dmg) formats stay listed but are untested until those platforms come back.
 [package.metadata.packager]
 product-name = "Gitaverse"
 identifier = "org.gitaverse.Gitaverse"
-description = "A free, open-source Git client that shows a repository's history as a universe."
+description = "A Git client that shows a repository's history as a universe."
 long-description = "Gitaverse is a desktop Git client. Commits are stars sized by how much they change and branches are coloured lanes; staging, committing, branching, merging, rebasing, stashing and remotes run through the real git."
 category = "DeveloperTool"
 # `homepage` is added with the project's public URL (none is published yet).
@@ -70,6 +71,9 @@ binaries-dir = "../../target/release"
 before-packaging-command = "cargo build --release --package gitaverse-desktop --bin gitaverse"
 binaries = [{ path = "gitaverse", main = true }]
 formats = ["deb", "appimage", "pacman", "nsis", "wix", "app", "dmg"]
+# The hicolor set made from the delivered logo (packaging/brand; the pipeline is in
+# packaging.md). Installed as usr/share/icons/hicolor/<size>/apps/gitaverse.png.
+icons = ["packaging/icons/*.png"]
 
 [package.metadata.packager.deb]
 # git is the engine (ADR-0004 decision 3). GPUI links libxkbcommon(-x11) and libxcb, and loads
@@ -86,9 +90,10 @@ depends = [
 ]
 section = "vcs"
 priority = "optional"
-# The default entry plus `%F` (folders opened with Gitaverse arrive as command-line paths) and
-# the window's application id, so the window groups under its launcher.
+# A fixed entry shared with rpm and Flatpak: `%F` (folders opened with Gitaverse arrive as
+# command-line paths) and the window's application id, so the window groups under its launcher.
 desktop-template = "packaging/gitaverse.desktop"
+files = { "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml" = "usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/doc/gitaverse" }
 
 [package.metadata.packager.pacman]
 depends = [
@@ -101,6 +106,11 @@ depends = [
   "fontconfig",
   "freetype2",
 ]
+files = { "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml" = "usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/licenses/gitaverse" }
+
+[package.metadata.packager.appimage]
+# git comes from the host system (an AppImage does not bundle it).
+files = { "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml" = "usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/doc/gitaverse" }
 
 [package.metadata.packager.nsis]
 # Per-user install by default (no administrator rights); WiX gives the per-machine MSI.
@@ -108,3 +118,31 @@ installer-mode = "currentUser"
 
 [package.metadata.packager.macos]
 minimum-system-version = "11.0"
+
+# rpm (ADR-0006 decision 3): `cargo generate-rpm -p crates/gitaverse-desktop` after the release
+# build. Shared libraries the binary links are found automatically; git and the libraries GPUI
+# loads at run time (Vulkan, Wayland, fontconfig, freetype) are listed by their Fedora names.
+[package.metadata.generate-rpm]
+name = "gitaverse"
+summary = "A Git client that shows a repository's history as a universe"
+assets = [
+  { source = "target/release/gitaverse", dest = "/usr/bin/gitaverse", mode = "755" },
+  { source = "packaging/gitaverse.desktop", dest = "/usr/share/applications/gitaverse.desktop", mode = "644" },
+  { source = "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml", dest = "/usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", mode = "644" },
+  { source = "packaging/icons/16x16.png", dest = "/usr/share/icons/hicolor/16x16/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/icons/24x24.png", dest = "/usr/share/icons/hicolor/24x24/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/icons/48x48.png", dest = "/usr/share/icons/hicolor/48x48/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/icons/64x64.png", dest = "/usr/share/icons/hicolor/64x64/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/icons/128x128.png", dest = "/usr/share/icons/hicolor/128x128/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/icons/256x256.png", dest = "/usr/share/icons/hicolor/256x256/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/icons/512x512.png", dest = "/usr/share/icons/hicolor/512x512/apps/gitaverse.png", mode = "644" },
+  { source = "packaging/licences/*", dest = "/usr/share/licenses/gitaverse/", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+git = "*"
+vulkan-loader = "*"
+libwayland-client = "*"
+fontconfig = "*"
+freetype = "*"

@@ -972,6 +972,7 @@ mod tests {
             ),
             ("a bad branch.ab", w("# branch.ab 3 1"), "branch.ab"),
             ("a bad stash header", w("# stash many"), "stash"),
+            ("a signed stash count", w("# stash +3"), "stash"),
             (
                 "a bad detached oid",
                 nul_join(&["# branch.oid nope", "# branch.head (detached)"]),

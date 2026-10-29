@@ -597,6 +597,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn run_options_from_call_options_keep_them_and_name_no_operation() {
+        let token = gitaverse_kernel::CancellationToken::new();
+        token.cancel();
+        let r = RunOptions::from(CallOptions::with_cancel(token));
+        assert_eq!(r.op_id, None);
+        assert!(r.call.cancel.is_cancelled());
+    }
+
+    #[test]
     fn enums_serialise_as_the_typescript_strings() {
         assert_eq!(
             serde_json::to_value([

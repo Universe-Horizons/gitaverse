@@ -294,6 +294,11 @@ pub struct Glow {
 pub struct StarPlan {
     /// Position in the commit list.
     pub pos: usize,
+    /// 0-based place in the time order of the whole loaded history (oldest first): the
+    /// accessible position in set of the star's list item, of [`GraphIndex::len`] commits
+    /// (rust-coding-standards.md §15.5). AccessKit counts from 0; AT-SPI and UI Automation
+    /// report it plus one.
+    pub rank: usize,
     /// Commit id.
     pub id: String,
     /// Centre x.
@@ -715,7 +720,7 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
     let show_all_labels = geo.cw >= LABEL_MIN_COLUMN;
     let now = if s.repo.is_some() { now_ms } else { DEMO_NOW };
     let mut stars = Vec::new();
-    for &pos in index.commits_in(lo, hi) {
+    for (rank, pos) in index.ranked_commits_in(lo, hi) {
         let Some(c) = s.commits.get(pos) else {
             continue;
         };
@@ -774,6 +779,7 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
         );
         stars.push(StarPlan {
             pos,
+            rank,
             id: c.id.clone(),
             cx,
             cy: y,

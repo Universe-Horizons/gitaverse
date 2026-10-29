@@ -85,7 +85,7 @@ Dropped, with no crate: `adapter-gix` (M-51, deferred in TS, out of scope by ADR
 
 ## 3. Crate dependency graph
 
-Dependencies point downwards only, as in [architecture.md §4](../documentation/architecture.md#4-crate-map-and-dependency-rules). Cargo rejects cycles. `cargo xtask check-crate-graph` reads every crate's dependencies from `cargo metadata` and enforces the table below and the rules under it, test crates and dev-dependencies included. Errors: a workspace edge the crate's row does not list, a workspace dev-dependency that is neither listed nor a test crate, a test crate outside `[dev-dependencies]` of a production crate, an engine crate without the dev-dependencies the rules below require, an I/O crate in a pure crate, a banned crate (`git2`, `gix`, `tokio`, `async-std`, `async-trait`) declared by a workspace crate or anywhere in the resolved dependency graph (`cargo metadata` with dependencies, every platform), and a crate without a row. A third-party dependency (normal, build or dev) that its row does not mention is a warning (an error with `--strict`). CI runs `cargo xtask check-crate-graph --strict`. The check parses this page, so keep the shapes it reads: backticked crate names in the first column (`` `-credentials` `` continues the previous name, `-*` is a prefix pattern), comma-separated short names or `none`, `as` another crate, `every production crate`, `(and its parts)` or `(dev)` in the third, `(dev: ...)` in the fourth, and the wording of the test-crate, engine dev-dependency and no-I/O rules.
+Dependencies point downwards only, as in [architecture.md §4](../documentation/architecture.md#4-crate-map-and-dependency-rules). Cargo rejects cycles. `cargo xtask check-crate-graph` reads every crate's dependencies from `cargo metadata` and enforces the table below and the rules under it, test crates and dev-dependencies included. Errors: a workspace edge the crate's row does not list, a workspace dev-dependency that is neither listed nor a test crate, a test crate outside `[dev-dependencies]` of a production crate, an engine crate without the dev-dependencies the rules below require, an I/O crate in a pure crate, a banned crate (`git2`, `gix`, `tokio`, `async-std`, `async-trait`) declared by a workspace crate or anywhere in the resolved dependency graph (`cargo metadata` with dependencies, every platform), and a crate without a row. A third-party dependency (normal, build or dev) that its row does not mention is a warning (an error with `--strict`). The gate (`cargo xtask check`) runs `cargo xtask check-crate-graph --strict`. The check parses this page, so keep the shapes it reads: backticked crate names in the first column (`` `-credentials` `` continues the previous name, `-*` is a prefix pattern), comma-separated short names or `none`, `as` another crate, `every production crate`, `(and its parts)` or `(dev)` in the third, `(dev: ...)` in the fourth, and the wording of the test-crate, engine dev-dependency and no-I/O rules.
 
 ```mermaid
 graph TD
@@ -191,7 +191,7 @@ graph TD
 | `gitaverse-ui-repo` | 6 | kernel, domain, ports, ui-model, api, api-local, api-remote, api-rewrite, api-productivity (the parameter types of the method groups the bridge calls), application (the enums those parameters use), host, adapter-os (dev) | futures-lite, async-channel, tracing (dev: smol, tempfile). No GPUI |
 | `gitaverse-ui-theme` | 6 | kernel, ui-model | gpui-pre (crate name `gpui`), gpui-component, async-channel, tracing |
 | `gitaverse-ui-graph`, `-panels`, `-diff`, `-overlays` | 6 | kernel, ui-model, ui-theme | gpui-pre (crate name `gpui`), gpui-component, tracing |
-| `gitaverse-desktop` | 6 | kernel, api, host, adapter-os, ui-model, ui-repo, ui-theme, ui-graph, ui-panels, ui-diff, ui-overlays | gpui-pre (crate name `gpui`), gpui-pre-platform (crate name `gpui_platform`), gpui-component, gpui-kit-assets (GPUI Kit's Lucide icons behind the theme's asset source), async-channel (requests from the bridge's window half to the foreground), tracing. Exact pins (rust-coding-standards.md §15.7) |
+| `gitaverse-desktop` | 6 | kernel, api, host, adapter-os, ui-model, ui-repo, ui-theme, ui-graph, ui-panels, ui-diff, ui-overlays | gpui-pre (crate name `gpui`), gpui-pre-platform (crate name `gpui_platform`), gpui-component, gpui-kit-assets (GPUI Kit's Lucide icons behind the theme's asset source), image (decodes the embedded 64 px window icon for X11, `WindowOptions::icon`), async-channel (requests from the bridge's window half to the foreground), tracing. Exact pins (rust-coding-standards.md §15.7) |
 
 Rules:
 
@@ -227,7 +227,7 @@ From wave 2, shared test helpers have fixed homes:
 | Engine plumbing both a lower and a higher engine crate need (`PathApi`; the operation-state file-system adapter) | moved down: `gitaverse_git_exec::PathApi`, `gitaverse_git_read::internal::PortFs` |
 | Engine contract suites (read, write, remote, rewrite, blame) | the engine crate's own `tests/` support module, as in TypeScript |
 
-Integration and end-to-end tests always run (decided after wave 6, with the retirement of the TypeScript tree): the `#[ignore = "real-git"]` marker the waves used is removed, plain `cargo test --workspace` runs the real-git, process, socket, pty, gpg and ssh-keygen tests in parallel with the rest, and CI has one test step instead of a separate `--include-ignored` run (rust-coding-standards.md §10). The wave status sections below keep the commands of their time (`-- --include-ignored`, "(real-git)" counts); today those tests are part of every `cargo test`.
+Integration and end-to-end tests always run (decided after wave 6, with the retirement of the TypeScript tree): the `#[ignore = "real-git"]` marker the waves used is removed, plain `cargo test --workspace` runs the real-git, process, socket, pty, gpg and ssh-keygen tests in parallel with the rest, and the gate has one test step instead of a separate `--include-ignored` run (rust-coding-standards.md §10). The wave status sections below keep the commands of their time (`-- --include-ignored`, "(real-git)" counts); today those tests are part of every `cargo test`.
 
 ## 5. Waves
 
@@ -261,7 +261,7 @@ Port consolidation into `gitaverse-ports` (section 3), then `gitaverse-git-fixtu
 
 Order inside the wave: `gitaverse-git-fixtures` (`real_os` first) and `gitaverse-testing` are dependencies of every engine crate's tests, and `git-read`/`git-write` of the other three, so they start first or the dependants start against their skeletons and integrate last.
 
-Gate: every read, write, remote, rewrite and blame contract suite is green against real git on the Linux matrix (git 2.39, 2.43 and latest; CI jobs `rust` and `rust-git-matrix`), and the fakes in `gitaverse-testing` pass the contracts that TypeScript binds to them (the read-engine smoke contract of `InMemoryReadModel`). The engine suites stay in the engine crates' tests, as in TypeScript, so the fakes do not run them.
+Gate: every read, write, remote, rewrite and blame contract suite is green against real git on the Linux matrix (git 2.39, 2.43 and latest; the local gate and the git matrix run by hand, [ci-cd.md](../infrastructure/ci-cd.md#the-git-matrix-by-hand)), and the fakes in `gitaverse-testing` pass the contracts that TypeScript binds to them (the read-engine smoke contract of `InMemoryReadModel`). The engine suites stay in the engine crates' tests, as in TypeScript, so the fakes do not run them.
 
 ### Wave 3: adapters
 
@@ -306,7 +306,7 @@ Gate: feature parity with the Electron prototype (`docs/documentation/desktop-ui
 - **GPUI pin.** `gpui-pre` 0.3.9 (the GPUI Kit snapshot of Zed's GPUI at zed@93d7456, published 2026-10-12; crate name `gpui`), `gpui-pre-platform` 0.3.9 (crate name `gpui_platform`; Linux X11 and Wayland, `runtime_shaders`) and `gpui-component` 0.8.0 (GPUI Kit, 2026-10-19, built against exactly `gpui-pre` 0.3.9), all Apache-2.0, exact (`=`) requirements in `[workspace.dependencies]`. ADR-0004 asked for a Zed git revision: GPUI Kit's crates.io releases require the `gpui-pre` snapshot crates, so a git pin of Zed would give two incompatible `gpui` crates next to `gpui-component`. An exact `gpui-pre` version is an immutable snapshot of one Zed revision with a Cargo.lock checksum, which is what the ADR asked the git pin for. Proof: a window opens and draws its first frame under `xvfb-run` (`gitaverse --smoke-test`), and GPUI's headless `TestAppContext` view tests pass (`gitaverse-ui-theme`, `gitaverse-desktop`).
 - **Linux build environment.** GPUI's Linux backend links `libxkbcommon` and `libxkbcommon-x11`; their `-dev` packages were missing here and there is no root. `cargo xtask syslibs` creates a gitignored shim under `target/syslibs` (unversioned `.so` links to the runtime libraries, minimal `.pc` files), and `.cargo/config.toml` points `LIBRARY_PATH` and `PKG_CONFIG_PATH` at it for every cargo command; `apt install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev` makes it unnecessary (CI installs them). Wayland is loaded at run time (wgpu's `dlopen`), Vulkan too.
 - **Workspace-wide effects of GPUI.** GPUI turns on serde_json's `preserve_order` and `raw_value`; Cargo unifies features in every build that includes the UI crates (the workspace gate does), so the workspace now enables both for every build (objects keep insertion order, as in JavaScript; this resolves the wave 4 open item "Diagnostics key order"). `ErrorDto` grew past clippy's `result_large_err` threshold with it, which `clippy.toml` raises to 256 bytes. The crate-graph check bans `tokio` and `async-std` in the resolved graph of the desktop platforms only (GPUI Kit pulls tokio for `wasm32`), and `async-trait` only as a direct dependency (GPUI's Linux accessibility and portal stack, `zbus`, uses it internally).
-- **Accessibility in tests.** GPUI's test platform never activates accessibility, so `Window::debug_a11y_tree_json` is `None` in view tests (a canary test in `gitaverse-ui-theme` fails when an upgrade changes that). Accessible names are set on every interactive element (rust-coding-standards.md §15.5) and checked with a screen reader until headless checks are possible.
+- **Accessibility in tests.** GPUI's test platform never activates accessibility, so `Window::debug_a11y_tree_json` is `None` in view tests (a canary test in `gitaverse-ui-theme` fails when an upgrade changes that). Accessible names are set on every interactive element (rust-coding-standards.md §15.5) and checked on the built app by `cargo xtask check-a11y` ([accessibility.md](../documentation/accessibility.md)) and by the screen-reader pass before a release.
 
 ### Status
 
@@ -317,7 +317,7 @@ Gate: feature parity with the Electron prototype (`docs/documentation/desktop-ui
 | 3 | adapter-os, adapter-gpg, adapter-credentials, adapter-pty, adapter-git-bundled, hosting-common, the six hosting adapters | Done: ported and integrated (2026-10-26), audit gaps closed. Gate green on Linux (the hosting contract suite green for all six providers on recorded fixtures and over loopback; spawner, watcher, HTTP and pty integration tests green) and the coverage gate met. The Windows and macOS test runs are the `rust-os-matrix` CI job, which has not run yet (see [Wave 3 status](#wave-3-status), open items) |
 | 4 | the fifteen `app-*` module crates, application (facade), application-testing | Done: ported and integrated (2026-10-26), audit gaps closed. Gate green on Linux with git 2.43.0 (interleaving properties, every command undone and redone against `observable_state`, journal-before-refresh and CAS tests) and the coverage gate met (90% lines per module crate). The undo guarantee rows of the remote and rewrite kinds are missing in TS too, and the git matrix and the Windows and macOS runs are CI jobs that have not run yet (see [Wave 4 status](#wave-4-status), open items) |
 | 5 | api, api-local, api-remote, api-rewrite, api-hosting, api-productivity, host, cli | Done: ported and integrated (2026-10-27), audit gaps closed except one test-infrastructure item. Gate green on Linux with git 2.43.0: the 37 end-to-end flows of `packages/api/src/__e2e__` and `packages/host-node/src/__e2e__` (69 runs over their transports) pass through the in-process client, `gitaverse-core open . graph --json` works on this repository, and the coverage gate is met (90% lines for `api`, the groups and `host`, 85% for `cli`). The Windows and macOS runs of the binary are the `rust-os-matrix` CI job, which has not run yet (see [Wave 5 status](#wave-5-status), open items). This is the Rust core parity milestone |
-| 6 | ui-model, ui-repo, ui-theme, ui-graph, ui-panels, ui-diff, ui-overlays, desktop | Done: ported and integrated (2026-10-27), audit gaps closed, feature parity with the Electron prototype met on the demo and on real repositories. Gate green on Linux with git 2.43.0: every `PARITY.md` row Ported (146 view model, 25 backend, 42 window and component cases), the workspace gate (fmt, clippy, 10,265 tests twice, crate graph, traceability), the `xvfb-run` smoke run, coverage (90% `ui-model` and `ui-repo`, 70% the GPUI crates) and the start-up budget. Not met: the memory budget on this machine (238 MB PSS for an empty window, about 140 MB of it GPU drivers; see [Wave 6 status](#wave-6-status)). The Windows and macOS builds are the `rust-os-matrix` CI job, which has not run yet. The accessibility gate of ADR-0004 decision 9 is a release gate and is not met (no screen-reader checklist yet) |
+| 6 | ui-model, ui-repo, ui-theme, ui-graph, ui-panels, ui-diff, ui-overlays, desktop | Done: ported and integrated (2026-10-27), audit gaps closed, feature parity with the Electron prototype met on the demo and on real repositories. Gate green on Linux with git 2.43.0: every `PARITY.md` row Ported (146 view model, 25 backend, 42 window and component cases), the workspace gate (fmt, clippy, 10,265 tests twice, crate graph, traceability), the `xvfb-run` smoke run, coverage (90% `ui-model` and `ui-repo`, 70% the GPUI crates) and the start-up budget. Not met: the memory budget on this machine (238 MB PSS for an empty window, about 140 MB of it GPU drivers; see [Wave 6 status](#wave-6-status)). The Windows and macOS builds are the `rust-os-matrix` CI job, which has not run yet. The accessibility gate of ADR-0004 decision 9 is a release gate and is not met (no screen-reader checklist yet). Update 2026-10-28: the memory budget is met with the release profile (239 MB PSS with the 100k repository on a quiet machine, 11 MB under budget); the checklist and `cargo xtask check-a11y` exist, and the Orca pass by a person has not run; the Windows and macOS jobs went green once (`1125a84`) before CI was removed, and those platforms are deferred |
 
 ## 6. Parity
 
@@ -379,26 +379,47 @@ On 2026-10-27, after wave 6, the user decided to retire the TypeScript implement
 Against the deletion rules above:
 
 1. Parity: met for every crate (waves 1 to 6, every `PARITY.md` row Ported or Waived).
-2. Mutation scores: not measured before the deletion. Stryker is replaced by the weekly `cargo-mutants` workflow (`.github/workflows/mutation.yml`) over the same scope and thresholds (git-parsers and patch ≥ 80%, graph ≥ 75%, kernel ≥ 80%, app-commands ≥ 75%); its first runs are an open item.
+2. Mutation scores: not measured before the deletion. Stryker is replaced by `cargo xtask mutants` (cargo-mutants) over the same scope and thresholds (git-parsers and patch ≥ 80%, graph ≥ 75%, kernel ≥ 80%, app-commands ≥ 75%). Met on 2026-10-28, at the first run: git-parsers 100%, patch 100%, graph 97%, kernel 100%, app-commands 97% (see [Mutation testing](#mutation-testing)).
 3. Dependants: moot, since the whole tree went at once.
 4. Golden data: moved into the crates before the deletion ([Golden corpora](#golden-corpora)); the Rust workspace was proven to build and pass every test with `packages/` and `apps/` moved aside.
 5. Root scripts and docs: the npm scripts are replaced by cargo aliases and `cargo xtask` tasks (the table in [contributing.md](../documentation/contributing.md#3-commands-for-a-crate-owner)); the current docs no longer present the TypeScript tree as current and no longer link into it. Historical records (ADRs, round reports, sprints, research, the wave status sections below) keep their wording; `PARITY.md` files and doc comments keep naming the TypeScript sources as provenance.
 
 With the retirement, integration and end-to-end tests always run (section 4), and `cargo xtask check` is the one-command gate.
 
+### Mutation testing
+
+First run on 2026-10-28 with cargo-mutants 27.1.0, scored as the retired `mutation.yml` did and as `cargo xtask mutants` does: per crate, `--test-workspace=false`, timeouts count as caught, unviable mutants left out.
+
+| Crate | Mutants (caught, timeout, missed, unviable) at the first run | Score before | Score after | Minimum |
+|---|---|---|---|---|
+| `gitaverse-git-parsers` | 916, 15, 80, 133 | 92% | 100% (18 equivalent mutants excluded; 98% counting them) | 80% |
+| `gitaverse-patch` | 446, 6, 0, 55 | 100% | 100% | 80% |
+| `gitaverse-graph` | 623, 56, 97, 52 | 87% | 97% (24 equivalent mutants excluded, 16 still missed; 94% counting the excluded ones) | 75% |
+| `gitaverse-kernel` | 500, 56, 13, 164 | 97% | 100% (8 equivalent mutants excluded; 98% counting them) | 80% |
+| `gitaverse-app-commands` | 372, 10, 22, 434 | 94% (94.6%) | 97% (97.8%; 9 equivalent mutants still missed, not excluded) | 75% |
+
+- New tests closed the gaps the run found: 3 test functions in the kernel, 4 in the graph, 14 in the parsers, and focused tests in `app-commands` (redo keeps the snapshot's ref scope and index choice, a pinned repository id file is never rewritten, `read_refs` with no names, `transition` without index trees, panic text kept as the cause). No production code changed, and no defect was found.
+- Equivalent mutants (no test can tell them from the original code) are listed with a reason in `.cargo/mutants.toml` (`exclude_re`); a mutant that a test could catch is never listed. Entries pinned to a line must follow it when the code moves. The 9 equivalent `app-commands` mutants are described in its `PARITY.md` and can go into the file.
+- The 16 graph mutants still missed are in the incremental re-layout of `LaneLayout` (`restore`, `sync`, `retarget_pending`, `unregister`, `layout_row`), `emit_edges` and `render_ascii`; killing them needs targeted incremental-layout tests.
+- The "after" scores combine each full run with re-runs of the previously missed mutants; a second full run was not done (about 3 hours at `--jobs 3`: patch 41 min, kernel 45, graph 35, git-parsers 56, app-commands 77 at `--jobs 2`).
+- Memory: the graph mutant `SlotTable::needs_growth -> true` doubles a table on every insert, so its test allocates without limit. Uncapped, it can exhaust the machine's memory, and the kernel's out-of-memory killer may then stop an unrelated application such as the editor. `cargo xtask mutants` therefore runs each crate in a systemd scope capped at 12 GiB without swap and with `OOMPolicy=continue`, so only the runaway test is stopped and counted as caught. Each mutant's build runs with `CARGO_BUILD_JOBS=2`, and a crate fails when the cap killed a build, because cargo-mutants would record that mutant as unviable and leave it out of the score ([ci-cd.md](../infrastructure/ci-cd.md#mutation-testing)).
+
 ## 7. Commands
 
 | Command | What it runs |
 |---|---|
 | `cargo xtask check [--fix] [--no-test] [--keep-going]` | The whole gate in one command: the next line, plus the crate-graph, traceability and Markdown checks below. The cargo aliases of `.cargo/config.toml` name the steps (`cargo fmt-check`, `cargo lint`, `cargo test-all`, `cargo crate-graph`, `cargo traceability`, `cargo check-docs`) |
-| `cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features` | The workspace gate (CI job `rust`). `cargo test` runs every test: unit, property, golden, and the real-git, process, socket and pty integration and end-to-end tests |
-| `GITAVERSE_TEST_GIT=<git> cargo test --workspace` | The same tests with another git (CI job `rust-git-matrix`: 2.39.5 and 2.56.0 built from source) |
+| `cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features` | The workspace gate (the local gate, `cargo xtask check`; [ci-cd.md](../infrastructure/ci-cd.md#the-local-linux-gate)). `cargo test` runs every test: unit, property, golden, and the real-git, process, socket and pty integration and end-to-end tests |
+| `GITAVERSE_TEST_GIT=<git> cargo test --workspace` | The same tests with another git (the git matrix: 2.39.5 and 2.56.0 built from source; [ci-cd.md](../infrastructure/ci-cd.md#the-git-matrix-by-hand)) |
 | `cargo test -p gitaverse-<name>` | One crate (porters use this, never `--workspace`-wide formatting) |
 | `cargo xtask check-crate-graph [--strict]` | The dependency check of section 3 (replaces dependency-cruiser and `package-graph.json`) |
 | `cargo xtask check-traceability [--strict] [--max-version 0.6]` | Every feature of `features.md` up to the version has an owner row in the implementation plan (same output as the retired `npm run check:traceability`) |
 | `cargo xtask golden-record [--git <binary>] [--out <dir>] [--only parsers\|tests]` | Re-records the git-parsers corpus with that git (in place in `crates/gitaverse-git-parsers/tests/golden/`, or under `<dir>` with the same `<area>/git-<version>/` layout) and runs the `*golden*` test targets with `GOLDEN_RECORD=1` |
 | `cargo xtask check-docs` | Every relative link and heading anchor of every Markdown file resolves and `docs/` holds only Markdown (replaces Prettier's check, which ignored the docs) |
-| `cargo mutants --package <crate> --test-workspace=false` | Mutation testing of one crate (workflow `mutation.yml`, weekly, for the ADR-0003 mutation scope of §6) |
+| `cargo xtask mutants [-p <crate>]... [--memory-max <GiB>]` | Mutation testing of the ADR-0003 scope of §6, each crate with its own tests and its minimum score, in a memory-capped systemd scope |
+| `cargo xtask coverage` | Line coverage per crate against the ADR-0003 minimums (`cargo llvm-cov`) |
+| `cargo xtask check-a11y` | The desktop app's accessibility trees in an isolated AT-SPI session under `xvfb-run` ([accessibility.md](../documentation/accessibility.md)) |
+| `cargo xtask measure-memory [--budget-mb 250]` | Total PSS of the release app under Xvfb on the start screen, the demo and the 100k history (ADR-0006 decision 6) |
 | `cargo xtask syslibs [--quiet]` | Creates the Linux system-library shim GPUI needs when `-dev` packages are missing (rust-coding-standards.md §15.8) |
 | `xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test` | Opens the desktop window on a virtual display, draws one frame and quits |
 | `cargo xtask bench [-p <crate>] [--save <file>] [--baseline <file>]` | Runs the `harness = false` bench targets, collects their `gitaverse-bench` protocol lines and fails on a missed target or a regression against the baseline |
@@ -473,7 +494,7 @@ TS test cases count every `it`/`test` call, every `it.each` row and every `fc.as
 | `gitaverse-git-rewrite` | 372 | 255 (133) | 24: typed rows (enums and validated newtypes) | Parity. The `ls-files -u`/`merge-tree` goldens re-record with `GOLDEN_RECORD=1`, reproducing the corpus byte for byte with git 2.43.0 |
 | `gitaverse-git-blame` | 165 | 144 (71) | 3: cases of ill-typed rows only (plus 2 dropped sub-rows, see its `PARITY.md`) | Parity (the totals no longer count those cases as ported) |
 | `gitaverse-git-engine` | 0 (barrel) | 13 (10) | none | Done. Re-exports all five module barrels at its root (remote and rewrite included) and runs the shared smoke contract against the real read engine |
-| `gitaverse-xtask` | 5 | 80 (3) | none | Parity. `check-crate-graph` (strict in CI), `check-traceability`, `golden-record`, `bench` |
+| `gitaverse-xtask` | 5 | 80 (3) | none | Parity. `check-crate-graph` (strict in the gate), `check-traceability`, `golden-record`, `bench` |
 
 Wave-1 crates changed by the audit: `gitaverse-git-exec` (519 cases; 247 tests, 33 real-git; `PathApi` is public and shared, its integration tests use `gitaverse-git-fixtures`), `gitaverse-git-parsers` (452 cases; 258 tests, 9 real-git; its corpus moved to `gitaverse-git-fixtures`), `gitaverse-test-support` (12 tests, 2 real-git; it gained the bench protocol and harness), `gitaverse-ports` (the two option fields above; 41 tests, 4 added for the defaults of the consolidated ports, keeping it above its 95% coverage gate) and the six pure crates (each got its no-I/O `clippy.toml`).
 
@@ -596,7 +617,7 @@ TS test cases count every `it`/`test` call, every `it.each` row and every `fc.as
 |---|---|---|---|---|
 | `gitaverse-app-session` | 290 (211 call sites) | 218 (7) | 11: type tests, JavaScript reflection, throwing listeners, the attach-once step, a `usize` cap | Parity. `RepoLock` interleaving property, cache invalidation with the CAS retry, refresh coalescing during writes |
 | `gitaverse-app-appstate` | 106 | 104 (0) | 5: type-level | Parity. Schema versions and the v0-to-v1 migrations match TS; newer versions are refused and never overwritten |
-| `gitaverse-app-commands` | 130 | 149 (9) | parts of cases only (TS-only mechanics) | Parity. Executor pipeline order, journal before refresh, transition CAS, the 42 `undo_guarantees` rows of TS |
+| `gitaverse-app-commands` | 130 | 149 (9) | parts of cases only (TS-only mechanics) | Parity. Executor pipeline order, journal before refresh, transition CAS, the 42 `undo_guarantees` rows of TS (since 2026-10-28 a row for every registered kind, 67; see the open items) |
 | `gitaverse-app-queries` | 165 | 157 (7) | none | Parity |
 | `gitaverse-app-settings` | 470 | 409 (12) | negative type assertions inside 1 case | Parity |
 | `gitaverse-app-terminal` | 71 (60 call sites) | 68 (0) | none (1 case adapted: throwing listener) | Parity |
@@ -672,14 +693,22 @@ Measure after `cargo llvm-cov clean --workspace`: profiles left in `target/llvm-
 
 ### Open items
 
-- **Undo guarantee rows of the remote and rewrite kinds.** `undo_guarantees` lists the 42 kinds of TS `commandKinds`, exactly as TS. The kinds registered by remote (`fetch`, `pull`, `push`, `remote.*`, ...), rewrite (`merge`, `rebase`, `cherryPick`, `conflict.*`, `gitflow.*`, ...), `file.write` and `maintenance.run` have no row, in TS either (TS leaves them to the lead: `rewrite/index.ts` note 2, `files/index.ts` note 3). rust-coding-standards.md §13.4 asks for a row per handler; choosing the guarantee of each kind is a product decision to make in both code bases at once. Their run, undo and redo are tested against `observable_state` where TS tests them.
+- **Undo guarantee rows of the remote and rewrite kinds.** Done on 2026-10-28. `undo_guarantees` (`gitaverse-app-commands`) has one row per registered kind: the 42 kinds of TS `commandKinds` plus the 25 of remote, rewrite, `file.write` and `maintenance.run` (TS had no row for them), chosen from what each handler's undo does ([implementation-plan.md §5](implementation-plan.md)). `COMMAND_KINDS` stays the Round 1 list, which `app-local` and `api-local` test against.
+  - Push, `push.tags`, `push.delete`, the sequencer steps (`rewrite.continue`, `skip`, `abort`), the conflict steps and `maintenance.run` are not undoable. Undo never touches a remote, so no force push is ever promised. `worktree.prune` and `submodule.update` now say not undoable too, as their handlers are.
+  - `fetch` and `remote.*` restore refs only; the remote is never touched.
+  - `pull`, merge, rebase, cherry-pick and `gitflow.finish` restore refs and HEAD with compare-and-swap, with files as `reset --keep` leaves them.
+  - `file.write` restores the file from its backup commit (`backupOnly`).
+  - `UndoGuarantee` gained `undoable`; the index and worktree columns gained `keepLocal`.
+  - `undo_guarantee_gaps(registry)` checks a registry against the table: the tests of `app-remote`, `app-rewrite`, `app-files` and `app-maintenance` run it on their handlers, and a `gitaverse-host` test runs it on the fully built core.
+  - `gitflow.start` has its own undo and redo. The default undo pointed HEAD back without checking the old branch out, so files only the base branch had stayed behind as untracked files (a real-git test showed it). Undo now checks the old branch out and deletes the new one with compare-and-swap.
+  - Run, undo and redo against `observable_state` are added for fetch, pull (with a local edit kept), remote remove and rename, and gitflow start; a test checks that a push is not journaled.
 - **Listener panics in session and terminal.** The amended §5.6 lets a module catch a panicking listener where TS catches a throwing one. Remote, integrations, workspaces, rewrite, settings and search do; `gitaverse-app-session` (its TS listener-throw cases, waived or adapted: `repo lock listener threw`, `repo event listener threw`, `registry listener threw` and five more) and `gitaverse-app-terminal` (1 case, adapted) still let listener panics propagate, keeping their state consistent through RAII. Port those cases under the listener boundary so that every module behaves the same.
 - **`undo_model_int` one-off failure.** A single failure during the port (`b.txt` back at its committed content) was never reproduced (about 800 cases since, in the audit soak and the fix runs). The `keep_index` stash defect is a candidate; no minimal input was captured.
 - **Whole-millisecond stale detection in files.** `FileStat::mtime_ms` in `gitaverse-ports` is an `i64` of whole milliseconds, so two same-size edits within one millisecond are not detected as stale (TS compares fractional `mtimeMs`). Needs a ports change.
 - **Diagnostics key order.** `serde_json::Map` is sorted, so the maintenance sanitizer's 100-key cut keeps a different subset than TS for objects with more keys. Matching TS needs serde_json's `preserve_order` workspace-wide. Resolved by the wave 6 scaffold: GPUI turns `preserve_order` on, so the workspace enables it for every build (rust-coding-standards.md §15.8).
-- **Feature-gated tests of the test crate.** `cargo test -p gitaverse-application-testing` without `--all-features` skips the 3 tests of `pipeline_runner` and `recorder_ports`; workspace runs and CI include them.
+- **Feature-gated tests of the test crate.** `cargo test -p gitaverse-application-testing` without `--all-features` skips the 3 tests of `pipeline_runner` and `recorder_ports`; workspace runs and the gate include them.
 - **Remaining stand-ins.** The terminal tests open several repositories in one registry (a local session builder), the settings launcher tests are Unix-only (POSIX shell recorder), and `journal_schema_tests.rs` stays a unit test (§13.1).
-- **Other platforms and git versions.** The wave-4 crates do no I/O, but their real-git tests have run only on Linux with git 2.43.0; the `rust-git-matrix` and `rust-os-matrix` CI jobs will be the first runs with git 2.39, latest git, Windows and macOS.
+- **Other platforms and git versions.** The wave-4 crates do no I/O, but their real-git tests have run only on Linux with git 2.43.0; the `rust-git-matrix` and `rust-os-matrix` CI jobs ran them with git 2.39.5, 2.56.0, Windows and macOS (green on `1125a84`) before CI was removed on 2026-10-28. The git matrix is now run by hand ([ci-cd.md](../infrastructure/ci-cd.md#the-git-matrix-by-hand)); Windows and macOS are deferred by the user and untested since then.
 - **Interest workarounds.** With `keep_tracing_interest` in `gitaverse-testing`, the local copies in `adapter-os`, `adapter-git-bundled`, `hosting-github` and `hosting-bitbucket-dc` are redundant and can be removed.
 
 ## Wave 5 status
@@ -788,7 +817,7 @@ Recorded on 2026-10-27 for the eight crates, after the parity audits (the two cr
 
 ### Feature parity with the Electron prototype
 
-Each area of [desktop-ui.md](../documentation/desktop-ui.md) ("What the prototype covers" and "Real repositories"), checked through the ported TS cases and by driving the release binary under Xvfb (1440×900, isolated `HOME`) on the demo, on this repository and on the spike's 100,001-commit repository. The screenshots are in `target/screenshots/` (not committed): the start screen, the demo in the three themes, a selected commit, the palette, the shortcut sheet, a conflicted rebase in the merge tool, the create-branch dialog, this repository and the 100k repository. Side by side with the prototype's screenshots (`target/screenshots/prototype/`), the demo window matches it.
+Each area of [desktop-ui.md](../documentation/desktop-ui.md) ("What the prototype covers" and "Real repositories"), checked through the ported TS cases and by driving the release binary under Xvfb (1440×900, isolated `HOME`) on the demo, on this repository and on the spike's 100,000-commit repository. The screenshots are in `target/screenshots/` (not committed): the start screen, the demo in the three themes, a selected commit, the palette, the shortcut sheet, a conflicted rebase in the merge tool, the create-branch dialog, this repository and the 100k repository. Side by side with the prototype's screenshots (`target/screenshots/prototype/`), the demo window matches it.
 
 | Area | Rust | Checked by |
 |---|---|---|
@@ -822,6 +851,21 @@ Final integration, 2026-10-27, Linux, git 2.43.0, the whole workspace:
 | `gitaverse --dump-a11y <file>` under `dbus-run-session` with `at-spi-bus-launcher`, Xvfb and Openbox, on this repository | exit 0, the tree written (177 nodes with a role) |
 | Per crate, before the integration: fmt, clippy with and without `--all-features`, tests twice | pass for all eight crates (172, 38, 41, 48, 79, 43, 58 and 42 tests; `ui-repo` has 42 with `tests/ops_int.rs`, run twice as well) |
 
+The local Linux gate after the integration of 2026-10-28 (CI removed, packaging, accessibility, memory, mutation testing and the undo rows), git 2.43.0:
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` | pass |
+| `cargo test --workspace --all-features --no-fail-fast` | pass: 10,410 tests in 438 test binaries, 0 failed (1 ignored: a doc example in `gitaverse-testing` written as `ignore`) |
+| `cargo xtask check-crate-graph --strict`, `check-traceability --strict`, `check-docs` | 62 crates, 897 dependency declarations, 0 errors, 0 warnings; 137 features, 0 without an owner row; 117 Markdown files, 0 problems |
+| `xvfb-run -a cargo run -q -p gitaverse-desktop -- --smoke-test`, `gitaverse-core open . graph --json --limit 5` | pass |
+| `cargo xtask check-a11y` | 14 screens, 2,272 nodes, 12 rules, 0 problems, 2 known gaps (GPUI Kit `Input` focus) |
+| `cargo xtask coverage` | 55 crates, 0 below their minimum; the lowest margin is `gitaverse-desktop` at 74.65% (minimum 70%) |
+| `cargo xtask measure-memory` | 239 MB PSS with the 100k repository (see [Budgets](#budgets)) |
+| Mutation scores | git-parsers 100%, patch 100%, graph 97%, kernel 100%, app-commands 97% ([Mutation testing](#mutation-testing)) |
+
+Every cargo command of this run was started inside a systemd user scope capped at 14 to 16 GiB without swap, with at most 4 build jobs, so that a runaway build or test could not take the rest of the machine (the editor) down with it.
+
 ### Coverage
 
 `cargo llvm-cov` from a clean state, the eight crates' own tests (`--all-features -- --include-ignored`), test-only modules excluded with the CI job's filter. CI measures with the whole workspace's tests, which can only raise the numbers.
@@ -845,26 +889,39 @@ Release build of `gitaverse`, Xvfb at 1440×900, i7-9700 with an RTX 3060 Ti (th
 |---|---|---|
 | First frame ≤ 500 ms warm | `gitaverse --smoke-test` wall time (exec, first frame, clean shutdown of the core): 0.36 to 0.38 s in 5 warm runs, the same with this repository on the command line | Met |
 | First frame ≤ 1 s cold | 0.65 s on the first run after the build (the binary was in the page cache; a cold-cache start needs root to drop caches and was not measured) | Met, with that caveat |
-| ≤ 250 MB PSS with the 100k repository open | Default driver set (wgpu on NVIDIA's Vulkan driver; NVIDIA's GL, Mesa's gallium and LLVM and lavapipe are also loaded): 238 MB empty window, 257 MB demo, 263 MB with the 100,001-commit repository (the newest 600 commits load, as in the prototype), 291 MB on this repository (382 changed files). lavapipe only (`VK_DRIVER_FILES`): 194, 239, 242 and 275 MB. NVIDIA's Vulkan driver only: 231 MB empty, 246 MB with the 100k repository. `MALLOC_ARENA_MAX=2`: 235 MB with the 100k repository on lavapipe | **Missed** with the default driver set (263 MB); met on lavapipe (242 MB, the renderer of ADR-0006's nightly budget job) and with NVIDIA's Vulkan driver alone (246 MB) |
+| ≤ 250 MB PSS with the 100k repository open | 2026-10-27, before the release profile: 238 MB empty window, 257 MB demo, 263 MB with the 100,000-commit repository (the newest 600 commits load, as in the prototype), 291 MB on this repository (382 changed files), default driver set (wgpu on NVIDIA's Vulkan driver; NVIDIA's GL, Mesa's gallium and LLVM and lavapipe are also loaded). 2026-10-28, `cargo xtask measure-memory --scenario empty --scenario demo --scenario 100k --budget-mb 250`, release profile (thin LTO, stripped), glibc's allocator, median of 3: with no other Gitaverse process running, 229 MB empty window and 214 MB with the 100k repository; with the final code (six stray Gitaverse windows sharing the driver pages), 163 MB empty, 173 MB demo, 178 MB 100k (USS 162.5 MB, RSS 304.6 MB), which understates the cost; with the final code on a quiet machine (the reference figures), 223 MB empty, 234 MB demo, 239 MB 100k (USS 213.5 MB, RSS 297.1 MB). NVIDIA's Vulkan driver only: 163 MB; lavapipe only: 192 MB; no Vulkan driver (GL on llvmpipe, the app still starts): 184 MB (100k, with sharing) | **Met** with the default driver set |
 
 Where the empty window's 238 MB go: our binary's pages 46 MB, heap and anonymous memory 46 MB, NVIDIA's user-mode driver about 93 MB, Mesa's LLVM and gallium 39 MB (loaded only because wgpu also enumerates GL adapters, ADR-0006 decision 6). The spike's empty window was 189 MB; the app adds the core, the fonts, the icons and the window's views. The binary is 117 MB as built (no release profile yet), 83 MB stripped and 20 MB with xz.
 
+Since 2026-10-28 the workspace has a release profile (thin LTO, symbols stripped): the binary is 84 MB, a clean build takes about 12 minutes on 8 shared cores with a peak of 1.4 GB RSS ([packaging.md](../documentation/packaging.md#the-release-build)). PSS divides shared pages (GPU driver, Mesa, LLVM, fonts) among every process that maps them, so it depends on what else runs; `cargo xtask measure-memory` also prints USS (floor) and RSS (ceiling) and warns about other Gitaverse processes. glibc's allocator stays: mimalloc 0.1.52 cost 50 to 78 MB more (transparent huge pages; about 5 MB more anonymous memory with them off, and a C build), and a two-arena cap (`glibc.malloc.arena_max=2`) saved 2.6 MB with the 100k repository and could be set only by the launchers (in-process it needs `unsafe`). Mesa's LLVM and gallium (about 40 MB) are loaded because `gpui-pre-wgpu` 0.3.9 creates its wgpu instance with Vulkan and GL hard-coded and ignores `WGPU_BACKEND`; the upstream issue text is in ADR-0006 (notes on decision 6) and is not filed yet. The spike's arena saving came from loading the whole history; the app loads the newest 600 commits, so re-measure if that changes.
+
 ### Accessibility gate (release gate, ADR-0004 decision 9)
 
-Not met, and not required for the wave. In place: roles and names on every interactive element, static text exposed through the theme's helpers (commit details, status bar, headings, dialog bodies, toast hints), dialogs with the Dialog role, toasts as notifications, the graph as a list with one named item per visible commit (the selected one active), diff lines named by kind and number, `gitaverse --dump-a11y`. An isolated AT-SPI dump of the release binary on the demo shows the commit items (`Update Electron to 38, Lena Fischer, 1 month ago, origin, lane main`), the `Unstaged 5` heading, the file rows with `Unstaged` descriptions and the status text. Missing:
+Not met: the screen-reader pass by a person has not run. In place on Linux (2026-10-28):
 
-- the screen-reader checklist run by a person: Orca (Linux), NVDA and Narrator (Windows), VoiceOver (macOS);
-- commits outside the graph's viewport have no node, where the decision asks for one accessible row per commit;
-- the AT-SPI CI job of ADR-0006 decision 5 (asserting roles and names through `--dump-a11y` on every PR);
-- GPUI's test platform records no tree, so view tests cannot assert names.
+- roles and names on every interactive element, static text exposed through the theme's helpers (commit details, status bar, headings, dialog bodies, toast hints), dialogs with the Dialog role, diff lines named by kind and number, checked by `cargo xtask check-a11y` on 14 screens: the start screen, the demo, the palette, nine dialogs, a confirmation and a toast;
+- the commit graph as a virtualised list: its size is the number of loaded commits, each item on screen is named "summary, author, date, refs, lane" and carries its position in the history (from `GraphIndex::ranked_commits_in`), the selected one is the active descendant, and keyboard moves scroll the selection into view (a 100,000-commit view test). ADR-0004 decision 9 was amended on 2026-10-28 to require this list pattern instead of one node per commit of the whole history;
+- toasts announced through an AccessKit live region on their message (`gitaverse_ui_theme::widgets::announced`); over AT-SPI, Stash produces exactly one announcement, "Stashed 6 files";
+- [accessibility.md](../documentation/accessibility.md): what is exposed, how to check it, the known gaps and the 19-step Orca checklist.
+
+`check-a11y` runs `gitaverse --dump-a11y` under `dbus-run-session` with its own AT-SPI bus and `xvfb-run`, with a private `HOME` and XDG directories under `target/a11y`, and checks data-driven rules. It passes with 0 problems and 2 known gaps: GPUI Kit 0.8.0's `Input` reports no focused node, so focus in the palette's and the branch dialog's text fields is not reported (upstream).
+
+Still missing:
+
+- the Orca pass by a person (the release gate);
+- the GPUI Kit `Input` focus fix (upstream; then remove `TEXT_INPUT_FOCUS_GAP` from `crates/gitaverse-xtask/src/a11y.rs`);
+- live regions for the status-bar progress and the commit form's error;
+- size and position for diff lines;
+- GPUI's test platform records no tree, so view tests cannot assert names (upstream);
+- NVDA, Narrator and VoiceOver passes, deferred with the Windows and macOS work.
 
 ### CI
 
-`.github/workflows/check.yml` after the integration (none of the wave 6 steps has run on GitHub yet):
+Removed on 2026-10-28. The jobs below ran green on `1125a84` (run 40712527963), then the user dropped GitHub Actions to concentrate on Linux; every check is now a local command ([ci-cd.md](../infrastructure/ci-cd.md), which also records the removed jobs for when CI comes back). What `.github/workflows/check.yml` did for wave 6:
 
 - `rust`: the GPUI `-dev` packages, `xvfb` and the software Vulkan driver are installed, and the desktop smoke run `xvfb-run -a cargo run -q -p gitaverse-desktop -- --smoke-test` follows the workspace gate.
 - `rust-git-matrix` and `rust-coverage` install the GPUI `-dev` packages too (every Linux job that builds GPUI); `rust-cross` left the GPUI crates out until 2026-10-28 (see [Windows and macOS from Linux](#windows-and-macos-from-linux)).
-- `rust-coverage` gates the wave-6 crates: 90% for `ui-model` and `ui-repo`, 70% for `ui-theme`, the four view crates and `desktop`.
+- `rust-coverage` gates the wave-6 crates: 90% for `ui-model` and `ui-repo`, 70% for `ui-theme`, the four view crates and `desktop` (now `cargo xtask coverage`).
 - `rust-os-matrix` (Windows and macOS): clippy of the GPUI crates, `cargo build -p gitaverse-desktop --bin gitaverse`, and the eight wave-6 crates' tests (headless; `ui-repo`'s over real git).
 
 ### Audit gaps closed
@@ -889,12 +946,15 @@ Second audit (the theme, view and desktop crates):
 
 ### Open items
 
-- **Accessibility release gate.** See above: the screen-reader checklist, a node for every commit (not only the visible ones), the AT-SPI CI job and names in view tests.
-- **Memory budget.** Missed with the default driver set on this machine (263 MB PSS with the 100k repository). ADR-0006 decision 6: the packaging PR chooses between `mimalloc` and an allocator cap, the GL-enumeration fix goes upstream to GPUI, and a nightly benchmark job on lavapipe tracks the budgets.
-- **Windows and macOS.** The `rust-os-matrix` build and tests of the desktop app have not run on real machines. Dates on Windows show UTC until a Windows time-zone source is added. GPUI's Windows and macOS platform crates are now cross-checked from Linux, and the Windows tests ran under Wine: see [Windows and macOS from Linux](#windows-and-macos-from-linux).
+Reviewed on 2026-10-28.
+
+- **Accessibility release gate.** Still open: the Orca pass by a person. The checklist, the virtualised graph list, toast announcements and `cargo xtask check-a11y` (local, in place of the AT-SPI CI job) are done; the remaining items are listed under [Accessibility gate](#accessibility-gate-release-gate-adr-0004-decision-9).
+- **Memory budget.** Met, with an 11 MB margin (239 MB PSS with the 100k repository on a quiet machine; see [Budgets](#budgets)); the GL-enumeration fix is the main way to widen it. Still to do: file the GPUI upstream issue for GL enumeration (text in ADR-0006, notes on decision 6), and run `cargo xtask measure-memory --budget-mb 250` on a quiet machine before each release, in place of the nightly lavapipe job while there is no CI.
+- **Windows and macOS.** Deferred by the user on 2026-10-28, untested since CI was removed. The `rust-os-matrix`, `rust-cross` and `rust-wine` jobs went green once on `1125a84` (run 40712527963); the `cfg(windows)` and macOS code stays in the tree. Dates on Windows show UTC until a Windows time-zone source is added. See [Windows and macOS from Linux](#windows-and-macos-from-linux).
+- **CI.** Removed on 2026-10-28. To rebuild it, follow [ci-cd.md, When CI comes back](../infrastructure/ci-cd.md#when-ci-comes-back). ADR-0003's CI matrix and ADR-0006's AT-SPI and `rust-os-matrix` jobs run locally (the first two) or not at all (Windows and macOS) until then.
 - **ADR-0006** is Proposed: accepting it amends ADR-0004 decision 2 (exact crates.io pins of the GPUI triple) and its packaging list (rpm through `cargo-generate-rpm`), and adds a `gitaverse-updater` crate without a section 3 row yet. **ADR-0004 decision 6** still says only `gitaverse-desktop` touches GPUI; it is to be amended when the user accepts the six-crate split (section 5, wave 6).
-- **Packaging.** The `cargo packager` metadata is in `gitaverse-desktop`, but no package has been built: signing and notarisation, the release profile, the app icons (brand kit), Flatpak and the updater are still to do.
-- **`gpui-kit-assets` licence.** The crate is Apache-2.0 but ships Lucide's icons under ISC; the licence inventory needs that entry before a release, and its `=0.8.0` pin moves with the GPUI triple (rust-coding-standards.md §15.7).
+- **Packaging.** Changed: the Linux packages build (2026-10-28). deb (33.2 MB), AppImage (31.1 MB), pacman tarball with PKGBUILD (33.2 MB), rpm through `cargo-generate-rpm` (22.6 MB) and a Flatpak (freedesktop 26.08 runtime, git 2.56.0 built in, home filesystem and the SSH agent) all build; the AppImage and the Flatpak pass `--smoke-test` under Xvfb. The logo is the app icon (a hicolor set from 16 to 512 px, simplified at 16 to 32 px) and the X11 window icon. See [packaging.md](../documentation/packaging.md). Still open: a project OpenPGP key for signing (packages are unsigned), a Flathub from-source manifest with a homepage and screenshots, release builds on the oldest supported glibc (this binary needs 2.39), licence texts for the libraries the AppImage bundles, the project licence (`LicenseRef-Gitaverse-TBD`), the updater, and the Windows and macOS formats and icons. pacman and rpm were built and listed but not installed.
+- **`gpui-kit-assets` licence.** Resolved: Lucide's ISC licence (with the Feather MIT part) ships as `LICENSE-LUCIDE` in every package, next to the cargo-about inventory ([third-party-licences.md](../documentation/third-party-licences.md)). Regenerate the inventory when a dependency changes. The `=0.8.0` pin moves with the GPUI triple (rust-coding-standards.md §15.7).
 - **Star glow.** GPUI paints a drop shadow under the element, where CSS clips an outer `box-shadow` to the outside of the circle; a star's glow is a soft disc instead of TS's faint ring around its transparent edge.
 - **Visual regressions** are checked by hand against the prototype's screenshots; there is no screenshot test.
 - **Real-repository features that are demo-only in TS too** (clone, init, interactive rebase, reword, drop, tags, pull requests, restore, file history, worktrees, submodules, the 3-pane merge tool on real conflicts) stay "not connected yet"; connecting them is product work after parity.
@@ -902,7 +962,7 @@ Second audit (the theme, view and desktop crates):
 
 ## Windows and macOS from Linux
 
-Recorded on 2026-10-28: how far the Windows and macOS CI jobs (`rust-os-matrix`, `rust-cross`) can be exercised from a Linux machine, and what that found. Rust 1.99.1, zig 0.17.0 as the C cross compiler, Wine 9.0 and MinGW-w64 11 (gcc 13) from Ubuntu 24.04 in a Docker container, Git for Windows MinGit 2.56.0.4 (and 2.43.0 for comparison) inside Wine, both checksum-verified against the release notes.
+Recorded on 2026-10-28: how far the Windows and macOS CI jobs (`rust-os-matrix`, `rust-cross`) can be exercised from a Linux machine, and what that found. It is a dated record: the jobs were removed later that day, and Windows and macOS are deferred. Rust 1.99.1, zig 0.17.0 as the C cross compiler, Wine 9.0 and MinGW-w64 11 (gcc 13) from Ubuntu 24.04 in a Docker container, Git for Windows MinGit 2.56.0.4 (and 2.43.0 for comparison) inside Wine, both checksum-verified against the release notes.
 
 ### Cross clippy (`rust-cross`)
 
@@ -937,6 +997,6 @@ Whole workspace: most binaries pass; the failures fall into these groups.
 
 ### What cannot be verified from Linux
 
-- **macOS: nothing runs.** Apple's licence allows macOS virtual machines only on Apple hardware, so the macOS check is the cross clippy alone: the `cfg(target_os = "macos")` code type-checks and lints, but nothing links (no Apple SDK) and no test runs. FSEvents path translation, `waitid(WNOWAIT)`, the Metal shaders (compiled at run time), the pty and the desktop window are verified only by `rust-os-matrix` on `macos-latest`.
-- **Windows: what Wine does not implement.** Recursive watches, ConPTY, junctions, the MSYS `sh` (so the rebase editor bridge, hooks, askpass and `git submodule`), deleting read-only files, and the MSVC target itself. These are verified only by `rust-os-matrix` on `windows-latest`.
+- **macOS: nothing runs.** Apple's licence allows macOS virtual machines only on Apple hardware, so the macOS check is the cross clippy alone: the `cfg(target_os = "macos")` code type-checks and lints, but nothing links (no Apple SDK) and no test runs. FSEvents path translation, `waitid(WNOWAIT)`, the Metal shaders (compiled at run time), the pty and the desktop window were verified only by the removed `rust-os-matrix` job on `macos-latest`; they are not verified now.
+- **Windows: what Wine does not implement.** Recursive watches, ConPTY, junctions, the MSYS `sh` (so the rebase editor bridge, hooks, askpass and `git submodule`), deleting read-only files, and the MSVC target itself. These were verified only by the removed `rust-os-matrix` job on `windows-latest`; they are not verified now.
 

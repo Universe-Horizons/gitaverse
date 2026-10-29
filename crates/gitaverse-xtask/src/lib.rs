@@ -11,6 +11,10 @@
 //! | none (wave 6) | `syslibs`: the repository-local shim for GPUI's Linux system libraries when their `-dev` packages are missing ([`syslibs`]) |
 //! | `npm run check`, `npm run rust:check` (root `package.json`) | `check`: the whole workspace gate (fmt, clippy, crate graph, traceability, docs, tests) ([`check`]) |
 //! | `prettier --check` (which ignored the Markdown docs) | `check-docs`: relative links and heading anchors of every Markdown file resolve, `docs/` holds only Markdown ([`docs`]) |
+//! | the `rust-coverage` CI job (retired) | `coverage`: line coverage per crate with `cargo llvm-cov` against the ADR-0003 minimums ([`coverage`]) |
+//! | Stryker; the `mutation.yml` workflow (retired) | `mutants`: `cargo mutants` per crate of the mutation scope, with a minimum score each ([`mutants`]) |
+//! | none (wave 6, ADR-0004 decision 9, ADR-0006 decision 5) | `check-a11y`: the desktop app's accessibility trees (start screen, demo, palette, dialogs, toast) through `gitaverse --dump-a11y` in an isolated AT-SPI session, against data-driven rules ([`a11y`]) |
+//! | none (wave 6, ADR-0006 decision 6) | `measure-memory`: total PSS of the release app under Xvfb on the start screen, the demo and the 100k history, against the memory budget ([`memory`]) |
 //!
 //! `typecheck-dir` and the custom `ESLint` rules have no counterpart: the compiler and clippy
 //! cover them.
@@ -23,12 +27,16 @@ use std::path::{Path, PathBuf};
 
 use gitaverse_kernel::{AppError, ErrorCode, Message, Result};
 
+pub mod a11y;
 pub mod bench;
 pub mod check;
+pub mod coverage;
 pub mod crate_graph;
 pub mod docs;
 pub mod golden;
 mod markdown;
+pub mod memory;
+pub mod mutants;
 pub mod syslibs;
 pub mod traceability;
 
@@ -187,7 +195,7 @@ struct Task {
     run: fn(&mut Args, &Path, &mut dyn Write) -> Result<u8>,
 }
 
-const TASKS: [Task; 7] = [
+const TASKS: [Task; 11] = [
     Task {
         names: &["check"],
         summary: "run the whole gate: fmt, clippy, crate graph, traceability, docs, tests",
@@ -225,6 +233,31 @@ const TASKS: [Task; 7] = [
         usage: "[-p <crate>]... [--filter <text>] [--save <file>] [--baseline <file>] \
                 [--tolerance <percent>]",
         run: bench::command,
+    },
+    Task {
+        names: &["coverage"],
+        summary: "measure line coverage per crate and check it against its minimum",
+        usage: "[--report-only] [--list]",
+        run: coverage::command,
+    },
+    Task {
+        names: &["mutants"],
+        summary: "run cargo mutants per crate of the scope and check the scores",
+        usage: "[-p <crate>]... [--jobs <n>] [--memory-max <GiB>] [--list]",
+        run: mutants::command,
+    },
+    Task {
+        names: &["measure-memory"],
+        summary: "measure the release app's total PSS under Xvfb against the memory budget",
+        usage: "[--binary <file>] [--scenario empty|demo|100k|<folder>]... [--runs 3] \
+                [--settle-secs 8] [--env KEY=VALUE]... [--breakdown] [--budget-mb 250]",
+        run: memory::command,
+    },
+    Task {
+        names: &["check-a11y"],
+        summary: "check the desktop app's accessibility tree (Linux, isolated AT-SPI session)",
+        usage: "[--release] [--dump <file>]",
+        run: a11y::command,
     },
     Task {
         names: &["syslibs"],

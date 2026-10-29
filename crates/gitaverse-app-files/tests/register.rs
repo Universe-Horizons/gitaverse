@@ -12,7 +12,8 @@
 use std::sync::Arc;
 
 use gitaverse_app_commands::{
-    CancellationClass, CommandCategory, CommandDescriptor, CommandRegistry,
+    CancellationClass, CommandCategory, CommandDescriptor, CommandRegistry, IndexGuarantee,
+    WorktreeGuarantee, undo_guarantee, undo_guarantee_gaps,
 };
 use gitaverse_app_files::{
     WorkingFileHandlerDeps, register_working_file_handlers, working_file_handlers,
@@ -53,6 +54,21 @@ fn registers_and_releases() {
     assert!(registry.get("file.write").is_some());
     handle.release();
     assert!(registry.get("file.write").is_none());
+}
+
+#[test]
+fn file_write_has_its_undo_guarantee_row_backup_only_worktree() {
+    // rust-coding-standards.md §13.4: the registered handler against the table.
+    let registry = CommandRegistry::new();
+    register_working_file_handlers(&registry, &deps())
+        .unwrap()
+        .detach();
+    let gaps = undo_guarantee_gaps(&registry);
+    assert!(gaps.is_empty(), "{gaps:?}");
+    let g = undo_guarantee("file.write").unwrap();
+    assert!(g.undoable);
+    assert_eq!(g.index, IndexGuarantee::IfMergeable);
+    assert_eq!(g.worktree, WorktreeGuarantee::BackupOnly);
 }
 
 #[test]

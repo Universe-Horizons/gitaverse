@@ -211,8 +211,13 @@ mod tests {
     fn rejects_malformed_entries() {
         let ab = format!("{OID_A} {OID_B}");
         let cut = stash("stash@{0}", &ab);
-        let cases: [(&str, Vec<u8>, &str); 8] = [
+        let cases: [(&str, Vec<u8>, &str); 10] = [
             ("an unexpected selector", stash("HEAD@{0}", &ab), "selector"),
+            (
+                "a ten-digit index",
+                stash("stash@{1234567890}", &ab),
+                "selector",
+            ),
             (
                 "a single parent",
                 stash("stash@{0}", OID_A),
@@ -240,6 +245,11 @@ mod tests {
                 "object id",
             ),
             ("a cut record", cut[..50].to_vec(), "ends inside"),
+            (
+                "a cut first field",
+                b"\x1estash@{0}".to_vec(),
+                "ends inside",
+            ),
         ];
         for (_what, input, reason) in cases {
             expect_parse_error(parse(&input), reason);

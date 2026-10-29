@@ -1,5 +1,6 @@
 //! `check`: the whole workspace gate in one command, the counterpart of the retired
-//! `npm run check` and `npm run rust:check` scripts and of the CI job `rust`.
+//! `npm run check` and `npm run rust:check` scripts and of the retired CI job `rust`
+//! (docs/infrastructure/ci-cd.md lists the whole local gate).
 //!
 //! The steps, in order, stopping at the first failure (`--keep-going` runs them all):
 //!

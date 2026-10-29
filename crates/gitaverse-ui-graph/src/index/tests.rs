@@ -132,6 +132,34 @@ fn commits_in_returns_the_columns_in_order() {
     assert_eq!(index.len(), commits.len());
 }
 
+/// rust-coding-standards.md §15.5: the rank of a commit is its place in the column order of the
+/// whole history, whatever window it is read through.
+#[test]
+fn ranked_commits_in_numbers_the_commits_across_the_whole_history() {
+    let commits = synthetic(1_000, 4);
+    let index = GraphIndex::new(&commits);
+    let window: Vec<(usize, usize)> = index.ranked_commits_in(500, 503).collect();
+    assert_eq!(window, [(500, 500), (501, 501), (502, 502), (503, 503)]);
+    let all: Vec<usize> = index
+        .ranked_commits_in(0, u32::MAX)
+        .map(|(r, _)| r)
+        .collect();
+    assert_eq!(all, (0..1_000).collect::<Vec<_>>());
+    assert_eq!(index.ranked_commits_in(5_000, 6_000).count(), 0);
+
+    // List order and column order differ: the rank follows the columns.
+    let mut reversed = demo();
+    reversed.reverse();
+    let index = GraphIndex::new(&reversed);
+    for (rank, pos) in index.ranked_commits_in(0, u32::MAX) {
+        let earlier = reversed
+            .iter()
+            .filter(|c| c.col < reversed[pos].col)
+            .count();
+        assert_eq!(rank, earlier, "{}", reversed[pos].id);
+    }
+}
+
 #[test]
 fn first_parent_flags_follow_the_parent_order() {
     let commits = demo();

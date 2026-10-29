@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for software centres (GNOME Software, KDE Discover, Flathub).
+     Installed as /usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml by every Linux
+     package; see docs/documentation/packaging.md. -->
+<component type="desktop-application">
+  <id>org.gitaverse.Gitaverse</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <!-- The project licence is still to be decided (README "Licence"). -->
+  <project_license>LicenseRef-Gitaverse-TBD</project_license>
+  <name>Gitaverse</name>
+  <summary>Explore a Git repository's history as a universe</summary>
+  <developer id="org.gitaverse">
+    <name>The Gitaverse contributors</name>
+  </developer>
+  <description>
+    <p>
+      Gitaverse is a desktop Git client. Commits are stars sized by how
+      much they change and branches are coloured lanes you can pan, zoom and search.
+    </p>
+    <p>
+      Staging files, hunks and single lines, committing, branching, merging, rebasing,
+      stashing and working with remotes all run through the real git, and almost every
+      action can be undone.
+    </p>
+  </description>
+  <launchable type="desktop-id">gitaverse.desktop</launchable>
+  <provides>
+    <binary>gitaverse</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+    <category>RevisionControl</category>
+  </categories>
+  <keywords>
+    <keyword>git</keyword>
+    <keyword>version control</keyword>
+    <keyword>vcs</keyword>
+    <keyword>commit graph</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.0.0" date="2026-10-28" type="development">
+      <description>
+        <p>Pre-alpha development build. There are no releases yet.</p>
+      </description>
+    </release>
+  </releases>
+</component>

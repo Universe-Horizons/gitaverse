@@ -1,0 +1,64 @@
+# cargo-mutants configuration (ADR-0003, rust-port-plan.md §6). `cargo mutants` reads it from
+# the workspace root; `cargo xtask mutants` runs it per crate of the mutation scope.
+#
+# exclude_re lists equivalent mutants: changes that no test can tell from the original code,
+# because the behaviour is the same for every input the code can receive. Each entry says why.
+# Patterns match the mutant name as `cargo mutants --list` prints it (file:line:col: change);
+# entries pinned to a line must be updated when that line moves. A mutant that a test could
+# catch is never listed here: it gets a test.
+exclude_re = [
+    # --- gitaverse-kernel ---
+    # free(0) changes nothing, so freeing a zero-size replacement is the same as skipping it.
+    'gitaverse-kernel/src/byte_budget\.rs:\d+:\d+: replace > with >= in ByteBoundedLru<K, V>::set$',
+    # Dropping the `links` field releases the same registrations as the explicit take.
+    'gitaverse-kernel/src/cancel\.rs:\d+:\d+: replace <impl Drop for LinkedToken>::drop with \(\)$',
+    # `self` is moved in and dropped at the end of the call either way.
+    'gitaverse-kernel/src/release\.rs:\d+:\d+: replace Release::release with \(\)$',
+    # take() can end the stream only after finish() has woken every waiter.
+    'gitaverse-kernel/src/result_stream\.rs:170:30: replace \|\| with && in Channel<T>::take$',
+    # No matcher matches at the end of the text, and every match is non-empty (end > p).
+    'gitaverse-kernel/src/secret\.rs:344:13: replace < with <= in replace_all$',
+    'gitaverse-kernel/src/secret\.rs:346:\d+: replace match guard end > p with true in replace_all$',
+    'gitaverse-kernel/src/secret\.rs:346:\d+: replace > with >= in replace_all$',
+    # q = p * 1 restarts the scheme scan on the same (alphabetic) byte as q = p + 1.
+    'gitaverse-kernel/src/secret\.rs:374:23: replace \+ with \* in redact_url_credentials$',
+
+    # --- gitaverse-graph ---
+    # Reachable only with u32::MAX authors or u32::MAX - 1 rows or parents; a test would have
+    # to allocate tens of GiB.
+    'gitaverse-graph/src/author_table\.rs:\d+:\d+: replace < with <= in AuthorTable::intern$',
+    'gitaverse-graph/src/commit_graph_store\.rs:137:35: replace - with /$',
+    'gitaverse-graph/src/commit_graph_store\.rs:658:\d+: replace (> with (==|>=)|\|\| with &&) in CommitGraphStore::ensure_capacity$',
+    # A count of 0 is accepted by the next clause (`|| count == 0`) anyway.
+    'gitaverse-graph/src/commit_graph_store\.rs:237:73: replace > with >= in check_batch$',
+    # Both early returns guard a no-op (shifting by 0, or an empty table).
+    'gitaverse-graph/src/commit_graph_store\.rs:\d+:\d+: replace \|\| with && in CommitGraphStore::shift_pending_slots$',
+    # The OR'd bit fields do not overlap, so | and ^ give the same word.
+    'gitaverse-graph/src/lane_layout\.rs:\d+:\d+: replace \| with \^ in LaneLayout::(retarget_pending|emit_edges)$',
+    # An equal (merges, hops, name) triple rewrites the same values.
+    'gitaverse-graph/src/nearest_branch\.rs:114:84: replace < with <= in NearestBranchResolver<.a, S>::offer$',
+    # Hash spread only: probing compares whole keys, so every lookup stays correct.
+    'gitaverse-graph/src/oid_index\.rs:(42:34|43:7|43:12|45:7|45:12|47:12): replace .* in hash_key$',
+    # The slot count is a power of two, so slots * 4 is never a multiple of 5.
+    'gitaverse-graph/src/oid_index\.rs:\d+:\d+: replace > with >= in SlotTable::needs_growth$',
+    # With to == from both underscore runs are empty.
+    'gitaverse-graph/src/render_ascii\.rs:36:25: replace < with <= in connector$',
+
+    # --- gitaverse-git-parsers ---
+    # (len - 1) / 2 == len / 2 for the odd lengths this branch handles.
+    'gitaverse-git-parsers/src/diff/unified_diff_parser\.rs:124:25: replace - with / in git_line_paths$',
+    # Same-name branch: both halves are equal, so losing the b side keeps the same name.
+    'gitaverse-git-parsers/src/diff/unified_diff_parser\.rs:138:74: replace \+ with [-*] in git_line_paths$',
+    # cr == cr + lf and cr == cr - lf both hold exactly when lf == 0.
+    'gitaverse-git-parsers/src/diff/unified_diff_parser\.rs:667:37: replace \+ with - in DiffState::build$',
+    # number() only ever receives a run of 0 to 6 digits.
+    'gitaverse-git-parsers/src/format/git_version\.rs:\d+:\d+: replace && with \|\| in number$',
+    # The OR'd nibbles and octal digits do not overlap, so | and ^ give the same byte.
+    'gitaverse-git-parsers/src/internal/bytes\.rs:\d+:\d+: replace \| with \^ in decode_hex_into$',
+    'gitaverse-git-parsers/src/text/c_quote\.rs:95:\d+: replace \| with \^ in unquote_c_path$',
+    # Capacity reservations only; the content is the same.
+    'gitaverse-git-parsers/src/log/graph_record_parser\.rs:\d+:\d+: replace .* in new_batch$',
+    'gitaverse-git-parsers/src/objects/cat_file_batch_parser\.rs:18:38: replace << with >>$',
+    # Starting the slice at `(` instead of after it: `(` is not `)`, so the check is unchanged.
+    'gitaverse-git-parsers/src/repo/submodule_status_parser\.rs:91:40: replace \+ with \* in status_path$',
+]

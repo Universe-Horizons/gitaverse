@@ -202,6 +202,12 @@ fn never_records_our_own_refs_even_when_a_port_lists_them() {
                 .unwrap()
                 .is_empty()
         );
+        // An empty name list does not ask the refs port at all.
+        h.fake.fail_next("refs.list", ErrorCode::Io);
+        assert_eq!(
+            read_refs(&h.context(), &RefScope::Names(vec![])).await,
+            Ok(BTreeMap::new())
+        );
         h.dispose().await;
     });
 }
@@ -468,6 +474,18 @@ fn validates_recorded_refs_and_index_trees_and_restores_worktree_paths() {
         )
         .await;
         assert_eq!(code(&read_io), Some(ErrorCode::Io));
+        // The index is neither checked nor restored without `index`, or when one state has no
+        // index tree (it was not captured).
+        let calls =
+            || h.fake.count_calls("refUpdate.writeTree") + h.fake.count_calls("refUpdate.readTree");
+        let before = calls();
+        let a_tree = with_tree(a40.as_str());
+        let c_tree = with_tree(c40.as_str());
+        assert!(transition(&ctx, &a_tree, &c_tree, &opts()).await.is_ok());
+        let no_tree = state(main(), &[]);
+        assert!(transition(&ctx, &no_tree, &c_tree, &index).await.is_ok());
+        assert!(transition(&ctx, &a_tree, &no_tree, &index).await.is_ok());
+        assert_eq!(calls(), before);
         // Worktree restore from a commit.
         h.fake
             .fs()

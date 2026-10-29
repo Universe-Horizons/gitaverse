@@ -1,0 +1,232 @@
+//! `--dump-a11y <file>`: the screens whose accessibility trees the dump records, and the file
+//! it writes (`cargo xtask check-a11y` reads it; docs/documentation/accessibility.md).
+//!
+//! The dump starts on the start screen and then drives the store through the demo repository,
+//! the command palette, every dialog the demo can open, a confirmation and the toast that
+//! confirming leaves, recording GPUI's tree (`Window::debug_a11y_tree_json`) after each step.
+//! The steps are the store actions the window's own controls run, so the trees are the ones a
+//! screen reader meets.
+
+use gitaverse_ui_model::graph::lane_commits;
+use gitaverse_ui_model::{AppStore, Modal};
+
+/// The format of the dump file, so the checker can refuse a file it does not understand.
+pub(crate) const FORMAT: &str = "gitaverse-a11y-dump/1";
+
+/// One screen of the dump: its name and the store action that leads to it from the screen
+/// before.
+pub(crate) struct Screen {
+    /// The name the checker's rules refer to (`start`, `repository`, `dialog-branch`, ...).
+    pub(crate) name: &'static str,
+    /// Leads there from the previous screen.
+    pub(crate) show: fn(&AppStore),
+}
+
+/// The screens, in order. The credential dialog is left out: it only opens for a prompt from
+/// git, and closing it answers that prompt.
+pub(crate) const SCREENS: [Screen; 14] = [
+    Screen {
+        name: "start",
+        show: |_| {},
+    },
+    Screen {
+        name: "repository",
+        show: AppStore::open_demo,
+    },
+    Screen {
+        name: "palette",
+        show: AppStore::open_palette,
+    },
+    Screen {
+        name: "dialog-keys",
+        show: |store| modal(store, Modal::Keys),
+    },
+    Screen {
+        name: "dialog-branch",
+        show: |store| modal(store, Modal::Branch),
+    },
+    Screen {
+        name: "dialog-clone",
+        show: |store| modal(store, Modal::Clone),
+    },
+    Screen {
+        name: "dialog-push-upstream",
+        show: |store| modal(store, Modal::PushUpstream),
+    },
+    Screen {
+        name: "dialog-force-push",
+        show: |store| modal(store, Modal::ForcePush),
+    },
+    Screen {
+        name: "dialog-pr",
+        show: |store| modal(store, Modal::PullRequest),
+    },
+    Screen {
+        name: "dialog-reset",
+        show: |store| {
+            store.close_all_overlays();
+            let s = store.state();
+            if let Some(head) = lane_commits(&s.commits, s.head).last() {
+                store.open_reset(&head.id);
+            }
+        },
+    },
+    Screen {
+        name: "dialog-checkout",
+        show: |store| {
+            store.close_all_overlays();
+            // Another lane, with the demo's local changes: the checkout dialog asks what to do.
+            if let Some(lane) = other_lane(store) {
+                store.checkout(lane);
+            }
+        },
+    },
+    Screen {
+        name: "dialog-ir",
+        show: |store| {
+            store.close_all_overlays();
+            if let Some(lane) = other_lane(store) {
+                store.open_interactive_rebase(lane, store.state().head);
+            }
+        },
+    },
+    Screen {
+        name: "confirm",
+        show: |store| {
+            store.close_all_overlays();
+            if let Some(file) = store.state().wip.first() {
+                store.discard(&file.p);
+            }
+        },
+    },
+    // Confirming the discard leaves its toast (`Discarded changes to ...`).
+    Screen {
+        name: "toast",
+        show: AppStore::run_confirm,
+    },
+];
+
+/// Closes whatever is open and opens `which`.
+fn modal(store: &AppStore, which: Modal) {
+    store.close_all_overlays();
+    store.open_modal(which);
+}
+
+/// The first lane that is not the head's.
+fn other_lane(store: &AppStore) -> Option<usize> {
+    let s = store.state();
+    (0..s.lanes.len()).find(|&lane| lane != s.head)
+}
+
+/// The dump file: `{"format": ..., "screens": [{"name": ..., "tree": <GPUI's tree>}, ...]}`.
+/// The trees are GPUI's JSON as it is; screen names are plain identifiers.
+pub(crate) fn document(trees: &[(&str, String)]) -> String {
+    let mut out = format!("{{\n\"format\": \"{FORMAT}\",\n\"screens\": [\n");
+    for (i, (name, tree)) in trees.iter().enumerate() {
+        if i > 0 {
+            out.push_str(",\n");
+        }
+        out.push_str("{\"name\": \"");
+        out.push_str(name);
+        out.push_str("\", \"tree\": ");
+        out.push_str(tree);
+        out.push('}');
+    }
+    out.push_str("\n]\n}\n");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::sync::Arc;
+
+    use gitaverse_ui_model::{AppStore, Modal, StoreDeps, initial_state};
+
+    use super::*;
+
+    fn demo_store() -> Arc<AppStore> {
+        AppStore::with_state(
+            initial_state(false),
+            StoreDeps {
+                clock: Arc::new(gitaverse_testing::FakeClock::default()),
+                bridge: None,
+                spawn: Arc::new(|_| {}),
+            },
+        )
+    }
+
+    #[test]
+    fn the_document_wraps_each_tree_under_its_screen_name() {
+        let doc = document(&[
+            ("start", "{\"a\": 1}".to_owned()),
+            ("toast", "{}".to_owned()),
+        ]);
+        assert_eq!(
+            doc,
+            "{\n\"format\": \"gitaverse-a11y-dump/1\",\n\"screens\": [\n\
+             {\"name\": \"start\", \"tree\": {\"a\": 1}},\n\
+             {\"name\": \"toast\", \"tree\": {}}\n]\n}\n"
+        );
+    }
+
+    #[test]
+    fn screen_names_are_unique_identifiers() {
+        let mut seen = HashSet::new();
+        for screen in &SCREENS {
+            assert!(seen.insert(screen.name), "{}", screen.name);
+            assert!(
+                screen
+                    .name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '-'),
+                "{}",
+                screen.name
+            );
+        }
+    }
+
+    /// Every step reaches the state its name promises, from the one before (the demo).
+    #[test]
+    fn the_steps_open_the_palette_every_dialog_a_confirmation_and_a_toast() {
+        let store = demo_store();
+        let expected: [(&str, Option<Modal>); 9] = [
+            ("dialog-keys", Some(Modal::Keys)),
+            ("dialog-branch", Some(Modal::Branch)),
+            ("dialog-clone", Some(Modal::Clone)),
+            ("dialog-push-upstream", Some(Modal::PushUpstream)),
+            ("dialog-force-push", Some(Modal::ForcePush)),
+            ("dialog-pr", Some(Modal::PullRequest)),
+            ("dialog-reset", Some(Modal::Reset)),
+            ("dialog-checkout", Some(Modal::Checkout)),
+            ("dialog-ir", Some(Modal::InteractiveRebase)),
+        ];
+        for screen in &SCREENS {
+            (screen.show)(&store);
+            let s = store.state();
+            match screen.name {
+                "start" | "repository" => assert!(s.modal.is_none() && !s.palette),
+                "palette" => assert!(s.palette),
+                "confirm" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    assert!(s.confirm.is_some());
+                }
+                "toast" => {
+                    assert!(s.confirm.is_none());
+                    assert!(
+                        s.toasts
+                            .iter()
+                            .any(|t| t.msg.starts_with("Discarded changes to ")),
+                        "{:?}",
+                        s.toasts
+                    );
+                }
+                name => {
+                    let want = expected.iter().find(|(n, _)| *n == name).unwrap().1;
+                    assert_eq!(s.modal, want, "{name}");
+                    assert!(!s.palette && s.confirm.is_none(), "{name}");
+                }
+            }
+        }
+    }
+}

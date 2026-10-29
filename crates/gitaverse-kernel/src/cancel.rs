@@ -530,4 +530,57 @@ mod tests {
         assert_eq!(reason.code(), ErrorCode::Cancelled);
         assert_eq!(smol::block_on(c.cancelled()).code(), ErrorCode::Cancelled);
     }
+
+    #[test]
+    fn releasing_one_callback_keeps_the_others() {
+        let token = CancellationToken::new();
+        let (released_runs, released) = counter();
+        let (kept_runs, kept) = counter();
+        let first = token.on_cancel(released);
+        let _second = token.on_cancel(kept);
+        first.release();
+        assert_eq!(token.registration_count(), 1);
+        token.cancel();
+        assert_eq!(released_runs.load(Ordering::SeqCst), 0);
+        assert_eq!(kept_runs.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn same_as_is_true_only_for_clones() {
+        let t = CancellationToken::new();
+        assert!(t.same_as(&t.clone()));
+        assert!(!t.same_as(&CancellationToken::new()));
+    }
+
+    #[test]
+    fn the_guards_hand_out_the_token_they_follow() {
+        let source = CancellationToken::new();
+        let linked = source.child();
+        assert!(linked.token().same_as(&linked));
+        let clock = ManualClock::new();
+        let timeout = CancellationToken::with_timeout(&clock, Duration::from_millis(1));
+        assert!(timeout.token().same_as(&timeout));
+        source.cancel();
+        clock.advance(1);
+        assert!(linked.token().is_cancelled());
+        assert!(timeout.token().is_cancelled());
+    }
+
+    #[test]
+    fn debug_shows_the_reason_code_only() {
+        let t = CancellationToken::new();
+        assert_eq!(format!("{t:?}"), "CancellationToken { reason: None }");
+        let linked = t.child();
+        let clock = ManualClock::new();
+        let timeout = CancellationToken::with_timeout(&clock, Duration::from_millis(1));
+        t.cancel_with(AppError::internal("secret detail"));
+        assert_eq!(
+            format!("{linked:?}"),
+            "LinkedToken(CancellationToken { reason: Some(Internal) })"
+        );
+        assert_eq!(
+            format!("{timeout:?}"),
+            "TimeoutToken { token: CancellationToken { reason: None }, timer: true }"
+        );
+    }
 }

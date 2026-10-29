@@ -76,4 +76,18 @@ mod tests {
         let as_dyn: &dyn Metrics = &metrics;
         assert!(Arc::ptr_eq(&as_dyn.histogram("x", &[]), &h));
     }
+
+    #[test]
+    fn inc_adds_one() {
+        struct Count(std::sync::atomic::AtomicU64);
+        impl Counter for Count {
+            fn inc_by(&self, n: u64) {
+                self.0.fetch_add(n, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let c = Count(std::sync::atomic::AtomicU64::new(0));
+        c.inc();
+        c.inc_by(2);
+        assert_eq!(c.0.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
 }

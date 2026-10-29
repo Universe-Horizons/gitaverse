@@ -126,3 +126,31 @@ fn every_command_kind_has_a_handler_with_that_type() {
         .collect();
     assert_eq!(types, REWRITE_COMMAND_KINDS);
 }
+
+#[test]
+fn every_rewrite_handler_has_its_undo_guarantee_row() {
+    // rust-coding-standards.md §13.4: the registry against the table, so a new kind cannot
+    // ship without its row.
+    let registry = gitaverse_app_commands::CommandRegistry::new();
+    for h in crate::handlers::rewrite_handlers() {
+        registry.register(h).unwrap().detach();
+    }
+    let gaps = gitaverse_app_commands::undo_guarantee_gaps(&registry);
+    assert!(gaps.is_empty(), "{gaps:?}");
+    // Conflict resolution and sequencer steps are undone through the operation's entry.
+    let not_undoable: Vec<&str> = REWRITE_COMMAND_KINDS
+        .into_iter()
+        .filter(|k| !gitaverse_app_commands::undo_guarantee(k).unwrap().undoable)
+        .collect();
+    assert_eq!(
+        not_undoable,
+        [
+            "rewrite.continue",
+            "rewrite.skip",
+            "rewrite.abort",
+            "conflict.takeSide",
+            "conflict.resolve",
+            "conflict.markResolved",
+        ]
+    );
+}

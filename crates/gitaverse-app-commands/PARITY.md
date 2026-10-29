@@ -16,7 +16,7 @@ Every TS case is ported (a TS `it` is one case; there is no `it.each` in this mo
 | `undo.prop.test.ts`         | 2 (1 property)  | `tests/undo_model.rs`                                                                                                                                                                                                                             | 2          | Ported |
 | **Total**                   | **130**         |                                                                                                                                                                                                                                                   | **130**    |        |
 
-Rust-only tests (no TS counterpart), 19:
+Rust-only tests (no TS counterpart), 32:
 
 - `src/internal/engine_tests.rs` (4): every method of every Null write port answers `Unsupported` with `{ port, method }` (TS builds the Null object with a `Proxy` and samples one method).
 - `src/journal_schema_tests.rs` (2): lines round-trip in the TS key order; entries breaking the zod rules beyond structure are dropped.
@@ -25,8 +25,13 @@ Rust-only tests (no TS counterpart), 19:
 - `src/journal.rs` (2): entries without CAS data are not undoable; step touches.
 - `src/internal/identity.rs` (2): valid ids are one document-name segment; `worktree_key` per UTF-16 unit and length cap.
 - `src/internal/support.rs` (2): base-36 as `Number.toString(36)`; `stable_hash` equals the TS values.
+- `src/guarantees.rs` (2): the rows of the remote, rewrite, working-file and maintenance kinds (pushes, conflict and sequencer steps and maintenance promise nothing); `undo_guarantee_gaps` names a registered kind without a row or with another undoability.
+- `src/internal/step.rs` (1): `StepSpec` debug output names the kind and touches, not the body; `StepKind` strings.
+- `src/backup.rs` (2), `src/types.rs` (1), `src/journal_schema_tests.rs` (1): a file is dirty when it exists and differs from HEAD; a tree component is one path segment; `RunOptions` from `CallOptions`; integral float versions are read, fractional or huge ones dropped.
+- `tests/executor.rs` (4): generated operation ids and the duration metric; a failed command is logged, a cancelled one is not; ignored files are backed up only for handlers that discard them; registry and debug output without the ports.
+- `tests/journal.rs` (2): a re-executing redo snapshots with the ref scope (`list` or `all`) and the index choice of the original snapshot; a valid pinned id file is left untouched on a write.
 
-Crate totals: 149 tests (37 unit, 112 integration, of which 9 real-git). Line coverage with the real-git tests, excluding test-only files: 95.9% (gate 90%, rust-coding-standards.md §13.1).
+Crate totals: 162 tests (44 unit, 118 integration, of which 9 real-git). Mutation score (cargo-mutants, ADR-0003 scope, timeouts caught, unviable left out): 97.8% (395 of 404 viable mutants; gate 75%); the 9 missed mutants are equivalent (listed in rust-port-plan.md). Line coverage with the real-git tests, excluding test-only files: 95.9% (gate 90%, rust-coding-standards.md §13.1).
 
 ## Waived parts of cases
 
@@ -67,6 +72,7 @@ Allowed reasons only (rust-coding-standards.md §6); the rest of each case is po
 - **Spies**: `vi.spyOn` on stores, the file system and ports becomes wrapper types in `tests/support/` and `FakeGit::fail_nth`/`on_call`.
 - **Journal fixtures**: `journal.test.ts` and `journal-schema.test.ts` import `journalFixtures` from `@gitaverse/application-testing`. `tests/journal.rs` uses the ported `journal_fixtures`; `src/journal_schema_tests.rs` is a unit test, which cannot use application-testing (§13.1), so it keeps an inline copy of the fixtures.
 - **`commands.int.test.ts`**: the session comes, as in TS, from `create_test_session` over `real_git_engine_factory` (real git CLI engine, fake clock for the registry, lock and refresh, fake watcher) and the pipeline uses `RealClock` and `RealFileSystem` of `gitaverse_git_fixtures::real_os`; TS shares one isolated git environment per file, Rust makes one per test (tests run in parallel); the journal store lives in the environment's temporary root instead of `mkdtemp`.
+- **Undo guarantees** cover every registered kind, not only TS `commandKinds` (TS left the remote, rewrite, working-file and maintenance kinds to the lead; implementation-plan.md §5 has the chosen guarantees). `UndoGuarantee` gains `undoable` (with `refs` and `head` true exactly when undoable), `IndexGuarantee` gains `keepLocal` and `none`, `WorktreeGuarantee` gains `keepLocal`; `worktree.prune` and `submodule.update`, whose handlers are not undoable, now have rows that say so (TS gave them the default row). `undo_guarantee_gaps` (not in TS) checks a registry against the table; each module's tests run it on their handlers.
 - **Undo property test**: `fc.assert` with `FC_NUM_RUNS ?? 100` becomes a proptest `TestRunner` with `PROPTEST_CASES` (default 100) over `gitaverse_testing::arb::arb_model_command`.
 
 ## Dependencies

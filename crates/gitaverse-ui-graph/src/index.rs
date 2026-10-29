@@ -158,9 +158,27 @@ impl GraphIndex {
 
     /// Positions of the commits whose column is in `lo..=hi`, by column.
     pub fn commits_in(&self, lo: u32, hi: u32) -> &[usize] {
+        &self.by_col[self.ranks_in(lo, hi)]
+    }
+
+    /// The commits whose column is in `lo..=hi`, by column, each as `(rank, position)`: the
+    /// rank is the commit's 0-based place in the column order of the whole history (oldest
+    /// first, ties in list order), which the graph reports as its position in the commit list
+    /// (rust-coding-standards.md §15.5).
+    pub fn ranked_commits_in(&self, lo: u32, hi: u32) -> impl Iterator<Item = (usize, usize)> {
+        let ranks = self.ranks_in(lo, hi);
+        let start = ranks.start;
+        self.by_col[ranks]
+            .iter()
+            .enumerate()
+            .map(move |(i, &pos)| (start + i, pos))
+    }
+
+    /// The range of ranks whose column is in `lo..=hi`.
+    fn ranks_in(&self, lo: u32, hi: u32) -> std::ops::Range<usize> {
         let start = self.cols.partition_point(|&c| c < lo);
         let end = self.cols.partition_point(|&c| c <= hi);
-        &self.by_col[start..end.max(start)]
+        start..end.max(start)
     }
 
     /// The edges that cross the columns `lo..=hi`, in index order.

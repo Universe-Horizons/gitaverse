@@ -187,6 +187,7 @@ pub(crate) async fn boot_remote(
                 .stall_timeout
                 .map_or(StallTimeout::EngineDefault, StallTimeout::After),
             askpass: o.askpass,
+            ..RemoteStackOptions::default()
         },
     )
     .await;

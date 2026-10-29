@@ -121,6 +121,7 @@ mod tests {
         assert_eq!(parse_raw_date("5 -1200"), Some((5, -720)));
         assert_eq!(parse_raw_date("1700000000"), None);
         assert_eq!(parse_raw_date("x +0000"), None);
+        assert_eq!(parse_raw_date("5 +01x0"), None);
     }
 
     #[test]

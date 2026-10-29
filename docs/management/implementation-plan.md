@@ -25,7 +25,7 @@ The scaffold creates the workspace and shared tooling; no module may add root-le
 | `eslint.config.js` | flat config per coding standards; `boundaries` element types = packages; per-package `no-restricted-imports`/`no-restricted-globals` |
 | `.dependency-cruiser.cjs` | allowed edges from architecture §4; `no-circular`, `no-orphans`, `not-to-test-packages` |
 | `stryker.config.json` | per scoped package |
-| `.github/workflows/` | `check.yml` (ubuntu, Node 18 and 22), `matrix.yml` (OS × git), `bench.yml`, `mutation.yml`; container images with git 2.39 and latest |
+| `.github/workflows/` | `check.yml` (ubuntu, Node 18 and 22), `matrix.yml` (OS × git), `bench.yml`, `mutation.yml`; container images with git 2.39 and latest. None at present: removed on 2026-10-28, see [ci-cd.md](../infrastructure/ci-cd.md) |
 | Package template | `packages/<name>/{package.json, tsconfig.json, tsconfig.test.json, vitest.config.ts, src/index.ts, README.md}` created empty for every Round 1 package so modules only fill their directory |
 | Misc | `.nvmrc` (18.20.8 now, 22 later), `.editorconfig`, `.prettierrc`, `.gitattributes` (`* text=auto eol=lf`, golden inputs `-text`), `CODEOWNERS` per module directory |
 
@@ -515,12 +515,27 @@ Patterns: Registry (method group), DTO/Mapper. Tests: U (schemas for every comma
 | reset soft/mixed | restored (CAS) | restored | — | no | `update-ref` + `read-tree` |
 | reset hard/keep | restored (CAS) | restored | tracked files from backup | yes (dirty paths) | as above + `checkout` from backup |
 | revert | restored (CAS) | restored | — | no | `update-ref` |
-| worktree add/remove/lock | metadata restored; removed worktree directories are **not** recreated | — | — | no | inverse command |
-| submodule add/init/update/remove | `.gitmodules` + index restored; submodule working directories are **not** restored | restored | — | no | inverse command; documented limitation |
+| worktree add/remove/lock/unlock | metadata restored; removed worktree directories are **not** recreated | — | — | no | inverse command |
+| worktree prune | **not undoable** (drops the administrative data of missing worktrees) | — | — | no | none, not journaled |
+| submodule add/init/remove | `.gitmodules` + index restored; submodule working directories are **not** restored | restored | — | no | inverse command; documented limitation |
+| submodule update | **not undoable** (changes the submodules' own repositories) | — | — | no | none, not journaled |
 | init, hooks.setEnabled, ignore edits | n/a; file edits reversed from captured content | — | — | file content | inverse write |
-| 0.3 network, 0.4 rewrite | extended in their waves (fetch undo = ref restore; rebase undo = `ORIG_HEAD`/snapshot + abort-if-in-progress) | | | | |
+| fetch | the remote-tracking refs and tags the fetch moved, restored (CAS); the remote is untouched | — | — | no | the recorded ref changes replayed backwards; `FETCH_HEAD` and the downloaded objects stay |
+| pull | HEAD's branch back with `reset --keep`; the remote-tracking refs it fetched restored (CAS) | the paths the pull changed (`reset --keep`); other staged changes stay | tracked files the pull changed; uncommitted changes kept, a conflicting one refuses | no | custom; a pull stopped on conflicts is undone after it was aborted (only the fetched refs move back); once concluded by hand, undo refuses |
+| push, push tags, push delete | **not undoable**: the remote changed, and taking it back would need a force push; the remote-tracking ref the push moved stays | — | — | no | none, not journaled |
+| remote add/remove/rename/setUrl | the remote's tracking refs restored (CAS); its config (URLs, refspecs, upstreams of local branches) rewritten as it was | — | — | no | inverse config write; a URL with credentials is never journaled, so its undo refuses |
+| merge, fast-forward, rebase, cherry-pick, gitflow finish | restored (CAS): HEAD's branch with `reset --keep`, other refs (another branch, `--update-refs` stacks, tags) with `update-ref`, then HEAD checked out where it was | the staged index of the time before read back (if mergeable) | tracked files follow the restored commit; uncommitted changes kept, a conflicting one refuses | no | custom; a stopped operation is aborted first (`RewriteUndoService`), one concluded later is undone through its entry when `ORIG_HEAD` or the merge parents show the conclusion |
+| squash merge, cherry-pick without commit | HEAD unchanged | the snapshot's index read back | the staged files restored or deleted; refused when one was edited since | no | `read-tree` + discard/clean of those paths |
+| rewrite continue/skip/abort | **not undoable**: steps of the operation in progress; its own entry is what undo reverts | — | — | no | none, not journaled |
+| conflict take side/resolve/mark resolved | **not undoable**: the unmerged index cannot be snapshotted; aborting the operation discards them | — | — | no | none, not journaled |
+| gitflow init | the branches it created deleted (CAS); the `gitflow.*` keys rewritten as they were | — | — | no | inverse |
+| gitflow start | the new branch deleted (CAS) and the old HEAD checked out again | carried by the checkout | tracked files back to the old branch; uncommitted changes carried, a conflicting one refuses | no | custom (checkout + delete); redo creates and checks out again |
+| file write | — (HEAD must not have moved) | read back from the snapshot when the save staged | the file from the backup commit, deleted when the save created it | yes, the file | custom, idempotent |
+| maintenance run | **not undoable**: `gc`, `commit-graph` and LFS pruning drop unreachable data and caches; no ref, HEAD, index or worktree change | — | — | no | none, not journaled |
 
-Undo always verifies the current ref value equals the post-operation value (`expectedOld`); mismatch → `UndoConflict`, nothing forced. File modes and CRLF smudging may differ on Windows; the model-based test compares `observableState`, which hashes content as git sees it.
+Undo always verifies the current ref value equals the post-operation value (`expectedOld`); mismatch → `UndoConflict`, nothing forced. Undo never touches a remote. File modes and CRLF smudging may differ on Windows; the model-based test compares `observableState`, which hashes content as git sees it.
+
+_As built (Rust):_ the table in code is `undo_guarantees` of `gitaverse-app-commands`, one row per registered kind (the 42 Round 1 kinds and the 25 of remote, rewrite, working files and maintenance). Its columns mirror `observable_state`: `undoable`, `refs` and `head` (true exactly when undoable), `index` (`ifMergeable`, `keepLocal` for `reset --keep` and checkouts, `none`) and `worktree` (`backupOnly`, `keepLocal`, `none`); configuration is described in this table only. `undo_guarantee_gaps(registry)` names a registered kind without a row, or whose row disagrees with its handler about being undoable; the tests of each module run it on their handlers, so a new kind cannot ship without its row.
 
 ## 6. Later waves (not detailed to Round 1 depth)
 
@@ -628,7 +643,7 @@ Test layer abbreviations as above. "UI-only" features need no core module beyond
 | F-159, F-189 | post-1.0 | stdio transport + MCP (not designed) | — | |
 | F-120–F-122, F-128–F-133, F-160–F-188 | post-1.0 | not designed | — | |
 
-`cargo xtask check-traceability --strict` (CI job `rust`; originally `packages/tooling/scripts/check-traceability.ts` of the scaffold) parses `features.md` and this table and fails when a feature targeted at ≤ 0.6 has no owner row.
+`cargo xtask check-traceability --strict` (part of `cargo xtask check`; originally `packages/tooling/scripts/check-traceability.ts` of the scaffold) parses `features.md` and this table and fails when a feature targeted at ≤ 0.6 has no owner row.
 
 ## 8. Resolved questions
 

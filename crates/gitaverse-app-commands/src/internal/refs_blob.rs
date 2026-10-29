@@ -169,6 +169,18 @@ mod tests {
             let r = decode_refs(bad);
             assert_eq!(r.unwrap_err().code(), ErrorCode::ParseError, "{bad:?}");
         }
+        // `details.line` is the line number in the blob, the header being line 1.
+        let second_bad = format!(
+            "# gitaverse refs v1 list\n- refs/heads/a\n{} bad..ref\n",
+            "a".repeat(40)
+        );
+        let e = decode_refs(&second_bad).unwrap_err();
+        assert_eq!(
+            e.details()
+                .get("line")
+                .and_then(gitaverse_kernel::DetailValue::as_i64),
+            Some(3)
+        );
     }
 
     proptest! {

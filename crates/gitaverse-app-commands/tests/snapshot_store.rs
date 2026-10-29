@@ -655,6 +655,11 @@ fn stops_walking_after_max_walk_snapshots() {
                 .unwrap();
         }
         assert_eq!(store.list(&ctx, &none()).await.unwrap().len(), 2);
+        // Debug output names the limits, not the clock.
+        assert_eq!(
+            format!("{store:?}"),
+            "SnapshotStore { backup: false, max_backup_bytes: 67108864, max_walk: 2, .. }"
+        );
         h.dispose().await;
     });
 }

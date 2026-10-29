@@ -860,6 +860,16 @@ mod tests {
                 "Authorization: Token t",
                 format!("Authorization: Token {REDACTED}"),
             ),
+            // A scheme name glued to the credential is part of the credential.
+            (
+                "Authorization: Bearerabc",
+                format!("Authorization: {REDACTED}"),
+            ),
+            // Not at the start of the text, with an `=` (base64 padding) inside the credential.
+            (
+                "> Proxy-Authorization: Basic abcdefghi=jk",
+                format!("> Proxy-Authorization: Basic {REDACTED}"),
+            ),
         ];
         for (input, expected) in cases {
             assert_eq!(r(input), expected, "{input:?}");
@@ -965,6 +975,48 @@ mod tests {
             inner = entries["k"].clone();
         }
         assert_eq!(inner, text(TRUNCATED));
+    }
+
+    #[test]
+    fn matches_start_only_at_a_word_boundary_as_the_ts_regex_does() {
+        // `\b` before the scheme or the header name: a word character (letter, digit or `_`)
+        // right before it means there is no match there, exactly as in TypeScript.
+        for unchanged in [
+            "_https://tok@host/x",
+            "9p://tok@host/x",
+            "xauthorization: Bearer abc",
+            "_authorization: Bearer abc",
+            "1authorization: Bearer abc",
+        ] {
+            assert_eq!(r(unchanged), unchanged);
+        }
+        assert_eq!(
+            r("-https://tok@host/x"),
+            format!("-https://{REDACTED}@host/x")
+        );
+    }
+
+    #[test]
+    fn userinfo_never_spans_whitespace() {
+        // A URL followed later by an e-mail address: the `@` belongs to the address.
+        for unchanged in [
+            "see https://example.com and mail me@example.org",
+            "https://a\tb@h",
+            "https://a\u{a0}b@h",
+            "https://a\u{2003}b@h",
+            "https://a\u{3000}b@h",
+            "https://a\u{feff}b@h",
+        ] {
+            assert_eq!(r(unchanged), unchanged);
+        }
+    }
+
+    #[test]
+    fn a_registry_is_empty_until_something_is_registered() {
+        let reg = SecretRegistry::new();
+        assert!(reg.is_empty());
+        reg.register("hunter2");
+        assert!(!reg.is_empty());
     }
 
     #[test]

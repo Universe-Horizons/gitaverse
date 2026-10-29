@@ -291,7 +291,7 @@ mod tests {
             "gone.txt".into(),
             "3\t1\tsrc/file name.txt".into(),
             "10\t0\tnew.sh".into(),
-            "0\t4\tgone.txt".into(),
+            "0\t42\tgone.txt".into(),
         ]);
         assert_eq!(
             unwrap(parse(&input)),
@@ -311,7 +311,7 @@ mod tests {
                 },
                 FileDiffSummary {
                     additions: Some(0),
-                    deletions: Some(4),
+                    deletions: Some(42),
                     mode_old: Some("100644".into()),
                     ..summary("gone.txt", DiffStatus::Deleted)
                 },
@@ -515,6 +515,41 @@ mod tests {
                 "a malformed raw header",
                 nul_terminated!(":100644 100644 zz 89abcde M", "x"),
                 "malformed raw",
+            ),
+            (
+                "a five-digit old mode",
+                nul_terminated!(":10064 100644 1234567 89abcde M", "x"),
+                "malformed raw",
+            ),
+            (
+                "a five-digit new mode",
+                nul_terminated!(":100644 10064 1234567 89abcde M", "x"),
+                "malformed raw",
+            ),
+            (
+                "an old id shorter than 4 digits",
+                nul_terminated!(":100644 100644 123 89abcde M", "x"),
+                "malformed raw",
+            ),
+            (
+                "a new id shorter than 4 digits",
+                nul_terminated!(":100644 100644 1234567 89a M", "x"),
+                "malformed raw",
+            ),
+            (
+                "a sixth header field",
+                nul_terminated!(":100644 100644 1234567 89abcde M extra", "x"),
+                "malformed raw",
+            ),
+            (
+                "a four-digit score",
+                nul_terminated!(raw("100644", "100644", "R0100"), "a", "b"),
+                "malformed raw",
+            ),
+            (
+                "a signed numstat count",
+                nul_terminated!(m(), "x", "+1\t1\tx"),
+                "numstat",
             ),
             (
                 "an unknown status letter",

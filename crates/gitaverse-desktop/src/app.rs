@@ -32,6 +32,20 @@ pub const WINDOW_MIN_SIZE: (f32, f32) = (960.0, 600.0);
 /// The window title and the Linux application id.
 const TITLE: &str = "Gitaverse";
 const APP_ID: &str = "gitaverse";
+/// The app icon (packaging/icons, docs/documentation/packaging.md) for the X11 window. Wayland
+/// compositors take the icon from the installed desktop entry that matches [`APP_ID`].
+const ICON_PNG: &[u8] = include_bytes!("../packaging/icons/64x64.png");
+
+/// The decoded window icon; `None` (the window manager's default icon) if it does not decode.
+fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    match image::load_from_memory_with_format(ICON_PNG, image::ImageFormat::Png) {
+        Ok(icon) => Some(Arc::new(icon.into_rgba8())),
+        Err(err) => {
+            tracing::warn!(%err, "the window icon did not decode");
+            None
+        }
+    }
+}
 
 /// How long shutting down waits for a core that is still starting.
 const CORE_START_WAIT: Duration = Duration::from_secs(10);
@@ -41,11 +55,13 @@ const DISPOSE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the smoke test waits for the first frame.
 const SMOKE_TIMEOUT: Duration = Duration::from_secs(30);
 /// `--dump-a11y`: how often it checks whether an assistive technology activated accessibility,
-/// how many checks it makes before giving up (30 s), and how long it lets the window settle
-/// (the forced redraw after activation, the core's first answers) before writing the tree.
+/// how many checks it makes before giving up (30 s), how long it lets the window settle (the
+/// forced redraw after activation, the core's first answers) before the first tree, and how
+/// long after each later step ([`crate::a11y_dump`]).
 const A11Y_POLL: Duration = Duration::from_millis(200);
 const A11Y_POLLS: u32 = 150;
 const A11Y_SETTLE: Duration = Duration::from_millis(1500);
+const A11Y_STEP: Duration = Duration::from_millis(700);
 
 /// A [`Spawner`] over GPUI's background executor: the spawner the store and the core receive
 /// (rust-coding-standards.md §15.4).
@@ -226,6 +242,7 @@ pub fn run(options: &LaunchOptions) -> ExitCode {
             let quitting = Rc::clone(&life);
             cx.on_app_quit(move |_| quitting.on_quit()).detach();
 
+            let dump_store = Arc::clone(&store);
             let first_frame = Rc::clone(&life);
             let drawn = Arc::clone(&drawn_in_app);
             let bounds = Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx);
@@ -238,6 +255,7 @@ pub fn run(options: &LaunchOptions) -> ExitCode {
                         ..TitlebarOptions::default()
                     }),
                     app_id: Some(APP_ID.to_owned()),
+                    icon: window_icon(),
                     ..WindowOptions::default()
                 },
                 move |window, cx| {
@@ -276,11 +294,27 @@ pub fn run(options: &LaunchOptions) -> ExitCode {
                         cx.background_executor().timer(A11Y_POLL).await;
                     }
                     cx.background_executor().timer(A11Y_SETTLE).await;
-                    let tree = handle
-                        .update(cx, |_, window, _| window.debug_a11y_tree_json())
-                        .ok()
-                        .flatten();
-                    if let Some(json) = tree {
+                    // Each screen of the dump: the store action, the next frames, the tree.
+                    let mut trees = Vec::new();
+                    for (i, screen) in crate::a11y_dump::SCREENS.iter().enumerate() {
+                        if i > 0 {
+                            cx.update(|_| (screen.show)(&dump_store));
+                            cx.background_executor().timer(A11Y_STEP).await;
+                        }
+                        let tree = handle
+                            .update(cx, |_, window, _| window.debug_a11y_tree_json())
+                            .ok()
+                            .flatten();
+                        let Some(tree) = tree else {
+                            trees.clear();
+                            break;
+                        };
+                        trees.push((screen.name, tree));
+                    }
+                    if trees.is_empty() {
+                        tracing::error!("desktop.a11y.inactive");
+                    } else {
+                        let json = crate::a11y_dump::document(&trees);
                         match std::fs::write(&path, json) {
                             Ok(()) => {
                                 written.store(true, Ordering::SeqCst);
@@ -290,8 +324,6 @@ pub fn run(options: &LaunchOptions) -> ExitCode {
                                 tracing::error!(error = %error, "desktop.a11y.dumpFailed");
                             }
                         }
-                    } else {
-                        tracing::error!("desktop.a11y.inactive");
                     }
                     cx.update(|cx| done.shut_down(cx));
                 })
@@ -313,4 +345,18 @@ pub fn run(options: &LaunchOptions) -> ExitCode {
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::window_icon;
+
+    #[test]
+    fn the_window_icon_decodes_to_64_px_with_transparency() {
+        let icon = window_icon().expect("the embedded icon decodes");
+        assert_eq!(icon.dimensions(), (64, 64));
+        // The corners are transparent: the icon has no black square behind the logo.
+        assert_eq!(icon.get_pixel(0, 0).0[3], 0);
+        assert!(icon.pixels().any(|px| px.0[3] == 255));
+    }
 }
