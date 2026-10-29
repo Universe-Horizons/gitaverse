@@ -13,10 +13,13 @@
 //! (`aria_active_descendant`); Space or Enter selects the line under it (as a click does) or,
 //! on a hunk header, stages or unstages the hunk. Every button is a tab stop.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gitaverse_ui_model::{
-    AppStore, DiffMode, FileSource, LineKind, Segment, SelectedFile, ToastOptions,
+    AppState, AppStore, DiffMode, FileDiff, FileSource, LineKind, Segment, SelectedFile,
+    ToastOptions,
 };
 use gitaverse_ui_theme::StoreHandle;
 use gitaverse_ui_theme::metrics::{
@@ -39,9 +42,9 @@ use gpui_component::{VirtualListScrollHandle, v_virtual_list};
 
 use crate::chip::Chip;
 use crate::rows::{
-    self, DiffRow, EMPTY_HINT, EMPTY_TEXT, MELD_TOAST, RowOptions, SplitCell, compare_label,
-    diff_note, diff_rows, history_toast, hunk_buttons, hunk_is_staged, hunks_of,
-    lines_selected_label, longest_line, measure_row, region_label, step_cursor,
+    self, DiffRow, EMPTY_HINT, EMPTY_TEXT, MELD_TOAST, RowOptions, SHOW_FULL_DIFF, SplitCell,
+    compare_label, diff_note, diff_rows, history_toast, hunk_buttons, hunk_is_staged, hunks_of,
+    lines_selected_label, longest_line, measure_row, offers_full_diff, region_label, step_cursor,
 };
 
 /// The size of the empty state's icon (TS `<Icon name="difference" size={28} />`).
@@ -49,9 +52,64 @@ const EMPTY_ICON: Pixels = px(28.0);
 /// The vertical padding of the note above the hunks (TS `padding: '18px 16px'`).
 const NOTE_PADDING_Y: Pixels = px(18.0);
 
+/// What a frame's rows depend on. Renders come far more often than these change (hover,
+/// scrolling, focus, unrelated store updates), so a render with an equal key keeps the frame
+/// instead of rebuilding every row of a large diff.
+#[derive(Clone)]
+struct FrameKey {
+    /// The real repository's diff, compared by identity (`None` for the demo, or while it
+    /// loads); held, so a new diff never reuses a freed one's address.
+    data: Option<Arc<FileDiff>>,
+    /// A real repository (hunk buttons and staged sides follow it).
+    real: bool,
+    /// The selected file.
+    file: SelectedFile,
+    /// Unified or split.
+    mode: DiffMode,
+    /// The selected lines.
+    sel_lines: BTreeSet<String>,
+    /// The demo's staged flags of the file's hunks.
+    demo_staged: Option<BTreeMap<usize, bool>>,
+    /// The monospace advance (the unified width).
+    advance: Pixels,
+}
+
+impl FrameKey {
+    fn of(s: &AppState, f: &SelectedFile, advance: Pixels) -> Self {
+        Self {
+            data: s.diff.as_ref().and_then(|d| d.data.clone()),
+            real: s.repo.is_some(),
+            file: f.clone(),
+            mode: s.diff_mode,
+            sel_lines: s.sel_lines.clone(),
+            demo_staged: s.hunk_staged.get(&f.p).cloned(),
+            advance,
+        }
+    }
+}
+
+impl PartialEq for FrameKey {
+    fn eq(&self, o: &Self) -> bool {
+        let same_data = match (&self.data, &o.data) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        same_data
+            && self.real == o.real
+            && self.file == o.file
+            && self.mode == o.mode
+            && self.advance == o.advance
+            && self.demo_staged == o.demo_staged
+            && self.sel_lines == o.sel_lines
+    }
+}
+
 /// The rows of the last render, read by the virtual list while it lays out the visible ones.
 #[derive(Default)]
 struct Frame {
+    /// What the rows were built from; `None` for the empty frame.
+    key: Option<FrameKey>,
     /// The rows.
     rows: Vec<DiffRow>,
     /// Their heights (the list's `item_sizes`).
@@ -72,6 +130,8 @@ pub struct DiffView {
     cursor: Option<usize>,
     /// The file and layout the cursor belongs to; another one resets it.
     cursor_for: Option<(String, DiffMode)>,
+    /// How many frames were built.
+    frames_built: usize,
 }
 
 impl DiffView {
@@ -86,6 +146,7 @@ impl DiffView {
             frame: Rc::new(Frame::default()),
             cursor: None,
             cursor_for: None,
+            frames_built: 0,
         }
     }
 
@@ -99,8 +160,14 @@ impl DiffView {
         self.cursor
     }
 
-    fn app_store(&self, cx: &App) -> std::sync::Arc<AppStore> {
-        std::sync::Arc::clone(self.store.read(cx).store())
+    /// How many times the rows were built (for tests: a render that changes nothing they
+    /// depend on reuses them).
+    pub fn frames_built(&self) -> usize {
+        self.frames_built
+    }
+
+    fn app_store(&self, cx: &App) -> Arc<AppStore> {
+        Arc::clone(self.store.read(cx).store())
     }
 
     /// Keys of the focused code region: the line cursor and its activation.
@@ -153,9 +220,32 @@ impl DiffView {
         }
     }
 
+    /// Keeps the frame when its key is unchanged, builds it again otherwise; the cursor
+    /// follows either way.
     fn build_frame(&mut self, f: &SelectedFile, window: &Window, cx: &App) {
         let s = self.store.read(cx).state();
-        let hunks = hunks_of(&s, f);
+        let key = FrameKey::of(&s, f, mono_advance(window));
+        if self.frame.key.as_ref() != Some(&key) {
+            // The old rows go first, so a large diff's two frames never coexist.
+            self.frame = Rc::new(Frame::default());
+            self.frame = Rc::new(Self::frame_of(&s, f, key));
+            self.frames_built += 1;
+        }
+        let cursor_key = (f.p.clone(), s.diff_mode);
+        if self.cursor_for.as_ref() != Some(&cursor_key) {
+            self.cursor = None;
+            self.cursor_for = Some(cursor_key);
+        }
+        let rows = self.frame.rows.len();
+        self.cursor = self.cursor.map(|c| c.min(rows.saturating_sub(1)));
+        if rows == 0 {
+            self.cursor = None;
+        }
+    }
+
+    /// The rows of `f` with their sizes and width.
+    fn frame_of(s: &AppState, f: &SelectedFile, key: FrameKey) -> Frame {
+        let hunks = hunks_of(s, f);
         let is_wip = f.src == FileSource::Wip;
         let rows = diff_rows(
             &hunks,
@@ -164,7 +254,7 @@ impl DiffView {
                 is_wip,
                 sel_lines: &s.sel_lines,
             },
-            |hi| hunk_is_staged(&s, f, hi),
+            |hi| hunk_is_staged(s, f, hi),
         );
         let sizes = rows
             .iter()
@@ -179,23 +269,14 @@ impl DiffView {
                 )
             })
             .collect();
-        let advance = mono_advance(window);
-        let content_width = unified_width(longest_line(&rows), advance);
-        let key = (f.p.clone(), s.diff_mode);
-        if self.cursor_for.as_ref() != Some(&key) {
-            self.cursor = None;
-            self.cursor_for = Some(key);
-        }
-        self.cursor = self.cursor.map(|c| c.min(rows.len().saturating_sub(1)));
-        if rows.is_empty() {
-            self.cursor = None;
-        }
-        self.frame = Rc::new(Frame {
-            discard: hunk_buttons(&s, f, false).map(|(discard, _)| discard),
+        let content_width = unified_width(longest_line(&rows), key.advance);
+        Frame {
+            discard: hunk_buttons(s, f, false).map(|(discard, _)| discard),
+            key: Some(key),
             rows,
             sizes: Rc::new(sizes),
             content_width,
-        });
+        }
     }
 
     fn render_rows(
@@ -272,13 +353,19 @@ impl Render for DiffView {
         let hunk_count = self.frame.rows.iter().filter(|r| !r.is_line()).count();
         let note = diff_note(&s, hunk_count);
         let line_sel = s.sel_lines.len();
+        let show_full = offers_full_diff(&s).then(|| {
+            let store = Arc::clone(&store);
+            Button::new("diff-show-full", SHOW_FULL_DIFF)
+                .small()
+                .on_click(move |_, _, _| store.show_full_diff())
+        });
         let mode = s.diff_mode;
         let measure = measure_row(&self.frame.rows);
         let sizes = Rc::clone(&self.frame.sizes);
         let has_rows = !self.frame.rows.is_empty();
 
         let mode_button = |m: DiffMode| {
-            let store = std::sync::Arc::clone(&store);
+            let store = Arc::clone(&store);
             let (id, label) = match m {
                 DiffMode::Unified => ("diff-mode-unified", "Unified"),
                 DiffMode::Split => ("diff-mode-split", "Split"),
@@ -322,7 +409,7 @@ impl Render for DiffView {
                     .child(mode_button(DiffMode::Split)),
             )
             .child({
-                let store = std::sync::Arc::clone(&store);
+                let store = Arc::clone(&store);
                 Chip::new("diff-ws", "␣ ws")
                     .mono()
                     .pressed(s.ws)
@@ -335,7 +422,7 @@ impl Render for DiffView {
                     })
             })
             .child({
-                let store = std::sync::Arc::clone(&store);
+                let store = Arc::clone(&store);
                 let msg = history_toast(&f.p);
                 Chip::new("diff-history", "History")
                     .icon(IconName::History)
@@ -344,7 +431,7 @@ impl Render for DiffView {
                     .on_click(move |_, _, _| store.toast(msg.clone(), ToastOptions::default()))
             })
             .child({
-                let store = std::sync::Arc::clone(&store);
+                let store = Arc::clone(&store);
                 Chip::new("diff-meld", "Meld")
                     .icon(IconName::OpenInNew)
                     .show_label(!narrow)
@@ -392,7 +479,11 @@ impl Render for DiffView {
                         .text_color(t.muted)
                         .font_family(fonts::SANS)
                         .text_size(font::UI)
-                        .child(note),
+                        .flex()
+                        .items_center()
+                        .gap(space::PX12)
+                        .child(note)
+                        .children(show_full),
                 )
             })
             .when(has_rows, |d| {
@@ -461,9 +552,9 @@ fn empty(t: &Theme) -> impl IntoElement {
 }
 
 /// The floating "N lines selected · Clear · Stage lines" bar (`.floating-bar`).
-fn floating_bar(n: usize, store: &std::sync::Arc<AppStore>, t: &Theme) -> impl IntoElement {
-    let clear = std::sync::Arc::clone(store);
-    let stage = std::sync::Arc::clone(store);
+fn floating_bar(n: usize, store: &Arc<AppStore>, t: &Theme) -> impl IntoElement {
+    let clear = Arc::clone(store);
+    let stage = Arc::clone(store);
     div()
         .id("diff-floating-bar")
         .debug_selector(|| "diff-floating-bar".to_owned())
@@ -519,7 +610,7 @@ fn hunk_head(
     discard: Option<bool>,
     sticky: StickyHead,
     cursor: Cursor,
-    store: &std::sync::Arc<AppStore>,
+    store: &Arc<AppStore>,
     t: &Theme,
 ) -> AnyElement {
     let stage_label = if staged { "Unstage hunk" } else { "Stage hunk" };
@@ -555,8 +646,8 @@ fn hunk_head(
         )
         .child(div().flex_1())
         .when_some(discard, |d, discard| {
-            let discard_store = std::sync::Arc::clone(store);
-            let stage_store = std::sync::Arc::clone(store);
+            let discard_store = Arc::clone(store);
+            let stage_store = Arc::clone(store);
             d.when(discard, |d| {
                 d.child(
                     Button::new(
@@ -748,9 +839,9 @@ fn source(segs: &[Segment], t: &Theme) -> gpui::Div {
         out.child(styled)
     };
     for sg in segs {
-        let color = css_color(&sg.c, t).unwrap_or(t.text);
+        let color = css_color(sg.c, t).unwrap_or(t.text);
         // Plain runs carry `transparent`; only word highlights paint a background.
-        let bg = css_color(&sg.bg, t).filter(|bg| bg.a > 0.0);
+        let bg = css_color(sg.bg, t).filter(|bg| bg.a > 0.0);
         if let Some(bg) = bg {
             out = flush(out, &mut text, &mut styles);
             out = out.child(

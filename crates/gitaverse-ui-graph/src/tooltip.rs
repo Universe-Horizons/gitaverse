@@ -122,11 +122,12 @@ impl TipContent {
 )]
 pub fn tip_content(s: &AppState, id: &str, now_ms: i64) -> Option<TipContent> {
     let c = s.commit(id)?;
-    let ch = churn(c);
+    let loaded = s.loaded_churn(id);
+    let ch = churn(c, loaded);
     let tot = (ch.add + ch.del).max(1) as f32;
     let au = s.author(&c.author);
     let now = if s.repo.is_some() { now_ms } else { DEMO_NOW };
-    let churn_line = if is_merge(c) || !churn_known(c) {
+    let churn_line = if is_merge(c) || !churn_known(c, loaded) {
         TipChurn::Note(
             if is_merge(c) {
                 "merge commit"

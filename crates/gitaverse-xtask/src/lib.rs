@@ -14,7 +14,7 @@
 //! | the `rust-coverage` CI job (retired) | `coverage`: line coverage per crate with `cargo llvm-cov` against the ADR-0003 minimums ([`coverage`]) |
 //! | Stryker; the `mutation.yml` workflow (retired) | `mutants`: `cargo mutants` per crate of the mutation scope, with a minimum score each ([`mutants`]) |
 //! | none (wave 6, ADR-0004 decision 9, ADR-0006 decision 5) | `check-a11y`: the desktop app's accessibility trees (start screen, demo, palette, dialogs, toast) through `gitaverse --dump-a11y` in an isolated AT-SPI session, against data-driven rules ([`a11y`]) |
-//! | none (wave 6, ADR-0006 decision 6) | `measure-memory`: total PSS of the release app under Xvfb on the start screen, the demo and the 100k history, against the memory budget ([`memory`]) |
+//! | none (wave 6, ADR-0006 decision 6) | `measure-memory`: total PSS of the release app under Xvfb on the start screen, the demo, the 100k history and the scenarios of the memory plan (whole history, huge diff, open/close cycles, many tabs, refresh soak), against the memory budget ([`memory`]) |
 //!
 //! `typecheck-dir` and the custom `ESLint` rules have no counterpart: the compiler and clippy
 //! cover them.
@@ -249,8 +249,9 @@ const TASKS: [Task; 11] = [
     Task {
         names: &["measure-memory"],
         summary: "measure the release app's total PSS under Xvfb against the memory budget",
-        usage: "[--binary <file>] [--scenario empty|demo|100k|<folder>]... [--runs 3] \
-                [--settle-secs 8] [--env KEY=VALUE]... [--breakdown] [--budget-mb 250]",
+        usage: "[--binary <file>] [--scenario empty|demo|100k|history-100k|history-1m|diff|cycle|\
+                tabs-<n>|soak|all|<folder>]... [--runs 3] [--settle-secs 8] [--env KEY=VALUE]... \
+                [--breakdown] [--report] [--budget-mb 250]",
         run: memory::command,
     },
     Task {

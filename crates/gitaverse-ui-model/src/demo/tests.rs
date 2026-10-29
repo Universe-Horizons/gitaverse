@@ -96,9 +96,9 @@ fn picks_1_3_files_from_the_lane_pool_or_returns_explicit_files() {
 
 #[test]
 fn reports_churn_fixed_values_merges_zero_explicit_files_scaled() {
-    let c24 = churn(&by_id("c24"));
+    let c24 = churn(&by_id("c24"), None);
     assert_eq!((c24.add, c24.del), (1900, 1650));
-    assert_eq!(churn(&by_id("c12")), Churn::default());
+    assert_eq!(churn(&by_id("c12"), None), Churn::default());
     let explicit = Commit {
         files: Some(vec![
             FileChange {
@@ -113,14 +113,14 @@ fn reports_churn_fixed_values_merges_zero_explicit_files_scaled() {
         ..by_id("c3")
     };
     assert_eq!(
-        churn(&explicit),
+        churn(&explicit, None),
         Churn {
             add: 76,
             del: 22,
             files: 2
         }
     );
-    let generic = churn(&by_id("c3"));
+    let generic = churn(&by_id("c3"), None);
     assert!(generic.add >= 6);
     assert!(generic.del <= generic.add);
 }
@@ -144,10 +144,10 @@ fn produces_diffs_by_status() {
 #[test]
 fn tokenizes_keywords_strings_and_comments() {
     let t = tokens("import x from 'y'; // hi", "base");
-    let colour = |text: &str| t.iter().find(|x| x.t == text).map(|x| x.c.clone());
-    assert_eq!(colour("import").as_deref(), Some("var(--kw)"));
-    assert_eq!(colour("'y'").as_deref(), Some("var(--str)"));
-    assert_eq!(colour("// hi").as_deref(), Some("var(--faint)"));
+    let colour = |text: &str| t.iter().find(|x| x.t == text).map(|x| x.c);
+    assert_eq!(colour("import"), Some("var(--kw)"));
+    assert_eq!(colour("'y'"), Some("var(--str)"));
+    assert_eq!(colour("// hi"), Some("var(--faint)"));
     assert_eq!(
         t.iter().map(|x| x.t.as_str()).collect::<String>(),
         "import x from 'y'; // hi"

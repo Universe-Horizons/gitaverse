@@ -23,9 +23,83 @@ pub struct LaunchOptions {
     /// `cargo xtask check-a11y` runs it under `dbus-run-session` with its own AT-SPI bus and
     /// `xvfb-run`, and checks the file.
     pub dump_a11y: Option<PathBuf>,
+    /// The test-only knobs of `cargo xtask measure-memory`, read from the environment
+    /// ([`with_memory_env`](Self::with_memory_env)); all off in normal use.
+    pub memory: MemoryKnobs,
+}
+
+/// `GITAVERSE_MEMORY_HISTORY_LIMIT`: commits loaded when a repository opens.
+pub const HISTORY_LIMIT_ENV: &str = "GITAVERSE_MEMORY_HISTORY_LIMIT";
+/// `GITAVERSE_MEMORY_SCRIPT`: the steps [`crate::memory_script`] drives.
+pub const SCRIPT_ENV: &str = "GITAVERSE_MEMORY_SCRIPT";
+/// `GITAVERSE_MEMORY_SYNC`: the file the script reports its steps to (and `<file>.go`, which
+/// lets it go on).
+pub const SYNC_ENV: &str = "GITAVERSE_MEMORY_SYNC";
+
+/// The test-only knobs of `cargo xtask measure-memory` (docs/documentation/testing.md, "Memory
+/// scenarios"), so a scenario reaches a state without clicking through the window.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MemoryKnobs {
+    /// Commits loaded when a repository opens instead of the 600 of `DEFAULT_LIMIT`.
+    pub history_limit: Option<usize>,
+    /// The steps to drive once the launch folders are open; needs [`sync`](Self::sync).
+    pub script: Option<MemoryScript>,
+    /// Where the script reports its steps.
+    pub sync: Option<PathBuf>,
+}
+
+/// What [`crate::memory_script`] does once every launch folder is open. Each step is reported
+/// to the sync file, and the script waits for the measurement before the next one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MemoryScript {
+    /// `ready`: report that the folders are open, nothing else.
+    Ready,
+    /// `refresh`: then report the first refresh that changes the working copy.
+    Refresh,
+    /// `select:<path>,<path>...`: select each working-copy file in turn and report its loaded
+    /// diff.
+    Select(Vec<String>),
+    /// `cycle:<n>`: close the repository's tab and open it again, `n` times.
+    Cycle(u32),
+    /// `visit-tabs`: show every tab once, then the first again.
+    VisitTabs,
+}
+
+impl MemoryScript {
+    /// Reads a [`SCRIPT_ENV`] value; `None` when it is not one of the forms above.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.split_once(':') {
+            None if text == "ready" => Some(Self::Ready),
+            None if text == "refresh" => Some(Self::Refresh),
+            None if text == "visit-tabs" => Some(Self::VisitTabs),
+            Some(("select", paths)) => {
+                let paths: Vec<String> = paths
+                    .split(',')
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                (!paths.is_empty()).then_some(Self::Select(paths))
+            }
+            Some(("cycle", n)) => n.parse().ok().filter(|n| *n > 0).map(Self::Cycle),
+            _ => None,
+        }
+    }
 }
 
 impl LaunchOptions {
+    /// Adds the [`MemoryKnobs`] that `env` holds (malformed values are ignored).
+    #[must_use]
+    pub fn with_memory_env(mut self, env: &dyn Fn(&str) -> Option<String>) -> Self {
+        self.memory = MemoryKnobs {
+            history_limit: env(HISTORY_LIMIT_ENV)
+                .and_then(|v| v.parse().ok())
+                .filter(|n| *n > 0),
+            script: env(SCRIPT_ENV).and_then(|v| MemoryScript::parse(&v)),
+            sync: env(SYNC_ENV).filter(|v| !v.is_empty()).map(PathBuf::from),
+        };
+        self
+    }
+
     /// Reads the arguments after the program name. Other options (anything starting with `-`)
     /// are ignored, as TS ignored them.
     pub fn parse(args: impl IntoIterator<Item = String>) -> Self {
@@ -149,6 +223,48 @@ mod tests {
             LaunchOptions::parse(args(&["--dump-a11y="])).dump_a11y,
             None
         );
+    }
+
+    #[test]
+    fn the_memory_knobs_come_from_the_environment() {
+        let env = |key: &str| match key {
+            HISTORY_LIMIT_ENV => Some("100000".to_owned()),
+            SCRIPT_ENV => Some("select:big.txt,small.txt".to_owned()),
+            SYNC_ENV => Some("/tmp/sync".to_owned()),
+            _ => None,
+        };
+        let options = LaunchOptions::parse(args(&["/repo"])).with_memory_env(&env);
+        assert_eq!(
+            options.memory,
+            MemoryKnobs {
+                history_limit: Some(100_000),
+                script: Some(MemoryScript::Select(vec![
+                    "big.txt".to_owned(),
+                    "small.txt".to_owned()
+                ])),
+                sync: Some(PathBuf::from("/tmp/sync")),
+            }
+        );
+        // Unset or malformed knobs are off.
+        let off = LaunchOptions::parse(Vec::new()).with_memory_env(&|_| None);
+        assert_eq!(off, LaunchOptions::default());
+        let bad = |key: &str| (key != SYNC_ENV).then(|| "0".to_owned());
+        assert_eq!(
+            LaunchOptions::default().with_memory_env(&bad).memory,
+            MemoryKnobs::default()
+        );
+        for (text, script) in [
+            ("ready", Some(MemoryScript::Ready)),
+            ("refresh", Some(MemoryScript::Refresh)),
+            ("visit-tabs", Some(MemoryScript::VisitTabs)),
+            ("cycle:10", Some(MemoryScript::Cycle(10))),
+            ("cycle:0", None),
+            ("cycle:x", None),
+            ("select:", None),
+            ("dance", None),
+        ] {
+            assert_eq!(MemoryScript::parse(text), script, "{text}");
+        }
     }
 
     #[test]

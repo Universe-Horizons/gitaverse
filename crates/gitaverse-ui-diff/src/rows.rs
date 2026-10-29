@@ -49,6 +49,18 @@ pub fn diff_note(s: &AppState, hunk_count: usize) -> Option<String> {
     (hunk_count == 0).then(|| "No changes to show".to_owned())
 }
 
+/// Whether the note offers "Show full diff": a loaded diff of a real repository that the core
+/// cut at the size cap, not yet reloaded whole.
+pub fn offers_full_diff(s: &AppState) -> bool {
+    s.repo.is_some()
+        && s.diff.as_ref().is_some_and(|d| {
+            !d.loading && !d.full && d.data.as_ref().is_some_and(|data| data.truncated)
+        })
+}
+
+/// The label of the button that reloads a cut diff whole.
+pub const SHOW_FULL_DIFF: &str = "Show full diff";
+
 /// The muted text after the path in the pane header: which comparison the diff shows.
 pub fn compare_label(s: &AppState, f: &SelectedFile) -> String {
     match f.src {

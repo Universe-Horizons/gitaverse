@@ -349,13 +349,106 @@ ADR-0001's spike proposed these budgets, and ADR-0004 and the plan carry them as
 
 - mimalloc costs 50 to 78 MB more. Most of it is transparent huge pages, which mimalloc v3 allows by default; with them off it is still 5 MB above glibc, and it adds a C build. It was tried and removed.
 - The arena cap saves 2.6 MB with the 100k repository (1.5%) and nothing on the empty window or the demo. It cannot be set inside the process without `unsafe` (`mallopt`, or `std::env::set_var` under edition 2024), so it would apply only to launches through the desktop file, AppImage or Flatpak. That gain does not justify a launcher-only setting.
-- The spike's retention (anonymous PSS from 93 MB down to 21 MB with two arenas) came from loading all 100,000 commits. The app loads the newest 600, as the prototype did, and its anonymous PSS is about 81 MB with or without a cap. Re-measure with this task if the app starts loading the whole history.
+- The spike's retention (anonymous PSS from 93 MB down to 21 MB with two arenas) came from loading all 100,000 commits. The app loads the newest 600, as the prototype did, and its anonymous PSS is about 81 MB with or without a cap. Re-measure with this task if the app starts loading the whole history; `--scenario history-100k` loads it (testing.md, 9.1).
 - Start-up was not compared: the machine's load average was about 30 during the runs, so `--smoke-test` wall times were 2.2 to 6.0 s for all three configurations. All 18 smoke runs passed. The chosen option is the existing allocator, so start-up is unchanged.
 
 **Drivers.** These are the same runs with glibc's default allocator and the 100k repository. With the default driver set, PSS is 168.7 MB and USS 153.4 MB. With NVIDIA's Vulkan driver only (`VK_DRIVER_FILES`), PSS is 163.1 MB and USS 149.2 MB. On lavapipe only, PSS is 192.4 MB and USS 183.4 MB, of which lavapipe's device memory (`memfd:allocation`) is 46 MB. With no Vulkan driver at all (`VK_DRIVER_FILES` pointing at a missing file), PSS is 183.8 MB and USS 172.6 MB. In that case wgpu falls back to GL on Mesa's llvmpipe, and `--smoke-test` passes.
 
-**GL enumeration: not fixable here without patching GPUI.** `gpui-pre-wgpu` 0.3.9 creates its instance in `WgpuContext::instance` (`wgpu_context.rs`) with `backends: wgpu::Backends::VULKAN | wgpu::Backends::GL`, hard-coded. It does not read `WGPU_BACKEND` (wgpu's `Backends::with_env` is not called), and GPUI exposes no setting. Creating the GL backend initialises EGL through libglvnd, which loads every vendor's EGL: NVIDIA's EGL and GL core, and Mesa's gallium with LLVM. LLVM and gallium alone were 44 MB PSS with no other Gitaverse process running (11 to 15 MB while six others shared them). Setting an environment variable from `main` needs `unsafe` (edition 2024), which the workspace forbids, and there is no variable to set anyway. We do not fork GPUI (decision 2). The upstream proposal:
+**GL enumeration: not fixable here without patching GPUI.** `gpui-pre-wgpu` 0.3.9 creates its instance in `WgpuContext::instance` (`wgpu_context.rs`) with `backends: wgpu::Backends::VULKAN | wgpu::Backends::GL`, hard-coded. It does not read `WGPU_BACKEND` (wgpu's `Backends::with_env` is not called), and GPUI exposes no setting. Creating the GL backend initialises EGL through libglvnd, which loads every vendor's EGL: NVIDIA's EGL and GL core, and Mesa's gallium with LLVM. LLVM and gallium alone were 44 MB PSS with no other Gitaverse process running (11 to 15 MB while six others shared them). Setting an environment variable from `main` needs `unsafe` (edition 2024), which the workspace forbids, and there is no variable to set anyway. We do not fork GPUI (decision 2). (Superseded by the notes of 2026-10-29 below: a safe re-exec sets the loaders' own variables.) The upstream proposal:
 
 > **gpui_wgpu: create the GL backend only when no Vulkan adapter can present.** `WgpuContext::instance` creates every native instance with `Backends::VULKAN | Backends::GL`. On Linux, initialising the GL backend initialises EGL through libglvnd, which loads every installed vendor's EGL implementation. On an NVIDIA machine with Mesa installed, that maps Mesa's gallium driver and libLLVM (about 40 MB PSS) and NVIDIA's EGL and GL libraries into a process that renders with Vulkan. Proposal: (1) build the instance with `Backends::VULKAN` and the display handle; (2) in `select_adapter_and_device`, only if no Vulkan adapter passes the surface configuration test, create a second instance with `Backends::GL` and retry with it; (3) honour `WGPU_BACKEND` through `wgpu::Backends::from_env()` (or `InstanceDescriptor::with_env()`) so users and test rigs can force a backend. Machines without a Vulkan driver keep working through (2). The surface must be created from the instance it is used with, so the renderer recreates the surface when it falls back. Measured with Gitaverse on gpui-pre 0.3.9 (zed@93d7456), Xvfb, an RTX 3060 Ti with the 580 driver, and Mesa 25.2.
 
 **Budget: met on this machine with the default driver set, with a small margin.** On a quiet machine (no other Gitaverse process; median of 3, final code), PSS was 223 MB for an empty window, 234 MB on the demo and 239 MB with the 100k repository: 11 MB under budget. An earlier reading of 178.4 MB was taken with six stray Gitaverse processes sharing the driver pages and understates the cost. The budget is 250 MB. USS is 162.5 MB, the floor whatever else runs. RSS is 304.6 MB, the ceiling if nothing shared a single page, which no desktop session gives. The 263 MB of 2026-10-27 was measured without a release profile. The drop since then comes from thin LTO and stripping and from different sharing on the machine; the two cannot be separated after the fact. Sharing alone moved the result by up to 15 MB between runs. The GL-enumeration fix upstream would lower all of these by about 40 MB on NVIDIA machines with Mesa installed.
+
+## Notes on decision 6 (2026-10-29, GPU drivers by re-exec)
+
+**The 2026-10-28 statements "needs `unsafe`" and "no variable to set" are refuted.** Two loader variables remove the drivers wgpu loads but never renders with. `VK_LOADER_DRIVERS_SELECT` (Vulkan loader 1.3.234 and later) keeps only the Vulkan drivers whose manifest name matches. `__EGL_VENDOR_LIBRARY_FILENAMES` set to a file that does not exist hides every libglvnd EGL vendor, so wgpu's GL backend finds no display and skips GL. Pointing it at NVIDIA's own manifest is not an option: khronos-egl panics on it. A running process cannot set these without `unsafe`, but the binary can run itself again: `std::os::unix::process::CommandExt::exec` on a `Command` with `.env()` is safe Rust, and the PID stays the same.
+
+**Decision: the binary narrows its drivers at start-up** (`gitaverse_desktop::gpu_env`, called in `main` after the askpass branch):
+
+- It reads the PCI vendor of each `/sys/class/drm/card<N>` and maps it to the words of its manifest names: NVIDIA (0x10de) to `nvidia` and `nouveau`, AMD (0x1002) to `radeon` and `amd`, Intel (0x8086) to `intel`, which also covers `hasvk`. It keeps every vendor found, so hybrid laptops keep both GPUs.
+- It re-executes only when at least one matching manifest is installed in `/usr/share`, `/usr/local/share` or `/etc` `vulkan/icd.d`. It then sets `VK_LOADER_DRIVERS_SELECT` to `*word*` globs, hides the EGL vendors and sets `GITAVERSE_REEXEC=1`. If the exec fails, the app starts in the first process.
+- It leaves the environment alone when it finds no GPU or a vendor it does not know (virtual GPUs among them). It also leaves it alone when the user has already chosen drivers (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `VK_ADD_DRIVER_FILES`, `VK_LOADER_DRIVERS_*`, `__EGL_VENDOR_*`, `__GLX_VENDOR_LIBRARY_NAME`, `__NV_PRIME_RENDER_OFFLOAD`, `DRI_PRIME`, `MESA_VK_DEVICE_SELECT`, `LIBGL_ALWAYS_SOFTWARE`, `WGPU_*`), under Flatpak, AppImage or Snap (their manifests are elsewhere; not measured), and with `GITAVERSE_NO_REEXEC` set.
+- **Fallback.** If the narrowed process cannot open its window (`RunOutcome::window_failed`, when no adapter can render it), it runs itself once more. This time it has the inherited environment and `GITAVERSE_REEXEC=fallback`, and nothing is narrowed. This only covers a failure that GPUI returns as an error; a GPUI abort would not trigger it.
+- **Children** (git, editors, GPG, the terminal) get the user's environment. `gitaverse_adapter_os::ProcessFacts::live` drops the variables of the re-exec, and the terminal launcher removes them too.
+
+**Measured** on the same release binary, machine and day, with the narrowing switched off by `GITAVERSE_NO_REEXEC=1` for the "before" column. The machine is the i7-9700 with an RTX 3060 Ti, the 580 driver and Mesa 25.2, under Xvfb, with no other Gitaverse process running. Values are MB of PSS, medians of 3 runs:
+
+| Scenario | Before | After | Change |
+|---|---|---|---|
+| `empty` | 232.0 | 156.9 | −75.1 |
+| `demo` | 242.1 | 167.5 | −74.6 |
+| `100k` (the budget) | 246.6 | 172.3 | −74.3 |
+| `history-100k` settled / peak RSS after a refresh | 655.3 / 791.1 | 579.9 / 670.0 | −75.4 / −121.1 |
+| `diff`: big diff / lockfile | 417.7 / 972.3 | 342.2 / 883.6 | −75.5 / −88.7 |
+| `cycle` first open | 247.0 | 172.5 | −74.5 |
+| `tabs-1` / `tabs-10` / `tabs-25` | 246.0 / 257.8 / 273.1 | 171.2 / 183.7 / 199.0 | about −74 each |
+| `soak` first refresh | 247.1 | 172.7 | −74.4 |
+
+The saving comes from three places. GL/Mesa mappings fall from 118.5 to 71.7 MB, the Vulkan driver mappings from 16.5 to 3.2 MB, and `[heap]` from 28.1 to 15.4 MB: lavapipe's and llvmpipe's heaps and threads are gone. Anonymous PSS of the empty window falls from 69.6 to 42.4 MB. The deltas between scenarios (hover storm, cycle slope, MB per tab, soak) did not change. `tabs-25` now meets its 250 MB target. `--smoke-test` start-up is 371 to 381 ms with the re-exec against 413 to 518 ms without it (6 runs each): the exec costs less than loading the drivers it skips. A forced bad selection was tested with a temporary build that selected only `*virtio*`: the window failed, the fallback process ran with the inherited environment, and the smoke test passed. `cargo xtask measure-memory` measures the shipped path and prints, for each run, whether the app narrowed its drivers.
+
+Only one machine (NVIDIA plus Mesa, X11) was measured. Machines with one vendor and no Mesa gain less. Wayland, PRIME offload and AMD or Intel machines were not tested here. The upstream proposal above still stands: it would give the same saving without a re-exec.
+
+## Notes on decision 6 (2026-10-29, capped file diffs and a kept diff frame)
+
+**The diff view no longer scales with the file.** Two causes made `diff` the worst scenario. The view called `build_frame` on every render, so each hover, scroll or unrelated store change rebuilt every row of the selected file with its segments (+87.6 MB after 200 hover events on the 500k-line diff). And `RepoService::diff` asked for the whole patch, so a rewritten lockfile reached 901 MB.
+
+**Decision:**
+
+- `RepoService::diff` passes `max_bytes: MAX_DIFF_BYTES` (4 MiB) unless the caller asks for the whole diff. The core's parser keeps only the complete hunks before the cut, so their indexes match the whole diff, and hunk and line staging (which the core resolves against its own diff) stay correct on a cut diff. `FileDiff::truncated` reports the cut. The note reads "Diff truncated" and a "Show full diff" button (`AppStore::show_full_diff`) reloads the file whole; later reloads of the same file and side (watcher refreshes) stay whole until another file is selected. A diff whose first hunk is already past the cut (a lockfile rewritten in one hunk) shows the note and the button only.
+- `DiffView` keeps its frame while a `FrameKey` is unchanged: the diff (compared by `Arc` identity), the selected file, the layout, the selected lines, the demo's staged flags and the monospace advance. The rows depend on nothing else; theme colours are resolved per visible row.
+- `DiffState::data` is an `Arc<FileDiff>`, so copies of the state (store updates through `Arc::make_mut`, tab slices) share the diff instead of copying its lines.
+- `Segment` colours are `&'static str` theme tokens instead of two `String`s per segment.
+
+**Measured** (same machine and day, release build, medians of 3 runs, MB of PSS; before is the tree with the GPU re-exec):
+
+| Scenario | Before | After |
+|---|---|---|
+| `diff`: 500k-line diff | 341.7 | 264.5 |
+| `diff`: growth after the hover storm | +87.6 | +2.9 |
+| `diff`: rewritten 300k-line lockfile | 901.2 | 247.1 |
+| `empty` / `demo` / `100k` | 157.7 / 168.3 / 171.7 | 157.3 / 167.4 / 172.2 |
+| `history-100k` settled | 575.7 | 539.8 (run-to-run range 515 to 642) |
+| `cycle` slope / last close | 0.35 / 2.86 | 0.30 / 3.24 |
+| `tabs-25` / `soak` idle | 198.8 / +6.4 | 199.2 / +6.6 |
+
+The scenarios without a large diff are unchanged within run-to-run noise. The 500k-line diff still costs about 92 MB over `100k` for its first 4 MiB of patch: the core's diff cache, the wire copy, `FileDiff` and the frame's rows each hold the text once. Building rows only for the visible range would remove the last of these.
+
+## Notes on decision 6 (2026-10-29, commit details beside the history)
+
+**Loading a commit's details or size no longer copies the history.** The commit list is a copy-on-write `Shared<Commit>`, and the published state shares it. `merge_into_commits` wrote the details of a selected commit and each chunk of background sizes (ten chunks after an open or a refresh) into that list, so `Arc::make_mut` copied the whole history each time. The graph view then found a new list, compared it item by item and rebuilt its `GraphIndex`.
+
+**Decision:** what a real repository loads for a commit after its history (files, body, co-authors, size, signature: `CommitExtra`) goes into `AppState::extras`, a copy-on-write map by commit id (`Extras`, `Arc<HashMap<String, Arc<CommitExtra>>>`). An edit copies the map's ids and pointers (a few hundred entries at most: 400 sizes per repository plus the selected commits) and only the entries it changes. The map is part of the tab slice, so background tabs keep theirs. A refresh keeps the entries of the commits that are still there and drops the others (this replaces `merge_commits`). Readers go through `AppState::detailed` (one commit with its extras, borrowed when there are none: the details panel, `select`) and `AppState::loaded_churn` (the graph passes it to `node_size`, `churn_known`, `size_class` and `demo::churn` for each star, so a frame copies nothing). The `Commit` fields of the same names still hold what the list itself carries: the demo, and commits made in the demo. A selection or a size load now leaves the list pointer-equal, so the graph keeps its index after a pointer compare.
+
+**Measured** (same machine and day, the binaries of the tree before and after, release build, medians of 3 runs, MB of PSS):
+
+| Scenario | Before | After |
+|---|---|---|
+| `history-100k` settled | 537.2 | 286.1 |
+| `history-100k` anonymous / `[heap]` / arenas+anon | 417.2 / 99.3 / 310.2 | 165.8 / 49.9 / 105.8 |
+| `history-100k` peak RSS after a refresh | 608.4 | 411.0 |
+| `history-100k` per 1000 commits (vs `100k`) | 3.66 | 1.15 |
+| `soak` slope, second half (MB per 100 refreshes) | 3.14 | 0.25 |
+| `empty` / `demo` / `100k` | 160.0 / 168.1 / 173.4 | 158.3 / 168.3 / 171.9 |
+| `diff` 500k-line diff / hover / lockfile | 265.6 / +2.9 / 252.2 | 265.3 / +2.9 / 253.0 |
+
+The ten history copies per open were freed, but glibc kept their pages in its arenas, so most of the saving is retained memory, not only the peak. `history-100k`'s "growth after a refresh" reads higher (+98 against +45) because it starts from the lower settled value; the state after the refresh is about 200 MB lower than before (384 against 582). The other scenarios are unchanged within run-to-run noise.
+
+## Notes on decision 6 (2026-10-29, bounded and released core caches)
+
+**Decision:** caches no longer keep a closed repository's data, and the desktop's ceiling is lower.
+
+- The desktop gives the core a 64 MiB cache budget for diffs and blobs (`DESKTOP_CACHE_BYTES` in `gitaverse-desktop/src/app.rs`), shared by all sessions. The host's default of 256 MiB, more than the desktop's whole memory budget, stays for the server and the CLI. With many tabs open this means more cache misses, and the "Show full diff" of a very large file may not fit in the cache at all.
+- The commit-details LRU is bounded by bytes as well as by count: 512 entries and `DETAILS_MAX_BYTES` (4 MiB) of estimated size. A single larger record is not cached.
+- On `RegistryEvent::Closed` the host now forgets the repository's search index and invalidates its blame cache, which until now was never invalidated outside tests.
+- Closing a tab drops its churn requests (`churn_asked`) and prunes the authors that no commit of an open tab still names.
+
+**Measured** with the `cycle` scenario (open and close the 100k repository 10 times, 5 runs each). The two release builds were measured one after the other on the same day, one of the current tree and one of the same tree with only these changes taken out:
+
+| | Without | With |
+|---|---|---|
+| PSS after the first open | 170.5 | 171.3 |
+| PSS slope per close | 0.38 | 0.44 (0.40 in an earlier set) |
+| Last close minus first open | 3.88 | 4.42 (4.21 in an earlier set) |
+
+The difference is about 0.5 MB, within the scenarios' run-to-run noise. The binary's own pages account for 0.8 MB of the first-open difference. `cycle` uses neither blame, search, large commit details nor many diffs, so it cannot show what these bounds save; they cap worst cases rather than the measured scenarios. They are kept for that reason. Both builds still leave about 0.4 MB per cycle behind (target 0.2), so that remaining growth has some other cause.

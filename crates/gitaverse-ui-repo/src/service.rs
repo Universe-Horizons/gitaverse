@@ -66,6 +66,12 @@ pub const CHURN_CONCURRENCY: usize = 4;
 /// Largest untracked file shown as an all-added diff (TS `MAX_UNTRACKED_BYTES`).
 pub const MAX_UNTRACKED_BYTES: u64 = 512 * 1024;
 
+/// Hunk bytes of a file diff kept unless the whole diff is asked for: the core keeps the
+/// complete hunks before the cut and reports `truncated` (the view then offers "Show full
+/// diff"). A 4 MiB patch is about 100 000 lines, far more than anyone reads, and bounds what a
+/// rewritten lockfile or generated file costs to show (ADR-0006, decision 6 notes).
+pub const MAX_DIFF_BYTES: u64 = 4 * 1024 * 1024;
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -261,6 +267,7 @@ fn ok_note(path: &str, binary: bool, note: &str) -> FileDiff {
         hunks: Vec::new(),
         binary,
         note: Some(note.to_owned()),
+        truncated: false,
     }
 }
 
@@ -289,6 +296,9 @@ struct Sessions {
 pub struct RepoService {
     client: ApiClient,
     sessions: Mutex<Sessions>,
+    /// Commits loaded when a repository opens ([`DEFAULT_LIMIT`] unless
+    /// [`with_initial_limit`](Self::with_initial_limit) changed it).
+    initial_limit: usize,
 }
 
 impl std::fmt::Debug for RepoService {
@@ -303,7 +313,17 @@ impl RepoService {
         Self {
             client,
             sessions: Mutex::default(),
+            initial_limit: DEFAULT_LIMIT,
         }
+    }
+
+    /// The service loading `limit` commits (at least one) when a repository opens instead of
+    /// [`DEFAULT_LIMIT`]: the whole-history scenarios of `cargo xtask measure-memory` set it
+    /// through `GITAVERSE_MEMORY_HISTORY_LIMIT`.
+    #[must_use]
+    pub fn with_initial_limit(mut self, limit: usize) -> Self {
+        self.initial_limit = limit.max(1);
+        self
     }
 
     /// The core's client.
@@ -397,7 +417,7 @@ impl RepoService {
         {
             let mut sessions = lock(&self.sessions);
             sessions.paths.insert(repo_id.clone(), root.clone());
-            sessions.limits.insert(repo_id.clone(), DEFAULT_LIMIT);
+            sessions.limits.insert(repo_id.clone(), self.initial_limit);
             sessions.tokens.entry(repo_id.clone()).or_default();
         }
         let touched = self
@@ -502,7 +522,7 @@ impl RepoService {
                     .limits
                     .get(repo_id)
                     .copied()
-                    .unwrap_or(DEFAULT_LIMIT),
+                    .unwrap_or(self.initial_limit),
                 sessions.paths.get(repo_id).cloned().unwrap_or_default(),
             )
         };
@@ -652,8 +672,8 @@ impl RepoService {
         Ok(out.into_inner().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// The diff of one file: working copy, index, or a commit against its first parent. An
-    /// untracked file shows as all added (TS `diff`).
+    /// The diff of one file: working copy, index, or a commit against its first parent, cut
+    /// at [`MAX_DIFF_BYTES`] unless `full`. An untracked file shows as all added (TS `diff`).
     ///
     /// # Errors
     ///
@@ -663,6 +683,7 @@ impl RepoService {
         repo_id: &str,
         target: &DiffTarget,
         path: &str,
+        full: bool,
         o: &CallOptions,
     ) -> BridgeResult<FileDiff> {
         let s = self.scoped(Some(repo_id), o);
@@ -684,6 +705,7 @@ impl RepoService {
                     path: path.to_owned(),
                     options: Some(DiffFileOptionsParam {
                         renames: Some(true),
+                        max_bytes: (!full).then_some(MAX_DIFF_BYTES),
                         ..DiffFileOptionsParam::default()
                     }),
                 },
@@ -715,6 +737,7 @@ impl RepoService {
             hunks,
             binary,
             note,
+            truncated: d.truncated && !binary,
         })
     }
 
@@ -743,6 +766,7 @@ impl RepoService {
                 hunks: added_file_hunk(&f.content),
                 binary: false,
                 note: None,
+                truncated: false,
             },
             Err(e) if e.message.key == "files.tooLarge" => {
                 ok_note(path, false, "File too large to show")

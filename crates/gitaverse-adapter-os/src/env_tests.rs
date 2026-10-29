@@ -169,3 +169,42 @@ fn reads_the_live_process_by_default() {
     assert!(env.get("PATH").or_else(|| env.get("Path")).is_some());
     assert_eq!(env.platform(), host_platform());
 }
+
+#[test]
+fn children_never_see_the_desktops_relaunch_variables() {
+    let env = |pairs: &[(&str, &str)]| -> Vec<(String, Option<String>)> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), Some((*v).to_owned())))
+            .collect()
+    };
+    let names = |env: Vec<(String, Option<String>)>| -> Vec<String> {
+        env.into_iter().map(|(k, _)| k).collect()
+    };
+    // The narrowed process: what it added goes, the rest stays.
+    let narrowed = env(&[
+        ("PATH", "/usr/bin"),
+        ("GITAVERSE_REEXEC", "1"),
+        ("VK_LOADER_DRIVERS_SELECT", "*nvidia*"),
+        ("__EGL_VENDOR_LIBRARY_FILENAMES", "/nonexistent"),
+        ("VK_LAYER_PATH", "/l"),
+    ]);
+    assert_eq!(
+        names(without_relaunch_env(narrowed)),
+        ["PATH", "VK_LAYER_PATH"]
+    );
+    // Without a narrowed relaunch the user's own driver variables are kept.
+    let user = env(&[
+        ("GITAVERSE_REEXEC", "fallback"),
+        ("VK_LOADER_DRIVERS_SELECT", "*intel*"),
+    ]);
+    assert_eq!(
+        names(without_relaunch_env(user)),
+        ["VK_LOADER_DRIVERS_SELECT"]
+    );
+    let plain = env(&[("__EGL_VENDOR_LIBRARY_FILENAMES", "/e.json")]);
+    assert_eq!(
+        names(without_relaunch_env(plain)),
+        ["__EGL_VENDOR_LIBRARY_FILENAMES"]
+    );
+}

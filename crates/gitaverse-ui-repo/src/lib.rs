@@ -43,6 +43,6 @@ pub use crate::layout::{
     short_ref, wip_files,
 };
 pub use crate::service::{
-    DEFAULT_LIMIT, MAX_UNTRACKED_BYTES, RepoService, added_file_hunk, body_without_trailers,
-    bridge_error, render_message, to_hunks,
+    DEFAULT_LIMIT, MAX_DIFF_BYTES, MAX_UNTRACKED_BYTES, RepoService, added_file_hunk,
+    body_without_trailers, bridge_error, render_message, to_hunks,
 };

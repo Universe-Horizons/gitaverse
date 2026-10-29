@@ -54,6 +54,10 @@ const CORE_START_WAIT: Duration = Duration::from_secs(10);
 const DISPOSE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the smoke test waits for the first frame.
 const SMOKE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The core's cache budget for diffs and blobs, all sessions together (the host's default of
+/// 256 MiB, kept for the server and the CLI, is more than the desktop's whole memory budget).
+const DESKTOP_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 /// `--dump-a11y`: how often it checks whether an assistive technology activated accessibility,
 /// how many checks it makes before giving up (30 s), how long it lets the window settle (the
 /// forced redraw after activation, the core's first answers) before the first tree, and how
@@ -77,10 +81,11 @@ pub fn init(cx: &mut App, theme: ThemeKind) {
     bind_keys(cx);
 }
 
-/// The core's options: the embedder's spawner, and this executable as git's askpass helper
-/// (TS ran its helper script with `process.execPath`).
+/// The core's options: the embedder's spawner, this executable as git's askpass helper (TS ran
+/// its helper script with `process.execPath`) and the desktop's cache budget.
 fn core_options(spawn: Spawner) -> CoreOptions {
     let mut options = CoreOptions::new(spawn);
+    options.limits.cache_bytes = Some(DESKTOP_CACHE_BYTES);
     options.askpass_helper = std::env::current_exe().ok();
     if options.askpass_helper.is_some() {
         options.askpass_helper_args = askpass_helper_args();
@@ -202,23 +207,40 @@ impl Lifecycle {
     }
 }
 
+/// How [`run`] ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RunOutcome {
+    /// The process's exit code.
+    pub code: ExitCode,
+    /// The window could not be opened (no GPU adapter could render it); the binary then tries
+    /// once more with the inherited drivers ([`crate::gpu_env::relaunch_fallback`]).
+    pub window_failed: bool,
+}
+
 /// Runs the app until its window closes (or, with `--smoke-test`, until the first frame; with
 /// `--dump-a11y`, until the accessibility tree is written).
-pub fn run(options: &LaunchOptions) -> ExitCode {
+pub fn run(options: &LaunchOptions) -> RunOutcome {
     let smoke_test = options.smoke_test;
     let dump_a11y = options.dump_a11y.clone();
     let wants_dump = dump_a11y.is_some();
     let launch = options.launch_dirs();
+    let launched = launch.len();
+    let memory = options.memory.clone();
     let drawn = Arc::new(AtomicBool::new(false));
     let drawn_in_app = Arc::clone(&drawn);
     let dumped = Arc::new(AtomicBool::new(false));
     let dumped_in_app = Arc::clone(&dumped);
+    let failed = Arc::new(AtomicBool::new(false));
+    let failed_in_app = Arc::clone(&failed);
     gpui_platform::application()
         .with_assets(Assets::new().with_fallback(gpui_kit_assets::Assets))
         .run(move |cx| {
             let spawn = background_spawner(cx);
             let (host, requests) = DesktopHost::new(launch, cx.background_executor().clone());
             let bridge = RepoBridge::new(host);
+            if let Some(limit) = memory.history_limit {
+                bridge.set_initial_limit(limit);
+            }
             let store = AppStore::new(StoreDeps {
                 clock: Arc::new(gitaverse_adapter_os::SystemClock::new()),
                 bridge: Some(Arc::new(bridge.clone())),
@@ -274,11 +296,18 @@ pub fn run(options: &LaunchOptions) -> ExitCode {
                 Ok(handle) => handle,
                 Err(error) => {
                     tracing::error!(error = %error, "desktop.window.openFailed");
+                    failed_in_app.store(true, Ordering::SeqCst);
                     life.shut_down(cx);
                     return;
                 }
             };
             cx.activate(true);
+            crate::memory_script::start(
+                &memory,
+                launched,
+                Arc::clone(&dump_store),
+                cx.background_executor(),
+            );
             if let Some(path) = dump_a11y {
                 let done = Rc::clone(&life);
                 let written = Arc::clone(&dumped_in_app);
@@ -338,18 +367,31 @@ pub fn run(options: &LaunchOptions) -> ExitCode {
                 .detach();
             }
         });
-    if smoke_test && !drawn.load(Ordering::SeqCst) {
-        return ExitCode::FAILURE;
+    let code = if (smoke_test && !drawn.load(Ordering::SeqCst))
+        || (wants_dump && !dumped.load(Ordering::SeqCst))
+    {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    };
+    RunOutcome {
+        code,
+        window_failed: failed.load(Ordering::SeqCst),
     }
-    if wants_dump && !dumped.load(Ordering::SeqCst) {
-        return ExitCode::FAILURE;
-    }
-    ExitCode::SUCCESS
 }
 
 #[cfg(test)]
 mod tests {
-    use super::window_icon;
+    use std::sync::Arc;
+
+    use super::{DESKTOP_CACHE_BYTES, core_options, window_icon};
+
+    #[test]
+    fn the_core_gets_the_desktop_cache_budget() {
+        let options = core_options(Arc::new(|_| {}));
+        assert_eq!(options.limits.cache_bytes, Some(DESKTOP_CACHE_BYTES));
+        assert_eq!(DESKTOP_CACHE_BYTES, 64 * 1024 * 1024);
+    }
 
     #[test]
     fn the_window_icon_decodes_to_64_px_with_transparency() {

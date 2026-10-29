@@ -54,9 +54,9 @@ pub fn is_signed(c: &Commit) -> bool {
 pub const SIGNATURE_TITLE: &str = "Good SSH signature · ed25519";
 
 /// The diameter of the star next to the churn, in pixels: the graph's size at 100 %, between
-/// 12 and 48.
+/// 12 and 48. `c` is the commit with what was loaded for it ([`AppState::detailed`]).
 pub fn star_px(c: &Commit, size_by: SizeBy) -> f64 {
-    node_size(c, size_by, 1.0).clamp(12.0, 48.0)
+    node_size(c, None, size_by, 1.0).clamp(12.0, 48.0)
 }
 
 /// `1 changed file`, `3 changed files`.

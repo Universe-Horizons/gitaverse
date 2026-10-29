@@ -10,6 +10,7 @@
 //! TS: [`AppState::authors`], the author registry that TS kept as module state in
 //! `data/demo.ts` (`registerAuthors`), so [`AppState::author`] needs no global.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -18,9 +19,10 @@ use crate::bridge::{
     CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
     RepoOperation,
 };
-use crate::shared::Shared;
+use crate::shared::{Extras, Shared};
 use crate::types::{
-    Author, Authors, BranchRef, Commit, ConflictId, FileChange, FileStatus, Lane, Stash, WipFile,
+    Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStatus, Lane, Stash,
+    WipFile,
 };
 
 /// A closure kept in state: a toast action, a confirmation (TS `() => void`).
@@ -218,8 +220,12 @@ pub struct DiffState {
     pub key: String,
     /// Still loading.
     pub loading: bool,
-    /// The diff, once loaded.
-    pub data: Option<FileDiff>,
+    /// The whole diff was asked for ("Show full diff"), not the one cut at the size cap; kept
+    /// while `key` stays the same.
+    pub full: bool,
+    /// The diff, once loaded; shared, so copies of the state (store updates, tab slices) and
+    /// the diff view's rows do not copy its lines.
+    pub data: Option<Arc<FileDiff>>,
     /// The error, if loading failed.
     pub error: Option<String>,
 }
@@ -597,6 +603,12 @@ pub struct AppState {
     /// Selection.
     pub sel: Selection,
 
+    // Tab state outside snapshots.
+    /// What a real repository loaded for its commits after the history (details, sizes), by
+    /// commit id; beside [`commits`](Self::commits) so loading it leaves the list untouched.
+    /// Read it through [`detailed`](Self::detailed) and [`loaded_churn`](Self::loaded_churn).
+    pub extras: Extras,
+
     // Window state.
     /// Tabs.
     pub tabs: Vec<Tab>,
@@ -734,6 +746,7 @@ impl AppState {
         Self {
             commits: Shared::new(),
             lanes: Shared::new(),
+            extras: Extras::default(),
             wip: Vec::new(),
             stashes: Vec::new(),
             refs: Vec::new(),
@@ -863,5 +876,33 @@ impl AppState {
     /// The commit with id `id`.
     pub fn commit(&self, id: &str) -> Option<&Commit> {
         self.commits.iter().find(|c| c.id == id)
+    }
+
+    /// Commit `c` with what was loaded for it after the history ([`extras`](Self::extras)):
+    /// its files, body, co-authors, size and signature. Borrowed when nothing was loaded; a
+    /// field the commit already carries (the demo) wins.
+    pub fn detailed<'a>(&self, c: &'a Commit) -> Cow<'a, Commit> {
+        let Some(e) = self.extras.get(&c.id) else {
+            return Cow::Borrowed(c);
+        };
+        let mut out = c.clone();
+        if out.files.is_none() {
+            out.files.clone_from(&e.files);
+        }
+        if out.body.is_empty() {
+            out.body.clone_from(&e.body);
+        }
+        if out.co.is_empty() {
+            out.co.clone_from(&e.co);
+        }
+        out.churn = out.churn.or(e.churn);
+        out.signed = out.signed.or(e.signed);
+        Cow::Owned(out)
+    }
+
+    /// The size loaded for commit `id` after the history, when there is one (what the graph
+    /// passes to [`node_size`](crate::graph::node_size) for each star).
+    pub fn loaded_churn(&self, id: &str) -> Option<Churn> {
+        self.extras.get(id).and_then(|e| e.churn)
     }
 }

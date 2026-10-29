@@ -249,6 +249,7 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
     s.diff = Some(DiffState {
         key: "k".to_owned(),
         loading: true,
+        full: false,
         data: None,
         error: None,
     });
@@ -258,6 +259,7 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
     s.diff = Some(DiffState {
         key: "k".to_owned(),
         loading: false,
+        full: false,
         data: None,
         error: Some("boom".to_owned()),
     });
@@ -268,11 +270,13 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
         hunks: vec![hunk()],
         binary: false,
         note: None,
+        truncated: false,
     };
     s.diff = Some(DiffState {
         key: "k".to_owned(),
         loading: false,
-        data: Some(data.clone()),
+        full: false,
+        data: Some(Arc::new(data.clone())),
         error: None,
     });
     assert_eq!(hunks_of(&s, &f).len(), 1);
@@ -281,11 +285,12 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
     s.diff = Some(DiffState {
         key: "k".to_owned(),
         loading: false,
-        data: Some(FileDiff {
+        full: false,
+        data: Some(Arc::new(FileDiff {
             hunks: Vec::new(),
             note: Some("Binary file".to_owned()),
             ..data.clone()
-        }),
+        })),
         error: None,
     });
     assert_eq!(diff_note(&s, 0).as_deref(), Some("Binary file"));
@@ -293,15 +298,46 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
     s.diff = Some(DiffState {
         key: "k".to_owned(),
         loading: false,
-        data: Some(FileDiff {
+        full: false,
+        data: Some(Arc::new(FileDiff {
             hunks: Vec::new(),
             ..data
-        }),
+        })),
         error: None,
     });
     assert_eq!(diff_note(&s, 0).as_deref(), Some("No changes to show"));
     s.diff = None;
     assert_eq!(diff_note(&s, 0).as_deref(), Some("No changes to show"));
+}
+
+#[test]
+fn only_a_loaded_cut_diff_of_a_real_repository_offers_the_whole_diff() {
+    let mut s = real_state();
+    let cut = |loading: bool, full: bool, truncated: bool| DiffState {
+        key: "k".to_owned(),
+        loading,
+        full,
+        data: Some(Arc::new(FileDiff {
+            path: "a".to_owned(),
+            hunks: vec![hunk()],
+            binary: false,
+            note: truncated.then(|| "Diff truncated".to_owned()),
+            truncated,
+        })),
+        error: None,
+    };
+    assert!(!offers_full_diff(&s));
+    s.diff = Some(cut(false, false, true));
+    assert!(offers_full_diff(&s));
+    s.diff = Some(cut(true, false, true));
+    assert!(!offers_full_diff(&s));
+    s.diff = Some(cut(false, true, true));
+    assert!(!offers_full_diff(&s));
+    s.diff = Some(cut(false, false, false));
+    assert!(!offers_full_diff(&s));
+    let mut demo = initial_state(false);
+    demo.diff = Some(cut(false, false, true));
+    assert!(!offers_full_diff(&demo));
 }
 
 #[test]

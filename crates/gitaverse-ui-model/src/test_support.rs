@@ -188,6 +188,8 @@ pub struct FakeState {
     pub churn_calls: Vec<(String, Vec<String>)>,
     /// `diff` calls: repository, target and path.
     pub diff_calls: Vec<(String, DiffTarget, String)>,
+    /// Whether each `diff` call asked for the whole diff (its `full`).
+    pub diff_full: Vec<bool>,
     /// Credential answers: request id and answer.
     pub credential_answers: Vec<(String, CredentialAnswer)>,
     /// Folders opened in a terminal.
@@ -258,6 +260,7 @@ impl FakeBridge {
                 details_calls: Vec::new(),
                 churn_calls: Vec::new(),
                 diff_calls: Vec::new(),
+                diff_full: Vec::new(),
                 credential_answers: Vec::new(),
                 terminals: Vec::new(),
                 tokens: Vec::new(),
@@ -310,6 +313,7 @@ impl FakeBridge {
             path: path.to_owned(),
             binary: false,
             note: None,
+            truncated: false,
             hunks: vec![Hunk {
                 h: "@@ -1,2 +1,2 @@".to_owned(),
                 lines: vec![
@@ -461,6 +465,7 @@ impl GitBridge for FakeBridge {
         repo_id: String,
         target: DiffTarget,
         path: String,
+        full: bool,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<FileDiff>> {
         let mut s = self.lock();
@@ -470,6 +475,7 @@ impl GitBridge for FakeBridge {
             .take()
             .unwrap_or_else(|| Ok(Self::default_diff(&path)));
         s.diff_calls.push((repo_id, target, path));
+        s.diff_full.push(full);
         ready(result)
     }
 

@@ -17,13 +17,30 @@
 //! 4. stops the whole process group (Xvfb included).
 //!
 //! The scenarios are `empty` (the start screen), `demo` (the demo repository, opened with a
-//! click through `xdotool`, which only this scenario needs), `100k` (the spike's history: the `git
-//! fast-import` stream of `crates/gitaverse-desktop/examples/gpui_spike/repo.rs`, 100,000
-//! commits with merged topic branches and tags, generated once into `target/memory/repo-100k`)
-//! and any folder. The table gives the median, minimum and maximum of the runs. `--env KEY=VALUE`
-//! passes variables to the app (an allocator setting, `VK_DRIVER_FILES` for another Vulkan
-//! driver); `--breakdown` lists the largest mappings of the app's last run; `--budget-mb` fails
-//! the task (exit code 1) when the median of the `100k` scenario is above the budget.
+//! click through `xdotool`), `100k` (the spike's history: the `git fast-import` stream of
+//! `crates/gitaverse-desktop/examples/gpui_spike/repo.rs`, 100,000 commits with merged topic
+//! branches and tags, generated once into `target/memory/repo-100k`; only its first 600
+//! commits load, the `DEFAULT_LIMIT` of `gitaverse-ui-repo`) and any folder. The scenarios of
+//! the memory plan (docs/documentation/testing.md, "Memory scenarios") drive the app through
+//! its test-only `GITAVERSE_MEMORY_*` knobs (`gitaverse-desktop`'s `memory_script`): the app
+//! reports each step to a sync file and waits until the task has sampled it.
+//!
+//! - `history-100k`, `history-1m`: the whole history loaded, sampled, then one watcher refresh
+//!   (a file of the working copy changes) and sampled again;
+//! - `diff`: a 500k-line file with 5% of its lines changed, then a hover storm over it
+//!   (`xdotool`), a rewritten 300k-line lockfile and a small file, each sampled ([`repos`]);
+//! - `cycle`: the `100k` tab closed and reopened ten times, sampled after each;
+//! - `tabs-<n>`: `n` small repositories (2,000 commits, 500 files, 50 branches, 200 tags each)
+//!   open at once, every tab visited;
+//! - `soak`: the `100k` history with 200 working-copy changes 300 ms apart, sampled every ten,
+//!   then a minute idle; `all` is every scenario above.
+//!
+//! The table gives the median, minimum and maximum of the runs at each scenario's first phase.
+//! `--report` adds each scenario's metrics against its target and the app's mappings by
+//! category ([`report`]); targets are reported, not asserted. `--env KEY=VALUE` passes
+//! variables to the app (an allocator setting, `VK_DRIVER_FILES` for another Vulkan driver);
+//! `--breakdown` lists the largest mappings of the app's last run; `--budget-mb` fails the
+//! task (exit code 1) when the median of the `100k` scenario is above the budget.
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -66,21 +83,109 @@ pub enum Scenario {
     Empty,
     /// The demo repository, opened by a click on its row of the start screen (`xdotool`).
     Demo,
-    /// The spike's 100,000-commit history.
+    /// The spike's 100,000-commit history, with the first 600 commits loaded.
     Large,
+    /// `history-100k`, `history-1m`: the spike's history of that many commits, all loaded
+    /// (`GITAVERSE_MEMORY_HISTORY_LIMIT`), then one watcher refresh.
+    History(u32),
+    /// `diff`: a 500k-line file with 5% of its lines changed and a rewritten 300k-line
+    /// lockfile, each selected, with a hover storm over the first.
+    Diff,
+    /// `cycle`: the `100k` history's tab closed and reopened [`CYCLES`] times.
+    Cycle(u32),
+    /// `tabs-<n>`: `n` small repositories open at once, each tab visited.
+    Tabs(u32),
+    /// `soak`: the `100k` history with [`SOAK_TOUCHES`] watcher refreshes, then an idle minute.
+    Soak,
     /// A folder given on the command line.
     Folder(PathBuf),
 }
 
+/// Times the `cycle` scenario closes and reopens the repository.
+pub const CYCLES: u32 = 10;
+
+/// Working-copy changes of the `soak` scenario, how often it makes one, how often it samples,
+/// and how long it then stays idle.
+pub const SOAK_TOUCHES: u32 = 200;
+const SOAK_EVERY: Duration = Duration::from_millis(300);
+const SOAK_SAMPLE_EVERY: u32 = 10;
+const SOAK_IDLE: Duration = Duration::from_mins(1);
+
+/// Wait before sampling a step of a scripted scenario (the "3 s" of each step).
+const STEP_SETTLE: Duration = Duration::from_secs(3);
+
+/// Mouse moves plus wheel clicks of the `diff` scenario's hover storm.
+pub const HOVER_EVENTS: u32 = 200;
+
+/// The file a scenario changes in the working copy to make the watcher refresh; removed before
+/// every run, so the next run starts from the same working copy.
+pub const TOUCH_FILE: &str = "memory-touch.txt";
+
+/// Every scenario, in the order `--scenario all` measures them.
+pub fn all_scenarios() -> Vec<Scenario> {
+    vec![
+        Scenario::Empty,
+        Scenario::Demo,
+        Scenario::Large,
+        Scenario::History(LARGE_COMMITS),
+        Scenario::History(1_000_000),
+        Scenario::Diff,
+        Scenario::Cycle(CYCLES),
+        Scenario::Tabs(1),
+        Scenario::Tabs(10),
+        Scenario::Tabs(25),
+        Scenario::Soak,
+    ]
+}
+
+/// `100k`, `1m`, `2000`: a count with an optional `k` or `m` suffix.
+pub fn parse_count(text: &str) -> Option<u32> {
+    let (digits, factor) = match text.as_bytes().last() {
+        Some(b'k') => (&text[..text.len() - 1], 1_000),
+        Some(b'm') => (&text[..text.len() - 1], 1_000_000),
+        _ => (text, 1),
+    };
+    digits
+        .parse::<u32>()
+        .ok()
+        .and_then(|n| n.checked_mul(factor))
+        .filter(|n| *n > 0)
+}
+
+/// A count as [`parse_count`] reads it back.
+pub fn count_label(n: u32) -> String {
+    if n.is_multiple_of(1_000_000) {
+        format!("{}m", n / 1_000_000)
+    } else if n.is_multiple_of(1_000) {
+        format!("{}k", n / 1_000)
+    } else {
+        n.to_string()
+    }
+}
+
 impl Scenario {
-    /// `empty`, `demo`, `100k`, or a folder.
+    /// `empty`, `demo`, `100k`, `history-<count>`, `diff`, `cycle`, `tabs-<n>`, `soak`, or a
+    /// folder.
     pub fn parse(text: &str) -> Self {
-        match text {
-            "empty" => Self::Empty,
-            "demo" => Self::Demo,
-            "100k" => Self::Large,
-            other => Self::Folder(PathBuf::from(other)),
-        }
+        let named = match text {
+            "empty" => Some(Self::Empty),
+            "demo" => Some(Self::Demo),
+            "100k" => Some(Self::Large),
+            "diff" => Some(Self::Diff),
+            "cycle" => Some(Self::Cycle(CYCLES)),
+            "soak" => Some(Self::Soak),
+            _ => text
+                .strip_prefix("history-")
+                .and_then(parse_count)
+                .map(Self::History)
+                .or_else(|| {
+                    text.strip_prefix("tabs-")
+                        .and_then(|n| n.parse().ok())
+                        .filter(|n| *n > 0)
+                        .map(Self::Tabs)
+                }),
+        };
+        named.unwrap_or_else(|| Self::Folder(PathBuf::from(text)))
     }
 
     /// The name in the table.
@@ -89,6 +194,11 @@ impl Scenario {
             Self::Empty => "empty".to_owned(),
             Self::Demo => "demo".to_owned(),
             Self::Large => "100k".to_owned(),
+            Self::History(n) => format!("history-{}", count_label(*n)),
+            Self::Diff => "diff".to_owned(),
+            Self::Cycle(_) => "cycle".to_owned(),
+            Self::Tabs(n) => format!("tabs-{n}"),
+            Self::Soak => "soak".to_owned(),
             Self::Folder(path) => path.display().to_string(),
         }
     }
@@ -230,13 +340,31 @@ pub struct Sample {
     pub others: usize,
 }
 
+/// One run of a scenario: a sample per phase, in order (`settled` for the scenarios without
+/// steps), and the app's mappings by [`report::CATEGORIES`] at the first phase.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Run {
+    /// `(phase, sample)` in the order they were taken.
+    pub phases: Vec<(String, Sample)>,
+    /// PSS of the app by mapping category, in kB.
+    pub categories: Vec<(&'static str, u64)>,
+    /// Commits the app reported as loaded (scripted scenarios).
+    pub commits: Option<u64>,
+    /// The app's `GITAVERSE_REEXEC` once its window showed: `1` when it ran itself again with
+    /// the narrowed GPU drivers, `fallback` when that failed, `None` when it did not re-exec
+    /// (`gitaverse_desktop::gpu_env`, ADR-0006).
+    pub reexec: Option<String>,
+}
+
 /// The runs of one scenario.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScenarioResult {
     /// The scenario's label.
     pub label: String,
-    /// One sample per run.
+    /// The first phase of each run (the table's row).
     pub samples: Vec<Sample>,
+    /// Every phase of each run (`--report`).
+    pub runs: Vec<Run>,
 }
 
 impl ScenarioResult {
@@ -546,6 +674,18 @@ fn find_app(root: u32, binary: &Path) -> Option<u32> {
         .find(|pid| std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|exe| exe == binary))
 }
 
+/// The app's variable that tells whether it re-executed with narrowed GPU drivers.
+const REEXEC_ENV: &str = "GITAVERSE_REEXEC";
+
+/// How a run's line names [`Run::reexec`].
+pub fn reexec_note(reexec: Option<&str>) -> String {
+    match reexec {
+        Some("1") => "narrowed GPU drivers".to_owned(),
+        Some(other) => format!("GPU re-exec {other}"),
+        None => "no GPU re-exec".to_owned(),
+    }
+}
+
 /// `KEY` of a `/proc/<pid>/environ` text (NUL-separated `KEY=VALUE`).
 pub fn environ_var(environ: &[u8], key: &str) -> Option<String> {
     environ.split(|b| *b == 0).find_map(|entry| {
@@ -687,6 +827,9 @@ pub struct Options {
     pub env: Vec<(String, String)>,
     /// Print the largest mappings of each scenario's last run.
     pub breakdown: bool,
+    /// `--report`: print each scenario's metrics against its target and the app's mappings by
+    /// category ([`report`]).
+    pub report: bool,
 }
 
 impl Options {
@@ -706,11 +849,14 @@ impl Options {
                 .transpose()
         };
         let binary = args.option("--binary")?.map(PathBuf::from);
-        let mut scenarios: Vec<Scenario> = args
-            .options("--scenario")?
-            .iter()
-            .map(|s| Scenario::parse(s))
-            .collect();
+        let mut scenarios: Vec<Scenario> = Vec::new();
+        for name in args.options("--scenario")? {
+            if name == "all" {
+                scenarios.extend(all_scenarios());
+            } else {
+                scenarios.push(Scenario::parse(&name));
+            }
+        }
         if scenarios.is_empty() {
             scenarios = vec![Scenario::Empty, Scenario::Large];
         }
@@ -730,6 +876,7 @@ impl Options {
             })
             .collect::<Result<Vec<_>>>()?;
         let breakdown = args.flag("--breakdown");
+        let report = args.flag("--report");
         args.finish()?;
         if budget_mb.is_some() && !scenarios.contains(&Scenario::Large) {
             return Err(usage_error("--budget-mb needs the 100k scenario"));
@@ -742,6 +889,7 @@ impl Options {
             budget_mb,
             env,
             breakdown,
+            report,
         })
     }
 }
@@ -775,21 +923,108 @@ fn release_binary(options: &Options, root: &Path) -> Result<PathBuf> {
     std::fs::canonicalize(&binary).map_err(|e| io_error(&e, &format!("find {}", binary.display())))
 }
 
-/// One run: start, wait, sample, stop. Returns the sample and the app's smaps breakdown.
+/// What one run of a scenario opens and sets.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Plan {
+    /// Folders on the command line.
+    pub folders: Vec<PathBuf>,
+    /// The app's test-only knobs (`GITAVERSE_MEMORY_*`).
+    pub env: Vec<(String, String)>,
+}
+
+/// The folders and knobs of `scenario`, generating its repositories under `work` first.
+///
+/// # Errors
+///
+/// `Io` and `GitFailed` when a repository cannot be generated.
+pub fn plan(scenario: &Scenario, work: &Path, out: &mut dyn Write) -> Result<Plan> {
+    let large = |out: &mut dyn Write| -> Result<PathBuf> {
+        let dir = work.join("repo-100k");
+        ensure_large_repo(&dir, LARGE_COMMITS, out)?;
+        Ok(dir)
+    };
+    let sync = work.join("sync").display().to_string();
+    let script = |value: String| {
+        vec![
+            ("GITAVERSE_MEMORY_SCRIPT".to_owned(), value),
+            ("GITAVERSE_MEMORY_SYNC".to_owned(), sync.clone()),
+        ]
+    };
+    Ok(match scenario {
+        Scenario::Empty | Scenario::Demo => Plan::default(),
+        Scenario::Large => Plan {
+            folders: vec![large(out)?],
+            env: Vec::new(),
+        },
+        Scenario::History(n) => {
+            let dir = if *n == LARGE_COMMITS {
+                large(out)?
+            } else {
+                let dir = work.join(format!("repo-{}", count_label(*n)));
+                ensure_large_repo(&dir, *n, out)?;
+                dir
+            };
+            let mut env = script("refresh".to_owned());
+            env.push(("GITAVERSE_MEMORY_HISTORY_LIMIT".to_owned(), n.to_string()));
+            Plan {
+                folders: vec![dir],
+                env,
+            }
+        }
+        Scenario::Diff => {
+            let dir = work.join("repo-diff");
+            repos::ensure_diff_repo(&dir, repos::DIFF_LINES, repos::LOCK_LINES, out)?;
+            Plan {
+                folders: vec![dir],
+                env: script(format!("select:{}", repos::DIFF_FILES.join(","))),
+            }
+        }
+        Scenario::Cycle(n) => Plan {
+            folders: vec![large(out)?],
+            env: script(format!("cycle:{n}")),
+        },
+        Scenario::Tabs(n) => {
+            let mut folders = Vec::new();
+            for i in 0..*n {
+                let dir = work.join(format!("tabs-{i}"));
+                repos::ensure_small_repo(&dir, 0x7ab5_0000 + u64::from(i), out)?;
+                folders.push(dir);
+            }
+            Plan {
+                folders,
+                env: script("visit-tabs".to_owned()),
+            }
+        }
+        Scenario::Soak => Plan {
+            folders: vec![large(out)?],
+            env: script("ready".to_owned()),
+        },
+        Scenario::Folder(path) => Plan {
+            folders: vec![path.clone()],
+            env: Vec::new(),
+        },
+    })
+}
+
+/// Makes a fresh directory (removing what it held).
+fn fresh_dir(dir: &Path) -> Result<()> {
+    if dir.exists() {
+        std::fs::remove_dir_all(dir)
+            .map_err(|e| io_error(&e, &format!("remove {}", dir.display())))?;
+    }
+    std::fs::create_dir_all(dir).map_err(|e| io_error(&e, &format!("create {}", dir.display())))
+}
+
+/// One run: start, drive the scenario's steps, sample each, stop. Returns the run and the app's
+/// smaps breakdown at its first phase.
 fn run_once(
     binary: &Path,
-    folder: Option<&Path>,
-    demo: bool,
+    scenario: &Scenario,
+    plan: &Plan,
     work: &Path,
     options: &Options,
-) -> Result<(Sample, Vec<(String, u64)>)> {
-    let home = work.join("home");
-    if home.exists() {
-        std::fs::remove_dir_all(&home)
-            .map_err(|e| io_error(&e, &format!("remove {}", home.display())))?;
-    }
-    std::fs::create_dir_all(&home)
-        .map_err(|e| io_error(&e, &format!("create {}", home.display())))?;
+) -> Result<(Run, Vec<(String, u64)>)> {
+    fresh_dir(&work.join("home"))?;
     let runtime = work.join("runtime");
     std::fs::create_dir_all(&runtime)
         .map_err(|e| io_error(&e, &format!("create {}", runtime.display())))?;
@@ -798,7 +1033,14 @@ fn run_once(
         std::os::unix::fs::PermissionsExt::from_mode(0o700),
     )
     .map_err(|e| io_error(&e, &format!("protect {}", runtime.display())))?;
-    let mut cmd = app_command(binary, folder, work, options);
+    let sync = work.join("sync");
+    for file in [sync.clone(), go_file(&sync)] {
+        let _ = std::fs::remove_file(file);
+    }
+    for folder in &plan.folders {
+        let _ = std::fs::remove_file(folder.join(TOUCH_FILE));
+    }
+    let mut cmd = app_command(binary, &plan.folders, &plan.env, work, options);
     // Its own process group, so stopping it also stops Xvfb and the app's git children.
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().map_err(|e| {
@@ -807,8 +1049,11 @@ fn run_once(
             "run `dbus-run-session` (package dbus) and `xvfb-run` (package xvfb)",
         )
     })?;
-    let measured = measure(&mut child, binary, demo, options);
+    let measured = measure(&mut child, binary, scenario, plan, &sync, options);
     stop(&mut child);
+    for folder in &plan.folders {
+        let _ = std::fs::remove_file(folder.join(TOUCH_FILE));
+    }
     measured
 }
 
@@ -817,20 +1062,23 @@ fn run_once(
 /// [`crate::a11y::isolated_env`] under `work` and none of the user's display, Wayland socket or
 /// session bus ([`crate::a11y::CLEARED_ENV`]). Without that, on a Wayland session GPUI would
 /// open the window on the user's compositor instead of Xvfb and use the user's session bus.
+/// `knobs` are the scenario's `GITAVERSE_MEMORY_*` variables.
 pub fn app_command(
     binary: &Path,
-    folder: Option<&Path>,
+    folders: &[PathBuf],
+    knobs: &[(String, String)],
     work: &Path,
     options: &Options,
 ) -> Command {
     let mut cmd = Command::new("dbus-run-session");
     cmd.args(["--", "xvfb-run", "-a", "-s", SCREEN])
         .arg(binary)
-        .args(folder);
+        .args(folders);
     for var in crate::a11y::CLEARED_ENV {
         cmd.env_remove(var);
     }
     cmd.envs(crate::a11y::isolated_env(work))
+        .envs(knobs.iter().map(|(k, v)| (k, v)))
         .envs(options.env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -838,12 +1086,155 @@ pub fn app_command(
     cmd
 }
 
+/// The file the app's memory script waits on: the number of the last step measured.
+pub fn go_file(sync: &Path) -> PathBuf {
+    let mut name = sync.as_os_str().to_owned();
+    name.push(".go");
+    PathBuf::from(name)
+}
+
+/// The event of step `step` in a sync file text (`<step> <event>` lines).
+pub fn sync_event(text: &str, step: u32) -> Option<String> {
+    text.lines().find_map(|line| {
+        let (n, event) = line.split_once(' ')?;
+        (n.parse::<u32>().ok()? == step).then(|| event.to_owned())
+    })
+}
+
+/// The app of one run while its steps are driven and sampled.
+struct Driver<'a> {
+    app: u32,
+    binary: &'a Path,
+    sync: &'a Path,
+    step: u32,
+    run: Run,
+    smaps: Vec<(String, u64)>,
+}
+
+impl Driver<'_> {
+    fn alive(&self) -> Result<()> {
+        if Path::new(&format!("/proc/{}", self.app)).exists() {
+            Ok(())
+        } else {
+            Err(xtask_error(
+                ErrorCode::Internal,
+                "xtask.memory.exited",
+                "the app exited before it was measured".to_owned(),
+            ))
+        }
+    }
+
+    /// Samples the app as phase `label`; the first phase also records its mappings.
+    fn sample(&mut self, label: &str) -> Result<()> {
+        self.alive()?;
+        if self.run.phases.is_empty() {
+            let smaps =
+                std::fs::read_to_string(format!("/proc/{}/smaps", self.app)).unwrap_or_default();
+            self.smaps = breakdown(&smaps);
+            let name = self
+                .binary
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            self.run.categories = report::categories(&self.smaps, &name);
+        }
+        let s = sample(self.app, self.binary);
+        self.run.phases.push((label.to_owned(), s));
+        Ok(())
+    }
+
+    /// Waits for the script's next step and returns its event.
+    fn next_event(&mut self, timeout: Duration) -> Result<String> {
+        let started = Instant::now();
+        let step = self.step + 1;
+        loop {
+            let text = std::fs::read_to_string(self.sync).unwrap_or_default();
+            if let Some(event) = sync_event(&text, step) {
+                self.step = step;
+                return Ok(event);
+            }
+            self.alive()?;
+            if started.elapsed() > timeout {
+                return Err(xtask_error(
+                    ErrorCode::Timeout,
+                    "xtask.memory.script",
+                    format!("the app's memory script did not reach step {step} in {timeout:?}"),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Lets the script go on past the current step.
+    fn go(&self) -> Result<()> {
+        let go = go_file(self.sync);
+        std::fs::write(&go, self.step.to_string())
+            .map_err(|e| io_error(&e, &format!("write {}", go.display())))
+    }
+
+    /// The next event, a wait of `settle`, a sample named `label` (the event when `None`), go.
+    fn step(&mut self, label: Option<&str>, settle: Duration, timeout: Duration) -> Result<String> {
+        let event = self.next_event(timeout)?;
+        std::thread::sleep(settle);
+        self.sample(label.unwrap_or(&event))?;
+        self.go()?;
+        Ok(event)
+    }
+}
+
+/// How long the launch folders may take to open (1M commits load for minutes).
+const READY_TIMEOUT: Duration = Duration::from_mins(30);
+/// How long a later step may take.
+const EVENT_TIMEOUT: Duration = Duration::from_mins(10);
+
+/// Changes the scenario's watched working copy (a new line in [`TOUCH_FILE`]).
+fn touch(folder: &Path, n: u32) -> Result<()> {
+    let path = folder.join(TOUCH_FILE);
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| io_error(&e, &format!("open {}", path.display())))?;
+    writeln!(file, "change {n}").map_err(|e| io_error(&e, &format!("write {}", path.display())))
+}
+
+/// The `diff` scenario's hover storm: [`HOVER_EVENTS`] mouse moves and wheel clicks over the
+/// lower half of the window, where the diff pane is.
+fn hover_storm(app: u32) -> Result<()> {
+    let mut args = Vec::new();
+    for k in 0..HOVER_EVENTS / 2 {
+        args.extend([
+            "mousemove".to_owned(),
+            (300 + (k * 37) % 800).to_string(),
+            (520 + (k * 53) % 340).to_string(),
+            "click".to_owned(),
+            if k % 20 < 10 { "5" } else { "4" }.to_owned(),
+        ]);
+    }
+    let status = x_client(app, "xdotool")
+        .args(&args)
+        .stdout(Stdio::null())
+        .status()
+        .map_err(|e| io_error(&e, "run `xdotool` (the diff scenario needs it)"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(xtask_error(
+            ErrorCode::Internal,
+            "xtask.memory.hover",
+            "`xdotool` could not move the pointer".to_owned(),
+        ))
+    }
+}
+
 fn measure(
     child: &mut Child,
     binary: &Path,
-    demo: bool,
+    scenario: &Scenario,
+    plan: &Plan,
+    sync: &Path,
     options: &Options,
-) -> Result<(Sample, Vec<(String, u64)>)> {
+) -> Result<(Run, Vec<(String, u64)>)> {
     let started = Instant::now();
     let app = loop {
         if let Some(pid) = find_app(child.id(), binary) {
@@ -859,19 +1250,93 @@ fn measure(
         std::thread::sleep(Duration::from_millis(50));
     };
     wait_for_window(app)?;
-    if demo {
-        open_demo(app)?;
+    // The exec keeps the PID, so `app` is the process that drew the window.
+    let reexec = std::fs::read(format!("/proc/{app}/environ"))
+        .ok()
+        .and_then(|e| environ_var(&e, REEXEC_ENV));
+    let mut d = Driver {
+        app,
+        binary,
+        sync,
+        step: 0,
+        run: Run {
+            reexec,
+            ..Run::default()
+        },
+        smaps: Vec::new(),
+    };
+    let settle = options.settle;
+    let folder = plan.folders.first().cloned().unwrap_or_default();
+    // The first event of every script: `ready <tabs> <commits>`.
+    let ready = |d: &mut Driver<'_>, label: &str| -> Result<()> {
+        let event = d.step(Some(label), settle, READY_TIMEOUT)?;
+        d.run.commits = event.split_whitespace().nth(2).and_then(|c| c.parse().ok());
+        Ok(())
+    };
+    match scenario {
+        Scenario::Empty | Scenario::Large | Scenario::Folder(_) => {
+            std::thread::sleep(settle);
+            d.sample("settled")?;
+        }
+        Scenario::Demo => {
+            open_demo(app)?;
+            std::thread::sleep(settle);
+            d.sample("settled")?;
+        }
+        Scenario::History(_) => {
+            ready(&mut d, "loaded")?;
+            touch(&folder, 0)?;
+            d.step(Some("refreshed"), STEP_SETTLE, EVENT_TIMEOUT)?;
+        }
+        Scenario::Diff => {
+            ready(&mut d, "ready")?;
+            let [big, lock, small] = repos::DIFF_FILES;
+            for (file, label) in [(big, "big"), (lock, "lockfile"), (small, "small")] {
+                let event = d.next_event(EVENT_TIMEOUT)?;
+                if event != format!("selected {file}") {
+                    return Err(xtask_error(
+                        ErrorCode::Internal,
+                        "xtask.memory.script",
+                        format!("expected the selection of {file}, the app reported {event:?}"),
+                    ));
+                }
+                std::thread::sleep(STEP_SETTLE);
+                d.sample(label)?;
+                if label == "big" {
+                    hover_storm(app)?;
+                    std::thread::sleep(STEP_SETTLE);
+                    d.sample("hover")?;
+                }
+                d.go()?;
+            }
+        }
+        Scenario::Cycle(n) => {
+            ready(&mut d, "opened 0")?;
+            for _ in 0..2 * n {
+                d.step(None, STEP_SETTLE, EVENT_TIMEOUT)?;
+            }
+        }
+        Scenario::Tabs(_) => {
+            ready(&mut d, "ready")?;
+            d.step(Some("visited"), settle, EVENT_TIMEOUT)?;
+        }
+        Scenario::Soak => {
+            ready(&mut d, "ready")?;
+            touch(&folder, 0)?;
+            std::thread::sleep(STEP_SETTLE);
+            d.sample("touch 0")?;
+            for k in 1..=SOAK_TOUCHES {
+                std::thread::sleep(SOAK_EVERY);
+                touch(&folder, k)?;
+                if k.is_multiple_of(SOAK_SAMPLE_EVERY) {
+                    d.sample(&format!("touch {k}"))?;
+                }
+            }
+            std::thread::sleep(SOAK_IDLE);
+            d.sample("idle")?;
+        }
     }
-    std::thread::sleep(options.settle);
-    if !Path::new(&format!("/proc/{app}")).exists() {
-        return Err(xtask_error(
-            ErrorCode::Internal,
-            "xtask.memory.exited",
-            "the app exited before it was measured".to_owned(),
-        ));
-    }
-    let smaps = std::fs::read_to_string(format!("/proc/{app}/smaps")).unwrap_or_default();
-    Ok((sample(app, binary), breakdown(&smaps)))
+    Ok((d.run, d.smaps))
 }
 
 /// `cargo xtask measure-memory`.
@@ -886,34 +1351,36 @@ pub fn command(args: &mut Args, root: &Path, out: &mut dyn Write) -> Result<u8> 
     let work = root.join("target/memory");
     let mut results = Vec::new();
     for scenario in &options.scenarios {
-        let folder = match scenario {
-            Scenario::Empty | Scenario::Demo => None,
-            Scenario::Large => {
-                let dir = work.join("repo-100k");
-                ensure_large_repo(&dir, LARGE_COMMITS, out)?;
-                Some(dir)
-            }
-            Scenario::Folder(path) => Some(path.clone()),
-        };
+        let plan = plan(scenario, &work, out)?;
         let mut result = ScenarioResult {
             label: scenario.label(),
             samples: Vec::new(),
+            runs: Vec::new(),
         };
         let mut last_breakdown = Vec::new();
         for run in 1..=options.runs {
-            let (s, map) = run_once(
-                &binary,
-                folder.as_deref(),
-                *scenario == Scenario::Demo,
-                &work,
-                &options,
-            )?;
+            let (r, map) = run_once(&binary, scenario, &plan, &work, &options)?;
+            let Some((_, s)) = r.phases.first().cloned() else {
+                continue;
+            };
+            let phases: Vec<String> = r
+                .phases
+                .iter()
+                .skip(1)
+                .map(|(label, p)| format!("{label} {}", mb(p.total.pss_kb)))
+                .collect();
             let _ = writeln!(
                 out,
-                "{} run {run}: {} MB PSS ({} processes)",
+                "{} run {run}: {} MB PSS ({} processes, {}){}",
                 result.label,
                 mb(s.total.pss_kb),
-                s.children + 1
+                s.children + 1,
+                reexec_note(r.reexec.as_deref()),
+                if phases.is_empty() {
+                    String::new()
+                } else {
+                    format!("; {}", phases.join(", "))
+                }
             );
             if s.others > 0 {
                 let _ = writeln!(
@@ -924,6 +1391,7 @@ pub fn command(args: &mut Args, root: &Path, out: &mut dyn Write) -> Result<u8> 
                 );
             }
             result.samples.push(s);
+            result.runs.push(r);
             last_breakdown = map;
         }
         if options.breakdown {
@@ -944,6 +1412,17 @@ pub fn command(args: &mut Args, root: &Path, out: &mut dyn Write) -> Result<u8> 
     };
     write(out, "\n")?;
     write(out, &format_table(&results))?;
+    if results.iter().any(|r| r.label == Scenario::Large.label()) {
+        write(
+            out,
+            "100k: the first 600 commits loaded (DEFAULT_LIMIT), not the whole history \
+             (history-100k loads it all)\n",
+        )?;
+    }
+    if options.report {
+        write(out, "\n")?;
+        write(out, &report::format_report(&results))?;
+    }
     let Some(budget) = options.budget_mb else {
         return Ok(0);
     };
@@ -959,6 +1438,9 @@ pub fn command(args: &mut Args, root: &Path, out: &mut dyn Write) -> Result<u8> 
     write(out, &format!("within the {budget} MB budget\n"))?;
     Ok(0)
 }
+
+pub mod report;
+pub mod repos;
 
 #[cfg(test)]
 mod tests;

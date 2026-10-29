@@ -121,6 +121,7 @@ fn make(total_bytes: u64) -> Made {
         &slice,
         SessionCachesOptions {
             details_max: Some(2),
+            details_max_bytes: None,
         },
     );
     Made {
@@ -385,6 +386,65 @@ fn details_are_bounded_by_count() {
     assert!(caches.details.get(&oid('3')).is_some());
     assert!(caches.details.delete(&oid('3')));
     assert!(!caches.details.is_empty());
+}
+
+fn sized(body_len: usize) -> CommitDetails {
+    CommitDetails {
+        body: "b".repeat(body_len),
+        ..details()
+    }
+}
+
+#[test]
+fn details_are_bounded_by_bytes() {
+    let one = details_bytes(&sized(1000));
+    let caches = CommitDetailsCache::new(512, one * 2 + one / 2);
+    caches.set(oid('1'), sized(1000));
+    caches.set(oid('2'), sized(1000));
+    assert_eq!(caches.bytes(), one * 2);
+    assert!(
+        caches.get(&oid('1')).is_some(),
+        "touch 1: 2 is now the oldest"
+    );
+    caches.set(oid('3'), sized(1000));
+    assert_eq!(caches.len(), 2);
+    assert!(!caches.has(&oid('2')));
+    assert!(caches.has(&oid('1')) && caches.has(&oid('3')));
+    assert_eq!(caches.bytes(), one * 2);
+}
+
+#[test]
+fn details_larger_than_the_byte_capacity_are_not_cached() {
+    let caches = CommitDetailsCache::new(512, details_bytes(&sized(10)) + 100);
+    caches.set(oid('1'), sized(10));
+    caches.set(oid('2'), sized(10_000));
+    assert!(caches.has(&oid('1')));
+    assert!(!caches.has(&oid('2')));
+    // Overwriting a cached entry with a too large one drops the old one.
+    caches.set(oid('1'), sized(10_000));
+    assert!(caches.is_empty());
+    assert_eq!(caches.bytes(), 0);
+}
+
+#[test]
+fn details_bytes_follow_overwrite_delete_and_clear() {
+    let caches = CommitDetailsCache::new(512, DETAILS_MAX_BYTES);
+    caches.set(oid('1'), sized(100));
+    caches.set(oid('1'), sized(300));
+    assert_eq!(caches.bytes(), details_bytes(&sized(300)));
+    caches.set(oid('2'), sized(10));
+    assert!(caches.delete(&oid('1')));
+    assert!(!caches.delete(&oid('1')));
+    assert_eq!(caches.bytes(), details_bytes(&sized(10)));
+    caches.clear();
+    assert_eq!((caches.len(), caches.bytes()), (0, 0));
+}
+
+#[test]
+fn details_bytes_count_the_text() {
+    let base = details_bytes(&sized(0));
+    assert_eq!(details_bytes(&sized(5000)), base + 5000);
+    assert!(base >= 256);
 }
 
 #[test]

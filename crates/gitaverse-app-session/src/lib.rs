@@ -102,9 +102,9 @@ pub use resource_governor::{
     ResourceGovernorStats, visibility_weight,
 };
 pub use session_caches::{
-    CommitDetails, CommitDetailsCache, DiffValue, LIVE_CACHE_KEY_PREFIX, LiveKeyLru,
-    SessionCacheName, SessionCached, SessionCaches, SessionCachesOptions, SessionCachesStats,
-    SessionValueCache, session_cache_areas,
+    CommitDetails, CommitDetailsCache, DETAILS_MAX_BYTES, DiffValue, LIVE_CACHE_KEY_PREFIX,
+    LiveKeyLru, SessionCacheName, SessionCached, SessionCaches, SessionCachesOptions,
+    SessionCachesStats, SessionValueCache, session_cache_areas,
 };
 pub use session_types::{
     CommitGraphState, RefreshCause, RepoChanged, RepoEvent, RepoLockEvent, RepoLockState,

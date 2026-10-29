@@ -60,9 +60,9 @@ pub enum CommitItem {
     },
 }
 
-/// The items for commit `id` of `s`.
+/// The items for commit `id` of `s`, with what was loaded for it ([`AppState::detailed`]).
 pub(crate) fn items(s: &AppState, id: &str) -> Vec<CommitItem> {
-    let Some(c) = s.commit(id) else {
+    let Some(c) = s.commit(id).map(|c| s.detailed(c)) else {
         return Vec::new();
     };
     let mut out = vec![
@@ -75,7 +75,7 @@ pub(crate) fn items(s: &AppState, id: &str) -> Vec<CommitItem> {
         },
         CommitItem::FilesBar,
     ];
-    let files = commit_files(c);
+    let files = commit_files(&c);
     if s.list_tree {
         for (dir, list) in file_groups(&files) {
             out.push(CommitItem::Folder(dir));
@@ -120,10 +120,11 @@ pub(super) fn render(
         Rc::clone(more_bounds),
         clock.clone(),
     );
-    let id = id.to_owned();
+    // The commit with its loaded details, made once per render rather than once per row.
+    let commit = s.commit(id).map(|c| s.detailed(c).into_owned());
     list(rows.state(), move |ix, _, cx| {
         let t = *theme(cx);
-        let Some(c) = s.commit(&id) else {
+        let Some(c) = commit.as_ref() else {
             return div().into_any_element();
         };
         match items.get(ix) {
@@ -159,7 +160,8 @@ fn header(
         .unwrap_or(t.accent);
     let author = s.author(&c.author);
     let author_color = css_color(&author.color, t).unwrap_or(t.muted);
-    let churn = gitaverse_ui_model::demo::churn(c);
+    // `c` is detailed: its own size is the loaded one.
+    let churn = gitaverse_ui_model::demo::churn(c, None);
     let sha = short_sha(&c.id);
     #[expect(
         clippy::cast_possible_truncation,
@@ -337,7 +339,7 @@ fn header(
             .size_full(),
         );
 
-    let churn_name = format!("+{} −{} {}", churn.add, churn.del, size_class(c));
+    let churn_name = format!("+{} −{} {}", churn.add, churn.del, size_class(c, None));
     div()
         .id("commit-header")
         .w_full()
@@ -442,7 +444,7 @@ fn header(
                         .font_family(fonts::SANS)
                         .text_size(font::SMALL)
                         .text_color(t.muted)
-                        .child(size_class(c)),
+                        .child(size_class(c, None)),
                 ),
         )
         .child(

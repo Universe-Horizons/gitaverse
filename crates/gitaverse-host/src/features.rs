@@ -729,6 +729,8 @@ async fn build(
         let remote = Arc::clone(&remote);
         let integrations = Arc::clone(&integrations);
         let authors = Arc::clone(&authors);
+        let search = Arc::clone(&search);
+        let blame = Arc::clone(&blame);
         let terminal = Arc::downgrade(&terminal);
         let spawn = Arc::clone(&d.spawn);
         d.registry.events.on(move |event| {
@@ -736,6 +738,8 @@ async fn build(
                 remote.auto_fetch.unregister(id);
                 integrations.forget_decorations(id);
                 authors.forget(id);
+                search.forget(id);
+                blame.cache().invalidate_repo(id.as_str());
                 if let Some(terminal) = terminal.upgrade() {
                     let id = id.clone();
                     spawn(Box::pin(async move {

@@ -109,7 +109,7 @@ fn every_visible_commit_is_a_star_sized_by_its_lines() {
     assert_eq!(p.stars.len(), s.commits.len());
     for st in &p.stars {
         let c = s.commit(&st.id).unwrap();
-        assert_eq!(st.size, node_size(c, SizeBy::Lines, 1.0));
+        assert_eq!(st.size, node_size(c, None, SizeBy::Lines, 1.0));
         assert!(st.size <= MAX_STAR);
         assert_eq!(st.opacity, 1.0);
         assert!(st.name.starts_with(&format!("{}, ", c.msg)), "{}", st.name);
@@ -133,7 +133,7 @@ fn every_visible_commit_is_a_star_sized_by_its_lines() {
 }
 
 fn js_round_size(_base: f64, zoom: f64, s: &AppState, id: &str) -> f64 {
-    node_size(s.commit(id).unwrap(), SizeBy::Lines, zoom)
+    node_size(s.commit(id).unwrap(), None, SizeBy::Lines, zoom)
 }
 
 #[test]
@@ -257,6 +257,27 @@ fn merge_commits_are_labelled_merge_and_real_commits_still_loading_are_blank() {
         star(&p, &"a".repeat(40)).label.clone().unwrap().stat,
         StarStat::Empty
     );
+    // Its size arrives beside the history: the star and its label use it, and the commit list
+    // (and so the graph index built from it) is not touched.
+    let before = s.commits.clone();
+    s.extras.edit(&"a".repeat(40), |e| {
+        e.churn = Some(gitaverse_ui_model::Churn {
+            add: 1200,
+            del: 300,
+            files: 4,
+        });
+    });
+    let p = plan(&s, None, None);
+    let loaded = star(&p, &"a".repeat(40));
+    assert_eq!(
+        loaded.label.clone().unwrap().stat,
+        StarStat::Churn {
+            add: "+1.2k".to_owned(),
+            del: "−300".to_owned()
+        }
+    );
+    assert!(loaded.size > 12.0);
+    assert!(gitaverse_ui_model::Shared::ptr_eq(&before, &s.commits));
 }
 
 #[test]

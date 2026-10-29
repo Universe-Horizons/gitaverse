@@ -103,7 +103,7 @@ impl AppStore {
     /// details load in the background. Unknown ids are ignored.
     pub fn select(&self, id: &str) {
         let s = self.state();
-        let Some(c) = s.commit(id).cloned() else {
+        let Some(c) = s.commit(id).map(|c| s.detailed(c).into_owned()) else {
             return;
         };
         let f = files_for(&c).into_iter().next();
