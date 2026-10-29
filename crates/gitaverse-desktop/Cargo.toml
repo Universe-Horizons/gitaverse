@@ -50,6 +50,8 @@ tracing.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gitaverse-ui-model = { workspace = true, features = ["test-support"] }
 gitaverse-testing.workspace = true
+# Fake sysfs and icd.d directories of the GPU environment tests (gpu_env.rs).
+tempfile.workspace = true
 
 # Installers (ADR-0006 decision 3; docs/documentation/packaging.md): cargo-packager 0.11 is a
 # tool, not a dependency. `cargo packager --release -p gitaverse-desktop -f deb,appimage,pacman`

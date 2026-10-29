@@ -28,17 +28,21 @@
 
 mod a11y_dump;
 mod app;
+pub mod gpu_env;
 mod host;
 pub mod keys;
 mod launch;
+mod memory_script;
 mod terminal;
 mod tz;
 mod window;
 
-pub use crate::app::{WINDOW_MIN_SIZE, WINDOW_SIZE, background_spawner, init, run};
+pub use crate::app::{RunOutcome, WINDOW_MIN_SIZE, WINDOW_SIZE, background_spawner, init, run};
 pub use crate::host::{
     DesktopHost, HostRequest, NO_TERMINAL, PICK_FOLDER_TITLE, serve_host_requests,
 };
-pub use crate::launch::LaunchOptions;
+pub use crate::launch::{
+    HISTORY_LIMIT_ENV, LaunchOptions, MemoryKnobs, MemoryScript, SCRIPT_ENV, SYNC_ENV,
+};
 pub use crate::tz::local_utc_offset_minutes;
 pub use crate::window::{DesktopWindow, KEY_CONTEXT};

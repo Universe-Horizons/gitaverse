@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_channel::{Receiver, Sender};
@@ -25,7 +26,7 @@ use gitaverse_ui_model::{
     RepoOp, RepoSnapshot,
 };
 
-use crate::service::RepoService;
+use crate::service::{DEFAULT_LIMIT, RepoService};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -91,6 +92,8 @@ struct Inner {
     events: EventBus<BridgeEvent>,
     /// The core event registrations (dropped with the bridge).
     subscriptions: Mutex<Vec<Release>>,
+    /// Commits loaded when a repository opens (see [`RepoBridge::set_initial_limit`]).
+    initial_limit: AtomicUsize,
 }
 
 /// The real-repository [`GitBridge`] over the core's in-process client (TS `electron/main.ts`
@@ -126,8 +129,16 @@ impl RepoBridge {
                 settled_rx: rx,
                 events: EventBus::new(),
                 subscriptions: Mutex::default(),
+                initial_limit: AtomicUsize::new(DEFAULT_LIMIT),
             }),
         }
+    }
+
+    /// Loads `limit` commits instead of [`DEFAULT_LIMIT`] when a repository opens (the
+    /// `GITAVERSE_MEMORY_HISTORY_LIMIT` knob of `cargo xtask measure-memory`). It takes effect
+    /// when the core attaches, so it is set before [`attach`](Self::attach).
+    pub fn set_initial_limit(&self, limit: usize) {
+        self.inner.initial_limit.store(limit, Ordering::Relaxed);
     }
 
     /// A bridge over a running core's client.
@@ -184,7 +195,8 @@ impl RepoBridge {
                 }
             });
             lock(&self.inner.subscriptions).extend([changed, credential, progress]);
-            *backend = Backend::Ready(Arc::new(RepoService::new(client)));
+            let limit = self.inner.initial_limit.load(Ordering::Relaxed);
+            *backend = Backend::Ready(Arc::new(RepoService::new(client).with_initial_limit(limit)));
         }
         lock(&self.inner.settled_tx).take();
     }
@@ -338,9 +350,12 @@ impl GitBridge for RepoBridge {
         repo_id: String,
         target: DiffTarget,
         path: String,
+        full: bool,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<FileDiff>> {
-        self.with_service(move |s| async move { s.diff(&repo_id, &target, &path, &opts).await })
+        self.with_service(
+            move |s| async move { s.diff(&repo_id, &target, &path, full, &opts).await },
+        )
     }
 
     fn run(

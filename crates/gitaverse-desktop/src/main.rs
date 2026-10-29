@@ -4,6 +4,9 @@
 //! It is also git's askpass helper (TS ran `process.execPath` with its helper script): the
 //! core runs this executable with `--gitaverse-askpass-helper` before a git or ssh prompt, and
 //! that mode relays the prompt to the window and prints the answer, nothing else.
+//!
+//! Before the window starts, the binary may run itself once more with a narrowed GPU driver
+//! set (`gitaverse_desktop::gpu_env`; `GITAVERSE_NO_REEXEC=1` turns that off).
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -18,12 +21,23 @@ fn main() -> ExitCode {
     {
         return ExitCode::from(code);
     }
+    // Only the GPUs' own Vulkan drivers and no EGL vendor (ADR-0006, notes on decision 6);
+    // returns when there is nothing to narrow.
+    #[cfg(unix)]
+    gitaverse_desktop::gpu_env::relaunch_narrowed();
     let options = gitaverse_desktop::LaunchOptions::parse(
         std::env::args_os()
             .skip(1)
             .map(|a| a.to_string_lossy().into_owned()),
-    );
-    let code = gitaverse_desktop::run(&options);
+    )
+    .with_memory_env(&env);
+    let outcome = gitaverse_desktop::run(&options);
+    #[cfg(unix)]
+    if outcome.window_failed {
+        // The narrowed drivers could not render the window: once more with the user's own.
+        gitaverse_desktop::gpu_env::relaunch_fallback(&env);
+    }
+    let code = outcome.code;
     if options.smoke_test {
         let verdict = if code == ExitCode::SUCCESS {
             "passed: the first frame was drawn"

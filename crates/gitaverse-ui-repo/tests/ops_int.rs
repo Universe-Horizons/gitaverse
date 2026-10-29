@@ -41,7 +41,7 @@ async fn op(s: &RepoService, repo_id: &str, op: RepoOp) -> RepoSnapshot {
 }
 
 async fn hunks(s: &RepoService, repo_id: &str, target: &DiffTarget, path: &str) -> usize {
-    match s.diff(repo_id, target, path, &o()).await {
+    match s.diff(repo_id, target, path, false, &o()).await {
         Ok(d) if d.note.is_none() => d.hunks.len(),
         _ => 0,
     }
@@ -528,19 +528,25 @@ fn binary_large_renamed_and_unborn_cases() {
         let commit = DiffTarget::Commit {
             oid: binary.oid("b").to_owned(),
         };
-        let d = ok(s.diff(&id, &commit, "image.png", &o()).await);
+        let d = ok(s.diff(&id, &commit, "image.png", false, &o()).await);
         assert!(d.binary);
         assert_eq!(d.note.as_deref(), Some("Binary file"));
         // Untracked files: binary content, too large to show, and a directory.
         write(&binary, "blob.bin", "\0\0\0binary\0");
-        let d = ok(s.diff(&id, &DiffTarget::Unstaged, "blob.bin", &o()).await);
+        let d = ok(s
+            .diff(&id, &DiffTarget::Unstaged, "blob.bin", false, &o())
+            .await);
         assert_eq!((d.binary, d.note.as_deref()), (true, Some("Binary file")));
         let big = "x".repeat(usize::try_from(MAX_UNTRACKED_BYTES).unwrap() + 10);
         write(&binary, "big.txt", &big);
-        let d = ok(s.diff(&id, &DiffTarget::Unstaged, "big.txt", &o()).await);
+        let d = ok(s
+            .diff(&id, &DiffTarget::Unstaged, "big.txt", false, &o())
+            .await);
         assert_eq!(d.note.as_deref(), Some("File too large to show"));
         std::fs::create_dir(binary.path().join("folder")).unwrap();
-        let d = ok(s.diff(&id, &DiffTarget::Unstaged, "folder", &o()).await);
+        let d = ok(s
+            .diff(&id, &DiffTarget::Unstaged, "folder", false, &o())
+            .await);
         assert!(d.note.is_some());
         assert!(d.hunks.is_empty());
 

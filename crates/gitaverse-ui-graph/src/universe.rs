@@ -109,8 +109,8 @@ impl Cache {
     /// Rebuilds the index when the commits changed since the last render. The commits are a
     /// copy-on-write list (`Shared`): a state change that did not touch them keeps the same
     /// list, recognised by pointer without walking the history (a hover or a keystroke with
-    /// 100,000 commits); a new list with the same commits (a refresh that changed nothing)
-    /// still keeps the index.
+    /// 100,000 commits, and a selection or a size load: those go to `AppState::extras`); a new
+    /// list with the same commits (a refresh that changed nothing) still keeps the index.
     fn refresh(&mut self, s: &Arc<AppState>) {
         let same = self.src.as_ref().is_some_and(|prev| {
             Arc::ptr_eq(prev, s)

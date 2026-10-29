@@ -1,6 +1,9 @@
 //! Tabs and real repositories (TS store section "tabs and real repositories", plus `newTab`,
 //! `closeTab`, `openTerminal` and `loadMore`).
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
 use super::slice::{Slice, demo_slice, demo_tab, empty_slice, start_tab};
@@ -10,7 +13,7 @@ use super::{
 };
 use crate::bridge::{CredentialAnswer, DiffTarget, RepoSnapshot};
 use crate::graph::{fmt_thousands, next_col};
-use crate::shared::Shared;
+use crate::shared::{Extras, Shared};
 use crate::state::{
     AppState, DiffState, FileArea, FileSource, Operation, SelectedFile, Selection, Tab, TabKind,
     ToastOptions,
@@ -339,24 +342,24 @@ impl AppStore {
         });
     }
 
-    /// The commits of the tab of `repo_id`, active or saved.
-    fn commits_of(&self, repo_id: &str) -> Shared<Commit> {
+    /// The commits of the tab of `repo_id`, active or saved, and what was loaded for them.
+    fn commits_of(&self, repo_id: &str) -> (Shared<Commit>, Extras) {
         let s = self.state();
         let Some(i) = s
             .tabs
             .iter()
             .position(|t| t.repo_id.as_deref() == Some(repo_id))
         else {
-            return Shared::new();
+            return Default::default();
         };
         if i == s.active {
-            return s.commits.clone();
+            return (s.commits.clone(), s.extras.clone());
         }
         let id = s.tabs.get(i).map(|t| t.id.clone()).unwrap_or_default();
         self.inner()
             .slices
             .get(&id)
-            .map(|slice| slice.commits.clone())
+            .map(|slice| (slice.commits.clone(), slice.extras.clone()))
             .unwrap_or_default()
     }
 
@@ -370,7 +373,7 @@ impl AppStore {
         let Some(bridge) = self.deps.bridge.clone() else {
             return ready(());
         };
-        let commits = self.commits_of(&repo_id);
+        let (commits, extras) = self.commits_of(&repo_id);
         let token = CancellationToken::new();
         let (chunks, previous) = {
             let mut guard = self.inner();
@@ -389,7 +392,11 @@ impl AppStore {
             let todo: Vec<String> = commits
                 .iter()
                 .rev()
-                .filter(|c| c.churn.is_none() && !asked.contains(&c.id))
+                .filter(|c| {
+                    c.churn.is_none()
+                        && extras.get(&c.id).is_none_or(|e| e.churn.is_none())
+                        && !asked.contains(&c.id)
+                })
                 .take(budget)
                 .map(|c| c.id.clone())
                 .collect();
@@ -447,9 +454,9 @@ impl AppStore {
                 if token.is_cancelled() {
                     return;
                 }
-                store.merge_into_commits(&repo_id, |c| {
-                    if let Some(ch) = sizes.get(&c.id) {
-                        c.churn = Some(*ch);
+                store.merge_into_extras(&repo_id, |extras| {
+                    for (id, ch) in &sizes {
+                        extras.edit(id, |e| e.churn = Some(*ch));
                     }
                 });
                 if let Some(load) = store
@@ -479,22 +486,25 @@ impl AppStore {
         }
     }
 
-    /// Closes the session of `repo_id` and cancels its churn load (the backend cancels the
-    /// session's other calls).
-    fn close_session(
-        &self,
-        bridge: &std::sync::Arc<dyn crate::bridge::GitBridge>,
-        repo_id: String,
-    ) {
-        let load = self.inner().churn_loads.remove(&repo_id);
+    /// Closes the session of `repo_id`, cancels its churn load and forgets which commits it
+    /// asked sizes for (the backend cancels the session's other calls).
+    fn close_session(&self, bridge: &Arc<dyn crate::bridge::GitBridge>, repo_id: String) {
+        let load = {
+            let mut inner = self.inner();
+            inner.churn_asked.remove(&repo_id);
+            inner.churn_loads.remove(&repo_id)
+        };
         if let Some(load) = load {
             load.token.cancel();
         }
         self.spawn(bridge.close(repo_id, self.call_options()));
     }
 
-    /// Updates the commits of a real repository's tab, active or not (TS `mergeIntoCommits`).
-    fn merge_into_commits(&self, repo_id: &str, f: impl Fn(&mut Commit)) {
+    /// Records what was loaded for the commits of a real repository's tab, active or not (TS
+    /// `mergeIntoCommits`). It goes into the tab's [`Extras`], not its commit list: the list,
+    /// shared with every published state and the graph's index, is neither copied nor
+    /// re-indexed.
+    fn merge_into_extras(&self, repo_id: &str, f: impl FnOnce(&mut Extras)) {
         self.update_with_inner(|s, inner| {
             let Some(i) = s
                 .tabs
@@ -504,11 +514,11 @@ impl AppStore {
                 return false;
             };
             if i == s.active {
-                s.commits.iter_mut().for_each(&f);
+                f(&mut s.extras);
                 return true;
             }
             if let Some(saved) = s.tabs.get(i).and_then(|t| inner.slices.get_mut(&t.id)) {
-                saved.commits.iter_mut().for_each(&f);
+                f(&mut saved.extras);
             }
             false
         });
@@ -547,18 +557,20 @@ impl AppStore {
                 StageState::Partial => "partial",
             });
         let key = format!("{}\u{1f}{target:?}\u{1f}{}\u{1f}{st}", real.repo_id, f.p);
+        let full = s.diff.as_ref().is_some_and(|d| d.full && d.key == key);
         let loading = key.clone();
         self.set(|s| {
             s.diff = Some(DiffState {
                 key: loading,
                 loading: true,
+                full,
                 data: None,
                 error: None,
             });
         });
         let opts = self.superseding(Load::Diff);
         let token = opts.cancel.clone();
-        let pending = bridge.diff(real.repo_id, target, f.p, opts);
+        let pending = bridge.diff(real.repo_id, target, f.p, full, opts);
         let me = self.me.clone();
         Box::pin(async move {
             let result = pending.await;
@@ -577,12 +589,14 @@ impl AppStore {
                     Ok(data) => DiffState {
                         key,
                         loading: false,
-                        data: Some(data),
+                        full,
+                        data: Some(Arc::new(data)),
                         error: None,
                     },
                     Err(e) => DiffState {
                         key,
                         loading: false,
+                        full,
                         data: None,
                         error: Some(e.message),
                     },
@@ -590,6 +604,21 @@ impl AppStore {
                 true
             });
         })
+    }
+
+    /// Reloads the selected file's diff without the size cap ("Show full diff" under a cut
+    /// diff); later reloads of the same file and side stay whole.
+    pub fn show_full_diff(&self) {
+        let asked = self.update(|s| match s.diff.as_mut() {
+            Some(d) if !d.full => {
+                d.full = true;
+                true
+            }
+            _ => false,
+        });
+        if asked {
+            self.spawn(self.load_diff());
+        }
     }
 
     /// Loads the files, message body and signature of a real commit when it is selected (TS
@@ -623,14 +652,14 @@ impl AppStore {
             };
             let authors = d.authors.clone();
             store.set(|s| s.authors.extend(authors));
-            store.merge_into_commits(&real.repo_id, |c| {
-                if c.id == id {
-                    c.files = Some(d.files.clone());
-                    c.body.clone_from(&d.body);
-                    c.co.clone_from(&d.co_authors);
-                    c.churn = Some(d.churn);
-                    c.signed = Some(d.signed);
-                }
+            store.merge_into_extras(&real.repo_id, |extras| {
+                extras.edit(&id, |e| {
+                    e.files = Some(d.files.clone());
+                    e.body.clone_from(&d.body);
+                    e.co.clone_from(&d.co_authors);
+                    e.churn = Some(d.churn);
+                    e.signed = Some(d.signed);
+                });
             });
             let first = d.files.first().cloned();
             let changed = store.update(|s| {
@@ -705,6 +734,7 @@ impl AppStore {
                 s.active = 0;
                 empty_slice().put(s);
             });
+            self.prune_authors();
             return;
         }
         if let (Some(repo_id), Some(bridge)) = (tab.repo_id.clone(), self.deps.bridge.clone()) {
@@ -730,6 +760,26 @@ impl AppStore {
                 s.active -= 1;
             }
             true
+        });
+        self.prune_authors();
+    }
+
+    /// Drops the authors no commit of an open tab names any more (a closed repository's).
+    fn prune_authors(&self) {
+        self.update_with_inner(|s, inner| {
+            let mut used: HashSet<&str> = HashSet::new();
+            let saved = inner.slices.values().flat_map(|slice| slice.commits.iter());
+            for c in s.commits.iter().chain(saved) {
+                used.insert(c.author.as_str());
+                used.extend(c.co.iter().map(String::as_str));
+            }
+            let saved = inner.slices.values().flat_map(|slice| slice.extras.iter());
+            for (_, e) in s.extras.iter().chain(saved) {
+                used.extend(e.co.iter().map(String::as_str));
+            }
+            let before = s.authors.len();
+            s.authors.retain(|key, _| used.contains(key.as_str()));
+            s.authors.len() != before
         });
     }
 

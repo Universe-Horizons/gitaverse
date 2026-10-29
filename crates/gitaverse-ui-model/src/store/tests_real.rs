@@ -7,11 +7,12 @@ use std::time::Duration;
 use gitaverse_testing::FakeClock;
 
 use crate::bridge::{
-    CheckoutPolicy, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, GitBridge,
-    HunkSelection, JournalEntry, OpOutcome, OperationKind, PathSet, PullStrategy, Remember, RepoOp,
-    RepoOperation, RepoSnapshot, ResetMode, SetUpstream,
+    CheckoutPolicy, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff,
+    GitBridge, HunkSelection, JournalEntry, OpOutcome, OperationKind, PathSet, PullStrategy,
+    Remember, RepoOp, RepoOperation, RepoSnapshot, ResetMode, SetUpstream,
 };
 use crate::demo::DEMO_NOW;
+use crate::shared::Shared;
 use crate::state::{
     AppState, FileArea, FileSource, HistoryEntry, Modal, Operation, PullMode, SelectedFile,
     Selection, Tab, TabKind, Toast, ToastKind,
@@ -211,7 +212,8 @@ fn opening_replaces_the_start_tab_and_shows_the_snapshot() {
     assert_eq!(r.st().author("ana@example.dev").name, "Ana Ruiz");
     // Commit sizes load in the background.
     assert_ne!(r.bridge.lock().churn_calls.len(), 0);
-    assert!(r.st().commits.iter().all(|c| c.churn.is_some()));
+    let st = r.st();
+    assert!(st.commits.iter().all(|c| st.loaded_churn(&c.id).is_some()));
 }
 
 #[test]
@@ -350,6 +352,38 @@ fn refreshes_the_active_repository_once_per_burst_of_watcher_events() {
     assert_eq!(r.bridge.lock().refreshes.len(), 1);
     assert_eq!(r.st().wip, []);
     assert!(r.st().sel_file.is_none());
+}
+
+#[test]
+fn a_refresh_keeps_the_loaded_details_of_the_commits_it_keeps() {
+    let r = shop();
+    r.store.select(&oid(4));
+    r.settle();
+    assert!(r.st().extras.get(&oid(4)).is_some());
+    let sized = r.st().extras.len();
+    // Commit 4 is still there after the first refresh, gone after the second.
+    r.bridge.emit_changed("r1");
+    r.clock.advance_ms(300);
+    r.settle();
+    assert_eq!(
+        r.st().extras.get(&oid(4)).map(|e| e.body.as_str()),
+        Some("Body text")
+    );
+    assert_eq!(r.st().extras.len(), sized);
+    r.bridge.lock().snap = RepoSnapshot {
+        commits: snapshot()
+            .commits
+            .into_iter()
+            .filter(|c| c.id != oid(4))
+            .collect(),
+        ..snapshot()
+    };
+    r.bridge.emit_changed("r1");
+    r.clock.advance_ms(300);
+    r.settle();
+    let st = r.st();
+    assert!(st.extras.get(&oid(4)).is_none());
+    assert!(st.extras.iter().all(|(id, _)| st.commit(id).is_some()));
 }
 
 #[test]
@@ -823,10 +857,15 @@ fn not_yet_connected_features_say_so() {
 #[test]
 fn selecting_a_commit_loads_its_details_and_the_first_file_diff() {
     let r = shop();
+    let before = r.st().commits.clone();
     r.store.select(&oid(4));
     r.settle();
     assert_eq!(r.bridge.lock().details_calls, [("r1".to_owned(), oid(4))]);
-    let c = r.st().commit(&oid(4)).cloned().unwrap();
+    // The details go beside the history: the commit list is the same list, not a copy.
+    assert!(Shared::ptr_eq(&before, &r.st().commits));
+    assert_eq!(r.st().commit(&oid(4)).unwrap().body, "");
+    let st = r.st();
+    let c = st.detailed(st.commit(&oid(4)).unwrap()).into_owned();
     assert_eq!(c.body, "Body text");
     assert_eq!(c.signed, Some(true));
     assert_eq!(c.co, ["kenji@example.dev"]);
@@ -879,6 +918,45 @@ fn staged_files_show_the_staged_side() {
         r.bridge.lock().diff_calls.last().cloned(),
         Some(("r1".to_owned(), DiffTarget::Staged, "README.md".to_owned()))
     );
+}
+
+#[test]
+fn a_cut_diff_reloads_whole_on_request_and_stays_whole_for_the_same_file() {
+    let r = shop();
+    let file = |p: &str| FileChange {
+        p: p.to_owned(),
+        s: FileStatus::Modified,
+    };
+    r.bridge.lock().next_diff = Some(Ok(FileDiff {
+        truncated: true,
+        note: Some("Diff truncated".to_owned()),
+        ..FakeBridge::default_diff("src/cart.ts")
+    }));
+    r.store
+        .select_file(&file("src/cart.ts"), FileSource::Wip, None);
+    r.settle();
+    let d = r.st().diff.clone().unwrap();
+    assert!(!d.full && d.data.is_some_and(|d| d.truncated));
+    assert_eq!(r.bridge.lock().diff_full.last(), Some(&false));
+
+    r.store.show_full_diff();
+    r.settle();
+    let d = r.st().diff.clone().unwrap();
+    assert!(d.full && d.data.is_some_and(|d| !d.truncated));
+    assert_eq!(r.bridge.lock().diff_full.last(), Some(&true));
+    // Asked twice: nothing more to load.
+    let calls = r.bridge.lock().diff_full.len();
+    r.store.show_full_diff();
+    r.settle();
+    assert_eq!(r.bridge.lock().diff_full.len(), calls);
+    // A reload of the same file (a refresh) stays whole; another file starts cut again.
+    r.ex.run(r.store.load_diff());
+    assert_eq!(r.bridge.lock().diff_full.last(), Some(&true));
+    r.store
+        .select_file(&file("README.md"), FileSource::Wip, None);
+    r.settle();
+    assert_eq!(r.bridge.lock().diff_full.last(), Some(&false));
+    assert!(!r.st().diff.clone().unwrap().full);
 }
 
 #[test]
@@ -1014,8 +1092,16 @@ fn selecting_another_commit_cancels_the_details_load_of_the_previous_one() {
     assert!(!tokens[1].is_cancelled());
     r.settle();
     // The cancelled load's result is dropped; the current one is applied.
-    assert_eq!(r.st().commit(&oid(4)).unwrap().body, "");
-    assert_eq!(r.st().commit(&oid(2)).unwrap().body, "Body text");
+    assert!(
+        r.st()
+            .extras
+            .get(&oid(4))
+            .is_none_or(|e| e.files.is_none() && e.body.is_empty())
+    );
+    assert_eq!(
+        r.st().extras.get(&oid(2)).map(|e| e.body.as_str()),
+        Some("Body text")
+    );
     assert!(
         r.st()
             .toasts
@@ -1079,7 +1165,7 @@ fn a_new_churn_load_supersedes_the_running_one_without_asking_twice() {
             .iter()
             .all(|t| !t.is_cancelled())
     );
-    assert!((5..=100).all(|k| r.st().commit(&oid(k)).is_some_and(|c| c.churn.is_some())));
+    assert!((5..=100).all(|k| r.st().loaded_churn(&oid(k)).is_some()));
 }
 
 #[test]
@@ -1094,6 +1180,50 @@ fn closing_a_tab_cancels_its_churn_load() {
 }
 
 #[test]
+fn closing_a_tab_forgets_its_churn_requests_and_its_authors() {
+    let r = shop();
+    let other = long_history(3);
+    let commits = other
+        .commits
+        .iter()
+        .map(|c| crate::types::Commit {
+            author: "bo@example.dev".to_owned(),
+            ..c.clone()
+        })
+        .collect();
+    r.bridge.lock().snap = RepoSnapshot {
+        repo_id: "r2".to_owned(),
+        commits,
+        authors: [(
+            "bo@example.dev".to_owned(),
+            crate::types::Author {
+                name: "Bo".to_owned(),
+                color: "#8FD3B6".to_owned(),
+                initials: None,
+            },
+        )]
+        .into(),
+        ..other
+    };
+    r.ex.run(r.store.open_repository("/home/ana/code/other"));
+    r.settle();
+    assert_eq!(r.tab_ids(), ["repo:r1", "repo:r2"]);
+    assert!(r.store.inner().churn_asked.contains_key("r1"));
+    let keys = |r: &Real| r.st().authors.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&r), ["ana@example.dev", "bo@example.dev"]);
+
+    r.store.close_tab(0);
+    r.settle();
+    assert!(!r.store.inner().churn_asked.contains_key("r1"));
+    assert_eq!(keys(&r), ["bo@example.dev"]);
+
+    r.store.close_tab(0);
+    r.settle();
+    assert!(r.store.inner().churn_asked.is_empty());
+    assert!(r.st().authors.is_empty());
+}
+
+#[test]
 fn dispose_cancels_the_running_loads_and_later_calls_start_cancelled() {
     let r = shop();
     let opened = r.bridge.lock().tokens_of("open");
@@ -1103,7 +1233,12 @@ fn dispose_cancels_the_running_loads_and_later_calls_start_cancelled() {
     assert!(opened[0].is_cancelled());
     assert!(r.bridge.lock().tokens_of("details")[0].is_cancelled());
     r.settle();
-    assert_eq!(r.st().commit(&oid(4)).unwrap().body, "");
+    assert!(
+        r.st()
+            .extras
+            .get(&oid(4))
+            .is_none_or(|e| e.files.is_none() && e.body.is_empty())
+    );
     r.ex.run(r.store.refresh(None));
     assert!(r.bridge.lock().tokens_of("refresh")[0].is_cancelled());
 }

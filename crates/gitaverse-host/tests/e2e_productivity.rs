@@ -22,12 +22,13 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gitaverse_api::Spawner;
+use gitaverse_application::SearchKind;
 use gitaverse_git_fixtures::{
     BranchOptions, CommitOptions, Repo, RepoFixture, RepoFixtureBuilder, TagOptions,
 };
 use gitaverse_host::methods::{
     BlameFile, DiagnosticsExport, FilesRead, FilesWrite, MaintenanceCapabilities, MaintenanceRun,
-    ProfilesCreate, ProfilesList, ProfilesSwitch, RefsList, SearchQuery, SearchRebuild,
+    ProfilesCreate, ProfilesList, ProfilesSwitch, RefsList, ReposClose, SearchQuery, SearchRebuild,
     SettingsGet, SettingsReset, SettingsSet, TerminalClose, TerminalList, TerminalOpen,
     TerminalResize, TerminalWrite, UndoUndo, WipRepos, WorkspacesAddRepo, WorkspacesCreate,
     WorkspacesGet, WorkspacesList,
@@ -149,6 +150,30 @@ fn blame(kind: TransportKind) {
         )
         .await;
         assert_eq!(code_of(&missing), ErrorCode::NotFound);
+        s.f.dispose().await;
+    });
+}
+
+/// Closing a repository drops its blame entries and its search segments (the core's
+/// `RegistryEvent::Closed` handler); the global command segment stays.
+fn close_releases(kind: TransportKind) {
+    run(|spawn| async move {
+        let iso = IsolatedGitEnv::new();
+        let s = setup(&iso, kind, &spawn, SetupOptions::default()).await;
+        let c = &s.f.client;
+        let productivity = &s.f.core.deps.features.productivity;
+        let params = json!({ "repoId": s.id(), "rev": "HEAD", "path": "a.txt" });
+        ok(call::<BlameFile>(c, params).await);
+        assert_eq!(productivity.blame.cache().len(), 1);
+        ok(call::<SearchRebuild>(c, json!({ "repoId": s.id() })).await);
+        let branches = || productivity.search.size_of(SearchKind::Branch);
+        let files = || productivity.search.size_of(SearchKind::File);
+        assert!(branches() > 0 && files() > 0);
+        let commands = productivity.search.size_of(SearchKind::Command);
+        ok(call::<ReposClose>(c, json!({ "repoId": s.id() })).await);
+        eventually(|| productivity.blame.cache().is_empty()).await;
+        eventually(|| branches() == 0 && files() == 0).await;
+        assert_eq!(productivity.search.size_of(SearchKind::Command), commands);
         s.f.dispose().await;
     });
 }
@@ -561,6 +586,13 @@ fn maintenance_and_diagnostics(kind: TransportKind) {
 fn productivity_blame_attributes_every_line_to_its_commit_and_author_cached_second_call_agrees() {
     for kind in TRANSPORT_KINDS {
         blame(kind);
+    }
+}
+
+#[test]
+fn productivity_closing_a_repository_releases_its_blame_and_search_entries() {
+    for kind in TRANSPORT_KINDS {
+        close_releases(kind);
     }
 }
 

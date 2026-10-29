@@ -201,6 +201,9 @@ pub struct FileDiff {
     pub binary: bool,
     /// Set when the diff cannot be shown as text (untracked, binary, too large).
     pub note: Option<String>,
+    /// The core cut the diff at the size cap: `hunks` holds the complete hunks before the cut
+    /// (their indexes match the whole diff), and the whole diff loads on request.
+    pub truncated: bool,
 }
 
 /// A selection of lines within one hunk: indexes into the hunk's lines (TS `HunkSelection`).
@@ -599,12 +602,13 @@ pub trait GitBridge: Send + Sync {
         oids: Vec<String>,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Churn>>>;
-    /// The diff of one file.
+    /// The diff of one file, cut at the size cap unless `full`.
     fn diff(
         &self,
         repo_id: String,
         target: DiffTarget,
         path: String,
+        full: bool,
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<FileDiff>>;
     /// Runs an operation.

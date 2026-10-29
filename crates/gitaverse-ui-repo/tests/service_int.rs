@@ -11,11 +11,14 @@
 
 mod support;
 
+use std::fmt::Write as _;
+
 use gitaverse_git_fixtures::{IsolatedGitEnv, ScenarioName};
 use gitaverse_ui_model::{
     BranchRef, Churn, DiffTarget, FileStatus, LineKind, OperationKind, PathSet, RepoOp,
     RepoSnapshot, StageState, WipFile,
 };
+use gitaverse_ui_repo::MAX_DIFF_BYTES;
 use support::{boot, eventually, o, ok, path_of, run, scenario, sleep, write};
 
 fn lane_of(s: &RepoSnapshot, name: &str) -> Option<usize> {
@@ -48,6 +51,28 @@ fn opens_a_repository_lanes_commits_head_recents() {
         assert_eq!(snap.wip, []);
         let recents = ok(b.service.recents(&o()).await);
         assert!(recents.iter().any(|r| r.path == path_of(&repo)));
+        b.dispose().await;
+    });
+}
+
+#[test]
+fn an_initial_limit_changes_how_many_commits_load_on_open_and_refresh() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Basic);
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        let service =
+            gitaverse_ui_repo::RepoService::new(b.service.client().clone()).with_initial_limit(2);
+        let snap = ok(service.open(&path_of(&repo), &o()).await);
+        // The two newest commits (the graph lists the oldest first).
+        assert_eq!(msgs(&snap), ["b", "c"]);
+        assert!(!snap.complete);
+        // A refresh (the watcher's) keeps the session's limit.
+        let again = ok(service.snapshot(&snap.repo_id, None, &o()).await);
+        assert_eq!(msgs(&again), ["b", "c"]);
+        // The default service loads the whole (short) history.
+        let all = ok(b.service.open(&path_of(&repo), &o()).await);
+        assert!(all.complete);
         b.dispose().await;
     });
 }
@@ -103,7 +128,7 @@ fn stages_commits_and_undoes_the_commit() {
 
         // Untracked files show their content as an all-added diff.
         let untracked = ok(s
-            .diff(&repo_id, &DiffTarget::Unstaged, "new file.txt", &o())
+            .diff(&repo_id, &DiffTarget::Unstaged, "new file.txt", false, &o())
             .await);
         let line = &untracked.hunks[0].lines[0];
         assert_eq!(untracked.hunks[0].lines.len(), 1);
@@ -112,7 +137,7 @@ fn stages_commits_and_undoes_the_commit() {
             (LineKind::Add, None, Some(1), "brand new")
         );
         let unstaged = ok(s
-            .diff(&repo_id, &DiffTarget::Unstaged, "README.md", &o())
+            .diff(&repo_id, &DiffTarget::Unstaged, "README.md", false, &o())
             .await);
         assert_eq!(
             unstaged.hunks[0]
@@ -129,7 +154,7 @@ fn stages_commits_and_undoes_the_commit() {
         let snap = ok(s.run(&repo_id, &stage_all, &o()).await).snapshot;
         assert!(snap.wip.iter().all(|f| f.st == StageState::Staged));
         let staged = ok(s
-            .diff(&repo_id, &DiffTarget::Staged, "README.md", &o())
+            .diff(&repo_id, &DiffTarget::Staged, "README.md", false, &o())
             .await);
         assert_eq!(staged.hunks.len(), 1);
 
@@ -154,6 +179,64 @@ fn stages_commits_and_undoes_the_commit() {
             redone.commits.last().map(|c| c.msg.as_str()),
             Some("Update readme")
         );
+        b.dispose().await;
+    });
+}
+
+#[test]
+fn file_diffs_are_cut_at_the_cap_unless_the_whole_diff_is_asked_for() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Basic);
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        let s = &b.service;
+        let repo_id = ok(s.open(&path_of(&repo), &o()).await).repo_id;
+        // 80 000 lines of 80 bytes with every tenth one changed: one small hunk per change,
+        // about 6 MiB of patch in all, over MAX_DIFF_BYTES.
+        let pad = "x".repeat(69);
+        let text = |changed: bool| {
+            let mut out = String::new();
+            for i in 0..80_000 {
+                let mark = if changed && i % 10 == 0 { "new" } else { "old" };
+                writeln!(out, "{i:06} {mark} {pad}").unwrap();
+            }
+            out
+        };
+        let stage_all = RepoOp::Stage {
+            paths: PathSet::All,
+        };
+        write(&repo, "big.txt", &text(false));
+        ok(s.run(&repo_id, &stage_all, &o()).await);
+        let commit = RepoOp::Commit {
+            message: "Add big".to_owned(),
+            amend: false,
+            no_verify: false,
+        };
+        ok(s.run(&repo_id, &commit, &o()).await);
+        write(&repo, "big.txt", &text(true));
+        ok(s.run(&repo_id, &stage_all, &o()).await);
+
+        let cut = ok(s
+            .diff(&repo_id, &DiffTarget::Staged, "big.txt", false, &o())
+            .await);
+        let whole = ok(s
+            .diff(&repo_id, &DiffTarget::Staged, "big.txt", true, &o())
+            .await);
+        assert!(cut.truncated);
+        assert_eq!(cut.note.as_deref(), Some("Diff truncated"));
+        assert!(!whole.truncated);
+        assert_eq!(whole.note, None);
+        assert_eq!(whole.hunks.len(), 8_000);
+        // The cut keeps the complete hunks before it, with the whole diff's indexes.
+        assert!(!cut.hunks.is_empty() && cut.hunks.len() < whole.hunks.len());
+        assert_eq!(cut.hunks[..], whole.hunks[..cut.hunks.len()]);
+        let kept: usize = cut
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .map(|l| l.text.len() + 1)
+            .sum();
+        assert!(kept <= usize::try_from(MAX_DIFF_BYTES).unwrap());
         b.dispose().await;
     });
 }
@@ -200,6 +283,7 @@ fn commit_details_churn_and_commit_diffs() {
                     oid: repo.oid("b").to_owned(),
                 },
                 "README.md",
+                false,
                 &o(),
             )
             .await);

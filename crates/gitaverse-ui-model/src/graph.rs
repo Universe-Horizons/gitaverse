@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use crate::demo::{churn, civil_utc, is_object_id, js_round, month_name};
 use crate::state::SizeBy;
-use crate::types::{Commit, Lane, LaneKind};
+use crate::types::{Churn, Commit, Lane, LaneKind};
 
 /// Row height of the graph (TS `Density`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -105,9 +105,11 @@ pub fn is_merge(c: &Commit) -> bool {
     c.parents.len() > 1
 }
 
-/// False for a real commit whose size is still loading (TS `churnKnown`).
-pub fn churn_known(c: &Commit) -> bool {
-    c.churn.is_some() || !is_object_id(&c.id)
+/// False for a real commit whose size is still loading (TS `churnKnown`). `loaded`, here and
+/// in the size functions below, is the size loaded for it beside the history
+/// ([`AppState::loaded_churn`](crate::AppState::loaded_churn)).
+pub fn churn_known(c: &Commit, loaded: Option<Churn>) -> bool {
+    c.churn.is_some() || loaded.is_some() || !is_object_id(&c.id)
 }
 
 /// The largest star, in pixels at 100 % zoom: about a third of a column, so neighbours never
@@ -121,17 +123,17 @@ pub const MAX_STAR: f64 = 32.0;
     clippy::cast_precision_loss,
     reason = "line and file counts are far below 2^52"
 )]
-pub fn node_size(c: &Commit, size_by: SizeBy, zoom: f64) -> f64 {
+pub fn node_size(c: &Commit, loaded: Option<Churn>, size_by: SizeBy, zoom: f64) -> f64 {
     if is_merge(c) {
         return js_round(10.0 * zoom);
     }
     if size_by == SizeBy::Uniform {
         return js_round(16.0 * zoom);
     }
-    if !churn_known(c) {
+    if !churn_known(c, loaded) {
         return js_round(12.0 * zoom);
     }
-    let ch = churn(c);
+    let ch = churn(c, loaded);
     let v = if size_by == SizeBy::Files {
         9.0 + 7.0 * (1.0 + ch.files as f64).log2()
     } else {
@@ -143,14 +145,14 @@ pub fn node_size(c: &Commit, size_by: SizeBy, zoom: f64) -> f64 {
 /// The stellar class of a commit's size, used in labels and the detail panel (TS
 /// `sizeClass`): `merge`, `supergiant`, `giant`, `main sequence` or `dwarf`; empty while the
 /// size is loading.
-pub fn size_class(c: &Commit) -> &'static str {
+pub fn size_class(c: &Commit, loaded: Option<Churn>) -> &'static str {
     if is_merge(c) {
         return "merge";
     }
-    if !churn_known(c) {
+    if !churn_known(c, loaded) {
         return "";
     }
-    let ch = churn(c);
+    let ch = churn(c, loaded);
     let t = ch.add + ch.del;
     if t > 1000 {
         "supergiant"

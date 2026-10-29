@@ -155,6 +155,25 @@ pub struct Commit {
     pub signed: Option<bool>,
 }
 
+/// What a real repository loads for a commit after its history (its details when it is
+/// selected, its size in the background). It is kept beside the history, in
+/// [`AppState::extras`](crate::AppState::extras), so loading it never copies the commit list;
+/// the commit's own fields of the same names hold what the list itself carries (the demo, a
+/// commit made in the demo).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CommitExtra {
+    /// Changed files, when the details are loaded.
+    pub files: Option<Vec<FileChange>>,
+    /// Message body.
+    pub body: String,
+    /// Co-author keys.
+    pub co: Vec<String>,
+    /// Lines and files changed, when known.
+    pub churn: Option<Churn>,
+    /// `Some(true)` when the signature verified as good.
+    pub signed: Option<bool>,
+}
+
 /// What a lane is in a real repository (TS `Lane['kind']`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LaneKind {
@@ -335,10 +354,11 @@ pub struct PullRequest {
 pub struct Segment {
     /// Text.
     pub t: String,
-    /// Foreground: a theme token name (`var(--kw)` in TS) or a colour.
-    pub c: String,
+    /// Foreground: a theme token name (`var(--kw)` in TS) or a colour; one of a fixed set, so
+    /// a line's segments only own their text.
+    pub c: &'static str,
     /// Background: a theme token name or a colour, empty for none.
-    pub bg: String,
+    pub bg: &'static str,
 }
 
 /// Authors by key (TS `Readonly<Record<string, Author>>`).

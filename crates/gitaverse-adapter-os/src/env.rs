@@ -22,12 +22,37 @@ pub struct ProcessFacts {
     pub cpu_count: usize,
 }
 
+/// Set by the desktop binary when it ran itself again with a narrowed GPU driver set (`1`) or,
+/// after that failed, with the inherited environment (`fallback`); see
+/// `gitaverse_desktop::gpu_env`.
+pub const RELAUNCH_ENV: &str = "GITAVERSE_REEXEC";
+/// The variables the narrowed relaunch (`RELAUNCH_ENV=1`) added. It adds them only when the
+/// user set none of them, so dropping them restores the user's environment.
+pub const RELAUNCH_ADDED_ENV: [&str; 2] =
+    ["VK_LOADER_DRIVERS_SELECT", "__EGL_VENDOR_LIBRARY_FILENAMES"];
+
+/// `env` without the relaunch's own variables: child processes (git, editors, the terminal)
+/// get the user's driver set, not the window's.
+pub fn without_relaunch_env(env: Vec<(String, Option<String>)>) -> Vec<(String, Option<String>)> {
+    let narrowed = env
+        .iter()
+        .any(|(k, v)| k == RELAUNCH_ENV && v.as_deref() == Some("1"));
+    env.into_iter()
+        .filter(|(k, _)| {
+            k != RELAUNCH_ENV && !(narrowed && RELAUNCH_ADDED_ENV.contains(&k.as_str()))
+        })
+        .collect()
+}
+
 impl ProcessFacts {
-    /// The facts of the running process. Variables that are not valid Unicode are left out.
+    /// The facts of the running process. Variables that are not valid Unicode are left out, and
+    /// so are the desktop's relaunch variables ([`without_relaunch_env`]).
     pub fn live() -> Self {
-        let env = std::env::vars_os()
-            .filter_map(|(k, v)| Some((k.into_string().ok()?, Some(v.into_string().ok()?))))
-            .collect();
+        let env = without_relaunch_env(
+            std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, Some(v.into_string().ok()?))))
+                .collect(),
+        );
         Self {
             platform: std::env::consts::OS.to_owned(),
             env,

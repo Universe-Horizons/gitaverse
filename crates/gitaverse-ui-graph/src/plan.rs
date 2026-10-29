@@ -733,17 +733,18 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
         let selected = s.sel.is_commit(&c.id);
         let hovered = s.hover_node.as_deref() == Some(c.id.as_str());
         let in_focus = in_related(pos) && hl.is_none_or(|h| c.lane == h) && search.matches(c);
-        let size = node_size(c, s.size_by, s.zoom);
+        let loaded = s.loaded_churn(&c.id);
+        let size = node_size(c, loaded, s.size_by, s.zoom);
         let cx = m.x(f64::from(c.col));
         let label = (selected || hovered || show_all_labels).then(|| {
-            let ch = churn(c);
+            let ch = churn(c, loaded);
             StarLabel {
                 cx,
                 top: y + size / 2.0 + 6.0,
                 width: geo.cw - 8.0,
                 stat: if is_merge(c) {
                     StarStat::Merge
-                } else if churn_known(c) {
+                } else if churn_known(c, loaded) {
                     StarStat::Churn {
                         add: format!("+{}", kfmt(ch.add)),
                         del: format!("−{}", kfmt(ch.del)),
@@ -816,7 +817,7 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
                     id: c.id.clone(),
                     cx,
                     cy: y,
-                    size: node_size(c, s.size_by, s.zoom) + 12.0,
+                    size: node_size(c, s.loaded_churn(&c.id), s.size_by, s.zoom) + 12.0,
                     color: s
                         .lanes
                         .get(c.lane)

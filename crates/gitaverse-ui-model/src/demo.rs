@@ -709,21 +709,21 @@ fn token_at(rest: &str, prev_is_word: bool) -> Option<usize> {
     None
 }
 
-fn colour_of(t: &str, base: &str) -> String {
+fn colour_of(t: &str, base: &'static str) -> &'static str {
     if t.starts_with('\'') {
-        STR_COLOR.to_owned()
+        STR_COLOR
     } else if t.starts_with("//") {
-        COMMENT_COLOR.to_owned()
+        COMMENT_COLOR
     } else if KEYWORDS.contains(&t) {
-        KW_COLOR.to_owned()
+        KW_COLOR
     } else {
-        base.to_owned()
+        base
     }
 }
 
 /// Minimal syntax colouring: keywords, single-quoted strings and line comments (TS `tokens`).
 /// Plain text gets `base`; every segment has a transparent background.
-pub fn tokens(text: &str, base: &str) -> Vec<Segment> {
+pub fn tokens(text: &str, base: &'static str) -> Vec<Segment> {
     let mut pieces: Vec<&str> = Vec::new();
     let mut plain_start = 0;
     let mut i = 0;
@@ -756,7 +756,7 @@ pub fn tokens(text: &str, base: &str) -> Vec<Segment> {
         .map(|t| Segment {
             t: t.to_owned(),
             c: colour_of(t, base),
-            bg: NO_BG.to_owned(),
+            bg: NO_BG,
         })
         .collect()
 }
@@ -775,7 +775,7 @@ pub fn segments(
     text: &str,
     hl_start: Option<usize>,
     hl_end: Option<usize>,
-    hl_bg: &str,
+    hl_bg: &'static str,
 ) -> Vec<Segment> {
     let (Some(start), Some(end)) = (hl_start, hl_end) else {
         return tokens(text, TEXT_COLOR);
@@ -786,8 +786,8 @@ pub fn segments(
     let mut out = tokens(a, TEXT_COLOR);
     out.push(Segment {
         t: b.to_owned(),
-        c: TEXT_COLOR.to_owned(),
-        bg: hl_bg.to_owned(),
+        c: TEXT_COLOR,
+        bg: hl_bg,
     });
     out.extend(tokens(c, TEXT_COLOR));
     out.retain(|s| !s.t.is_empty());
@@ -998,15 +998,16 @@ fn fixed_churn(id: &str) -> Option<(u64, u64)> {
 
 /// Lines added and deleted and files touched by a commit (TS `churn`): the loaded size of a
 /// real commit, zero for merges and for real commits still loading, else the demo's fixed or
-/// deterministic sizes.
+/// deterministic sizes. `loaded` is the size loaded for it beside the history
+/// ([`AppState::loaded_churn`](crate::AppState::loaded_churn)); the commit's own size wins.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_precision_loss,
     reason = "TS number arithmetic on small non-negative values"
 )]
-pub fn churn(c: &Commit) -> Churn {
-    if let Some(ch) = c.churn {
+pub fn churn(c: &Commit, loaded: Option<Churn>) -> Churn {
+    if let Some(ch) = c.churn.or(loaded) {
         return ch;
     }
     if c.parents.len() > 1 || is_object_id(&c.id) {

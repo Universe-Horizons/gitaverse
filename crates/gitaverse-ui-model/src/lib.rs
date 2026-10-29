@@ -51,7 +51,7 @@ pub use crate::bridge::{
     SetUpstream,
 };
 pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
-pub use crate::shared::Shared;
+pub use crate::shared::{Extras, Shared};
 pub use crate::state::{
     AppState, BottomPane, Callback, CloneForm, Confirm, ConflictChoice, ContextMenu, DiffMode,
     DiffState, DropMenu, FileArea, FileSource, HistoryEntry, HookState, MergeChoices, Modal,
@@ -64,7 +64,7 @@ pub use crate::store::{
     ViewHooks, initial_state, restore_snapshot, snapshot_of,
 };
 pub use crate::types::{
-    Author, Authors, BranchRef, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStatus,
-    Hunk, Lane, LaneKind, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment,
-    StageState, Stash, WipFile,
+    Author, Authors, BranchRef, Check, Churn, Commit, CommitExtra, ConflictId, DiffLine,
+    FileChange, FileStatus, Hunk, Lane, LaneKind, LineKind, MergeBlock, PrComment, PullRequest,
+    Reviewer, Segment, StageState, Stash, WipFile,
 };

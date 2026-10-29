@@ -16,7 +16,7 @@ use gitaverse_testing::FakeClock;
 use gitaverse_ui_diff::panes::{OURS, THEIRS, status_label};
 use gitaverse_ui_diff::rows::{DiffRow, RowOptions, diff_rows, lines_selected_label};
 use gitaverse_ui_diff::{DiffView, MergeTool};
-use gitaverse_ui_model::bridge::{HunkSelection, RepoOp};
+use gitaverse_ui_model::bridge::{FileDiff, HunkSelection, RepoOp};
 use gitaverse_ui_model::demo::{DEMO_NOW, diff_for, lane, merge_blocks};
 use gitaverse_ui_model::merge::{OutputKind, merge_output, unresolved_count};
 use gitaverse_ui_model::test_support::FakeBridge;
@@ -544,6 +544,66 @@ fn a_real_repository_shows_the_note_while_loading(cx: &mut TestAppContext) {
     w.settle();
     assert!(w.has("diff-note"));
     assert!(!w.has("hunk-0"));
+}
+
+#[gpui::test]
+fn a_cut_diff_offers_the_whole_diff_and_keeps_its_hunks_stageable(cx: &mut TestAppContext) {
+    let (mut w, bridge) = real_diff(cx);
+    let cut = |w: &mut Win<'_, DiffView>| {
+        bridge.lock().next_diff = Some(Ok(FileDiff {
+            truncated: true,
+            note: Some("Diff truncated".to_owned()),
+            ..FakeBridge::default_diff("src/cart.ts")
+        }));
+        w.select_wip(
+            "src/cart.ts",
+            FileStatus::Modified,
+            Some(FileArea::Unstaged),
+        );
+        assert!(w.has("diff-note"));
+        assert!(w.has("button-diff-show-full"));
+    };
+    cut(&mut w);
+    // The hunks before the cut keep the whole diff's indexes, so they stage as usual.
+    w.click("diff-line-0:1");
+    w.click("button-stage-lines");
+    assert_eq!(
+        bridge.ops(),
+        [RepoOp::StageHunks {
+            path: "src/cart.ts".to_owned(),
+            hunks: vec![HunkSelection {
+                hunk: 0,
+                lines: Some(vec![1])
+            }]
+        }]
+    );
+    cut(&mut w);
+    w.click("button-diff-show-full");
+    assert_eq!(bridge.lock().diff_full.last(), Some(&true));
+    assert!(!w.has("button-diff-show-full"));
+    assert!(!w.has("diff-note"));
+    assert!(w.has("hunk-0"));
+}
+
+#[gpui::test]
+fn renders_that_change_nothing_keep_the_rows(cx: &mut TestAppContext) {
+    let (mut w, _bridge) = real_diff(cx);
+    w.select_wip(
+        "src/cart.ts",
+        FileStatus::Modified,
+        Some(FileArea::Unstaged),
+    );
+    let rows = |w: &mut Win<'_, DiffView>| w.view.read_with(w.window, |v, _| v.frames_built());
+    let first = rows(&mut w);
+    // An unrelated store change re-renders the view without rebuilding its rows.
+    w.store.update(|s| {
+        s.zoom += 0.1;
+        true
+    });
+    w.settle();
+    assert_eq!(rows(&mut w), first);
+    w.click("diff-line-0:1");
+    assert_ne!(rows(&mut w), first);
 }
 
 // ---------------------------------------------------------------- the rest of MergeTool

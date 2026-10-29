@@ -62,7 +62,14 @@ const LIVE_AREAS: [ChangeArea; 3] = [ChangeArea::Head, ChangeArea::Index, Change
 pub struct SessionCachesOptions {
     /// Capacity of the commit details LRU (default 512, at least 1).
     pub details_max: Option<usize>,
+    /// Estimated bytes the commit details LRU may hold (default
+    /// [`DETAILS_MAX_BYTES`], at least 1); a single larger record is not cached.
+    pub details_max_bytes: Option<u64>,
 }
+
+/// Default byte capacity of the commit details LRU: 512 typical commits take well under it,
+/// and a few commits with huge messages cannot pin more.
+pub const DETAILS_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Statistics of [`SessionCaches`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -141,50 +148,94 @@ impl<T: Clone> SessionValueCache<T> {
     }
 }
 
-/// The commit details LRU (count-bounded, keyed by immutable commit id), shareable.
+/// The commit details LRU (bounded by count and by estimated bytes, keyed by immutable commit
+/// id), shareable.
 pub struct CommitDetailsCache {
-    inner: Mutex<Lru<Oid, CommitDetails>>,
+    inner: Mutex<DetailsLru>,
+}
+
+/// The entries of [`CommitDetailsCache`] with their estimated sizes and the running total.
+struct DetailsLru {
+    lru: Lru<Oid, (CommitDetails, u64)>,
+    max: usize,
+    max_bytes: u64,
+    bytes: u64,
+}
+
+impl DetailsLru {
+    fn remove(&mut self, oid: &Oid) -> bool {
+        let Some(bytes) = self.lru.peek(oid).map(|(_, b)| *b) else {
+            return false;
+        };
+        self.lru.delete(oid);
+        self.bytes -= bytes;
+        true
+    }
+
+    fn set(&mut self, oid: Oid, details: CommitDetails) {
+        self.remove(&oid);
+        let bytes = details_bytes(&details);
+        if bytes > self.max_bytes {
+            return;
+        }
+        self.bytes += bytes;
+        self.lru.set(oid, (details, bytes));
+        while self.lru.len() > self.max || self.bytes > self.max_bytes {
+            let Some(oldest) = self.lru.keys().next().cloned() else {
+                break;
+            };
+            self.remove(&oldest);
+        }
+    }
 }
 
 impl fmt::Debug for CommitDetailsCache {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CommitDetailsCache")
             .field("len", &self.len())
+            .field("bytes", &self.bytes())
             .finish()
     }
 }
 
 impl CommitDetailsCache {
-    #[expect(clippy::expect_used, reason = "max is clamped to at least 1")]
-    fn new(max: usize) -> Self {
+    #[expect(clippy::expect_used, reason = "the LRU's own bound is never 0")]
+    fn new(max: usize, max_bytes: u64) -> Self {
         Self {
-            inner: Mutex::new(Lru::new(max.max(1)).expect("invariant: an LRU of at least 1")),
+            inner: Mutex::new(DetailsLru {
+                // Eviction is done here, by count and bytes together.
+                lru: Lru::new(usize::MAX).expect("invariant: an LRU of at least 1"),
+                max: max.max(1),
+                max_bytes: max_bytes.max(1),
+                bytes: 0,
+            }),
         }
     }
 
     /// The details of `oid`, marking them most recently used.
     pub fn get(&self, oid: &Oid) -> Option<CommitDetails> {
-        lock(&self.inner).get(oid).cloned()
+        lock(&self.inner).lru.get(oid).map(|(d, _)| d.clone())
     }
 
     /// Whether `oid` is cached (recency unchanged).
     pub fn has(&self, oid: &Oid) -> bool {
-        lock(&self.inner).has(oid)
+        lock(&self.inner).lru.has(oid)
     }
 
-    /// Stores `details`, evicting the least recently used entry beyond the capacity.
+    /// Stores `details`, evicting least recently used entries beyond the count or the byte
+    /// capacity; details larger than the byte capacity on their own are not stored.
     pub fn set(&self, oid: Oid, details: CommitDetails) {
         lock(&self.inner).set(oid, details);
     }
 
     /// Removes `oid`; returns whether it was cached.
     pub fn delete(&self, oid: &Oid) -> bool {
-        lock(&self.inner).delete(oid)
+        lock(&self.inner).remove(oid)
     }
 
     /// Number of entries.
     pub fn len(&self) -> usize {
-        lock(&self.inner).len()
+        lock(&self.inner).lru.len()
     }
 
     /// Whether the cache is empty.
@@ -192,9 +243,16 @@ impl CommitDetailsCache {
         self.len() == 0
     }
 
+    /// Estimated bytes held.
+    pub fn bytes(&self) -> u64 {
+        lock(&self.inner).bytes
+    }
+
     /// Removes every entry.
     pub fn clear(&self) {
-        lock(&self.inner).clear();
+        let mut inner = lock(&self.inner);
+        inner.lru.clear();
+        inner.bytes = 0;
     }
 }
 
@@ -301,7 +359,7 @@ impl<V: Clone + Send + 'static> LiveKeyLru<V> {
 /// ([`load_refs`](Self::load_refs), [`load_status`](Self::load_status),
 /// [`load_op_state`](Self::load_op_state), TS `load(name, loader)`); `diffs` and `blobs` share
 /// the session's slice of the global byte budget (`ResourceGovernor`); `details` is
-/// count-bounded and keyed by immutable commit id.
+/// bounded by count and bytes and keyed by immutable commit id.
 pub struct SessionCaches {
     /// The ref listing (areas `refs`).
     pub refs: SessionValueCache<Vec<Ref>>,
@@ -338,7 +396,10 @@ impl SessionCaches {
             refs: SessionValueCache::new(session_cache_areas(SessionCacheName::Refs)),
             status: SessionValueCache::new(session_cache_areas(SessionCacheName::Status)),
             op_state: SessionValueCache::new(session_cache_areas(SessionCacheName::OpState)),
-            details: CommitDetailsCache::new(opts.details_max.unwrap_or(512)),
+            details: CommitDetailsCache::new(
+                opts.details_max.unwrap_or(512),
+                opts.details_max_bytes.unwrap_or(DETAILS_MAX_BYTES),
+            ),
             diffs: LiveKeyLru::new(slice, diff_bytes),
             blobs: LiveKeyLru::new(slice, blob_bytes),
             generations,
@@ -495,6 +556,25 @@ pub(crate) fn diff_bytes(value: &DiffValue) -> u64 {
             bytes
         }
     }
+}
+
+/// Approximate retained size of commit details (their text plus the record).
+pub(crate) fn details_bytes(value: &CommitDetails) -> u64 {
+    let sig = |s: &gitaverse_domain::Signature| s.name.len() + s.email.len();
+    let mut bytes = 256
+        + 48 * value.parents.len()
+        + sig(&value.author)
+        + sig(&value.committer)
+        + value.subject.len()
+        + value.body.len();
+    if let Some(status) = &value.signature {
+        bytes += status.signer.as_ref().map_or(0, String::len)
+            + status.key.as_ref().map_or(0, String::len);
+    }
+    for t in value.trailers.iter().flatten() {
+        bytes += 48 + t.token.len() + t.value.len();
+    }
+    u64::try_from(bytes).unwrap_or(u64::MAX)
 }
 
 /// Approximate retained size of a blob (its bytes plus the record).

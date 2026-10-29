@@ -46,7 +46,7 @@ fn finds_lane_heads_and_lane_commits() {
 
 #[test]
 fn sizes_stars_by_the_logarithm_of_lines_or_files_capped_so_neighbours_never_touch() {
-    let size = |id: &str, by: SizeBy, zoom: f64| node_size(&by_id(id), by, zoom);
+    let size = |id: &str, by: SizeBy, zoom: f64| node_size(&by_id(id), None, by, zoom);
     assert!((size("c12", SizeBy::Lines, 1.0) - 10.0).abs() < f64::EPSILON);
     // c24 changes 3,550 lines: big, but capped well below a 96 px column.
     let expected = (9.0 + 5.5 * 3551_f64.log10()).round();
@@ -59,7 +59,7 @@ fn sizes_stars_by_the_logarithm_of_lines_or_files_capped_so_neighbours_never_tou
     assert!((size("c3", SizeBy::Files, 1.0) - expected).abs() < f64::EPSILON);
     for c in commits() {
         for by in [SizeBy::Lines, SizeBy::Files, SizeBy::Uniform] {
-            let n = node_size(&c, by, 1.0);
+            let n = node_size(&c, None, by, 1.0);
             assert!(n <= MAX_STAR, "{} {by:?}: {n}", c.id);
             assert!(n >= 9.0, "{} {by:?}: {n}", c.id);
         }
@@ -72,30 +72,34 @@ fn real_commits_whose_size_is_still_loading_get_a_neutral_small_star() {
         id: "a".repeat(40),
         ..by_id("c3")
     };
-    assert!((node_size(&real, SizeBy::Lines, 1.0) - 12.0).abs() < f64::EPSILON);
-    let loaded = Commit {
-        churn: Some(crate::types::Churn {
-            add: 1000,
-            del: 0,
-            files: 3,
-        }),
-        ..real
+    assert!((node_size(&real, None, SizeBy::Lines, 1.0) - 12.0).abs() < f64::EPSILON);
+    let size = Churn {
+        add: 1000,
+        del: 0,
+        files: 3,
     };
     let expected = (9.0 + 5.5 * 1001_f64.log10()).round();
-    assert!((node_size(&loaded, SizeBy::Lines, 1.0) - expected).abs() < f64::EPSILON);
+    // Loaded beside the history (`AppState::extras`) or carried by the commit itself.
+    assert!((node_size(&real, Some(size), SizeBy::Lines, 1.0) - expected).abs() < f64::EPSILON);
+    assert_eq!(size_class(&real, Some(size)), "giant");
+    let loaded = Commit {
+        churn: Some(size),
+        ..real
+    };
+    assert!((node_size(&loaded, None, SizeBy::Lines, 1.0) - expected).abs() < f64::EPSILON);
 }
 
 #[test]
 fn classifies_stars_by_churn() {
-    assert_eq!(size_class(&by_id("c12")), "merge");
-    assert_eq!(size_class(&by_id("c24")), "supergiant");
-    assert_eq!(size_class(&by_id("c8")), "giant");
-    assert_eq!(size_class(&by_id("c26")), "main sequence");
+    assert_eq!(size_class(&by_id("c12"), None), "merge");
+    assert_eq!(size_class(&by_id("c24"), None), "supergiant");
+    assert_eq!(size_class(&by_id("c8"), None), "giant");
+    assert_eq!(size_class(&by_id("c26"), None), "main sequence");
     let loading = Commit {
         id: "b".repeat(40),
         ..by_id("c3")
     };
-    assert_eq!(size_class(&loading), "");
+    assert_eq!(size_class(&loading, None), "");
 }
 
 #[test]

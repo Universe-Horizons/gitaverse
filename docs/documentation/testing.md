@@ -161,7 +161,33 @@ What stays on fakes: unit tests keep `create_test_session` over `InMemoryReadMod
 
 ## 9. Benchmarks
 
-Benchmarks are `[[bench]]` targets with `harness = false` in the crate they measure, built on `gitaverse_test_support::bench`; each prints one `gitaverse-bench {json}` line with its median and target. `cargo xtask bench` runs them, fails on a missed target and compares with a saved baseline (`--save`, `--baseline`, `--tolerance`). Targets tracked: graph open first 2000 rows (< 300 ms with a commit-graph, < 1.5 s without), full 100k layout (< 1.5 s, < 40 MB), 1M rows resident (≤ 150 MB), status on 100k files, spawn cost per OS, p95 diff latency while auto-fetches run. Time budgets are never asserted in `cargo test`. The UI budgets (start-up, memory, frame time) are measured with the GPUI spike example (ADR-0006).
+Benchmarks are `[[bench]]` targets with `harness = false` in the crate they measure, built on `gitaverse_test_support::bench`; each prints one `gitaverse-bench {json}` line with its median and target. `cargo xtask bench` runs them, fails on a missed target and compares with a saved baseline (`--save`, `--baseline`, `--tolerance`). Targets tracked: graph open first 2000 rows (< 300 ms with a commit-graph, < 1.5 s without), full 100k layout (< 1.5 s, < 40 MB), 1M rows resident (≤ 150 MB), status on 100k files, spawn cost per OS, p95 diff latency while auto-fetches run. Time budgets are never asserted in `cargo test`. The UI budgets (start-up, memory, frame time) are measured with the GPUI spike example (ADR-0006); the memory of the app itself is measured with `cargo xtask measure-memory` (9.1).
+
+### 9.1 Memory scenarios
+
+`cargo xtask measure-memory` measures the release app's total PSS (the app plus its git children, from `/proc/<pid>/smaps_rollup`) under `xvfb-run` at 1440×900 with a fresh `HOME`, the median of 3 runs per scenario (ADR-0006 decision 6). The repositories are generated once with `git fast-import` from seeded generators and cached under `target/memory`. Only the `100k` scenario has a budget (`--budget-mb 250`); the other scenarios report their metrics against their targets without failing. `--scenario all` runs every scenario and `--report` prints the metric table and the app's mappings by category (binary, GL/Mesa, Vulkan ICDs, fonts, `[heap]`, arenas and other anonymous memory).
+
+| Scenario | What it opens and does | Reported | Target |
+|---|---|---|---|
+| `empty` | The start screen | PSS, mappings by category | none (the fixed floor) |
+| `demo` | The demo repository, opened with an `xdotool` click | PSS | none |
+| `100k` | The 100,000-commit history, of which the first 600 commits load (`DEFAULT_LIMIT`) | PSS | ≤ 250 MB (the budget, asserted) |
+| `history-100k`, `history-1m` | The whole history loaded (100,000, or 1,000,000 commits with a commit-graph), then one watcher refresh | settled and anonymous PSS, peak RSS (`VmHWM`), MB per 1000 commits over `100k`, refresh growth | 100k: ≤ 250 MB settled; peak delta < 2 × settled delta |
+| `diff` | A 500k-line file with 5% of its lines changed and a rewritten 300k-line lockfile, each selected; a 200-event hover storm over the first; then a small file | PSS per step, delta against `100k`, hover growth | delta ≤ 60 MB; hover storm ≤ 5 MB |
+| `cycle` | The `100k` tab closed and reopened 10 times | PSS after each close and open; least-squares slope | ≤ 0.2 MB per cycle; last close ≤ first open + 3 MB |
+| `tabs-1`, `tabs-10`, `tabs-25` | That many small repositories open (2,000 commits, 500 files, 50 branches, 200 tags each), every tab visited | PSS, processes, MB per tab | ≤ 1 MB per idle tab; 25 tabs ≤ 250 MB |
+| `soak` | The `100k` history with 200 working-copy changes 300 ms apart, then 60 s idle | PSS every 10 changes; slope of the second half; idle minus first refresh | plateau within 10 MB; slope ≤ 1 MB per 100 refreshes |
+
+The new scenarios reach their state without clicks through test-only environment variables of the desktop app, read by `LaunchOptions::with_memory_env` and off in normal use:
+
+- `GITAVERSE_MEMORY_HISTORY_LIMIT=<n>` loads `n` commits when a repository opens instead of 600 (`RepoService::with_initial_limit`).
+- `GITAVERSE_MEMORY_SCRIPT` with `GITAVERSE_MEMORY_SYNC=<file>` drives the store once every launch folder is open: `ready`, `refresh` (report the first refresh that changes the working copy), `select:<path>,...` (select each working-copy file and wait for its diff), `cycle:<n>` (close the tab and reopen the folder, as from the recents) or `visit-tabs`. The app appends `<step> <event>` to the sync file and waits until `<file>.go` holds that step number, so the task samples a quiet app between steps.
+
+The `demo` and `diff` scenarios need `xdotool`.
+
+The app narrows its GPU drivers by re-executing itself at start-up (ADR-0006, notes of 2026-10-29); each run line says whether it did (`narrowed GPU drivers`, `GPU re-exec fallback` or `no GPU re-exec`). `--env GITAVERSE_NO_REEXEC=1` measures the app without it. The baseline below was taken before the re-exec; with it, every scenario is about 75 MB lower on the development machine (`empty` 156.9, `demo` 167.5, `100k` 172.3, `tabs-25` 199.0). Since file diffs are cut at 4 MiB and the diff view keeps its rows between renders (ADR-0006, notes on capped diffs), `diff` reads 264.5 with the 500k-line diff (its first 4 MiB), +2.9 after the hover storm and 247.1 with the lockfile, whose single hunk is past the cut, so the view shows only the note and "Show full diff". Since commit details and sizes are kept beside the history instead of in its list (ADR-0006, notes on commit details), `history-100k` settles at 286.1 (peak RSS 411.0 after a refresh) and the `soak` slope is 0.25 MB per 100 refreshes.
+
+Baseline (2026-10-29, release build, medians of 3 runs, MB PSS): `empty` 218.8, `demo` 229.2, `100k` 234.5; `history-100k` 662.4 settled (4.3 MB per 1000 commits, 787 MB peak RSS after a refresh); `diff` 436.1 with the 500k-line diff (+201.6 against `100k`), +87.7 after the hover storm, 959.3 with the lockfile; `cycle` 0.06 MB per cycle, last close 1.9 above the first open; `tabs-1` 244.9, `tabs-10` 256.5, `tabs-25` 265.6 (0.84 MB per tab); `soak` 12.3 above the first refresh after the idle minute, second-half slope −1.2 MB per 100 refreshes. `history-1m` was not measured: the history loads in pages of 1,000 with `git log --skip`, so loading 1,000,000 commits is quadratic (472,000 commits after 9.5 minutes, about 45 minutes projected), past the scenario's 30-minute wait.
 
 ## 10. Coverage, mutation and the audit
 

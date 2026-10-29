@@ -191,7 +191,7 @@ graph TD
 | `gitaverse-ui-repo` | 6 | kernel, domain, ports, ui-model, api, api-local, api-remote, api-rewrite, api-productivity (the parameter types of the method groups the bridge calls), application (the enums those parameters use), host, adapter-os (dev) | futures-lite, async-channel, tracing (dev: smol, tempfile). No GPUI |
 | `gitaverse-ui-theme` | 6 | kernel, ui-model | gpui-pre (crate name `gpui`), gpui-component, async-channel, tracing |
 | `gitaverse-ui-graph`, `-panels`, `-diff`, `-overlays` | 6 | kernel, ui-model, ui-theme | gpui-pre (crate name `gpui`), gpui-component, tracing |
-| `gitaverse-desktop` | 6 | kernel, api, host, adapter-os, ui-model, ui-repo, ui-theme, ui-graph, ui-panels, ui-diff, ui-overlays | gpui-pre (crate name `gpui`), gpui-pre-platform (crate name `gpui_platform`), gpui-component, gpui-kit-assets (GPUI Kit's Lucide icons behind the theme's asset source), image (decodes the embedded 64 px window icon for X11, `WindowOptions::icon`), async-channel (requests from the bridge's window half to the foreground), tracing. Exact pins (rust-coding-standards.md §15.7) |
+| `gitaverse-desktop` | 6 | kernel, api, host, adapter-os, ui-model, ui-repo, ui-theme, ui-graph, ui-panels, ui-diff, ui-overlays | gpui-pre (crate name `gpui`), gpui-pre-platform (crate name `gpui_platform`), gpui-component, gpui-kit-assets (GPUI Kit's Lucide icons behind the theme's asset source), image (decodes the embedded 64 px window icon for X11, `WindowOptions::icon`), async-channel (requests from the bridge's window half to the foreground), tracing (dev: tempfile). Exact pins (rust-coding-standards.md §15.7) |
 
 Rules:
 
@@ -419,7 +419,7 @@ First run on 2026-10-28 with cargo-mutants 27.1.0, scored as the retired `mutati
 | `cargo xtask mutants [-p <crate>]... [--memory-max <GiB>]` | Mutation testing of the ADR-0003 scope of §6, each crate with its own tests and its minimum score, in a memory-capped systemd scope |
 | `cargo xtask coverage` | Line coverage per crate against the ADR-0003 minimums (`cargo llvm-cov`) |
 | `cargo xtask check-a11y` | The desktop app's accessibility trees in an isolated AT-SPI session under `xvfb-run` ([accessibility.md](../documentation/accessibility.md)) |
-| `cargo xtask measure-memory [--budget-mb 250]` | Total PSS of the release app under Xvfb on the start screen, the demo and the 100k history (ADR-0006 decision 6) |
+| `cargo xtask measure-memory [--scenario all] [--report] [--budget-mb 250]` | Total PSS of the release app under Xvfb on the start screen, the demo, the 100k history and the memory scenarios ([testing.md](../documentation/testing.md#91-memory-scenarios)): whole history, huge diff, open/close cycles, many tabs, refresh soak (ADR-0006 decision 6) |
 | `cargo xtask syslibs [--quiet]` | Creates the Linux system-library shim GPUI needs when `-dev` packages are missing (rust-coding-standards.md §15.8) |
 | `xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test` | Opens the desktop window on a virtual display, draws one frame and quits |
 | `cargo xtask bench [-p <crate>] [--save <file>] [--baseline <file>]` | Runs the `harness = false` bench targets, collects their `gitaverse-bench` protocol lines and fails on a missed target or a regression against the baseline |

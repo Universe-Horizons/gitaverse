@@ -3,12 +3,12 @@
 //! `snapshotOf`) and the tab state of a real repository's snapshot (TS `mergeCommits`,
 //! `sliceFromSnapshot`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::bridge::RepoSnapshot;
 use crate::demo::{self, lane};
 use crate::merge::no_choices;
-use crate::shared::Shared;
+use crate::shared::{Extras, Shared};
 use crate::state::{
     AppState, BottomPane, DiffState, FileArea, FileSource, HistoryEntry, HookState, MergeChoices,
     RebaseState, RepoMeta, RightPanelMode, SelectedFile, Selection, Snapshot, Tab, TabKind,
@@ -25,6 +25,7 @@ use crate::types::{BranchRef, Commit, FileStatus, Lane, StageState, Stash, WipFi
 pub(super) struct Slice {
     pub(super) commits: Shared<Commit>,
     pub(super) lanes: Shared<Lane>,
+    pub(super) extras: Extras,
     pub(super) head: usize,
     pub(super) sel: Selection,
     pub(super) wip: Vec<WipFile>,
@@ -61,6 +62,7 @@ impl Slice {
         Self {
             commits: s.commits.clone(),
             lanes: s.lanes.clone(),
+            extras: s.extras.clone(),
             head: s.head,
             sel: s.sel.clone(),
             wip: s.wip.clone(),
@@ -100,6 +102,7 @@ impl Slice {
         Self {
             commits: take(&mut s.commits),
             lanes: take(&mut s.lanes),
+            extras: take(&mut s.extras),
             head: s.head,
             sel: std::mem::replace(&mut s.sel, Selection::Wip),
             wip: take(&mut s.wip),
@@ -135,6 +138,7 @@ impl Slice {
     pub(super) fn put(self, s: &mut AppState) {
         s.commits = self.commits;
         s.lanes = self.lanes;
+        s.extras = self.extras;
         s.head = self.head;
         s.sel = self.sel;
         s.wip = self.wip;
@@ -168,9 +172,9 @@ impl Slice {
     /// The tab state for a snapshot of a real repository, keeping the selection and loaded
     /// details where possible (TS `sliceFromSnapshot`, merged into this slice).
     pub(super) fn apply_snapshot(&mut self, snap: &RepoSnapshot) {
-        let commits = merge_commits(&self.commits, &snap.commits);
+        keep_extras(&mut self.extras, &snap.commits);
         let sel = match &self.sel {
-            Selection::Commit(id) if commits.iter().any(|c| &c.id == id) => self.sel.clone(),
+            Selection::Commit(id) if snap.commits.iter().any(|c| &c.id == id) => self.sel.clone(),
             _ => Selection::Wip,
         };
         let mut sel_file = self.sel_file.clone();
@@ -221,7 +225,7 @@ impl Slice {
             });
         }
         let lane_count = snap.lanes.len();
-        self.commits = commits.into();
+        self.commits = snap.commits.clone().into();
         self.lanes = snap.lanes.clone().into();
         self.head = snap.head;
         self.wip.clone_from(&snap.wip);
@@ -274,6 +278,7 @@ pub(super) fn demo_slice() -> Slice {
     Slice {
         commits: demo::make_commits().into(),
         lanes: demo::lanes().into(),
+        extras: Extras::default(),
         head: lane::DEVELOP,
         sel: Selection::Wip,
         wip: demo::wip0(),
@@ -404,32 +409,13 @@ pub fn restore_snapshot(s: &mut AppState, snap: Snapshot) {
     s.sel = snap.sel;
 }
 
-/// Keeps what was already loaded for a commit (files, body, size, signature) across refreshes
-/// (TS `mergeCommits`).
-pub(super) fn merge_commits(prev: &[Commit], next: &[Commit]) -> Vec<Commit> {
-    let known: HashMap<&str, &Commit> = prev.iter().map(|c| (c.id.as_str(), c)).collect();
-    next.iter()
-        .map(|c| {
-            let Some(k) = known.get(c.id.as_str()) else {
-                return c.clone();
-            };
-            let mut out = c.clone();
-            if k.files.is_some() {
-                out.files.clone_from(&k.files);
-            }
-            if k.churn.is_some() {
-                out.churn = k.churn;
-            }
-            if k.signed.is_some() {
-                out.signed = k.signed;
-            }
-            if !k.body.is_empty() {
-                out.body.clone_from(&k.body);
-            }
-            if !k.co.is_empty() {
-                out.co.clone_from(&k.co);
-            }
-            out
-        })
-        .collect()
+/// Keeps what was already loaded for the commits of `next` (files, body, size, signature)
+/// across a refresh, and drops what was loaded for commits that are gone (TS `mergeCommits`,
+/// which copied it into the new list; here it stays in [`Extras`] beside it).
+pub(super) fn keep_extras(extras: &mut Extras, next: &[Commit]) {
+    if extras.is_empty() {
+        return;
+    }
+    let ids: HashSet<&str> = next.iter().map(|c| c.id.as_str()).collect();
+    extras.retain(|id| ids.contains(id));
 }
