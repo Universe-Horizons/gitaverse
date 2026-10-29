@@ -314,6 +314,29 @@ mod tests {
     }
 
     #[test]
+    fn prefers_the_longest_declared_path_and_an_exact_match() {
+        let status = format!(" {OID_A} lib (x) (v1.0)\n");
+        for declared in [
+            [("a", "lib", None), ("b", "lib (x)", None)],
+            [("b", "lib (x)", None), ("a", "lib", None)],
+        ] {
+            let r = unwrap(parse(status.as_bytes(), &modules(&declared)));
+            assert_eq!(r[0].path.to_string(), "lib (x)");
+        }
+        let exact = format!(" {OID_A} a (b)\n");
+        let r = unwrap(parse(exact.as_bytes(), &modules(&[("m", "a (b)", None)])));
+        assert_eq!(r[0].path.to_string(), "a (b)");
+    }
+
+    #[test]
+    fn strips_only_a_space_separated_describe_without_nested_parentheses() {
+        let status = format!(" {OID_A} (x)\n {OID_A} p (a) b)\n {OID_A} q(x)\n");
+        let r = unwrap(parse(status.as_bytes(), b""));
+        let paths: Vec<_> = r.iter().map(|s| s.path.to_string()).collect();
+        assert_eq!(paths, ["(x)", "p (a) b)", "q(x)"]);
+    }
+
+    #[test]
     fn falls_back_to_stripping_a_trailing_describe_and_to_the_path_as_name() {
         let status = format!(" {OID_A} undeclared (heads/main)\r\n {OID_A} bare-path\n");
         assert_eq!(
@@ -407,5 +430,8 @@ mod tests {
         for (_what, status, config, reason) in cases {
             expect_parse_error(parse(status.as_bytes(), config), reason);
         }
+        let third = format!(" {OID_A} a\n {OID_A} b\n {OID_A} ../c\n");
+        let d = expect_parse_error(parse(third.as_bytes(), b""), "path");
+        assert_eq!(crate::test_util::record_of(&d), Some(2));
     }
 }

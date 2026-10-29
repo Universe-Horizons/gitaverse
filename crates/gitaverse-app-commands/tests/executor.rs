@@ -304,6 +304,11 @@ fn converts_a_throwing_schema_into_internal_before_anything_runs() {
         let h = with(vec![probe().on_validate(|| panic!("schema bug"))]).await;
         let r = h.run("branch.setUpstream", json!({})).await;
         assert_eq!(code(&r), Some(ErrorCode::Internal));
+        // The panic text is kept as the cause.
+        assert_eq!(
+            r.unwrap_err().cause().map(|c| c.message.as_str()),
+            Some("schema bug")
+        );
         assert!(h.events().is_empty());
         h.dispose().await;
     });
@@ -791,6 +796,10 @@ fn converts_a_thrown_defect_into_internal_and_releases_the_lock() {
         .await;
         let r = h.run("branch.setUpstream", json!({})).await;
         assert_eq!(code(&r), Some(ErrorCode::Internal));
+        assert_eq!(
+            r.unwrap_err().cause().map(|c| c.message.as_str()),
+            Some("boom")
+        );
         assert_eq!(last_finished(&h).0, OpOutcome::Error);
         throw_it.store(false, Ordering::SeqCst);
         let again = h.run("branch.setUpstream", json!({})).await.unwrap();
@@ -1068,6 +1077,139 @@ fn answers_unsupported_for_write_ports_the_engine_lacks() {
             e.details().get("method").and_then(DetailValue::as_str),
             Some("delete")
         );
+        h.dispose().await;
+    });
+}
+
+// Rust-only: what the TS cases leave implicit (ids, the duration metric, logs, accessors).
+
+#[test]
+fn numbers_generated_operation_ids_from_one_and_reports_the_duration_in_milliseconds() {
+    run(async {
+        let (resolve, gate) = deferred::<()>();
+        let executed: Arc<Mutex<Vec<String>>> = Arc::default();
+        let h = with(vec![gated_probe(&executed, gate)]).await;
+        let mut first = pin!(h.run("branch.setUpstream", json!({"n": 1})));
+        assert!(poll_once(&mut first).await.is_none());
+        h.clock.advance_ms(7);
+        resolve.resolve(());
+        let first = first.await.unwrap();
+        let second = h.run("branch.setUpstream", json!({"n": 2})).await.unwrap();
+        // `op-<now in base 36>-<sequence in base 36>`, the sequence starting at 1.
+        assert!(
+            first.op_id.starts_with("op-") && first.op_id.ends_with("-1"),
+            "{}",
+            first.op_id
+        );
+        assert!(second.op_id.ends_with("-2"), "{}", second.op_id);
+        assert_eq!(
+            h.metrics.histogram_values(
+                gitaverse_app_commands::COMMANDS_DURATION_METRIC,
+                &[("type", "branch.setUpstream")]
+            ),
+            [7.0, 0.0]
+        );
+        h.dispose().await;
+    });
+}
+
+#[test]
+fn logs_a_failed_command_but_not_a_cancelled_one() {
+    run(async {
+        let h = with(vec![
+            probe().execute(|_, _| ready(Err(error(ErrorCode::HookRejected)))),
+        ])
+        .await;
+        assert!(h.run("branch.setUpstream", json!({})).await.is_err());
+        assert_eq!(h.logs.find("command failed").len(), 1);
+        h.logs.clear();
+        let ac = CancellationToken::new();
+        ac.cancel();
+        let r = h
+            .run_with(
+                "branch.setUpstream",
+                json!({}),
+                &RunOptions {
+                    op_id: None,
+                    call: CallOptions::with_cancel(ac),
+                },
+            )
+            .await;
+        assert_eq!(code(&r), Some(ErrorCode::Cancelled));
+        assert!(h.logs.find("command failed").is_empty());
+        h.dispose().await;
+    });
+}
+
+#[test]
+fn backs_up_ignored_files_only_for_handlers_that_discard_them() {
+    run(async {
+        let h = with(vec![
+            probe()
+                .of_type("clean")
+                .touches(&[ChangeArea::Worktree])
+                .discards(&["."]),
+        ])
+        .await;
+        h.fake.commit_files(&[("a.txt", "a\n")], "c");
+        h.fake.add_ignored("build");
+        let root = gitaverse_application_testing::commands::FAKE_ROOT;
+        h.fake.fs().seed_file(&format!("{root}/a.txt"), "edit\n");
+        h.fake.fs().seed_file(&format!("{root}/build/out.bin"), "x");
+        assert!(h.run("clean", json!({})).await.is_ok());
+        let snaps = h
+            .snapshots
+            .list(&h.context(), &CallOptions::default())
+            .await
+            .unwrap();
+        // The handler keeps the default `discards_ignored` (false): the ignored file stays out.
+        assert_eq!(snaps[0].backup_paths, ["a.txt"]);
+        h.dispose().await;
+    });
+}
+
+#[test]
+fn exposes_its_registry_and_debug_output_without_the_ports() {
+    run(async {
+        let h = with(vec![probe()]).await;
+        let kinds: Vec<String> = h
+            .executor
+            .registry()
+            .list()
+            .into_iter()
+            .map(|d| d.command_type)
+            .collect();
+        assert_eq!(kinds, ["branch.setUpstream"]);
+        assert_eq!(
+            format!("{:?}", h.executor),
+            "CommandExecutor { active: [], .. }"
+        );
+        let deps = gitaverse_app_commands::CommandExecutorDeps {
+            registry: Arc::clone(h.executor.registry()),
+            journal: Arc::clone(&h.journal),
+            snapshots: Arc::clone(&h.snapshots),
+            clock: Arc::new(h.clock.clone()),
+            metrics: Arc::clone(&h.metrics) as Arc<dyn gitaverse_kernel::Metrics>,
+            fs: Arc::clone(h.fake.fs()) as Arc<dyn gitaverse_ports::FileSystemPort>,
+        };
+        assert_eq!(
+            format!("{deps:?}"),
+            "CommandExecutorDeps { registry: CommandRegistry { types: [\"branch.setUpstream\"] }, .. }"
+        );
+        let token = CancellationToken::new();
+        let ctx = h.context_with(token.clone());
+        assert!(!ctx.call_options().cancel.is_cancelled());
+        token.cancel();
+        // The call options carry the context's token.
+        assert!(ctx.call_options().cancel.is_cancelled());
+        let engine = format!("{:?}", ctx.engine);
+        assert!(
+            engine.starts_with("CommandEngine { capabilities: "),
+            "{engine}"
+        );
+        let shown = format!("{ctx:?}");
+        assert!(shown.starts_with("CommandContext { session: "), "{shown}");
+        assert!(shown.ends_with("cancelled: true, .. }"), "{shown}");
         h.dispose().await;
     });
 }

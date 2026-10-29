@@ -20,7 +20,7 @@ core = "run --quiet --package gitaverse-cli --bin gitaverse-core --"
 # Repository-local shim for GPUI's Linux system libraries when their -dev packages are missing
 # (`cargo xtask syslibs`, rust-coding-standards.md §15.8): the linker's search path and
 # pkg-config's search path include `target/syslibs`. Both are harmless when the directory does
-# not exist (the -dev packages are installed, as on CI, or another platform). An explicitly set
+# not exist (the -dev packages are installed, or another platform). An explicitly set
 # LIBRARY_PATH or PKG_CONFIG_PATH in the environment wins over these values.
 LIBRARY_PATH = { value = "target/syslibs/lib", relative = true }
 PKG_CONFIG_PATH = { value = "target/syslibs/pkgconfig", relative = true }

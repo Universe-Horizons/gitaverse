@@ -3,8 +3,9 @@
 //! merge `--no-ff` into develop; releases and hotfixes: into main, tag it, then merge the tag
 //! into develop as git-flow AVH does; then delete the branch). Finishing is all-or-nothing:
 //! when a step fails or stops on conflicts, every ref and HEAD go back to where they were and
-//! the error (`Conflict` with the step and paths) is returned. Port of
-//! `rewrite/handlers/gitflow.ts`.
+//! the error (`Conflict` with the step and paths) is returned. Undoing a start checks the old
+//! branch out again and deletes the new one (Rust addition: TS used the default undo, which
+//! points HEAD back without checking files out). Port of `rewrite/handlers/gitflow.ts`.
 
 use std::collections::BTreeMap;
 
@@ -461,6 +462,95 @@ impl CommandHandler for GitflowStartHandler {
             })
         })
     }
+
+    fn has_undo(&self) -> bool {
+        true
+    }
+
+    /// The default undo would point HEAD back with `symbolic-ref` and leave the base's files
+    /// in the worktree, so the old branch is checked out (local changes carried, a conflicting
+    /// one refuses) and the new branch deleted with compare-and-swap.
+    fn undo<'a>(
+        &'a self,
+        ctx: &'a CommandContext,
+        _p: &'a GitflowStartParams,
+        _snapshot: &'a RepoSnapshot,
+        r: &'a GitflowStartResult,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let started = started_head(r);
+            if head_now(ctx).await? != started {
+                return Err(undo_conflict("head"));
+            }
+            checkout(ctx, &r.pre).await?;
+            let change = started_change(r);
+            let reason = "gitaverse: undo gitflow start";
+            if let Err(e) = apply_ref_changes(ctx, &change, Direction::Undo, reason).await {
+                if let Err(back) = checkout(ctx, &started).await {
+                    tracing::warn!(
+                        code = back.code().as_str(),
+                        "undo: HEAD could not be put back"
+                    );
+                }
+                return Err(e);
+            }
+            Ok(())
+        })
+    }
+
+    fn has_redo(&self) -> bool {
+        true
+    }
+
+    fn redo<'a>(
+        &'a self,
+        ctx: &'a CommandContext,
+        _p: &'a GitflowStartParams,
+        _snapshot: &'a RepoSnapshot,
+        r: &'a GitflowStartResult,
+    ) -> BoxFuture<'a, Result<GitflowStartResult>> {
+        Box::pin(async move {
+            if head_now(ctx).await? != r.pre {
+                return Err(undo_conflict("head"));
+            }
+            let change = started_change(r);
+            apply_ref_changes(
+                ctx,
+                &change,
+                Direction::Redo,
+                "gitaverse: redo gitflow start",
+            )
+            .await?;
+            if let Err(e) = checkout(ctx, &started_head(r)).await {
+                let reason = "gitaverse: redo gitflow start (rollback)";
+                if let Err(back) = apply_ref_changes(ctx, &change, Direction::Undo, reason).await {
+                    tracing::warn!(
+                        code = back.code().as_str(),
+                        "redo: branch could not be removed"
+                    );
+                }
+                return Err(e);
+            }
+            Ok(r.clone())
+        })
+    }
+}
+
+/// HEAD as `gitflow.start` left it: on the new branch, at its start commit.
+fn started_head(r: &GitflowStartResult) -> RewriteHead {
+    RewriteHead {
+        ref_name: Some(r.branch.clone()),
+        oid: Some(r.oid.clone()),
+    }
+}
+
+/// The creation of the started branch, as a ref change.
+fn started_change(r: &GitflowStartResult) -> [RewriteRefChange; 1] {
+    [RewriteRefChange {
+        ref_name: r.branch.clone(),
+        before: None,
+        after: Some(r.oid.clone()),
+    }]
 }
 
 /// Reads the current HEAD as a record.

@@ -166,6 +166,61 @@ fn starts_and_finishes_a_feature_merge_no_ff_into_develop_branch_deleted_undo_re
 }
 
 #[test]
+fn start_from_a_base_with_other_files_undo_checks_the_old_branch_out_redo_starts_again() {
+    let env = IsolatedGitEnv::new();
+    let s = open(&env, initial);
+    initialised(&s);
+    s.git(&["checkout", "-q", "develop"]);
+    s.write("dev.txt", "develop only\n");
+    s.git(&["add", "dev.txt"]);
+    s.git(&["commit", "-q", "-m", "Develop work"]);
+    s.git(&["checkout", "-q", "main"]);
+    // An uncommitted change the start carries over and the undo carries back.
+    s.write("README.md", "local edit\n");
+    let before = s.state();
+    let started = expect_ok(start(&s, GitflowKind::Feature, "files"));
+    assert_eq!(started.value.oid, s.oid("develop"));
+    assert_eq!(head_ref(&s).as_deref(), Some("refs/heads/feature/files"));
+    assert_eq!(s.read("dev.txt"), "develop only\n");
+    let after = s.state();
+    expect_ok(s.undo());
+    assert_eq!(s.state(), before);
+    assert!(!s.abs("dev.txt").exists());
+    assert_eq!(s.read("README.md"), "local edit\n");
+    expect_ok(s.redo());
+    assert_eq!(s.state(), after);
+    s.dispose();
+}
+
+#[test]
+fn undo_of_a_start_refuses_once_the_new_branch_has_a_commit_and_changes_nothing() {
+    let env = IsolatedGitEnv::new();
+    let s = open(&env, initial);
+    initialised(&s);
+    expect_ok(start(&s, GitflowKind::Feature, "busy"));
+    s.git(&["commit", "--allow-empty", "-q", "-m", "work"]);
+    let state = s.state();
+    expect_err(s.undo(), ErrorCode::UndoConflict);
+    assert_eq!(s.state(), state);
+    s.dispose();
+}
+
+#[test]
+fn redo_of_a_start_refuses_once_head_moved_after_the_undo_and_changes_nothing() {
+    let env = IsolatedGitEnv::new();
+    let s = open(&env, initial);
+    initialised(&s);
+    expect_ok(start(&s, GitflowKind::Feature, "later"));
+    expect_ok(s.undo());
+    s.git(&["checkout", "-q", "develop"]);
+    let state = s.state();
+    expect_err(s.redo(), ErrorCode::UndoConflict);
+    assert_eq!(s.state(), state);
+    assert!(!state.refs.contains_key("refs/heads/feature/later"));
+    s.dispose();
+}
+
+#[test]
 fn finishes_a_release_into_main_and_develop_with_an_annotated_tag() {
     let env = IsolatedGitEnv::new();
     let s = open(&env, initial);

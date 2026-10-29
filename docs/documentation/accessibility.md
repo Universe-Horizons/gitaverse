@@ -1,0 +1,143 @@
+# Accessibility
+
+How the desktop app (`gitaverse`, GPUI) is exposed to screen readers, how to check it, and the screen-reader pass a person runs before a release. The release gate is [ADR-0004 decision 9](../management/decisions/0004-rust-and-gpui.md); the coding rules are [rust-coding-standards.md §15.5](rust-coding-standards.md#155-accessibility). Linux comes first: Windows and macOS keep their code but are not checked until the project returns to them. Last updated: 2026-10-28.
+
+## How it works
+
+GPUI builds an [AccessKit](https://github.com/AccessKit/accesskit) tree on every frame from the elements that have both an id and a role, and hands it to the platform adapter: AT-SPI on Linux (X11 and Wayland), UI Automation on Windows, the macOS accessibility API on macOS. GPUI builds the tree only after an assistive technology has asked for it (`Window::is_a11y_active`), so the app costs nothing extra without a screen reader.
+
+Text that is not the name of an interactive element is invisible unless it goes through the theme's helpers (`gitaverse_ui_theme::widgets::{static_text, labelled, heading, announced}`, §15.5).
+
+## What is exposed
+
+| Area | Role and name | Notes |
+|---|---|---|
+| Window | `Window` named `Gitaverse`, holding an `Application` | |
+| Repository tabs | `TabList` "Repositories", one `Tab` per repository (selected one marked), each with a "Close …" button | `Ctrl+T` opens a tab |
+| Start screen | `Region` "Open a repository" with a level 1 heading, the lead text, the Open folder, Clone and Init new buttons (shortcut or hint as description), the search field and one button per recent repository | |
+| Toolbar | `Toolbar` "Repository actions": Undo, Redo, Fetch, Pull, Push, Branch, Stash, Pop, Terminal, the palette button; shortcuts as keyboard shortcuts | |
+| Branches and references | `Complementary` "Branches and references", a `Tree` "References" of branches, remotes, tags and stashes, filter field | |
+| Commit graph | `List` "Commit graph" whose size is the number of loaded commits; one `ListItem` per commit on screen, named "Summary, author, relative date, refs, lane <lane>" (description "Commit abc1234"), with its position in the history | See [The commit graph](#the-commit-graph) |
+| Working changes | `List` "Working changes" with the headings "Unstaged N" and "Staged N", one button per file (path, description "Unstaged" or "Staged", selected one marked), Stage, Unstage and Discard buttons named after their file | |
+| Diff | `Region` "Changes in <path>", one `Group` per hunk ("Hunk @@ … @@ …"), one `ListItem` per line on screen named by kind and number ("Added line 17: …", "Unchanged line 17 (now 19): …") | |
+| Commit form | "Commit summary" and "Commit description" text fields, the Amend and Skip hooks check boxes, "Commit N files" (`Ctrl+Enter`) and "Commit and push" | |
+| Details | `Complementary` "Details" with the selected commit's message, author and files as text | |
+| Status bar | `ContentInfo` "Status" holding labels: "Branch develop, ↑1 ↓1", the operation in progress, the repository path (or the demo's fetch and LFS notes) | A running operation's progress is a `Status` |
+| Dialogs | `Dialog` named by its title, focus moved in when it opens, trapped while open, Escape closes it and focus goes back; the body is text | Every dialog of the dump: shortcuts, branch, clone, push to a new remote branch, force push, pull request, reset, checkout, interactive rebase, confirmations, the command palette |
+| Toasts | `Status` (an error: `Alert`) named by the message, with the fix hint as description and the Undo, action and dismiss buttons; the message is a live region | The screen reader announces the message once when the toast appears; an error interrupts |
+
+### The commit graph
+
+The graph paints only the commits on screen and builds elements only for them, so a history of 100,000 commits costs the same per frame as one of 600 (§15.3). It is exposed the way virtualised lists are on the web and in native toolkits (WAI-ARIA `aria-setsize` and `aria-posinset`):
+
+- The list reports its size: the number of loaded commits (AccessKit `size_of_set` on the "Commit graph" list). "Load older" adds to it.
+- Each commit on screen is a list item with its position in the history, oldest first (AccessKit `position_in_set`, counted from 0; AT-SPI reports it as `posinset` counted from 1, with `setsize`). Commits on hidden lanes keep their place, so hiding a lane leaves gaps in the numbering.
+- The selected commit is selected and is the list's active descendant, so a screen reader follows it while the graph has the focus.
+- The arrow keys move the selection (Left and Right along the lane through time, Up and Down between lanes; also H, L, K and J), and every move scrolls the graph to centre the selected commit. The commit a screen reader follows therefore always has its item, however far it is from where the walk started (`walking_a_hundred_thousand_commits_with_the_keyboard_keeps_the_selection_built` in `gitaverse-ui-graph`). Shift+F10 opens the commit menu.
+
+There is no node for each of the commits off screen. ADR-0004 decision 9 was amended to say so, with the reasons.
+
+## Checking it
+
+### `cargo xtask check-a11y`
+
+The automated check, on Linux. It needs no screen reader and no AT-SPI client.
+
+```sh
+cargo xtask check-a11y            # debug build
+cargo xtask check-a11y --release  # the release build
+cargo xtask check-a11y --dump target/a11y/tree.json   # check an existing dump only
+```
+
+1. It builds `gitaverse` and runs `gitaverse --dump-a11y target/a11y/tree.json` inside `dbus-run-session`, with its own `at-spi-bus-launcher` and `org.a11y.Status.IsEnabled` set on it (what a screen reader starting does, so AccessKit activates), under `xvfb-run`. `HOME`, the XDG directories and `XDG_RUNTIME_DIR` point into `target/a11y`, and `DISPLAY`, `WAYLAND_DISPLAY` and the session and accessibility bus addresses are removed, so nothing of the user's session, configuration or display is used. The run's output is in `target/a11y/run.log`.
+2. The app walks 14 screens, driving the store as its own controls do: the start screen, the demo repository, the command palette, the shortcuts, branch, clone, push to a new remote branch, force push, pull request, reset, checkout and interactive rebase dialogs, a discard confirmation, and the toast that confirming leaves. After each step it writes GPUI's tree (`Window::debug_a11y_tree_json`), which is the tree the AT-SPI adapter serves.
+3. The task checks the trees against its rules (`RULES` in `crates/gitaverse-xtask/src/a11y.rs`, one entry per requirement, each tested on small fixture dumps):
+   - every screen: the root is the `Gitaverse` window, and every interactive node (an interactive role, or anything that takes a click) has a non-empty name;
+   - start screen: the "Open a repository" heading and the "Repositories" tab list;
+   - repository: the "Commit graph" list reports its size, each item has a name and its own position below the size, at most one is selected; the "Unstaged …" heading; the "Status" region and its "Branch …" text;
+   - palette, every dialog and the confirmation: a `Dialog` with a name, holding the focus;
+   - toast: a `Status` or `Alert` named "Discarded changes to …".
+
+   A rule whose screens are missing from the dump fails, so a run that stopped early never passes.
+
+Exit codes: 0 passed (known gaps are listed but do not fail), 1 a rule failed, 2 a tool is missing, the build or the run failed, or the dump is malformed. On Debian or Ubuntu the tools are `sudo apt install dbus-daemon at-spi2-core libglib2.0-bin xvfb xauth`. The run takes about 40 s after the build.
+
+What it does not check: what a screen reader says, live-region announcements (the dump has no `live` property), keyboard behaviour (the view tests do that), contrast.
+
+### `gitaverse --dump-a11y <file>`
+
+The dump on its own: once an assistive technology has activated accessibility, the app walks the screens above, writes `{"format": "gitaverse-a11y-dump/1", "screens": [{"name": …, "tree": …}]}` and quits. Without an assistive technology it gives up after 30 s with exit code 1. Debug builds add each node's element id and source location, which helps to find the element behind a failure.
+
+### Inspecting the live tree
+
+- **Accerciser** (`sudo apt install accerciser`, not installed on the development machine) browses the AT-SPI tree of a running app, with roles, names, states and the `posinset` and `setsize` attributes.
+- **Python and AT-SPI** (`python3-gi` with `gir1.2-atspi-2.0`): `crates/gitaverse-desktop/examples/gpui_spike/a11y/atspi_dump.py` prints the tree of every application on the accessibility bus; `a11y_orca.sh` next to it runs the app and Orca in an isolated session and keeps Orca's `SPEECH OUTPUT` log (Orca speaks into a speech system that does not exist).
+- **What was seen on 2026-10-28** (an isolated session as above, the demo opened through AT-SPI's click action): the "Commit graph" list with 14 list items such as "Update Electron to 38, Lena Fischer, 1 month ago, origin, lane main" carrying `posinset` 25 and `setsize` 27; the "Working changes" list; the headings "Working changes on develop", "Unstaged 5" and "Staged 2"; the "Status" landmark. Pressing Stash through AT-SPI produced one `object:announcement` event, "Stashed 6 files", from the toast's message, and name-change events for the "Unstaged 0" and "Staged 0" headings. Nobody listened to Orca for these checks.
+
+### View tests
+
+GPUI's test platform never activates accessibility (gpui-pre 0.3.9), so `Window::debug_a11y_tree_json` is `None` in view tests and they cannot assert names. This is upstream: a change to activate accessibility in `TestPlatform` is proposed to GPUI (ADR-0006 decision 5), and GPUI is not forked for it. `gitaverse-ui-theme`'s canary test `the_test_platform_does_not_record_the_accessibility_tree_yet` fails when an upgrade changes that; from then on view tests assert their names too. Until then the view tests check behaviour (focus, keyboard, which elements exist) and `check-a11y` checks the tree of the built app.
+
+## Known gaps
+
+| Gap | Effect | Plan |
+|---|---|---|
+| GPUI Kit 0.8.0's `Input` puts its role and name on its frame element, but the keyboard focus on the inner text element, which has no node | While a text field has the focus (the palette query, the branch name, the commit summary and description, the search fields), GPUI reports no focused node and the screen reader stays where it was. `check-a11y` lists it as a known gap for the palette and the branch dialog | An upstream fix in GPUI Kit (the frame element should report the focus of its text element); a bump that brings it removes the known-gap exception from `check-a11y` |
+| GPUI has no builder for AccessKit's `live` property | `announced` sets it through `a11y_synthetic_children`; the running operation's progress and the commit form's error are a `Status` and an `Alert` without it, so they are not announced on their own | Use `announced` there too; propose a builder upstream |
+| The diff's line items have no size or position in set | A screen reader cannot say "line 12 of 300" in the diff | Same pattern as the graph |
+| The test platform records no tree | View tests cannot assert names | Upstream change (above) |
+| Windows and macOS are not checked | UI Automation and the macOS API get the same AccessKit tree, but nobody has looked | Deferred with the Windows and macOS work |
+
+## The screen-reader pass
+
+Run before every release, on the release build, by a person listening to the screen reader. The automated check passes first. Record the result in the release's pull request: the date, the build, the reader and its version, and for each step "as expected", or what was heard instead.
+
+### Linux: Orca
+
+Set up:
+
+1. Use a normal desktop session (GNOME or another with AT-SPI) and turn Orca on (`orca`, or Super+Alt+S in GNOME). Orca 46.1 was installed on the development machine on 2026-10-28.
+2. Build and start the app: `cargo build --release -p gitaverse-desktop && target/release/gitaverse`.
+3. Orca's own keys: Insert (desktop layout) or Caps Lock (laptop layout) is the Orca key; KP_Enter (desktop) or Orca+Enter (laptop) is "where am I", which repeats the current item.
+
+The "Expect to hear" column is what the exposed names and roles should produce; Orca's exact wording and order vary with its settings and version. None of it has been heard yet.
+
+| # | Do | Expect to hear |
+|---|---|---|
+| **Start screen** | | |
+| 1 | Start the app | "Gitaverse frame", then the focused element |
+| 2 | Tab through the start screen | "Open folder push button", "Clone push button", "Init new push button", the search field, "gitaverse-demo push button", "New tab", "Ana · Personal" |
+| 3 | Orca's heading navigation (H in browse mode, or flat review) | "Open a repository heading level 1" |
+| **Opening a repository** | | |
+| 4 | Tab to "gitaverse-demo" and press Enter (or `Ctrl+O` and pick a folder in the system dialog, which is GTK's and read by Orca as usual) | The tab "gitaverse-demo, selected"; the window's content changes to the repository |
+| **Graph navigation** | | |
+| 5 | Tab until the graph | "Commit graph list" and its description ("Time flows to the right. Arrow keys move between commits and lanes, Shift+F10 opens the commit menu.") |
+| 6 | Press Left | The selected commit: its summary, author, date, refs and lane, for example "Update Electron to 38, Lena Fischer, 1 month ago, origin, lane main"; with position speaking on, its place ("25 of 27") |
+| 7 | Press Left ten more times, then Up and Down | Each move announces the newly selected commit; the graph scrolls with it |
+| 8 | Press Shift+F10, then Escape | The commit menu and its items; Escape closes it |
+| **Staging** | | |
+| 9 | Press Right until "Working changes" is selected, then Tab to the file list | "Unstaged 5 heading", then each file as "src/palette/rank.ts push button, Unstaged" |
+| 10 | On a file, press S (or Tab to "Stage src/palette/rank.ts" and press Space) | The file moves to the staged list; the headings' counts change when they are read again (the change itself is not announced) |
+| 11 | Press U on a staged file | It moves back; "Unstaged" in its description |
+| **Committing** | | |
+| 12 | Tab to the commit summary and type a summary | Known gap: Orca may not announce "Commit summary entry" (see Known gaps); typed text is echoed only if Orca tracks the field |
+| 13 | Press Ctrl+Enter | The toast announced once, for example "Committed "Rank palette results"", without its buttons |
+| **A dialog** | | |
+| 14 | Press Ctrl+/ | "Keyboard shortcuts dialog", then its content |
+| 15 | Press Escape | The dialog closes; focus is back where it was and Orca announces it |
+| 16 | Press Ctrl+B | "Create branch at … dialog"; the "Branch name" field has the focus (known gap: possibly silent) |
+| 17 | Press Tab, Shift+Tab | Focus stays in the dialog: "Cancel push button", "Create push button", the field |
+| 18 | Press Escape | The dialog closes |
+| **A toast** | | |
+| 19 | Select a working file, press the Discard button, then "Discard changes" in the confirmation | The confirmation: "Discard changes to rank.ts? dialog" and its text; then "Discarded changes to rank.ts" announced once |
+
+### Windows and macOS
+
+| Platform | Reader | Status |
+|---|---|---|
+| Linux | Orca | Checklist above; not run yet |
+| Windows | NVDA | Deferred: Windows is not checked until the project returns to it |
+| Windows | Narrator | Deferred |
+| macOS | VoiceOver | Deferred |
+
+The same steps apply when they are taken up; the names and roles come from the same AccessKit tree, through UI Automation and the macOS accessibility API. A platform whose pass fails ships as a preview (ADR-0004 decision 9).

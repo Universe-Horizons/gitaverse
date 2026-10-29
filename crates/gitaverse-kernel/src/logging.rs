@@ -868,4 +868,103 @@ mod tests {
         assert_eq!(fields.get("d"), Some(&text("[1, 2]")));
         assert_eq!(fields.get("e"), Some(&text("outer: inner")));
     }
+
+    #[test]
+    fn enabled_answers_by_level_sinks_and_silence() {
+        let sink = Arc::new(MemorySink::default());
+        let info = RedactingSubscriber::new(
+            &sinks(&[&sink]),
+            Some(LogLevel::Info),
+            LogOptions::default(),
+        );
+        with(&info, || {
+            assert!(tracing::event_enabled!(Level::INFO));
+            assert!(!tracing::event_enabled!(Level::DEBUG));
+            assert!(tracing::span_enabled!(Level::TRACE));
+        });
+        let no_sinks = RedactingSubscriber::new(&[], Some(LogLevel::Trace), LogOptions::default());
+        with(&no_sinks, || {
+            assert!(!tracing::event_enabled!(Level::ERROR));
+        });
+        let silent = RedactingSubscriber::new(&sinks(&[&sink]), None, LogOptions::default());
+        with(&silent, || {
+            assert!(!tracing::span_enabled!(Level::ERROR));
+            assert!(!tracing::event_enabled!(Level::ERROR));
+        });
+    }
+
+    /// Hands every event to the inner subscriber without asking `enabled` first, as a
+    /// dispatcher that wraps it may do.
+    struct Unfiltered(RedactingSubscriber);
+
+    impl Subscriber for Unfiltered {
+        fn register_callsite(&self, _: &'static Metadata<'static>) -> Interest {
+            Interest::always()
+        }
+        fn enabled(&self, _: &Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, attrs: &Attributes<'_>) -> Id {
+            self.0.new_span(attrs)
+        }
+        fn record(&self, span: &Id, values: &Record<'_>) {
+            self.0.record(span, values);
+        }
+        fn record_follows_from(&self, span: &Id, follows: &Id) {
+            self.0.record_follows_from(span, follows);
+        }
+        fn event(&self, event: &Event<'_>) {
+            self.0.event(event);
+        }
+        fn enter(&self, span: &Id) {
+            self.0.enter(span);
+        }
+        fn exit(&self, span: &Id) {
+            self.0.exit(span);
+        }
+    }
+
+    #[test]
+    fn an_event_below_the_level_is_dropped_even_when_enabled_was_not_asked() {
+        let sink = Arc::new(MemorySink::default());
+        let log = RedactingSubscriber::new(
+            &sinks(&[&sink]),
+            Some(LogLevel::Info),
+            LogOptions::default(),
+        );
+        tracing::subscriber::with_default(Unfiltered(log), || {
+            tracing::debug!("hidden");
+            tracing::info!("shown");
+        });
+        let messages: Vec<String> = sink.records().iter().map(|r| r.msg.clone()).collect();
+        assert_eq!(messages, ["shown"]);
+    }
+
+    #[test]
+    fn leaving_a_span_drops_its_fields_and_keeps_the_outer_ones() {
+        let sink = Arc::new(MemorySink::default());
+        let log = RedactingSubscriber::new(
+            &sinks(&[&sink]),
+            Some(LogLevel::Info),
+            LogOptions::default(),
+        );
+        with(&log, || {
+            let outer = tracing::info_span!("outer", a = 1_i64);
+            let outer_guard = outer.enter();
+            {
+                let inner = tracing::info_span!("inner", b = 2_i64);
+                let _inner_guard = inner.enter();
+                tracing::info!("both");
+            }
+            tracing::info!("outer only");
+            drop(outer_guard);
+            tracing::info!("none");
+        });
+        let fields: Vec<Vec<String>> = sink
+            .records()
+            .iter()
+            .map(|r| r.fields.keys().cloned().collect())
+            .collect();
+        assert_eq!(fields, [vec!["a", "b"], vec!["a"], vec![]]);
+    }
 }

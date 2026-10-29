@@ -1331,6 +1331,73 @@ mod tests {
     }
 
     #[test]
+    fn splits_a_diff_git_line_of_two_different_quoted_names() {
+        let files = parse(&lines(&[
+            r#"diff --git "a/x y" "b/z w""#,
+            "old mode 100644",
+            "new mode 100755",
+        ]));
+        assert_eq!(paths(&files), ["z w"]);
+    }
+
+    #[test]
+    fn prefers_the_minus_plus_header_names_over_the_diff_git_line() {
+        let files = parse(&lines(&[
+            "diff --git a/x b/x",
+            "--- a/y",
+            "+++ b/y",
+            "@@ -1 +1 @@",
+            "-a",
+            "+b",
+        ]));
+        assert_eq!(paths(&files), ["y"]);
+    }
+
+    #[test]
+    fn one_rename_or_copy_header_is_enough_to_mark_the_entry() {
+        let files = parse(&lines(&[
+            "diff --git a/p b/q",
+            "rename from p",
+            "diff --git a/r b/s",
+            "copy from r",
+        ]));
+        let view: Vec<_> = files
+            .iter()
+            .map(|f| {
+                (
+                    f.summary.status,
+                    f.summary.orig_path.as_ref().map(ToString::to_string),
+                )
+            })
+            .collect();
+        assert_eq!(
+            view,
+            [
+                (DiffStatus::Renamed, Some("p".to_owned())),
+                (DiffStatus::Copied, Some("r".to_owned())),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_crlf_file_whose_last_line_has_no_newline_stays_crlf() {
+        // The last line has no terminator at all, so it counts as neither CRLF nor LF.
+        let files = parse_bytes(
+            b"diff --git a/c b/c\n--- a/c\n+++ b/c\n@@ -1 +1,2 @@\n-a\r\n+a\r\n+b\n\\ No newline at end of file\n",
+            None,
+        );
+        assert_eq!(files[0].eol, FileEol::Crlf);
+    }
+
+    #[test]
+    fn truncates_only_past_max_bytes_counting_each_line_with_its_newline() {
+        let text = "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\n+b\n";
+        // Two hunk lines of 2 bytes plus a newline each: 6 bytes.
+        assert!(!parse_bytes(text.as_bytes(), Some(6))[0].truncated);
+        assert!(parse_bytes(text.as_bytes(), Some(5))[0].truncated);
+    }
+
+    #[test]
     fn fails_when_no_name_can_be_determined() {
         fail(
             "diff --git a/x b/y b/z\nold mode 100644\nnew mode 100755\n",
@@ -1471,6 +1538,26 @@ mod tests {
                 "a malformed index line",
                 "diff --git a/x b/x\nindex xyz\n",
                 "index line",
+            ),
+            (
+                "an index line with a non-hex old id",
+                "diff --git a/x b/x\nindex xyz..1234567\n",
+                "index line",
+            ),
+            (
+                "an index line with a non-hex new id",
+                "diff --git a/x b/x\nindex 1234567..xyz\n",
+                "index line",
+            ),
+            (
+                "an index line with an empty id",
+                "diff --git a/x b/x\nindex ..1234567 100644\n",
+                "index line",
+            ),
+            (
+                "a signed hunk range",
+                "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -+1 +1 @@\n",
+                "hunk header",
             ),
             (
                 "an invalid mode",

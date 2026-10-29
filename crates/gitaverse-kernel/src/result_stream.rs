@@ -955,4 +955,105 @@ mod tests {
         assert_send(&s);
         assert_send(&s.completion());
     }
+
+    #[test]
+    fn a_push_after_the_producer_returned_is_dropped_even_while_records_are_queued() {
+        let saved: Arc<Mutex<Option<Pusher<u32>>>> = Arc::default();
+        let keep = Arc::clone(&saved);
+        let mut stream = ResultStream::new(move |push: Pusher<u32>, _token| {
+            drop(push.push(1));
+            drop(push.push(2));
+            *lock(&keep) = Some(push);
+            async { summary(2) }
+        });
+        assert_eq!(smol::block_on(stream.next()), Some(1));
+        let pusher = lock(&saved).take().unwrap();
+        assert_eq!(format!("{pusher:?}"), "Pusher { .. }");
+        let mut late = pusher.push(3);
+        assert_eq!(format!("{late:?}"), "PushFuture { slot: None }");
+        assert!(crate::test_util::poll_once(&mut late).is_ready());
+        assert_eq!(collect(&mut stream), [2]);
+    }
+
+    #[test]
+    fn a_pending_push_shows_whether_it_was_taken() {
+        let saved: Arc<Mutex<Option<PushFuture>>> = Arc::default();
+        let keep = Arc::clone(&saved);
+        let mut stream = ResultStream::new(move |push: Pusher<u32>, _token| {
+            *lock(&keep) = Some(push.push(1));
+            std::future::pending::<Result<StreamSummary>>()
+        });
+        assert!(crate::test_util::poll_once(&mut stream.next()).is_ready());
+        let future = lock(&saved).take().unwrap();
+        assert_eq!(
+            format!("{future:?}"),
+            "PushFuture { slot: Some(PushSlot { done: true, .. }) }"
+        );
+    }
+
+    struct CountingWaker(AtomicUsize);
+
+    impl std::task::Wake for CountingWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_dropped_completion_is_never_woken_again() {
+        let stream = ResultStream::new(|_push: Pusher<u32>, _token| {
+            std::future::pending::<Result<StreamSummary>>()
+        });
+        let mut completion = stream.completion();
+        assert_eq!(format!("{completion:?}"), "Completion { .. }");
+        let wakes = Arc::new(CountingWaker(AtomicUsize::new(0)));
+        let waker = Waker::from(Arc::clone(&wakes));
+        assert!(
+            Pin::new(&mut completion)
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        drop(completion);
+        stream.cancel();
+        assert_eq!(wakes.0.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn taking_a_queued_record_mid_stream_does_not_wake_the_completion() {
+        let mut stream = ResultStream::new(|push: Pusher<u32>, _token| {
+            drop(push.push(1));
+            drop(push.push(2));
+            std::future::pending::<Result<StreamSummary>>()
+        });
+        assert_eq!(smol::block_on(stream.next()), Some(1));
+        // Wakers are consumed by a wake: register the completion's after the producer ran.
+        let mut completion = stream.completion();
+        let wakes = Arc::new(CountingWaker(AtomicUsize::new(0)));
+        let waker = Waker::from(Arc::clone(&wakes));
+        assert!(
+            Pin::new(&mut completion)
+                .poll(&mut Context::from_waker(&waker))
+                .is_pending()
+        );
+        let before = wakes.0.load(Ordering::SeqCst);
+        assert_eq!(smol::block_on(stream.next()), Some(2));
+        assert_eq!(wakes.0.load(Ordering::SeqCst), before);
+    }
+
+    #[test]
+    fn debug_shows_progress_only() {
+        let mut stream = ResultStream::new(|push: Pusher<u32>, _token| async move {
+            push.push(7).await;
+            summary(1)
+        });
+        assert_eq!(
+            format!("{stream:?}"),
+            "ResultStream { started: false, ended: false, delivered: 0, .. }"
+        );
+        assert_eq!(collect(&mut stream), [7]);
+        assert_eq!(
+            format!("{stream:?}"),
+            "ResultStream { started: true, ended: true, delivered: 1, .. }"
+        );
+    }
 }

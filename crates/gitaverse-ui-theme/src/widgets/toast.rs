@@ -13,7 +13,7 @@ use gpui::{
 use crate::icon::{Icon, IconName};
 use crate::metrics::{self, control, font, line_height, overlay, radius, space};
 use crate::theme::theme;
-use crate::widgets::a11y::static_text;
+use crate::widgets::a11y::{announced, static_text};
 use crate::widgets::button::{Button, ClickHandler, IconButton};
 use crate::widgets::focus::FocusRing as _;
 
@@ -239,13 +239,14 @@ impl RenderOnce for ToastCard {
                     } else {
                         t.accent
                     }))
+                    // The message is announced when the toast appears (an error interrupts, a
+                    // notice waits for a pause); only the message, not the buttons beside it.
                     .child(
-                        div()
+                        announced(static_text("toast-message", self.message), error)
                             .flex_1()
                             .min_w_0()
                             .text_size(font::UI)
-                            .line_height(relative(line_height::TOAST))
-                            .child(self.message),
+                            .line_height(relative(line_height::TOAST)),
                     )
                     .children(undo)
                     .child(dismiss),

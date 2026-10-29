@@ -158,4 +158,46 @@ mod tests {
         drop(other);
         assert_eq!(smol::block_on(d), None);
     }
+
+    struct CountingWaker(std::sync::atomic::AtomicUsize);
+
+    impl std::task::Wake for CountingWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn wakes_the_waiter_only_when_the_last_resolver_is_dropped_unsettled() {
+        let (resolver, mut d) = deferred::<i32>();
+        let other = resolver.clone();
+        let wakes = Arc::new(CountingWaker(std::sync::atomic::AtomicUsize::new(0)));
+        let waker = Waker::from(Arc::clone(&wakes));
+        let mut cx = Context::from_waker(&waker);
+        assert!(Pin::new(&mut d).poll(&mut cx).is_pending());
+        drop(resolver);
+        assert_eq!(wakes.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+        drop(other);
+        assert_eq!(wakes.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(Pin::new(&mut d).poll(&mut cx), Poll::Ready(None));
+    }
+
+    #[test]
+    fn dropping_the_resolvers_after_settling_does_not_wake_again() {
+        let (resolver, mut d) = deferred::<i32>();
+        let wakes = Arc::new(CountingWaker(std::sync::atomic::AtomicUsize::new(0)));
+        let waker = Waker::from(Arc::clone(&wakes));
+        let mut cx = Context::from_waker(&waker);
+        assert!(Pin::new(&mut d).poll(&mut cx).is_pending());
+        assert!(!resolver.is_settled());
+        assert_eq!(format!("{resolver:?}"), "Resolver { settled: false }");
+        assert_eq!(format!("{d:?}"), "Deferred { settled: false }");
+        resolver.resolve(7);
+        assert!(resolver.is_settled());
+        assert_eq!(format!("{resolver:?}"), "Resolver { settled: true }");
+        assert_eq!(format!("{d:?}"), "Deferred { settled: true }");
+        drop(resolver);
+        assert_eq!(wakes.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(Pin::new(&mut d).poll(&mut cx), Poll::Ready(Some(7)));
+    }
 }

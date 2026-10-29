@@ -759,6 +759,33 @@ mod tests {
             "tagger date",
         );
         expect_parse_error(tag(&[(A::AheadBehindHead, "x y")]), "ahead-behind");
+        expect_parse_error(tag(&[(A::AheadBehindHead, "1 +2")]), "ahead-behind");
+    }
+
+    #[test]
+    fn parses_refs_to_trees_and_blobs() {
+        let to = |name: &str, oid_hex: &str, kind: &str| {
+            rec(
+                &[
+                    (A::RefName, name),
+                    (A::ObjectName, oid_hex),
+                    (A::ObjectType, kind),
+                    (A::Head, " "),
+                ],
+                &base(),
+            )
+        };
+        let input = bytes!(
+            to("refs/tags/t", OID_A, "tree"),
+            to("refs/tags/b", OID_B, "blob")
+        );
+        assert_eq!(
+            unwrap(parse(&input)),
+            [
+                plain("refs/tags/t", OID_A, RefObjectType::Tree),
+                plain("refs/tags/b", OID_B, RefObjectType::Blob),
+            ]
+        );
     }
 
     #[test]

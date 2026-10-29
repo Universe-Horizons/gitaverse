@@ -154,6 +154,34 @@ fn counts_staged_unstaged_untracked_and_conflicted_entries_ignores_ignored_files
 }
 
 #[test]
+fn a_single_change_of_any_kind_is_enough_for_a_row() {
+    let trees = [
+        worktree("/only-unstaged"),
+        worktree("/only-untracked"),
+        worktree("/only-conflicted"),
+    ];
+    let statuses = [
+        status(vec![entry("x", N, M)]),
+        status(vec![entry("q", Q, Q)]),
+        status(vec![entry("c", U, U)]),
+    ];
+    let input: Vec<WorktreeStatus<'_>> = trees
+        .iter()
+        .zip(&statuses)
+        .map(|(t, s)| wt(t, Some(s)))
+        .collect();
+    let rows = SyntheticRows::wip(&input);
+    assert_eq!(
+        ids(&rows),
+        [
+            "wip:/only-conflicted",
+            "wip:/only-unstaged",
+            "wip:/only-untracked"
+        ]
+    );
+}
+
+#[test]
 fn skips_clean_worktrees_and_bare_ones_keeps_unknown_status_and_in_progress_operations() {
     let clean = worktree("/clean");
     let ignored = worktree("/ignored-only");

@@ -826,6 +826,15 @@ mod tests {
         assert_eq!(previous_of(SUBJECT, "previous: nothex\n"), None);
         assert_eq!(previous_of(SUBJECT, "no link\n"), None);
         assert_eq!(previous_of(SUBJECT, "previous: a b\n"), None);
+        // An empty or spaced value does not match; a later line still can.
+        assert_eq!(
+            previous_of(SUBJECT, "previous: a b\nprevious: none\n"),
+            Some(Previous::First)
+        );
+        assert_eq!(
+            previous_of(SUBJECT, "previous: \nprevious: none\n"),
+            Some(Previous::First)
+        );
         assert_eq!(message(None), "gitaverse snapshot\n\nprevious: none\n");
     }
 

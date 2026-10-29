@@ -514,3 +514,30 @@ fn register_remote_handlers_registers_every_kind_and_the_release_unregisters_the
     release.release();
     assert!(registry.list().is_empty());
 }
+
+#[test]
+fn every_remote_handler_has_its_undo_guarantee_row_and_pushes_are_not_undoable() {
+    // rust-coding-standards.md §13.4: the registry against the table, so a new kind cannot
+    // ship without its row.
+    let world = RemoteWorld::new();
+    let registry = gitaverse_app_commands::CommandRegistry::new();
+    let deps = gitaverse_app_remote::RemoteHandlerDeps {
+        remote: world.port(),
+        network: Arc::new(gitaverse_app_remote::NetworkRuntime::default()),
+        merge: None,
+        rebase: None,
+    };
+    gitaverse_app_remote::register_remote_handlers(&registry, &deps)
+        .unwrap()
+        .detach();
+    assert!(
+        gitaverse_app_commands::undo_guarantee_gaps(&registry).is_empty(),
+        "{:?}",
+        gitaverse_app_commands::undo_guarantee_gaps(&registry)
+    );
+    for kind in REMOTE_COMMAND_KINDS {
+        let g = gitaverse_app_commands::undo_guarantee(kind).unwrap();
+        // Undo never reaches the remote: a kind that changes it promises nothing.
+        assert_eq!(g.undoable, !kind.starts_with("push"), "{kind}");
+    }
+}

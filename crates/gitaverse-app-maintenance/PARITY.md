@@ -17,15 +17,15 @@ TS cases are counted per §6: a TS `it` is one case, every `it.each` row is one 
 | `tasks.test.ts`               | 37 (11 call sites; `it.each` tables of 6, 13 and 10 rows) | `src/tasks_tests.rs` (each table is one test looping over every row) | 37         | Ported                      |
 | **Total**                     | **135**                                                   |                                                                      | **133**    | 133 ported, 2 waived        |
 
-Rust-only tests (no TS counterpart), 7:
+Rust-only tests (no TS counterpart), 8:
 
 - `src/diagnostics_tests.rs` (1): `DiagnosticSession::of` maps a session without statistics.
-- `tests/handler.rs` (1): the report survives a JSON round trip (rust-coding-standards.md §13.4).
+- `tests/handler.rs` (2): the report survives a JSON round trip (rust-coding-standards.md §13.4); the handler matches its undo guarantee row, which promises nothing (`maintenance.run` is not undoable: `gc`, `commit-graph` and LFS pruning drop unreachable data and caches; implementation-plan.md §5).
 - `src/measure_tests.rs` (1): the walk stops past the entry limit (`MAX_MEASURED_ENTRIES`).
 - `src/sanitize_tests.rs` (2): credential keys keep `null` and empty values; containers deeper than the kernel's redaction depth are truncated.
 - `src/tasks_tests.rs` (2): the records serialise with the TS names; `describe_failure` redacts and bounds the message.
 
-Crate totals: 114 tests (61 unit including 7 proptests, 53 integration, of which 20 real-git). Line coverage with the real-git tests, excluding test-only files: 92.8% (gate 90%, rust-coding-standards.md §13.1).
+Crate totals: 115 tests (61 unit including 7 proptests, 54 integration, of which 20 real-git). Line coverage with the real-git tests, excluding test-only files: 92.8% (gate 90%, rust-coding-standards.md §13.1).
 
 ## Waived cases
 

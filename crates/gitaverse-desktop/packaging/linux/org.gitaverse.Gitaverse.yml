@@ -1,0 +1,74 @@
+# Flatpak manifest for Gitaverse (ADR-0006 decision 3; docs/documentation/packaging.md).
+#
+# Local build from the repository root, after `cargo build --release -p gitaverse-desktop`:
+#
+#   flatpak-builder --user --install --force-clean --state-dir target/flatpak/state \
+#     target/flatpak/build crates/gitaverse-desktop/packaging/linux/org.gitaverse.Gitaverse.yml
+#
+# This manifest packages the release binary built on the host. A Flathub submission builds from
+# source instead (vendored crates from flatpak-cargo-generator and the Rust SDK extension at the
+# toolchain of rust-toolchain.toml); that is an open item in packaging.md.
+id: org.gitaverse.Gitaverse
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: gitaverse
+rename-desktop-file: gitaverse.desktop
+rename-icon: gitaverse
+finish-args:
+  # GPUI draws through Wayland, or X11 (XWayland) where Wayland is not available.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Vulkan (wgpu) needs the GPU.
+  - --device=dri
+  # Fetch, pull, push and clone; the hosting integrations.
+  - --share=network
+  # Repositories live in the home folder, and git reads ~/.gitconfig and ~/.ssh from there.
+  # Repositories elsewhere are opened through the folder picker (the document portal), or
+  # granted with `flatpak override --user --filesystem=<path> org.gitaverse.Gitaverse`.
+  - --filesystem=home
+  # SSH remotes authenticate through the user's SSH agent.
+  - --socket=ssh-auth
+modules:
+  # The engine (ADR-0004 decision 3). The freedesktop runtime has no git (it has ssh and gpg), so
+  # it is built here: without Tcl/Tk (gitk, git gui), Perl and Python scripts, gettext, the
+  # documentation or git's optional Rust parts (the SDK has no cargo without the Rust extension).
+  - name: git
+    buildsystem: simple
+    build-commands:
+      - make -j$FLATPAK_BUILDER_N_JOBS prefix=/app NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_GETTEXT=1 NO_RUST=1
+        NO_INSTALL_HARDLINKS=1 INSTALL_SYMLINKS=1 all
+      - make prefix=/app NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_GETTEXT=1 NO_RUST=1 NO_INSTALL_HARDLINKS=1
+        INSTALL_SYMLINKS=1 install
+    cleanup:
+      - /share/gitweb
+      - /share/perl5
+    sources:
+      - type: archive
+        url: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.0.tar.xz
+        sha256: 26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3
+
+  - name: gitaverse
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 gitaverse /app/bin/gitaverse
+      - install -Dm644 gitaverse.desktop /app/share/applications/gitaverse.desktop
+      - install -Dm644 org.gitaverse.Gitaverse.metainfo.xml
+        /app/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml
+      - for size in 16 24 32 48 64 128 256 512; do install -Dm644 icons/${size}x${size}.png
+        /app/share/icons/hicolor/${size}x${size}/apps/gitaverse.png; done
+      - install -Dm644 -t /app/share/licenses/gitaverse licences/*
+    sources:
+      - type: file
+        path: ../../../../target/release/gitaverse
+      - type: file
+        path: ../gitaverse.desktop
+      - type: file
+        path: org.gitaverse.Gitaverse.metainfo.xml
+      - type: dir
+        path: ../icons
+        dest: icons
+      - type: dir
+        path: ../licences
+        dest: licences

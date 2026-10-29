@@ -1,0 +1,17 @@
+Third-party licences of the Rust crates compiled into the gitaverse binary
+(x86_64-unknown-linux-gnu; build and dev dependencies excluded). Generated with cargo-about
+0.9.3 from Cargo.lock; regenerate with the command in docs/documentation/packaging.md.
+Where a crate offers a choice (for example "MIT OR Apache-2.0"), the licence listed is the
+one Gitaverse uses it under.
+
+Overview:
+{{#each overview}}  {{{name}}} ({{id}}), crates: {{count}}
+{{/each}}
+{{#each licenses}}
+================================================================================
+{{{name}}} ({{id}})
+Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+--------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}

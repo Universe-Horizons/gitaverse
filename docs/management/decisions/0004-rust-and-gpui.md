@@ -1,6 +1,6 @@
 # ADR-0004: Rust and GPUI
 
-- **Status:** Accepted (2026-10-25, by the user); decisions 2 and 6 amended by [ADR-0006](0006-gpui-spike.md) (2026-10-27)
+- **Status:** Accepted (2026-10-25, by the user); decisions 2 and 6 amended by [ADR-0006](0006-gpui-spike.md) (2026-10-27); decision 9 amended on 2026-10-28 (what "one accessible row per commit" requires of a virtualised graph)
 - **Date:** 2026-10-25
 - **Supersedes in part:** [ADR-0001](0001-tech-stack.md) (the Electron + TypeScript choice). [ADR-0002](0002-core-architecture.md) and [ADR-0003](0003-testing-strategy.md) still apply, translated to Rust as described below.
 
@@ -63,7 +63,9 @@ Constraints:
    - CPU-heavy work (lane layout, large parses) stays cooperative (`yield_every`) or is moved to a thread by the host. The core never blocks inside a future.
    - If a later adapter truly needs tokio (for example an HTTP client), it owns a private runtime on its own thread and exposes runtime-agnostic futures. That is decided per adapter, in the port plan.
 8. **Errors, logging and cancellation.** One `AppError` type in `gitaverse-kernel`, with the same `ErrorCode` set as TypeScript (`thiserror` is allowed for crate-internal error enums that convert into it). Logging uses the `tracing` facade, and only hosts install subscribers. Cancellation uses a kernel `CancellationToken`, the port of `AbortSignal` and the kernel signal helpers. Details are in the coding standards.
-9. **Accessibility gate.** No release ships until the GPUI app passes a screen-reader checklist (NVDA and Narrator on Windows, VoiceOver on macOS, Orca on Linux) covering the commit graph (one accessible row per commit), the file lists, the diff view and every dialog. If GPUI's AccessKit support is not good enough on a platform by then, the release waits or that platform ships as a preview.
+9. **Accessibility gate.** No release ships until the GPUI app passes `cargo xtask check-a11y` and a screen-reader checklist run by a person (Orca on Linux, NVDA and Narrator on Windows, VoiceOver on macOS) covering the commit graph, the file lists, the diff view and every dialog. Both are described in [accessibility.md](../../documentation/accessibility.md). If GPUI's AccessKit support is not good enough on a platform by then, the release waits or that platform ships as a preview.
+   - **The commit graph is a virtualised list.** It reports the number of loaded commits as its size. Each commit on screen is an item named by its summary, author, relative date, refs and lane, with its position in the history. Moving through the history with the keyboard scrolls the graph, so the selected commit always has its item and is the list's active descendant.
+   - **Not one node per commit of the whole history.** Amended on 2026-10-28; the decision first asked for "one accessible row per commit". Read literally, that means 100,000 accessibility nodes built on every frame for a large history. GPUI builds the tree each frame from laid-out elements, so this would spend the 60 fps budget of ADR-0006 decision 1 on nodes a screen reader does not use: it reads the focused item and its position, not off-screen rows. This is the WAI-ARIA pattern for virtualised lists (`aria-setsize` and `aria-posinset`), which AccessKit carries as size and position in set and AT-SPI and UI Automation pass on to the screen reader.
 
 ### What still stands from ADR-0001
 

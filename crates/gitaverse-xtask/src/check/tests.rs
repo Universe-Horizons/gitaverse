@@ -7,7 +7,7 @@ fn shown(steps: &[Step]) -> Vec<String> {
 }
 
 #[test]
-fn the_default_gate_is_the_ci_gate() {
+fn the_default_gate_is_the_local_gate() {
     assert_eq!(
         shown(&steps(&Options::default())),
         vec![

@@ -452,6 +452,9 @@ mod tests {
         let b = h.plain("status");
         let c = h.plain("other");
         assert_eq!(h.count(), 2);
+        assert_eq!(h.flight.in_flight(), 2);
+        assert_eq!(format!("{:?}", h.flight), "SingleFlight { in_flight: 2 }");
+        assert_eq!(format!("{a:?}"), "SingleFlightCall { waiting: true, .. }");
         h.resolve(0, ok("S"));
         h.resolve(1, ok("O"));
         assert_eq!(smol::block_on(a), ok("S"));

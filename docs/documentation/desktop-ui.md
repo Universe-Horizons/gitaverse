@@ -106,7 +106,7 @@ These are demo-only in the Rust app as they were in the Electron prototype; the 
 
 ## Tests
 
-Every crate's tests run in the workspace `cargo test`, without a display: unit tests of the view model and the layout, the backend over real git in an isolated environment, and GPUI's headless `TestAppContext` view and whole-window tests on the demo and on real repositories. At the wave 6 audit there were 525 of them (172 `ui-model`, 42 `ui-repo`, 41 `ui-theme`, 48 `ui-graph`, 79 `ui-panels`, 43 `ui-diff`, 58 `ui-overlays`, 42 `desktop`; the breakdown is in [rust-port-plan.md, Wave 6 status](../management/rust-port-plan.md#wave-6-status)). The smoke run (`xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test`) opens the real window and draws one frame; CI runs it on every push. Coverage gates: 90% lines for `ui-model` and `ui-repo`, 70% for the GPUI crates.
+Every crate's tests run in the workspace `cargo test`, without a display: unit tests of the view model and the layout, the backend over real git in an isolated environment, and GPUI's headless `TestAppContext` view and whole-window tests on the demo and on real repositories. At the wave 6 audit there were 525 of them (172 `ui-model`, 42 `ui-repo`, 41 `ui-theme`, 48 `ui-graph`, 79 `ui-panels`, 43 `ui-diff`, 58 `ui-overlays`, 42 `desktop`; the breakdown is in [rust-port-plan.md, Wave 6 status](../management/rust-port-plan.md#wave-6-status)). The smoke run (`xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test`) opens the real window and draws one frame; it is a step of the local gate ([ci-cd.md](../infrastructure/ci-cd.md#the-local-linux-gate)). `cargo xtask check-a11y` checks the accessibility trees of the built app ([accessibility.md](accessibility.md)). Coverage gates: 90% lines for `ui-model` and `ui-repo`, 70% for the GPUI crates.
 
 ## Package
 
@@ -117,15 +117,15 @@ cargo install cargo-packager --version ^0.11 --locked
 cargo packager --release -p gitaverse-desktop          # → target/packages
 ```
 
-Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS and WiX (MSI) on Windows, `.app` and dmg on macOS. rpm comes from `cargo-generate-rpm` and Flatpak from its own manifest. Not set up yet: code signing and notarisation, the release profile (thin LTO, one codegen unit, strip), the app icons (brand kit) and the updater (decision 4).
+Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS and WiX (MSI) on Windows, `.app` and dmg on macOS. rpm comes from `cargo-generate-rpm` and Flatpak from its own manifest. The Linux packages, the release profile (thin LTO, strip) and the app icons are set up and described in [packaging.md](packaging.md). Not set up yet: signing, the Windows and macOS packages (untested while the project concentrates on Linux) and the updater (decision 4).
 
 ## Next steps
 
 1. **Connect the rest.** Clone and init, interactive rebase, reword and drop, tags, the merge tool for real conflicts, restore and file history, worktrees and submodules, hosting accounts and pull requests. All of these exist in the core already.
-2. **Release packaging.** Code signing and notarisation, the release profile (thin LTO, one codegen unit, strip), the app icons (brand kit), and the updater of ADR-0006 decision 4 (`gitaverse-updater`).
-3. **Accessibility gate.** The screen-reader checklist of ADR-0004 decision 9 (NVDA and Narrator, VoiceOver, Orca) before any release.
-4. **Memory budget.** An empty window measured 238 MB PSS on the wave 6 machine, about 140 MB of it GPU drivers; the allocator work of ADR-0006 decision 6 continues.
-5. **Windows and macOS.** The `rust-os-matrix` CI job builds and tests the app there; its first runs are pending.
+2. **Release packaging.** Package signing (a project OpenPGP key), a Flathub manifest built from source, and the updater of ADR-0006 decision 4 (`gitaverse-updater`). The Linux packages, the release profile and the icons are done ([packaging.md](packaging.md)).
+3. **Accessibility gate.** The Orca pass of the screen-reader checklist ([accessibility.md](accessibility.md#the-screen-reader-pass)) by a person before any release; NVDA, Narrator and VoiceOver come with Windows and macOS.
+4. **Memory budget.** Met with the release profile: 239 MB PSS with the 100,000-commit repository open on a quiet machine (budget 250 MB) (`cargo xtask measure-memory`). The GL-enumeration fix of ADR-0006 decision 6 goes upstream to GPUI.
+5. **Windows and macOS.** Not built or tested while the project concentrates on Linux (since 2026-10-28); the code stays. The removed CI jobs went green once ([ci-cd.md](../infrastructure/ci-cd.md#when-ci-comes-back)).
 
 ## History: the Electron prototype
 

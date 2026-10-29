@@ -1,6 +1,6 @@
 # Testing guide
 
-How to write and run the tests of Gitaverse (Rust, `crates/`). The strategy is decided in [ADR-0003](../management/decisions/0003-testing-strategy.md), carried over to Rust by [ADR-0004](../management/decisions/0004-rust-and-gpui.md); the binding rules are [rust-coding-standards.md §10](rust-coding-standards.md#10-testing) (and §15.6 for the UI). This page is the how-to. Last updated: 2026-10-27, when the TypeScript test suites were retired with the TypeScript implementation (their cases live on as the Rust tests listed in each crate's `PARITY.md`).
+How to write and run the tests of Gitaverse (Rust, `crates/`). The strategy is decided in [ADR-0003](../management/decisions/0003-testing-strategy.md), carried over to Rust by [ADR-0004](../management/decisions/0004-rust-and-gpui.md); the binding rules are [rust-coding-standards.md §10](rust-coding-standards.md#10-testing) (and §15.6 for the UI). This page is the how-to. Last updated: 2026-10-28, when the hosted CI was removed and its coverage and mutation gates became `cargo xtask` tasks. The TypeScript test suites were retired on 2026-10-27 with the TypeScript implementation (their cases live on as the Rust tests listed in each crate's `PARITY.md`).
 
 ## 1. Running
 
@@ -13,8 +13,10 @@ How to write and run the tests of Gitaverse (Rust, `crates/`). The strategy is d
 | `cargo test -p gitaverse-git-parsers status_v2` | Tests whose name contains `status_v2` |
 | `cargo xtask golden-record --git /usr/bin/git` | Re-records golden corpora with a specific git binary (writes a `git-<version>/` folder; review and commit the diff) |
 | `cargo xtask bench [-p <crate>] [--baseline <file>]` | Benchmarks (`[[bench]]` targets); generated repositories are cached under `.cache/repos/` |
-| `cargo mutants --package gitaverse-git-parsers --test-workspace=false` | Mutation testing of one crate in the mutation scope (weekly in CI, workflow `mutation.yml`) |
-| `cargo llvm-cov --workspace --no-report` then `cargo llvm-cov report -p <crate>` | Line coverage, measured once over the workspace and reported per crate (CI job `rust-coverage`) |
+| `cargo xtask mutants [-p <crate>]` | Mutation testing (`cargo mutants`) of the crates in the mutation scope, each with its own tests, against its minimum score |
+| `cargo xtask coverage` | Line coverage (`cargo llvm-cov`), measured once over the workspace and checked per crate against its minimum |
+| `cargo xtask check-a11y [--release]` | The desktop app's accessibility trees (start screen, demo, palette, dialogs, toast) in an isolated AT-SPI session under `xvfb-run`, against the rules of [accessibility.md](accessibility.md) (Linux) |
+| `GITAVERSE_TEST_GIT=<git> cargo test --workspace --no-fail-fast` | The whole suite on another git: the git matrix (2.39.5 and the newest release, built from source; [ci-cd.md](../infrastructure/ci-cd.md#the-git-matrix-by-hand)) |
 | `xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test` | The desktop window opens on a virtual display and draws its first frame |
 
 Environment variables: `GITAVERSE_TEST_GIT` (the git binary of the fixtures and the engine under test; an explicit path also goes first on the isolated environment's `PATH`, so code that locates `git` on `PATH` finds the same one), `GITAVERSE_TEST_KEEP_TMP=1` (keep temporary repositories), `GITAVERSE_TEST_LARGE=1` (enable the 100k- and 1M-commit repository tests), `PROPTEST_CASES` (raise the property case count, for nightly-strength runs), `GOLDEN_RECORD=1` (the self-recording golden tests rewrite their expectations).
@@ -163,8 +165,9 @@ Benchmarks are `[[bench]]` targets with `harness = false` in the crate they meas
 
 ## 10. Coverage, mutation and the audit
 
-- Line coverage thresholds per crate group are those of ADR-0003, gated in CI with `cargo llvm-cov report --fail-under-lines` (95% kernel, domain, patch, graph, ports, git-parsers; 90% application, API, host, `ui-model`, `ui-repo`; 85% git-exec, the engine crates, the adapters and `cli`; 70% the GPUI crates). Test-only modules are excluded by name (rust-coding-standards.md §10).
-- `cargo-mutants` runs weekly (workflow `mutation.yml`) on `gitaverse-git-parsers` (≥ 80%), `gitaverse-patch` (≥ 80%), `gitaverse-graph` (≥ 75%), `gitaverse-kernel` (≥ 80%) and `gitaverse-app-commands` (≥ 75%).
+- Line coverage thresholds per crate group are those of ADR-0003, checked by `cargo xtask coverage` (95% kernel, domain, patch, graph, ports, git-parsers; 90% application, API, host, `ui-model`, `ui-repo`; 85% git-exec, the engine crates, the adapters and `cli`; 70% the GPUI crates). Test-only modules are excluded by name (rust-coding-standards.md §10).
+- `cargo xtask mutants` runs `cargo-mutants` on `gitaverse-git-parsers` (≥ 80%), `gitaverse-patch` (≥ 80%), `gitaverse-graph` (≥ 75%), `gitaverse-kernel` (≥ 80%) and `gitaverse-app-commands` (≥ 75%); timeouts count as caught and unviable mutants are left out.
+- There is no hosted CI ([ci-cd.md](../infrastructure/ci-cd.md)): the coverage, mutation and git-matrix runs are local, before a release, after changes to the crates they gate, and at least weekly while the code changes.
 - The test auditor's report lists coverage per crate, the mutation score where applicable, retry rate, slowest tests, and cases missing from the crate's `PARITY.md` or plan row.
 
 ## 11. Checklist for a new test

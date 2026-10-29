@@ -44,7 +44,7 @@ crates/
   gitaverse-<name>/    one crate per directory: Cargo.toml, src/lib.rs (or main.rs), tests/, benches/,
                        tests/golden/ (golden corpora), tests/fixtures/ (recorded inputs), PARITY.md
 docs/                  Markdown only: management, documentation, infrastructure, versions, research
-.github/workflows/     check.yml (the gate, git and OS matrices, cross-lint, coverage), mutation.yml (weekly)
+.github/CODEOWNERS     crate owners (there is no hosted CI: docs/infrastructure/ci-cd.md)
 ```
 
 Every crate's `Cargo.toml` inherits `version`, `edition`, `rust-version`, `license` and `publish` from the workspace and sets `[lints] workspace = true`. Dependencies are declared as `name.workspace = true`; the allowed workspace edges and third-party dependencies of each crate are the table in [rust-port-plan.md §3](../management/rust-port-plan.md#3-crate-dependency-graph), checked by `cargo xtask check-crate-graph --strict`.
@@ -64,12 +64,12 @@ Everything runs from the repository root. Replace `gitaverse-graph` with your cr
 | One integration test file | `cargo test -p gitaverse-graph --test <file>` |
 | Tests whose name contains a word | `cargo test -p gitaverse-graph lane` |
 | Coverage of my crate | `cargo llvm-cov -p gitaverse-graph --summary-only` |
-| Mutation testing of my crate | `cargo mutants --package gitaverse-graph --test-workspace=false` |
+| Mutation testing of my crate (crates in the mutation scope) | `cargo xtask mutants -p gitaverse-graph` |
 | Benchmarks of my crate | `cargo xtask bench -p gitaverse-graph` |
 | Re-record golden corpora | `cargo xtask golden-record [--git <binary>]` |
 | Documentation of my crate | `cargo doc -p gitaverse-graph --no-deps --open` |
 
-Before handing work over, run the whole gate: `cargo xtask check` (or its steps one by one: `cargo fmt-check`, `cargo lint`, `cargo crate-graph`, `cargo traceability`, `cargo check-docs`, `cargo test-all`). The full list of commands and aliases is in [rust-coding-standards.md §11](rust-coding-standards.md#11-commands).
+Before handing work over, run the whole gate: `cargo xtask check` (or its steps one by one: `cargo fmt-check`, `cargo lint`, `cargo crate-graph`, `cargo traceability`, `cargo check-docs`, `cargo test-all`). The full list of commands and aliases is in [rust-coding-standards.md §11](rust-coding-standards.md#11-commands). There is no hosted CI: the whole local Linux gate, with coverage, mutation testing and the git matrix, is in [ci-cd.md](../infrastructure/ci-cd.md#the-local-linux-gate).
 
 | Retired npm script | Replacement |
 |---|---|
@@ -80,9 +80,9 @@ Before handing work over, run the whole gate: `cargo xtask check` (or its steps 
 | `npm run check:traceability` | `cargo traceability` (`cargo xtask check-traceability --strict`) |
 | `npm run check`, `npm run rust:check` | `cargo xtask check` |
 | `npm test`, `npm run test:int`, `npm run test:all`, `npm run rust:test:int` | `cargo test-all` (integration tests always run) |
-| `npm run coverage` | `cargo llvm-cov --workspace` |
+| `npm run coverage` | `cargo xtask coverage` (`cargo llvm-cov` with the per-crate minimums) |
 | `npm run bench` | `cargo xtask bench` |
-| `npm run mutation` (Stryker) | `cargo mutants` (workflow `mutation.yml`) |
+| `npm run mutation` (Stryker) | `cargo xtask mutants` (`cargo mutants` per crate of the scope, with the minimum scores) |
 | `npm run golden:record` | `cargo golden-record` |
 | `npm run desktop:dev`, `npm run desktop:start`, `npm run desktop:build` | `cargo desktop`, `cargo build --release -p gitaverse-desktop --bin gitaverse` |
 

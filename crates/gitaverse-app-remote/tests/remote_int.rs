@@ -462,6 +462,55 @@ fn diverged_ff_only_refuses_non_fast_forward_merge_without_a_merge_engine_is_uns
     );
 }
 
+/// A conflicted pull leaves a merge or rebase in progress. The pipeline refuses to undo the
+/// pull while it is (`OperationInProgress`), so undo never reports success over conflict
+/// markers; aborting the operation (the rewrite undo service's first step) puts the index and
+/// files back, and the pull's entry then moves the tracking ref back: the state before, exactly.
+#[test]
+fn a_conflicted_pull_is_undone_after_aborting_the_operation_it_left() {
+    for (mode, abort) in [(PullMode::Merge, "merge"), (PullMode::Rebase, "rebase")] {
+        let env = IsolatedGitEnv::new();
+        let base = RepoFixture::in_env(&env)
+            .commit(
+                "a",
+                CommitOptions::with_files([("a.txt", "a\n"), ("shared.txt", "one\n")]),
+            )
+            .remote("origin", RemoteOptions::default());
+        let s = Stack {
+            s: block(open_remote_stack(
+                base,
+                RemoteStackOptions {
+                    integrate: true,
+                    ..RemoteStackOptions::default()
+                },
+            )),
+            _env: env,
+        };
+        let other = other_clone(&s, &s.bare("origin"), "other");
+        other.commit_and_push(&[("shared.txt", "theirs\n")], None);
+        commit_file(&s, "shared.txt", "mine\n", "mine");
+        let before = s.state();
+        let req = PullRequest {
+            mode: Some(mode),
+            autostash: None,
+        };
+        let r = value(pull(&s, req));
+        assert_eq!(r.value.status, PullStatus::Conflicts, "{abort}");
+        assert!(s.read("shared.txt").contains("<<<<<<<"), "{abort}");
+        let stopped = s.state();
+        assert_eq!(
+            code_of(block(s.undo())),
+            ErrorCode::OperationInProgress,
+            "{abort}"
+        );
+        assert_eq!(s.state(), stopped, "{abort}");
+        s.git_in(&[abort, "--abort"], None);
+        value(block(s.undo()));
+        assert_eq!(s.state(), before, "{abort}");
+        assert_eq!(s.read("shared.txt"), "mine\n", "{abort}");
+    }
+}
+
 #[test]
 fn refuses_a_branch_without_upstream_and_a_detached_head() {
     let s = open();
@@ -958,4 +1007,74 @@ fn writes_and_reads_http_proxy_and_http_ssl_ca_info_in_the_repository_config() {
             ca_info: Some("/etc/ssl/certs/corp.pem".to_owned()),
         }
     );
+}
+
+// --- undo guarantees (implementation-plan §5) ----------------------------------------------------
+
+#[test]
+fn fetch_and_pull_undo_and_redo_restore_the_observable_state_with_local_changes_kept() {
+    let s = open();
+    let other = other_clone(&s, &s.bare("origin"), "other");
+    other.commit_and_push(&[("b.txt", "b\n")], None);
+    let before = s.state();
+    value(fetch(&s, FetchRequest::default()));
+    let after = s.state();
+    assert_ne!(after, before);
+    value(block(s.undo()));
+    assert_eq!(s.state(), before);
+    value(block(s.redo()));
+    assert_eq!(s.state(), after);
+
+    other.commit_and_push(&[("c.txt", "c\n")], None);
+    s.write("a.txt", "local edit\n");
+    let before = s.state();
+    value(pull(&s, PullRequest::default()));
+    let after = s.state();
+    assert_ne!(after.head, before.head);
+    value(block(s.undo()));
+    assert_eq!(s.state(), before);
+    value(block(s.redo()));
+    assert_eq!(s.state(), after);
+    assert_eq!(s.read("a.txt"), "local edit\n");
+}
+
+#[test]
+fn a_push_is_not_journaled_undo_never_reaches_the_remote() {
+    let s = open();
+    commit_file(&s, "new.txt", "n\n", "new");
+    let head = s.rev("HEAD");
+    value(push(&s, PushRequest::default()));
+    assert!(s.journal.entries(&s.session).is_empty());
+    assert_eq!(code_of(block(s.undo())), ErrorCode::NotFound);
+    assert_eq!(
+        s.git_in(&["rev-parse", "main"], Some(&s.bare("origin"))),
+        head
+    );
+}
+
+#[test]
+fn remote_remove_and_rename_undo_and_redo_restore_the_observable_state() {
+    let s = open();
+    let before = s.state();
+    value(block(s.remote.remotes.remove(&s.session, "origin", &ro())));
+    let after = s.state();
+    assert_ne!(after, before);
+    value(block(s.undo()));
+    assert_eq!(s.state(), before);
+    value(block(s.redo()));
+    assert_eq!(s.state(), after);
+    value(block(s.undo()));
+
+    value(block(s.remote.remotes.rename(
+        &s.session,
+        "origin",
+        "upstream",
+        &ro(),
+    )));
+    let after = s.state();
+    assert!(after.refs.contains_key("refs/remotes/upstream/main"));
+    value(block(s.undo()));
+    assert_eq!(s.state(), before);
+    value(block(s.redo()));
+    assert_eq!(s.state(), after);
 }

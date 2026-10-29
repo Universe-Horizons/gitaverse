@@ -736,4 +736,18 @@ mod tests {
         let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
         assert_eq!(out(Resolve::take_ours(&file_of(&t), ALL)), text_of(&refs));
     }
+
+    #[test]
+    fn chunk_selectors_convert_from_indices() {
+        assert_eq!(ChunkSelector::from(2), ChunkSelector::One(2));
+        assert_eq!(
+            ChunkSelector::from(vec![0, 2]),
+            ChunkSelector::Many(vec![0, 2])
+        );
+        assert_eq!(
+            ChunkSelector::from(&[0, 2][..]),
+            ChunkSelector::Many(vec![0, 2])
+        );
+        assert_eq!(ChunkSelector::from([1]), ChunkSelector::Many(vec![1]));
+    }
 }

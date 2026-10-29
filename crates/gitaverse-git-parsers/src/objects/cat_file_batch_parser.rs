@@ -527,6 +527,29 @@ mod tests {
     }
 
     #[test]
+    fn rejects_found_headers_that_do_not_match_the_pattern() {
+        let z40 = "z".repeat(40);
+        for header in [
+            format!("{OID_A} blob 1 extra"),
+            format!("{} blob 1", &OID_A[..39]),
+            format!("{z40} blob 1"),
+            format!("{OID_A} blob 1234567890123456"),
+            format!("{OID_A} blob 1x"),
+            " missing".to_owned(),
+        ] {
+            expect_parse_error(
+                parse(format!("{header}\n").as_bytes()),
+                "unexpected response header",
+            );
+        }
+        let d = expect_parse_error(
+            parse(&bytes!(format!("{OID_A} blob 0\n\n"), "bogus\n")),
+            "unexpected response header",
+        );
+        assert_eq!(crate::test_util::record_of(&d), Some(1));
+    }
+
+    #[test]
     fn stops_after_an_error() {
         let mut p = CatFileBatchParser::default();
         p.push(b"bogus\n");

@@ -15,11 +15,11 @@ TS cases count every `it`/`test` call site, the two `it.skipIf(...)` cases of `f
 | `packages/application/src/files/handler.test.ts`          | 48       | `tests/handler.rs`              | 48 (+3)    | Ported                                                        |
 | `packages/application/src/files/paths.prop.test.ts`       | 3        | `src/paths_tests.rs` (proptest) | 3          | Ported                                                        |
 | `packages/application/src/files/paths.test.ts`            | 24       | `src/paths_tests.rs`            | 24 (+2)    | Ported                                                        |
-| `packages/application/src/files/register.test.ts`         | 4        | `tests/register.rs`             | 4 (+1)     | Ported (1 partial, below)                                     |
+| `packages/application/src/files/register.test.ts`         | 4        | `tests/register.rs`             | 4 (+2)     | Ported (1 partial, below)                                     |
 | `packages/application/src/files/service.test.ts`          | 32       | `tests/service.rs`              | 32 (+1)    | Ported (1 partial, below)                                     |
 | (Rust only)                                               |          | `src/types.rs`                  | 3          | JSON shapes of `FileVersion`, the enums and `ExpectedVersion` |
 
-Totals: 187 TS cases, 198 Rust tests (11 added: the fingerprint against values computed by the TS implementation, Windows reserved names and the native path helpers, a non-finite `mtimeMs` in typed parameters, the JSON round trip of the handler's result and parameters (§13.4), the directory kind of the fake, a detached registration, and the service's handling of the handler's value).
+Totals: 187 TS cases, 199 Rust tests (12 added: the fingerprint against values computed by the TS implementation, Windows reserved names and the native path helpers, a non-finite `mtimeMs` in typed parameters, the JSON round trip of the handler's result and parameters (§13.4), the directory kind of the fake, a detached registration, the handler against its undo guarantee row, and the service's handling of the handler's value).
 
 Test names are the TS descriptions in snake case; nested `describe` blocks prefix them where TS repeats a description (`undo_...`, `redo_...`, `failures_...`, `windows_worktrees_...`, `stale_detection_...`).
 
@@ -56,7 +56,7 @@ TS-only parts with an allowed reason (rust-coding-standards.md §6: the type sys
 ## Dependencies
 
 - Production code uses `gitaverse-app-commands` and `gitaverse-app-session` (the TS imports). Only the tests use `local` (its `__fixtures__`, through `gitaverse-application-testing` with the `local` feature), so the crate has no dependency on `gitaverse-app-local` (dropped by the wave 4 integration, with its rust-port-plan.md §3 row).
-- `file.write` has no row in `undo_guarantees` (as in TS, where it is outside `commandKinds`; TS `index.ts` notes that its real guarantee is `backupOnly`). Its run, undo and redo are checked against `observable_state` in `tests/files_int.rs` (`round_trip`).
+- `file.write` has its row in `undo_guarantees` of `gitaverse-app-commands` (TS left it out of `commandKinds`; TS `index.ts` notes that its real guarantee is `backupOnly`): refs and HEAD (it moves neither and refuses when HEAD moved), the index when the save staged and it was mergeable, the file from the backup commit (`backupOnly`). `tests/register.rs` checks the handler against the row with `undo_guarantee_gaps`. Its run, undo and redo are checked against `observable_state` in `tests/files_int.rs` (`round_trip`).
 
 ## Items beyond the TS barrel
 

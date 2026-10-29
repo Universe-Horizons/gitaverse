@@ -102,6 +102,12 @@ fn registers_every_round_2_command_kind_on_the_one_command_registry() {
         ] {
             assert!(r.get(kind).is_some(), "{kind}");
         }
+        // Rust addition: every kind of the fully built core has an undo guarantee row that
+        // agrees with its handler about being undoable (rust-coding-standards.md §13.4).
+        assert_eq!(
+            gitaverse_application::undo_guarantee_gaps(r),
+            Vec::<String>::new()
+        );
         // TS listed the feature keys; the Rust struct names them.
         let f = &core.deps.features;
         let _ = (

@@ -1,0 +1,846 @@
+//! `check-a11y`: the accessibility check of the desktop app on Linux, without a screen reader
+//! (docs/documentation/accessibility.md; ADR-0004 decision 9, ADR-0006 decision 5).
+//!
+//! The task builds `gitaverse`, runs `gitaverse --dump-a11y <file>` in an isolated session and
+//! checks the trees it writes against [`RULES`]:
+//!
+//! - `dbus-run-session` gives the run its own session bus, and `at-spi-bus-launcher` its own
+//!   accessibility bus; setting `org.a11y.Status.IsEnabled` on it is what makes AccessKit (and
+//!   so GPUI) activate accessibility, as a screen reader starting would;
+//! - `xvfb-run` gives it a private X display;
+//! - `HOME`, the XDG directories and `XDG_RUNTIME_DIR` point into `target/a11y`, so nothing of
+//!   the user's session, configuration or display is read or touched.
+//!
+//! The dump walks the start screen, the demo repository, the palette, every dialog, a
+//! confirmation and a toast (`gitaverse-desktop`'s `a11y_dump` module); each screen's tree is
+//! GPUI's `Window::debug_a11y_tree_json`, which is the AccessKit tree the platform adapter
+//! (AT-SPI on Linux) serves. No AT-SPI client is involved, so the check needs no Python and no
+//! screen reader; what a screen reader then says is the manual checklist of the accessibility
+//! guide.
+//!
+//! `--dump <file>` checks an existing dump without running anything.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use gitaverse_kernel::{ErrorCode, Result};
+use serde_json::Value;
+
+use crate::{Args, cargo_program, io_error, read_text, xtask_error};
+
+/// The format the desktop's dump writes (`gitaverse_desktop`'s `a11y_dump::FORMAT`).
+pub const FORMAT: &str = "gitaverse-a11y-dump/1";
+
+/// How long the run may take before it is stopped (the app gives up after about 30 s without
+/// accessibility, and walks its screens in about 12 s).
+const RUN_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// The Debian and Ubuntu packages the run needs.
+pub const APT_PACKAGES: &str = "dbus-daemon at-spi2-core libglib2.0-bin xvfb xauth";
+
+/// Where distributions install `at-spi-bus-launcher` (it is not on `PATH`).
+const LAUNCHER_DIRS: [&str; 5] = [
+    "/usr/libexec",
+    "/usr/lib/at-spi2-core",
+    "/usr/lib/at-spi2",
+    "/usr/lib/x86_64-linux-gnu/at-spi2-core",
+    "/usr/lib/aarch64-linux-gnu/at-spi2-core",
+];
+
+/// The session the app runs in, inside `dbus-run-session`: start the accessibility bus, wait
+/// for it, switch accessibility on, then run the app on a private X display.
+/// Arguments: the bus launcher, the app, the dump file.
+const SESSION_SCRIPT: &str = r#"set -u
+launcher=$1; app=$2; out=$3
+"$launcher" --launch-immediately &
+bus=$!
+trap 'kill $bus 2>/dev/null' EXIT
+tries=0
+until gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+    --method org.a11y.Bus.GetAddress >/dev/null 2>&1; do
+  tries=$((tries + 1))
+  if [ "$tries" -gt 100 ]; then echo "check-a11y: the accessibility bus did not start" >&2; exit 3; fi
+  sleep 0.1
+done
+gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+  --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>" >/dev/null || exit 3
+xvfb-run -a -s "-screen 0 1920x1080x24 -nolisten tcp" "$app" --dump-a11y "$out"
+"#;
+
+// ------------------------------------------------------------------ the rules
+
+/// Which screens of the dump a rule applies to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screens {
+    /// Every screen.
+    All,
+    /// The screen with this name.
+    Named(&'static str),
+    /// Every screen whose name starts with this.
+    Prefix(&'static str),
+}
+
+impl Screens {
+    fn matches(self, name: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Named(n) => name == n,
+            Self::Prefix(p) => name.starts_with(p),
+        }
+    }
+
+    fn matches_any(self, names: &[&str]) -> bool {
+        names.iter().any(|n| self.matches(n))
+    }
+}
+
+/// How a name must look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Name {
+    /// Not empty (after trimming).
+    NonEmpty,
+    /// Exactly this.
+    Is(&'static str),
+    /// Starts with this.
+    StartsWith(&'static str),
+}
+
+impl Name {
+    fn matches(self, label: &str) -> bool {
+        match self {
+            Self::NonEmpty => !label.trim().is_empty(),
+            Self::Is(s) => label == s,
+            Self::StartsWith(s) => label.starts_with(s),
+        }
+    }
+}
+
+/// What a rule asks of a screen's tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Expect {
+    /// Every interactive node (an interactive role, or a node that takes a click) has a name.
+    InteractiveNamed,
+    /// The root is a `Window` with this name.
+    Root(&'static str),
+    /// At least one node with one of these roles and a matching name.
+    Node(&'static [&'static str], Name),
+    /// A `Dialog` or `AlertDialog` with a name, holding the keyboard focus (focus moves into a
+    /// dialog when it opens, rust-coding-standards.md §15.5).
+    Dialog,
+    /// A virtualised list with this name: it reports its whole size (`size_of_set`), and each
+    /// of its items has a name and its own position below that size; at most one is selected.
+    VirtualList(&'static str),
+}
+
+/// A rule: where it applies, what it expects, and why (printed with a failure).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rule {
+    /// The screens it checks; a rule whose screens are missing from the dump fails.
+    pub screens: Screens,
+    /// What it expects.
+    pub expect: Expect,
+    /// The requirement it stands for.
+    pub why: &'static str,
+}
+
+/// The roles a user operates; a node with one of them needs a name.
+pub const INTERACTIVE_ROLES: [&str; 21] = [
+    "Button",
+    "CheckBox",
+    "ComboBox",
+    "DisclosureTriangle",
+    "EditableComboBox",
+    "Link",
+    "ListBoxOption",
+    "ListItem",
+    "MenuItem",
+    "MenuItemCheckBox",
+    "MenuItemRadio",
+    "MultilineTextInput",
+    "RadioButton",
+    "SearchInput",
+    "Slider",
+    "SpinButton",
+    "Switch",
+    "Tab",
+    "TextInput",
+    "ToggleButton",
+    "TreeItem",
+];
+
+/// The checks (docs/documentation/accessibility.md, "What is exposed").
+pub const RULES: &[Rule] = &[
+    Rule {
+        screens: Screens::All,
+        expect: Expect::Root("Gitaverse"),
+        why: "the window is named after the app",
+    },
+    Rule {
+        screens: Screens::All,
+        expect: Expect::InteractiveNamed,
+        why: "every interactive element has an accessible name (§15.5)",
+    },
+    Rule {
+        screens: Screens::Named("start"),
+        expect: Expect::Node(&["Heading"], Name::Is("Open a repository")),
+        why: "the start screen has its heading",
+    },
+    Rule {
+        screens: Screens::Named("start"),
+        expect: Expect::Node(&["TabList"], Name::Is("Repositories")),
+        why: "the repository tabs are a named tab list",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
+        expect: Expect::VirtualList("Commit graph"),
+        why: "the graph is a list of commits that reports its full size (ADR-0004 decision 9)",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
+        expect: Expect::Node(&["Heading"], Name::StartsWith("Unstaged")),
+        why: "the working changes have their Unstaged heading",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
+        expect: Expect::Node(&["ContentInfo"], Name::Is("Status")),
+        why: "the status bar is a named region",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
+        expect: Expect::Node(&["Label"], Name::StartsWith("Branch ")),
+        why: "the status bar's text (branch, ahead and behind) is exposed",
+    },
+    Rule {
+        screens: Screens::Named("palette"),
+        expect: Expect::Dialog,
+        why: "the command palette is a dialog",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-"),
+        expect: Expect::Dialog,
+        why: "every dialog has the Dialog role, a name and the focus",
+    },
+    Rule {
+        screens: Screens::Named("confirm"),
+        expect: Expect::Dialog,
+        why: "a confirmation is a dialog",
+    },
+    Rule {
+        screens: Screens::Named("toast"),
+        expect: Expect::Node(
+            &["Status", "Alert"],
+            Name::StartsWith("Discarded changes to "),
+        ),
+        why: "a toast is announced as a status",
+    },
+];
+
+// ------------------------------------------------------------------ the trees
+
+/// One node of a tree, as the checks see it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Node {
+    /// The AccessKit role (`Button`).
+    pub role: String,
+    /// The name (AccessKit label), empty without one.
+    pub label: String,
+    /// The node's children (dump ids).
+    pub children: Vec<String>,
+    /// Whether it takes a click (`Click` among its actions).
+    pub clickable: bool,
+    /// `size_of_set`.
+    pub size_of_set: Option<u64>,
+    /// `position_in_set` (0-based, as AccessKit counts).
+    pub position_in_set: Option<u64>,
+    /// `selected`.
+    pub selected: Option<bool>,
+    /// The element id, in debug builds (for messages).
+    pub element: Option<String>,
+}
+
+/// One screen's tree.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Tree {
+    /// The root node's id.
+    pub root: Option<String>,
+    /// The node holding GPUI's keyboard focus.
+    pub focus: Option<String>,
+    /// The nodes by dump id.
+    pub nodes: HashMap<String, Node>,
+}
+
+/// A dump: the screens in order.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Dump {
+    /// `(name, tree)` per screen.
+    pub screens: Vec<(String, Tree)>,
+}
+
+fn parse_error(text: String) -> gitaverse_kernel::AppError {
+    xtask_error(ErrorCode::ParseError, "xtask.a11y.parse", text)
+}
+
+fn string(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_owned)
+}
+
+/// Reads one tree of GPUI's `debug_a11y_tree_json`.
+fn parse_tree(v: &Value) -> Result<Tree> {
+    let nodes = v
+        .get("nodes")
+        .and_then(Value::as_object)
+        .ok_or_else(|| parse_error("a tree has no `nodes` object".to_owned()))?;
+    let mut tree = Tree {
+        root: v.get("root").and_then(string),
+        focus: v.get("gpui_focus").and_then(string),
+        nodes: HashMap::with_capacity(nodes.len()),
+    };
+    for (id, n) in nodes {
+        let aria = n
+            .get("aria")
+            .ok_or_else(|| parse_error(format!("node {id} has no `aria` object")))?;
+        let node = Node {
+            role: aria.get("role").and_then(string).unwrap_or_default(),
+            label: aria.get("label").and_then(string).unwrap_or_default(),
+            children: n
+                .get("children")
+                .and_then(Value::as_array)
+                .map(|c| c.iter().filter_map(string).collect())
+                .unwrap_or_default(),
+            clickable: aria
+                .get("on_action")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|x| x.as_str() == Some("Click"))),
+            size_of_set: aria.get("size_of_set").and_then(Value::as_u64),
+            position_in_set: aria.get("position_in_set").and_then(Value::as_u64),
+            selected: aria.get("selected").and_then(Value::as_bool),
+            element: n.get("element_id").and_then(string),
+        };
+        tree.nodes.insert(id.clone(), node);
+    }
+    Ok(tree)
+}
+
+/// Reads a dump file's text.
+///
+/// # Errors
+///
+/// `ParseError` when the text is not JSON, not of [`FORMAT`], or a tree is malformed.
+pub fn parse_dump(text: &str) -> Result<Dump> {
+    let v: Value = serde_json::from_str(text).map_err(|e| parse_error(format!("not JSON: {e}")))?;
+    let format = v.get("format").and_then(Value::as_str);
+    if format != Some(FORMAT) {
+        return Err(parse_error(format!(
+            "not a {FORMAT} dump (format {format:?})"
+        )));
+    }
+    let screens = v
+        .get("screens")
+        .and_then(Value::as_array)
+        .ok_or_else(|| parse_error("no `screens` array".to_owned()))?;
+    let mut dump = Dump::default();
+    for s in screens {
+        let name = s
+            .get("name")
+            .and_then(string)
+            .ok_or_else(|| parse_error("a screen has no name".to_owned()))?;
+        let tree = s
+            .get("tree")
+            .ok_or_else(|| parse_error(format!("screen {name} has no tree")))?;
+        dump.screens.push((name, parse_tree(tree)?));
+    }
+    Ok(dump)
+}
+
+// ------------------------------------------------------------------ checking
+
+/// A failed expectation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The screen (or `dump` for a rule that matched no screen).
+    pub screen: String,
+    /// What is wrong.
+    pub message: String,
+    /// A known upstream gap ([`TEXT_INPUT_FOCUS_GAP`]): reported, but it does not fail the
+    /// check.
+    pub known_gap: bool,
+}
+
+/// The known gap of GPUI Kit 0.8.0's `Input`: its role and name sit on the frame element, which
+/// tracks its own focus handle, while typing focuses the inner text element, which has no node.
+/// While a text field has the focus, GPUI reports no focused node (`gpui_focus` is null) and a
+/// screen reader stays on the window. A dialog whose focus is "nowhere" and that holds a text
+/// field is taken to have its focus in that field.
+pub const TEXT_INPUT_FOCUS_GAP: &str =
+    "known gap: GPUI Kit's Input reports no focused node; see accessibility.md, Known gaps";
+
+/// The roles of text fields.
+const TEXT_INPUT_ROLES: [&str; 3] = ["TextInput", "MultilineTextInput", "SearchInput"];
+
+/// How a node is shown in a message: role, name and element id.
+fn describe(id: &str, node: &Node) -> String {
+    let element = node
+        .element
+        .as_deref()
+        .map(|e| format!(" {e}"))
+        .unwrap_or_default();
+    format!("{} {:?} (node {id}{element})", node.role, node.label)
+}
+
+/// Whether `id` is `ancestor` or below it.
+fn is_within(tree: &Tree, parents: &HashMap<&str, &str>, id: &str, ancestor: &str) -> bool {
+    let mut at = Some(id);
+    let mut steps = 0;
+    while let Some(node) = at {
+        if node == ancestor {
+            return true;
+        }
+        steps += 1;
+        if steps > tree.nodes.len() {
+            return false;
+        }
+        at = parents.get(node).copied();
+    }
+    false
+}
+
+/// Checks one tree against one expectation: its problems, and in `gaps` what it found of the
+/// known gaps.
+fn check_tree(tree: &Tree, expect: Expect, gaps: &mut Vec<String>) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut ids: Vec<&String> = tree.nodes.keys().collect();
+    ids.sort();
+    match expect {
+        Expect::InteractiveNamed => {
+            for id in ids {
+                let node = &tree.nodes[id];
+                let interactive = node.clickable || INTERACTIVE_ROLES.contains(&node.role.as_str());
+                if interactive && node.label.trim().is_empty() {
+                    problems.push(format!("unnamed {}", describe(id, node)));
+                }
+            }
+        }
+        Expect::Root(name) => {
+            let root = tree.root.as_ref().and_then(|r| tree.nodes.get(r));
+            match root {
+                Some(node) if node.role == "Window" && node.label == name => {}
+                Some(node) => problems.push(format!(
+                    "the root is {}, not a Window named {name:?}",
+                    describe(tree.root.as_deref().unwrap_or("?"), node)
+                )),
+                None => problems.push("the tree has no root".to_owned()),
+            }
+        }
+        Expect::Node(roles, name) => {
+            let found = tree
+                .nodes
+                .values()
+                .any(|n| roles.contains(&n.role.as_str()) && name.matches(&n.label));
+            if !found {
+                problems.push(format!("no {} named {name:?}", roles.join(" or ")));
+            }
+        }
+        Expect::Dialog => check_dialog(tree, &ids, &mut problems, gaps),
+        Expect::VirtualList(name) => check_list(tree, name, &mut problems),
+    }
+    problems
+}
+
+fn check_dialog(tree: &Tree, ids: &[&String], problems: &mut Vec<String>, gaps: &mut Vec<String>) {
+    let dialogs: Vec<&String> = ids
+        .iter()
+        .copied()
+        .filter(|id| matches!(tree.nodes[*id].role.as_str(), "Dialog" | "AlertDialog"))
+        .collect();
+    if dialogs.is_empty() {
+        problems.push("no Dialog".to_owned());
+        return;
+    }
+    let parents = parent_map(tree);
+    for id in &dialogs {
+        let node = &tree.nodes[*id];
+        if node.label.trim().is_empty() {
+            problems.push(format!("unnamed {}", describe(id, node)));
+        }
+    }
+    let focused = tree.focus.as_deref().is_some_and(|focus| {
+        dialogs
+            .iter()
+            .any(|dialog| is_within(tree, &parents, focus, dialog))
+    });
+    let field = || {
+        tree.nodes.iter().find(|(id, n)| {
+            TEXT_INPUT_ROLES.contains(&n.role.as_str())
+                && dialogs
+                    .iter()
+                    .any(|dialog| is_within(tree, &parents, id, dialog))
+        })
+    };
+    if !focused
+        && tree.focus.is_none()
+        && let Some((id, node)) = field()
+    {
+        gaps.push(format!(
+            "the focus in {} is not reported",
+            describe(id, node)
+        ));
+    } else if !focused {
+        let at = tree
+            .focus
+            .as_deref()
+            .and_then(|f| tree.nodes.get(f).map(|n| describe(f, n)))
+            .unwrap_or_else(|| "nothing".to_owned());
+        problems.push(format!("the focus is not in the dialog (it is on {at})"));
+    }
+}
+
+fn check_list(tree: &Tree, name: &str, problems: &mut Vec<String>) {
+    let Some((id, list)) = tree
+        .nodes
+        .iter()
+        .find(|(_, n)| matches!(n.role.as_str(), "List" | "ListBox") && n.label == name)
+    else {
+        problems.push(format!("no List named {name:?}"));
+        return;
+    };
+    let Some(size) = list.size_of_set else {
+        problems.push(format!("{} reports no size of set", describe(id, list)));
+        return;
+    };
+    let items: Vec<(&String, &Node)> = list
+        .children
+        .iter()
+        .filter_map(|c| tree.nodes.get(c).map(|n| (c, n)))
+        .filter(|(_, n)| matches!(n.role.as_str(), "ListItem" | "ListBoxOption"))
+        .collect();
+    if items.is_empty() {
+        problems.push(format!("{} has no items", describe(id, list)));
+    }
+    if u64::try_from(items.len()).unwrap_or(u64::MAX) > size {
+        problems.push(format!(
+            "{} has {} items but a size of set of {size}",
+            describe(id, list),
+            items.len()
+        ));
+    }
+    let mut positions = HashSet::new();
+    for (item_id, item) in &items {
+        if item.label.trim().is_empty() {
+            problems.push(format!("unnamed {}", describe(item_id, item)));
+        }
+        match item.position_in_set {
+            None => problems.push(format!(
+                "{} has no position in set",
+                describe(item_id, item)
+            )),
+            Some(p) if p >= size => problems.push(format!(
+                "{} is at position {p}, past the size of set {size}",
+                describe(item_id, item)
+            )),
+            Some(p) => {
+                if !positions.insert(p) {
+                    problems.push(format!("{} repeats position {p}", describe(item_id, item)));
+                }
+            }
+        }
+    }
+    let selected = items
+        .iter()
+        .filter(|(_, n)| n.selected == Some(true))
+        .count();
+    if selected > 1 {
+        problems.push(format!(
+            "{} has {selected} selected items",
+            describe(id, list)
+        ));
+    }
+}
+
+fn parent_map(tree: &Tree) -> HashMap<&str, &str> {
+    let mut parents = HashMap::new();
+    for (id, node) in &tree.nodes {
+        for child in &node.children {
+            parents.insert(child.as_str(), id.as_str());
+        }
+    }
+    parents
+}
+
+/// Checks `dump` against `rules`. A rule whose screens are all missing is a finding too, so a
+/// dump that stopped early never passes.
+pub fn check(dump: &Dump, rules: &[Rule]) -> Vec<Finding> {
+    let names: Vec<&str> = dump.screens.iter().map(|(n, _)| n.as_str()).collect();
+    let mut findings = Vec::new();
+    for rule in rules {
+        if !rule.screens.matches_any(&names) {
+            findings.push(Finding {
+                screen: "dump".to_owned(),
+                message: format!("no screen for {:?} ({})", rule.screens, rule.why),
+                known_gap: false,
+            });
+            continue;
+        }
+        for (name, tree) in &dump.screens {
+            if !rule.screens.matches(name) {
+                continue;
+            }
+            let mut gaps = Vec::new();
+            for problem in check_tree(tree, rule.expect, &mut gaps) {
+                findings.push(Finding {
+                    screen: name.clone(),
+                    message: format!("{problem} ({})", rule.why),
+                    known_gap: false,
+                });
+            }
+            for gap in gaps {
+                findings.push(Finding {
+                    screen: name.clone(),
+                    message: format!("{gap} ({TEXT_INPUT_FOCUS_GAP})"),
+                    known_gap: true,
+                });
+            }
+        }
+    }
+    findings
+}
+
+// ------------------------------------------------------------------ running the app
+
+/// The file `name` in one of `dirs`.
+pub fn find_in(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+    dirs.iter().map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default()
+}
+
+/// The programs the run needs: `(bus launcher, missing tools)`.
+fn locate_tools() -> (Option<PathBuf>, Vec<&'static str>) {
+    let path = path_dirs();
+    let missing = ["dbus-run-session", "gdbus", "xvfb-run", "Xvfb", "xauth"]
+        .into_iter()
+        .filter(|tool| find_in(&path, tool).is_none())
+        .collect();
+    let dirs: Vec<PathBuf> = LAUNCHER_DIRS
+        .iter()
+        .map(PathBuf::from)
+        .chain(path)
+        .collect();
+    (find_in(&dirs, "at-spi-bus-launcher"), missing)
+}
+
+/// The run's working directory under `target`, recreated empty, with its private home.
+fn prepare_workdir(root: &Path) -> Result<PathBuf> {
+    let dir = root.join("target").join("a11y");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| io_error(&e, "clear target/a11y"))?;
+    }
+    for sub in [
+        "home/.config",
+        "home/.cache",
+        "home/.local/share",
+        "home/.local/state",
+        "runtime",
+    ] {
+        std::fs::create_dir_all(dir.join(sub))
+            .map_err(|e| io_error(&e, "create the run's home"))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(dir.join("runtime"), std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| io_error(&e, "protect the run's runtime directory"))?;
+    }
+    Ok(dir)
+}
+
+/// The environment of the isolated run: a private home and XDG directories, and nothing of the
+/// user's display, session bus or accessibility bus.
+pub fn isolated_env(dir: &Path) -> Vec<(&'static str, PathBuf)> {
+    let home = dir.join("home");
+    vec![
+        ("HOME", home.clone()),
+        ("XDG_CONFIG_HOME", home.join(".config")),
+        ("XDG_CACHE_HOME", home.join(".cache")),
+        ("XDG_DATA_HOME", home.join(".local/share")),
+        ("XDG_STATE_HOME", home.join(".local/state")),
+        ("XDG_RUNTIME_DIR", dir.join("runtime")),
+    ]
+}
+
+/// Variables of the user's session the run must not see.
+pub const CLEARED_ENV: [&str; 6] = [
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "AT_SPI_BUS_ADDRESS",
+    "XAUTHORITY",
+    "GIT_CONFIG_GLOBAL",
+];
+
+fn build(root: &Path, release: bool) -> Result<PathBuf> {
+    let mut cmd = Command::new(cargo_program());
+    cmd.current_dir(root).args([
+        "build",
+        "-q",
+        "-p",
+        "gitaverse-desktop",
+        "--bin",
+        "gitaverse",
+    ]);
+    if release {
+        cmd.arg("--release");
+    }
+    let status = cmd.status().map_err(|e| io_error(&e, "run cargo build"))?;
+    if !status.success() {
+        return Err(xtask_error(
+            ErrorCode::Internal,
+            "xtask.a11y.build",
+            "cargo build -p gitaverse-desktop failed".to_owned(),
+        ));
+    }
+    let profile = if release { "release" } else { "debug" };
+    Ok(root.join("target").join(profile).join("gitaverse"))
+}
+
+/// Runs the app in the isolated session and returns the dump's path.
+fn run_app(dir: &Path, launcher: &Path, app: &Path) -> Result<PathBuf> {
+    let dump = dir.join("tree.json");
+    let log = std::fs::File::create(dir.join("run.log"))
+        .map_err(|e| io_error(&e, "create target/a11y/run.log"))?;
+    let log_err = log
+        .try_clone()
+        .map_err(|e| io_error(&e, "open target/a11y/run.log"))?;
+    let mut cmd = Command::new("dbus-run-session");
+    cmd.args(["--", "sh", "-c", SESSION_SCRIPT, "check-a11y"])
+        .arg(launcher)
+        .arg(app)
+        .arg(&dump)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(log)
+        .stderr(log_err)
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    for var in CLEARED_ENV {
+        cmd.env_remove(var);
+    }
+    for (var, value) in isolated_env(dir) {
+        cmd.env(var, value);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| io_error(&e, "run dbus-run-session"))?;
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|e| io_error(&e, "wait for the app"))?
+        {
+            break status;
+        }
+        if started.elapsed() > RUN_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(xtask_error(
+                ErrorCode::Internal,
+                "xtask.a11y.timeout",
+                format!(
+                    "the app did not finish within {} s (see target/a11y/run.log)",
+                    RUN_TIMEOUT.as_secs()
+                ),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    if !status.success() || !dump.is_file() {
+        return Err(xtask_error(
+            ErrorCode::Internal,
+            "xtask.a11y.run",
+            format!("`gitaverse --dump-a11y` failed ({status}); see target/a11y/run.log"),
+        ));
+    }
+    Ok(dump)
+}
+
+/// Builds the app, runs it in the isolated session and returns its dump.
+fn dump_app(root: &Path, release: bool) -> Result<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return Err(xtask_error(
+            ErrorCode::NotFound,
+            "xtask.a11y.platform",
+            "check-a11y runs on Linux (AT-SPI); use --dump <file> elsewhere".to_owned(),
+        ));
+    }
+    let (launcher, mut missing) = locate_tools();
+    if launcher.is_none() {
+        missing.push("at-spi-bus-launcher");
+    }
+    let Some(launcher) = launcher.filter(|_| missing.is_empty()) else {
+        return Err(xtask_error(
+            ErrorCode::NotFound,
+            "xtask.a11y.tools",
+            format!(
+                "missing {}; on Debian or Ubuntu: sudo apt install {APT_PACKAGES}",
+                missing.join(", ")
+            ),
+        ));
+    };
+    let app = build(root, release)?;
+    let dir = prepare_workdir(root)?;
+    run_app(&dir, &launcher, &app)
+}
+
+/// `cargo xtask check-a11y [--release] [--dump <file>]`.
+///
+/// # Errors
+///
+/// `InvalidArgument` for unknown arguments, `NotFound` when a tool of the run is missing (or
+/// not on Linux), `Internal` when the build or the run fails, `ParseError` for a malformed dump.
+pub fn command(args: &mut Args, root: &Path, out: &mut dyn Write) -> Result<u8> {
+    let release = args.flag("--release");
+    let given = args.option("--dump")?;
+    args.finish()?;
+    let path = if let Some(file) = given {
+        PathBuf::from(file)
+    } else {
+        dump_app(root, release)?
+    };
+    let dump = parse_dump(&read_text(&path)?)?;
+    let findings = check(&dump, RULES);
+    write_report(&path, &dump, &findings, out).map_err(|e| io_error(&e, "write the report"))?;
+    Ok(u8::from(findings.iter().any(|f| !f.known_gap)))
+}
+
+fn write_report(
+    path: &Path,
+    dump: &Dump,
+    findings: &[Finding],
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
+    let nodes: usize = dump.screens.iter().map(|(_, t)| t.nodes.len()).sum();
+    let gaps = findings.iter().filter(|f| f.known_gap).count();
+    writeln!(
+        out,
+        "check-a11y: {} screens, {nodes} nodes, {} rules, {} problems, {gaps} known gaps ({})",
+        dump.screens.len(),
+        RULES.len(),
+        findings.len() - gaps,
+        path.display()
+    )?;
+    for f in findings.iter().filter(|f| !f.known_gap) {
+        writeln!(out, "  {}: {}", f.screen, f.message)?;
+    }
+    for f in findings.iter().filter(|f| f.known_gap) {
+        writeln!(out, "  {} (known gap): {}", f.screen, f.message)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

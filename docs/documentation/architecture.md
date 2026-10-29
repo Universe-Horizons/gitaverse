@@ -86,7 +86,7 @@ One Cargo workspace at the repository root; members are `crates/*`, each named `
 | UI | `ui-model`, `ui-repo`, `ui-theme`, `ui-graph`, `ui-panels`, `ui-diff`, `ui-overlays`, `desktop` (`gitaverse`) |
 | Test and tools | `test-support`, `testing`, `git-fixtures`, `application-testing`, `xtask` |
 
-Rules, enforced by `cargo xtask check-crate-graph --strict` in CI (from `cargo metadata`, dev-dependencies and the resolved graph included), by Cargo itself (no cycles) and by clippy (see [rust-coding-standards.md §3](rust-coding-standards.md#3-crates-and-boundaries)):
+Rules, enforced by `cargo xtask check-crate-graph --strict` in the gate (`cargo xtask check`; from `cargo metadata`, dev-dependencies and the resolved graph included), by Cargo itself (no cycles) and by clippy (see [rust-coding-standards.md §3](rust-coding-standards.md#3-crates-and-boundaries)):
 
 - A dependency edge exists only if the crate's row in the port plan's §3 table lists it. No crate depends on a higher layer. `git2`, `gix`, `tokio`, `async-std` and `async-trait` are banned (the exceptions for GPUI's own graph are listed there).
 - `kernel`, `domain`, `patch`, `graph`, `ports`, `git-parsers`, the application crates, the API crates and `ui-model` do no I/O and spawn nothing: each has a `clippy.toml` that bans `std::fs`, `std::process`, `std::net`, the process-state `std::env` functions, `Instant`/`SystemTime` and thread spawning, and the graph check keeps I/O crates out of them.
@@ -94,7 +94,7 @@ Rules, enforced by `cargo xtask check-crate-graph --strict` in CI (from `cargo m
 - Production code never depends on a test crate. `application-testing` may compose the production engine (`git-exec` + `git-engine` + `adapter-os`) for tests: `real_git_engine_factory(repo)` and `open_local_stack(builder)`. Application and API tests therefore run on the real engine in the fixture's isolated git environment; there are no hand-written test-only git engines. The read and write contract suites live with the engine crates' tests.
 - `host` may depend on every production crate. `create_core()` wires the adapters, services and method groups and serves the groups in this order: read, app-state, local, remote, rewrite, hosting, productivity, maintenance, then caller-supplied groups. The maintenance and diagnostics methods live in `host`, because no API crate owns M-49.
 - Only `ui-theme`, the four view crates and `desktop` depend on GPUI (ADR-0004 decision 6 as amended by ADR-0006). `ui-model` and `ui-repo` never do, so a toolkit swap replaces only the GPUI crates.
-- Ownership is by crate directory: a change to one crate does not edit another, and root files (`Cargo.toml`, `Cargo.lock`, `.cargo/`, CI) are changed at the lead's integration step.
+- Ownership is by crate directory: a change to one crate does not edit another, and root files (`Cargo.toml`, `Cargo.lock`, `.cargo/`, `.github/`) are changed at the lead's integration step.
 
 ## 5. Patterns catalogue
 

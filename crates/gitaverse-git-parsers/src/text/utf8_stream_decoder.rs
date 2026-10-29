@@ -98,6 +98,19 @@ mod tests {
     }
 
     #[test]
+    fn does_not_hold_back_an_overlong_or_surrogate_prefix() {
+        // After E0 only A0..BF can follow, after ED only 80..9F: these prefixes stay invalid.
+        let mut d = Utf8StreamDecoder::new();
+        assert_eq!(d.decode(&[0xe0, 0x80], false), "\u{fffd}\u{fffd}");
+        assert_eq!(d.decode(&[0xed, 0xa0], false), "\u{fffd}\u{fffd}");
+        // Valid prefixes of the same lead bytes are held back.
+        assert_eq!(d.decode(&[0xe0, 0xa0], false), "");
+        assert_eq!(d.decode(&[0x80], false), "\u{800}");
+        assert_eq!(d.decode(&[0xed, 0x9f], false), "");
+        assert_eq!(d.decode(&[0xbf], true), "\u{d7ff}");
+    }
+
+    #[test]
     fn keeps_a_leading_bom() {
         let mut d = Utf8StreamDecoder::new();
         assert_eq!(d.decode(&[0xef, 0xbb], false), "");

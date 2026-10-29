@@ -1150,4 +1150,72 @@ mod tests {
             "Cancelled: The operation was cancelled."
         );
     }
+
+    #[test]
+    fn detail_values_convert_only_to_their_own_type() {
+        let int = DetailValue::from(-3_i64);
+        let flag = DetailValue::from(true);
+        assert_eq!(int.as_i64(), Some(-3));
+        assert_eq!(flag.as_bool(), Some(true));
+        assert_eq!(DetailValue::from(false).as_bool(), Some(false));
+        assert_eq!(flag.as_i64(), None);
+        assert_eq!(int.as_bool(), None);
+        assert_eq!(int.as_str(), None);
+    }
+
+    #[test]
+    fn details_are_empty_only_when_no_field_is_set() {
+        let base = || AppError::new(ErrorCode::Io, msg());
+        assert!(base().details().is_empty());
+        let one_field_each = [
+            base().with_exit_code(1),
+            base().with_stderr_tail("x"),
+            base().with_git_version("2.45.0"),
+            base().with_command(["git"]),
+            base().with_path("p"),
+            base().with_detail("extra", 1_i64),
+        ];
+        for e in one_field_each {
+            assert!(!e.details().is_empty(), "{e:?}");
+        }
+        assert_eq!(
+            base().with_git_version("2.45.0").details().git_version(),
+            Some("2.45.0")
+        );
+    }
+
+    #[test]
+    fn typed_keys_of_the_wrong_shape_stay_extra_details() {
+        let e = AppError::new(ErrorCode::Io, msg())
+            .with_detail("exitCode", i64::MAX)
+            .with_detail(
+                "command",
+                DetailValue::List(vec![DetailValue::from("git"), DetailValue::from(1_i64)]),
+            );
+        assert_eq!(e.details().exit_code(), None);
+        assert_eq!(
+            e.details().get("exitCode"),
+            Some(&DetailValue::Int(i64::MAX))
+        );
+        assert_eq!(e.details().command(), None);
+        assert!(
+            matches!(e.details().get("command"), Some(DetailValue::List(items)) if items.len() == 2)
+        );
+    }
+
+    #[test]
+    fn debug_lists_every_part() {
+        let e = AppError::internal("boom").with_exit_code(2);
+        let debug = format!("{e:?}");
+        assert!(
+            debug.starts_with("AppError { code: Internal, message: "),
+            "{debug}"
+        );
+        assert!(debug.contains("retryable: false"), "{debug}");
+        assert!(debug.contains("exit_code: Some(2)"), "{debug}");
+        assert!(
+            debug.contains("cause: Some(ErrorCause { message: \"boom\""),
+            "{debug}"
+        );
+    }
 }

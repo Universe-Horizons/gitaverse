@@ -11,11 +11,18 @@
 //! the reverse. A pull that stopped on conflicts is undone only once the merge/rebase is
 //! finished or aborted (the pipeline refuses while it is in progress) and HEAD is back where
 //! the pull started; then only the fetched refs move back.
+//!
+//! The pull does not announce the `index` area, as the rewrite commands do not: the pipeline
+//! would then record the index tree after the command, which fails on the unmerged paths of a
+//! conflicted pull, and journal nothing, so the fetched refs could never move back. The undo
+//! does not need it (`reset --keep` keeps the index of the paths it does not move). Its refresh
+//! is requested by [`refresh_index_later`] instead.
 
 use gitaverse_app_commands::{
     CancellationClass, CommandCategory, CommandContext, CommandHandler, ParamIssue, RefsTouched,
     RepoSnapshot, Warning,
 };
+use gitaverse_app_session::RefreshCause;
 use gitaverse_domain::{ChangeArea, HeadKind, Oid, RefName};
 use gitaverse_kernel::{AppError, BoxFuture, DetailValue, ErrorCode, Message, Result};
 use gitaverse_ports::{
@@ -32,6 +39,17 @@ use crate::support::{
     revspec, undo_conflict,
 };
 use crate::types::{PullParams, PullResult, PullStatus, PullStrategyKind};
+
+/// Requests the `index` refresh the pipeline does not do, as `pull` does not announce the area
+/// (see the module comment). The scheduler takes the request when called, so the future is
+/// dropped unpolled: the request joins the refresh the executor runs right after the command.
+fn refresh_index_later(ctx: &CommandContext) {
+    drop(
+        ctx.session
+            .refresh
+            .force_refresh(&[ChangeArea::Index], RefreshCause::Command),
+    );
+}
 
 /// HEAD's commit when it is `branch`; `PreconditionFailed` otherwise.
 async fn head_on(ctx: &CommandContext, branch: &str) -> Result<Oid> {
@@ -289,10 +307,10 @@ impl CommandHandler for PullHandler {
     }
 
     fn touches(&self, _p: &PullParams) -> Vec<ChangeArea> {
+        // Not `Index`: see the module comment.
         vec![
             ChangeArea::Refs,
             ChangeArea::Head,
-            ChangeArea::Index,
             ChangeArea::Worktree,
             ChangeArea::OpState,
         ]
@@ -358,7 +376,9 @@ impl CommandHandler for PullHandler {
                 }
                 Err(e) => return Err(e),
             };
-            let done = self.integrate(ctx, p, &strategy, &before, &up).await?;
+            let done = self.integrate(ctx, p, &strategy, &before, &up).await;
+            refresh_index_later(ctx);
+            let done = done?;
             let after = EngineScope::of_ctx(ctx, gitaverse_kernel::CallOptions::default())
                 .head()
                 .await?;
@@ -392,6 +412,7 @@ impl CommandHandler for PullHandler {
         result: &'a PullResult,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
+            refresh_index_later(ctx);
             let head = EngineScope::of_ctx(ctx, gitaverse_kernel::CallOptions::default())
                 .head()
                 .await?;
@@ -446,6 +467,7 @@ impl CommandHandler for PullHandler {
         result: &'a PullResult,
     ) -> BoxFuture<'a, Result<PullResult>> {
         Box::pin(async move {
+            refresh_index_later(ctx);
             let head = EngineScope::of_ctx(ctx, gitaverse_kernel::CallOptions::default())
                 .head()
                 .await?;

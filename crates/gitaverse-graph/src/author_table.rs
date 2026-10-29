@@ -75,6 +75,7 @@ mod tests {
     #[test]
     fn interns_each_name_email_pair_once_and_returns_the_same_identity_object() {
         let mut t = AuthorTable::new();
+        assert!(t.is_empty());
         let a = t.intern("Ada", "ada@x").unwrap();
         assert_eq!(t.intern("Ada", "ada@x").unwrap(), a);
         let b = t.intern("Ada", "ada@y").unwrap();

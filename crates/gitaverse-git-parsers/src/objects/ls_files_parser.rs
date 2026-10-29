@@ -263,6 +263,28 @@ mod tests {
     }
 
     #[test]
+    fn rejects_stage_heads_that_do_not_match_the_pattern() {
+        let z40 = "z".repeat(40);
+        for head in [
+            format!("100644 {OID_A} 0 1"),
+            format!("10064 {OID_A} 0"),
+            format!("100648 {OID_A} 0"),
+            "100644 abc 0".to_owned(),
+            format!("100644 {z40} 0"),
+        ] {
+            expect_parse_error(
+                staged().parse_all(&nul_join(&[format!("{head}\tx")])),
+                "--stage",
+            );
+        }
+        let d = expect_parse_error(
+            LsFilesParser::default().parse_all(&nul_join(&["a", "b", "/abs"])),
+            "path",
+        );
+        assert_eq!(crate::test_util::record_of(&d), Some(2));
+    }
+
+    #[test]
     fn parse_all_refuses_a_used_parser() {
         let mut p = LsFilesParser::default();
         p.push(b"a\0");

@@ -4,8 +4,11 @@
 //! they changed. The view reads the store's state once per render, plans the visible part of
 //! the canvas ([`crate::plan`]) over a cached [`GraphIndex`], paints edges, glows and star
 //! bodies on a GPUI canvas (the private `paint` module) and lays out elements only for what is on screen:
-//! the interactive star targets (one accessible button per visible commit), labels, pills,
-//! ticks, the stash and working-changes nodes, and the floating tooltip.
+//! the interactive star targets (one accessible list item per visible commit, with its
+//! position in the whole history), labels, pills, ticks, the stash and working-changes nodes,
+//! and the floating tooltip. Moving the selection with the keyboard scrolls the selected commit
+//! into view (the store's `scroll_to` hook), so the commit a screen reader follows always has
+//! its item.
 //!
 //! Interaction (the TS handler in parentheses): hover a star to highlight its lineage and,
 //! after [`GRAPH_TIP_DELAY`], show the tooltip (`onMouseEnter`); click to select (`onClick`);
@@ -1012,6 +1015,9 @@ impl Universe {
         .size_full();
 
         let grabbing = self.panning();
+        // Only the visible commits have an element (§15.3); the list reports the whole loaded
+        // history as its size and each item its place in it (§15.5), as virtualised lists do.
+        let commit_count = self.cache.index.len();
         div()
             .id("graph-canvas")
             .debug_selector(|| "graph-canvas".to_owned())
@@ -1019,6 +1025,7 @@ impl Universe {
             .tab_index(0)
             .role(Role::List)
             .aria_label("Commit graph")
+            .aria_size_of_set(commit_count)
             .aria_description(
                 "Time flows to the right. Arrow keys move between commits and lanes, Shift+F10 opens the commit menu.",
             )
@@ -1054,6 +1061,7 @@ impl Universe {
             .aria_label(star.name.clone())
             .aria_description(star.description.clone())
             .aria_selected(star.selected)
+            .aria_position_in_set(star.rank)
             .when(star.selected, gpui::StatefulInteractiveElement::aria_active_descendant)
             .absolute()
             .left(left)

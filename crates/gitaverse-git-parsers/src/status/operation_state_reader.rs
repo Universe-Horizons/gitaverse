@@ -579,6 +579,16 @@ mod tests {
     }
 
     #[test]
+    fn prefers_rebase_merge_when_both_rebase_directories_exist() {
+        let fs = FakeFs::new(GIT_DIR)
+            .dir("rebase-merge")
+            .file("rebase-merge/msgnum", "2")
+            .dir("rebase-apply")
+            .file("rebase-apply/next", "7");
+        assert_eq!(read(&fs), Ok(rebase(false, None, None, Some(2), None)));
+    }
+
+    #[test]
     fn reads_an_apply_backend_rebase_or_am_rebase_apply() {
         let fs = FakeFs::new(GIT_DIR)
             .dir("rebase-apply")
@@ -685,6 +695,7 @@ mod tests {
             ("rebase-merge/onto", "zz"),
             ("rebase-merge/head-name", "bad..name"),
             ("rebase-merge/msgnum", "two"),
+            ("rebase-merge/msgnum", "+2"),
             ("rebase-merge/end", "-1"),
         ] {
             let r = read(&FakeFs::new(GIT_DIR).dir("rebase-merge").file(file, text));

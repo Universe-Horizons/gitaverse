@@ -179,7 +179,10 @@ fn lays_out_an_empty_store() {
     assert_eq!(rows.lane.len(), 0);
     assert_eq!(rows.edge_offsets, [0]);
     assert_eq!(rows.len(), 0);
+    assert!(rows.is_empty());
     assert_eq!(layout.len(), 0);
+    assert!(layout.is_empty());
+    assert!(store.is_empty());
 }
 
 #[test]
@@ -188,6 +191,7 @@ fn puts_a_linear_history_in_one_lane_with_first_parent_edges() {
     let owned = layout_of(&store, opts(false));
     let rows = owned.as_rows();
     assert_eq!(rows.lane, [0, 0, 0]);
+    assert!(!rows.is_empty());
     assert_eq!(
         rows.color
             .iter()

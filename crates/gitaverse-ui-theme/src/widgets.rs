@@ -20,7 +20,7 @@ mod starfield;
 mod toast;
 mod tooltip;
 
-pub use self::a11y::{heading, labelled, static_text};
+pub use self::a11y::{announced, heading, labelled, static_text};
 pub use self::button::{Button, ButtonSize, ButtonVariant, ChipButton, ClickHandler, IconButton};
 pub use self::focus::{FocusRing, focus_ring_shadows};
 pub use self::input::{bare_input, field, filter_box, input_focused};

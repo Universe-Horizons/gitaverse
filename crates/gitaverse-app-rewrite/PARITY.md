@@ -9,7 +9,7 @@ TS cases are the `it` calls of each file, with every generated case counted (the
 | `cherry-pick.int.test.ts`  | 8        | `tests/cherry_pick_int.rs`      | 8                     | Ported                                                                                                    |
 | `conflicts.int.test.ts`    | 9        | `tests/conflicts_int.rs`        | 9                     | Ported (the symlink case is `cfg(unix)`, TS `skipIf(win32)`)                                              |
 | `faults.test.ts`           | 9        | `src/faults_tests.rs`           | 9                     | Ported                                                                                                    |
-| `gitflow.int.test.ts`      | 7        | `tests/gitflow_int.rs`          | 7                     | Ported                                                                                                    |
+| `gitflow.int.test.ts`      | 7        | `tests/gitflow_int.rs`          | 7 (+3 Rust additions) | Ported; the additions check the undo and redo of `gitflow.start` against `observable_state` (deviations) |
 | `handlers-gitflow.test.ts` | 16       | `src/handlers_gitflow_tests.rs` | 16                    | Ported                                                                                                    |
 | `handlers-merge.test.ts`   | 23       | `src/handlers_merge_tests.rs`   | 23                    | Ported (one assertion adapted, see below)                                                                 |
 | `handlers-ops.test.ts`     | 13       | `src/handlers_ops_tests.rs`     | 13                    | Ported                                                                                                    |
@@ -23,9 +23,9 @@ TS cases are the `it` calls of each file, with every generated case counted (the
 | `rebase.int.test.ts`       | 21       | `tests/rebase_int.rs`           | 21                    | Ported (the two `rebase -i` editor cases are `cfg(unix)`: they run `sh` scripts)                          |
 | `services.test.ts`         | 28       | `src/services_tests.rs`         | 28 (+1 Rust addition) | Ported (assertions adapted, see below)                                                                    |
 | `undo.test.ts`             | 10       | `src/undo_tests.rs`             | 10                    | Ported (adapted to the real journal, see below)                                                           |
-| Rust additions             |          | `src/types_tests.rs`            | 3                     | JSON shape and round trip of every parameter and result type (§13.4, §13.5), one handler per command kind |
+| Rust additions             |          | `src/types_tests.rs`            | 4                     | JSON shape and round trip of every parameter and result type (§13.4, §13.5), one handler per command kind, every handler's undo guarantee row |
 
-Totals: 234 TS cases, 239 Rust tests (171 unit, 68 real-git). `cargo test -p gitaverse-app-rewrite -- --include-ignored` passes with git 2.43.0; line coverage of the crate (the CI regex, real-git tests included) is 95.4%.
+Totals: 234 TS cases, 243 Rust tests (172 unit, 71 real-git). `cargo test -p gitaverse-app-rewrite -- --include-ignored` passes with git 2.43.0; line coverage of the crate (the CI regex, real-git tests included) is 95.4%.
 
 ## Fixtures
 
@@ -60,10 +60,8 @@ Totals: 234 TS cases, 239 Rust tests (171 unit, 68 real-git). `cargo test -p git
 - **Logging.** TS `ctx.logger` / `session.logger` calls are `tracing` events with the same messages (`ref rollback failed`, `gitflow rollback: abort failed`, ...).
 - **Todo subjects.** git 2.50+ writes `pick <oid> # <subject>`; `from_todo` drops the `#` before the subject, so a todo git wrote parses to the same plan on every git version. With older git, a subject that itself starts with `#` loses it; subjects are display text that git ignores when it runs the todo.
 
-## Not ported
+## Undo guarantees
 
-- The undo guarantees rows of the rewrite command kinds: `undo_guarantees` belongs to `gitaverse-app-commands` and lists the Round 1 kinds, as TS `undoGuarantees` (TS deviation note 2 leaves the rows to the lead).
+Every rewrite kind has its row in `undo_guarantees` of `gitaverse-app-commands` (TS deviation note 2 left them to the lead; chosen in the Rust port, implementation-plan.md §5). `merge`, `merge.fastForward`, `merge.squash`, `rebase`, `cherryPick` and `gitflow.finish` restore refs and HEAD with compare-and-swap, the staged index of the time before when it was mergeable, and the files as `reset --keep` leaves them (uncommitted work kept). `gitflow.init` restores the branches it created and the `gitflow.*` keys, `gitflow.start` checks the old branch out and deletes the new one. The sequencer steps (`rewrite.continue`, `rewrite.skip`, `rewrite.abort`) and the conflict commands are not undoable: the operation's own entry is what undo reverts. `src/types_tests.rs` checks the handlers against the table with `undo_guarantee_gaps`.
 
-## Open items
-
-- The undo guarantees rows of the rewrite command kinds (see "Not ported"): `gitaverse-app-commands` owns `undo_guarantees` and `COMMAND_KINDS`; rust-coding-standards.md §13.4 makes the rows part of the wave 4 gate, so the integration step must add them.
+- **`gitflow.start` undo and redo** (Rust addition, a behaviour change from TS): TS used the default undo, which points HEAD back with `symbolic-ref` and reads the index back but leaves the base's files in the worktree (a file only the base has stays as an untracked file). The handler now has a custom undo (HEAD must be on the new branch at its start commit; the old HEAD is checked out, carrying uncommitted changes and refusing a conflicting one, then the branch is deleted with compare-and-swap) and a custom redo (HEAD must be where the start found it; the branch is created again and checked out, and deleted again when the checkout is refused). Tested in `tests/gitflow_int.rs`.

@@ -371,6 +371,15 @@ mod tests {
     }
 
     #[test]
+    fn a_ref_with_an_empty_path_suffix_is_not_a_ref() {
+        // `(?::(.+))?$`: a trailing `:` with no path does not match the ref pattern.
+        assert_eq!(
+            label_json(Some("HEAD:"), &[]),
+            json!({ "kind": "other", "raw": "HEAD:", "display": "HEAD:" })
+        );
+    }
+
+    #[test]
     fn strips_a_known_path_exactly_even_when_it_contains_spaces_colons_or_parentheses() {
         assert_eq!(
             label_json(

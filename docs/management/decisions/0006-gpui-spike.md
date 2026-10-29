@@ -42,7 +42,7 @@ Two quantities were measured:
 
 ### Results: (a) 100,000-commit graph
 
-**The test history.** It has 100,001 commits:
+**The test history.** It has 100,000 commits (`git rev-list --all --count`; an earlier count said 100,001):
 
 - a trunk;
 - at most 8 concurrent topic branches, merged back with merge commits;
@@ -331,3 +331,31 @@ ADR-0001's spike proposed these budgets, and ADR-0004 and the plan carry them as
 
 - **ADR-0004 decision 6.** GPUI is used by `gitaverse-ui-theme`, the four view crates (`-ui-graph`, `-ui-panels`, `-ui-diff`, `-ui-overlays`) and `gitaverse-desktop`, not by `gitaverse-desktop` alone. The intent holds: the core crates, `gitaverse-ui-model` and `gitaverse-ui-repo` never depend on GPUI, so a toolkit swap replaces the theme, view and desktop crates only.
 - **JSON key order.** Objects keep insertion order in every crate (serde_json `preserve_order`, enabled workspace-wide), not sorted order. This matches JavaScript objects, so the wire format stays byte-compatible with the TypeScript core and its golden files, and it is the only order that is the same whether a crate is built alone or together with GPUI.
+
+## Notes on decision 6 (2026-10-28, memory budget)
+
+**Measurement.** `cargo xtask measure-memory` replaces the hand-run scripts and the nightly job (GitHub Actions is dropped for now). It builds the release binary (thin LTO, symbols stripped), generates the spike's history once into `target/memory/repo-100k` (the same `git fast-import` stream as `gpui_spike/repo.rs`, 100,000 commits; the head commit matches the spike's repository), and runs the app under `xvfb-run` at 1440×900 with a fresh `HOME`. It waits until the window is viewable, then 8 s, and sums `Pss` from `/proc/<pid>/smaps_rollup` over the app and its child processes. It reports the median of 3 runs, the range, anonymous and file PSS, USS and RSS. `--scenario demo` opens the demo with a click (`xdotool`), `--env` passes an allocator or driver setting, `--breakdown` lists the largest mappings, and `--budget-mb 250` fails the task above the budget.
+
+**PSS depends on the rest of the machine.** Pages of the GPU driver, Mesa and LLVM are shared with every other process that maps them (the X server, the desktop shell, browsers, other Gitaverse windows), and PSS divides each page among them. The same binary read 221 to 230 MB on the empty window with no other Gitaverse process running, and 153 MB with six stray Gitaverse windows of other test runs open. So the task also reports USS (pages only this process maps: the lower bound) and RSS (every page counted in full: the upper bound), and it warns when other Gitaverse processes are running. Allocators are compared on anonymous PSS and USS, which sharing does not move.
+
+**Allocator: glibc's default stays.** Measured on the release binary (i7-9700, RTX 3060 Ti, NVIDIA 580 driver, default driver set, six other Gitaverse processes running, MB, medians of 3 runs):
+
+| Allocator | Empty window PSS | Demo PSS | 100k PSS | 100k anonymous | 100k USS |
+|---|---|---|---|---|---|
+| glibc, default | 153.5 | 164.2 | 168.7 | 80.8 | 153.4 |
+| glibc, `glibc.malloc.arena_max=2` | 153.6 | 164.0 | 166.1 | 78.1 | 150.3 |
+| mimalloc 0.1.52 (mimalloc v3) as the global allocator | 205.2 | 208.4 | 246.3 | 152.3 | 230.6 |
+| mimalloc, `MIMALLOC_ALLOW_THP=0`, `MIMALLOC_PURGE_DELAY=0` (1 run) | | | 180.0 | 85.9 | 164.3 |
+
+- mimalloc costs 50 to 78 MB more. Most of it is transparent huge pages, which mimalloc v3 allows by default; with them off it is still 5 MB above glibc, and it adds a C build. It was tried and removed.
+- The arena cap saves 2.6 MB with the 100k repository (1.5%) and nothing on the empty window or the demo. It cannot be set inside the process without `unsafe` (`mallopt`, or `std::env::set_var` under edition 2024), so it would apply only to launches through the desktop file, AppImage or Flatpak. That gain does not justify a launcher-only setting.
+- The spike's retention (anonymous PSS from 93 MB down to 21 MB with two arenas) came from loading all 100,000 commits. The app loads the newest 600, as the prototype did, and its anonymous PSS is about 81 MB with or without a cap. Re-measure with this task if the app starts loading the whole history.
+- Start-up was not compared: the machine's load average was about 30 during the runs, so `--smoke-test` wall times were 2.2 to 6.0 s for all three configurations. All 18 smoke runs passed. The chosen option is the existing allocator, so start-up is unchanged.
+
+**Drivers.** These are the same runs with glibc's default allocator and the 100k repository. With the default driver set, PSS is 168.7 MB and USS 153.4 MB. With NVIDIA's Vulkan driver only (`VK_DRIVER_FILES`), PSS is 163.1 MB and USS 149.2 MB. On lavapipe only, PSS is 192.4 MB and USS 183.4 MB, of which lavapipe's device memory (`memfd:allocation`) is 46 MB. With no Vulkan driver at all (`VK_DRIVER_FILES` pointing at a missing file), PSS is 183.8 MB and USS 172.6 MB. In that case wgpu falls back to GL on Mesa's llvmpipe, and `--smoke-test` passes.
+
+**GL enumeration: not fixable here without patching GPUI.** `gpui-pre-wgpu` 0.3.9 creates its instance in `WgpuContext::instance` (`wgpu_context.rs`) with `backends: wgpu::Backends::VULKAN | wgpu::Backends::GL`, hard-coded. It does not read `WGPU_BACKEND` (wgpu's `Backends::with_env` is not called), and GPUI exposes no setting. Creating the GL backend initialises EGL through libglvnd, which loads every vendor's EGL: NVIDIA's EGL and GL core, and Mesa's gallium with LLVM. LLVM and gallium alone were 44 MB PSS with no other Gitaverse process running (11 to 15 MB while six others shared them). Setting an environment variable from `main` needs `unsafe` (edition 2024), which the workspace forbids, and there is no variable to set anyway. We do not fork GPUI (decision 2). The upstream proposal:
+
+> **gpui_wgpu: create the GL backend only when no Vulkan adapter can present.** `WgpuContext::instance` creates every native instance with `Backends::VULKAN | Backends::GL`. On Linux, initialising the GL backend initialises EGL through libglvnd, which loads every installed vendor's EGL implementation. On an NVIDIA machine with Mesa installed, that maps Mesa's gallium driver and libLLVM (about 40 MB PSS) and NVIDIA's EGL and GL libraries into a process that renders with Vulkan. Proposal: (1) build the instance with `Backends::VULKAN` and the display handle; (2) in `select_adapter_and_device`, only if no Vulkan adapter passes the surface configuration test, create a second instance with `Backends::GL` and retry with it; (3) honour `WGPU_BACKEND` through `wgpu::Backends::from_env()` (or `InstanceDescriptor::with_env()`) so users and test rigs can force a backend. Machines without a Vulkan driver keep working through (2). The surface must be created from the instance it is used with, so the renderer recreates the surface when it falls back. Measured with Gitaverse on gpui-pre 0.3.9 (zed@93d7456), Xvfb, an RTX 3060 Ti with the 580 driver, and Mesa 25.2.
+
+**Budget: met on this machine with the default driver set, with a small margin.** On a quiet machine (no other Gitaverse process; median of 3, final code), PSS was 223 MB for an empty window, 234 MB on the demo and 239 MB with the 100k repository: 11 MB under budget. An earlier reading of 178.4 MB was taken with six stray Gitaverse processes sharing the driver pages and understates the cost. The budget is 250 MB. USS is 162.5 MB, the floor whatever else runs. RSS is 304.6 MB, the ceiling if nothing shared a single page, which no desktop session gives. The 263 MB of 2026-10-27 was measured without a release profile. The drop since then comes from thin LTO and stripping and from different sharing on the machine; the two cannot be separated after the fact. Sharing alone moved the result by up to 15 MB between runs. The GL-enumeration fix upstream would lower all of these by about 40 MB on NVIDIA machines with Mesa installed.

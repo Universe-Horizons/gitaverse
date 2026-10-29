@@ -85,3 +85,30 @@ pub trait StepRunner: Send + Sync {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<CommandResult<R>>>;
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_names_the_kind_and_touches_not_the_body() {
+        let step: StepSpec<'_, ()> = StepSpec {
+            kind: StepKind::Redo,
+            description: Message::new("k", "Redo"),
+            touches: vec![ChangeArea::Refs],
+            run: Box::new(|_| {
+                Box::pin(std::future::ready(Ok(StepOutcome {
+                    value: (),
+                    warnings: Vec::new(),
+                    journal_changed: false,
+                })))
+            }),
+        };
+        assert_eq!(
+            format!("{step:?}"),
+            "StepSpec { kind: Redo, touches: [Refs], .. }"
+        );
+        assert_eq!(StepKind::Undo.as_str(), "undo");
+        assert_eq!(StepKind::Redo.as_str(), "redo");
+    }
+}
