@@ -89,8 +89,25 @@ fn flow_writes_a_file_and_follows_it(kind: TransportKind) {
         let rc = boot(&iso, &spawn, |_| {}).await;
         let (client, _attachment) = client_of(&rc, kind);
 
+        let changed: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let into = Arc::clone(&changed);
+        let _sub = client.on::<gitaverse_host::events::RepoChanged>(move |e| {
+            lock(&into).push(serde_json::to_value(e).unwrap());
+        });
+        let worktree_changes = || {
+            lock(&changed)
+                .iter()
+                .filter(|e| {
+                    e["areas"]
+                        .as_array()
+                        .is_some_and(|a| a.iter().any(|x| x == "worktree"))
+                })
+                .count()
+        };
         let opened = ok(call::<ReposOpen>(&client, json!({ "path": path_of(&repo) })).await);
         assert_eq!(opened["info"]["worktree"], json!(path_of(&repo)));
+        // The worktree watch arms after the open and then refreshes the worktree once.
+        eventually(|| worktree_changes() > 0).await;
         let repo_id = opened["repoId"].as_str().unwrap().to_owned();
         let handle =
             ok(call::<GraphOpen>(&client, json!({ "repoId": repo_id, "order": "topo" })).await);
@@ -106,24 +123,11 @@ fn flow_writes_a_file_and_follows_it(kind: TransportKind) {
         let clean = ok(call::<StatusGet>(&client, json!({ "repoId": repo_id })).await);
         assert_eq!(clean["entries"], json!([]));
 
-        let changed: Arc<Mutex<Vec<Value>>> = Arc::default();
-        let into = Arc::clone(&changed);
-        let _sub = client.on::<gitaverse_host::events::RepoChanged>(move |e| {
-            lock(&into).push(serde_json::to_value(e).unwrap());
-        });
-        // Let the watchers settle before the change they should report.
-        sleep(300).await;
+        let seen = worktree_changes();
         repo.write_file("dir with space/ñ ü.txt", "changed\r\n")
             .unwrap();
         repo.write_file("brand new.txt", "new\n").unwrap();
-        eventually(|| {
-            lock(&changed).iter().any(|e| {
-                e["areas"]
-                    .as_array()
-                    .is_some_and(|a| a.iter().any(|x| x == "worktree"))
-            })
-        })
-        .await;
+        eventually(|| worktree_changes() > seen).await;
         assert_eq!(lock(&changed)[0]["repoId"], json!(repo_id));
 
         let dirty = ok(call::<StatusGet>(&client, json!({ "repoId": repo_id })).await);

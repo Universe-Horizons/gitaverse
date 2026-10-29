@@ -16,7 +16,9 @@ use gitaverse_domain::{
     FileHistoryEntry, HeadState, ObjectFormat, Oid, Ref, RefName, RepoRelativePath, RepositoryInfo,
     RepositoryOperationState, Revspec, StashRef, TreeEntry, WorkingTreeStatus,
 };
-use gitaverse_kernel::{BoxFuture, CallOptions, Result, ResultStream};
+use gitaverse_kernel::{
+    AppError, BoxFuture, CallOptions, ErrorCode, Message, Result, ResultStream,
+};
 use serde::{Deserialize, Serialize};
 
 use super::queries::{CommitQuery, DiffSpec, FileHistoryOptions, StatusOptions};
@@ -256,6 +258,31 @@ pub trait StatusPort: Send + Sync {
         status: &'a StatusOptions,
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<WorkingTreeStatus>>;
+
+    /// The directories an ignore pattern matches in the worktree, relative to it with a
+    /// trailing `/`, each the topmost such directory (`git status --ignored=matching
+    /// --untracked-files=normal`): every file that appears below one later is ignored too, so
+    /// the worktree watch skips them. Ignored files, and untracked directories that only hold
+    /// ignored files, are not listed.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository, and from adapters that cannot list them (the
+    /// default): the caller then treats nothing as ignored.
+    fn ignored_directories<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.ignoredDirectories",
+                "This engine cannot list ignored directories.",
+            ),
+        ))))
+    }
 }
 
 /// Two-phase diffs: a cheap summary of files, then hunks per file on demand (byte-capped by

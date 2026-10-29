@@ -64,6 +64,29 @@ fn start() -> Value {
     )
 }
 
+fn opening() -> Value {
+    tree(
+        &[
+            (
+                "r",
+                node(
+                    &json!({ "role": "Region", "label": "Opening repository" }),
+                    &["p"],
+                ),
+            ),
+            (
+                "p",
+                node(
+                    &json!({ "role": "ProgressIndicator", "label": "Opening shop…" }),
+                    &[],
+                ),
+            ),
+        ],
+        &["r"],
+        None,
+    )
+}
+
 fn item(label: &str, pos: u64, selected: bool) -> Value {
     node(
         &json!({
@@ -153,6 +176,7 @@ fn passing() -> Value {
             { "name": "dialog-keys", "tree": dialog("Keyboard shortcuts") },
             { "name": "confirm", "tree": dialog("Discard changes to a.rs?") },
             { "name": "toast", "tree": toast() },
+            { "name": "opening", "tree": opening() },
         ]
     })
 }
@@ -183,7 +207,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 6);
+    assert_eq!(dump.screens.len(), 7);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -421,11 +445,23 @@ fn a_toast_is_a_status_or_an_alert() {
 }
 
 #[test]
+fn the_opening_screen_needs_a_named_progress_indicator() {
+    let mut t = opening();
+    t["nodes"]["p"]["aria"]["label"] = json!("");
+    let f = messages(&findings(&with_tree(passing(), "opening", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(
+        f[0].starts_with("opening: no ProgressIndicator named"),
+        "{f:?}"
+    );
+}
+
+#[test]
 fn a_dump_that_stopped_early_fails() {
     let mut dump = passing();
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
-    assert_eq!(f.len(), 4, "{f:?}");
+    assert_eq!(f.len(), 5, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -504,7 +540,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 6 screens, 24 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 7 screens, 27 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"

@@ -17,8 +17,8 @@ pub struct LaunchOptions {
     pub smoke_test: bool,
     /// `--dump-a11y <file>` (or `--dump-a11y=<file>`): once an assistive technology has
     /// activated accessibility and the window settled, walk the screens of
-    /// [`crate::a11y_dump::SCREENS`] (start screen, demo, palette, dialogs, a confirmation, a
-    /// toast), write GPUI's accessibility tree of each (`Window::debug_a11y_tree_json`) to
+    /// [`crate::a11y_dump::SCREENS`] (start screen, a folder opening, demo, palette, dialogs, a
+    /// confirmation, a toast), write GPUI's accessibility tree of each (`Window::debug_a11y_tree_json`) to
     /// `file`, shut down cleanly and quit (exit code 0 when the trees were written).
     /// `cargo xtask check-a11y` runs it under `dbus-run-session` with its own AT-SPI bus and
     /// `xvfb-run`, and checks the file.

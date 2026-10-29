@@ -119,7 +119,15 @@ fn produces_a_session_whose_lock_caches_generations_and_refresh_are_the_real_one
         assert_eq!(held.unwrap(), 1);
         assert!(Arc::ptr_eq(&s.registry.get(&s.id).unwrap(), &s.session));
         assert_eq!(s.visibility(), SessionVisibility::Visible);
-        assert_eq!(s.generations.current(), Generations::default());
+        // The worktree watch starts after the open and refreshes the worktree once when it is
+        // up (whatever changed while it was starting).
+        assert_eq!(
+            s.generations.current(),
+            Generations {
+                worktree: 1,
+                ..Generations::default()
+            }
+        );
         s.dispose().await;
     });
 }
@@ -669,9 +677,10 @@ fn emit_change_with_no_paths_changes_nothing() {
         let s = create_test_session(TestSessionOptions::default())
             .await
             .unwrap();
+        let before = s.generations.current();
         s.emit_change::<&str>(&[]).await;
         assert_eq!(s.recorded.events.len(), 0);
-        assert_eq!(s.generations.current(), Generations::default());
+        assert_eq!(s.generations.current(), before);
         s.dispose().await;
     });
 }

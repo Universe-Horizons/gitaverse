@@ -240,6 +240,40 @@ fn a_folder_that_is_not_a_repository_shows_an_error() {
     assert_eq!(t.msg, "Could not open /tmp/nothing");
     assert_eq!(t.fix.as_deref(), Some("Not a git repository"));
     assert_eq!(r.st().tabs[0].kind, TabKind::Start);
+    assert_eq!(r.st().opening, None);
+    assert_eq!(r.st().op, None);
+}
+
+#[test]
+fn an_open_names_its_folder_until_it_ends_and_refuses_another_meanwhile() {
+    let r = real();
+    let first = r.store.open_repository(SHOP);
+    assert_eq!(r.st().opening.as_deref(), Some(SHOP));
+    assert_eq!(
+        r.st().op,
+        Some(Operation {
+            label: format!("Opening {SHOP}"),
+            pct: -1
+        })
+    );
+    // A second click, drop or pick while it runs.
+    assert_eq!(
+        r.ex.run(r.store.open_repository("/home/ana/code/other")),
+        Some(false)
+    );
+    assert_eq!(r.last_toast().msg, "Still opening shop");
+    assert_eq!(r.bridge.lock().opened, [SHOP]);
+    assert_eq!(r.ex.run(first), Some(true));
+    assert_eq!(r.st().opening, None);
+    assert_eq!(r.st().op, None);
+    assert_eq!(r.st().tabs[0].repo_id.as_deref(), Some("r1"));
+    // Once it ended, the next open runs.
+    r.store.new_tab();
+    assert_eq!(
+        r.ex.run(r.store.open_repository("/home/ana/code/other")),
+        Some(true)
+    );
+    assert_eq!(r.bridge.lock().opened.len(), 2);
 }
 
 #[test]

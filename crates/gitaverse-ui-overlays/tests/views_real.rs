@@ -241,3 +241,17 @@ fn an_empty_recent_list_says_so(cx: &mut TestAppContext) {
     assert!(w.has("start-no-recents"));
     assert!(w.has("repo-row-demo"));
 }
+
+#[gpui::test]
+fn the_start_screen_shows_the_folder_being_opened(cx: &mut TestAppContext) {
+    let mut w = real(cx);
+    // What `open_repository` sets until the bridge answers.
+    w.set(|s| s.opening = Some(SHOP.to_owned()));
+    assert!(w.has("opening-screen"));
+    assert!(w.has("opening-title"));
+    assert!(!w.has("start-screen"));
+    assert!(!w.has(&format!("repo-row-{SHOP}")));
+    w.set(|s| s.opening = None);
+    assert!(w.has("start-screen"));
+    assert!(!w.has("opening-screen"));
+}

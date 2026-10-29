@@ -194,6 +194,11 @@ pub const RULES: &[Rule] = &[
         why: "the repository tabs are a named tab list",
     },
     Rule {
+        screens: Screens::Named("opening"),
+        expect: Expect::Node(&["ProgressIndicator"], Name::StartsWith("Opening ")),
+        why: "opening a folder shows a progress indicator named after it",
+    },
+    Rule {
         screens: Screens::Named("repository"),
         expect: Expect::VirtualList("Commit graph"),
         why: "the graph is a list of commits that reports its full size (ADR-0004 decision 9)",

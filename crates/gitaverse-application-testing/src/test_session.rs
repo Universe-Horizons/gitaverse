@@ -28,9 +28,9 @@ use futures_lite::future::yield_now;
 use gitaverse_app_session::{
     EngineFactory, OpenOptions, PartialEngine, RefreshSchedulerOptions, RepoEvent, RepoLockEvent,
     RepositoryRegistry, RepositoryRegistryDeps, RepositorySession, ResourceGovernor,
-    ResourceGovernorOptions,
+    ResourceGovernorOptions, SessionVisibility,
 };
-use gitaverse_domain::RepositoryInfo;
+use gitaverse_domain::{ChangeArea, RepositoryInfo};
 use gitaverse_git_fixtures::{ObservableState, Repo};
 use gitaverse_kernel::{
     AppError, BoxFuture, CallOptions, ErrorCode, Message, Release, Result, TimerSource, deferred,
@@ -42,7 +42,7 @@ use gitaverse_testing::read_model::{
 };
 use gitaverse_testing::{
     FakeClock, FakeFileWatcher, FakeMetrics, InMemoryDocumentStore, InMemoryFileSystem,
-    InMemoryFileSystemOptions, RecordingLogger,
+    InMemoryFileSystemOptions, RecordingLogger, WatchKind,
 };
 
 use crate::command_runner::{CommandResult, CommandRunner, CommandSpec, no_command_runner};
@@ -369,6 +369,73 @@ impl TestSession {
                 }
             })
             .await;
+    }
+
+    /// Lets the worktree watch that `open` started in the background come up, and the one
+    /// worktree refresh it asks for once up settle, so tests start from a quiet, fully watched
+    /// session. What that start leaves behind is undone, so a session starts as it did when the
+    /// open waited for the watch: the engine calls made meanwhile (listing the ignored
+    /// directories, the refresh's status reload) are dropped from the recording, and the status
+    /// it cached is dropped (status reads reach the engine).
+    async fn settle_worktree_watch(
+        registry: &RepositoryRegistry,
+        session: &RepositorySession,
+        watcher: &FakeFileWatcher,
+        clock: &FakeClock,
+        recorder: &Recorder,
+        real: bool,
+    ) {
+        let recorded = recorder.len();
+        let watched = || {
+            watcher
+                .watches()
+                .iter()
+                .any(|w| w.kind == WatchKind::Worktree && w.active)
+        };
+        if session.info.worktree.is_none() || session.visibility() == SessionVisibility::Background
+        {
+            return;
+        }
+        let tasks = registry.tasks().clone();
+        tasks
+            .drive_until(async {
+                let mut waited = Duration::ZERO;
+                while !watched() && waited < REAL_SETTLE_MAX {
+                    for _ in 0..20 {
+                        yield_now().await;
+                    }
+                    if real {
+                        real_sleep(REAL_SETTLE_POLL).await;
+                        waited += REAL_SETTLE_POLL;
+                    } else {
+                        waited += REAL_SETTLE_POLL;
+                    }
+                }
+                clock.advance_and_settle(MAX_WAIT).await;
+                for _ in 0..2 {
+                    clock.advance_and_settle(Duration::ZERO).await;
+                    for _ in 0..20 {
+                        yield_now().await;
+                    }
+                }
+                if real {
+                    let mut last = (recorder.len(), session.refresh.stats());
+                    let mut quiet = 0;
+                    let mut waited = Duration::ZERO;
+                    let quiet_polls = REAL_SETTLE_QUIET.as_millis() / REAL_SETTLE_POLL.as_millis();
+                    while waited < REAL_SETTLE_MAX && quiet < quiet_polls {
+                        real_sleep(REAL_SETTLE_POLL).await;
+                        clock.advance_and_settle(Duration::ZERO).await;
+                        let now = (recorder.len(), session.refresh.stats());
+                        quiet = if now == last { quiet + 1 } else { 0 };
+                        last = now;
+                        waited += REAL_SETTLE_POLL;
+                    }
+                }
+            })
+            .await;
+        session.caches.invalidate(&[ChangeArea::Worktree]);
+        recorder.truncate(recorded);
     }
 
     /// Real file system I/O completes in real time: waits until the refresh (events, engine
@@ -782,6 +849,9 @@ pub async fn create_test_session(mut opts: TestSessionOptions) -> Result<TestSes
             return Err(setup_error(e.code(), "open", &e));
         }
     };
+
+    TestSession::settle_worktree_watch(&registry, &session, &watcher, &clock, &recorder, real)
+        .await;
 
     let state_before = match state() {
         Ok(s) => s,

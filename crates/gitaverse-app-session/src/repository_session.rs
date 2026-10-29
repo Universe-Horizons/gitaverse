@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gitaverse_domain::{RepoId, RepositoryInfo};
-use gitaverse_kernel::{BoxFuture, EventBus, Result};
+use gitaverse_kernel::{BoxFuture, CallOptions, EventBus, Result};
 use gitaverse_ports::GitEngine;
 
 use crate::commit_graph_maintenance::MaintainedSession;
@@ -325,6 +325,17 @@ impl WatchedSession for RepositorySession {
 
     fn notify(&self, changes: &[RefreshChange]) {
         self.refresh.notify(changes);
+    }
+
+    fn ignored_directories(&self) -> BoxFuture<'_, Result<Vec<String>>> {
+        Box::pin(async move {
+            let opts = CallOptions::default();
+            self.core
+                .engine
+                .status
+                .ignored_directories(&self.core.info, &opts)
+                .await
+        })
     }
 }
 

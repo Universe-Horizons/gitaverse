@@ -375,6 +375,9 @@ fn opens_a_repository_into_a_started_watched_session() {
         assert_eq!(t.registry.list(), [summary("scenario-repo")]);
         assert_eq!(t.events(), ["opened:scenario-repo"]);
         assert_eq!(t.metrics.counter_value("session.opened", &[]), 1);
+        // Open returns once the git-dir watch is up; the worktree watch follows.
+        assert_eq!(t.kinds(), [WatchKind::GitDir]);
+        t.settle().await;
         assert_eq!(t.kinds(), [WatchKind::GitDir, WatchKind::Worktree]);
         assert_eq!(
             serde_json::to_value(summary("x")).unwrap()["worktreeGroup"],
@@ -389,6 +392,7 @@ fn delivers_watcher_changes_to_the_session_as_repo_changed() {
     run_local(|ex| async move {
         let t = setup(ex, Some(20));
         let s = t.open("/repo").await;
+        t.settle().await;
         let changed: Recorded = Arc::default();
         let c = Arc::clone(&changed);
         let _sub = s.events.on(move |e| {
@@ -451,6 +455,7 @@ fn worktrees_of_one_repository_get_distinct_sessions_sharing_one_git_dir_watch()
         let main = t.open("/repo").await;
         let wt = t.open("/wt/a").await;
         let spaced = t.open("/wt/my tree").await;
+        t.settle().await;
         assert_eq!(main.id, id("scenario-repo"));
         assert_eq!(wt.id, id("scenario-repo~a"));
         assert_eq!(spaced.id, id("scenario-repo~my_tree"));

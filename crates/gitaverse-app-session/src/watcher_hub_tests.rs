@@ -1,6 +1,7 @@
 //! Port of `session/watcher-hub.test.ts`.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gitaverse_domain::RefName;
 use gitaverse_kernel::{
@@ -18,6 +19,9 @@ use crate::test_harness::{Harness, HarnessOptions, InfoOptions, make_info, run_l
 struct Recorded {
     inner: Arc<RepositorySession>,
     calls: Mutex<Vec<Vec<RefreshChange>>>,
+    /// What `ignored_directories` returns (`None`: an `Unsupported` error).
+    ignored: Mutex<Option<Vec<String>>>,
+    ignored_calls: AtomicUsize,
 }
 
 impl WatchedSession for Recorded {
@@ -41,6 +45,17 @@ impl WatchedSession for Recorded {
         lock(&self.calls).push(changes.to_vec());
         self.inner.refresh.notify(changes);
     }
+
+    fn ignored_directories(&self) -> BoxFuture<'_, Result<Vec<String>>> {
+        self.ignored_calls.fetch_add(1, Ordering::SeqCst);
+        let r = lock(&self.ignored).clone().ok_or_else(|| {
+            AppError::new(
+                ErrorCode::Unsupported,
+                gitaverse_kernel::Message::new("t", "no listing"),
+            )
+        });
+        Box::pin(std::future::ready(r))
+    }
 }
 
 impl Recorded {
@@ -48,12 +63,31 @@ impl Recorded {
         Arc::new(Self {
             inner: Arc::clone(&h.session),
             calls: Mutex::default(),
+            ignored: Mutex::new(Some(Vec::new())),
+            ignored_calls: AtomicUsize::new(0),
         })
+    }
+
+    fn ignoring(&self, dirs: Option<&[&str]>) {
+        *lock(&self.ignored) = dirs.map(|d| d.iter().map(|s| (*s).to_owned()).collect());
     }
 
     fn calls(&self) -> Vec<Vec<RefreshChange>> {
         lock(&self.calls).clone()
     }
+
+    fn clear(&self) {
+        lock(&self.calls).clear();
+    }
+}
+
+/// Attaches `rec` and lets its worktree watch start (in the background), then forgets the
+/// catch-up change delivered once it is up.
+async fn attach_ready(hub: &WatcherHub, rec: &Arc<Recorded>, h: &Harness) -> Release {
+    let release = hub.attach(watched(rec), &none()).await.unwrap();
+    h.settle().await;
+    rec.clear();
+    release
 }
 
 fn watched(r: &Arc<Recorded>) -> Arc<dyn WatchedSession> {
@@ -208,8 +242,8 @@ fn shares_one_git_dir_watch_per_common_dir_and_fans_batches_out_per_session() {
         let watcher = Arc::new(FakeFileWatcher::new());
         let t = two_worktrees(ex).await;
         let hub = hub(&watcher, &t.main);
-        let _r1 = hub.attach(watched(&t.main_rec), &none()).await.unwrap();
-        let _r2 = hub.attach(watched(&t.wt_rec), &none()).await.unwrap();
+        let _r1 = attach_ready(&hub, &t.main_rec, &t.main).await;
+        let _r2 = attach_ready(&hub, &t.wt_rec, &t.main).await;
         assert_eq!(
             of_kind(&watcher, WatchKind::GitDir),
             [FakeWatch {
@@ -327,8 +361,8 @@ fn routes_worktree_batches_to_their_own_session_only() {
         let watcher = Arc::new(FakeFileWatcher::new());
         let t = two_worktrees(ex).await;
         let hub = hub(&watcher, &t.main);
-        let _r1 = hub.attach(watched(&t.main_rec), &none()).await.unwrap();
-        let _r2 = hub.attach(watched(&t.wt_rec), &none()).await.unwrap();
+        let _r1 = attach_ready(&hub, &t.main_rec, &t.main).await;
+        let _r2 = attach_ready(&hub, &t.wt_rec, &t.main).await;
         // Delivered to every worktree watch: each session classifies by its own worktree.
         watcher.emit_worktree(&["/wt/a/src/x.ts", "/wt/a/.git"], false);
         assert!(t.main_rec.calls().is_empty());
@@ -354,7 +388,7 @@ fn overflow_batches_mark_every_area_of_their_kind_as_changed_without_paths() {
         let h = harness(ex, None).await;
         let rec = Recorded::of(&h);
         let hub = hub(&watcher, &h);
-        let _r = hub.attach(watched(&rec), &none()).await.unwrap();
+        let _r = attach_ready(&hub, &rec, &h).await;
         watcher.emit_git_dir::<&str>(&[], true);
         watcher.emit_worktree::<&str>(&[], true);
         let calls = rec.calls();
@@ -382,7 +416,7 @@ fn batches_of_ignored_paths_deliver_nothing() {
         let h = harness(ex, None).await;
         let rec = Recorded::of(&h);
         let hub = hub(&watcher, &h);
-        let _r = hub.attach(watched(&rec), &none()).await.unwrap();
+        let _r = attach_ready(&hub, &rec, &h).await;
         watcher.emit_git_dir(&["/repo/.git/objects/ab/cd", "/repo/.git/logs/HEAD"], false);
         assert!(rec.calls().is_empty());
     });
@@ -398,6 +432,9 @@ fn stops_the_worktree_watch_for_background_sessions_and_restarts_it() {
             .attach(watched(&Recorded::of(&h)), &none())
             .await
             .unwrap();
+        // The worktree watch starts in the background.
+        assert_eq!(hub.stats().worktree_watches, 0);
+        h.settle().await;
         assert_eq!(hub.stats().worktree_watches, 1);
         h.session.set_visibility(SessionVisibility::Background);
         assert_eq!(hub.stats().worktree_watches, 0);
@@ -488,6 +525,7 @@ fn a_failing_worktree_watch_degrades_the_session_but_keeps_the_git_dir_watch() {
             .attach(watched(&Recorded::of(&h)), &none())
             .await
             .unwrap();
+        h.settle().await;
         assert_eq!(hub.stats(), stats(1, 0, 1));
         assert_eq!(
             h.events_named("repo.degraded"),
@@ -611,5 +649,129 @@ fn a_worktree_watch_that_finishes_starting_after_a_stop_is_released() {
         h.settle().await;
         assert_eq!(hub.stats().worktree_watches, 0);
         assert_eq!(active_of_kind(&watcher, WatchKind::Worktree), 0);
+    });
+}
+
+fn worktree_ignores(watcher: &FakeFileWatcher) -> Vec<(Vec<String>, bool)> {
+    of_kind(watcher, WatchKind::Worktree)
+        .into_iter()
+        .map(|w| (w.ignore, w.active))
+        .collect()
+}
+
+#[test]
+fn attach_returns_before_the_worktree_watch_which_then_catches_up_once() {
+    run_local(|ex| async move {
+        let watcher = Arc::new(FakeFileWatcher::new());
+        let h = harness(ex, None).await;
+        let rec = Recorded::of(&h);
+        let hub = hub(&watcher, &h);
+        let _r = hub.attach(watched(&rec), &none()).await.unwrap();
+        assert_eq!(hub.stats(), stats(1, 0, 1));
+        assert_eq!(active_of_kind(&watcher, WatchKind::Worktree), 0);
+        h.settle().await;
+        assert_eq!(hub.stats(), stats(1, 1, 1));
+        // Whatever changed while the watch was starting is refreshed once.
+        assert_eq!(
+            rec.calls(),
+            [vec![RefreshChange::area(ChangeArea::Worktree)]]
+        );
+    });
+}
+
+#[test]
+fn the_worktree_watch_skips_the_directories_git_ignores() {
+    run_local(|ex| async move {
+        let watcher = Arc::new(FakeFileWatcher::new());
+        let h = harness(ex, None).await;
+        let rec = Recorded::of(&h);
+        rec.ignoring(Some(&["target/", "node_modules/", "odd*name/", "a/b?/"]));
+        let hub = hub(&watcher, &h);
+        let _r = attach_ready(&hub, &rec, &h).await;
+        // Sorted; names with `*` or `?` would read as globs and stay watched.
+        assert_eq!(
+            worktree_ignores(&watcher),
+            [(vec!["node_modules/".to_owned(), "target/".to_owned()], true)]
+        );
+    });
+}
+
+#[test]
+fn a_failing_ignored_listing_watches_the_whole_worktree() {
+    run_local(|ex| async move {
+        let watcher = Arc::new(FakeFileWatcher::new());
+        let h = harness(ex, None).await;
+        let rec = Recorded::of(&h);
+        rec.ignoring(None);
+        let hub = hub(&watcher, &h);
+        let _r = attach_ready(&hub, &rec, &h).await;
+        assert_eq!(worktree_ignores(&watcher), [(Vec::new(), true)]);
+        assert_eq!(hub.stats().worktree_watches, 1);
+    });
+}
+
+#[test]
+fn a_gitignore_change_restarts_the_watch_only_when_the_ignored_directories_changed() {
+    run_local(|ex| async move {
+        let watcher = Arc::new(FakeFileWatcher::new());
+        let h = harness(ex, None).await;
+        let rec = Recorded::of(&h);
+        rec.ignoring(Some(&["target/"]));
+        let hub = hub(&watcher, &h);
+        let _r = attach_ready(&hub, &rec, &h).await;
+        // Unchanged: listed again, the watch is kept.
+        watcher.emit_worktree(&["/repo/.gitignore"], false);
+        h.settle().await;
+        assert_eq!(rec.ignored_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            worktree_ignores(&watcher),
+            [(vec!["target/".to_owned()], true)]
+        );
+        // A nested `.gitignore` that now ignores `build/`: the watch restarts and catches up.
+        rec.ignoring(Some(&["build/", "target/"]));
+        rec.clear();
+        watcher.emit_worktree(&["/repo/sub/.gitignore"], false);
+        h.settle().await;
+        assert_eq!(
+            worktree_ignores(&watcher),
+            [
+                (vec!["target/".to_owned()], false),
+                (vec!["build/".to_owned(), "target/".to_owned()], true)
+            ]
+        );
+        assert_eq!(hub.stats().worktree_watches, 1);
+        assert_eq!(
+            rec.calls(),
+            [
+                vec![change(ChangeArea::Worktree, "/repo/sub/.gitignore")],
+                vec![RefreshChange::area(ChangeArea::Worktree)]
+            ]
+        );
+        // A listing that fails keeps the watch as it is.
+        rec.ignoring(None);
+        watcher.emit_worktree(&["/repo/.gitignore"], false);
+        h.settle().await;
+        assert_eq!(rec.ignored_calls.load(Ordering::SeqCst), 4);
+        assert_eq!(active_of_kind(&watcher, WatchKind::Worktree), 1);
+        assert_eq!(
+            worktree_ignores(&watcher).last().unwrap().0,
+            ["build/", "target/"]
+        );
+    });
+}
+
+#[test]
+fn a_session_released_before_its_worktree_watch_started_gets_none() {
+    run_local(|ex| async move {
+        let watcher = Arc::new(FakeFileWatcher::new());
+        let h = harness(ex, None).await;
+        let rec = Recorded::of(&h);
+        let hub = hub(&watcher, &h);
+        let r = hub.attach(watched(&rec), &none()).await.unwrap();
+        r.release();
+        h.settle().await;
+        assert_eq!(active_of_kind(&watcher, WatchKind::Worktree), 0);
+        assert_eq!(hub.stats(), stats(0, 0, 0));
+        assert!(rec.calls().is_empty());
     });
 }

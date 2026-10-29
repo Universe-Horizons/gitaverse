@@ -1,6 +1,6 @@
 //! The full-window screens (TS `components/overlays/Screens.tsx`): the loading screen of a very
 //! large repository and the new-tab start screen (open, clone, init, recent and favourite
-//! repositories, the demo).
+//! repositories, the demo), which shows the folder being opened while an open runs.
 //!
 //! Both cover the window below the title bar (`.cover`); render them inside the window's root,
 //! which is relative and fills the window. The rows of the start screen are computed here as
@@ -10,10 +10,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::demo::recent_repos;
-use gitaverse_ui_model::{AppState, AppStore, Modal, TabKind, ToastOptions};
+use gitaverse_ui_model::{AppState, AppStore, Modal, TabKind, ToastOptions, folder_name};
 use gitaverse_ui_theme::metrics::{font, frame, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, FocusRing as _, bare_input, eyebrow, labelled, static_text, tooltip,
+    Button, FocusRing as _, Progress, bare_input, eyebrow, labelled, static_text, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, fonts, theme};
 use gpui::{
@@ -33,6 +33,15 @@ pub const START_HEADING: &str = "Open a repository";
 
 /// The accessible name and placeholder of the start screen's search box.
 pub const START_SEARCH: &str = "Search recent and favourite repositories";
+
+/// The eyebrow of the start screen while a folder opens.
+pub const OPENING_EYEBROW: &str = "Opening repository";
+
+/// What the start screen says while `path` opens: `Opening <folder>…` (the title, and the name
+/// of its progress bar).
+pub fn opening_label(path: &str) -> String {
+    format!("Opening {}…", folder_name(path))
+}
 
 /// How long ago, in words (TS `ago`): today, yesterday, `n days ago` (under two weeks),
 /// `n weeks ago` (under 60 days), else `n months ago`.
@@ -248,6 +257,49 @@ fn cover(id: &'static str, label: &'static str, cx: &App) -> gpui::Stateful<gpui
         .occlude()
 }
 
+/// The start screen while `path` opens: the folder's name and path over an indeterminate bar
+/// (opening reads the repository's status, refs and newest commits before its tab shows).
+fn opening(path: &str, cx: &App) -> gpui::Stateful<gpui::Div> {
+    let t = theme(cx);
+    let label = opening_label(path);
+    cover("opening-screen", OPENING_EYEBROW, cx)
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(space::PX24)
+        .child(
+            div()
+                .w_full()
+                .max_w(screen::LOADING_WIDTH)
+                .flex()
+                .flex_col()
+                .gap(space::PX16)
+                .child(
+                    labelled("opening-eyebrow", OPENING_EYEBROW).child(eyebrow(OPENING_EYEBROW, t)),
+                )
+                .child(
+                    static_text("opening-title", label.clone())
+                        .debug_selector(|| "opening-title".to_owned())
+                        .text_size(screen::LOADING_TITLE)
+                        .font_weight(font::SEMIBOLD)
+                        .truncate(),
+                )
+                .child(
+                    Progress::fill("opening-progress", None)
+                        .label(label)
+                        .height(screen::LOADING_PROGRESS),
+                )
+                .child(
+                    static_text("opening-path", path.to_owned())
+                        .text_color(t.muted)
+                        .font_family(fonts::MONO)
+                        .font_weight(font::MEDIUM)
+                        .text_size(font::CODE)
+                        .truncate(),
+                ),
+        )
+}
+
 /// Opening a very large repository: history streams in while the newest commits are browsable
 /// (TS `LoadingScreen`). Shown while the active tab is a loading tab.
 pub struct LoadingScreen {
@@ -435,6 +487,9 @@ impl Render for StartScreen {
         if s.active_tab().map(|t| t.kind) != Some(TabKind::Start) {
             self.opened_at = None;
             return div().into_any_element();
+        }
+        if let Some(path) = &s.opening {
+            return opening(path, cx).into_any_element();
         }
         let now = *self.opened_at.get_or_insert_with(|| (self.now)());
         let store = Arc::clone(self.store.read(cx).store());
@@ -762,6 +817,14 @@ mod tests {
         // The search matches names and paths.
         assert_eq!(shown_rows(rows.clone(), "memory").len(), 1);
         assert_eq!(shown_rows(rows, "").len(), 3);
+    }
+
+    #[test]
+    fn the_opening_label_names_the_folder() {
+        assert_eq!(opening_label("/home/ana/code/shop"), "Opening shop…");
+        assert_eq!(opening_label("/home/ana/code/shop/"), "Opening shop…");
+        assert_eq!(opening_label(r"C:\src\linux"), "Opening linux…");
+        assert_eq!(opening_label("/"), "Opening /…");
     }
 
     #[test]

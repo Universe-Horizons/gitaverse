@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, App, ElementId, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, RenderOnce, Role, StatefulInteractiveElement as _, Styled, Window,
-    div, ease_in_out, relative,
+    ParentElement as _, Pixels, RenderOnce, Role, SharedString, StatefulInteractiveElement, Styled,
+    Window, div, ease_in_out, prelude::FluentBuilder as _, relative,
 };
 
 use crate::metrics::radius;
@@ -23,8 +23,10 @@ pub(crate) const SLIDE_WIDTH: f32 = 0.35;
 pub struct Progress {
     id: ElementId,
     percent: Option<f32>,
-    width: Pixels,
+    /// `None`: the width of its container.
+    width: Option<Pixels>,
     height: Pixels,
+    label: Option<SharedString>,
 }
 
 impl Progress {
@@ -33,9 +35,26 @@ impl Progress {
         Self {
             id: id.into(),
             percent,
-            width,
+            width: Some(width),
             height: crate::metrics::space::PX4,
+            label: None,
         }
+    }
+
+    /// A bar as wide as its container.
+    pub fn fill(id: impl Into<ElementId>, percent: Option<f32>) -> Self {
+        Self {
+            width: None,
+            ..Self::new(id, percent, Pixels::ZERO)
+        }
+    }
+
+    /// The accessible name (what is in progress), when no visible text next to the bar says
+    /// it.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// The bar height (4 px; the rebase dialog uses 5).
@@ -58,8 +77,12 @@ impl RenderOnce for Progress {
         let track = div()
             .id(self.id.clone())
             .role(Role::ProgressIndicator)
+            .when_some(self.label, StatefulInteractiveElement::aria_label)
             .relative()
-            .w(self.width)
+            .map(|d| match self.width {
+                Some(width) => d.w(width),
+                None => d.w_full(),
+            })
             .h(self.height)
             .rounded(radius::HAIRLINE)
             .bg(t.line)

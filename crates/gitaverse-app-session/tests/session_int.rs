@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use gitaverse_adapter_os::OsFileWatcher;
+use gitaverse_adapter_os::{OsFileWatcher, OsFileWatcherOptions};
 use gitaverse_app_session::{
     BackgroundTasks, CommitGraphMaintenance, CommitGraphState, EngineFactory, OpenOptions,
     PartialEngine, PathClassifier, RefreshCause, RepoEvent, RepoLockState, RepositoryRegistry,
@@ -31,7 +31,7 @@ use gitaverse_app_session::{
 };
 use gitaverse_domain::{
     ChangeArea, Generations, HeadState, ObjectFormat, RefName, RepoId, RepoPath, RepositoryInfo,
-    RepositoryOperationState,
+    RepositoryOperationState, WorkingTreeStatus,
 };
 use gitaverse_git_fixtures::real_os::{RealClock, RealFileSystem};
 use gitaverse_git_fixtures::{
@@ -43,7 +43,7 @@ use gitaverse_kernel::{
 };
 use gitaverse_ports::{
     CommitGraphInfo, CommitGraphWriteOptions, FileWatcherPort, GcOptions, GitEngine, InitOptions,
-    MaintenancePort, RepositoryDiscoveryPort, StatusOptions, WatchBatch, WatchCallback,
+    MaintenancePort, RepositoryDiscoveryPort, StatusOptions, StatusPort, WatchBatch, WatchCallback,
     WatchWorktreeOptions, WatcherBackend,
 };
 use gitaverse_test_support::git_env::IsolatedGitEnv;
@@ -135,6 +135,60 @@ impl RepositoryDiscoveryPort for GitDiscovery {
     }
 }
 
+/// The read model's status, with the ignored directories listed by real git (as the CLI engine
+/// does it), so the worktree watch skips what the fixture ignores.
+struct GitIgnoredStatus {
+    inner: Arc<dyn StatusPort>,
+    git: std::ffi::OsString,
+    env: std::collections::BTreeMap<String, String>,
+}
+
+impl StatusPort for GitIgnoredStatus {
+    fn status<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        status: &'a StatusOptions,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<WorkingTreeStatus>> {
+        self.inner.status(repo, status, opts)
+    }
+
+    fn ignored_directories<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        _opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let root = repo.worktree.as_ref().map(|w| PathBuf::from(w.as_str()));
+        let run = gitaverse_git_fixtures::run_git_ok(
+            &self.git,
+            &[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--ignored=matching",
+                "--untracked-files=normal",
+                "--no-renames",
+                "--ignore-submodules=all",
+            ],
+            &gitaverse_git_fixtures::GitRunOptions {
+                cwd: root.as_deref(),
+                ..gitaverse_git_fixtures::GitRunOptions::new(&self.env)
+            },
+        );
+        let r = run
+            .map(|run| {
+                run.stdout
+                    .split(|b| *b == 0)
+                    .filter_map(|e| e.strip_prefix(b"!! "))
+                    .filter(|e| e.last() == Some(&b'/'))
+                    .map(|e| String::from_utf8_lossy(e).into_owned())
+                    .collect()
+            })
+            .map_err(|_| unsupported());
+        Box::pin(std::future::ready(r))
+    }
+}
+
 /// Engine: real-git discovery composed in front of the in-memory read model of the fixture.
 struct Factory {
     discovery: Arc<GitDiscovery>,
@@ -157,8 +211,16 @@ impl EngineFactory for Factory {
         _opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<GitEngine>> {
         let base = PartialEngine::from(GitEngine::from(self.model.engine()));
+        let status = base.status.clone().map(|inner| {
+            Arc::new(GitIgnoredStatus {
+                inner,
+                git: self.discovery.git.clone(),
+                env: self.discovery.env.clone(),
+            }) as Arc<dyn StatusPort>
+        });
         let discovery = PartialEngine {
             discovery: Some(Arc::clone(&self.discovery) as Arc<dyn RepositoryDiscoveryPort>),
+            status,
             ..PartialEngine::default()
         };
         let r = create_composite_engine(
@@ -200,23 +262,41 @@ struct RecordingWatcher {
     inner: OsFileWatcher,
     batches: Arc<Mutex<Vec<PathBuf>>>,
     git_dir_watches: AtomicUsize,
+    /// Worktree watches that finished starting (they start after `open` returns).
+    worktree_watches: Arc<AtomicUsize>,
+    /// A batch reported lost events (or directories left unwatched past the limit).
+    overflowed: Arc<AtomicBool>,
 }
 
 impl RecordingWatcher {
     fn new() -> Arc<Self> {
+        Self::with_options(OsFileWatcherOptions::default())
+    }
+
+    fn with_options(options: OsFileWatcherOptions) -> Arc<Self> {
         Arc::new(Self {
-            inner: OsFileWatcher::new(),
+            inner: OsFileWatcher::with_options(options),
             batches: Arc::default(),
             git_dir_watches: AtomicUsize::new(0),
+            worktree_watches: Arc::default(),
+            overflowed: Arc::default(),
         })
     }
 
     fn wrap(&self, callback: WatchCallback) -> WatchCallback {
         let batches = Arc::clone(&self.batches);
+        let overflowed = Arc::clone(&self.overflowed);
         Box::new(move |batch: WatchBatch| {
             batches.lock().unwrap().extend(batch.paths.iter().cloned());
+            if batch.overflow {
+                overflowed.store(true, Ordering::SeqCst);
+            }
             callback(batch);
         })
+    }
+
+    fn paths(&self) -> Vec<PathBuf> {
+        self.batches.lock().unwrap().clone()
     }
 
     fn reset(&self) {
@@ -258,7 +338,14 @@ impl FileWatcherPort for RecordingWatcher {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Release>> {
         let callback = self.wrap(callback);
-        self.inner.watch_worktree(root, watch, callback, opts)
+        let started = Arc::clone(&self.worktree_watches);
+        Box::pin(async move {
+            let r = self.inner.watch_worktree(root, watch, callback, opts).await;
+            if r.is_ok() {
+                started.fetch_add(1, Ordering::SeqCst);
+            }
+            r
+        })
     }
 
     fn backend(&self) -> WatcherBackend {
@@ -274,8 +361,16 @@ struct Stack {
 }
 
 fn make_registry(ex: &LocalExecutor<'_>, repo: &Repo, extra: PartialEngine) -> Stack {
+    make_registry_with(ex, repo, extra, RecordingWatcher::new())
+}
+
+fn make_registry_with(
+    ex: &LocalExecutor<'_>,
+    repo: &Repo,
+    extra: PartialEngine,
+    watcher: Arc<RecordingWatcher>,
+) -> Stack {
     let logger = RecordingLogger::with_level(LogLevel::Warn);
-    let watcher = RecordingWatcher::new();
     let clock = Arc::new(RealClock::new());
     let registry = Arc::new(RepositoryRegistry::new(RepositoryRegistryDeps {
         engine_factory: Arc::new(factory_for(repo, extra)),
@@ -347,11 +442,22 @@ impl Rec {
     }
 }
 
-async fn open_ok(registry: &RepositoryRegistry, path: &Path) -> Arc<RepositorySession> {
-    registry
+/// Opens `path` and waits until its worktree watch is up and the catch-up worktree refresh
+/// that follows it settled, so tests see only the changes they make.
+async fn open_ok(t: &Stack, path: &Path) -> Arc<RepositorySession> {
+    let before = t.watcher.worktree_watches.load(Ordering::SeqCst);
+    let session = t
+        .registry
         .open(path, OpenOptions::default(), &CallOptions::default())
         .await
-        .unwrap_or_else(|e| panic!("open failed: {:?} {}", e.code(), e.message().fallback))
+        .unwrap_or_else(|e| panic!("open failed: {:?} {}", e.code(), e.message().fallback));
+    wait_for(
+        || t.watcher.worktree_watches.load(Ordering::SeqCst) > before,
+        "worktree watch",
+    )
+    .await;
+    wait_for(|| quiet(&session), "quiet after open").await;
+    session
 }
 
 async fn wait_for(pred: impl FnMut() -> bool, message: &str) {
@@ -386,7 +492,7 @@ fn a_file_edit_produces_repo_changed_with_worktree() {
         .unwrap();
     run(async |ex| {
         let t = make_registry(ex, &repo, PartialEngine::default());
-        let session = open_ok(&t.registry, repo.path()).await;
+        let session = open_ok(&t, repo.path()).await;
         let rec = Rec::of(&session);
         repo.write_file("README.md", "hello world\n").unwrap();
         repo.write_file("dir with spaces/ünïcödé.txt", "x\n")
@@ -419,7 +525,7 @@ fn a_commit_by_an_external_git_produces_head_refs_and_index() {
         .unwrap();
     run(async |ex| {
         let t = make_registry(ex, &repo, PartialEngine::default());
-        let session = open_ok(&t.registry, repo.path()).await;
+        let session = open_ok(&t, repo.path()).await;
         let rec = Rec::of(&session);
         repo.write_file("a.txt", "b\n").unwrap();
         repo.git(&["add", "a.txt"]).unwrap();
@@ -457,7 +563,7 @@ fn creating_a_branch_produces_refs_with_the_ref_name() {
         .unwrap();
     run(async |ex| {
         let t = make_registry(ex, &repo, PartialEngine::default());
-        let session = open_ok(&t.registry, repo.path()).await;
+        let session = open_ok(&t, repo.path()).await;
         let rec = Rec::of(&session);
         repo.git(&["branch", "new-thing"]).unwrap();
         wait_for(|| rec.areas().contains(&ChangeArea::Refs), "refs change").await;
@@ -492,7 +598,7 @@ fn a_stash_produces_stash_and_refs() {
         .unwrap();
     run(async |ex| {
         let t = make_registry(ex, &repo, PartialEngine::default());
-        let session = open_ok(&t.registry, repo.path()).await;
+        let session = open_ok(&t, repo.path()).await;
         let rec = Rec::of(&session);
         repo.write_file("a.txt", "dirty\n").unwrap();
         wait_for(|| rec.areas().contains(&ChangeArea::Worktree), "dirty").await;
@@ -540,8 +646,8 @@ fn two_worktrees_share_one_git_dir_watch_and_both_sessions_receive_events() {
             .expect("the linked worktree")
             .path
             .clone();
-        let main = open_ok(&t.registry, repo.path()).await;
-        let wt = open_ok(&t.registry, Path::new(&linked)).await;
+        let main = open_ok(&t, repo.path()).await;
+        let wt = open_ok(&t, Path::new(&linked)).await;
         assert_ne!(wt.id, main.id);
         assert_eq!(t.watcher.git_dir_watches.load(Ordering::SeqCst), 1);
         let groups: Vec<String> = t
@@ -613,7 +719,7 @@ fn chaos_external_commits_checkouts_and_gc_while_the_session_refreshes() {
     run(async |ex| {
         let t = make_registry(ex, &repo, PartialEngine::default());
         let _log = t.logger.install();
-        let session = open_ok(&t.registry, repo.path()).await;
+        let session = open_ok(&t, repo.path()).await;
         let rec = Rec::of(&session);
         let failures: Arc<Mutex<Vec<AppError>>> = Arc::default();
         let f = Arc::clone(&failures);
@@ -803,7 +909,7 @@ fn writes_a_commit_graph_through_the_maintenance_port_and_then_reports_it_presen
     };
     run(async |ex| {
         let t = make_registry(ex, &repo, extra);
-        let session = open_ok(&t.registry, repo.path()).await;
+        let session = open_ok(&t, repo.path()).await;
         let changed: Arc<Mutex<Vec<Vec<ChangeArea>>>> = Arc::default();
         let c = Arc::clone(&changed);
         let _sub = session.events.on(move |e| {
@@ -833,6 +939,52 @@ fn writes_a_commit_graph_through_the_maintenance_port_and_then_reports_it_presen
             "objects refreshed",
         )
         .await;
+        t.registry.dispose().await;
+        t.stop.cancel();
+    });
+    repo.dispose().unwrap();
+}
+
+#[test]
+fn the_worktree_watch_skips_directories_git_ignores() {
+    let env = IsolatedGitEnv::new();
+    let mut repo = RepoFixture::in_env(&env)
+        .commit(
+            "a",
+            CommitOptions::with_files([(".gitignore", "target/\n"), ("src/a.txt", "a\n")]),
+        )
+        .build()
+        .unwrap();
+    // Far more directories under the ignored tree than the watcher may watch: watching them
+    // would report an overflow batch.
+    for i in 0..64 {
+        std::fs::create_dir_all(repo.path().join(format!("target/debug/d{i}/deps"))).unwrap();
+    }
+    let watcher = RecordingWatcher::with_options(OsFileWatcherOptions {
+        max_watched_dirs: 16,
+        ..OsFileWatcherOptions::default()
+    });
+    run(async |ex| {
+        let t = make_registry_with(ex, &repo, PartialEngine::default(), watcher);
+        let session = open_ok(&t, repo.path()).await;
+        let rec = Rec::of(&session);
+        t.watcher.reset();
+        // An existing ignored directory, and a new one inside the ignored tree.
+        repo.write_file("target/debug/d3/deps/out.o", "o").unwrap();
+        repo.write_file("target/debug/new/deeper/y.o", "y").unwrap();
+        repo.write_file("src/b.txt", "b\n").unwrap();
+        wait_for(
+            || {
+                rec.areas().contains(&ChangeArea::Worktree)
+                    && t.watcher.paths().iter().any(|p| p.ends_with("src/b.txt"))
+            },
+            "worktree change",
+        )
+        .await;
+        let target = repo.path().join("target");
+        let paths = t.watcher.paths();
+        assert!(paths.iter().all(|p| !p.starts_with(&target)), "{paths:?}");
+        assert!(!t.watcher.overflowed.load(Ordering::SeqCst));
         t.registry.dispose().await;
         t.stop.cancel();
     });

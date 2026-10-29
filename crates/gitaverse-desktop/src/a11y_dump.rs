@@ -1,9 +1,10 @@
 //! `--dump-a11y <file>`: the screens whose accessibility trees the dump records, and the file
 //! it writes (`cargo xtask check-a11y` reads it; docs/documentation/accessibility.md).
 //!
-//! The dump starts on the start screen and then drives the store through the demo repository,
-//! the command palette, every dialog the demo can open, a confirmation and the toast that
-//! confirming leaves, recording GPUI's tree (`Window::debug_a11y_tree_json`) after each step.
+//! The dump starts on the start screen (as it is, then while a folder opens) and then drives
+//! the store through the demo repository, the command palette, every dialog the demo can open,
+//! a confirmation and the toast that confirming leaves, recording GPUI's tree
+//! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
 
@@ -24,14 +25,28 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 14] = [
+pub(crate) const SCREENS: [Screen; 15] = [
     Screen {
         name: "start",
         show: |_| {},
     },
+    // The start screen while a folder opens (what `open_repository` shows until the core
+    // answers; the dump has no core, so the state is set directly).
+    Screen {
+        name: "opening",
+        show: |store| {
+            store.update(|s| {
+                s.opening = Some("~/code/gitaverse-demo".to_owned());
+                true
+            });
+        },
+    },
     Screen {
         name: "repository",
-        show: AppStore::open_demo,
+        show: |store| {
+            store.update(|s| s.opening.take().is_some());
+            store.open_demo();
+        },
     },
     Screen {
         name: "palette",
@@ -205,7 +220,10 @@ mod tests {
             (screen.show)(&store);
             let s = store.state();
             match screen.name {
-                "start" | "repository" => assert!(s.modal.is_none() && !s.palette),
+                "start" | "repository" => {
+                    assert!(s.modal.is_none() && !s.palette && s.opening.is_none());
+                }
+                "opening" => assert!(s.opening.is_some()),
                 "palette" => assert!(s.palette),
                 "confirm" => {
                     assert!(s.modal.is_none() && !s.palette);
