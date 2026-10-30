@@ -57,6 +57,7 @@ What the TS tests read from the DOM (`getByText`, `aria-disabled`, `role="alert"
 11. **Pull menu placement.** Absolutely positioned under the split button like TS, drawn as a deferred overlay so the toolbar's clipping does not cut it. Closing it on a click elsewhere is the window's job (TS `App` `onClick={store.closeMenus}`); the caret, the menu and the palette trigger stop the click from reaching it, as TS `stopPropagation` did.
 12. **Description placeholder.** GPUI Kit draws a text area's placeholder on one line; the commit form draws `DESCRIPTION_PLACEHOLDER` itself over the empty description, wrapping at the box's width with the TS line height (1.5), and lets clicks through to the field (TS: the `<textarea placeholder>` wrapped to `…trailers welcome`).
 13. **The tree's bottom padding** (TS `padding: 0 6px 12px` on the scrolling tree) follows the last row inside the list instead of shortening the visible list, so a row cut by the bottom edge is still drawn (the STASHES header at 900 px).
+14. **Folded commits** (Rust addition). The commit details of a merge with folded work, or of one of its folded commits, list them between the header and the files: a `fold-bar` head (`Merged from feature/x · 3 commits`, with a "Merge abc1234" button back from a folded commit) and one focusable row per commit (`folded-<sha>`) that opens it; the one shown is selected.
 
 ## Accessibility
 

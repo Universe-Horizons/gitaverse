@@ -164,6 +164,7 @@ fn coalesces_events_and_picks_up_directories_created_later() {
         [WatchBatch {
             paths: vec![git_dir.join("index"), heads.join("main")],
             overflow: false,
+            created_dirs: Vec::new(),
         }]
     );
     std::fs::create_dir(heads.join("topic")).unwrap();
@@ -196,6 +197,33 @@ fn rescans_the_layout_for_directory_events_only_not_for_loose_ref_or_lock_file_c
 }
 
 #[test]
+fn watches_inside_the_op_state_directories_of_each_git_dir_while_they_exist() {
+    let dir = tempfile::tempdir().unwrap();
+    let git_dir = git_layout(dir.path());
+    let wt = git_dir.join("worktrees").join("wt1");
+    std::fs::create_dir(wt.join("sequencer")).unwrap();
+    let (w, s) = watcher(Platform::Linux, |_| {});
+    let (cb, batches) = recorder();
+    let _release = watch_git(&w, &git_dir, &git_dir, cb).unwrap();
+    assert!(s.fake.open().contains(&wt.join("sequencer")));
+    // A rebase stops: its directory is adopted on its own event, and the in-place rewrites of
+    // its state files are reported.
+    let state = git_dir.join("rebase-merge");
+    std::fs::create_dir(&state).unwrap();
+    s.fake
+        .fire(&git_dir, DirEventKind::Rename, Some("rebase-merge"));
+    assert!(s.fake.open().contains(&state));
+    s.fake.fire(&state, DirEventKind::Rename, Some("msgnum"));
+    assert!(delivered(&s.clock, &batches).contains(&state.join("msgnum")));
+    // It finishes: the directory goes and its watch with it.
+    std::fs::remove_dir_all(&state).unwrap();
+    s.fake
+        .fire(&git_dir, DirEventKind::Rename, Some("rebase-merge"));
+    assert!(!s.fake.open().contains(&state));
+    assert!(!s.fake.open().contains(&git_dir.join("rebase-apply")));
+}
+
+#[test]
 fn flags_every_batch_as_overflow_when_refs_holds_more_directories_than_it_may_watch() {
     let dir = tempfile::tempdir().unwrap();
     let git_dir = git_layout(dir.path());
@@ -212,7 +240,8 @@ fn flags_every_batch_as_overflow_when_refs_holds_more_directories_than_it_may_wa
         *lock(&batches),
         [WatchBatch {
             paths: vec![],
-            overflow: true
+            overflow: true,
+            created_dirs: Vec::new(),
         }]
     );
     s.fake.fire(&git_dir, DirEventKind::Change, Some("index"));
@@ -221,7 +250,8 @@ fn flags_every_batch_as_overflow_when_refs_holds_more_directories_than_it_may_wa
         lock(&batches)[1],
         WatchBatch {
             paths: vec![],
-            overflow: true
+            overflow: true,
+            created_dirs: Vec::new(),
         }
     );
     let warnings: Vec<String> = logger
@@ -365,6 +395,7 @@ fn recursive_backend_ignores_dot_git_and_the_ignore_list_and_forwards_events() {
         [WatchBatch {
             paths: vec![root.join("a"), root.join("b")],
             overflow: false,
+            created_dirs: Vec::new(),
         }]
     );
     s.fake.overflow(root);
@@ -373,7 +404,8 @@ fn recursive_backend_ignores_dot_git_and_the_ignore_list_and_forwards_events() {
         lock(&batches)[1],
         WatchBatch {
             paths: vec![],
-            overflow: true
+            overflow: true,
+            created_dirs: Vec::new(),
         }
     );
     drop(release);
@@ -495,6 +527,7 @@ fn recursive_backend_on_macos_and_windows_one_recursive_watcher_with_ignore_filt
         [WatchBatch {
             paths: vec![root.join("src").join("a.ts")],
             overflow: false,
+            created_dirs: Vec::new(),
         }]
     );
     assert_eq!(s.fake.open(), [root.to_path_buf()]);
@@ -585,7 +618,8 @@ fn linux_backend_reports_overflow_beyond_max_watched_dirs_and_degrades_on_enospc
         *lock(&batches),
         [WatchBatch {
             paths: vec![],
-            overflow: true
+            overflow: true,
+            created_dirs: Vec::new(),
         }]
     );
     drop(release);
@@ -679,6 +713,41 @@ fn linux_backend_follows_directories_created_inside_an_adopted_one_and_drops_one
     assert!(!s.fake.open().iter().any(|d| d.starts_with(&inner)));
     drop(release);
     assert!(s.fake.open().is_empty());
+}
+
+#[test]
+fn both_worktree_backends_report_directories_that_appear_as_created() {
+    for platform in [Platform::Linux, Platform::Darwin] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("src")).unwrap();
+        let (w, s) = watcher(platform, |_| {});
+        let (cb, batches) = recorder();
+        let _release = watch_tree(&w, root, &["node_modules"], cb).unwrap();
+        std::fs::write(root.join("src").join("a.rs"), "a").unwrap();
+        if platform == Platform::Linux {
+            s.fake
+                .fire(&root.join("src"), DirEventKind::Rename, Some("a.rs"));
+        } else {
+            s.fake.fire(root, DirEventKind::Rename, Some("src/a.rs"));
+        }
+        let build = root.join("build");
+        std::fs::create_dir_all(build.join("sub")).unwrap();
+        std::fs::create_dir(root.join("node_modules")).unwrap();
+        s.fake.fire(root, DirEventKind::Rename, Some("build"));
+        s.fake
+            .fire(root, DirEventKind::Rename, Some("node_modules"));
+        s.clock.advance_ms(50);
+        let got = lock(&batches).clone();
+        assert_eq!(got.len(), 1, "{platform:?}");
+        // The new directory only, not what is below it or what is ignored.
+        assert_eq!(
+            got[0].created_dirs,
+            std::slice::from_ref(&build),
+            "{platform:?}"
+        );
+        assert!(got[0].paths.contains(&build), "{platform:?}");
+    }
 }
 
 #[test]

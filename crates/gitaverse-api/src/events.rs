@@ -3,12 +3,14 @@
 
 use crate::schemas::{
     AppstateChangedPayload, GraphProgressPayload, GraphReplacedPayload, LogRecordDto,
-    RegistryChangedPayload, RepoChangedPayload,
+    RegistryChangedPayload, RepoChangedPayload, RepoDegradedPayload,
 };
 
 crate::api_event! {
     /// `repo.changed`: areas of a repository changed (scoped to its watchers, coalesced).
     pub RepoChanged = "repo.changed" (RepoChangedPayload);
+    /// `repo.degraded`: a repository's session does less than usual (scoped).
+    pub RepoDegraded = "repo.degraded" (RepoDegradedPayload);
     /// `graph.replaced`: a graph handle was replaced after refs changed (scoped).
     pub GraphReplaced = "graph.replaced" (GraphReplacedPayload);
     /// `graph.progress`: rows were loaded into a handle (scoped, throttled).

@@ -66,6 +66,13 @@ pub mod pill {
     pub const PR_DOT: Pixels = px(6.0);
     /// The conflict pill's icon (`size={13}`).
     pub const CONFLICT_ICON: Pixels = px(13.0);
+    /// The chip of a merge with folded work (Rust addition): a pill a little taller than a
+    /// ref pill, so it reads as something to click.
+    pub const CHIP_HEIGHT: Pixels = px(18.0);
+    /// Its horizontal padding.
+    pub const CHIP_PADDING_X: Pixels = px(6.0);
+    /// Its merge icon.
+    pub const CHIP_ICON: Pixels = px(12.0);
 }
 
 /// The lane column (`.lane-row`, the drag preview).

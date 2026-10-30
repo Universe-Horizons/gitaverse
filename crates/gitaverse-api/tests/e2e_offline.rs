@@ -70,6 +70,10 @@ async fn every_flow(client: &ApiClient, repo: &Repo) -> Vec<&'static str> {
         .await
         .repo_id;
     r.call::<methods::ReposList>(NoParams {}).await;
+    r.call::<methods::ReposCheck>(RepoIdParams {
+        repo_id: id.clone(),
+    })
+    .await;
     let handle = r
         .call::<methods::GraphOpen>(GraphOpenParams {
             repo_id: id.clone(),

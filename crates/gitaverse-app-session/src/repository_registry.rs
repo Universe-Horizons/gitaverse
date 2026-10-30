@@ -17,12 +17,14 @@ use serde::Serialize;
 
 use crate::generation_clock::GenerationClock;
 use crate::paths::{normalise_path, path_key};
-use crate::refresh_scheduler::{RefreshScheduler, RefreshSchedulerDeps, RefreshSchedulerOptions};
+use crate::refresh_scheduler::{
+    DEGRADED_WATCH, RefreshScheduler, RefreshSchedulerDeps, RefreshSchedulerOptions,
+};
 use crate::repo_lock::{RepoLock, RepoLockDeps};
 use crate::repository_session::{RepositorySession, SessionCore, SessionCoreInit};
 use crate::resource_governor::{GovernedSession, ResourceGovernor};
 use crate::session_caches::{SessionCaches, SessionCachesOptions};
-use crate::session_types::SessionVisibility;
+use crate::session_types::{RepoEvent, SessionVisibility};
 use crate::tasks::BackgroundTasks;
 use crate::watcher_hub::{WatchedSession, WatcherHub};
 
@@ -490,6 +492,10 @@ impl RegInner {
                     "repository watcher unavailable; refresh on demand only"
                 );
                 session.set_watching(false);
+                session.refresh.set_watched(DEGRADED_WATCH, false);
+                session.events.emit(&RepoEvent::Degraded {
+                    reason: DEGRADED_WATCH.to_owned(),
+                });
             }
             None => {}
         }

@@ -46,6 +46,7 @@ Rust-only tests (16):
 8. **Page size.** `commits.search` is asked for at least one commit per page (TS sent `limit: 0` for `refresh(repoId, 0)`, which the core refuses).
 9. **Credential answers.** The password goes to `credential.respond` as text, as in TS; the core's handler wraps it in a kernel `Secret`. A failed answer is logged (`ui.repo.credentialAnswerFailed`, code only) and otherwise ignored, as TS ignored the result.
 10. **Logging.** Failures the TS code swallowed (`appstate.set` touch, `repos.close`, `credential.respond`) are logged at debug with their code only (`ui.repo.recentsTouchFailed`, `ui.repo.closeFailed`).
+11. **Merged work folds into its merge commits** (Rust addition). TS packed the commits no branch reaches by first parents into "merged branches" rows. `build_snapshot` still claims them into rows, then, unless `LayoutInput::show_merged`, folds them into their merge commits with `gitaverse_ui_model::fold::fold_merged` (once per snapshot; columns compacted, empty rows removed, `head` and the branches' lanes remapped) and names the rows left after their branches (`name_merged_lanes`). `loaded` still counts the folded commits. `RepoService` reads the `ui.showMergedWork` setting once (`settings.get`) and `set_show_merged_work` saves it (`settings.set`).
 
 ## Not ported here
 

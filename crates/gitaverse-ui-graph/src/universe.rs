@@ -114,11 +114,11 @@ impl Cache {
     fn refresh(&mut self, s: &Arc<AppState>) {
         let same = self.src.as_ref().is_some_and(|prev| {
             Arc::ptr_eq(prev, s)
-                || Shared::ptr_eq(&prev.commits, &s.commits)
-                || prev.commits == s.commits
+                || ((Shared::ptr_eq(&prev.commits, &s.commits) || prev.commits == s.commits)
+                    && (Shared::ptr_eq(&prev.folds, &s.folds) || prev.folds == s.folds))
         });
         if !same {
-            self.index = Arc::new(GraphIndex::new(&s.commits));
+            self.index = Arc::new(GraphIndex::with_folds(&s.commits, &s.folds));
             self.lineage = None;
             self.count = None;
         }
@@ -829,6 +829,9 @@ impl Universe {
                 kids.push(pill_row(star, vp, tokens));
             }
             kids.push(Self::star_target(star, vp, cx));
+            if let Some(chip) = &star.chip {
+                kids.push(self.fold_chip(star, chip, vp, tokens, cx));
+            }
         }
 
         // The selection halo.
@@ -1081,6 +1084,65 @@ impl Universe {
                     cx.stop_propagation();
                     this.open_commit_menu(&menu_id, ev.position, cx);
                 }),
+            )
+            .into_any_element()
+    }
+
+    /// The chip of a merge with folded work: clicking it (or Enter on it) selects the merge and
+    /// lists the folded commits in the details panel (Rust addition).
+    fn fold_chip(
+        &self,
+        star: &StarPlan,
+        chip: &crate::plan::ChipPlan,
+        vp: Viewport,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let app = self.app(cx);
+        let merge = chip.merge.clone();
+        let selector = format!("fold-chip-{}", chip.merge);
+        let selected = star.selected;
+        div()
+            .absolute()
+            .left(pxf(chip.cx - chip.width / 2.0 - vp.x))
+            .top(pxf(chip.top - vp.y))
+            .w(pxf(chip.width))
+            .flex()
+            .justify_center()
+            .opacity(star.opacity)
+            .child(
+                div()
+                    .id(ElementId::Name(selector.clone().into()))
+                    .debug_selector(move || selector)
+                    .role(Role::Button)
+                    .aria_label(chip.title.clone())
+                    .tooltip(tooltip(chip.title.clone()))
+                    .max_w_full()
+                    .flex()
+                    .items_center()
+                    .gap(pm::GAP)
+                    .h(pm::CHIP_HEIGHT)
+                    .px(pm::CHIP_PADDING_X)
+                    .rounded(radius::XS)
+                    .border_1()
+                    .border_color(if selected { t.accent } else { t.line2 })
+                    .bg(if selected { t.accent_soft } else { t.raised })
+                    .text_color(t.text)
+                    .font_family(fonts::MONO)
+                    .font_weight(font::MEDIUM)
+                    .text_size(font::PILL)
+                    .whitespace_nowrap()
+                    .cursor_pointer()
+                    .tab_index(0)
+                    .focus_ring(t)
+                    .child(
+                        Icon::new(IconName::CallMerge)
+                            .size(pm::CHIP_ICON)
+                            .color(t.muted),
+                    )
+                    .child(div().min_w_0().truncate().child(chip.label.clone()))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, _, _| app.open_fold(&merge)),
             )
             .into_any_element()
     }

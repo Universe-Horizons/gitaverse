@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use gitaverse_ui_model::Commit;
 use gitaverse_ui_model::demo::{civil_utc, month_name};
+use gitaverse_ui_model::{Commit, Fold};
 
 /// Edges per block of the edge index; each block records the furthest column its edges reach.
 const EDGE_BLOCK: usize = 64;
@@ -56,11 +56,19 @@ pub struct GraphIndex {
     /// Per lane: the first and last column of its commits.
     lane_spans: BTreeMap<usize, (u32, u32)>,
     ticks: Vec<Tick>,
+    /// The fold of each merge commit that has one: position to index into the folds.
+    folds: HashMap<usize, usize>,
 }
 
 impl GraphIndex {
     /// Indexes `commits`.
     pub fn new(commits: &[Commit]) -> Self {
+        Self::with_folds(commits, &[])
+    }
+
+    /// Indexes `commits` and the merge commits of `folds` (built once per history, so a frame
+    /// finds a star's fold without searching).
+    pub fn with_folds(commits: &[Commit], folds: &[Fold]) -> Self {
         let ids: HashMap<String, usize> = commits
             .iter()
             .enumerate()
@@ -123,6 +131,12 @@ impl GraphIndex {
             }
         }
 
+        let folds = folds
+            .iter()
+            .enumerate()
+            .filter_map(|(k, f)| ids.get(&f.merge).map(|&pos| (pos, k)))
+            .collect();
+
         Self {
             ids,
             by_col,
@@ -133,7 +147,13 @@ impl GraphIndex {
             blocks,
             lane_spans,
             ticks,
+            folds,
         }
+    }
+
+    /// The index into the folds of the merge commit at `pos`, when work is folded into it.
+    pub fn fold_at(&self, pos: usize) -> Option<usize> {
+        self.folds.get(&pos).copied()
     }
 
     /// The position of commit `id`.

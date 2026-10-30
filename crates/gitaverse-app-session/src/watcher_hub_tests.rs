@@ -46,6 +46,10 @@ impl WatchedSession for Recorded {
         self.inner.refresh.notify(changes);
     }
 
+    fn set_watched(&self, reason: &str, watched: bool) {
+        self.inner.refresh.set_watched(reason, watched);
+    }
+
     fn ignored_directories(&self) -> BoxFuture<'_, Result<Vec<String>>> {
         self.ignored_calls.fetch_add(1, Ordering::SeqCst);
         let r = lock(&self.ignored).clone().ok_or_else(|| {
@@ -533,6 +537,13 @@ fn a_failing_worktree_watch_degrades_the_session_but_keeps_the_git_dir_watch() {
                 reason: "worktreeWatchUnavailable".to_owned()
             }]
         );
+        // The session's checks read status until a worktree watch runs again.
+        assert_eq!(h.session.refresh.degraded(), ["worktreeWatchUnavailable"]);
+        h.session.set_visibility(SessionVisibility::Background);
+        h.session.set_visibility(SessionVisibility::Visible);
+        h.settle().await;
+        assert_eq!(hub.stats(), stats(1, 1, 1));
+        assert!(h.session.refresh.degraded().is_empty());
     });
 }
 
@@ -757,6 +768,52 @@ fn a_gitignore_change_restarts_the_watch_only_when_the_ignored_directories_chang
             worktree_ignores(&watcher).last().unwrap().0,
             ["build/", "target/"]
         );
+    });
+}
+
+#[test]
+fn a_directory_that_appears_ignored_restarts_the_watch_without_it_and_checks_run_one_at_a_time() {
+    run_local(|ex| async move {
+        let watcher = Arc::new(FakeFileWatcher::new());
+        let h = harness(ex, None).await;
+        let rec = Recorded::of(&h);
+        rec.ignoring(Some(&["target/"]));
+        let hub = hub(&watcher, &h);
+        let _r = attach_ready(&hub, &rec, &h).await;
+        // A new directory that is not ignored: listed again, the watch is kept.
+        watcher.emit_worktree_created(&["/repo/src/new"]);
+        h.settle().await;
+        assert_eq!(rec.ignored_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            worktree_ignores(&watcher),
+            [(vec!["target/".to_owned()], true)]
+        );
+        // A build creates `build/` (ignored) and more directories below it before the first
+        // check ran: one check, then one more for everything that asked meanwhile.
+        rec.ignoring(Some(&["build/", "target/"]));
+        rec.clear();
+        for dir in ["/repo/build", "/repo/build/a", "/repo/build/b"] {
+            watcher.emit_worktree_created(&[dir]);
+        }
+        h.settle().await;
+        assert_eq!(rec.ignored_calls.load(Ordering::SeqCst), 4);
+        assert_eq!(
+            worktree_ignores(&watcher),
+            [
+                (vec!["target/".to_owned()], false),
+                (vec!["build/".to_owned(), "target/".to_owned()], true)
+            ]
+        );
+        assert_eq!(hub.stats().worktree_watches, 1);
+        // The changes reported, then one catch-up for the restart.
+        assert_eq!(
+            rec.calls().last().unwrap(),
+            &vec![RefreshChange::area(ChangeArea::Worktree)]
+        );
+        // A plain write lists nothing.
+        watcher.emit_worktree(&["/repo/src/a.rs"], false);
+        h.settle().await;
+        assert_eq!(rec.ignored_calls.load(Ordering::SeqCst), 4);
     });
 }
 

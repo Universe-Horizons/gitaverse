@@ -11,6 +11,7 @@
 
 use std::fmt::Write as _;
 
+use crate::fold::{Fold, merged_label};
 use crate::types::{
     Author, Authors, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStatus, Hunk,
     Lane, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment, StageState, Stash,
@@ -327,7 +328,13 @@ const RAW: [RawCommit; 27] = [
     ("c8", 2, &["c6"], "Diff viewer: split mode", "OH"),
     ("c9", 4, &["c8"], "OAuth: device flow scaffold", "AR"),
     ("c10", 3, &["c7"], "Minimap: click to jump", "PN"),
-    ("c11", 2, &["c8"], "Word-level diff highlighting", "OH"),
+    (
+        "c11",
+        2,
+        &["c8", "w3"],
+        "Merge branch 'feature/word-diff' into develop",
+        "OH",
+    ),
     ("c12", 1, &["c5", "c11"], "Merge develop for v0.2.0", "LF"),
     ("c13", 0, &["c12"], "Bump version to 0.3.0-rc.1", "LF"),
     (
@@ -427,6 +434,50 @@ pub fn make_commits() -> Vec<Commit> {
             signed: None,
         })
         .collect()
+}
+
+/// The commits of `feature/word-diff`, merged by c11 and deleted: id, parents, message,
+/// author, and the half-step after the start of the demo's time line (between c8 and c11).
+const WORD_DIFF: [(&str, &[&str], &str, &str, i64); 3] = [
+    (
+        "w3",
+        &["w2"],
+        "Word diff: tests for CRLF and tabs",
+        "KM",
+        21,
+    ),
+    (
+        "w2",
+        &["w1"],
+        "Word diff: highlight changed ranges",
+        "OH",
+        19,
+    ),
+    ("w1", &["c8"], "Word diff: tokenise lines", "OH", 17),
+];
+
+/// The demo's merged and deleted branch folded into its merge commit c11 (Rust addition,
+/// [`crate::fold`]): its commits are not drawn while "Show merged work" is off.
+pub fn folds() -> Vec<Fold> {
+    let t0 = utc_millis(2026, 4, 6, 10, 0);
+    let merge = &RAW[11];
+    vec![Fold {
+        merge: merge.0.to_owned(),
+        name: merged_label(merge.3),
+        commits: WORD_DIFF
+            .iter()
+            .map(|(id, parents, msg, au, half)| Commit {
+                id: (*id).to_owned(),
+                lane: merge.1,
+                parents: owned(parents),
+                msg: (*msg).to_owned(),
+                author: (*au).to_owned(),
+                col: 11,
+                ts: t0 + half * 285_120_000 + i64::from(hash(id) % 9) * MS_PER_HOUR,
+                ..Commit::default()
+            })
+            .collect(),
+    }]
 }
 
 const FILE_POOL: [&[&str]; 6] = [

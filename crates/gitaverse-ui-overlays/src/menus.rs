@@ -92,6 +92,8 @@ pub enum MenuAction {
     ConfirmDeleteDemo(String),
     /// Delete a real local branch (`deleteBranch`).
     DeleteBranch(String),
+    /// Turn "Show merged work" on or off (Rust addition).
+    ToggleMergedWork,
     /// A demo entry that only says what it would do (a toast).
     Toast {
         /// The message.
@@ -308,6 +310,14 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
             MenuAction::DeleteBranch(branch),
         ));
     }
+    if merged && s.show_merged {
+        entries.push(MenuEntry::Separator);
+        entries.push(MenuEntry::item(
+            "Fold merged work into merge commits",
+            "",
+            MenuAction::ToggleMergedWork,
+        ));
+    }
     entries
 }
 
@@ -391,7 +401,7 @@ pub fn branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
 }
 
 /// The entries of the open context menu (TS `ContextMenu`): the commit menu for a commit, the
-/// branch menu for a lane, demo or real.
+/// branch menu for a lane, demo or real (a lane of merged history has the real one's entries).
 pub fn context_entries(s: &AppState) -> Vec<MenuEntry> {
     let Some(ctx) = &s.ctx else {
         return Vec::new();
@@ -400,10 +410,17 @@ pub fn context_entries(s: &AppState) -> Vec<MenuEntry> {
     match (&ctx.id, ctx.lane) {
         (Some(id), _) if real => real_commit_menu(s, id),
         (Some(id), _) => commit_menu(s, id),
-        (None, Some(li)) if real => real_branch_menu(s, li),
+        (None, Some(li)) if real || merged_lane(s, li) => real_branch_menu(s, li),
         (None, Some(li)) => branch_menu(s, li),
         (None, None) => Vec::new(),
     }
+}
+
+/// Whether lane `li` holds merged history (the demo's too: it has no checkout or merge).
+fn merged_lane(s: &AppState, li: usize) -> bool {
+    s.lanes
+        .get(li)
+        .is_some_and(|l| l.kind == Some(LaneKind::Merged))
 }
 
 /// The title (and accessible name) of the open context menu: `abc1234 · message` for a commit,
@@ -468,6 +485,7 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
             });
         }
         MenuAction::DeleteBranch(name) => store.delete_branch(name),
+        MenuAction::ToggleMergedWork => store.toggle_merged_work(),
         MenuAction::Toast { msg, icon, undo } => store.toast(
             msg.clone(),
             ToastOptions {

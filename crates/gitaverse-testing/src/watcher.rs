@@ -126,11 +126,30 @@ impl FakeFileWatcher {
         self.emit(WatchKind::Worktree, paths, overflow);
     }
 
+    /// Delivers a worktree batch reporting `created` as directories that appeared (and as
+    /// changed paths, as the real adapter does).
+    pub fn emit_worktree_created<P: AsRef<Path>>(&self, created: &[P]) {
+        let created: Vec<PathBuf> = created.iter().map(|p| p.as_ref().to_path_buf()).collect();
+        self.deliver(
+            WatchKind::Worktree,
+            &WatchBatch {
+                paths: created.clone(),
+                overflow: false,
+                created_dirs: created,
+            },
+        );
+    }
+
     fn emit<P: AsRef<Path>>(&self, kind: WatchKind, paths: &[P], overflow: bool) {
         let batch = WatchBatch {
             paths: paths.iter().map(|p| p.as_ref().to_path_buf()).collect(),
             overflow,
+            created_dirs: Vec::new(),
         };
+        self.deliver(kind, &batch);
+    }
+
+    fn deliver(&self, kind: WatchKind, batch: &WatchBatch) {
         let targets: Vec<Arc<WatchState>> = lock(&self.state).watches.clone();
         for w in targets {
             if w.kind == kind && w.active.load(Ordering::SeqCst) {
@@ -254,6 +273,7 @@ mod tests {
         WatchBatch {
             paths: paths.iter().map(PathBuf::from).collect(),
             overflow,
+            created_dirs: Vec::new(),
         }
     }
 

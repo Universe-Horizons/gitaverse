@@ -106,6 +106,8 @@ pub enum Name {
     Is(&'static str),
     /// Starts with this.
     StartsWith(&'static str),
+    /// Contains this.
+    Contains(&'static str),
 }
 
 impl Name {
@@ -114,6 +116,7 @@ impl Name {
             Self::NonEmpty => !label.trim().is_empty(),
             Self::Is(s) => label == s,
             Self::StartsWith(s) => label.starts_with(s),
+            Self::Contains(s) => label.contains(s),
         }
     }
 }
@@ -217,6 +220,27 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("repository"),
         expect: Expect::Node(&["Label"], Name::StartsWith("Branch ")),
         why: "the status bar's text (branch, ahead and behind) is exposed",
+    },
+    Rule {
+        screens: Screens::Named("merged-work"),
+        expect: Expect::Node(
+            &["ListItem"],
+            Name::Contains(", merged feature/word-diff, 3 commits, lane "),
+        ),
+        why: "a merge with folded work says so in its name",
+    },
+    Rule {
+        screens: Screens::Named("merged-work"),
+        expect: Expect::Node(
+            &["Button"],
+            Name::Is("Show 3 commits merged from feature/word-diff"),
+        ),
+        why: "a merge's chip is a named button",
+    },
+    Rule {
+        screens: Screens::Named("merged-work"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Word diff: tokenise lines, ")),
+        why: "the details panel lists the folded commits as buttons",
     },
     Rule {
         screens: Screens::Named("palette"),

@@ -17,6 +17,7 @@ fn tree(fake: &Arc<FakeFsWatch>, paths: Arc<Mutex<Vec<PathBuf>>>) -> ShallowTree
             is_ignored: Box::new(|_| false),
             max_dirs: 100,
             on_path: Box::new(move |p| lock(&paths).push(p)),
+            on_dir_created: Box::new(|_| {}),
             on_overflow: Box::new(|| {}),
             on_error: Box::new(|_, _| {}),
         },

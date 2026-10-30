@@ -163,6 +163,9 @@ pub struct StatusModel {
     pub demo_notes: Option<(String, &'static str)>,
     /// A real repository's last fetch.
     pub last_fetch: Option<String>,
+    /// The active real repository's live updates are degraded (Rust addition): a short note
+    /// and its tooltip.
+    pub live_note: Option<(&'static str, String)>,
     /// The theme switch label.
     pub theme: &'static str,
 }
@@ -212,8 +215,43 @@ pub fn status_model(s: &AppState) -> StatusModel {
             )
         }),
         last_fetch: real.map(|_| format!("Last fetch · {}", s.last_fetch)),
+        live_note: s
+            .active_tab()
+            .and_then(|t| t.repo_id.as_deref())
+            .and_then(|id| s.degraded.get(id))
+            .filter(|reasons| !reasons.is_empty())
+            .map(|reasons| live_note(reasons)),
         theme: theme_label(s.theme),
     }
+}
+
+/// The status bar's note on degraded live updates and its tooltip, from the core's
+/// `repo.degraded` reasons.
+fn live_note(reasons: &[String]) -> (&'static str, String) {
+    let watch = reasons.iter().any(|r| r != "untrackedFilesOverThreshold");
+    let text = if watch {
+        "Live updates limited"
+    } else {
+        "Untracked files hidden"
+    };
+    let tip: Vec<&str> = reasons
+        .iter()
+        .map(|r| match r.as_str() {
+            "worktreeWatchUnavailable" => {
+                "File changes are not watched (the system's file watch limit may be reached); \
+                 they are checked every 5 s while the window has focus."
+            }
+            "watchUnavailable" => {
+                "This repository is not watched; changes are checked every 5 s while the window \
+                 has focus."
+            }
+            "untrackedFilesOverThreshold" => {
+                "Too many untracked files to list; they are counted again every 5 minutes."
+            }
+            _ => "Live updates are degraded.",
+        })
+        .collect();
+    (text, tip.join(" "))
 }
 
 /// The text of the shortcuts link.

@@ -56,6 +56,32 @@ fn opens_a_repository_lanes_commits_head_recents() {
 }
 
 #[test]
+fn the_working_copy_loads_alone_with_its_counters() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Basic);
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        let snap = ok(b.service.open(&path_of(&repo), &o()).await);
+        // The status comes from the session's cache: the edits show once the watcher saw them.
+        sleep(500).await;
+        write(&repo, "README.md", "edited\n");
+        write(&repo, "notes.txt", "new\n");
+        let (service, id) = (&b.service, &snap.repo_id);
+        eventually(|| async move { ok(service.status_snapshot(id, &o()).await).wip.len() == 2 })
+            .await;
+        let alone = ok(b.service.status_snapshot(&snap.repo_id, &o()).await);
+        let whole = ok(b.service.snapshot(&snap.repo_id, None, &o()).await);
+        assert_eq!(alone.repo_id, snap.repo_id);
+        assert_eq!(alone.wip, whole.wip);
+        assert_eq!(alone.wip.len(), 2);
+        assert_eq!(alone.operation.kind, OperationKind::None);
+        assert_eq!(alone.conflicted, Vec::<String>::new());
+        assert!(alone.generations.is_some());
+        b.dispose().await;
+    });
+}
+
+#[test]
 fn an_initial_limit_changes_how_many_commits_load_on_open_and_refresh() {
     let iso = IsolatedGitEnv::new();
     let repo = scenario(&iso, ScenarioName::Basic);
@@ -380,11 +406,69 @@ fn merge_with_conflicts_reports_them_abort_restores_the_branch() {
             assert_eq!(out.snapshot.operation.kind, OperationKind::Merge);
         }
         let status = ok(s.snapshot(&snap.repo_id, None, &o()).await);
+        // The working copy read alone matches the whole snapshot's.
+        let alone = ok(s.status_snapshot(&snap.repo_id, &o()).await);
+        assert_eq!(alone.wip, status.wip);
+        assert_eq!(alone.operation, status.operation);
+        assert_eq!(alone.conflicted, status.conflicted);
         if status.operation.kind == OperationKind::Merge {
             let aborted = ok(s.run(&snap.repo_id, &RepoOp::Abort, &o()).await).snapshot;
             assert_eq!(aborted.operation.kind, OperationKind::None);
             assert_eq!(aborted.conflicted, Vec::<String>::new());
         }
+        b.dispose().await;
+    });
+}
+
+#[test]
+fn merged_and_deleted_branches_fold_and_show_merged_work_is_saved() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Basic);
+    let git = |args: &[&str]| {
+        repo.git(args).unwrap();
+    };
+    // topic: two commits merged into main with a merge commit, then deleted.
+    git(&["checkout", "-q", "-b", "topic"]);
+    write(&repo, "topic.txt", "one\n");
+    git(&["add", "topic.txt"]);
+    git(&["commit", "-q", "-m", "topic one"]);
+    write(&repo, "topic.txt", "one\ntwo\n");
+    git(&["commit", "-q", "-am", "topic two"]);
+    git(&["checkout", "-q", "main"]);
+    git(&[
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "Merge branch 'topic'",
+        "topic",
+    ]);
+    git(&["branch", "-q", "-D", "topic"]);
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        let snap = ok(b.service.open(&path_of(&repo), &o()).await);
+        // Folded by default: the merge is drawn, the branch's commits are behind it.
+        let names: Vec<&str> = snap.lanes.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["main"]);
+        assert_eq!(msgs(&snap), ["a", "b", "c", "Merge branch 'topic'"]);
+        assert_eq!(snap.folds.len(), 1);
+        let fold = &snap.folds[0];
+        assert_eq!(fold.name, "topic");
+        let folded: Vec<&str> = fold.commits.iter().map(|c| c.msg.as_str()).collect();
+        assert_eq!(folded, ["topic two", "topic one"]);
+        assert_eq!(snap.loaded, 6);
+
+        // Shown: the branch is back on a lane named after it, and the setting is saved.
+        ok(b.service.set_show_merged_work(true, &o()).await);
+        let shown = ok(b.service.snapshot(&snap.repo_id, None, &o()).await);
+        assert!(shown.folds.is_empty());
+        assert_eq!(lane_of(&shown, "topic"), Some(1));
+        assert_eq!(shown.commits.len(), 6);
+        let fresh = gitaverse_ui_repo::RepoService::new(b.service.client().clone());
+        assert!(fresh.show_merged_work(&o()).await);
+        ok(b.service.set_show_merged_work(false, &o()).await);
+        let fresh = gitaverse_ui_repo::RepoService::new(b.service.client().clone());
+        assert!(!fresh.show_merged_work(&o()).await);
         b.dispose().await;
     });
 }

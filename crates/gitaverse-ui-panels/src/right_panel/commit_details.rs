@@ -1,12 +1,15 @@
 //! The selected commit (TS `CommitDetails`): SHA with copy, signature, lane, message, author
 //! and co-authors, the churn star, parents, Cherry-pick, Revert, Branch here and the "More
-//! actions" menu, then the changed files as a list or a tree.
+//! actions" menu, then the changed files as a list or a tree. A merge with folded work, or one
+//! of its folded commits, lists the folded commits between the two (Rust addition,
+//! [`gitaverse_ui_model::fold`]).
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::demo::short_sha;
+use gitaverse_ui_model::fold::commits_label;
 use gitaverse_ui_model::graph::size_class;
 use gitaverse_ui_model::{AppState, AppStore, ContextMenu, FileChange, FileSource, ToastOptions};
 use gitaverse_ui_theme::metrics::{control, font, icon, line_height, radius, row, space};
@@ -47,6 +50,17 @@ pub enum CommitItem {
         /// Parents.
         parents: Vec<String>,
     },
+    /// The head of the work folded into a merge: `Merged from feature/x · 3 commits`.
+    FoldBar {
+        /// The merge commit.
+        merge: String,
+        /// The recovered branch name.
+        name: String,
+        /// How many commits are folded.
+        count: usize,
+    },
+    /// A folded commit, by id.
+    Folded(String),
     /// "3 changed files" and the List/Tree toggle.
     FilesBar,
     /// A directory of the tree view.
@@ -65,16 +79,22 @@ pub(crate) fn items(s: &AppState, id: &str) -> Vec<CommitItem> {
     let Some(c) = s.commit(id).map(|c| s.detailed(c)) else {
         return Vec::new();
     };
-    let mut out = vec![
-        CommitItem::Header {
-            id: c.id.clone(),
-            msg: c.msg.clone(),
-            body: c.body.clone(),
-            co: c.co.clone(),
-            parents: c.parents.clone(),
-        },
-        CommitItem::FilesBar,
-    ];
+    let mut out = vec![CommitItem::Header {
+        id: c.id.clone(),
+        msg: c.msg.clone(),
+        body: c.body.clone(),
+        co: c.co.clone(),
+        parents: c.parents.clone(),
+    }];
+    if let Some(f) = s.fold_at(id).or_else(|| s.fold_of(id)) {
+        out.push(CommitItem::FoldBar {
+            merge: f.merge.clone(),
+            name: f.name.clone(),
+            count: f.commits.len(),
+        });
+        out.extend(f.commits.iter().map(|x| CommitItem::Folded(x.id.clone())));
+    }
+    out.push(CommitItem::FilesBar);
     let files = commit_files(&c);
     if s.list_tree {
         for (dir, list) in file_groups(&files) {
@@ -94,11 +114,15 @@ pub(crate) fn items(s: &AppState, id: &str) -> Vec<CommitItem> {
     out
 }
 
-/// The focus key of a commit item: only files are focusable.
+/// The focus key of a commit item: only folded commits and files are focusable.
 fn focus_key(item: &CommitItem) -> Option<String> {
     match item {
         CommitItem::File { f, .. } => Some(format!("file:{}", f.p)),
-        CommitItem::Header { .. } | CommitItem::FilesBar | CommitItem::Folder(_) => None,
+        CommitItem::Folded(id) => Some(format!("folded:{id}")),
+        CommitItem::Header { .. }
+        | CommitItem::FoldBar { .. }
+        | CommitItem::FilesBar
+        | CommitItem::Folder(_) => None,
     }
 }
 
@@ -129,6 +153,13 @@ pub(super) fn render(
         };
         match items.get(ix) {
             Some(CommitItem::Header { .. }) => header(&s, c, &store, &more_bounds, &clock, &t),
+            Some(CommitItem::FoldBar { merge, name, count }) => {
+                fold_bar(c, merge, name, *count, &store, &t)
+            }
+            Some(CommitItem::Folded(fid)) => {
+                let handle = focus.get(ix).and_then(Option::as_ref);
+                folded_row(&s, fid, handle, &store, &t)
+            }
             Some(CommitItem::FilesBar) => files_bar(&s, c, &store, &t),
             Some(CommitItem::Folder(dir)) => folder_row(dir, &t),
             Some(CommitItem::File { f, nested }) => {
@@ -520,6 +551,124 @@ fn files_bar(
         .into_any_element()
 }
 
+/// The head of the folded work: what was merged, and from a folded commit a way back to the
+/// merge.
+fn fold_bar(
+    c: &gitaverse_ui_model::Commit,
+    merge: &str,
+    name: &str,
+    count: usize,
+    store: &Arc<AppStore>,
+    t: &Theme,
+) -> AnyElement {
+    let text = format!("Merged from {name} · {}", commits_label(count));
+    let debug = text.clone();
+    let back = (c.id != merge).then(|| {
+        let select = Arc::clone(store);
+        let target = merge.to_owned();
+        Button::new("fold-merge", format!("Merge {}", short_sha(merge)))
+            .ghost()
+            .small()
+            .icon(IconName::CallMerge)
+            .on_click(move |_, _, _| select.select(&target))
+    });
+    div()
+        .w_full()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(space::PX8)
+        .h(sizes::FILES_BAR)
+        .px(space::PX16)
+        .border_b_1()
+        .border_color(t.line)
+        .child(
+            Icon::new(IconName::CallMerge)
+                .size(icon::SMALL)
+                .color(t.muted),
+        )
+        .child(
+            static_text("fold-bar", text)
+                .debug_selector(move || format!("fold-bar:{debug}"))
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(font::CODE)
+                .text_color(t.muted),
+        )
+        .children(back)
+        .into_any_element()
+}
+
+/// A folded commit: short SHA, summary and author; it opens that commit (its details and
+/// diff), and is highlighted while it is the one shown.
+fn folded_row(
+    s: &AppState,
+    id: &str,
+    focus: Option<&FocusHandle>,
+    store: &Arc<AppStore>,
+    t: &Theme,
+) -> AnyElement {
+    let Some(c) = s.commit(id) else {
+        return div().into_any_element();
+    };
+    let selected = s.sel.is_commit(id);
+    let open = Arc::clone(store);
+    let target = id.to_owned();
+    let author = s.author(&c.author);
+    let sha = short_sha(id);
+    let debug = format!("folded-{sha}");
+    div()
+        .w_full()
+        .px(space::PX8)
+        .child(
+            div()
+                .id(SharedString::from(format!("folded-{id}")))
+                .debug_selector(move || debug)
+                .role(Role::Button)
+                .aria_label(format!("{}, {}, {sha}", c.msg, author.name))
+                .aria_selected(selected)
+                .flex()
+                .items_center()
+                .gap(space::PX8)
+                .h(row::FILE)
+                .pl(space::PX8)
+                .pr(space::PX6)
+                .rounded(radius::ROW)
+                .cursor_pointer()
+                .when(selected, |d| d.bg(t.accent_soft))
+                .when(!selected, |d| d.hover(|st| st.bg(t.surface)))
+                .map(|d| focusable_item(d, focus))
+                .focus_ring(t)
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(fonts::MONO)
+                        .text_size(font::LABEL)
+                        .text_color(t.accent)
+                        .child(sha.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(font::UI)
+                        .child(c.msg.clone()),
+                )
+                .child(
+                    Avatar::new(
+                        s.initials(&c.author),
+                        css_color(&author.color, t).unwrap_or(t.muted),
+                    )
+                    .size(sizes::FOLDED_AVATAR)
+                    .font_size(sizes::FOLDED_AVATAR_FONT),
+                )
+                .on_click(move |_, _, _| open.select(&target)),
+        )
+        .into_any_element()
+}
+
 fn folder_row(dir: &str, t: &Theme) -> AnyElement {
     div()
         .w_full()
@@ -658,5 +807,37 @@ mod tests {
             n
         );
         assert_eq!(items(&s, "nope"), []);
+    }
+
+    #[test]
+    fn a_merge_and_its_folded_commits_list_the_folded_work() {
+        let s = initial_state(false);
+        let folded = |id: &str| {
+            items(&s, id)
+                .into_iter()
+                .filter_map(|i| match i {
+                    CommitItem::Folded(id) => Some(id),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let merge = items(&s, "c11");
+        assert!(matches!(merge[0], CommitItem::Header { .. }));
+        assert_eq!(
+            merge[1],
+            CommitItem::FoldBar {
+                merge: "c11".to_owned(),
+                name: "feature/word-diff".to_owned(),
+                count: 3,
+            }
+        );
+        assert_eq!(merge[5], CommitItem::FilesBar);
+        assert_eq!(folded("c11"), ["w3", "w2", "w1"]);
+        // A folded commit shows its own header, then the same list.
+        let w2 = items(&s, "w2");
+        assert!(matches!(&w2[0], CommitItem::Header { id, .. } if id == "w2"));
+        assert_eq!(folded("w2"), ["w3", "w2", "w1"]);
+        assert!(focus_key(&w2[2]).is_some());
+        assert_eq!(folded("c12"), Vec::<String>::new());
     }
 }

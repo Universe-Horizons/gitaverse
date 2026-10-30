@@ -633,3 +633,31 @@ fn a_resized_canvas_draws_its_stars_without_another_event(cx: &mut TestAppContex
     ui.window.run_until_parked();
     assert_eq!(ui.st().sel, Selection::Commit(ELECTRON.to_owned()));
 }
+
+/// The demo's c11 merged `feature/word-diff`: its commits are folded into it, and its chip
+/// opens them in the details panel.
+#[gpui::test]
+fn a_merge_chip_selects_the_merge_and_opens_its_folded_commits(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    // Scroll c11 into view, then select something else.
+    ui.store.select("c11");
+    ui.settle();
+    ui.store.select("c12");
+    ui.store.update(|s| {
+        s.right_open = false;
+        true
+    });
+    ui.settle();
+    assert!(
+        ui.bounds("star-w2").is_none(),
+        "folded commits have no star"
+    );
+    ui.click("fold-chip-c11");
+    assert_eq!(ui.st().sel, Selection::Commit("c11".to_owned()));
+    assert!(ui.st().right_open);
+    // A folded commit selected is shown on its merge: the chip stays, the star is selected.
+    ui.store.select("w2");
+    ui.settle();
+    assert!(ui.bounds("fold-chip-c11").is_some());
+    assert_eq!(ui.st().sel, Selection::Commit("w2".to_owned()));
+}

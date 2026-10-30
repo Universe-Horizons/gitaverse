@@ -8,10 +8,13 @@ use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
 use super::slice::{Slice, demo_slice, demo_tab, empty_slice, start_tab};
 use super::{
-    AppStore, CHURN_BUDGET, CHURN_CHUNK, ChurnLoad, LOAD_STEP, Load, REFRESH_DEBOUNCE_MS,
+    AppStore, CHURN_BUDGET, CHURN_CHUNK, ChurnLoad, LOAD_STEP, Load, PendingChange, RepoRefresh,
     TOTAL_COMMITS, ready,
 };
-use crate::bridge::{CredentialAnswer, DiffTarget, RepoSnapshot};
+use crate::bridge::{
+    BridgeResult, ChangedAreas, CredentialAnswer, DiffTarget, RepoGenerations, RepoSnapshot,
+    StatusSnapshot,
+};
 use crate::graph::{fmt_thousands, next_col};
 use crate::shared::{Extras, Shared};
 use crate::state::{
@@ -33,7 +36,7 @@ impl AppStore {
     /// Switches to tab `i`, saving the current tab's state and restoring the target's (TS
     /// `activateTab`). A real repository that changed on disk in the background is refreshed.
     pub fn activate_tab(&self, i: usize) {
-        let mut refresh = false;
+        let mut shown = None;
         self.update_with_inner(|s, inner| {
             let Some(next) = s.tabs.get(i).cloned() else {
                 return false;
@@ -56,13 +59,11 @@ impl AppStore {
                 restored.put(s);
             }
             clear_pointer_state(s);
-            if let Some(repo_id) = &next.repo_id {
-                refresh = inner.stale.remove(repo_id);
-            }
+            shown = next.repo_id;
             true
         });
-        if refresh {
-            self.spawn(self.refresh(None));
+        if let Some(repo_id) = shown {
+            self.refresh_pending(&repo_id);
         }
     }
 
@@ -134,6 +135,8 @@ impl AppStore {
             s.op = Some(Operation { label, pct: -1 });
             s.opening = Some(opening);
         });
+        // Changes of the repository reported while it opens are newer than this.
+        let asked = self.next_seq();
         let pending = bridge.open(path.clone(), self.call_options());
         let me = self.me.clone();
         Box::pin(async move {
@@ -155,15 +158,17 @@ impl AppStore {
                     false
                 }
                 Ok(snap) => {
-                    store.show_snapshot(snap);
+                    store.show_snapshot(snap, asked);
                     true
                 }
             }
         })
     }
 
-    /// Shows a freshly opened repository (the end of TS `openRepository`).
-    fn show_snapshot(&self, snap: RepoSnapshot) {
+    /// Shows a freshly opened repository (the end of TS `openRepository`), read from a request
+    /// made at sequence `asked`; changes reported meanwhile that it does not show are loaded
+    /// next.
+    fn show_snapshot(&self, snap: RepoSnapshot, asked: u64) {
         let again = self
             .state()
             .tabs
@@ -193,6 +198,12 @@ impl AppStore {
             .first()
             .map_or_else(|| "origin".to_owned(), |r| r.remote.clone());
         self.set(|s| s.push_remote = remote);
+        {
+            let mut inner = self.inner();
+            let entry = inner.refreshes.entry(snap.repo_id.clone()).or_default();
+            entry.mark_applied(asked, asked, snap.generations, ChangedAreas::ALL);
+        }
+        self.refresh_pending(&snap.repo_id);
         self.spawn(self.load_recents());
         self.spawn(self.load_diff());
         self.spawn(self.load_churn(snap.repo_id));
@@ -256,16 +267,18 @@ impl AppStore {
         })
     }
 
-    /// Startup with a bridge: the recent repositories, then the repositories named on the
-    /// command line (TS `start`).
+    /// Startup with a bridge: the recent repositories and the "Show merged work" setting, then
+    /// the repositories named on the command line (TS `start`).
     pub fn start(&self) -> BoxFuture<'static, ()> {
         let Some(bridge) = self.deps.bridge.clone() else {
             return ready(());
         };
         let recents = self.load_recents();
+        let merged = self.load_merged_setting();
         let me = self.me.clone();
         Box::pin(async move {
             recents.await;
+            merged.await;
             for path in bridge.launch_paths().await {
                 let Some(open) = me.upgrade().map(|store| store.open_repository(path)) else {
                     return;
@@ -275,10 +288,13 @@ impl AppStore {
         })
     }
 
-    /// Applies a fresh snapshot to the tab of `repo_id`, active or not (TS `applySnapshot`).
-    pub(super) fn apply_snapshot(&self, repo_id: &str, snap: &RepoSnapshot) {
+    /// Applies a fresh snapshot to the tab of `repo_id`, active or not (TS `applySnapshot`),
+    /// after a change of `changed`. The diff shown is reloaded only when the change touches it,
+    /// and commit sizes only load when the history changed (TS reloaded both every time).
+    pub(super) fn apply_snapshot(&self, repo_id: &str, snap: &RepoSnapshot, changed: ChangedAreas) {
         let mut found = false;
         let mut active = false;
+        let mut history = false;
         self.update_with_inner(|s, inner| {
             s.authors
                 .extend(snap.authors.iter().map(|(k, v)| (k.clone(), v.clone())));
@@ -292,11 +308,11 @@ impl AppStore {
             found = true;
             if i == s.active {
                 let mut slice = Slice::take(s);
-                slice.apply_snapshot(snap);
+                history = slice.apply_snapshot(snap);
                 slice.put(s);
                 active = true;
             } else if let Some(saved) = s.tabs.get(i).and_then(|t| inner.slices.get_mut(&t.id)) {
-                saved.apply_snapshot(snap);
+                history = saved.apply_snapshot(snap);
             }
             true
         });
@@ -304,18 +320,99 @@ impl AppStore {
             return;
         }
         if active {
-            self.spawn(self.load_diff());
+            self.spawn(self.refresh_diff(changed));
         }
-        self.spawn(self.load_churn(repo_id.to_owned()));
+        if history {
+            self.spawn(self.load_churn(repo_id.to_owned()));
+        }
     }
 
-    /// Reloads the active real repository, with up to `limit` commits (TS `refresh`; after
-    /// changes on disk, or "Load older").
+    /// Applies a fresh working-copy status to the tab of `repo_id`, active or not, after a
+    /// change of `changed`: the history, lanes and refs stay as they are.
+    pub(super) fn apply_status(&self, repo_id: &str, st: &StatusSnapshot, changed: ChangedAreas) {
+        let mut active = false;
+        self.update_with_inner(|s, inner| {
+            let Some(i) = s
+                .tabs
+                .iter()
+                .position(|t| t.repo_id.as_deref() == Some(repo_id))
+            else {
+                return false;
+            };
+            if i == s.active {
+                let mut slice = Slice::take(s);
+                slice.apply_status(st);
+                slice.put(s);
+                active = true;
+                return true;
+            }
+            if let Some(saved) = s.tabs.get(i).and_then(|t| inner.slices.get_mut(&t.id)) {
+                saved.apply_status(st);
+            }
+            false
+        });
+        if active {
+            self.spawn(self.refresh_diff(changed));
+        }
+    }
+
+    /// Reloads the active real repository, with up to `limit` commits (TS `refresh`; "Load
+    /// older"). It runs even while another load of the repository runs; a failure is toasted.
     pub fn refresh(&self, limit: Option<usize>) -> BoxFuture<'static, ()> {
-        let Some((real, bridge)) = self.real_bridge() else {
+        let Some(real) = self.real() else {
             return ready(());
         };
+        let Some(bridge) = self.deps.bridge.clone() else {
+            return ready(());
+        };
+        let asked = self.begin_load(&real.repo_id);
         let pending = bridge.refresh(real.repo_id.clone(), limit, self.call_options());
+        self.end_refresh(real.repo_id, asked, full(pending), ChangedAreas::ALL, false)
+    }
+
+    /// A background load of `repo_id`, already counted as running. It asks the core when it is
+    /// first polled, so changes reported until then (a burst in one turn of the executor) are
+    /// covered by it. Changes of the working copy alone load only its status.
+    fn background_load(&self, repo_id: String) -> BoxFuture<'static, ()> {
+        let Some(bridge) = self.deps.bridge.clone() else {
+            return ready(());
+        };
+        let me = self.me.clone();
+        Box::pin(async move {
+            let Some(end) = me.upgrade().map(|store| {
+                let asked = store.next_seq();
+                let changed = store
+                    .inner()
+                    .refreshes
+                    .get(&repo_id)
+                    .and_then(|e| e.pending)
+                    .map_or(ChangedAreas::ALL, |p| p.areas);
+                let opts = store.call_options();
+                let pending = if changed.within(ChangedAreas::STATUS) {
+                    let status = bridge.refresh_status(repo_id.clone(), opts);
+                    Box::pin(async move { status.await.map(Fresh::Status) })
+                } else {
+                    full(bridge.refresh(repo_id.clone(), None, opts))
+                };
+                store.end_refresh(repo_id, asked, pending, changed, true)
+            }) else {
+                return;
+            };
+            end.await;
+        })
+    }
+
+    /// Waits for the snapshot of `repo_id` asked for at `asked` and ends the load. A background
+    /// load's first failure is retried silently (a `Stale` read while git rewrites files); a
+    /// second one, or any failure of a load the user asked for, is toasted.
+    fn end_refresh(
+        &self,
+        repo_id: String,
+        asked: u64,
+        pending: BoxFuture<'static, BridgeResult<Fresh>>,
+        changed: ChangedAreas,
+        background: bool,
+    ) -> BoxFuture<'static, ()> {
         let me = self.me.clone();
         Box::pin(async move {
             let result = pending.await;
@@ -323,40 +420,159 @@ impl AppStore {
                 return;
             };
             match result {
-                Ok(snap) => store.apply_snapshot(&real.repo_id, &snap),
-                Err(e) => store.error(
-                    "Could not refresh the repository",
-                    ToastOptions::default().and_fix(e.message),
-                ),
+                Ok(fresh) => {
+                    store.end_load(&repo_id, asked, asked, Some(fresh.loaded()), changed);
+                }
+                Err(e) => {
+                    let cancelled = e.code == "Cancelled";
+                    let retry = background && !cancelled && store.note_failure(&repo_id, changed);
+                    store.end_load(&repo_id, asked, asked, None, changed);
+                    if retry || cancelled {
+                        tracing::debug!(code = %e.code, "ui.store.refreshFailed");
+                        return;
+                    }
+                    store.error(
+                        "Could not refresh the repository",
+                        ToastOptions::default().and_fix(e.message),
+                    );
+                }
             }
         })
     }
 
-    /// The repository changed on disk (TS `repoChanged`): a background tab is marked stale;
-    /// the active one refreshes once per burst of watcher events, unless an operation runs.
-    pub(super) fn repo_changed(&self, repo_id: &str) {
+    /// Counts a failed background refresh of `repo_id` after a change of `changed`. The first
+    /// failure in a row marks those areas changed again (so they are loaded once more) and
+    /// returns true; the next one gives up until the next change: it resets the count and
+    /// returns false.
+    fn note_failure(&self, repo_id: &str, changed: ChangedAreas) -> bool {
+        let mut inner = self.inner();
+        let Some(entry) = inner.refreshes.get_mut(repo_id) else {
+            return false;
+        };
+        entry.failures += 1;
+        if entry.failures > 1 {
+            entry.failures = 0;
+            entry.pending = None;
+            return false;
+        }
+        let areas = entry.pending.map_or(changed, |p| p.areas.union(changed));
+        entry.pending = Some(PendingChange {
+            seq: 0,
+            generations: None,
+            areas,
+        });
+        true
+    }
+
+    /// Starts counting a snapshot load of `repo_id` (a refresh or an operation); returns its
+    /// sequence number.
+    pub(super) fn begin_load(&self, repo_id: &str) -> u64 {
+        let mut inner = self.inner();
+        let asked = self.next_seq();
+        inner
+            .refreshes
+            .entry(repo_id.to_owned())
+            .or_default()
+            .running += 1;
+        asked
+    }
+
+    /// Ends a snapshot load of `repo_id` asked for at `asked` after a change of `changed`. Its
+    /// snapshot, if any, is applied when its `order` is newer than the snapshot applied last
+    /// (an older result is dropped). Then a change it does not show is loaded, once no other
+    /// load runs.
+    pub(super) fn end_load(
+        &self,
+        repo_id: &str,
+        asked: u64,
+        order: u64,
+        loaded: Option<Loaded<'_>>,
+        changed: ChangedAreas,
+    ) {
+        let apply = {
+            let mut inner = self.inner();
+            // A closed repository's late result is dropped.
+            let Some(entry) = inner.refreshes.get_mut(repo_id) else {
+                return;
+            };
+            entry.running = entry.running.saturating_sub(1);
+            match loaded {
+                Some(l) if order > entry.applied => {
+                    entry.failures = 0;
+                    entry.mark_applied(asked, order, l.generations(), l.areas());
+                    true
+                }
+                _ => false,
+            }
+        };
+        match loaded.filter(|_| apply) {
+            Some(Loaded::Full(snap)) => self.apply_snapshot(repo_id, snap, changed),
+            Some(Loaded::Status(st)) => self.apply_status(repo_id, st, changed),
+            None => {}
+        }
+        self.refresh_pending(repo_id);
+    }
+
+    /// Loads the snapshot of `repo_id` if a change is pending, its tab is active and no other
+    /// load of it runs. A background tab stays stale until it is shown again.
+    pub(super) fn refresh_pending(&self, repo_id: &str) {
         let active = self
             .active_tab()
             .and_then(|t| t.repo_id)
             .is_some_and(|r| r == repo_id);
+        if !active {
+            return;
+        }
         {
             let mut inner = self.inner();
-            if !active {
-                inner.stale.insert(repo_id.to_owned());
+            let Some(entry) = inner.refreshes.get_mut(repo_id) else {
+                return;
+            };
+            if entry.pending.is_none() || entry.running > 0 {
                 return;
             }
-            // Watchers report bursts (an editor save touches several files): refresh once.
-            if inner.refresh_scheduled {
-                return;
-            }
-            inner.refresh_scheduled = true;
+            entry.running += 1;
         }
-        self.after(REFRESH_DEBOUNCE_MS, |store| {
-            store.inner().refresh_scheduled = false;
-            if store.state().op.is_none() {
-                store.spawn(store.refresh(None));
+        self.spawn(self.background_load(repo_id.to_owned()));
+    }
+
+    /// The repository changed on disk or through an operation (TS `repoChanged`). An echo a
+    /// snapshot already shows is skipped; otherwise the change is pending and the active tab
+    /// loads it at once, or after the load or operation running (the core already debounced
+    /// the watcher's bursts). A background tab is marked stale. Changes of a repository with no
+    /// tab are ignored, unless a repository is opening (it may be that one).
+    pub(super) fn repo_changed(
+        &self,
+        repo_id: &str,
+        generations: Option<RepoGenerations>,
+        areas: ChangedAreas,
+    ) {
+        {
+            let s = self.state();
+            let known = s.tabs.iter().any(|t| t.repo_id.as_deref() == Some(repo_id));
+            if !known && s.opening.is_none() {
+                return;
             }
-        });
+            let mut inner = self.inner();
+            let seq = self.next_seq();
+            let entry = inner.refreshes.entry(repo_id.to_owned()).or_default();
+            if let (Some(g), Some(covered)) = (generations, entry.covered)
+                && covered.covers(&g)
+            {
+                return;
+            }
+            let merged = match (entry.pending, generations) {
+                (None, g) => g,
+                (Some(p), Some(g)) => p.generations.map(|p| p.max(&g)),
+                (Some(_), None) => None,
+            };
+            entry.pending = Some(PendingChange {
+                seq,
+                generations: merged,
+                areas: entry.pending.map_or(areas, |p| p.areas.union(areas)),
+            });
+        }
+        self.refresh_pending(repo_id);
     }
 
     /// The commits of the tab of `repo_id`, active or saved, and what was loaded for them.
@@ -509,11 +725,13 @@ impl AppStore {
         let load = {
             let mut inner = self.inner();
             inner.churn_asked.remove(&repo_id);
+            inner.refreshes.remove(&repo_id);
             inner.churn_loads.remove(&repo_id)
         };
         if let Some(load) = load {
             load.token.cancel();
         }
+        self.forget_degraded(&repo_id);
         self.spawn(bridge.close(repo_id, self.call_options()));
     }
 
@@ -549,31 +767,11 @@ impl AppStore {
             return ready(());
         };
         let s = self.state();
-        let Some(f) = s.sel_file.clone() else {
+        let Some((target, f, key)) = diff_request(&s, &real.repo_id) else {
             self.cancel_load(Load::Diff);
             self.set(|s| s.diff = None);
             return ready(());
         };
-        let target = match (f.src, &s.sel) {
-            (FileSource::Commit, Selection::Commit(oid)) => DiffTarget::Commit { oid: oid.clone() },
-            (FileSource::Commit, Selection::Wip) => {
-                self.cancel_load(Load::Diff);
-                self.set(|s| s.diff = None);
-                return ready(());
-            }
-            (FileSource::Wip, _) if f.area == Some(FileArea::Staged) => DiffTarget::Staged,
-            (FileSource::Wip, _) => DiffTarget::Unstaged,
-        };
-        let st = s
-            .wip
-            .iter()
-            .find(|w| w.p == f.p)
-            .map_or("", |w| match w.st {
-                StageState::Unstaged => "u",
-                StageState::Staged => "s",
-                StageState::Partial => "partial",
-            });
-        let key = format!("{}\u{1f}{target:?}\u{1f}{}\u{1f}{st}", real.repo_id, f.p);
         let full = s.diff.as_ref().is_some_and(|d| d.full && d.key == key);
         let loading = key.clone();
         self.set(|s| {
@@ -621,6 +819,27 @@ impl AppStore {
                 true
             });
         })
+    }
+
+    /// Reloads the diff shown after a change of `changed` that may touch it: the selected
+    /// file or side moved on, the diff failed, or the change reaches what it compares. A commit's
+    /// diff, or a working-copy diff after a change of the refs alone, stays as it is (TS reloaded
+    /// it on every refresh, blanking the pane).
+    fn refresh_diff(&self, changed: ChangedAreas) -> BoxFuture<'static, ()> {
+        let Some(real) = self.real() else {
+            return ready(());
+        };
+        let s = self.state();
+        let kept = diff_request(&s, &real.repo_id).is_some_and(|(target, _, key)| {
+            !diff_touched(&target, changed)
+                && s.diff.as_ref().is_some_and(|d| {
+                    d.key == key && d.error.is_none() && (d.loading || d.data.is_some())
+                })
+        });
+        if kept {
+            return ready(());
+        }
+        self.load_diff()
     }
 
     /// Reloads the selected file's diff without the size cap ("Show full diff" under a cut
@@ -852,5 +1071,121 @@ impl AppStore {
         }
         self.set(|s| s.loaded = TOTAL_COMMITS.min(s.loaded + 2000));
         self.info("Loaded 2,000 older commits");
+    }
+}
+
+/// The diff the selection of `s` shows in repository `repo_id`: its target, the file and the
+/// key of its [`DiffState`]; `None` when no diff shows.
+fn diff_request(s: &AppState, repo_id: &str) -> Option<(DiffTarget, SelectedFile, String)> {
+    let f = s.sel_file.clone()?;
+    let target = match (f.src, &s.sel) {
+        (FileSource::Commit, Selection::Commit(oid)) => DiffTarget::Commit { oid: oid.clone() },
+        (FileSource::Commit, Selection::Wip) => return None,
+        (FileSource::Wip, _) if f.area == Some(FileArea::Staged) => DiffTarget::Staged,
+        (FileSource::Wip, _) => DiffTarget::Unstaged,
+    };
+    let st = s
+        .wip
+        .iter()
+        .find(|w| w.p == f.p)
+        .map_or("", |w| match w.st {
+            StageState::Unstaged => "u",
+            StageState::Staged => "s",
+            StageState::Partial => "partial",
+        });
+    let key = format!("{repo_id}\u{1f}{target:?}\u{1f}{}\u{1f}{st}", f.p);
+    Some((target, f, key))
+}
+
+/// A snapshot a load brought: the whole repository, or its working copy alone.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Loaded<'a> {
+    Full(&'a RepoSnapshot),
+    Status(&'a StatusSnapshot),
+}
+
+impl Loaded<'_> {
+    /// The areas it shows.
+    fn areas(self) -> ChangedAreas {
+        match self {
+            Self::Full(_) => ChangedAreas::ALL,
+            Self::Status(_) => ChangedAreas::STATUS,
+        }
+    }
+
+    /// The core's counters it started reading at.
+    fn generations(self) -> Option<RepoGenerations> {
+        match self {
+            Self::Full(snap) => snap.generations,
+            Self::Status(st) => st.generations,
+        }
+    }
+}
+
+/// What a refresh brought (owned [`Loaded`]).
+enum Fresh {
+    Full(Box<RepoSnapshot>),
+    Status(StatusSnapshot),
+}
+
+impl Fresh {
+    fn loaded(&self) -> Loaded<'_> {
+        match self {
+            Self::Full(snap) => Loaded::Full(snap),
+            Self::Status(st) => Loaded::Status(st),
+        }
+    }
+}
+
+/// A whole-snapshot load as a [`Fresh`] one.
+fn full(
+    pending: BoxFuture<'static, BridgeResult<RepoSnapshot>>,
+) -> BoxFuture<'static, BridgeResult<Fresh>> {
+    Box::pin(async move { pending.await.map(|snap| Fresh::Full(Box::new(snap))) })
+}
+
+/// Whether a change of `changed` can alter the diff of `target`: a commit's never does, the
+/// unstaged side follows the files and the index, the staged side the index and HEAD.
+fn diff_touched(target: &DiffTarget, changed: ChangedAreas) -> bool {
+    match target {
+        DiffTarget::Commit { .. } => false,
+        DiffTarget::Unstaged => {
+            changed.intersects(ChangedAreas::WORKTREE.union(ChangedAreas::INDEX))
+        }
+        DiffTarget::Staged => changed.intersects(
+            ChangedAreas::INDEX
+                .union(ChangedAreas::HEAD)
+                .union(ChangedAreas::REFS),
+        ),
+    }
+}
+
+impl RepoRefresh {
+    /// Records that a snapshot showing `areas`, asked for at `asked`, in order `order`, starting
+    /// at counters `generations`, is shown, and drops the pending change it shows: one within
+    /// those areas reported before it was asked for, or whose counters it covers. Only the
+    /// counters of `areas` count as covered: a status load does not show a change of the refs
+    /// it read the counter of.
+    fn mark_applied(
+        &mut self,
+        asked: u64,
+        order: u64,
+        generations: Option<RepoGenerations>,
+        areas: ChangedAreas,
+    ) {
+        self.applied = self.applied.max(order);
+        if let Some(g) = generations {
+            self.covered = Some(self.covered.unwrap_or_default().max_in(&g, areas));
+        }
+        let shown = self.pending.is_some_and(|p| {
+            p.areas.within(areas)
+                && (p.seq < asked
+                    || p.generations
+                        .zip(generations)
+                        .is_some_and(|(p, g)| g.covers(&p)))
+        });
+        if shown {
+            self.pending = None;
+        }
     }
 }

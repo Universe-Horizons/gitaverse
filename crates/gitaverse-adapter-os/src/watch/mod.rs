@@ -34,6 +34,9 @@ use shallow_tree::{ShallowTree, ShallowTreeOptions};
 /// batch is flagged `overflow`. Packed refs need none, so only pathological repositories hit it.
 const MAX_REF_DIRS: usize = 4096;
 
+/// The state directories of a sequenced operation in a git dir, watched while they exist.
+const OP_STATE_DIRS: [&str; 3] = ["rebase-merge", "rebase-apply", "sequencer"];
+
 /// Options of [`OsFileWatcher`].
 #[derive(Clone)]
 pub struct OsFileWatcherOptions {
@@ -199,8 +202,9 @@ async fn unblock<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T
 /// Watches git directories and worktrees.
 ///
 /// Git dir ([`watch_git_dir`](FileWatcherPort::watch_git_dir)): shallow watches on the git
-/// dir, the common dir, every directory under `refs/`, `worktrees/` and its children, and
-/// `reftable/`; `objects/` and `logs/` are not watched. Directories created or removed later
+/// dir, the common dir, every directory under `refs/`, `worktrees/` and its children,
+/// `reftable/`, and `rebase-merge/`, `rebase-apply/` and `sequencer/` of each git dir while they
+/// exist; `objects/` and `logs/` are not watched. Directories created or removed later
 /// are picked up by a rescan of that layout, which only directory events trigger (loose ref and
 /// lock files come and go with every git write).
 ///
@@ -385,16 +389,28 @@ impl GitDirWatch {
                 );
             }
         }
+        let mut git_dirs = vec![self.git_dir.clone(), self.common_dir.clone()];
         let worktrees = self.common_dir.join("worktrees");
         if is_dir(&worktrees) {
             push(worktrees.clone(), &mut out);
             for d in subdirectories(&worktrees) {
-                push(d, &mut out);
+                push(d.clone(), &mut out);
+                git_dirs.push(d);
             }
         }
         let reftable = self.common_dir.join("reftable");
         if is_dir(&reftable) {
             push(reftable, &mut out);
+        }
+        // A stopped rebase, cherry-pick or revert rewrites its state files in place
+        // (`msgnum`, `done`, `todo`): only a watch inside the directory sees them.
+        for git_dir in git_dirs {
+            for name in OP_STATE_DIRS {
+                let d = git_dir.join(name);
+                if is_dir(&d) {
+                    push(d, &mut out);
+                }
+            }
         }
         out
     }
@@ -532,8 +548,12 @@ impl OsFileWatcher {
             let coalescer = shared.coalescer(callback);
             let fs_watch = shared.fs_watch();
             if shared.platform == Platform::Linux {
-                let (on_path, on_overflow, on_error) =
-                    (coalescer.clone(), coalescer.clone(), coalescer.clone());
+                let (on_path, on_created, on_overflow, on_error) = (
+                    coalescer.clone(),
+                    coalescer.clone(),
+                    coalescer.clone(),
+                    coalescer.clone(),
+                );
                 let error_shared = Arc::clone(&shared);
                 let error_root = root.clone();
                 let ignored = Arc::clone(&is_ignored);
@@ -543,6 +563,7 @@ impl OsFileWatcher {
                         is_ignored: Box::new(move |p| ignored(p)),
                         max_dirs: shared.max_watched_dirs,
                         on_path: Box::new(move |p| on_path.add(p)),
+                        on_dir_created: Box::new(move |d| on_created.add_created_dir(d)),
                         on_overflow: Box::new(move || on_overflow.mark_overflow()),
                         on_error: Box::new(move |path, error| {
                             if error.is_watch_limit() {
@@ -572,9 +593,14 @@ impl OsFileWatcher {
             let ignored = Arc::clone(&is_ignored);
             let set = DirWatchSet::new(
                 fs_watch,
-                Box::new(move |_set, dir, _kind, name| {
+                Box::new(move |_set, dir, kind, name| {
                     let path = event_path(dir, name);
-                    if !ignored(&path) {
+                    if ignored(&path) {
+                        return;
+                    }
+                    if kind == DirEventKind::Rename && path != dir && is_dir(&path) {
+                        on_entry.add_created_dir(path);
+                    } else {
                         on_entry.add(path);
                     }
                 }),

@@ -60,6 +60,7 @@ pub struct DesktopWindow {
     /// The main column's height in the last frame (the graph's 62 % cap).
     main_height: Rc<Cell<Option<Pixels>>>,
     _focus_lost: Subscription,
+    _activation: Subscription,
 }
 
 /// Milliseconds since the Unix epoch on the system clock.
@@ -108,6 +109,11 @@ impl DesktopWindow {
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
             window.focus(&this.focus, cx);
         });
+        // The safety net of live updates: focus coming back checks the repository for changes
+        // the watcher missed, and the slow poll runs only while the window has focus.
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            this.store(cx).set_window_active(window.is_window_active());
+        });
 
         let right = cx.new(|cx| RightPanel::new(store.clone(), window, cx));
         let weak = Arc::downgrade(&app_store);
@@ -130,6 +136,7 @@ impl DesktopWindow {
             focus,
             main_height: Rc::new(Cell::new(None)),
             _focus_lost: focus_lost,
+            _activation: activation,
         };
 
         // TS `App` effect: collapse the left panel on narrow windows, then start the store.
@@ -137,6 +144,7 @@ impl DesktopWindow {
             app_store.update(|s| std::mem::replace(&mut s.left_open, false));
         }
         app_store.spawn(app_store.start());
+        app_store.set_window_active(window.is_window_active());
         view
     }
 

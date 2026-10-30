@@ -8,14 +8,14 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use futures_lite::future::zip;
 use gitaverse_api::methods::{
     AppstateGet, AppstateSet, CommitDetails, CommitsSearch, DiffFile, DiffSummary, RefsList,
-    ReposClose, ReposOpen, StatusGet,
+    ReposCheck, ReposClose, ReposList, ReposOpen, StatusGet,
 };
 use gitaverse_api::{
     ApiCallOptions, ApiClient, AppstateGetParams, AppstateGetResult, AppstateSetParams,
     CommitDetailsParams, CommitQueryParam, CommitSummaryDto, CommitsSearchParams,
     DiffFileOptionsParam, DiffFileParams, DiffOptionsParam, DiffSpecParam, DiffSummaryParams,
-    ErrorDto, FileDiffDto, FileDiffSummaryDto, MessageDto, RecentsOp, RefsParam, RepoIdParams,
-    ReposOpenParams,
+    ErrorDto, FileDiffDto, FileDiffSummaryDto, JsonValue, MessageDto, NoParams, RecentsOp,
+    RefsParam, RepoIdParams, ReposOpenParams,
 };
 use gitaverse_api_local::methods::{
     BranchCheckout, BranchCreate, BranchDelete, CommitCreate, HistoryReset, HistoryRevert,
@@ -29,8 +29,8 @@ use gitaverse_api_local::{
     StagingUnstageParams, StashApplyParams, StashDropParams, StashPopParams, StashPushParams,
     TagCreateParams,
 };
-use gitaverse_api_productivity::FilesReadParams;
-use gitaverse_api_productivity::methods::FilesRead;
+use gitaverse_api_productivity::methods::{FilesRead, SettingsGet, SettingsSet};
+use gitaverse_api_productivity::{FilesReadParams, SettingsGetParams, SettingsSetParams};
 use gitaverse_api_remote::methods::{CredentialRespond, FetchRun, PullRun, PushRun};
 use gitaverse_api_remote::{
     CredentialAnswerParam, CredentialRespondParams, FetchRunParams, NamesOrAll, PullRunParams,
@@ -46,16 +46,27 @@ use gitaverse_application::{
     CheckoutPolicy as CorePolicy, CredentialRemember, EntryStatus, LocalPathList, LocalResetMode,
     PullMode, PushForce,
 };
-use gitaverse_domain::{DiffLineKind, HeadKind, SignatureState};
+use gitaverse_domain::{CHANGE_AREAS, DiffLineKind, Generations, HeadKind, SignatureState};
 use gitaverse_kernel::{CallOptions, CancellationToken, ErrorCode, LinkedToken};
 use gitaverse_ui_model::{
     Author, BridgeError, BridgeResult, CheckoutPolicy, Churn, CommitDetail, CredentialAnswer,
     DiffLine, DiffTarget, FileChange, FileDiff, FileStatus, Hunk, HunkSelection, JournalEntry,
-    LineKind, OpOutcome, PathSet, PullStrategy, RecentRepository, Remember, RepoOp, RepoSnapshot,
-    ResetMode,
+    LineKind, OpOutcome, PathSet, PullStrategy, RecentRepository, Remember, RepoGenerations,
+    RepoOp, RepoSnapshot, ResetMode, StatusSnapshot,
 };
 
-use crate::layout::{LayoutInput, author_key, base_name, build_snapshot, make_author};
+use crate::layout::{
+    LayoutInput, author_key, base_name, build_snapshot, conflicted_paths, make_author,
+    operation_of, wip_files,
+};
+
+/// The core's change counters as the window compares them (in `CHANGE_AREAS` order).
+pub fn repo_generations(g: &Generations) -> RepoGenerations {
+    RepoGenerations(CHANGE_AREAS.map(|a| g.get(a)))
+}
+
+/// The setting of "Show merged work" (`gitaverse-app-settings`).
+pub const SHOW_MERGED_WORK: &str = "ui.showMergedWork";
 
 /// Commits loaded when a repository opens; "Load older" adds more (TS `DEFAULT_LIMIT`).
 pub const DEFAULT_LIMIT: usize = 600;
@@ -299,6 +310,8 @@ pub struct RepoService {
     /// Commits loaded when a repository opens ([`DEFAULT_LIMIT`] unless
     /// [`with_initial_limit`](Self::with_initial_limit) changed it).
     initial_limit: usize,
+    /// "Show merged work", once read from the settings or set.
+    show_merged: Mutex<Option<bool>>,
 }
 
 impl std::fmt::Debug for RepoService {
@@ -314,6 +327,7 @@ impl RepoService {
             client,
             sessions: Mutex::default(),
             initial_limit: DEFAULT_LIMIT,
+            show_merged: Mutex::new(None),
         }
     }
 
@@ -463,6 +477,77 @@ impl RepoService {
         }
     }
 
+    /// Asks the core to look for changes its watcher missed (`repos.check`); resolves to why
+    /// the repository's live updates are degraded.
+    ///
+    /// # Errors
+    ///
+    /// The core's error (the repository is not open, ...).
+    pub async fn check(&self, repo_id: &str, o: &CallOptions) -> BridgeResult<Vec<String>> {
+        let s = self.scoped(Some(repo_id), o);
+        let checked = self
+            .client
+            .call::<ReposCheck>(
+                RepoIdParams {
+                    repo_id: repo_id.to_owned(),
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        Ok(checked.degraded)
+    }
+
+    /// Whether "Show merged work" is on: the `ui.showMergedWork` setting, read once (off when
+    /// it cannot be read).
+    pub async fn show_merged_work(&self, o: &CallOptions) -> bool {
+        if let Some(on) = *lock(&self.show_merged) {
+            return on;
+        }
+        let s = self.scoped(None, o);
+        let read = self
+            .client
+            .call::<SettingsGet>(
+                SettingsGetParams {
+                    key: SHOW_MERGED_WORK.to_owned(),
+                    repo_id: None,
+                },
+                &s.opts,
+            )
+            .await;
+        let on = match read {
+            Ok(entry) => entry.value == JsonValue::Bool(true),
+            Err(e) => {
+                tracing::debug!(code = e.code.as_str(), "ui.repo.showMergedWorkUnread");
+                false
+            }
+        };
+        *lock(&self.show_merged).get_or_insert(on)
+    }
+
+    /// Turns "Show merged work" on or off for the snapshots read from now on, and saves it in
+    /// the app's settings.
+    ///
+    /// # Errors
+    ///
+    /// The core's error when the setting cannot be saved (the snapshots still follow `on`).
+    pub async fn set_show_merged_work(&self, on: bool, o: &CallOptions) -> BridgeResult<()> {
+        *lock(&self.show_merged) = Some(on);
+        let s = self.scoped(None, o);
+        self.client
+            .call::<SettingsSet>(
+                SettingsSetParams {
+                    key: SHOW_MERGED_WORK.to_owned(),
+                    value: Some(JsonValue::Bool(on)),
+                    repo_id: None,
+                },
+                &s.opts,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| bridge_error(&e))
+    }
+
     /// Up to `limit` commits of every ref, newest first; `complete` when the history ended.
     async fn commits(
         &self,
@@ -526,10 +611,14 @@ impl RepoService {
                 sessions.paths.get(repo_id).cloned().unwrap_or_default(),
             )
         };
+        let show_merged = self.show_merged_work(o).await;
         let s = self.scoped(Some(repo_id), o);
         let id = || RepoIdParams {
             repo_id: repo_id.to_owned(),
         };
+        // The counters first, then the reads: every `repo.changed` they cover is shown (the
+        // store skips it instead of loading again).
+        let generations = self.generations(repo_id, &s.opts).await;
         let ((refs, status), journal) = zip(
             zip(
                 self.client.call::<RefsList>(id(), &s.opts),
@@ -560,15 +649,63 @@ impl RepoService {
                     .collect()
             })
             .unwrap_or_default();
-        Ok(build_snapshot(LayoutInput {
-            repo_id,
-            path: &path,
-            commits: &commits,
-            complete,
-            refs: &refs,
-            status: &status,
-            journal,
-        }))
+        Ok(RepoSnapshot {
+            generations,
+            ..build_snapshot(LayoutInput {
+                repo_id,
+                path: &path,
+                commits: &commits,
+                complete,
+                refs: &refs,
+                status: &status,
+                journal,
+                show_merged,
+            })
+        })
+    }
+
+    /// The core's change counters of `repo_id`; `None` when the listing fails.
+    async fn generations(&self, repo_id: &str, opts: &ApiCallOptions) -> Option<RepoGenerations> {
+        self.client
+            .call::<ReposList>(NoParams {}, opts)
+            .await
+            .ok()
+            .and_then(|l| l.repos.into_iter().find(|r| r.id == repo_id))
+            .and_then(|r| r.generations)
+            .map(|g| repo_generations(&g))
+    }
+
+    /// Reloads the working copy alone: the files, the operation in progress and the conflicts,
+    /// for a change of the worktree, the index or the operation state (Rust addition: no refs,
+    /// history or undo journal are read, so a file saved in an editor costs one status).
+    ///
+    /// # Errors
+    ///
+    /// The core's error when the status cannot be read.
+    pub async fn status_snapshot(
+        &self,
+        repo_id: &str,
+        o: &CallOptions,
+    ) -> BridgeResult<StatusSnapshot> {
+        let s = self.scoped(Some(repo_id), o);
+        let generations = self.generations(repo_id, &s.opts).await;
+        let status = self
+            .client
+            .call::<StatusGet>(
+                RepoIdParams {
+                    repo_id: repo_id.to_owned(),
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        Ok(StatusSnapshot {
+            repo_id: repo_id.to_owned(),
+            wip: wip_files(&status),
+            operation: operation_of(&status),
+            conflicted: conflicted_paths(&status),
+            generations,
+        })
     }
 
     /// Details of a commit: body without trailers, files, churn, co-authors, signature (TS

@@ -11,7 +11,7 @@ use gitaverse_application::CommitGraphPresence;
 use gitaverse_application::SessionVisibility;
 use gitaverse_domain::{
     AheadBehind, BlobInfo, ConflictKind, DiffStatus, EolStyle, FileEol, FileHistoryStatus,
-    HeadKind, Hunk, NoNewlineAtEof, ObjectFormat, RefObjectType, RefTrack, Signature,
+    Generations, HeadKind, Hunk, NoNewlineAtEof, ObjectFormat, RefObjectType, RefTrack, Signature,
     SignatureStatus, StatusCode, StatusModes, SubmoduleStatus, TagAnnotation, TextEncodingName,
     Trailer, UntrackedMode, WordDiffSegmentKind,
 };
@@ -514,6 +514,10 @@ pub struct RepoSummaryDto {
     pub visibility: SessionVisibility,
     /// The file watcher runs.
     pub watching: bool,
+    /// The session's change counters when listed (Rust addition: a client that lists them
+    /// before reading knows which `repo.changed` events its reads already show).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generations: Option<Generations>,
 }
 
 /// An open graph (TS `graphHandleSchema`, `GraphHandleDto`).

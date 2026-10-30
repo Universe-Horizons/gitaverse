@@ -15,6 +15,12 @@ pub struct WatchBatch {
     pub paths: Vec<PathBuf>,
     /// Events were dropped.
     pub overflow: bool,
+    /// Directories that appeared in a worktree after its watch started (Rust addition): a
+    /// consumer that skips ignored directories checks them, since a new `target/` or
+    /// `node_modules/` is watched until the ignore list is given again. The adapter may keep
+    /// only the first few of a batch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub created_dirs: Vec<PathBuf>,
 }
 
 /// Which mechanism the adapter uses; `None` watches nothing (callers fall back to polling

@@ -1,6 +1,6 @@
 //! The status bar (TS `components/StatusBar.tsx`): the checked-out branch with ahead/behind,
-//! the operation in progress, a running operation's progress (with Cancel in the demo), the
-//! repository path or the demo's notes, the theme switch and the shortcuts link.
+//! the operation in progress, a running operation's progress (with Cancel in the demo), a note
+//! when live updates are degraded, the repository path or the demo's notes, the theme switch and the shortcuts link.
 
 use gitaverse_ui_theme::metrics::{font, frame, space};
 use gitaverse_ui_theme::widgets::{Button, Progress, labelled, static_text, tooltip};
@@ -96,6 +96,14 @@ impl Render for StatusBar {
                 })
         });
 
+        let live = m.live_note.clone().map(|(text, tip)| {
+            static_text("status-live", text)
+                .flex_none()
+                .debug_selector(move || format!("status-live:{text}"))
+                .text_color(t.warn)
+                .tooltip(tooltip(tip))
+        });
+
         let right = match (&m.path, &m.demo_notes) {
             (Some(path), _) => static_text("status-path", path.clone())
                 .debug_selector({
@@ -138,6 +146,7 @@ impl Render for StatusBar {
             .child(branch)
             .child(operation)
             .children(progress)
+            .children(live)
             .child(div().flex_1())
             .child(right)
             .when_some(m.last_fetch.clone(), |d, last| {

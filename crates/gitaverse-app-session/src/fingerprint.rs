@@ -136,6 +136,13 @@ pub(crate) fn remember(remembered: &mut Fingerprint, current: &Fingerprint) {
     }
 }
 
+/// Native path of the stash reflog. Dropping an older entry (`git stash drop stash@{1}`)
+/// rewrites `refs/stash` with the same content and only this file differs, so it is
+/// fingerprinted with every `refs/stash` change.
+pub(crate) fn stash_log_path(info: &RepositoryInfo) -> String {
+    join(&info.common_dir, "logs/refs/stash")
+}
+
 /// Native path of the worktree's index.
 pub(crate) fn index_path(info: &RepositoryInfo) -> String {
     join(&info.git_dir, "index")

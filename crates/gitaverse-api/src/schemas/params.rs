@@ -576,6 +576,8 @@ pub type ReposCloseParams = RepoIdParams;
 pub type RefsListParams = RepoIdParams;
 /// `status.get` parameters.
 pub type StatusGetParams = RepoIdParams;
+/// `repos.check` parameters.
+pub type ReposCheckParams = RepoIdParams;
 
 /// `repos.open` parameters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

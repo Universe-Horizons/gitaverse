@@ -2,7 +2,7 @@
 //! it writes (`cargo xtask check-a11y` reads it; docs/documentation/accessibility.md).
 //!
 //! The dump starts on the start screen (as it is, then while a folder opens) and then drives
-//! the store through the demo repository, the command palette, every dialog the demo can open,
+//! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
 //! a confirmation and the toast that confirming leaves, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
@@ -25,7 +25,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 15] = [
+pub(crate) const SCREENS: [Screen; 16] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -47,6 +47,12 @@ pub(crate) const SCREENS: [Screen; 15] = [
             store.update(|s| s.opening.take().is_some());
             store.open_demo();
         },
+    },
+    // The demo's merge c11 with its folded commits listed in the details panel (its chip's
+    // action).
+    Screen {
+        name: "merged-work",
+        show: |store| store.open_fold("c11"),
     },
     Screen {
         name: "palette",
@@ -222,6 +228,10 @@ mod tests {
             match screen.name {
                 "start" | "repository" => {
                     assert!(s.modal.is_none() && !s.palette && s.opening.is_none());
+                }
+                "merged-work" => {
+                    assert!(s.sel.is_commit("c11") && s.right_open);
+                    assert!(s.fold_at("c11").is_some());
                 }
                 "opening" => assert!(s.opening.is_some()),
                 "palette" => assert!(s.palette),

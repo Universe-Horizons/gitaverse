@@ -12,8 +12,8 @@ use crate::schemas::{
     DiffFileParams, DiffSummaryParams, FileDiffDto, GraphCloseParams, GraphHandleDto,
     GraphLoadMoreParams, GraphLoadMoreResult, GraphOpenParams, GraphRowsDto, GraphRowsParams,
     GraphSetFiltersParams, HistoryFileParams, HistoryFileResult, RefsEnrichParams, RefsListParams,
-    RefsViewDto, ReposCloseParams, ReposListResult, ReposOpenParams, ReposOpenResult, StatusDto,
-    StatusGetParams,
+    RefsViewDto, ReposCheckParams, ReposCheckResult, ReposCloseParams, ReposListResult,
+    ReposOpenParams, ReposOpenResult, StatusDto, StatusGetParams,
 };
 
 crate::api_method! {
@@ -27,6 +27,9 @@ crate::api_method! {
     pub ReposClose = "repos.close" (ReposCloseParams) -> ();
     /// `repos.list`: the open sessions.
     pub ReposList = "repos.list" (NoParams) -> ReposListResult;
+    /// `repos.check`: looks for changes the watcher missed (window focus, a slow poll) and
+    /// answers why the session is degraded.
+    pub ReposCheck = "repos.check" (ReposCheckParams) -> ReposCheckResult;
     /// `graph.open`: opens a commit graph.
     pub GraphOpen = "graph.open" (GraphOpenParams) -> GraphHandleDto;
     /// `graph.rows`: a window of rows, columnar.

@@ -143,6 +143,20 @@ fn build(commits: &[CommitSummaryDto], refs: &RefsViewDto, status: &StatusDto) -
     build_with(commits, true, refs, status, "/x")
 }
 
+/// [`build`] with "Show merged work" on.
+fn build_shown(commits: &[CommitSummaryDto], refs: &RefsViewDto) -> RepoSnapshot {
+    build_snapshot(LayoutInput {
+        repo_id: "r1",
+        path: "/x",
+        commits,
+        complete: true,
+        refs,
+        status: &clean_status(),
+        journal: Vec::new(),
+        show_merged: true,
+    })
+}
+
 fn build_with(
     commits: &[CommitSummaryDto],
     complete: bool,
@@ -158,6 +172,7 @@ fn build_with(
         refs,
         status,
         journal: Vec::new(),
+        show_merged: false,
     })
 }
 
@@ -320,28 +335,110 @@ fn gives_each_branch_a_lane_by_first_parents_oldest_commits_first() {
     assert_eq!(snap.loaded, 5);
 }
 
-#[test]
-fn places_merged_and_deleted_branches_in_packed_merged_branches_rows() {
-    // main: 1 - 2 - 4(merge of 3) - 5 - 7(merge of 6); 3 and 6 belong to deleted branches
+/// main: 1 - 2 - 4 (merge of 3) - 5 - 7 (merge of 6); 3 and 6 belong to deleted branches.
+fn two_merged_branches() -> (Vec<CommitSummaryDto>, RefsViewDto) {
     let commits = history(vec![
         c(1, &[]),
         c(2, &[1]),
         c(3, &[2]),
-        c(4, &[2, 3]),
+        c_with(4, &[2, 3], "Merge branch 'feature/a'", "ana@example.dev"),
         c(5, &[4]),
         c(6, &[5]),
-        c(7, &[5, 6]),
+        c_with(
+            7,
+            &[5, 6],
+            "Merge pull request #5 from acme/fix/b",
+            "ana@example.dev",
+        ),
     ]);
     let refs = RefsViewDto {
         local: vec![ref_("refs/heads/main", 7)],
         ..refs_view(head_branch("refs/heads/main", 7))
     };
+    (commits, refs)
+}
+
+#[test]
+fn folds_merged_and_deleted_branches_into_their_merge_commits() {
+    let (commits, refs) = two_merged_branches();
     let snap = build(&commits, &refs, &clean_status());
-    assert_eq!(lane_names(&snap), ["main", "merged branches"]);
+    assert_eq!(lane_names(&snap), ["main"]);
+    // The folded commits leave the graph; the columns close up.
+    let drawn: Vec<(String, u32)> = snap.commits.iter().map(|x| (x.id.clone(), x.col)).collect();
+    assert_eq!(
+        drawn,
+        [
+            (oid(1), 0),
+            (oid(2), 1),
+            (oid(4), 2),
+            (oid(5), 3),
+            (oid(7), 4)
+        ]
+    );
+    assert_eq!(snap.loaded, 7);
+    let folds: Vec<(&str, &str, Vec<&str>)> = snap
+        .folds
+        .iter()
+        .map(|f| {
+            (
+                f.merge.as_str(),
+                f.name.as_str(),
+                f.commits.iter().map(|x| x.id.as_str()).collect(),
+            )
+        })
+        .collect();
+    let (o3, o4, o6, o7) = (oid(3), oid(4), oid(6), oid(7));
+    assert_eq!(
+        folds,
+        [
+            (o4.as_str(), "feature/a", vec![o3.as_str()]),
+            (o7.as_str(), "#5 fix/b", vec![o6.as_str()]),
+        ]
+    );
+    // A folded commit sits at its merge: a jump to it scrolls there.
+    assert_eq!(
+        (snap.folds[0].commits[0].col, snap.folds[0].commits[0].lane),
+        (2, 0)
+    );
+    assert_eq!(snap.head, 0);
+    assert_eq!(snap.branches[0].lane, Some(0));
+}
+
+#[test]
+fn with_merged_work_shown_deleted_branches_share_rows_named_after_them() {
+    let (commits, refs) = two_merged_branches();
+    let snap = build_shown(&commits, &refs);
+    assert_eq!(lane_names(&snap), ["main", "feature/a, #5 fix/b"]);
     assert_eq!(snap.lanes[1].kind, Some(LaneKind::Merged));
+    assert!(snap.folds.is_empty());
+    assert_eq!(snap.commits.len(), 7);
     // Both side branches share one row: they do not overlap in time.
     assert_eq!(lane_at(&snap, 3), Some(1));
     assert_eq!(lane_at(&snap, 6), Some(1));
+}
+
+#[test]
+fn history_no_merge_reaches_keeps_a_row_and_live_branches_stay() {
+    // 3 is only tagged (no merge brought it in); topic (5) is a live branch merged by 4.
+    let commits = history(vec![
+        c(1, &[]),
+        c(2, &[1]),
+        c(3, &[2]),
+        c(5, &[2]),
+        c_with(4, &[2, 5], "Merge branch 'topic'", "ana@example.dev"),
+    ]);
+    let mut v1 = ref_("refs/tags/v1", 3);
+    v1.object_type = RefObjectType::Commit;
+    let refs = RefsViewDto {
+        local: vec![ref_("refs/heads/main", 4), ref_("refs/heads/topic", 5)],
+        tags: vec![v1],
+        ..refs_view(head_branch("refs/heads/main", 4))
+    };
+    let snap = build(&commits, &refs, &clean_status());
+    assert!(snap.folds.is_empty());
+    assert_eq!(lane_names(&snap), ["main", "topic", "deleted branch"]);
+    assert_eq!(lane_name(&snap, 5), Some("topic"));
+    assert_eq!(lane_name(&snap, 3), Some("deleted branch"));
 }
 
 #[test]
@@ -363,15 +460,21 @@ fn caps_merged_rows_overlapping_chains_still_get_a_row() {
         local: vec![ref_("refs/heads/main", prev)],
         ..refs_view(head_branch("refs/heads/main", prev))
     };
-    let snap = build(&history(all), &refs, &clean_status());
+    let shown = build_shown(&history(all.clone()), &refs);
     assert_eq!(
-        snap.lanes
+        shown
+            .lanes
             .iter()
             .filter(|l| l.kind == Some(LaneKind::Merged))
             .count(),
         MAX_MERGED_ROWS
     );
-    assert!(snap.commits.iter().all(|x| x.lane < snap.lanes.len()));
+    assert!(shown.commits.iter().all(|x| x.lane < shown.lanes.len()));
+    // Folded, every side branch goes into its merge and no row is left.
+    let folded = build(&history(all), &refs, &clean_status());
+    assert_eq!(folded.lanes.len(), 1);
+    assert_eq!(folded.folds.len(), MAX_MERGED_ROWS + 1);
+    assert!(folded.folds.iter().all(|f| f.name == "merged branch"));
 }
 
 #[test]

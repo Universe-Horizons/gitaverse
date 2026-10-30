@@ -307,6 +307,13 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
     if k == "Enter" && s.sel == Selection::Wip {
         store.commit(false);
     }
+    // Enter on a merge with folded work lists it in the details panel. Not handled: a focused
+    // button (a folded commit's row) still acts on it.
+    if k == "Enter"
+        && let Some(id) = s.sel.commit_id().filter(|id| s.fold_at(id).is_some())
+    {
+        store.open_fold(id);
+    }
     KeyOutcome::IGNORED
 }
 
