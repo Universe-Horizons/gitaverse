@@ -452,3 +452,22 @@ The ten history copies per open were freed, but glibc kept their pages in its ar
 | Last close minus first open | 3.88 | 4.42 (4.21 in an earlier set) |
 
 The difference is about 0.5 MB, within the scenarios' run-to-run noise. The binary's own pages account for 0.8 MB of the first-open difference. `cycle` uses neither blame, search, large commit details nor many diffs, so it cannot show what these bounds save; they cap worst cases rather than the measured scenarios. They are kept for that reason. Both builds still leave about 0.4 MB per cycle behind (target 0.2), so that remaining growth has some other cause.
+
+## Notes on decision 6 (2026-10-30, malloc arena cap by re-exec)
+
+**The 2026-10-28 rejection of an arena cap is reversed.** It was rejected because it "cannot be set inside the process without `unsafe`" and would apply only to launcher starts. The GPU re-exec of 2026-10-29 removes that premise: the narrowed process now also gets `MALLOC_ARENA_MAX=2` (`gitaverse_desktop::gpu_env::plan`), unless the user set `MALLOC_ARENA_MAX` or `GLIBC_TUNABLES`. `GITAVERSE_REEXEC_MALLOC=1` records that the relaunch added it, so children (git, editors, the terminal) get the user's allocator settings back (`gitaverse_adapter_os::relaunch_only_env`). A process that is not narrowed (Flatpak, AppImage, Snap, unknown GPU, the user's own driver choice, `GITAVERSE_NO_REEXEC`) keeps glibc's default.
+
+**Cause of the `cycle` growth.** An `LD_PRELOAD` probe logged `mallinfo2` at every step of `cycle` (HEAD f6b3dc4): bytes in use grew 1.0 MB over the ten cycles (0.5 MB in the first, then about 40 KB per cycle, slowing down), while free bytes kept by glibc grew from 6.8 to 10.8 MB. Per-step `smaps` put the growth in anonymous thread arenas (21.1 to 25.0 MB), not in `[heap]` (+0.5 MB). `malloc_trim(0)` after every step brought the cycle to 0.13 MB per cycle and 1.6 MB, so the growth was memory freed but kept by the arenas of the background threads, not a leak. The remaining ~40 KB per cycle in use was not traced to an owner.
+
+**Measured** (`cycle`, `--runs 2` for the variants, MB): HEAD 0.41 per cycle / 4.37 last close minus first open; `MALLOC_ARENA_MAX=2` 0.13 / 1.94; `MALLOC_ARENA_MAX=4` 0.24 / 2.66; `mmap_threshold=128K` 0.25 / 2.76; that plus `trim_threshold=128K` 0.32 / 3.30; two arenas plus `mmap_threshold` 0.21 / 2.39. Two arenas alone is the best. The shipped path, release builds of the same tree with and without the change, 3 runs each, medians, no other Gitaverse process:
+
+| Scenario | Without | With |
+|---|---|---|
+| `cycle` slope per close / last close minus first open | 0.40 / 4.17 (misses) | 0.17 / 2.12 (meets) |
+| `cycle` first open | 173.7 | 172.5 |
+| `empty` | 160.6 | 160.5 |
+| `100k` (the budget) | 173.8 | 172.6 |
+| `soak` first refresh / idle minus first refresh / slope | 173.8 / 2.69 / 0.02 | 172.6 / 2.02 / 0.01 |
+| `history-100k` settled / peak RSS | 285.8 / 316.9 | 263.8 / 312.3 |
+
+`history-100k` still misses its 250 MB target. Its load took the same time (40.6 against 40.5 s for the three runs), and the live-update latency harness (2 runs each, 20 terminal actions) showed no slower refresh: the git bursts ended within 15 ms of the runs without the cap, with the same app CPU and idle CPU (2.0 to 2.2%).

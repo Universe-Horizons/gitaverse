@@ -478,3 +478,76 @@ fn search_by_s_finds_the_fixture_change() {
         s.dispose().await;
     });
 }
+
+#[test]
+fn paging_all_refs_continues_one_walk_in_the_order_of_a_single_walk() {
+    use gitaverse_app_queries::QueryServiceDeps;
+    use gitaverse_git_fixtures::{BranchOptions, CheckoutOptions, MergeOptions, TagOptions};
+    use gitaverse_ports::CommitRefs;
+    run(async {
+        let env = IsolatedGitEnv::new();
+        let file = |n: &str| CommitOptions::with_files([(format!("{n}.txt"), format!("{n}\n"))]);
+        let mut b = RepoFixture::in_env(&env).commit("a", file("a"));
+        for i in 0..4 {
+            b = b.commit(format!("m{i}"), file(&format!("m{i}")));
+        }
+        b = b
+            .branch("topic", BranchOptions::at("m1"))
+            .checkout("topic", CheckoutOptions::default())
+            .commit("t1", file("t1"))
+            .commit("t2", file("t2"))
+            .checkout("main", CheckoutOptions::default())
+            .commit("m4", file("m4"))
+            .merge(
+                ["topic"],
+                MergeOptions {
+                    no_ff: true,
+                    ..MergeOptions::label("merge")
+                },
+            )
+            .branch("side", BranchOptions::at("m2"))
+            .checkout("side", CheckoutOptions::default())
+            .commit("s1", file("s1"))
+            .commit("s2", file("s2"))
+            .tag("v0", TagOptions::at("a"))
+            .checkout("main", CheckoutOptions::default())
+            .commit("m5", file("m5"));
+        let repo = b.build().unwrap();
+        let s = real_session(&repo).await;
+        let q = CommitQuery {
+            refs: Some(CommitRefs::All),
+            ..CommitQuery::default()
+        };
+        let whole: Vec<Oid> = must(
+            CommitSearchService::default()
+                .search(&s, &q, None, Some(1000), &o())
+                .await,
+        )
+        .items
+        .into_iter()
+        .map(|c| c.oid)
+        .collect();
+        assert_eq!(whole.len(), 12);
+        let clock: Arc<dyn TimerSource> = Arc::new(s.clock.clone());
+        let search = CommitSearchService::new(QueryServiceDeps { clock: Some(clock) });
+        for size in [1, 2, 3, 5] {
+            let mut paged: Vec<Oid> = Vec::new();
+            let mut cursor: Option<String> = None;
+            loop {
+                let page = must(
+                    search
+                        .search(&s, &q, cursor.as_deref(), Some(size), &o())
+                        .await,
+                );
+                paged.extend(page.items.into_iter().map(|c| c.oid));
+                cursor = page.next;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            assert_eq!(paged, whole, "page size {size}");
+            assert_eq!(search.open_walks(), 0);
+        }
+        s.dispose().await;
+    });
+}

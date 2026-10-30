@@ -30,17 +30,36 @@ pub const RELAUNCH_ENV: &str = "GITAVERSE_REEXEC";
 /// user set none of them, so dropping them restores the user's environment.
 pub const RELAUNCH_ADDED_ENV: [&str; 2] =
     ["VK_LOADER_DRIVERS_SELECT", "__EGL_VENDOR_LIBRARY_FILENAMES"];
+/// glibc's cap on its malloc arenas, which the narrowed relaunch also sets when the user set
+/// neither it nor `GLIBC_TUNABLES` (`gitaverse_desktop::gpu_env`).
+pub const MALLOC_ARENA_ENV: &str = "MALLOC_ARENA_MAX";
+/// `1` when the relaunch added [`MALLOC_ARENA_ENV`] (a user's own value is kept for children).
+pub const RELAUNCH_MALLOC_ENV: &str = "GITAVERSE_REEXEC_MALLOC";
 
-/// `env` without the relaunch's own variables: child processes (git, editors, the terminal)
-/// get the user's driver set, not the window's.
+/// The variables of the desktop's relaunch that child processes must not inherit, given the
+/// process's environment `get`: the markers, the narrowed driver set, and the malloc arena cap
+/// when the relaunch added it.
+pub fn relaunch_only_env(get: impl Fn(&str) -> Option<String>) -> Vec<&'static str> {
+    let mut out = vec![RELAUNCH_ENV, RELAUNCH_MALLOC_ENV];
+    if get(RELAUNCH_ENV).as_deref() == Some("1") {
+        out.extend(RELAUNCH_ADDED_ENV);
+    }
+    if get(RELAUNCH_MALLOC_ENV).as_deref() == Some("1") {
+        out.push(MALLOC_ARENA_ENV);
+    }
+    out
+}
+
+/// `env` without the relaunch's own variables ([`relaunch_only_env`]): child processes (git,
+/// editors, the terminal) get the user's driver set and allocator settings, not the window's.
 pub fn without_relaunch_env(env: Vec<(String, Option<String>)>) -> Vec<(String, Option<String>)> {
-    let narrowed = env
-        .iter()
-        .any(|(k, v)| k == RELAUNCH_ENV && v.as_deref() == Some("1"));
+    let drop = relaunch_only_env(|key| {
+        env.iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, v)| v.clone())
+    });
     env.into_iter()
-        .filter(|(k, _)| {
-            k != RELAUNCH_ENV && !(narrowed && RELAUNCH_ADDED_ENV.contains(&k.as_str()))
-        })
+        .filter(|(k, _)| !drop.contains(&k.as_str()))
         .collect()
 }
 

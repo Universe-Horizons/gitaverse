@@ -2,7 +2,7 @@
 
 Port of `packages/application/src/queries` (TS module M-17; rust-port-plan.md §2, §5 wave 4, §6). TS cases count every `it`/`test` call and every row of an `it.each` table; every `fc.assert` property counts as one. Rust test names follow the TS descriptions in snake case ("signal aborts" reads "token is cancelled", "throws" reads "fails").
 
-Totals: 18 TS test files, 165 TS cases. Ported: 165 (none waived; a few typed rows are dropped inside their cases, see below). Rust: 157 tests: 56 unit and property tests in `src/` (7 proptests), 94 fake-session tests in `tests/` and the 7 real-git tests of `tests/queries_int.rs` (`#[ignore = "real-git"]`). Rust-only tests: 6 (listed under the table). All pass on Linux with git 2.43.0 (`cargo test -p gitaverse-app-queries -- --include-ignored`). Line coverage 96.0% (`cargo llvm-cov`, gate 90%).
+Totals: 18 TS test files, 165 TS cases. Ported: 165 (none waived; a few typed rows are dropped inside their cases, see below). Rust: 162 tests: 56 unit and property tests in `src/` (7 proptests), 98 fake-session tests in `tests/` and the 8 real-git tests of `tests/queries_int.rs` (`#[ignore = "real-git"]`). Rust-only tests: 11 (listed under the table). All pass on Linux with git 2.43.0 (`cargo test -p gitaverse-app-queries -- --include-ignored`). Line coverage 96.0% (`cargo llvm-cov`, gate 90%).
 
 Typed rows: rows that pass a value of the wrong JavaScript type (a negative, fractional, `NaN` or `Infinity` number, an unknown enum string) cannot be written in Rust, where counts, windows, page sizes and byte caps are unsigned integers and option sets are enums. Those rows are dropped inside their cases, with a comment at the spot; every case keeps its other rows.
 
@@ -35,6 +35,7 @@ Tests added beyond TS:
 - `src/internal/props.rs`: `sha256_block_boundary_lengths_and_the_empty_string` (TS covers those lengths inside the property's arbitrary).
 - `tests/commit_graph_service.rs`: `graph_events_keep_the_typescript_names` (event names and the `GraphHandle` JSON).
 - `tests/published_state_service.rs`: `known_answers_survive_the_cache_being_emptied` and `a_concurrent_replacement_of_the_cache_keeps_the_answers_already_known` (see the deviations).
+- `tests/commit_search_service.rs`: `later_pages_continue_one_walk_instead_of_skipping_again`, `an_open_walk_closes_after_a_while_and_its_cursor_still_works`, `a_cursor_used_twice_or_with_another_query_walks_again_from_its_offset`, `a_cancelled_page_leaves_the_walk_for_the_next_one`; `a_cursor_from_before_a_refs_change_is_stale` also runs with open walks. `tests/queries_int.rs`: `paging_all_refs_continues_one_walk_in_the_order_of_a_single_walk` (merges, three branches, a tag; page sizes 1, 2, 3 and 5 against one walk). See the search deviation.
 
 ## Fixtures
 
@@ -58,6 +59,7 @@ The unit tests in `src/` use the crate-private `src/test_support.rs` (columnar b
 - **String order.** Where TS sorts strings with `<`, Rust compares UTF-16 code units (`internal::call::js_cmp`), so the order is the same for non-ASCII paths.
 - **Shared views.** `RefsService` hands out `Arc<RefsView>`; `PublishedStateService::is_published` answers a `Vec<(Oid, bool)>` in the order of first occurrence (TS a `Map`).
 - **Published-state fix.** TS empties the answer cache when it would grow past 10,000 entries and only then reads the answers that were already known, so those commits were reported `false`. Rust takes the known answers in the same critical section that decides which commits are missing (which is also the map TS captured at that point), so they are reported correctly, and a concurrent call that replaces the entry for a newer refs generation cannot lose them. Covered by the two Rust-only tests above.
+- **Search paging (2026-10-30).** TS pages `commits.search` with `--skip`, so every page walks all earlier commits again: loading a history page by page was quadratic (1,000,000 commits in pages of 1,000 took about 20 minutes of git per load). The first page is still a bounded walk; from the second page on, one unbounded walk continues across pages. After each page it stays open for 3 s (at most 4 walks, git waiting on its full pipe) with the commit read ahead, and the cursor (`cs2.<generations>.<offset>.<walk>`) names it. A page whose walk is gone (expired, evicted, already taken, or another query or session) walks again from the cursor's offset with `--skip`, so results never depend on timing; without a clock nothing stays open. Refs that moved since the first page still give `Stale`. `GraphModel::load` (`graph.loadMore`) still continues with `--skip`.
 - **SHA-256.** `sha256_hex` is a plain-Rust SHA-256 (the application layer adds no crypto dependency). It is a public root item outside the TS barrel, needed by `gitaverse-application-testing` (feature `queries`).
 
 ## Dependencies

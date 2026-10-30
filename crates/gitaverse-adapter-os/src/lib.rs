@@ -32,8 +32,8 @@ mod watch;
 
 pub use clock::SystemClock;
 pub use env::{
-    OsEnv, ProcessFacts, RELAUNCH_ADDED_ENV, RELAUNCH_ENV, host_platform, to_platform,
-    without_relaunch_env,
+    MALLOC_ARENA_ENV, OsEnv, ProcessFacts, RELAUNCH_ADDED_ENV, RELAUNCH_ENV, RELAUNCH_MALLOC_ENV,
+    host_platform, relaunch_only_env, to_platform, without_relaunch_env,
 };
 pub use fs::long_path::{LONG_PATH_THRESHOLD, from_native_path, to_native_path};
 pub use fs::{OsFileSystem, OsFileSystemOptions, RetryPolicy};

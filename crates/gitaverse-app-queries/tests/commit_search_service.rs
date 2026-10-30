@@ -11,10 +11,13 @@
 
 mod support;
 
-use gitaverse_app_queries::CommitSearchService;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gitaverse_app_queries::{CommitSearchService, QueryServiceDeps};
 use gitaverse_application_testing::queries::{QueryTestSession, changed, linear, session_of};
 use gitaverse_domain::ChangeArea;
-use gitaverse_kernel::ErrorCode;
+use gitaverse_kernel::{ErrorCode, TimerSource};
 use gitaverse_ports::{CommitQuery, Pathspec, Pickaxe};
 use gitaverse_testing::read_model::{ReadModelMethod, ScenarioBuilder, ScenarioCommit};
 use serde_json::json;
@@ -157,19 +160,31 @@ fn searches_message_text_content_ids_and_paths() {
 #[test]
 fn a_cursor_from_before_a_refs_change_is_stale() {
     run(async {
-        let (s, _) = open().await;
-        let search = CommitSearchService::default();
-        let q = CommitQuery::default();
-        let first = search.search(&s, &q, None, Some(5), &o()).await.unwrap();
-        let next = first.next.unwrap();
-        changed(&s, &[ChangeArea::Refs]);
-        let e = search
-            .search(&s, &q, Some(&next), Some(5), &o())
-            .await
-            .unwrap_err();
-        assert_eq!(e.code(), ErrorCode::Stale);
-        assert!(e.is_retryable());
-        s.dispose().await;
+        for open_walks in [false, true] {
+            let (s, _) = open().await;
+            let search = if open_walks {
+                with_clock(&s)
+            } else {
+                CommitSearchService::default()
+            };
+            let q = CommitQuery::default();
+            let first = search.search(&s, &q, None, Some(5), &o()).await.unwrap();
+            // The second page leaves a walk open (with a clock).
+            let second = search
+                .search(&s, &q, first.next.as_deref(), Some(5), &o())
+                .await
+                .unwrap();
+            changed(&s, &[ChangeArea::Refs]);
+            for next in [first.next.unwrap(), second.next.unwrap()] {
+                let e = search
+                    .search(&s, &q, Some(&next), Some(5), &o())
+                    .await
+                    .unwrap_err();
+                assert_eq!(e.code(), ErrorCode::Stale);
+                assert!(e.is_retryable());
+            }
+            s.dispose().await;
+        }
     });
 }
 
@@ -204,7 +219,14 @@ fn validates_the_query_the_cursor_and_the_page_size() {
             );
         }
         let q = CommitQuery::default();
-        for cursor in ["cs1.0-0", "cs1.0-0.x", "fh1.0-0.1", "cs1.0-0.1.2"] {
+        for cursor in [
+            "cs2.0-0.1",
+            "cs2.0-0.x.0",
+            "cs2.0-0.1.x",
+            "fh1.0-0.1",
+            "cs1.0-0.1",
+            "cs2.0-0.1.2.3",
+        ] {
             assert_eq!(
                 code(search.search(&s, &q, Some(cursor), None, &o()).await),
                 ErrorCode::InvalidArgument
@@ -240,6 +262,182 @@ fn propagates_engine_errors_and_cancellation() {
             code(search.search(&s, &q, None, Some(5), &cancelled()).await),
             ErrorCode::Cancelled
         );
+        s.dispose().await;
+    });
+}
+
+/// A service whose walks stay open between pages (`clock` closes them).
+fn with_clock(s: &QueryTestSession) -> CommitSearchService {
+    let clock: Arc<dyn TimerSource> = Arc::new(s.clock.clone());
+    CommitSearchService::new(QueryServiceDeps { clock: Some(clock) })
+}
+
+/// Every page of `q` (page size `size`), and the `(skip, limit)` of each `log.search`.
+async fn all_pages(
+    search: &CommitSearchService,
+    s: &QueryTestSession,
+    q: &CommitQuery,
+    size: u32,
+) -> Vec<String> {
+    let mut seen = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let r = search
+            .search(s, q, cursor.as_deref(), Some(size), &o())
+            .await
+            .unwrap();
+        seen.extend(r.items.iter().map(|c| c.subject.clone()));
+        cursor = r.next;
+        if cursor.is_none() {
+            return seen;
+        }
+    }
+}
+
+fn walks(s: &QueryTestSession) -> Vec<(serde_json::Value, serde_json::Value)> {
+    s.calls_of("log.search")
+        .iter()
+        .map(|c| (c.args[0]["skip"].clone(), c.args[0]["limit"].clone()))
+        .collect()
+}
+
+#[test]
+fn later_pages_continue_one_walk_instead_of_skipping_again() {
+    run(async {
+        let (s, _) = open().await;
+        let q = CommitQuery::default();
+        let reference = all_pages(&CommitSearchService::default(), &s, &q, 2).await;
+        assert_eq!(reference.len(), 13);
+        assert_eq!(
+            walks(&s).len(),
+            7,
+            "one --skip walk per page without a clock"
+        );
+
+        let (s, _) = open().await;
+        let search = with_clock(&s);
+        assert_eq!(all_pages(&search, &s, &q, 2).await, reference);
+        // The first page is bounded; the second opens the walk every later page continues.
+        assert_eq!(
+            walks(&s),
+            [(json!(0), json!(3)), (json!(2), serde_json::Value::Null)]
+        );
+        // The walk ended with the history: nothing stays open.
+        assert_eq!(search.open_walks(), 0);
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn an_open_walk_closes_after_a_while_and_its_cursor_still_works() {
+    run(async {
+        let (s, _) = open().await;
+        let search = with_clock(&s);
+        let q = CommitQuery::default();
+        let first = search.search(&s, &q, None, Some(3), &o()).await.unwrap();
+        let second = search
+            .search(&s, &q, first.next.as_deref(), Some(3), &o())
+            .await
+            .unwrap();
+        assert_eq!(search.open_walks(), 1);
+        s.clock.advance(Duration::from_secs(3));
+        assert_eq!(search.open_walks(), 0, "closed after the time to live");
+        let third = search
+            .search(&s, &q, second.next.as_deref(), Some(3), &o())
+            .await
+            .unwrap();
+        let subjects: Vec<&str> = [&first, &second, &third]
+            .iter()
+            .flat_map(|p| p.items.iter().map(|c| c.subject.as_str()))
+            .collect();
+        assert_eq!(
+            subjects,
+            [
+                "Fix: find the Needle",
+                "c11",
+                "c10",
+                "c9",
+                "c8",
+                "c7",
+                "c6",
+                "c5",
+                "c4"
+            ]
+        );
+        // The third page walked again from its offset.
+        assert_eq!(
+            walks(&s),
+            [
+                (json!(0), json!(4)),
+                (json!(3), serde_json::Value::Null),
+                (json!(6), serde_json::Value::Null)
+            ]
+        );
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_cursor_used_twice_or_with_another_query_walks_again_from_its_offset() {
+    run(async {
+        let (s, _) = open().await;
+        let search = with_clock(&s);
+        let q = CommitQuery::default();
+        let first = search.search(&s, &q, None, Some(2), &o()).await.unwrap();
+        let second = search
+            .search(&s, &q, first.next.as_deref(), Some(2), &o())
+            .await
+            .unwrap();
+        let next = second.next.unwrap();
+        let a = search
+            .search(&s, &q, Some(&next), Some(2), &o())
+            .await
+            .unwrap();
+        let b = search
+            .search(&s, &q, Some(&next), Some(2), &o())
+            .await
+            .unwrap();
+        assert_eq!(subjects(&a.items), ["c8", "c7"]);
+        assert_eq!(subjects(&a.items), subjects(&b.items));
+        let other = CommitQuery {
+            authors: vec!["a1@example.com".into()],
+            ..CommitQuery::default()
+        };
+        let c = search
+            .search(&s, &other, a.next.as_deref(), Some(2), &o())
+            .await
+            .unwrap();
+        // The open walk belongs to the default query: the other one skips its own matches.
+        assert_eq!(walks(&s).last().unwrap().0, json!(6));
+        assert!(c.items.iter().all(|x| x.author.email == "a1@example.com"));
+        s.dispose().await;
+    });
+}
+
+#[test]
+fn a_cancelled_page_leaves_the_walk_for_the_next_one() {
+    run(async {
+        let (s, _) = open().await;
+        let search = with_clock(&s);
+        let q = CommitQuery::default();
+        let first = search.search(&s, &q, None, Some(2), &o()).await.unwrap();
+        let second = search
+            .search(&s, &q, first.next.as_deref(), Some(2), &o())
+            .await
+            .unwrap();
+        assert_eq!(
+            code(
+                search
+                    .search(&s, &q, second.next.as_deref(), Some(2), &cancelled())
+                    .await
+            ),
+            ErrorCode::Cancelled
+        );
+        let again = search
+            .search(&s, &q, second.next.as_deref(), Some(2), &o())
+            .await
+            .unwrap();
+        assert_eq!(subjects(&again.items), ["c8", "c7"]);
         s.dispose().await;
     });
 }
