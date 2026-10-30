@@ -331,12 +331,22 @@ fn free_port() -> u16 {
 }
 
 /// Starts `git daemon` serving `root` on 127.0.0.1.
+///
+/// Runs `<exec-path>/git-daemon` itself: `git daemon` starts it as a child process, so killing
+/// `git` would leave the daemon running after the test.
 pub fn start_git_daemon(git: &OsString, root: &Path, env: &BTreeMap<String, String>) -> GitDaemon {
+    let exec_path = Command::new(git)
+        .arg("--exec-path")
+        .env_clear()
+        .envs(env)
+        .output()
+        .expect("git --exec-path runs");
+    let daemon =
+        PathBuf::from(String::from_utf8_lossy(&exec_path.stdout).trim()).join("git-daemon");
     for _ in 0..5 {
         let port = free_port();
-        let mut child = Command::new(git)
+        let mut child = Command::new(&daemon)
             .args([
-                "daemon",
                 "--reuseaddr",
                 "--listen=127.0.0.1",
                 &format!("--port={port}"),
