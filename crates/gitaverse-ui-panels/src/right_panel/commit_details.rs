@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::demo::short_sha;
-use gitaverse_ui_model::fold::commits_label;
+use gitaverse_ui_model::fold::{commits_label, merged_into_label};
 use gitaverse_ui_model::graph::size_class;
 use gitaverse_ui_model::{AppState, AppStore, ContextMenu, FileChange, FileSource, ToastOptions};
 use gitaverse_ui_theme::metrics::{control, font, icon, line_height, radius, row, space};
@@ -256,8 +256,8 @@ fn header(
             .child("Verified")
     });
 
-    let lane_name = lane.map(|l| l.name.clone()).unwrap_or_default();
-    let lane_tag = labelled("commit-lane", format!("Lane {lane_name}"))
+    let (lane_label, lane_text) = lane_tag_text(s, c);
+    let lane_tag = labelled("commit-lane", lane_label)
         .flex()
         .flex_none()
         .items_center()
@@ -267,7 +267,7 @@ fn header(
         .text_size(font::LABEL)
         .text_color(t.muted)
         .child(div().size(sizes::LANE_DOT).rounded_full().bg(lane_color))
-        .child(lane_name);
+        .child(lane_text);
 
     let co_authors = (!c.co.is_empty()).then(|| {
         div()
@@ -549,6 +549,19 @@ fn files_bar(
                 }),
         )
         .into_any_element()
+}
+
+/// The accessible name and the text of the header's lane tag: `Lane main` and `main`; for a
+/// folded commit, whose lane is its merge's, `Merged into main · 1a2b3c4` for both.
+fn lane_tag_text(s: &AppState, c: &gitaverse_ui_model::Commit) -> (String, String) {
+    let lane = s.lane_name(c.lane);
+    match s.fold_of(&c.id) {
+        Some(fold) => {
+            let text = merged_into_label(&fold.merge, lane);
+            (text.clone(), text)
+        }
+        None => (format!("Lane {lane}"), lane.to_owned()),
+    }
 }
 
 /// The head of the folded work: what was merged, and from a folded commit a way back to the
@@ -839,5 +852,20 @@ mod tests {
         assert_eq!(folded("w2"), ["w3", "w2", "w1"]);
         assert!(focus_key(&w2[2]).is_some());
         assert_eq!(folded("c12"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_lane_tag_of_a_folded_commit_names_its_merge() {
+        let s = initial_state(false);
+        let merge = s.commit("c11").unwrap();
+        let lane = s.lane_name(merge.lane).to_owned();
+        assert_ne!(lane, "");
+        assert_eq!(
+            lane_tag_text(&s, merge),
+            (format!("Lane {lane}"), lane.clone())
+        );
+        let folded = s.commit("w2").unwrap();
+        let text = format!("Merged into {lane} · {}", short_sha("c11"));
+        assert_eq!(lane_tag_text(&s, folded), (text.clone(), text));
     }
 }

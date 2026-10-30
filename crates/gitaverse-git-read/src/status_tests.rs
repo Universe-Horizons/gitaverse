@@ -182,6 +182,76 @@ fn a_remote_tracking_upstream_is_confirmed_against_git_remote() {
     assert_eq!(u.args(1), ["remote"]);
 }
 
+fn remote_upstream() -> String {
+    out(&headers(&Headers {
+        upstream: Some("origin/main"),
+        ab: Some("+0 -0"),
+        ..Headers::default()
+    }))
+}
+
+fn remote_calls(u: &crate::test_util::UnitEngine) -> usize {
+    (0..u.calls().len())
+        .filter(|i| u.args(*i).first().is_some_and(|a| a == "remote"))
+        .count()
+}
+
+#[test]
+fn remote_names_are_reused_while_the_config_file_is_unchanged() {
+    let u = unit();
+    u.fs.seed_file("/repo/.git/config", "[remote \"origin\"]\n");
+    u.spawner.on(["status"]).stdout(remote_upstream()).times(3);
+    u.spawner.on(["remote"]).stdout("origin\n").times(2);
+    let read = || {
+        unwrap(smol::block_on(u.engine.status.status(
+            &repo(),
+            &all(),
+            &o(),
+        )))
+    };
+    assert_eq!(
+        read().upstream.unwrap().ref_name.as_str(),
+        "refs/remotes/origin/main"
+    );
+    assert_eq!(
+        read().upstream.unwrap().ref_name.as_str(),
+        "refs/remotes/origin/main"
+    );
+    assert_eq!(remote_calls(&u), 1);
+    // `git remote add` rewrites the config: the names are read again.
+    u.fs.seed_file(
+        "/repo/.git/config",
+        "[remote \"origin\"]\n[remote \"fork\"]\n",
+    );
+    read();
+    assert_eq!(remote_calls(&u), 2);
+}
+
+#[test]
+fn cached_remote_names_missing_the_upstreams_remote_are_read_again() {
+    let u = unit();
+    u.spawner.on(["status"]).stdout(remote_upstream()).times(2);
+    u.spawner.on(["remote"]).stdout("upstream\n");
+    u.spawner.on(["remote"]).stdout("origin\nupstream\n");
+    let read = || {
+        unwrap(smol::block_on(u.engine.status.status(
+            &repo(),
+            &all(),
+            &o(),
+        )))
+    };
+    // The first read caches names without `origin` (e.g. it came from a global config later).
+    assert_eq!(
+        read().upstream.unwrap().ref_name.as_str(),
+        "refs/heads/origin/main"
+    );
+    assert_eq!(
+        read().upstream.unwrap().ref_name.as_str(),
+        "refs/remotes/origin/main"
+    );
+    assert_eq!(remote_calls(&u), 2);
+}
+
 #[test]
 fn a_local_upstream_with_a_slash_in_its_name_is_a_local_branch() {
     let u = unit();

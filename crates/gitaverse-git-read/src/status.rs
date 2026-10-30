@@ -2,7 +2,9 @@
 //! files, and the ignored directories over `git status --ignored=matching`. Port of
 //! `read/status.ts`.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_lite::future::zip;
 use gitaverse_domain::{RepositoryInfo, UntrackedMode, WorkingTreeStatus};
@@ -29,16 +31,92 @@ fn untracked_flag(mode: UntrackedMode) -> &'static str {
 /// does not block it; the executor still retries a read once on `IndexLocked`). The operation
 /// state is read concurrently from the git directory. A remote-tracking upstream is confirmed
 /// against `git remote` only when one is reported (the porcelain format prints short names).
+/// The remote names are cached per repository while its `config` file keeps its size and
+/// modification time; cached names that do not cover the reported upstream are re-read, so a
+/// remote defined elsewhere (an included or global config) is still found.
 ///
 /// Errors: `Unsupported` for a bare repository. (TypeScript's `InvalidArgument` for an unknown
 /// untracked mode cannot happen: the mode is an enum.)
 pub(crate) struct StatusCli {
     ctx: Arc<ReadContext>,
+    /// `git remote` output by common directory, with the `config` fingerprint it was read at.
+    remotes: Mutex<HashMap<String, RemoteNames>>,
 }
+
+/// Size and modification time of a `config` file; `None` when it does not exist.
+type ConfigFingerprint = Option<(u64, i64)>;
+
+/// Remote names read while the repository's `config` had fingerprint `config`.
+struct RemoteNames {
+    config: ConfigFingerprint,
+    names: Vec<String>,
+}
+
+/// Repositories whose remote names are kept; beyond it the cache starts over.
+const MAX_CACHED_REMOTES: usize = 64;
 
 impl StatusCli {
     pub(crate) fn new(ctx: Arc<ReadContext>) -> Self {
-        Self { ctx }
+        Self {
+            ctx,
+            remotes: Mutex::default(),
+        }
+    }
+
+    /// The remote names of `repo` cached at the current `config` fingerprint, if any, and that
+    /// fingerprint (`None` when it could not be read: nothing is cached then).
+    async fn cached_remotes(
+        &self,
+        repo: &RepositoryInfo,
+        opts: &CallOptions,
+    ) -> (Option<Vec<String>>, Option<ConfigFingerprint>) {
+        let config = Path::new(repo.common_dir.as_str()).join("config");
+        let Ok(stat) = self.ctx.fs.stat(&config, opts).await else {
+            return (None, None);
+        };
+        let fingerprint = stat.map(|st| (st.size, st.mtime_ms));
+        let cached = self
+            .remotes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(repo.common_dir.as_str())
+            .filter(|c| c.config == fingerprint)
+            .map(|c| c.names.clone());
+        (cached, Some(fingerprint))
+    }
+
+    /// Runs `git remote` and caches its names at `fingerprint` (read before it ran, so a
+    /// change meanwhile is seen by the next read).
+    async fn read_remotes(
+        &self,
+        repo: &RepositoryInfo,
+        fingerprint: Option<ConfigFingerprint>,
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        let remotes = run_git(
+            &self.ctx,
+            &read_command(&self.ctx, Some(repo)).sub("remote"),
+            opts,
+        )
+        .await?;
+        let names: Vec<String> = lines(&decode_text(&remotes.stdout))
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        if let Some(config) = fingerprint {
+            let mut cache = self.remotes.lock().unwrap_or_else(PoisonError::into_inner);
+            if cache.len() >= MAX_CACHED_REMOTES && !cache.contains_key(repo.common_dir.as_str()) {
+                cache.clear();
+            }
+            cache.insert(
+                repo.common_dir.as_str().to_owned(),
+                RemoteNames {
+                    config,
+                    names: names.clone(),
+                },
+            );
+        }
+        Ok(names)
     }
 
     async fn status_impl(
@@ -83,19 +161,24 @@ impl StatusCli {
         {
             // Without remote names a local upstream such as `feature/x` would read as
             // remote-tracking.
-            let remotes = run_git(
-                &self.ctx,
-                &read_command(&self.ctx, Some(repo)).sub("remote"),
-                opts,
-            )
-            .await?;
-            let names: Vec<String> = lines(&decode_text(&remotes.stdout))
-                .into_iter()
-                .map(str::to_owned)
-                .collect();
-            let mut with_remotes = StatusV2Options::new(status.untracked);
-            with_remotes.remotes = Some(names);
-            parsed = StatusV2Parser::new().parse_all(&run.stdout, &with_remotes)?;
+            let parse = |names: Vec<String>| {
+                let mut with_remotes = StatusV2Options::new(status.untracked);
+                with_remotes.remotes = Some(names);
+                StatusV2Parser::new().parse_all(&run.stdout, &with_remotes)
+            };
+            let (cached, fingerprint) = self.cached_remotes(repo, opts).await;
+            let from_cache = match cached {
+                Some(names) => Some(parse(names)?).filter(|p| {
+                    p.upstream
+                        .as_ref()
+                        .is_some_and(|u| u.ref_name.as_str().starts_with("refs/remotes/"))
+                }),
+                None => None,
+            };
+            parsed = match from_cache {
+                Some(p) => p,
+                None => parse(self.read_remotes(repo, fingerprint, opts).await?)?,
+            };
         }
         Ok(parsed.into_working_tree_status(operation))
     }

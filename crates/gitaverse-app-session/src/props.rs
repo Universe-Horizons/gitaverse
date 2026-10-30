@@ -127,7 +127,7 @@ fn check_cache_property(s: &Scheduler, ops: &[Op]) {
                 Op::Read => {
                     let result = h
                         .caches
-                        .load_status(|| {
+                        .load_status(gitaverse_domain::UntrackedMode::All, || {
                             let index = {
                                 let mut r = reads.borrow_mut();
                                 r.push(ReadRecord::default());
@@ -222,7 +222,11 @@ fn check_cache_property(s: &Scheduler, ops: &[Op]) {
         assert_eq!(cached.generations, h.generations.current());
         assert_eq!(cached.value, fresh_status(&h).unwrap());
     }
-    let loaded = block_on(h.caches.load_status(|| async { fresh_status(&h) })).unwrap();
+    let loaded = block_on(
+        h.caches
+            .load_status(h.refresh.untracked_mode(), || async { fresh_status(&h) }),
+    )
+    .unwrap();
     assert_eq!(loaded, fresh_status(&h).unwrap());
     assert_eq!(h.lock.state(), FREE);
     h.refresh.stop();

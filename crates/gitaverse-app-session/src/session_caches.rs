@@ -8,10 +8,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gitaverse_domain::{
     Blob, CHANGE_AREAS, ChangeArea, Commit, Diff, FileDiff, Generations, Oid, Ref,
-    RepositoryOperationState, WorkingTreeStatus,
+    RepositoryOperationState, UntrackedMode, WorkingTreeStatus,
 };
 use gitaverse_kernel::{
-    ByteBoundedLru, ByteBudgetSlice, GenerationVector, Lru, Result, SingleValueCache,
+    ByteBoundedLru, ByteBudgetSlice, Deferred, GenerationVector, Lru, Resolver, Result,
+    SingleValueCache, deferred,
 };
 
 use crate::generation_clock::GenerationClock;
@@ -50,6 +51,9 @@ pub const fn session_cache_areas(name: SessionCacheName) -> &'static [ChangeArea
     }
 }
 
+/// How many runs of other loads one load waits for before it runs its loader itself.
+const MAX_JOINS: u32 = 3;
+
 /// Key prefix of diff and blob entries that depend on the index or the working tree (e.g.
 /// `live:worktree:src/a.ts`). Such entries are dropped when `head`, `index` or `worktree`
 /// change; every other key must name immutable objects (commit or blob ids) and stays cached.
@@ -80,6 +84,8 @@ pub struct SessionCachesStats {
     pub loads: u64,
     /// Loads whose result was discarded because an area changed while they ran.
     pub cas_rejected: u64,
+    /// Loads answered by joining a loader run already in flight at the same generations.
+    pub joined: u64,
 }
 
 /// A cached value and the generations it was read at.
@@ -108,16 +114,110 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// A generation-checked single-value cache (the kernel `SingleValueCache` over the session's
-/// change areas, shareable).
+/// change areas, shareable), with the loader run in flight that concurrent loads may join.
 pub struct SessionValueCache<T> {
     inner: Mutex<SingleValueCache<T, ChangeArea>>,
+    flight: Mutex<FlightSlot<T>>,
+}
+
+/// The loader run of [`SessionCaches::load`] in flight for one cache, if any.
+struct FlightSlot<T> {
+    next: u64,
+    current: Option<InFlight<T>>,
+}
+
+/// A loader run: its id, the variant it reads (e.g. the untracked-files mode of a status), the
+/// generations it started at, and the loads waiting for its value.
+struct InFlight<T> {
+    id: u64,
+    variant: u8,
+    seen: Generations,
+    waiters: Vec<Resolver<T>>,
+}
+
+/// What a load does when the cache missed.
+enum Turn<T> {
+    /// Wait for the run in flight; `None` when it ended without a value to share.
+    Join(Deferred<T>),
+    /// Run the loader as run `id`, reading at generations `seen`.
+    Lead { id: u64, seen: Generations },
+}
+
+/// Ends run `id` of `cache` when dropped: waiters still registered get `None` and load again
+/// (the leader failed, was cancelled, or its value raced with a change).
+struct LeadGuard<'a, T> {
+    cache: &'a SessionValueCache<T>,
+    id: u64,
+}
+
+impl<T> LeadGuard<'_, T> {
+    /// Ends the run, handing `value` to its waiters.
+    fn share(self, value: &T)
+    where
+        T: Clone,
+    {
+        for waiter in self.cache.end_flight(self.id) {
+            waiter.resolve(value.clone());
+        }
+    }
+}
+
+impl<T> Drop for LeadGuard<'_, T> {
+    fn drop(&mut self) {
+        // Waiters not yet resolved see `None` once their resolver is dropped here.
+        drop(self.cache.end_flight(self.id));
+    }
 }
 
 impl<T> fmt::Debug for SessionValueCache<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SessionValueCache")
             .field("cached", &lock(&self.inner).get().is_some())
+            .field("in_flight", &lock(&self.flight).current.is_some())
             .finish()
+    }
+}
+
+impl<T> SessionValueCache<T> {
+    /// Joins the run in flight when it reads `variant` and none of `areas` changed since it
+    /// started; otherwise registers a new run and returns its id. A run it replaces (stale, or
+    /// of another variant) keeps running, but its waiters get `None` at once and load again.
+    fn join_or_lead(&self, variant: u8, areas: &[ChangeArea], clock: &GenerationClock) -> Turn<T> {
+        let seen = clock.current();
+        let mut slot = lock(&self.flight);
+        if let Some(run) = &mut slot.current
+            && run.variant == variant
+            && !clock.changed_since(&run.seen, areas)
+        {
+            let (resolver, waiting) = deferred();
+            run.waiters.push(resolver);
+            return Turn::Join(waiting);
+        }
+        slot.next += 1;
+        let id = slot.next;
+        let stale = slot.current.replace(InFlight {
+            id,
+            variant,
+            seen,
+            waiters: Vec::new(),
+        });
+        drop(slot);
+        // The waiters of a superseded run get `None` now and load at the newer generations.
+        drop(stale);
+        Turn::Lead { id, seen }
+    }
+
+    /// Removes run `id` if it is still the current one; returns its waiters.
+    fn end_flight(&self, id: u64) -> Vec<Resolver<T>> {
+        let mut slot = lock(&self.flight);
+        if slot.current.as_ref().is_some_and(|run| run.id == id) {
+            slot.current
+                .take()
+                .map(|run| run.waiters)
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        }
     }
 }
 
@@ -125,6 +225,10 @@ impl<T: Clone> SessionValueCache<T> {
     fn new(areas: &[ChangeArea]) -> Self {
         Self {
             inner: Mutex::new(SingleValueCache::with_areas(areas)),
+            flight: Mutex::new(FlightSlot {
+                next: 0,
+                current: None,
+            }),
         }
     }
 
@@ -422,20 +526,31 @@ impl SessionCaches {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<Vec<Ref>>>,
     {
-        self.load(&self.refs, SessionCacheName::Refs, loader).await
+        self.load(&self.refs, SessionCacheName::Refs, 0, loader)
+            .await
     }
 
-    /// `load` of the working tree status.
+    /// `load` of the working tree status read in untracked-files `mode` (`loader` must read
+    /// in that mode): a concurrent load joins only a run of the same mode.
     ///
     /// # Errors
     ///
     /// The loader's error unchanged (nothing is cached).
-    pub async fn load_status<F, Fut>(&self, loader: F) -> Result<WorkingTreeStatus>
+    pub async fn load_status<F, Fut>(
+        &self,
+        mode: UntrackedMode,
+        loader: F,
+    ) -> Result<WorkingTreeStatus>
     where
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<WorkingTreeStatus>>,
     {
-        self.load(&self.status, SessionCacheName::Status, loader)
+        let variant = match mode {
+            UntrackedMode::All => 0,
+            UntrackedMode::Normal => 1,
+            UntrackedMode::No => 2,
+        };
+        self.load(&self.status, SessionCacheName::Status, variant, loader)
             .await
     }
 
@@ -449,7 +564,7 @@ impl SessionCaches {
         F: FnMut() -> Fut,
         Fut: Future<Output = Result<RepositoryOperationState>>,
     {
-        self.load(&self.op_state, SessionCacheName::OpState, loader)
+        self.load(&self.op_state, SessionCacheName::OpState, 0, loader)
             .await
     }
 
@@ -457,10 +572,16 @@ impl SessionCaches {
     /// runs `loader` and stores its value only if those areas are still unchanged afterwards. A
     /// read that raced with a change is discarded and retried once; the retry's value is
     /// returned even when it raced again (it is then not stored).
+    ///
+    /// Single-flight: a load that misses while another load of the same cache and `variant` is
+    /// running at unchanged generations waits for that run's stored value instead of starting
+    /// its own. When that run fails, is cancelled or races with a change, the waiters load
+    /// again themselves (a failure or cancellation is the leader's, not theirs).
     async fn load<T, F, Fut>(
         &self,
         cache: &SessionValueCache<T>,
         name: SessionCacheName,
+        variant: u8,
         mut loader: F,
     ) -> Result<T>
     where
@@ -469,20 +590,44 @@ impl SessionCaches {
         Fut: Future<Output = Result<T>>,
     {
         let areas = session_cache_areas(name);
-        if let Some(hit) = cache.get()
-            && !self.generations.changed_since(&hit.generations, areas)
-        {
-            lock(&self.stats).hits += 1;
-            return Ok(hit.value);
-        }
         let mut attempt = 0;
+        let mut joins = 0;
         loop {
-            let seen = self.generations.current();
+            if let Some(hit) = cache.get()
+                && !self.generations.changed_since(&hit.generations, areas)
+            {
+                lock(&self.stats).hits += 1;
+                return Ok(hit.value);
+            }
+            // A load whose joined runs keep ending without a value loads on its own (run id 0
+            // is never registered, so others neither join it nor lose their run to it).
+            let turn = if joins < MAX_JOINS {
+                cache.join_or_lead(variant, areas, &self.generations)
+            } else {
+                Turn::Lead {
+                    id: 0,
+                    seen: self.generations.current(),
+                }
+            };
+            let (id, seen) = match turn {
+                Turn::Join(waiting) => {
+                    joins += 1;
+                    if let Some(value) = waiting.await {
+                        lock(&self.stats).joined += 1;
+                        return Ok(value);
+                    }
+                    continue;
+                }
+                Turn::Lead { id, seen } => (id, seen),
+            };
+            let guard = LeadGuard { cache, id };
             lock(&self.stats).loads += 1;
             let value = loader().await?;
             if cache.set_if_unchanged(value.clone(), &seen, &self.generations.current()) {
+                guard.share(&value);
                 return Ok(value);
             }
+            drop(guard);
             lock(&self.stats).cas_rejected += 1;
             if attempt >= 1 {
                 return Ok(value);

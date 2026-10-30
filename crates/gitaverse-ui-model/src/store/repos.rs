@@ -773,13 +773,20 @@ impl AppStore {
             return ready(());
         };
         let full = s.diff.as_ref().is_some_and(|d| d.full && d.key == key);
+        // The same file, side and commit: its diff stays on screen until the new one arrives
+        // (a live update would otherwise blank the pane for a moment). Another target clears.
+        let shown = s
+            .diff
+            .as_ref()
+            .filter(|d| diff_target(&d.key) == diff_target(&key))
+            .and_then(|d| d.data.clone());
         let loading = key.clone();
         self.set(|s| {
             s.diff = Some(DiffState {
                 key: loading,
                 loading: true,
                 full,
-                data: None,
+                data: shown,
                 error: None,
             });
         });
@@ -1076,6 +1083,12 @@ impl AppStore {
 
 /// The diff the selection of `s` shows in repository `repo_id`: its target, the file and the
 /// key of its [`DiffState`]; `None` when no diff shows.
+/// The part of a [`diff_request`] key naming the repository, side, commit and file (without
+/// the file's staging state, which a live update may change).
+fn diff_target(key: &str) -> &str {
+    key.rsplit_once('\u{1f}').map_or(key, |(target, _)| target)
+}
+
 fn diff_request(s: &AppState, repo_id: &str) -> Option<(DiffTarget, SelectedFile, String)> {
     let f = s.sel_file.clone()?;
     let target = match (f.src, &s.sel) {

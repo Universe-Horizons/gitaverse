@@ -48,6 +48,7 @@ The prototype tested these views only through the three cases above. These tests
 - **Empty lines of the merge panes keep their height.** In TS an empty `.merge-line` div collapsed to 0 px. Every pane and output line is 20 px here.
 - **Word highlights are rounded divs; plain runs are styled text.** GPUI text highlights cannot be rounded, so highlighted words become their own element on `--addHl` or `--delHl` with the 3 px radius. Runs whose background is `transparent` share one styled text.
 - **The note sits above the list, not inside it** (`Loading…`, errors, binary or untracked notes). It looks the same.
+- **A reloading diff stays shown (Rust addition, 2026-10-29).** While the diff of the same file and side reloads after a live update, its hunks and note stay on screen and no `Loading…` note is shown; `Loading…` appears only while nothing of that file is shown yet.
 - **Sizes TS set inline but the theme widgets fix:** the Unified and Split buttons (TS 24 px high, 12 px text; `SegButton` is 22 px and 11.5 px), the hunk buttons (TS 12 px text, Discard in `--muted`; `Button::small` is 11.5 px in `--text`), and the floating bar's buttons (TS 26 px; `Button` is 28 px).
 - **Checkbox look.** The checkboxes are GPUI Kit checkboxes styled by the theme's Kit mapping. Their check mark is Kit's icon, which needs Kit's asset source; `gitaverse-desktop` installs it (see `gitaverse-ui-theme`).
 - **The merge columns scroll both ways** (TS `overflow: auto`), with GPUI Kit scrollbars.

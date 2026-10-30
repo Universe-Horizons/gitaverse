@@ -142,6 +142,18 @@ pub fn chip_label(fold: &Fold, churn: Option<Churn>) -> String {
     out
 }
 
+/// What the details header says of a folded commit in place of its lane (which is its
+/// merge's): `Merged into main · 1a2b3c4`, the merge's lane and short SHA; `Merged into
+/// 1a2b3c4` when that lane has no name.
+pub fn merged_into_label(merge: &str, lane: &str) -> String {
+    let sha = crate::demo::short_sha(merge);
+    if lane.is_empty() {
+        format!("Merged into {sha}")
+    } else {
+        format!("Merged into {lane} · {sha}")
+    }
+}
+
 /// The accessible part of a merge's name: `merged feature/x, 3 commits`.
 pub fn fold_a11y(fold: &Fold) -> String {
     format!(

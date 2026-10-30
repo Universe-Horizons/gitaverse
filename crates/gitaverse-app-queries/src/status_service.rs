@@ -134,7 +134,7 @@ async fn read(
     let options = &options;
     let lock_opts = &lock_opts;
     caches
-        .load_status(|| {
+        .load_status(mode, || {
             session.lock.worktree_read(
                 |s| async move {
                     let opts = CallOptions {

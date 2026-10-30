@@ -281,6 +281,12 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
     });
     assert_eq!(hunks_of(&s, &f).len(), 1);
     assert_eq!(diff_note(&s, 1), None);
+    // Reloading the same file: its diff stays shown, without a `Loading…` note over it.
+    if let Some(d) = s.diff.as_mut() {
+        d.loading = true;
+    }
+    assert_eq!(hunks_of(&s, &f).len(), 1);
+    assert_eq!(diff_note(&s, 1), None);
 
     s.diff = Some(DiffState {
         key: "k".to_owned(),
