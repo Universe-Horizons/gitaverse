@@ -27,6 +27,9 @@ pub(crate) struct ShallowTreeOptions {
     pub(crate) max_dirs: usize,
     /// A changed path: from an event, or an entry of a newly adopted directory.
     pub(crate) on_path: Box<dyn Fn(PathBuf) + Send + Sync>,
+    /// A directory appeared at runtime and is about to be adopted (Rust addition: the consumer
+    /// may find it ignored and restart without it).
+    pub(crate) on_dir_created: Box<dyn Fn(PathBuf) + Send + Sync>,
     /// Some directories are not watched because of `max_dirs`, or the OS dropped events.
     pub(crate) on_overflow: Box<dyn Fn() + Send + Sync>,
     /// Watching a directory that appeared at runtime failed with this OS error.
@@ -173,6 +176,7 @@ impl ShallowTree {
                 if !meta.is_dir() || self.inner.set.has(path) {
                     return;
                 }
+                (self.inner.opts.on_dir_created)(path.to_path_buf());
                 if let Err(e) = self.add_tree(path, true) {
                     (self.inner.opts.on_error)(path, &e);
                 }

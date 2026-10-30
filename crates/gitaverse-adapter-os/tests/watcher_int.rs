@@ -379,3 +379,80 @@ fn watches_a_linked_worktree_git_dir_together_with_the_common_dir() {
         "no common-dir ref event",
     );
 }
+
+// Rust addition: a stopped rebase rewrites its state files in place (`msgnum`, `done`), which
+// only a watch inside `rebase-merge/` sees; it is adopted when it appears and dropped after.
+#[test]
+fn watches_inside_rebase_merge_while_an_interactive_rebase_is_stopped() {
+    let r = repo();
+    for name in ["b", "c"] {
+        r.env
+            .commit_files(&r.work, &[(name, name.as_bytes())], name);
+    }
+    let w = OsFileWatcher::new();
+    let c = Collector::default();
+    let _release = git_dir_watch(&w, &r.git_dir, &r.git_dir, &c);
+    let state = r.git_dir.join("rebase-merge");
+    let status = r
+        .env
+        .command(&r.work)
+        .env("GIT_SEQUENCE_EDITOR", "sed -i s/^pick/edit/")
+        .args(["rebase", "-i", "HEAD~2"])
+        .output()
+        .unwrap()
+        .status;
+    assert!(status.success());
+    assert!(state.is_dir());
+    eventually(
+        || c.all().contains(&state),
+        Duration::from_secs(5),
+        Duration::from_millis(10),
+        "no event for rebase-merge",
+    );
+    // The rescan for the new directory runs on the watcher's thread right after its event.
+    std::thread::sleep(Duration::from_millis(200));
+    let inside = |c: &Collector| c.all().iter().any(|p| p.starts_with(&state) && *p != state);
+    lock(&c.0).clear();
+    r.env.run_ok(&r.work, &["rebase", "--continue"]);
+    eventually(
+        || inside(&c),
+        Duration::from_secs(5),
+        Duration::from_millis(10),
+        "no event inside rebase-merge",
+    );
+    r.env.run_ok(&r.work, &["rebase", "--continue"]);
+    assert!(!state.exists());
+    // Gone: a later write elsewhere is still reported (the rescan dropped the lost watch).
+    r.env.run_ok(&r.work, &["branch", "after"]);
+    eventually(
+        || {
+            c.all()
+                .contains(&r.git_dir.join("refs").join("heads").join("after"))
+        },
+        Duration::from_secs(5),
+        Duration::from_millis(10),
+        "no ref event after the rebase",
+    );
+}
+
+#[test]
+fn reports_directories_created_after_the_watch_started_as_created() {
+    let (_dir, root) = tmp();
+    std::fs::create_dir(root.join("src")).unwrap();
+    let w = OsFileWatcher::with_options(OsFileWatcherOptions {
+        coalesce: Duration::from_millis(10),
+        ..OsFileWatcherOptions::default()
+    });
+    let c = Collector::default();
+    let _release = worktree(&w, &root, &[], &c);
+    write_until_seen(&root.join("src").join("a.rs"), &c);
+    assert!(!c.any(|b| !b.created_dirs.is_empty()));
+    let build = root.join("build");
+    std::fs::create_dir_all(build.join("sub")).unwrap();
+    eventually(
+        || c.any(|b| b.created_dirs.contains(&build)),
+        Duration::from_secs(5),
+        Duration::from_millis(10),
+        "build/ not reported as created",
+    );
+}

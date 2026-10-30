@@ -137,6 +137,39 @@ fn repository() -> Value {
     )
 }
 
+/// The demo's merge c11 with its chip, and its folded commits in the details panel.
+fn merged_work() -> Value {
+    tree(
+        &[
+            (
+                "graph",
+                node(
+                    &json!({ "role": "List", "label": "Commit graph", "size_of_set": 27 }),
+                    &["c11"],
+                ),
+            ),
+            (
+                "c11",
+                item(
+                    "Merge branch 'feature/word-diff' into develop, Omar Haddad, 5 months ago, merged feature/word-diff, 3 commits, lane develop",
+                    11,
+                    true,
+                ),
+            ),
+            (
+                "chip",
+                button("Show 3 commits merged from feature/word-diff"),
+            ),
+            (
+                "w1",
+                button("Word diff: tokenise lines, Omar Haddad, 1a2b3c4"),
+            ),
+        ],
+        &["graph", "chip", "w1"],
+        Some("graph"),
+    )
+}
+
 fn dialog(name: &str) -> Value {
     tree(
         &[
@@ -177,6 +210,7 @@ fn passing() -> Value {
             { "name": "confirm", "tree": dialog("Discard changes to a.rs?") },
             { "name": "toast", "tree": toast() },
             { "name": "opening", "tree": opening() },
+            { "name": "merged-work", "tree": merged_work() },
         ]
     })
 }
@@ -207,7 +241,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 7);
+    assert_eq!(dump.screens.len(), 8);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -461,7 +495,8 @@ fn a_dump_that_stopped_early_fails() {
     let mut dump = passing();
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
-    assert_eq!(f.len(), 5, "{f:?}");
+    // opening, palette, dialogs, confirm, toast and the three of merged-work.
+    assert_eq!(f.len(), 8, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -540,7 +575,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 7 screens, 27 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 8 screens, 32 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -576,4 +611,15 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     )
     .unwrap_err();
     assert_eq!(err.code(), ErrorCode::InvalidArgument);
+}
+
+#[test]
+fn a_merge_with_folded_work_needs_its_name_its_chip_and_the_folded_commits() {
+    let mut t = merged_work();
+    t["nodes"]["chip"]["aria"]["label"] = json!("feature/word-diff");
+    t["nodes"]["c11"]["aria"]["label"] = json!("Merge, Omar Haddad, lane develop");
+    t["nodes"]["w1"]["aria"]["role"] = json!("Label");
+    let f = messages(&findings(&with_tree(passing(), "merged-work", t)));
+    assert_eq!(f.len(), 3, "{f:?}");
+    assert!(f.iter().all(|m| m.starts_with("merged-work: ")), "{f:?}");
 }

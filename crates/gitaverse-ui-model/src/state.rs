@@ -19,6 +19,7 @@ use crate::bridge::{
     CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
     RepoOperation,
 };
+use crate::fold::Fold;
 use crate::shared::{Extras, Shared};
 use crate::types::{
     Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStatus, Lane, Stash,
@@ -521,6 +522,8 @@ pub enum BottomPane {
 pub struct Snapshot {
     /// Commits (copy-on-write: a snapshot shares them with the state it was taken from).
     pub commits: Shared<Commit>,
+    /// Merged work folded into its merge commits.
+    pub folds: Shared<Fold>,
     /// Lanes.
     pub lanes: Shared<Lane>,
     /// Working-copy files.
@@ -592,6 +595,9 @@ pub struct AppState {
     // Snapshot fields.
     /// Commits (copy-on-write, [`Shared`]: copying the state does not copy the history).
     pub commits: Shared<Commit>,
+    /// The work of merged and deleted branches folded into its merge commits, by merge column
+    /// (Rust addition, [`crate::fold`]); empty while "Show merged work" is on.
+    pub folds: Shared<Fold>,
     /// Lanes.
     pub lanes: Shared<Lane>,
     /// Working-copy files.
@@ -685,6 +691,9 @@ pub struct AppState {
     pub opening: Option<String>,
     /// Last fetch text.
     pub last_fetch: String,
+    /// Why the live updates of each real repository are degraded, by repository id (Rust
+    /// addition: the core's `repo.degraded` reasons; no entry when they are not).
+    pub degraded: BTreeMap<String, Vec<String>>,
     /// Commit search.
     pub search: String,
     /// Interactive-rebase todo list.
@@ -729,6 +738,10 @@ pub struct AppState {
     pub co_target: Option<usize>,
     /// Commits loaded.
     pub loaded: usize,
+    /// "Show merged work": the history of merged and deleted branches on lanes of its own
+    /// instead of folded into its merge commits (Rust addition; the `ui.showMergedWork`
+    /// setting).
+    pub show_merged: bool,
     /// Start-screen filter.
     pub start_q: String,
     /// Graph zoom.
@@ -758,6 +771,7 @@ impl AppState {
     pub fn start_screen() -> Self {
         Self {
             commits: Shared::new(),
+            folds: Shared::new(),
             lanes: Shared::new(),
             extras: Extras::default(),
             wip: Vec::new(),
@@ -812,6 +826,7 @@ impl AppState {
             op: None,
             opening: None,
             last_fetch: "never".to_owned(),
+            degraded: BTreeMap::new(),
             search: String::new(),
             ir: Vec::new(),
             ir_focus: 0,
@@ -854,6 +869,7 @@ impl AppState {
             branch_at: None,
             co_target: None,
             loaded: 0,
+            show_merged: false,
             start_q: String::new(),
             zoom: 1.0,
             size_by: SizeBy::Lines,
@@ -887,9 +903,31 @@ impl AppState {
         self.lanes.get(i).map_or("", |l| l.name.as_str())
     }
 
-    /// The commit with id `id`.
+    /// The commit with id `id`, drawn or folded into a merge ([`fold_of`](Self::fold_of)).
     pub fn commit(&self, id: &str) -> Option<&Commit> {
-        self.commits.iter().find(|c| c.id == id)
+        self.commits.iter().find(|c| c.id == id).or_else(|| {
+            self.folds
+                .iter()
+                .flat_map(|f| f.commits.iter())
+                .find(|c| c.id == id)
+        })
+    }
+
+    /// The fold of merge commit `merge`, when it brought in folded work.
+    pub fn fold_at(&self, merge: &str) -> Option<&Fold> {
+        self.folds.iter().find(|f| f.merge == merge)
+    }
+
+    /// The fold that holds commit `id`, when it is folded.
+    pub fn fold_of(&self, id: &str) -> Option<&Fold> {
+        self.folds
+            .iter()
+            .find(|f| f.commits.iter().any(|c| c.id == id))
+    }
+
+    /// The commit the graph shows for `id`: its merge when it is folded, else itself.
+    pub fn drawn_id<'a>(&'a self, id: &'a str) -> &'a str {
+        self.fold_of(id).map_or(id, |f| f.merge.as_str())
     }
 
     /// Commit `c` with what was loaded for it after the history ([`extras`](Self::extras)):

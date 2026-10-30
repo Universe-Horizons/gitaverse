@@ -284,6 +284,16 @@ impl AppStore {
                 "",
                 self.callback(|store| store.set(|s| s.theme = ThemeKind::HighContrast)),
             ),
+            item(
+                "Settings",
+                if s.show_merged {
+                    "Hide merged work (fold into merge commits)"
+                } else {
+                    "Show merged work"
+                },
+                "",
+                self.callback(AppStore::toggle_merged_work),
+            ),
         ]);
         if real {
             for b in s.repo.iter().flat_map(|r| r.branches.iter()) {

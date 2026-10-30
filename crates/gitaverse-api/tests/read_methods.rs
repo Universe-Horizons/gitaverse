@@ -1692,7 +1692,8 @@ fn every_read_method_is_registered() {
             "graph.replaced",
             "log",
             "registry.changed",
-            "repo.changed"
+            "repo.changed",
+            "repo.degraded"
         ]
     );
     let start = group.take_start().unwrap();
@@ -1901,6 +1902,7 @@ fn the_groups_together_implement_exactly_the_method_and_event_markers() {
         <methods::ReposOpen as gitaverse_api::Method>::NAME,
         <methods::ReposClose as gitaverse_api::Method>::NAME,
         <methods::ReposList as gitaverse_api::Method>::NAME,
+        <methods::ReposCheck as gitaverse_api::Method>::NAME,
         <methods::GraphOpen as gitaverse_api::Method>::NAME,
         <methods::GraphRows as gitaverse_api::Method>::NAME,
         <methods::GraphLoadMore as gitaverse_api::Method>::NAME,
@@ -1930,6 +1932,7 @@ fn the_groups_together_implement_exactly_the_method_and_event_markers() {
     assert_eq!(markers.to_vec(), declared);
     let event_markers = [
         events::RepoChanged::NAME,
+        events::RepoDegraded::NAME,
         events::GraphReplaced::NAME,
         events::GraphProgress::NAME,
         events::RegistryChanged::NAME,

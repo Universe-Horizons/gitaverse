@@ -25,11 +25,13 @@
 //! | `src/data/demo.ts` | [`demo`] |
 //! | `src/test/fakeBridge.ts` | `test_support::FakeBridge` (feature `test-support`) |
 //! | `src/test/manualClock.ts` | `gitaverse_testing::FakeClock` |
+//! | (new) merged work folded into its merge commit | [`fold`] |
 //! | (new) the copy-on-write list of the state's commits and lanes | [`Shared`] |
 
 pub mod bridge;
 pub mod demo;
 pub mod diff;
+pub mod fold;
 pub mod fuzzy;
 pub mod graph;
 pub mod keyboard;
@@ -44,12 +46,13 @@ pub mod types;
 pub mod test_support;
 
 pub use crate::bridge::{
-    BridgeError, BridgeEvent, BridgeListener, BridgeResult, CheckoutPolicy, CommitDetail,
-    CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff, GitBridge, HeadState,
-    HunkSelection, JournalEntry, LocalBranch, OpOutcome, OperationKind, PathSet, PullStrategy,
-    RecentRepository, Remember, RemoteBranches, RepoOp, RepoOperation, RepoSnapshot, ResetMode,
-    SetUpstream,
+    BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CheckoutPolicy,
+    CommitDetail, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff,
+    GitBridge, HeadState, HunkSelection, JournalEntry, LocalBranch, OpOutcome, OperationKind,
+    PathSet, PullStrategy, RecentRepository, Remember, RemoteBranches, RepoGenerations, RepoOp,
+    RepoOperation, RepoSnapshot, ResetMode, SetUpstream, StatusSnapshot,
 };
+pub use crate::fold::Fold;
 pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
 pub use crate::shared::{Extras, Shared};
 pub use crate::state::{
@@ -60,8 +63,9 @@ pub use crate::state::{
     ToastOptions, TodoItem, folder_name,
 };
 pub use crate::store::{
-    AppStore, CheckoutMode, PaletteItem, RealRepo, SequencerStep, Spawner, StoreChanged, StoreDeps,
-    ViewHooks, initial_state, restore_snapshot, snapshot_of,
+    AppStore, CheckoutMode, LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS, PaletteItem, RealRepo,
+    SequencerStep, Spawner, StoreChanged, StoreDeps, ViewHooks, initial_state, restore_snapshot,
+    snapshot_of,
 };
 pub use crate::types::{
     Author, Authors, BranchRef, Check, Churn, Commit, CommitExtra, ConflictId, DiffLine,

@@ -116,6 +116,18 @@ const BANNER_AREAS: [ChangeArea; 5] = [
     ChangeArea::Worktree,
 ];
 
+/// Areas the side names depend on: HEAD, the refs naming it and the operation.
+const SIDES_AREAS: [ChangeArea; 3] = [ChangeArea::Head, ChangeArea::Refs, ChangeArea::OpState];
+
+/// The side names a watch read last, with what they were read for: the counters of
+/// [`SIDES_AREAS`] before the read and the operation (Rust addition: TS read HEAD and every ref
+/// again for each change, including a file saved in an editor).
+struct SidesCache {
+    generations: [u64; 3],
+    operation: RepositoryOperationState,
+    sides: ConflictSides,
+}
+
 /// Called with each distinct banner.
 pub type BannerListener = Arc<dyn Fn(&OperationBanner) + Send + Sync>;
 
@@ -163,6 +175,7 @@ impl BannerWatch {
 
     async fn watch_loop(&self) {
         let mut last: Option<OperationBanner> = None;
+        let mut sides: Option<SidesCache> = None;
         while self.shared.notify.wait().await {
             let token = self
                 .shared
@@ -172,7 +185,7 @@ impl BannerWatch {
                 .clone();
             let r = self
                 .service
-                .get(&self.session, &CallOptions::with_cancel(token))
+                .read(&self.session, &CallOptions::with_cancel(token), &mut sides)
                 .await;
             if self.shared.notify.is_closed() {
                 return;
@@ -252,10 +265,36 @@ impl OperationStateService {
         session: &Arc<RepositorySession>,
         o: &CallOptions,
     ) -> Result<OperationBanner> {
+        self.read(session, o, &mut None).await
+    }
+
+    /// [`get`](Self::get), reusing the side names of `cache` while HEAD, the refs and the
+    /// operation are as they were when it was read; a fresh read is stored in it.
+    async fn read(
+        &self,
+        session: &Arc<RepositorySession>,
+        o: &CallOptions,
+        cache: &mut Option<SidesCache>,
+    ) -> Result<OperationBanner> {
         let ports = self.facade.ports(session)?;
+        // Before the reads: a change while they run makes the next read start over.
+        let seen = session.generations.current();
+        let generations = SIDES_AREAS.map(|a| seen.get(a));
         let state = ports.sequencer.state(&session.info, o).await?;
+        let kept = cache
+            .as_ref()
+            .filter(|c| c.generations == generations && c.operation == state.operation);
+        if let Some(c) = kept {
+            return Ok(banner_of(&state, &c.sides));
+        }
         let sides = read_sides(session, &state.operation, o).await?;
-        Ok(banner_of(&state, &sides))
+        let banner = banner_of(&state, &sides);
+        *cache = Some(SidesCache {
+            generations,
+            operation: state.operation,
+            sides,
+        });
+        Ok(banner)
     }
 
     /// A watch that calls `listener` with the banner now and whenever it changes after a

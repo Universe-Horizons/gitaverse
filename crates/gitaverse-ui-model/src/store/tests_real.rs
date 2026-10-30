@@ -7,9 +7,10 @@ use std::time::Duration;
 use gitaverse_testing::FakeClock;
 
 use crate::bridge::{
-    CheckoutPolicy, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff,
-    GitBridge, HunkSelection, JournalEntry, OpOutcome, OperationKind, PathSet, PullStrategy,
-    Remember, RepoOp, RepoOperation, RepoSnapshot, ResetMode, SetUpstream,
+    ChangedAreas, CheckoutPolicy, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget,
+    FileDiff, GitBridge, HunkSelection, JournalEntry, OpOutcome, OperationKind, PathSet,
+    PullStrategy, Remember, RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, ResetMode,
+    SetUpstream,
 };
 use crate::demo::DEMO_NOW;
 use crate::shared::Shared;
@@ -381,7 +382,7 @@ fn refreshes_the_active_repository_once_per_burst_of_watcher_events() {
     };
     r.bridge.emit_changed("r1");
     r.bridge.emit_changed("r1");
-    r.clock.advance_ms(300);
+    // No debounce of its own (the core's watcher already waited): no time passes.
     r.settle();
     assert_eq!(r.bridge.lock().refreshes.len(), 1);
     assert_eq!(r.st().wip, []);
@@ -433,6 +434,240 @@ fn a_background_tab_refreshes_when_it_is_shown_again() {
     assert_eq!(r.bridge.lock().refreshes.len(), 1);
 }
 
+const OTHER: &str = "/home/ana/code/other";
+
+/// The snapshot of a second repository, `other` (`r2`).
+fn other_snapshot() -> RepoSnapshot {
+    RepoSnapshot {
+        repo_id: "r2".to_owned(),
+        path: OTHER.to_owned(),
+        name: "other".to_owned(),
+        ..snapshot()
+    }
+}
+
+/// Opens `other` next to `shop`; it is the active tab.
+fn open_other(r: &Real) {
+    r.bridge.lock().open_result = Some(Ok(other_snapshot()));
+    r.ex.run(r.store.open_repository(OTHER));
+    r.bridge.lock().open_result = None;
+}
+
+/// The repositories refreshed, in order.
+fn refreshed(r: &Real) -> Vec<String> {
+    r.bridge
+        .lock()
+        .refreshes
+        .iter()
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// Core counters with only refs and index set.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with the events' and snapshots' Option"
+)]
+fn at(refs: u64, index: u64) -> Option<RepoGenerations> {
+    Some(RepoGenerations([refs, 0, index, 0, 0, 0, 0, 0]))
+}
+
+#[test]
+fn a_change_while_another_repository_opens_is_loaded_at_once_and_the_opened_one_catches_up() {
+    let r = shop();
+    {
+        let mut b = r.bridge.lock();
+        b.hold = true;
+        b.open_result = Some(Ok(other_snapshot()));
+    }
+    r.store.spawn(r.store.open_repository(OTHER));
+    r.settle();
+    assert_eq!(r.st().opening.as_deref(), Some(OTHER));
+    {
+        let mut b = r.bridge.lock();
+        b.hold = false;
+        b.snap.wip = Vec::new();
+    }
+    // The open runs (an operation is shown) and shop changes: it is loaded all the same.
+    r.bridge.emit_changed("r1");
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    assert_eq!(r.st().wip, []);
+    // The repository being opened changes too: loaded as soon as its tab is shown.
+    r.bridge.emit_changed("r2");
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    r.bridge.release(0);
+    r.settle();
+    assert_eq!(
+        r.store.active_tab().and_then(|t| t.repo_id).as_deref(),
+        Some("r2")
+    );
+    assert_eq!(refreshed(&r), ["r1", "r2"]);
+    assert!(r.st().opening.is_none());
+}
+
+#[test]
+fn a_refresh_of_a_tab_left_meanwhile_lands_in_that_tab_which_stays_stale() {
+    let r = shop();
+    open_other(&r);
+    r.store.activate_tab(0);
+    r.settle();
+    {
+        let mut b = r.bridge.lock();
+        b.refreshes.clear();
+        b.hold = true;
+        b.snap.wip = Vec::new();
+    }
+    r.bridge.emit_changed("r1");
+    r.settle();
+    // A second change arrives while the first load runs; then the user switches to `other`.
+    r.bridge.emit_changed("r1");
+    r.store.activate_tab(1);
+    r.bridge.release(0);
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    // `other` was neither refreshed nor given shop's files.
+    assert_eq!(r.st().wip.len(), snapshot().wip.len());
+    r.bridge.lock().hold = false;
+    r.store.activate_tab(0);
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1", "r1"]);
+    assert_eq!(r.st().wip, []);
+}
+
+#[test]
+fn a_change_during_an_operation_waits_for_it_and_its_echo_loads_nothing() {
+    let r = shop();
+    {
+        let mut b = r.bridge.lock();
+        b.refreshes.clear();
+        b.hold = true;
+        b.snap.generations = at(1, 1);
+    }
+    r.store.set_stage("src/cart.ts", StageState::Staged);
+    r.settle();
+    // The operation's own `repo.changed` arrives while it runs.
+    r.bridge.emit_changed_at("r1", at(1, 1));
+    r.settle();
+    assert_eq!(refreshed(&r), Vec::<String>::new());
+    r.bridge.release(0);
+    r.settle();
+    assert!(r.st().op.is_none());
+    // Its snapshot started after that change: one snapshot per operation.
+    assert_eq!(refreshed(&r), Vec::<String>::new());
+    // A late echo is skipped too.
+    r.bridge.emit_changed_at("r1", at(1, 1));
+    r.settle();
+    assert_eq!(refreshed(&r), Vec::<String>::new());
+
+    // A change the operation's snapshot does not show is loaded once it ends, not dropped.
+    r.store.set_stage("src/cart.ts", StageState::Unstaged);
+    r.settle();
+    r.bridge.emit_changed_at("r1", at(1, 3));
+    r.settle();
+    assert_eq!(refreshed(&r), Vec::<String>::new());
+    {
+        let mut b = r.bridge.lock();
+        b.hold = false;
+        b.snap.wip = Vec::new();
+    }
+    r.bridge.release(1);
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    assert_eq!(r.st().wip, []);
+}
+
+#[test]
+fn a_failed_operation_loads_the_changes_reported_while_it_ran() {
+    let r = shop();
+    {
+        let mut b = r.bridge.lock();
+        b.refreshes.clear();
+        b.hold = true;
+        b.next_run = Some(Err(bridge_error("Conflict", "It failed.")));
+    }
+    r.store.set_stage("src/cart.ts", StageState::Staged);
+    r.bridge.emit_changed_at("r1", at(1, 1));
+    r.bridge.lock().hold = false;
+    r.bridge.release(0);
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+}
+
+#[test]
+fn an_older_snapshot_that_finishes_after_a_newer_one_is_dropped() {
+    let r = shop();
+    r.bridge.lock().hold = true;
+    let older = r.store.refresh(None);
+    r.bridge.lock().snap.wip = Vec::new();
+    let newer = r.store.refresh(None);
+    r.store.spawn(older);
+    r.store.spawn(newer);
+    r.bridge.release(1);
+    r.settle();
+    assert_eq!(r.st().wip, []);
+    r.bridge.release(0);
+    r.settle();
+    assert_eq!(r.st().wip, []);
+}
+
+#[test]
+fn a_change_an_applied_snapshot_already_shows_is_not_loaded_again() {
+    let r = shop();
+    r.bridge.lock().refreshes.clear();
+    r.bridge.lock().snap.generations = at(2, 0);
+    r.bridge.emit_changed_at("r1", at(2, 0));
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    // The coalesced echo of the same change arrives late.
+    r.bridge.emit_changed_at("r1", at(2, 0));
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    r.bridge.emit_changed_at("r1", at(3, 0));
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1", "r1"]);
+}
+
+#[test]
+fn a_failed_background_refresh_is_retried_once_silently_a_second_failure_is_shown() {
+    let r = shop();
+    let stale = || {
+        Err(bridge_error(
+            "Stale",
+            "The repository changed while it was read.",
+        ))
+    };
+    {
+        let mut b = r.bridge.lock();
+        b.refreshes.clear();
+        b.next_refreshes.push_back(stale());
+        b.snap.wip = Vec::new();
+    }
+    let toasts = r.st().toasts.len();
+    r.bridge.emit_changed("r1");
+    r.settle();
+    assert_eq!(refreshed(&r).len(), 2);
+    assert_eq!(r.st().toasts.len(), toasts);
+    assert_eq!(r.st().wip, []);
+    r.bridge.lock().next_refreshes.extend([stale(), stale()]);
+    r.bridge.emit_changed("r1");
+    r.settle();
+    assert_eq!(refreshed(&r).len(), 4);
+    assert_eq!(r.last_toast().msg, "Could not refresh the repository");
+    // Nothing keeps retrying.
+    assert!(!r.ex.has_pending());
+}
+
+#[test]
+fn changes_of_a_repository_without_a_tab_are_ignored() {
+    let r = shop();
+    r.bridge.lock().refreshes.clear();
+    r.bridge.emit_changed("elsewhere");
+    r.settle();
+    assert_eq!(refreshed(&r), Vec::<String>::new());
+}
+
 #[test]
 fn progress_events_update_the_running_operation() {
     let r = shop();
@@ -450,6 +685,187 @@ fn progress_events_update_the_running_operation() {
             pct: 40
         })
     );
+}
+
+// ------------------------------------------------- loads that follow what changed
+
+/// The working-copy files of `shop` once `src/cart.ts` is gone.
+fn without_cart() -> Vec<crate::types::WipFile> {
+    snapshot()
+        .wip
+        .into_iter()
+        .filter(|w| w.p != "src/cart.ts")
+        .collect()
+}
+
+#[test]
+fn a_change_of_the_working_copy_alone_loads_its_status_and_keeps_history_lanes_and_panes() {
+    let r = shop();
+    r.set(|s| {
+        s.hidden.insert(1, true);
+        s.solo = Some(0);
+    });
+    let before = r.st();
+    {
+        let mut b = r.bridge.lock();
+        b.refreshes.clear();
+        b.churn_calls.clear();
+        b.diff_calls.clear();
+        b.snap.wip = without_cart();
+        b.snap.conflicted = vec!["src/cart.ts".to_owned()];
+    }
+    for areas in [ChangedAreas::WORKTREE, ChangedAreas::INDEX] {
+        r.bridge.emit_changed_in("r1", areas, None);
+    }
+    r.settle();
+    let b = r.bridge.lock().clone();
+    // One status load for the burst; no refs, history, layout or commit sizes.
+    assert_eq!(b.status_refreshes, ["r1"]);
+    assert_eq!(b.refreshes, []);
+    assert_eq!(b.churn_calls, []);
+    let st = r.st();
+    assert_eq!(st.wip, without_cart());
+    assert_eq!(
+        st.repo.as_ref().map(|m| m.conflicted.clone()),
+        Some(vec!["src/cart.ts".to_owned()])
+    );
+    assert!(Shared::ptr_eq(&st.commits, &before.commits));
+    assert!(Shared::ptr_eq(&st.lanes, &before.lanes));
+    assert_eq!(st.hidden, before.hidden);
+    assert_eq!(st.solo, Some(0));
+    // The working-copy diff shown may have changed with the files: it reloads, once.
+    assert_eq!(b.diff_calls.len(), 1);
+}
+
+#[test]
+fn a_change_of_the_operation_state_alone_does_not_reload_the_diff() {
+    let r = shop();
+    r.bridge.lock().diff_calls.clear();
+    r.bridge.emit_changed_in("r1", ChangedAreas::OP_STATE, None);
+    r.settle();
+    let b = r.bridge.lock().clone();
+    assert_eq!(b.status_refreshes, ["r1"]);
+    assert_eq!(b.diff_calls, []);
+    assert!(r.st().diff.as_ref().is_some_and(|d| d.data.is_some()));
+}
+
+#[test]
+fn a_change_of_the_refs_loads_everything_but_keeps_an_equal_history_its_sizes_and_the_diff() {
+    let r = shop();
+    let before = r.st();
+    {
+        let mut b = r.bridge.lock();
+        b.refreshes.clear();
+        b.churn_calls.clear();
+        b.diff_calls.clear();
+    }
+    // A branch created in a terminal: the refs change, the history does not.
+    r.bridge.emit_changed_in("r1", ChangedAreas::REFS, None);
+    r.settle();
+    let b = r.bridge.lock().clone();
+    assert_eq!(b.refreshes.len(), 1);
+    assert_eq!(b.status_refreshes, Vec::<String>::new());
+    assert_eq!(b.churn_calls, []);
+    // The working-copy diff compares the files with the index: the refs do not reach it.
+    assert_eq!(b.diff_calls, []);
+    assert!(Shared::ptr_eq(&r.st().commits, &before.commits));
+
+    // A commit's diff never changes: the refresh after a change of everything keeps it too.
+    r.store.select(&oid(4));
+    r.settle();
+    let shown = r.st().diff.clone();
+    assert!(shown.as_ref().is_some_and(|d| d.data.is_some()));
+    r.bridge.lock().diff_calls.clear();
+    r.bridge.emit_changed("r1");
+    r.settle();
+    assert_eq!(r.bridge.lock().diff_calls, []);
+    assert_eq!(r.st().diff, shown);
+}
+
+#[test]
+fn a_change_of_head_or_the_index_reloads_a_staged_diff() {
+    let r = shop();
+    r.set(|s| {
+        s.sel_file = Some(SelectedFile {
+            p: "README.md".to_owned(),
+            s: FileStatus::Modified,
+            src: FileSource::Wip,
+            area: Some(FileArea::Staged),
+        });
+    });
+    r.ex.run(r.store.load_diff());
+    r.bridge.lock().diff_calls.clear();
+    r.bridge.emit_changed_in("r1", ChangedAreas::WORKTREE, None);
+    r.settle();
+    assert_eq!(r.bridge.lock().diff_calls, []);
+    r.bridge.emit_changed_in("r1", ChangedAreas::HEAD, None);
+    r.settle();
+    assert_eq!(r.bridge.lock().diff_calls.len(), 1);
+    assert_eq!(r.bridge.lock().diff_calls[0].1, DiffTarget::Staged);
+}
+
+#[test]
+fn a_ref_change_reported_while_a_status_load_runs_is_loaded_after_it() {
+    let r = shop();
+    {
+        let mut b = r.bridge.lock();
+        b.refreshes.clear();
+        b.hold = true;
+    }
+    r.bridge.emit_changed_in("r1", ChangedAreas::WORKTREE, None);
+    r.settle();
+    assert_eq!(r.bridge.lock().status_refreshes, ["r1"]);
+    r.bridge.emit_changed_in("r1", ChangedAreas::REFS, None);
+    r.settle();
+    assert_eq!(refreshed(&r), Vec::<String>::new());
+    r.bridge.lock().hold = false;
+    r.bridge.release(0);
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    assert_eq!(r.bridge.lock().status_refreshes, ["r1"]);
+}
+
+#[test]
+fn a_status_load_does_not_cover_a_ref_change_whose_counter_it_read() {
+    let r = shop();
+    r.bridge.lock().refreshes.clear();
+    // The status load reads the counters after a commit moved the refs, before its event.
+    let worktree = Some(RepoGenerations([1, 0, 0, 1, 0, 0, 0, 0]));
+    let committed = Some(RepoGenerations([2, 0, 0, 1, 0, 0, 0, 0]));
+    r.bridge.lock().snap.generations = committed;
+    r.bridge
+        .emit_changed_in("r1", ChangedAreas::WORKTREE, worktree);
+    r.settle();
+    assert_eq!(r.bridge.lock().status_refreshes, ["r1"]);
+    // The commit's event: its counters are no newer than the status load's, yet it was not
+    // shown.
+    r.bridge
+        .emit_changed_in("r1", ChangedAreas::REFS, committed);
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    // A worktree echo the status load covers loads nothing.
+    r.bridge
+        .emit_changed_in("r1", ChangedAreas::WORKTREE, worktree);
+    r.settle();
+    assert_eq!(refreshed(&r), ["r1"]);
+    assert_eq!(r.bridge.lock().status_refreshes, ["r1"]);
+}
+
+#[test]
+fn a_failed_status_load_is_retried_once_silently() {
+    let r = shop();
+    {
+        let mut b = r.bridge.lock();
+        b.next_refreshes
+            .push_back(Err(bridge_error("Stale", "The repository changed.")));
+        b.snap.wip = without_cart();
+    }
+    let toasts = r.st().toasts.len();
+    r.bridge.emit_changed_in("r1", ChangedAreas::WORKTREE, None);
+    r.settle();
+    assert_eq!(r.bridge.lock().status_refreshes, ["r1", "r1"]);
+    assert_eq!(r.st().toasts.len(), toasts);
+    assert_eq!(r.st().wip, without_cart());
 }
 
 // ---------------------------------------------------------------- operations go through the core
@@ -1174,10 +1590,12 @@ fn a_newer_diff_load_cancels_the_previous_one_and_clearing_the_file_cancels_it_t
 #[test]
 fn a_new_churn_load_supersedes_the_running_one_without_asking_twice() {
     let r = shop();
-    let snap = long_history(100);
     r.bridge.lock().churn_calls.clear();
-    r.store.apply_snapshot("r1", &snap);
-    r.store.apply_snapshot("r1", &snap);
+    r.store
+        .apply_snapshot("r1", &long_history(100), ChangedAreas::ALL);
+    // A new commit: the history changed, so its sizes load again.
+    r.store
+        .apply_snapshot("r1", &long_history(101), ChangedAreas::ALL);
     r.settle();
     let calls = r.bridge.lock().churn_calls.clone();
     // The superseded load stopped before its first request; the new one asked for every
@@ -1185,13 +1603,13 @@ fn a_new_churn_load_supersedes_the_running_one_without_asking_twice() {
     // `shop` opened).
     assert_eq!(
         calls.iter().map(|(_, c)| c.len()).collect::<Vec<_>>(),
-        [40, 40, 16]
+        [40, 40, 17]
     );
     let mut asked: Vec<String> = calls.into_iter().flat_map(|(_, c)| c).collect();
-    assert_eq!(asked.first(), Some(&oid(100)));
+    assert_eq!(asked.first(), Some(&oid(101)));
     asked.sort();
     asked.dedup();
-    assert_eq!(asked.len(), 96);
+    assert_eq!(asked.len(), 97);
     assert!(
         r.bridge
             .lock()
@@ -1199,14 +1617,15 @@ fn a_new_churn_load_supersedes_the_running_one_without_asking_twice() {
             .iter()
             .all(|t| !t.is_cancelled())
     );
-    assert!((5..=100).all(|k| r.st().loaded_churn(&oid(k)).is_some()));
+    assert!((5..=101).all(|k| r.st().loaded_churn(&oid(k)).is_some()));
 }
 
 #[test]
 fn closing_a_tab_cancels_its_churn_load() {
     let r = shop();
     r.bridge.lock().churn_calls.clear();
-    r.store.apply_snapshot("r1", &long_history(100));
+    r.store
+        .apply_snapshot("r1", &long_history(100), ChangedAreas::ALL);
     r.store.close_tab(0);
     r.settle();
     assert_eq!(r.bridge.lock().closed, ["r1"]);
@@ -1275,4 +1694,92 @@ fn dispose_cancels_the_running_loads_and_later_calls_start_cancelled() {
     );
     r.ex.run(r.store.refresh(None));
     assert!(r.bridge.lock().tokens_of("refresh")[0].is_cancelled());
+}
+
+// --- safety net of live updates ---------------------------------------------------------------
+
+#[test]
+fn focus_checks_the_active_repository_and_the_slow_poll_runs_only_while_focused() {
+    let r = shop();
+    assert_eq!(r.bridge.lock().checks, Vec::<String>::new());
+    r.store.set_window_active(true);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks, ["r1"]);
+    // No change of focus: no second check.
+    r.store.set_window_active(true);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 1);
+    r.clock.advance_ms(crate::store::LIVE_POLL_MS - 1);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 1);
+    r.clock.advance_ms(1);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 2);
+    // Unfocused: nothing polls.
+    r.store.set_window_active(false);
+    r.clock.advance_ms(3 * crate::store::LIVE_POLL_MS);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 2);
+    // Back: one check at once.
+    r.store.set_window_active(true);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 3);
+    // A healthy repository: no note, and checks load nothing by themselves.
+    assert!(r.st().degraded.is_empty());
+    assert_eq!(r.bridge.lock().refreshes.len(), 0);
+}
+
+#[test]
+fn degraded_live_updates_are_shown_polled_every_five_seconds_and_cleared_on_recovery() {
+    let r = shop();
+    r.store.set_window_active(true);
+    r.settle();
+    r.bridge.lock().check_result = vec!["worktreeWatchUnavailable".to_owned()];
+    r.bridge.emit_degraded("r1", "worktreeWatchUnavailable");
+    r.settle();
+    assert_eq!(
+        r.st().degraded.get("r1").cloned(),
+        Some(vec!["worktreeWatchUnavailable".to_owned()])
+    );
+    r.clock.advance_ms(crate::store::LIVE_POLL_DEGRADED_MS);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 2);
+    r.clock.advance_ms(crate::store::LIVE_POLL_DEGRADED_MS);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 3);
+    // The watch is back: the next check clears the note, and the poll slows down.
+    r.bridge.lock().check_result = Vec::new();
+    r.clock.advance_ms(crate::store::LIVE_POLL_DEGRADED_MS);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 4);
+    assert!(r.st().degraded.is_empty());
+    r.clock.advance_ms(crate::store::LIVE_POLL_DEGRADED_MS);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 4);
+}
+
+#[test]
+fn degraded_reports_of_unknown_repositories_are_ignored_and_closing_a_tab_forgets_them() {
+    let r = shop();
+    r.bridge.emit_degraded("elsewhere", "watchUnavailable");
+    r.settle();
+    assert!(r.st().degraded.is_empty());
+    r.bridge.emit_degraded("r1", "untrackedFilesOverThreshold");
+    r.bridge.emit_degraded("r1", "untrackedFilesOverThreshold");
+    r.settle();
+    assert_eq!(r.st().degraded.get("r1").map(Vec::len), Some(1));
+    r.store.close_tab(r.st().active);
+    r.settle();
+    assert!(r.st().degraded.is_empty());
+}
+
+#[test]
+fn dispose_stops_the_slow_poll() {
+    let r = shop();
+    r.store.set_window_active(true);
+    r.settle();
+    r.store.dispose();
+    r.clock.advance_ms(3 * crate::store::LIVE_POLL_MS);
+    r.settle();
+    assert_eq!(r.bridge.lock().checks.len(), 1);
 }

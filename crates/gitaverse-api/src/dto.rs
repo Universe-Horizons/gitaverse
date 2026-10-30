@@ -494,6 +494,7 @@ pub fn repo_summary(s: &RepoSummary) -> RepoSummaryDto {
         is_linked_worktree: s.is_linked_worktree,
         visibility: s.visibility,
         watching: s.watching,
+        generations: None,
     }
 }
 

@@ -1282,6 +1282,46 @@ fn watch_reports_the_banner_now_and_after_relevant_changes_once_per_distinct_ban
 }
 
 #[test]
+fn watch_reads_head_and_refs_again_only_after_they_or_the_operation_changed() {
+    // Rust addition: a file saved in an editor costs no ref read.
+    let r = linear();
+    let shared = Arc::clone(&r.shared);
+    let ports = PortsBuilder::default()
+        .state(move || Ok(state(shared.model().op.clone(), vec![])))
+        .build();
+    let rec = recorder();
+    let s = OperationStateService::new(&base_deps(&rec, Some(ports)));
+    let session = r.session();
+    let seen: Arc<Mutex<Vec<OperationBanner>>> = Arc::default();
+    let sink = Arc::clone(&seen);
+    let w = s.watch(&session, move |b| sink.lock().unwrap().push(b.clone()));
+    let lists = || r.count("refs.list");
+    let mut watch_run = std::pin::pin!(w.run(CancellationToken::new()));
+    assert!(pump(watch_run.as_mut()).is_pending());
+    assert_eq!(lists(), 1);
+    for areas in [&[ChangeArea::Worktree][..], &[ChangeArea::Index]] {
+        session.generations.bump(areas);
+        fire(&session, areas, RefreshCause::Watcher);
+        assert!(pump(watch_run.as_mut()).is_pending());
+    }
+    assert_eq!(lists(), 1);
+    session.generations.bump(&[ChangeArea::Refs]);
+    fire(&session, &[ChangeArea::Refs], RefreshCause::Watcher);
+    assert!(pump(watch_run.as_mut()).is_pending());
+    assert_eq!(lists(), 2);
+    // A new operation names its sides again, even before its counters moved.
+    r.m().op = RepositoryOperationState::Merge {
+        heads: vec![oid(&r.oid("b"))],
+    };
+    fire(&session, &[ChangeArea::Index], RefreshCause::Watcher);
+    assert!(pump(watch_run.as_mut()).is_pending());
+    assert_eq!(lists(), 3);
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    w.release();
+    assert!(pump(watch_run.as_mut()).is_ready());
+}
+
+#[test]
 fn watch_runs_stop_when_their_token_is_cancelled_and_can_run_again() {
     // Rust addition: `run(cancel)` (rust-coding-standards.md §13.2).
     let r = linear();

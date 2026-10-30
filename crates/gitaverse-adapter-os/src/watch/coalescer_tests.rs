@@ -19,6 +19,7 @@ fn batch(paths: &[&str], overflow: bool) -> WatchBatch {
     WatchBatch {
         paths: paths.iter().map(PathBuf::from).collect(),
         overflow,
+        created_dirs: Vec::new(),
     }
 }
 

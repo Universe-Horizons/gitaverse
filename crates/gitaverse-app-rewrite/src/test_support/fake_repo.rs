@@ -392,6 +392,11 @@ impl FakeRepo {
         self.m().calls.clear();
     }
 
+    /// The calls of `method` so far, reads included.
+    pub(crate) fn count(&self, method: &str) -> usize {
+        self.m().counts.get(method).copied().unwrap_or(0)
+    }
+
     /// The next call of `method` fails with `error`.
     pub(crate) fn fail_next(&self, method: &str, error: AppError) {
         self.m()

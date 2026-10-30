@@ -5,8 +5,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crate::bridge::RepoSnapshot;
+use crate::bridge::{RepoSnapshot, StatusSnapshot};
 use crate::demo::{self, lane};
+use crate::fold::Fold;
 use crate::merge::no_choices;
 use crate::shared::{Extras, Shared};
 use crate::state::{
@@ -24,6 +25,7 @@ use crate::types::{BranchRef, Commit, FileStatus, Lane, StageState, Stash, WipFi
 )]
 pub(super) struct Slice {
     pub(super) commits: Shared<Commit>,
+    pub(super) folds: Shared<Fold>,
     pub(super) lanes: Shared<Lane>,
     pub(super) extras: Extras,
     pub(super) head: usize,
@@ -61,6 +63,7 @@ impl Slice {
     pub(super) fn pick(s: &AppState) -> Self {
         Self {
             commits: s.commits.clone(),
+            folds: s.folds.clone(),
             lanes: s.lanes.clone(),
             extras: s.extras.clone(),
             head: s.head,
@@ -101,6 +104,7 @@ impl Slice {
         use std::mem::take;
         Self {
             commits: take(&mut s.commits),
+            folds: take(&mut s.folds),
             lanes: take(&mut s.lanes),
             extras: take(&mut s.extras),
             head: s.head,
@@ -137,6 +141,7 @@ impl Slice {
     /// Makes this the active tab's state (TS `set({ ...slice })`).
     pub(super) fn put(self, s: &mut AppState) {
         s.commits = self.commits;
+        s.folds = self.folds;
         s.lanes = self.lanes;
         s.extras = self.extras;
         s.head = self.head;
@@ -170,63 +175,33 @@ impl Slice {
     }
 
     /// The tab state for a snapshot of a real repository, keeping the selection and loaded
-    /// details where possible (TS `sliceFromSnapshot`, merged into this slice).
-    pub(super) fn apply_snapshot(&mut self, snap: &RepoSnapshot) {
-        keep_extras(&mut self.extras, &snap.commits);
+    /// details where possible (TS `sliceFromSnapshot`, merged into this slice). Returns whether
+    /// the history changed: an equal one keeps its list, so the graph keeps its index.
+    pub(super) fn apply_snapshot(&mut self, snap: &RepoSnapshot) -> bool {
+        let history = self.commits != snap.commits || self.folds != snap.folds;
+        if history {
+            keep_extras(&mut self.extras, &snap.commits, &snap.folds);
+        }
+        let known = |id: &str| {
+            snap.commits.iter().any(|c| c.id == id)
+                || snap
+                    .folds
+                    .iter()
+                    .any(|f| f.commits.iter().any(|c| c.id == id))
+        };
         let sel = match &self.sel {
-            Selection::Commit(id) if snap.commits.iter().any(|c| &c.id == id) => self.sel.clone(),
+            Selection::Commit(id) if known(id) => self.sel.clone(),
             _ => Selection::Wip,
         };
-        let mut sel_file = self.sel_file.clone();
-        if let Some(f) = sel_file.clone().filter(|f| f.src == FileSource::Wip) {
-            match snap.wip.iter().find(|w| w.p == f.p) {
-                None => {
-                    sel_file = match (snap.wip.first(), &sel) {
-                        (Some(first), Selection::Wip) => Some(SelectedFile {
-                            p: first.p.clone(),
-                            s: first.s,
-                            src: FileSource::Wip,
-                            area: None,
-                        }),
-                        _ => None,
-                    };
-                }
-                Some(w) => {
-                    if f.area == Some(FileArea::Staged) && w.st == StageState::Unstaged {
-                        sel_file = Some(SelectedFile {
-                            area: Some(FileArea::Unstaged),
-                            ..f
-                        });
-                    } else if f.area != Some(FileArea::Staged) && w.st == StageState::Staged {
-                        sel_file = Some(SelectedFile {
-                            area: Some(FileArea::Staged),
-                            ..f
-                        });
-                    }
-                }
-            }
-        }
-        if sel_file
-            .as_ref()
-            .is_some_and(|f| f.src == FileSource::Commit)
-            && sel == Selection::Wip
-        {
-            sel_file = None;
-        }
-        if sel_file.is_none()
-            && sel == Selection::Wip
-            && let Some(first) = snap.wip.first()
-        {
-            sel_file = Some(SelectedFile {
-                p: first.p.clone(),
-                s: first.s,
-                src: FileSource::Wip,
-                area: (first.st == StageState::Staged).then_some(FileArea::Staged),
-            });
-        }
+        let sel_file = reselect(self.sel_file.clone(), &sel, &snap.wip);
         let lane_count = snap.lanes.len();
-        self.commits = snap.commits.clone().into();
-        self.lanes = snap.lanes.clone().into();
+        if history {
+            self.commits = snap.commits.clone().into();
+            self.folds = snap.folds.clone().into();
+        }
+        if self.lanes != snap.lanes {
+            self.lanes = snap.lanes.clone().into();
+        }
         self.head = snap.head;
         self.wip.clone_from(&snap.wip);
         self.stashes.clone_from(&snap.stashes);
@@ -270,13 +245,83 @@ impl Slice {
             journal: snap.journal.clone(),
             complete: snap.complete,
         });
+        history
     }
+
+    /// The working copy of a status load: the files, the operation in progress and the
+    /// conflicts, keeping the selection where possible. The history, lanes, refs and panes stay.
+    pub(super) fn apply_status(&mut self, st: &StatusSnapshot) {
+        self.sel_file = reselect(self.sel_file.take(), &self.sel, &st.wip);
+        self.wip.clone_from(&st.wip);
+        if let Some(repo) = self.repo.as_mut() {
+            repo.operation.clone_from(&st.operation);
+            repo.conflicted.clone_from(&st.conflicted);
+        }
+    }
+}
+
+/// The selected file once the working-copy files are `wip` and the selection `sel` (TS
+/// `sliceFromSnapshot`): a working-copy file that is gone moves the selection to the first
+/// file, one that changed side follows it, and a commit's file goes with its commit.
+fn reselect(
+    mut sel_file: Option<SelectedFile>,
+    sel: &Selection,
+    wip: &[WipFile],
+) -> Option<SelectedFile> {
+    if let Some(f) = sel_file.clone().filter(|f| f.src == FileSource::Wip) {
+        match wip.iter().find(|w| w.p == f.p) {
+            None => {
+                sel_file = match (wip.first(), sel) {
+                    (Some(first), Selection::Wip) => Some(SelectedFile {
+                        p: first.p.clone(),
+                        s: first.s,
+                        src: FileSource::Wip,
+                        area: None,
+                    }),
+                    _ => None,
+                };
+            }
+            Some(w) => {
+                if f.area == Some(FileArea::Staged) && w.st == StageState::Unstaged {
+                    sel_file = Some(SelectedFile {
+                        area: Some(FileArea::Unstaged),
+                        ..f
+                    });
+                } else if f.area != Some(FileArea::Staged) && w.st == StageState::Staged {
+                    sel_file = Some(SelectedFile {
+                        area: Some(FileArea::Staged),
+                        ..f
+                    });
+                }
+            }
+        }
+    }
+    if sel_file
+        .as_ref()
+        .is_some_and(|f| f.src == FileSource::Commit)
+        && *sel == Selection::Wip
+    {
+        sel_file = None;
+    }
+    if sel_file.is_none()
+        && *sel == Selection::Wip
+        && let Some(first) = wip.first()
+    {
+        sel_file = Some(SelectedFile {
+            p: first.p.clone(),
+            s: first.s,
+            src: FileSource::Wip,
+            area: (first.st == StageState::Staged).then_some(FileArea::Staged),
+        });
+    }
+    sel_file
 }
 
 /// The demo repository's tab state: the prototype's starting point (TS `demoSlice`).
 pub(super) fn demo_slice() -> Slice {
     Slice {
         commits: demo::make_commits().into(),
+        folds: demo::folds().into(),
         lanes: demo::lanes().into(),
         extras: Extras::default(),
         head: lane::DEVELOP,
@@ -319,6 +364,7 @@ pub(super) fn demo_slice() -> Slice {
 pub(super) fn empty_slice() -> Slice {
     Slice {
         commits: Shared::new(),
+        folds: Shared::new(),
         lanes: Shared::new(),
         head: 0,
         wip: Vec::new(),
@@ -381,6 +427,7 @@ pub fn initial_state(with_bridge: bool) -> AppState {
 pub fn snapshot_of(s: &AppState) -> Snapshot {
     Snapshot {
         commits: s.commits.clone(),
+        folds: s.folds.clone(),
         lanes: s.lanes.clone(),
         wip: s.wip.clone(),
         stashes: s.stashes.clone(),
@@ -397,6 +444,7 @@ pub fn snapshot_of(s: &AppState) -> Snapshot {
 /// Puts a snapshot's fields back into `s` (TS `set({ ...snap })`).
 pub fn restore_snapshot(s: &mut AppState, snap: Snapshot) {
     s.commits = snap.commits;
+    s.folds = snap.folds;
     s.lanes = snap.lanes;
     s.wip = snap.wip;
     s.stashes = snap.stashes;
@@ -409,13 +457,17 @@ pub fn restore_snapshot(s: &mut AppState, snap: Snapshot) {
     s.sel = snap.sel;
 }
 
-/// Keeps what was already loaded for the commits of `next` (files, body, size, signature)
-/// across a refresh, and drops what was loaded for commits that are gone (TS `mergeCommits`,
-/// which copied it into the new list; here it stays in [`Extras`] beside it).
-pub(super) fn keep_extras(extras: &mut Extras, next: &[Commit]) {
+/// Keeps what was already loaded for the commits of `next` and its `folds` (files, body, size,
+/// signature) across a refresh, and drops what was loaded for commits that are gone (TS
+/// `mergeCommits`, which copied it into the new list; here it stays in [`Extras`] beside it).
+pub(super) fn keep_extras(extras: &mut Extras, next: &[Commit], folds: &[Fold]) {
     if extras.is_empty() {
         return;
     }
-    let ids: HashSet<&str> = next.iter().map(|c| c.id.as_str()).collect();
+    let ids: HashSet<&str> = next
+        .iter()
+        .chain(folds.iter().flat_map(|f| f.commits.iter()))
+        .map(|c| c.id.as_str())
+        .collect();
     extras.retain(|id| ids.contains(id));
 }

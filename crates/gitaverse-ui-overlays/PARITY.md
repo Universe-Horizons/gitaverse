@@ -65,6 +65,7 @@ How the ports read the TS steps:
 - **The start screen's clock.** "How long ago" is measured from when the screen opened, on the system clock (`StartScreen::with_clock` for tests); TS used `Date.now()`.
 - **The PR description** is a GPUI Kit text area kept by the dialog while it is open (TS component state), as are the credential fields; the password field is masked and its text is only read when the answer is sent.
 - **Not drawn as in TS:** `letter-spacing` of section headers (GPUI has none; text is upper-cased), `textWrap: pretty`, the CSS `grid` of the cards and the shortcut sheet (wrapping flex rows with the same minimum widths), the active palette row's inset bar (a 2 px left border).
+- **Merged work** (Rust addition). A lane of merged history uses the real branch menu in the demo too (no checkout, merge or rebase), and while "Show merged work" is on it ends with "Fold merged work into merge commits" (`MenuAction::ToggleMergedWork`).
 
 ## Accessibility
 

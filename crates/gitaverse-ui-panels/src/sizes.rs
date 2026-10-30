@@ -49,6 +49,10 @@ pub(crate) const STAR_GLOW_ALPHA: f32 = 0.4;
 pub(crate) const TREE_FILE_INDENT: Pixels = px(12.0);
 /// `RightPanel.tsx`: the files bar under the commit header (`height: 36`).
 pub(crate) const FILES_BAR: Pixels = px(36.0);
+/// The author avatar of a folded commit's row (Rust addition).
+pub(crate) const FOLDED_AVATAR: Pixels = px(18.0);
+/// Its initials.
+pub(crate) const FOLDED_AVATAR_FONT: Pixels = px(8.0);
 /// `RightPanel.tsx`: the clean working copy note (`margin: 24px 8px`, `padding: 20`).
 pub(crate) const CLEAN_NOTE_MARGIN: Pixels = px(24.0);
 /// `RightPanel.tsx`: the summary input (`height: 34`).

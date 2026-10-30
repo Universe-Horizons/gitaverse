@@ -390,6 +390,9 @@ pub enum SettingKey {
     UiNotificationPosition,
     /// `ui.hiddenPanels`.
     UiHiddenPanels,
+    /// `ui.showMergedWork`: merged and deleted branches on lanes of their own instead of
+    /// folded into their merge commits (Rust addition).
+    UiShowMergedWork,
     /// `locale.language`: `system` or a BCP 47 tag.
     LocaleLanguage,
     /// `locale.dateFormat`.
@@ -425,7 +428,7 @@ pub enum SettingKey {
 }
 
 /// Every key, in catalogue order (TS `settingKeys`).
-pub const SETTING_KEYS: [SettingKey; 23] = [
+pub const SETTING_KEYS: [SettingKey; 24] = [
     SettingKey::UiTheme,
     SettingKey::UiThemeSync,
     SettingKey::UiThemeLight,
@@ -433,6 +436,7 @@ pub const SETTING_KEYS: [SettingKey; 23] = [
     SettingKey::UiAvatars,
     SettingKey::UiNotificationPosition,
     SettingKey::UiHiddenPanels,
+    SettingKey::UiShowMergedWork,
     SettingKey::LocaleLanguage,
     SettingKey::LocaleDateFormat,
     SettingKey::LocaleTimeFormat,
@@ -462,6 +466,7 @@ impl SettingKey {
             Self::UiAvatars => "ui.avatars",
             Self::UiNotificationPosition => "ui.notificationPosition",
             Self::UiHiddenPanels => "ui.hiddenPanels",
+            Self::UiShowMergedWork => "ui.showMergedWork",
             Self::LocaleLanguage => "locale.language",
             Self::LocaleDateFormat => "locale.dateFormat",
             Self::LocaleTimeFormat => "locale.timeFormat",
@@ -492,7 +497,7 @@ impl SettingKey {
         let (default_value, profile, repo) = match self {
             K::UiTheme | K::UiThemeDark => (json!("dark"), true, false),
             K::UiThemeLight => (json!("light"), true, false),
-            K::UiThemeSync => (json!(false), true, false),
+            K::UiThemeSync | K::UiShowMergedWork => (json!(false), true, false),
             K::UiAvatars => (json!("avatars"), true, false),
             K::UiNotificationPosition => (json!("bottom-right"), true, false),
             K::UiHiddenPanels | K::NotificationsMutedSources => (json!([]), true, false),
@@ -573,7 +578,9 @@ impl SettingDefinition {
         use SettingKey as K;
         match self.key {
             K::UiTheme | K::UiThemeLight | K::UiThemeDark => theme_id(v).map(|_| v.clone()),
-            K::UiThemeSync | K::NotificationsEnabled => zod::boolean(v).map(|_| v.clone()),
+            K::UiThemeSync | K::UiShowMergedWork | K::NotificationsEnabled => {
+                zod::boolean(v).map(|_| v.clone())
+            }
             K::UiAvatars => zod::one_of(v, &["avatars", "initials"]).map(|_| v.clone()),
             K::UiNotificationPosition => {
                 zod::one_of(v, &["top-left", "top-right", "bottom-left", "bottom-right"])
@@ -716,6 +723,8 @@ pub mod setting {
     pub const UI_THEME: Setting<String> = Setting::new(SettingKey::UiTheme);
     /// `ui.themeSync` (default `false`, profile).
     pub const UI_THEME_SYNC: Setting<bool> = Setting::new(SettingKey::UiThemeSync);
+    /// `ui.showMergedWork` (default `false`, profile).
+    pub const UI_SHOW_MERGED_WORK: Setting<bool> = Setting::new(SettingKey::UiShowMergedWork);
     /// `ui.themeLight` (default `light`, profile).
     pub const UI_THEME_LIGHT: Setting<String> = Setting::new(SettingKey::UiThemeLight);
     /// `ui.themeDark` (default `dark`, profile).

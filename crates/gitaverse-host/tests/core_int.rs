@@ -26,7 +26,7 @@ use gitaverse_host::methods::{
     AppDoctor, AppVersion, AppstateGet, AppstateSet, AvatarsResolve, BlobInfo, BlobRead,
     CommitDetails, CommitsSearch, ConfigList, DiffCombinedSummary, DiffFile, DiffSummary,
     GraphClose, GraphLoadMore, GraphOpen, GraphSetFilters, HistoryFile, RefsEnrich, RefsList,
-    ReposClose, ReposList, ReposOpen, StatusGet,
+    ReposCheck, ReposClose, ReposList, ReposOpen, StatusGet,
 };
 use gitaverse_host::test_support::{
     RealCore, boot_real_core, git_path_of, isolated_os_env, must, must_err, temp_dir,
@@ -341,6 +341,8 @@ fn every_read_method_once_no_http_request_is_made_offline_suite() {
         let opened = c!(ReposOpen, json!({ "path": path_of(&repo) }));
         let repo_id = opened["repoId"].as_str().unwrap().to_owned();
         c!(ReposList, json!({}));
+        let check = c!(ReposCheck, json!({ "repoId": repo_id }));
+        assert_eq!(check, json!({ "degraded": [] }));
         let handle = c!(GraphOpen, json!({ "repoId": repo_id, "initialLimit": 1 }));
         let handle_id = handle["id"].as_str().unwrap().to_owned();
         lock(&called).insert("graph.rows".to_owned());

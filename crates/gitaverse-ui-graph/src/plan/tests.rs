@@ -25,7 +25,7 @@ fn everything(s: &AppState, index: &GraphIndex) -> Viewport {
 }
 
 fn plan(s: &AppState, related: Option<&[bool]>, vp: Option<Viewport>) -> FramePlan {
-    let index = GraphIndex::new(&s.commits);
+    let index = GraphIndex::with_folds(&s.commits, &s.folds);
     let vp = vp.unwrap_or_else(|| everything(s, &index));
     plan_frame(
         PlanInput {
@@ -53,13 +53,25 @@ fn a_star_is_named_by_summary_author_date_refs_and_lane() {
             "Lena Fischer",
             "1 month ago",
             &["origin"],
+            None,
             "main"
         ),
         "Update Electron to 38, Lena Fischer, 1 month ago, origin, lane main"
     );
     assert_eq!(
-        star_name("Fix", "Ana", "2 days ago", &[], "develop"),
+        star_name("Fix", "Ana", "2 days ago", &[], None, "develop"),
         "Fix, Ana, 2 days ago, lane develop"
+    );
+    assert_eq!(
+        star_name(
+            "Merge",
+            "Ana",
+            "2 days ago",
+            &["v1"],
+            Some("merged x, 2 commits"),
+            "main"
+        ),
+        "Merge, Ana, 2 days ago, v1, merged x, 2 commits, lane main"
     );
     let s = demo();
     let p = plan(&s, None, None);
@@ -502,4 +514,87 @@ fn a_frame_of_a_hundred_thousand_commits_plans_only_the_viewport() {
     // Generous bounds for an unoptimised test build; release frames take well under 1 ms.
     assert!(frame.as_millis() < 200, "frame {frame:?}");
     assert!(built.as_secs() < 20, "index {built:?}");
+}
+
+/// The demo's c11 merged `feature/word-diff`, whose three commits are folded into it.
+#[test]
+fn a_merge_with_folded_work_shows_a_chip_under_its_label() {
+    let s = demo();
+    let p = plan(&s, None, None);
+    let merge = star(&p, "c11");
+    let label = merge.label.as_ref().expect("a label");
+    assert_eq!(label.stat, StarStat::Merge);
+    let chip = merge.chip.as_ref().expect("a chip");
+    assert!(chip.top > label.top);
+    assert!(chip.width <= p.metrics.g.cw * 2.0 - 8.0);
+    assert_eq!(chip.merge, "c11");
+    assert!(
+        chip.label.starts_with("feature/word-diff · 3 commits · +"),
+        "{}",
+        chip.label
+    );
+    assert_eq!(chip.title, "Show 3 commits merged from feature/word-diff");
+    assert!(
+        merge
+            .name
+            .ends_with(", merged feature/word-diff, 3 commits, lane develop"),
+        "{}",
+        merge.name
+    );
+    // Other merges keep their label; no other star has a chip.
+    assert_eq!(
+        star(&p, "c12").label.as_ref().map(|l| &l.stat),
+        Some(&StarStat::Merge)
+    );
+    assert_eq!(p.stars.iter().filter(|st| st.chip.is_some()).count(), 1);
+    // Folded commits have no star.
+    assert!(p.stars.iter().all(|st| !st.id.starts_with('w')));
+}
+
+#[test]
+fn a_selected_folded_commit_is_shown_on_its_merge() {
+    let mut s = demo();
+    s.sel = Selection::Commit("w2".to_owned());
+    let p = plan(&s, None, None);
+    assert!(star(&p, "c11").selected);
+    assert_eq!(p.halo.as_ref().map(|h| h.id.as_str()), Some("c11"));
+    assert_eq!(p.stars.iter().filter(|st| st.selected).count(), 1);
+}
+
+#[test]
+fn search_finds_folded_commits_through_their_merge() {
+    let mut s = demo();
+    s.search = "tokenise".to_owned();
+    let p = plan(&s, None, None);
+    assert_eq!(star(&p, "c11").opacity, 1.0);
+    assert_eq!(star(&p, "c12").opacity, DIM_OPACITY);
+    assert_eq!(Search::new(&s).count_label(), "1 found");
+}
+
+/// Folding puts merges side by side: their chips alternate between two lines.
+#[test]
+fn chips_of_neighbouring_merges_take_turns_on_two_lines() {
+    let mut s = demo();
+    let mut folds = s.folds.to_vec();
+    let mut commits = s.commits.to_vec();
+    for id in ["c12", "c13"] {
+        let c = commits.iter_mut().find(|c| c.id == id).unwrap();
+        c.parents.push(format!("{id}-side"));
+        c.lane = 2;
+        folds.push(Fold {
+            merge: id.to_owned(),
+            name: "feature/a-rather-long-branch-name".to_owned(),
+            commits: vec![Commit {
+                id: format!("{id}-side"),
+                ..Commit::default()
+            }],
+        });
+    }
+    // c11, c12 and c13 are neighbours on develop.
+    s.commits = commits.into();
+    s.folds = folds.into();
+    let p = plan(&s, None, None);
+    let top = |id: &str| star(&p, id).chip.as_ref().unwrap().top;
+    assert!(top("c12") > top("c11"));
+    assert_eq!(top("c13"), top("c11"));
 }

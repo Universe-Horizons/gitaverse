@@ -327,6 +327,10 @@ impl WatchedSession for RepositorySession {
         self.refresh.notify(changes);
     }
 
+    fn set_watched(&self, reason: &str, watched: bool) {
+        self.refresh.set_watched(reason, watched);
+    }
+
     fn ignored_directories(&self) -> BoxFuture<'_, Result<Vec<String>>> {
         Box::pin(async move {
             let opts = CallOptions::default();

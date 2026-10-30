@@ -12,14 +12,15 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
-use std::task::{Context, Wake, Waker};
+use std::task::{Context, Poll, Wake, Waker};
 
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Release};
 
 use crate::bridge::{
-    BridgeError, BridgeEvent, BridgeListener, BridgeResult, CommitDetail, CredentialAnswer,
-    CredentialPrompt, DiffTarget, FileDiff, GitBridge, HeadState, LocalBranch, OpOutcome,
-    OperationKind, RecentRepository, RemoteBranches, RepoOp, RepoOperation, RepoSnapshot,
+    BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
+    CredentialAnswer, CredentialPrompt, DiffTarget, FileDiff, GitBridge, HeadState, LocalBranch,
+    OpOutcome, OperationKind, RecentRepository, RemoteBranches, RepoGenerations, RepoOp,
+    RepoOperation, RepoSnapshot, StatusSnapshot,
 };
 use crate::demo::utc_millis;
 use crate::store::Spawner;
@@ -53,6 +54,7 @@ pub fn snapshot() -> RepoSnapshot {
         ..Commit::default()
     };
     RepoSnapshot {
+        folds: Vec::new(),
         repo_id: "r1".to_owned(),
         path: "/home/ana/code/shop".to_owned(),
         name: "shop".to_owned(),
@@ -147,7 +149,53 @@ pub fn snapshot() -> RepoSnapshot {
         journal: Vec::new(),
         loaded: 4,
         complete: true,
+        generations: None,
     }
+}
+
+/// A held call of a [`FakeBridge`]: its future waits until [`Gate::open`].
+#[derive(Debug, Clone, Default)]
+pub struct Gate(Arc<Mutex<(bool, Option<Waker>)>>);
+
+impl Gate {
+    /// Lets the held call answer.
+    pub fn open(&self) {
+        let waker = {
+            let mut g = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            g.0 = true;
+            g.1.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    /// Resolves once opened.
+    async fn wait(self) {
+        std::future::poll_fn(|cx| {
+            let mut g = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if g.0 {
+                Poll::Ready(())
+            } else {
+                g.1 = Some(cx.waker().clone());
+                Poll::Pending
+            }
+        })
+        .await;
+    }
+}
+
+/// Holds `result` behind a gate recorded in `held` when `hold` is set.
+fn answer<T: Send + 'static>(hold: bool, held: &mut Vec<Gate>, result: T) -> BoxFuture<'static, T> {
+    if !hold {
+        return ready(result);
+    }
+    let gate = Gate::default();
+    held.push(gate.clone());
+    Box::pin(async move {
+        gate.wait().await;
+        result
+    })
 }
 
 /// The calls a [`FakeBridge`] received and the answers it gives (TS `FakeBridge` fields and
@@ -168,6 +216,13 @@ pub struct FakeState {
     pub open_result: Option<BridgeResult<RepoSnapshot>>,
     /// The next result of `diff` (TS `diff.mockResolvedValueOnce`).
     pub next_diff: Option<BridgeResult<FileDiff>>,
+    /// The results of the next `refresh` calls, in order (default: `snap`).
+    pub next_refreshes: VecDeque<BridgeResult<RepoSnapshot>>,
+    /// While true, `open`, `refresh` and `run` answer (with what they would answer when called)
+    /// only once their gate in `held` is opened.
+    pub hold: bool,
+    /// The gates of the held calls, in call order.
+    pub held: Vec<Gate>,
     /// Operations run, in order (TS `ops`).
     pub ops: Vec<RepoOp>,
     /// Calls of `launch_paths`.
@@ -182,6 +237,9 @@ pub struct FakeState {
     pub closed: Vec<String>,
     /// `refresh` calls: repository and limit.
     pub refreshes: Vec<(String, Option<usize>)>,
+    /// `refresh_status` calls: repository. They answer from `next_refreshes` too (the status
+    /// part of the snapshot), and are held like `refresh`.
+    pub status_refreshes: Vec<String>,
     /// `details` calls: repository and commit.
     pub details_calls: Vec<(String, String)>,
     /// `churn` calls: repository and commits.
@@ -194,6 +252,15 @@ pub struct FakeState {
     pub credential_answers: Vec<(String, CredentialAnswer)>,
     /// Folders opened in a terminal.
     pub terminals: Vec<String>,
+    /// `check` calls: repository.
+    pub checks: Vec<String>,
+    /// What every `check` answers: why live updates are degraded.
+    pub check_result: Vec<String>,
+    /// The "Show merged work" setting: what `show_merged_work` answers and
+    /// `set_show_merged_work` sets.
+    pub show_merged: bool,
+    /// `set_show_merged_work` calls, in order.
+    pub show_merged_sets: Vec<bool>,
     /// The cancellation token of every call that reaches the core, by method name (`open`,
     /// `refresh`, `details`, `churn`, `diff`, `run`, ...), in call order.
     pub tokens: Vec<(&'static str, CancellationToken)>,
@@ -250,6 +317,9 @@ impl FakeBridge {
                 next_run: None,
                 open_result: None,
                 next_diff: None,
+                next_refreshes: VecDeque::new(),
+                hold: false,
+                held: Vec::new(),
                 ops: Vec::new(),
                 launch_paths_calls: 0,
                 pick_folder_calls: 0,
@@ -257,12 +327,17 @@ impl FakeBridge {
                 opened: Vec::new(),
                 closed: Vec::new(),
                 refreshes: Vec::new(),
+                status_refreshes: Vec::new(),
                 details_calls: Vec::new(),
                 churn_calls: Vec::new(),
                 diff_calls: Vec::new(),
                 diff_full: Vec::new(),
                 credential_answers: Vec::new(),
                 terminals: Vec::new(),
+                checks: Vec::new(),
+                check_result: Vec::new(),
+                show_merged: false,
+                show_merged_sets: Vec::new(),
                 tokens: Vec::new(),
             }),
             events: EventBus::new(),
@@ -282,9 +357,40 @@ impl FakeBridge {
 
     /// The repository changed on disk (TS `emitChanged`).
     pub fn emit_changed(&self, repo_id: &str) {
+        self.emit_changed_at(repo_id, None);
+    }
+
+    /// The repository changed, with the core's counters after the change.
+    pub fn emit_changed_at(&self, repo_id: &str, generations: Option<RepoGenerations>) {
+        self.emit_changed_in(repo_id, ChangedAreas::ALL, generations);
+    }
+
+    /// The repository changed in `areas`, with the core's counters after the change.
+    pub fn emit_changed_in(
+        &self,
+        repo_id: &str,
+        areas: ChangedAreas,
+        generations: Option<RepoGenerations>,
+    ) {
         self.events.emit(&BridgeEvent::Changed {
             repo_id: repo_id.to_owned(),
+            generations,
+            areas,
         });
+    }
+
+    /// The repository's live updates are degraded (the core's `repo.degraded`).
+    pub fn emit_degraded(&self, repo_id: &str, reason: &str) {
+        self.events.emit(&BridgeEvent::Degraded {
+            repo_id: repo_id.to_owned(),
+            reason: reason.to_owned(),
+        });
+    }
+
+    /// Opens the gate of held call `i` (in call order).
+    pub fn release(&self, i: usize) {
+        let gate = self.lock().held[i].clone();
+        gate.open();
     }
 
     /// git asks for a credential (TS `emitCredential`).
@@ -396,7 +502,8 @@ impl GitBridge for FakeBridge {
                 ..s.snap.clone()
             })
         });
-        ready(result)
+        let s = &mut *s;
+        answer(s.hold, &mut s.held, result)
     }
 
     fn close(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, ()> {
@@ -404,6 +511,17 @@ impl GitBridge for FakeBridge {
         s.token("close", &opts);
         s.closed.push(repo_id);
         ready(())
+    }
+
+    fn check(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        let mut s = self.lock();
+        s.token("check", &opts);
+        s.checks.push(repo_id);
+        ready(Ok(s.check_result.clone()))
     }
 
     fn refresh(
@@ -415,11 +533,32 @@ impl GitBridge for FakeBridge {
         let mut s = self.lock();
         s.token("refresh", &opts);
         s.refreshes.push((repo_id, limit));
-        let mut snap = s.snap.clone();
-        if let Some(limit) = limit {
-            snap.loaded = limit.min(snap.commits.len());
-        }
-        ready(Ok(snap))
+        let result = s.next_refreshes.pop_front().unwrap_or_else(|| {
+            let mut snap = s.snap.clone();
+            if let Some(limit) = limit {
+                snap.loaded = limit.min(snap.commits.len());
+            }
+            Ok(snap)
+        });
+        let s = &mut *s;
+        answer(s.hold, &mut s.held, result)
+    }
+
+    fn refresh_status(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<StatusSnapshot>> {
+        let mut s = self.lock();
+        s.token("refresh_status", &opts);
+        s.status_refreshes.push(repo_id);
+        let result = s
+            .next_refreshes
+            .pop_front()
+            .unwrap_or_else(|| Ok(s.snap.clone()))
+            .map(|snap| StatusSnapshot::of(&snap));
+        let s = &mut *s;
+        answer(s.hold, &mut s.held, result)
     }
 
     fn details(
@@ -496,7 +635,8 @@ impl GitBridge for FakeBridge {
                 snapshot: s.snap.clone(),
             })
         });
-        ready(result)
+        let s = &mut *s;
+        answer(s.hold, &mut s.held, result)
     }
 
     fn respond_credential(
@@ -509,6 +649,24 @@ impl GitBridge for FakeBridge {
         s.token("respond_credential", &opts);
         s.credential_answers.push((request_id, answer));
         ready(())
+    }
+
+    fn show_merged_work(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>> {
+        let mut s = self.lock();
+        s.token("showMergedWork", &opts);
+        ready(Ok(s.show_merged))
+    }
+
+    fn set_show_merged_work(
+        &self,
+        on: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("setShowMergedWork", &opts);
+        s.show_merged = on;
+        s.show_merged_sets.push(on);
+        ready(Ok(()))
     }
 
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {

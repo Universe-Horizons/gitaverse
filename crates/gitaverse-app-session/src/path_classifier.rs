@@ -63,6 +63,7 @@ const OP_STATE_DIRS: [&str; 3] = ["rebase-merge", "rebase-apply", "sequencer"];
 /// | `shallow` | `objects` |
 /// | anything in the worktree outside its `.git` | `worktree` |
 /// | `objects/**`, `logs/**`, `*.lock`, `hooks/**`, `modules/**`, other files | ignored (`None`) |
+/// | `refs/gitaverse/**` (the undo chain, which no read model shows) | ignored (`None`) |
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathClassifier {
     git_dir: String,
@@ -166,6 +167,12 @@ impl PathClassifier {
         let area = |a| Some(PathClassification::area(a));
         match segments.first().copied().unwrap_or_default() {
             "refs" => {
+                // Gitaverse's own refs: every command moves the undo chain inside its write,
+                // and every read model leaves them out (Rust addition: a refresh of them only
+                // made the window load its snapshot twice per operation).
+                if segments.get(1) == Some(&"gitaverse") {
+                    return None;
+                }
                 if rel == "refs/stash" {
                     return Some(ref_change(rel, ChangeArea::Stash));
                 }
@@ -324,6 +331,8 @@ mod tests {
             "/repo/.git/hooks/pre-commit",
             "/repo/.git/modules/sub/HEAD",
             "/repo/.git/gitaverse/journal",
+            "/repo/.git/refs/gitaverse/undo",
+            "/repo/.git/refs/gitaverse",
             "/repo/.git/worktrees/a/index",
             "/repo/.git/worktrees/a",
             "/repo/.git/worktrees",

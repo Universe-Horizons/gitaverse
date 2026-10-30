@@ -197,6 +197,16 @@ fn the_real_branch_menu_depends_on_head_and_kind() {
         labels(&real_branch_menu(&s, lane::RELEASE)),
         ["—", "Hide", "Solo", "Copy branch name"]
     );
+    // With merged work shown, its lanes offer to fold it again.
+    s.show_merged = true;
+    assert_eq!(
+        labels(&real_branch_menu(&s, lane::RELEASE))[3..],
+        [
+            "Copy branch name",
+            "—",
+            "Fold merged work into merge commits"
+        ]
+    );
     assert_eq!(
         labels(&real_branch_menu(&s, lane::OAUTH))[..3],
         [

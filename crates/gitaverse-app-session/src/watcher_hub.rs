@@ -15,7 +15,7 @@ use gitaverse_ports::{FileWatcherPort, WatchBatch, WatchWorktreeOptions};
 
 use crate::path_classifier::PathClassifier;
 use crate::paths::path_key;
-use crate::refresh_scheduler::RefreshChange;
+use crate::refresh_scheduler::{DEGRADED_WORKTREE_WATCH, RefreshChange};
 use crate::session_types::{RepoEvent, SessionVisibility};
 use crate::tasks::BackgroundTasks;
 
@@ -32,6 +32,10 @@ pub trait WatchedSession: Send + Sync {
     fn events(&self) -> &EventBus<RepoEvent>;
     /// Delivers changes to the session's refresh scheduler.
     fn notify(&self, changes: &[RefreshChange]);
+
+    /// Records whether the watcher covers the session; `reason` names what does not run (see
+    /// `RefreshScheduler::set_watched`). Defaults to nothing.
+    fn set_watched(&self, _reason: &str, _watched: bool) {}
 
     /// The directories git ignores in the worktree (`StatusPort::ignored_directories`: relative,
     /// with a trailing `/`); the worktree watch skips them. Defaults to none.
@@ -72,6 +76,10 @@ struct SubState {
     ignored: Vec<String>,
     /// Bumped on every (re)start or stop so a late watch result can be discarded.
     worktree_epoch: u64,
+    /// An ignore check is running; `ignore_check_again`: another was asked for meanwhile and
+    /// runs after it (one at a time, however many batches ask).
+    ignore_check_running: bool,
+    ignore_check_again: bool,
     visibility: Option<Release>,
     released: bool,
 }
@@ -119,8 +127,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 ///
 /// A worktree watch skips the directories git ignores ([`WatchedSession::ignored_directories`],
 /// listed again on every start): a build output tree would otherwise cost one OS watch per
-/// directory. A batch with a `.gitignore` lists them again and restarts the watch when they
-/// changed; `info/exclude` and `core.excludesFile` are read on the next start only.
+/// directory, and a refresh per write. A batch with a `.gitignore` or with directories that
+/// appeared (`WatchBatch::created_dirs`) lists them again and restarts the watch when they
+/// changed; `info/exclude` and `core.excludesFile` are read on the next listing.
 ///
 /// The shared watch starts on the [`BackgroundTasks`] given to [`new`](Self::new) (it outlives
 /// any one caller); [`attach`](Self::attach) drives them while it waits. Worktree watches start
@@ -169,7 +178,8 @@ impl WatcherHub {
     /// the first attach and shared afterwards, and is up when this returns. The worktree watch
     /// starts in the background; once it is up, the session gets one worktree change for
     /// whatever changed while it was starting. A failing worktree watch only degrades the
-    /// session (`repo.degraded`, reason `worktreeWatchUnavailable`).
+    /// session (`repo.degraded`, reason `worktreeWatchUnavailable`, and
+    /// [`WatchedSession::set_watched`]: the session's checks read status instead).
     ///
     /// Returns a [`Release`] that detaches the session (the shared watch stops with the last
     /// one).
@@ -373,32 +383,52 @@ impl HubInner {
         }
     }
 
-    /// Lists the ignored directories of `sub` again (a `.gitignore` changed) and restarts its
+    /// Lists the ignored directories of `sub` again (a `.gitignore` changed, or directories
+    /// appeared: a fresh `target/` or `node_modules/` is watched until then) and restarts its
     /// worktree watch when they differ from the ones it skips; when listing fails, the watch
-    /// is kept.
+    /// is kept. Checks run one at a time: asks while one runs fold into one more after it.
     fn spawn_ignore_check(self: &Arc<Self>, sub: &Arc<Subscriber>) {
-        let epoch = lock(&sub.state).worktree_epoch;
+        {
+            let mut st = lock(&sub.state);
+            if st.ignore_check_running {
+                st.ignore_check_again = true;
+                return;
+            }
+            st.ignore_check_running = true;
+        }
         let (me, sub) = (Arc::clone(self), Arc::clone(sub));
         self.tasks.spawn(async move {
-            let Some(ignored) = list_ignored(&sub).await else {
-                return;
-            };
-            {
-                let st = lock(&sub.state);
-                // Stopped or restarted meanwhile (a restart lists them itself), or unchanged.
-                if st.released
-                    || st.worktree_epoch != epoch
-                    || st.worktree.is_none()
-                    || st.ignored == ignored
-                {
+            loop {
+                me.check_ignored(&sub).await;
+                let mut st = lock(&sub.state);
+                if st.released || !std::mem::take(&mut st.ignore_check_again) {
+                    st.ignore_check_running = false;
                     return;
                 }
             }
-            me.stop_worktree(&sub);
-            if let Some((epoch, root)) = Self::begin_worktree(&sub) {
-                me.finish_worktree(&sub, epoch, root, ignored, true).await;
-            }
         });
+    }
+
+    async fn check_ignored(self: &Arc<Self>, sub: &Arc<Subscriber>) {
+        let epoch = lock(&sub.state).worktree_epoch;
+        let Some(ignored) = list_ignored(sub).await else {
+            return;
+        };
+        {
+            let st = lock(&sub.state);
+            // Stopped or restarted meanwhile (a restart lists them itself), or unchanged.
+            if st.released
+                || st.worktree_epoch != epoch
+                || st.worktree.is_none()
+                || st.ignored == ignored
+            {
+                return;
+            }
+        }
+        self.stop_worktree(sub);
+        if let Some((epoch, root)) = Self::begin_worktree(sub) {
+            self.finish_worktree(sub, epoch, root, ignored, true).await;
+        }
     }
 
     /// The synchronous half of a worktree watch start (TS runs it before the first `await`):
@@ -432,7 +462,7 @@ impl HubInner {
         let callback = Box::new(move |batch: WatchBatch| {
             if let Some(sub) = weak_sub.upgrade() {
                 dispatch_worktree(&sub, &batch);
-                if touches_gitignore(&batch)
+                if (touches_gitignore(&batch) || !batch.created_dirs.is_empty())
                     && let Some(inner) = weak_inner.upgrade()
                 {
                     inner.spawn_ignore_check(&sub);
@@ -459,8 +489,9 @@ impl HubInner {
                     code = e.code().as_str(),
                     "worktree watch failed"
                 );
+                sub.session.set_watched(DEGRADED_WORKTREE_WATCH, false);
                 sub.session.events().emit(&RepoEvent::Degraded {
-                    reason: "worktreeWatchUnavailable".to_owned(),
+                    reason: DEGRADED_WORKTREE_WATCH.to_owned(),
                 });
             }
             Ok(release) => {
@@ -480,6 +511,7 @@ impl HubInner {
                     return;
                 }
                 lock(&self.state).worktree_watches += 1;
+                sub.session.set_watched(DEGRADED_WORKTREE_WATCH, true);
                 if catch_up {
                     deliver(sub, &[RefreshChange::area(ChangeArea::Worktree)]);
                 }

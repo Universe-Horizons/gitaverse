@@ -13,15 +13,24 @@
 
 mod support;
 
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use gitaverse_adapter_os::SystemClock;
 use gitaverse_api::Spawner;
 use gitaverse_git_fixtures::{IsolatedGitEnv, ScenarioName};
 use gitaverse_host::test_support::boot_real_core;
-use gitaverse_kernel::{CallOptions, CancellationToken};
+use gitaverse_kernel::{
+    AppError, BoxFuture, CallOptions, CancellationToken, ErrorCode, Message, Release, Result,
+};
+use gitaverse_ports::{FileWatcherPort, WatchCallback, WatchWorktreeOptions, WatcherBackend};
 use gitaverse_ui_model::{
-    AppStore, BridgeEvent, GitBridge, HeadState, StageState, StoreDeps, TabKind,
+    AppStore, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
+    CredentialAnswer, DiffTarget, FileDiff, GitBridge, HeadState, OpOutcome, RecentRepository,
+    RepoOp, RepoSnapshot, Shared, StageState, StatusSnapshot, StoreDeps, TabKind,
 };
 use gitaverse_ui_repo::{NoWindow, RepoBridge};
 use support::{eventually, ok, parts, path_of, run, scenario, sleep, write};
@@ -46,11 +55,15 @@ fn the_core_s_repo_changed_events_reach_the_window() {
         assert_eq!(snap.head_state, HeadState::Branch);
         sleep(300).await;
         write(&repo, "README.md", "changed on disk\n");
-        let changed = BridgeEvent::Changed {
-            repo_id: snap.repo_id.clone(),
-        };
+        // The event carries the core's counters, past the ones the open snapshot started at,
+        // and what changed: the working copy alone.
+        let opened = snap.generations.expect("the snapshot's counters");
         eventually(|| {
-            let seen = events.lock().unwrap().contains(&changed);
+            let seen = events.lock().unwrap().iter().any(|e| {
+                matches!(e, BridgeEvent::Changed { repo_id, generations: Some(g), areas }
+                    if *repo_id == snap.repo_id && !opened.covers(g)
+                        && areas.within(ChangedAreas::STATUS))
+            });
             async move { seen }
         })
         .await;
@@ -195,4 +208,278 @@ fn the_store_opens_a_real_repository_follows_disk_changes_stages_commits_and_und
 /// A full 40-hex object id (a real commit, not the demo's short `n…` ids).
 fn is_full_oid(id: &str) -> bool {
     id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The real bridge, counting the snapshots the store asks for besides its operations': whole
+/// ones and working-copy ones.
+struct Counting {
+    inner: RepoBridge,
+    refreshes: AtomicUsize,
+    status_refreshes: AtomicUsize,
+}
+
+impl GitBridge for Counting {
+    fn launch_paths(&self) -> BoxFuture<'static, Vec<String>> {
+        self.inner.launch_paths()
+    }
+    fn pick_folder(&self) -> BoxFuture<'static, Option<String>> {
+        self.inner.pick_folder()
+    }
+    fn recents(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<RecentRepository>>> {
+        self.inner.recents(opts)
+    }
+    fn open(
+        &self,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<RepoSnapshot>> {
+        self.inner.open(path, opts)
+    }
+    fn close(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, ()> {
+        self.inner.close(repo_id, opts)
+    }
+    fn refresh(
+        &self,
+        repo_id: String,
+        limit: Option<usize>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<RepoSnapshot>> {
+        self.refreshes.fetch_add(1, Ordering::SeqCst);
+        self.inner.refresh(repo_id, limit, opts)
+    }
+    fn refresh_status(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<StatusSnapshot>> {
+        self.status_refreshes.fetch_add(1, Ordering::SeqCst);
+        self.inner.refresh_status(repo_id, opts)
+    }
+    fn details(
+        &self,
+        repo_id: String,
+        oid: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<CommitDetail>> {
+        self.inner.details(repo_id, oid, opts)
+    }
+    fn churn(
+        &self,
+        repo_id: String,
+        oids: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Churn>>> {
+        self.inner.churn(repo_id, oids, opts)
+    }
+    fn diff(
+        &self,
+        repo_id: String,
+        target: DiffTarget,
+        path: String,
+        full: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FileDiff>> {
+        self.inner.diff(repo_id, target, path, full, opts)
+    }
+    fn run(
+        &self,
+        repo_id: String,
+        op: RepoOp,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<OpOutcome>> {
+        self.inner.run(repo_id, op, opts)
+    }
+    fn respond_credential(
+        &self,
+        request_id: String,
+        answer: CredentialAnswer,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, ()> {
+        self.inner.respond_credential(request_id, answer, opts)
+    }
+    fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {
+        self.inner.open_terminal(path)
+    }
+    fn subscribe(&self, listener: BridgeListener) -> Release {
+        self.inner.subscribe(listener)
+    }
+}
+
+#[test]
+fn an_operation_of_the_window_loads_its_snapshot_once_and_disk_changes_still_show() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Basic);
+    run(|spawn| async move {
+        let rc = boot_real_core(parts(&iso), Arc::clone(&spawn), |_| {}).await;
+        let counting = Arc::new(Counting {
+            inner: RepoBridge::for_core(&rc.core, Arc::new(NoWindow)),
+            refreshes: AtomicUsize::new(0),
+            status_refreshes: AtomicUsize::new(0),
+        });
+        let store = AppStore::new(StoreDeps {
+            clock: Arc::new(SystemClock::new()),
+            bridge: Some(Arc::clone(&counting) as Arc<dyn GitBridge>),
+            spawn: Arc::clone(&spawn),
+        });
+        let refreshes = || counting.refreshes.load(Ordering::SeqCst);
+        let status_refreshes = || counting.status_refreshes.load(Ordering::SeqCst);
+        assert!(store.open_repository(path_of(&repo)).await);
+        // The worktree watch starts in the background.
+        sleep(500).await;
+        write(&repo, "README.md", "changed\n");
+        eventually(|| {
+            let seen = store.state().wip.len() == 1;
+            async move { seen }
+        })
+        .await;
+        // Whatever the change's events still load has settled.
+        sleep(800).await;
+
+        // Staging: the operation's snapshot shows its own `repo.changed`, nothing else loads.
+        let before = refreshes();
+        store.stage_all();
+        eventually(|| {
+            let s = store.state();
+            let staged = !s.wip.is_empty() && s.wip.iter().all(|f| f.st == StageState::Staged);
+            async move { staged }
+        })
+        .await;
+        sleep(800).await;
+        assert_eq!(refreshes(), before, "staging loaded a second snapshot");
+
+        // The same for a commit (refs, HEAD and the index change).
+        store.update(|s| {
+            s.summary = "Update readme".to_owned();
+            true
+        });
+        store.commit(false);
+        eventually(|| {
+            let s = store.state();
+            let done = s.wip.is_empty() && s.commits.len() == 4;
+            async move { done }
+        })
+        .await;
+        sleep(800).await;
+        assert_eq!(refreshes(), before, "the commit loaded a second snapshot");
+
+        // A change on disk afterwards is still shown: a file edit loads the status alone, so
+        // the history keeps its list (and the graph its index).
+        let history = store.state().commits.clone();
+        let statuses = status_refreshes();
+        write(&repo, "README.md", "changed again\n");
+        eventually(|| {
+            let seen = store.state().wip.len() == 1;
+            async move { seen }
+        })
+        .await;
+        sleep(800).await;
+        assert!(status_refreshes() > statuses);
+        assert_eq!(refreshes(), before, "a file edit loaded the whole snapshot");
+        assert!(Shared::ptr_eq(&store.state().commits, &history));
+
+        // A commit made in a terminal moves the refs: the whole snapshot loads.
+        repo.git(&["commit", "-qam", "From the terminal"]).unwrap();
+        eventually(|| {
+            let s = store.state();
+            let done = s.wip.is_empty() && s.commits.len() == 5;
+            async move { done }
+        })
+        .await;
+        assert!(refreshes() > before);
+        store.dispose();
+        rc.core.dispose().await;
+        let _ = std::fs::remove_dir_all(&rc.app_data_dir);
+    });
+}
+
+/// The OS watcher, except that every worktree watch is refused as at the system's watch limit.
+struct NoWorktreeWatch(gitaverse_adapter_os::OsFileWatcher);
+
+impl FileWatcherPort for NoWorktreeWatch {
+    fn watch_git_dir<'a>(
+        &'a self,
+        git_dir: &'a Path,
+        common_dir: &'a Path,
+        callback: WatchCallback,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Release>> {
+        self.0.watch_git_dir(git_dir, common_dir, callback, opts)
+    }
+
+    fn watch_worktree<'a>(
+        &'a self,
+        _root: &'a Path,
+        _watch: &'a WatchWorktreeOptions,
+        _callback: WatchCallback,
+        _opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Release>> {
+        let refused = AppError::new(ErrorCode::Io, Message::new("t.watchLimit", "watch limit"))
+            .with_detail("reason", "watchLimit");
+        Box::pin(std::future::ready(Err(refused)))
+    }
+
+    fn backend(&self) -> WatcherBackend {
+        self.0.backend()
+    }
+}
+
+#[test]
+fn without_a_worktree_watch_the_window_says_so_and_still_shows_edits_by_polling_and_on_focus() {
+    let iso = IsolatedGitEnv::new();
+    let repo = scenario(&iso, ScenarioName::Basic);
+    run(|spawn| async move {
+        let rc = boot_real_core(parts(&iso), Arc::clone(&spawn), |o| {
+            o.overrides.watcher = Some(Arc::new(NoWorktreeWatch(
+                gitaverse_adapter_os::OsFileWatcher::default(),
+            )));
+        })
+        .await;
+        let bridge = RepoBridge::for_core(&rc.core, Arc::new(NoWindow));
+        let store = store_over(&bridge, &spawn);
+        assert!(store.open_repository(path_of(&repo)).await);
+        store.set_window_active(true);
+        let repo_id = store.real().unwrap().repo_id;
+        eventually(|| {
+            let degraded = store.state().degraded.get(&repo_id).cloned();
+            async move { degraded == Some(vec!["worktreeWatchUnavailable".to_owned()]) }
+        })
+        .await;
+        assert!(store.state().wip.is_empty());
+        // The focus check and whatever it loaded settled.
+        sleep(1000).await;
+        assert!(store.state().wip.is_empty());
+
+        // No watcher sees this edit: the 5 s poll does.
+        let edited = Instant::now();
+        write(&repo, "README.md", "changed on disk\n");
+        eventually(|| {
+            let seen = store.state().wip.len() == 1;
+            async move { seen }
+        })
+        .await;
+        let polled = edited.elapsed();
+        eprintln!("edit shown by the poll after {polled:?}");
+        assert!(polled < Duration::from_secs(7), "{polled:?}");
+
+        // Focus coming back checks at once.
+        store.set_window_active(false);
+        sleep(300).await;
+        write(&repo, "new.txt", "new\n");
+        let focused = Instant::now();
+        store.set_window_active(true);
+        eventually(|| {
+            let seen = store.state().wip.len() == 2;
+            async move { seen }
+        })
+        .await;
+        let on_focus = focused.elapsed();
+        eprintln!("edit shown on focus after {on_focus:?}");
+        assert!(on_focus < Duration::from_secs(3), "{on_focus:?}");
+        store.dispose();
+        rc.core.dispose().await;
+        let _ = std::fs::remove_dir_all(&rc.app_data_dir);
+    });
 }

@@ -86,8 +86,8 @@ pub use composite_engine::{PartialEngine, create_composite_engine};
 pub use generation_clock::GenerationClock;
 pub use path_classifier::{PathClassification, PathClassifier};
 pub use refresh_scheduler::{
-    MAX_ECHO_PATHS_PER_AREA, RefreshChange, RefreshScheduler, RefreshSchedulerDeps,
-    RefreshSchedulerOptions, RefreshStats,
+    DEGRADED_UNTRACKED, DEGRADED_WATCH, DEGRADED_WORKTREE_WATCH, MAX_ECHO_PATHS_PER_AREA,
+    RefreshChange, RefreshScheduler, RefreshSchedulerDeps, RefreshSchedulerOptions, RefreshStats,
 };
 pub use repo_lock::{
     LOCK_HOLD_METRIC, LOCK_PREEMPTED_METRIC, RepoLock, RepoLockDeps, RepoWriteOptions,

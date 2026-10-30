@@ -350,6 +350,34 @@ fn a_duplicate_notification_of_an_already_refreshed_file_state_is_dropped() {
 }
 
 #[test]
+fn dropping_an_older_stash_rewrites_refs_stash_unchanged_and_is_still_refreshed() {
+    run_local(|ex| async move {
+        let h = harness(ex).await;
+        let (stash, log) = ("/repo/.git/refs/stash", "/repo/.git/logs/refs/stash");
+        let top = format!("{}\n", "a".repeat(40));
+        h.seed(stash, top.clone());
+        h.seed(log, "0 a stash@{1}\n0 a stash@{0}\n");
+        let change = || rrp(Stash, "refs/stash", stash);
+        h.refresh.notify(&[change()]);
+        h.advance(150).await;
+        h.settle().await;
+        // The late echo of that state is dropped.
+        h.refresh.notify(&[change()]);
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.changed().len(), 1);
+        // `git stash drop stash@{1}`: `refs/stash` is rewritten with the same content, only the
+        // reflog lost an entry. The stash list is refreshed; the refs did not change.
+        h.seed(stash, top);
+        h.seed(log, "0 a stash@{0}\n");
+        h.refresh.notify(&[change()]);
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.changed_areas(), [vec![Refs, Stash], vec![Stash]]);
+    });
+}
+
+#[test]
 fn an_area_is_refreshed_when_only_some_of_its_files_are_known_head_implied_by_the_known_main_ref_is_not()
  {
     run_local(|ex| async move {
@@ -1204,4 +1232,157 @@ fn refresh_changes_serialise_with_the_typescript_keys() {
         serde_json::to_value(&c).unwrap(),
         serde_json::json!({ "area": "refs", "ref": MAIN_REF, "path": MAIN_PATH })
     );
+}
+
+// --- safety net: check ------------------------------------------------------------------------
+
+#[test]
+fn a_check_with_nothing_changed_refreshes_nothing_and_reads_no_status() {
+    run_local(|ex| async move {
+        let h = harness(ex).await;
+        assert!(h.refresh.check().await.is_empty());
+        h.advance(2000).await;
+        h.settle().await;
+        assert!(h.changed().is_empty());
+        assert_eq!(h.status_calls(), 0);
+    });
+}
+
+#[test]
+fn a_check_reports_a_ref_change_the_watcher_missed_once() {
+    run_local(|ex| async move {
+        let h = harness(ex).await;
+        h.seed(MAIN_PATH, format!("{}\n", "f".repeat(40)));
+        h.refresh.check().await;
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.changed_areas(), [vec![Refs, Head]]);
+        assert_eq!(h.changed()[0].cause, RefreshCause::Watcher);
+        // Refreshed: the next check finds it known.
+        h.refresh.check().await;
+        h.advance(2000).await;
+        h.settle().await;
+        assert_eq!(h.changed().len(), 1);
+    });
+}
+
+#[test]
+fn a_check_merges_with_a_pending_watcher_change_into_one_refresh() {
+    run_local(|ex| async move {
+        let h = harness(ex).await;
+        h.seed("/repo/.git/index", "DIRC-index-v2");
+        h.refresh.notify(&[rp(Index, "/repo/.git/index")]);
+        h.refresh.check().await;
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.changed_areas(), [vec![Index]]);
+    });
+}
+
+#[test]
+fn an_unwatched_worktree_and_a_focus_check_lead_to_exactly_one_status_reload() {
+    run_local(|ex| async move {
+        let h = harness(ex).await;
+        h.refresh
+            .force_refresh(&[Worktree], RefreshCause::Manual)
+            .await;
+        h.settle().await;
+        assert_eq!(h.status_calls(), 1);
+        h.refresh.set_watched(DEGRADED_WORKTREE_WATCH, false);
+        assert_eq!(h.refresh.degraded(), [DEGRADED_WORKTREE_WATCH]);
+
+        // Nothing changed: one status read, compared with the cached one.
+        assert_eq!(h.refresh.check().await, [DEGRADED_WORKTREE_WATCH]);
+        h.advance(2000).await;
+        h.settle().await;
+        assert_eq!(h.status_calls(), 2);
+        assert_eq!(h.changed().len(), 1);
+
+        // An edit the watcher could not see: one worktree refresh, one status reload.
+        set_entries(&h, &["new.txt"]);
+        h.refresh.check().await;
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.changed_areas()[1..], [vec![Worktree]]);
+        assert_eq!(h.status_calls(), 4);
+        let cached = h.caches.status.get().unwrap().value;
+        assert_eq!(cached.entries.len(), 1);
+
+        // Watched again: checks read no status.
+        h.refresh.set_watched(DEGRADED_WORKTREE_WATCH, true);
+        assert!(h.refresh.check().await.is_empty());
+        h.settle().await;
+        assert_eq!(h.status_calls(), 4);
+    });
+}
+
+#[test]
+fn a_check_of_a_hidden_session_reads_no_status() {
+    run_local(|ex| async move {
+        let h = Harness::new(ex, options(|o| o.visibility = SessionVisibility::Hidden)).await;
+        h.refresh.set_watched(DEGRADED_WATCH, false);
+        h.refresh.check().await;
+        h.advance(2000).await;
+        h.settle().await;
+        assert_eq!(h.status_calls(), 0);
+        assert!(h.changed().is_empty());
+    });
+}
+
+#[test]
+fn a_check_of_a_stopped_scheduler_does_nothing() {
+    run_local(|ex| async move {
+        let h = harness(ex).await;
+        h.refresh.stop();
+        h.seed(MAIN_PATH, format!("{}\n", "f".repeat(40)));
+        h.refresh.check().await;
+        h.advance(2000).await;
+        h.settle().await;
+        assert!(h.changed().is_empty());
+    });
+}
+
+#[test]
+fn degraded_untracked_status_is_counted_again_after_the_retry_time() {
+    run_local(|ex| async move {
+        let h = Harness::new(
+            ex,
+            options(|o| {
+                o.refresh.untracked_threshold = Some(3);
+                o.refresh.untracked_retry = Some(ms(10_000));
+            }),
+        )
+        .await;
+        set_entries(&h, &["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"]);
+        h.refresh.notify(&[rc(Worktree)]);
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.refresh.degraded(), [DEGRADED_UNTRACKED]);
+
+        // Before the retry time, status keeps skipping untracked files.
+        set_entries(&h, &["a.txt"]);
+        h.refresh.notify(&[rc(Worktree)]);
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.refresh.untracked_mode(), UntrackedMode::No);
+
+        // Still above the threshold at the retry: degraded again, without a second event.
+        set_entries(&h, &["a.txt", "b.txt", "c.txt", "d.txt"]);
+        h.advance(10_000).await;
+        h.refresh.notify(&[rc(Worktree)]);
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.refresh.untracked_mode(), UntrackedMode::No);
+        assert_eq!(h.events_named("repo.degraded").len(), 1);
+
+        // Below it at the next retry: back to every untracked file.
+        set_entries(&h, &["a.txt"]);
+        h.advance(10_000).await;
+        h.refresh.notify(&[rc(Worktree)]);
+        h.advance(150).await;
+        h.settle().await;
+        assert_eq!(h.refresh.untracked_mode(), UntrackedMode::All);
+        assert!(h.refresh.degraded().is_empty());
+        assert_eq!(h.caches.status.get().unwrap().value.entries.len(), 1);
+    });
 }

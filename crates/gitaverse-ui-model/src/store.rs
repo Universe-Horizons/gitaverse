@@ -31,6 +31,16 @@
 //!   repository (closing a tab cancels its churn; the backend cancels the rest of a closed
 //!   session). Results of cancelled loads are dropped; stale results are also still dropped by
 //!   key, as in TS.
+//! - **Refreshes** (Rust addition). Each real repository keeps the changes not shown yet and
+//!   the loads running. A `repo.changed` is loaded at once, without a debounce of the store's
+//!   own (the core's scheduler already waits), or after the refresh or operation running. A
+//!   background tab stays stale until shown, and a result older than the one applied is
+//!   dropped. Snapshots carry the core's counters from before their reads, so an event they
+//!   cover (an operation's own echo) loads nothing.
+//! - **Safety net** (Rust addition). While the window has focus, the active repository is
+//!   checked for changes the watcher missed when focus comes back and every 60 s (5 s while
+//!   its live updates are degraded); the core's `repo.degraded` reasons are kept per
+//!   repository for the status bar.
 //! - **View hooks** ([`ViewHooks`], TS `registerView`) let actions scroll the graph, focus the
 //!   commit search and write to the clipboard. They may be called on any thread.
 //!
@@ -40,6 +50,8 @@
 mod actions;
 mod branches;
 mod layout;
+mod live;
+mod merged;
 mod repos;
 mod slice;
 
@@ -51,11 +63,16 @@ use std::time::Duration;
 
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Release, TimerSource};
 
-use crate::bridge::{BridgeEvent, BridgeResult, GitBridge, OpOutcome, OperationKind, RepoOp};
+use self::repos::Loaded;
+use crate::bridge::{
+    BridgeEvent, BridgeResult, ChangedAreas, GitBridge, OpOutcome, OperationKind, RepoGenerations,
+    RepoOp,
+};
 use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
 
 pub use self::branches::{CheckoutMode, SequencerStep};
 pub use self::layout::PaletteItem;
+pub use self::live::{LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS};
 pub use self::slice::{initial_state, restore_snapshot, snapshot_of};
 
 /// Runs a future to completion somewhere else: the embedder's executor (the same shape as
@@ -76,9 +93,6 @@ pub const LOAD_STEP: usize = 1000;
 pub const CHURN_BUDGET: usize = 400;
 /// Commits per churn request (TS `CHURN_CHUNK`).
 pub const CHURN_CHUNK: usize = 40;
-/// Coalesces bursts of watcher events into one refresh, in milliseconds (TS
-/// `REFRESH_DEBOUNCE_MS`).
-pub const REFRESH_DEBOUNCE_MS: u64 = 250;
 /// Tick of the simulated progress of demo operations and the demo clone, in milliseconds.
 const PROGRESS_TICK_MS: u64 = 80;
 
@@ -168,12 +182,12 @@ struct Inner {
     clone_timer: Option<Interval>,
     /// One-shot timers by id, kept until they fire (dropping one cancels it).
     timers: HashMap<u64, Release>,
-    refresh_scheduled: bool,
     view: (u64, ViewHooks),
     /// Saved state of the tabs that are not active, by tab id.
     slices: HashMap<String, slice::Slice>,
-    /// Real repositories changed on disk while their tab was in the background.
-    stale: HashSet<String>,
+    /// Snapshot bookkeeping of each real repository: changes not shown yet (a background tab's
+    /// make it stale), loads running, the newest snapshot applied.
+    refreshes: HashMap<String, RepoRefresh>,
     churn_asked: HashMap<String, HashSet<String>>,
     /// The running churn load of each repository.
     churn_loads: HashMap<String, ChurnLoad>,
@@ -185,6 +199,12 @@ struct Inner {
     /// The token of the latest commit-details load.
     details_token: Option<CancellationToken>,
     bridge_subscription: Option<Release>,
+    /// The window has focus ([`AppStore::set_window_active`]): the safety-net poll runs.
+    window_active: bool,
+    /// The armed safety-net poll.
+    live_poll: Option<live::LivePoll>,
+    /// A safety-net check is running.
+    checking: bool,
     disposed: bool,
 }
 
@@ -211,6 +231,37 @@ enum Load {
     Diff,
     /// The details of the selected commit (TS `loadDetails`).
     Details,
+}
+
+/// Snapshot bookkeeping of one real repository (Rust addition: TS debounced every change by
+/// 250 ms behind one flag for all tabs and dropped the refresh while an operation ran).
+///
+/// Sequence numbers come from the store's counter: a load asked for after a change arrived
+/// shows it, and a result older than the one applied is dropped.
+#[derive(Debug, Default)]
+struct RepoRefresh {
+    /// A change no applied snapshot shows yet.
+    pending: Option<PendingChange>,
+    /// Snapshot loads of the repository running: background refreshes and operations.
+    running: usize,
+    /// The order of the newest snapshot applied.
+    applied: u64,
+    /// The core's counters the newest snapshot applied started at: changes they cover are
+    /// echoes (the operation's own `repo.changed`).
+    covered: Option<RepoGenerations>,
+    /// Background refreshes failed in a row; the first failure is retried silently.
+    failures: u8,
+}
+
+/// Changes reported but not shown yet, merged.
+#[derive(Debug, Clone, Copy)]
+struct PendingChange {
+    /// The sequence number when the latest one arrived.
+    seq: u64,
+    /// The largest counters they reported; `None` when one did not report them.
+    generations: Option<RepoGenerations>,
+    /// Every area they changed: a change of the working copy alone loads only its status.
+    areas: ChangedAreas,
 }
 
 /// A running churn load of one repository (TS `loadChurn`).
@@ -383,6 +434,7 @@ impl AppStore {
                 (
                     inner.op_timer.take(),
                     inner.clone_timer.take(),
+                    inner.live_poll.take(),
                     std::mem::take(&mut inner.timers),
                     inner.bridge_subscription.take(),
                 ),
@@ -769,7 +821,12 @@ impl AppStore {
 
     fn on_bridge_event(&self, event: &BridgeEvent) {
         match event {
-            BridgeEvent::Changed { repo_id } => self.repo_changed(repo_id),
+            BridgeEvent::Changed {
+                repo_id,
+                generations,
+                areas,
+            } => self.repo_changed(repo_id, *generations, *areas),
+            BridgeEvent::Degraded { repo_id, reason } => self.repo_degraded(repo_id, reason),
             BridgeEvent::Credential(prompt) => {
                 let prompt = prompt.clone();
                 self.set(|s| {
@@ -809,25 +866,31 @@ impl AppStore {
         };
         let label = o.progress.clone();
         self.set(|s| s.op = Some(Operation { label, pct: -1 }));
+        // The operation's snapshot is the refresh: changes meanwhile wait for it.
+        let asked = self.begin_load(&real.repo_id);
         let pending = bridge.run(real.repo_id.clone(), op, self.call_options());
         let me = self.me.clone();
         Box::pin(async move {
             let result = pending.await;
             let store = me.upgrade()?;
-            store.finish_run(&real.repo_id, result, o)
+            store.finish_run(&real.repo_id, asked, result, o)
         })
     }
 
     fn finish_run(
         &self,
         repo_id: &str,
+        asked: u64,
         result: BridgeResult<OpOutcome>,
         o: RunOptions,
     ) -> Option<OpOutcome> {
         self.set(|s| s.op = None);
+        // Read after the operation: newer than any refresh asked for while it ran.
+        let order = self.next_seq();
         let outcome = match result {
             Ok(outcome) => outcome,
             Err(e) => {
+                self.end_load(repo_id, asked, order, None, ChangedAreas::ALL);
                 tracing::debug!(code = %e.code, "ui.store.operationFailed");
                 if let Some(on_fail) = o.on_fail {
                     on_fail(self, e.message);
@@ -837,7 +900,13 @@ impl AppStore {
                 return None;
             }
         };
-        self.apply_snapshot(repo_id, &outcome.snapshot);
+        self.end_load(
+            repo_id,
+            asked,
+            order,
+            Some(Loaded::Full(&outcome.snapshot)),
+            ChangedAreas::ALL,
+        );
         if outcome.conflicts {
             // A merge, rebase, cherry-pick or revert waits for Continue; a re-applied stash
             // does not.
@@ -913,6 +982,8 @@ fn file_name(p: &str) -> &str {
 mod tests;
 #[cfg(test)]
 mod tests_demo;
+#[cfg(test)]
+mod tests_merged;
 #[cfg(test)]
 mod tests_real;
 #[cfg(test)]

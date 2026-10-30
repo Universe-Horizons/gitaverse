@@ -30,19 +30,22 @@ use super::conversions::{
 use super::log_events::LogSource;
 use crate::dto;
 use crate::error_dto::MessageDto;
-use crate::events::{GraphProgress, GraphReplaced, Log, RegistryChanged, RepoChanged};
+use crate::events::{
+    GraphProgress, GraphReplaced, Log, RegistryChanged, RepoChanged, RepoDegraded,
+};
 use crate::method_group::{EventScope, EventSink, MethodGroup};
 use crate::methods::{
     AppDoctor, AppVersion, AvatarsResolve, BlobInfo, BlobRead, CommitDetails, CommitsSearch,
     ConfigList, DiffCombinedSummary, DiffFile, DiffSummary, GraphClose, GraphLoadMore, GraphOpen,
-    GraphRows, GraphSetFilters, HistoryFile, RefsEnrich, RefsList, ReposClose, ReposList,
-    ReposOpen, StatusGet,
+    GraphRows, GraphSetFilters, HistoryFile, RefsEnrich, RefsList, ReposCheck, ReposClose,
+    ReposList, ReposOpen, StatusGet,
 };
 use crate::schemas::{
     API_PROTOCOL_VERSION, AppDoctorResult, AppVersionResult, AvatarsResolveResult,
     CommitsSearchResult, ConfigListResult, DoctorCheck, GraphAnchorDto, GraphLoadMoreResult,
     GraphProgressPayload, GraphReplacedPayload, HistoryFileResult, LoadCountParam,
-    RegistryChangedPayload, RepoChangedPayload, ReposListResult, ReposOpenResult,
+    RegistryChangedPayload, RepoChangedPayload, RepoDegradedPayload, RepoSummaryDto,
+    ReposCheckResult, ReposListResult, ReposOpenResult,
 };
 
 /// Names of the read group's methods, in TS order (TS `readMethodNames`).
@@ -52,6 +55,7 @@ pub const READ_METHOD_NAMES: &[&str] = &[
     "repos.open",
     "repos.close",
     "repos.list",
+    "repos.check",
     "graph.open",
     "graph.rows",
     "graph.loadMore",
@@ -75,6 +79,7 @@ pub const READ_METHOD_NAMES: &[&str] = &[
 /// Names of the read group's events, in TS order (TS `readEventNames`).
 pub const READ_EVENT_NAMES: &[&str] = &[
     "repo.changed",
+    "repo.degraded",
     "graph.replaced",
     "graph.progress",
     "registry.changed",
@@ -597,8 +602,26 @@ pub fn read_methods(deps: ReadDeps) -> MethodGroup {
 
     let s = st();
     builder = builder.method::<ReposList, _, _>(move |_ctx, _p| {
-        let repos = s.registry.list().iter().map(dto::repo_summary).collect();
+        let repos = s
+            .registry
+            .list()
+            .iter()
+            .map(|r| RepoSummaryDto {
+                generations: s.registry.get(&r.id).map(|x| x.generations.current()),
+                ..dto::repo_summary(r)
+            })
+            .collect();
         async move { Ok(ReposListResult { repos }) }
+    });
+
+    let s = st();
+    builder = builder.method::<ReposCheck, _, _>(move |_ctx, p| {
+        let s = Arc::clone(&s);
+        async move {
+            let session = s.session_of(&p.repo_id)?;
+            let degraded = session.refresh.check().await;
+            Ok(ReposCheckResult { degraded })
+        }
     });
 
     let s = st();
@@ -943,6 +966,7 @@ pub fn read_methods(deps: ReadDeps) -> MethodGroup {
 
     builder = builder
         .event::<RepoChanged>()
+        .event::<RepoDegraded>()
         .event::<GraphReplaced>()
         .event::<GraphProgress>()
         .event::<RegistryChanged>()
@@ -969,18 +993,24 @@ fn watch(sessions: &Sessions, session: &RepositorySession, sink: &EventSink) {
     }
     let sink = sink.clone();
     let id = repo_id.clone();
-    let release = session.events.on(move |e| {
-        if let RepoEvent::Changed(c) = e {
-            sink.emit::<RepoChanged>(
-                RepoChangedPayload {
-                    repo_id: id.clone(),
-                    areas: c.areas.clone(),
-                    generations: c.generations,
-                    cause: c.cause,
-                },
-                EventScope::repo(id.clone()),
-            );
-        }
+    let release = session.events.on(move |e| match e {
+        RepoEvent::Changed(c) => sink.emit::<RepoChanged>(
+            RepoChangedPayload {
+                repo_id: id.clone(),
+                areas: c.areas.clone(),
+                generations: c.generations,
+                cause: c.cause,
+            },
+            EventScope::repo(id.clone()),
+        ),
+        RepoEvent::Degraded { reason } => sink.emit::<RepoDegraded>(
+            RepoDegradedPayload {
+                repo_id: id.clone(),
+                reason: reason.clone(),
+            },
+            EventScope::repo(id.clone()),
+        ),
+        RepoEvent::RefreshFailed { .. } | RepoEvent::VisibilityChanged { .. } => {}
     });
     map.insert(repo_id, release);
 }

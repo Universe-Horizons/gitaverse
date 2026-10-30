@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::fingerprint::{
     Fingerprint, HeadTarget, WatchedFile, base_files, fingerprint_paths, index_path, is_known,
-    read_head_target, remember,
+    read_head_target, remember, stash_log_path,
 };
 use crate::path_classifier::PathClassification;
 use crate::paths::path_key;
@@ -69,6 +69,9 @@ pub struct RefreshSchedulerOptions {
     pub idle_refresh_index: Option<Duration>,
     /// Reload status into the cache after a status-relevant change (default true).
     pub prefetch_status: Option<bool>,
+    /// How long status stays degraded to `untracked: no` before a status reload counts the
+    /// untracked files again (default 5 min).
+    pub untracked_retry: Option<Duration>,
 }
 
 impl Default for RefreshSchedulerOptions {
@@ -80,6 +83,7 @@ impl Default for RefreshSchedulerOptions {
             untracked_mode: None,
             idle_refresh_index: None,
             prefetch_status: None,
+            untracked_retry: None,
         }
     }
 }
@@ -109,6 +113,13 @@ pub struct RefreshStats {
     /// The untracked mode status reads use.
     pub untracked_mode: UntrackedMode,
 }
+
+/// `repo.degraded` reason: untracked files above the threshold; status reads `untracked: no`.
+pub const DEGRADED_UNTRACKED: &str = "untrackedFilesOverThreshold";
+/// `repo.degraded` reason: the worktree watch could not start.
+pub const DEGRADED_WORKTREE_WATCH: &str = "worktreeWatchUnavailable";
+/// `repo.degraded` reason: the git-dir watch could not start (nothing is watched).
+pub const DEGRADED_WATCH: &str = "watchUnavailable";
 
 /// One change reported to [`RefreshScheduler::notify`]. `path` (the native path the watcher
 /// reported) makes the change eligible for echo detection; changes without one (overflow,
@@ -200,11 +211,27 @@ struct State {
     idle_timer: Option<Release>,
     idle_write: bool,
     untracked_mode: UntrackedMode,
+    /// When status was last found above the untracked threshold (degraded since then).
+    untracked_degraded_at: Option<Duration>,
+    /// Why the watcher does not cover the session ([`DEGRADED_WATCH`],
+    /// [`DEGRADED_WORKTREE_WATCH`]); [`RefreshScheduler::check`] reads status while not empty.
+    unwatched: BTreeSet<String>,
     refreshes: u64,
     last_refresh: Duration,
     deduped: u64,
     buffered_count: u64,
     failures: u64,
+}
+
+impl State {
+    fn degraded(&self) -> Vec<String> {
+        let mut out: Vec<String> = self.unwatched.iter().cloned().collect();
+        if self.untracked_degraded_at.is_some() {
+            out.push(DEGRADED_UNTRACKED.to_owned());
+        }
+        out.sort();
+        out
+    }
 }
 
 struct Inner {
@@ -217,6 +244,9 @@ struct Inner {
     untracked_threshold: usize,
     idle: Duration,
     prefetch_status: bool,
+    /// The untracked mode configured (status reads go back to it when no longer degraded).
+    untracked_mode: UntrackedMode,
+    untracked_retry: Duration,
     state: Mutex<State>,
     jobs: Mutex<VecDeque<Job>>,
     /// Refreshes run one at a time, in order (TS `#chain`).
@@ -241,8 +271,15 @@ struct Inner {
 /// - After a status-relevant refresh, status is reloaded into `caches.status` (compare-and-set)
 ///   through `lock.worktree_read`; above `untracked_threshold` untracked entries the untracked
 ///   mode degrades to `No` with `repo.degraded`. Failures emit `refresh.failed`.
+///   After `untracked_retry`, a status reload counts them again and leaves the degraded mode
+///   when they went below it.
 /// - After `idle_refresh_index` without refreshes, `update-index --refresh` runs once under the
 ///   write lock (stat data only; its echo is recognised by fingerprint).
+/// - [`check`](Self::check) is the safety net for lost watcher events (the window gains focus,
+///   the UI's slow poll): it re-fingerprints HEAD, the index and the refs files and reports
+///   what differs through [`notify`](Self::notify), so echoes are still dropped; while the
+///   watcher does not cover the worktree ([`set_watched`](Self::set_watched)), it also reads
+///   status and reports a worktree change when status differs from the cached one.
 ///
 /// Work started by a timer or an event (debounced refreshes, the refresh after `WriteEnd`,
 /// status reloads, the idle write) runs on the [`BackgroundTasks`] of the deps, which the host
@@ -288,6 +325,7 @@ impl RefreshScheduler {
     ) -> Self {
         let min = opts.min_wait;
         let max = opts.max_wait.max(min);
+        let untracked_mode = opts.untracked_mode.unwrap_or(UntrackedMode::All);
         Self {
             inner: Arc::new(Inner {
                 session,
@@ -299,6 +337,8 @@ impl RefreshScheduler {
                 untracked_threshold: opts.untracked_threshold.unwrap_or(20_000),
                 idle: opts.idle_refresh_index.unwrap_or(Duration::from_secs(30)),
                 prefetch_status: opts.prefetch_status.unwrap_or(true),
+                untracked_mode,
+                untracked_retry: opts.untracked_retry.unwrap_or(Duration::from_mins(5)),
                 state: Mutex::new(State {
                     started: false,
                     stop: CancellationToken::new(),
@@ -316,7 +356,9 @@ impl RefreshScheduler {
                     prefetch: None,
                     idle_timer: None,
                     idle_write: false,
-                    untracked_mode: opts.untracked_mode.unwrap_or(UntrackedMode::All),
+                    untracked_mode,
+                    untracked_degraded_at: None,
+                    unwatched: BTreeSet::new(),
                     refreshes: 0,
                     last_refresh: Duration::ZERO,
                     deduped: 0,
@@ -333,6 +375,38 @@ impl RefreshScheduler {
     /// Untracked-files mode status reads should use (the cached status was read with it).
     pub fn untracked_mode(&self) -> UntrackedMode {
         self.inner.state().untracked_mode
+    }
+
+    /// Why the session does less than usual now (`repo.degraded` reasons, sorted): the watcher
+    /// does not cover it, or status reads skip untracked files.
+    pub fn degraded(&self) -> Vec<String> {
+        self.inner.state().degraded()
+    }
+
+    /// Records whether the watcher covers the session; `reason` ([`DEGRADED_WATCH`],
+    /// [`DEGRADED_WORKTREE_WATCH`]) says what does not run while it does not.
+    pub fn set_watched(&self, reason: &str, watched: bool) {
+        let mut st = self.inner.state();
+        if watched {
+            st.unwatched.remove(reason);
+        } else {
+            st.unwatched.insert(reason.to_owned());
+        }
+    }
+
+    /// Looks for changes the watcher may have missed (window focus, a slow poll): HEAD, the
+    /// index, packed-refs, the reftable list and the branch HEAD points at are fingerprinted
+    /// again, and a file whose state differs from the one last refreshed is reported to
+    /// [`notify`](Self::notify) (debounced and echo-checked like a watcher change). While the
+    /// watcher does not cover the worktree, status is read too and a worktree change is reported
+    /// when it differs from the cached status. Nothing runs git when nothing changed and the
+    /// worktree is watched. Resolves to [`degraded`](Self::degraded).
+    pub fn check(&self) -> impl Future<Output = Vec<String>> + Send + 'static {
+        let inner = Arc::clone(&self.inner);
+        async move {
+            inner.check().await;
+            inner.state().degraded()
+        }
     }
 
     /// Counters and state now.
@@ -760,15 +834,19 @@ impl Inner {
             self.state().paused.insert(ChangeArea::Worktree);
         }
 
-        // Echo detection over the files that changed.
+        // Echo detection over the files that changed (a stash change includes its reflog).
+        let stash_log = stash_log_path(&self.session.info);
         let changed_paths: Vec<(ChangeArea, Vec<String>)> = checked
             .iter()
             .filter(|(area, _)| !forced.contains(area))
             .filter_map(|(area, entry)| {
-                entry
-                    .paths
-                    .as_ref()
-                    .map(|paths| (*area, paths.iter().cloned().collect()))
+                entry.paths.as_ref().map(|paths| {
+                    let mut paths: Vec<String> = paths.iter().cloned().collect();
+                    if *area == ChangeArea::Stash && !paths.contains(&stash_log) {
+                        paths.push(stash_log.clone());
+                    }
+                    (*area, paths)
+                })
             })
             .collect();
         let all_changed: Vec<&str> = changed_paths
@@ -924,10 +1002,19 @@ impl Inner {
         let controller = CancellationToken::new();
         let (previous, stop, mode) = {
             let mut st = self.state();
+            // Degraded long enough: count the untracked files again.
+            let now = self.clock.monotonic();
+            let retry = st
+                .untracked_degraded_at
+                .is_some_and(|at| now.saturating_sub(at) >= self.untracked_retry);
             (
                 st.prefetch.replace(controller.clone()),
                 st.stop.clone(),
-                st.untracked_mode,
+                if retry {
+                    self.untracked_mode
+                } else {
+                    st.untracked_mode
+                },
             )
         };
         if let Some(previous) = previous {
@@ -996,8 +1083,30 @@ impl Inner {
                 .iter()
                 .filter(|e| e.index == StatusCode::Untracked)
                 .count();
-            if untracked > me.untracked_threshold {
-                me.state().untracked_mode = UntrackedMode::No;
+            if untracked <= me.untracked_threshold {
+                let recovered = {
+                    let mut st = me.state();
+                    st.untracked_mode = me.untracked_mode;
+                    st.untracked_degraded_at.take().is_some()
+                };
+                if recovered {
+                    tracing::info!(
+                        component = "RefreshScheduler",
+                        repo_id = %session.id,
+                        untracked,
+                        "untracked files below threshold again; status no longer degraded"
+                    );
+                }
+                return;
+            }
+            let first = {
+                let mut st = me.state();
+                st.untracked_mode = UntrackedMode::No;
+                st.untracked_degraded_at
+                    .replace(me.clock.monotonic())
+                    .is_none()
+            };
+            if first {
                 tracing::warn!(
                     component = "RefreshScheduler",
                     repo_id = %session.id,
@@ -1006,10 +1115,98 @@ impl Inner {
                     "untracked files above threshold; status degraded"
                 );
                 session.events.emit(&RepoEvent::Degraded {
-                    reason: "untrackedFilesOverThreshold".to_owned(),
+                    reason: DEGRADED_UNTRACKED.to_owned(),
                 });
             }
         });
+    }
+
+    /// See [`RefreshScheduler::check`].
+    async fn check(self: &Arc<Self>) {
+        let (stop, files, worktree) = {
+            let st = self.state();
+            if !st.started {
+                return;
+            }
+            let worktree = !st.unwatched.is_empty()
+                && !self.session.info.is_bare
+                && self.session.visibility() == SessionVisibility::Visible;
+            (
+                st.stop.clone(),
+                base_files(&self.session.info, &st.head_target, &[]),
+                worktree,
+            )
+        };
+        let opts = call(&stop, None);
+        let mut changes: Vec<RefreshChange> = Vec::new();
+        let fp = fingerprint_paths(&*self.fs, files.iter().map(|f| f.path.as_str()), &opts).await;
+        if let Some(fp) = fp {
+            let st = self.state();
+            for f in &files {
+                let key = path_key(&f.path);
+                // A file never refreshed has nothing to differ from.
+                let differs = st
+                    .remembered
+                    .get(&key)
+                    .is_some_and(|known| fp.get(&key) != Some(known));
+                if differs {
+                    changes.extend(f.areas.iter().map(|a| RefreshChange {
+                        area: *a,
+                        ref_name: None,
+                        path: Some(f.path.clone()),
+                    }));
+                }
+            }
+        }
+        if worktree && self.worktree_differs(&stop).await {
+            changes.push(RefreshChange::area(ChangeArea::Worktree));
+        }
+        self.notify(&changes);
+    }
+
+    /// Reads status and compares it with the cached one (no cached status counts as a
+    /// difference); a failed read is no difference.
+    async fn worktree_differs(&self, stop: &CancellationToken) -> bool {
+        let session = &self.session;
+        let mode = self.state().untracked_mode;
+        let engine = session.engine.clone();
+        let info = session.info.clone();
+        let read = session
+            .lock
+            .worktree_read(
+                |s| {
+                    let (engine, info) = (engine.clone(), info.clone());
+                    async move {
+                        let status = StatusOptions {
+                            untracked: mode,
+                            ignored: false,
+                            paths: Vec::new(),
+                        };
+                        engine
+                            .status
+                            .status(&info, &status, &call(&s, Some(Priority::Background)))
+                            .await
+                    }
+                },
+                &call(stop, Some(Priority::Background)),
+            )
+            .await;
+        match read {
+            Ok(status) => session
+                .caches
+                .status
+                .get()
+                .is_none_or(|cached| cached.value != status),
+            Err(e) => {
+                tracing::debug!(
+                    component = "RefreshScheduler",
+                    repo_id = %session.id,
+                    code = e.code().as_str(),
+                    "status check failed"
+                );
+                false
+            }
+        }
     }
 
     /// Arms the one-shot idle `update-index --refresh`.

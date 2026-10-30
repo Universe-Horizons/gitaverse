@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gitaverse_api::{CommitSummaryDto, OperationStateDto, RefDto, RefsViewDto, StatusDto};
 use gitaverse_domain::{HeadKind, StatusCode};
+use gitaverse_ui_model::fold::{MERGED_LANE_COLOR, fold_merged, name_merged_lanes};
 use gitaverse_ui_model::{
     Author, BranchRef, Commit, FileStatus, HeadState, JournalEntry, Lane, LaneKind, LocalBranch,
     OperationKind, RemoteBranches, RepoOperation, RepoSnapshot, StageState, Stash, WipFile,
@@ -17,7 +18,6 @@ pub const LANE_COLORS: [&str; 12] = [
     "#56B4E9", "#2BB589", "#E8743B", "#CC79A7", "#7FA7FF", "#E69F00", "#B9A6FF", "#6FD3C1",
     "#F29CB5", "#F6B48C", "#8FB8FF", "#C9D86B",
 ];
-const MERGED_COLOR: &str = "#7C8597";
 const AUTHOR_COLORS: [&str; 7] = [
     "#B9A6FF", "#6FD3C1", "#F6B48C", "#8FB8FF", "#F29CB5", "#C9D86B", "#F2B84B",
 ];
@@ -26,7 +26,8 @@ const AUTHOR_COLORS: [&str; 7] = [
 pub const MAX_LOCAL_LANES: usize = 16;
 /// Most lanes remote-only branches may take.
 pub const MAX_REMOTE_LANES: usize = 8;
-/// Most "merged branches" rows.
+/// Most rows of merged history (merged and deleted branches) while "Show merged work" is on;
+/// otherwise only what no merge commit reaches (a tag or a stash keeps it) takes them.
 pub const MAX_MERGED_ROWS: usize = 4;
 
 const PRIMARY: [&str; 5] = ["main", "master", "trunk", "develop", "dev"];
@@ -48,6 +49,10 @@ pub struct LayoutInput<'a> {
     pub status: &'a StatusDto,
     /// The undo journal, newest last.
     pub journal: Vec<JournalEntry>,
+    /// "Show merged work": merged and deleted branches keep lanes of their own (named after
+    /// them) instead of being folded into their merge commits (Rust addition,
+    /// [`gitaverse_ui_model::fold`]).
+    pub show_merged: bool,
 }
 
 /// A branch keeps its colour whatever is checked out: trunk colours are fixed, others hashed
@@ -289,6 +294,7 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         refs,
         status,
         journal,
+        show_merged,
     } = input;
     // `git log --all` also walks refs/stash: a stash's own commits (and its index and untracked
     // commits) are not history; stashes show as markers on their base commit instead.
@@ -472,7 +478,8 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         lanes.len() - 1
     });
 
-    // ---- commits no branch reaches by first parents (merged and deleted branches): packed rows
+    // ---- commits no branch reaches by first parents (merged and deleted branches): packed rows,
+    // folded into their merge commits below unless "Show merged work" is on
     let mut children: HashMap<&str, i64> = HashMap::new();
     for c in &ordered {
         let at = to_i64(col(&c.oid));
@@ -521,12 +528,13 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
             } else if row_ends.len() < MAX_MERGED_ROWS {
                 row_ends.push(-1);
                 row_lane.push(lanes.len());
-                let name = if row_ends.len() == 1 {
-                    "merged branches".to_owned()
-                } else {
-                    format!("merged branches {}", row_ends.len())
-                };
-                lanes.push(lane(name, MERGED_COLOR, LaneKind::Merged, None));
+                // Named after its branches once the commits are placed (`name_merged_lanes`).
+                lanes.push(lane(
+                    String::new(),
+                    MERGED_LANE_COLOR,
+                    LaneKind::Merged,
+                    None,
+                ));
                 row_ends.len() - 1
             } else {
                 // All rows busy: the row that frees up first takes it (overlap is drawn,
@@ -587,7 +595,7 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
             at: at.to_owned(),
         });
     }
-    let commits: Vec<Commit> = ordered
+    let mut commits: Vec<Commit> = ordered
         .iter()
         .map(|c| {
             let key = author_key(&c.author.email, &c.author.name);
@@ -640,6 +648,19 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         })
         .collect();
 
+    // ---- merged work: folded into its merge commits (columns compacted), or named lanes
+    let mut sorted_lanes = sorted_lanes;
+    let folds = if show_merged {
+        Vec::new()
+    } else {
+        let folded = fold_merged(&mut commits, &mut sorted_lanes);
+        for r in &mut remap {
+            *r = folded.lane_map.get(*r).copied().flatten().unwrap_or(0);
+        }
+        folded.folds
+    };
+    name_merged_lanes(&commits, &mut sorted_lanes);
+
     let mut branches: Vec<LocalBranch> = refs
         .local
         .iter()
@@ -666,8 +687,10 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
             .get(head_index)
             .map_or_else(|| "HEAD".to_owned(), |l| l.name.clone()),
     };
-    let loaded = commits.len();
+    // Folded commits were loaded too ("Load older" asks for more than this).
+    let loaded = commits.len() + folds.iter().map(|f| f.commits.len()).sum::<usize>();
     RepoSnapshot {
+        folds,
         repo_id: repo_id.to_owned(),
         path: path.to_owned(),
         name: base_name(path).to_owned(),
@@ -692,6 +715,7 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         journal,
         loaded,
         complete,
+        generations: None,
     }
 }
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use futures_lite::future;
 use gitaverse_api_remote::{ProgressMessageDto, ProgressMeterDto};
 use gitaverse_ports::ProgressSource;
-use gitaverse_ui_model::{BridgeEvent, CredentialAnswer, GitBridge};
+use gitaverse_ui_model::{BridgeEvent, ChangedAreas, CredentialAnswer, GitBridge};
 
 use super::*;
 
@@ -75,11 +75,27 @@ fn listeners_receive_bridge_events_until_released() {
     let sub = b.subscribe(Box::new(move |e| lock(&into).push(e.clone())));
     let changed = BridgeEvent::Changed {
         repo_id: "r1".to_owned(),
+        generations: None,
+        areas: ChangedAreas::ALL,
     };
     b.inner.events.emit(&changed);
     drop(sub);
     b.inner.events.emit(&changed);
     assert_eq!(*lock(&seen), vec![changed]);
+}
+
+#[test]
+fn the_areas_of_a_change_keep_their_order_and_none_means_all() {
+    use gitaverse_domain::ChangeArea;
+    assert_eq!(
+        changed_areas(&[ChangeArea::Worktree, ChangeArea::Index]),
+        ChangedAreas::WORKTREE.union(ChangedAreas::INDEX)
+    );
+    assert_eq!(changed_areas(&[ChangeArea::Objects]), ChangedAreas::OBJECTS);
+    assert_eq!(changed_areas(&[ChangeArea::Refs]), ChangedAreas::REFS);
+    assert_eq!(changed_areas(&[]), ChangedAreas::ALL);
+    assert!(changed_areas(&[ChangeArea::OpState]).within(ChangedAreas::STATUS));
+    assert!(!changed_areas(&[ChangeArea::Head, ChangeArea::Index]).within(ChangedAreas::STATUS));
 }
 
 fn meter(repo_id: Option<&str>, percent: Option<u64>, done: bool) -> NetworkProgressPayload {

@@ -61,6 +61,14 @@ pub struct ReposListResult {
     pub repos: Vec<RepoSummaryDto>,
 }
 
+/// `repos.check` result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReposCheckResult {
+    /// Why the session does less than usual now (`repo.degraded` reasons, sorted; empty when
+    /// it is fully watched).
+    pub degraded: Vec<String>,
+}
+
 /// `graph.loadMore` result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphLoadMoreResult {
@@ -219,6 +227,17 @@ pub struct RepoChangedPayload {
     pub generations: Generations,
     /// What noticed the change.
     pub cause: RefreshCause,
+}
+
+/// `repo.degraded` payload: a repository's session does less than usual (the watcher does not
+/// cover it, or status skips untracked files).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoDegradedPayload {
+    /// The repository.
+    pub repo_id: String,
+    /// Why (`worktreeWatchUnavailable`, `watchUnavailable`, `untrackedFilesOverThreshold`).
+    pub reason: String,
 }
 
 /// Where a commit of an anchor map is in the new graph.

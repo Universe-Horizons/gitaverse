@@ -175,6 +175,38 @@ fn a_real_repository_shows_its_head_path_and_last_fetch() {
 }
 
 #[test]
+fn degraded_live_updates_of_the_active_repository_show_a_note() {
+    let f = shop(None);
+    assert_eq!(status_model(&f.state()).live_note, None);
+    let repo_id = f.state().active_tab().unwrap().repo_id.clone().unwrap();
+    f.store.update(|s| {
+        s.degraded
+            .insert(repo_id.clone(), vec!["worktreeWatchUnavailable".to_owned()]);
+        true
+    });
+    let (text, tip) = status_model(&f.state()).live_note.unwrap();
+    assert_eq!(text, "Live updates limited");
+    assert!(tip.contains("every 5 s"), "{tip}");
+    f.store.update(|s| {
+        s.degraded.insert(
+            repo_id.clone(),
+            vec!["untrackedFilesOverThreshold".to_owned()],
+        );
+        true
+    });
+    let m = status_model(&f.state());
+    assert_eq!(m.live_note.map(|n| n.0), Some("Untracked files hidden"));
+    // Another repository's state is not the active tab's.
+    f.store.update(|s| {
+        s.degraded.clear();
+        s.degraded
+            .insert("other".to_owned(), vec!["watchUnavailable".to_owned()]);
+        true
+    });
+    assert_eq!(status_model(&f.state()).live_note, None);
+}
+
+#[test]
 fn real_operations_are_not_cancellable_from_the_status_bar() {
     let f = shop(None);
     f.store.update(|s| {

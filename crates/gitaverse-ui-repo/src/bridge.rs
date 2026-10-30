@@ -15,18 +15,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_channel::{Receiver, Sender};
 use gitaverse_api::ApiClient;
-use gitaverse_api::events::RepoChanged;
+use gitaverse_api::events::{RepoChanged, RepoDegraded};
 use gitaverse_api_remote::NetworkProgressPayload;
 use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
+use gitaverse_domain::{CHANGE_AREAS, ChangeArea};
 use gitaverse_kernel::{BoxFuture, CallOptions, EventBus, Release};
 use gitaverse_ports::AskpassKind;
 use gitaverse_ui_model::{
-    BridgeError, BridgeEvent, BridgeListener, BridgeResult, Churn, CommitDetail, CredentialAnswer,
-    CredentialKind, CredentialPrompt, DiffTarget, FileDiff, GitBridge, OpOutcome, RecentRepository,
-    RepoOp, RepoSnapshot,
+    BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
+    CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff, GitBridge, OpOutcome,
+    RecentRepository, RepoOp, RepoSnapshot, StatusSnapshot,
 };
 
-use crate::service::{DEFAULT_LIMIT, RepoService};
+use crate::service::{DEFAULT_LIMIT, RepoService, repo_generations};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -154,7 +155,7 @@ impl RepoBridge {
     }
 
     /// Serves the window with the core behind `client`, and forwards its `repo.changed`,
-    /// `credential.requested` and `network.progress` events as [`BridgeEvent`]s (TS
+    /// `repo.degraded`, `credential.requested` and `network.progress` events as [`BridgeEvent`]s (TS
     /// `client.on(...)` in `ensureService`). A second call (or one after [`fail`](Self::fail))
     /// is ignored.
     pub fn attach(&self, client: ApiClient) {
@@ -174,6 +175,17 @@ impl RepoBridge {
                 client.on::<RepoChanged>(move |p| {
                     emit(BridgeEvent::Changed {
                         repo_id: p.repo_id.clone(),
+                        generations: Some(repo_generations(&p.generations)),
+                        areas: changed_areas(&p.areas),
+                    });
+                })
+            };
+            let degraded = {
+                let emit = emit.clone();
+                client.on::<RepoDegraded>(move |p| {
+                    emit(BridgeEvent::Degraded {
+                        repo_id: p.repo_id.clone(),
+                        reason: p.reason.clone(),
                     });
                 })
             };
@@ -194,7 +206,7 @@ impl RepoBridge {
                     emit(e);
                 }
             });
-            lock(&self.inner.subscriptions).extend([changed, credential, progress]);
+            lock(&self.inner.subscriptions).extend([changed, degraded, credential, progress]);
             let limit = self.inner.initial_limit.load(Ordering::Relaxed);
             *backend = Backend::Ready(Arc::new(RepoService::new(client).with_initial_limit(limit)));
         }
@@ -251,6 +263,21 @@ impl RepoBridge {
             let service = Self::ready(&inner).await?;
             f(service).await
         })
+    }
+}
+
+/// The areas of a `repo.changed` as the window compares them (in `CHANGE_AREAS` order); all of
+/// them when the event names none.
+pub fn changed_areas(areas: &[ChangeArea]) -> ChangedAreas {
+    let bits = CHANGE_AREAS
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| areas.contains(a))
+        .fold(0_u8, |bits, (i, _)| bits | (1 << i));
+    if bits == 0 {
+        ChangedAreas::ALL
+    } else {
+        ChangedAreas(bits)
     }
 }
 
@@ -327,6 +354,22 @@ impl GitBridge for RepoBridge {
         self.with_service(move |s| async move { s.snapshot(&repo_id, limit, &opts).await })
     }
 
+    fn refresh_status(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<StatusSnapshot>> {
+        self.with_service(move |s| async move { s.status_snapshot(&repo_id, &opts).await })
+    }
+
+    fn check(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        self.with_service(move |s| async move { s.check(&repo_id, &opts).await })
+    }
+
     fn details(
         &self,
         repo_id: String,
@@ -379,6 +422,18 @@ impl GitBridge for RepoBridge {
                 s.respond_credential(&request_id, &answer, &opts).await;
             }
         })
+    }
+
+    fn show_merged_work(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>> {
+        self.with_service(move |s| async move { Ok(s.show_merged_work(&opts).await) })
+    }
+
+    fn set_show_merged_work(
+        &self,
+        on: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.set_show_merged_work(on, &opts).await })
     }
 
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {
