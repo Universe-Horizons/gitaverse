@@ -805,6 +805,41 @@ fn a_change_of_head_or_the_index_reloads_a_staged_diff() {
 }
 
 #[test]
+fn a_reload_of_the_same_diff_keeps_it_shown_and_another_target_clears_it() {
+    let r = shop();
+    let shown = r.st().diff.clone().and_then(|d| d.data).unwrap();
+    // The same file and side (a live update): the diff stays until the new one arrives.
+    let pending = r.store.load_diff();
+    let reloading = r.st().diff.clone().unwrap();
+    assert!(reloading.loading);
+    assert!(
+        reloading
+            .data
+            .as_ref()
+            .is_some_and(|d| Arc::ptr_eq(d, &shown))
+    );
+    r.ex.run(pending);
+    let loaded = r.st().diff.clone().unwrap();
+    assert!(!loaded.loading);
+    assert!(loaded.data.is_some());
+
+    // The other side of the same file: nothing of the previous diff is shown meanwhile.
+    r.set(|s| {
+        if let Some(f) = s.sel_file.as_mut() {
+            f.area = Some(match f.area {
+                Some(FileArea::Staged) => FileArea::Unstaged,
+                _ => FileArea::Staged,
+            });
+        }
+    });
+    let pending = r.store.load_diff();
+    let switching = r.st().diff.clone().unwrap();
+    assert!(switching.loading);
+    assert!(switching.data.is_none());
+    r.ex.run(pending);
+}
+
+#[test]
 fn a_ref_change_reported_while_a_status_load_runs_is_loaded_after_it() {
     let r = shop();
     {

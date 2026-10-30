@@ -1027,7 +1027,7 @@ impl Inner {
             let session = &me.session;
             let result = session
                 .caches
-                .load_status(|| {
+                .load_status(mode, || {
                     let lock = Arc::clone(&session.lock);
                     let engine = session.engine.clone();
                     let info = session.info.clone();

@@ -14,8 +14,9 @@ use gitaverse_ui_model::{
     Selection,
 };
 
-/// The diff the view shows for `f` (TS `hunks`): the core's diff for a real repository (empty
-/// while loading or on error), the demo's sample diff otherwise.
+/// The diff the view shows for `f` (TS `hunks`): the core's diff for a real repository (while
+/// it reloads, the previous diff of the same file and side; empty while another file's diff
+/// loads or on error), the demo's sample diff otherwise.
 pub fn hunks_of<'a>(s: &'a AppState, f: &SelectedFile) -> Cow<'a, [Hunk]> {
     if s.repo.is_some() {
         s.diff
@@ -30,14 +31,16 @@ pub fn hunks_of<'a>(s: &'a AppState, f: &SelectedFile) -> Cow<'a, [Hunk]> {
 }
 
 /// The note shown instead of (or above) the hunks of a real repository (TS `diffNote`):
-/// `Loading…`, the load error, the core's note (binary, untracked, too large) or `No changes
-/// to show`; `None` for the demo and for a diff with hunks.
+/// `Loading…` (unless the previous diff of the same file stays shown while it reloads), the
+/// load error, the core's note (binary, untracked, too large) or `No changes to show`; `None`
+/// for the demo and for a diff with hunks.
 pub fn diff_note(s: &AppState, hunk_count: usize) -> Option<String> {
     s.repo.as_ref()?;
     let Some(d) = s.diff.as_ref() else {
         return (hunk_count == 0).then(|| "No changes to show".to_owned());
     };
-    if d.loading {
+    // A reload of the diff on screen keeps showing it (and its note) until the new one arrives.
+    if d.loading && d.data.is_none() {
         return Some("Loading…".to_owned());
     }
     if let Some(error) = &d.error {

@@ -24,3 +24,6 @@ core = "run --quiet --package gitaverse-cli --bin gitaverse-core --"
 # LIBRARY_PATH or PKG_CONFIG_PATH in the environment wins over these values.
 LIBRARY_PATH = { value = "target/syslibs/lib", relative = true }
 PKG_CONFIG_PATH = { value = "target/syslibs/pkgconfig", relative = true }
+# rustc 1.99.1 overflows its default stack during thin-LTO codegen of the release `gitaverse`
+# binary; a 32 MiB compiler stack avoids the crash. An explicitly set RUST_MIN_STACK wins.
+RUST_MIN_STACK = "33554432"

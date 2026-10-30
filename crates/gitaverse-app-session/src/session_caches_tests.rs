@@ -1,6 +1,10 @@
 //! Port of `session/session-caches.test.ts`.
 
-use futures_lite::future::block_on;
+use std::cell::Cell;
+use std::pin::Pin;
+use std::rc::Rc;
+
+use futures_lite::future::{block_on, poll_once, zip};
 use gitaverse_domain::{
     BlobInfo, DiffLine, DiffLineKind, DiffStatus, FileDiffSummary, FileEol, HeadKind, HeadState,
     Hunk, HunkHeader, NoNewlineAtEof, RefName, RefObjectType, RepoRelativePath,
@@ -41,7 +45,7 @@ fn status(n: u32) -> WorkingTreeStatus {
         entries: Vec::new(),
         stash_count: Some(n),
         operation: RepositoryOperationState::None,
-        untracked_mode: gitaverse_domain::UntrackedMode::All,
+        untracked_mode: UntrackedMode::All,
         truncated: false,
     }
 }
@@ -162,7 +166,8 @@ fn loads_once_and_serves_hits_while_the_areas_are_unchanged() {
             SessionCachesStats {
                 hits: 2,
                 loads: 1,
-                cas_rejected: 0
+                cas_rejected: 0,
+                joined: 0
             }
         );
         generations.bump(&[ChangeArea::Refs]);
@@ -182,7 +187,7 @@ fn a_status_read_spanning_an_index_bump_is_discarded_and_retried_once() {
         } = make(100_000);
         let mut calls = 0;
         let result = caches
-            .load_status(|| {
+            .load_status(UntrackedMode::All, || {
                 calls += 1;
                 if calls == 1 {
                     generations.bump(&[ChangeArea::Index]);
@@ -201,6 +206,137 @@ fn a_status_read_spanning_an_index_bump_is_discarded_and_retried_once() {
     });
 }
 
+/// A loader of `status(n)` that counts its runs in `runs` and completes once `gate` settles
+/// (`Err` when the gate is dropped unsettled).
+fn gated(
+    runs: &Rc<Cell<u32>>,
+    n: u32,
+    gate: Deferred<bool>,
+) -> impl FnMut() -> Pin<Box<dyn Future<Output = Result<WorkingTreeStatus>>>> + use<> {
+    let runs = Rc::clone(runs);
+    let mut gate = Some(gate);
+    move || {
+        runs.set(runs.get() + 1);
+        let gate = gate.take();
+        Box::pin(async move {
+            let opened = match gate {
+                Some(g) => g.await == Some(true),
+                None => false,
+            };
+            if opened {
+                Ok(status(n))
+            } else {
+                Err(AppError::internal("leader failed"))
+            }
+        })
+    }
+}
+
+#[test]
+fn a_status_load_joins_the_run_in_flight_at_the_same_generations() {
+    block_on(async {
+        let Made { caches, .. } = make(100_000);
+        let runs = Rc::new(Cell::new(0));
+        let (open, gate) = deferred();
+        let (_, never) = deferred();
+        let leader = caches.load_status(UntrackedMode::All, gated(&runs, 1, gate));
+        let joiner = caches.load_status(UntrackedMode::All, gated(&runs, 2, never));
+        let ((a, b), ()) = zip(zip(leader, joiner), async {
+            open.resolve(true);
+        })
+        .await;
+        assert_eq!((a.unwrap(), b.unwrap()), (status(1), status(1)));
+        assert_eq!(runs.get(), 1);
+        assert_eq!(caches.stats().joined, 1);
+        assert_eq!(caches.stats().loads, 1);
+    });
+}
+
+#[test]
+fn a_status_load_in_another_mode_does_not_join() {
+    block_on(async {
+        let Made { caches, .. } = make(100_000);
+        let runs = Rc::new(Cell::new(0));
+        let (open, gate) = deferred();
+        let (open_other, gate_other) = deferred();
+        let all = caches.load_status(UntrackedMode::All, gated(&runs, 1, gate));
+        let no = caches.load_status(UntrackedMode::No, gated(&runs, 2, gate_other));
+        let ((all, no), ()) = zip(zip(all, no), async {
+            open.resolve(true);
+            open_other.resolve(true);
+        })
+        .await;
+        assert_eq!((all.unwrap(), no.unwrap()), (status(1), status(2)));
+        assert_eq!(runs.get(), 2);
+        assert_eq!(caches.stats().joined, 0);
+    });
+}
+
+#[test]
+fn a_status_load_after_a_bump_does_not_join_the_older_run_whose_retry_joins_the_newer() {
+    block_on(async {
+        let Made {
+            caches,
+            generations,
+            ..
+        } = make(100_000);
+        let runs = Rc::new(Cell::new(0));
+        let (open, gate) = deferred();
+        let (open_newer, gate_newer) = deferred();
+        let mut older = Box::pin(caches.load_status(UntrackedMode::All, gated(&runs, 1, gate)));
+        assert!(poll_once(&mut older).await.is_none());
+        generations.bump(&[ChangeArea::Worktree]);
+        let newer = caches.load_status(UntrackedMode::All, gated(&runs, 2, gate_newer));
+        let ((older, newer), ()) = zip(zip(older, newer), async {
+            open.resolve(true);
+            open_newer.resolve(true);
+        })
+        .await;
+        // The older read raced the bump; instead of re-running it waits for the newer run.
+        assert_eq!((older.unwrap(), newer.unwrap()), (status(2), status(2)));
+        assert_eq!(runs.get(), 2);
+        let stats = caches.stats();
+        assert_eq!((stats.loads, stats.cas_rejected, stats.joined), (2, 1, 1));
+        assert_eq!(caches.status.get().unwrap().generations.worktree, 1);
+    });
+}
+
+#[test]
+fn a_joiner_loads_itself_when_the_run_it_joined_fails_or_is_dropped() {
+    block_on(async {
+        let Made { caches, .. } = make(100_000);
+        let runs = Rc::new(Cell::new(0));
+        let (fail, gate) = deferred::<bool>();
+        let (open, gate_joiner) = deferred();
+        let leader = caches.load_status(UntrackedMode::All, gated(&runs, 1, gate));
+        let joiner = caches.load_status(UntrackedMode::All, gated(&runs, 2, gate_joiner));
+        let ((a, b), ()) = zip(zip(leader, joiner), async {
+            drop(fail);
+            open.resolve(true);
+        })
+        .await;
+        assert_eq!(a.unwrap_err().code(), ErrorCode::Internal);
+        assert_eq!(b.unwrap(), status(2));
+        assert_eq!(runs.get(), 2);
+
+        // A leader dropped mid-run (cancelled) hands its joiner `None` too.
+        caches.status.invalidate();
+        let (_kept, gate) = deferred::<bool>();
+        let (open, gate_joiner) = deferred();
+        let mut leader = Box::pin(caches.load_status(UntrackedMode::All, gated(&runs, 3, gate)));
+        assert!(poll_once(&mut leader).await.is_none());
+        let mut joiner =
+            Box::pin(caches.load_status(UntrackedMode::All, gated(&runs, 4, gate_joiner)));
+        assert!(poll_once(&mut joiner).await.is_none());
+        assert_eq!(runs.get(), 3);
+        drop(leader);
+        open.resolve(true);
+        assert_eq!(joiner.await.unwrap(), status(4));
+        assert_eq!(runs.get(), 4);
+        assert_eq!(caches.stats().joined, 0);
+    });
+}
+
 #[test]
 fn a_retry_that_races_again_is_returned_but_not_cached() {
     block_on(async {
@@ -211,7 +347,7 @@ fn a_retry_that_races_again_is_returned_but_not_cached() {
         } = make(100_000);
         let mut calls = 0;
         let result = caches
-            .load_status(|| {
+            .load_status(UntrackedMode::All, || {
                 calls += 1;
                 generations.bump(&[ChangeArea::Worktree]);
                 let n = calls;
@@ -280,7 +416,7 @@ fn filled() -> Made {
             .await
             .unwrap();
         m.caches
-            .load_status(|| async { Ok(status(0)) })
+            .load_status(UntrackedMode::All, || async { Ok(status(0)) })
             .await
             .unwrap();
         m.caches

@@ -121,6 +121,16 @@ fn the_chip_counts_commits_and_shows_sizes_when_known() {
 }
 
 #[test]
+fn a_folded_commit_is_merged_into_its_merges_lane_and_commit() {
+    let merge = "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b";
+    assert_eq!(
+        merged_into_label(merge, "main"),
+        "Merged into main · 1a2b3c4"
+    );
+    assert_eq!(merged_into_label(merge, ""), "Merged into 1a2b3c4");
+}
+
+#[test]
 fn the_size_is_the_merges_or_the_sum_of_known_sizes() {
     let one = Churn {
         add: 2,

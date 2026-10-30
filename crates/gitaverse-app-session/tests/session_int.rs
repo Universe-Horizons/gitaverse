@@ -232,6 +232,10 @@ impl EngineFactory for Factory {
 }
 
 fn factory_for(repo: &Repo, extra: PartialEngine) -> Factory {
+    // Read-only, as the CLI engine runs its reads: a `git status` that refreshes the index
+    // would have the watcher report an index change nobody made.
+    let mut env = repo.env().clone();
+    env.insert("GIT_OPTIONAL_LOCKS".to_owned(), "0".to_owned());
     let snapshot: FixtureSnapshot =
         serde_json::from_value(serde_json::to_value(repo.snapshot().unwrap()).unwrap()).unwrap();
     let text = |p: &Path| p.to_string_lossy().into_owned();
@@ -250,7 +254,7 @@ fn factory_for(repo: &Repo, extra: PartialEngine) -> Factory {
     Factory {
         discovery: Arc::new(GitDiscovery {
             git: repo.git_executable().to_owned(),
-            env: repo.env().clone(),
+            env,
         }),
         model: Arc::new(InMemoryReadModel::new(&data)),
         extra,
@@ -443,7 +447,7 @@ impl Rec {
 }
 
 /// Opens `path` and waits until its worktree watch is up and the catch-up worktree refresh
-/// that follows it settled, so tests see only the changes they make.
+/// that follows it was emitted, so tests see only the changes they make.
 async fn open_ok(t: &Stack, path: &Path) -> Arc<RepositorySession> {
     let before = t.watcher.worktree_watches.load(Ordering::SeqCst);
     let session = t
@@ -456,7 +460,7 @@ async fn open_ok(t: &Stack, path: &Path) -> Arc<RepositorySession> {
         "worktree watch",
     )
     .await;
-    wait_for(|| quiet(&session), "quiet after open").await;
+    settle(&session).await;
     session
 }
 
@@ -481,6 +485,17 @@ fn run(body: impl AsyncFnOnce(&LocalExecutor<'static>)) {
 fn quiet(session: &RepositorySession) -> bool {
     let stats = session.refresh.stats();
     stats.pending.is_empty() && !stats.writing
+}
+
+/// Waits until no change waits for the debounce, then until the refreshes already queued
+/// emitted their `repo.changed`: the debounce timer empties `pending` when it queues the
+/// refresh, before that refresh ran. An empty forced refresh runs after the queued ones.
+async fn settle(session: &RepositorySession) {
+    wait_for(|| quiet(session), "quiet").await;
+    session
+        .refresh
+        .force_refresh(&[], RefreshCause::Manual)
+        .await;
 }
 
 #[test]
@@ -529,9 +544,16 @@ fn a_commit_by_an_external_git_produces_head_refs_and_index() {
         let rec = Rec::of(&session);
         repo.write_file("a.txt", "b\n").unwrap();
         repo.git(&["add", "a.txt"]).unwrap();
-        wait_for(|| rec.areas().contains(&ChangeArea::Index), "staged change").await;
-        // Let the staging settle before the commit, then look at the commit alone.
-        wait_for(|| quiet(&session), "quiet").await;
+        wait_for(
+            || {
+                let areas = rec.areas();
+                areas.contains(&ChangeArea::Worktree) && areas.contains(&ChangeArea::Index)
+            },
+            "edit and staged change",
+        )
+        .await;
+        // Let the edit and the staging settle before the commit, then look at the commit alone.
+        settle(&session).await;
         rec.reset();
         t.watcher.reset();
         with_external_git(&repo, |git| git(&["commit", "-q", "-m", "external"])).unwrap();
@@ -574,7 +596,7 @@ fn creating_a_branch_produces_refs_with_the_ref_name() {
                 .contains(&(ChangeArea::Refs, Some("refs/heads/new-thing".to_owned())))
         );
         // A nested name creates a directory first; the change is still seen as refs.
-        wait_for(|| quiet(&session), "quiet").await;
+        settle(&session).await;
         rec.reset();
         repo.git(&["branch", "feature/nested-ünï"]).unwrap();
         wait_for(
@@ -602,7 +624,7 @@ fn a_stash_produces_stash_and_refs() {
         let rec = Rec::of(&session);
         repo.write_file("a.txt", "dirty\n").unwrap();
         wait_for(|| rec.areas().contains(&ChangeArea::Worktree), "dirty").await;
-        wait_for(|| quiet(&session), "quiet").await;
+        settle(&session).await;
         rec.reset();
         t.watcher.reset();
         with_external_git(&repo, |git| git(&["stash", "push", "-q", "-m", "wip"])).unwrap();
@@ -694,7 +716,7 @@ fn two_worktrees_share_one_git_dir_watch_and_both_sessions_receive_events() {
         .await;
         // Closing one keeps the shared watch for the other.
         t.registry.close(&main.id, &CallOptions::default()).await;
-        wait_for(|| quiet(&wt), "quiet").await;
+        settle(&wt).await;
         rec_wt.reset();
         repo.git(&["branch", "after-close"]).unwrap();
         wait_for(
@@ -766,7 +788,7 @@ fn chaos_external_commits_checkouts_and_gc_while_the_session_refreshes() {
             let s = &session;
             let r = session
                 .caches
-                .load_status(|| async move {
+                .load_status(gitaverse_domain::UntrackedMode::All, || async move {
                     s.lock
                         .worktree_read(
                             |signal| async move {
