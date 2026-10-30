@@ -14,14 +14,22 @@
 //! - [`relaunch_fallback`]: when the narrowed process could not open its window, it execs the
 //!   binary with the inherited environment and [`REEXEC_ENV`] `=fallback`.
 //!
+//! The narrowed process also gets [`MALLOC_ARENA_ENV`] `=` [`MALLOC_ARENAS`] when the user set
+//! neither it nor `GLIBC_TUNABLES`: glibc gives each thread that allocates its own arena (up to
+//! eight per core), and the free memory each arena keeps after a repository closes added up to
+//! most of the memory a close/open cycle seemed to retain (testing.md, "Memory scenarios").
+//!
 //! Children of the app never see these variables: `gitaverse_adapter_os::ProcessFacts::live`
-//! drops them (`RELAUNCH_ENV`), and the terminal launcher removes them.
+//! drops them (`relaunch_only_env`), and the terminal launcher removes them.
 //! `GITAVERSE_NO_REEXEC=1` turns the re-exec off.
 
 use std::ffi::OsString;
 use std::path::Path;
 
-pub use gitaverse_adapter_os::{RELAUNCH_ADDED_ENV, RELAUNCH_ENV as REEXEC_ENV};
+pub use gitaverse_adapter_os::{
+    MALLOC_ARENA_ENV, RELAUNCH_ADDED_ENV, RELAUNCH_ENV as REEXEC_ENV, RELAUNCH_MALLOC_ENV,
+    relaunch_only_env,
+};
 
 /// The Vulkan loader's driver selection (globs over the manifest file names).
 pub const VK_SELECT: &str = "VK_LOADER_DRIVERS_SELECT";
@@ -31,6 +39,10 @@ pub const VK_SELECT: &str = "VK_LOADER_DRIVERS_SELECT";
 pub const EGL_VENDORS: &str = "__EGL_VENDOR_LIBRARY_FILENAMES";
 /// The value of [`EGL_VENDORS`]: a path that does not exist.
 const NO_EGL_VENDOR: &str = "/nonexistent/gitaverse-no-egl-vendor.json";
+/// The malloc arenas of the narrowed process (glibc's default is eight per core).
+pub const MALLOC_ARENAS: &str = "2";
+/// glibc's tunables; a user who sets them chose the allocator's settings.
+const GLIBC_TUNABLES: &str = "GLIBC_TUNABLES";
 /// The user's opt-out.
 pub const NO_REEXEC_ENV: &str = "GITAVERSE_NO_REEXEC";
 /// [`REEXEC_ENV`] of the narrowed process.
@@ -81,7 +93,8 @@ pub const DRM_DIR: &str = "/sys/class/drm";
 /// The variables the narrowed process gets, or `None` when the environment is left alone:
 /// not Linux, a variable of [`USER_CHOICE`] is set (`names` are the environment's names), a
 /// GPU of an unknown vendor is present, no GPU is found, or no manifest of the found vendors is
-/// installed (`manifests` are file names). Hybrid machines select every vendor found.
+/// installed (`manifests` are file names). Hybrid machines select every vendor found. The
+/// malloc arena cap is added unless the user set [`MALLOC_ARENA_ENV`] or `GLIBC_TUNABLES`.
 pub fn plan(
     linux: bool,
     names: &[String],
@@ -119,11 +132,19 @@ pub fn plan(
         return None;
     }
     let globs: Vec<String> = words.iter().map(|w| format!("*{w}*")).collect();
-    Some(vec![
+    let mut vars = vec![
         (VK_SELECT, globs.join(",")),
         (EGL_VENDORS, NO_EGL_VENDOR.to_owned()),
         (REEXEC_ENV, NARROWED.to_owned()),
-    ])
+    ];
+    if !names
+        .iter()
+        .any(|n| n == MALLOC_ARENA_ENV || n == GLIBC_TUNABLES)
+    {
+        vars.push((MALLOC_ARENA_ENV, MALLOC_ARENAS.to_owned()));
+        vars.push((RELAUNCH_MALLOC_ENV, NARROWED.to_owned()));
+    }
+    Some(vars)
 }
 
 /// The PCI vendor ids (`0x10de`) of the DRM cards under `drm` (`card0`, `card1`, not their
@@ -298,6 +319,28 @@ mod tests {
         // Look-alikes are not a choice.
         let names = s(&["SNAPSHOT", "VK_LAYER_PATH"]);
         assert!(plan(true, &names, &s(&["0x10de"]), &s(ALL)).is_some());
+    }
+
+    #[test]
+    fn the_narrowed_process_caps_the_malloc_arenas_unless_the_user_set_them() {
+        let arenas = |names: &[&str]| {
+            plan(true, &s(names), &s(&["0x8086"]), &s(ALL))
+                .unwrap()
+                .into_iter()
+                .filter(|(k, _)| *k == MALLOC_ARENA_ENV || *k == RELAUNCH_MALLOC_ENV)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            arenas(&["PATH"]),
+            [
+                (MALLOC_ARENA_ENV, "2".to_owned()),
+                (RELAUNCH_MALLOC_ENV, "1".to_owned())
+            ]
+        );
+        assert_eq!(arenas(&["PATH", "MALLOC_ARENA_MAX"]), []);
+        assert_eq!(arenas(&["GLIBC_TUNABLES"]), []);
+        // A look-alike is not the user's setting.
+        assert_eq!(arenas(&["MALLOC_ARENA_TEST"]).len(), 2);
     }
 
     #[test]

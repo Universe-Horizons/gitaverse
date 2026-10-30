@@ -84,13 +84,9 @@ pub(crate) fn launch(candidates: &[Candidate], cwd: &Path) -> Option<(Child, Str
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        // The user's driver set, not the window's (crate::gpu_env).
-        let narrowed = std::env::var(crate::gpu_env::REEXEC_ENV).is_ok_and(|v| v == "1");
-        command.env_remove(crate::gpu_env::REEXEC_ENV);
-        if narrowed {
-            for key in crate::gpu_env::RELAUNCH_ADDED_ENV {
-                command.env_remove(key);
-            }
+        // The user's driver set and allocator settings, not the window's (crate::gpu_env).
+        for key in crate::gpu_env::relaunch_only_env(|k| std::env::var(k).ok()) {
+            command.env_remove(key);
         }
         #[cfg(unix)]
         {

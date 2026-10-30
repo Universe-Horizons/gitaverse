@@ -207,4 +207,16 @@ fn children_never_see_the_desktops_relaunch_variables() {
         names(without_relaunch_env(plain)),
         ["__EGL_VENDOR_LIBRARY_FILENAMES"]
     );
+    // The malloc arena cap goes only when the relaunch added it, in either relaunch.
+    for reexec in ["1", "fallback"] {
+        let added = env(&[
+            ("GITAVERSE_REEXEC", reexec),
+            ("GITAVERSE_REEXEC_MALLOC", "1"),
+            ("MALLOC_ARENA_MAX", "2"),
+            ("PATH", "/usr/bin"),
+        ]);
+        assert_eq!(names(without_relaunch_env(added)), ["PATH"]);
+    }
+    let users = env(&[("GITAVERSE_REEXEC", "1"), ("MALLOC_ARENA_MAX", "8")]);
+    assert_eq!(names(without_relaunch_env(users)), ["MALLOC_ARENA_MAX"]);
 }
