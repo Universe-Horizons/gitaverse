@@ -712,3 +712,25 @@ fn arrow_keys_move_through_the_working_changes(cx: &mut TestAppContext) {
     // The keys stayed in the tree: the selection is still the working copy.
     assert_eq!(f.state().sel, Selection::Wip);
 }
+
+// ------------------------------------------------------------------ Imagination (Rust addition)
+
+#[gpui::test]
+fn the_toolbar_opens_the_repository_imagination_tab_once(cx: &mut TestAppContext) {
+    let (f, _view, window) = demo(cx);
+    click(window, "tool-imagination");
+    let s = f.state();
+    let tab = s.active_tab().unwrap();
+    assert_eq!(tab.kind, gitaverse_ui_model::TabKind::Imagination);
+    assert_eq!(tab.name, "gitaverse-demo · Imagination");
+    let tabs = s.tabs.len();
+    // Back on the repository, the button focuses the tab it opened.
+    f.store.activate_tab(0);
+    settle(window, &f);
+    click(window, "tool-imagination");
+    assert_eq!(f.state().tabs.len(), tabs);
+    assert_eq!(
+        f.state().active_tab().map(|t| t.kind),
+        Some(gitaverse_ui_model::TabKind::Imagination)
+    );
+}

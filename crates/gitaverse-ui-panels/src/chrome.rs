@@ -13,7 +13,7 @@ use gitaverse_ui_model::{AppState, OperationKind, PullMode, Tab, TabKind, ThemeK
 pub fn tab_title(tab: &Tab) -> String {
     match tab.kind {
         TabKind::Repo => format!("~/code/{}", tab.name),
-        TabKind::Loading | TabKind::Start => tab.name.clone(),
+        TabKind::Loading | TabKind::Start | TabKind::Imagination => tab.name.clone(),
     }
 }
 
@@ -37,6 +37,10 @@ pub const PROFILE_NAME: &str = "Ana · Personal";
 pub const PROFILE_INITIALS: &str = "AR";
 
 // ------------------------------------------------------------------ toolbar
+
+/// The tooltip of the toolbar's Imagination button (Rust addition): it opens the repository's
+/// sketchbook tab, or focuses it.
+pub const IMAGINATION_TITLE: &str = "Open Imagination (Ctrl+Shift+D)";
 
 /// The pull modes of the toolbar's split button, with their menu title and subtitle (TS
 /// `PULL_MODES`).

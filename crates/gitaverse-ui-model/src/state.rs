@@ -96,6 +96,18 @@ pub enum TabKind {
     Loading,
     /// `start`: the start screen.
     Start,
+    /// Imagination, the sketchbook of a repository (Rust addition): `path` is the repository's
+    /// (`None` for the demo) and `repo_id` is `None`, so repository actions never target it.
+    Imagination,
+}
+
+/// The suffix of an Imagination tab's title (`<repo> · Imagination`).
+pub const IMAGINATION_TITLE_SUFFIX: &str = " · Imagination";
+
+/// The id of the Imagination tab of the repository shown by `repo` (keyed by the repository's
+/// path, or by the tab id for the demo, so it survives the repository being reopened).
+pub fn imagination_tab_id(repo: &Tab) -> String {
+    format!("imagination:{}", repo.path.as_deref().unwrap_or(&repo.id))
 }
 
 /// The open modal dialog (TS `Modal`).

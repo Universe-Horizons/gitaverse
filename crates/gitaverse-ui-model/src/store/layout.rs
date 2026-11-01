@@ -274,6 +274,12 @@ impl AppStore {
             ),
             item(
                 "Commands",
+                "Open Imagination",
+                crate::keyboard::imagination::OPEN_KEYS,
+                self.callback(AppStore::open_imagination),
+            ),
+            item(
+                "Commands",
                 "Analyse with Claude",
                 "",
                 self.callback(AppStore::analyse),

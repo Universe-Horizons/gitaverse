@@ -5,7 +5,7 @@
 //! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
-//! theme, recording GPUI's tree
+//! theme, the analysis boards and dialogs, and Imagination's gallery and editor, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -18,6 +18,9 @@ use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, T
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::types::FileChange;
 use gitaverse_ui_model::{AnalysisStatus, AppStore, Board, FileArea, Modal, ThemeKind};
+use gpui::{Context, Window};
+
+use crate::window::DesktopWindow;
 
 /// The format of the dump file, so the checker can refuse a file it does not understand.
 pub(crate) const FORMAT: &str = "gitaverse-a11y-dump/1";
@@ -33,7 +36,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 25] = [
+pub(crate) const SCREENS: [Screen; 27] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -221,7 +224,32 @@ pub(crate) const SCREENS: [Screen; 25] = [
             });
         },
     },
+    // Imagination (Rust addition): the demo's sketchbook tab (its drawings are seeded in
+    // memory), then its first drawing in the editor (a step of the window, `window_step`).
+    Screen {
+        name: "imagination-gallery",
+        show: |store| {
+            store.close_all_overlays();
+            store.open_demo();
+            store.open_imagination();
+        },
+    },
+    Screen {
+        name: "imagination-editor",
+        show: |_| {},
+    },
 ];
+
+/// A step of the dump that acts on the window's views rather than on the store.
+pub(crate) type WindowStep = fn(&mut DesktopWindow, &mut Window, &mut Context<'_, DesktopWindow>);
+
+/// The window step of the screen `name`, run after its store action.
+pub(crate) fn window_step(name: &str) -> Option<WindowStep> {
+    match name {
+        "imagination-editor" => Some(DesktopWindow::open_first_drawing),
+        _ => None,
+    }
+}
 
 /// The demo working copy's files.
 fn wip_files(store: &AppStore) -> Vec<FileChange> {
@@ -403,6 +431,16 @@ mod tests {
                     assert!(matches!(s.analysis.status, AnalysisStatus::Consent(_)));
                 }
                 "analysis-settings" => assert_eq!(s.modal, Some(Modal::AnalysisSettings)),
+                "imagination-gallery" | "imagination-editor" => {
+                    let tab = s.active_tab().unwrap();
+                    assert_eq!(tab.kind, gitaverse_ui_model::TabKind::Imagination);
+                    assert_eq!(tab.name, "gitaverse-demo · Imagination");
+                    assert!(s.modal.is_none() && !s.palette);
+                    assert_eq!(
+                        window_step(screen.name).is_some(),
+                        screen.name == "imagination-editor"
+                    );
+                }
                 "analysis-running" => {
                     assert!(s.modal.is_none());
                     assert!(matches!(s.analysis.status, AnalysisStatus::Running { .. }));

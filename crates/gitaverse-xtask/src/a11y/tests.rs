@@ -394,6 +394,47 @@ fn analysis_running() -> Value {
     )
 }
 
+/// Imagination's tab (Rust addition): the gallery or the editor below the repository tabs.
+fn imagination(editor: bool) -> Value {
+    let tab = node(
+        &json!({ "role": "Tab", "label": "gitaverse-demo · Imagination", "on_action": ["Click"] }),
+        &[],
+    );
+    let mut nodes = vec![("tab", tab)];
+    if editor {
+        nodes.extend([
+            (
+                "canvas",
+                node(&json!({ "role": "Canvas", "label": "Drawing canvas" }), &[]),
+            ),
+            (
+                "size",
+                node(
+                    &json!({ "role": "Slider", "label": "Size", "on_action": ["Click"] }),
+                    &[],
+                ),
+            ),
+            (
+                "pen",
+                node(
+                    &json!({ "role": "Label", "label": "Pen pressure: simulated from speed" }),
+                    &[],
+                ),
+            ),
+        ]);
+    } else {
+        nodes.extend([
+            (
+                "h",
+                node(&json!({ "role": "Heading", "label": "Imagination" }), &[]),
+            ),
+            ("open", button("Open Moon base")),
+        ]);
+    }
+    let top: Vec<&str> = nodes.iter().map(|(id, _)| *id).collect();
+    tree(&nodes, &top, None)
+}
+
 /// A dump that passes every rule.
 fn passing() -> Value {
     json!({
@@ -416,6 +457,8 @@ fn passing() -> Value {
             { "name": "analysis-consent", "tree": analysis_consent() },
             { "name": "analysis-settings", "tree": analysis_settings(None) },
             { "name": "analysis-running", "tree": analysis_running() },
+            { "name": "imagination-gallery", "tree": imagination(false) },
+            { "name": "imagination-editor", "tree": imagination(true) },
         ]
     })
 }
@@ -446,7 +489,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 17);
+    assert_eq!(dump.screens.len(), 19);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -701,8 +744,8 @@ fn a_dump_that_stopped_early_fails() {
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
-    // changed-files screens and the sixteen of the analysis screens.
-    assert_eq!(f.len(), 29, "{f:?}");
+    // changed-files screens, the sixteen of the analysis screens and the six of Imagination's.
+    assert_eq!(f.len(), 35, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -781,7 +824,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 17 screens, 83 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 19 screens, 92 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -900,5 +943,21 @@ fn analysis_boards_need_their_lists_and_controls() {
         f.iter()
             .any(|m| m.contains("no List named \"Impact list\"")),
         "{f:?}"
+    );
+}
+
+#[test]
+fn imagination_screens_need_their_tab_canvas_and_pen_status() {
+    let dump = with_tree(passing(), "imagination-editor", imagination(false));
+    let found = messages(&findings(&dump));
+    assert!(
+        found
+            .iter()
+            .any(|m| m.starts_with("imagination-editor:") && m.contains("Canvas")),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().any(|m| m.contains("Pen pressure")),
+        "{found:?}"
     );
 }

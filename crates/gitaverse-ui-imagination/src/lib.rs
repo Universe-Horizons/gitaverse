@@ -1,0 +1,47 @@
+//! Gitaverse Imagination: a per-repository sketchbook.
+//!
+//! Users draw with a pen (Wacom and other tablets) or a mouse, and browse each repository's
+//! drawings grouped into ideas. Everything lives in a hidden `.imagination/` folder at the
+//! repository root that is committed with the code, so the file format is deterministic and
+//! diff-friendly (see [`format`] and the crate README).
+//!
+//! | Module | What |
+//! |---|---|
+//! | [`model`] | drawings, layers, vector strokes |
+//! | [`format`] | `drawing.json`: the deterministic writer and the reader |
+//! | [`storage`] | the `.imagination/` folder through the injected `ImaginationFs`: catalog, create, rename, move, delete, save |
+//! | [`smoothing`] | one-euro input filter, Catmull-Rom interpolation |
+//! | [`raster`] | stroke rasterization with tiny-skia |
+//! | [`cache`] | the memory-bounded layer cache (below / active / above composites) |
+//! | [`history`] | undo and redo with a memory budget |
+//! | [`transform`] | pan, zoom and rotation of the canvas view |
+//! | [`color`] | HSV colour, recent colours |
+//! | [`editor`] | the canvas editor's state machine (no GPUI) |
+//! | [`pressure`] | pen pressure: the `XInput2` side channel and the speed-based fallback |
+//! | [`keys`] | the editor's keys (the map is `gitaverse_ui_model::keyboard::imagination`) |
+//! | [`demo`] | the demo repository's drawings |
+//! | [`preview`] | the `preview.png` thumbnail |
+//! | [`viewport`] | composites the canvas into the view's frame |
+//! | [`view`] | the GPUI view: gallery and editor |
+
+pub mod cache;
+pub mod color;
+pub mod demo;
+pub mod editor;
+pub mod format;
+pub mod history;
+pub mod keys;
+pub mod model;
+pub mod pressure;
+pub mod preview;
+pub mod raster;
+pub mod smoothing;
+pub mod storage;
+pub mod transform;
+pub mod view;
+pub mod viewport;
+
+pub use crate::editor::Editor;
+pub use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke, StrokePoint};
+pub use crate::storage::{Catalog, DrawingRef, Library};
+pub use crate::view::ImaginationView;

@@ -296,3 +296,91 @@ fn is_ignored_while_a_modal_is_open_or_while_typing() {
     k.key(&KeyInput::new("l").typing());
     assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
 }
+
+// ---------------------------------------------------------------- Imagination (Rust addition)
+
+#[test]
+fn ctrl_shift_d_opens_the_repository_imagination_tab_once() {
+    let k = keys();
+    let before = k.st().tabs.len();
+    assert!(k.key(&KeyInput::new("D").ctrl().shift()).prevent_default);
+    let s = k.st();
+    assert_eq!(s.tabs.len(), before + 1);
+    let tab = s.active_tab().unwrap();
+    assert_eq!(tab.kind, TabKind::Imagination);
+    assert_eq!(tab.name, "gitaverse-demo · Imagination");
+    assert_eq!(tab.id, "imagination:demo");
+    assert_eq!((tab.path.as_deref(), tab.repo_id.as_deref()), (None, None));
+    // Again on the Imagination tab: nothing changes.
+    k.key(&KeyInput::new("D").ctrl().shift());
+    assert_eq!(k.st().tabs.len(), before + 1);
+    // From the repository again: the existing tab is focused, not a second one.
+    k.key(&KeyInput::new("1").ctrl());
+    assert_eq!(k.st().active, 0);
+    k.store.open_imagination();
+    assert_eq!(k.st().tabs.len(), before + 1);
+    assert_eq!(k.st().active_tab().unwrap().kind, TabKind::Imagination);
+}
+
+#[test]
+fn imagination_tabs_keep_only_window_shortcuts() {
+    let k = keys();
+    k.store.open_imagination();
+    let s = k.st();
+    let (left, right, sel) = (s.left_open, s.right_open, s.sel.clone());
+    // Repository keys do nothing on the sketchbook.
+    for e in [
+        KeyInput::new("j").ctrl(),
+        KeyInput::new("k").ctrl(),
+        KeyInput::new("b").ctrl(),
+        KeyInput::new("f").ctrl(),
+        KeyInput::new("Enter").ctrl(),
+        KeyInput::new("z").ctrl(),
+        KeyInput::new("l"),
+        KeyInput::new("j"),
+        KeyInput::new("s"),
+    ] {
+        assert!(!k.key(&e).prevent_default, "{e:?}");
+    }
+    let s = k.st();
+    assert_eq!((s.left_open, s.right_open, &s.sel), (left, right, &sel));
+    assert!(s.modal.is_none() && s.toasts.is_empty());
+    // Window keys still work: the palette, the sheet and switching tabs.
+    k.key(&KeyInput::new("p").ctrl());
+    assert!(k.st().palette);
+    k.press("Escape");
+    k.key(&KeyInput::new("/").ctrl());
+    assert_eq!(k.st().modal, Some(Modal::Keys));
+    k.press("Escape");
+    k.key(&KeyInput::new("1").ctrl());
+    assert_eq!(k.st().active_tab().unwrap().kind, TabKind::Repo);
+}
+
+#[test]
+fn imagination_needs_a_repository_tab() {
+    let k = keys();
+    k.key(&KeyInput::new("2").ctrl());
+    assert_eq!(k.st().active_tab().unwrap().kind, TabKind::Loading);
+    let before = k.st().tabs.len();
+    k.store.open_imagination();
+    let s = k.st();
+    assert_eq!(s.tabs.len(), before);
+    assert!(
+        s.toasts
+            .iter()
+            .any(|t| t.msg == "Open a repository to use Imagination")
+    );
+}
+
+#[test]
+fn the_palette_opens_imagination() {
+    let k = keys();
+    let items = k.store.palette_items();
+    let open = items
+        .iter()
+        .find(|i| i.label == "Open Imagination")
+        .unwrap();
+    assert_eq!(open.keys, "Ctrl Shift D");
+    k.store.run_palette_item(open);
+    assert_eq!(k.st().active_tab().unwrap().kind, TabKind::Imagination);
+}

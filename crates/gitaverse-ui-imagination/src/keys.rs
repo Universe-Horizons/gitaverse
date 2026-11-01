@@ -1,0 +1,135 @@
+//! The editor's keys. The map itself (which key does what) is
+//! `gitaverse_ui_model::keyboard::imagination`, next to the window's map, so the shortcut sheet
+//! lists it (rust-coding-standards.md §15.3); this module turns its commands into the editor's
+//! own, whose brushes are [`BrushKind`]s, and holds the brush cycle of B.
+//!
+//! The view runs these keys only while it has keyboard focus, and stops each key it runs, so
+//! the window's map never sees it.
+
+use gitaverse_ui_model::keyboard::imagination::{self as map, Brush};
+
+use crate::model::BrushKind;
+
+pub use gitaverse_ui_model::keyboard::imagination::Mods;
+
+/// What a key (or a button) does in the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    /// Choose the brush tool: the last brush, or the next one when a brush is already chosen.
+    Brush,
+    /// Choose a specific brush.
+    Select(BrushKind),
+    /// The eyedropper.
+    Eyedropper,
+    /// Undo.
+    Undo,
+    /// Redo.
+    Redo,
+    /// Zoom in around the view centre.
+    ZoomIn,
+    /// Zoom out around the view centre.
+    ZoomOut,
+    /// Fit the canvas to the view.
+    Fit,
+    /// Clear the rotation.
+    ResetRotation,
+    /// Toggle the Y-axis symmetry ruler.
+    Symmetry,
+    /// Smaller brush.
+    SizeDown,
+    /// Larger brush.
+    SizeUp,
+    /// Add a layer.
+    NewLayer,
+    /// Save now.
+    Save,
+    /// Cancel the stroke, or leave the editor.
+    Escape,
+}
+
+impl From<Brush> for BrushKind {
+    fn from(b: Brush) -> Self {
+        match b {
+            Brush::Pencil => Self::Pencil,
+            Brush::Ink => Self::Ink,
+            Brush::Marker => Self::Marker,
+            Brush::Airbrush => Self::Airbrush,
+            Brush::Eraser => Self::Eraser,
+        }
+    }
+}
+
+impl From<map::Command> for Command {
+    fn from(c: map::Command) -> Self {
+        match c {
+            map::Command::Brush => Self::Brush,
+            map::Command::Select(b) => Self::Select(b.into()),
+            map::Command::Eyedropper => Self::Eyedropper,
+            map::Command::Undo => Self::Undo,
+            map::Command::Redo => Self::Redo,
+            map::Command::ZoomIn => Self::ZoomIn,
+            map::Command::ZoomOut => Self::ZoomOut,
+            map::Command::Fit => Self::Fit,
+            map::Command::ResetRotation => Self::ResetRotation,
+            map::Command::Symmetry => Self::Symmetry,
+            map::Command::SizeDown => Self::SizeDown,
+            map::Command::SizeUp => Self::SizeUp,
+            map::Command::NewLayer => Self::NewLayer,
+            map::Command::Save => Self::Save,
+            map::Command::Escape => Self::Escape,
+        }
+    }
+}
+
+/// The command for a key press (`key` as GPUI names it: `"b"`, `"z"`, `"["`, `"escape"`).
+pub fn command(key: &str, m: Mods) -> Option<Command> {
+    map::command(key, m).map(Command::from)
+}
+
+/// The brush after `current` when B is pressed again (the eraser is not in the cycle).
+pub fn next_brush(current: BrushKind) -> BrushKind {
+    match current {
+        BrushKind::Pencil => BrushKind::Ink,
+        BrushKind::Ink => BrushKind::Marker,
+        BrushKind::Marker => BrushKind::Airbrush,
+        BrushKind::Airbrush | BrushKind::Eraser => BrushKind::Pencil,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shared_map_drives_the_editor_commands() {
+        let none = Mods::default();
+        let ctrl = Mods { ctrl: true, ..none };
+        assert_eq!(command("b", none), Some(Command::Brush));
+        assert_eq!(command("E", none), Some(Command::Select(BrushKind::Eraser)));
+        assert_eq!(command("n", none), Some(Command::Select(BrushKind::Ink)));
+        assert_eq!(command("z", ctrl), Some(Command::Undo));
+        assert_eq!(command("q", none), None);
+        assert_eq!(command("p", ctrl), None, "Ctrl+P reaches the window");
+    }
+
+    #[test]
+    fn b_cycles_the_brushes_without_the_eraser() {
+        let mut b = BrushKind::Pencil;
+        let mut seen = vec![b];
+        for _ in 0..3 {
+            b = next_brush(b);
+            seen.push(b);
+        }
+        assert_eq!(
+            seen,
+            [
+                BrushKind::Pencil,
+                BrushKind::Ink,
+                BrushKind::Marker,
+                BrushKind::Airbrush
+            ]
+        );
+        assert_eq!(next_brush(BrushKind::Airbrush), BrushKind::Pencil);
+        assert_eq!(next_brush(BrushKind::Eraser), BrushKind::Pencil);
+    }
+}

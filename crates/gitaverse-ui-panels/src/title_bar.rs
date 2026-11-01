@@ -26,10 +26,11 @@ impl TitleBar {
     }
 }
 
-/// The colour of a tab's state dot (TS `TAB_DOT`).
+/// The colour of a tab's state dot (TS `TAB_DOT`; an Imagination tab's is the accent).
 pub fn tab_dot(kind: TabKind, t: &Theme) -> Rgba {
     match kind {
         TabKind::Repo => palette::TAB_DOT_REPO,
+        TabKind::Imagination => t.accent,
         TabKind::Loading => t.warn,
         TabKind::Start => t.faint,
     }

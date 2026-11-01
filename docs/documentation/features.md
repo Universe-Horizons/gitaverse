@@ -214,6 +214,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | F-146 | Notifications | In-app toasts and desktop notifications, configurable position; no marketing notifications. | Free | P2 | 0.6.0 | Planned |
 | F-147 | Onboarding (no account) | First-run flow: identity, git detection, optional provider connection; no sign-in required. | Free | P2 | 1.0.0 | Planned |
 | F-148 | Logs & diagnostics | Activity, error and performance logs, extended logging, in-app release notes. | Free | P3 | 1.0.0 | Planned |
+| F-194 | Imagination sketchbook | A drawing space per repository in its own tab (toolbar, palette, Ctrl+Shift+D): pen (pressure on X11) or mouse, pencil, ink, marker, airbrush and eraser, layers, pan, zoom, rotation and a symmetry ruler, and a gallery of drawings grouped into ideas, stored as diff-friendly vector JSON in the repository's committed `.imagination/` folder ([imagination.md](imagination.md)). | Not offered | P2 | 0.6.0 | Done |
 
 ## 13. Platform, packaging & performance
 
@@ -282,9 +283,9 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 |---|---|
 | P0 | 65 |
 | P1 | 58 |
-| P2 | 39 |
+| P2 | 40 |
 | P3 | 31 |
-| **Total** | **193** |
+| **Total** | **194** |
 
 ### By target version
 
@@ -295,7 +296,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | 0.3.0 | 11 | 4 | 1 | 0 | 16 |
 | 0.4.0 | 9 | 5 | 3 | 1 | 18 |
 | 0.5.0 | 5 | 12 | 4 | 0 | 21 |
-| 0.6.0 | 5 | 15 | 9 | 1 | 30 |
+| 0.6.0 | 5 | 15 | 10 | 1 | 31 |
 | 1.0.0 | 3 | 5 | 4 | 1 | 13 |
 | Post-1.0 | 0 | 0 | 14 | 28 | 42 |
-| **Total** | **65** | **58** | **39** | **31** | **193** |
+| **Total** | **65** | **58** | **40** | **31** | **194** |

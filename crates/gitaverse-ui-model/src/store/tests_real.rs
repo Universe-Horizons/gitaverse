@@ -306,6 +306,34 @@ fn the_demo_opens_next_to_real_repositories() {
     assert_eq!(r.st().active, 1);
 }
 
+/// Rust addition: a real repository's Imagination tab carries its path but no session, and
+/// opening the folder again shows the repository, not its sketchbook.
+#[test]
+fn a_real_repository_has_one_imagination_tab_keyed_by_its_path() {
+    let r = shop();
+    r.store.open_imagination();
+    let tab = r.st().active_tab().cloned().unwrap();
+    assert_eq!(tab.kind, TabKind::Imagination);
+    assert_eq!(tab.id, format!("imagination:{SHOP}"));
+    assert_eq!(tab.path.as_deref(), Some(SHOP));
+    assert!(tab.repo_id.is_none());
+    assert!(r.store.real().is_none());
+    assert_eq!(
+        r.tab_ids(),
+        ["repo:r1".to_owned(), format!("imagination:{SHOP}")]
+    );
+    r.open_shop();
+    assert_eq!(r.st().active, 0);
+    assert_eq!(r.st().commits.len(), 4);
+    r.store.open_imagination();
+    assert_eq!(r.st().active, 1);
+    assert_eq!(r.st().tabs.len(), 2);
+    // Closing the sketchbook closes no session.
+    r.store.close_tab(1);
+    assert_eq!(r.tab_ids(), ["repo:r1"]);
+    assert!(r.store.real().is_some());
+}
+
 #[test]
 fn without_a_bridge_opening_a_folder_explains_the_desktop_app_is_needed() {
     let r = real();

@@ -1,7 +1,9 @@
 //! The toolbar (TS `components/Toolbar.tsx`): Undo and Redo, Fetch, Pull with its mode menu,
-//! Push, Branch, Stash, Pop, Terminal and the command-palette trigger.
+//! Push, Branch, Stash, Pop, Terminal, Imagination (a Rust addition) and the command-palette
+//! trigger.
 
 use gitaverse_ui_model::PullMode;
+use gitaverse_ui_model::keyboard::imagination;
 use gitaverse_ui_theme::metrics::{self, control, font, frame, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, kbd, menu, separator_vertical, tooltip};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
@@ -12,7 +14,8 @@ use gpui::{
 };
 
 use crate::chrome::{
-    PALETTE_TRIGGER_TEXT, PULL_MODES, pull_count, pull_title, push_count, redo_title, undo_title,
+    IMAGINATION_TITLE, PALETTE_TRIGGER_TEXT, PULL_MODES, pull_count, pull_title, push_count,
+    redo_title, undo_title,
 };
 use crate::elements::ToolButton;
 use crate::sizes;
@@ -260,6 +263,16 @@ impl Render for Toolbar {
                 )
                 .shortcut("Control+`")
                 .on_click(action(gitaverse_ui_model::AppStore::open_terminal)),
+            )
+            .child(
+                ToolButton::new(
+                    "imagination",
+                    IconName::Edit,
+                    "Imagination",
+                    IMAGINATION_TITLE,
+                )
+                .shortcut(imagination::OPEN_ARIA_KEYS)
+                .on_click(action(gitaverse_ui_model::AppStore::open_imagination)),
             )
             .child(div().flex_1())
             .child(

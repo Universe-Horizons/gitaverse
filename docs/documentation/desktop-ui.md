@@ -16,7 +16,8 @@ cargo build --release -p gitaverse-desktop --bin gitaverse   # → target/releas
 
 # checks
 cargo test -p gitaverse-ui-model -p gitaverse-ui-repo -p gitaverse-ui-theme -p gitaverse-ui-graph \
-  -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-desktop \
+  -p gitaverse-ui-panels -p gitaverse-ui-diff -p gitaverse-ui-overlays -p gitaverse-ui-imagination \
+  -p gitaverse-desktop \
   --all-features                                       # headless: no display needed
 xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test   # first frame on a virtual display, exit 0
 ```
@@ -37,9 +38,10 @@ Short form: `cargo desktop [<path>...]` is a cargo alias (`.cargo/config.toml`) 
 | `gitaverse-ui-panels` | Title bar and tabs, toolbar, status bar, operation banner, left panel, right panel with the changed-files trees and the composition bar | `components/{panels,TitleBar,Toolbar,StatusBar,RebaseBanner}` |
 | `gitaverse-ui-diff` | Unified and split diff, word highlights, hunk and line staging, the 3-pane merge tool | `components/diff` |
 | `gitaverse-ui-overlays` | Command palette, context and drop menus, start and loading screens, toasts, every dialog | `components/{overlays,modals}` |
+| `gitaverse-ui-imagination` | Imagination, the sketchbook tab of a repository: gallery of drawings and ideas, the canvas editor (brushes, layers, pan, zoom, rotation, symmetry), pen pressure on X11; files in the committed `.imagination/` folder ([imagination.md](imagination.md); Rust addition) | none |
 | `gitaverse-desktop` | The `gitaverse` binary: window, tabs, keyboard dispatch, core lifecycle, folder picker, recent list, dropped folders, command-line paths, `--smoke-test`, `--dump-a11y` | `App.tsx`, `main.tsx` and the window half of `electron/main.ts` |
 
-Only `gitaverse-ui-theme`, the four view crates and `gitaverse-desktop` depend on GPUI; the view model and the backend are tested without a window.
+Only `gitaverse-ui-theme`, the view crates (the four above and `gitaverse-ui-imagination`) and `gitaverse-desktop` depend on GPUI; the view model and the backend are tested without a window.
 
 ## What the app covers
 

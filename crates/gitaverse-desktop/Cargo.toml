@@ -35,6 +35,8 @@ gitaverse-ui-graph.workspace = true
 gitaverse-ui-panels.workspace = true
 gitaverse-ui-diff.workspace = true
 gitaverse-ui-overlays.workspace = true
+# Imagination, the per-repository sketchbook shown in its own tab.
+gitaverse-ui-imagination.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-component.workspace = true

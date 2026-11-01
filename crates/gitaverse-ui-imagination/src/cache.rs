@@ -1,0 +1,537 @@
+//! The layer cache: the drawing rasterized into a fixed number of canvas-sized buffers,
+//! whatever the number of layers.
+//!
+//! | Buffer | Holds |
+//! |---|---|
+//! | `below` | the paper and every visible layer under the active one, composited |
+//! | `layer` | the active layer alone (its opacity and visibility are applied when compositing) |
+//! | `above` | every visible layer over the active one, composited, transparent elsewhere |
+//! | `display` | `layer` with the stroke being drawn (only while drawing) |
+//! | `live` | the stroke being drawn at full opacity (only while drawing) |
+//!
+//! So memory is at most five canvas buffers (plus one temporary while a composite with a
+//! translucent or erased layer is rebuilt): 5 × 16 MiB for a 2560 × 1600 canvas, with 1 layer
+//! or 100. A change re-rasterizes only the buffer it affects: a new stroke is drawn onto
+//! `layer` directly, a hidden lower layer rebuilds `below`, switching the active layer rebuilds
+//! all three.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "pixel coordinates are clamped to the canvas (at most 8192) before every cast"
+)]
+
+use tiny_skia::{BlendMode, Color, Pixmap, PixmapPaint, Transform};
+
+use crate::history::Touched;
+use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke};
+use crate::raster::{self, PixelRect};
+
+/// The layer cache of one drawing.
+#[derive(Debug)]
+pub struct LayerCache {
+    width: u32,
+    height: u32,
+    active: usize,
+    below: Option<Pixmap>,
+    layer: Option<Pixmap>,
+    above: Option<Pixmap>,
+    display: Option<Pixmap>,
+    live: Option<Pixmap>,
+    live_style: Option<(f32, bool)>,
+    live_dirty: Option<PixelRect>,
+    revision: u64,
+    below_revision: u64,
+    above_revision: u64,
+    rebuilds: u64,
+}
+
+fn new_pixmap(w: u32, h: u32) -> Option<Pixmap> {
+    let p = Pixmap::new(w, h);
+    if p.is_none() {
+        tracing::warn!(width = w, height = h, "ui.imagination.pixmapFailed");
+    }
+    p
+}
+
+fn has_eraser(layer: &Layer) -> bool {
+    layer.strokes.iter().any(|s| s.brush == BrushKind::Eraser)
+}
+
+fn paint(opacity: f32) -> PixmapPaint {
+    PixmapPaint {
+        opacity: opacity.clamp(0.0, 1.0),
+        blend_mode: BlendMode::SourceOver,
+        quality: tiny_skia::FilterQuality::Nearest,
+    }
+}
+
+impl LayerCache {
+    /// An empty cache for a `width` × `height` canvas; nothing is allocated until
+    /// [`LayerCache::ensure`].
+    pub fn new(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            active: 0,
+            below: None,
+            layer: None,
+            above: None,
+            display: None,
+            live: None,
+            live_style: None,
+            live_dirty: None,
+            revision: 1,
+            below_revision: 1,
+            above_revision: 1,
+            rebuilds: 0,
+        }
+    }
+
+    /// The canvas size.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// The active layer the buffers are split around.
+    pub fn active(&self) -> usize {
+        self.active
+    }
+
+    /// Splits the buffers around layer `index`.
+    pub fn set_active(&mut self, index: usize) {
+        if index != self.active {
+            self.active = index;
+            self.invalidate_all();
+        }
+    }
+
+    /// Forgets every buffer's content.
+    pub fn invalidate_all(&mut self) {
+        self.below = None;
+        self.layer = None;
+        self.above = None;
+        self.bump();
+    }
+
+    fn bump(&mut self) {
+        self.revision += 1;
+    }
+
+    /// Forgets what `touched` changed.
+    pub fn invalidate(&mut self, touched: Touched) {
+        match touched {
+            Touched::Stack => self.invalidate_all(),
+            Touched::Layer(i) => {
+                match i.cmp(&self.active) {
+                    std::cmp::Ordering::Less => self.below = None,
+                    std::cmp::Ordering::Equal => self.layer = None,
+                    std::cmp::Ordering::Greater => self.above = None,
+                }
+                self.bump();
+            }
+            Touched::Composite(i) => {
+                match i.cmp(&self.active) {
+                    std::cmp::Ordering::Less => self.below = None,
+                    // The compositor applies the active layer's opacity and visibility.
+                    std::cmp::Ordering::Equal => {}
+                    std::cmp::Ordering::Greater => self.above = None,
+                }
+                self.bump();
+            }
+        }
+    }
+
+    /// Composites `layers` over `out` (each with its opacity, hidden ones skipped). A layer
+    /// that is translucent or holds eraser strokes is drawn into `temp` first, so its eraser
+    /// strokes do not cut through the layers under it.
+    fn composite(out: &mut Pixmap, layers: &[Layer], temp: &mut Option<Pixmap>) {
+        for layer in layers {
+            if !layer.visible || layer.opacity <= 0.0 || layer.strokes.is_empty() {
+                continue;
+            }
+            if layer.opacity >= 1.0 && !has_eraser(layer) {
+                raster::render_layer(out, layer);
+                continue;
+            }
+            if temp.is_none() {
+                *temp = new_pixmap(out.width(), out.height());
+            }
+            let Some(t) = temp.as_mut() else { continue };
+            t.fill(Color::TRANSPARENT);
+            raster::render_layer(t, layer);
+            out.draw_pixmap(
+                0,
+                0,
+                t.as_ref(),
+                &paint(layer.opacity),
+                Transform::identity(),
+                None,
+            );
+        }
+    }
+
+    /// Rasterizes the buffers that are out of date.
+    pub fn ensure(&mut self, d: &Drawing) {
+        let active = self.active.min(d.layers.len().saturating_sub(1));
+        self.active = active;
+        let mut temp = None;
+        if self.below.is_none() {
+            if let Some(mut p) = new_pixmap(self.width, self.height) {
+                let bg = d.background;
+                p.fill(Color::from_rgba8(bg.r, bg.g, bg.b, 255));
+                Self::composite(&mut p, &d.layers[..active.min(d.layers.len())], &mut temp);
+                self.below = Some(p);
+            }
+            self.below_revision += 1;
+            self.rebuilds += 1;
+        }
+        if self.layer.is_none() {
+            if let Some(mut p) = new_pixmap(self.width, self.height) {
+                if let Some(layer) = d.layers.get(active) {
+                    raster::render_layer(&mut p, layer);
+                }
+                self.layer = Some(p);
+            }
+            self.rebuilds += 1;
+        }
+        if self.above.is_none() {
+            if let Some(mut p) = new_pixmap(self.width, self.height) {
+                let from = (active + 1).min(d.layers.len());
+                Self::composite(&mut p, &d.layers[from..], &mut temp);
+                self.above = Some(p);
+            }
+            self.above_revision += 1;
+            self.rebuilds += 1;
+        }
+    }
+
+    /// Draws committed strokes onto the active layer's buffer (no re-rasterization).
+    pub fn add_strokes(&mut self, strokes: &[Stroke]) {
+        if let Some(p) = self.layer.as_mut() {
+            for s in strokes {
+                raster::render_stroke(p, s);
+            }
+        }
+        self.bump();
+    }
+
+    /// Starts a live stroke: allocates the scratch and display buffers (once) and fills the
+    /// display with the active layer.
+    pub fn begin_live(&mut self, opacity: f32, eraser: bool) {
+        if self.live.is_none() {
+            self.live = new_pixmap(self.width, self.height);
+        }
+        if let (Some(live), Some(dirty)) = (self.live.as_mut(), self.live_dirty.take()) {
+            raster::clear_rect(live, dirty);
+        }
+        if let Some(layer) = &self.layer {
+            match self.display.as_mut() {
+                Some(d) => d.data_mut().copy_from_slice(layer.data()),
+                None => self.display = Some(layer.clone()),
+            }
+        }
+        self.live_style = Some((opacity, eraser));
+    }
+
+    /// The live scratch buffer, while a stroke is drawn.
+    pub fn live_mut(&mut self) -> Option<&mut Pixmap> {
+        if self.live_style.is_some() {
+            self.live.as_mut()
+        } else {
+            None
+        }
+    }
+
+    /// Updates the display in `rect` after the live stroke drew there.
+    pub fn live_touched(&mut self, rect: PixelRect) {
+        let Some((opacity, eraser)) = self.live_style else {
+            return;
+        };
+        let Some(rect) = rect.clamp(self.width, self.height) else {
+            return;
+        };
+        self.live_dirty = Some(self.live_dirty.map_or(rect, |d| d.union(rect)));
+        if let (Some(display), Some(layer), Some(live)) = (
+            self.display.as_mut(),
+            self.layer.as_ref(),
+            self.live.as_ref(),
+        ) {
+            raster::copy_rect(display, layer, rect);
+            raster::composite_live(display, live, rect, opacity, eraser);
+        }
+        self.bump();
+    }
+
+    /// Ends the live stroke (after its strokes were committed with [`LayerCache::add_strokes`]
+    /// or cancelled): clears the scratch where it was drawn on.
+    pub fn end_live(&mut self) {
+        if let (Some(live), Some(dirty)) = (self.live.as_mut(), self.live_dirty.take()) {
+            raster::clear_rect(live, dirty);
+        }
+        self.live_style = None;
+        self.bump();
+    }
+
+    /// Whether a live stroke is in progress.
+    pub fn is_live(&self) -> bool {
+        self.live_style.is_some()
+    }
+
+    /// Drops the live buffers (when leaving the editor or under memory pressure).
+    pub fn trim(&mut self) {
+        if !self.is_live() {
+            self.live = None;
+            self.display = None;
+            self.live_dirty = None;
+        }
+    }
+
+    /// The composite under the active layer.
+    pub fn below(&self) -> Option<&Pixmap> {
+        self.below.as_ref()
+    }
+
+    /// The active layer, with the live stroke while one is drawn.
+    pub fn active_pixels(&self) -> Option<&Pixmap> {
+        if self.is_live() {
+            self.display.as_ref().or(self.layer.as_ref())
+        } else {
+            self.layer.as_ref()
+        }
+    }
+
+    /// The composite over the active layer.
+    pub fn above(&self) -> Option<&Pixmap> {
+        self.above.as_ref()
+    }
+
+    /// Changes whenever any buffer's pixels change.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Changes when `below` or `above` is rebuilt.
+    pub fn outer_revision(&self) -> (u64, u64) {
+        (self.below_revision, self.above_revision)
+    }
+
+    /// How many buffers were rebuilt since the cache was made.
+    pub fn rebuilds(&self) -> u64 {
+        self.rebuilds
+    }
+
+    /// The bytes of pixel buffers currently allocated.
+    pub fn memory_bytes(&self) -> usize {
+        [
+            &self.below,
+            &self.layer,
+            &self.above,
+            &self.display,
+            &self.live,
+        ]
+        .iter()
+        .filter_map(|p| p.as_ref())
+        .map(|p| p.data().len())
+        .sum()
+    }
+
+    /// The colour seen at canvas pixel `(x, y)`: the composite of the three buffers with the
+    /// active layer's opacity and visibility (the eyedropper).
+    pub fn sample(&self, x: u32, y: u32, d: &Drawing) -> Option<Rgb8> {
+        let mut acc = raster::pixel_rgba(self.below.as_ref()?, x, y)?.map(f32::from);
+        let mut over = |px: [u8; 4], opacity: f32| {
+            let a = f32::from(px[3]) / 255.0 * opacity;
+            for c in 0..3 {
+                acc[c] = f32::from(px[c]) * a + acc[c] * (1.0 - a);
+            }
+        };
+        if let Some(layer) = d.layers.get(self.active).filter(|l| l.visible) {
+            over(
+                raster::pixel_rgba(self.active_pixels()?, x, y)?,
+                layer.opacity,
+            );
+        }
+        over(raster::pixel_rgba(self.above.as_ref()?, x, y)?, 1.0);
+        let to8 = |f: f32| f.round().clamp(0.0, 255.0) as u8;
+        Some(Rgb8::new(to8(acc[0]), to8(acc[1]), to8(acc[2])))
+    }
+
+    /// Renders the whole drawing into a pixmap of `width` × `height` (scaled to fit), for the
+    /// thumbnail. Uses the cached buffers (call [`LayerCache::ensure`] first).
+    pub fn flatten_scaled(&self, d: &Drawing, width: u32, height: u32) -> Option<Pixmap> {
+        let mut out = Pixmap::new(width, height)?;
+        let sx = width as f32 / self.width as f32;
+        let sy = height as f32 / self.height as f32;
+        let t = Transform::from_scale(sx, sy);
+        let scaled = |opacity: f32| PixmapPaint {
+            opacity: opacity.clamp(0.0, 1.0),
+            blend_mode: BlendMode::SourceOver,
+            quality: tiny_skia::FilterQuality::Bilinear,
+        };
+        out.draw_pixmap(0, 0, self.below.as_ref()?.as_ref(), &scaled(1.0), t, None);
+        if let Some(layer) = d.layers.get(self.active).filter(|l| l.visible) {
+            out.draw_pixmap(
+                0,
+                0,
+                self.layer.as_ref()?.as_ref(),
+                &scaled(layer.opacity),
+                t,
+                None,
+            );
+        }
+        out.draw_pixmap(0, 0, self.above.as_ref()?.as_ref(), &scaled(1.0), t, None);
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::unchecked_time_subtraction,
+    clippy::float_cmp,
+    clippy::assert_is_empty,
+    reason = "test data"
+)]
+mod tests {
+    use super::*;
+    use crate::model::StrokePoint;
+
+    fn stroke(brush: BrushKind, color: Rgb8, y: f32) -> Stroke {
+        Stroke {
+            brush,
+            color,
+            size: 10.0,
+            opacity: 1.0,
+            points: vec![
+                StrokePoint::new(5.0, y, 1.0),
+                StrokePoint::new(95.0, y, 1.0),
+            ],
+        }
+    }
+
+    fn drawing(layers: usize) -> Drawing {
+        let mut d = Drawing::new(100, 60);
+        for i in 1..layers {
+            d.layers.push(Layer::new(format!("Layer {}", i + 1)));
+        }
+        for (i, l) in d.layers.iter_mut().enumerate() {
+            l.strokes.push(stroke(
+                BrushKind::Ink,
+                Rgb8::new((i % 25) as u8 * 10, 0, 0),
+                30.0,
+            ));
+        }
+        d
+    }
+
+    #[test]
+    fn memory_does_not_grow_with_the_layer_count() {
+        let mut few = LayerCache::new(100, 60);
+        few.ensure(&drawing(2));
+        let mut many = LayerCache::new(100, 60);
+        many.set_active(20);
+        many.ensure(&drawing(40));
+        assert_eq!(few.memory_bytes(), many.memory_bytes());
+        assert_eq!(many.memory_bytes(), 3 * 100 * 60 * 4);
+        many.begin_live(1.0, false);
+        many.end_live();
+        assert_eq!(many.memory_bytes(), 5 * 100 * 60 * 4);
+        many.trim();
+        assert_eq!(many.memory_bytes(), 3 * 100 * 60 * 4);
+    }
+
+    #[test]
+    fn only_the_affected_buffer_is_rebuilt() {
+        let d = drawing(5);
+        let mut c = LayerCache::new(100, 60);
+        c.set_active(2);
+        c.ensure(&d);
+        assert_eq!(c.rebuilds(), 3);
+        c.invalidate(Touched::Layer(4));
+        c.ensure(&d);
+        assert_eq!(c.rebuilds(), 4);
+        // The active layer's opacity is applied when compositing: nothing to rebuild.
+        c.invalidate(Touched::Composite(2));
+        c.ensure(&d);
+        assert_eq!(c.rebuilds(), 4);
+        c.invalidate(Touched::Composite(0));
+        c.ensure(&d);
+        assert_eq!(c.rebuilds(), 5);
+        c.set_active(1);
+        c.ensure(&d);
+        assert_eq!(c.rebuilds(), 8);
+    }
+
+    #[test]
+    fn the_split_composite_matches_the_layer_stack() {
+        let mut d = drawing(3);
+        d.layers[1].opacity = 0.5;
+        d.layers[2]
+            .strokes
+            .push(stroke(BrushKind::Eraser, Rgb8::BLACK, 30.0));
+        // Sample from caches split at every layer: the colour seen must not depend on it.
+        let mut seen = Vec::new();
+        for active in 0..3 {
+            let mut c = LayerCache::new(100, 60);
+            c.set_active(active);
+            c.ensure(&d);
+            seen.push(c.sample(50, 30, &d).unwrap());
+        }
+        assert!(
+            seen.windows(2).all(|w| {
+                let (a, b) = (w[0], w[1]);
+                a.r.abs_diff(b.r) <= 1 && a.g.abs_diff(b.g) <= 1 && a.b.abs_diff(b.b) <= 1
+            }),
+            "{seen:?}"
+        );
+        // Layer 3's eraser only clears layer 3: layer 2 at 50 % over layer 1 shows through.
+        assert!(seen[0].r < 200 && seen[0] != Rgb8::WHITE);
+    }
+
+    #[test]
+    fn live_strokes_show_in_the_display_until_committed() {
+        let d = drawing(1);
+        let mut c = LayerCache::new(100, 60);
+        c.ensure(&d);
+        let red = Rgb8::new(255, 0, 0);
+        c.begin_live(1.0, false);
+        let s = stroke(BrushKind::Ink, red, 50.0);
+        let mut w = raster::Walker::new();
+        let rect = raster::draw_segment(
+            c.live_mut().unwrap(),
+            &mut w,
+            s.brush,
+            s.size,
+            red,
+            &s.points,
+            0,
+        )
+        .unwrap();
+        c.live_touched(rect);
+        assert_eq!(c.sample(50, 50, &d), Some(red));
+        c.add_strokes(std::slice::from_ref(&s));
+        c.end_live();
+        assert_eq!(c.sample(50, 50, &d), Some(red));
+        // A cancelled live stroke leaves nothing.
+        c.begin_live(1.0, false);
+        let s2 = stroke(BrushKind::Ink, red, 10.0);
+        let mut w = raster::Walker::new();
+        let rect = raster::draw_segment(
+            c.live_mut().unwrap(),
+            &mut w,
+            s2.brush,
+            s2.size,
+            red,
+            &s2.points,
+            0,
+        )
+        .unwrap();
+        c.live_touched(rect);
+        c.end_live();
+        assert_eq!(c.sample(50, 10, &d), Some(Rgb8::WHITE));
+    }
+}

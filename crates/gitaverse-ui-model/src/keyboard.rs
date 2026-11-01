@@ -6,10 +6,17 @@
 //! the [`KeyOutcome`]. TS read the DOM event's `target` to know whether the user was typing in
 //! a field; the caller says so with [`KeyInput::typing`] instead, and TS `target.blur()` is
 //! [`KeyOutcome::blur`].
+//!
+//! Rust addition: on an Imagination tab only the window-wide shortcuts act (the palette, the
+//! sheet, tabs, opening and cloning); the repository's keys would act on a repository the tab
+//! does not show. The canvas keys are [`imagination`], handled by the Imagination view while
+//! it has focus.
+
+pub mod imagination;
 
 use crate::fuzzy::{FUZZY_LIMIT, fuzzy_filter};
 use crate::rebase::{action_for_key, move_item};
-use crate::state::{Modal, Selection};
+use crate::state::{Modal, Selection, TabKind};
 use crate::store::{AppStore, PaletteItem};
 use crate::types::StageState;
 
@@ -118,6 +125,9 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
     let kl = k.to_lowercase();
     let kl = kl.as_str();
     let typing = e.typing;
+    let sketch = s
+        .active_tab()
+        .is_some_and(|t| t.kind == TabKind::Imagination);
 
     if mods && kl == "p" && !e.shift_key {
         store.update(|s| {
@@ -132,25 +142,29 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         store.open_shortcuts();
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "f" && !e.shift_key {
+    if mods && e.shift_key && kl == "d" {
+        store.open_imagination();
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "f" && !e.shift_key && !sketch {
         store.focus_search();
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "j" {
+    if mods && kl == "j" && !sketch {
         store.update(|s| {
             s.left_open = !s.left_open;
             true
         });
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "k" {
+    if mods && kl == "k" && !sketch {
         store.update(|s| {
             s.right_open = !s.right_open;
             true
         });
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "b" {
+    if mods && kl == "b" && !sketch {
         store.new_branch_here();
         return KeyOutcome::HANDLED;
     }
@@ -174,7 +188,7 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         }
         return KeyOutcome::IGNORED;
     }
-    if mods && k == "Enter" {
+    if mods && k == "Enter" && !sketch {
         if e.shift_key {
             store.stage_all();
         }
@@ -226,6 +240,10 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
             }
             _ => {}
         }
+        return KeyOutcome::IGNORED;
+    }
+
+    if sketch {
         return KeyOutcome::IGNORED;
     }
 

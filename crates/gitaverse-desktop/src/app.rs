@@ -13,7 +13,7 @@ use async_channel::Receiver;
 use gitaverse_api::ErrorDto;
 use gitaverse_host::{Core, CoreOptions, askpass_helper_args, create_core};
 use gitaverse_ui_model::{AppStore, Spawner, StoreDeps, ThemeKind};
-use gitaverse_ui_repo::{RepoBridge, render_message};
+use gitaverse_ui_repo::{PortImaginationFs, RepoBridge, render_message};
 use gitaverse_ui_theme::{Assets, StoreHandle};
 use gpui::{
     App, AppContext as _, Bounds, FutureExt as _, SharedString, TitlebarOptions, WindowBounds,
@@ -264,7 +264,15 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
             let quitting = Rc::clone(&life);
             cx.on_app_quit(move |_| quitting.on_quit()).detach();
 
+            // Imagination's file access: the OS port (atomic writes, retries, long paths).
+            let files = Arc::new(PortImaginationFs::new(Arc::new(
+                gitaverse_adapter_os::OsFileSystem::new(),
+            )));
             let dump_store = Arc::clone(&store);
+            // The window's root view, for the dump's window steps.
+            let desktop: Rc<RefCell<Option<gpui::WeakEntity<DesktopWindow>>>> =
+                Rc::new(RefCell::new(None));
+            let desktop_in_window = Rc::clone(&desktop);
             let first_frame = Rc::clone(&life);
             let drawn = Arc::clone(&drawn_in_app);
             let bounds = Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx);
@@ -288,7 +296,8 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
                             first_frame.shut_down(cx);
                         });
                     }
-                    let view = cx.new(|cx| DesktopWindow::new(handle, window, cx));
+                    let view = cx.new(|cx| DesktopWindow::new(handle, files, window, cx));
+                    *desktop_in_window.borrow_mut() = Some(view.downgrade());
                     cx.new(|cx| gpui_component::Root::new(view, window, cx))
                 },
             );
@@ -328,6 +337,16 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
                     for (i, screen) in crate::a11y_dump::SCREENS.iter().enumerate() {
                         if i > 0 {
                             cx.update(|_| (screen.show)(&dump_store));
+                            if let Some(step) = crate::a11y_dump::window_step(screen.name) {
+                                // Let the store's change reach the window first.
+                                cx.background_executor().timer(A11Y_STEP).await;
+                                let view = desktop.borrow().clone();
+                                if let Some(view) = view {
+                                    let _ = handle.update(cx, |_, window, cx| {
+                                        view.update(cx, |desktop, cx| step(desktop, window, cx))
+                                    });
+                                }
+                            }
                             cx.background_executor().timer(A11Y_STEP).await;
                         }
                         let tree = handle

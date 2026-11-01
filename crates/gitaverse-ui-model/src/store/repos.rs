@@ -18,8 +18,8 @@ use crate::bridge::{
 use crate::graph::{fmt_thousands, next_col};
 use crate::shared::{Extras, Shared};
 use crate::state::{
-    AppState, DiffState, FileArea, FileSource, Operation, SelectedFile, Selection, Tab, TabKind,
-    ToastOptions, folder_name,
+    AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, SelectedFile,
+    Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
 };
 use crate::types::{Commit, StageState};
 
@@ -98,6 +98,43 @@ impl AppStore {
         }
     }
 
+    /// Opens the active repository's Imagination tab, or switches to it when it is already
+    /// open (Rust addition). The tab is `<repo> · Imagination`, keyed by the repository's path
+    /// (the demo's by its tab), and carries no session: repository actions never target it. On
+    /// an Imagination tab nothing happens; on a start or loading tab a toast says what to do.
+    pub fn open_imagination(&self) {
+        let s = self.state();
+        let Some(repo) = s.active_tab().cloned() else {
+            return;
+        };
+        match repo.kind {
+            TabKind::Imagination => return,
+            TabKind::Start | TabKind::Loading => {
+                self.toast(
+                    "Open a repository to use Imagination",
+                    ToastOptions::with_icon("edit"),
+                );
+                return;
+            }
+            TabKind::Repo => {}
+        }
+        let id = imagination_tab_id(&repo);
+        if let Some(i) = s.tabs.iter().position(|t| t.id == id) {
+            self.activate_tab(i);
+            return;
+        }
+        self.show_tab(
+            Tab {
+                id,
+                name: format!("{}{IMAGINATION_TITLE_SUFFIX}", repo.name),
+                kind: TabKind::Imagination,
+                path: repo.path,
+                repo_id: None,
+            },
+            empty_slice(),
+        );
+    }
+
     /// Opens a repository folder in a tab, or switches to its tab if it is already open (TS
     /// `openRepository`). Resolves to whether a repository tab is now shown; failures are
     /// toasted. While it runs, `opening` names the folder (the start screen shows it); one open
@@ -116,7 +153,7 @@ impl AppStore {
             .state()
             .tabs
             .iter()
-            .position(|t| t.path.as_deref() == Some(path.as_str()));
+            .position(|t| t.kind == TabKind::Repo && t.path.as_deref() == Some(path.as_str()));
         if let Some(i) = existing {
             self.activate_tab(i);
             return ready(true);

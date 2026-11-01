@@ -236,6 +236,7 @@ mod tests {
         ("gitaverse-testing", "Tooling"),
         ("gitaverse-ui-diff", "UI"),
         ("gitaverse-ui-graph", "UI"),
+        ("gitaverse-ui-imagination", "UI"),
         ("gitaverse-ui-model", "UI"),
         ("gitaverse-ui-overlays", "UI"),
         ("gitaverse-ui-panels", "UI"),
