@@ -1034,3 +1034,26 @@ fn commits_loads_many_ids_in_one_process() {
     assert_eq!(spawner.spawned_count() - before, 1);
     smol::block_on(engine.dispose());
 }
+
+#[test]
+fn ignored_paths_match_ignored_files_even_when_force_added() {
+    let env = IsolatedGitEnv::new();
+    let repo = build(&env, |b| {
+        b.commit(
+            "a",
+            CommitOptions::with_files([(".gitignore", ".env\n*.pem\nbuild/\n"), ("a.rs", "x\n")]),
+        )
+    });
+    std::fs::write(repo.path().join(".env"), "K=v\n").unwrap();
+    repo.git(&["add", "-f", ".env"]).unwrap();
+    let (engine, info) = engine_for(&env, &repo, IntEngineOptions::default());
+    let paths: Vec<String> = ["a.rs", ".env", "key.pem", "build/x.o", "dir with space/b"]
+        .map(String::from)
+        .to_vec();
+    let ignored = ok(smol::block_on(engine.status.ignored_paths(
+        &info,
+        &paths,
+        &o(),
+    )));
+    assert_eq!(ignored, [".env", "key.pem", "build/x.o"]);
+}

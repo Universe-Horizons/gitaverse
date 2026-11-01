@@ -1,0 +1,5 @@
+# The changed symbols of this case, listed by hand (kind|container|name|change), for tests/score.rs.
+macro|-|getter|modified
+struct|-|Point|modified
+field|Point|z|added
+fn|-|bump|modified

@@ -1,0 +1,802 @@
+//! The contract between the store and the real-repository backend: the port of
+//! `apps/desktop/shared/bridge.ts`.
+//!
+//! In Electron this was the IPC bridge `window.gitaverse` (renderer to main process). In Rust
+//! the store calls [`GitBridge`] in process: `gitaverse-ui-repo` implements the repository half
+//! over the core (`gitaverse-host`, `gitaverse-api`; TS `electron/repo/service.ts`) and
+//! `gitaverse-desktop` completes it with the window half (folder picker, command-line paths,
+//! terminal; TS `electron/main.ts`). The IPC channel names and the method allowlist of TS
+//! (`channels`, `invokeMethods`) have no counterpart: there is no process boundary to guard.
+//!
+//! Ported by the wave 6 scaffold, because `gitaverse-ui-model`, `gitaverse-ui-repo` and
+//! `gitaverse-desktop` are written against it in parallel.
+
+use std::collections::BTreeMap;
+
+use gitaverse_kernel::{BoxFuture, CallOptions, Release};
+
+use crate::fold::Fold;
+use crate::types::{Author, BranchRef, Churn, Commit, FileChange, Hunk, Lane, Stash, WipFile};
+
+/// A failure, already rendered to a user-facing sentence (TS `BridgeError`).
+///
+/// Like the API client's `ErrorDto` (rust-coding-standards.md §14.3) this is not an `AppError`:
+/// the message was rendered by the backend (TS `renderMessage`) and only shown.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BridgeError {
+    /// The core's error code (`NotARepository`, `Conflict`, ...).
+    pub code: String,
+    /// The user-facing sentence.
+    pub message: String,
+}
+
+/// The result of a bridge call (TS `BridgeResult<T>`).
+pub type BridgeResult<T> = Result<T, BridgeError>;
+
+/// The kind of an operation in progress (TS `RepoOperation['kind']`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OperationKind {
+    /// `none`.
+    None,
+    /// `merge`.
+    Merge,
+    /// `rebase`.
+    Rebase,
+    /// `cherryPick`.
+    CherryPick,
+    /// `revert`.
+    Revert,
+    /// `bisect`.
+    Bisect,
+}
+
+/// An operation in progress, as git reports it (TS `RepoOperation`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RepoOperation {
+    /// What is in progress.
+    pub kind: OperationKind,
+    /// Current step.
+    pub current: Option<u32>,
+    /// Number of steps.
+    pub total: Option<u32>,
+    /// The commit being rebased onto.
+    pub onto: Option<String>,
+}
+
+/// A local branch, for the left panel (TS `LocalBranch`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LocalBranch {
+    /// Branch name.
+    pub name: String,
+    /// Tip commit id.
+    pub at: String,
+    /// Checked out.
+    pub current: bool,
+    /// Upstream name.
+    pub upstream: Option<String>,
+    /// Commits ahead of the upstream.
+    pub ahead: u32,
+    /// Commits behind the upstream.
+    pub behind: u32,
+    /// Index into `lanes` when the branch has its own lane.
+    pub lane: Option<usize>,
+}
+
+/// The branches of one remote (TS `RemoteBranches`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RemoteBranches {
+    /// Remote name.
+    pub remote: String,
+    /// Its branches.
+    pub branches: Vec<BranchRef>,
+}
+
+/// One undo-journal entry, newest last (TS `JournalEntry`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct JournalEntry {
+    /// Entry id.
+    pub id: String,
+    /// Label shown in the toolbar.
+    pub label: String,
+    /// Already undone.
+    pub undone: bool,
+}
+
+/// How HEAD stands (TS `RepoSnapshot['headState']`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HeadState {
+    /// `branch`.
+    Branch,
+    /// `detached`.
+    Detached,
+    /// `unborn`.
+    Unborn,
+}
+
+/// The core's change counters of a repository, one per change area (refs, HEAD, index,
+/// worktree, stash, config, operation state, objects): what a `repo.changed` event reported, or
+/// what the core had counted when a snapshot started reading. Each counter only grows, so a
+/// snapshot that started at counters [`covering`](Self::covers) an event's already shows that
+/// change (Rust addition: the store skips the event instead of reloading).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct RepoGenerations(pub [u64; 8]);
+
+impl RepoGenerations {
+    /// Every counter is at least `other`'s.
+    pub fn covers(&self, other: &Self) -> bool {
+        self.0.iter().zip(&other.0).all(|(a, b)| a >= b)
+    }
+
+    /// The larger of each counter.
+    #[must_use]
+    pub fn max(mut self, other: &Self) -> Self {
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            *a = (*a).max(*b);
+        }
+        self
+    }
+
+    /// The larger of each counter in `areas`; the others stay.
+    #[must_use]
+    pub fn max_in(mut self, other: &Self, areas: ChangedAreas) -> Self {
+        for (i, (a, b)) in self.0.iter_mut().zip(&other.0).enumerate() {
+            if areas.0 & (1 << i) != 0 {
+                *a = (*a).max(*b);
+            }
+        }
+        self
+    }
+}
+
+/// A set of the core's change areas, one bit each in the order of [`RepoGenerations`] (refs,
+/// HEAD, index, worktree, stash, config, operation state, objects): what a `repo.changed`
+/// reported, or what a load reads (Rust addition: TS reloaded everything on every change).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ChangedAreas(pub u8);
+
+impl ChangedAreas {
+    /// Refs.
+    pub const REFS: Self = Self(1);
+    /// HEAD.
+    pub const HEAD: Self = Self(1 << 1);
+    /// The index.
+    pub const INDEX: Self = Self(1 << 2);
+    /// Worktree files.
+    pub const WORKTREE: Self = Self(1 << 3);
+    /// The stash.
+    pub const STASH: Self = Self(1 << 4);
+    /// Configuration.
+    pub const CONFIG: Self = Self(1 << 5);
+    /// In-progress operation state.
+    pub const OP_STATE: Self = Self(1 << 6);
+    /// The object database.
+    pub const OBJECTS: Self = Self(1 << 7);
+    /// Every area: a change whose areas are unknown.
+    pub const ALL: Self = Self(u8::MAX);
+    /// What [`StatusSnapshot`] shows: the working files, the index and the operation in
+    /// progress.
+    pub const STATUS: Self = Self(Self::INDEX.0 | Self::WORKTREE.0 | Self::OP_STATE.0);
+
+    /// Both sets.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Every area of `self` is in `other`.
+    pub const fn within(self, other: Self) -> bool {
+        self.0 & !other.0 == 0
+    }
+
+    /// The sets share an area.
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+}
+
+/// The working copy of one repository: the part of a [`RepoSnapshot`] that git status gives,
+/// loaded alone when only the worktree, the index or the operation state changed (Rust
+/// addition: the history, refs and layout stay as they are).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusSnapshot {
+    /// The core's session id.
+    pub repo_id: String,
+    /// Working-copy files.
+    pub wip: Vec<WipFile>,
+    /// Operation in progress.
+    pub operation: RepoOperation,
+    /// Conflicted paths.
+    pub conflicted: Vec<String>,
+    /// The core's counters before the status was read; `None` when unknown.
+    pub generations: Option<RepoGenerations>,
+}
+
+impl StatusSnapshot {
+    /// The status part of a full snapshot.
+    pub fn of(snap: &RepoSnapshot) -> Self {
+        Self {
+            repo_id: snap.repo_id.clone(),
+            wip: snap.wip.clone(),
+            operation: snap.operation.clone(),
+            conflicted: snap.conflicted.clone(),
+            generations: snap.generations,
+        }
+    }
+}
+
+/// Everything the window shows for one repository (TS `RepoSnapshot`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoSnapshot {
+    /// The core's session id.
+    pub repo_id: String,
+    /// Absolute path.
+    pub path: String,
+    /// Display name.
+    pub name: String,
+    /// Commits of the loaded history.
+    pub commits: Vec<Commit>,
+    /// The work of merged and deleted branches folded into its merge commits (Rust addition,
+    /// [`crate::fold`]): not in `commits`.
+    pub folds: Vec<Fold>,
+    /// Lanes.
+    pub lanes: Vec<Lane>,
+    /// Index into `lanes` of the checked-out branch (or the detached-HEAD lane).
+    pub head: usize,
+    /// Branch name, or the short SHA when detached, or the unborn branch name.
+    pub head_name: String,
+    /// How HEAD stands.
+    pub head_state: HeadState,
+    /// Working-copy files.
+    pub wip: Vec<WipFile>,
+    /// Stashes.
+    pub stashes: Vec<Stash>,
+    /// Branches without a lane of their own (shown as pills on their tip).
+    pub refs: Vec<BranchRef>,
+    /// Local branches.
+    pub branches: Vec<LocalBranch>,
+    /// Tags.
+    pub tags: Vec<BranchRef>,
+    /// Remotes and their branches.
+    pub remotes: Vec<RemoteBranches>,
+    /// Authors by key.
+    pub authors: BTreeMap<String, Author>,
+    /// Operation in progress.
+    pub operation: RepoOperation,
+    /// Conflicted paths.
+    pub conflicted: Vec<String>,
+    /// Undo journal, newest last.
+    pub journal: Vec<JournalEntry>,
+    /// Commits loaded.
+    pub loaded: usize,
+    /// Whether the whole history is loaded.
+    pub complete: bool,
+    /// The core's counters before the snapshot was read; `None` when unknown (Rust addition).
+    pub generations: Option<RepoGenerations>,
+}
+
+/// Details fetched when a commit is selected (TS `CommitDetail`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitDetail {
+    /// Object id.
+    pub oid: String,
+    /// Message body without trailers.
+    pub body: String,
+    /// Changed files.
+    pub files: Vec<FileChange>,
+    /// Lines and files changed.
+    pub churn: Churn,
+    /// Co-author keys.
+    pub co_authors: Vec<String>,
+    /// Authors by key (the commit's author and co-authors).
+    pub authors: BTreeMap<String, Author>,
+    /// The signature verified as good.
+    pub signed: bool,
+}
+
+/// What a file diff compares (TS `DiffTarget`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum DiffTarget {
+    /// Working copy against the index.
+    Unstaged,
+    /// Index against HEAD.
+    Staged,
+    /// A commit against its first parent.
+    Commit {
+        /// The commit.
+        oid: String,
+    },
+}
+
+/// A file diff (TS `FileDiff`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FileDiff {
+    /// Repository-relative path.
+    pub path: String,
+    /// Hunks.
+    pub hunks: Vec<Hunk>,
+    /// Binary file.
+    pub binary: bool,
+    /// Set when the diff cannot be shown as text (untracked, binary, too large).
+    pub note: Option<String>,
+    /// The core cut the diff at the size cap: `hunks` holds the complete hunks before the cut
+    /// (their indexes match the whole diff), and the whole diff loads on request.
+    pub truncated: bool,
+}
+
+/// A selection of lines within one hunk: indexes into the hunk's lines (TS `HunkSelection`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HunkSelection {
+    /// Hunk index.
+    pub hunk: usize,
+    /// Line indexes; `None` selects the whole hunk.
+    pub lines: Option<Vec<usize>>,
+}
+
+/// Paths of a stage or unstage operation (TS `readonly string[] | 'all'`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PathSet {
+    /// These paths.
+    Paths(Vec<String>),
+    /// Every changed path.
+    All,
+}
+
+/// What `checkout` does with local changes (TS `'refuse' | 'autostash'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CheckoutPolicy {
+    /// `refuse`.
+    Refuse,
+    /// `autostash`.
+    Autostash,
+}
+
+/// How `pull` integrates (TS `'auto' | 'ff-only' | 'rebase'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PullStrategy {
+    /// `auto`: fast-forward if possible, else merge.
+    Auto,
+    /// `ff-only`.
+    FfOnly,
+    /// `rebase`.
+    Rebase,
+}
+
+/// A reset mode (TS `'soft' | 'mixed' | 'hard'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ResetMode {
+    /// `soft`.
+    Soft,
+    /// `mixed`.
+    Mixed,
+    /// `hard`.
+    Hard,
+}
+
+/// The upstream of a push to a new remote branch (TS `setUpstream`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SetUpstream {
+    /// Remote name.
+    pub remote: String,
+    /// Branch name on the remote.
+    pub branch: String,
+}
+
+/// Every repository operation the window can ask for (TS `RepoOp`, tagged by `type`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum RepoOp {
+    /// `stage`.
+    Stage {
+        /// Paths.
+        paths: PathSet,
+    },
+    /// `unstage`.
+    Unstage {
+        /// Paths.
+        paths: PathSet,
+    },
+    /// `discard`.
+    Discard {
+        /// Paths.
+        paths: Vec<String>,
+    },
+    /// `stageHunks`.
+    StageHunks {
+        /// Path.
+        path: String,
+        /// Hunks or lines.
+        hunks: Vec<HunkSelection>,
+    },
+    /// `unstageHunks`.
+    UnstageHunks {
+        /// Path.
+        path: String,
+        /// Hunks or lines.
+        hunks: Vec<HunkSelection>,
+    },
+    /// `discardHunks`.
+    DiscardHunks {
+        /// Path.
+        path: String,
+        /// Hunks or lines.
+        hunks: Vec<HunkSelection>,
+    },
+    /// `commit`.
+    Commit {
+        /// Full message.
+        message: String,
+        /// Amend HEAD.
+        amend: bool,
+        /// Skip hooks.
+        no_verify: bool,
+    },
+    /// `checkout`.
+    Checkout {
+        /// Branch or commit.
+        target: String,
+        /// What to do with local changes.
+        policy: Option<CheckoutPolicy>,
+        /// Detached checkout of a commit.
+        detach: Option<bool>,
+    },
+    /// `createBranch`.
+    CreateBranch {
+        /// Name.
+        name: String,
+        /// Start point.
+        at: String,
+        /// Check it out.
+        checkout: bool,
+    },
+    /// `deleteBranch`.
+    DeleteBranch {
+        /// Name.
+        name: String,
+        /// Delete unmerged.
+        force: bool,
+    },
+    /// `createTag`.
+    CreateTag {
+        /// Name.
+        name: String,
+        /// Target commit.
+        at: String,
+    },
+    /// `stashPush`.
+    StashPush {
+        /// Message.
+        message: Option<String>,
+    },
+    /// `stashPop`.
+    StashPop {
+        /// Stash index.
+        index: usize,
+    },
+    /// `stashApply`.
+    StashApply {
+        /// Stash index.
+        index: usize,
+    },
+    /// `stashDrop`.
+    StashDrop {
+        /// Stash index.
+        index: usize,
+    },
+    /// `fetch`.
+    Fetch,
+    /// `pull`.
+    Pull {
+        /// Integration mode.
+        mode: PullStrategy,
+    },
+    /// `push`.
+    Push {
+        /// Force with lease.
+        force: bool,
+        /// Push to a new upstream.
+        set_upstream: Option<SetUpstream>,
+    },
+    /// `cherryPick`.
+    CherryPick {
+        /// Commit.
+        oid: String,
+    },
+    /// `revert`.
+    Revert {
+        /// Commit.
+        oid: String,
+    },
+    /// `reset`.
+    Reset {
+        /// Target commit.
+        oid: String,
+        /// Mode.
+        mode: ResetMode,
+    },
+    /// `merge`.
+    Merge {
+        /// Branch merged into HEAD.
+        source: String,
+    },
+    /// `rebase`.
+    Rebase {
+        /// New base.
+        onto: String,
+    },
+    /// `continue`.
+    Continue,
+    /// `abort`.
+    Abort,
+    /// `skip`.
+    Skip,
+    /// `undo`.
+    Undo,
+    /// `redo`.
+    Redo,
+}
+
+/// The outcome of [`GitBridge::run`] (TS `OpOutcome`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpOutcome {
+    /// Short description of what happened (for the toast).
+    pub message: String,
+    /// Warnings.
+    pub warnings: Vec<String>,
+    /// True when the operation stopped on conflicts.
+    pub conflicts: bool,
+    /// The repository after the operation.
+    pub snapshot: RepoSnapshot,
+}
+
+/// A recently opened repository (TS `RecentRepository`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RecentRepository {
+    /// Absolute path.
+    pub path: String,
+    /// Display name.
+    pub name: String,
+    /// Last opened, milliseconds since the Unix epoch.
+    pub last_opened_at: i64,
+    /// The folder no longer exists.
+    pub missing: bool,
+    /// Pinned as a favourite.
+    pub favourite: bool,
+}
+
+/// The kind of a credential prompt (TS `CredentialPrompt['kind']`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CredentialKind {
+    /// `username`.
+    Username,
+    /// `password`.
+    Password,
+    /// `passphrase`.
+    Passphrase,
+    /// `hostKey`.
+    HostKey,
+    /// `other`.
+    Other,
+}
+
+/// A user-name, password, passphrase or host-key prompt raised by git (TS `CredentialPrompt`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CredentialPrompt {
+    /// Request id to answer.
+    pub request_id: String,
+    /// Kind of prompt.
+    pub kind: CredentialKind,
+    /// git's prompt text.
+    pub prompt: String,
+    /// Host.
+    pub host: Option<String>,
+    /// User name already known.
+    pub username: Option<String>,
+}
+
+/// How long a credential answer is remembered (TS `'session' | 'never'`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Remember {
+    /// `session`.
+    Session,
+    /// `never`.
+    Never,
+}
+
+/// The answer to a [`CredentialPrompt`] (TS `CredentialAnswer`; `null` is [`Self::Decline`]).
+///
+/// The password is a plain `String` from the dialog to the core: `gitaverse-ui-repo` passes it
+/// in the API's `credential.respond` parameters (as TS did over IPC), and the core's handler
+/// wraps it in a kernel `Secret` (rust-coding-standards.md §7). `Debug` never prints it, and no
+/// `tracing` call logs an answer.
+#[derive(Clone, PartialEq, Eq)]
+pub enum CredentialAnswer {
+    /// A user name and/or password.
+    Credentials {
+        /// User name.
+        username: Option<String>,
+        /// Password or passphrase.
+        password: Option<String>,
+        /// How long to remember it.
+        remember: Option<Remember>,
+    },
+    /// The answer to a host-key prompt.
+    HostKey {
+        /// Accept the key.
+        accept: bool,
+    },
+    /// The user cancelled (TS `null`).
+    Decline,
+}
+
+impl std::fmt::Debug for CredentialAnswer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Credentials {
+                username,
+                password,
+                remember,
+            } => f
+                .debug_struct("Credentials")
+                .field("username", username)
+                .field("password", &password.as_ref().map(|_| "***"))
+                .field("remember", remember)
+                .finish(),
+            Self::HostKey { accept } => f.debug_struct("HostKey").field("accept", accept).finish(),
+            Self::Decline => f.write_str("Decline"),
+        }
+    }
+}
+
+/// An event from the backend (TS `onChanged`, `onCredential`, `onProgress`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BridgeEvent {
+    /// The repository changed on disk (watcher) or through another window.
+    Changed {
+        /// The repository.
+        repo_id: String,
+        /// The core's counters after the change; `None` when unknown (Rust addition).
+        generations: Option<RepoGenerations>,
+        /// What changed; [`ChangedAreas::ALL`] when unknown (Rust addition).
+        areas: ChangedAreas,
+    },
+    /// The repository's live updates are degraded (Rust addition): the watcher does not cover
+    /// it, or status skips untracked files.
+    Degraded {
+        /// The repository.
+        repo_id: String,
+        /// The core's reason (`worktreeWatchUnavailable`, `watchUnavailable`,
+        /// `untrackedFilesOverThreshold`).
+        reason: String,
+    },
+    /// git asks for a credential.
+    Credential(CredentialPrompt),
+    /// Progress of the running network operation.
+    Progress {
+        /// The repository.
+        repo_id: String,
+        /// Phase label.
+        label: String,
+        /// 0 to 100, or -1 when unknown.
+        pct: i32,
+    },
+}
+
+/// A listener of [`BridgeEvent`]s. It may run on any thread.
+pub type BridgeListener = Box<dyn Fn(&BridgeEvent) + Send + Sync>;
+
+/// The real-repository backend of the store (TS `GitBridge`, `window.gitaverse`).
+///
+/// Every method returns a `'static` future, so the store can hand it to its spawner; an
+/// implementation clones what it needs (`Arc`s) into the future. Futures are `Send`
+/// (rust-coding-standards.md §9). The TS `pathForFile` has no counterpart: GPUI delivers dropped
+/// folders as paths.
+///
+/// The methods that reach the core take the caller's [`CallOptions`] last
+/// (rust-coding-standards.md §15.4): the store cancels the token of a superseded diff, details
+/// or churn load and every token when it is disposed, and the backend passes it on to the core.
+/// A call whose token is cancelled may fail with the core's `Cancelled` error; the store ignores
+/// the results of cancelled calls.
+pub trait GitBridge: Send + Sync {
+    /// Repositories passed on the command line (`gitaverse <path>`).
+    fn launch_paths(&self) -> BoxFuture<'static, Vec<String>>;
+    /// Asks the user for a folder; `None` when cancelled.
+    fn pick_folder(&self) -> BoxFuture<'static, Option<String>>;
+    /// Recent and favourite repositories.
+    fn recents(&self, opts: CallOptions)
+    -> BoxFuture<'static, BridgeResult<Vec<RecentRepository>>>;
+    /// Opens a repository.
+    fn open(
+        &self,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<RepoSnapshot>>;
+    /// Closes a repository session; the backend cancels the session's calls still running.
+    fn close(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, ()>;
+    /// A fresh snapshot, with up to `limit` commits.
+    fn refresh(
+        &self,
+        repo_id: String,
+        limit: Option<usize>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<RepoSnapshot>>;
+    /// A fresh [`StatusSnapshot`]: only the working copy, for a change of the worktree, the
+    /// index or the operation state (Rust addition). The default reads a whole snapshot.
+    fn refresh_status(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<StatusSnapshot>> {
+        let full = self.refresh(repo_id, None, opts);
+        Box::pin(async move { full.await.map(|snap| StatusSnapshot::of(&snap)) })
+    }
+    /// Looks for changes the watcher missed (Rust addition: the window gained focus, or the
+    /// store's slow poll); a change found arrives as [`BridgeEvent::Changed`]. Resolves to why
+    /// the repository's live updates are degraded (empty when they are not). The default finds
+    /// nothing.
+    fn check(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        let _ = (repo_id, opts);
+        Box::pin(std::future::ready(Ok(Vec::new())))
+    }
+    /// Details of a commit.
+    fn details(
+        &self,
+        repo_id: String,
+        oid: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<CommitDetail>>;
+    /// Lines and files changed per commit.
+    fn churn(
+        &self,
+        repo_id: String,
+        oids: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Churn>>>;
+    /// The diff of one file, cut at the size cap unless `full`.
+    fn diff(
+        &self,
+        repo_id: String,
+        target: DiffTarget,
+        path: String,
+        full: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FileDiff>>;
+    /// Runs an operation.
+    fn run(
+        &self,
+        repo_id: String,
+        op: RepoOp,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<OpOutcome>>;
+    /// Answers a credential prompt.
+    fn respond_credential(
+        &self,
+        request_id: String,
+        answer: CredentialAnswer,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, ()>;
+    /// Whether "Show merged work" is on (Rust addition: the `ui.showMergedWork` setting). The
+    /// default answers off.
+    fn show_merged_work(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Ok(false)))
+    }
+    /// Turns "Show merged work" on or off: the snapshots read after it lay merged history out
+    /// on lanes of its own, or folded into its merge commits, and the setting is saved (Rust
+    /// addition). The default does nothing.
+    fn set_show_merged_work(
+        &self,
+        on: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (on, opts);
+        Box::pin(std::future::ready(Ok(())))
+    }
+    /// Opens the platform terminal in a folder.
+    fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;
+    /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an
+    /// unsubscribe function per event kind).
+    fn subscribe(&self, listener: BridgeListener) -> Release;
+}

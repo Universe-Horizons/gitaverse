@@ -1,0 +1,27 @@
+diff --git a/crates/demo-core/src/cache.rs b/crates/demo-core/src/cache.rs
+index c3378cf..911743b 100644
+--- a/crates/demo-core/src/cache.rs
++++ b/crates/demo-core/src/cache.rs
+@@ -9,13 +9,18 @@ impl Cache {
+         Self { size }
+     }
+ 
+-    /// Makes room for `by` more entries.
++    /// Makes room for `by` more entries, twice over.
+     pub fn grow(&mut self, by: usize) {
+-        self.size += by;
++        self.size += by * 2;
++    }
++
++    /// Makes room for one fewer entry.
++    pub fn shrink(&mut self) {
++        self.size -= 1;
+     }
+ }
+ 
+-/// One more than `x`.
++/// One more than `x` (an edit in progress: the parenthesis is not closed).
+ pub fn helper(x: usize) -> usize {
+-    x + 1
++    (x + 1
+ }

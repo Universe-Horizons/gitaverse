@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc cf1f92c0feeb289045e001feb862bc838efe468c8d626fb3073090e92fb3b650 # shrinks to sub = "check-ignore", specs = [], flags = []
+cc 776071c187fd403e3770d9668d55d1f7c9c2c1edeed22206bf5eba5bff106d9a # shrinks to sub = "check-ignore", specs = ["A"], flags = []

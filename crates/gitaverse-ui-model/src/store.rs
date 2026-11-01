@@ -48,7 +48,9 @@
 //! reverse; timer handles are dropped outside both.
 
 mod actions;
+mod analysis;
 mod branches;
+mod changes;
 mod layout;
 mod live;
 mod merged;
@@ -70,6 +72,7 @@ use crate::bridge::{
 };
 use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
 
+pub use self::analysis::{WIP_LOOKUP_MS, analysis_target, wip_probe};
 pub use self::branches::{CheckoutMode, SequencerStep};
 pub use self::layout::PaletteItem;
 pub use self::live::{LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS};
@@ -198,6 +201,16 @@ struct Inner {
     diff_token: Option<CancellationToken>,
     /// The token of the latest commit-details load.
     details_token: Option<CancellationToken>,
+    /// The token of the latest load of the working copy's line counts.
+    wip_stats_token: Option<CancellationToken>,
+    /// The token of the latest analysis plan being prepared.
+    analysis_prepare_token: Option<CancellationToken>,
+    /// The token of the running analysis (Cancel cancels it).
+    analysis_run_token: Option<CancellationToken>,
+    /// The token of the latest cached-analysis lookup.
+    analysis_cached_token: Option<CancellationToken>,
+    /// Counts the debounced working-copy lookups: only the latest runs.
+    analysis_wip_lookup: u64,
     bridge_subscription: Option<Release>,
     /// The window has focus ([`AppStore::set_window_active`]): the safety-net poll runs.
     window_active: bool,
@@ -220,6 +233,10 @@ impl Inner {
         match kind {
             Load::Diff => &mut self.diff_token,
             Load::Details => &mut self.details_token,
+            Load::WipStats => &mut self.wip_stats_token,
+            Load::AnalysisPrepare => &mut self.analysis_prepare_token,
+            Load::AnalysisRun => &mut self.analysis_run_token,
+            Load::AnalysisCached => &mut self.analysis_cached_token,
         }
     }
 }
@@ -231,6 +248,14 @@ enum Load {
     Diff,
     /// The details of the selected commit (TS `loadDetails`).
     Details,
+    /// The working copy's line counts (Rust addition: the changed-files trees).
+    WipStats,
+    /// An analysis plan (Rust addition, ADR-0007).
+    AnalysisPrepare,
+    /// The running analysis.
+    AnalysisRun,
+    /// A cached analysis lookup.
+    AnalysisCached,
 }
 
 /// Snapshot bookkeeping of one real repository (Rust addition: TS debounced every change by
@@ -429,6 +454,7 @@ impl AppStore {
             let mut tokens = vec![inner.root.clone()];
             tokens.extend(inner.diff_token.take());
             tokens.extend(inner.details_token.take());
+            tokens.extend(inner.wip_stats_token.take());
             tokens.extend(inner.churn_loads.drain().map(|(_, l)| l.token));
             (
                 (
@@ -834,6 +860,12 @@ impl AppStore {
                     s.modal = Some(crate::state::Modal::Credential);
                 });
             }
+            BridgeEvent::AnalysisProgress {
+                repo_id,
+                plan_id,
+                phase,
+            } => self.analysis_progress(repo_id, plan_id, *phase),
+            BridgeEvent::AnalysisCacheOffer { .. } => self.analysis_cache_offered(),
             BridgeEvent::Progress {
                 repo_id,
                 label,
@@ -980,6 +1012,10 @@ fn file_name(p: &str) -> &str {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_analysis;
+#[cfg(test)]
+mod tests_changes;
 #[cfg(test)]
 mod tests_demo;
 #[cfg(test)]

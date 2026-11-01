@@ -2440,7 +2440,11 @@ proptest! {
             let dd = cmd.args.len() - specs.len() - 1;
             prop_assert_eq!(&cmd.args[dd], "--");
             prop_assert_eq!(&cmd.args[dd + 1..], specs.as_slice());
-            prop_assert!(cmd.args.iter().any(|a| a == "--literal-pathspecs"));
+            // `check-ignore` refuses pathspec magic, so it alone runs without the switch.
+            prop_assert_eq!(
+                cmd.args.iter().any(|a| a == "--literal-pathspecs"),
+                sub != "check-ignore"
+            );
         }
     }
 
@@ -2501,4 +2505,43 @@ proptest! {
         let cmd = ops.iter().fold(b().sub(&sub), apply).build();
         prop_assert_eq!(validate_command(&cmd).is_ok(), cmd.rejected.is_none());
     }
+}
+
+#[test]
+fn the_anthropic_credentials_are_never_inherited_nor_accepted_as_extras() {
+    let vars = env_map(&[
+        ("ANTHROPIC_API_KEY", "sk-ant-sentinel-git-not-real"),
+        ("ANTHROPIC_AUTH_TOKEN", "t"),
+        ("PATH", "/bin"),
+    ]);
+    for platform in [Platform::Linux, Platform::Win32] {
+        assert_eq!(
+            filter_inherited_env(&vars, platform, TRACE),
+            env_map(&[("PATH", "/bin")])
+        );
+    }
+    assert_eq!(
+        rejection(&b().sub("log").env(&[("ANTHROPIC_API_KEY", "x")])),
+        "error.gitCommand.scrubbedEnv"
+    );
+    assert_eq!(
+        rejection(&b().sub("log").env(&[("anthropic_auth_token", "x")])),
+        "error.gitCommand.scrubbedEnv"
+    );
+}
+
+#[test]
+fn check_ignore_gets_no_literal_pathspecs_switch() {
+    let cmd = b()
+        .sub("check-ignore")
+        .flag("--no-index")
+        .flag("--stdin")
+        .build();
+    assert!(
+        !cmd.args.iter().any(|a| a == "--literal-pathspecs"),
+        "{:?}",
+        cmd.args
+    );
+    let log = b().sub("log").build();
+    assert!(log.args.iter().any(|a| a == "--literal-pathspecs"));
 }

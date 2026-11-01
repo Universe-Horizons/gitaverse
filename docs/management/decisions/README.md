@@ -10,3 +10,4 @@ One file per decision: `NNNN-short-title.md`, using [`_template.md`](_template.m
 | [0004](0004-rust-and-gpui.md) | Rust and GPUI | Accepted; amended by ADR-0006 |
 | [0005](0005-http-and-watcher.md) | HTTP client and file watcher | Accepted |
 | [0006](0006-gpui-spike.md) | GPUI spike, revision policy, packaging, updater and accessibility | Accepted |
+| [0007](0007-claude-change-analysis.md) | Change analysis with Claude: deterministic evidence first | Proposed (evidence and backend; the smoke-test outcome is open) |

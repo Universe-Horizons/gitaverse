@@ -1,0 +1,78 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/demo-core/src/keys.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-core",
+      "kind": "code",
+      "language": "rust",
+      "add": 1,
+      "del": 1,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 6,
+        "lines": 5
+      },
+      "new": {
+        "start": 6,
+        "lines": 5
+      },
+      "section": "pub const KEY: &str = \"sk-ant-fixture-key-not-real-000000000000000000\";",
+      "symbols": [
+        "S1"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "fn",
+      "name": "key_len",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn key_len() -> usize",
+      "sigNew": "pub fn key_len() -> usize",
+      "old": {
+        "start": 4,
+        "lines": 7
+      },
+      "new": {
+        "start": 4,
+        "lines": 7
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [],
+  "queries": [],
+  "stats": {
+    "parsed": 1,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

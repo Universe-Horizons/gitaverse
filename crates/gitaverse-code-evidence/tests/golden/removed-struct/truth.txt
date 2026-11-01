@@ -1,0 +1,5 @@
+# The changed symbols of this case, listed by hand (kind|container|name|change), for tests/score.rs.
+struct|-|LegacyConfig|removed
+impl|-|impl LegacyConfig|removed
+method|LegacyConfig|load|removed
+const|-|VERSION|modified

@@ -38,6 +38,24 @@ The graph paints only the commits on screen and builds elements only for them, s
 
 There is no node for each of the commits off screen. ADR-0004 decision 9 was amended to say so, with the reasons.
 
+### The changed-files trees
+
+The commit's changed files and the working copy's unstaged and staged files are trees (`Role::Tree`) named "Changed files in 1a2b3c4", "Unstaged changes" and "Staged changes", each reporting its visible row count (`size_of_set`). The tree region is one tab stop and keeps the focus; the cursor row is its active descendant (GPUI's `aria_active_descendant`, set on the row itself). A row becomes the active descendant only in a frame where it is rendered: a move scrolls it into view first, so the reported node always exists, even in a 5,000-file tree whose other rows are not built.
+
+Each row is a `TreeItem` with a name that carries what the screen shows: "store.rs, modified, 12 added, 3 deleted" (with "from <old path>", "untracked", "binary" or "not counted"), or for a group "src/store, folder, 4 files, 30 added, 2 deleted". Rows report their level (1 at the top), their position and set size among their visible siblings (counted from 0, as AccessKit counts), whether a group is expanded, and whether a file is the selected one. The keys are those of the tree pattern: Up, Down, Left, Right, Home, End, Enter and Space.
+
+The composition bar's segments are buttons named after what they measure ("UI: 1,240 added lines, 46 percent") and announced as toggles (pressed while their files are the filter). Colour is never the only signal: segments are separated by a 1 px gap inside a 1 px outline, the legend names every colour with its share, and the chart colours (`chart1` to `chart6`, and `muted` for "Other") have at least 3:1 contrast against the surface in the dark, light and high-contrast themes (a `gitaverse-ui-theme` unit test computes it; WCAG 1.4.11). A focused segment draws the focus ring outside the bar, so even a 3 px segment shows focus.
+
+### Analyse with Claude
+
+The bottom pane's tabs are a tab list named "Bottom pane". Its head holds one live region (`Role::Status`, polite) that announces each phase ("Waiting for Claude"), completion ("Analysis ready: 12 claims, 2 dropped") and cancellation; errors switch it to `Role::Alert` and interrupt (`announced` with `assertive`). A running card adds a `Status` named "Analysis running: …" and a progress indicator.
+
+- **Impact map.** Canvas lines have no accessibility, so the same content is a list named "Impact list" (every file and candidate, drawn or not, each with its position and the list's size). The map itself is one tab stop (a group named "Impact map: N files, M links"): Up and Down move within a column, Left and Right across columns, Enter reveals; the active node is the active descendant. Nodes are buttons named "store.rs, Core, 3 changed symbols, affects 2" (", approximate" when some evidence is), candidates "Candidate (text match): RepoBridge, implements GitBridge"; the candidate popover is a dialog named after its place. Chains and their steps are buttons; a chain is a toggle.
+- **Ledger.** One list named "Gained and lost" that reports its size; each item is named with its section, title and text ("Changed: rank ranks by score. Before: … After: …"). Marks are toggle chips ("Looks right", "Open issue"), never pre-pressed. The risk is a label "AI opinion: medium risk"; the deterministic signals are one label.
+- **Tour.** A region named "Review tour"; the chapters are a navigation landmark of step buttons (the current one selected); skim chapters are disclosure buttons with `expanded`. Previous and Next are buttons; `[` and `]` (and `p` and `n`) work while the tour has focus and stop there. There is no Alt+Left or Alt+Right: those belong to the system and to screen readers' own navigation.
+- **Dialogs.** "Send this change to Claude?" and "Claude analysis settings" are dialogs that take the focus, keep Tab inside and give it back when they close (to the Analyse button when it opened them from the keyboard). Every fact of the consent dialog is a label ("Cost: $0.07 to $0.33 (estimate)"); the files sent are a list of check boxes; files never sent are labels ending in "Never sent."; the prompt preview is a read-only document.
+- **The masked API key field** is a password input named "API key" that exposes no value (GPUI Kit's masked input never writes its text into the tree); `check-a11y`'s `Expect::NoValue` fails if it ever does.
+
 ## Checking it
 
 ### `cargo xtask check-a11y`
@@ -51,20 +69,23 @@ cargo xtask check-a11y --dump target/a11y/tree.json   # check an existing dump o
 ```
 
 1. It builds `gitaverse` and runs `gitaverse --dump-a11y target/a11y/tree.json` inside `dbus-run-session`, with its own `at-spi-bus-launcher` and `org.a11y.Status.IsEnabled` set on it (what a screen reader starting does, so AccessKit activates), under `xvfb-run`. `HOME`, the XDG directories and `XDG_RUNTIME_DIR` point into `target/a11y`, and `DISPLAY`, `WAYLAND_DISPLAY` and the session and accessibility bus addresses are removed, so nothing of the user's session, configuration or display is used. The run's output is in `target/a11y/run.log`.
-2. The app walks 16 screens, driving the store as its own controls do: the start screen, the start screen while a folder opens, the demo repository, a merge with its folded commits listed (its chip's action), the command palette, the shortcuts, branch, clone, push to a new remote branch, force push, pull request, reset, checkout and interactive rebase dialogs, a discard confirmation, and the toast that confirming leaves. After each step it writes GPUI's tree (`Window::debug_a11y_tree_json`), which is the tree the AT-SPI adapter serves.
+2. The app walks 25 screens, driving the store as its own controls do: the start screen, the start screen while a folder opens, the demo repository, a merge with its folded commits listed (its chip's action), the command palette, the shortcuts, branch, clone, push to a new remote branch, force push, pull request, reset, checkout and interactive rebase dialogs, a discard confirmation, the toast that confirming leaves, a commit's changed-files tree with one folder closed (`changed-files-commit`), the working copy's trees (`changed-files-wip`), the commit's tree again in the high-contrast theme (`changed-files-commit-hc`), and "Analyse with Claude" on the demo's working copy: the impact map with a candidate's popover open (`analysis-impact`), the ledger (`analysis-ledger`), the tour (`analysis-tour`), the consent dialog (`analysis-consent`), the settings dialog (`analysis-settings`) and a run in progress (`analysis-running`). After each step it writes GPUI's tree (`Window::debug_a11y_tree_json`), which is the tree the AT-SPI adapter serves.
 3. The task checks the trees against its rules (`RULES` in `crates/gitaverse-xtask/src/a11y.rs`, one entry per requirement, each tested on small fixture dumps):
    - every screen: the root is the `Gitaverse` window, and every interactive node (an interactive role, or anything that takes a click) has a non-empty name;
    - start screen: the "Open a repository" heading and the "Repositories" tab list;
    - opening: a progress indicator named "Opening …" after the folder;
    - repository: the "Commit graph" list reports its size, each item has a name and its own position below the size, at most one is selected; the "Unstaged …" heading; the "Status" region and its "Branch …" text;
    - palette, every dialog and the confirmation: a `Dialog` with a name, holding the focus;
-   - toast: a `Status` or `Alert` named "Discarded changes to …".
+   - toast: a `Status` or `Alert` named "Discarded changes to …";
+   - changed-files screens (`Expect::VirtualTree`): the "Changed files in …", "Unstaged changes" and "Staged changes" trees report their size; every `TreeItem` below a tree has a name, a level of at least 1 and a position below its own set size; at most one is selected; the active descendant, when one is reported, is a node of the dump; and a composition bar segment is a button named "UI: …".
+
+   - analysis screens: the "Impact list" and "Gained and lost" lists report their size; a "Candidate (text match): …" button and its popover; "Looks right" and "Copy as PR notes" buttons; the "AI opinion: …" label; the tour's "Step N of M" progress indicator with Next and Previous; one `Status` or `Alert` on every analysis screen; both dialogs hold the focus; the consent dialog's "Cost: …" label; a running analysis's "Analysis running …" status; and `Expect::NoValue("API key")`: a text input named "API key" exists and no node of that name exposes a value.
 
    A rule whose screens are missing from the dump fails, so a run that stopped early never passes.
 
 Exit codes: 0 passed (known gaps are listed but do not fail), 1 a rule failed, 2 a tool is missing, the build or the run failed, or the dump is malformed. On Debian or Ubuntu the tools are `sudo apt install dbus-daemon at-spi2-core libglib2.0-bin xvfb xauth`. The run takes about 40 s after the build.
 
-What it does not check: what a screen reader says, live-region announcements (the dump has no `live` property), keyboard behaviour (the view tests do that), contrast.
+What it does not check: what a screen reader says, live-region announcements (the dump has no `live` property), keyboard behaviour (the view tests do that), contrast (the chart colours have a unit test instead).
 
 ### `gitaverse --dump-a11y <file>`
 

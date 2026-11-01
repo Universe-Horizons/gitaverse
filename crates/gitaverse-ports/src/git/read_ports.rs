@@ -283,6 +283,30 @@ pub trait StatusPort: Send + Sync {
             ),
         ))))
     }
+
+    /// The members of `paths` (worktree-relative) that the repository's ignore rules match,
+    /// whether or not they are tracked (`git check-ignore --no-index`), in input order. Rust
+    /// addition: "Analyse with Claude" never sends an ignored file.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a bare repository and from adapters that cannot check (the default):
+    /// a caller that must not send ignored files then fails closed.
+    fn ignored_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        paths: &'a [String],
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let _ = (repo, paths, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.status.ignoredPaths",
+                "This engine cannot check ignore rules.",
+            ),
+        ))))
+    }
 }
 
 /// Two-phase diffs: a cheap summary of files, then hunks per file on demand (byte-capped by

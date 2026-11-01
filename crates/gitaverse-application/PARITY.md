@@ -41,3 +41,7 @@ The compile-time checks glob-import the module crate and the facade into one mod
 ## Deviations from TypeScript
 
 - Items a module crate exports beyond its TS barrel for `gitaverse-application-testing` (`commands::command_engine`, `queries::sha256_hex`, ...) are root items of that crate, so the globs make them reachable at the facade root too (TS keeps them out of the barrel).
+
+## Rust addition
+
+`analysis` re-exports `gitaverse-app-analysis` as a module only (no root glob): its record names are generic and nothing in TypeScript expects them at the root.

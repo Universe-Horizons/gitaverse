@@ -2,32 +2,37 @@
 //! staged files with stage, unstage and discard; the pre-commit hook's running and failed
 //! states; the summary with its 72-column counter and guide, the description, Amend, Skip
 //! hooks and the signing note; and Commit / Commit & push.
+//!
+//! The files are two changed-files trees (Rust addition, board A of the change map:
+//! [`crate::changed_files`]), Unstaged and Staged, each under its group head with Stage all or
+//! Unstage all, below one composition bar whose scope picks the files it splits and one
+//! filter for both trees.
 
 use std::sync::Arc;
 
-use gitaverse_ui_model::{
-    AppState, AppStore, FileArea, FileChange, FileSource, StageState, WipFile,
-};
+use gitaverse_ui_model::file_tree::TreeSide;
+use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, line_height, radius, row, space};
 use gitaverse_ui_theme::widgets::{
-    Button, FocusRing as _, IconButton, bare_input, eyebrow, heading, labelled, static_text,
-    tooltip,
+    Button, FocusRing as _, IconButton, bare_input, eyebrow, filter_box, heading, labelled,
+    static_text, tooltip,
 };
-use gitaverse_ui_theme::{Icon, IconName, StatusBadge, Theme, fonts, path_label, theme};
+use gitaverse_ui_theme::{Icon, IconName, Theme, fonts};
 use gpui::{
-    AnyElement, App, Entity, FocusHandle, InteractiveElement as _, IntoElement, ParentElement as _,
-    Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, list,
-    prelude::FluentBuilder as _, relative,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Rgba, Role,
+    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
+    relative,
 };
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{InputState, Textarea, TextareaState};
 
+use crate::changed_files::ChangedFiles;
+use crate::composition_bar::{BarMemo, composition_bar, wip_sides};
 use crate::details::{
     CLEAN_HINT, CLEAN_TITLE, DESCRIPTION_PLACEHOLDER, HOOK_LOG, SummaryTone, amend_notice,
     commit_label, guide_fraction, is_published, staged, summary_counter, summary_len, summary_tone,
-    unstaged, wip_file_selected,
+    unstaged,
 };
-use crate::elements::{VirtualRows, focusable_item};
 use crate::sizes;
 
 /// One line of the working-changes list.
@@ -35,25 +40,17 @@ use crate::sizes;
 pub enum WipItem {
     /// "Working copy is clean."
     Clean,
-    /// A group header with its count.
+    /// A group header with its count (its files are a changed-files tree below it).
     Head {
         /// The staged group (else unstaged).
         staged: bool,
         /// Files in the group.
         count: usize,
     },
-    /// A file of a group.
-    File {
-        /// The file.
-        f: WipFile,
-        /// In the staged group.
-        staged: bool,
-        /// The selected file.
-        selected: bool,
-    },
 }
 
-/// The list items of `s`'s working changes.
+/// The sections of `s`'s working changes: the clean note when there is nothing, then the
+/// Unstaged and the Staged group heads.
 pub(crate) fn items(s: &AppState) -> Vec<WipItem> {
     let (u, st) = (unstaged(&s.wip), staged(&s.wip));
     let mut out = Vec::new();
@@ -64,20 +61,10 @@ pub(crate) fn items(s: &AppState) -> Vec<WipItem> {
         staged: false,
         count: u.len(),
     });
-    out.extend(u.into_iter().map(|f| WipItem::File {
-        f: f.clone(),
-        staged: false,
-        selected: wip_file_selected(s, f, false),
-    }));
     out.push(WipItem::Head {
         staged: true,
         count: st.len(),
     });
-    out.extend(st.into_iter().map(|f| WipItem::File {
-        f: f.clone(),
-        staged: true,
-        selected: wip_file_selected(s, f, true),
-    }));
     out
 }
 
@@ -90,14 +77,6 @@ fn tone_colors(tone: SummaryTone, t: &Theme) -> (Rgba, Rgba) {
     }
 }
 
-/// The focus key of a working-changes item: only files are focusable.
-fn focus_key(item: &WipItem) -> Option<String> {
-    match item {
-        WipItem::File { f, staged, .. } => Some(format!("wip:{staged}:{}", f.p)),
-        WipItem::Clean | WipItem::Head { .. } => None,
-    }
-}
-
 /// The commit form's two text inputs (the view owns them).
 pub(super) struct CommitFormInputs<'a> {
     /// The summary line (TS `summary` input).
@@ -106,38 +85,72 @@ pub(super) struct CommitFormInputs<'a> {
     pub desc: &'a Entity<TextareaState>,
 }
 
+/// The working copy's trees, their bar's memo and their filter (the view owns them).
+pub(super) struct WipTrees<'a> {
+    /// The unstaged files.
+    pub unstaged: &'a Entity<ChangedFiles>,
+    /// The staged files.
+    pub staged: &'a Entity<ChangedFiles>,
+    /// The composition bar.
+    pub bar: &'a mut BarMemo,
+    /// The filter of both trees.
+    pub filter: &'a Entity<InputState>,
+}
+
+/// The rows a tree keeps when the two trees do not fit.
+const MIN_TREE_ROWS: usize = 4;
+
+/// The accessible name of the working copy's files filter.
+pub(crate) const WIP_FILTER_LABEL: &str = "Filter working changes";
+
 pub(super) fn render(
     s: &Arc<AppState>,
     store: &Arc<AppStore>,
-    rows: &mut VirtualRows<WipItem>,
+    trees: &mut WipTrees<'_>,
     inputs: &CommitFormInputs<'_>,
     t: &Theme,
     window: &Window,
     cx: &mut App,
 ) -> impl IntoElement {
     let (summary, desc) = (inputs.summary, inputs.desc);
-    rows.set(items(s), focus_key, cx);
-    let items = rows.items();
-    let focus = rows.focus_handles();
-    let list_store = Arc::clone(store);
-    let files = list(rows.state(), move |ix, _, cx| {
-        let t = *theme(cx);
-        match items.get(ix) {
-            Some(WipItem::Clean) => clean_note(&t),
-            Some(WipItem::Head { staged, count }) => group_head(*staged, *count, &list_store, &t),
-            Some(WipItem::File {
-                f,
-                staged,
-                selected,
-            }) => {
-                let handle = focus.get(ix).and_then(Option::as_ref);
-                wip_row(f, *staged, *selected, handle, &list_store, &t)
-            }
-            None => div().into_any_element(),
-        }
-    })
-    .size_full();
     let head_name = s.lane_name(s.head).to_owned();
+    let bar = trees
+        .bar
+        .get(s, wip_sides(s.tree_ui.wip_scope))
+        .map(|bar| composition_bar(bar, TreeSide::Unstaged, s, store, t));
+    // Each tree takes the height of its rows while both fit, and they shrink in proportion
+    // when they do not.
+    let mut height = |tree: &Entity<ChangedFiles>| {
+        let rows = tree.update(cx, |tree, _| tree.row_count(s)).max(1);
+        let px = |n: usize| row::FILE * f32::from(u16::try_from(n).unwrap_or(u16::MAX));
+        (px(rows), px(rows.min(MIN_TREE_ROWS)))
+    };
+    let ((unstaged_height, unstaged_min), (staged_height, staged_min)) =
+        (height(trees.unstaged), height(trees.staged));
+    let sections = items(s).into_iter().map(|item| match item {
+        WipItem::Clean => clean_note(t),
+        WipItem::Head { staged, count } => div()
+            .flex()
+            .flex_col()
+            .flex_grow(1.0)
+            .flex_shrink(1.0)
+            .flex_basis(
+                if staged {
+                    staged_height
+                } else {
+                    unstaged_height
+                } + head_height(staged),
+            )
+            // The head and up to four rows always show (a small tree keeps all its rows).
+            .min_h(head_height(staged) + if staged { staged_min } else { unstaged_min })
+            .child(group_head(staged, count, store, t))
+            .child(div().flex().flex_col().flex_1().min_h_0().child(if staged {
+                trees.staged.clone()
+            } else {
+                trees.unstaged.clone()
+            }))
+            .into_any_element(),
+    });
     div()
         .flex()
         .flex_col()
@@ -169,18 +182,25 @@ pub(super) fn render(
                         .child(format!("on {head_name}")),
                 ),
         )
+        .when(!s.wip.is_empty(), |d| {
+            d.children(bar).child(
+                div().px(space::PX16).pb(space::PX6).flex_none().child(
+                    filter_box(IconName::FilterList, t)
+                        .debug_selector(|| "wip-files-filter".to_owned())
+                        .child(bare_input(trees.filter, WIP_FILTER_LABEL, t, window, cx)),
+                ),
+            )
+        })
         .child(
             div()
                 .id("wip-files")
-                .role(Role::List)
-                .aria_label("Working changes")
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
-                .px(space::PX8)
-                .child(files),
+                .children(sections),
         )
         .child(commit_form(s, store, summary, desc, t, window, cx))
 }
@@ -210,6 +230,15 @@ fn clean_note(t: &Theme) -> AnyElement {
                 .child(static_text("clean-hint", CLEAN_HINT)),
         )
         .into_any_element()
+}
+
+/// The height of a group head (the staged one has space above it).
+fn head_height(staged_group: bool) -> gpui::Pixels {
+    if staged_group {
+        row::GROUP_HEAD + space::PX10
+    } else {
+        row::GROUP_HEAD
+    }
 }
 
 fn group_head(staged_group: bool, count: usize, store: &Arc<AppStore>, t: &Theme) -> AnyElement {
@@ -263,130 +292,6 @@ fn group_head(staged_group: bool, count: usize, store: &Arc<AppStore>, t: &Theme
                         }),
                 ),
         )
-        .into_any_element()
-}
-
-/// The element id of a working-copy row.
-pub(crate) fn wip_row_id(path: &str, staged_side: bool) -> String {
-    format!(
-        "wip-{}-{path}",
-        if staged_side { "staged" } else { "unstaged" }
-    )
-}
-
-fn wip_row(
-    f: &WipFile,
-    staged_side: bool,
-    selected: bool,
-    focus: Option<&FocusHandle>,
-    store: &Arc<AppStore>,
-    t: &Theme,
-) -> AnyElement {
-    let id = wip_row_id(&f.p, staged_side);
-    let debug = id.clone();
-    let open = Arc::clone(store);
-    let change = FileChange {
-        p: f.p.clone(),
-        s: f.s,
-    };
-    let area = if staged_side {
-        FileArea::Staged
-    } else {
-        FileArea::Unstaged
-    };
-    let tools: Vec<AnyElement> = if staged_side {
-        let act = Arc::clone(store);
-        let p = f.p.clone();
-        vec![
-            IconButton::new(
-                SharedString::from(format!("unstage-{}", f.p)),
-                IconName::Remove,
-                format!("Unstage {}", f.p),
-            )
-            .title("Unstage (U)")
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                act.set_stage(&p, StageState::Unstaged);
-            })
-            .into_any_element(),
-        ]
-    } else {
-        let (discard, stage) = (Arc::clone(store), Arc::clone(store));
-        let (p1, p2) = (f.p.clone(), f.p.clone());
-        vec![
-            IconButton::new(
-                SharedString::from(format!("discard-{}", f.p)),
-                IconName::Undo,
-                format!("Discard changes to {}", f.p),
-            )
-            .title("Discard changes")
-            .hover_color(t.del)
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                discard.discard(&p1);
-            })
-            .into_any_element(),
-            IconButton::new(
-                SharedString::from(format!("stage-{}", f.p)),
-                IconName::Add,
-                format!("Stage {}", f.p),
-            )
-            .title("Stage (S)")
-            .hover_color(t.add)
-            .on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                stage.set_stage(&p2, StageState::Staged);
-            })
-            .into_any_element(),
-        ]
-    };
-    div()
-        .id(SharedString::from(id))
-        .debug_selector(move || debug)
-        .role(Role::Button)
-        .aria_label(f.p.clone())
-        // Tells the staged and unstaged rows of one file apart.
-        .aria_description(if staged_side { "Staged" } else { "Unstaged" })
-        .aria_selected(selected)
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(space::PX8)
-        .h(row::FILE)
-        .pl(space::PX8)
-        .pr(space::PX6)
-        .rounded(radius::ROW)
-        .cursor_pointer()
-        .when(selected, |d| d.bg(t.accent_soft))
-        .when(!selected, |d| d.hover(|st| st.bg(t.surface)))
-        .map(|d| focusable_item(d, focus))
-        .focus_ring(t)
-        .child(StatusBadge::for_status(
-            format!("{}-{}", if staged_side { "s" } else { "u" }, f.p),
-            f.s,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(font::UI)
-                .child(path_label(f.p.clone(), t)),
-        )
-        .when(f.st == StageState::Partial, |d| {
-            d.child(
-                div()
-                    .id(SharedString::from(format!("partial-{}", f.p)))
-                    .font_family(fonts::MONO)
-                    .font_weight(font::MEDIUM)
-                    .text_size(font::BADGE)
-                    .text_color(t.accent)
-                    .tooltip(tooltip("Partially staged"))
-                    .child("partial"),
-            )
-        })
-        .children(tools)
-        .on_click(move |_, _, _| open.select_file(&change, FileSource::Wip, Some(area)))
         .into_any_element()
 }
 
@@ -729,7 +634,7 @@ mod tests {
             .iter()
             .filter_map(|i| match i {
                 WipItem::Head { staged, count } => Some((*staged, *count)),
-                _ => None,
+                WipItem::Clean => None,
             })
             .collect();
         assert_eq!(
@@ -740,13 +645,13 @@ mod tests {
             ]
         );
         assert!(!list.contains(&WipItem::Clean));
-        // A partially staged file shows on both sides.
-        let both = s.wip.iter().filter(|f| f.st == StageState::Partial).count();
-        let files = list
+        // A partially staged file counts on both sides.
+        let both = s
+            .wip
             .iter()
-            .filter(|i| matches!(i, WipItem::File { .. }))
+            .filter(|f| f.st == gitaverse_ui_model::StageState::Partial)
             .count();
-        assert_eq!(files, s.wip.len() + both);
+        assert_eq!(heads[0].1 + heads[1].1, s.wip.len() + both);
     }
 
     #[test]

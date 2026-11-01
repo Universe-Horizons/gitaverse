@@ -1,35 +1,39 @@
 //! The selected commit (TS `CommitDetails`): SHA with copy, signature, lane, message, author
 //! and co-authors, the churn star, parents, Cherry-pick, Revert, Branch here and the "More
-//! actions" menu, then the changed files as a list or a tree. A merge with folded work, or one
-//! of its folded commits, lists the folded commits between the two (Rust addition,
+//! actions" menu, then the changed files. A merge with folded work, or one of its folded
+//! commits, lists the folded commits between the two (Rust addition,
 //! [`gitaverse_ui_model::fold`]).
+//!
+//! The header and the folded commits sit in a top region that scrolls on its own (at most half
+//! the panel); below it the files fill the rest: "N changed files" with the List/Tree toggle,
+//! the composition bar, the filter and the changed-files tree (Rust addition, board A of the
+//! change map: [`crate::changed_files`], [`crate::composition_bar`]).
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::demo::short_sha;
+use gitaverse_ui_model::file_tree::TreeSide;
 use gitaverse_ui_model::fold::{commits_label, merged_into_label};
 use gitaverse_ui_model::graph::size_class;
-use gitaverse_ui_model::{AppState, AppStore, ContextMenu, FileChange, FileSource, ToastOptions};
+use gitaverse_ui_model::{AppState, AppStore, ContextMenu};
 use gitaverse_ui_theme::metrics::{control, font, icon, line_height, radius, row, space};
 use gitaverse_ui_theme::widgets::{
-    Button, FocusRing as _, IconButton, eyebrow, labelled, static_text, tooltip,
+    Button, FocusRing as _, bare_input, eyebrow, filter_box, labelled, static_text, tooltip,
 };
-use gitaverse_ui_theme::{
-    Avatar, Icon, IconName, StatusBadge, Theme, css_color, fonts, path_label, theme,
-};
+use gitaverse_ui_theme::{Avatar, Icon, IconName, Theme, css_color, fonts};
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, FocusHandle, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    canvas, div, list, point, prelude::FluentBuilder as _, px,
+    Window, canvas, div, point, prelude::FluentBuilder as _, px, relative,
 };
 
-use super::PanelClock;
+use super::{FilesParts, PanelClock};
+use crate::composition_bar::composition_bar;
 use crate::details::{
     MORE_MENU_GAP, MORE_MENU_SHIFT, SIGNATURE_TITLE, authored_line, changed_files_label,
-    commit_file_selected, commit_files, file_groups, file_name, is_signed, restore_message,
-    star_px,
+    commit_files, is_signed, star_px,
 };
 use crate::elements::{VirtualRows, focusable_item};
 use crate::sizes;
@@ -61,17 +65,6 @@ pub enum CommitItem {
     },
     /// A folded commit, by id.
     Folded(String),
-    /// "3 changed files" and the List/Tree toggle.
-    FilesBar,
-    /// A directory of the tree view.
-    Folder(String),
-    /// A changed file, `nested` under its folder in the tree view.
-    File {
-        /// The file.
-        f: FileChange,
-        /// Shown by name under its folder.
-        nested: bool,
-    },
 }
 
 /// The items for commit `id` of `s`, with what was loaded for it ([`AppState::detailed`]).
@@ -94,38 +87,21 @@ pub(crate) fn items(s: &AppState, id: &str) -> Vec<CommitItem> {
         });
         out.extend(f.commits.iter().map(|x| CommitItem::Folded(x.id.clone())));
     }
-    out.push(CommitItem::FilesBar);
-    let files = commit_files(&c);
-    if s.list_tree {
-        for (dir, list) in file_groups(&files) {
-            out.push(CommitItem::Folder(dir));
-            out.extend(
-                list.into_iter()
-                    .map(|f| CommitItem::File { f, nested: true }),
-            );
-        }
-    } else {
-        out.extend(
-            files
-                .into_iter()
-                .map(|f| CommitItem::File { f, nested: false }),
-        );
-    }
     out
 }
 
-/// The focus key of a commit item: only folded commits and files are focusable.
+/// The focus key of a commit item: only folded commits are focusable.
 fn focus_key(item: &CommitItem) -> Option<String> {
     match item {
-        CommitItem::File { f, .. } => Some(format!("file:{}", f.p)),
         CommitItem::Folded(id) => Some(format!("folded:{id}")),
-        CommitItem::Header { .. }
-        | CommitItem::FoldBar { .. }
-        | CommitItem::FilesBar
-        | CommitItem::Folder(_) => None,
+        CommitItem::Header { .. } | CommitItem::FoldBar { .. } => None,
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the panel's parts: state, store, rows, the menu's bounds, the clock, the files"
+)]
 pub(super) fn render(
     s: &Arc<AppState>,
     id: &str,
@@ -133,45 +109,66 @@ pub(super) fn render(
     rows: &mut VirtualRows<CommitItem>,
     more_bounds: &Rc<Cell<Bounds<Pixels>>>,
     clock: &PanelClock,
+    files: &mut FilesParts<'_>,
+    t: &Theme,
+    window: &Window,
     cx: &mut App,
 ) -> impl IntoElement {
     rows.set(items(s, id), focus_key, cx);
     let items = rows.items();
     let focus = rows.focus_handles();
-    let (s, store, more_bounds, clock) = (
-        Arc::clone(s),
-        Arc::clone(store),
-        Rc::clone(more_bounds),
-        clock.clone(),
-    );
-    // The commit with its loaded details, made once per render rather than once per row.
-    let commit = s.commit(id).map(|c| s.detailed(c).into_owned());
-    list(rows.state(), move |ix, _, cx| {
-        let t = *theme(cx);
-        let Some(c) = commit.as_ref() else {
-            return div().into_any_element();
-        };
-        match items.get(ix) {
-            Some(CommitItem::Header { .. }) => header(&s, c, &store, &more_bounds, &clock, &t),
-            Some(CommitItem::FoldBar { merge, name, count }) => {
-                fold_bar(c, merge, name, *count, &store, &t)
-            }
-            Some(CommitItem::Folded(fid)) => {
-                let handle = focus.get(ix).and_then(Option::as_ref);
-                folded_row(&s, fid, handle, &store, &t)
-            }
-            Some(CommitItem::FilesBar) => files_bar(&s, c, &store, &t),
-            Some(CommitItem::Folder(dir)) => folder_row(dir, &t),
-            Some(CommitItem::File { f, nested }) => {
-                let handle = focus.get(ix).and_then(Option::as_ref);
-                file_row(&s, c, f, *nested, handle, &store, &t)
-            }
-            None => div().into_any_element(),
+    // The commit with its loaded details, made once per render.
+    let Some(c) = s.commit(id).map(|c| s.detailed(c).into_owned()) else {
+        return div().into_any_element();
+    };
+    let top = items.iter().enumerate().map(|(ix, item)| match item {
+        CommitItem::Header { .. } => header(s, &c, store, more_bounds, clock, t),
+        CommitItem::FoldBar { merge, name, count } => fold_bar(&c, merge, name, *count, store, t),
+        CommitItem::Folded(fid) => {
+            let handle = focus.get(ix).and_then(Option::as_ref);
+            folded_row(s, fid, handle, store, t)
         }
-    })
-    .flex_1()
-    .size_full()
+    });
+    let bar = files
+        .bar
+        .get(s, &[TreeSide::Commit])
+        .map(|bar| composition_bar(bar, TreeSide::Commit, s, store, t));
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
+        .size_full()
+        .child(
+            div()
+                .id("commit-top")
+                .flex_none()
+                .max_h(relative(0.5))
+                .overflow_y_scroll()
+                .children(top),
+        )
+        .child(files_bar(s, &c, store, t))
+        .children(bar)
+        .child(
+            div().px(space::PX16).pb(space::PX6).flex_none().child(
+                filter_box(IconName::FilterList, t)
+                    .debug_selector(|| "commit-files-filter".to_owned())
+                    .child(bare_input(files.filter, FILES_FILTER_LABEL, t, window, cx)),
+            ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(files.tree.clone()),
+        )
+        .into_any_element()
 }
+
+/// The accessible name of the files filter.
+pub(crate) const FILES_FILTER_LABEL: &str = "Filter changed files";
 
 #[expect(
     clippy::many_single_char_names,
@@ -399,7 +396,7 @@ fn header(
                 .debug_selector(move || format!("commit-title:{msg}"))
                 .text_size(font::TITLE)
                 .font_weight(font::SEMIBOLD)
-                .line_height(gpui::relative(line_height::TITLE))
+                .line_height(relative(line_height::TITLE))
         })
         .when(!c.body.is_empty(), |d| {
             let body = c.body.clone();
@@ -408,7 +405,7 @@ fn header(
                     .debug_selector(move || format!("commit-body:{body}"))
                     .text_size(font::UI)
                     .text_color(t.muted)
-                    .line_height(gpui::relative(line_height::PROSE)),
+                    .line_height(relative(line_height::PROSE)),
             )
         })
         .child(
@@ -516,7 +513,9 @@ fn files_bar(
     store: &Arc<AppStore>,
     t: &Theme,
 ) -> AnyElement {
-    let n = commit_files(c).len();
+    let n = s
+        .commit_stats(&c.id)
+        .map_or_else(|| commit_files(c).len(), |stats| stats.len());
     let toggle = Arc::clone(store);
     let label = if s.list_tree { "Tree" } else { "List" };
     div()
@@ -682,114 +681,6 @@ fn folded_row(
         .into_any_element()
 }
 
-fn folder_row(dir: &str, t: &Theme) -> AnyElement {
-    div()
-        .w_full()
-        .px(space::PX8)
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(space::PX8)
-                .h(row::FILE)
-                .pl(space::PX8)
-                .pr(space::PX6)
-                .child(
-                    Icon::new(IconName::Folder)
-                        .size(sizes::TREE_ICON)
-                        .color(t.faint),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(font::UI)
-                        .text_color(t.muted)
-                        .child(dir.to_owned()),
-                ),
-        )
-        .into_any_element()
-}
-
-#[expect(
-    clippy::many_single_char_names,
-    reason = "the TS names: s (state), c (commit), f (file), t (theme)"
-)]
-fn file_row(
-    s: &AppState,
-    c: &gitaverse_ui_model::Commit,
-    f: &FileChange,
-    nested: bool,
-    focus: Option<&FocusHandle>,
-    store: &Arc<AppStore>,
-    t: &Theme,
-) -> AnyElement {
-    let selected = commit_file_selected(s, f);
-    let (open, restore) = (Arc::clone(store), Arc::clone(store));
-    let file = f.clone();
-    let (msg, icon, undo) = restore_message(s, c, f);
-    let debug = format!("commit-file-{}", f.p);
-    div()
-        .w_full()
-        .px(space::PX8)
-        .child(
-            div()
-                .id(SharedString::from(format!("commit-file-{}", f.p)))
-                .debug_selector(move || debug)
-                .role(Role::Button)
-                .aria_label(f.p.clone())
-                .aria_selected(selected)
-                .flex()
-                .items_center()
-                .gap(space::PX8)
-                .h(row::FILE)
-                .pl(space::PX8)
-                .pr(space::PX6)
-                .rounded(radius::ROW)
-                .cursor_pointer()
-                .when(selected, |d| d.bg(t.accent_soft))
-                .when(!selected, |d| d.hover(|st| st.bg(t.surface)))
-                .map(|d| focusable_item(d, focus))
-                .focus_ring(t)
-                .child(StatusBadge::for_status(f.p.clone(), f.s))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(font::UI)
-                        .map(|d| {
-                            if nested {
-                                d.pl(sizes::TREE_FILE_INDENT)
-                                    .child(file_name(&f.p).to_owned())
-                            } else {
-                                d.child(path_label(f.p.clone(), t))
-                            }
-                        }),
-                )
-                .child(
-                    IconButton::new(
-                        SharedString::from(format!("restore-{}", f.p)),
-                        IconName::RestorePage,
-                        format!("Restore {} from the commit", f.p),
-                    )
-                    .title("Restore this file from the commit")
-                    .on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        let o = ToastOptions {
-                            icon: icon.map(str::to_owned),
-                            undo,
-                            ..ToastOptions::default()
-                        };
-                        restore.toast(msg.clone(), o);
-                    }),
-                )
-                .on_click(move |_, _, _| open.select_file(&file, FileSource::Commit, None)),
-        )
-        .into_any_element()
-}
-
 #[cfg(test)]
 mod tests {
     use gitaverse_ui_model::initial_state;
@@ -797,28 +688,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_is_the_header_the_files_bar_and_the_files() {
-        let mut s = initial_state(false);
+    fn the_top_region_is_the_header_alone_without_folded_work() {
+        let s = initial_state(false);
         let id = s.commits[5].id.clone();
-        let n = commit_files(s.commit(&id).unwrap()).len();
         let list = items(&s, &id);
+        assert_eq!(list.len(), 1);
         assert!(matches!(list[0], CommitItem::Header { .. }));
-        assert_eq!(list[1], CommitItem::FilesBar);
-        assert_eq!(list.len(), 2 + n);
-        assert!(
-            list[2..]
-                .iter()
-                .all(|i| matches!(i, CommitItem::File { nested: false, .. }))
-        );
-        s.list_tree = true;
-        let tree = items(&s, &id);
-        assert!(matches!(tree[2], CommitItem::Folder(_)));
-        assert_eq!(
-            tree.iter()
-                .filter(|i| matches!(i, CommitItem::File { nested: true, .. }))
-                .count(),
-            n
-        );
+        assert_eq!(focus_key(&list[0]), None);
         assert_eq!(items(&s, "nope"), []);
     }
 
@@ -844,7 +720,7 @@ mod tests {
                 count: 3,
             }
         );
-        assert_eq!(merge[5], CommitItem::FilesBar);
+        assert_eq!(merge.len(), 5);
         assert_eq!(folded("c11"), ["w3", "w2", "w1"]);
         // A folded commit shows its own header, then the same list.
         let w2 = items(&s, "w2");

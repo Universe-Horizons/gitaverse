@@ -8,6 +8,7 @@
 //! Ported by the wave 6 scaffold, because every view crate reads these records.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// A file's change status (TS `FileStatus`: `'A' | 'M' | 'D' | 'R' | 'C'`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -91,6 +92,56 @@ pub struct FileChange {
     pub s: FileStatus,
 }
 
+/// A changed file with its line counts, as the changed-files tree and the composition bar show
+/// it (Rust addition): a commit's file, a staged one or an unstaged one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FileStat {
+    /// Repository-relative path.
+    pub path: Arc<str>,
+    /// The source of a rename or copy.
+    pub orig_path: Option<Arc<str>>,
+    /// Rename or copy similarity, in percent.
+    pub similarity: Option<u8>,
+    /// Status.
+    pub status: FileStatus,
+    /// Added lines.
+    pub add: u32,
+    /// Deleted lines.
+    pub del: u32,
+    /// A binary file (no line counts).
+    pub binary: bool,
+    /// Not counted: an untracked file past a size or count cap, or counts not loaded yet. Its
+    /// lines are reported as unknown, never guessed.
+    pub uncounted: bool,
+    /// An untracked file (only on the unstaged side).
+    pub untracked: bool,
+}
+
+impl FileStat {
+    /// A file with counts.
+    pub fn new(path: &str, status: FileStatus, add: u32, del: u32) -> Self {
+        Self {
+            path: Arc::from(path),
+            orig_path: None,
+            similarity: None,
+            status,
+            add,
+            del,
+            binary: false,
+            uncounted: false,
+            untracked: false,
+        }
+    }
+
+    /// A file whose counts are not known.
+    pub fn uncounted(path: &str, status: FileStatus) -> Self {
+        Self {
+            uncounted: true,
+            ..Self::new(path, status, 0, 0)
+        }
+    }
+}
+
 /// A working-copy file (TS `WipFile`, which extends `FileChange`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WipFile {
@@ -164,6 +215,9 @@ pub struct Commit {
 pub struct CommitExtra {
     /// Changed files, when the details are loaded.
     pub files: Option<Vec<FileChange>>,
+    /// The changed files with their line counts, when the details are loaded (Rust addition:
+    /// the changed-files tree and composition bar). Shared, so the views compare it by identity.
+    pub stats: Option<Arc<[FileStat]>>,
     /// Message body.
     pub body: String,
     /// Co-author keys.

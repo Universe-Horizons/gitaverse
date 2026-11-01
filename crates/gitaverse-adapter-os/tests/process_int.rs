@@ -131,6 +131,23 @@ fn passes_env_verbatim_nothing_is_inherited_from_the_parent() {
 }
 
 #[test]
+fn never_passes_the_anthropic_credentials_even_when_the_spec_holds_them() {
+    // Sentinels set only in the spec under test, never in this process's environment.
+    let (out, _, exit) = run(spawn_ok(&child(
+        &["env"],
+        &[
+            ("ANTHROPIC_API_KEY", "sk-ant-sentinel-spawn-not-real"),
+            ("anthropic_auth_token", "sentinel-token"),
+            ("KEEP", "me"),
+        ],
+    )));
+    assert_eq!(exit.code, Some(0));
+    assert!(!out.to_ascii_uppercase().contains("ANTHROPIC_"), "{out}");
+    assert!(!out.contains("sk-ant-sentinel"));
+    assert!(out.lines().any(|l| l == "KEEP=me"));
+}
+
+#[test]
 fn passes_arguments_verbatim_no_shell_no_quoting() {
     let args = [
         "a b",

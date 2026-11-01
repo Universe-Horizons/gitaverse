@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use futures_lite::future::zip;
 use gitaverse_api::methods::{
@@ -29,8 +30,10 @@ use gitaverse_api_local::{
     StagingUnstageParams, StashApplyParams, StashDropParams, StashPopParams, StashPushParams,
     TagCreateParams,
 };
-use gitaverse_api_productivity::methods::{FilesRead, SettingsGet, SettingsSet};
-use gitaverse_api_productivity::{FilesReadParams, SettingsGetParams, SettingsSetParams};
+use gitaverse_api_productivity::methods::{FilesRead, FilesVersion, SettingsGet, SettingsSet};
+use gitaverse_api_productivity::{
+    FilesReadParams, FilesVersionParams, SettingsGetParams, SettingsSetParams,
+};
 use gitaverse_api_remote::methods::{CredentialRespond, FetchRun, PullRun, PushRun};
 use gitaverse_api_remote::{
     CredentialAnswerParam, CredentialRespondParams, FetchRunParams, NamesOrAll, PullRunParams,
@@ -46,13 +49,15 @@ use gitaverse_application::{
     CheckoutPolicy as CorePolicy, CredentialRemember, EntryStatus, LocalPathList, LocalResetMode,
     PullMode, PushForce,
 };
-use gitaverse_domain::{CHANGE_AREAS, DiffLineKind, Generations, HeadKind, SignatureState};
-use gitaverse_kernel::{CallOptions, CancellationToken, ErrorCode, LinkedToken};
+use gitaverse_domain::{
+    CHANGE_AREAS, DiffLineKind, Generations, HeadKind, SignatureState, StatusCode,
+};
+use gitaverse_kernel::{CallOptions, CancellationToken, ErrorCode, LinkedToken, Lru};
 use gitaverse_ui_model::{
     Author, BridgeError, BridgeResult, CheckoutPolicy, Churn, CommitDetail, CredentialAnswer,
-    DiffLine, DiffTarget, FileChange, FileDiff, FileStatus, Hunk, HunkSelection, JournalEntry,
-    LineKind, OpOutcome, PathSet, PullStrategy, RecentRepository, Remember, RepoGenerations,
-    RepoOp, RepoSnapshot, ResetMode, StatusSnapshot,
+    DiffLine, DiffTarget, FileArea, FileChange, FileDiff, FileStat, FileStatus, Hunk,
+    HunkSelection, JournalEntry, LineKind, OpOutcome, PathSet, PullStrategy, RecentRepository,
+    Remember, RepoGenerations, RepoOp, RepoSnapshot, ResetMode, StatusSnapshot,
 };
 
 use crate::layout::{
@@ -65,8 +70,25 @@ pub fn repo_generations(g: &Generations) -> RepoGenerations {
     RepoGenerations(CHANGE_AREAS.map(|a| g.get(a)))
 }
 
+mod analysis;
+
+pub use self::analysis::{
+    ANALYSIS_ALWAYS_CONFIRM, ANALYSIS_CONFIRM_ABOVE_USD, ANALYSIS_EFFORT, ANALYSIS_ENABLED,
+    ANALYSIS_MODEL, analysis_error, analysis_of, effort_of, key_status_of, phase_of, plan_of,
+};
+
 /// The setting of "Show merged work" (`gitaverse-app-settings`).
 pub const SHOW_MERGED_WORK: &str = "ui.showMergedWork";
+/// The setting of the composition bar's layers (`gitaverse-app-settings`).
+pub const DIFF_LAYERS: &str = "ui.diffLayers";
+/// The setting of "Tests under code" in the changed-files tree (`gitaverse-app-settings`).
+pub const DIFF_TESTS_NESTED: &str = "ui.diffTestsNested";
+/// Untracked files counted per call of [`RepoService::wip_stats`]; the rest are reported as not
+/// counted.
+pub const MAX_UNTRACKED_COUNTED: usize = 500;
+/// Line counts of untracked files kept between calls, by repository, path, modification time
+/// and size.
+pub const UNTRACKED_CACHE_ENTRIES: usize = 4096;
 
 /// Commits loaded when a repository opens; "Load older" adds more (TS `DEFAULT_LIMIT`).
 pub const DEFAULT_LIMIT: usize = 600;
@@ -141,6 +163,69 @@ pub fn to_hunks(d: &FileDiffDto) -> Vec<Hunk> {
                 },
                 lines,
             }
+        })
+        .collect()
+}
+
+/// A changed file of a core diff with its line counts, rename source and binary flag, as the
+/// changed-files tree shows it. A file without counts that is not binary is not counted.
+pub fn file_stat(f: &FileDiffSummaryDto) -> FileStat {
+    FileStat {
+        path: Arc::from(f.path.as_str()),
+        orig_path: f.orig_path.as_deref().map(Arc::from),
+        similarity: f
+            .similarity
+            .map(|s| u8::try_from(s.min(100)).unwrap_or(100)),
+        status: file_status(f.status),
+        add: f.additions.unwrap_or(0),
+        del: f.deletions.unwrap_or(0),
+        binary: f.binary,
+        uncounted: !f.binary && f.additions.is_none() && f.deletions.is_none(),
+        untracked: false,
+    }
+}
+
+/// The lines of a text file, as [`added_file_hunk`] counts them (a final newline ends the last
+/// line, CRLF counts once).
+pub fn line_count(text: &str) -> u32 {
+    if text.is_empty() {
+        return 0;
+    }
+    let breaks = text.matches('\n').count();
+    let n = if text.ends_with('\n') {
+        breaks
+    } else {
+        breaks + 1
+    };
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The counted line total of an untracked file and the version it was counted at.
+#[derive(Debug, Clone)]
+struct CountedFile {
+    mtime_ms: f64,
+    size: u64,
+    stat: FileStat,
+}
+
+/// The layers of a `ui.diffLayers` value (`[{name, patterns}]`); entries of another shape are
+/// skipped (the settings already validated it).
+pub fn layers_of(value: &JsonValue) -> Vec<(String, Vec<String>)> {
+    let JsonValue::Array(items) = value else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = item.get("name")?.as_str()?.to_owned();
+            let JsonValue::Array(list) = item.get("patterns")? else {
+                return None;
+            };
+            let patterns = list
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect();
+            Some((name, patterns))
         })
         .collect()
 }
@@ -312,6 +397,13 @@ pub struct RepoService {
     initial_limit: usize,
     /// "Show merged work", once read from the settings or set.
     show_merged: Mutex<Option<bool>>,
+    /// Line counts of untracked files, by repository and path, with the version counted.
+    untracked_counts: Mutex<Option<Lru<(String, String), CountedFile>>>,
+    /// Untracked files read to count their lines (for tests: unchanged files are not read
+    /// again).
+    untracked_reads: AtomicUsize,
+    /// The target of each recent analysis plan (a run's result is tagged with it).
+    plan_targets: Mutex<analysis::PlanTargets>,
 }
 
 impl std::fmt::Debug for RepoService {
@@ -328,7 +420,15 @@ impl RepoService {
             sessions: Mutex::default(),
             initial_limit: DEFAULT_LIMIT,
             show_merged: Mutex::new(None),
+            untracked_counts: Mutex::new(Lru::new(UNTRACKED_CACHE_ENTRIES).ok()),
+            untracked_reads: AtomicUsize::new(0),
+            plan_targets: Mutex::default(),
         }
+    }
+
+    /// How many untracked files were read to count their lines.
+    pub fn untracked_reads(&self) -> usize {
+        self.untracked_reads.load(Ordering::Relaxed)
     }
 
     /// The service loading `limit` commits (at least one) when a repository opens instead of
@@ -756,11 +856,216 @@ impl RepoService {
             oid: oid.to_owned(),
             body: body_without_trailers(&d.commit.body),
             churn: churn_of(&d.files.files),
+            stats: d
+                .files
+                .files
+                .iter()
+                .map(file_stat)
+                .collect::<Vec<_>>()
+                .into(),
             files,
             co_authors,
             authors,
             signed: sig.is_some_and(|s| s.state == SignatureState::Good),
         })
+    }
+
+    /// The line counts of the working copy's staged (index against HEAD) or unstaged (worktree
+    /// against the index) files, with rename sources and binary flags. The unstaged side adds
+    /// the untracked files, counted from disk: at most [`MAX_UNTRACKED_COUNTED`] per call, each
+    /// read up to [`MAX_UNTRACKED_BYTES`] and kept by version (modification time and size), so
+    /// an unchanged file is not read again; the others are reported as not counted.
+    ///
+    /// # Errors
+    ///
+    /// The core's error when the diff or the status cannot be read.
+    pub async fn wip_stats(
+        &self,
+        repo_id: &str,
+        area: FileArea,
+        o: &CallOptions,
+    ) -> BridgeResult<Arc<[FileStat]>> {
+        let s = self.scoped(Some(repo_id), o);
+        let spec = match area {
+            FileArea::Staged => DiffSpecParam::Index {},
+            FileArea::Unstaged => DiffSpecParam::Worktree {},
+        };
+        let d = self
+            .client
+            .call::<DiffSummary>(
+                DiffSummaryParams {
+                    repo_id: repo_id.to_owned(),
+                    spec,
+                    options: Some(DiffOptionsParam {
+                        renames: Some(true),
+                        ..DiffOptionsParam::default()
+                    }),
+                },
+                &s.opts,
+            )
+            .await
+            .map_err(|e| bridge_error(&e))?;
+        let mut out: Vec<FileStat> = d.files.iter().map(file_stat).collect();
+        if area == FileArea::Unstaged {
+            let status = self
+                .client
+                .call::<StatusGet>(
+                    RepoIdParams {
+                        repo_id: repo_id.to_owned(),
+                    },
+                    &s.opts,
+                )
+                .await
+                .map_err(|e| bridge_error(&e))?;
+            let untracked: Vec<&str> = status
+                .entries
+                .iter()
+                .filter(|e| e.worktree == StatusCode::Untracked || e.index == StatusCode::Untracked)
+                .map(|e| e.path.as_str())
+                .collect();
+            for (i, path) in untracked.into_iter().enumerate() {
+                let stat = if i < MAX_UNTRACKED_COUNTED {
+                    self.count_untracked(repo_id, path, &s.opts).await
+                } else {
+                    FileStat::uncounted(path, FileStatus::Added)
+                };
+                out.push(FileStat {
+                    untracked: true,
+                    ..stat
+                });
+            }
+        }
+        Ok(out.into())
+    }
+
+    /// The lines of untracked file `path`: from the cache when its version did not change, else
+    /// read through the core's `files.read` (its size limit and encoding rules). Binary files
+    /// have no lines; a file over [`MAX_UNTRACKED_BYTES`] or that cannot be read is not counted.
+    async fn count_untracked(&self, repo_id: &str, path: &str, opts: &ApiCallOptions) -> FileStat {
+        let version = self
+            .client
+            .call::<FilesVersion>(
+                FilesVersionParams {
+                    repo_id: repo_id.to_owned(),
+                    path: path.to_owned(),
+                },
+                opts,
+            )
+            .await
+            .ok()
+            .and_then(|v| v.version);
+        let key = (repo_id.to_owned(), path.to_owned());
+        if let Some(v) = &version
+            && let Some(hit) = lock(&self.untracked_counts)
+                .as_mut()
+                .and_then(|c| c.get(&key).cloned())
+            && hit.size == v.size
+            && hit.mtime_ms.to_bits() == v.mtime_ms.to_bits()
+        {
+            return hit.stat;
+        }
+        self.untracked_reads.fetch_add(1, Ordering::Relaxed);
+        let read = self
+            .client
+            .call::<FilesRead>(
+                FilesReadParams {
+                    repo_id: repo_id.to_owned(),
+                    path: path.to_owned(),
+                    encoding: None,
+                    max_bytes: Some(MAX_UNTRACKED_BYTES),
+                },
+                opts,
+            )
+            .await;
+        let stat = match read {
+            Ok(f) if f.binary => FileStat {
+                binary: true,
+                ..FileStat::new(path, FileStatus::Added, 0, 0)
+            },
+            Ok(f) => FileStat::new(path, FileStatus::Added, line_count(&f.content), 0),
+            Err(_) => FileStat::uncounted(path, FileStatus::Added),
+        };
+        if let Some(v) = version
+            && let Some(cache) = lock(&self.untracked_counts).as_mut()
+        {
+            cache.set(
+                key,
+                CountedFile {
+                    mtime_ms: v.mtime_ms,
+                    size: v.size,
+                    stat: stat.clone(),
+                },
+            );
+        }
+        stat
+    }
+
+    /// The composition bar's layers of `repo_id`: the `ui.diffLayers` setting (with the
+    /// repository's override) as `(name, patterns)`; empty for the built-in layers, or when it
+    /// cannot be read.
+    pub async fn diff_layers(&self, repo_id: &str, o: &CallOptions) -> Vec<(String, Vec<String>)> {
+        let s = self.scoped(Some(repo_id), o);
+        let read = self
+            .client
+            .call::<SettingsGet>(
+                SettingsGetParams {
+                    key: DIFF_LAYERS.to_owned(),
+                    repo_id: Some(repo_id.to_owned()),
+                },
+                &s.opts,
+            )
+            .await;
+        match read {
+            Ok(entry) => layers_of(&entry.value),
+            Err(e) => {
+                tracing::debug!(code = e.code.as_str(), "ui.repo.diffLayersUnread");
+                Vec::new()
+            }
+        }
+    }
+
+    /// Whether the changed-files tree shows tests under their code: the `ui.diffTestsNested`
+    /// setting (on when it cannot be read).
+    pub async fn tests_nested(&self, o: &CallOptions) -> bool {
+        let s = self.scoped(None, o);
+        let read = self
+            .client
+            .call::<SettingsGet>(
+                SettingsGetParams {
+                    key: DIFF_TESTS_NESTED.to_owned(),
+                    repo_id: None,
+                },
+                &s.opts,
+            )
+            .await;
+        match read {
+            Ok(entry) => entry.value != JsonValue::Bool(false),
+            Err(e) => {
+                tracing::debug!(code = e.code.as_str(), "ui.repo.testsNestedUnread");
+                true
+            }
+        }
+    }
+
+    /// Saves "Tests under code".
+    ///
+    /// # Errors
+    ///
+    /// The core's error when the setting cannot be saved.
+    pub async fn set_tests_nested(&self, on: bool, o: &CallOptions) -> BridgeResult<()> {
+        let s = self.scoped(None, o);
+        self.client
+            .call::<SettingsSet>(
+                SettingsSetParams {
+                    key: DIFF_TESTS_NESTED.to_owned(),
+                    value: Some(JsonValue::Bool(on)),
+                    repo_id: None,
+                },
+                &s.opts,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| bridge_error(&e))
     }
 
     /// Lines and files changed per commit; merges compare with their first parent. Commits whose

@@ -18,9 +18,12 @@ test-support = []
 [dependencies]
 # AppError, BoxFuture, Release, TimerSource and EventBus (the store's change notification).
 gitaverse-kernel.workspace = true
+# Layers, packages and test pairing of the changed-files tree and the composition bar.
+gitaverse-change-map.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 # FakeClock (TS `src/test/manualClock.ts`) and the other port fakes.
 gitaverse-testing.workspace = true
+proptest.workspace = true
 smol.workspace = true

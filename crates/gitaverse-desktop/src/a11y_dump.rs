@@ -3,13 +3,21 @@
 //!
 //! The dump starts on the start screen (as it is, then while a folder opens) and then drives
 //! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
-//! a confirmation and the toast that confirming leaves, recording GPUI's tree
+//! a confirmation and the toast that confirming leaves, then the changed-files trees of a
+//! commit (one folder closed), of the working copy, and of the commit in the high-contrast
+//! theme, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
 
+use std::sync::Arc;
+
+use gitaverse_ui_model::analysis::{AnalysisTarget, Phase};
+use gitaverse_ui_model::demo::plan_for;
+use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
 use gitaverse_ui_model::graph::lane_commits;
-use gitaverse_ui_model::{AppStore, Modal};
+use gitaverse_ui_model::types::FileChange;
+use gitaverse_ui_model::{AnalysisStatus, AppStore, Board, FileArea, Modal, ThemeKind};
 
 /// The format of the dump file, so the checker can refuse a file it does not understand.
 pub(crate) const FORMAT: &str = "gitaverse-a11y-dump/1";
@@ -25,7 +33,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 16] = [
+pub(crate) const SCREENS: [Screen; 25] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -125,7 +133,139 @@ pub(crate) const SCREENS: [Screen; 16] = [
         name: "toast",
         show: AppStore::run_confirm,
     },
+    // A demo commit with UI files: its changed-files tree with one folder closed and the
+    // composition bar above it.
+    Screen {
+        name: "changed-files-commit",
+        show: show_commit_files,
+    },
+    Screen {
+        name: "changed-files-wip",
+        show: |store| {
+            store.close_all_overlays();
+            store.select_wip();
+        },
+    },
+    // The commit again in the high-contrast theme (its chart colours).
+    Screen {
+        name: "changed-files-commit-hc",
+        show: |store| {
+            store.update(|s| {
+                s.theme = ThemeKind::HighContrast;
+                true
+            });
+            show_commit_files(store);
+        },
+    },
+    // "Analyse with Claude" on the demo's working copy (offline): the three boards, then the
+    // consent dialog, the settings dialog and a run in progress, set up as the real flow
+    // shows them.
+    Screen {
+        name: "analysis-impact",
+        show: |store| {
+            store.update(|s| {
+                s.theme = ThemeKind::Dark;
+                true
+            });
+            store.close_all_overlays();
+            store.select_wip();
+            store.analyse();
+            store.set_board(Board::Impact);
+            store.reveal_claim("D1");
+        },
+    },
+    Screen {
+        name: "analysis-ledger",
+        show: |store| store.set_board(Board::Ledger),
+    },
+    Screen {
+        name: "analysis-tour",
+        show: |store| store.set_board(Board::Tour),
+    },
+    Screen {
+        name: "analysis-consent",
+        show: |store| {
+            let plan = Arc::new(plan_for(
+                &wip_files(store),
+                AnalysisTarget::Wip(FileArea::Unstaged),
+            ));
+            store.update(|s| {
+                s.analysis.status = AnalysisStatus::Consent(plan);
+                s.modal = Some(Modal::AnalysisConsent);
+                true
+            });
+        },
+    },
+    Screen {
+        name: "analysis-settings",
+        show: |store| {
+            store.close_all_overlays();
+            store.open_analysis_settings();
+        },
+    },
+    Screen {
+        name: "analysis-running",
+        show: |store| {
+            store.close_all_overlays();
+            let plan = Arc::new(plan_for(
+                &wip_files(store),
+                AnalysisTarget::Wip(FileArea::Unstaged),
+            ));
+            store.update(|s| {
+                s.analysis.status = AnalysisStatus::Running {
+                    plan,
+                    phase: Some(Phase::Waiting),
+                };
+                s.analysis.board = Board::Impact;
+                true
+            });
+        },
+    },
 ];
+
+/// The demo working copy's files.
+fn wip_files(store: &AppStore) -> Vec<FileChange> {
+    store
+        .state()
+        .wip
+        .iter()
+        .map(|f| FileChange {
+            p: f.p.clone(),
+            s: f.s,
+        })
+        .collect()
+}
+
+/// Selects the first demo commit with files in the UI layer and in more than one folder, and
+/// closes one of its folders.
+fn show_commit_files(store: &AppStore) {
+    store.close_all_overlays();
+    let s = store.state();
+    let pick = s.commits.iter().find_map(|c| {
+        let stats = s.commit_stats(&c.id)?;
+        let ui = stats.iter().any(|f| s.layer_map.layer_of(&f.path) == "UI");
+        let tree = FileTree::build(
+            stats,
+            TreeSide::Commit,
+            BuildOptions::default(),
+            &s.layer_map,
+        );
+        let rows = tree.flatten(&TreeUi::default()).rows;
+        let folders: Vec<_> = rows
+            .iter()
+            .filter(|r| r.kind == RowKind::Folder)
+            .map(|r| r.key.clone())
+            .collect();
+        (ui && folders.len() > 1).then(|| (c.id.clone(), folders))
+    });
+    let Some((id, folders)) = pick else {
+        return;
+    };
+    store.select(&id);
+    if let Some(last) = folders.last() {
+        store.set_tree_nodes(TreeSide::Commit, std::slice::from_ref(last), false);
+    }
+}
 
 /// Closes whatever is open and opens `which`.
 fn modal(store: &AppStore, which: Modal) {
@@ -234,6 +374,39 @@ mod tests {
                     assert!(s.fold_at("c11").is_some());
                 }
                 "opening" => assert!(s.opening.is_some()),
+                "changed-files-commit" | "changed-files-commit-hc" => {
+                    assert!(matches!(s.sel, gitaverse_ui_model::Selection::Commit(_)));
+                    assert_eq!(
+                        s.tree_ui.commit.overrides.values().filter(|o| !**o).count(),
+                        1
+                    );
+                    assert_eq!(
+                        s.theme == ThemeKind::HighContrast,
+                        screen.name.ends_with("-hc")
+                    );
+                }
+                "changed-files-wip" => assert_eq!(s.sel, gitaverse_ui_model::Selection::Wip),
+                "analysis-impact" | "analysis-ledger" | "analysis-tour" => {
+                    assert!(matches!(s.analysis.status, AnalysisStatus::Ready(_)));
+                    let want = match screen.name {
+                        "analysis-impact" => Board::Impact,
+                        "analysis-ledger" => Board::Ledger,
+                        _ => Board::Tour,
+                    };
+                    assert_eq!(s.analysis.board, want);
+                    if want == Board::Impact {
+                        assert_eq!(s.analysis.candidate.as_deref(), Some("D1"));
+                    }
+                }
+                "analysis-consent" => {
+                    assert_eq!(s.modal, Some(Modal::AnalysisConsent));
+                    assert!(matches!(s.analysis.status, AnalysisStatus::Consent(_)));
+                }
+                "analysis-settings" => assert_eq!(s.modal, Some(Modal::AnalysisSettings)),
+                "analysis-running" => {
+                    assert!(s.modal.is_none());
+                    assert!(matches!(s.analysis.status, AnalysisStatus::Running { .. }));
+                }
                 "palette" => assert!(s.palette),
                 "confirm" => {
                     assert!(s.modal.is_none() && !s.palette);

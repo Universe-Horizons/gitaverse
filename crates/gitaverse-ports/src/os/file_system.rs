@@ -96,6 +96,23 @@ pub trait FileSystemPort: Send + Sync {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<()>>;
 
+    /// [`write_file_atomic`](Self::write_file_atomic) for a file only the user may read or
+    /// write (mode `0600` on Unix, also when it replaces a file with wider permissions). Rust
+    /// addition for the document store. The default writes with the ordinary permissions, for
+    /// file systems that have none (in-memory fakes).
+    ///
+    /// # Errors
+    ///
+    /// As [`write_file_atomic`](Self::write_file_atomic).
+    fn write_file_atomic_private<'a>(
+        &'a self,
+        path: &'a Path,
+        data: &'a [u8],
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.write_file_atomic(path, data, opts)
+    }
+
     /// Metadata of `path`, `None` when the path does not exist (not an error).
     ///
     /// # Errors

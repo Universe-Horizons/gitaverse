@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
-use gitaverse_ui_diff::{DiffView, MergeTool};
+use gitaverse_ui_diff::{AnalysisPane, DiffView, MergeTool};
 use gitaverse_ui_graph::Universe;
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::{AppStore, BottomPane, TabKind, handle_key};
@@ -54,6 +54,8 @@ pub struct DesktopWindow {
     right: Entity<RightPanel>,
     universe: Entity<Universe>,
     diff: Entity<DiffView>,
+    /// The bottom pane's tabs: the diff and the analysis boards (ADR-0007).
+    analysis: Entity<AnalysisPane>,
     merge: Entity<MergeTool>,
     status: Entity<StatusBar>,
     overlays: Entity<Overlays>,
@@ -121,6 +123,11 @@ impl DesktopWindow {
         right.update(cx, |right, cx| {
             right.set_clock(PanelClock::new(move || now_for(&weak), offset), cx);
         });
+        let diff = cx.new(|cx| DiffView::new(store.clone(), cx));
+        let analysis = {
+            let (store, diff) = (store.clone(), diff.clone());
+            cx.new(|cx| AnalysisPane::new(store, diff, cx))
+        };
         let view = Self {
             title: cx.new(|cx| TitleBar::new(store.clone(), cx)),
             toolbar: cx.new(|cx| Toolbar::new(store.clone(), cx)),
@@ -128,7 +135,8 @@ impl DesktopWindow {
             left: cx.new(|cx| LeftPanel::new(store.clone(), window, cx)),
             right,
             universe: cx.new(|cx| Universe::new(store.clone(), window, cx)),
-            diff: cx.new(|cx| DiffView::new(store.clone(), cx)),
+            diff,
+            analysis,
             merge: cx.new(|cx| MergeTool::new(store.clone(), cx)),
             status: cx.new(|cx| StatusBar::new(store.clone(), cx)),
             overlays: cx.new(|cx| Overlays::new(&store, window, cx)),
@@ -171,6 +179,11 @@ impl DesktopWindow {
     /// The diff view of the bottom pane.
     pub fn diff_view(&self) -> &Entity<DiffView> {
         &self.diff
+    }
+
+    /// The bottom pane with the analysis tabs.
+    pub fn analysis_pane(&self) -> &Entity<AnalysisPane> {
+        &self.analysis
     }
 
     /// The overlays (screens, menus, palette, dialogs, toasts).
@@ -236,7 +249,7 @@ impl Render for DesktopWindow {
         // TS: the merge tool while a rebase is stopped and `bottom` is `merge`, else the diff.
         let bottom: Option<AnyView> = match s.bottom {
             BottomPane::Merge => s.rebase.is_some().then(|| self.merge.clone().into()),
-            BottomPane::Diff => Some(self.diff.clone().into()),
+            BottomPane::Diff => Some(self.analysis.clone().into()),
         };
         // The column's height, for the graph's 62 % cap (TS `.graph-area { max-height: 62% }`
         // of `.main`; the graph's header is outside that share). Measured while painting; a

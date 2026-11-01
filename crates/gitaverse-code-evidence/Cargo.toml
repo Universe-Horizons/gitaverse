@@ -1,0 +1,31 @@
+[package]
+name = "gitaverse-code-evidence"
+description = "Gitaverse code evidence: the changed symbols of a diff, the links between them and the queries for unchanged code that depends on them, extracted deterministically (Rust with syn, a hunk-section fallback for other languages). What \"Analyse with Claude\" cites. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-domain.workspace = true
+gitaverse-change-map.workspace = true
+syn.workspace = true
+proc-macro2.workspace = true
+# `rc`: the records hold `Arc<str>` names and paths.
+serde = { workspace = true, features = ["rc"] }
+
+[dev-dependencies]
+# The golden cases keep their changes as `git diff` patches; the unified-diff parser turns them
+# into domain hunks.
+gitaverse-git-parsers.workspace = true
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
+
+[[bench]]
+name = "evidence_memory"
+harness = false

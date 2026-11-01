@@ -1,0 +1,123 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/gitaverse-ports/src/git/read_ports.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "API + ports",
+      "package": "gitaverse-ports",
+      "kind": "code",
+      "language": "rust",
+      "add": 28,
+      "del": 1,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 16,
+        "lines": 7
+      },
+      "new": {
+        "start": 16,
+        "lines": 9
+      },
+      "section": "use gitaverse_domain::{",
+      "symbols": [],
+      "pureDeletion": false
+    },
+    {
+      "id": "H2",
+      "file": "F1",
+      "index": 1,
+      "old": {
+        "start": 256,
+        "lines": 6
+      },
+      "new": {
+        "start": 258,
+        "lines": 31
+      },
+      "section": "pub trait StatusPort: Send + Sync {",
+      "symbols": [
+        "S1",
+        "S2"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "trait",
+      "name": "StatusPort",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub trait StatusPort: Send + Sync",
+      "sigNew": "pub trait StatusPort: Send + Sync",
+      "old": {
+        "start": 246,
+        "lines": 14
+      },
+      "new": {
+        "start": 248,
+        "lines": 39
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S2",
+      "file": "F1",
+      "kind": "method",
+      "name": "ignored_directories",
+      "container": "StatusPort",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "fn ignored_directories<'a>(&'a self, repo: &'a RepositoryInfo, opts: &'a CallOptions) -> BoxFuture<'a, Result<Vec<String>>>",
+      "old": null,
+      "new": {
+        "start": 262,
+        "lines": 24
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [],
+  "queries": [
+    {
+      "symbol": "S1",
+      "needle": "StatusPort",
+      "qualifier": "gitaverse_ports",
+      "kind": "implementers",
+      "language": "rust"
+    }
+  ],
+  "stats": {
+    "parsed": 1,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

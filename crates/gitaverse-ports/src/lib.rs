@@ -130,6 +130,9 @@ pub use os::file_watcher::{
 };
 pub use os::gpg::{GpgAlgorithm, GpgKey, GpgKeySpec, GpgPort, GpgValidity};
 pub use os::http::{HeaderValue, HttpBody, HttpClientPort, HttpMethod, HttpRequest, HttpResponse};
+pub use os::language_model::{
+    Effort, LanguageModelPort, ModelRequest, ModelResponse, ModelStopReason, ModelUsage, TextBlock,
+};
 pub use os::launcher::{ExternalLauncherPort, LaunchRequest, LaunchedTool};
 pub use os::loopback::{
     LoopbackCallback, LoopbackListener, LoopbackListenerPort, LoopbackOutcome, LoopbackPage,
@@ -143,3 +146,4 @@ pub use os::pty::{
     ShellSpec,
 };
 pub use os::random::SecureRandomPort;
+pub use os::secret_store::{SecretBackend, SecretStorePort};

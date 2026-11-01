@@ -1,0 +1,4 @@
+# The changed symbols of this case, listed by hand (kind|container|name|change), for tests/score.rs.
+method|Cache|grow|modified
+method|Cache|shrink|added
+fn|-|helper|modified

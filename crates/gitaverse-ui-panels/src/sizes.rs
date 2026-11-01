@@ -45,8 +45,6 @@ pub(crate) const STAR_GLOW_BLUR: Pixels = px(14.0);
 pub(crate) const STAR_GLOW_SPREAD: Pixels = px(2.0);
 /// The alpha of the churn star's glow (TS `${laneColor}66`).
 pub(crate) const STAR_GLOW_ALPHA: f32 = 0.4;
-/// `RightPanel.tsx`: the indent of a file under its folder in the tree view (`paddingLeft: 12`).
-pub(crate) const TREE_FILE_INDENT: Pixels = px(12.0);
 /// `RightPanel.tsx`: the files bar under the commit header (`height: 36`).
 pub(crate) const FILES_BAR: Pixels = px(36.0);
 /// The author avatar of a folded commit's row (Rust addition).

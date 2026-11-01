@@ -605,6 +605,7 @@ Test layer abbreviations as above. "UI-only" features need no core module beyond
 | F-036, F-097, F-137, F-143 | 0.6 | M-43 (`ExternalLauncherPort` presets, `EditorDetector`) | U | |
 | F-037 | 0.6 | M-17 (`BlobService`), UI | U | |
 | F-039 | 0.6 | M-07 (`sniffMime`), M-17 | U | |
+| F-190 | 0.6 | `gitaverse-change-map`, `gitaverse-ui-model` (`file_tree`, `composition`), `gitaverse-ui-repo` (`wip_stats`), `gitaverse-ui-panels` (`ChangedFiles`) | U, P, I, UI | Rust addition (change map, board A) |
 | F-040 | 0.2 | M-14, M-20 (`StagingService`) | C, I, E | |
 | F-041 | 0.2 | M-08, M-14 (`applyPatch`), M-20 | P, I | |
 | F-042 | 0.2 | M-08, M-18 (`UndoBackupStrategy`), M-20 | I, P | undoable incl. untracked |
@@ -642,6 +643,7 @@ Test layer abbreviations as above. "UI-only" features need no core module beyond
 | F-151–F-158 | 1.0 | infrastructure, M-50, M-51 (conditional) | B | |
 | F-159, F-189 | post-1.0 | stdio transport + MCP (not designed) | — | |
 | F-120–F-122, F-128–F-133, F-160–F-188 | post-1.0 | not designed | — | |
+| F-191–F-193 | post-1.0 | `gitaverse-app-analysis`, `gitaverse-api-analysis`, `gitaverse-ui-model` (`analysis`), `gitaverse-ui-repo` (`service::analysis`), `gitaverse-ui-diff` (`analysis`), `gitaverse-ui-overlays` (`modals::analysis`) | U, I, UI | Rust addition (boards B, C and D, ADR-0007) |
 
 `cargo xtask check-traceability --strict` (part of `cargo xtask check`; originally `packages/tooling/scripts/check-traceability.ts` of the scaffold) parses `features.md` and this table and fails when a feature targeted at ≤ 0.6 has no owner row.
 

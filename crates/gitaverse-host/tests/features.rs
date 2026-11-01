@@ -648,7 +648,10 @@ fn a_cleanup_that_throws_is_logged_and_the_others_still_run() {
             .iter()
             .map(gitaverse_api::MethodGroup::name)
             .collect();
-        assert_eq!(names, ["remote", "rewrite", "hosting", "productivity"]);
+        assert_eq!(
+            names,
+            ["remote", "rewrite", "hosting", "productivity", "analysis"]
+        );
         stack.dispose().await;
         stack.dispose().await;
         cancel.cancel();
@@ -692,7 +695,7 @@ fn the_feature_types_debug_output_names_options_and_seams_only() {
         assert!(text.contains("FeatureOverrides"), "{text}");
         let cancel = d.cancel.clone();
         let stack = must(create_features(d).await);
-        assert!(format!("{stack:?}").contains("groups: 4"));
+        assert!(format!("{stack:?}").contains("groups: 5"));
         stack.dispose().await;
         cancel.cancel();
         core.dispose().await;

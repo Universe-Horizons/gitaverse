@@ -75,7 +75,9 @@ fn invalid(what: &str) -> AppError {
 
 /// Builds the complete shell environment from the allowlisted inherited variables of `env`,
 /// `TERM=xterm-256color`, and `extra` on top (extras win; on Windows an extra replaces every
-/// inherited spelling of its name).
+/// inherited spelling of its name). The Anthropic credentials
+/// ([`SCRUBBED_VARS`](gitaverse_kernel::env::SCRUBBED_VARS)) are removed last, so not even an
+/// extra brings them back.
 ///
 /// # Errors
 ///
@@ -110,6 +112,7 @@ pub fn build_pty_env(
         }
         out.insert(name.clone(), value.clone());
     }
+    gitaverse_kernel::env::scrub_env(&mut out);
     Ok(out)
 }
 

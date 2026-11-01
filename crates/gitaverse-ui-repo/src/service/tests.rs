@@ -105,3 +105,35 @@ fn renders_message_placeholders_like_render_message() {
     };
     assert_eq!(render_message(&plain), "No {params}");
 }
+
+#[test]
+fn line_counts_follow_the_all_added_hunk() {
+    for text in ["", "a", "a\n", "a\nb", "a\nb\n", "a\r\nb\r\n", "\n"] {
+        let hunk_lines = added_file_hunk(text).first().map_or(0, |h| h.lines.len());
+        assert_eq!(
+            usize::try_from(line_count(text)).unwrap(),
+            hunk_lines,
+            "{text:?}"
+        );
+    }
+}
+
+#[test]
+fn the_layers_setting_reads_name_and_patterns_and_skips_other_shapes() {
+    let v = JsonValue::Array(vec![
+        JsonValue::object([
+            ("name", JsonValue::String("UI".to_owned())),
+            (
+                "patterns",
+                JsonValue::Array(vec![JsonValue::String("ui/**".to_owned())]),
+            ),
+        ]),
+        JsonValue::String("junk".to_owned()),
+        JsonValue::object([("name", JsonValue::String("No patterns".to_owned()))]),
+    ]);
+    assert_eq!(
+        layers_of(&v),
+        vec![("UI".to_owned(), vec!["ui/**".to_owned()])]
+    );
+    assert_eq!(layers_of(&JsonValue::Null), Vec::new());
+}

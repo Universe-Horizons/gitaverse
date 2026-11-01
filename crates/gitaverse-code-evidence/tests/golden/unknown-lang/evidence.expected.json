@@ -1,0 +1,259 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "app/src/Main.kt",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": null,
+      "kind": "code",
+      "language": "other",
+      "add": 1,
+      "del": 0,
+      "testsOf": null
+    },
+    {
+      "id": "F2",
+      "path": "scripts/setup.lua",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": null,
+      "kind": "code",
+      "language": "other",
+      "add": 1,
+      "del": 1,
+      "testsOf": null
+    },
+    {
+      "id": "F3",
+      "path": "web/src/notes.txt",
+      "origPath": null,
+      "status": "A",
+      "layer": "Other",
+      "package": null,
+      "kind": "code",
+      "language": "other",
+      "add": 1,
+      "del": 0,
+      "testsOf": null
+    },
+    {
+      "id": "F4",
+      "path": "web/src/tree.ts",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": null,
+      "kind": "code",
+      "language": "typeScript",
+      "add": 1,
+      "del": 1,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 5,
+        "lines": 6
+      },
+      "new": {
+        "start": 5,
+        "lines": 7
+      },
+      "section": "fun main() {",
+      "symbols": [
+        "S1"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H2",
+      "file": "F2",
+      "index": 0,
+      "old": {
+        "start": 4,
+        "lines": 7
+      },
+      "new": {
+        "start": 4,
+        "lines": 7
+      },
+      "section": "local function setupTheme()",
+      "symbols": [
+        "S2"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H3",
+      "file": "F3",
+      "index": 0,
+      "old": {
+        "start": 0,
+        "lines": 0
+      },
+      "new": {
+        "start": 1,
+        "lines": 1
+      },
+      "section": null,
+      "symbols": [
+        "S3"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H4",
+      "file": "F4",
+      "index": 0,
+      "old": {
+        "start": 3,
+        "lines": 7
+      },
+      "new": {
+        "start": 3,
+        "lines": 7
+      },
+      "section": "export function renderTree(rows: string[]): string {",
+      "symbols": [
+        "S4"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "other",
+      "name": "main",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "unknown",
+      "sigOld": null,
+      "sigNew": null,
+      "old": {
+        "start": 5,
+        "lines": 6
+      },
+      "new": {
+        "start": 5,
+        "lines": 7
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "S2",
+      "file": "F2",
+      "kind": "other",
+      "name": "setupTheme",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "unknown",
+      "sigOld": null,
+      "sigNew": null,
+      "old": {
+        "start": 4,
+        "lines": 7
+      },
+      "new": {
+        "start": 4,
+        "lines": 7
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "S3",
+      "file": "F3",
+      "kind": "other",
+      "name": "@1",
+      "container": null,
+      "change": "added",
+      "visibility": "unknown",
+      "sigOld": null,
+      "sigNew": null,
+      "old": null,
+      "new": {
+        "start": 1,
+        "lines": 1
+      },
+      "hunks": [
+        "H3"
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "S4",
+      "file": "F4",
+      "kind": "other",
+      "name": "renderTree",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "unknown",
+      "sigOld": null,
+      "sigNew": null,
+      "old": {
+        "start": 3,
+        "lines": 7
+      },
+      "new": {
+        "start": 3,
+        "lines": 7
+      },
+      "hunks": [
+        "H4"
+      ],
+      "confidence": "guess"
+    }
+  ],
+  "links": [
+    {
+      "id": "E1",
+      "from": "S1",
+      "to": "S2",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 8
+      },
+      "confidence": "guess"
+    }
+  ],
+  "queries": [],
+  "stats": {
+    "parsed": 0,
+    "heuristic": 0,
+    "fallback": 4,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

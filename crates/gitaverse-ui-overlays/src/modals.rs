@@ -10,6 +10,7 @@
 //! inputs); what TS kept in component state (the credential fields, the PR description) lives
 //! in the view while the dialog is open.
 
+mod analysis;
 mod clone;
 mod credential;
 mod dialogs;
@@ -32,6 +33,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 
+pub use self::analysis::{CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_facts};
 pub use self::clone::{CLONE_OPTIONS, CLONE_PROVIDERS, clone_progress};
 pub use self::credential::{CredentialFields, credential_answer, credential_fields};
 pub use self::dialogs::KEY_GROUPS;
@@ -78,6 +80,8 @@ impl Dialog {
                 Modal::Clone => "clone",
                 Modal::PullRequest => "pr",
                 Modal::Credential => "credential",
+                Modal::AnalysisConsent => "analysis-consent",
+                Modal::AnalysisSettings => "analysis-settings",
             },
         }
     }
@@ -106,6 +110,8 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::Keys => "Keyboard shortcuts".to_owned(),
             Modal::Clone => "Clone a repository".to_owned(),
             Modal::PullRequest => "Create pull request".to_owned(),
+            Modal::AnalysisConsent => CONSENT_TITLE.to_owned(),
+            Modal::AnalysisSettings => SETTINGS_TITLE.to_owned(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -148,6 +154,7 @@ struct Forms {
     pr_title: Option<Entity<InputState>>,
     pr_body: Option<Entity<TextareaState>>,
     reword: HashMap<String, Entity<InputState>>,
+    analysis: analysis::AnalysisForm,
     subscriptions: Vec<Subscription>,
 }
 
@@ -165,6 +172,9 @@ impl Forms {
         inputs.extend(self.clone_dest.iter());
         inputs.extend(self.pr_title.iter());
         inputs.extend(self.reword.values());
+        inputs.extend(self.analysis.key.iter());
+        inputs.extend(self.analysis.model.iter());
+        inputs.extend(self.analysis.threshold.iter());
         let mut handles: Vec<FocusHandle> = inputs
             .into_iter()
             .map(|i| i.read(cx).focus_handle(cx))
@@ -253,6 +263,9 @@ impl Modals {
                     Some(self.bound_input(window, cx, None, |s, v| replace(&mut s.clone.url, v)));
                 self.forms.clone_dest =
                     Some(self.bound_input(window, cx, None, |s, v| replace(&mut s.clone.dest, v)));
+            }
+            Some(Dialog::Modal(Modal::AnalysisSettings)) => {
+                self.analysis_settings_form(s, window, cx);
             }
             Some(Dialog::Modal(Modal::PullRequest)) => {
                 self.forms.pr_title = Some(
@@ -379,6 +392,8 @@ impl Render for Modals {
                 Modal::Clone => self.clone_dialog(&s, &store, window, cx),
                 Modal::PullRequest => self.pull_request_dialog(&s, &store, window, cx),
                 Modal::Credential => self.credential_dialog(&s, &store, cx),
+                Modal::AnalysisConsent => self.consent_dialog(&s, &store, cx),
+                Modal::AnalysisSettings => self.analysis_settings_dialog(&s, &store, cx),
             },
         };
         let t = *theme(cx);

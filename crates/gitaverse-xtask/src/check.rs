@@ -9,7 +9,8 @@
 //! 3. `check-crate-graph --strict` (in process);
 //! 4. `check-traceability --strict` (in process);
 //! 5. `check-docs` (in process);
-//! 6. `cargo test --workspace --all-features`, which runs every test, the real-git, process,
+//! 6. `check-test-egress` (in process);
+//! 7. `cargo test --workspace --all-features`, which runs every test, the real-git, process,
 //!    socket and pty integration and end-to-end tests included (`--no-test` skips it; the
 //!    arguments after `--` are appended to that `cargo test` command line, so
 //!    `-- --no-fail-fast` is a cargo option and `-- -- --nocapture` reaches the test binaries).
@@ -23,7 +24,7 @@ use std::process::Command;
 
 use gitaverse_kernel::Result;
 
-use crate::{Args, cargo_program, crate_graph, docs, io_error, traceability};
+use crate::{Args, cargo_program, crate_graph, docs, io_error, test_egress, traceability};
 
 /// One step of the gate.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,7 @@ pub fn steps(options: &Options) -> Vec<Step> {
         Step::Task("check-crate-graph", strings(&["--strict"])),
         Step::Task("check-traceability", strings(&["--strict"])),
         Step::Task("check-docs", Vec::new()),
+        Step::Task("check-test-egress", Vec::new()),
     ];
     if !options.no_test {
         let mut test = strings(&["test", "--workspace", "--all-features"]);
@@ -108,6 +110,7 @@ fn run_step(step: &Step, root: &Path, out: &mut dyn Write) -> Result<u8> {
             match *name {
                 "check-crate-graph" => crate_graph::command(&mut args, root, out),
                 "check-traceability" => traceability::command(&mut args, root, out),
+                "check-test-egress" => test_egress::command(&mut args, root, out),
                 _ => docs::command(&mut args, root, out),
             }
         }

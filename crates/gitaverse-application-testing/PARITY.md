@@ -60,3 +60,7 @@ Rust tests: 95 by default (`cargo test -p gitaverse-application-testing -- --inc
 ## Follow-ups
 
 - The module fixtures `commands::open_real_session`/`real_git_engine`, `queries::session_of`/`real_session` and `local::model_session`/`open_local_stack` predate the root items and duplicate parts of them; they can move onto `create_test_session` and `real_git_engine_factory`. `remote::real_remote_engine(repo, stall_timeout)` already is a shorthand for the root `real_remote_engine` over a `real_git_engine_factory`.
+
+## Rust addition
+
+The recorder records `StatusPort::ignored_paths` (`status.ignoredPaths`, with the paths) and forwards it.

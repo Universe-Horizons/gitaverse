@@ -132,6 +132,8 @@ pub struct DiffView {
     cursor_for: Option<(String, DiffMode)>,
     /// How many frames were built.
     frames_built: usize,
+    /// The last reveal acted on ([`gitaverse_ui_model::Reveal::seq`]).
+    revealed: u64,
 }
 
 impl DiffView {
@@ -147,6 +149,7 @@ impl DiffView {
             cursor: None,
             cursor_for: None,
             frames_built: 0,
+            revealed: 0,
         }
     }
 
@@ -241,6 +244,32 @@ impl DiffView {
         if rows == 0 {
             self.cursor = None;
         }
+    }
+
+    /// Scrolls to the lines a revealed claim names, once per reveal, when they are this file's
+    /// rows (a diff still loading keeps the reveal pending).
+    fn reveal(&mut self, s: &AppState, f: &SelectedFile) {
+        let Some(r) = &s.analysis.reveal else {
+            return;
+        };
+        if r.seq == self.revealed || *r.path != *f.p {
+            return;
+        }
+        let old = r.side == gitaverse_ui_model::analysis::Side::Old;
+        let hit = |n: Option<u32>| n.is_some_and(|n| n >= r.start && n <= r.end);
+        let Some(ix) = self.frame.rows.iter().position(|row| match row {
+            DiffRow::Line { line, .. } => hit(if old { line.old } else { line.new }),
+            DiffRow::Split { left, right, .. } => {
+                let cell = if old { left } else { right };
+                hit(cell.as_ref().and_then(|c| c.number))
+            }
+            DiffRow::HunkHead { .. } => false,
+        }) else {
+            return;
+        };
+        self.revealed = r.seq;
+        self.cursor = Some(ix);
+        self.scroll.scroll_to_item(ix, ScrollStrategy::Center);
     }
 
     /// The rows of `f` with their sizes and width.
@@ -348,6 +377,7 @@ impl Render for DiffView {
             return empty(&t).into_any_element();
         };
         self.build_frame(&f, window, cx);
+        self.reveal(&s, &f);
         let store = self.app_store(cx);
         let narrow = window.viewport_size().width <= layout::NARROW_WINDOW;
         let hunk_count = self.frame.rows.iter().filter(|r| !r.is_line()).count();

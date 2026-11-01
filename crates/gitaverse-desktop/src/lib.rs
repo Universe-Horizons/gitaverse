@@ -33,6 +33,7 @@ mod host;
 pub mod keys;
 mod launch;
 mod memory_script;
+pub mod panic_hook;
 mod terminal;
 mod tz;
 mod window;

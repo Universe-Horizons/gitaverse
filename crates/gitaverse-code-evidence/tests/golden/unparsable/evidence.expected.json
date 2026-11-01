@@ -1,0 +1,128 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/demo-core/src/cache.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-core",
+      "kind": "code",
+      "language": "rust",
+      "add": 9,
+      "del": 4,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 9,
+        "lines": 13
+      },
+      "new": {
+        "start": 9,
+        "lines": 18
+      },
+      "section": "impl Cache {",
+      "symbols": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "method",
+      "name": "grow",
+      "container": "Cache",
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn grow(&mut self, by: usize)",
+      "sigNew": "pub fn grow(&mut self, by: usize)",
+      "old": {
+        "start": 13,
+        "lines": 3
+      },
+      "new": {
+        "start": 13,
+        "lines": 3
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "S2",
+      "file": "F1",
+      "kind": "method",
+      "name": "shrink",
+      "container": "Cache",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub fn shrink(&mut self)",
+      "old": null,
+      "new": {
+        "start": 18,
+        "lines": 3
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "S3",
+      "file": "F1",
+      "kind": "fn",
+      "name": "helper",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn helper(x: usize) -> usize",
+      "sigNew": "pub fn helper(x: usize) -> usize",
+      "old": {
+        "start": 19,
+        "lines": 3
+      },
+      "new": {
+        "start": 24,
+        "lines": 3
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "heuristic"
+    }
+  ],
+  "links": [],
+  "queries": [],
+  "stats": {
+    "parsed": 0,
+    "heuristic": 1,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

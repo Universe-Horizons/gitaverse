@@ -66,6 +66,7 @@ How the ports read the TS steps:
 - **The PR description** is a GPUI Kit text area kept by the dialog while it is open (TS component state), as are the credential fields; the password field is masked and its text is only read when the answer is sent.
 - **Not drawn as in TS:** `letter-spacing` of section headers (GPUI has none; text is upper-cased), `textWrap: pretty`, the CSS `grid` of the cards and the shortcut sheet (wrapping flex rows with the same minimum widths), the active palette row's inset bar (a 2 px left border).
 - **Merged work** (Rust addition). A lane of merged history uses the real branch menu in the demo too (no checkout, merge or rebase), and while "Show merged work" is on it ends with "Fold merged work into merge commits" (`MenuAction::ToggleMergedWork`).
+- **"Analyse with Claude" dialogs** (Rust addition, ADR-0007). `modals/analysis.rs`: "Send this change to Claude?" (model, effort, files, bytes, estimated tokens and output range, cost as estimates; why consent is asked again; the files sent as a virtual list of check boxes; files never sent with their reason, rule and line; a read-only, virtualised preview of the exact prompt; Analyse and Cancel) and "Claude analysis settings" (key status, a masked API key field emptied on Save and Clear, model, effort, confirmation rules, the global and repository switches, the cache offer, Clear analysis cache). Tests: `tests/analysis.rs`.
 
 ## Accessibility
 

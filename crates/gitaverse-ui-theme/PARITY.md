@@ -36,6 +36,7 @@ TS drew icons with the Material Symbols Rounded font (`material-symbols` 0.48.1,
 - **Live regions**: GPUI has no `aria-live`; toast cards carry the `status`/`alert` roles (TS had both the roles and a polite live region).
 - **Separators**: `menu_separator` uses AccessKit's `Splitter` role, its separator role.
 - **Layout rounding**: GPUI snaps edges to device pixels, so a `19vw` column of 243.2 px measures 243 px.
+- **Chart colours** (Rust addition): `Theme::chart` (`chart1` to `chart6` in `token`, `chart_color`) in the dark, light and high-contrast themes, the categorical colours of the changed-files composition bar; each is at least 3:1 against the surface (unit test `chart_colours_have_three_to_one_contrast_against_the_surface`; "Other" uses `muted`, since `faint` is 2.7:1 in the light theme).
 
 ## Test files
 

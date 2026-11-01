@@ -1,0 +1,3 @@
+# The changed symbols of this case, listed by hand (kind|container|name|change), for tests/score.rs.
+trait|-|StatusPort|modified
+method|StatusPort|ignored_directories|added

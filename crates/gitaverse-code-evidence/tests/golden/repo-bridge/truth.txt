@@ -1,0 +1,35 @@
+# The changed symbols of this case, listed by hand (kind|container|name|change), for tests/score.rs.
+struct|-|RepoGenerations|added
+impl|-|impl RepoGenerations|added
+method|RepoGenerations|covers|added
+method|RepoGenerations|max|added
+method|RepoGenerations|max_in|added
+struct|-|ChangedAreas|added
+impl|-|impl ChangedAreas|added
+const|ChangedAreas|REFS|added
+const|ChangedAreas|HEAD|added
+const|ChangedAreas|INDEX|added
+const|ChangedAreas|WORKTREE|added
+const|ChangedAreas|STASH|added
+const|ChangedAreas|CONFIG|added
+const|ChangedAreas|OP_STATE|added
+const|ChangedAreas|OBJECTS|added
+const|ChangedAreas|ALL|added
+const|ChangedAreas|STATUS|added
+method|ChangedAreas|union|added
+method|ChangedAreas|within|added
+method|ChangedAreas|intersects|added
+struct|-|StatusSnapshot|added
+impl|-|impl StatusSnapshot|added
+method|StatusSnapshot|of|added
+struct|-|RepoSnapshot|modified
+field|RepoSnapshot|folds|added
+field|RepoSnapshot|generations|added
+enum|-|BridgeEvent|modified
+variant|BridgeEvent|Changed|modified
+variant|BridgeEvent|Degraded|added
+trait|-|GitBridge|modified
+method|GitBridge|refresh_status|added
+method|GitBridge|check|added
+method|GitBridge|show_merged_work|added
+method|GitBridge|set_show_merged_work|added

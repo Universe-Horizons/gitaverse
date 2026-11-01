@@ -1,0 +1,385 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/demo-app/src/run.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-app",
+      "kind": "code",
+      "language": "rust",
+      "add": 4,
+      "del": 3,
+      "testsOf": null
+    },
+    {
+      "id": "F2",
+      "path": "crates/demo-app/tests/run.rs",
+      "origPath": null,
+      "status": "A",
+      "layer": "Other",
+      "package": "demo-app",
+      "kind": "test",
+      "language": "rust",
+      "add": 6,
+      "del": 0,
+      "testsOf": "F1"
+    },
+    {
+      "id": "F3",
+      "path": "crates/demo-core/src/store.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-core",
+      "kind": "code",
+      "language": "rust",
+      "add": 4,
+      "del": 2,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 1,
+        "lines": 8
+      },
+      "new": {
+        "start": 1,
+        "lines": 9
+      },
+      "section": null,
+      "symbols": [
+        "S1"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H2",
+      "file": "F2",
+      "index": 0,
+      "old": {
+        "start": 0,
+        "lines": 0
+      },
+      "new": {
+        "start": 1,
+        "lines": 6
+      },
+      "section": null,
+      "symbols": [
+        "S2"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H3",
+      "file": "F3",
+      "index": 0,
+      "old": {
+        "start": 4,
+        "lines": 12
+      },
+      "new": {
+        "start": 4,
+        "lines": 14
+      },
+      "section": null,
+      "symbols": [
+        "S3",
+        "S4",
+        "S5",
+        "S6"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "fn",
+      "name": "show",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": true,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn show(store: &dyn Store, id: u32)",
+      "sigNew": "pub fn show(store: &dyn Store, id: u64)",
+      "old": {
+        "start": 3,
+        "lines": 6
+      },
+      "new": {
+        "start": 3,
+        "lines": 7
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S2",
+      "file": "F2",
+      "kind": "fn",
+      "name": "show_prints_a_record",
+      "container": null,
+      "change": "added",
+      "visibility": "private",
+      "sigOld": null,
+      "sigNew": "fn show_prints_a_record()",
+      "old": null,
+      "new": {
+        "start": 3,
+        "lines": 4
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S3",
+      "file": "F3",
+      "kind": "struct",
+      "name": "Options",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub struct Options",
+      "sigNew": "pub struct Options",
+      "old": {
+        "start": 3,
+        "lines": 5
+      },
+      "new": {
+        "start": 3,
+        "lines": 7
+      },
+      "hunks": [
+        "H3"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S4",
+      "file": "F3",
+      "kind": "field",
+      "name": "limit",
+      "container": "Options",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub limit: usize",
+      "old": null,
+      "new": {
+        "start": 7,
+        "lines": 2
+      },
+      "hunks": [
+        "H3"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S5",
+      "file": "F3",
+      "kind": "trait",
+      "name": "Store",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub trait Store",
+      "sigNew": "pub trait Store",
+      "old": {
+        "start": 9,
+        "lines": 8
+      },
+      "new": {
+        "start": 11,
+        "lines": 8
+      },
+      "hunks": [
+        "H3"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S6",
+      "file": "F3",
+      "kind": "method",
+      "name": "load",
+      "container": "Store",
+      "change": {
+        "modified": {
+          "signature": true,
+          "body": false
+        }
+      },
+      "visibility": "public",
+      "sigOld": "fn load(&self, id: u32) -> Option<String>",
+      "sigNew": "fn load(&self, id: u64, opts: &Options) -> Option<String>",
+      "old": {
+        "start": 11,
+        "lines": 2
+      },
+      "new": {
+        "start": 13,
+        "lines": 2
+      },
+      "hunks": [
+        "H3"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [
+    {
+      "id": "E1",
+      "from": "F1",
+      "to": "S3",
+      "kind": "imports",
+      "at": {
+        "file": "F1",
+        "line": 1
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E2",
+      "from": "F1",
+      "to": "S5",
+      "kind": "imports",
+      "at": {
+        "file": "F1",
+        "line": 1
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E3",
+      "from": "F2",
+      "to": "S1",
+      "kind": "imports",
+      "at": {
+        "file": "F2",
+        "line": 1
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E4",
+      "from": "S1",
+      "to": "S3",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 5
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E5",
+      "from": "S1",
+      "to": "S5",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 4
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E6",
+      "from": "S1",
+      "to": "S6",
+      "kind": "calls",
+      "at": {
+        "file": "F1",
+        "line": 6
+      },
+      "confidence": "heuristic"
+    },
+    {
+      "id": "E7",
+      "from": "S2",
+      "to": "S1",
+      "kind": "tests",
+      "at": {
+        "file": "F2",
+        "line": 5
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E8",
+      "from": "S6",
+      "to": "S3",
+      "kind": "uses",
+      "at": {
+        "file": "F3",
+        "line": 14
+      },
+      "confidence": "exact"
+    }
+  ],
+  "queries": [
+    {
+      "symbol": "S1",
+      "needle": "show",
+      "qualifier": "run",
+      "kind": "callers",
+      "language": "rust"
+    },
+    {
+      "symbol": "S3",
+      "needle": "Options",
+      "qualifier": "store",
+      "kind": "consumers",
+      "language": "rust"
+    },
+    {
+      "symbol": "S5",
+      "needle": "Store",
+      "qualifier": "demo_core",
+      "kind": "implementers",
+      "language": "rust"
+    },
+    {
+      "symbol": "S6",
+      "needle": "load",
+      "qualifier": "Store",
+      "kind": "callers",
+      "language": "rust"
+    }
+  ],
+  "stats": {
+    "parsed": 3,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

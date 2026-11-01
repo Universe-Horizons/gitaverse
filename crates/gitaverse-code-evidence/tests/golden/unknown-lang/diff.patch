@@ -1,0 +1,45 @@
+diff --git a/app/src/Main.kt b/app/src/Main.kt
+index 1068d6d..8cefdae 100644
+--- a/app/src/Main.kt
++++ b/app/src/Main.kt
+@@ -5,6 +5,7 @@ fun main() {
+     val size = 3
+     val mode = "plain"
+     println(name)
++    setupTheme()
+     println(size)
+     println(mode)
+     println("ready")
+diff --git a/scripts/setup.lua b/scripts/setup.lua
+index 6dfc518..1228d06 100644
+--- a/scripts/setup.lua
++++ b/scripts/setup.lua
+@@ -4,7 +4,7 @@ local function setupTheme()
+   local a = 1
+   local b = 2
+   local c = 3
+-  local theme = "dark"
++  local theme = "light"
+   print(theme, a, b, c)
+   return theme
+ end
+diff --git a/web/src/notes.txt b/web/src/notes.txt
+new file mode 100644
+index 0000000..08fe272
+--- /dev/null
++++ b/web/src/notes.txt
+@@ -0,0 +1 @@
++first line
+diff --git a/web/src/tree.ts b/web/src/tree.ts
+index 82aa980..1f83f9d 100644
+--- a/web/src/tree.ts
++++ b/web/src/tree.ts
+@@ -3,7 +3,7 @@ export function renderTree(rows: string[]): string {
+   const sep = "\n";
+   const indent = "  ";
+   for (const r of rows) {
+-    out.push(indent + r);
++    out.push(indent + r.trim());
+   }
+   return out.join(sep);
+ }

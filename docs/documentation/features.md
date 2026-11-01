@@ -4,7 +4,7 @@ Target features for Gitaverse.
 
 Columns: **Commercial tier** = the licence a commercial Git client needed (Free / Pro / Advanced / Business / Enterprise) · **Prio** = our priority · **Target** = target version from the [release plan](../versions/release-plan.md) · **Status** = Planned / In progress / Done.
 
-"Not offered" marks gaps where commercial Git clients have no equivalent. Duplicates found across research areas are merged into one entry, which keeps the highest priority. Last updated: 2026-10-20.
+"Not offered" marks gaps where commercial Git clients have no equivalent. Duplicates found across research areas are merged into one entry, which keeps the highest priority. Last updated: 2026-10-31.
 
 ## 1. Commit graph & visualisation
 
@@ -59,6 +59,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | F-037 | File view with Markdown preview | Full file at a commit with blame, plus Code/Preview toggle for Markdown. | Free | P2 | 0.6.0 | Planned |
 | F-038 | Diff minimap and change navigation | File minimap with previous/next change arrows in the diff viewer. | Free | P2 | 0.6.0 | Planned |
 | F-039 | Image diff | Show image files (including extensionless) in commit diffs. | Free | P2 | 0.6.0 | Planned |
+| F-190 | Change map: grouped file tree and composition bar | A commit's, the staged and the unstaged files as a tree by crate, folder and file with `+`/`−` bars, new/deleted/renamed/binary/untracked badges, tests under the code they test, a filter, and a bar splitting the added lines by layer (configurable `ui.diffLayers`), code vs tests or crate. Git only. | Not offered | P1 | 0.6.0 | Done |
 
 ## 4. Working tree, staging & commits
 
@@ -256,19 +257,22 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 
 | ID | Feature | Description | Commercial tier | Prio | Target version | Status |
 |---|---|---|---|---|---|---|
-| F-177 | AI provider settings / BYOK | OpenAI-compatible, Anthropic, Gemini, Azure or local (Ollama, LM Studio); model per feature; unmetered. | Pro | P2 | Post-1.0 | Planned |
+| F-177 | AI provider settings / BYOK | OpenAI-compatible, Anthropic, Gemini, Azure or local (Ollama, LM Studio); model per feature; unmetered. Done for Anthropic only ("Analyse with Claude", ADR-0007): the key from `ANTHROPIC_API_KEY` or the OS keychain (never plain text), model and effort settings, a global and a per-repository switch, and the "Claude analysis settings" dialog (masked key field, Save and Clear, effort, confirmation rules, cache). Other providers are not started. | Pro | P2 | Post-1.0 | In progress |
 | F-178 | AI custom instructions | Prompt additions per AI feature (commit, explain, stash, PR, conflicts, commit grouping). | Pro | P2 | Post-1.0 | Planned |
 | F-179 | AI commit message generation | Summary and body from staged changes, also when amending. | Pro | P2 | Post-1.0 | Planned |
-| F-180 | AI explain commits | Natural-language summary of one or more selected commits. | Pro | P2 | Post-1.0 | Planned |
+| F-180 | AI explain commits | Natural-language summary of one or more selected commits. A commit's impact map (F-191), gained / lost ledger (F-192) and review tour (F-193) from Claude, every claim tied to deterministic evidence (ADR-0007). Several commits at once are not yet. | Pro | P2 | Post-1.0 | In progress |
 | F-181 | AI conflict resolution | Suggested resolutions with per-hunk explanation and confidence; never auto-stages. | Pro | P2 | Post-1.0 | Planned |
-| F-182 | AI explain branch / working changes | Summarise a branch since its base, or uncommitted changes. | Pro | P3 | Post-1.0 | Planned |
+| F-182 | AI explain branch / working changes | Summarise a branch since its base, or uncommitted changes. The staged and unstaged changes can be analysed like a commit, with the same boards (ADR-0007); a branch since its base is not yet. | Pro | P3 | Post-1.0 | In progress |
 | F-183 | AI stash message | Editable stash message generated from changes. | Pro | P3 | Post-1.0 | Planned |
 | F-184 | AI PR title and description | PR text following PR templates, for all providers. | Pro | P3 | Post-1.0 | Planned |
 | F-185 | AI commit grouping | Group WIP, or regroup a commit range, into logical commits, with preview and undo. | Pro | P3 | Post-1.0 | Planned |
-| F-186 | AI usage display | Local token/cost usage per provider. | Pro | P3 | Post-1.0 | Planned |
+| F-186 | AI usage display | Local token/cost usage per provider. Per analysis: the estimate before sending (consent dialog, Analyse button tooltip), then the tokens (exactly counted input), the cost estimate and the model that answered in the boards' footer; a charged failure shows its real cost. No running total yet. | Pro | P3 | Post-1.0 | In progress |
 | F-187 | Agent Sessions view | Dashboard of coding-agent CLI sessions (Claude Code, Codex, Copilot CLI, Cursor, OpenCode) per worktree with live status. | Pro | P3 | Post-1.0 | Planned |
 | F-188 | Agent session from issue | Create branch + worktree from an issue and launch a coding agent with its context. | Pro | P3 | Post-1.0 | Planned |
 | F-189 | MCP server | Expose Gitaverse/git tools to MCP clients. | Pro | P3 | Post-1.0 | Planned |
+| F-191 | AI impact map | Board B of "Analyse with Claude": the changed files by layer with their changed symbols, links between them from deterministic evidence (approximate links dashed), unchanged code a text match found as dashed candidates with a popover, and Claude's chains of effect step by step; an accessible "Impact list" carries the same content; at most 80 nodes and 200 links drawn, the rest listed. | Not offered | P2 | Post-1.0 | Done |
+| F-192 | AI gained / lost ledger | Board C: what a change gained, lost (with its replacement), changed (before → after) and needs a human look ("Looks right" / "Open issue" marks, never preset), the removed public symbols listed from the code, the verdict as "AI opinion" beside deterministic signals, and "Copy as PR notes" (escaped: no links, HTML or mentions). | Not offered | P2 | Post-1.0 | Done |
+| F-193 | AI review tour | Board D: Claude's reading order in chapters (read, skim, skip), each step a hunk with a note pinned to its lines and one question, "Step N of M", Previous and Next (also `[` and `]`), and an automatic "Not covered by the tour" chapter. | Not offered | P2 | Post-1.0 | Done |
 
 ## Coverage summary
 
@@ -277,10 +281,10 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | Priority | Features |
 |---|---|
 | P0 | 65 |
-| P1 | 57 |
-| P2 | 36 |
+| P1 | 58 |
+| P2 | 39 |
 | P3 | 31 |
-| **Total** | **189** |
+| **Total** | **193** |
 
 ### By target version
 
@@ -291,7 +295,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | 0.3.0 | 11 | 4 | 1 | 0 | 16 |
 | 0.4.0 | 9 | 5 | 3 | 1 | 18 |
 | 0.5.0 | 5 | 12 | 4 | 0 | 21 |
-| 0.6.0 | 5 | 14 | 9 | 1 | 29 |
+| 0.6.0 | 5 | 15 | 9 | 1 | 30 |
 | 1.0.0 | 3 | 5 | 4 | 1 | 13 |
-| Post-1.0 | 0 | 0 | 11 | 28 | 39 |
-| **Total** | **65** | **57** | **36** | **31** | **189** |
+| Post-1.0 | 0 | 0 | 14 | 28 | 42 |
+| **Total** | **65** | **58** | **39** | **31** | **193** |

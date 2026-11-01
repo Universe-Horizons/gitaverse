@@ -1,0 +1,11 @@
+diff --git a/crates/demo-core/src/keys.rs b/crates/demo-core/src/keys.rs
+index a1713ae..ac06dc6 100644
+--- a/crates/demo-core/src/keys.rs
++++ b/crates/demo-core/src/keys.rs
+@@ -6,5 +6,5 @@ pub const KEY: &str = "sk-ant-fixture-key-not-real-000000000000000000";
+     /// The margin leaves room for a separator.
+     pub fn key_len() -> usize {
+         let base = KEY.len();
+-        base + 1
++        base + 2
+     }

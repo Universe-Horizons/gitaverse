@@ -31,6 +31,9 @@ Rust-only tasks added on 2026-10-28, with no TS counterpart and their own unit t
 
 ## Wave 6 additions
 
+- **`check-a11y` `Expect::VirtualTree`** (change map, board A): a tree with a matching name reports `size_of_set`; every `TreeItem` below it has a name, `level` ≥ 1 and `position_in_set` below its own `size_of_set`; at most one is selected; the active descendant (`active_descendant_focus` of the dump), when reported, is a node of the tree. `Node` reads `level` and `expanded`, `Tree` reads the active descendant. Five rules for the screens `changed-files-commit*` and `changed-files-wip` (the commit's, unstaged and staged trees, and a "UI: …" segment button). Test `a_changed_files_tree_reports_its_size_levels_positions_and_active_row`.
+- **`check-a11y` analysis rules and `Expect::NoValue`** (ADR-0007): `Node` reads `value`; `Expect::NoValue(name)` needs a text input with that name and no node of that name exposing a value. Sixteen rules for the six `analysis-*` screens (the "Impact list" and "Gained and lost" lists, the candidate button and popover, marks, "Copy as PR notes", the "AI opinion" label, the tour's progress and buttons, a live region on every analysis screen, both dialogs, the consent cost, the running status, the masked key field). Tests `the_masked_api_key_field_must_expose_no_value`, `analysis_boards_need_their_lists_and_controls`.
+
 - **`syslibs`** (`src/syslibs.rs`, 7 tests in `src/syslibs/tests.rs`): creates `target/syslibs/lib/lib<name>.so` links to the runtime `libxkbcommon(-x11)` and `libwayland-*` libraries (found with `ldconfig -p`, else in the usual library directories) and minimal `target/syslibs/pkgconfig/<name>.pc` files, for each library whose pkg-config module is missing; writes `target/syslibs/.checked`; idempotent (correct entries are left alone, so concurrent runs do not disturb each other's links). `NotFound` (exit 2) when `xkbcommon` or `xkbcommon-x11` has neither a `-dev` package nor a runtime library. A no-op on other platforms.
 - **Crate graph**: `BANNED` (`git2`, `gix`, `tokio`, `async-std`) is searched in the resolved graph of `DESKTOP_PLATFORMS` only; `BANNED_DIRECT` (`async-trait`) only among the members' declared dependencies (test `a_direct_only_banned_crate_is_allowed_inside_a_third_party_crate_but_not_declared`).
 
@@ -74,3 +77,7 @@ The protocol types (`BenchRecord`, `Metric`, `MARKER`, `format_line`, `parse_lin
 ## Dependencies
 
 No new third-party dependency. Runtime: `gitaverse-kernel`, `gitaverse-git-parsers`, `gitaverse-test-support`, `gitaverse-git-fixtures` (feature `parsers-corpus`), `regex` (the traceability patterns), `serde`, `serde_json`. Dev: `tempfile`. All are existing workspace entries. `.cargo/config.toml` keeps the `cargo xtask` alias (`run --quiet --package gitaverse-xtask --`).
+
+## Rust addition: `check-test-egress` (ADR-0007)
+
+`test_egress`: scans test code (files under `tests/`, `tests.rs` and `*_tests.rs`, and source files after `#[cfg(test)]`) for `KeyringSecretStore::new()`, the real HTTP client next to a `ClaudeClient` or with a non-loopback host, and `ANTHROPIC_API_KEY` through `std::env`. A gate step after `check-docs`. Tests: `src/test_egress/tests.rs` (each rule, test-module detection, loopback and reserved hosts, this repository passes), `check/tests.rs` (the gate's steps).

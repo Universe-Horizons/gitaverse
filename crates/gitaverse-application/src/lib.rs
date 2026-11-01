@@ -13,12 +13,17 @@
 //! `commands::command_engine`) are root items of their crates and so also reachable here; they
 //! are documented as such in those crates.
 //!
+//! `analysis` ("Analyse with Claude", a Rust addition with no TypeScript module) is re-exported
+//! as a module only: its record names (`Phase`, `Mark`, `Cuts`, ...) are generic, and nothing in
+//! TypeScript expects them at the root.
+//!
 //! Tests: `tests/barrels.rs` holds the package-barrel halves of the module barrel tests
 //! (`integrations`, `settings`, `workspaces`), which the module crates cannot run because they
 //! cannot depend on this facade.
 
 #![deny(ambiguous_glob_reexports)]
 
+pub use gitaverse_app_analysis as analysis;
 pub use gitaverse_app_appstate as appstate;
 pub use gitaverse_app_commands as commands;
 pub use gitaverse_app_files as files;

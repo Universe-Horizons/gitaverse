@@ -15,6 +15,8 @@ gitaverse-kernel.workspace = true
 gitaverse-domain.workspace = true
 gitaverse-ports.workspace = true
 gitaverse-app-appstate.workspace = true
+# The glob patterns of `ui.diffLayers` are checked with the change map's matcher.
+gitaverse-change-map.workspace = true
 futures-lite.workspace = true
 async-lock.workspace = true
 serde.workspace = true

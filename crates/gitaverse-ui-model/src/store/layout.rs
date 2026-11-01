@@ -50,6 +50,9 @@ impl AppStore {
             self.spawn(self.respond_credential(crate::bridge::CredentialAnswer::Decline));
             return;
         }
+        if self.state().modal == Some(Modal::AnalysisConsent) {
+            self.cancel_consent();
+        }
         self.set(|s| {
             s.modal = None;
             s.confirm = None;
@@ -84,6 +87,9 @@ impl AppStore {
         }
         if s.modal == Some(Modal::Credential) {
             self.spawn(self.respond_credential(crate::bridge::CredentialAnswer::Decline));
+        }
+        if s.modal == Some(Modal::AnalysisConsent) {
+            self.cancel_consent();
         }
         self.set(|s| {
             s.palette = false;
@@ -265,6 +271,18 @@ impl AppStore {
                 "New tab",
                 "Ctrl T",
                 self.callback(AppStore::new_tab),
+            ),
+            item(
+                "Commands",
+                "Analyse with Claude",
+                "",
+                self.callback(AppStore::analyse),
+            ),
+            item(
+                "Settings",
+                "Claude analysis settings",
+                "",
+                self.callback(AppStore::open_analysis_settings),
             ),
             item(
                 "Settings",

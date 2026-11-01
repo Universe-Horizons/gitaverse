@@ -1,0 +1,33 @@
+[package]
+name = "gitaverse-adapter-keyring"
+description = "Gitaverse L4: SecretStorePort over the operating system's keychain (Secret Service, Keychain, Credential Manager) for the Anthropic API key."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+blocking.workspace = true
+tracing.workspace = true
+
+# One keychain backend per platform; never a plain-text store.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { workspace = true, features = ["async-secret-service", "async-io", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { workspace = true, features = ["apple-native"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { workspace = true, features = ["windows-native"] }
+
+[target.'cfg(not(any(target_os = "linux", target_os = "macos", windows)))'.dependencies]
+keyring.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true

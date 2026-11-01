@@ -287,7 +287,13 @@ impl OsFileSystem {
         self.finish(&scope, FsOp::Append, path, r)
     }
 
-    async fn write_atomic(&self, path: &Path, data: &[u8], opts: &CallOptions) -> Result<()> {
+    async fn write_atomic(
+        &self,
+        path: &Path,
+        data: &[u8],
+        private: bool,
+        opts: &CallOptions,
+    ) -> Result<()> {
         let scope = CallScope::new(opts, self.clock.as_ref(), None);
         if let Some(reason) = scope.aborted() {
             return Err(reason);
@@ -302,7 +308,9 @@ impl OsFileSystem {
             .unwrap_or_default();
         let n = TMP_COUNTER.fetch_add(1, Ordering::SeqCst) + 1;
         let tmp = dir.join(format!(".{name}.{}.{n}.tmp", std::process::id()));
-        let r = self.write_steps(&scope, &target, &tmp, &dir, data).await;
+        let r = self
+            .write_steps(&scope, &target, &tmp, &dir, data, private)
+            .await;
         if r.is_err() {
             let ops = Arc::clone(&self.ops);
             let tmp = tmp.clone();
@@ -318,8 +326,11 @@ impl OsFileSystem {
         tmp: &Path,
         dir: &Path,
         data: &[u8],
+        private: bool,
     ) -> std::result::Result<(), Stop> {
-        let mode = {
+        let mode = if private {
+            PRIVATE_MODE
+        } else {
             let ops = Arc::clone(&self.ops);
             let target = target.to_path_buf();
             let platform = self.platform;
@@ -361,6 +372,9 @@ impl OsFileSystem {
         Ok(())
     }
 }
+
+/// The permission bits of a private file (`write_file_atomic_private`): the user only.
+const PRIVATE_MODE: u32 = 0o600;
 
 /// The permission bits a replacement file gets: the target's, or `0o666` (before umask).
 fn existing_mode(ops: &dyn FsOps, target: &Path, platform: Platform) -> u32 {
@@ -414,7 +428,16 @@ impl FileSystemPort for OsFileSystem {
         data: &'a [u8],
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<()>> {
-        Box::pin(self.write_atomic(path, data, opts))
+        Box::pin(self.write_atomic(path, data, false, opts))
+    }
+
+    fn write_file_atomic_private<'a>(
+        &'a self,
+        path: &'a Path,
+        data: &'a [u8],
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(self.write_atomic(path, data, true, opts))
     }
 
     fn stat<'a>(

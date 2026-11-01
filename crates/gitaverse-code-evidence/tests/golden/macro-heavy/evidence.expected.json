@@ -1,0 +1,222 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/demo-macros/src/lib.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-macros",
+      "kind": "code",
+      "language": "rust",
+      "add": 4,
+      "del": 1,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 1,
+        "lines": 5
+      },
+      "new": {
+        "start": 1,
+        "lines": 6
+      },
+      "section": null,
+      "symbols": [
+        "S1"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H2",
+      "file": "F1",
+      "index": 1,
+      "old": {
+        "start": 10,
+        "lines": 11
+      },
+      "new": {
+        "start": 11,
+        "lines": 13
+      },
+      "section": "macro_rules! getter {",
+      "symbols": [
+        "S2",
+        "S3"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H3",
+      "file": "F1",
+      "index": 2,
+      "old": {
+        "start": 24,
+        "lines": 7
+      },
+      "new": {
+        "start": 27,
+        "lines": 7
+      },
+      "section": "thread_local! {",
+      "symbols": [
+        "S4"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "macro",
+      "name": "getter",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "private",
+      "sigOld": "macro_rules! getter",
+      "sigNew": "macro_rules! getter",
+      "old": {
+        "start": 1,
+        "lines": 7
+      },
+      "new": {
+        "start": 1,
+        "lines": 8
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S2",
+      "file": "F1",
+      "kind": "struct",
+      "name": "Point",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub struct Point",
+      "sigNew": "pub struct Point",
+      "old": {
+        "start": 9,
+        "lines": 5
+      },
+      "new": {
+        "start": 10,
+        "lines": 6
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S3",
+      "file": "F1",
+      "kind": "field",
+      "name": "z",
+      "container": "Point",
+      "change": "added",
+      "visibility": "private",
+      "sigOld": null,
+      "sigNew": "z: i32",
+      "old": null,
+      "new": {
+        "start": 14,
+        "lines": 1
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S4",
+      "file": "F1",
+      "kind": "fn",
+      "name": "bump",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn bump() -> u32",
+      "sigNew": "pub fn bump() -> u32",
+      "old": {
+        "start": 24,
+        "lines": 7
+      },
+      "new": {
+        "start": 27,
+        "lines": 7
+      },
+      "hunks": [
+        "H3"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [
+    {
+      "id": "E1",
+      "from": "F1",
+      "to": "S1",
+      "kind": "calls",
+      "at": {
+        "file": "F1",
+        "line": 18
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E2",
+      "from": "F1",
+      "to": "S2",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 17
+      },
+      "confidence": "exact"
+    }
+  ],
+  "queries": [
+    {
+      "symbol": "S2",
+      "needle": "Point",
+      "qualifier": "demo_macros",
+      "kind": "consumers",
+      "language": "rust"
+    }
+  ],
+  "stats": {
+    "parsed": 1,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

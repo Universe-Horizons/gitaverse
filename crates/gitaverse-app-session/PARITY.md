@@ -59,3 +59,5 @@ No other module imports these fixtures, so nothing goes to `gitaverse-applicatio
 ## Dependencies
 
 kernel, domain, ports, futures-lite, async-lock, serde, tracing; dev: serde_json, testing, test-support, git-fixtures, adapter-os, proptest, smol. Narrower than the scaffold's §3 row, which also listed `serde_json` as a normal dependency and `git-engine` as a dev-dependency: `serde_json` is used only by tests, and the real-git tests use the in-memory read model behind real discovery (as TS does), not `git-engine`. The rust-port-plan.md §3 row was rewritten to match by the wave 4 integration. `proptest-regressions/props.txt` keeps the failing interleavings and step lists the properties found.
+
+- **`ignored_paths`** (Rust addition, ADR-0007): the composite engine routes `StatusPort::ignored_paths` like the other status methods.

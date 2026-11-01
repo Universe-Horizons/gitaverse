@@ -186,6 +186,17 @@ pub(crate) fn supports_end_of_options(name: &str) -> bool {
     !NO_END_OF_OPTIONS.contains(&name) && !NO_END_OF_OPTIONS_ROOTS.contains(&subcommand_root(name))
 }
 
+/// Subcommands that refuse pathspec magic (`fatal: pathspec magic not supported by this
+/// command: 'literal'`, git 2.43): `check-ignore` matches paths against ignore rules, so the
+/// builder leaves out `--literal-pathspecs` for it and passes its paths without magic (Rust
+/// addition; the analysis sends its paths on stdin).
+const NO_LITERAL_PATHSPECS: &[&str] = &["check-ignore"];
+
+/// True when the global `--literal-pathspecs` may be passed with `name`.
+pub(crate) fn supports_literal_pathspecs(name: &str) -> bool {
+    !NO_LITERAL_PATHSPECS.contains(&name)
+}
+
 /// Per-subcommand short aliases of the globally refused options (`--config`, `--upload-pack`,
 /// `--exec`): the same letters are harmless elsewhere (`switch -c`, `add -u`), so they are
 /// refused only where they make git run a program or write configuration into a fresh clone.

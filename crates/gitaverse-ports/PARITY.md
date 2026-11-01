@@ -64,3 +64,11 @@ Deviations of the consolidated ports:
 - **`LoopbackListener`** closes on `Drop`; `LoopbackCallback::respond` takes `&self` and only the first call has an effect.
 - **Numbers:** progress counts and bytes are `u64` (throughputs rounded to whole bytes), `percent` is `u8`, depths and counts `u32`, Unix times `i64`, pull request and issue numbers `u64`, review lines `u32`.
 - **Not moved:** `GitEngine` does not gain `remote`, `merge`, `rebase`, `blame` or the other new members (TS `GitEngine` has none either; the application finds them through its own sources). The SSH key and agent records of `adapter-credentials/src/types.ts` are adapter types, not port types. Consumer-side helper interfaces of the application that are not ports (`AllowedSignersApi`, `AvatarProvider`, `SearchProvider`, `RowSource`, `OAuthClient`, `TabsStore`, `StepRunner`) stay with `gitaverse-application`.
+
+## Rust additions for "Analyse with Claude" (ADR-0007)
+
+- **`LanguageModelPort`** (`os/language_model.rs`): `messages` and `count_tokens` with `ModelRequest` (model, `Effort`, `max_tokens`, system and user `TextBlock`s with a cache flag, an output schema, the fallback switch; no field for sampling, thinking or prefill), `ModelResponse` (served model, `ModelStopReason`, text, `ModelUsage`). Cut-off and refused answers are responses, so callers can show their cost; errors carry `maybeCharged` when a request may have been billed.
+- **`SecretStorePort`** (`os/secret_store.rs`): `get`, `set`, `delete`, `backend` (`SecretBackend::Keychain { name }` or `Unavailable { reason }`); never a plain-text fallback.
+- **`StatusPort::ignored_paths`** (defaulted, `Unsupported`): which paths the ignore rules match, tracked or not; forwarded by the composite engine and the recorder.
+- **`DocumentStorePort::remove`** (defaulted, `Unsupported`): deletes a document (bounded caches).
+- **`FileSystemPort::write_file_atomic_private`** (defaulted to `write_file_atomic`): a `0600` file on Unix, used by the document store.

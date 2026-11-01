@@ -3,7 +3,7 @@
 //!
 //! Documents are JSON values addressed by a flat name (`settings`, `undo-journal/<repoId>`).
 
-use gitaverse_kernel::{BoxFuture, CallOptions, Release, Result};
+use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Message, Release, Result};
 use serde_json::Value;
 
 /// A stored document and its version (incremented on every successful write, starting at 1).
@@ -18,7 +18,8 @@ pub struct VersionedDocument {
 /// Persists JSON documents with optimistic concurrency and append-only line logs.
 ///
 /// Names contain only `[A-Za-z0-9._/-]`, no `..` segments and no leading `/`; anything else is
-/// `InvalidArgument`.
+/// `InvalidArgument`. Stores that write files make them readable by the user only (mode `0600`
+/// on Unix): documents hold settings, journals and source-derived caches.
 pub trait DocumentStorePort: Send + Sync {
     /// The document, `None` when it does not exist.
     ///
@@ -75,4 +76,22 @@ pub trait DocumentStorePort: Send + Sync {
         name: &'a str,
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<String>>>;
+
+    /// Deletes a document (not a line log); deleting a missing one succeeds. Rust addition for
+    /// bounded caches (the analysis cache evicts entries).
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` from stores that cannot delete (the default), `InvalidArgument` for a bad
+    /// name, `Io`.
+    fn remove<'a>(&'a self, name: &'a str, opts: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
+        let _ = (name, opts);
+        Box::pin(std::future::ready(Err(AppError::new(
+            ErrorCode::Unsupported,
+            Message::new(
+                "error.store.removeUnsupported",
+                "This document store cannot delete documents.",
+            ),
+        ))))
+    }
 }

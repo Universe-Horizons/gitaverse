@@ -12,6 +12,8 @@ use std::io::Write;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // Panic messages are redacted before they reach the terminal (ADR-0007).
+    gitaverse_desktop::panic_hook::install_redacting_panic_hook();
     let args = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned());

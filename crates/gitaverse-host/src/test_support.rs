@@ -17,7 +17,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gitaverse_adapter_os::{OsEnv, ProcessFacts};
 use gitaverse_api::{ErrorDto, Spawner};
-use gitaverse_kernel::{AppError, BoxFuture, ErrorCode, LogRecord, LogSink, Message, Result};
+use gitaverse_kernel::{
+    AppError, BoxFuture, CallOptions, ErrorCode, LogRecord, LogSink, Message, Result, Secret,
+};
+use gitaverse_ports::{
+    LanguageModelPort, ModelRequest, ModelResponse, SecretBackend, SecretStorePort,
+};
 
 use crate::{APP_NAME, Core, CoreOptions, CoreSink, LogThreshold, create_core};
 
@@ -245,9 +250,90 @@ pub struct IsolatedParts<'a> {
     pub git: &'a OsStr,
 }
 
+/// The language model of a real core in tests: every call fails, so no test reaches the
+/// Anthropic API through the default client (a test that needs answers passes a scripted model).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OfflineLanguageModel;
+
+fn offline() -> AppError {
+    AppError::new(
+        ErrorCode::Unsupported,
+        Message::new(
+            "test.offlineModel",
+            "Tests never reach the Anthropic API; pass a scripted model.",
+        ),
+    )
+}
+
+impl LanguageModelPort for OfflineLanguageModel {
+    fn messages<'a>(
+        &'a self,
+        _req: &'a ModelRequest,
+        _key: &'a Secret,
+        _opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<ModelResponse>> {
+        Box::pin(async { Err(offline()) })
+    }
+
+    fn count_tokens<'a>(
+        &'a self,
+        _req: &'a ModelRequest,
+        _key: &'a Secret,
+        _opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<u64>> {
+        Box::pin(async { Err(offline()) })
+    }
+}
+
+/// The secret store of a real core in tests: no keychain, so nothing is read or stored and the
+/// OS keychain is never probed (a test that needs a key passes an in-memory store).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoKeychain;
+
+const NO_KEYCHAIN: &str = "tests never use the OS keychain";
+
+fn no_keychain() -> AppError {
+    AppError::new(
+        ErrorCode::Unsupported,
+        Message::new("test.noKeychain", "Tests never use the OS keychain."),
+    )
+}
+
+impl SecretStorePort for NoKeychain {
+    fn get<'a>(
+        &'a self,
+        _service: &'a str,
+        _account: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Secret>>> {
+        Box::pin(async { Err(no_keychain()) })
+    }
+
+    fn set<'a>(
+        &'a self,
+        _service: &'a str,
+        _account: &'a str,
+        _value: &'a Secret,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Err(no_keychain()) })
+    }
+
+    fn delete<'a>(&'a self, _service: &'a str, _account: &'a str) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Err(no_keychain()) })
+    }
+
+    fn backend(&self) -> BoxFuture<'_, SecretBackend> {
+        Box::pin(async {
+            SecretBackend::Unavailable {
+                reason: NO_KEYCHAIN.to_owned(),
+            }
+        })
+    }
+}
+
 /// Options of [`boot_real_core`] in the isolated environment: `isolated_os_env`, the fixture
-/// git, a fresh app data directory (unless `options.app_data_dir` is set), level `debug` and a
-/// recording sink. `customize` may change anything else (TS `extra`).
+/// git, a fresh app data directory (unless `options.app_data_dir` is set), level `debug`, a
+/// recording sink, and the [`OfflineLanguageModel`] and [`NoKeychain`] (never the real Anthropic
+/// client or the OS keychain). `customize` may change anything else (TS `extra`).
 pub fn real_core_options(
     iso: IsolatedParts<'_>,
     spawn: Spawner,
@@ -258,6 +344,8 @@ pub fn real_core_options(
     o.git_path = git_path_of(iso.git);
     o.log_level = Some(LogThreshold::At(gitaverse_kernel::LogLevel::Debug));
     o.sinks = Some(vec![Arc::clone(sink) as Arc<dyn CoreSink>]);
+    o.overrides.features.language_model = Some(Arc::new(OfflineLanguageModel) as _);
+    o.overrides.features.secret_store = Some(Arc::new(NoKeychain) as _);
     o
 }
 

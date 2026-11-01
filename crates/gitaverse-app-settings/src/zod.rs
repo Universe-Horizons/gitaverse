@@ -161,6 +161,24 @@ pub(crate) fn int(v: &Value, min: i64, max: i64) -> Check<i64> {
     Ok(i)
 }
 
+/// `z.number().min(min).max(max)` (integers and fractions; Rust addition).
+pub(crate) fn number(v: &Value, min: f64, max: f64) -> Check<f64> {
+    let Some(x) = v.as_f64() else {
+        return Err(expected("number", v));
+    };
+    if x < min {
+        return Err(Issue::new(format!(
+            "Number must be greater than or equal to {min}"
+        )));
+    }
+    if x > max {
+        return Err(Issue::new(format!(
+            "Number must be less than or equal to {max}"
+        )));
+    }
+    Ok(x)
+}
+
 /// Checks every element with `f`, reporting the first problem at its index.
 pub(crate) fn each<T>(items: &[Value], f: impl Fn(&Value) -> Check<T>) -> Check<Vec<T>> {
     items

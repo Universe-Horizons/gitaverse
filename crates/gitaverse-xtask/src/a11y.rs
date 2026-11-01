@@ -136,6 +136,14 @@ pub enum Expect {
     /// A virtualised list with this name: it reports its whole size (`size_of_set`), and each
     /// of its items has a name and its own position below that size; at most one is selected.
     VirtualList(&'static str),
+    /// A virtualised tree whose name matches: it reports its size (`size_of_set`), and each of
+    /// its items (`TreeItem` below it) has a name, a level of at least 1 and a position below
+    /// its own set size; at most one is selected, and the active descendant, when reported, is
+    /// a node of the dump (a rendered row, never one scrolled away).
+    VirtualTree(Name),
+    /// A text input with this name exists, and no node with this name exposes a value (a
+    /// masked secret field, ADR-0007).
+    NoValue(&'static str),
 }
 
 /// A rule: where it applies, what it expects, and why (printed with a failure).
@@ -222,6 +230,31 @@ pub const RULES: &[Rule] = &[
         why: "the status bar's text (branch, ahead and behind) is exposed",
     },
     Rule {
+        screens: Screens::Prefix("changed-files-commit"),
+        expect: Expect::VirtualTree(Name::StartsWith("Changed files in ")),
+        why: "a commit's changed files are a tree that reports its size, levels and positions",
+    },
+    Rule {
+        screens: Screens::Prefix("changed-files-commit"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("UI: ")),
+        why: "the composition bar's segments are buttons named after what they measure",
+    },
+    Rule {
+        screens: Screens::Named("changed-files-wip"),
+        expect: Expect::VirtualTree(Name::Is("Unstaged changes")),
+        why: "the unstaged files are a tree that reports its size, levels and positions",
+    },
+    Rule {
+        screens: Screens::Named("changed-files-wip"),
+        expect: Expect::VirtualTree(Name::Is("Staged changes")),
+        why: "the staged files are a tree that reports its size, levels and positions",
+    },
+    Rule {
+        screens: Screens::Named("changed-files-wip"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("UI: ")),
+        why: "the working copy's composition bar names its segments",
+    },
+    Rule {
         screens: Screens::Named("merged-work"),
         expect: Expect::Node(
             &["ListItem"],
@@ -265,6 +298,86 @@ pub const RULES: &[Rule] = &[
         ),
         why: "a toast is announced as a status",
     },
+    Rule {
+        screens: Screens::Named("analysis-impact"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Candidate (text match): ")),
+        why: "unchanged code on the impact map is a button that says it is a text-match candidate",
+    },
+    Rule {
+        screens: Screens::Named("analysis-impact"),
+        expect: Expect::VirtualList("Impact list"),
+        why: "the impact map's content is also a list, since its lines are invisible to assistive technology",
+    },
+    Rule {
+        screens: Screens::Named("analysis-impact"),
+        expect: Expect::Node(&["Dialog"], Name::StartsWith("Candidate ")),
+        why: "a candidate's popover is named after its place",
+    },
+    Rule {
+        screens: Screens::Named("analysis-ledger"),
+        expect: Expect::VirtualList("Gained and lost"),
+        why: "the ledger is a list that reports its size",
+    },
+    Rule {
+        screens: Screens::Named("analysis-ledger"),
+        expect: Expect::Node(&["Button"], Name::Is("Looks right")),
+        why: "a review item's marks are named toggle buttons",
+    },
+    Rule {
+        screens: Screens::Named("analysis-ledger"),
+        expect: Expect::Node(&["Button"], Name::Is("Copy as PR notes")),
+        why: "copying the ledger is a named button",
+    },
+    Rule {
+        screens: Screens::Named("analysis-ledger"),
+        expect: Expect::Node(&["Label"], Name::StartsWith("AI opinion: ")),
+        why: "the model's risk call is labelled as an opinion",
+    },
+    Rule {
+        screens: Screens::Named("analysis-tour"),
+        expect: Expect::Node(&["ProgressIndicator"], Name::StartsWith("Step ")),
+        why: "the tour says which step of how many it shows",
+    },
+    Rule {
+        screens: Screens::Named("analysis-tour"),
+        expect: Expect::Node(&["Button"], Name::Is("Next")),
+        why: "Next is a button (the main control; keys are optional)",
+    },
+    Rule {
+        screens: Screens::Named("analysis-tour"),
+        expect: Expect::Node(&["Button"], Name::Is("Previous")),
+        why: "Previous is a button",
+    },
+    Rule {
+        screens: Screens::Prefix("analysis-"),
+        expect: Expect::Node(&["Status", "Alert"], Name::NonEmpty),
+        why: "the bottom pane has one live region for phases and errors",
+    },
+    Rule {
+        screens: Screens::Named("analysis-consent"),
+        expect: Expect::Dialog,
+        why: "consent is a dialog that takes the focus",
+    },
+    Rule {
+        screens: Screens::Named("analysis-consent"),
+        expect: Expect::Node(&["Label"], Name::StartsWith("Cost: ")),
+        why: "the consent dialog states the cost before anything is sent",
+    },
+    Rule {
+        screens: Screens::Named("analysis-settings"),
+        expect: Expect::Dialog,
+        why: "the analysis settings are a dialog that takes the focus",
+    },
+    Rule {
+        screens: Screens::Named("analysis-settings"),
+        expect: Expect::NoValue("API key"),
+        why: "the masked API key field exposes no value (ADR-0007)",
+    },
+    Rule {
+        screens: Screens::Named("analysis-running"),
+        expect: Expect::Node(&["Status"], Name::StartsWith("Analysis running")),
+        why: "a running analysis announces its phase",
+    },
 ];
 
 // ------------------------------------------------------------------ the trees
@@ -286,6 +399,12 @@ pub struct Node {
     pub position_in_set: Option<u64>,
     /// `selected`.
     pub selected: Option<bool>,
+    /// `level` (1 for the top of a tree).
+    pub level: Option<u64>,
+    /// `expanded`.
+    pub expanded: Option<bool>,
+    /// `value` (the text of a field or a label).
+    pub value: Option<String>,
     /// The element id, in debug builds (for messages).
     pub element: Option<String>,
 }
@@ -297,6 +416,8 @@ pub struct Tree {
     pub root: Option<String>,
     /// The node holding GPUI's keyboard focus.
     pub focus: Option<String>,
+    /// The node reported as the active descendant of the focused one.
+    pub active: Option<String>,
     /// The nodes by dump id.
     pub nodes: HashMap<String, Node>,
 }
@@ -325,6 +446,7 @@ fn parse_tree(v: &Value) -> Result<Tree> {
     let mut tree = Tree {
         root: v.get("root").and_then(string),
         focus: v.get("gpui_focus").and_then(string),
+        active: v.get("active_descendant_focus").and_then(string),
         nodes: HashMap::with_capacity(nodes.len()),
     };
     for (id, n) in nodes {
@@ -346,6 +468,9 @@ fn parse_tree(v: &Value) -> Result<Tree> {
             size_of_set: aria.get("size_of_set").and_then(Value::as_u64),
             position_in_set: aria.get("position_in_set").and_then(Value::as_u64),
             selected: aria.get("selected").and_then(Value::as_bool),
+            level: aria.get("level").and_then(Value::as_u64),
+            expanded: aria.get("expanded").and_then(Value::as_bool),
+            value: aria.get("value").and_then(string),
             element: n.get("element_id").and_then(string),
         };
         tree.nodes.insert(id.clone(), node);
@@ -474,8 +599,85 @@ fn check_tree(tree: &Tree, expect: Expect, gaps: &mut Vec<String>) -> Vec<String
         }
         Expect::Dialog => check_dialog(tree, &ids, &mut problems, gaps),
         Expect::VirtualList(name) => check_list(tree, name, &mut problems),
+        Expect::VirtualTree(name) => check_virtual_tree(tree, name, &mut problems),
+        Expect::NoValue(name) => check_no_value(tree, name, &mut problems),
     }
     problems
+}
+
+/// The `TreeItem` nodes below `id`, in tree order (a tree's rows may sit in unnamed groups).
+fn tree_items<'a>(tree: &'a Tree, id: &str, out: &mut Vec<(&'a String, &'a Node)>, depth: usize) {
+    let Some(node) = tree.nodes.get(id) else {
+        return;
+    };
+    if depth > tree.nodes.len() {
+        return;
+    }
+    for child in &node.children {
+        if let Some((key, n)) = tree.nodes.get_key_value(child) {
+            if n.role == "TreeItem" {
+                out.push((key, n));
+            }
+            tree_items(tree, child, out, depth + 1);
+        }
+    }
+}
+
+fn check_virtual_tree(tree: &Tree, name: Name, problems: &mut Vec<String>) {
+    let mut trees: Vec<(&String, &Node)> = tree
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role == "Tree" && name.matches(&n.label))
+        .collect();
+    trees.sort_by_key(|(id, _)| *id);
+    let Some((id, node)) = trees.first().copied() else {
+        problems.push(format!("no Tree named {name:?}"));
+        return;
+    };
+    if node.size_of_set.is_none() {
+        problems.push(format!("{} reports no size of set", describe(id, node)));
+    }
+    let mut items = Vec::new();
+    tree_items(tree, id, &mut items, 0);
+    if items.is_empty() {
+        problems.push(format!("{} has no items", describe(id, node)));
+    }
+    for (item_id, item) in &items {
+        if item.label.trim().is_empty() {
+            problems.push(format!("unnamed {}", describe(item_id, item)));
+        }
+        if item.level.is_none_or(|l| l < 1) {
+            problems.push(format!("{} has no level", describe(item_id, item)));
+        }
+        match (item.position_in_set, item.size_of_set) {
+            (Some(p), Some(size)) if p < size => {}
+            (Some(p), Some(size)) => problems.push(format!(
+                "{} is at position {p}, past its set size {size}",
+                describe(item_id, item)
+            )),
+            _ => problems.push(format!(
+                "{} has no position or set size",
+                describe(item_id, item)
+            )),
+        }
+    }
+    let selected = items
+        .iter()
+        .filter(|(_, n)| n.selected == Some(true))
+        .count();
+    if selected > 1 {
+        problems.push(format!(
+            "{} has {selected} selected items",
+            describe(id, node)
+        ));
+    }
+    if let Some(active) = &tree.active
+        && !tree.nodes.contains_key(active)
+    {
+        problems.push(format!(
+            "the active descendant {active} is not a node of the tree"
+        ));
+    }
 }
 
 fn check_dialog(tree: &Tree, ids: &[&String], problems: &mut Vec<String>, gaps: &mut Vec<String>) {
@@ -523,6 +725,29 @@ fn check_dialog(tree: &Tree, ids: &[&String], problems: &mut Vec<String>, gaps: 
             .and_then(|f| tree.nodes.get(f).map(|n| describe(f, n)))
             .unwrap_or_else(|| "nothing".to_owned());
         problems.push(format!("the focus is not in the dialog (it is on {at})"));
+    }
+}
+
+/// The text-input roles (a masked field may report any of them).
+const TEXT_INPUTS: [&str; 4] = [
+    "TextInput",
+    "PasswordInput",
+    "SearchInput",
+    "MultilineTextInput",
+];
+
+fn check_no_value(tree: &Tree, name: &str, problems: &mut Vec<String>) {
+    let named: Vec<(&String, &Node)> = tree.nodes.iter().filter(|(_, n)| n.label == name).collect();
+    if !named
+        .iter()
+        .any(|(_, n)| TEXT_INPUTS.contains(&n.role.as_str()))
+    {
+        problems.push(format!("no text input named {name:?}"));
+    }
+    for (id, n) in named {
+        if n.value.as_deref().is_some_and(|v| !v.is_empty()) {
+            problems.push(format!("{} exposes its value", describe(id, n)));
+        }
     }
 }
 
