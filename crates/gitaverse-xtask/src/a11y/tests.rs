@@ -198,6 +198,202 @@ fn toast() -> Value {
     )
 }
 
+fn tree_item(label: &str, level: u64, pos: u64, size: u64) -> Value {
+    node(
+        &json!({ "role": "TreeItem", "label": label, "level": level,
+                 "position_in_set": pos, "size_of_set": size, "on_action": ["Click"] }),
+        &[],
+    )
+}
+
+/// A changed-files screen: the commit's tree (or the unstaged and staged trees) with rows, and
+/// a composition bar segment.
+fn changed_files(wip: bool) -> Value {
+    let mut nodes = vec![
+        ("seg", button("UI: 12 added lines, 100 percent")),
+        (
+            "r1",
+            tree_item("src, folder, 1 file, 12 added, 0 deleted", 1, 0, 1),
+        ),
+        (
+            "r2",
+            tree_item("a.rs, modified, 12 added, 0 deleted", 2, 0, 1),
+        ),
+    ];
+    let top = if wip {
+        nodes.push((
+            "u",
+            node(
+                &json!({ "role": "Tree", "label": "Unstaged changes", "size_of_set": 2 }),
+                &["r1", "r2"],
+            ),
+        ));
+        nodes.push(("r3", tree_item("b.rs, added, 1 added, 0 deleted", 1, 0, 1)));
+        nodes.push((
+            "s",
+            node(
+                &json!({ "role": "Tree", "label": "Staged changes", "size_of_set": 1 }),
+                &["r3"],
+            ),
+        ));
+        vec!["seg", "u", "s"]
+    } else {
+        nodes.push((
+            "c",
+            node(
+                &json!({ "role": "Tree", "label": "Changed files in 1a2b3c4", "size_of_set": 2 }),
+                &["r1", "r2"],
+            ),
+        ));
+        vec!["seg", "c"]
+    };
+    tree(&nodes, &top, None)
+}
+
+/// A list named `name` with `n` items.
+fn list_nodes(id: &str, name: &str, n: u64) -> Vec<(String, Value)> {
+    let items: Vec<String> = (0..n).map(|i| format!("{id}-{i}")).collect();
+    let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+    let mut out = vec![(
+        id.to_owned(),
+        node(
+            &json!({ "role": "List", "label": name, "size_of_set": n }),
+            &refs,
+        ),
+    )];
+    for (i, item_id) in items.iter().enumerate() {
+        out.push((item_id.clone(), item(&format!("item {i}"), i as u64, false)));
+    }
+    out
+}
+
+fn live() -> (String, Value) {
+    (
+        "live".to_owned(),
+        node(&json!({ "role": "Status", "label": "Analysis ready" }), &[]),
+    )
+}
+
+/// An analysis screen holding `nodes` and the live region.
+fn analysis(mut nodes: Vec<(String, Value)>, focus: Option<&str>) -> Value {
+    nodes.push(live());
+    let top: Vec<String> = nodes
+        .iter()
+        .map(|(id, _)| id.clone())
+        .filter(|id| !id.contains('-') || id.starts_with("top"))
+        .collect();
+    let top_refs: Vec<&str> = top.iter().map(String::as_str).collect();
+    let refs: Vec<(&str, Value)> = nodes
+        .iter()
+        .map(|(id, n)| (id.as_str(), n.clone()))
+        .collect();
+    tree(&refs, &top_refs, focus)
+}
+
+fn analysis_impact() -> Value {
+    let mut nodes = list_nodes("impactlist", "Impact list", 2);
+    nodes.push((
+        "cand".to_owned(),
+        button("Candidate (text match): rank(results) in PaletteList"),
+    ));
+    nodes.push((
+        "pop".to_owned(),
+        node(
+            &json!({ "role": "Dialog", "label": "Candidate src/PaletteList.tsx:88" }),
+            &[],
+        ),
+    ));
+    analysis(nodes, None)
+}
+
+fn analysis_ledger() -> Value {
+    let mut nodes = list_nodes("ledgerlist", "Gained and lost", 3);
+    nodes.push(("lr".to_owned(), button("Looks right")));
+    nodes.push(("copy".to_owned(), button("Copy as PR notes")));
+    nodes.push((
+        "risk".to_owned(),
+        node(
+            &json!({ "role": "Label", "label": "AI opinion: medium risk" }),
+            &[],
+        ),
+    ));
+    analysis(nodes, None)
+}
+
+fn analysis_tour() -> Value {
+    analysis(
+        vec![
+            (
+                "p".to_owned(),
+                node(
+                    &json!({ "role": "ProgressIndicator", "label": "Step 1 of 4" }),
+                    &[],
+                ),
+            ),
+            ("next".to_owned(), button("Next")),
+            ("prev".to_owned(), button("Previous")),
+        ],
+        None,
+    )
+}
+
+fn analysis_dialog(name: &str, extra: Vec<(String, Value)>) -> Value {
+    let mut children: Vec<String> = vec!["ok".to_owned()];
+    children.extend(extra.iter().map(|(id, _)| id.clone()));
+    let refs: Vec<&str> = children.iter().map(String::as_str).collect();
+    let mut nodes = vec![
+        (
+            "d".to_owned(),
+            node(&json!({ "role": "Dialog", "label": name }), &refs),
+        ),
+        ("ok".to_owned(), button("OK")),
+    ];
+    nodes.extend(extra);
+    nodes.push(live());
+    let all: Vec<(&str, Value)> = nodes
+        .iter()
+        .map(|(id, n)| (id.as_str(), n.clone()))
+        .collect();
+    tree(&all, &["d", "live"], Some("ok"))
+}
+
+fn analysis_consent() -> Value {
+    analysis_dialog(
+        "Send this change to Claude?",
+        vec![(
+            "cost".to_owned(),
+            node(
+                &json!({ "role": "Label", "label": "Cost: $0.070 to $0.330 (estimate)" }),
+                &[],
+            ),
+        )],
+    )
+}
+
+fn analysis_settings(value: Option<&str>) -> Value {
+    let mut aria = json!({ "role": "TextInput", "label": "API key", "on_action": ["Focus"] });
+    if let Some(v) = value {
+        aria["value"] = json!(v);
+    }
+    analysis_dialog(
+        "Claude analysis settings",
+        vec![("key".to_owned(), node(&aria, &[]))],
+    )
+}
+
+fn analysis_running() -> Value {
+    analysis(
+        vec![(
+            "run".to_owned(),
+            node(
+                &json!({ "role": "Status", "label": "Analysis running: Waiting for Claude" }),
+                &[],
+            ),
+        )],
+        None,
+    )
+}
+
 /// A dump that passes every rule.
 fn passing() -> Value {
     json!({
@@ -211,6 +407,15 @@ fn passing() -> Value {
             { "name": "toast", "tree": toast() },
             { "name": "opening", "tree": opening() },
             { "name": "merged-work", "tree": merged_work() },
+            { "name": "changed-files-commit", "tree": changed_files(false) },
+            { "name": "changed-files-wip", "tree": changed_files(true) },
+            { "name": "changed-files-commit-hc", "tree": changed_files(false) },
+            { "name": "analysis-impact", "tree": analysis_impact() },
+            { "name": "analysis-ledger", "tree": analysis_ledger() },
+            { "name": "analysis-tour", "tree": analysis_tour() },
+            { "name": "analysis-consent", "tree": analysis_consent() },
+            { "name": "analysis-settings", "tree": analysis_settings(None) },
+            { "name": "analysis-running", "tree": analysis_running() },
         ]
     })
 }
@@ -241,7 +446,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 8);
+    assert_eq!(dump.screens.len(), 17);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -495,8 +700,9 @@ fn a_dump_that_stopped_early_fails() {
     let mut dump = passing();
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
-    // opening, palette, dialogs, confirm, toast and the three of merged-work.
-    assert_eq!(f.len(), 8, "{f:?}");
+    // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
+    // changed-files screens and the sixteen of the analysis screens.
+    assert_eq!(f.len(), 29, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -575,7 +781,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 8 screens, 32 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 17 screens, 83 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -622,4 +828,77 @@ fn a_merge_with_folded_work_needs_its_name_its_chip_and_the_folded_commits() {
     let f = messages(&findings(&with_tree(passing(), "merged-work", t)));
     assert_eq!(f.len(), 3, "{f:?}");
     assert!(f.iter().all(|m| m.starts_with("merged-work: ")), "{f:?}");
+}
+
+#[test]
+fn a_changed_files_tree_reports_its_size_levels_positions_and_active_row() {
+    assert_eq!(messages(&findings(&passing())), Vec::<String>::new());
+    let mut bad = changed_files(false);
+    bad["nodes"]["r2"]["aria"]["level"] = json!(0);
+    bad["nodes"]["r1"]["aria"]["position_in_set"] = json!(3);
+    bad["nodes"]["c"]["aria"]
+        .as_object_mut()
+        .unwrap()
+        .remove("size_of_set");
+    bad["nodes"]["r1"]["aria"]["selected"] = json!(true);
+    bad["nodes"]["r2"]["aria"]["selected"] = json!(true);
+    bad["active_descendant_focus"] = json!("gone");
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "changed-files-commit",
+        bad,
+    )));
+    let has = |part: &str| f.iter().any(|m| m.contains(part));
+    assert!(has("reports no size of set"), "{f:?}");
+    assert!(has("has no level"), "{f:?}");
+    assert!(has("past its set size"), "{f:?}");
+    assert!(has("2 selected items"), "{f:?}");
+    assert!(has("active descendant gone"), "{f:?}");
+    let tree = parse_tree(&changed_files(true)).unwrap();
+    assert_eq!(tree.nodes["r2"].level, Some(2));
+    let mut no_tree = changed_files(false);
+    no_tree["nodes"]["c"]["aria"]["label"] = json!("Files");
+    let f = messages(&findings(&with_tree(
+        passing(),
+        "changed-files-commit",
+        no_tree,
+    )));
+    assert!(f.iter().any(|m| m.contains("no Tree named")), "{f:?}");
+}
+
+#[test]
+fn the_masked_api_key_field_must_expose_no_value() {
+    let dump = with_tree(
+        passing(),
+        "analysis-settings",
+        analysis_settings(Some("sk-ant-x")),
+    );
+    let f = messages(&findings(&dump));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("exposes its value"), "{f:?}");
+    let empty = with_tree(
+        passing(),
+        "analysis-settings",
+        analysis_dialog("Claude analysis settings", vec![]),
+    );
+    let f = messages(&findings(&empty));
+    assert!(
+        f.iter()
+            .any(|m| m.contains("no text input named \"API key\"")),
+        "{f:?}"
+    );
+}
+
+#[test]
+fn analysis_boards_need_their_lists_and_controls() {
+    let dump = with_tree(passing(), "analysis-tour", analysis(vec![], None));
+    let f = messages(&findings(&dump));
+    assert_eq!(f.len(), 3, "{f:?}");
+    let dump = with_tree(passing(), "analysis-impact", analysis(vec![], None));
+    let f = messages(&findings(&dump));
+    assert!(
+        f.iter()
+            .any(|m| m.contains("no List named \"Impact list\"")),
+        "{f:?}"
+    );
 }

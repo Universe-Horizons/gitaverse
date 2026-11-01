@@ -1,0 +1,31 @@
+[package]
+name = "gitaverse-adapter-claude"
+description = "Gitaverse L4: LanguageModelPort over the Anthropic Messages API (raw HTTP through HttpClientPort) for \"Analyse with Claude\"."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-ports.workspace = true
+gitaverse-hosting-common.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# The TLS client and wall clock of the manual smoke example (examples/smoke.rs) only.
+gitaverse-adapter-os.workspace = true
+gitaverse-hosting-common = { workspace = true, features = ["test-support"] }
+gitaverse-testing.workspace = true
+futures-lite.workspace = true
+smol.workspace = true
+
+# The manual smoke test is charged: never built or run by `cargo test`.
+[[example]]
+name = "smoke"
+test = false

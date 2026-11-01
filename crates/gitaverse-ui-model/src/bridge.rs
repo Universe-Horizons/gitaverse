@@ -12,11 +12,19 @@
 //! `gitaverse-desktop` are written against it in parallel.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use gitaverse_kernel::{BoxFuture, CallOptions, Release};
+use gitaverse_kernel::{BoxFuture, CallOptions, Release, Secret};
 
+use crate::analysis::{
+    Analysis, AnalysisError, AnalysisPlan, AnalysisSettingChange, AnalysisSettings, AnalysisTarget,
+    KeyStatus, Mark, Phase,
+};
 use crate::fold::Fold;
-use crate::types::{Author, BranchRef, Churn, Commit, FileChange, Hunk, Lane, Stash, WipFile};
+use crate::state::FileArea;
+use crate::types::{
+    Author, BranchRef, Churn, Commit, FileChange, FileStat, Hunk, Lane, Stash, WipFile,
+};
 
 /// A failure, already rendered to a user-facing sentence (TS `BridgeError`).
 ///
@@ -283,6 +291,9 @@ pub struct CommitDetail {
     pub body: String,
     /// Changed files.
     pub files: Vec<FileChange>,
+    /// The changed files with their line counts, rename sources and binary flags (Rust
+    /// addition: the changed-files tree).
+    pub stats: Arc<[FileStat]>,
     /// Lines and files changed.
     pub churn: Churn,
     /// Co-author keys.
@@ -678,7 +689,40 @@ pub enum BridgeEvent {
         /// 0 to 100, or -1 when unknown.
         pct: i32,
     },
+    /// A running analysis reached a phase (Rust addition, ADR-0007).
+    AnalysisProgress {
+        /// The repository.
+        repo_id: String,
+        /// The plan being run.
+        plan_id: String,
+        /// The phase.
+        phase: Phase,
+    },
+    /// Analysis was turned off; the window may offer to clear the cache (Rust addition).
+    AnalysisCacheOffer {
+        /// The repository whose override turned it off, `None` for the global switch.
+        repo_path: Option<String>,
+    },
 }
+
+/// The error of an analysis method a backend does not implement.
+fn bridge_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Analyse with Claude is not available here.".to_owned(),
+    }
+}
+
+fn analysis_unsupported() -> AnalysisError {
+    AnalysisError {
+        message: bridge_unsupported().message,
+        ..AnalysisError::default()
+    }
+}
+
+/// The layers of the composition bar as the `ui.diffLayers` setting holds them: `(name,
+/// patterns)` in order; empty for the built-in layers (Rust addition).
+pub type LayerSpec = Vec<(String, Vec<String>)>;
 
 /// A listener of [`BridgeEvent`]s. It may run on any thread.
 pub type BridgeListener = Box<dyn Fn(&BridgeEvent) + Send + Sync>;
@@ -793,6 +837,175 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<()>> {
         let _ = (on, opts);
         Box::pin(std::future::ready(Ok(())))
+    }
+    /// The line counts of the working copy's staged (`FileArea::Staged`) or unstaged files,
+    /// untracked files included (Rust addition: the changed-files tree). The default answers
+    /// no files.
+    fn wip_stats(
+        &self,
+        repo_id: String,
+        area: FileArea,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<[FileStat]>>> {
+        let _ = (repo_id, area, opts);
+        Box::pin(std::future::ready(Ok(Arc::from(Vec::new()))))
+    }
+    /// The repository's layers of the composition bar: the `ui.diffLayers` setting as `(name,
+    /// patterns)` in order, empty for the built-in ones (Rust addition). The default answers
+    /// empty.
+    fn diff_layers(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<LayerSpec>> {
+        let _ = (repo_id, opts);
+        Box::pin(std::future::ready(Ok(Vec::new())))
+    }
+    /// Whether the changed-files tree shows tests under the code they test (Rust addition: the
+    /// `ui.diffTestsNested` setting). The default answers on.
+    fn tests_nested(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Ok(true)))
+    }
+    /// Saves "Tests under code" (Rust addition). The default does nothing.
+    fn set_tests_nested(
+        &self,
+        on: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (on, opts);
+        Box::pin(std::future::ready(Ok(())))
+    }
+    /// "Analyse with Claude" (Rust addition, ADR-0007), step one: what would be sent for
+    /// `target` with the user's `excluded` flips, and what it may cost. Local only: nothing
+    /// leaves the machine. `probe` identifies a working-copy area for the cached lookup. The
+    /// default answers unsupported.
+    fn analysis_prepare(
+        &self,
+        repo_id: String,
+        target: AnalysisTarget,
+        excluded: Vec<String>,
+        probe: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<AnalysisPlan, AnalysisError>> {
+        let _ = (repo_id, target, excluded, probe, opts);
+        Box::pin(std::future::ready(Err(analysis_unsupported())))
+    }
+    /// The exact prompt of a prepared plan (local).
+    fn analysis_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        let _ = (plan_id, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// Sends a prepared plan (`accept_consent` records the user's confirmation) and returns the
+    /// validated analysis. Progress arrives as [`BridgeEvent::AnalysisProgress`].
+    fn analysis_run(
+        &self,
+        repo_id: String,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<Analysis, AnalysisError>> {
+        let _ = (repo_id, plan_id, accept_consent, opts);
+        Box::pin(std::future::ready(Err(analysis_unsupported())))
+    }
+    /// A commit's cached analysis (a pointer lookup: no git work, nothing sent).
+    fn analysis_cached_commit(
+        &self,
+        repo_id: String,
+        oid: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Analysis>>> {
+        let _ = (repo_id, oid, opts);
+        Box::pin(std::future::ready(Ok(None)))
+    }
+    /// A working-copy area's cached analysis for `probe`.
+    fn analysis_cached_wip(
+        &self,
+        repo_id: String,
+        area: FileArea,
+        probe: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Analysis>>> {
+        let _ = (repo_id, area, probe, opts);
+        Box::pin(std::future::ready(Ok(None)))
+    }
+    /// Where the API key comes from and which keychain there is; never the key.
+    fn analysis_key_status(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<KeyStatus>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Ok(KeyStatus::default())))
+    }
+    /// Stores the API key in the keychain. The key crosses the bridge as a [`Secret`] and
+    /// becomes text only in the request the backend builds.
+    fn analysis_set_key(
+        &self,
+        key: Secret,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (key, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// Removes the stored API key.
+    fn analysis_clear_key(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// Saves a reviewer's mark on a claim of a result.
+    fn analysis_set_mark(
+        &self,
+        repo_id: String,
+        result_key: String,
+        claim_id: String,
+        mark: Mark,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (repo_id, result_key, claim_id, mark, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// The marks of a result, by claim id.
+    fn analysis_marks(
+        &self,
+        repo_id: String,
+        result_key: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Mark>>> {
+        let _ = (repo_id, result_key, opts);
+        Box::pin(std::future::ready(Ok(BTreeMap::new())))
+    }
+    /// How many analyses are cached.
+    fn analysis_cache_count(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<u64>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Ok(0)))
+    }
+    /// Deletes every cached analysis, pointer and mark.
+    fn analysis_clear_cache(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// The analysis settings (`analysis.*`), with `repo_id`'s override of `analysis.enabled`.
+    fn analysis_settings(
+        &self,
+        repo_id: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<AnalysisSettings>> {
+        let _ = (repo_id, opts);
+        Box::pin(std::future::ready(Ok(AnalysisSettings::default())))
+    }
+    /// Saves one analysis setting (`EnabledRepo` writes `repo_id`'s override).
+    fn set_analysis_setting(
+        &self,
+        repo_id: Option<String>,
+        change: AnalysisSettingChange,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (repo_id, change, opts);
+        Box::pin(std::future::ready(Err(bridge_unsupported())))
     }
     /// Opens the platform terminal in a folder.
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;

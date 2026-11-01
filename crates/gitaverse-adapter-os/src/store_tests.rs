@@ -350,6 +350,28 @@ fn the_same_callback_registered_twice_is_called_twice_releasing_one_keeps_the_ot
     drop(b);
 }
 
+fn removes_documents_and_keeps_logs_of_the_same_name(m: &Made) {
+    let s = &m.store;
+    block_on(s.remove("analysis/missing", &o())).unwrap();
+    block_on(s.write("analysis/a", &json!({"k": 1}), None, &o())).unwrap();
+    block_on(s.append_line("analysis/a", "line", &o())).unwrap();
+    block_on(s.remove("analysis/a", &o())).unwrap();
+    assert_eq!(block_on(s.read("analysis/a", &o())).unwrap(), None);
+    assert_eq!(
+        block_on(s.read_lines("analysis/a", &o())).unwrap(),
+        ["line"]
+    );
+    assert_eq!(
+        block_on(s.write("analysis/a", &json!(2), None, &o())).unwrap(),
+        1,
+        "a removed document starts again at version 1"
+    );
+    assert_eq!(
+        block_on(s.remove("../x", &o())).unwrap_err().code(),
+        ErrorCode::InvalidArgument
+    );
+}
+
 macro_rules! store_behaviour {
     ($module:ident, $make:expr) => {
         mod $module {
@@ -369,6 +391,7 @@ macro_rules! store_behaviour {
                 a_document_and_a_log_of_the_same_name_are_independent,
                 notifies_watchers_once_per_write_through_the_store_until_released,
                 the_same_callback_registered_twice_is_called_twice_releasing_one_keeps_the_other,
+                removes_documents_and_keeps_logs_of_the_same_name,
             );
         }
     };
@@ -592,4 +615,20 @@ fn propagates_write_failures() {
     fs.fail_next(FileSystemOp::WriteFileAtomic, io.clone());
     assert_eq!(block_on(store.append_line("d", "x", &o())).unwrap_err(), io);
     assert_eq!(block_on(store.read("d", &o())).unwrap(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn documents_are_written_readable_by_the_user_only_even_over_a_wider_file() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("store");
+    let store = os_store(&dir);
+    block_on(store.write("analysis/entry", &json!({"text": "source"}), None, &o())).unwrap();
+    let file = dir.join("analysis").join("entry.json");
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&file), 0o600);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    block_on(store.write("analysis/entry", &json!(2), Some(1), &o())).unwrap();
+    assert_eq!(mode(&file), 0o600);
 }

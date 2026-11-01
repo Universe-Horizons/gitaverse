@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, Weak};
 
 use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Message, Release, Result};
 use gitaverse_ports::{
-    DocumentStorePort, FileSystemPort, FileWatcherPort, VersionedDocument, WatchBatch,
-    WatchWorktreeOptions,
+    DocumentStorePort, FileSystemPort, FileWatcherPort, RemoveOptions, VersionedDocument,
+    WatchBatch, WatchWorktreeOptions,
 };
 use serde_json::Value;
 
@@ -144,7 +144,10 @@ struct Inner {
 
 /// Versioned JSON documents and append-only line logs in a directory.
 ///
-/// - Writes go through `write_file_atomic`, so a crash leaves the old or the new document.
+/// - Writes go through `write_file_atomic_private`, so a crash leaves the old or the new
+///   document, and the file is readable by the user only (`0600` on Unix; documents hold
+///   settings, journals and source-derived caches).
+/// - `remove` deletes a document's file under its name's lock (Rust addition).
 /// - Optimistic concurrency: `write` compares `expected_version` with the stored version under
 ///   a per-name lock (exact within this process; across processes the window is one read and a
 ///   rename).
@@ -477,7 +480,7 @@ impl DocumentStorePort for JsonFileDocumentStore {
             let envelope = format!("{{\"version\":{version},\"doc\":{encoded}}}\n");
             self.inner
                 .fs
-                .write_file_atomic(&path, envelope.as_bytes(), opts)
+                .write_file_atomic_private(&path, envelope.as_bytes(), opts)
                 .await?;
             self.changed(name).await;
             Ok(version)
@@ -542,6 +545,26 @@ impl DocumentStorePort for JsonFileDocumentStore {
             if none_left {
                 store.stop_external_watch();
             }
+        })
+    }
+
+    fn remove<'a>(&'a self, name: &'a str, opts: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            if !is_valid_document_name(name) {
+                return Err(invalid_name(name));
+            }
+            let name_lock = self.name_lock(name);
+            let _guard = name_lock.lock().await;
+            let path = self.doc_path(name);
+            let existed = self.inner.fs.exists(&path, opts).await;
+            self.inner
+                .fs
+                .remove(&path, &RemoveOptions::default(), opts)
+                .await?;
+            if existed {
+                self.changed(name).await;
+            }
+            Ok(())
         })
     }
 

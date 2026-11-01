@@ -27,10 +27,15 @@
 //! | `src/test/manualClock.ts` | `gitaverse_testing::FakeClock` |
 //! | (new) merged work folded into its merge commit | [`fold`] |
 //! | (new) the copy-on-write list of the state's commits and lanes | [`Shared`] |
+//! | (new) the changed-files tree and the composition bar (change map, board A) | [`file_tree`], [`composition`] |
+//! | (new) "Analyse with Claude": boards B, C and D, consent and settings (ADR-0007) | [`analysis`], the store's analysis actions |
 
+pub mod analysis;
 pub mod bridge;
+pub mod composition;
 pub mod demo;
 pub mod diff;
+pub mod file_tree;
 pub mod fold;
 pub mod fuzzy;
 pub mod graph;
@@ -48,27 +53,31 @@ pub mod test_support;
 pub use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CheckoutPolicy,
     CommitDetail, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff,
-    GitBridge, HeadState, HunkSelection, JournalEntry, LocalBranch, OpOutcome, OperationKind,
-    PathSet, PullStrategy, RecentRepository, Remember, RemoteBranches, RepoGenerations, RepoOp,
-    RepoOperation, RepoSnapshot, ResetMode, SetUpstream, StatusSnapshot,
+    GitBridge, HeadState, HunkSelection, JournalEntry, LayerSpec, LocalBranch, OpOutcome,
+    OperationKind, PathSet, PullStrategy, RecentRepository, Remember, RemoteBranches,
+    RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, ResetMode, SetUpstream, StatusSnapshot,
 };
 pub use crate::fold::Fold;
 pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
 pub use crate::shared::{Extras, Shared};
 pub use crate::state::{
-    AppState, BottomPane, Callback, CloneForm, Confirm, ConflictChoice, ContextMenu, DiffMode,
-    DiffState, DropMenu, FileArea, FileSource, HistoryEntry, HookState, MergeChoices, Modal,
-    Operation, PrForm, PullMode, RebaseAction, RebaseState, RepoMeta, RightPanelMode, SelectedFile,
-    Selection, SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction, ToastKind,
-    ToastOptions, TodoItem, folder_name,
+    AnalysisState, AnalysisStatus, AppState, Board, BottomPane, Callback, CloneForm, Confirm,
+    ConflictChoice, ContextMenu, DiffMode, DiffState, DropMenu, FileArea, FileSource, HistoryEntry,
+    HookState, MergeChoices, Modal, Operation, PrForm, PullMode, RebaseAction, RebaseState,
+    RepoMeta, Reveal, RightPanelMode, SelectedFile, Selection, SizeBy, Snapshot, Tab, TabKind,
+    ThemeKind, Toast, ToastAction, ToastKind, ToastOptions, TodoItem, TreeUiState, WipScope,
+    WipStats, folder_name,
 };
 pub use crate::store::{
     AppStore, CheckoutMode, LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS, PaletteItem, RealRepo,
-    SequencerStep, Spawner, StoreChanged, StoreDeps, ViewHooks, initial_state, restore_snapshot,
-    snapshot_of,
+    SequencerStep, Spawner, StoreChanged, StoreDeps, ViewHooks, WIP_LOOKUP_MS, analysis_target,
+    initial_state, restore_snapshot, snapshot_of, wip_probe,
 };
 pub use crate::types::{
     Author, Authors, BranchRef, Check, Churn, Commit, CommitExtra, ConflictId, DiffLine,
-    FileChange, FileStatus, Hunk, Lane, LaneKind, LineKind, MergeBlock, PrComment, PullRequest,
-    Reviewer, Segment, StageState, Stash, WipFile,
+    FileChange, FileStat, FileStatus, Hunk, Lane, LaneKind, LineKind, MergeBlock, PrComment,
+    PullRequest, Reviewer, Segment, StageState, Stash, WipFile,
 };
+/// The layers of the composition bar (`gitaverse-change-map`), re-exported so the view crates
+/// name it without depending on the change map.
+pub use gitaverse_change_map::LayerMap;

@@ -1,0 +1,38 @@
+diff --git a/crates/demo-core/src/legacy.rs b/crates/demo-core/src/legacy.rs
+index 7cf715e..9fb90f2 100644
+--- a/crates/demo-core/src/legacy.rs
++++ b/crates/demo-core/src/legacy.rs
+@@ -1,20 +1,5 @@
+ //! The old configuration format.
+ 
+-/// Where the old configuration lived.
+-pub struct LegacyConfig {
+-    /// Its file.
+-    pub path: String,
+-}
+-
+-impl LegacyConfig {
+-    /// Reads it.
+-    pub fn load() -> Self {
+-        Self {
+-            path: String::from("config.ini"),
+-        }
+-    }
+-}
+-
+ /// Whether a file is in the old format.
+ pub fn is_legacy(name: &str) -> bool {
+     name.ends_with(".ini")
+diff --git a/crates/demo-core/src/lib.rs b/crates/demo-core/src/lib.rs
+index dcc1660..414108b 100644
+--- a/crates/demo-core/src/lib.rs
++++ b/crates/demo-core/src/lib.rs
+@@ -1,7 +1,6 @@
+ //! Demo core.
+ 
+ pub mod legacy;
+-pub use legacy::LegacyConfig;
+ 
+ /// The format version.
+-pub const VERSION: u32 = 1;
++pub const VERSION: u32 = 2;

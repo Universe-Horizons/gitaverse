@@ -4,15 +4,20 @@
 //! `sliceFromSnapshot`).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
 
+use gitaverse_change_map::LayerMap;
+
+use crate::analysis::TourPos;
 use crate::bridge::{RepoSnapshot, StatusSnapshot};
 use crate::demo::{self, lane};
 use crate::fold::Fold;
 use crate::merge::no_choices;
 use crate::shared::{Extras, Shared};
 use crate::state::{
-    AppState, BottomPane, DiffState, FileArea, FileSource, HistoryEntry, HookState, MergeChoices,
-    RebaseState, RepoMeta, RightPanelMode, SelectedFile, Selection, Snapshot, Tab, TabKind,
+    AnalysisState, AppState, Board, BottomPane, DiffState, FileArea, FileSource, HistoryEntry,
+    HookState, MergeChoices, RebaseState, RepoMeta, RightPanelMode, SelectedFile, Selection,
+    Snapshot, Tab, TabKind, TreeUiState, WipStats,
 };
 use crate::types::{BranchRef, Commit, FileStatus, Lane, StageState, Stash, WipFile};
 
@@ -56,6 +61,44 @@ pub(super) struct Slice {
     pub(super) hook: Option<HookState>,
     pub(super) hook_failed_once: bool,
     pub(super) last_fetch: String,
+    pub(super) wip_stats: WipStats,
+    pub(super) tree_ui: TreeUiState,
+    pub(super) layer_map: Arc<LayerMap>,
+    /// The bottom pane's board, the tour position and the analysis target (results reload
+    /// from the disk cache, so none is kept here).
+    pub(super) analysis: AnalysisTab,
+}
+
+/// The per-tab part of [`AnalysisState`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct AnalysisTab {
+    pub(super) board: Board,
+    pub(super) tour_pos: TourPos,
+    pub(super) target_key: Option<String>,
+}
+
+impl AnalysisTab {
+    fn of(a: &AnalysisState) -> Self {
+        Self {
+            board: a.board,
+            tour_pos: a.tour_pos,
+            target_key: a.target_key.clone(),
+        }
+    }
+
+    /// Puts the tab's part into `a`, resetting the rest of the tab's view; the window-wide
+    /// fields (settings, key status, cache offer) stay.
+    fn put(self, a: &mut AnalysisState) {
+        *a = AnalysisState {
+            board: self.board,
+            tour_pos: self.tour_pos,
+            target_key: self.target_key,
+            settings: a.settings.take(),
+            key_status: a.key_status.take(),
+            cache_offer: a.cache_offer.take(),
+            ..AnalysisState::default()
+        };
+    }
 }
 
 impl Slice {
@@ -94,6 +137,10 @@ impl Slice {
             hook: s.hook,
             hook_failed_once: s.hook_failed_once,
             last_fetch: s.last_fetch.clone(),
+            wip_stats: s.wip_stats.clone(),
+            tree_ui: s.tree_ui.clone(),
+            layer_map: Arc::clone(&s.layer_map),
+            analysis: AnalysisTab::of(&s.analysis),
         }
     }
 
@@ -135,6 +182,16 @@ impl Slice {
             hook: take(&mut s.hook),
             hook_failed_once: s.hook_failed_once,
             last_fetch: take(&mut s.last_fetch),
+            wip_stats: take(&mut s.wip_stats),
+            tree_ui: {
+                let nest = s.tree_ui.commit.nest_tests;
+                let ui = take(&mut s.tree_ui);
+                s.tree_ui.commit.nest_tests = nest;
+                s.tree_ui.wip.nest_tests = nest;
+                ui
+            },
+            layer_map: Arc::clone(&s.layer_map),
+            analysis: AnalysisTab::of(&s.analysis),
         }
     }
 
@@ -172,6 +229,14 @@ impl Slice {
         s.hook = self.hook;
         s.hook_failed_once = self.hook_failed_once;
         s.last_fetch = self.last_fetch;
+        s.wip_stats = self.wip_stats;
+        // "Tests under code" is a profile setting: the window's value wins over the tab's.
+        let nest = s.tree_ui.commit.nest_tests;
+        s.tree_ui = self.tree_ui;
+        s.tree_ui.commit.nest_tests = nest;
+        s.tree_ui.wip.nest_tests = nest;
+        s.layer_map = self.layer_map;
+        self.analysis.put(&mut s.analysis);
     }
 
     /// The tab state for a snapshot of a real repository, keeping the selection and loaded
@@ -357,6 +422,10 @@ pub(super) fn demo_slice() -> Slice {
         hook: None,
         hook_failed_once: false,
         last_fetch: "4 min ago".to_owned(),
+        wip_stats: WipStats::default(),
+        tree_ui: TreeUiState::default(),
+        layer_map: Arc::new(demo::layer_map()),
+        analysis: AnalysisTab::default(),
     }
 }
 
@@ -373,6 +442,7 @@ pub(super) fn empty_slice() -> Slice {
         sel_file: None,
         loaded: 0,
         last_fetch: "never".to_owned(),
+        layer_map: Arc::new(LayerMap::default_rules()),
         ..demo_slice()
     }
 }

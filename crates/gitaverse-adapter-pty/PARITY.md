@@ -68,3 +68,7 @@ Tests added beyond TS:
 - `rustix` (already in `[workspace.dependencies]` with `std` and `process`; Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT), as a Unix-only dependency. It provides `kill_process` and `waitid` with `WNOWAIT`. The §3 row lists it as `rustix (Unix: signals and the exit wait)`.
 - Dev: `proptest` (workspace), listed in the §3 row's dev remark.
 - `futures-lite` is used only by the integration tests (`FutureExt::or` for the exit timeout), so it is a dev-dependency. The scaffold's unused dev-dependencies `gitaverse-git-fixtures` and `gitaverse-test-support` were removed. `cargo xtask check-crate-graph --strict` is clean.
+
+## Rust addition for "Analyse with Claude" (ADR-0007)
+
+`build_pty_env` removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` after merging the extras, so not even an extra brings them back (a removal list, not an allowlist: shells need the user's environment). Test: `tests/pty_int.rs` (`the_anthropic_key_never_reaches_the_shell_even_as_an_extra`).

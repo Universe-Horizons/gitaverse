@@ -9,14 +9,21 @@
 //! I/O, so it cannot read the time zone. [`format_date_at`] takes an offset for views that know
 //! the local one.
 
+mod analysis;
+
 use std::fmt::Write as _;
+use std::sync::Arc;
+
+use gitaverse_change_map::LayerMap;
 
 use crate::fold::{Fold, merged_label};
 use crate::types::{
-    Author, Authors, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStatus, Hunk,
-    Lane, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment, StageState, Stash,
+    Author, Authors, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStat, FileStatus,
+    Hunk, Lane, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment, StageState, Stash,
     WipFile,
 };
+
+pub use self::analysis::{DEMO_CANDIDATE_PATH, analysis_for, plan_for};
 
 /// The demo authors (TS `AUTHORS`): key, name, avatar colour.
 const AUTHOR_TABLE: [(&str, &str, &str); 5] = [
@@ -939,6 +946,87 @@ pub fn wip0() -> Vec<WipFile> {
         wip_file("src/palette/fuzzy.test.ts", Added, Unstaged),
         wip_file("src/legacy/oldPalette.ts", Deleted, Unstaged),
     ]
+}
+
+/// The added and deleted lines of the demo diff of `path` ([`diff_for`]).
+fn demo_counts(path: &str, status: FileStatus) -> (u32, u32) {
+    diff_for(path, status)
+        .iter()
+        .flat_map(|h| h.lines.iter())
+        .fold((0, 0), |(add, del), l| match l.kind {
+            LineKind::Add => (add + 1, del),
+            LineKind::Del => (add, del + 1),
+            LineKind::Context => (add, del),
+        })
+}
+
+/// A demo file with the line counts of its demo diff.
+fn demo_stat(path: &str, status: FileStatus) -> FileStat {
+    let (add, del) = demo_counts(path, status);
+    FileStat::new(path, status, add, del)
+}
+
+/// The changed files of demo commit `c` with the line counts of their demo diffs (Rust
+/// addition: the changed-files tree).
+pub fn stats_for(c: &Commit) -> Arc<[FileStat]> {
+    files_for(c)
+        .iter()
+        .map(|f| demo_stat(&f.p, f.s))
+        .collect::<Vec<_>>()
+        .into()
+}
+
+/// The demo working copy's staged (`staged`) or unstaged files with the line counts of their
+/// demo diffs; a partly staged file is on both sides.
+pub fn wip_stats(wip: &[WipFile], staged: bool) -> Arc<[FileStat]> {
+    wip.iter()
+        .filter(|f| match f.st {
+            StageState::Partial => true,
+            StageState::Staged => staged,
+            StageState::Unstaged => !staged,
+        })
+        .map(|f| demo_stat(&f.p, f.s))
+        .collect::<Vec<_>>()
+        .into()
+}
+
+/// The demo repository's layers (it is an Electron app, not this workspace): what the
+/// composition bar splits its changes by.
+pub fn layer_map() -> LayerMap {
+    let spec: Vec<(String, Vec<String>)> = [
+        (
+            "UI",
+            &[
+                "src/ui/**",
+                "src/graph/**",
+                "src/list/**",
+                "src/palette/**",
+                "src/main/**",
+            ][..],
+        ),
+        (
+            "Core",
+            &[
+                "src/diff/**",
+                "src/staging/**",
+                "src/git/**",
+                "src/legacy/**",
+                "src/version.ts",
+            ][..],
+        ),
+        ("Adapters", &["src/auth/**"][..]),
+        ("Tooling", &["package.json", "electron-builder.yml"][..]),
+        ("Docs", &["**/*.md"][..]),
+    ]
+    .iter()
+    .map(|(name, patterns)| {
+        (
+            (*name).to_owned(),
+            patterns.iter().map(|p| (*p).to_owned()).collect(),
+        )
+    })
+    .collect();
+    LayerMap::from_spec(&spec).unwrap_or_default()
 }
 
 /// The demo's stashes (TS `STASH0`).

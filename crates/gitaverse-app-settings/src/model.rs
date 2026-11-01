@@ -373,6 +373,46 @@ impl CommitTemplate {
     }
 }
 
+/// The most layers `ui.diffLayers` may hold.
+pub const MAX_DIFF_LAYERS: usize = 16;
+/// The most patterns one layer of `ui.diffLayers` may hold.
+pub const MAX_DIFF_LAYER_PATTERNS: usize = 32;
+
+/// One layer of the changed-files composition bar (`ui.diffLayers`, Rust addition): its name and
+/// the glob patterns of its paths (`gitaverse_change_map::Glob`); the first layer with a
+/// matching pattern wins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiffLayer {
+    /// The name the legend shows (1 to 32 characters).
+    pub name: String,
+    /// Glob patterns (at most 32, each at most 256 characters and compiling).
+    pub patterns: Vec<String>,
+}
+
+impl DiffLayer {
+    pub(crate) fn check(value: &Value) -> Check<Self> {
+        let map = zod::object(value)?;
+        let name = zod::string_len(zod::required(map, "name")?, 1, 32).map_err(|e| e.at("name"))?;
+        let items = zod::array(zod::required(map, "patterns")?, MAX_DIFF_LAYER_PATTERNS)
+            .map_err(|e| e.at("patterns"))?;
+        let mut patterns = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            let p = zod::string_len(item, 1, gitaverse_change_map::MAX_GLOB_LEN)
+                .map_err(|e| e.at(i.to_string()).at("patterns"))?;
+            if let Err(e) = gitaverse_change_map::Glob::new(p) {
+                return Err(Issue::new(e.describe()).at(i.to_string()).at("patterns"));
+            }
+            patterns.push(p.to_owned());
+        }
+        zod::strict(map, &["name", "patterns"])?;
+        Ok(Self {
+            name: name.to_owned(),
+            patterns,
+        })
+    }
+}
+
 /// A setting key such as `ui.theme` (TS `SettingKey`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SettingKey {
@@ -393,6 +433,30 @@ pub enum SettingKey {
     /// `ui.showMergedWork`: merged and deleted branches on lanes of their own instead of
     /// folded into their merge commits (Rust addition).
     UiShowMergedWork,
+    /// `ui.diffLayers`: the layers of the changed-files composition bar, `{name, patterns}` in
+    /// order; empty for the built-in rules (Rust addition).
+    UiDiffLayers,
+    /// `ui.diffTestsNested`: tests shown under the code they test in the changed-files tree
+    /// (Rust addition).
+    UiDiffTestsNested,
+    /// `analysis.enabled`: "Analyse with Claude" offered; the repository override is the
+    /// per-repository off switch (Rust addition, ADR-0007).
+    AnalysisEnabled,
+    /// `analysis.model`: the model id sent to the API (Rust addition).
+    AnalysisModel,
+    /// `analysis.effort`: `low`, `medium`, `high`, `xhigh` or `max` (Rust addition).
+    AnalysisEffort,
+    /// `analysis.maxInputTokens`: the input budget; larger changes leave files out (Rust
+    /// addition).
+    AnalysisMaxInputTokens,
+    /// `analysis.allowFallback`: let the API answer a refusal with its fallback model (Rust
+    /// addition).
+    AnalysisAllowFallback,
+    /// `analysis.alwaysConfirm`: ask for consent before every send (Rust addition).
+    AnalysisAlwaysConfirm,
+    /// `analysis.confirmAboveUsd`: ask again when the upper cost estimate exceeds this many
+    /// dollars (Rust addition).
+    AnalysisConfirmAboveUsd,
     /// `locale.language`: `system` or a BCP 47 tag.
     LocaleLanguage,
     /// `locale.dateFormat`.
@@ -428,7 +492,7 @@ pub enum SettingKey {
 }
 
 /// Every key, in catalogue order (TS `settingKeys`).
-pub const SETTING_KEYS: [SettingKey; 24] = [
+pub const SETTING_KEYS: [SettingKey; 33] = [
     SettingKey::UiTheme,
     SettingKey::UiThemeSync,
     SettingKey::UiThemeLight,
@@ -437,6 +501,15 @@ pub const SETTING_KEYS: [SettingKey; 24] = [
     SettingKey::UiNotificationPosition,
     SettingKey::UiHiddenPanels,
     SettingKey::UiShowMergedWork,
+    SettingKey::UiDiffLayers,
+    SettingKey::UiDiffTestsNested,
+    SettingKey::AnalysisEnabled,
+    SettingKey::AnalysisModel,
+    SettingKey::AnalysisEffort,
+    SettingKey::AnalysisMaxInputTokens,
+    SettingKey::AnalysisAllowFallback,
+    SettingKey::AnalysisAlwaysConfirm,
+    SettingKey::AnalysisConfirmAboveUsd,
     SettingKey::LocaleLanguage,
     SettingKey::LocaleDateFormat,
     SettingKey::LocaleTimeFormat,
@@ -467,6 +540,15 @@ impl SettingKey {
             Self::UiNotificationPosition => "ui.notificationPosition",
             Self::UiHiddenPanels => "ui.hiddenPanels",
             Self::UiShowMergedWork => "ui.showMergedWork",
+            Self::UiDiffLayers => "ui.diffLayers",
+            Self::UiDiffTestsNested => "ui.diffTestsNested",
+            Self::AnalysisEnabled => "analysis.enabled",
+            Self::AnalysisModel => "analysis.model",
+            Self::AnalysisEffort => "analysis.effort",
+            Self::AnalysisMaxInputTokens => "analysis.maxInputTokens",
+            Self::AnalysisAllowFallback => "analysis.allowFallback",
+            Self::AnalysisAlwaysConfirm => "analysis.alwaysConfirm",
+            Self::AnalysisConfirmAboveUsd => "analysis.confirmAboveUsd",
             Self::LocaleLanguage => "locale.language",
             Self::LocaleDateFormat => "locale.dateFormat",
             Self::LocaleTimeFormat => "locale.timeFormat",
@@ -497,8 +579,11 @@ impl SettingKey {
         let (default_value, profile, repo) = match self {
             K::UiTheme | K::UiThemeDark => (json!("dark"), true, false),
             K::UiThemeLight => (json!("light"), true, false),
-            K::UiThemeSync | K::UiShowMergedWork => (json!(false), true, false),
+            K::UiThemeSync | K::UiShowMergedWork | K::AnalysisAlwaysConfirm => {
+                (json!(false), true, false)
+            }
             K::UiAvatars => (json!("avatars"), true, false),
+            K::UiDiffLayers => (json!([]), true, true),
             K::UiNotificationPosition => (json!("bottom-right"), true, false),
             K::UiHiddenPanels | K::NotificationsMutedSources => (json!([]), true, false),
             K::LocaleLanguage => (json!("system"), true, false),
@@ -511,7 +596,9 @@ impl SettingKey {
             | K::ToolsFileManager => (json!({ "preset": "auto" }), true, true),
             K::CommitTemplates => (json!([]), false, true),
             K::CommitDefaultTemplateId => (Value::Null, false, true),
-            K::NotificationsEnabled => (json!(true), true, false),
+            K::NotificationsEnabled | K::UiDiffTestsNested | K::AnalysisAllowFallback => {
+                (json!(true), true, false)
+            }
             K::NotificationsMinSeverity => (json!("info"), true, false),
             K::NotificationsRoutes => (
                 json!({ "info": "toast", "success": "toast", "warning": "toast", "error": "both" }),
@@ -519,6 +606,11 @@ impl SettingKey {
                 false,
             ),
             K::NotificationsDedupeWindowMs => (json!(5000), true, false),
+            K::AnalysisEnabled => (json!(true), true, true),
+            K::AnalysisModel => (json!(DEFAULT_ANALYSIS_MODEL), true, false),
+            K::AnalysisEffort => (json!("medium"), true, false),
+            K::AnalysisMaxInputTokens => (json!(150_000), true, false),
+            K::AnalysisConfirmAboveUsd => (json!(0.5), true, false),
         };
         SettingDefinition {
             key: self,
@@ -553,6 +645,19 @@ pub struct SettingDefinition {
     pub repo: bool,
 }
 
+/// The default of `analysis.model`.
+pub const DEFAULT_ANALYSIS_MODEL: &str = "claude-opus-5-5";
+
+/// `^[a-z0-9][a-z0-9.-]{2,63}$`: a model id as the API names it.
+fn is_model_id(s: &str) -> bool {
+    let b = s.as_bytes();
+    (3..=64).contains(&b.len())
+        && b.first()
+            .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'-'))
+}
+
 fn hidden_panel(s: &str) -> bool {
     matches_id(
         s,
@@ -578,8 +683,14 @@ impl SettingDefinition {
         use SettingKey as K;
         match self.key {
             K::UiTheme | K::UiThemeLight | K::UiThemeDark => theme_id(v).map(|_| v.clone()),
-            K::UiThemeSync | K::UiShowMergedWork | K::NotificationsEnabled => {
-                zod::boolean(v).map(|_| v.clone())
+            K::UiThemeSync
+            | K::UiShowMergedWork
+            | K::UiDiffTestsNested
+            | K::NotificationsEnabled => zod::boolean(v).map(|_| v.clone()),
+            K::UiDiffLayers => {
+                let items = zod::array(v, MAX_DIFF_LAYERS)?;
+                zod::each(items, |item| DiffLayer::check(item).map(|_| ()))?;
+                Ok(v.clone())
             }
             K::UiAvatars => zod::one_of(v, &["avatars", "initials"]).map(|_| v.clone()),
             K::UiNotificationPosition => {
@@ -643,6 +754,24 @@ impl SettingDefinition {
                 Ok(v.clone())
             }
             K::NotificationsDedupeWindowMs => zod::int(v, 0, 3_600_000).map(|_| v.clone()),
+            K::AnalysisEnabled | K::AnalysisAllowFallback | K::AnalysisAlwaysConfirm => {
+                zod::boolean(v).map(|_| v.clone())
+            }
+            K::AnalysisModel => {
+                let s = zod::string(v)?;
+                if is_model_id(s) {
+                    Ok(v.clone())
+                } else {
+                    Err(Issue::new(
+                        "a model id: 3 to 64 lower-case letters, digits, '.' and '-'",
+                    ))
+                }
+            }
+            K::AnalysisEffort => {
+                zod::one_of(v, &["low", "medium", "high", "xhigh", "max"]).map(|_| v.clone())
+            }
+            K::AnalysisMaxInputTokens => zod::int(v, 10_000, 900_000).map(|_| v.clone()),
+            K::AnalysisConfirmAboveUsd => zod::number(v, 0.0, 100.0).map(|_| v.clone()),
             K::NotificationsMutedSources => {
                 let items = zod::array(v, 200)?;
                 zod::each(items, |item| zod::string_len(item, 1, 100).map(|_| ()))?;
@@ -714,9 +843,9 @@ pub(crate) fn decode<T: DeserializeOwned + Default>(key: SettingKey, value: &Val
 /// The typed settings (TS `settingDefinitions` keys with their value types).
 pub mod setting {
     use super::{
-        CommitTemplate, LocaleDateFormat, LocaleTimeFormat, LocaleTimeZone, NotificationPosition,
-        NotificationRoutes, NotificationSeverity, Setting, SettingKey, ToolSelection,
-        UiAvatarStyle,
+        CommitTemplate, DiffLayer, LocaleDateFormat, LocaleTimeFormat, LocaleTimeZone,
+        NotificationPosition, NotificationRoutes, NotificationSeverity, Setting, SettingKey,
+        ToolSelection, UiAvatarStyle,
     };
 
     /// `ui.theme` (default `dark`, profile).
@@ -725,6 +854,10 @@ pub mod setting {
     pub const UI_THEME_SYNC: Setting<bool> = Setting::new(SettingKey::UiThemeSync);
     /// `ui.showMergedWork` (default `false`, profile).
     pub const UI_SHOW_MERGED_WORK: Setting<bool> = Setting::new(SettingKey::UiShowMergedWork);
+    /// `ui.diffLayers` (default empty: the built-in layers; profile and repo).
+    pub const UI_DIFF_LAYERS: Setting<Vec<DiffLayer>> = Setting::new(SettingKey::UiDiffLayers);
+    /// `ui.diffTestsNested` (default `true`, profile).
+    pub const UI_DIFF_TESTS_NESTED: Setting<bool> = Setting::new(SettingKey::UiDiffTestsNested);
     /// `ui.themeLight` (default `light`, profile).
     pub const UI_THEME_LIGHT: Setting<String> = Setting::new(SettingKey::UiThemeLight);
     /// `ui.themeDark` (default `dark`, profile).
@@ -777,6 +910,24 @@ pub mod setting {
     /// `notifications.mutedSources` (default empty, profile).
     pub const NOTIFICATIONS_MUTED_SOURCES: Setting<Vec<String>> =
         Setting::new(SettingKey::NotificationsMutedSources);
+    /// `analysis.enabled` (default `true`, profile and repo).
+    pub const ANALYSIS_ENABLED: Setting<bool> = Setting::new(SettingKey::AnalysisEnabled);
+    /// `analysis.model` (default `claude-opus-5-5`, profile).
+    pub const ANALYSIS_MODEL: Setting<String> = Setting::new(SettingKey::AnalysisModel);
+    /// `analysis.effort` (default `medium`, profile).
+    pub const ANALYSIS_EFFORT: Setting<String> = Setting::new(SettingKey::AnalysisEffort);
+    /// `analysis.maxInputTokens` (default 150 000, 10 000 to 900 000, profile).
+    pub const ANALYSIS_MAX_INPUT_TOKENS: Setting<u64> =
+        Setting::new(SettingKey::AnalysisMaxInputTokens);
+    /// `analysis.allowFallback` (default `true`, profile).
+    pub const ANALYSIS_ALLOW_FALLBACK: Setting<bool> =
+        Setting::new(SettingKey::AnalysisAllowFallback);
+    /// `analysis.alwaysConfirm` (default `false`, profile).
+    pub const ANALYSIS_ALWAYS_CONFIRM: Setting<bool> =
+        Setting::new(SettingKey::AnalysisAlwaysConfirm);
+    /// `analysis.confirmAboveUsd` (default 0.50, 0 to 100, profile).
+    pub const ANALYSIS_CONFIRM_ABOVE_USD: Setting<f64> =
+        Setting::new(SettingKey::AnalysisConfirmAboveUsd);
 }
 
 /// Where a setting's effective value came from (TS `SettingOrigin`).

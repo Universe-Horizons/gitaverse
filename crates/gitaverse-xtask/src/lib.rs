@@ -9,11 +9,12 @@
 //! | `package-graph.json` + dependency-cruiser | `check-crate-graph`: every crate's dependencies (from `cargo metadata`) against rust-port-plan.md §3 ([`crate_graph`]) |
 //! | `vitest bench` | `bench`: runs the bench targets and compares them with their targets and a baseline ([`bench`]) |
 //! | none (wave 6) | `syslibs`: the repository-local shim for GPUI's Linux system libraries when their `-dev` packages are missing ([`syslibs`]) |
-//! | `npm run check`, `npm run rust:check` (root `package.json`) | `check`: the whole workspace gate (fmt, clippy, crate graph, traceability, docs, tests) ([`check`]) |
+//! | `npm run check`, `npm run rust:check` (root `package.json`) | `check`: the whole workspace gate (fmt, clippy, crate graph, traceability, docs, test egress, tests) ([`check`]) |
 //! | `prettier --check` (which ignored the Markdown docs) | `check-docs`: relative links and heading anchors of every Markdown file resolve, `docs/` holds only Markdown ([`docs`]) |
 //! | the `rust-coverage` CI job (retired) | `coverage`: line coverage per crate with `cargo llvm-cov` against the ADR-0003 minimums ([`coverage`]) |
 //! | Stryker; the `mutation.yml` workflow (retired) | `mutants`: `cargo mutants` per crate of the mutation scope, with a minimum score each ([`mutants`]) |
 //! | none (wave 6, ADR-0004 decision 9, ADR-0006 decision 5) | `check-a11y`: the desktop app's accessibility trees (start screen, demo, palette, dialogs, toast) through `gitaverse --dump-a11y` in an isolated AT-SPI session, against data-driven rules ([`a11y`]) |
+//! | none (Analyse with Claude, ADR-0007) | `check-test-egress`: no test builds the OS keychain, the real HTTP client against a real host or next to the Claude client, or reads `ANTHROPIC_API_KEY` ([`test_egress`]) |
 //! | none (wave 6, ADR-0006 decision 6) | `measure-memory`: total PSS of the release app under Xvfb on the start screen, the demo, the 100k history and the scenarios of the memory plan (whole history, huge diff, open/close cycles, many tabs, refresh soak), against the memory budget ([`memory`]) |
 //!
 //! `typecheck-dir` and the custom `ESLint` rules have no counterpart: the compiler and clippy
@@ -38,6 +39,7 @@ mod markdown;
 pub mod memory;
 pub mod mutants;
 pub mod syslibs;
+pub mod test_egress;
 pub mod traceability;
 
 /// An error of a task, with its text as the message fallback (the constructor redacts it).
@@ -195,10 +197,10 @@ struct Task {
     run: fn(&mut Args, &Path, &mut dyn Write) -> Result<u8>,
 }
 
-const TASKS: [Task; 11] = [
+const TASKS: [Task; 12] = [
     Task {
         names: &["check"],
-        summary: "run the whole gate: fmt, clippy, crate graph, traceability, docs, tests",
+        summary: "run the whole gate: fmt, clippy, crate graph, traceability, docs, test egress, tests",
         usage: "[--fix] [--no-test] [--keep-going] [-- <cargo test args>]",
         run: check::command,
     },
@@ -220,6 +222,12 @@ const TASKS: [Task; 11] = [
         summary: "check crate dependencies against rust-port-plan.md section 3",
         usage: "[--strict]",
         run: crate_graph::command,
+    },
+    Task {
+        names: &["check-test-egress"],
+        summary: "check that no test reaches the Anthropic API, the OS keychain or a real host",
+        usage: "",
+        run: test_egress::command,
     },
     Task {
         names: &["check-docs"],

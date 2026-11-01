@@ -102,6 +102,11 @@ pub struct Theme {
     pub theirs_bg: Rgba,
     /// `--shadow`.
     pub shadow: Shadow,
+    /// `--chart1` to `--chart6` (Rust addition): the categorical colours of the composition
+    /// bar above the changed-files tree, each at least 3:1 against `surface` (WCAG 1.4.11);
+    /// "Other" uses `muted` (`faint` is under 3:1 in the light theme). Segments are also
+    /// separated by gaps and named in the legend, so colour is never the only signal.
+    pub chart: [Rgba; 6],
 }
 
 impl Theme {
@@ -146,6 +151,14 @@ impl Theme {
             spread: 0.0,
             color: rgba8(0, 0, 0, 0.5),
         },
+        chart: [
+            rgba8(142, 124, 255, 1.0),
+            rgba8(86, 180, 233, 1.0),
+            rgba8(61, 187, 140, 1.0),
+            rgba8(242, 160, 75, 1.0),
+            rgba8(230, 121, 180, 1.0),
+            rgba8(240, 220, 90, 1.0),
+        ],
     };
 
     /// `[data-theme='light']`.
@@ -189,6 +202,14 @@ impl Theme {
             spread: 0.0,
             color: rgba8(20, 25, 40, 0.18),
         },
+        chart: [
+            rgba8(90, 69, 224, 1.0),
+            rgba8(0, 114, 178, 1.0),
+            rgba8(22, 122, 85, 1.0),
+            rgba8(178, 90, 0, 1.0),
+            rgba8(180, 50, 120, 1.0),
+            rgba8(120, 105, 0, 1.0),
+        ],
     };
 
     /// `[data-theme='hc']`.
@@ -232,6 +253,14 @@ impl Theme {
             spread: 2.0,
             color: rgba8(255, 255, 255, 1.0),
         },
+        chart: [
+            rgba8(255, 212, 0, 1.0),
+            rgba8(0, 200, 255, 1.0),
+            rgba8(77, 255, 160, 1.0),
+            rgba8(255, 140, 200, 1.0),
+            rgba8(190, 150, 255, 1.0),
+            rgba8(255, 255, 255, 1.0),
+        ],
     };
 
     /// The tokens of `kind`.
@@ -280,9 +309,20 @@ impl Theme {
             "str" => self.string,
             "oursBg" => self.ours_bg,
             "theirsBg" => self.theirs_bg,
+            "chart1" => self.chart[0],
+            "chart2" => self.chart[1],
+            "chart3" => self.chart[2],
+            "chart4" => self.chart[3],
+            "chart5" => self.chart[4],
+            "chart6" => self.chart[5],
             _ => return None,
         };
         Some(color)
+    }
+
+    /// The colour of segment `i` of a categorical chart (`chart1` to `chart6`, repeating).
+    pub fn chart_color(&self, i: usize) -> Rgba {
+        self.chart[i % self.chart.len()]
     }
 
     /// Whether the starfield (stars and nebulae) is painted: the dark theme only; light keeps

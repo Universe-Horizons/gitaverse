@@ -206,6 +206,8 @@ impl AppStore {
         self.refresh_pending(&snap.repo_id);
         self.spawn(self.load_recents());
         self.spawn(self.load_diff());
+        self.spawn(self.load_wip_stats());
+        self.spawn(self.load_layers(snap.repo_id.clone()));
         self.spawn(self.load_churn(snap.repo_id));
         let s = self.state();
         self.scroll_to(next_col(&s.commits), s.head);
@@ -275,10 +277,12 @@ impl AppStore {
         };
         let recents = self.load_recents();
         let merged = self.load_merged_setting();
+        let nested = self.load_tests_nested();
         let me = self.me.clone();
         Box::pin(async move {
             recents.await;
             merged.await;
+            nested.await;
             for path in bridge.launch_paths().await {
                 let Some(open) = me.upgrade().map(|store| store.open_repository(path)) else {
                     return;
@@ -321,6 +325,7 @@ impl AppStore {
         }
         if active {
             self.spawn(self.refresh_diff(changed));
+            self.spawn(self.refresh_wip_stats(changed));
         }
         if history {
             self.spawn(self.load_churn(repo_id.to_owned()));
@@ -353,6 +358,7 @@ impl AppStore {
         });
         if active {
             self.spawn(self.refresh_diff(changed));
+            self.spawn(self.refresh_wip_stats(changed));
         }
     }
 
@@ -898,6 +904,7 @@ impl AppStore {
             store.merge_into_extras(&real.repo_id, |extras| {
                 extras.edit(&id, |e| {
                     e.files = Some(d.files.clone());
+                    e.stats = Some(Arc::clone(&d.stats));
                     e.body.clone_from(&d.body);
                     e.co.clone_from(&d.co_authors);
                     e.churn = Some(d.churn);

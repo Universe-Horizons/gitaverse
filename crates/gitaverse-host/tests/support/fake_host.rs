@@ -11,7 +11,8 @@ use gitaverse_kernel::LogLevel;
 use gitaverse_ports::Platform;
 use gitaverse_testing::process::{ArgvMatcherSpec, ArgvToken, FakeProcessSpawner};
 use gitaverse_testing::{
-    FakeClock, FakeEnv, FakeEnvOptions, FakeFileWatcher, InMemoryDocumentStore, InMemoryFileSystem,
+    FakeClock, FakeEnv, FakeEnvOptions, FakeFileWatcher, FakeLanguageModel, InMemoryDocumentStore,
+    InMemoryFileSystem, InMemorySecretStore,
 };
 
 /// Everything fake (TS `FakeHost`).
@@ -89,6 +90,9 @@ impl FakeHost {
         o.overrides.clock = Some(Arc::clone(&self.clock) as _);
         o.overrides.store = Some(Arc::clone(&self.store) as _);
         o.overrides.watcher = Some(Arc::clone(&self.watcher) as _);
+        // Never the real Anthropic client or the OS keychain, whatever a test calls.
+        o.overrides.features.language_model = Some(Arc::new(FakeLanguageModel::new()) as _);
+        o.overrides.features.secret_store = Some(Arc::new(InMemorySecretStore::new()) as _);
         o
     }
 }

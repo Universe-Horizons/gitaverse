@@ -656,6 +656,21 @@ impl StatusPort for Rec<dyn StatusPort> {
                 .intercept(call, move || self.inner.ignored_directories(repo, opts)),
         )
     }
+
+    fn ignored_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        paths: &'a [String],
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        let call = self
+            .rec
+            .record("status", "ignoredPaths", vec![json(&paths)], opts);
+        Box::pin(
+            self.rec
+                .intercept(call, move || self.inner.ignored_paths(repo, paths, opts)),
+        )
+    }
 }
 
 impl DiffPort for Rec<dyn DiffPort> {

@@ -405,9 +405,15 @@ impl ProcessSpawnerPort for OsProcessSpawner {
         };
 
         let mut cmd = std::process::Command::new(Path::new(&resolved));
+        // The Anthropic credentials never reach a child, whatever the caller built
+        // (gitaverse_kernel::env, ADR-0007).
         cmd.args(&spec.args)
             .env_clear()
-            .envs(&spec.env)
+            .envs(
+                spec.env
+                    .iter()
+                    .filter(|(name, _)| !gitaverse_kernel::env::is_scrubbed_var(name)),
+            )
             .current_dir(&cwd);
         #[cfg(unix)]
         {

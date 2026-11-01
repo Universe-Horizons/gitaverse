@@ -1,0 +1,1055 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/gitaverse-ui-model/src/bridge.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "UI",
+      "package": "gitaverse-ui-model",
+      "kind": "code",
+      "language": "rust",
+      "add": 169,
+      "del": 0,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 15,
+        "lines": 6
+      },
+      "new": {
+        "start": 15,
+        "lines": 7
+      },
+      "section": "use std::collections::BTreeMap;",
+      "symbols": [],
+      "pureDeletion": false
+    },
+    {
+      "id": "H2",
+      "file": "F1",
+      "index": 1,
+      "old": {
+        "start": 112,
+        "lines": 6
+      },
+      "new": {
+        "start": 113,
+        "lines": 117
+      },
+      "section": "pub enum HeadState {",
+      "symbols": [
+        "S1",
+        "S2",
+        "S3",
+        "S4",
+        "S5",
+        "S6",
+        "S7",
+        "S8",
+        "S9",
+        "S10",
+        "S11",
+        "S12",
+        "S13",
+        "S14",
+        "S15",
+        "S16",
+        "S17",
+        "S18",
+        "S19",
+        "S20",
+        "S21",
+        "S22",
+        "S23"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H3",
+      "file": "F1",
+      "index": 2,
+      "old": {
+        "start": 123,
+        "lines": 6
+      },
+      "new": {
+        "start": 235,
+        "lines": 9
+      },
+      "section": "pub struct RepoSnapshot {",
+      "symbols": [
+        "S24",
+        "S25"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H4",
+      "file": "F1",
+      "index": 3,
+      "old": {
+        "start": 155,
+        "lines": 6
+      },
+      "new": {
+        "start": 270,
+        "lines": 8
+      },
+      "section": "pub struct RepoSnapshot {",
+      "symbols": [
+        "S24",
+        "S26"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H5",
+      "file": "F1",
+      "index": 4,
+      "old": {
+        "start": 536,
+        "lines": 6
+      },
+      "new": {
+        "start": 653,
+        "lines": 19
+      },
+      "section": "pub enum BridgeEvent {",
+      "symbols": [
+        "S27",
+        "S28",
+        "S29"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H6",
+      "file": "F1",
+      "index": 5,
+      "old": {
+        "start": 588,
+        "lines": 6
+      },
+      "new": {
+        "start": 718,
+        "lines": 28
+      },
+      "section": "pub trait GitBridge: Send + Sync {",
+      "symbols": [
+        "S30",
+        "S31",
+        "S32"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H7",
+      "file": "F1",
+      "index": 6,
+      "old": {
+        "start": 625,
+        "lines": 6
+      },
+      "new": {
+        "start": 777,
+        "lines": 23
+      },
+      "section": "pub trait GitBridge: Send + Sync {",
+      "symbols": [
+        "S30",
+        "S33",
+        "S34"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "struct",
+      "name": "RepoGenerations",
+      "container": null,
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub struct RepoGenerations(pub [u64; 8])",
+      "old": null,
+      "new": {
+        "start": 116,
+        "lines": 7
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S2",
+      "file": "F1",
+      "kind": "impl",
+      "name": "impl RepoGenerations",
+      "container": null,
+      "change": "added",
+      "visibility": "unknown",
+      "sigOld": null,
+      "sigNew": "impl RepoGenerations",
+      "old": null,
+      "new": {
+        "start": 124,
+        "lines": 26
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S3",
+      "file": "F1",
+      "kind": "method",
+      "name": "covers",
+      "container": "RepoGenerations",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub fn covers(&self, other: &Self) -> bool",
+      "old": null,
+      "new": {
+        "start": 125,
+        "lines": 4
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S4",
+      "file": "F1",
+      "kind": "method",
+      "name": "max",
+      "container": "RepoGenerations",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub fn max(mut self, other: &Self) -> Self",
+      "old": null,
+      "new": {
+        "start": 130,
+        "lines": 8
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S5",
+      "file": "F1",
+      "kind": "method",
+      "name": "max_in",
+      "container": "RepoGenerations",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub fn max_in(mut self, other: &Self, areas: ChangedAreas) -> Self",
+      "old": null,
+      "new": {
+        "start": 139,
+        "lines": 10
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S6",
+      "file": "F1",
+      "kind": "struct",
+      "name": "ChangedAreas",
+      "container": null,
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub struct ChangedAreas(pub u8)",
+      "old": null,
+      "new": {
+        "start": 151,
+        "lines": 5
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S7",
+      "file": "F1",
+      "kind": "impl",
+      "name": "impl ChangedAreas",
+      "container": null,
+      "change": "added",
+      "visibility": "unknown",
+      "sigOld": null,
+      "sigNew": "impl ChangedAreas",
+      "old": null,
+      "new": {
+        "start": 157,
+        "lines": 39
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S8",
+      "file": "F1",
+      "kind": "const",
+      "name": "REFS",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const REFS: Self",
+      "old": null,
+      "new": {
+        "start": 158,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S9",
+      "file": "F1",
+      "kind": "const",
+      "name": "HEAD",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const HEAD: Self",
+      "old": null,
+      "new": {
+        "start": 160,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S10",
+      "file": "F1",
+      "kind": "const",
+      "name": "INDEX",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const INDEX: Self",
+      "old": null,
+      "new": {
+        "start": 162,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S11",
+      "file": "F1",
+      "kind": "const",
+      "name": "WORKTREE",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const WORKTREE: Self",
+      "old": null,
+      "new": {
+        "start": 164,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S12",
+      "file": "F1",
+      "kind": "const",
+      "name": "STASH",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const STASH: Self",
+      "old": null,
+      "new": {
+        "start": 166,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S13",
+      "file": "F1",
+      "kind": "const",
+      "name": "CONFIG",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const CONFIG: Self",
+      "old": null,
+      "new": {
+        "start": 168,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S14",
+      "file": "F1",
+      "kind": "const",
+      "name": "OP_STATE",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const OP_STATE: Self",
+      "old": null,
+      "new": {
+        "start": 170,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S15",
+      "file": "F1",
+      "kind": "const",
+      "name": "OBJECTS",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const OBJECTS: Self",
+      "old": null,
+      "new": {
+        "start": 172,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S16",
+      "file": "F1",
+      "kind": "const",
+      "name": "ALL",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const ALL: Self",
+      "old": null,
+      "new": {
+        "start": 174,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S17",
+      "file": "F1",
+      "kind": "const",
+      "name": "STATUS",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const STATUS: Self",
+      "old": null,
+      "new": {
+        "start": 176,
+        "lines": 3
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S18",
+      "file": "F1",
+      "kind": "method",
+      "name": "union",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const fn union(self, other: Self) -> Self",
+      "old": null,
+      "new": {
+        "start": 180,
+        "lines": 5
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S19",
+      "file": "F1",
+      "kind": "method",
+      "name": "within",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const fn within(self, other: Self) -> bool",
+      "old": null,
+      "new": {
+        "start": 186,
+        "lines": 4
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S20",
+      "file": "F1",
+      "kind": "method",
+      "name": "intersects",
+      "container": "ChangedAreas",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub const fn intersects(self, other: Self) -> bool",
+      "old": null,
+      "new": {
+        "start": 191,
+        "lines": 4
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S21",
+      "file": "F1",
+      "kind": "struct",
+      "name": "StatusSnapshot",
+      "container": null,
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub struct StatusSnapshot",
+      "old": null,
+      "new": {
+        "start": 197,
+        "lines": 16
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S22",
+      "file": "F1",
+      "kind": "impl",
+      "name": "impl StatusSnapshot",
+      "container": null,
+      "change": "added",
+      "visibility": "unknown",
+      "sigOld": null,
+      "sigNew": "impl StatusSnapshot",
+      "old": null,
+      "new": {
+        "start": 214,
+        "lines": 12
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S23",
+      "file": "F1",
+      "kind": "method",
+      "name": "of",
+      "container": "StatusSnapshot",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub fn of(snap: &RepoSnapshot) -> Self",
+      "old": null,
+      "new": {
+        "start": 215,
+        "lines": 10
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S24",
+      "file": "F1",
+      "kind": "struct",
+      "name": "RepoSnapshot",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub struct RepoSnapshot",
+      "sigNew": "pub struct RepoSnapshot",
+      "old": {
+        "start": 115,
+        "lines": 44
+      },
+      "new": {
+        "start": 227,
+        "lines": 49
+      },
+      "hunks": [
+        "H3",
+        "H4"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S25",
+      "file": "F1",
+      "kind": "field",
+      "name": "folds",
+      "container": "RepoSnapshot",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub folds: Vec<Fold>",
+      "old": null,
+      "new": {
+        "start": 238,
+        "lines": 3
+      },
+      "hunks": [
+        "H3"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S26",
+      "file": "F1",
+      "kind": "field",
+      "name": "generations",
+      "container": "RepoSnapshot",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "pub generations: Option<RepoGenerations>",
+      "old": null,
+      "new": {
+        "start": 273,
+        "lines": 2
+      },
+      "hunks": [
+        "H4"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S27",
+      "file": "F1",
+      "kind": "enum",
+      "name": "BridgeEvent",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub enum BridgeEvent",
+      "sigNew": "pub enum BridgeEvent",
+      "old": {
+        "start": 532,
+        "lines": 20
+      },
+      "new": {
+        "start": 649,
+        "lines": 33
+      },
+      "hunks": [
+        "H5"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S28",
+      "file": "F1",
+      "kind": "variant",
+      "name": "Changed",
+      "container": "BridgeEvent",
+      "change": {
+        "modified": {
+          "signature": true,
+          "body": false
+        }
+      },
+      "visibility": "public",
+      "sigOld": "Changed { repo_id: String }",
+      "sigNew": "Changed { repo_id: String, generations: Option<RepoGenerations>, areas: ChangedAreas }",
+      "old": {
+        "start": 535,
+        "lines": 5
+      },
+      "new": {
+        "start": 652,
+        "lines": 9
+      },
+      "hunks": [
+        "H5"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S29",
+      "file": "F1",
+      "kind": "variant",
+      "name": "Degraded",
+      "container": "BridgeEvent",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "Degraded { repo_id: String, reason: String }",
+      "old": null,
+      "new": {
+        "start": 661,
+        "lines": 9
+      },
+      "hunks": [
+        "H5"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S30",
+      "file": "F1",
+      "kind": "trait",
+      "name": "GitBridge",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub trait GitBridge: Send + Sync",
+      "sigNew": "pub trait GitBridge: Send + Sync",
+      "old": {
+        "start": 556,
+        "lines": 78
+      },
+      "new": {
+        "start": 686,
+        "lines": 117
+      },
+      "hunks": [
+        "H6",
+        "H7"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S31",
+      "file": "F1",
+      "kind": "method",
+      "name": "refresh_status",
+      "container": "GitBridge",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "fn refresh_status(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, BridgeResult<StatusSnapshot>>",
+      "old": null,
+      "new": {
+        "start": 721,
+        "lines": 10
+      },
+      "hunks": [
+        "H6"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S32",
+      "file": "F1",
+      "kind": "method",
+      "name": "check",
+      "container": "GitBridge",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "fn check(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, BridgeResult<Vec<String>>>",
+      "old": null,
+      "new": {
+        "start": 731,
+        "lines": 12
+      },
+      "hunks": [
+        "H6"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S33",
+      "file": "F1",
+      "kind": "method",
+      "name": "show_merged_work",
+      "container": "GitBridge",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "fn show_merged_work(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>>",
+      "old": null,
+      "new": {
+        "start": 780,
+        "lines": 6
+      },
+      "hunks": [
+        "H7"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S34",
+      "file": "F1",
+      "kind": "method",
+      "name": "set_show_merged_work",
+      "container": "GitBridge",
+      "change": "added",
+      "visibility": "public",
+      "sigOld": null,
+      "sigNew": "fn set_show_merged_work(&self, on: bool, opts: CallOptions) -> BoxFuture<'static, BridgeResult<()>>",
+      "old": null,
+      "new": {
+        "start": 786,
+        "lines": 11
+      },
+      "hunks": [
+        "H7"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [
+    {
+      "id": "E1",
+      "from": "S2",
+      "to": "S1",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 124
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E2",
+      "from": "S5",
+      "to": "S6",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 141
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E3",
+      "from": "S7",
+      "to": "S6",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 157
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E4",
+      "from": "S21",
+      "to": "S1",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 211
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E5",
+      "from": "S22",
+      "to": "S21",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 214
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E6",
+      "from": "S23",
+      "to": "S24",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 216
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E7",
+      "from": "S26",
+      "to": "S1",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 274
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E8",
+      "from": "S28",
+      "to": "S1",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 657
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E9",
+      "from": "S28",
+      "to": "S6",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 659
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E10",
+      "from": "S30",
+      "to": "S24",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 711
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E11",
+      "from": "S31",
+      "to": "S21",
+      "kind": "uses",
+      "at": {
+        "file": "F1",
+        "line": 727
+      },
+      "confidence": "exact"
+    },
+    {
+      "id": "E12",
+      "from": "S31",
+      "to": "S23",
+      "kind": "calls",
+      "at": {
+        "file": "F1",
+        "line": 729
+      },
+      "confidence": "exact"
+    }
+  ],
+  "queries": [
+    {
+      "symbol": "S24",
+      "needle": "RepoSnapshot",
+      "qualifier": "bridge",
+      "kind": "consumers",
+      "language": "rust"
+    },
+    {
+      "symbol": "S27",
+      "needle": "BridgeEvent",
+      "qualifier": "bridge",
+      "kind": "consumers",
+      "language": "rust"
+    },
+    {
+      "symbol": "S30",
+      "needle": "GitBridge",
+      "qualifier": "gitaverse_ui_model",
+      "kind": "implementers",
+      "language": "rust"
+    }
+  ],
+  "stats": {
+    "parsed": 1,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

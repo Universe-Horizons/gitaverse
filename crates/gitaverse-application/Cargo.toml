@@ -26,3 +26,4 @@ gitaverse-app-workspaces.workspace = true
 gitaverse-app-files.workspace = true
 gitaverse-app-terminal.workspace = true
 gitaverse-app-maintenance.workspace = true
+gitaverse-app-analysis.workspace = true

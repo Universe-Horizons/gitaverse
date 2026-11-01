@@ -120,6 +120,7 @@ impl AppStore {
             s.sel_lines.clear();
         });
         self.scroll_to(c.col, c.lane);
+        self.analysis_selection_changed();
         if self.real().is_some() {
             if c.files.is_some() {
                 self.spawn(self.load_diff());
@@ -151,7 +152,10 @@ impl AppStore {
             s.sel_lines.clear();
         });
         self.scroll_to(next_col(&s.commits), self.head_lane());
+        self.analysis_selection_changed();
         self.spawn(self.load_diff());
+        // Changes made while a commit was shown were not counted: count again.
+        self.spawn(self.load_wip_stats());
     }
 
     /// Selects a file of the working copy or of the selected commit (TS `selectFile`); `area`

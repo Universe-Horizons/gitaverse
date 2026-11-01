@@ -48,6 +48,7 @@ pub mod fs;
 pub mod golden;
 pub mod http;
 mod internal;
+pub mod language_model;
 pub mod observability;
 pub mod process;
 pub mod read_model;
@@ -66,6 +67,7 @@ pub use fs::{FileSystemOp, FsListEntry, InMemoryFileSystem, InMemoryFileSystemOp
 pub use http::{
     FakeHttpClient, FakeHttpResponse, HttpMatcher, HttpOutcome, HttpRouteAnswer, UrlPattern,
 };
+pub use language_model::{FakeLanguageModel, InMemorySecretStore, ModelOutcome};
 pub use observability::{
     FakeMetrics, RawLogRecord, RecordingLogger, capture_raw_logs, keep_tracing_interest,
 };

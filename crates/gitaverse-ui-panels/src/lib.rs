@@ -13,6 +13,7 @@
 //! | `src/components/RebaseBanner.tsx` | [`RebaseBanner`] (the demo rebase and the operation banner); [`chrome::banner_model`] |
 //! | `src/components/panels/LeftPanel.tsx` | [`LeftPanel`] (branches in folders, remotes, pull requests, tags, stashes, worktrees, submodules; filter, collapse, hide/solo); the tree in [`tree`] |
 //! | `src/components/panels/RightPanel.tsx` | [`RightPanel`] (commit details, working changes and composer, conflict summary, pull request); [`details`] |
+//! | (new) the changed-files tree and composition bar (change map, board A) | [`changed_files::ChangedFiles`], the composition bar |
 //!
 //! What the TS components computed inline (labels, counts, the tree, the panel mode) is in the
 //! pure modules [`chrome`], [`tree`] and [`details`], unit-tested without a window
@@ -24,7 +25,9 @@
 //! Status: ported (wave 6). The whole-window cases of `App.test.tsx` and `AppReal.test.tsx`
 //! this crate owns are GPUI view tests in `tests/views.rs` and `tests/views_real.rs`.
 
+pub mod changed_files;
 pub mod chrome;
+mod composition_bar;
 pub mod details;
 mod elements;
 pub mod left_panel;
@@ -38,6 +41,7 @@ pub mod title_bar;
 pub mod toolbar;
 pub mod tree;
 
+pub use crate::changed_files::ChangedFiles;
 pub use crate::left_panel::LeftPanel;
 pub use crate::rebase_banner::RebaseBanner;
 pub use crate::right_panel::{PanelClock, RightPanel};

@@ -16,18 +16,24 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use async_channel::{Receiver, Sender};
 use gitaverse_api::ApiClient;
 use gitaverse_api::events::{RepoChanged, RepoDegraded};
+use gitaverse_api_analysis::events::{AnalysisCacheOffer, AnalysisProgress};
 use gitaverse_api_remote::NetworkProgressPayload;
 use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
 use gitaverse_domain::{CHANGE_AREAS, ChangeArea};
-use gitaverse_kernel::{BoxFuture, CallOptions, EventBus, Release};
+use gitaverse_kernel::{BoxFuture, CallOptions, EventBus, Release, Secret};
 use gitaverse_ports::AskpassKind;
 use gitaverse_ui_model::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
-    CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff, GitBridge, OpOutcome,
-    RecentRepository, RepoOp, RepoSnapshot, StatusSnapshot,
+    CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileArea, FileDiff, FileStat,
+    GitBridge, OpOutcome, RecentRepository, RepoOp, RepoSnapshot, StatusSnapshot,
 };
 
-use crate::service::{DEFAULT_LIMIT, RepoService, repo_generations};
+use gitaverse_ui_model::analysis::{
+    Analysis, AnalysisError, AnalysisPlan, AnalysisSettingChange, AnalysisSettings, AnalysisTarget,
+    KeyStatus, Mark,
+};
+
+use crate::service::{DEFAULT_LIMIT, RepoService, phase_of, repo_generations};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -201,12 +207,37 @@ impl RepoBridge {
                     }));
                 })
             };
+            let analysis = {
+                let emit = emit.clone();
+                client.on::<AnalysisProgress>(move |p| {
+                    emit(BridgeEvent::AnalysisProgress {
+                        repo_id: p.repo_id.clone(),
+                        plan_id: p.plan_id.clone(),
+                        phase: phase_of(p.phase),
+                    });
+                })
+            };
+            let cache_offer = {
+                let emit = emit.clone();
+                client.on::<AnalysisCacheOffer>(move |p| {
+                    emit(BridgeEvent::AnalysisCacheOffer {
+                        repo_path: p.repo_path.clone(),
+                    });
+                })
+            };
             let progress = client.on::<NetworkProgress>(move |p| {
                 if let Some(e) = progress_event(p) {
                     emit(e);
                 }
             });
-            lock(&self.inner.subscriptions).extend([changed, degraded, credential, progress]);
+            lock(&self.inner.subscriptions).extend([
+                changed,
+                degraded,
+                credential,
+                analysis,
+                cache_offer,
+                progress,
+            ]);
             let limit = self.inner.initial_limit.load(Ordering::Relaxed);
             *backend = Backend::Ready(Arc::new(RepoService::new(client).with_initial_limit(limit)));
         }
@@ -249,6 +280,26 @@ impl RepoBridge {
             // Ends (with an error) once the sender is dropped: the backend settled.
             let _closed = inner.settled_rx.recv().await;
         }
+    }
+
+    /// [`with_service`](Self::with_service) for the analysis calls that fail with an
+    /// [`AnalysisError`].
+    fn with_analysis<T, F, Fut>(&self, f: F) -> BoxFuture<'static, Result<T, AnalysisError>>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<RepoService>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T, AnalysisError>> + Send,
+    {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            match Self::ready(&inner).await {
+                Ok(s) => f(s).await,
+                Err(e) => Err(AnalysisError {
+                    message: e.message,
+                    ..AnalysisError::default()
+                }),
+            }
+        })
     }
 
     /// Runs `f` on the service once the core is up; `Unavailable` when it could not start.
@@ -434,6 +485,167 @@ impl GitBridge for RepoBridge {
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<()>> {
         self.with_service(move |s| async move { s.set_show_merged_work(on, &opts).await })
+    }
+
+    fn wip_stats(
+        &self,
+        repo_id: String,
+        area: FileArea,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<[FileStat]>>> {
+        self.with_service(move |s| async move { s.wip_stats(&repo_id, area, &opts).await })
+    }
+
+    fn diff_layers(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<gitaverse_ui_model::LayerSpec>> {
+        self.with_service(move |s| async move { Ok(s.diff_layers(&repo_id, &opts).await) })
+    }
+
+    fn tests_nested(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>> {
+        self.with_service(move |s| async move { Ok(s.tests_nested(&opts).await) })
+    }
+
+    fn set_tests_nested(
+        &self,
+        on: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.set_tests_nested(on, &opts).await })
+    }
+
+    fn analysis_prepare(
+        &self,
+        repo_id: String,
+        target: AnalysisTarget,
+        excluded: Vec<String>,
+        probe: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<AnalysisPlan, AnalysisError>> {
+        self.with_analysis(move |s| async move {
+            s.analysis_prepare(&repo_id, target, excluded, probe, &opts)
+                .await
+        })
+    }
+
+    fn analysis_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        self.with_service(move |s| async move { s.analysis_preview(&plan_id, &opts).await })
+    }
+
+    fn analysis_run(
+        &self,
+        repo_id: String,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<Analysis, AnalysisError>> {
+        self.with_analysis(move |s| async move {
+            s.analysis_run(&repo_id, &plan_id, accept_consent, &opts)
+                .await
+        })
+    }
+
+    fn analysis_cached_commit(
+        &self,
+        repo_id: String,
+        oid: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Analysis>>> {
+        self.with_service(
+            move |s| async move { s.analysis_cached_commit(&repo_id, &oid, &opts).await },
+        )
+    }
+
+    fn analysis_cached_wip(
+        &self,
+        repo_id: String,
+        area: FileArea,
+        probe: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Analysis>>> {
+        self.with_service(move |s| async move {
+            s.analysis_cached_wip(&repo_id, area, &probe, &opts).await
+        })
+    }
+
+    fn analysis_key_status(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<KeyStatus>> {
+        self.with_service(move |s| async move { s.analysis_key_status(&opts).await })
+    }
+
+    fn analysis_set_key(
+        &self,
+        key: Secret,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.analysis_set_key(key, &opts).await })
+    }
+
+    fn analysis_clear_key(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.analysis_clear_key(&opts).await })
+    }
+
+    fn analysis_set_mark(
+        &self,
+        repo_id: String,
+        result_key: String,
+        claim_id: String,
+        mark: Mark,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move {
+            s.analysis_set_mark(&repo_id, &result_key, &claim_id, mark, &opts)
+                .await
+        })
+    }
+
+    fn analysis_marks(
+        &self,
+        repo_id: String,
+        result_key: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Mark>>> {
+        self.with_service(
+            move |s| async move { s.analysis_marks(&repo_id, &result_key, &opts).await },
+        )
+    }
+
+    fn analysis_cache_count(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<u64>> {
+        self.with_service(move |s| async move { s.analysis_cache_count(&opts).await })
+    }
+
+    fn analysis_clear_cache(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.analysis_clear_cache(&opts).await })
+    }
+
+    fn analysis_settings(
+        &self,
+        repo_id: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<AnalysisSettings>> {
+        self.with_service(move |s| async move {
+            Ok(s.analysis_settings(repo_id.as_deref(), &opts).await)
+        })
+    }
+
+    fn set_analysis_setting(
+        &self,
+        repo_id: Option<String>,
+        change: AnalysisSettingChange,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move {
+            s.set_analysis_setting(repo_id.as_deref(), &change, &opts)
+                .await
+        })
     }
 
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {

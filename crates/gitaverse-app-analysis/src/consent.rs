@@ -1,0 +1,199 @@
+//! Consent per repository: what the user agreed to send, and when to ask again.
+//!
+//! The record lives in `analysis-consent/<repoKey>` of the document store (outside `analysis/`,
+//! so clearing the cache keeps it) and holds the prompt version, model, effort, byte count and a
+//! hashed path set: never a path in clear, never content.
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::{ConsentNeed, ConsentReason, CostEstimate, PROMPT_VERSION};
+use crate::sha256::sha256_hex;
+
+/// What the user consented to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsentRecord {
+    /// When (ms since the epoch).
+    pub at_ms: u64,
+    /// The prompt version.
+    pub prompt_version: u32,
+    /// The model.
+    pub model: String,
+    /// The effort (wire name).
+    pub effort: String,
+    /// Bytes of the prompt.
+    pub bytes: u64,
+    /// Sorted 16-hex-digit SHA-256 prefixes of the included paths.
+    pub paths: Vec<String>,
+}
+
+/// The document of a repository's consent.
+pub fn document_name(repo_key: &str) -> String {
+    format!("analysis-consent/{repo_key}")
+}
+
+/// The hashed form of a path.
+pub fn path_hash(path: &str) -> String {
+    sha256_hex(path.as_bytes())
+        .get(..16)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The facts of a send that consent depends on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SendFacts<'a> {
+    /// The model.
+    pub model: &'a str,
+    /// The effort (wire name).
+    pub effort: &'a str,
+    /// Bytes of the prompt.
+    pub bytes: u64,
+    /// Included paths.
+    pub paths: &'a [&'a str],
+    /// The cost estimate.
+    pub cost: CostEstimate,
+    /// `analysis.alwaysConfirm`.
+    pub always_confirm: bool,
+    /// `analysis.confirmAboveUsd`.
+    pub confirm_above_usd: f64,
+}
+
+impl SendFacts<'_> {
+    /// The record that consents to exactly this send.
+    pub fn record(&self, at_ms: u64) -> ConsentRecord {
+        let mut paths: Vec<String> = self.paths.iter().map(|p| path_hash(p)).collect();
+        paths.sort();
+        paths.dedup();
+        ConsentRecord {
+            at_ms,
+            prompt_version: PROMPT_VERSION,
+            model: self.model.to_owned(),
+            effort: self.effort.to_owned(),
+            bytes: self.bytes,
+            paths,
+        }
+    }
+}
+
+/// Whether `facts` needs the user's confirmation, given the recorded consent.
+pub fn need(record: Option<&ConsentRecord>, facts: &SendFacts<'_>) -> ConsentNeed {
+    let mut reasons = Vec::new();
+    let mut new_paths = 0_u32;
+    match record {
+        None => reasons.push(ConsentReason::First),
+        Some(r) => {
+            if r.prompt_version != PROMPT_VERSION {
+                reasons.push(ConsentReason::PromptChanged);
+            }
+            if r.model != facts.model {
+                reasons.push(ConsentReason::ModelChanged);
+            }
+            if r.effort != facts.effort {
+                reasons.push(ConsentReason::EffortChanged);
+            }
+            if facts.bytes > r.bytes.saturating_mul(2) {
+                reasons.push(ConsentReason::BytesDoubled);
+            }
+            new_paths = u32::try_from(
+                facts
+                    .paths
+                    .iter()
+                    .filter(|p| r.paths.binary_search(&path_hash(p)).is_err())
+                    .count(),
+            )
+            .unwrap_or(u32::MAX);
+        }
+    }
+    match facts.cost.high_usd {
+        None => reasons.push(ConsentReason::UnknownCost),
+        Some(high) if high > facts.confirm_above_usd => reasons.push(ConsentReason::OverThreshold),
+        Some(_) => {}
+    }
+    if facts.always_confirm {
+        reasons.push(ConsentReason::AlwaysConfirm);
+    }
+    if reasons.is_empty() {
+        ConsentNeed::NotNeeded
+    } else {
+        ConsentNeed::Required { reasons, new_paths }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts<'a>(paths: &'a [&'a str]) -> SendFacts<'a> {
+        SendFacts {
+            model: "claude-opus-5-5",
+            effort: "medium",
+            bytes: 10_000,
+            paths,
+            cost: CostEstimate {
+                low_usd: Some(0.01),
+                high_usd: Some(0.30),
+            },
+            always_confirm: false,
+            confirm_above_usd: 0.5,
+        }
+    }
+
+    fn reasons(n: &ConsentNeed) -> Vec<ConsentReason> {
+        match n {
+            ConsentNeed::NotNeeded => Vec::new(),
+            ConsentNeed::Required { reasons, .. } => reasons.clone(),
+        }
+    }
+
+    #[test]
+    fn asks_the_first_time_then_not_for_the_same_send() {
+        let paths = ["a.rs", "b.rs"];
+        let f = facts(&paths);
+        assert_eq!(reasons(&need(None, &f)), [ConsentReason::First]);
+        let rec = f.record(1);
+        assert_eq!(need(Some(&rec), &f), ConsentNeed::NotNeeded);
+        assert!(
+            rec.paths
+                .iter()
+                .all(|p| p.len() == 16 && !p.contains(".rs"))
+        );
+    }
+
+    #[test]
+    fn asks_again_when_spend_changes_and_counts_new_paths() {
+        let paths = ["a.rs"];
+        let rec = facts(&paths).record(1);
+        let more = ["a.rs", "c.rs", "d.rs"];
+        let mut f = facts(&more);
+        f.model = "claude-sonnet-5-5";
+        f.effort = "high";
+        f.bytes = 20_001;
+        f.cost.high_usd = Some(0.75);
+        f.always_confirm = true;
+        let n = need(Some(&rec), &f);
+        assert_eq!(
+            reasons(&n),
+            [
+                ConsentReason::ModelChanged,
+                ConsentReason::EffortChanged,
+                ConsentReason::BytesDoubled,
+                ConsentReason::OverThreshold,
+                ConsentReason::AlwaysConfirm
+            ]
+        );
+        assert!(matches!(n, ConsentNeed::Required { new_paths: 2, .. }));
+        let mut unknown = facts(&paths);
+        unknown.cost = CostEstimate::UNKNOWN;
+        assert_eq!(
+            reasons(&need(Some(&rec), &unknown)),
+            [ConsentReason::UnknownCost]
+        );
+        let mut old = rec.clone();
+        old.prompt_version = 0;
+        assert_eq!(
+            reasons(&need(Some(&old), &facts(&paths))),
+            [ConsentReason::PromptChanged]
+        );
+    }
+}

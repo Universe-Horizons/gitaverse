@@ -15,15 +15,22 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
+use crate::analysis::{
+    Analysis, AnalysisError, AnalysisPlan, AnalysisSettings, KeyStatus, Mark, Phase, Side, TourPos,
+};
 use crate::bridge::{
     CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
     RepoOperation,
 };
+use gitaverse_change_map::LayerMap;
+
+use crate::composition::Split;
+use crate::file_tree::TreeUi;
 use crate::fold::Fold;
 use crate::shared::{Extras, Shared};
 use crate::types::{
-    Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStatus, Lane, Stash,
-    WipFile,
+    Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStat, FileStatus, Lane,
+    Stash, WipFile,
 };
 
 /// A closure kept in state: a toast action, a confirmation (TS `() => void`).
@@ -114,6 +121,10 @@ pub enum Modal {
     PullRequest,
     /// `credential`: a credential prompt.
     Credential,
+    /// "Send this change to Claude?" (Rust addition, ADR-0007).
+    AnalysisConsent,
+    /// "Claude analysis settings" (Rust addition).
+    AnalysisSettings,
 }
 
 /// The pull mode of the toolbar (TS `PullMode`).
@@ -508,6 +519,157 @@ pub struct TodoItem {
     pub msg: String,
 }
 
+/// What the bottom pane shows (Rust addition, ADR-0007): the diff or one of the analysis
+/// boards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Board {
+    /// The diff of the selected file.
+    #[default]
+    Diff,
+    /// Board B: impact map.
+    Impact,
+    /// Board C: gained and lost.
+    Ledger,
+    /// Board D: review tour.
+    Tour,
+}
+
+impl Board {
+    /// Every board, in tab order.
+    pub const ALL: [Self; 4] = [Self::Diff, Self::Impact, Self::Ledger, Self::Tour];
+
+    /// The tab's label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Diff => "Diff",
+            Self::Impact => "Impact",
+            Self::Ledger => "Gained / lost",
+            Self::Tour => "Review tour",
+        }
+    }
+
+    /// A stable name (element ids).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Diff => "diff",
+            Self::Impact => "impact",
+            Self::Ledger => "ledger",
+            Self::Tour => "tour",
+        }
+    }
+}
+
+/// Where an analysis stands for the bottom pane's target.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum AnalysisStatus {
+    /// Nothing asked.
+    #[default]
+    Idle,
+    /// Preparing the plan (local).
+    Preparing,
+    /// The consent dialog shows this plan.
+    Consent(Arc<AnalysisPlan>),
+    /// Sent or being sent; the phase once the core reports one.
+    Running {
+        /// The plan.
+        plan: Arc<AnalysisPlan>,
+        /// The latest phase.
+        phase: Option<Phase>,
+    },
+    /// A result.
+    Ready(Arc<Analysis>),
+    /// A failure, with its card.
+    Failed(Arc<AnalysisError>),
+}
+
+/// Lines the diff view scrolls to once (a claim was revealed).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Reveal {
+    /// Counts the reveals: the view acts once per value.
+    pub seq: u64,
+    /// The file.
+    pub path: Arc<str>,
+    /// Which numbering.
+    pub side: Side,
+    /// First line.
+    pub start: u32,
+    /// Last line.
+    pub end: u32,
+}
+
+/// "Analyse with Claude" in the window (Rust addition, ADR-0007). The board, the tour position
+/// and the target are per tab; results reload from the core's disk cache, so no result is kept
+/// per tab. The API key is never here: its draft lives only in the settings dialog.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the boards and their status cards"
+)]
+pub struct AnalysisState {
+    /// The target the status is for ([`AnalysisTarget::key`](crate::analysis::AnalysisTarget::key)).
+    pub target_key: Option<String>,
+    /// Where it stands.
+    pub status: AnalysisStatus,
+    /// The board shown.
+    pub board: Board,
+    /// The review tour's position.
+    pub tour_pos: TourPos,
+    /// The reviewer's marks of the result shown, by claim id.
+    pub marks: Arc<BTreeMap<String, Mark>>,
+    /// Paths whose default inclusion the user flipped in the consent dialog.
+    pub excluded: Arc<std::collections::BTreeSet<Arc<str>>>,
+    /// The result shown while a cached one reloads (no flicker).
+    pub previous: Option<Arc<Analysis>>,
+    /// The latest plan (the Analyse button's estimate tooltip).
+    pub plan: Option<Arc<AnalysisPlan>>,
+    /// The consent dialog's "Preview exact prompt" text.
+    pub preview: Option<Arc<str>>,
+    /// Lines the diff view scrolls to.
+    pub reveal: Option<Reveal>,
+    /// The `D` id whose candidate popover is open.
+    pub candidate: Option<Arc<str>>,
+    /// The highlighted chain of effect.
+    pub chain: Option<usize>,
+    /// The user cancelled after the request was sent ("may still be charged").
+    pub cancelled_after_send: bool,
+    /// The live region's text (phases, completion, errors).
+    pub announce: String,
+    /// The announcement is an error (`Role::Alert`).
+    pub announce_error: bool,
+    /// The analysis settings, once read (window-wide).
+    pub settings: Option<AnalysisSettings>,
+    /// The key's source and keychain, once read (window-wide; never the key).
+    pub key_status: Option<KeyStatus>,
+    /// The settings dialog offers to delete this many cached analyses (analysis was turned
+    /// off).
+    pub cache_offer: Option<u64>,
+    /// The settings dialog's key was saved (it clears its draft).
+    pub key_saved: bool,
+    /// The ledger section "Removed public symbols" is expanded.
+    pub show_removed: bool,
+    /// Skim chapters the user opened, by index.
+    pub opened_chapters: Arc<std::collections::BTreeSet<usize>>,
+}
+
+impl AnalysisState {
+    /// The result shown: the current one, or the previous while a reload is pending.
+    pub fn shown(&self) -> Option<&Arc<Analysis>> {
+        match &self.status {
+            AnalysisStatus::Ready(a) => Some(a),
+            AnalysisStatus::Idle | AnalysisStatus::Preparing => self.previous.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// A run is being prepared or sent: the Analyse button is disabled.
+    pub fn busy(&self) -> bool {
+        matches!(
+            self.status,
+            AnalysisStatus::Preparing | AnalysisStatus::Running { .. }
+        )
+    }
+}
+
 /// The bottom pane (TS `'diff' | 'merge'`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BottomPane {
@@ -573,6 +735,45 @@ pub struct HookState {
     pub running: bool,
     /// Failed.
     pub failed: bool,
+}
+
+/// The line counts of the working copy (Rust addition: the changed-files trees), loaded while
+/// the working changes are shown; `None` until loaded. Shared, so the views compare them by
+/// identity.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WipStats {
+    /// The staged files.
+    pub staged: Option<Arc<[FileStat]>>,
+    /// The unstaged files, untracked included.
+    pub unstaged: Option<Arc<[FileStat]>>,
+    /// Counts the loads applied (a newer load cancels an older one, whose answer is dropped).
+    pub generation: u64,
+}
+
+/// Which working-copy files the composition bar splits (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum WipScope {
+    /// Staged and unstaged.
+    #[default]
+    All,
+    /// Staged only.
+    Staged,
+    /// Unstaged only.
+    Unstaged,
+}
+
+/// What the changed-files trees keep between renders (Rust addition): the commit tree's and the
+/// working-copy trees' expansion and filter, the composition bar's split and scope.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TreeUiState {
+    /// The commit's tree.
+    pub commit: TreeUi,
+    /// The staged and unstaged trees (their keys carry the side, so they share the overrides).
+    pub wip: TreeUi,
+    /// How the composition bar splits.
+    pub split: Split,
+    /// Which working-copy files the bar splits.
+    pub wip_scope: WipScope,
 }
 
 /// The right panel's mode (TS `'auto' | 'pr'`).
@@ -722,6 +923,14 @@ pub struct AppState {
     pub filter: String,
     /// Files as a tree.
     pub list_tree: bool,
+    /// The working copy's line counts (Rust addition; per tab).
+    pub wip_stats: WipStats,
+    /// The changed-files trees' expansion, filter and composition split (Rust addition; per
+    /// tab).
+    pub tree_ui: TreeUiState,
+    /// The repository's layers of the composition bar (Rust addition: `ui.diffLayers`, or the
+    /// built-in rules; per tab).
+    pub layer_map: Arc<LayerMap>,
     /// Clone dialog.
     pub clone: CloneForm,
     /// Reset dialog mode.
@@ -761,6 +970,9 @@ pub struct AppState {
     /// Authors of the real repositories opened in this window, by key (lower-cased e-mail);
     /// filled from snapshots and commit details (TS `registerAuthors`, module state in TS).
     pub authors: Authors,
+    /// "Analyse with Claude": the bottom pane's boards, the run and its dialogs (Rust addition,
+    /// ADR-0007).
+    pub analysis: AnalysisState,
 }
 
 impl AppState {
@@ -846,7 +1058,10 @@ impl AppState {
             .into_iter()
             .collect(),
             filter: String::new(),
-            list_tree: false,
+            list_tree: true,
+            wip_stats: WipStats::default(),
+            tree_ui: TreeUiState::default(),
+            layer_map: Arc::new(LayerMap::default_rules()),
             clone: CloneForm {
                 url: "https://github.com/gitaverse/gitaverse-demo.git".to_owned(),
                 dest: "~/code/gitaverse-demo".to_owned(),
@@ -879,6 +1094,7 @@ impl AppState {
             recents: None,
             push_remote: "origin".to_owned(),
             authors: Authors::new(),
+            analysis: AnalysisState::default(),
         }
     }
 
@@ -950,6 +1166,20 @@ impl AppState {
         out.churn = out.churn.or(e.churn);
         out.signed = out.signed.or(e.signed);
         Cow::Owned(out)
+    }
+
+    /// The changed files of commit `id` with their line counts: what its details loaded, or for
+    /// a demo commit counts made from its demo hunks; `None` while a real commit's details
+    /// load.
+    pub fn commit_stats(&self, id: &str) -> Option<Arc<[FileStat]>> {
+        if let Some(stats) = self.extras.get(id).and_then(|e| e.stats.clone()) {
+            return Some(stats);
+        }
+        let c = self.commit(id)?;
+        if crate::demo::is_object_id(&c.id) && c.files.is_none() {
+            return None;
+        }
+        Some(crate::demo::stats_for(c))
     }
 
     /// The size loaded for commit `id` after the history, when there is one (what the graph

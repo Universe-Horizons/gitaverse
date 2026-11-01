@@ -17,7 +17,8 @@ use super::git_command::{
 };
 use super::subcommands::{
     forbidden_options_for, is_git_subcommand, option_name_of, subcommand_tokens,
-    supports_end_of_options, supports_pathspec_from_file, supports_progress,
+    supports_end_of_options, supports_literal_pathspecs, supports_pathspec_from_file,
+    supports_progress,
 };
 use crate::locate::GitInstallation;
 
@@ -199,7 +200,7 @@ struct State {
 /// Invariants of every built command:
 /// - argv starts with `--no-pager -c core.quotepath=false -c color.ui=never
 ///   -c i18n.logOutputEncoding=UTF-8`, then `--literal-pathspecs` unless a pathspec asks for
-///   magic, then the allowlisted `-c` overrides, then the subcommand and its options;
+///   magic (or the subcommand refuses it: `check-ignore`), then the allowlisted `-c` overrides, then the subcommand and its options;
 /// - revisions, refs and positional arguments follow `--end-of-options` (where the subcommand
 ///   understands it) and never start with `-` otherwise; pathspecs always follow `--`;
 /// - a [`Secret`] (or any registered secret / URL credential) never appears in argv or env;
@@ -440,7 +441,8 @@ impl GitCommandBuilder {
     }
 
     /// Extra environment variables (explicit, so they bypass the inherited allowlist — e.g.
-    /// `GIT_INDEX_FILE` for the undo backup). Pinned hardening variables cannot be overridden.
+    /// `GIT_INDEX_FILE` for the undo backup). Pinned hardening variables cannot be overridden,
+    /// and the Anthropic credentials (`gitaverse_kernel::env::SCRUBBED_VARS`) are refused.
     #[must_use]
     pub fn env<K: AsRef<str>, V: AsRef<str>>(&self, extra: &[(K, V)]) -> Self {
         let platform = self.s.inst.platform;
@@ -453,6 +455,13 @@ impl GitCommandBuilder {
                     "error.gitCommand.envName",
                     "Invalid environment variable name.",
                     &[],
+                ));
+            }
+            if gitaverse_kernel::env::is_scrubbed_var(k) {
+                return self.fail(invalid_command(
+                    "error.gitCommand.scrubbedEnv",
+                    "The environment variable {name} is never passed to git.",
+                    &[("name", text(k))],
                 ));
             }
             if pinned.contains(&env_key_of(k, platform)) {
@@ -625,12 +634,15 @@ impl GitCommandBuilder {
         }
 
         let specs: &[Pathspec] = s.pathspecs.as_deref().unwrap_or(&[]);
-        let literal_mode = specs
-            .iter()
-            .all(|p| matches!(p.magic, None | Some(PathspecMagic::Literal)));
+        // `check-ignore` takes path names and refuses pathspec magic: its paths go as they are.
+        let plain_paths = !supports_literal_pathspecs(&subcommand);
+        let literal_mode = !plain_paths
+            && specs
+                .iter()
+                .all(|p| matches!(p.magic, None | Some(PathspecMagic::Literal)));
         let rendered: Vec<String> = specs
             .iter()
-            .map(|p| render_pathspec(p, literal_mode))
+            .map(|p| render_pathspec(p, literal_mode || plain_paths))
             .collect();
         let mut args: Vec<String> = vec!["--no-pager".to_owned()];
         for (k, v) in PINNED_CONFIG {

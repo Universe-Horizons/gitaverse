@@ -26,7 +26,7 @@ Without root, `cargo xtask syslibs` creates a repository-local shim for the miss
 
 ```sh
 cargo build --workspace      # every crate
-cargo xtask check            # the whole gate: fmt, clippy, crate graph, traceability, docs, every test
+cargo xtask check            # the whole gate: fmt, clippy, crate graph, traceability, docs, test egress, every test
 cargo desktop                # run the desktop app (alias of cargo run -p gitaverse-desktop --bin gitaverse --)
 cargo core open . graph --json --limit 5   # the gitaverse-core command line on this checkout
 ```

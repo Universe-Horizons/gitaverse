@@ -88,6 +88,10 @@ pub(crate) fn launch(candidates: &[Candidate], cwd: &Path) -> Option<(Child, Str
         for key in crate::gpu_env::relaunch_only_env(|k| std::env::var(k).ok()) {
             command.env_remove(key);
         }
+        // The Anthropic credentials stay with the app (ADR-0007).
+        for key in gitaverse_kernel::env::SCRUBBED_VARS {
+            command.env_remove(key);
+        }
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt as _;

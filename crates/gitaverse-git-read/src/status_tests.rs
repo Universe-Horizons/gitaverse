@@ -439,3 +439,61 @@ fn ignored_directories_of_a_bare_or_cancelled_read_fail_without_running_git() {
     );
     assert!(u.calls().is_empty());
 }
+
+#[test]
+fn ignored_paths_check_through_stdin_keep_input_order_and_accept_exit_one() {
+    let u = unit();
+    u.spawner
+        .on(["check-ignore"])
+        .stdout(".env\0build/out.txt\0");
+    let paths: Vec<String> = ["src/a.rs", "build/out.txt", ".env"]
+        .map(String::from)
+        .to_vec();
+    let ignored = unwrap(smol::block_on(u.engine.status.ignored_paths(
+        &repo(),
+        &paths,
+        &o(),
+    )));
+    assert_eq!(ignored, ["build/out.txt", ".env"]);
+    assert_eq!(u.args(0), ["check-ignore", "--no-index", "-z", "--stdin"]);
+    assert_eq!(
+        u.calls()[0].stdin(),
+        b"src/a.rs\0build/out.txt\0.env\0".to_vec()
+    );
+
+    let none = unit();
+    none.spawner.on(["check-ignore"]).exit(1);
+    let ignored = unwrap(smol::block_on(none.engine.status.ignored_paths(
+        &repo(),
+        &paths,
+        &o(),
+    )));
+    assert!(ignored.is_empty());
+    assert!(
+        unwrap(smol::block_on(u.engine.status.ignored_paths(
+            &repo(),
+            &[],
+            &o()
+        )))
+        .is_empty()
+    );
+}
+
+#[test]
+fn ignored_paths_of_a_bare_repository_fail_without_running_git() {
+    let u = unit();
+    let bare = fake_repo(FakeRepoOptions {
+        bare: true,
+        ..FakeRepoOptions::default()
+    });
+    let paths = vec![".env".to_owned()];
+    assert_eq!(
+        err_code(smol::block_on(u.engine.status.ignored_paths(
+            &bare,
+            &paths,
+            &o()
+        ))),
+        ErrorCode::Unsupported
+    );
+    assert!(u.calls().is_empty());
+}

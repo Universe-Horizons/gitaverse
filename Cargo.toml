@@ -49,6 +49,12 @@ gitaverse-kernel = { path = "crates/gitaverse-kernel" }
 gitaverse-domain = { path = "crates/gitaverse-domain" }
 gitaverse-patch = { path = "crates/gitaverse-patch" }
 gitaverse-graph = { path = "crates/gitaverse-graph" }
+# The change map (Rust addition, pure): path layers, packages and test pairing for the
+# changed-files tree and the `ui.diffLayers` setting.
+gitaverse-change-map = { path = "crates/gitaverse-change-map" }
+# The code-evidence extractor (Rust addition, pure): changed symbols, links between them and
+# dependent queries of a diff, the deterministic evidence that "Analyse with Claude" cites.
+gitaverse-code-evidence = { path = "crates/gitaverse-code-evidence" }
 gitaverse-ports = { path = "crates/gitaverse-ports" }
 gitaverse-git-parsers = { path = "crates/gitaverse-git-parsers" }
 gitaverse-git-exec = { path = "crates/gitaverse-git-exec" }
@@ -77,6 +83,9 @@ gitaverse-adapter-hosting-bitbucket-cloud = { path = "crates/gitaverse-adapter-h
 gitaverse-adapter-hosting-bitbucket-dc = { path = "crates/gitaverse-adapter-hosting-bitbucket-dc" }
 gitaverse-adapter-hosting-azure = { path = "crates/gitaverse-adapter-hosting-azure" }
 gitaverse-adapter-hosting-gitea = { path = "crates/gitaverse-adapter-hosting-gitea" }
+# "Analyse with Claude" (Rust additions, ADR-0007): the Messages API client and the OS keychain.
+gitaverse-adapter-claude = { path = "crates/gitaverse-adapter-claude" }
+gitaverse-adapter-keyring = { path = "crates/gitaverse-adapter-keyring" }
 # Wave 4 crates (intra-workspace): `packages/application` split into one crate per module directory
 # (rust-port-plan.md §5), the facade that re-exports them, and the application test kit.
 gitaverse-app-session = { path = "crates/gitaverse-app-session" }
@@ -94,6 +103,8 @@ gitaverse-app-rewrite = { path = "crates/gitaverse-app-rewrite" }
 gitaverse-app-files = { path = "crates/gitaverse-app-files" }
 gitaverse-app-integrations = { path = "crates/gitaverse-app-integrations" }
 gitaverse-app-workspaces = { path = "crates/gitaverse-app-workspaces" }
+# "Analyse with Claude" (Rust addition, ADR-0007).
+gitaverse-app-analysis = { path = "crates/gitaverse-app-analysis" }
 gitaverse-application = { path = "crates/gitaverse-application" }
 gitaverse-application-testing = { path = "crates/gitaverse-application-testing" }
 # Wave 5 crates (intra-workspace): the API boundary (`packages/api`), one crate per method group
@@ -105,6 +116,7 @@ gitaverse-api-remote = { path = "crates/gitaverse-api-remote" }
 gitaverse-api-rewrite = { path = "crates/gitaverse-api-rewrite" }
 gitaverse-api-hosting = { path = "crates/gitaverse-api-hosting" }
 gitaverse-api-productivity = { path = "crates/gitaverse-api-productivity" }
+gitaverse-api-analysis = { path = "crates/gitaverse-api-analysis" }
 gitaverse-host = { path = "crates/gitaverse-host" }
 # Wave 6 crates (intra-workspace): the desktop app (`apps/desktop`), split so that agents can port
 # the views in parallel (rust-port-plan.md §2, rust-coding-standards.md §15). `gitaverse-desktop`
@@ -136,6 +148,15 @@ regex = { version = "1.13.1", default-features = false, features = ["std", "unic
 unicode-normalization = { version = "0.1.26", default-features = false, features = ["std"] }
 # General categories L, N and M for the word tokenizer (gitaverse-domain).
 unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
+
+# Rust source parsing for the code-evidence extractor (gitaverse-code-evidence, ADR-0007).
+# Licences: syn and proc-macro2 MIT OR Apache-2.0; both already in the lock file through the
+# proc-macro crates (syn 2.0.119). No default features: `full` and `parsing` read whole files,
+# `visit` walks them, `printing` gives `Spanned` (item line ranges; pulls quote, also already in
+# the lock file). proc-macro2's `span-locations` gives spans their line and byte offsets; the
+# proc-macro crates build their own host copy, so it does not rebuild them.
+syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit"] }
+proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
 
 # Runtime-agnostic async (smol family; no tokio in the core, see ADR-0004).
 futures-lite = "2.6.1"
@@ -175,6 +196,11 @@ notify = { version = "8.2.0", default-features = false, features = ["macos_fseve
 portable-pty = "0.9.0"
 # WHATWG URL parsing for the hosting adapters (TS `new URL`, `URLSearchParams`, origins).
 url = "2.5.8"
+# The OS keychain behind gitaverse-adapter-keyring ("Analyse with Claude", ADR-0007): Secret Service
+# over the pure-Rust zbus stack on Linux (no libdbus, no OpenSSL, no vendored C), Keychain on macOS
+# and Credential Manager on Windows, each turned on per target by the adapter. MIT OR Apache-2.0
+# (zbus and secret-service MIT). Exact pin: the 3.x builder API is what the adapter injects.
+keyring = { version = "=3.6.3", default-features = false }
 
 # Wave 5 (API surface and host). Licences: serde_path_to_error MIT OR Apache-2.0; clap MIT OR
 # Apache-2.0 (with clap_builder, clap_derive, clap_lex, anstyle).

@@ -1,0 +1,143 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/demo-core/src/math.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-core",
+      "kind": "code",
+      "language": "rust",
+      "add": 2,
+      "del": 2,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 1,
+        "lines": 5
+      },
+      "new": {
+        "start": 1,
+        "lines": 5
+      },
+      "section": null,
+      "symbols": [
+        "S1"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H2",
+      "file": "F1",
+      "index": 1,
+      "old": {
+        "start": 10,
+        "lines": 5
+      },
+      "new": {
+        "start": 10,
+        "lines": 5
+      },
+      "section": "pub fn double(x: u32) -> u32 {",
+      "symbols": [
+        "S2"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "fn",
+      "name": "sum_total",
+      "container": null,
+      "change": {
+        "renamed": {
+          "from": "compute_total"
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn compute_total(items: &[u32]) -> u32",
+      "sigNew": "pub fn sum_total(items: &[u32]) -> u32",
+      "old": {
+        "start": 1,
+        "lines": 4
+      },
+      "new": {
+        "start": 1,
+        "lines": 4
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S2",
+      "file": "F1",
+      "kind": "fn",
+      "name": "report",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn report(items: &[u32]) -> String",
+      "sigNew": "pub fn report(items: &[u32]) -> String",
+      "old": {
+        "start": 11,
+        "lines": 4
+      },
+      "new": {
+        "start": 11,
+        "lines": 4
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [
+    {
+      "id": "E1",
+      "from": "S2",
+      "to": "S1",
+      "kind": "calls",
+      "at": {
+        "file": "F1",
+        "line": 13
+      },
+      "confidence": "exact"
+    }
+  ],
+  "queries": [
+    {
+      "symbol": "S1",
+      "needle": "compute_total",
+      "qualifier": "math",
+      "kind": "callers",
+      "language": "rust"
+    }
+  ],
+  "stats": {
+    "parsed": 1,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

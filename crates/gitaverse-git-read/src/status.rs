@@ -1,6 +1,6 @@
 //! `StatusCli`: [`StatusPort`] over `git status --porcelain=v2 -z` plus the operation-state
-//! files, and the ignored directories over `git status --ignored=matching`. Port of
-//! `read/status.ts`.
+//! files, the ignored directories over `git status --ignored=matching` and ignored paths over
+//! `git check-ignore --no-index` (Rust addition). Port of `read/status.ts`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -219,6 +219,53 @@ impl StatusCli {
     }
 }
 
+impl StatusCli {
+    /// `git check-ignore --no-index -z --stdin`: the paths the ignore rules match, tracked or
+    /// not (`--no-index`), read from stdin so no path reaches argv. Exit 1 means none matched.
+    async fn ignored_paths_impl(
+        &self,
+        repo: &RepositoryInfo,
+        paths: &[String],
+        opts: &CallOptions,
+    ) -> Result<Vec<String>> {
+        aborted_result(opts)?;
+        if repo.is_bare || repo.worktree.is_none() {
+            return Err(read_engine_error!(
+                ErrorCode::Unsupported,
+                "status.bare",
+                "A bare repository has no working tree status."
+            ));
+        }
+        if paths.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut input = Vec::new();
+        for path in paths {
+            input.extend_from_slice(path.as_bytes());
+            input.push(0);
+        }
+        let b = read_command(&self.ctx, Some(repo))
+            .sub("check-ignore")
+            .flag("--no-index")
+            .flag("-z")
+            .flag("--stdin")
+            .stdin(input)
+            .expect_exit(&[0, 1]);
+        let run = run_git(&self.ctx, &b, opts).await?;
+        let matched: std::collections::HashSet<String> = run
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+            .map(decode_text)
+            .collect();
+        Ok(paths
+            .iter()
+            .filter(|p| matched.contains(p.as_str()))
+            .cloned()
+            .collect())
+    }
+}
+
 impl StatusPort for StatusCli {
     fn status<'a>(
         &'a self,
@@ -235,5 +282,14 @@ impl StatusPort for StatusCli {
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<String>>> {
         Box::pin(self.ignored_directories_impl(repo, opts))
+    }
+
+    fn ignored_paths<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        paths: &'a [String],
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(self.ignored_paths_impl(repo, paths, opts))
     }
 }

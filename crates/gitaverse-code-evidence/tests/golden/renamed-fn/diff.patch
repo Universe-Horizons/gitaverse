@@ -1,0 +1,18 @@
+diff --git a/crates/demo-core/src/math.rs b/crates/demo-core/src/math.rs
+index 538e1e3..ddb23fc 100644
+--- a/crates/demo-core/src/math.rs
++++ b/crates/demo-core/src/math.rs
+@@ -1,5 +1,5 @@
+ /// The sum of `items`.
+-pub fn compute_total(items: &[u32]) -> u32 {
++pub fn sum_total(items: &[u32]) -> u32 {
+     items.iter().sum()
+ }
+ 
+@@ -10,5 +10,5 @@ pub fn double(x: u32) -> u32 {
+ 
+ /// A line about `items`.
+ pub fn report(items: &[u32]) -> String {
+-    format!("total {}", compute_total(items))
++    format!("total {}", sum_total(items))
+ }

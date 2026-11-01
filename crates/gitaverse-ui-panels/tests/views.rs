@@ -495,7 +495,7 @@ fn the_working_changes_stage_unstage_and_discard(cx: &mut TestAppContext) {
 #[gpui::test]
 fn clicking_a_working_file_selects_its_side(cx: &mut TestAppContext) {
     let (f, _view, window) = demo(cx);
-    click(window, "wip-unstaged-src/graph/lanes.ts");
+    click(window, "tree-u:src/graph/lanes.ts");
     let sel = f.state().sel_file.clone().unwrap();
     assert_eq!(sel.p, "src/graph/lanes.ts");
     assert_eq!(sel.area, Some(gitaverse_ui_model::FileArea::Unstaged));
@@ -605,11 +605,12 @@ fn commit_details_show_the_commit_and_its_files(cx: &mut TestAppContext) {
     let files = gitaverse_ui_panels::details::commit_files(f.state().commit("c24").unwrap());
     let label = gitaverse_ui_panels::details::changed_files_label(files.len());
     assert!(shown(window, &format!("files-count:{label}")));
-    // List, then Tree.
-    click(window, "button-files-layout");
+    // Tree (the default), then List.
     assert!(f.state().list_tree);
+    click(window, "button-files-layout");
+    assert!(!f.state().list_tree);
     let first = &files[0];
-    click(window, &format!("commit-file-{}", first.p));
+    click(window, &format!("tree-c:{}", first.p));
     assert_eq!(
         f.state().sel_file.as_ref().map(|s| s.p.as_str()),
         Some(first.p.as_str())
@@ -681,26 +682,33 @@ fn the_conflict_panel_takes_a_side_into_the_merge_tool(cx: &mut TestAppContext) 
 #[gpui::test]
 fn arrow_keys_move_through_the_working_changes(cx: &mut TestAppContext) {
     let (f, _view, window) = demo(cx);
-    // A click focuses the row; Down moves to the next file and Enter shows it.
-    click(window, "wip-unstaged-src/palette/Palette.tsx");
+    // Two folders closed (a click), so the palette files are in view.
+    click(window, "tree-d:u:src/graph");
+    click(window, "tree-d:u:src/legacy");
+    // A click focuses the tree; Down moves to the next row and Enter shows its file.
+    click(window, "tree-u:src/palette/fuzzy.test.ts");
+    assert_eq!(
+        f.state().sel_file.as_ref().map(|s| s.p.as_str()),
+        Some("src/palette/fuzzy.test.ts")
+    );
+    press(window, "down");
+    press(window, "enter");
     assert_eq!(
         f.state().sel_file.as_ref().map(|s| s.p.as_str()),
         Some("src/palette/Palette.tsx")
     );
-    press(window, "down");
-    press(window, "enter");
-    let next = gitaverse_ui_panels::details::unstaged(&f.state().wip)[2]
-        .p
-        .clone();
-    assert_eq!(f.state().sel_file.as_ref().map(|s| s.p.clone()), Some(next));
     press(window, "up");
-    press(window, "up");
-    press(window, "enter");
-    let first = gitaverse_ui_panels::details::unstaged(&f.state().wip)[0]
-        .p
-        .clone();
+    press(window, "space");
     assert_eq!(
-        f.state().sel_file.as_ref().map(|s| s.p.clone()),
-        Some(first)
+        f.state().sel_file.as_ref().map(|s| s.p.as_str()),
+        Some("src/palette/fuzzy.test.ts")
     );
+    // Left goes to the folder, then closes it; Right opens it again.
+    press(window, "left");
+    press(window, "left");
+    assert!(!shown(window, "tree-u:src/palette/Palette.tsx"));
+    press(window, "right");
+    assert!(shown(window, "tree-u:src/palette/Palette.tsx"));
+    // The keys stayed in the tree: the selection is still the working copy.
+    assert_eq!(f.state().sel, Selection::Wip);
 }

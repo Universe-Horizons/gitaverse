@@ -1,0 +1,222 @@
+diff --git a/crates/gitaverse-ui-model/src/bridge.rs b/crates/gitaverse-ui-model/src/bridge.rs
+index 453d05a..8f963cc 100644
+--- a/crates/gitaverse-ui-model/src/bridge.rs
++++ b/crates/gitaverse-ui-model/src/bridge.rs
+@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
+ 
+ use gitaverse_kernel::{BoxFuture, CallOptions, Release};
+ 
++use crate::fold::Fold;
+ use crate::types::{Author, BranchRef, Churn, Commit, FileChange, Hunk, Lane, Stash, WipFile};
+ 
+ /// A failure, already rendered to a user-facing sentence (TS `BridgeError`).
+@@ -112,6 +113,117 @@ pub enum HeadState {
+     Unborn,
+ }
+ 
++/// The core's change counters of a repository, one per change area (refs, HEAD, index,
++/// worktree, stash, config, operation state, objects): what a `repo.changed` event reported, or
++/// what the core had counted when a snapshot started reading. Each counter only grows, so a
++/// snapshot that started at counters [`covering`](Self::covers) an event's already shows that
++/// change (Rust addition: the store skips the event instead of reloading).
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
++pub struct RepoGenerations(pub [u64; 8]);
++
++impl RepoGenerations {
++    /// Every counter is at least `other`'s.
++    pub fn covers(&self, other: &Self) -> bool {
++        self.0.iter().zip(&other.0).all(|(a, b)| a >= b)
++    }
++
++    /// The larger of each counter.
++    #[must_use]
++    pub fn max(mut self, other: &Self) -> Self {
++        for (a, b) in self.0.iter_mut().zip(&other.0) {
++            *a = (*a).max(*b);
++        }
++        self
++    }
++
++    /// The larger of each counter in `areas`; the others stay.
++    #[must_use]
++    pub fn max_in(mut self, other: &Self, areas: ChangedAreas) -> Self {
++        for (i, (a, b)) in self.0.iter_mut().zip(&other.0).enumerate() {
++            if areas.0 & (1 << i) != 0 {
++                *a = (*a).max(*b);
++            }
++        }
++        self
++    }
++}
++
++/// A set of the core's change areas, one bit each in the order of [`RepoGenerations`] (refs,
++/// HEAD, index, worktree, stash, config, operation state, objects): what a `repo.changed`
++/// reported, or what a load reads (Rust addition: TS reloaded everything on every change).
++#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
++pub struct ChangedAreas(pub u8);
++
++impl ChangedAreas {
++    /// Refs.
++    pub const REFS: Self = Self(1);
++    /// HEAD.
++    pub const HEAD: Self = Self(1 << 1);
++    /// The index.
++    pub const INDEX: Self = Self(1 << 2);
++    /// Worktree files.
++    pub const WORKTREE: Self = Self(1 << 3);
++    /// The stash.
++    pub const STASH: Self = Self(1 << 4);
++    /// Configuration.
++    pub const CONFIG: Self = Self(1 << 5);
++    /// In-progress operation state.
++    pub const OP_STATE: Self = Self(1 << 6);
++    /// The object database.
++    pub const OBJECTS: Self = Self(1 << 7);
++    /// Every area: a change whose areas are unknown.
++    pub const ALL: Self = Self(u8::MAX);
++    /// What [`StatusSnapshot`] shows: the working files, the index and the operation in
++    /// progress.
++    pub const STATUS: Self = Self(Self::INDEX.0 | Self::WORKTREE.0 | Self::OP_STATE.0);
++
++    /// Both sets.
++    #[must_use]
++    pub const fn union(self, other: Self) -> Self {
++        Self(self.0 | other.0)
++    }
++
++    /// Every area of `self` is in `other`.
++    pub const fn within(self, other: Self) -> bool {
++        self.0 & !other.0 == 0
++    }
++
++    /// The sets share an area.
++    pub const fn intersects(self, other: Self) -> bool {
++        self.0 & other.0 != 0
++    }
++}
++
++/// The working copy of one repository: the part of a [`RepoSnapshot`] that git status gives,
++/// loaded alone when only the worktree, the index or the operation state changed (Rust
++/// addition: the history, refs and layout stay as they are).
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct StatusSnapshot {
++    /// The core's session id.
++    pub repo_id: String,
++    /// Working-copy files.
++    pub wip: Vec<WipFile>,
++    /// Operation in progress.
++    pub operation: RepoOperation,
++    /// Conflicted paths.
++    pub conflicted: Vec<String>,
++    /// The core's counters before the status was read; `None` when unknown.
++    pub generations: Option<RepoGenerations>,
++}
++
++impl StatusSnapshot {
++    /// The status part of a full snapshot.
++    pub fn of(snap: &RepoSnapshot) -> Self {
++        Self {
++            repo_id: snap.repo_id.clone(),
++            wip: snap.wip.clone(),
++            operation: snap.operation.clone(),
++            conflicted: snap.conflicted.clone(),
++            generations: snap.generations,
++        }
++    }
++}
++
+ /// Everything the window shows for one repository (TS `RepoSnapshot`).
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct RepoSnapshot {
+@@ -123,6 +235,9 @@ pub struct RepoSnapshot {
+     pub name: String,
+     /// Commits of the loaded history.
+     pub commits: Vec<Commit>,
++    /// The work of merged and deleted branches folded into its merge commits (Rust addition,
++    /// [`crate::fold`]): not in `commits`.
++    pub folds: Vec<Fold>,
+     /// Lanes.
+     pub lanes: Vec<Lane>,
+     /// Index into `lanes` of the checked-out branch (or the detached-HEAD lane).
+@@ -155,6 +270,8 @@ pub struct RepoSnapshot {
+     pub loaded: usize,
+     /// Whether the whole history is loaded.
+     pub complete: bool,
++    /// The core's counters before the snapshot was read; `None` when unknown (Rust addition).
++    pub generations: Option<RepoGenerations>,
+ }
+ 
+ /// Details fetched when a commit is selected (TS `CommitDetail`).
+@@ -536,6 +653,19 @@ pub enum BridgeEvent {
+     Changed {
+         /// The repository.
+         repo_id: String,
++        /// The core's counters after the change; `None` when unknown (Rust addition).
++        generations: Option<RepoGenerations>,
++        /// What changed; [`ChangedAreas::ALL`] when unknown (Rust addition).
++        areas: ChangedAreas,
++    },
++    /// The repository's live updates are degraded (Rust addition): the watcher does not cover
++    /// it, or status skips untracked files.
++    Degraded {
++        /// The repository.
++        repo_id: String,
++        /// The core's reason (`worktreeWatchUnavailable`, `watchUnavailable`,
++        /// `untrackedFilesOverThreshold`).
++        reason: String,
+     },
+     /// git asks for a credential.
+     Credential(CredentialPrompt),
+@@ -588,6 +718,28 @@ pub trait GitBridge: Send + Sync {
+         limit: Option<usize>,
+         opts: CallOptions,
+     ) -> BoxFuture<'static, BridgeResult<RepoSnapshot>>;
++    /// A fresh [`StatusSnapshot`]: only the working copy, for a change of the worktree, the
++    /// index or the operation state (Rust addition). The default reads a whole snapshot.
++    fn refresh_status(
++        &self,
++        repo_id: String,
++        opts: CallOptions,
++    ) -> BoxFuture<'static, BridgeResult<StatusSnapshot>> {
++        let full = self.refresh(repo_id, None, opts);
++        Box::pin(async move { full.await.map(|snap| StatusSnapshot::of(&snap)) })
++    }
++    /// Looks for changes the watcher missed (Rust addition: the window gained focus, or the
++    /// store's slow poll); a change found arrives as [`BridgeEvent::Changed`]. Resolves to why
++    /// the repository's live updates are degraded (empty when they are not). The default finds
++    /// nothing.
++    fn check(
++        &self,
++        repo_id: String,
++        opts: CallOptions,
++    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
++        let _ = (repo_id, opts);
++        Box::pin(std::future::ready(Ok(Vec::new())))
++    }
+     /// Details of a commit.
+     fn details(
+         &self,
+@@ -625,6 +777,23 @@ pub trait GitBridge: Send + Sync {
+         answer: CredentialAnswer,
+         opts: CallOptions,
+     ) -> BoxFuture<'static, ()>;
++    /// Whether "Show merged work" is on (Rust addition: the `ui.showMergedWork` setting). The
++    /// default answers off.
++    fn show_merged_work(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>> {
++        let _ = opts;
++        Box::pin(std::future::ready(Ok(false)))
++    }
++    /// Turns "Show merged work" on or off: the snapshots read after it lay merged history out
++    /// on lanes of its own, or folded into its merge commits, and the setting is saved (Rust
++    /// addition). The default does nothing.
++    fn set_show_merged_work(
++        &self,
++        on: bool,
++        opts: CallOptions,
++    ) -> BoxFuture<'static, BridgeResult<()>> {
++        let _ = (on, opts);
++        Box::pin(std::future::ready(Ok(())))
++    }
+     /// Opens the platform terminal in a folder.
+     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;
+     /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an

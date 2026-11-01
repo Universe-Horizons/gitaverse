@@ -23,6 +23,8 @@ pub enum DocumentStoreOp {
     AppendLine,
     /// `read_lines`.
     ReadLines,
+    /// `remove` (Rust addition).
+    Remove,
 }
 
 impl DocumentStoreOp {
@@ -33,6 +35,7 @@ impl DocumentStoreOp {
             Self::Write => "write",
             Self::AppendLine => "appendLine",
             Self::ReadLines => "readLines",
+            Self::Remove => "remove",
         }
     }
 }
@@ -123,6 +126,13 @@ impl InMemoryDocumentStore {
             .entry(op)
             .or_default()
             .push_back(error);
+    }
+
+    /// The names of the stored documents, sorted.
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = lock(&self.state).docs.keys().cloned().collect();
+        names.sort();
+        names
     }
 
     /// Current version of `name`, `None` when it does not exist.
@@ -288,6 +298,18 @@ impl InMemoryDocumentStore {
         Ok(())
     }
 
+    fn do_remove(&self, name: &str, opts: &CallOptions) -> Result<()> {
+        let removed = {
+            let mut state = lock(&self.state);
+            Self::begin(&mut state, DocumentStoreOp::Remove, name, opts)?;
+            state.docs.remove(name).is_some()
+        };
+        if removed {
+            self.notify(name);
+        }
+        Ok(())
+    }
+
     fn do_read_lines(&self, name: &str, opts: &CallOptions) -> Result<Vec<String>> {
         let mut state = lock(&self.state);
         Self::begin(&mut state, DocumentStoreOp::ReadLines, name, opts)?;
@@ -343,6 +365,10 @@ impl DocumentStorePort for InMemoryDocumentStore {
                 drop(removed);
             }
         })
+    }
+
+    fn remove<'a>(&'a self, name: &'a str, opts: &'a CallOptions) -> BoxFuture<'a, Result<()>> {
+        Box::pin(std::future::ready(self.do_remove(name, opts)))
     }
 
     fn append_line<'a>(

@@ -1,0 +1,128 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/gitaverse-ui-model/src/store/repos.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "UI",
+      "package": "gitaverse-ui-model",
+      "kind": "code",
+      "language": "rust",
+      "add": 14,
+      "del": 1,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 773,
+        "lines": 13
+      },
+      "new": {
+        "start": 773,
+        "lines": 20
+      },
+      "section": "impl AppStore {",
+      "symbols": [
+        "S1"
+      ],
+      "pureDeletion": false
+    },
+    {
+      "id": "H2",
+      "file": "F1",
+      "index": 1,
+      "old": {
+        "start": 1076,
+        "lines": 6
+      },
+      "new": {
+        "start": 1083,
+        "lines": 12
+      },
+      "section": "impl AppStore {",
+      "symbols": [
+        "S2"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "method",
+      "name": "load_diff",
+      "container": "AppStore",
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub fn load_diff(&self) -> BoxFuture<'static, ()>",
+      "sigNew": "pub fn load_diff(&self) -> BoxFuture<'static, ()>",
+      "old": {
+        "start": 762,
+        "lines": 61
+      },
+      "new": {
+        "start": 762,
+        "lines": 68
+      },
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S2",
+      "file": "F1",
+      "kind": "fn",
+      "name": "diff_target",
+      "container": null,
+      "change": "added",
+      "visibility": "private",
+      "sigOld": null,
+      "sigNew": "fn diff_target(key: &str) -> &str",
+      "old": null,
+      "new": {
+        "start": 1084,
+        "lines": 7
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [
+    {
+      "id": "E1",
+      "from": "S1",
+      "to": "S2",
+      "kind": "calls",
+      "at": {
+        "file": "F1",
+        "line": 781
+      },
+      "confidence": "exact"
+    }
+  ],
+  "queries": [],
+  "stats": {
+    "parsed": 1,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

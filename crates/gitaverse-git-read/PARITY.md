@@ -68,3 +68,5 @@ The binding builds each scenario in its own `IsolatedGitEnv` per test (TS builds
 ## New dependencies
 
 None in `[workspace.dependencies]`. `regex` (already a workspace dependency) is a dev-dependency for the `escape_ere` property, and the crate dev-depends on itself with the `test-support` feature (the workspace entry exists).
+
+- **`ignored_paths`** (Rust addition, ADR-0007): `git check-ignore --no-index -z --stdin`, the paths read from stdin (never argv), exit 1 meaning none; results in input order. Tests: `status_tests.rs` (argv, stdin, exit 1, bare repository), `tests/read_engine_int.rs` (`ignored_paths_match_ignored_files_even_when_force_added`).

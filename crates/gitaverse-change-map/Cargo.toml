@@ -1,0 +1,14 @@
+[package]
+name = "gitaverse-change-map"
+description = "Gitaverse change map: how a changed path is classified (layer, package, code or test, the code a test covers) with a linear-time glob matcher. Shared by the desktop's file tree and composition bar and by the settings that configure them. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

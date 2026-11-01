@@ -48,3 +48,7 @@ Tests added beyond TS: `spans_are_per_thread_and_closed_spans_are_forgotten`, `v
 ## Shared helpers (proposal)
 
 `src/test_util.rs` holds `ManualClock`, the port of `__fixtures__/manual-clock.ts`, and `poll_once`. They are crate-private now. `gitaverse-testing` (wave 2) should provide a shared `FakeClock` implementing `TimerSource`.
+
+## Rust addition for "Analyse with Claude" (ADR-0007)
+
+`env::SCRUBBED_VARS` (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`), `is_scrubbed_var` (ASCII case-insensitive) and `scrub_env`: the variables every spawn site removes from child environments.

@@ -1,0 +1,186 @@
+{
+  "files": [
+    {
+      "id": "F1",
+      "path": "crates/demo-core/src/legacy.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-core",
+      "kind": "code",
+      "language": "rust",
+      "add": 0,
+      "del": 15,
+      "testsOf": null
+    },
+    {
+      "id": "F2",
+      "path": "crates/demo-core/src/lib.rs",
+      "origPath": null,
+      "status": "M",
+      "layer": "Other",
+      "package": "demo-core",
+      "kind": "code",
+      "language": "rust",
+      "add": 1,
+      "del": 2,
+      "testsOf": null
+    }
+  ],
+  "hunks": [
+    {
+      "id": "H1",
+      "file": "F1",
+      "index": 0,
+      "old": {
+        "start": 1,
+        "lines": 20
+      },
+      "new": {
+        "start": 1,
+        "lines": 5
+      },
+      "section": null,
+      "symbols": [
+        "S1",
+        "S2",
+        "S3"
+      ],
+      "pureDeletion": true
+    },
+    {
+      "id": "H2",
+      "file": "F2",
+      "index": 0,
+      "old": {
+        "start": 1,
+        "lines": 7
+      },
+      "new": {
+        "start": 1,
+        "lines": 6
+      },
+      "section": null,
+      "symbols": [
+        "S4"
+      ],
+      "pureDeletion": false
+    }
+  ],
+  "symbols": [
+    {
+      "id": "S1",
+      "file": "F1",
+      "kind": "struct",
+      "name": "LegacyConfig",
+      "container": null,
+      "change": "removed",
+      "visibility": "public",
+      "sigOld": "pub struct LegacyConfig",
+      "sigNew": null,
+      "old": {
+        "start": 3,
+        "lines": 5
+      },
+      "new": null,
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S2",
+      "file": "F1",
+      "kind": "impl",
+      "name": "impl LegacyConfig",
+      "container": null,
+      "change": "removed",
+      "visibility": "unknown",
+      "sigOld": "impl LegacyConfig",
+      "sigNew": null,
+      "old": {
+        "start": 9,
+        "lines": 8
+      },
+      "new": null,
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S3",
+      "file": "F1",
+      "kind": "method",
+      "name": "load",
+      "container": "LegacyConfig",
+      "change": "removed",
+      "visibility": "public",
+      "sigOld": "pub fn load() -> Self",
+      "sigNew": null,
+      "old": {
+        "start": 10,
+        "lines": 6
+      },
+      "new": null,
+      "hunks": [
+        "H1"
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "S4",
+      "file": "F2",
+      "kind": "const",
+      "name": "VERSION",
+      "container": null,
+      "change": {
+        "modified": {
+          "signature": false,
+          "body": true
+        }
+      },
+      "visibility": "public",
+      "sigOld": "pub const VERSION: u32",
+      "sigNew": "pub const VERSION: u32",
+      "old": {
+        "start": 6,
+        "lines": 2
+      },
+      "new": {
+        "start": 5,
+        "lines": 2
+      },
+      "hunks": [
+        "H2"
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "links": [],
+  "queries": [
+    {
+      "symbol": "S1",
+      "needle": "LegacyConfig",
+      "qualifier": "legacy",
+      "kind": "consumers",
+      "language": "rust"
+    },
+    {
+      "symbol": "S3",
+      "needle": "load",
+      "qualifier": "LegacyConfig",
+      "kind": "callers",
+      "language": "rust"
+    }
+  ],
+  "stats": {
+    "parsed": 2,
+    "heuristic": 0,
+    "fallback": 0,
+    "skippedTooLarge": [],
+    "symbolsTruncated": false,
+    "linksTruncated": false,
+    "totalBytesTruncated": false
+  }
+}

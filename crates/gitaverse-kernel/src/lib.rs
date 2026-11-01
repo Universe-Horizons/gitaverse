@@ -22,6 +22,7 @@ mod byte_budget;
 mod call_options;
 mod cancel;
 mod deferred;
+pub mod env;
 mod error;
 mod event_bus;
 mod linked_map;

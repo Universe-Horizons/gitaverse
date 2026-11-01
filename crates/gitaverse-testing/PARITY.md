@@ -58,3 +58,9 @@ Rust-only tests besides those above: `src/internal` (SHA-1/SHA-256 test vectors,
 
 - Engine crates: `FakeProcessSpawner`/`ControllableProcessSpawner` implement `ProcessSpawnerPort`; `FakeClock` implements `ClockPort` (share it as `Arc::new(clock.clone())`); `InMemoryReadModel::engine()` is a `ReadEngine`; write ports are stubbed with `scripted_port!`.
 - `read_engine_smoke_contract!(label, factory)` binds the smoke suite to any `ReadEngine` (git-read can bind the CLI read engine to it).
+
+## Rust additions for "Analyse with Claude" (ADR-0007)
+
+- `FakeLanguageModel` and `ModelOutcome` (`language_model.rs`): scripted answers or failures in order; an unscripted call fails with `Internal`; `count_tokens` answers `set_count` or bytes ÷ 4; requests, counts and keys recorded; `hold`/`release` gate calls for single-flight tests.
+- `InMemorySecretStore`: secrets in memory with a configurable `SecretBackend`; `set` and `delete` refuse while it is unavailable; `probes()` counts backend checks.
+- `InMemoryDocumentStore`: `remove` (op `DocumentStoreOp::Remove`) and `names()`.

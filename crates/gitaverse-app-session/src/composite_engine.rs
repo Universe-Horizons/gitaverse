@@ -305,6 +305,7 @@ routed_port!(RoutedRefs: RefsPort {
 routed_port!(RoutedStatus: StatusPort {
     async fn status(&self, repo: &'a RepositoryInfo, status: &'a StatusOptions) -> gitaverse_domain::WorkingTreeStatus;
     async fn ignored_directories(&self, repo: &'a RepositoryInfo) -> Vec<String>;
+    async fn ignored_paths(&self, repo: &'a RepositoryInfo, paths: &'a [String]) -> Vec<String>;
 });
 
 /// `DiffPort::patch` takes a slice, which the stream macro cannot own generically.

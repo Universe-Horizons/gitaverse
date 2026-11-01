@@ -14,7 +14,13 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, Wake, Waker};
 
-use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Release};
+use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Release, Secret};
+
+use crate::analysis::{
+    Analysis, AnalysisError, AnalysisPlan, AnalysisSettingChange, AnalysisSettings, AnalysisTarget,
+    ConsentAsk, ConsentReason, Cuts, Effort, Enabled, ExcludeReason, ExcludedFile, KeyBackend,
+    KeySource, KeyStatus, Mark, Phase, PlannedFile,
+};
 
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
@@ -23,10 +29,11 @@ use crate::bridge::{
     RepoOperation, RepoSnapshot, StatusSnapshot,
 };
 use crate::demo::utc_millis;
+use crate::state::FileArea;
 use crate::store::Spawner;
 use crate::types::{
-    Author, BranchRef, Churn, Commit, DiffLine, FileChange, FileStatus, Hunk, Lane, LaneKind,
-    LineKind, StageState, Stash, WipFile,
+    Author, BranchRef, Churn, Commit, DiffLine, FileChange, FileStat, FileStatus, Hunk, Lane,
+    LaneKind, LineKind, StageState, Stash, WipFile,
 };
 
 /// The object id of fixture commit `n`: `n` in hex, padded to 40 digits (TS `oid`).
@@ -261,9 +268,118 @@ pub struct FakeState {
     pub show_merged: bool,
     /// `set_show_merged_work` calls, in order.
     pub show_merged_sets: Vec<bool>,
+    /// What `wip_stats` answers for the staged files.
+    pub staged_stats: Vec<FileStat>,
+    /// What `wip_stats` answers for the unstaged files.
+    pub unstaged_stats: Vec<FileStat>,
+    /// `wip_stats` calls: repository and side, in order.
+    pub wip_stats_calls: Vec<(String, FileArea)>,
+    /// What `diff_layers` answers.
+    pub diff_layers: Vec<(String, Vec<String>)>,
+    /// `diff_layers` calls, by repository.
+    pub diff_layers_calls: Vec<String>,
+    /// The "Tests under code" setting: what `tests_nested` answers and `set_tests_nested` sets.
+    pub tests_nested: bool,
+    /// `set_tests_nested` calls, in order.
+    pub tests_nested_sets: Vec<bool>,
     /// The cancellation token of every call that reaches the core, by method name (`open`,
     /// `refresh`, `details`, `churn`, `diff`, `run`, ...), in call order.
     pub tokens: Vec<(&'static str, CancellationToken)>,
+    /// "Analyse with Claude": its answers and calls.
+    pub analysis: FakeAnalysis,
+}
+
+/// The analysis half of a [`FakeBridge`]: what it answers and the calls it received. The key
+/// is never kept, only that one was set.
+#[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of a test fake"
+)]
+pub struct FakeAnalysis {
+    /// Every analysis call, by method name (`prepare`, `preview`, `run`, `cachedCommit`,
+    /// `cachedWip`, `keyStatus`, `setKey`, `clearKey`, `setMark`, `marks`, `cacheCount`,
+    /// `clearCache`, `settings`, `setSetting`), in order.
+    pub calls: Vec<&'static str>,
+    /// `prepare` calls: target and the user's exclusions.
+    pub prepares: Vec<(AnalysisTarget, Vec<String>)>,
+    /// `run` calls: plan id and whether consent was accepted.
+    pub runs: Vec<(String, bool)>,
+    /// The next `prepare` answer (default: [`fake_plan`] of the target).
+    pub next_prepare: Option<Result<AnalysisPlan, AnalysisError>>,
+    /// The next `run` answer (default: the demo analysis of the target's fixture files).
+    pub next_run: Option<Result<Analysis, AnalysisError>>,
+    /// While true, `run` answers only once its gate in `held` is opened.
+    pub hold_run: bool,
+    /// The gates of held runs.
+    pub held: Vec<Gate>,
+    /// Consent was given once (later plans need none, unless `always_ask`).
+    pub consented: bool,
+    /// Plans always ask for consent.
+    pub always_ask: bool,
+    /// The model of the next plans (a change from the consented one asks again).
+    pub model: Option<String>,
+    /// What `analysis_cached_commit` answers.
+    pub cached_commit: Option<Analysis>,
+    /// What `analysis_cached_wip` answers.
+    pub cached_wip: Option<Analysis>,
+    /// What `analysis_key_status` answers (default: stored in "Fake keychain").
+    pub key_status: Option<KeyStatus>,
+    /// `analysis_set_key` was called (the value is not kept).
+    pub key_set: bool,
+    /// Marks saved: result key, claim id, mark.
+    pub marks: Vec<(String, String, Mark)>,
+    /// What `analysis_settings` answers.
+    pub settings: Option<AnalysisSettings>,
+    /// Setting changes saved, in order.
+    pub changes: Vec<AnalysisSettingChange>,
+    /// What `analysis_cache_count` answers.
+    pub cache_count: u64,
+}
+
+/// The plan a [`FakeBridge`] prepares for `target` in its repository: two included files and
+/// one excluded `.env`, consent asked the first time.
+pub fn fake_plan(target: AnalysisTarget, consent: ConsentAsk, model: &str) -> AnalysisPlan {
+    AnalysisPlan {
+        plan_id: "0a1b2c".into(),
+        target,
+        included: vec![
+            PlannedFile {
+                path: "src/cart.ts".into(),
+                bytes: 1_200,
+                est_tokens: 343,
+                layer: "Other".into(),
+            },
+            PlannedFile {
+                path: "README.md".into(),
+                bytes: 400,
+                est_tokens: 115,
+                layer: "Docs".into(),
+            },
+        ],
+        excluded: vec![ExcludedFile {
+            path: ".env".into(),
+            reason: ExcludeReason::SecretPath,
+            rule: Some("secret-path".into()),
+            line: None,
+            overridable: false,
+        }],
+        bytes: 9_800,
+        est_input_tokens: 2_800,
+        est_output_tokens: (3_000, 16_000),
+        est_cost_usd: Some((0.071, 0.331)),
+        model: model.into(),
+        effort: Effort::Medium,
+        max_tokens: 16_000,
+        consent,
+        enabled: Enabled::On,
+        key: KeyStatus {
+            source: KeySource::Stored,
+            backend: KeyBackend::Keychain("Fake keychain".into()),
+        },
+        cached: false,
+        cuts: Cuts::default(),
+    }
 }
 
 impl FakeState {
@@ -338,7 +454,15 @@ impl FakeBridge {
                 check_result: Vec::new(),
                 show_merged: false,
                 show_merged_sets: Vec::new(),
+                staged_stats: vec![FileStat::new("README.md", FileStatus::Modified, 2, 1)],
+                unstaged_stats: vec![FileStat::new("src/cart.ts", FileStatus::Modified, 5, 2)],
+                wip_stats_calls: Vec::new(),
+                diff_layers: Vec::new(),
+                diff_layers_calls: Vec::new(),
+                tests_nested: true,
+                tests_nested_sets: Vec::new(),
                 tokens: Vec::new(),
+                analysis: FakeAnalysis::default(),
             }),
             events: EventBus::new(),
         })
@@ -398,6 +522,29 @@ impl FakeBridge {
         self.events.emit(&BridgeEvent::Credential(prompt));
     }
 
+    /// A running analysis reached `phase`.
+    pub fn emit_analysis_progress(&self, repo_id: &str, plan_id: &str, phase: Phase) {
+        self.events.emit(&BridgeEvent::AnalysisProgress {
+            repo_id: repo_id.to_owned(),
+            plan_id: plan_id.to_owned(),
+            phase,
+        });
+    }
+
+    /// Analysis was turned off.
+    pub fn emit_cache_offer(&self) {
+        self.events
+            .emit(&BridgeEvent::AnalysisCacheOffer { repo_path: None });
+    }
+
+    /// Lets the `i`-th held analysis run answer.
+    pub fn release_run(&self, i: usize) {
+        let gate = self.lock().analysis.held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
     /// Progress of the running network operation (TS `emitProgress`).
     pub fn emit_progress(&self, repo_id: &str, label: &str, pct: i32) {
         self.events.emit(&BridgeEvent::Progress {
@@ -445,6 +592,7 @@ impl FakeBridge {
                 p: "src/cart.ts".to_owned(),
                 s: FileStatus::Modified,
             }],
+            stats: vec![FileStat::new("src/cart.ts", FileStatus::Modified, 12, 3)].into(),
             churn: Churn {
                 add: 12,
                 del: 3,
@@ -666,6 +814,290 @@ impl GitBridge for FakeBridge {
         s.token("setShowMergedWork", &opts);
         s.show_merged = on;
         s.show_merged_sets.push(on);
+        ready(Ok(()))
+    }
+
+    fn wip_stats(
+        &self,
+        repo_id: String,
+        area: FileArea,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<[FileStat]>>> {
+        let mut s = self.lock();
+        s.token("wipStats", &opts);
+        s.wip_stats_calls.push((repo_id, area));
+        let stats = match area {
+            FileArea::Staged => s.staged_stats.clone(),
+            FileArea::Unstaged => s.unstaged_stats.clone(),
+        };
+        ready(Ok(stats.into()))
+    }
+
+    fn diff_layers(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<crate::bridge::LayerSpec>> {
+        let mut s = self.lock();
+        s.token("diffLayers", &opts);
+        s.diff_layers_calls.push(repo_id);
+        ready(Ok(s.diff_layers.clone()))
+    }
+
+    fn tests_nested(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<bool>> {
+        let mut s = self.lock();
+        s.token("testsNested", &opts);
+        ready(Ok(s.tests_nested))
+    }
+
+    fn set_tests_nested(
+        &self,
+        on: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("setTestsNested", &opts);
+        s.tests_nested = on;
+        s.tests_nested_sets.push(on);
+        ready(Ok(()))
+    }
+
+    fn analysis_prepare(
+        &self,
+        repo_id: String,
+        target: AnalysisTarget,
+        excluded: Vec<String>,
+        probe: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<AnalysisPlan, AnalysisError>> {
+        let _ = (repo_id, probe);
+        let mut s = self.lock();
+        s.token("analysisPrepare", &opts);
+        let a = &mut s.analysis;
+        a.calls.push("prepare");
+        a.prepares.push((target.clone(), excluded.clone()));
+        let result = a.next_prepare.take().unwrap_or_else(|| {
+            let model = a
+                .model
+                .clone()
+                .unwrap_or_else(|| "claude-opus-5-5".to_owned());
+            let consent = if a.always_ask {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::AlwaysConfirm],
+                    new_paths: 0,
+                }
+            } else if !a.consented {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::First],
+                    new_paths: 0,
+                }
+            } else if model != "claude-opus-5-5" {
+                ConsentAsk {
+                    reasons: vec![ConsentReason::ModelChanged],
+                    new_paths: 1,
+                }
+            } else {
+                ConsentAsk::default()
+            };
+            let mut plan = fake_plan(target, consent, &model);
+            plan.included
+                .retain(|f| !excluded.iter().any(|x| **x == *f.path));
+            Ok(plan)
+        });
+        ready(result)
+    }
+
+    fn analysis_preview(
+        &self,
+        plan_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Arc<str>>> {
+        let mut s = self.lock();
+        s.token("analysisPreview", &opts);
+        s.analysis.calls.push("preview");
+        ready(Ok(Arc::from(
+            format!("<gitaverse-data id=\"gv-{plan_id}\">\n# change\n").as_str(),
+        )))
+    }
+
+    fn analysis_run(
+        &self,
+        repo_id: String,
+        plan_id: String,
+        accept_consent: bool,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<Analysis, AnalysisError>> {
+        let _ = repo_id;
+        let mut s = self.lock();
+        s.token("analysisRun", &opts);
+        let target = s
+            .analysis
+            .prepares
+            .last()
+            .map_or(AnalysisTarget::Wip(FileArea::Unstaged), |p| p.0.clone());
+        let files: Vec<FileChange> = s
+            .snap
+            .wip
+            .iter()
+            .map(|f| FileChange {
+                p: f.p.clone(),
+                s: f.s,
+            })
+            .collect();
+        let a = &mut s.analysis;
+        a.calls.push("run");
+        a.runs.push((plan_id, accept_consent));
+        if accept_consent {
+            a.consented = true;
+        }
+        let result = a.next_run.take().unwrap_or_else(|| {
+            crate::demo::analysis_for(&files, target).ok_or_else(AnalysisError::default)
+        });
+        let hold = a.hold_run;
+        answer(hold, &mut a.held, result)
+    }
+
+    fn analysis_cached_commit(
+        &self,
+        repo_id: String,
+        oid: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Analysis>>> {
+        let _ = (repo_id, oid);
+        let mut s = self.lock();
+        s.token("analysisCachedCommit", &opts);
+        s.analysis.calls.push("cachedCommit");
+        ready(Ok(s.analysis.cached_commit.clone()))
+    }
+
+    fn analysis_cached_wip(
+        &self,
+        repo_id: String,
+        area: FileArea,
+        probe: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Analysis>>> {
+        let _ = (repo_id, area, probe);
+        let mut s = self.lock();
+        s.token("analysisCachedWip", &opts);
+        s.analysis.calls.push("cachedWip");
+        ready(Ok(s.analysis.cached_wip.clone()))
+    }
+
+    fn analysis_key_status(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<KeyStatus>> {
+        let mut s = self.lock();
+        s.token("analysisKeyStatus", &opts);
+        s.analysis.calls.push("keyStatus");
+        ready(Ok(s.analysis.key_status.clone().unwrap_or(KeyStatus {
+            source: KeySource::Stored,
+            backend: KeyBackend::Keychain("Fake keychain".into()),
+        })))
+    }
+
+    fn analysis_set_key(
+        &self,
+        key: Secret,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        drop(key);
+        let mut s = self.lock();
+        s.token("analysisSetKey", &opts);
+        s.analysis.calls.push("setKey");
+        s.analysis.key_set = true;
+        ready(Ok(()))
+    }
+
+    fn analysis_clear_key(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("analysisClearKey", &opts);
+        s.analysis.calls.push("clearKey");
+        s.analysis.key_set = false;
+        ready(Ok(()))
+    }
+
+    fn analysis_set_mark(
+        &self,
+        repo_id: String,
+        result_key: String,
+        claim_id: String,
+        mark: Mark,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = repo_id;
+        let mut s = self.lock();
+        s.token("analysisSetMark", &opts);
+        s.analysis.calls.push("setMark");
+        s.analysis.marks.push((result_key, claim_id, mark));
+        ready(Ok(()))
+    }
+
+    fn analysis_marks(
+        &self,
+        repo_id: String,
+        result_key: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<BTreeMap<String, Mark>>> {
+        let _ = repo_id;
+        let mut s = self.lock();
+        s.token("analysisMarks", &opts);
+        s.analysis.calls.push("marks");
+        let mut out = BTreeMap::new();
+        for (key, claim, mark) in &s.analysis.marks {
+            if *key == result_key {
+                out.insert(claim.clone(), *mark);
+            }
+        }
+        out.retain(|_, m| *m != Mark::None);
+        ready(Ok(out))
+    }
+
+    fn analysis_cache_count(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<u64>> {
+        let mut s = self.lock();
+        s.token("analysisCacheCount", &opts);
+        s.analysis.calls.push("cacheCount");
+        ready(Ok(s.analysis.cache_count))
+    }
+
+    fn analysis_clear_cache(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("analysisClearCache", &opts);
+        s.analysis.calls.push("clearCache");
+        s.analysis.cache_count = 0;
+        ready(Ok(()))
+    }
+
+    fn analysis_settings(
+        &self,
+        repo_id: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<AnalysisSettings>> {
+        let mut s = self.lock();
+        s.token("analysisSettings", &opts);
+        s.analysis.calls.push("settings");
+        let mut settings = s.analysis.settings.clone().unwrap_or_default();
+        if repo_id.is_some() && settings.enabled_repo.is_none() {
+            settings.enabled_repo = Some(true);
+        }
+        ready(Ok(settings))
+    }
+
+    fn set_analysis_setting(
+        &self,
+        repo_id: Option<String>,
+        change: AnalysisSettingChange,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = repo_id;
+        let mut s = self.lock();
+        s.token("analysisSetSetting", &opts);
+        s.analysis.calls.push("setSetting");
+        let mut settings = s.analysis.settings.clone().unwrap_or_default();
+        change.apply(&mut settings);
+        s.analysis.settings = Some(settings);
+        s.analysis.changes.push(change);
         ready(Ok(()))
     }
 

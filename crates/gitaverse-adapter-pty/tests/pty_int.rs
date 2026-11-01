@@ -362,3 +362,21 @@ fn a_relative_program_is_found_on_a_relative_path_entry_of_the_cwd() {
     assert_eq!(wait_exit(&*h).exit_code, 0);
     out.until_contains("TOOL_RAN_2");
 }
+
+#[cfg(not(windows))]
+#[test]
+fn the_anthropic_key_never_reaches_the_shell_even_as_an_extra() {
+    // A sentinel set only through the spawn options under test, never in this process.
+    let h = start_with(
+        &[
+            ("ANTHROPIC_API_KEY", "sk-ant-sentinel-pty-not-real"),
+            ("ANTHROPIC_AUTH_TOKEN", "sentinel-token"),
+        ],
+        None,
+    );
+    let out = Collector::new(&*h);
+    h.write("printf 'KEY=%s TOK=%s\\n' \"${ANTHROPIC_API_KEY-unset}\" \"${ANTHROPIC_AUTH_TOKEN-unset}\"\n")
+        .unwrap();
+    let text = out.until_line("KEY=unset TOK=unset");
+    assert!(!text.contains("KEY=sk-ant"));
+}

@@ -1,0 +1,7 @@
+# The changed symbols of this case, listed by hand (kind|container|name|change), for tests/score.rs.
+fn|-|show|modified
+fn|-|show_prints_a_record|added
+struct|-|Options|modified
+field|Options|limit|added
+trait|-|Store|modified
+method|Store|load|modified

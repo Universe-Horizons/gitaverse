@@ -16,6 +16,7 @@ fn the_default_gate_is_the_local_gate() {
             "cargo xtask check-crate-graph --strict",
             "cargo xtask check-traceability --strict",
             "cargo xtask check-docs",
+            "cargo xtask check-test-egress",
             "cargo test --workspace --all-features",
         ]
     );
@@ -29,7 +30,7 @@ fn fix_formats_no_test_skips_the_tests_and_trailing_args_go_to_cargo_test() {
         test_args: Vec::new(),
     });
     assert_eq!(shown(&fixed)[0], "cargo fmt --all");
-    assert_eq!(fixed.len(), 5);
+    assert_eq!(fixed.len(), 6);
     let filtered = steps(&Options {
         test_args: vec![
             "--no-fail-fast".to_owned(),

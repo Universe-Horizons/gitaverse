@@ -4,8 +4,10 @@
 //!
 //! The view owns what React kept in components: the composer's summary and description inputs
 //! (kept in step with `AppState::summary` and `desc`), the pull request's reply (local, as the
-//! TS `useState`), the virtual lists of the commit files and the working changes, and the
-//! bounds of the "More actions" button that its menu opens under.
+//! TS `useState`), the bounds of the "More actions" button that its menu opens under, and (Rust
+//! addition, board A of the change map) the three changed-files trees (the commit's, the
+//! unstaged and the staged files), their composition bars and their filters (kept in step with
+//! `AppState::tree_ui`).
 
 mod commit_details;
 mod conflict_panel;
@@ -16,6 +18,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gitaverse_ui_model::demo::DEMO_NOW;
+use gitaverse_ui_model::file_tree::TreeSide;
 use gitaverse_ui_theme::{StoreHandle, fonts, theme};
 use gpui::{
     AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, KeyDownEvent,
@@ -24,6 +27,8 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 
+use crate::changed_files::ChangedFiles;
+use crate::composition_bar::BarMemo;
 use crate::details::{RightMode, right_mode};
 use crate::elements::{VirtualRows, arrow};
 
@@ -71,6 +76,16 @@ impl std::fmt::Debug for PanelClock {
     }
 }
 
+/// The commit's changed files: the tree, its bar's memo and its filter.
+pub(crate) struct FilesParts<'a> {
+    /// The tree.
+    pub(crate) tree: &'a Entity<ChangedFiles>,
+    /// The composition bar.
+    pub(crate) bar: &'a mut BarMemo,
+    /// The filter.
+    pub(crate) filter: &'a Entity<InputState>,
+}
+
 /// The right panel view (TS `RightPanel`).
 pub struct RightPanel {
     store: Entity<StoreHandle>,
@@ -78,7 +93,13 @@ pub struct RightPanel {
     desc: Entity<TextareaState>,
     reply: Entity<InputState>,
     commit_rows: VirtualRows<CommitItem>,
-    wip_rows: VirtualRows<WipItem>,
+    commit_files: Entity<ChangedFiles>,
+    unstaged_files: Entity<ChangedFiles>,
+    staged_files: Entity<ChangedFiles>,
+    commit_bar: BarMemo,
+    wip_bar: BarMemo,
+    commit_filter: Entity<InputState>,
+    wip_filter: Entity<InputState>,
     more_bounds: Rc<Cell<Bounds<Pixels>>>,
     clock: PanelClock,
     _subscriptions: Vec<Subscription>,
@@ -103,6 +124,22 @@ impl RightPanel {
         // `DESCRIPTION_PLACEHOLDER` itself, wrapping as the TS `<textarea>` placeholder did.
         let desc = cx.new(|cx| TextareaState::new(window, cx).default_value(desc_text));
         let reply = cx.new(|cx| InputState::new(window, cx).placeholder("Reply…"));
+        let commit_filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter files  (layer:UI)"));
+        let wip_filter =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Filter files  (layer:UI)"));
+        let typed_filters = [
+            (commit_filter.clone(), TreeSide::Commit),
+            (wip_filter.clone(), TreeSide::Unstaged),
+        ]
+        .map(|(input, side)| {
+            cx.subscribe_in(&input, window, move |this, input, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let value = input.read(cx).value().to_string();
+                    this.store.read(cx).store().set_tree_filter(side, &value);
+                }
+            })
+        });
         let typed_summary = cx.subscribe_in(&summary, window, |this, input, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 let value = input.read(cx).value().to_string();
@@ -139,18 +176,39 @@ impl RightPanel {
                 this.desc
                     .update(cx, |input, cx| input.set_value(value, window, cx));
             }
+            // A segment click sets the filter in the store.
+            for (input, filter) in [
+                (&this.commit_filter, &state.tree_ui.commit.filter),
+                (&this.wip_filter, &state.tree_ui.wip.filter),
+            ] {
+                if input.read(cx).value() != **filter {
+                    let value = filter.to_string();
+                    input.update(cx, |input, cx| input.set_value(value, window, cx));
+                }
+            }
             cx.notify();
         });
+        let commit_files = cx.new(|cx| ChangedFiles::new(store.clone(), TreeSide::Commit, cx));
+        let unstaged_files = cx.new(|cx| ChangedFiles::new(store.clone(), TreeSide::Unstaged, cx));
+        let staged_files = cx.new(|cx| ChangedFiles::new(store.clone(), TreeSide::Staged, cx));
+        let mut subscriptions = vec![typed_summary, typed_desc, synced];
+        subscriptions.extend(typed_filters);
         Self {
             store,
             summary,
             desc,
             reply,
             commit_rows: VirtualRows::new(),
-            wip_rows: VirtualRows::new(),
+            commit_files,
+            unstaged_files,
+            staged_files,
+            commit_bar: BarMemo::default(),
+            wip_bar: BarMemo::default(),
+            commit_filter,
+            wip_filter,
             more_bounds: Rc::new(Cell::new(Bounds::default())),
             clock: PanelClock::demo(),
-            _subscriptions: vec![typed_summary, typed_desc, synced],
+            _subscriptions: subscriptions,
         }
     }
 
@@ -190,6 +248,28 @@ impl RightPanel {
     pub fn reply_input(&self) -> &Entity<InputState> {
         &self.reply
     }
+
+    /// The changed-files tree of `side` (the commit's, the unstaged or the staged files).
+    pub fn changed_files(&self, side: TreeSide) -> &Entity<ChangedFiles> {
+        match side {
+            TreeSide::Commit => &self.commit_files,
+            TreeSide::Unstaged => &self.unstaged_files,
+            TreeSide::Staged => &self.staged_files,
+        }
+    }
+
+    /// The filter input of the commit's files (`Commit`) or of the working copy's.
+    pub fn files_filter(&self, side: TreeSide) -> &Entity<InputState> {
+        match side {
+            TreeSide::Commit => &self.commit_filter,
+            TreeSide::Staged | TreeSide::Unstaged => &self.wip_filter,
+        }
+    }
+
+    /// How many times the composition bars were computed (tests: renders reuse them).
+    pub fn bars_built(&self) -> usize {
+        self.commit_bar.built() + self.wip_bar.built()
+    }
 }
 
 impl Render for RightPanel {
@@ -213,6 +293,13 @@ impl Render for RightPanel {
                     &mut self.commit_rows,
                     &self.more_bounds,
                     &self.clock,
+                    &mut FilesParts {
+                        tree: &self.commit_files,
+                        bar: &mut self.commit_bar,
+                        filter: &self.commit_filter,
+                    },
+                    &t,
+                    window,
                     cx,
                 )
                 .into_any_element()
@@ -220,7 +307,12 @@ impl Render for RightPanel {
             (RightMode::Commit | RightMode::Wip, _) => working_changes::render(
                 &s,
                 &store,
-                &mut self.wip_rows,
+                &mut working_changes::WipTrees {
+                    unstaged: &self.unstaged_files,
+                    staged: &self.staged_files,
+                    bar: &mut self.wip_bar,
+                    filter: &self.wip_filter,
+                },
                 &working_changes::ComposerInputs {
                     summary: &self.summary,
                     desc: &self.desc,
@@ -244,8 +336,7 @@ impl Render for RightPanel {
             .font_family(fonts::SANS)
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if let Some(down) = arrow(event)
-                    && (this.commit_rows.move_focus(down, window, cx)
-                        || this.wip_rows.move_focus(down, window, cx))
+                    && this.commit_rows.move_focus(down, window, cx)
                 {
                     cx.stop_propagation();
                 }

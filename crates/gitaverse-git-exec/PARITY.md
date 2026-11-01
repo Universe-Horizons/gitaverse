@@ -56,3 +56,8 @@ All in `[workspace.dependencies]` since the wave-1 integration (`name.workspace 
 
 - `src/test_support/` ports `FakeClock`, `FakeMetrics`, `FakeProcessSpawner`, `ControllableProcessSpawner`, `FakeEnv`, `InMemoryFileSystem` and a `tracing` capture layer (the `RecordingLogger` of TS), plus a `TestEx` single-threaded executor. They belong in `gitaverse-testing` (wave 2).
 - `tests/common/` now takes the real OS ports (`RealProcessSpawner`, `RealClock`, `RealEnv`, `RealFileSystem`) from `gitaverse_git_fixtures::real_os` and builds repositories with `gitaverse_git_fixtures::RepoFixture` (moved there in wave 2, where its spawner started from this crate's test spawner); it keeps only the executor stack (`int_stack`, `locator_for`) and a thin `Repo` wrapper whose helpers panic on failure. The `async-process`, `tempfile` and `rustix` dev-dependencies went with the copies.
+
+## Rust additions for "Analyse with Claude" (ADR-0007)
+
+- The builder refuses `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` as extras (`error.gitCommand.scrubbedEnv`); neither is on the inherited allowlist. Test: `the_anthropic_credentials_are_never_inherited_nor_accepted_as_extras`.
+- `check-ignore` gets no global `--literal-pathspecs` and its paths go without magic (`supports_literal_pathspecs`): git refuses pathspec magic for it. Test: `check_ignore_gets_no_literal_pathspecs_switch`.

@@ -8,7 +8,8 @@
 //! port (M-41, cached). Their handlers are registered on the core's `CommandRegistry`, so every
 //! command they run is journaled by the same `UndoJournal` as the local commands.
 //!
-//! Rust additions: the long-running loops of these services (auto-fetch, search index, author
+//! Rust additions: "Analyse with Claude" (`gitaverse-api-analysis` over `AnalysisService`, with
+//! the Messages API client and the OS keychain; ADR-0007), and the long-running loops of these services (auto-fetch, search index, author
 //! index, settings, profiles and workspaces reloads) are spawned here on the core's spawner, each
 //! with a child of the core's cancellation token.
 
@@ -17,6 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use gitaverse_adapter_claude::{ClaudeClient, ClaudeOptions};
 use gitaverse_adapter_credentials::{GitCredentialStore, GitCredentialStoreDeps};
 use gitaverse_adapter_hosting_azure::AzureProviderFactory;
 use gitaverse_adapter_hosting_bitbucket_cloud::BitbucketCloudFactory;
@@ -24,14 +26,19 @@ use gitaverse_adapter_hosting_bitbucket_dc::bitbucket_dc_provider;
 use gitaverse_adapter_hosting_gitea::GiteaProviderFactory;
 use gitaverse_adapter_hosting_github::GithubProviderFactory;
 use gitaverse_adapter_hosting_gitlab::gitlab_provider;
+use gitaverse_adapter_keyring::KeyringSecretStore;
 use gitaverse_adapter_pty::{PortablePty, select_shell};
 use gitaverse_api::{MethodGroup, Spawner};
+use gitaverse_api_analysis::{AnalysisApiDeps, analysis_methods};
 use gitaverse_api_hosting::{HostingApiServices, HostingDeps, HostingSessions, hosting_methods};
 use gitaverse_api_productivity::{
     ProductivityDeps, ProductivityServices, ProductivitySessions, productivity_methods,
 };
 use gitaverse_api_remote::{RemoteDeps, RemoteSessions, remote_methods};
 use gitaverse_api_rewrite::{RewriteDeps, RewriteSessions, rewrite_methods};
+use gitaverse_application::analysis::{
+    AnalysisDeps, AnalysisService, AnalysisSettingsSource, BlockingPool, RepoResolver,
+};
 use gitaverse_application::{
     AppStateService, AuthorIndex, BulkPuller, CommandExecutor, CommandProviderOptions,
     CommandRegistry, FileProviderOptions, IntegrationServices, IntegrationServicesDeps,
@@ -61,8 +68,8 @@ use gitaverse_git_exec::{GitInstallation, GitRunner};
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, Release, Result};
 use gitaverse_ports::{
     AskpassStarterPort, ClockPort, CredentialStorePort, DocumentStorePort, EnvPort, FileSystemPort,
-    HttpClientPort, LoopbackListenerPort, ProcessSpawnerPort, ProviderFactory, PtyPort,
-    SecureRandomPort, ShellSpec, StallTimeout,
+    HttpClientPort, LanguageModelPort, LoopbackListenerPort, ProcessSpawnerPort, ProviderFactory,
+    PtyPort, SecretStorePort, SecureRandomPort, ShellSpec, StallTimeout,
 };
 
 use crate::config::CoreLimits;
@@ -128,6 +135,12 @@ pub struct FeatureOverrides {
     /// Credential prompts of git and ssh (default: the `AskpassBridge` over the helper
     /// program). Rust addition.
     pub askpass: Option<Arc<dyn AskpassStarterPort>>,
+    /// The language model of "Analyse with Claude" (default: `ClaudeClient` over the core's
+    /// HTTP client and `api.anthropic.com`). Rust addition; tests pass a scripted fake.
+    pub language_model: Option<Arc<dyn LanguageModelPort>>,
+    /// Where the Anthropic API key is stored (default: `KeyringSecretStore`, the OS keychain,
+    /// which probes nothing until used). Rust addition; tests pass an in-memory store.
+    pub secret_store: Option<Arc<dyn SecretStorePort>>,
 }
 
 impl std::fmt::Debug for FeatureOverrides {
@@ -137,6 +150,8 @@ impl std::fmt::Debug for FeatureOverrides {
             .field("pty", &self.pty.is_some())
             .field("random", &self.random.is_some())
             .field("askpass", &self.askpass.is_some())
+            .field("language_model", &self.language_model.is_some())
+            .field("secret_store", &self.secret_store.is_some())
             .finish()
     }
 }
@@ -185,11 +200,22 @@ pub struct CoreFeatures {
     pub maintenance: Arc<MaintenanceServices>,
     /// The credential store shared by git credentials and hosting tokens.
     pub credentials: Arc<dyn CredentialStorePort>,
+    /// "Analyse with Claude" (Rust addition).
+    pub analysis: Arc<AnalysisService>,
 }
 
 impl std::fmt::Debug for CoreFeatures {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CoreFeatures").finish_non_exhaustive()
+    }
+}
+
+/// Runs the analysis's per-file parsing on the `blocking` pool, off the executor.
+struct UnblockPool;
+
+impl BlockingPool for UnblockPool {
+    fn run(&self, job: Box<dyn FnOnce() + Send + 'static>) -> BoxFuture<'static, ()> {
+        Box::pin(blocking::unblock(job))
     }
 }
 
@@ -583,7 +609,7 @@ async fn build(
         clock: Arc::clone(&d.clock),
         store: Arc::clone(&d.store),
         tokens: Arc::clone(&credentials),
-        random,
+        random: Arc::clone(&random),
         oauth_clients: o.oauth_clients.clone(),
         loopback: o.loopback.clone(),
         remotes: Arc::new(remote.remotes.clone()),
@@ -792,6 +818,31 @@ async fn build(
         files: Arc::clone(&files),
         terminal: Arc::clone(&terminal),
     };
+    // -- Analyse with Claude (Rust addition, ADR-0007) ------------------------------------------
+    let model: Arc<dyn LanguageModelPort> = match &ov.language_model {
+        Some(m) => Arc::clone(m),
+        None => Arc::new(ClaudeClient::new(
+            Arc::clone(&d.http),
+            Arc::clone(&d.clock),
+            ClaudeOptions::default(),
+        )?),
+    };
+    let analysis = Arc::new(AnalysisService::new(AnalysisDeps {
+        repos: Arc::clone(&d.registry) as Arc<dyn RepoResolver>,
+        settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
+        model,
+        secrets: ov
+            .secret_store
+            .clone()
+            .unwrap_or_else(|| Arc::new(KeyringSecretStore::new())),
+        env: Arc::clone(&d.env),
+        documents: Arc::clone(&d.store),
+        clock: Arc::clone(&d.clock),
+        random: Arc::clone(&random),
+        pool: Arc::new(UnblockPool),
+    }));
+    let analysis_settings = Arc::clone(&settings);
+
     let groups = vec![
         remote_methods(RemoteDeps {
             services: Arc::clone(&remote) as _,
@@ -822,6 +873,10 @@ async fn build(
             },
             sessions: Arc::clone(&d.registry) as Arc<dyn ProductivitySessions>,
         }),
+        analysis_methods(AnalysisApiDeps {
+            service: Arc::clone(&analysis),
+            settings: Some(analysis_settings),
+        }),
     ];
     Ok((
         CoreFeatures {
@@ -831,6 +886,7 @@ async fn build(
             productivity,
             maintenance,
             credentials,
+            analysis,
         },
         groups,
     ))

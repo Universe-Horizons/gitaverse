@@ -36,6 +36,8 @@ mod catalogue {
             NotificationPosition::BottomRight
         );
         assert!(setting::UI_HIDDEN_PANELS.default_value().is_empty());
+        assert_eq!(setting::UI_DIFF_LAYERS.default_value(), Vec::new());
+        assert!(setting::UI_DIFF_TESTS_NESTED.default_value());
         assert_eq!(setting::LOCALE_LANGUAGE.default_value(), "system");
         assert_eq!(
             setting::LOCALE_DATE_FORMAT.default_value(),
@@ -84,7 +86,14 @@ mod catalogue {
             assert!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphabetic()));
             assert_eq!(SettingKey::parse(k.as_str()), Some(k));
         }
-        for prefix in ["ui.", "locale.", "tools.", "commit.", "notifications."] {
+        for prefix in [
+            "ui.",
+            "analysis.",
+            "locale.",
+            "tools.",
+            "commit.",
+            "notifications.",
+        ] {
             assert!(SETTING_KEYS.iter().any(|k| k.as_str().starts_with(prefix)));
         }
         for kind in TOOL_KINDS {
@@ -405,6 +414,102 @@ mod documents {
         assert_eq!(
             serde_json::to_value([SettingOrigin::Default, SettingOrigin::Repo]).unwrap(),
             json!(["default", "repo"])
+        );
+    }
+}
+
+mod diff_layers {
+    use super::*;
+
+    fn layers(v: &Value) -> std::result::Result<Value, String> {
+        SettingKey::UiDiffLayers
+            .definition()
+            .check(v)
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    #[test]
+    fn valid_layers_parse_and_decode() {
+        let v = json!([
+            {"name": "UI", "patterns": ["crates/*-ui-*/**", "web/{app,lib}/**"]},
+            {"name": "Docs", "patterns": ["docs/**"]}
+        ]);
+        assert_eq!(layers(&v), Ok(v.clone()));
+        let typed: Vec<DiffLayer> = serde_json::from_value(v).unwrap();
+        assert_eq!(typed[0].name, "UI");
+        assert_eq!(typed[1].patterns, ["docs/**"]);
+        let d = SettingKey::UiDiffLayers.definition();
+        assert!(d.profile && d.repo);
+        let d = SettingKey::UiDiffTestsNested.definition();
+        assert!(d.profile && !d.repo);
+        assert!(ok(SettingKey::UiDiffTestsNested, &json!(false)));
+        assert!(!ok(SettingKey::UiDiffTestsNested, &json!("yes")));
+    }
+
+    #[test]
+    fn a_bad_glob_a_long_pattern_and_too_many_layers_are_refused() {
+        let bad_glob = json!([{"name": "X", "patterns": ["src/{a,b"]}]);
+        let e = layers(&bad_glob).unwrap_err();
+        assert!(e.contains("brace"), "{e}");
+        let long = json!([{"name": "X", "patterns": ["a".repeat(257)]}]);
+        assert!(layers(&long).is_err());
+        let too_many: Vec<Value> = (0..17)
+            .map(|i| json!({"name": format!("L{i}"), "patterns": ["x/**"]}))
+            .collect();
+        assert!(layers(&Value::Array(too_many)).is_err());
+        let many_patterns = json!([{"name": "X", "patterns": vec!["x"; 33]}]);
+        assert!(layers(&many_patterns).is_err());
+        assert!(layers(&json!([{"name": "", "patterns": []}])).is_err());
+        assert!(layers(&json!([{"name": "x".repeat(33), "patterns": []}])).is_err());
+        assert!(layers(&json!([{"name": "X", "patterns": [], "extra": 1}])).is_err());
+        assert!(layers(&json!([{"name": "X"}])).is_err());
+        assert!(layers(&json!([{"name": "X", "patterns": [""]}])).is_err());
+    }
+
+    #[test]
+    fn analysis_settings_have_their_defaults_scopes_and_bounds() {
+        assert_eq!(SETTING_KEYS.len(), 33);
+        assert!(setting::ANALYSIS_ENABLED.default_value());
+        assert_eq!(setting::ANALYSIS_MODEL.default_value(), "claude-opus-5-5");
+        assert_eq!(setting::ANALYSIS_EFFORT.default_value(), "medium");
+        assert_eq!(setting::ANALYSIS_MAX_INPUT_TOKENS.default_value(), 150_000);
+        assert!(setting::ANALYSIS_ALLOW_FALLBACK.default_value());
+        assert!(!setting::ANALYSIS_ALWAYS_CONFIRM.default_value());
+        assert!((setting::ANALYSIS_CONFIRM_ABOVE_USD.default_value() - 0.5).abs() < f64::EPSILON);
+        let d = SettingKey::AnalysisEnabled.definition();
+        assert!(
+            d.profile && d.repo,
+            "the repository override is the per-repo off switch"
+        );
+        for k in [
+            SettingKey::AnalysisModel,
+            SettingKey::AnalysisEffort,
+            SettingKey::AnalysisMaxInputTokens,
+            SettingKey::AnalysisAllowFallback,
+            SettingKey::AnalysisAlwaysConfirm,
+            SettingKey::AnalysisConfirmAboveUsd,
+        ] {
+            assert!(!k.definition().repo, "{k}");
+        }
+        assert!(ok(SettingKey::AnalysisModel, &json!("claude-sonnet-5-5")));
+        for bad in ["", "ab", "Claude", "claude opus", "-x1", &"a".repeat(65)] {
+            assert!(!ok(SettingKey::AnalysisModel, &json!(bad)), "{bad}");
+        }
+        assert!(ok(SettingKey::AnalysisEffort, &json!("xhigh")));
+        assert!(!ok(SettingKey::AnalysisEffort, &json!("extreme")));
+        assert!(ok(SettingKey::AnalysisMaxInputTokens, &json!(10_000)));
+        assert!(!ok(SettingKey::AnalysisMaxInputTokens, &json!(9_999)));
+        assert!(!ok(SettingKey::AnalysisMaxInputTokens, &json!(900_001)));
+        assert!(!ok(SettingKey::AnalysisMaxInputTokens, &json!(12_000.5)));
+        assert!(ok(SettingKey::AnalysisConfirmAboveUsd, &json!(0)));
+        assert!(ok(SettingKey::AnalysisConfirmAboveUsd, &json!(2.25)));
+        assert!(!ok(SettingKey::AnalysisConfirmAboveUsd, &json!(-0.01)));
+        assert!(!ok(SettingKey::AnalysisConfirmAboveUsd, &json!(100.5)));
+        assert!(!ok(SettingKey::AnalysisConfirmAboveUsd, &json!("1")));
+        assert!(!ok(SettingKey::AnalysisAlwaysConfirm, &json!(1)));
+        assert!(
+            SettingKey::parse("analysis.baseUrl").is_none(),
+            "no base URL setting"
         );
     }
 }

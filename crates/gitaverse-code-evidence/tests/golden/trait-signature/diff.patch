@@ -1,0 +1,50 @@
+diff --git a/crates/demo-app/src/run.rs b/crates/demo-app/src/run.rs
+index 6eaea2a..6ae0add 100644
+--- a/crates/demo-app/src/run.rs
++++ b/crates/demo-app/src/run.rs
+@@ -1,8 +1,9 @@
+-use demo_core::store::Store;
++use demo_core::store::{Options, Store};
+ 
+ /// Prints record `id`.
+-pub fn show(store: &dyn Store, id: u32) {
+-    if let Some(v) = store.load(id) {
++pub fn show(store: &dyn Store, id: u64) {
++    let opts = Options { fresh: false, limit: 10 };
++    if let Some(v) = store.load(id, &opts) {
+         println!("{v}");
+     }
+ }
+diff --git a/crates/demo-app/tests/run.rs b/crates/demo-app/tests/run.rs
+new file mode 100644
+index 0000000..906d07a
+--- /dev/null
++++ b/crates/demo-app/tests/run.rs
+@@ -0,0 +1,6 @@
++use demo_app::run::show;
++
++#[test]
++fn show_prints_a_record() {
++    show(&FakeStore, 7);
++}
+diff --git a/crates/demo-core/src/store.rs b/crates/demo-core/src/store.rs
+index 432b975..3448dcb 100644
+--- a/crates/demo-core/src/store.rs
++++ b/crates/demo-core/src/store.rs
+@@ -4,12 +4,14 @@
+ pub struct Options {
+     /// Skip the cache.
+     pub fresh: bool,
++    /// The most records to read.
++    pub limit: usize,
+ }
+ 
+ /// A store of records.
+ pub trait Store {
+-    /// Loads a record.
+-    fn load(&self, id: u32) -> Option<String>;
++    /// Loads a record, with options.
++    fn load(&self, id: u64, opts: &Options) -> Option<String>;
+ 
+     /// Saves a record.
+     fn save(&mut self, id: u32, value: String);
