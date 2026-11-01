@@ -1,12 +1,17 @@
 //! The window's root view (TS `App.tsx`).
 
 use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use gitaverse_ui_diff::{AnalysisPane, DiffView, MergeTool};
 use gitaverse_ui_graph::Universe;
+use gitaverse_ui_imagination::ImaginationView;
+use gitaverse_ui_imagination::storage::Library;
 use gitaverse_ui_model::demo::DEMO_NOW;
+use gitaverse_ui_model::imagination::{ImaginationFs, MemoryImaginationFs};
 use gitaverse_ui_model::{AppStore, BottomPane, TabKind, handle_key};
 use gitaverse_ui_overlays::Overlays;
 use gitaverse_ui_overlays::keys::key_input;
@@ -31,6 +36,9 @@ pub const KEY_CONTEXT: &str = "Gitaverse";
 
 /// Above every overlay (dialogs and menus are deferred too).
 const DROP_LAYER_PRIORITY: usize = 1_000;
+
+/// The folder the demo repository's sketchbook pretends to live in (in memory only).
+pub(crate) const DEMO_IMAGINATION_ROOT: &str = "/gitaverse-demo";
 
 /// The key context of GPUI Kit's text fields: focus inside one means the user is typing (TS
 /// `isTyping`: an `INPUT`, `TEXTAREA` or `SELECT` has focus).
@@ -61,6 +69,19 @@ pub struct DesktopWindow {
     overlays: Entity<Overlays>,
     /// The main column's height in the last frame (the graph's 62 % cap).
     main_height: Rc<Cell<Option<Pixels>>>,
+    /// Imagination's file access for real repositories (the OS port, injected by the app).
+    files: Arc<dyn ImaginationFs>,
+    /// The demo repository's sketchbook, in memory; made when its tab first opens.
+    demo_files: Option<MemoryImaginationFs>,
+    /// The open Imagination tabs' views, by tab id. A view is made when its tab is first shown
+    /// and dropped (saving its edits) when the tab closes; without an Imagination tab this is
+    /// empty and costs nothing.
+    imagination: HashMap<String, Entity<ImaginationView>>,
+    /// The active tab's id the last time the store changed (focus moves into an Imagination
+    /// tab when it becomes active).
+    shown_tab: Option<String>,
+    /// Seeds the demo's sketchbook.
+    demo_seed: Option<gpui::Task<()>>,
     _focus_lost: Subscription,
     _activation: Subscription,
 }
@@ -84,17 +105,23 @@ fn now_for(store: &Weak<AppStore>) -> i64 {
 impl DesktopWindow {
     /// The root view over the store; it re-renders on every store change. GPUI Kit's `Root`
     /// wraps it (its text fields need that).
+    ///
+    /// `files` is Imagination's file access for real repositories (`gitaverse-ui-repo`'s
+    /// `PortImaginationFs` over the OS adapter in the app); the demo's sketchbook stays in
+    /// memory.
     pub fn new(
         store: Entity<StoreHandle>,
+        files: Arc<dyn ImaginationFs>,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         // TS: `document.documentElement.dataset.theme = s.theme`.
-        cx.observe(&store, |_, store, cx| {
+        cx.observe_in(&store, window, |this, store, window, cx| {
             let kind = store.read(cx).state().theme;
             if theme(cx).kind != kind {
                 set_theme(cx, kind);
             }
+            this.sync_imagination(window, cx);
             cx.notify();
         })
         .detach();
@@ -109,7 +136,11 @@ impl DesktopWindow {
         // element goes away (a screen or dialog closes, a panel hides), focus comes back to
         // the window, so keys keep reaching its handler.
         let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
-            window.focus(&this.focus, cx);
+            // On an Imagination tab focus goes back to its canvas, so its keys keep working.
+            match this.active_imagination(cx) {
+                Some(view) => window.focus(&view.focus_handle(cx), cx),
+                None => window.focus(&this.focus, cx),
+            }
         });
         // The safety net of live updates: focus coming back checks the repository for changes
         // the watcher missed, and the slow poll runs only while the window has focus.
@@ -143,6 +174,11 @@ impl DesktopWindow {
             store,
             focus,
             main_height: Rc::new(Cell::new(None)),
+            files,
+            demo_files: None,
+            imagination: HashMap::new(),
+            shown_tab: None,
+            demo_seed: None,
             _focus_lost: focus_lost,
             _activation: activation,
         };
@@ -153,7 +189,106 @@ impl DesktopWindow {
         }
         app_store.spawn(app_store.start());
         app_store.set_window_active(window.is_window_active());
+        let mut view = view;
+        view.sync_imagination(window, cx);
         view
+    }
+
+    /// Keeps one Imagination view per open Imagination tab: makes the active tab's view when
+    /// it is first shown, focuses it when its tab becomes active, and drops the views of
+    /// closed tabs (each saves its unsaved edits as it goes).
+    fn sync_imagination(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let s = self.store.read(cx).state();
+        if !self.imagination.is_empty() {
+            self.imagination
+                .retain(|id, _| s.tabs.iter().any(|t| &t.id == id));
+        }
+        let active = s.active_tab().cloned();
+        let became_active = active.as_ref().map(|t| &t.id) != self.shown_tab.as_ref();
+        self.shown_tab = active.as_ref().map(|t| t.id.clone());
+        let Some(tab) = active.filter(|t| t.kind == TabKind::Imagination) else {
+            return;
+        };
+        let view = if let Some(view) = self.imagination.get(&tab.id) {
+            view.clone()
+        } else {
+            let view = self.make_imagination(tab.path.as_deref(), window, cx);
+            self.imagination.insert(tab.id.clone(), view.clone());
+            view
+        };
+        if became_active {
+            window.focus(&view.focus_handle(cx), cx);
+        }
+    }
+
+    /// The Imagination view of a repository at `path` (the demo when `None`).
+    fn make_imagination(
+        &mut self,
+        path: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Entity<ImaginationView> {
+        let Some(path) = path else {
+            let demo = self.demo_files.get_or_insert_with(MemoryImaginationFs::new);
+            let library = Library::new(DEMO_IMAGINATION_ROOT, Arc::new(demo.clone()));
+            let view = cx.new(|cx| {
+                ImaginationView::with_library(
+                    library.clone(),
+                    std::path::Path::new(DEMO_IMAGINATION_ROOT),
+                    window,
+                    cx,
+                )
+            });
+            // The demo's drawings, once per window, made off the foreground thread.
+            if self.demo_seed.is_none() {
+                let weak = view.downgrade();
+                self.demo_seed = Some(cx.spawn(async move |_, cx| {
+                    let seeded = cx
+                        .background_spawn(async move {
+                            gitaverse_ui_imagination::demo::seed(&library).await
+                        })
+                        .await;
+                    if let Err(e) = seeded {
+                        tracing::warn!(error = %e, "desktop.imagination.demoSeedFailed");
+                    }
+                    let _ = weak.update(cx, ImaginationView::refresh);
+                }));
+            }
+            return view;
+        };
+        let root = PathBuf::from(path);
+        let files = Arc::clone(&self.files);
+        cx.new(|cx| ImaginationView::new(&root, files, window, cx))
+    }
+
+    /// The active tab's Imagination view, if it is an Imagination tab.
+    fn active_imagination(&self, cx: &App) -> Option<Entity<ImaginationView>> {
+        let s = self.store.read(cx).state();
+        let tab = s.active_tab().filter(|t| t.kind == TabKind::Imagination)?;
+        self.imagination.get(&tab.id).cloned()
+    }
+
+    /// Opens the first drawing of the active Imagination tab in its editor (the accessibility
+    /// dump's editor screen).
+    pub fn open_first_drawing(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(view) = self.active_imagination(cx) {
+            view.update(cx, |view, cx| {
+                let first = view.catalog().all().next().cloned();
+                if let Some(first) = first {
+                    view.open(&first, window, cx);
+                }
+            });
+        }
+    }
+
+    /// The Imagination view of an open Imagination tab.
+    pub fn imagination_view(&self, tab_id: &str) -> Option<&Entity<ImaginationView>> {
+        self.imagination.get(tab_id)
+    }
+
+    /// How many Imagination views the window holds (one per Imagination tab shown so far).
+    pub fn imagination_views(&self) -> usize {
+        self.imagination.len()
     }
 
     /// The store the window shows.
@@ -245,6 +380,12 @@ impl Render for DesktopWindow {
             s.active_tab().map(|tab| tab.kind),
             Some(TabKind::Start | TabKind::Loading)
         );
+        // An Imagination tab shows its sketchbook below the title bar instead of the
+        // repository's toolbar, panels and status bar.
+        let sketch = s
+            .active_tab()
+            .filter(|tab| tab.kind == TabKind::Imagination)
+            .and_then(|tab| self.imagination.get(&tab.id).cloned());
 
         // TS: the merge tool while a rebase is stopped and `bottom` is `merge`, else the diff.
         let bottom: Option<AnyView> = match s.bottom {
@@ -303,6 +444,9 @@ impl Render for DesktopWindow {
             workspace = workspace.end(self.right.clone(), layout::RIGHT_PANEL);
         }
 
+        let is_sketch = s
+            .active_tab()
+            .is_some_and(|tab| tab.kind == TabKind::Imagination);
         let close_menus = Arc::clone(&store);
         // Folders dragged from the file manager (TS `onDragOver`/`onDrop` on the window). The
         // screens and dialogs block the pointer for what lies under them, so while something
@@ -348,7 +492,10 @@ impl Render for DesktopWindow {
             .on_click(move |_, _, _| close_menus.close_menus())
             .child(Starfield::new())
             .child(self.title.clone())
-            .when(!covered, |root| {
+            .when_some(sketch.filter(|_| !covered), |root, view| {
+                root.child(div().id("imagination-tab").flex_1().min_h_0().child(view))
+            })
+            .when(!covered && !is_sketch, |root| {
                 root.child(self.toolbar.clone())
                     .child(self.banner.clone())
                     .child(div().flex_1().min_h_0().child(workspace))

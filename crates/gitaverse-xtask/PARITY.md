@@ -77,6 +77,7 @@ The protocol types (`BenchRecord`, `Metric`, `MARKER`, `format_line`, `parse_lin
 ## Dependencies
 
 No new third-party dependency. Runtime: `gitaverse-kernel`, `gitaverse-git-parsers`, `gitaverse-test-support`, `gitaverse-git-fixtures` (feature `parsers-corpus`), `regex` (the traceability patterns), `serde`, `serde_json`. Dev: `tempfile`. All are existing workspace entries. `.cargo/config.toml` keeps the `cargo xtask` alias (`run --quiet --package gitaverse-xtask --`).
+- **`check-a11y` Imagination rules** (F-194): `Name::EndsWith`; six rules for `imagination-gallery` and `imagination-editor` (the "… · Imagination" tab, the gallery heading and its "Open …" drawing buttons, the "Drawing canvas", the named sliders and the "Pen pressure: …" label). Test `imagination_screens_need_their_tab_canvas_and_pen_status`.
 
 ## Rust addition: `check-test-egress` (ADR-0007)
 

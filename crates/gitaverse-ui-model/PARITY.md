@@ -89,6 +89,7 @@ The TS members and their Rust names (rust-coding-standards.md §15.2). Methods t
 - `src/state/context.tsx`: the GPUI side is `gitaverse_ui_theme::StoreHandle`.
 - `src/state/clock.ts` `browserClock` and `src/state/bridge.ts` `detectBridge`: the embedder passes a `TimerSource` and the bridge.
 - `ViewHooks` registration by React effects: views call `register_view` and keep the returned `Release`.
+24. **Imagination** (Rust addition, F-194). `TabKind::Imagination`: a tab bound to a repository's path (`None` for the demo) with no session, id `imagination_tab_id` (`imagination:<path>` or `imagination:demo`), title `<repo> · Imagination`. `AppStore::open_imagination` opens it from a repository tab or switches to it; on a start or loading tab it toasts. `open_repository` matches only repository tabs by path. `keyboard::imagination` is the canvas key map (`command`, `Brush`, `Mods`, `Command`, the sheet's `SHORTCUTS`, `OPEN_KEYS` Ctrl+Shift+D); `handle_key` opens Imagination with Ctrl+Shift+D and, on an Imagination tab, keeps only the window-wide shortcuts. `imagination` is the file-access contract `ImaginationFs` (asynchronous, `'static` futures, `FsError` with a rendered message) and `MemoryImaginationFs`. Palette entry "Open Imagination". Tests: `keyboard/tests.rs` (Imagination section), `keyboard/imagination.rs`, `imagination/tests.rs`, `store/tests_real.rs` (`a_real_repository_has_one_imagination_tab_keyed_by_its_path`).
 
 ## Open items
 

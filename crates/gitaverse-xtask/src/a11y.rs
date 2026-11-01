@@ -108,6 +108,8 @@ pub enum Name {
     StartsWith(&'static str),
     /// Contains this.
     Contains(&'static str),
+    /// Ends with this.
+    EndsWith(&'static str),
 }
 
 impl Name {
@@ -117,6 +119,7 @@ impl Name {
             Self::Is(s) => label == s,
             Self::StartsWith(s) => label.starts_with(s),
             Self::Contains(s) => label.contains(s),
+            Self::EndsWith(s) => label.ends_with(s),
         }
     }
 }
@@ -377,6 +380,36 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("analysis-running"),
         expect: Expect::Node(&["Status"], Name::StartsWith("Analysis running")),
         why: "a running analysis announces its phase",
+    },
+    Rule {
+        screens: Screens::Prefix("imagination-"),
+        expect: Expect::Node(&["Tab"], Name::EndsWith(" · Imagination")),
+        why: "Imagination opens in a tab named after its repository",
+    },
+    Rule {
+        screens: Screens::Named("imagination-gallery"),
+        expect: Expect::Node(&["Heading"], Name::Is("Imagination")),
+        why: "the sketchbook's gallery has its heading",
+    },
+    Rule {
+        screens: Screens::Named("imagination-gallery"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Open ")),
+        why: "each drawing of the gallery is a button named after the drawing",
+    },
+    Rule {
+        screens: Screens::Named("imagination-editor"),
+        expect: Expect::Node(&["Canvas"], Name::Is("Drawing canvas")),
+        why: "the editor's canvas is a named canvas",
+    },
+    Rule {
+        screens: Screens::Named("imagination-editor"),
+        expect: Expect::Node(&["Slider"], Name::NonEmpty),
+        why: "the brush sliders are named sliders",
+    },
+    Rule {
+        screens: Screens::Named("imagination-editor"),
+        expect: Expect::Node(&["Label"], Name::StartsWith("Pen pressure: ")),
+        why: "the editor says where pen pressure comes from",
     },
 ];
 

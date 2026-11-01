@@ -2960,6 +2960,7 @@ dependencies = [
  "gitaverse-testing",
  "gitaverse-ui-diff",
  "gitaverse-ui-graph",
+ "gitaverse-ui-imagination",
  "gitaverse-ui-model",
  "gitaverse-ui-overlays",
  "gitaverse-ui-panels",
@@ -3366,6 +3367,29 @@ dependencies = [
  "gpui-component",
  "gpui-pre",
  "tracing",
+]
+
+[[package]]
+name = "gitaverse-ui-imagination"
+version = "0.0.0"
+dependencies = [
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-ui-model",
+ "gitaverse-ui-repo",
+ "gitaverse-ui-theme",
+ "gpui-component",
+ "gpui-kit-assets",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "image",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tiny-skia",
+ "tracing",
+ "x11rb",
 ]
 
 [[package]]

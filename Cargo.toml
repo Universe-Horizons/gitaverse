@@ -128,6 +128,7 @@ gitaverse-ui-graph = { path = "crates/gitaverse-ui-graph" }
 gitaverse-ui-panels = { path = "crates/gitaverse-ui-panels" }
 gitaverse-ui-diff = { path = "crates/gitaverse-ui-diff" }
 gitaverse-ui-overlays = { path = "crates/gitaverse-ui-overlays" }
+gitaverse-ui-imagination = { path = "crates/gitaverse-ui-imagination" }
 
 # Errors and data.
 thiserror = "2.0.21"
@@ -240,6 +241,15 @@ gpui-kit-assets = "=0.8.0"
 # The X11 window icon: GPUI's `WindowOptions::icon` takes an `image::RgbaImage`, decoded from the
 # embedded 64 px PNG. MIT OR Apache-2.0; already in the lock file through gpui-pre (same version).
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
+# Imagination (gitaverse-ui-imagination); all three are already in the lock file through GPUI.
+# Licences: tiny-skia BSD-3-Clause; x11rb MIT OR Apache-2.0; raw-window-handle MIT OR
+# Apache-2.0 OR Zlib.
+# The stroke rasteriser; no `png-format`, preview.png goes through `image`.
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
+# The XInput2 pen side channel (the pure-Rust connection and the `xinput` extension only).
+x11rb = { version = "0.13.2", default-features = false, features = ["xinput"] }
+# The X11 window id of GPUI's window (`gpui::Window` implements `HasWindowHandle`).
+raw-window-handle = "0.6.2"
 
 [profile.dev]
 # Keep debug builds usable for parser and graph benchmarks run from tests.

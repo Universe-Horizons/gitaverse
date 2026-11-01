@@ -1,0 +1,49 @@
+[package]
+name = "gitaverse-ui-imagination"
+description = "Gitaverse UI: Imagination, a per-repository sketchbook (pen and mouse drawing, layers, canvas navigation and a gallery of drawings grouped into ideas), stored as diff-friendly vector JSON in the repository's .imagination folder."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The canvas keyboard map (rust-coding-standards.md §15.3) and the file-access contract
+# (`imagination::ImaginationFs`) that gitaverse-desktop injects.
+gitaverse-ui-model.workspace = true
+gitaverse-ui-theme.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+# The stroke rasteriser (anti-aliased paths, radial gradients, blend modes, pixmap transforms).
+tiny-skia.workspace = true
+# preview.png thumbnails (encode and decode) and the frames GPUI paints.
+image.workspace = true
+# drawing.json is parsed with serde_json; it is written by hand for a deterministic layout.
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# The X11 window id of GPUI's window, for the XInput2 pen side channel.
+raw-window-handle.workspace = true
+tracing.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+# The XInput2 pen side channel: a second X connection that reads pressure and tilt valuators.
+x11rb.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
+# Runs the library's futures in the storage unit tests.
+futures-lite.workspace = true
+# The standalone example writes a real folder through the OS port, as the app does.
+gitaverse-ui-repo.workspace = true
+gitaverse-adapter-os.workspace = true
+# The standalone example window (`cargo run -p gitaverse-ui-imagination --example sketch`).
+gpui_platform.workspace = true
+gpui-kit-assets.workspace = true
+
+[[example]]
+name = "sketch"
+path = "examples/sketch.rs"

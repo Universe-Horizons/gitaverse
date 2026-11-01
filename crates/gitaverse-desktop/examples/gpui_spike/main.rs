@@ -207,7 +207,10 @@ fn start_desktop(t0: Instant, cx: &mut App) -> Result<(), String> {
             say(&pss_breakdown(12));
             cx.quit();
         });
-        let view = cx.new(|cx| DesktopWindow::new(handle, window, cx));
+        let files = Arc::new(
+            gitaverse_ui_model::imagination::MemoryImaginationFs::new(),
+        );
+        let view = cx.new(|cx| DesktopWindow::new(handle, files, window, cx));
         cx.new(|cx| gpui_component::Root::new(view, window, cx))
     })
     .map(|_| ())

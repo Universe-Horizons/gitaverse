@@ -16,6 +16,7 @@ use std::time::Duration;
 use gitaverse_desktop::DesktopWindow;
 use gitaverse_testing::FakeClock;
 use gitaverse_ui_model::demo::DEMO_NOW;
+use gitaverse_ui_model::imagination::MemoryImaginationFs;
 use gitaverse_ui_model::test_support::FakeBridge;
 use gitaverse_ui_model::{AppState, AppStore, GitBridge, StoreDeps, ThemeKind};
 use gitaverse_ui_theme::StoreHandle;
@@ -37,6 +38,8 @@ pub struct Win<'a> {
     pub bridge: Option<Arc<FakeBridge>>,
     pub view: Entity<DesktopWindow>,
     pub window: &'a mut VisualTestContext,
+    /// Imagination's files for real repositories (in memory).
+    pub imagination_files: MemoryImaginationFs,
 }
 
 /// The demo window (TS `renderApp`: `new AppStore(clock)`, no bridge).
@@ -56,6 +59,7 @@ pub fn open_sized(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>, widt
         Duration::ZERO,
     );
     let executor = cx.executor();
+    let imagination_files = MemoryImaginationFs::new();
     let store = AppStore::new(StoreDeps {
         clock: Arc::new(clock.clone()),
         bridge: bridge.clone().map(|b| b as Arc<dyn GitBridge>),
@@ -64,6 +68,9 @@ pub fn open_sized(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>, widt
     cx.update(|cx| gitaverse_desktop::init(cx, ThemeKind::Dark));
     let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
     let mut view = None;
+    // Imagination's files in memory (GPUI's test scheduler allows no wake-ups from the OS
+    // port's threads).
+    let files = Arc::new(imagination_files.clone());
     let window = cx.update(|cx| {
         cx.open_window(
             WindowOptions {
@@ -74,7 +81,7 @@ pub fn open_sized(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>, widt
                 ..WindowOptions::default()
             },
             |window, cx| {
-                let root = cx.new(|cx| DesktopWindow::new(handle, window, cx));
+                let root = cx.new(|cx| DesktopWindow::new(handle, files, window, cx));
                 view = Some(root.clone());
                 cx.new(|cx| gpui_component::Root::new(root, window, cx))
             },
@@ -88,6 +95,7 @@ pub fn open_sized(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>, widt
         bridge,
         view: view.unwrap(),
         window,
+        imagination_files,
     };
     win.settle();
     win
