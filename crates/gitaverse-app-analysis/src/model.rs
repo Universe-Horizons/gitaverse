@@ -13,6 +13,42 @@ pub const PROMPT_VERSION: u32 = 1;
 /// The version of the exclusion rules (paths, contents, sizes): part of the cache key.
 pub const EXCLUSION_RULES_VERSION: u32 = 1;
 
+/// How the request reaches Claude (`analysis.backend`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum AnalysisBackend {
+    /// The Claude Code CLI in headless mode, with the user's own Claude Code login (the
+    /// default). No key; no token count (the estimate stays local); the cost is the one the CLI
+    /// reports, which a subscription may cover.
+    #[default]
+    #[serde(rename = "claude-code")]
+    ClaudeCode,
+    /// The Messages API with an API key from the environment or the keychain.
+    #[serde(rename = "api-key")]
+    ApiKey,
+}
+
+impl AnalysisBackend {
+    /// The setting value.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::ApiKey => "api-key",
+        }
+    }
+
+    /// The backend called `text`.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::ClaudeCode, Self::ApiKey]
+            .into_iter()
+            .find(|b| b.as_str() == text)
+    }
+
+    /// Results cached before the setting existed came from the API.
+    pub(crate) const fn legacy() -> Self {
+        Self::ApiKey
+    }
+}
+
 /// Why a file is not sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -103,6 +139,8 @@ pub enum ConsentReason {
     UnknownCost,
     /// `analysis.alwaysConfirm` is on.
     AlwaysConfirm,
+    /// Another backend (`analysis.backend`).
+    BackendChanged,
 }
 
 /// Whether the user must confirm before sending.
@@ -280,12 +318,18 @@ pub struct AnalysisPlan {
     pub effort: Effort,
     /// The output cap.
     pub max_tokens: u32,
+    /// The backend that will send it.
+    pub backend: AnalysisBackend,
+    /// The spending cap passed to a backend that enforces one (the Claude Code CLI's
+    /// `--max-budget-usd`), in dollars; `None` for the API backend.
+    pub budget_usd: Option<f64>,
     /// Whether the user must confirm.
     pub consent: ConsentNeed,
     /// Whether analysis is offered.
     pub enabled: Enabled,
-    /// The key's source.
-    pub key: KeyStatus,
+    /// The key's source; `None` for the Claude Code backend, which needs no key (the keychain is
+    /// not touched).
+    pub key: Option<KeyStatus>,
     /// A cached result exists for this change (running costs nothing).
     pub cached: bool,
     /// Cuts known before sending.
@@ -708,10 +752,19 @@ pub struct AnalysisResult {
     pub truncated_text: u32,
     /// Token counts.
     pub usage: ModelUsage,
-    /// The API's count of the input, when it was counted.
+    /// The API's count of the input, when it was counted (never for the Claude Code backend).
     pub exact_input_tokens: Option<u64>,
-    /// Cost estimate (`None`: unknown price).
+    /// Cost: the backend's own report when [`cost_reported`](Self::cost_reported), else an
+    /// estimate from the price table (`None`: unknown price).
     pub cost_usd: Option<f64>,
+    /// The backend that produced it (results cached before the setting existed came from the
+    /// API).
+    #[serde(default = "AnalysisBackend::legacy")]
+    pub backend: AnalysisBackend,
+    /// `cost_usd` is what the backend reported (the Claude Code CLI's `total_cost_usd`, which a
+    /// subscription may cover), not a local estimate.
+    #[serde(default)]
+    pub cost_reported: bool,
     /// When it was made (ms since the epoch).
     pub created_at_ms: u64,
     /// What was cut.

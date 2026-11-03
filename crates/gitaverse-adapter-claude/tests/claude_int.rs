@@ -48,6 +48,7 @@ fn request() -> ModelRequest {
                 .into(),
         ),
         fallback: true,
+        max_budget_micro_usd: None,
     }
 }
 

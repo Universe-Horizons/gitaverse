@@ -381,6 +381,19 @@ fn analysis_settings(value: Option<&str>) -> Value {
     )
 }
 
+fn analysis_settings_cli() -> Value {
+    analysis_dialog(
+        "Claude analysis settings",
+        vec![(
+            "cli".to_owned(),
+            node(
+                &json!({ "role": "Label", "label": "Claude Code 2.1.316: logged in (claude.ai)" }),
+                &[],
+            ),
+        )],
+    )
+}
+
 fn analysis_running() -> Value {
     analysis(
         vec![(
@@ -455,7 +468,8 @@ fn passing() -> Value {
             { "name": "analysis-ledger", "tree": analysis_ledger() },
             { "name": "analysis-tour", "tree": analysis_tour() },
             { "name": "analysis-consent", "tree": analysis_consent() },
-            { "name": "analysis-settings", "tree": analysis_settings(None) },
+            { "name": "analysis-settings", "tree": analysis_settings_cli() },
+            { "name": "analysis-settings-key", "tree": analysis_settings(None) },
             { "name": "analysis-running", "tree": analysis_running() },
             { "name": "imagination-gallery", "tree": imagination(false) },
             { "name": "imagination-editor", "tree": imagination(true) },
@@ -489,7 +503,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 19);
+    assert_eq!(dump.screens.len(), 20);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -744,8 +758,8 @@ fn a_dump_that_stopped_early_fails() {
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
-    // changed-files screens, the sixteen of the analysis screens and the six of Imagination's.
-    assert_eq!(f.len(), 35, "{f:?}");
+    // changed-files screens, the seventeen of the analysis screens and the six of Imagination's.
+    assert_eq!(f.len(), 36, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -824,7 +838,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 19 screens, 92 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 20 screens, 97 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -910,10 +924,21 @@ fn a_changed_files_tree_reports_its_size_levels_positions_and_active_row() {
 }
 
 #[test]
-fn the_masked_api_key_field_must_expose_no_value() {
+fn the_default_settings_state_the_claude_code_status() {
     let dump = with_tree(
         passing(),
         "analysis-settings",
+        analysis_dialog("Claude analysis settings", vec![]),
+    );
+    let f = messages(&findings(&dump));
+    assert_eq!(f.len(), 1, "{f:?}");
+}
+
+#[test]
+fn the_masked_api_key_field_must_expose_no_value() {
+    let dump = with_tree(
+        passing(),
+        "analysis-settings-key",
         analysis_settings(Some("sk-ant-x")),
     );
     let f = messages(&findings(&dump));
@@ -921,7 +946,7 @@ fn the_masked_api_key_field_must_expose_no_value() {
     assert!(f[0].contains("exposes its value"), "{f:?}");
     let empty = with_tree(
         passing(),
-        "analysis-settings",
+        "analysis-settings-key",
         analysis_dialog("Claude analysis settings", vec![]),
     );
     let f = messages(&findings(&empty));

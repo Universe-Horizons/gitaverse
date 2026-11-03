@@ -131,7 +131,8 @@ pub use os::file_watcher::{
 pub use os::gpg::{GpgAlgorithm, GpgKey, GpgKeySpec, GpgPort, GpgValidity};
 pub use os::http::{HeaderValue, HttpBody, HttpClientPort, HttpMethod, HttpRequest, HttpResponse};
 pub use os::language_model::{
-    Effort, LanguageModelPort, ModelRequest, ModelResponse, ModelStopReason, ModelUsage, TextBlock,
+    BackendLogin, BackendStatus, Effort, LanguageModelPort, ModelRequest, ModelResponse,
+    ModelStopReason, ModelUsage, TextBlock,
 };
 pub use os::launcher::{ExternalLauncherPort, LaunchRequest, LaunchedTool};
 pub use os::loopback::{

@@ -22,6 +22,7 @@ fn req(effort: Effort, cache: bool, fallback: bool) -> ModelRequest {
         user: vec![TextBlock::new("data"), TextBlock::new("final")],
         output_schema: Some(r#"{"type":"object","additionalProperties":false}"#.into()),
         fallback,
+        max_budget_micro_usd: None,
     }
 }
 

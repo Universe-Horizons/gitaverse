@@ -70,6 +70,7 @@ fn main() {
         )],
         output_schema: Some(schema.into()),
         fallback: true,
+        max_budget_micro_usd: None,
     };
     let secret = Secret::new(key);
     let opts = CallOptions::default();

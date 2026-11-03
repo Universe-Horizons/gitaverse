@@ -12,11 +12,10 @@ use std::sync::Arc;
 
 use super::{diff_for, hash, layer_map};
 use crate::analysis::{
-    AiRisk, Analysis, AnalysisPlan, AnalysisTarget, Catalogue, Chain, ChainStep, Chapter,
+    AiRisk, Analysis, AnalysisPlan, AnalysisTarget, Backend, Catalogue, Chain, ChainStep, Chapter,
     ChapterKind, Claim, Confidence, ConsentAsk, ConsentReason, Cuts, DependentClaim, Dropped,
-    Effort, Enabled, Entry, ExcludeReason, ExcludedFile, ImpactMap, KeyBackend, KeySource,
-    KeyStatus, Ledger, LineRange, ModelInfo, PlannedFile, ReadMode, RemovedPublic, Signals, Tour,
-    TourStep, Usage, Verdict,
+    Effort, Enabled, Entry, ExcludeReason, ExcludedFile, ImpactMap, Ledger, LineRange, ModelInfo,
+    PlannedFile, ReadMode, RemovedPublic, Signals, Tour, TourStep, Usage, Verdict,
 };
 use crate::types::{FileChange, FileStatus, LineKind};
 
@@ -527,6 +526,8 @@ pub fn analysis_for(files: &[FileChange], target: AnalysisTarget) -> Option<Anal
         },
         exact_input_tokens: Some(8_270),
         cost_usd: Some(0.094),
+        backend: Backend::ClaudeCode,
+        cost_reported: true,
         created_at_ms: 0,
         cuts: Cuts {
             parsed: u32::try_from(ids.len()).unwrap_or(0),
@@ -586,15 +587,14 @@ pub fn plan_for(files: &[FileChange], target: AnalysisTarget) -> AnalysisPlan {
         model: a(crate::analysis::DEFAULT_MODEL),
         effort: Effort::Medium,
         max_tokens: 16_000,
+        backend: Backend::ClaudeCode,
+        budget_usd: Some(0.5),
         consent: ConsentAsk {
             reasons: vec![ConsentReason::First],
             new_paths: 0,
         },
         enabled: Enabled::On,
-        key: KeyStatus {
-            source: KeySource::Demo,
-            backend: KeyBackend::Unavailable(a("demo")),
-        },
+        key: None,
         cached: false,
         cuts: Cuts::default(),
     }

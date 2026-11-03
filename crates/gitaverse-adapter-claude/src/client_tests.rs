@@ -61,6 +61,7 @@ fn req(fallback: bool) -> ModelRequest {
         user: vec![TextBlock::new("data")],
         output_schema: None,
         fallback,
+        max_budget_micro_usd: None,
     }
 }
 

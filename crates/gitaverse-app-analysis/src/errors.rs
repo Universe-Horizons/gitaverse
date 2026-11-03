@@ -157,6 +157,43 @@ pub fn refused(category: Option<&str>, usage: &ModelUsage, cost: Option<f64>) ->
     .with_detail("costMicroUsd", cost_detail(cost))
 }
 
+/// The answer was not usable JSON, after the model was paid for: [`bad_answer`] with the usage
+/// and cost of the request.
+pub fn bad_answer_spent(usage: &ModelUsage, cost: Option<f64>) -> AppError {
+    bad_answer()
+        .with_detail("usage", usage_detail(usage))
+        .with_detail("costMicroUsd", cost_detail(cost))
+}
+
+/// The Claude Code CLI is not installed or not on the searched path.
+pub fn cli_not_found(cause: &AppError) -> AppError {
+    reason(
+        AppError::new(
+            ErrorCode::NotFound,
+            Message::new(
+                "analysis.cliNotFound",
+                "Claude Code CLI not found. Install Claude Code, run `claude` once to log in, and make sure `claude` is on PATH (or in ~/.local/bin or ~/.claude/local). Or choose the API key backend in the analysis settings.",
+            ),
+        ),
+        "cli_not_found",
+    )
+    .with_cause_message(cause.message().fallback.as_ref())
+}
+
+/// The Claude Code CLI is not logged in.
+pub fn cli_not_logged_in() -> AppError {
+    reason(
+        AppError::new(
+            ErrorCode::AuthFailed,
+            Message::new(
+                "analysis.cliNotLoggedIn",
+                "Claude Code is not logged in. Run `claude` in a terminal and log in, then analyse again.",
+            ),
+        ),
+        "cli_not_logged_in",
+    )
+}
+
 /// The answer was not usable JSON.
 pub fn bad_answer() -> AppError {
     reason(
@@ -289,5 +326,22 @@ mod tests {
             Some("anthropic-key")
         );
         assert_eq!(analysis_reason(&AppError::cancelled()), None);
+        assert_eq!(
+            analysis_reason(&cli_not_logged_in()),
+            Some("cli_not_logged_in")
+        );
+        assert_eq!(
+            analysis_reason(&cli_not_found(&AppError::cancelled())),
+            Some("cli_not_found")
+        );
+        let spent = bad_answer_spent(&usage, Some(0.01));
+        assert_eq!(analysis_reason(&spent), Some("bad_answer"));
+        assert_eq!(
+            spent
+                .details()
+                .get("costMicroUsd")
+                .and_then(DetailValue::as_i64),
+            Some(10_000)
+        );
     }
 }

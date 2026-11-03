@@ -21,8 +21,9 @@ use gitaverse_kernel::{BoxFuture, Secret};
 use super::{AppStore, Load};
 use crate::analysis::{
     Analysis, AnalysisError, AnalysisErrorKind, AnalysisPlan, AnalysisSettingChange,
-    AnalysisTarget, ClaimTarget, Effort, Enabled, KeyBackend, KeySource, KeyStatus, Mark, Phase,
-    Side, TourPos, claim_target, pr_notes, tour_flat, tour_next, tour_prev, tour_step,
+    AnalysisTarget, ClaimTarget, CliLogin, CliStatus, Effort, Enabled, KeyBackend, KeySource,
+    KeyStatus, Mark, Phase, Side, TourPos, claim_target, pr_notes, tour_flat, tour_next, tour_prev,
+    tour_step,
 };
 use crate::demo::{analysis_for, files_for};
 use crate::state::{
@@ -308,9 +309,9 @@ impl AppStore {
             self.fail_analysis(key, AnalysisError::new(AnalysisErrorKind::Disabled, reason));
             return;
         }
-        if !plan.key.has_key() {
+        if let Some(k) = plan.key.as_ref().filter(|k| !k.has_key()) {
             self.update(|s| {
-                s.analysis.key_status = Some(plan.key.clone());
+                s.analysis.key_status = Some(k.clone());
                 false
             });
             self.fail_analysis(
@@ -773,13 +774,59 @@ impl AppStore {
         }
     }
 
-    /// Opens "Claude analysis settings" and reads the settings and the key status.
+    /// Opens "Claude analysis settings", reads the settings and the key status, and checks the
+    /// Claude Code CLI.
     pub fn open_analysis_settings(&self) {
+        self.show_analysis_settings();
+        self.check_claude_code();
+    }
+
+    /// Opens "Claude analysis settings" and reads the settings and the key status, without
+    /// checking the Claude Code CLI (the accessibility dump, which must not run the user's
+    /// `claude`, shows a fixed status instead).
+    pub fn show_analysis_settings(&self) {
         self.set(|s| {
             s.modal = Some(Modal::AnalysisSettings);
             s.analysis.key_saved = false;
         });
         self.spawn(self.load_analysis_settings());
+    }
+
+    /// Checks the Claude Code CLI (installed, version, logged in): only when the settings dialog
+    /// opens and on its "Check" button. Runs `claude --version` and `claude auth status`; no
+    /// prompt is sent.
+    pub fn check_claude_code(&self) {
+        let Some(bridge) = self.deps.bridge.clone() else {
+            self.update(|s| {
+                let demo = CliStatus::Found {
+                    version: Some(Arc::from("demo")),
+                    login: CliLogin::LoggedIn,
+                    auth_method: None,
+                };
+                if s.analysis.cli_status == demo {
+                    return false;
+                }
+                s.analysis.cli_status = demo;
+                true
+            });
+            return;
+        };
+        if self.state().analysis.cli_status == CliStatus::Checking {
+            return;
+        }
+        self.set(|s| s.analysis.cli_status = CliStatus::Checking);
+        let pending = bridge.analysis_cli_status(self.call_options());
+        let me = self.me.clone();
+        self.spawn(async move {
+            let result = pending.await;
+            let Some(store) = me.upgrade() else { return };
+            store.set(|s| {
+                s.analysis.cli_status = match result {
+                    Ok(status) => status,
+                    Err(e) => CliStatus::Failed(Arc::from(e.message.as_str())),
+                };
+            });
+        });
     }
 
     /// Reads the analysis settings and the key status into the state.

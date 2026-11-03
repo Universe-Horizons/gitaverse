@@ -399,7 +399,9 @@ mod tests {
     use gitaverse_testing::{FakeClock, InMemoryDocumentStore};
 
     use super::*;
-    use crate::model::{AiRisk, Cuts, Dropped, Impact, Ledger, Signals, Tour, Verdict};
+    use crate::model::{
+        AiRisk, AnalysisBackend, Cuts, Dropped, Impact, Ledger, Signals, Tour, Verdict,
+    };
 
     fn result(key: &str, padding: usize) -> AnalysisResult {
         AnalysisResult {
@@ -422,6 +424,8 @@ mod tests {
             usage: ModelUsage::default(),
             exact_input_tokens: None,
             cost_usd: None,
+            backend: AnalysisBackend::ClaudeCode,
+            cost_reported: false,
             created_at_ms: 0,
             cuts: Cuts::default(),
             catalogue: Vec::new(),

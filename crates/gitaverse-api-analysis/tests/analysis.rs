@@ -85,6 +85,7 @@ fn rig(repo: Option<(RepositoryInfo, GitEngine)>) -> Rig {
         repos: Arc::new(Repos(repo)),
         settings: Arc::new(Defaults),
         model: Arc::clone(&model) as _,
+        claude_code: Arc::clone(&model) as _,
         secrets: Arc::clone(&secrets) as _,
         env: Arc::new(FakeEnv::new()),
         documents: Arc::new(InMemoryDocumentStore::new()),
@@ -148,6 +149,7 @@ fn registers_every_method_and_event_in_order() {
             repos: Arc::new(Repos(None)),
             settings: Arc::new(Defaults),
             model: Arc::new(FakeLanguageModel::new()),
+            claude_code: Arc::new(FakeLanguageModel::new()),
             secrets: Arc::new(InMemorySecretStore::new()),
             env: Arc::new(FakeEnv::new()),
             documents: Arc::new(InMemoryDocumentStore::new()),
@@ -301,7 +303,8 @@ fn an_offline_run_reports_progress_to_the_repository_only() {
             .filter(|(name, _, _)| name == "analysis.progress")
             .map(|(_, p, _)| &p["phase"])
             .collect();
-        assert_eq!(phases, ["counting", "waiting", "validating", "done"]);
+        // The default backend (Claude Code) has no counting step.
+        assert_eq!(phases, ["waiting", "validating", "done"]);
         assert!(
             events
                 .iter()

@@ -92,6 +92,7 @@ impl FakeHost {
         o.overrides.watcher = Some(Arc::clone(&self.watcher) as _);
         // Never the real Anthropic client or the OS keychain, whatever a test calls.
         o.overrides.features.language_model = Some(Arc::new(FakeLanguageModel::new()) as _);
+        o.overrides.features.claude_code = Some(Arc::new(FakeLanguageModel::new()) as _);
         o.overrides.features.secret_store = Some(Arc::new(InMemorySecretStore::new()) as _);
         o
     }

@@ -13,13 +13,14 @@ use gitaverse_application::analysis::{
 use gitaverse_application::settings::{SettingsReadOptions, SettingsService, setting};
 use gitaverse_domain::{Oid, RepoId};
 use gitaverse_kernel::{AppError, ErrorCode, Message, Release, Result};
+use gitaverse_ports::BackendStatus;
 use gitaverse_ports::DiffSpec;
 
 use crate::events::{AnalysisCacheOffer, AnalysisProgress};
 use crate::methods::{
     AnalysisCacheClear, AnalysisCacheCount, AnalysisCachedCommit, AnalysisCachedWip,
-    AnalysisKeyClear, AnalysisKeySet, AnalysisKeyStatus, AnalysisMarksGet, AnalysisMarksSet,
-    AnalysisPrepare, AnalysisPreview, AnalysisRun,
+    AnalysisCliStatus, AnalysisKeyClear, AnalysisKeySet, AnalysisKeyStatus, AnalysisMarksGet,
+    AnalysisMarksSet, AnalysisPrepare, AnalysisPreview, AnalysisRun,
 };
 use crate::schemas::{
     AnalysisCacheCountResult, AnalysisCacheOfferPayload, AnalysisCachedCommitParams,
@@ -29,7 +30,7 @@ use crate::schemas::{
 };
 
 /// Every method name, in registration order.
-pub const ANALYSIS_METHOD_NAMES: [&str; 12] = [
+pub const ANALYSIS_METHOD_NAMES: [&str; 13] = [
     "analysis.prepare",
     "analysis.preview",
     "analysis.run",
@@ -38,6 +39,7 @@ pub const ANALYSIS_METHOD_NAMES: [&str; 12] = [
     "analysis.key.status",
     "analysis.key.set",
     "analysis.key.clear",
+    "analysis.cli.status",
     "analysis.marks.set",
     "analysis.marks.get",
     "analysis.cache.count",
@@ -186,6 +188,14 @@ async fn key_clear(
     s.clear_key().await.map(|()| EmptyParams {})
 }
 
+async fn cli_status(
+    s: Arc<AnalysisService>,
+    ctx: RequestContext,
+    _p: NoParams,
+) -> Result<BackendStatus> {
+    s.cli_status(ctx.options()).await
+}
+
 async fn marks_set(
     s: Arc<AnalysisService>,
     ctx: RequestContext,
@@ -242,6 +252,7 @@ pub fn analysis_methods(deps: AnalysisApiDeps) -> MethodGroup {
     let b = on::<AnalysisKeyStatus, _, _>(b, &s, key_status);
     let b = on::<AnalysisKeySet, _, _>(b, &s, key_set);
     let b = on::<AnalysisKeyClear, _, _>(b, &s, key_clear);
+    let b = on::<AnalysisCliStatus, _, _>(b, &s, cli_status);
     let b = on::<AnalysisMarksSet, _, _>(b, &s, marks_set);
     let b = on::<AnalysisMarksGet, _, _>(b, &s, marks_get);
     let b = on::<AnalysisCacheCount, _, _>(b, &s, cache_count);

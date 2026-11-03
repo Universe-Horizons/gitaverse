@@ -1,5 +1,5 @@
-//! `check-test-egress`: no test may reach the real Anthropic API, the OS keychain or a real host
-//! (ADR-0007, testing.md). Test code is every file under a crate's `tests/`, every
+//! `check-test-egress`: no test may reach the real Anthropic API, run the user's real `claude`,
+//! use the OS keychain or reach a real host (ADR-0007, testing.md). Test code is every file under a crate's `tests/`, every
 //! `tests.rs`/`*_tests.rs` file, and the rest of a source file after its first `#[cfg(test)]`.
 //!
 //! Findings:
@@ -7,10 +7,20 @@
 //! - `KeyringSecretStore::new()` in test code (tests inject a builder with `with_builder`);
 //! - the real HTTP client (`OsHttpClient`) in a test file that also builds a `ClaudeClient`;
 //! - the real HTTP client in a test file that names a non-loopback `http(s)://` host;
-//! - `ANTHROPIC_API_KEY` read or set through `std::env` in test code.
+//! - `ANTHROPIC_API_KEY` read or set through `std::env` in test code;
+//! - `ClaudeCodeCli::new` in test code (it searches the user's real `PATH`; tests build it with
+//!   `with_options` and a fake program on an injected `search_path`);
+//! - a test file that runs `ClaudeCodeCli` over the real `OsProcessSpawner` without injecting a
+//!   `search_path: Some(...)`, or with a bare `ClaudeCodeOptions::default()` (the real
+//!   search path);
+//! - `Command::new("claude")` in test code;
+//! - a test file that overrides the core's `features.language_model` (the API backend) but not
+//!   `features.claude_code` (the default backend, which would run the user's `claude`).
 //!
-//! The manual smoke example (`crates/gitaverse-adapter-claude/examples/smoke.rs`) is not test
-//! code; [`ALLOWED`] lists the only other exceptions.
+//! The manual smoke examples (`examples/` directories, such as
+//! `crates/gitaverse-adapter-claude/examples/smoke.rs` and
+//! `crates/gitaverse-host/examples/smoke_cli.rs`) are not test code; [`ALLOWED`] lists the only
+//! other exceptions.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -101,6 +111,15 @@ pub fn scan(rel: &str, text: &str) -> Vec<Finding> {
     let test = lines.get(start..).unwrap_or_default();
     let builds_claude = test.iter().any(|l| l.contains("ClaudeClient::new"));
     let real_http = test.iter().any(|l| l.contains("OsHttpClient"));
+    let real_cli = test
+        .iter()
+        .any(|l| l.contains("ClaudeCodeCli::with_options"))
+        && test.iter().any(|l| l.contains("OsProcessSpawner"));
+    let injects_path = test.iter().any(|l| l.contains("search_path: Some("));
+    let overrides_api = test
+        .iter()
+        .position(|l| l.contains("features.language_model ="));
+    let overrides_cli = test.iter().any(|l| l.contains("features.claude_code ="));
     let mut out = Vec::new();
     for (i, line) in test.iter().enumerate() {
         let line_no = start + i + 1;
@@ -128,6 +147,32 @@ pub fn scan(rel: &str, text: &str) -> Vec<Finding> {
             && (line.contains("env::var") || line.contains("set_var") || line.contains("var_os"))
         {
             push("ANTHROPIC_API_KEY through std::env: tests use FakeEnv");
+        }
+        if line.contains("ClaudeCodeCli::new(") {
+            push(
+                "the user's real claude in a test: build ClaudeCodeCli::with_options with a fake program on search_path",
+            );
+        }
+        if line.contains("Command::new(\"claude\")") {
+            push("the real claude program in a test: use a fake script on an injected path");
+        }
+        if real_cli && line.contains("ClaudeCodeCli::with_options") && !injects_path {
+            push(
+                "ClaudeCodeCli over the real spawner without search_path: Some(...): the user's claude could run",
+            );
+        }
+        if real_cli
+            && line.contains("ClaudeCodeOptions::default()")
+            && !line.contains("..ClaudeCodeOptions::default()")
+        {
+            push(
+                "ClaudeCodeOptions::default() next to the real spawner searches the user's PATH: inject search_path",
+            );
+        }
+        if overrides_api == Some(i) && !overrides_cli {
+            push(
+                "features.language_model without features.claude_code: the default backend would run the user's claude",
+            );
         }
     }
     out

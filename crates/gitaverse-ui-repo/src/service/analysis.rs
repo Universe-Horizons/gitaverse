@@ -12,8 +12,8 @@ use std::sync::Arc;
 use gitaverse_api::{DiffSpecParam, ErrorDto, JsonValue, NoParams};
 use gitaverse_api_analysis::methods::{
     AnalysisCacheClear, AnalysisCacheCount, AnalysisCachedCommit, AnalysisCachedWip,
-    AnalysisKeyClear, AnalysisKeySet, AnalysisKeyStatus, AnalysisMarksGet, AnalysisMarksSet,
-    AnalysisPrepare, AnalysisPreview, AnalysisRun,
+    AnalysisCliStatus, AnalysisKeyClear, AnalysisKeySet, AnalysisKeyStatus, AnalysisMarksGet,
+    AnalysisMarksSet, AnalysisPrepare, AnalysisPreview, AnalysisRun,
 };
 use gitaverse_api_analysis::{
     AnalysisCachedCommitParams, AnalysisCachedWipParams, AnalysisKeySetParams,
@@ -24,14 +24,14 @@ use gitaverse_api_productivity::methods::{SettingsGet, SettingsSet};
 use gitaverse_api_productivity::{SettingsGetParams, SettingsSetParams};
 use gitaverse_application::analysis as core;
 use gitaverse_kernel::{CallOptions, ErrorCode, Secret};
-use gitaverse_ports::{Effort as CoreEffort, SecretBackend};
+use gitaverse_ports::{BackendLogin, BackendStatus, Effort as CoreEffort, SecretBackend};
 use gitaverse_ui_model::analysis::{
     AiRisk, Analysis, AnalysisError, AnalysisErrorKind, AnalysisPlan, AnalysisSettingChange,
-    AnalysisSettings, AnalysisTarget, Catalogue, Chain, ChainStep, Chapter, ChapterKind, Claim,
-    Confidence, ConsentAsk, ConsentReason, Cuts, DependentClaim, Dropped, Effort, Enabled, Entry,
-    ExcludeReason, ExcludedFile, ImpactMap, KeyBackend, KeySource, KeyStatus, Ledger, LineRange,
-    Mark, ModelInfo, Phase, PlannedFile, ReadMode, RemovedPublic, Signals, Tour, TourStep, Usage,
-    Verdict,
+    AnalysisSettings, AnalysisTarget, Backend, Catalogue, Chain, ChainStep, Chapter, ChapterKind,
+    Claim, CliLogin, CliStatus, Confidence, ConsentAsk, ConsentReason, Cuts, DependentClaim,
+    Dropped, Effort, Enabled, Entry, ExcludeReason, ExcludedFile, ImpactMap, KeyBackend, KeySource,
+    KeyStatus, Ledger, LineRange, Mark, ModelInfo, Phase, PlannedFile, ReadMode, RemovedPublic,
+    Signals, Tour, TourStep, Usage, Verdict,
 };
 use gitaverse_ui_model::{BridgeResult, FileArea, FileStatus};
 
@@ -39,6 +39,8 @@ use super::{RepoService, bridge_error, lock};
 
 /// The analysis settings (`gitaverse-app-settings`).
 pub const ANALYSIS_ENABLED: &str = "analysis.enabled";
+/// `analysis.backend`.
+pub(super) const ANALYSIS_BACKEND: &str = "analysis.backend";
 /// `analysis.model`.
 pub const ANALYSIS_MODEL: &str = "analysis.model";
 /// `analysis.effort`.
@@ -64,6 +66,36 @@ fn ids(v: &[String]) -> Vec<Arc<str>> {
 /// The view's effort of the core's.
 pub fn effort_of(e: CoreEffort) -> Effort {
     Effort::parse(e.as_str()).unwrap_or_default()
+}
+
+/// The view's backend of the core's.
+pub(super) fn backend_of(b: core::AnalysisBackend) -> Backend {
+    match b {
+        core::AnalysisBackend::ClaudeCode => Backend::ClaudeCode,
+        core::AnalysisBackend::ApiKey => Backend::ApiKey,
+    }
+}
+
+/// The view's Claude Code CLI status of the core's.
+pub(super) fn cli_status_of(s: &BackendStatus) -> CliStatus {
+    match s {
+        // The core always wires the CLI backend; "not local" cannot describe it.
+        BackendStatus::NotLocal => CliStatus::Unchecked,
+        BackendStatus::NotFound => CliStatus::NotFound,
+        BackendStatus::Found {
+            version,
+            login,
+            auth_method,
+        } => CliStatus::Found {
+            version: version.as_deref().map(a),
+            login: match login {
+                BackendLogin::LoggedIn => CliLogin::LoggedIn,
+                BackendLogin::LoggedOut => CliLogin::LoggedOut,
+                BackendLogin::Unknown => CliLogin::Unknown,
+            },
+            auth_method: auth_method.as_deref().map(a),
+        },
+    }
 }
 
 /// The view's phase of the core's.
@@ -179,6 +211,7 @@ fn consent_of(c: &core::ConsentNeed) -> ConsentAsk {
                     core::ConsentReason::OverThreshold => ConsentReason::OverThreshold,
                     core::ConsentReason::UnknownCost => ConsentReason::UnknownCost,
                     core::ConsentReason::AlwaysConfirm => ConsentReason::AlwaysConfirm,
+                    core::ConsentReason::BackendChanged => ConsentReason::BackendChanged,
                 })
                 .collect(),
             new_paths: *new_paths,
@@ -222,13 +255,15 @@ pub fn plan_of(p: &core::AnalysisPlan, target: AnalysisTarget) -> AnalysisPlan {
         model: a(&p.model),
         effort: effort_of(p.effort),
         max_tokens: p.max_tokens,
+        backend: backend_of(p.backend),
+        budget_usd: p.budget_usd,
         consent: consent_of(&p.consent),
         enabled: match p.enabled {
             core::Enabled::On => Enabled::On,
             core::Enabled::OffGlobal => Enabled::OffGlobal,
             core::Enabled::OffRepo => Enabled::OffRepo,
         },
-        key: key_status_of(&p.key),
+        key: p.key.as_ref().map(key_status_of),
         cached: p.cached,
         cuts: cuts_of(&p.cuts),
     }
@@ -467,6 +502,8 @@ pub fn analysis_of(r: &core::AnalysisResult, target: AnalysisTarget) -> Analysis
         },
         exact_input_tokens: r.exact_input_tokens,
         cost_usd: r.cost_usd,
+        backend: backend_of(r.backend),
+        cost_reported: r.cost_reported,
         created_at_ms: r.created_at_ms,
         cuts: cuts_of(&r.cuts),
         catalogue: Catalogue::new(r.catalogue.iter().map(entry_of).collect()),
@@ -705,6 +742,21 @@ impl RepoService {
             .map_err(|e| bridge_error(&e))
     }
 
+    /// `analysis.cli.status`: the Claude Code CLI's status (runs `claude --version` and
+    /// `claude auth status` in the core; no prompt is sent).
+    ///
+    /// # Errors
+    ///
+    /// The core's error.
+    pub async fn analysis_cli_status(&self, o: &CallOptions) -> BridgeResult<CliStatus> {
+        let s = self.scoped(None, o);
+        self.client
+            .call::<AnalysisCliStatus>(NoParams {}, &s.opts)
+            .await
+            .map(|st| cli_status_of(&st))
+            .map_err(|e| bridge_error(&e))
+    }
+
     /// `analysis.key.status`: where the key comes from (never the key).
     ///
     /// # Errors
@@ -877,6 +929,11 @@ impl RepoService {
                 .await
                 .and_then(|v| json_bool(&v));
         }
+        if let Some(v) = self.setting(ANALYSIS_BACKEND, None, o).await
+            && let Some(b) = v.as_str().and_then(Backend::parse)
+        {
+            out.backend = b;
+        }
         if let Some(v) = self.setting(ANALYSIS_MODEL, None, o).await
             && let Some(m) = v.as_str()
         {
@@ -926,6 +983,9 @@ impl RepoService {
                     ));
                 };
                 (ANALYSIS_ENABLED, JsonValue::Bool(*on), Some(repo))
+            }
+            AnalysisSettingChange::Backend(b) => {
+                (ANALYSIS_BACKEND, JsonValue::from(b.as_str()), None)
             }
             AnalysisSettingChange::Model(m) => (ANALYSIS_MODEL, JsonValue::from(m.as_str()), None),
             AnalysisSettingChange::Effort(e) => {

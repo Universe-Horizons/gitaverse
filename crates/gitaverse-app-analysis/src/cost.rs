@@ -3,7 +3,7 @@
 
 use gitaverse_ports::{Effort, ModelUsage};
 
-use crate::model::CostEstimate;
+use crate::model::{AnalysisBackend, CostEstimate};
 
 /// When the prices below were checked (Anthropic's model table).
 pub const PRICES_AS_OF: &str = "2026-10-31";
@@ -16,6 +16,10 @@ pub const MIN_OUTPUT_TOKENS: u64 = 3_000;
 
 /// Cache writes cost the input price times this (5-minute entries).
 pub const CACHE_WRITE_MULTIPLIER: f64 = 1.25;
+
+/// The input price multiple of a Claude Code CLI run: its structured output takes two turns, so
+/// the input is written to the prompt cache once (1.25) and read back once (0.1).
+pub const CLI_INPUT_FACTOR: f64 = CACHE_WRITE_MULTIPLIER + 0.1;
 
 /// Dollars per million tokens of one model.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,6 +88,27 @@ pub fn estimate_cost(model: &str, input: u64, output: (u64, u64)) -> CostEstimat
     }
 }
 
+/// [`estimate_cost`] for `backend`: a Claude Code CLI run prices its input at
+/// [`CLI_INPUT_FACTOR`] times the input price.
+pub fn estimate_cost_for(
+    backend: AnalysisBackend,
+    model: &str,
+    input: u64,
+    output: (u64, u64),
+) -> CostEstimate {
+    let est = estimate_cost(model, input, output);
+    match (backend, price_of(model)) {
+        (AnalysisBackend::ClaudeCode, Some(p)) => {
+            let extra = dollars(input, p.input) * (CLI_INPUT_FACTOR - 1.0);
+            CostEstimate {
+                low_usd: est.low_usd.map(|c| c + extra),
+                high_usd: est.high_usd.map(|c| c + extra),
+            }
+        }
+        _ => est,
+    }
+}
+
 /// The cost of a finished (or failed) request, `None` for an unknown model.
 pub fn cost_of(model: &str, usage: &ModelUsage) -> Option<f64> {
     let p = price_of(model)?;
@@ -129,5 +154,20 @@ mod tests {
         ));
         assert_eq!(cost_of("claude-opus-4-8", &usage), None);
         assert!(!estimate_cost("claude-opus-4-8", 1, (1, 2)).is_known());
+        let cli = estimate_cost_for(
+            AnalysisBackend::ClaudeCode,
+            "claude-opus-5-5",
+            1_000_000,
+            (0, 0),
+        );
+        assert!(close(cli.high_usd.unwrap(), 4.0 * 1.35));
+        let api = estimate_cost_for(
+            AnalysisBackend::ApiKey,
+            "claude-opus-5-5",
+            1_000_000,
+            (0, 0),
+        );
+        assert!(close(api.high_usd.unwrap(), 4.0));
+        assert!(!estimate_cost_for(AnalysisBackend::ClaudeCode, "x-model", 1, (1, 2)).is_known());
     }
 }

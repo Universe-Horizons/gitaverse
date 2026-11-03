@@ -429,8 +429,19 @@ fn coverage_lines_name_every_cut() {
 fn footer_names_the_served_model_tokens_cost_and_dropped_claims() {
     let mut a = demo_wip(FileArea::Unstaged);
     let lines = footer_lines(&a);
-    assert_eq!(lines[0], "Answered by claude-opus-5-5");
+    assert_eq!(lines[0], "Answered by claude-opus-5-5 via Claude Code");
     assert!(lines[1].contains("exactly counted 8,270 input tokens"));
+    assert_eq!(
+        lines[2],
+        "Cost $0.094 reported by Claude Code (may be covered by your subscription)"
+    );
+    a.backend = Backend::ApiKey;
+    a.cost_reported = false;
+    let lines = footer_lines(&a);
+    assert_eq!(
+        lines[0],
+        "Answered by claude-opus-5-5 via the Anthropic API"
+    );
     assert_eq!(lines[2], "Cost $0.094 (estimate)");
     assert_eq!(
         lines[3],
@@ -440,7 +451,10 @@ fn footer_names_the_served_model_tokens_cost_and_dropped_claims() {
     a.model.served = "claude-fallback".into();
     a.cost_usd = None;
     let lines = footer_lines(&a);
-    assert_eq!(lines[0], "Fallback model: claude-fallback answered");
+    assert_eq!(
+        lines[0],
+        "Fallback model: claude-fallback answered (via the Anthropic API)"
+    );
     assert_eq!(lines[2], "Cost unknown");
 }
 
@@ -504,4 +518,48 @@ fn key_status_never_shows_a_key_and_says_where_it_comes_from() {
     };
     assert!(none.describe().contains("set ANTHROPIC_API_KEY"));
     assert!(!none.has_key());
+}
+
+#[test]
+fn backends_and_cli_statuses_read_as_the_dialogs_show_them() {
+    assert_eq!(Backend::default(), Backend::ClaudeCode);
+    for b in Backend::ALL {
+        assert_eq!(Backend::parse(b.as_str()), Some(b));
+    }
+    assert_eq!(Backend::parse("cli"), None);
+    assert_eq!(
+        AnalysisErrorKind::of_reason("cli_not_found"),
+        AnalysisErrorKind::CliNotFound
+    );
+    assert_eq!(
+        AnalysisErrorKind::of_reason("cli_not_logged_in"),
+        AnalysisErrorKind::CliNotLoggedIn
+    );
+    assert!(CliStatus::NotFound.describe().contains("not found"));
+    assert!(
+        CliStatus::NotFound
+            .describe()
+            .contains(CLAUDE_CODE_SETUP_URL)
+    );
+    let ok = CliStatus::Found {
+        version: Some("2.1.316 (Claude Code)".into()),
+        login: CliLogin::LoggedIn,
+        auth_method: Some("claude.ai".into()),
+    };
+    assert!(ok.ready());
+    assert_eq!(
+        ok.describe(),
+        "Claude Code 2.1.316 (Claude Code): logged in (claude.ai)"
+    );
+    let out = CliStatus::Found {
+        version: None,
+        login: CliLogin::LoggedOut,
+        auth_method: None,
+    };
+    assert!(!out.ready());
+    assert!(out.describe().contains("Run `claude`"));
+    let mut s = AnalysisSettings::default();
+    AnalysisSettingChange::Backend(Backend::ApiKey).apply(&mut s);
+    assert_eq!(s.backend, Backend::ApiKey);
+    assert_eq!(ConsentReason::BackendChanged.label(), "Backend changed");
 }

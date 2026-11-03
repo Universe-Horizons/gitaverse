@@ -4,12 +4,12 @@ use gitaverse_api::ErrorDto;
 use gitaverse_application::analysis as core;
 use gitaverse_ports::{Effort as CoreEffort, ModelUsage, SecretBackend};
 use gitaverse_ui_model::analysis::{
-    AnalysisErrorKind, AnalysisTarget, ConsentReason, Effort, Entry, ExcludeReason, KeySource,
-    ReadMode,
+    AnalysisErrorKind, AnalysisTarget, Backend, CliLogin, CliStatus, ConsentReason, Effort, Entry,
+    ExcludeReason, KeySource, ReadMode,
 };
 use gitaverse_ui_model::{FileArea, FileStatus};
 
-use super::{analysis_error, analysis_of, plan_of};
+use super::{analysis_error, analysis_of, cli_status_of, plan_of};
 
 #[test]
 fn charged_failures_keep_their_usage_and_cost_and_secret_hits_their_rule() {
@@ -75,17 +75,19 @@ fn plan() -> core::AnalysisPlan {
         model: "claude-opus-5-5".to_owned(),
         effort: CoreEffort::High,
         max_tokens: 24_000,
+        backend: core::AnalysisBackend::ApiKey,
+        budget_usd: None,
         consent: core::ConsentNeed::Required {
             reasons: vec![core::ConsentReason::EffortChanged],
             new_paths: 2,
         },
         enabled: core::Enabled::On,
-        key: core::KeyStatus {
+        key: Some(core::KeyStatus {
             source: core::KeySource::Env,
             backend: SecretBackend::Unavailable {
                 reason: "no D-Bus".to_owned(),
             },
-        },
+        }),
         cached: false,
         cuts: core::Cuts::default(),
     }
@@ -103,7 +105,23 @@ fn a_plan_maps_its_consent_exclusions_cost_and_key_source() {
     assert_eq!(x.reason, ExcludeReason::SecretContent);
     assert_eq!(x.rule.as_deref(), Some("aws-key"));
     assert_eq!(x.line, Some(4));
-    assert_eq!(p.key.source, KeySource::Env);
+    assert_eq!(p.key.as_ref().map(|k| k.source), Some(KeySource::Env));
+    assert_eq!(p.backend, Backend::ApiKey);
+    let mut cli = plan();
+    cli.backend = core::AnalysisBackend::ClaudeCode;
+    cli.budget_usd = Some(0.5);
+    cli.key = None;
+    cli.consent = core::ConsentNeed::Required {
+        reasons: vec![core::ConsentReason::BackendChanged],
+        new_paths: 0,
+    };
+    let c = plan_of(&cli, AnalysisTarget::Commit("x".into()));
+    assert_eq!(c.backend, Backend::ClaudeCode);
+    assert_eq!(c.budget_usd, Some(0.5));
+    assert_eq!(c.key, None);
+    assert_eq!(c.consent.reasons, [ConsentReason::BackendChanged]);
+    assert!(c.cost_text().contains("local estimate"));
+    assert!(c.backend_text().contains("Claude Code"));
     let mut unknown = plan();
     unknown.est_cost = core::CostEstimate::UNKNOWN;
     assert_eq!(
@@ -149,6 +167,8 @@ fn a_result_maps_its_catalogue_boards_and_model() {
         usage: ModelUsage::default(),
         exact_input_tokens: Some(100),
         cost_usd: None,
+        backend: core::AnalysisBackend::ClaudeCode,
+        cost_reported: true,
         created_at_ms: 1,
         cuts: core::Cuts::default(),
         catalogue: vec![
@@ -173,6 +193,8 @@ fn a_result_maps_its_catalogue_boards_and_model() {
     };
     let a = analysis_of(&r, AnalysisTarget::Commit("abc".into()));
     assert!(a.model.fallback_used);
+    assert_eq!(a.backend, Backend::ClaudeCode);
+    assert!(a.cost_reported);
     assert_eq!(&*a.model.served, "claude-fallback");
     assert_eq!(a.tour.chapters[0].mode, ReadMode::Skim);
     assert!(matches!(
@@ -189,4 +211,27 @@ fn a_result_maps_its_catalogue_boards_and_model() {
             ..
         })
     ));
+}
+
+#[test]
+fn cli_statuses_map_to_the_dialog_s_states() {
+    use gitaverse_ports::{BackendLogin, BackendStatus};
+    assert_eq!(cli_status_of(&BackendStatus::NotFound), CliStatus::NotFound);
+    let found = cli_status_of(&BackendStatus::Found {
+        version: Some("2.1.316 (Claude Code)".into()),
+        login: BackendLogin::LoggedOut,
+        auth_method: None,
+    });
+    assert!(matches!(
+        found,
+        CliStatus::Found {
+            login: CliLogin::LoggedOut,
+            ..
+        }
+    ));
+    assert!(found.describe().contains("not logged in"));
+    assert_eq!(
+        cli_status_of(&BackendStatus::NotLocal),
+        CliStatus::Unchecked
+    );
 }

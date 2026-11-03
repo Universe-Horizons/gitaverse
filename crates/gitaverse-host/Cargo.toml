@@ -78,3 +78,9 @@ gitaverse-patch.workspace = true
 proptest.workspace = true
 smol.workspace = true
 tempfile.workspace = true
+
+# The manual smoke test of the Claude Code backend runs the user's real `claude`: never built or
+# run by `cargo test`, and gated behind GITAVERSE_SMOKE=1.
+[[example]]
+name = "smoke_cli"
+test = false

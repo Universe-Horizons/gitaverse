@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use gitaverse_adapter_claude::{ClaudeClient, ClaudeOptions};
+use gitaverse_adapter_claude::{ClaudeClient, ClaudeCodeCli, ClaudeOptions};
 use gitaverse_adapter_credentials::{GitCredentialStore, GitCredentialStoreDeps};
 use gitaverse_adapter_hosting_azure::AzureProviderFactory;
 use gitaverse_adapter_hosting_bitbucket_cloud::BitbucketCloudFactory;
@@ -135,9 +135,14 @@ pub struct FeatureOverrides {
     /// Credential prompts of git and ssh (default: the `AskpassBridge` over the helper
     /// program). Rust addition.
     pub askpass: Option<Arc<dyn AskpassStarterPort>>,
-    /// The language model of "Analyse with Claude" (default: `ClaudeClient` over the core's
+    /// The `api-key` backend of "Analyse with Claude" (default: `ClaudeClient` over the core's
     /// HTTP client and `api.anthropic.com`). Rust addition; tests pass a scripted fake.
     pub language_model: Option<Arc<dyn LanguageModelPort>>,
+    /// The `claude-code` backend of "Analyse with Claude", the default backend (default:
+    /// `ClaudeCodeCli`, the user's `claude` through the core's process spawner). Rust
+    /// addition; tests pass a scripted fake (`check-test-egress` requires it next to
+    /// `language_model`).
+    pub claude_code: Option<Arc<dyn LanguageModelPort>>,
     /// Where the Anthropic API key is stored (default: `KeyringSecretStore`, the OS keychain,
     /// which probes nothing until used). Rust addition; tests pass an in-memory store.
     pub secret_store: Option<Arc<dyn SecretStorePort>>,
@@ -151,6 +156,7 @@ impl std::fmt::Debug for FeatureOverrides {
             .field("random", &self.random.is_some())
             .field("askpass", &self.askpass.is_some())
             .field("language_model", &self.language_model.is_some())
+            .field("claude_code", &self.claude_code.is_some())
             .field("secret_store", &self.secret_store.is_some())
             .finish()
     }
@@ -827,10 +833,19 @@ async fn build(
             ClaudeOptions::default(),
         )?),
     };
+    let claude_code: Arc<dyn LanguageModelPort> = match &ov.claude_code {
+        Some(m) => Arc::clone(m),
+        None => Arc::new(ClaudeCodeCli::new(
+            Arc::clone(&d.spawner),
+            Arc::clone(&d.env),
+            Arc::clone(&d.clock),
+        )),
+    };
     let analysis = Arc::new(AnalysisService::new(AnalysisDeps {
         repos: Arc::clone(&d.registry) as Arc<dyn RepoResolver>,
         settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
         model,
+        claude_code,
         secrets: ov
             .secret_store
             .clone()

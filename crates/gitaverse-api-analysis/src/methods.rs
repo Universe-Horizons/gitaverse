@@ -2,6 +2,7 @@
 
 use gitaverse_api::{EmptyParams, NoParams, api_method};
 use gitaverse_application::analysis::{AnalysisPlan, AnalysisResult, KeyStatus};
+use gitaverse_ports::BackendStatus;
 
 use crate::schemas::{
     AnalysisCacheCountResult, AnalysisCachedCommitParams, AnalysisCachedWipParams,
@@ -26,6 +27,9 @@ api_method! {
     pub AnalysisKeySet = "analysis.key.set" (AnalysisKeySetParams) -> EmptyParams;
     /// `analysis.key.clear`: removes the stored key.
     pub AnalysisKeyClear = "analysis.key.clear" (NoParams) -> EmptyParams;
+    /// `analysis.cli.status`: whether the Claude Code CLI is installed, its version and whether
+    /// it is logged in (runs `claude --version` and `claude auth status`; sends no prompt).
+    pub AnalysisCliStatus = "analysis.cli.status" (NoParams) -> BackendStatus;
     /// `analysis.marks.set`: a reviewer's mark on a claim.
     pub AnalysisMarksSet = "analysis.marks.set" (AnalysisMarksSetParams) -> EmptyParams;
     /// `analysis.marks.get`: the marks of a result.

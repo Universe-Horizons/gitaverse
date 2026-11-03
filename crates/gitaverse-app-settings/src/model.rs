@@ -442,6 +442,10 @@ pub enum SettingKey {
     /// `analysis.enabled`: "Analyse with Claude" offered; the repository override is the
     /// per-repository off switch (Rust addition, ADR-0007).
     AnalysisEnabled,
+    /// `analysis.backend`: how the request reaches Claude: `claude-code` (the Claude Code
+    /// CLI and its login, the default) or `api-key` (the Messages API with a key) (Rust
+    /// addition).
+    AnalysisBackend,
     /// `analysis.model`: the model id sent to the API (Rust addition).
     AnalysisModel,
     /// `analysis.effort`: `low`, `medium`, `high`, `xhigh` or `max` (Rust addition).
@@ -492,7 +496,7 @@ pub enum SettingKey {
 }
 
 /// Every key, in catalogue order (TS `settingKeys`).
-pub const SETTING_KEYS: [SettingKey; 33] = [
+pub const SETTING_KEYS: [SettingKey; 34] = [
     SettingKey::UiTheme,
     SettingKey::UiThemeSync,
     SettingKey::UiThemeLight,
@@ -504,6 +508,7 @@ pub const SETTING_KEYS: [SettingKey; 33] = [
     SettingKey::UiDiffLayers,
     SettingKey::UiDiffTestsNested,
     SettingKey::AnalysisEnabled,
+    SettingKey::AnalysisBackend,
     SettingKey::AnalysisModel,
     SettingKey::AnalysisEffort,
     SettingKey::AnalysisMaxInputTokens,
@@ -543,6 +548,7 @@ impl SettingKey {
             Self::UiDiffLayers => "ui.diffLayers",
             Self::UiDiffTestsNested => "ui.diffTestsNested",
             Self::AnalysisEnabled => "analysis.enabled",
+            Self::AnalysisBackend => "analysis.backend",
             Self::AnalysisModel => "analysis.model",
             Self::AnalysisEffort => "analysis.effort",
             Self::AnalysisMaxInputTokens => "analysis.maxInputTokens",
@@ -607,6 +613,7 @@ impl SettingKey {
             ),
             K::NotificationsDedupeWindowMs => (json!(5000), true, false),
             K::AnalysisEnabled => (json!(true), true, true),
+            K::AnalysisBackend => (json!(DEFAULT_ANALYSIS_BACKEND), true, false),
             K::AnalysisModel => (json!(DEFAULT_ANALYSIS_MODEL), true, false),
             K::AnalysisEffort => (json!("medium"), true, false),
             K::AnalysisMaxInputTokens => (json!(150_000), true, false),
@@ -644,6 +651,12 @@ pub struct SettingDefinition {
     /// May a repository override it?
     pub repo: bool,
 }
+
+/// The values of `analysis.backend`.
+pub const ANALYSIS_BACKENDS: [&str; 2] = ["claude-code", "api-key"];
+
+/// The default of `analysis.backend`: the Claude Code CLI with the user's own login.
+pub const DEFAULT_ANALYSIS_BACKEND: &str = "claude-code";
 
 /// The default of `analysis.model`.
 pub const DEFAULT_ANALYSIS_MODEL: &str = "claude-opus-5-5";
@@ -770,6 +783,7 @@ impl SettingDefinition {
             K::AnalysisEffort => {
                 zod::one_of(v, &["low", "medium", "high", "xhigh", "max"]).map(|_| v.clone())
             }
+            K::AnalysisBackend => zod::one_of(v, &ANALYSIS_BACKENDS).map(|_| v.clone()),
             K::AnalysisMaxInputTokens => zod::int(v, 10_000, 900_000).map(|_| v.clone()),
             K::AnalysisConfirmAboveUsd => zod::number(v, 0.0, 100.0).map(|_| v.clone()),
             K::NotificationsMutedSources => {
@@ -912,6 +926,8 @@ pub mod setting {
         Setting::new(SettingKey::NotificationsMutedSources);
     /// `analysis.enabled` (default `true`, profile and repo).
     pub const ANALYSIS_ENABLED: Setting<bool> = Setting::new(SettingKey::AnalysisEnabled);
+    /// `analysis.backend` (default `claude-code`, profile).
+    pub const ANALYSIS_BACKEND: Setting<String> = Setting::new(SettingKey::AnalysisBackend);
     /// `analysis.model` (default `claude-opus-5-5`, profile).
     pub const ANALYSIS_MODEL: Setting<String> = Setting::new(SettingKey::AnalysisModel);
     /// `analysis.effort` (default `medium`, profile).

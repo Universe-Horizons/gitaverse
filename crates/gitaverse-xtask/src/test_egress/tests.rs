@@ -66,6 +66,46 @@ fn loopback_and_reserved_hosts_are_fine_remote_ones_are_not() {
 }
 
 #[test]
+fn flags_the_users_claude_in_tests() {
+    let test = "\
+#[test]
+fn t() {
+    let c = ClaudeCodeCli::new(spawner, env, clock);
+    std::process::Command::new(\"claude\").arg(\"-p\");
+}
+";
+    let found = scan("crates/x/tests/c.rs", test);
+    let lines: Vec<usize> = found.iter().map(|f| f.line).collect();
+    assert_eq!(lines, [3, 4], "{found:?}");
+
+    let real = "\
+let c = ClaudeCodeCli::with_options(Arc::new(OsProcessSpawner::new()), env, clock,
+    ClaudeCodeOptions::default());
+";
+    let found = scan("crates/x/tests/d.rs", real);
+    assert_eq!(found.len(), 2, "{found:?}");
+
+    let injected = "\
+let c = ClaudeCodeCli::with_options(Arc::new(OsProcessSpawner::new()), env, clock,
+    ClaudeCodeOptions { search_path: Some(dir), ..ClaudeCodeOptions::default() });
+";
+    assert!(scan("crates/x/tests/e.rs", injected).is_empty());
+    // A fake spawner runs nothing, whatever the options.
+    let fake = "ClaudeCodeCli::with_options(Arc::new(FakeProcessSpawner::new()), e, c, ClaudeCodeOptions::default())";
+    assert!(scan("crates/x/tests/f.rs", fake).is_empty());
+}
+
+#[test]
+fn a_core_with_a_scripted_api_model_also_scripts_the_claude_code_backend() {
+    let half = "o.overrides.features.language_model = Some(m as _);\n";
+    let found = scan("crates/x/tests/g.rs", half);
+    assert_eq!(found.len(), 1);
+    assert!(found[0].rule.contains("claude_code"));
+    let both = "o.overrides.features.language_model = Some(m as _);\no.overrides.features.claude_code = Some(c as _);\n";
+    assert!(scan("crates/x/tests/g.rs", both).is_empty());
+}
+
+#[test]
 fn this_repository_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let findings = check(&root).unwrap();

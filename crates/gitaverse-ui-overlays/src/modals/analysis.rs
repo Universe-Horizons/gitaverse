@@ -1,13 +1,16 @@
 //! "Analyse with Claude" dialogs (Rust addition, ADR-0007).
 //!
-//! - **"Send this change to Claude?"** (consent): the model, effort, file count, bytes,
+//! - **"Send this change to Claude?"** (consent): how it is sent (the Claude Code CLI with the
+//!   user's login and its spending cap, or the API key), the model, effort, file count, bytes,
 //!   estimated input tokens, the output range (thinking included) and the cost range, all
 //!   labelled "estimate"; why consent is asked again; the files that go (a virtual list of check
 //!   boxes) and those that do not, with the reason and, for a content rule, the rule and line
 //!   (never the text); final exclusions are disabled with an explanation. "Preview exact prompt"
 //!   shows the prepared prompt read-only (local). Nothing is sent until Analyse.
-//! - **"Claude analysis settings"**: where the key comes from (never the key), a masked API key
-//!   field with Save and Clear, the model, the effort, the confirmation rules, the global and
+//! - **"Claude analysis settings"**: the backend (Claude Code, the default, or an API key); for
+//!   Claude Code, the CLI's status (found, version, logged in), checked when the dialog opens
+//!   and on "Check"; for the API key only, where the key comes from (never the key) and a masked
+//!   API key field with Save and Clear; then the model, the effort, the confirmation rules, the global and
 //!   per-repository switches, and the cache. The key's draft lives only in this dialog's masked
 //!   field, which exposes no accessible value; Save hands it to the store as a `Secret` and
 //!   empties the field at once, so it never reaches the state, undo or a log.
@@ -17,7 +20,7 @@ use std::sync::Arc;
 
 use gitaverse_kernel::Secret;
 use gitaverse_ui_model::analysis::{
-    AnalysisPlan, AnalysisSettingChange, Effort, KeyBackend, thousands,
+    AnalysisPlan, AnalysisSettingChange, Backend, CliStatus, Effort, KeyBackend, thousands,
 };
 use gitaverse_ui_model::{AnalysisStatus, AppState, AppStore};
 use gitaverse_ui_theme::metrics::{font, radius, space};
@@ -97,6 +100,7 @@ pub fn bytes_text(n: u64) -> String {
 /// The facts the consent dialog lists before anything is sent.
 pub fn consent_facts(p: &AnalysisPlan) -> Vec<(&'static str, String)> {
     vec![
+        ("Sent with", p.backend_text()),
         ("Model", p.model.to_string()),
         ("Effort", p.effort.label().to_owned()),
         (
@@ -499,53 +503,101 @@ impl Modals {
     ) -> AnyElement {
         let t = *theme(cx);
         let settings = s.analysis.settings.clone().unwrap_or_default();
+        let api_key = settings.backend == Backend::ApiKey;
+        let backend = Seg::new("analysis-backend", "Backend").children(Backend::ALL.map(|b| {
+            let store = Arc::clone(store);
+            SegButton::new(
+                SharedString::from(format!("backend-{}", b.as_str())),
+                b.label(),
+            )
+            .on(settings.backend == b)
+            .on_click(move |_, _, _| {
+                store.set_analysis_setting(AnalysisSettingChange::Backend(b));
+            })
+        }));
+        let backend_hint = settings.backend.hint();
+        let cli = (!api_key).then(|| {
+            let line = s.analysis.cli_status.describe();
+            let checking = s.analysis.cli_status == CliStatus::Checking;
+            let tone = if s.analysis.cli_status.ready() {
+                t.muted
+            } else {
+                t.warn
+            };
+            div()
+                .flex()
+                .items_center()
+                .gap(space::PX8)
+                .child(
+                    modal_text("analysis-cli-status", line.clone(), &t)
+                        .flex_1()
+                        .text_color(tone)
+                        .child(line),
+                )
+                .child({
+                    let store = Arc::clone(store);
+                    Button::new("analysis-cli-check", "Check")
+                        .small()
+                        .disabled(checking)
+                        .title("Check the Claude Code CLI again (runs claude --version and claude auth status; nothing is sent)".to_owned())
+                        .on_click(move |_, _, _| store.check_claude_code())
+                })
+        });
         let key_status = s.analysis.key_status.clone().unwrap_or_default();
         let available = matches!(key_status.backend, KeyBackend::Keychain(_));
         let status = key_status.describe();
         let view = cx.entity().downgrade();
-        let key_field = self.forms.analysis.key.clone().map(|input| {
-            div()
-                .id("analysis-key")
-                .role(Role::Group)
-                .aria_label("Anthropic API key")
-                .flex()
-                .flex_col()
-                .gap(space::PX6)
-                .child(field_label("API key", &t))
-                .child(field(&input, "API key", &t))
-                .child(
-                    div()
-                        .flex()
-                        .gap(space::PX8)
-                        .child({
-                            let view = view.clone();
-                            Button::new("analysis-key-save", "Save")
-                                .primary()
-                                .icon(IconName::Key)
-                                .disabled(!available)
-                                .title(if available {
-                                    "Store the key in the keychain".to_owned()
-                                } else {
-                                    "No keychain: set ANTHROPIC_API_KEY instead".to_owned()
-                                })
-                                .on_click(move |_, window, cx| {
-                                    let _ = view.update(cx, |this, cx| this.save_key(window, cx));
-                                })
-                        })
-                        .child({
-                            let view = view.clone();
-                            let store = Arc::clone(store);
-                            Button::new("analysis-key-clear", "Clear").on_click(
-                                move |_, window, cx| {
-                                    store.clear_api_key();
-                                    let _ = view
-                                        .update(cx, |this, cx| this.clear_key_field(window, cx));
-                                },
-                            )
-                        }),
-                )
-        });
-        let unavailable = (!available && key_status.source != gitaverse_ui_model::analysis::KeySource::Demo).then(|| {
+        let key_field = self
+            .forms
+            .analysis
+            .key
+            .clone()
+            .filter(|_| api_key)
+            .map(|input| {
+                div()
+                    .id("analysis-key")
+                    .role(Role::Group)
+                    .aria_label("Anthropic API key")
+                    .flex()
+                    .flex_col()
+                    .gap(space::PX6)
+                    .child(field_label("API key", &t))
+                    .child(field(&input, "API key", &t))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(space::PX8)
+                            .child({
+                                let view = view.clone();
+                                Button::new("analysis-key-save", "Save")
+                                    .primary()
+                                    .icon(IconName::Key)
+                                    .disabled(!available)
+                                    .title(if available {
+                                        "Store the key in the keychain".to_owned()
+                                    } else {
+                                        "No keychain: set ANTHROPIC_API_KEY instead".to_owned()
+                                    })
+                                    .on_click(move |_, window, cx| {
+                                        let _ =
+                                            view.update(cx, |this, cx| this.save_key(window, cx));
+                                    })
+                            })
+                            .child({
+                                let view = view.clone();
+                                let store = Arc::clone(store);
+                                Button::new("analysis-key-clear", "Clear").on_click(
+                                    move |_, window, cx| {
+                                        store.clear_api_key();
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.clear_key_field(window, cx);
+                                        });
+                                    },
+                                )
+                            }),
+                    )
+            });
+        let unavailable = (api_key && !available && key_status.source != gitaverse_ui_model::analysis::KeySource::Demo).then(|| {
             modal_text(
                 "analysis-key-unavailable",
                 "Save is off: no keychain is available. Set ANTHROPIC_API_KEY before starting Gitaverse; the key is never stored in plain text.",
@@ -595,12 +647,23 @@ impl Modals {
             modal_text("analysis-key-saved", "Key saved in the keychain.", &t)
                 .child("Key saved in the keychain.")
         });
+        let key_line = api_key.then(|| {
+            modal_text("analysis-key-status", format!("Key: {status}"), &t)
+                .child(format!("Key: {status}"))
+        });
         modal_body(WIDTH)
             .child(modal_title(SETTINGS_TITLE))
             .child(
-                modal_text("analysis-key-status", format!("Key: {status}"), &t)
-                    .child(format!("Key: {status}")),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(space::PX8)
+                    .child(div().text_size(font::UI).child("Backend"))
+                    .child(backend),
             )
+            .child(modal_text("analysis-backend-hint", backend_hint, &t).child(backend_hint))
+            .children(cli)
+            .children(key_line)
             .children(key_field)
             .children(saved)
             .children(unavailable)

@@ -1,6 +1,6 @@
 # ADR-0007: Change analysis with Claude: deterministic evidence first
 
-- **Status:** Proposed. Records the evidence extractor (step S2 of the change-analysis plan) and the backend of step S3: egress and consent, keychain-or-refuse, the trust model, the secret choke point, redirects, the results cache and the billing rules. The outcome of the manual smoke test is still open (see "S3: smoke test").
+- **Status:** Proposed. Records the evidence extractor (step S2 of the change-analysis plan) and the backend of step S3: egress and consent, keychain-or-refuse, the trust model, the secret choke point, redirects, the results cache and the billing rules; and, since 2026-11-02, the Claude Code CLI backend, now the default (see "The Claude Code backend"). The outcomes of both manual smoke tests are still open.
 - **Date:** 2026-10-31
 
 ## Context
@@ -217,3 +217,53 @@ Where S4 differs from the plan, and why:
 - **The ledger** is one list that reports its size but is not virtualised: the prompt caps the model's items at 40, and at most 200 removed public symbols are listed (the rest are counted). The impact list, the consent dialog's files and the prompt preview are virtualised.
 - **The working-copy probe** is a 64-bit hash of the status list and the line counts the store already holds (no diff, no file read). An edit that keeps every path, status and count is not noticed by the lookup on opening a board; Analyse still prepares exactly, and the core's cache key covers the content.
 - **The panic hook**: the app had none; `gitaverse-desktop` now installs one that prints the panic's location and its message through the kernel's `redact`.
+
+## The Claude Code backend (2026-11-02)
+
+**Decision (the user's).** "Analyse with Claude" runs through the Claude Code CLI in headless mode (`claude -p`) with the user's existing Claude Code login, instead of an API key. It is a second `LanguageModelPort` implementation and the default backend. The Messages API with a key stays, selectable in the settings.
+
+**CLI facts.** Checked on Claude Code 2.1.316 on the development machine:
+
+| Fact | Value used |
+|---|---|
+| Output | `--output-format json` prints one result object; the answer is in `structured_output` (not `result`), and structured output takes two turns |
+| Login | `--bare` skips the OAuth login ("Not logged in · Please run /login"), so it is never passed |
+| System prompt | `--system-prompt <text>` only; there is no `--system-prompt-file` |
+| Locking down | `--tools ""` (no tools), `--strict-mcp-config` (no MCP servers), `--setting-sources ""` (no user, project or local settings), `--no-session-persistence` |
+| Spend | `--max-budget-usd`, `--max-turns`, `--effort`, `--model` |
+| Status | `claude --version`; `claude auth status --json` (`loggedIn`, `authMethod`; exit 1 when logged out) |
+| Command line | Linux caps one argument at 128 KiB (`MAX_ARG_STRLEN`); Windows caps a whole command line at 32 Ki UTF-16 units |
+
+**Where the code lives.** A module of `gitaverse-adapter-claude` (`cli`, `cli_errors`), not a new crate. Both backends implement the same port for the same feature and share the charged-failure detail (`maybeCharged`); the module needs no new workspace edge (`ProcessSpawnerPort`, `EnvPort` and `ClockPort` are ports), only `futures-lite` as a normal dependency to read the child's output streams. The crate-graph row of `gitaverse-adapter-claude` records it.
+
+**The adapter (`ClaudeCodeCli`).**
+
+- It spawns `claude` through `ProcessSpawnerPort`; no app code touches `std::process`.
+- Every run passes `-p --output-format json --tools "" --strict-mcp-config --setting-sources "" --no-session-persistence --model <analysis.model> --effort <analysis.effort> --max-budget-usd <cap> --max-turns 4 --system-prompt <rules and boards> --json-schema <schema>`, and sets `CLAUDE_CODE_MAX_OUTPUT_TOKENS` to the effort's output cap (the API backend's `max_tokens`). Four turns: the two of structured output and room for one schema retry.
+- The prompt (the fenced data and the final instruction) goes on stdin. Only the fixed system prompt (about 3 KiB) and the schema (about 8 KiB) are on the command line; `check_args` refuses any argument of 128 KiB or more and a command line of 32 KiB or more before spawning, and a host test checks the real texts stay under 24 KiB.
+- The child runs in a fresh `0700` directory under the temporary directory, deleted when the run ends however it ends, so no repository `CLAUDE.md` or project settings apply.
+- `claude` is looked up on the user's `PATH`, then in `~/.local/bin` and `~/.claude/local` (the installers' directories): the child's `PATH` is that list, and the OS spawner resolves the program on it. Not found is `claude.cli.notFound` ("Claude Code CLI not found" with install guidance).
+- The environment is the host's, minus `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` (removed by the adapter and again by the OS spawner), so the CLI always uses its own login and never a stray key.
+- The result: `is_error` or a non-`success` subtype is an error; a "Not logged in" or `/login` message, or an API status of 401 or 403, is `not_logged_in` ("Run `claude` and log in"); `error_max_budget_usd` is `over_budget`; `error_max_turns` is `max_turns`; other API statuses map like the HTTP backend's (404 model, 400/413/422 refused, 429 limit, others a service error). On success, `stop_reason` maps as the API's (`max_tokens` cut off, `refusal` declined with its category, `end_turn` and `tool_use` complete); a missing `structured_output` becomes `Other { no_structured_output }`, which the service reports as `bad_answer`. The served model is the requested one when `modelUsage` lists it, else the costliest listed.
+- The cost is `total_cost_usd`, reported as `ModelResponse::reported_cost_micro_usd` and shown as "reported by Claude Code (may be covered by your subscription)"; the tokens come from `usage`.
+- Cancel kills the process tree (through the spawner's cancellation); a deadline of 600 s does the same and reports a timeout. Both are `maybeCharged`. Nothing is retried automatically.
+- `status()` (a new defaulted `LanguageModelPort` method, `BackendStatus`) runs `claude --version` and `claude auth status --json`, never a prompt. It keeps the auth method, never the account's e-mail or organisation.
+
+**The service.**
+
+- `analysis.backend` (`claude-code`, the default, or `api-key`; profile scope) picks the port: `AnalysisDeps::claude_code` or `AnalysisDeps::model`.
+- The Claude Code backend needs no key: `prepare` and `run` never touch the keychain (`AnalysisPlan::key` is `None`), and no `no_key` error exists for it.
+- There is no `count_tokens`: the counting phase is skipped, the local estimate (bytes ÷ 3.5) is used for the input limit and its pruning, and the result has no exact count. The estimate prices the CLI's two turns: the input once as a cache write (1.25×) and once as a cache read (0.1×).
+- The spending cap (`AnalysisPlan::budget_usd`, `ModelRequest::max_budget_micro_usd`) is derived from `analysis.confirmAboveUsd`: the threshold itself when the upper estimate is within it (the user was not asked about cost), else the confirmed upper estimate × 1.25; with an unknown price, the threshold or $1, whichever is higher. The HTTP backend ignores it.
+- The CLI's own states become analysis reasons the UI acts on: `cli_not_found` and `cli_not_logged_in`. A paid answer that cannot be used (`bad_answer`) now carries its usage and cost on both backends.
+- A plan prepared for one backend is not sent by the other: a changed `analysis.backend` between `prepare` and `run` is `plan_expired`.
+
+**Cache and consent.** The cache key includes the backend, so a result of one backend never stands in for the other's; results carry `backend` and `costReported` (entries cached before this change read as `api-key`). A commit's pointer still names its latest result, of either backend, and the boards say which backend answered. The consent record names the backend (older records read as `api-key`), and switching asks again (`BackendChanged`).
+
+**API and UI.** New method `analysis.cli.status` (`BackendStatus`). The settings dialog shows the backend choice; for Claude Code, the CLI's status (found or not, version, logged in), checked when the dialog opens and on "Check" only; the API key field only for `api-key`. The consent dialog's first fact says how the prompt is sent (and the cap); its cost reads "(local estimate)" for Claude Code. The footer says which backend answered and labels the cost. New status cards: "Claude Code CLI not found" and "Log in to Claude Code", with "Try again" and the settings.
+
+**Not applicable to the CLI.** `analysis.allowFallback` (the API's server-side refusal fallback) and `cache_control` on the stable prefix are the HTTP backend's; the CLI manages its own prompt caching.
+
+**Tests.** No test runs the real `claude` or the network. `tests/cli_int.rs` runs `ClaudeCodeCli` over the real OS spawner with a fake `claude` (a shell script in a temporary directory on an injected search path) that records its argv, working directory, stdin and credential variables and prints canned JSON: success, `is_error`, not logged in, a missing `structured_output`, a nonzero exit, a timeout, cancel, the stripped key and token, an oversized argument, no `--bare`, the status probe and a missing program. `cargo xtask check-test-egress` now also fails on `ClaudeCodeCli::new` in test code (it searches the real `PATH`), on `ClaudeCodeCli` over the real spawner without an injected `search_path`, on `Command::new("claude")`, and on a test that overrides the core's `features.language_model` but not `features.claude_code`.
+
+**Smoke test.** Open. The manual example `crates/gitaverse-host/examples/smoke_cli.rs` boots a real core with a throwaway app data directory and runs one analysis of a commit through the user's `claude` (`GITAVERSE_SMOKE=1 cargo run -p gitaverse-host --example smoke_cli -- <repo> <commit> [effort]`), printing the plan, the validated boards, the drop counts, the usage and the reported cost. Agents never run it. Still to confirm with it: that `CLAUDE_CODE_MAX_OUTPUT_TOKENS` and `--max-turns 4` are accepted with structured output, that the combined schema is accepted through `--json-schema`, and how close the cost estimate comes to `total_cost_usd`.

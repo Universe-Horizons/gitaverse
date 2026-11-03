@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use gitaverse_ui_model::analysis::{AnalysisError, AnalysisErrorKind, Phase, thousands, usd};
+use gitaverse_ui_model::analysis::{
+    AnalysisError, AnalysisErrorKind, Backend, Phase, thousands, usd,
+};
 use gitaverse_ui_model::{AnalysisStatus, AppState, AppStore, Board, Modal};
 use gitaverse_ui_theme::metrics::{font, space};
 use gitaverse_ui_theme::widgets::{Button, Progress, card, heading, labelled};
@@ -166,11 +168,18 @@ fn cancel(store: &Arc<AppStore>) -> Button {
     Button::new("card-cancel", "Cancel").on_click(move |_, _, _| store.cancel_analysis())
 }
 
-fn charged(e: &AnalysisError) -> Option<String> {
+/// The line of a charged failure; a Claude Code run's cost is the one the CLI reported.
+fn charged(e: &AnalysisError, backend: Option<Backend>) -> Option<String> {
     let u = e.usage?;
     let cost = e.cost_usd.map_or_else(
         || "cost unknown".to_owned(),
-        |c| format!("cost {} (estimate)", usd(c)),
+        |c| match backend {
+            Some(Backend::ClaudeCode) => format!(
+                "cost {} reported by Claude Code (may be covered by your subscription)",
+                usd(c)
+            ),
+            _ => format!("cost {} (estimate)", usd(c)),
+        },
     );
     Some(format!(
         "This run used {} input and {} output tokens; {cost}.",
@@ -183,6 +192,8 @@ fn failure(e: &AnalysisError, s: &AppState, store: &Arc<AppStore>, t: &Theme) ->
     let kind = e.kind();
     let title = match kind {
         AnalysisErrorKind::NoKey => "Add an API key",
+        AnalysisErrorKind::CliNotFound => "Claude Code CLI not found",
+        AnalysisErrorKind::CliNotLoggedIn => "Log in to Claude Code",
         AnalysisErrorKind::Disabled => "Analysis is turned off",
         AnalysisErrorKind::CutOff => "The answer was cut off",
         AnalysisErrorKind::Refused => "Claude declined",
@@ -200,7 +211,7 @@ fn failure(e: &AnalysisError, s: &AppState, store: &Arc<AppStore>, t: &Theme) ->
             .text_color(t.del)
             .child(e.message.clone()),
     );
-    if let Some(line) = charged(e) {
+    if let Some(line) = charged(e, s.analysis.plan.as_ref().map(|p| p.backend)) {
         card = card.child(text("card-cost", line, t));
     }
     if kind == AnalysisErrorKind::Refused
@@ -241,6 +252,20 @@ fn failure(e: &AnalysisError, s: &AppState, store: &Arc<AppStore>, t: &Theme) ->
                 Button::new("card-settings", "Claude analysis settings")
                     .on_click(move |_, _, _| store.open_analysis_settings()),
             );
+        }
+        AnalysisErrorKind::CliNotFound | AnalysisErrorKind::CliNotLoggedIn => {
+            let settings = Arc::clone(store);
+            let retry = Arc::clone(store);
+            actions = actions
+                .child(
+                    Button::new("card-retry", "Try again")
+                        .primary()
+                        .on_click(move |_, _, _| retry.analyse()),
+                )
+                .child(
+                    Button::new("card-settings", "Claude analysis settings")
+                        .on_click(move |_, _, _| settings.open_analysis_settings()),
+                );
         }
         AnalysisErrorKind::CutOff => {
             let store = Arc::clone(store);

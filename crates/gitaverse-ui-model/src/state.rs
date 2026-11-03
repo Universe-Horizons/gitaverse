@@ -16,7 +16,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::analysis::{
-    Analysis, AnalysisError, AnalysisPlan, AnalysisSettings, KeyStatus, Mark, Phase, Side, TourPos,
+    Analysis, AnalysisError, AnalysisPlan, AnalysisSettings, CliStatus, KeyStatus, Mark, Phase,
+    Side, TourPos,
 };
 use crate::bridge::{
     CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
@@ -652,6 +653,9 @@ pub struct AnalysisState {
     pub settings: Option<AnalysisSettings>,
     /// The key's source and keychain, once read (window-wide; never the key).
     pub key_status: Option<KeyStatus>,
+    /// The Claude Code CLI's status (window-wide): checked when the settings dialog opens and
+    /// on its "Check" button only.
+    pub cli_status: CliStatus,
     /// The settings dialog offers to delete this many cached analyses (analysis was turned
     /// off).
     pub cache_offer: Option<u64>,

@@ -1,6 +1,7 @@
 //! `AnalysisService` on real fixture repositories (isolated git environments, so the user's
-//! global excludes and config stay out) with a scripted model, an in-memory keychain, a fake
-//! environment and an in-memory document store. No test reaches the network, and every
+//! global excludes and config stay out) with scripted models (one per backend), an in-memory
+//! keychain, a fake environment and an in-memory document store. The rig selects the `api-key`
+//! backend unless a test chooses `claude-code`. No test reaches the network, and every
 //! credential here is a fake assembled at run time.
 
 #![allow(
@@ -18,9 +19,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use gitaverse_app_analysis::{
-    AiRisk, AnalysisDeps, AnalysisService, AnalysisSettings, AnalysisSettingsSource,
-    CatalogueEntry, ConsentNeed, ConsentReason, Enabled, ExcludeReason, InlinePool, KeySource,
-    Phase, PrepareRequest, RepoResolver, analysis_reason,
+    AiRisk, AnalysisBackend, AnalysisDeps, AnalysisService, AnalysisSettings,
+    AnalysisSettingsSource, CatalogueEntry, ConsentNeed, ConsentReason, Enabled, ExcludeReason,
+    InlinePool, KeySource, Phase, PrepareRequest, RepoResolver, analysis_reason,
 };
 use gitaverse_application_testing::commands::real_git_engine;
 use gitaverse_domain::{Oid, RepoId, RepositoryInfo};
@@ -72,6 +73,7 @@ impl SecureRandomPort for Counter {
 struct Rig {
     service: AnalysisService,
     model: Arc<FakeLanguageModel>,
+    cli: Arc<FakeLanguageModel>,
     secrets: Arc<InMemorySecretStore>,
     store: Arc<InMemoryDocumentStore>,
     settings: Arc<Settings>,
@@ -149,9 +151,13 @@ async fn rig_with(env_key: Option<&str>) -> Rig {
         .await
         .unwrap();
     let model = Arc::new(FakeLanguageModel::new());
+    let cli = Arc::new(FakeLanguageModel::new());
     let secrets = Arc::new(InMemorySecretStore::new());
     let store = Arc::new(InMemoryDocumentStore::new());
-    let settings = Arc::new(Settings(std::sync::Mutex::new(AnalysisSettings::default())));
+    let settings = Arc::new(Settings(std::sync::Mutex::new(AnalysisSettings {
+        backend: AnalysisBackend::ApiKey,
+        ..AnalysisSettings::default()
+    })));
     let vars = env_key
         .map(|k| vec![("ANTHROPIC_API_KEY".to_owned(), Some(k.to_owned()))])
         .unwrap_or_default();
@@ -162,6 +168,7 @@ async fn rig_with(env_key: Option<&str>) -> Rig {
         }),
         settings: Arc::clone(&settings) as Arc<dyn AnalysisSettingsSource>,
         model: Arc::clone(&model) as _,
+        claude_code: Arc::clone(&cli) as _,
         secrets: Arc::clone(&secrets) as _,
         env: Arc::new(FakeEnv::with_options(FakeEnvOptions {
             vars,
@@ -175,6 +182,7 @@ async fn rig_with(env_key: Option<&str>) -> Rig {
     Rig {
         service,
         model,
+        cli,
         secrets,
         store,
         settings,
@@ -293,7 +301,7 @@ fn prepare_lists_exclusions_with_rules_and_never_calls_the_model() {
             "prepare and preview never reach the model"
         );
         assert_eq!(plan.enabled, Enabled::On);
-        assert_eq!(plan.key.source, KeySource::Env);
+        assert_eq!(plan.key.as_ref().unwrap().source, KeySource::Env);
         assert!(
             matches!(&plan.consent, ConsentNeed::Required { reasons, .. } if reasons == &[ConsentReason::First])
         );
@@ -417,7 +425,7 @@ fn a_disabled_analysis_or_a_missing_key_sends_nothing() {
             .prepare(&r.req(r.commit_spec()), &opts())
             .await
             .unwrap();
-        assert_eq!(plan.key.source, KeySource::None);
+        assert_eq!(plan.key.as_ref().unwrap().source, KeySource::None);
         let e = r
             .service
             .run(&plan.plan_id, true, &no_progress(), &opts())
@@ -775,5 +783,153 @@ fn marks_are_never_set_by_default_and_clearing_the_cache_removes_everything() {
                 .any(|n| n.starts_with("analysis-consent/"))
         );
         assert_eq!(r.service.cached_count(&opts()).await.unwrap(), 0);
+    });
+}
+
+#[test]
+fn the_claude_code_backend_needs_no_key_counts_locally_and_reports_its_cost() {
+    smol::block_on(async {
+        // No environment key, and no keychain at all: the CLI backend needs neither.
+        let r = rig_with(None).await;
+        r.secrets.set_backend(SecretBackend::Unavailable {
+            reason: "none in this test".into(),
+        });
+        r.set(|s| s.backend = AnalysisBackend::ClaudeCode);
+        change_trait(&r);
+        let probes = r.secrets.probes();
+        let plan = r
+            .service
+            .prepare(&r.req(r.commit_spec()), &opts())
+            .await
+            .unwrap();
+        assert_eq!(plan.backend, AnalysisBackend::ClaudeCode);
+        assert_eq!(plan.key, None, "no key status for the CLI backend");
+        assert_eq!(r.secrets.probes(), probes, "the keychain is not touched");
+        // The local estimate prices the CLI's cache write and read: above the API's.
+        assert!(plan.est_cost.high_usd.is_some());
+        let budget = plan.budget_usd.unwrap();
+        assert!(budget >= 0.5, "at least the consent threshold: {budget}");
+
+        r.cli
+            .push(ModelOutcome::text(MODEL, ok_answer(), usage()).with_reported_cost(10_280));
+        let phases = std::sync::Mutex::new(Vec::new());
+        let record = |p: Phase| phases.lock().unwrap().push(p);
+        let result = r
+            .service
+            .run(&plan.plan_id, true, &record, &opts())
+            .await
+            .unwrap();
+        assert_eq!(
+            *phases.lock().unwrap(),
+            [Phase::Waiting, Phase::Validating, Phase::Done],
+            "no counting step"
+        );
+        assert_eq!(r.cli.count_requests().len(), 0, "no count_tokens");
+        assert_eq!(r.model.calls(), 0, "the API backend is not used");
+        let sent = r.cli.requests();
+        assert_eq!(sent.len(), 1);
+        let cap = sent[0].max_budget_micro_usd.unwrap();
+        assert!(
+            (f64::from(u32::try_from(cap).unwrap()) / 1_000_000.0 - budget).abs() < 1e-6,
+            "the cap sent is the plan's: {cap} vs {budget}"
+        );
+        assert_eq!(r.cli.keys(), [String::new()], "no key is passed");
+        assert_eq!(result.backend, AnalysisBackend::ClaudeCode);
+        assert!(result.cost_reported);
+        assert!((result.cost_usd.unwrap() - 0.01028).abs() < 1e-9);
+        assert_eq!(result.exact_input_tokens, None);
+
+        // The cache key includes the backend: the API backend does not reuse the CLI's result,
+        // and switching asks for consent again.
+        r.set(|s| s.backend = AnalysisBackend::ApiKey);
+        r.secrets.set_backend(SecretBackend::Keychain {
+            name: "test".into(),
+        });
+        r.service
+            .set_key(Secret::new(fake_key("stored")))
+            .await
+            .unwrap();
+        let api = r
+            .service
+            .prepare(&r.req(r.commit_spec()), &opts())
+            .await
+            .unwrap();
+        assert!(!api.cached, "another backend, another cache key");
+        assert!(
+            matches!(&api.consent, ConsentNeed::Required { reasons, .. } if reasons.contains(&ConsentReason::BackendChanged))
+        );
+        assert_eq!(api.budget_usd, None);
+        // A plan prepared for the CLI is not sent by the API after a switch.
+        let e = r
+            .service
+            .run(&plan.plan_id, true, &no_progress(), &opts())
+            .await
+            .unwrap_err();
+        assert_eq!(analysis_reason(&e), Some("plan_expired"));
+    });
+}
+
+#[test]
+fn claude_code_states_and_a_missing_structured_output_are_reported() {
+    smol::block_on(async {
+        let r = rig_with(None).await;
+        r.set(|s| s.backend = AnalysisBackend::ClaudeCode);
+        change_trait(&r);
+        let plan = r
+            .service
+            .prepare(&r.req(r.commit_spec()), &opts())
+            .await
+            .unwrap();
+        let cli_error = |reason: &str| {
+            gitaverse_kernel::AppError::new(
+                gitaverse_kernel::ErrorCode::AuthFailed,
+                gitaverse_kernel::Message::new("claude.cli.test", "scripted"),
+            )
+            .with_detail("claudeCode", reason.to_owned())
+        };
+        r.cli
+            .push(ModelOutcome::Error(cli_error("not_logged_in").into()));
+        let e = r
+            .service
+            .run(&plan.plan_id, true, &no_progress(), &opts())
+            .await
+            .unwrap_err();
+        assert_eq!(analysis_reason(&e), Some("cli_not_logged_in"));
+        r.cli
+            .push(ModelOutcome::Error(cli_error("not_found").into()));
+        let e = r
+            .service
+            .run(&plan.plan_id, true, &no_progress(), &opts())
+            .await
+            .unwrap_err();
+        assert_eq!(analysis_reason(&e), Some("cli_not_found"));
+        r.cli.push(
+            ModelOutcome::stopped(
+                MODEL,
+                ModelStopReason::Other {
+                    reason: "no_structured_output".into(),
+                },
+                usage(),
+            )
+            .with_reported_cost(2_000),
+        );
+        let e = r
+            .service
+            .run(&plan.plan_id, true, &no_progress(), &opts())
+            .await
+            .unwrap_err();
+        assert_eq!(analysis_reason(&e), Some("bad_answer"));
+        assert_eq!(
+            e.details()
+                .get("costMicroUsd")
+                .and_then(gitaverse_kernel::DetailValue::as_i64),
+            Some(2_000),
+            "a paid answer that could not be used still shows its cost"
+        );
+        assert_eq!(r.service.cached_count(&opts()).await.unwrap(), 0);
+        let status = r.service.cli_status(&opts()).await.unwrap();
+        assert_eq!(status, gitaverse_ports::BackendStatus::NotLocal);
+        assert_eq!(r.cli.status_calls(), 1);
+        assert_eq!(r.model.status_calls(), 0);
     });
 }

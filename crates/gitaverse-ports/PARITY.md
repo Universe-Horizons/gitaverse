@@ -68,6 +68,7 @@ Deviations of the consolidated ports:
 ## Rust additions for "Analyse with Claude" (ADR-0007)
 
 - **`LanguageModelPort`** (`os/language_model.rs`): `messages` and `count_tokens` with `ModelRequest` (model, `Effort`, `max_tokens`, system and user `TextBlock`s with a cache flag, an output schema, the fallback switch; no field for sampling, thinking or prefill), `ModelResponse` (served model, `ModelStopReason`, text, `ModelUsage`). Cut-off and refused answers are responses, so callers can show their cost; errors carry `maybeCharged` when a request may have been billed.
+- **The Claude Code backend** (2026-11-02): `ModelRequest::max_budget_micro_usd` (a spending cap the CLI enforces; the HTTP backend ignores it), `ModelResponse::reported_cost_micro_usd` (the CLI's `total_cost_usd`), and the defaulted `LanguageModelPort::status` with `BackendStatus` (`NotLocal`, `NotFound`, `Found { version, login: BackendLogin, auth_method }`).
 - **`SecretStorePort`** (`os/secret_store.rs`): `get`, `set`, `delete`, `backend` (`SecretBackend::Keychain { name }` or `Unavailable { reason }`); never a plain-text fallback.
 - **`StatusPort::ignored_paths`** (defaulted, `Unsupported`): which paths the ignore rules match, tracked or not; forwarded by the composite engine and the recorder.
 - **`DocumentStorePort::remove`** (defaulted, `Unsupported`): deletes a document (bounded caches).
