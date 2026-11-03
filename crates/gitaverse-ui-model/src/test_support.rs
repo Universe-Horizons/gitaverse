@@ -18,8 +18,8 @@ use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken, EventBus, Rele
 
 use crate::analysis::{
     Analysis, AnalysisError, AnalysisPlan, AnalysisSettingChange, AnalysisSettings, AnalysisTarget,
-    ConsentAsk, ConsentReason, Cuts, Effort, Enabled, ExcludeReason, ExcludedFile, KeyBackend,
-    KeySource, KeyStatus, Mark, Phase, PlannedFile,
+    Backend, CliLogin, CliStatus, ConsentAsk, ConsentReason, Cuts, Effort, Enabled, ExcludeReason,
+    ExcludedFile, KeyBackend, KeySource, KeyStatus, Mark, Phase, PlannedFile,
 };
 
 use crate::bridge::{
@@ -298,8 +298,8 @@ pub struct FakeState {
 )]
 pub struct FakeAnalysis {
     /// Every analysis call, by method name (`prepare`, `preview`, `run`, `cachedCommit`,
-    /// `cachedWip`, `keyStatus`, `setKey`, `clearKey`, `setMark`, `marks`, `cacheCount`,
-    /// `clearCache`, `settings`, `setSetting`), in order.
+    /// `cachedWip`, `keyStatus`, `cliStatus`, `setKey`, `clearKey`, `setMark`, `marks`,
+    /// `cacheCount`, `clearCache`, `settings`, `setSetting`), in order.
     pub calls: Vec<&'static str>,
     /// `prepare` calls: target and the user's exclusions.
     pub prepares: Vec<(AnalysisTarget, Vec<String>)>,
@@ -325,6 +325,8 @@ pub struct FakeAnalysis {
     pub cached_wip: Option<Analysis>,
     /// What `analysis_key_status` answers (default: stored in "Fake keychain").
     pub key_status: Option<KeyStatus>,
+    /// What `analysis_cli_status` answers (default: found, logged in).
+    pub cli_status: Option<CliStatus>,
     /// `analysis_set_key` was called (the value is not kept).
     pub key_set: bool,
     /// Marks saved: result key, claim id, mark.
@@ -338,7 +340,7 @@ pub struct FakeAnalysis {
 }
 
 /// The plan a [`FakeBridge`] prepares for `target` in its repository: two included files and
-/// one excluded `.env`, consent asked the first time.
+/// one excluded `.env`, consent asked the first time, sent with the API key backend.
 pub fn fake_plan(target: AnalysisTarget, consent: ConsentAsk, model: &str) -> AnalysisPlan {
     AnalysisPlan {
         plan_id: "0a1b2c".into(),
@@ -371,12 +373,14 @@ pub fn fake_plan(target: AnalysisTarget, consent: ConsentAsk, model: &str) -> An
         model: model.into(),
         effort: Effort::Medium,
         max_tokens: 16_000,
+        backend: Backend::ApiKey,
+        budget_usd: None,
         consent,
         enabled: Enabled::On,
-        key: KeyStatus {
+        key: Some(KeyStatus {
             source: KeySource::Stored,
             backend: KeyBackend::Keychain("Fake keychain".into()),
-        },
+        }),
         cached: false,
         cuts: Cuts::default(),
     }
@@ -982,6 +986,22 @@ impl GitBridge for FakeBridge {
         s.token("analysisCachedWip", &opts);
         s.analysis.calls.push("cachedWip");
         ready(Ok(s.analysis.cached_wip.clone()))
+    }
+
+    fn analysis_cli_status(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<CliStatus>> {
+        let mut s = self.lock();
+        s.token("analysisCliStatus", &opts);
+        s.analysis.calls.push("cliStatus");
+        ready(Ok(s.analysis.cli_status.clone().unwrap_or(
+            CliStatus::Found {
+                version: Some("2.1.316 (Claude Code)".into()),
+                login: CliLogin::LoggedIn,
+                auth_method: Some("claude.ai".into()),
+            },
+        )))
     }
 
     fn analysis_key_status(

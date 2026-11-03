@@ -468,8 +468,9 @@ mod diff_layers {
 
     #[test]
     fn analysis_settings_have_their_defaults_scopes_and_bounds() {
-        assert_eq!(SETTING_KEYS.len(), 33);
+        assert_eq!(SETTING_KEYS.len(), 34);
         assert!(setting::ANALYSIS_ENABLED.default_value());
+        assert_eq!(setting::ANALYSIS_BACKEND.default_value(), "claude-code");
         assert_eq!(setting::ANALYSIS_MODEL.default_value(), "claude-opus-5-5");
         assert_eq!(setting::ANALYSIS_EFFORT.default_value(), "medium");
         assert_eq!(setting::ANALYSIS_MAX_INPUT_TOKENS.default_value(), 150_000);
@@ -482,6 +483,7 @@ mod diff_layers {
             "the repository override is the per-repo off switch"
         );
         for k in [
+            SettingKey::AnalysisBackend,
             SettingKey::AnalysisModel,
             SettingKey::AnalysisEffort,
             SettingKey::AnalysisMaxInputTokens,
@@ -495,6 +497,9 @@ mod diff_layers {
         for bad in ["", "ab", "Claude", "claude opus", "-x1", &"a".repeat(65)] {
             assert!(!ok(SettingKey::AnalysisModel, &json!(bad)), "{bad}");
         }
+        assert!(ok(SettingKey::AnalysisBackend, &json!("claude-code")));
+        assert!(ok(SettingKey::AnalysisBackend, &json!("api-key")));
+        assert!(!ok(SettingKey::AnalysisBackend, &json!("cli")));
         assert!(ok(SettingKey::AnalysisEffort, &json!("xhigh")));
         assert!(!ok(SettingKey::AnalysisEffort, &json!("extreme")));
         assert!(ok(SettingKey::AnalysisMaxInputTokens, &json!(10_000)));

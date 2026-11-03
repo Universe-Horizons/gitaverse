@@ -699,6 +699,132 @@ impl Effort {
     }
 }
 
+/// How the request reaches Claude (`analysis.backend`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Backend {
+    /// The Claude Code CLI with the user's own login (the default).
+    #[default]
+    ClaudeCode,
+    /// The Anthropic API with an API key.
+    ApiKey,
+}
+
+impl Backend {
+    /// Both, in the order the settings dialog lists them.
+    pub const ALL: [Self; 2] = [Self::ClaudeCode, Self::ApiKey];
+
+    /// The setting value (`claude-code`, `api-key`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "claude-code",
+            Self::ApiKey => "api-key",
+        }
+    }
+
+    /// The backend of a setting value.
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.as_str() == s)
+    }
+
+    /// The label of the settings dialog's choice.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => "Claude Code (your login)",
+            Self::ApiKey => "Anthropic API key",
+        }
+    }
+
+    /// One line on what the choice means.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Self::ClaudeCode => {
+                "Runs the Claude Code CLI on this computer with your own login; no API key. Usage may be covered by your subscription."
+            }
+            Self::ApiKey => "Calls the Anthropic API with your key, billed to your API account.",
+        }
+    }
+}
+
+/// Whether the Claude Code CLI is logged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CliLogin {
+    /// Logged in.
+    LoggedIn,
+    /// Not logged in.
+    LoggedOut,
+    /// It did not say.
+    Unknown,
+}
+
+/// The Claude Code CLI's status in the settings dialog: checked when the dialog opens and on
+/// "Check", never otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum CliStatus {
+    /// Not checked yet.
+    #[default]
+    Unchecked,
+    /// Being checked.
+    Checking,
+    /// Not installed, or not on the searched path.
+    NotFound,
+    /// Installed.
+    Found {
+        /// Its version line, when it answered.
+        version: Option<Arc<str>>,
+        /// Logged in or not.
+        login: CliLogin,
+        /// How it authenticates (`claude.ai`), never an account name.
+        auth_method: Option<Arc<str>>,
+    },
+    /// The check failed.
+    Failed(Arc<str>),
+}
+
+/// Where to read how to install Claude Code.
+pub const CLAUDE_CODE_SETUP_URL: &str = "https://docs.claude.com/en/docs/claude-code/setup";
+
+impl CliStatus {
+    /// The status line of the settings dialog.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Unchecked => "Not checked yet".to_owned(),
+            Self::Checking => "Checking Claude Code…".to_owned(),
+            Self::NotFound => format!(
+                "Claude Code CLI not found. Install it ({CLAUDE_CODE_SETUP_URL}), run `claude` once to log in, and make sure `claude` is on PATH, in ~/.local/bin or in ~/.claude/local."
+            ),
+            Self::Found {
+                version,
+                login,
+                auth_method,
+            } => {
+                let v = version.as_deref().unwrap_or("version unknown");
+                match login {
+                    CliLogin::LoggedIn => match auth_method {
+                        Some(m) => format!("Claude Code {v}: logged in ({m})"),
+                        None => format!("Claude Code {v}: logged in"),
+                    },
+                    CliLogin::LoggedOut => format!(
+                        "Claude Code {v}: not logged in. Run `claude` in a terminal and log in."
+                    ),
+                    CliLogin::Unknown => format!("Claude Code {v}: login status unknown"),
+                }
+            }
+            Self::Failed(message) => format!("Could not check Claude Code: {message}"),
+        }
+    }
+
+    /// True when the CLI was found and said it is logged in.
+    pub fn ready(&self) -> bool {
+        matches!(
+            self,
+            Self::Found {
+                login: CliLogin::LoggedIn,
+                ..
+            }
+        )
+    }
+}
+
 /// Which model answered.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ModelInfo {
@@ -757,8 +883,12 @@ pub struct Analysis {
     pub usage: Usage,
     /// The API's count of the input, when it was counted.
     pub exact_input_tokens: Option<u64>,
-    /// Cost estimate in dollars; `None` when the price is unknown.
+    /// Cost in dollars; `None` when the price is unknown.
     pub cost_usd: Option<f64>,
+    /// The backend that produced it.
+    pub backend: Backend,
+    /// `cost_usd` is what the backend reported (Claude Code), not a local estimate.
+    pub cost_reported: bool,
     /// When it was made (ms since the epoch).
     pub created_at_ms: u64,
     /// What was cut.
@@ -989,6 +1119,8 @@ pub enum ConsentReason {
     UnknownCost,
     /// "Always confirm before sending" is on.
     AlwaysConfirm,
+    /// Another backend.
+    BackendChanged,
 }
 
 impl ConsentReason {
@@ -1003,6 +1135,7 @@ impl ConsentReason {
             Self::OverThreshold => "The estimate is above your confirmation limit",
             Self::UnknownCost => "The price of this model is unknown",
             Self::AlwaysConfirm => "Always confirm is on",
+            Self::BackendChanged => "Backend changed",
         }
     }
 }
@@ -1151,12 +1284,16 @@ pub struct AnalysisPlan {
     pub effort: Effort,
     /// The output cap.
     pub max_tokens: u32,
+    /// The backend that will send it.
+    pub backend: Backend,
+    /// The Claude Code CLI's spending cap in dollars (`--max-budget-usd`); `None` for the API.
+    pub budget_usd: Option<f64>,
     /// Consent.
     pub consent: ConsentAsk,
     /// Whether analysis is offered.
     pub enabled: Enabled,
-    /// The key's source.
-    pub key: KeyStatus,
+    /// The key's source; `None` for the Claude Code backend (no key).
+    pub key: Option<KeyStatus>,
     /// A cached result exists (running costs nothing).
     pub cached: bool,
     /// Cuts known before sending.
@@ -1164,11 +1301,36 @@ pub struct AnalysisPlan {
 }
 
 impl AnalysisPlan {
-    /// "$0.04 to $0.36 (estimate)", or "unknown".
+    /// "$0.04 to $0.36 (estimate)", or "unknown". The Claude Code backend has no exact count,
+    /// so its estimate says it stays local.
     pub fn cost_text(&self) -> String {
-        match self.est_cost_usd {
-            Some((lo, hi)) => format!("{} to {} (estimate)", usd(lo), usd(hi)),
-            None => "unknown".to_owned(),
+        match (self.est_cost_usd, self.backend) {
+            (Some((lo, hi)), Backend::ApiKey) => {
+                format!("{} to {} (estimate)", usd(lo), usd(hi))
+            }
+            (Some((lo, hi)), Backend::ClaudeCode) => {
+                format!("{} to {} (local estimate)", usd(lo), usd(hi))
+            }
+            (None, _) => "unknown".to_owned(),
+        }
+    }
+
+    /// The consent dialog's line on how the prompt is sent.
+    pub fn backend_text(&self) -> String {
+        match self.backend {
+            Backend::ClaudeCode => {
+                let cap = self
+                    .budget_usd
+                    .map(|b| format!(", stopped at {}", usd(b)))
+                    .unwrap_or_default();
+                format!(
+                    "Sent with Claude Code on this computer, using your Claude Code login (no API key){cap}. Usage may be covered by your subscription; the token count is a local estimate."
+                )
+            }
+            Backend::ApiKey => {
+                "Sent to the Anthropic API with your API key, billed to your API account."
+                    .to_owned()
+            }
         }
     }
 
@@ -1195,6 +1357,8 @@ pub struct AnalysisSettings {
     pub enabled_global: bool,
     /// `analysis.enabled` for the active repository (its override); `None` without one open.
     pub enabled_repo: Option<bool>,
+    /// `analysis.backend`.
+    pub backend: Backend,
     /// `analysis.model`.
     pub model: Arc<str>,
     /// `analysis.effort`.
@@ -1210,6 +1374,7 @@ impl Default for AnalysisSettings {
         Self {
             enabled_global: true,
             enabled_repo: None,
+            backend: Backend::ClaudeCode,
             model: Arc::from(DEFAULT_MODEL),
             effort: Effort::Medium,
             always_confirm: false,
@@ -1228,6 +1393,8 @@ pub enum AnalysisSettingChange {
     EnabledGlobal(bool),
     /// `analysis.enabled` for a repository.
     EnabledRepo(bool),
+    /// `analysis.backend`.
+    Backend(Backend),
     /// `analysis.model`.
     Model(String),
     /// `analysis.effort`.
@@ -1244,6 +1411,7 @@ impl AnalysisSettingChange {
         match self {
             Self::EnabledGlobal(on) => s.enabled_global = *on,
             Self::EnabledRepo(on) => s.enabled_repo = Some(*on),
+            Self::Backend(b) => s.backend = *b,
             Self::Model(m) => s.model = Arc::from(m.as_str()),
             Self::Effort(e) => s.effort = *e,
             Self::AlwaysConfirm(on) => s.always_confirm = *on,
@@ -1268,6 +1436,10 @@ pub enum AnalysisErrorKind {
     Disabled,
     /// No API key.
     NoKey,
+    /// The Claude Code CLI is not installed.
+    CliNotFound,
+    /// The Claude Code CLI is not logged in.
+    CliNotLoggedIn,
     /// The answer hit the output cap (charged, not used).
     CutOff,
     /// The model declined.
@@ -1296,6 +1468,8 @@ impl AnalysisErrorKind {
             "already_running" => Self::AlreadyRunning,
             "disabled" => Self::Disabled,
             "no_key" => Self::NoKey,
+            "cli_not_found" => Self::CliNotFound,
+            "cli_not_logged_in" => Self::CliNotLoggedIn,
             "cut_off" => Self::CutOff,
             "refused" => Self::Refused,
             "too_large" => Self::TooLarge,
@@ -2234,10 +2408,14 @@ pub fn pr_notes(a: &Analysis) -> String {
 /// The footer's lines: who answered, the tokens and cost, dropped claims.
 pub fn footer_lines(a: &Analysis) -> Vec<String> {
     let mut out = Vec::new();
+    let via = match a.backend {
+        Backend::ClaudeCode => "Claude Code",
+        Backend::ApiKey => "the Anthropic API",
+    };
     out.push(if a.model.fallback_used {
-        format!("Fallback model: {} answered", a.model.served)
+        format!("Fallback model: {} answered (via {via})", a.model.served)
     } else {
-        format!("Answered by {}", a.model.served)
+        format!("Answered by {} via {via}", a.model.served)
     });
     let u = &a.usage;
     let mut tokens = format!(
@@ -2249,9 +2427,13 @@ pub fn footer_lines(a: &Analysis) -> Vec<String> {
         let _ = write!(tokens, "; exactly counted {} input tokens", thousands(n));
     }
     out.push(tokens);
-    out.push(match a.cost_usd {
-        Some(c) => format!("Cost {} (estimate)", usd(c)),
-        None => "Cost unknown".to_owned(),
+    out.push(match (a.cost_usd, a.cost_reported) {
+        (Some(c), true) => format!(
+            "Cost {} reported by Claude Code (may be covered by your subscription)",
+            usd(c)
+        ),
+        (Some(c), false) => format!("Cost {} (estimate)", usd(c)),
+        (None, _) => "Cost unknown".to_owned(),
     });
     let dropped = a.dropped.total();
     if dropped > 0 {

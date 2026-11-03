@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use event_listener::Event;
 use gitaverse_kernel::{AppError, BoxFuture, CallOptions, ErrorCode, Message, Result, Secret};
 use gitaverse_ports::{
-    LanguageModelPort, ModelRequest, ModelResponse, ModelStopReason, ModelUsage, SecretBackend,
-    SecretStorePort,
+    BackendStatus, LanguageModelPort, ModelRequest, ModelResponse, ModelStopReason, ModelUsage,
+    SecretBackend, SecretStorePort,
 };
 
 use crate::fault::ErrorLike;
@@ -34,6 +34,7 @@ impl ModelOutcome {
             stop: ModelStopReason::EndTurn,
             text: text.into(),
             usage,
+            reported_cost_micro_usd: None,
         })
     }
 
@@ -45,7 +46,20 @@ impl ModelOutcome {
             stop,
             text: String::new(),
             usage,
+            reported_cost_micro_usd: None,
         })
+    }
+
+    /// `self` with a backend-reported cost (the Claude Code CLI's `total_cost_usd`).
+    #[must_use]
+    pub fn with_reported_cost(self, micro_usd: u64) -> Self {
+        match self {
+            Self::Response(mut r) => {
+                r.reported_cost_micro_usd = Some(micro_usd);
+                Self::Response(r)
+            }
+            other @ Self::Error(_) => other,
+        }
     }
 }
 
@@ -64,6 +78,8 @@ struct State {
     keys: Vec<String>,
     count_answer: Option<u64>,
     count_error: Option<ErrorLike>,
+    status: Option<BackendStatus>,
+    status_calls: usize,
 }
 
 /// A scripted language model.
@@ -99,6 +115,16 @@ impl FakeLanguageModel {
     /// Makes every `count_tokens` call fail with `error`.
     pub fn fail_count(&self, error: impl Into<ErrorLike>) {
         lock(&self.state).count_error = Some(error.into());
+    }
+
+    /// Makes `status` answer `status` (the default answers [`BackendStatus::NotLocal`]).
+    pub fn set_status(&self, status: BackendStatus) {
+        lock(&self.state).status = Some(status);
+    }
+
+    /// How many times `status` was asked.
+    pub fn status_calls(&self) -> usize {
+        lock(&self.state).status_calls
     }
 
     /// Holds `messages` calls until [`release`](Self::release).
@@ -215,6 +241,15 @@ impl LanguageModelPort for FakeLanguageModel {
             Ok(state
                 .count_answer
                 .unwrap_or_else(|| u64::try_from(prompt_bytes(req) / 4).unwrap_or(u64::MAX)))
+        })
+    }
+
+    fn status<'a>(&'a self, opts: &'a CallOptions) -> BoxFuture<'a, Result<BackendStatus>> {
+        Box::pin(async move {
+            opts.cancel.check()?;
+            let mut state = lock(&self.state);
+            state.status_calls += 1;
+            Ok(state.status.clone().unwrap_or(BackendStatus::NotLocal))
         })
     }
 }
@@ -335,6 +370,7 @@ mod tests {
             user: Vec::new(),
             output_schema: None,
             fallback: false,
+            max_budget_micro_usd: None,
         }
     }
 

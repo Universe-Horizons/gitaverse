@@ -6,6 +6,10 @@
 //! of the kind the claim needs ([`validate`](validate::validate)). The hunks no tour step covers
 //! and the public symbols the change removed are listed from the evidence, never by the model.
 //!
+//! Backends: the Claude Code CLI with the user's own login (`analysis.backend` `claude-code`,
+//! the default) or the Messages API with a key (`api-key`); both are a `LanguageModelPort` the
+//! host wires, and the cache and consent keep them apart.
+//!
 //! Privacy: nothing is sent before the user confirms (`run` after `prepare`, with consent asked
 //! the first time per repository and again when the spend changes). Binary, ignored,
 //! secret-looking and submodule files are never sent; the whole rendered prompt passes one
@@ -42,6 +46,7 @@ pub use errors::analysis_reason;
 pub use evidence::{BlockingPool, InlinePool};
 pub use model::*;
 pub use service::{
-    AnalysisDeps, AnalysisService, AnalysisSettings, AnalysisSettingsSource, KEY_ACCOUNT, KEY_ENV,
-    KEY_SERVICE, PrepareRequest, RepoResolver, SCHEMA, repo_key,
+    AnalysisDeps, AnalysisService, AnalysisSettings, AnalysisSettingsSource, BUDGET_HEADROOM,
+    KEY_ACCOUNT, KEY_ENV, KEY_SERVICE, PrepareRequest, RepoResolver, SCHEMA,
+    UNKNOWN_PRICE_BUDGET_USD, budget_usd, repo_key,
 };

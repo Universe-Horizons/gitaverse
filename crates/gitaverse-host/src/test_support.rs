@@ -250,8 +250,9 @@ pub struct IsolatedParts<'a> {
     pub git: &'a OsStr,
 }
 
-/// The language model of a real core in tests: every call fails, so no test reaches the
-/// Anthropic API through the default client (a test that needs answers passes a scripted model).
+/// The language model of a real core in tests, for both backends: every call fails, so no test
+/// reaches the Anthropic API through the default client or runs the user's `claude` (a test that
+/// needs answers passes a scripted model).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct OfflineLanguageModel;
 
@@ -332,8 +333,8 @@ impl SecretStorePort for NoKeychain {
 
 /// Options of [`boot_real_core`] in the isolated environment: `isolated_os_env`, the fixture
 /// git, a fresh app data directory (unless `options.app_data_dir` is set), level `debug`, a
-/// recording sink, and the [`OfflineLanguageModel`] and [`NoKeychain`] (never the real Anthropic
-/// client or the OS keychain). `customize` may change anything else (TS `extra`).
+/// recording sink, the [`OfflineLanguageModel`] for both analysis backends and [`NoKeychain`]
+/// (never the real Anthropic client, the user's `claude` or the OS keychain). `customize` may change anything else (TS `extra`).
 pub fn real_core_options(
     iso: IsolatedParts<'_>,
     spawn: Spawner,
@@ -345,6 +346,7 @@ pub fn real_core_options(
     o.log_level = Some(LogThreshold::At(gitaverse_kernel::LogLevel::Debug));
     o.sinks = Some(vec![Arc::clone(sink) as Arc<dyn CoreSink>]);
     o.overrides.features.language_model = Some(Arc::new(OfflineLanguageModel) as _);
+    o.overrides.features.claude_code = Some(Arc::new(OfflineLanguageModel) as _);
     o.overrides.features.secret_store = Some(Arc::new(NoKeychain) as _);
     o
 }

@@ -30,7 +30,7 @@ use gitaverse_ui_model::{
 
 use gitaverse_ui_model::analysis::{
     Analysis, AnalysisError, AnalysisPlan, AnalysisSettingChange, AnalysisSettings, AnalysisTarget,
-    KeyStatus, Mark,
+    CliStatus, KeyStatus, Mark,
 };
 
 use crate::service::{DEFAULT_LIMIT, RepoService, phase_of, repo_generations};
@@ -572,6 +572,13 @@ impl GitBridge for RepoBridge {
         self.with_service(move |s| async move {
             s.analysis_cached_wip(&repo_id, area, &probe, &opts).await
         })
+    }
+
+    fn analysis_cli_status(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<CliStatus>> {
+        self.with_service(move |s| async move { s.analysis_cli_status(&opts).await })
     }
 
     fn analysis_key_status(

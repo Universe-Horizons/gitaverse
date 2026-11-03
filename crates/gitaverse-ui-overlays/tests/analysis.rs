@@ -1,6 +1,8 @@
 //! "Analyse with Claude" dialogs (Rust addition, ADR-0007), with a real repository behind the
 //! fake bridge: consent (the facts, unchecking a file, the read-only prompt preview, Analyse,
-//! Escape), and the settings dialog, whose API key goes to the bridge and never into the state.
+//! Escape), and the settings dialog: the backend choice, the Claude Code CLI's status (checked
+//! on opening and on "Check"), and the API key field (shown only for the API key backend),
+//! whose key goes to the bridge and never into the state.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -78,10 +80,72 @@ fn the_consent_facts_state_tokens_and_cost_as_estimates() {
     );
     let facts = consent_facts(&plan);
     let text: Vec<String> = facts.iter().map(|(k, v)| format!("{k}: {v}")).collect();
-    assert_eq!(text[0], "Model: claude-opus-5-5");
-    assert!(text[3].ends_with("(estimate)"));
-    assert!(text[4].contains("thinking included"));
-    assert_eq!(text[5], "Cost: $0.071 to $0.331 (estimate)");
+    assert!(text[0].starts_with("Sent with: Sent to the Anthropic API"));
+    assert_eq!(text[1], "Model: claude-opus-5-5");
+    assert!(text[4].ends_with("(estimate)"));
+    assert!(text[5].contains("thinking included"));
+    assert_eq!(text[6], "Cost: $0.071 to $0.331 (estimate)");
+    let mut cli = plan.clone();
+    cli.backend = gitaverse_ui_model::analysis::Backend::ClaudeCode;
+    cli.budget_usd = Some(0.5);
+    cli.key = None;
+    let text: Vec<String> = consent_facts(&cli)
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect();
+    assert!(text[0].contains("Claude Code"), "{}", text[0]);
+    assert!(text[0].contains("$0.500"), "the spending cap: {}", text[0]);
+    assert!(text[0].contains("subscription"));
+    assert_eq!(text[6], "Cost: $0.071 to $0.331 (local estimate)");
+}
+
+#[gpui::test]
+fn settings_default_to_claude_code_show_its_status_and_hide_the_key(cx: &mut TestAppContext) {
+    let mut w = shop(cx);
+    w.store.open_analysis_settings();
+    w.settle();
+    assert!(w.has("seg-backend-claude-code"));
+    let calls = bridge(&w).lock().analysis.calls.clone();
+    assert_eq!(
+        calls.iter().filter(|c| **c == "cliStatus").count(),
+        1,
+        "checked once on opening: {calls:?}"
+    );
+    assert!(w.st().analysis.cli_status.ready());
+    assert!(
+        !w.has("button-analysis-key-save"),
+        "no key field for Claude Code"
+    );
+    bridge(&w).lock().analysis.cli_status = Some(gitaverse_ui_model::analysis::CliStatus::NotFound);
+    w.click("button-analysis-cli-check");
+    let calls = bridge(&w).lock().analysis.calls.clone();
+    assert_eq!(calls.iter().filter(|c| **c == "cliStatus").count(), 2);
+    assert_eq!(
+        w.st().analysis.cli_status,
+        gitaverse_ui_model::analysis::CliStatus::NotFound
+    );
+    assert!(
+        w.st()
+            .analysis
+            .cli_status
+            .describe()
+            .contains("Claude Code CLI not found")
+    );
+    w.click("seg-backend-api-key");
+    assert!(
+        w.has("button-analysis-key-save"),
+        "the key field for the API key backend"
+    );
+    assert!(!w.has("button-analysis-cli-check"));
+    let changes = bridge(&w).lock().analysis.changes.clone();
+    assert_eq!(
+        changes,
+        [
+            gitaverse_ui_model::analysis::AnalysisSettingChange::Backend(
+                gitaverse_ui_model::analysis::Backend::ApiKey
+            )
+        ]
+    );
 }
 
 #[gpui::test]
@@ -92,6 +156,7 @@ fn the_api_key_goes_to_the_bridge_and_the_field_is_emptied(cx: &mut TestAppConte
     w.settle();
     assert!(w.has("dialog-analysis-settings"));
     assert_eq!(dialog_title(&w.st()).as_deref(), Some(SETTINGS_TITLE));
+    w.click("seg-backend-api-key");
     let modals = w.modals();
     let key = modals
         .read_with(w.window, |m, _| m.analysis_key_field())
@@ -117,6 +182,7 @@ fn save_is_off_without_a_keychain(cx: &mut TestAppContext) {
     });
     w.store.open_analysis_settings();
     w.settle();
+    w.click("seg-backend-api-key");
     let modals = w.modals();
     let key = modals
         .read_with(w.window, |m, _| m.analysis_key_field())

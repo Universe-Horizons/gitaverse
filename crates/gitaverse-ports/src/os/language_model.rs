@@ -95,6 +95,9 @@ pub struct ModelRequest {
     pub output_schema: Option<Arc<str>>,
     /// Let the service answer a refusal with its recommended fallback model.
     pub fallback: bool,
+    /// The most this request may spend, in micro-dollars, for a backend that can enforce a
+    /// cap (the Claude Code CLI's `--max-budget-usd`). The HTTP backend ignores it.
+    pub max_budget_micro_usd: Option<u64>,
 }
 
 /// Why the model stopped.
@@ -147,6 +150,41 @@ pub struct ModelResponse {
     pub text: String,
     /// Token counts.
     pub usage: ModelUsage,
+    /// The cost the backend itself reported, in micro-dollars (the Claude Code CLI's
+    /// `total_cost_usd`); `None` when it reports none and the caller prices the usage.
+    pub reported_cost_micro_usd: Option<u64>,
+}
+
+/// Whether a local command-line backend is logged in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackendLogin {
+    /// Logged in.
+    LoggedIn,
+    /// Not logged in.
+    LoggedOut,
+    /// The program did not say.
+    Unknown,
+}
+
+/// What a backend reports about itself before anything is sent ([`LanguageModelPort::status`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BackendStatus {
+    /// Nothing local to check (the HTTP API; its key is checked separately).
+    NotLocal,
+    /// The backend's program is not installed or not on the searched path.
+    NotFound,
+    /// The program was found.
+    #[serde(rename_all = "camelCase")]
+    Found {
+        /// Its version line (`2.1.316 (Claude Code)`), when it answered.
+        version: Option<String>,
+        /// Whether it is logged in.
+        login: BackendLogin,
+        /// How it authenticates (`claude.ai`, ...), when it said; never an account name.
+        auth_method: Option<String>,
+    },
 }
 
 /// A hosted language model.
@@ -180,6 +218,18 @@ pub trait LanguageModelPort: Send + Sync {
         key: &'a Secret,
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<u64>>;
+
+    /// Checks the backend without sending a prompt: for a local command-line backend, whether
+    /// its program is installed, its version and whether it is logged in. The HTTP backend has
+    /// nothing to check and answers [`BackendStatus::NotLocal`] (the default).
+    ///
+    /// # Errors
+    ///
+    /// `Cancelled`; a program that cannot be run is a status, not an error.
+    fn status<'a>(&'a self, opts: &'a CallOptions) -> BoxFuture<'a, Result<BackendStatus>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Ok(BackendStatus::NotLocal)))
+    }
 }
 
 #[cfg(test)]
@@ -207,5 +257,23 @@ mod tests {
         assert_eq!(v["kind"], "refusal");
         assert_eq!(serde_json::from_value::<ModelStopReason>(v).unwrap(), r);
         assert!(!TextBlock::new("a").cache);
+    }
+
+    #[test]
+    fn backend_statuses_serialise_with_a_kind_tag() {
+        let s = BackendStatus::Found {
+            version: Some("2.1.316 (Claude Code)".into()),
+            login: BackendLogin::LoggedOut,
+            auth_method: None,
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v["kind"], "found");
+        assert_eq!(v["login"], "loggedOut");
+        assert!(v.get("authMethod").is_some());
+        assert_eq!(serde_json::from_value::<BackendStatus>(v).unwrap(), s);
+        assert_eq!(
+            serde_json::to_value(BackendStatus::NotFound).unwrap()["kind"],
+            "notFound"
+        );
     }
 }

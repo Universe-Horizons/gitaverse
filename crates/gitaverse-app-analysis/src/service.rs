@@ -1,5 +1,9 @@
 //! [`AnalysisService`]: prepare (local only), preview (local only), run (the one network step,
-//! after consent), the cache lookups, the key and the marks.
+//! after consent), the cache lookups, the key, the backend status and the marks.
+//!
+//! Two backends send the request (`analysis.backend`, [`AnalysisBackend`]): the Claude Code CLI
+//! with the user's own login (the default; no key, no token count, the CLI's reported cost) and
+//! the Messages API with a key (the API's token count, the price table's cost).
 //!
 //! The prompt that was previewed is the prompt that is sent: `prepare` renders and scans the
 //! whole prompt and keeps it under a plan id; `run` sends that prompt (after any recorded pruning
@@ -17,22 +21,22 @@ use gitaverse_code_evidence::{
 use gitaverse_domain::{DiffStatus, Oid, RepoId, RepositoryInfo};
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result, Secret};
 use gitaverse_ports::{
-    ClockPort, DocumentStorePort, Effort, EnvPort, GitEngine, LanguageModelPort, ModelRequest,
-    ModelStopReason, SecretBackend, SecretStorePort, SecureRandomPort,
+    BackendStatus, ClockPort, DocumentStorePort, Effort, EnvPort, GitEngine, LanguageModelPort,
+    ModelRequest, ModelResponse, ModelStopReason, SecretBackend, SecretStorePort, SecureRandomPort,
 };
 
 use crate::cache::Cache;
 use crate::collect::{Collected, CollectedFile, Target, collect};
 use crate::consent::{ConsentRecord, SendFacts, document_name, need};
 use crate::cost::{
-    cost_of, estimate_cost, estimate_input_tokens, estimate_output_tokens, max_tokens_for,
+    cost_of, estimate_cost_for, estimate_input_tokens, estimate_output_tokens, max_tokens_for,
 };
 use crate::errors;
 use crate::evidence::{BlockingPool, dependents, extract, prune};
 use crate::model::{
-    AnalysisPlan, AnalysisResult, CatalogueEntry, ConsentNeed, Cuts, EXCLUSION_RULES_VERSION,
-    Enabled, EvidenceConfidence, ExcludeReason, Excluded, KeySource, KeyStatus, LineSpan, Mark,
-    PROMPT_VERSION, Phase, PlannedFile,
+    AnalysisBackend, AnalysisPlan, AnalysisResult, CatalogueEntry, ConsentNeed, Cuts,
+    EXCLUSION_RULES_VERSION, Enabled, EvidenceConfidence, ExcludeReason, Excluded, KeySource,
+    KeyStatus, LineSpan, Mark, PROMPT_VERSION, Phase, PlannedFile,
 };
 use crate::prompt::{BOARDS, PromptInput, RULES, Rendered, render, scan};
 use crate::sha256::{hex, sha256_hex};
@@ -54,6 +58,12 @@ const MAX_PLANS: usize = 8;
 const MAX_PRUNE_ROUNDS: usize = 4;
 /// The smallest prefix the API caches (tokens, default model).
 const MIN_CACHEABLE_TOKENS: u64 = 512;
+/// The Claude Code CLI's spending cap when the model's price is unknown (the user was asked,
+/// as an unknown price always asks).
+pub const UNKNOWN_PRICE_BUDGET_USD: f64 = 1.0;
+/// Headroom over a confirmed estimate in the CLI's spending cap: the estimate is rough, and a
+/// cap hit after the answer was paid for would waste it.
+pub const BUDGET_HEADROOM: f64 = 1.25;
 
 /// The analysis settings of one repository.
 #[derive(Debug, Clone, PartialEq)]
@@ -66,6 +76,8 @@ pub struct AnalysisSettings {
     pub enabled_global: bool,
     /// `analysis.enabled` with the repository override.
     pub enabled_repo: bool,
+    /// `analysis.backend`.
+    pub backend: AnalysisBackend,
     /// `analysis.model`.
     pub model: String,
     /// `analysis.effort`.
@@ -87,6 +99,7 @@ impl Default for AnalysisSettings {
         Self {
             enabled_global: true,
             enabled_repo: true,
+            backend: AnalysisBackend::ClaudeCode,
             model: gitaverse_app_settings::DEFAULT_ANALYSIS_MODEL.to_owned(),
             effort: Effort::Medium,
             max_input_tokens: 150_000,
@@ -133,6 +146,8 @@ impl AnalysisSettingsSource for SettingsService {
         AnalysisSettings {
             enabled_global: self.get(setting::ANALYSIS_ENABLED, &global),
             enabled_repo: self.get(setting::ANALYSIS_ENABLED, &repo),
+            backend: AnalysisBackend::parse(&self.get(setting::ANALYSIS_BACKEND, &global))
+                .unwrap_or_default(),
             model: self.get(setting::ANALYSIS_MODEL, &global),
             effort: Effort::parse(&self.get(setting::ANALYSIS_EFFORT, &global)).unwrap_or_default(),
             max_input_tokens: self.get(setting::ANALYSIS_MAX_INPUT_TOKENS, &global),
@@ -164,9 +179,11 @@ pub struct AnalysisDeps {
     pub repos: Arc<dyn RepoResolver>,
     /// Settings.
     pub settings: Arc<dyn AnalysisSettingsSource>,
-    /// The language model.
+    /// The `api-key` backend: the Messages API.
     pub model: Arc<dyn LanguageModelPort>,
-    /// The keychain.
+    /// The `claude-code` backend: the Claude Code CLI (no key, no token count).
+    pub claude_code: Arc<dyn LanguageModelPort>,
+    /// The keychain (the `api-key` backend only).
     pub secrets: Arc<dyn SecretStorePort>,
     /// `ANTHROPIC_API_KEY`.
     pub env: Arc<dyn EnvPort>,
@@ -392,6 +409,41 @@ fn not_found_plan() -> AppError {
     errors::plan_expired()
 }
 
+/// The Claude Code CLI's spending cap, in dollars: the consent threshold when the upper
+/// estimate is within it (the user was not asked about the cost), else the confirmed upper
+/// estimate with [`BUDGET_HEADROOM`]; an unknown price allows [`UNKNOWN_PRICE_BUDGET_USD`].
+pub fn budget_usd(confirm_above_usd: f64, est: crate::model::CostEstimate) -> f64 {
+    match est.high_usd {
+        None => confirm_above_usd.max(UNKNOWN_PRICE_BUDGET_USD),
+        Some(high) if high <= confirm_above_usd => confirm_above_usd,
+        Some(high) => high * BUDGET_HEADROOM,
+    }
+}
+
+fn micro_usd(dollars: f64) -> u64 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a non-negative cap of at most a few hundred dollars, in micro-dollars"
+    )]
+    let micro = (dollars.max(0.0) * 1_000_000.0).ceil() as u64;
+    micro
+}
+
+/// The backend's analysis reason for the Claude Code CLI's own states (not installed, not
+/// logged in), so the UI can show what to do; other failures pass through.
+fn map_cli_error(e: AppError) -> AppError {
+    match e
+        .details()
+        .get("claudeCode")
+        .and_then(gitaverse_kernel::DetailValue::as_str)
+    {
+        Some("not_found") => errors::cli_not_found(&e),
+        Some("not_logged_in") => errors::cli_not_logged_in(),
+        _ => e,
+    }
+}
+
 impl AnalysisService {
     /// A service over `deps`.
     pub fn new(deps: AnalysisDeps) -> Self {
@@ -428,6 +480,24 @@ impl AnalysisService {
             Ok(Some(s)) if !s.expose().is_empty() => Some((s, KeySource::Stored)),
             _ => None,
         }
+    }
+
+    /// The language model of `backend`.
+    fn model_of(&self, backend: AnalysisBackend) -> &Arc<dyn LanguageModelPort> {
+        match backend {
+            AnalysisBackend::ClaudeCode => &self.deps.claude_code,
+            AnalysisBackend::ApiKey => &self.deps.model,
+        }
+    }
+
+    /// The Claude Code CLI's status: installed or not, its version and whether it is logged in.
+    /// Runs `claude --version` and `claude auth status`; nothing is sent to the model.
+    ///
+    /// # Errors
+    ///
+    /// `Cancelled`.
+    pub async fn cli_status(&self, opts: &CallOptions) -> Result<BackendStatus> {
+        self.deps.claude_code.status(opts).await
     }
 
     /// Where the key comes from and which keychain there is; never the key.
@@ -525,11 +595,13 @@ impl AnalysisService {
             user: rendered.user.clone(),
             output_schema: Some(Arc::from(SCHEMA)),
             fallback: s.allow_fallback,
+            max_budget_micro_usd: prepared.plan.budget_usd.map(micro_usd),
         }
     }
 
     fn send_facts<'a>(prepared: &'a Prepared, paths: &'a [&'a str]) -> SendFacts<'a> {
         SendFacts {
+            backend: prepared.settings.backend.as_str(),
             model: &prepared.settings.model,
             effort: prepared.settings.effort.as_str(),
             bytes: prepared.plan.bytes,
@@ -552,7 +624,12 @@ impl AnalysisService {
         let (info, engine) = self.resolve(&req.repo)?;
         let target = Target::of(&req.spec)?;
         let settings = self.deps.settings.read(repo_path(&info));
-        let key = self.key_status().await;
+        let backend = settings.backend;
+        // The Claude Code backend needs no key, so the keychain is not touched.
+        let key = match backend {
+            AnalysisBackend::ApiKey => Some(self.key_status().await),
+            AnalysisBackend::ClaudeCode => None,
+        };
         let enabled = settings.enabled();
         let effort = settings.effort;
         let max_tokens = max_tokens_for(effort);
@@ -568,6 +645,8 @@ impl AnalysisService {
                 model: settings.model.clone(),
                 effort,
                 max_tokens,
+                backend,
+                budget_usd: None,
                 consent: ConsentNeed::NotNeeded,
                 enabled,
                 key,
@@ -609,7 +688,9 @@ impl AnalysisService {
         let bytes = rendered.bytes() + u64::try_from(SCHEMA.len()).unwrap_or(0);
         let est_input = estimate_input_tokens(bytes);
         let est_output = estimate_output_tokens(effort);
-        let est_cost = estimate_cost(&settings.model, est_input, est_output);
+        let est_cost = estimate_cost_for(backend, &settings.model, est_input, est_output);
+        let budget = (backend == AnalysisBackend::ClaudeCode)
+            .then(|| budget_usd(settings.confirm_above_usd, est_cost));
         let included: Vec<PlannedFile> = collected
             .files
             .iter()
@@ -637,6 +718,8 @@ impl AnalysisService {
             model: settings.model.clone(),
             effort,
             max_tokens,
+            backend,
+            budget_usd: budget,
             consent: ConsentNeed::NotNeeded,
             enabled,
             key,
@@ -711,8 +794,11 @@ impl AnalysisService {
             .collect();
         exclusions.sort();
         let layers = hex(&s.layers.fingerprint());
+        // The backend is part of the key, so the two backends' results never stand in for each
+        // other.
         let text = format!(
-            "{rk}|{identity}|{}|{}|{PROMPT_VERSION}|{EXTRACTOR_VERSION}|{EXCLUSION_RULES_VERSION}|{layers}|{}|{}",
+            "{rk}|{identity}|{}|{}|{}|{PROMPT_VERSION}|{EXTRACTOR_VERSION}|{EXCLUSION_RULES_VERSION}|{layers}|{}|{}",
+            s.backend.as_str(),
             s.model,
             s.effort.as_str(),
             exclusions.join(","),
@@ -763,7 +849,14 @@ impl AnalysisService {
             Enabled::OffGlobal => return Err(errors::disabled(false)),
             Enabled::OffRepo => return Err(errors::disabled(true)),
         }
-        let (key, _) = self.key().await.ok_or_else(errors::no_key)?;
+        // The plan was made for one backend; a changed setting means preparing again.
+        if settings.backend != prepared.settings.backend {
+            return Err(errors::plan_expired());
+        }
+        let key = match prepared.settings.backend {
+            AnalysisBackend::ApiKey => Some(self.key().await.ok_or_else(errors::no_key)?.0),
+            AnalysisBackend::ClaudeCode => None,
+        };
         let paths: Vec<&str> = prepared.plan.included.iter().map(|f| &*f.path).collect();
         let facts = Self::send_facts(&prepared, &paths);
         let record = self.consent_record(&prepared.repo_key, opts).await;
@@ -792,7 +885,32 @@ impl AnalysisService {
             progress(Phase::Done);
             return Ok(hit);
         }
+        let key = key.unwrap_or_else(|| Secret::new(""));
         self.send(&prepared, &key, progress, opts).await
+    }
+
+    /// The input tokens of `rendered`: the API's own count, or for the Claude Code backend
+    /// (which has none) the local estimate, with no request.
+    async fn count(
+        &self,
+        prepared: &Prepared,
+        rendered: &Rendered,
+        key: &Secret,
+        progress: &(dyn Fn(Phase) + Send + Sync),
+        opts: &CallOptions,
+    ) -> Result<u64> {
+        match prepared.settings.backend {
+            AnalysisBackend::ClaudeCode => Ok(estimate_input_tokens(
+                rendered.bytes() + u64::try_from(SCHEMA.len()).unwrap_or(0),
+            )),
+            AnalysisBackend::ApiKey => {
+                progress(Phase::Counting);
+                self.deps
+                    .model
+                    .count_tokens(&Self::request(prepared, rendered), key, opts)
+                    .await
+            }
+        }
     }
 
     async fn send(
@@ -802,16 +920,12 @@ impl AnalysisService {
         progress: &(dyn Fn(Phase) + Send + Sync),
         opts: &CallOptions,
     ) -> Result<AnalysisResult> {
+        let backend = prepared.settings.backend;
         let mut evidence = prepared.evidence.clone();
         let mut deps = prepared.dependents.clone();
         let mut collected = prepared.collected.clone();
         let mut rendered = prepared.rendered.clone();
-        progress(Phase::Counting);
-        let mut count = self
-            .deps
-            .model
-            .count_tokens(&Self::request(prepared, &rendered), key, opts)
-            .await?;
+        let mut count = self.count(prepared, &rendered, key, progress, opts).await?;
         let limit = prepared.settings.max_input_tokens;
         let mut dropped_total: Vec<Arc<str>> = Vec::new();
         let mut rounds = 0;
@@ -838,17 +952,16 @@ impl AnalysisService {
             }
             progress(Phase::Scanning);
             rendered = self.render_checked(&prepared.target, &collected, &evidence, &deps)?;
-            progress(Phase::Counting);
-            count = self
-                .deps
-                .model
-                .count_tokens(&Self::request(prepared, &rendered), key, opts)
-                .await?;
+            count = self.count(prepared, &rendered, key, progress, opts).await?;
         }
         progress(Phase::Waiting);
         let req = Self::request(prepared, &rendered);
-        let response = self.deps.model.messages(&req, key, opts).await?;
-        let cost = cost_of(&response.served_model, &response.usage);
+        let response = self
+            .model_of(backend)
+            .messages(&req, key, opts)
+            .await
+            .map_err(map_cli_error)?;
+        let (cost, cost_reported) = cost_and_source(&response);
         match &response.stop {
             ModelStopReason::EndTurn => {}
             ModelStopReason::MaxTokens => return Err(errors::cut_off(&response.usage, cost)),
@@ -856,11 +969,12 @@ impl AnalysisService {
                 return Err(errors::refused(category.as_deref(), &response.usage, cost));
             }
             ModelStopReason::StopSequence | ModelStopReason::Other { .. } => {
-                return Err(errors::bad_answer());
+                return Err(errors::bad_answer_spent(&response.usage, cost));
             }
         }
         progress(Phase::Validating);
-        let v = validate(&response.text, &evidence, &deps).ok_or_else(errors::bad_answer)?;
+        let v = validate(&response.text, &evidence, &deps)
+            .ok_or_else(|| errors::bad_answer_spent(&response.usage, cost))?;
         let result = AnalysisResult {
             result_key: prepared.result_key.clone(),
             requested_model: prepared.settings.model.clone(),
@@ -874,8 +988,10 @@ impl AnalysisService {
             dropped: v.dropped,
             truncated_text: v.truncated_text,
             usage: response.usage,
-            exact_input_tokens: Some(count),
+            exact_input_tokens: (backend == AnalysisBackend::ApiKey).then_some(count),
             cost_usd: cost,
+            backend,
+            cost_reported,
             created_at_ms: self.cache.now_ms(),
             cuts: collected.cuts.clone(),
             catalogue: catalogue(&evidence, &deps),
@@ -994,6 +1110,18 @@ impl AnalysisService {
     /// The store's errors.
     pub async fn clear_cache(&self, opts: &CallOptions) -> Result<()> {
         self.cache.clear(opts).await
+    }
+}
+
+/// The cost of a response: the backend's own report when it made one, else the price table's.
+fn cost_and_source(response: &ModelResponse) -> (Option<f64>, bool) {
+    match response.reported_cost_micro_usd {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "micro-dollars of one request, far below 2^52"
+        )]
+        Some(micro) => (Some(micro as f64 / 1_000_000.0), true),
+        None => (cost_of(&response.served_model, &response.usage), false),
     }
 }
 

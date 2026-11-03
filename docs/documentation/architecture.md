@@ -285,13 +285,14 @@ Capabilities (minimum git **2.39**; see ADR-0002): `aheadBehindFormat` (2.41), `
 
 ### 12.1 AI egress
 
-"Analyse with Claude" ([ADR-0007](../management/decisions/0007-claude-change-analysis.md)) sends hunks of one change to `api.anthropic.com`. The rules:
+"Analyse with Claude" ([ADR-0007](../management/decisions/0007-claude-change-analysis.md)) sends hunks of one change to Anthropic, through the Claude Code CLI with the user's own login (`analysis.backend` `claude-code`, the default) or to `api.anthropic.com` with an API key (`api-key`). The rules:
 
 - **Nothing before consent.** `analysis.prepare` and `analysis.preview` are local. `analysis.run` sends the prompt that was previewed, after the user confirmed it for the repository (asked again when the model, effort, size or cost changes). A global switch and a per-repository switch turn the feature off.
 - **Never sent:** binary, git-ignored, secret-looking (`.env`, `*.pem`, `id_*`, credential patterns in the diff) and submodule files, whole files (only hunks), and anything when a credential-looking text appears outside the excluded files (the secret choke point).
 - **Untrusted data.** The diff sits in a fenced, JSON-escaped block; the model has no tools and its answer is rendered as plain text. Its claims must cite evidence ids of the request, of the right kind, or they are dropped and counted.
 - **One host.** The client never follows redirects and has no configurable base URL; the key is a `Secret` sent only as `x-api-key`.
-- **Bounded and offline-safe.** Results are cached under `analysis/` of the document store (`0600`, 32 MiB), so reopening costs nothing; tests never reach the API (`cargo xtask check-test-egress`).
+- **A locked-down CLI.** The Claude Code backend spawns `claude -p` through `ProcessSpawnerPort` with no tools, no MCP servers, no setting sources and no session persistence, in a private temporary directory, the prompt on stdin, a spending cap and no retries; `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` never reach it, so it uses its own login.
+- **Bounded and offline-safe.** Results are cached under `analysis/` of the document store (`0600`, 32 MiB), so reopening costs nothing; tests never reach the API or run the real `claude` (`cargo xtask check-test-egress`).
 
 ## 13. Undo and history safety
 

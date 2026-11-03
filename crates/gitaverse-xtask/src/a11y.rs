@@ -367,12 +367,17 @@ pub const RULES: &[Rule] = &[
         why: "the consent dialog states the cost before anything is sent",
     },
     Rule {
-        screens: Screens::Named("analysis-settings"),
+        screens: Screens::Prefix("analysis-settings"),
         expect: Expect::Dialog,
         why: "the analysis settings are a dialog that takes the focus",
     },
     Rule {
         screens: Screens::Named("analysis-settings"),
+        expect: Expect::Node(&["Label"], Name::StartsWith("Claude Code")),
+        why: "with the default backend the settings state the Claude Code CLI's status",
+    },
+    Rule {
+        screens: Screens::Named("analysis-settings-key"),
         expect: Expect::NoValue("API key"),
         why: "the masked API key field exposes no value (ADR-0007)",
     },

@@ -18,7 +18,7 @@ use gitaverse_kernel::{BoxFuture, CallOptions, Release, Secret};
 
 use crate::analysis::{
     Analysis, AnalysisError, AnalysisPlan, AnalysisSettingChange, AnalysisSettings, AnalysisTarget,
-    KeyStatus, Mark, Phase,
+    CliStatus, KeyStatus, Mark, Phase,
 };
 use crate::fold::Fold;
 use crate::state::FileArea;
@@ -932,6 +932,15 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<Option<Analysis>>> {
         let _ = (repo_id, area, probe, opts);
         Box::pin(std::future::ready(Ok(None)))
+    }
+    /// The Claude Code CLI's status: installed, its version, logged in (`claude --version` and
+    /// `claude auth status`; no prompt is sent).
+    fn analysis_cli_status(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<CliStatus>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Ok(CliStatus::Unchecked)))
     }
     /// Where the API key comes from and which keychain there is; never the key.
     fn analysis_key_status(

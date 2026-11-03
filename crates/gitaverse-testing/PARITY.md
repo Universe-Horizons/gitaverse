@@ -62,5 +62,6 @@ Rust-only tests besides those above: `src/internal` (SHA-1/SHA-256 test vectors,
 ## Rust additions for "Analyse with Claude" (ADR-0007)
 
 - `FakeLanguageModel` and `ModelOutcome` (`language_model.rs`): scripted answers or failures in order; an unscripted call fails with `Internal`; `count_tokens` answers `set_count` or bytes ÷ 4; requests, counts and keys recorded; `hold`/`release` gate calls for single-flight tests.
+- `FakeLanguageModel::set_status` and `status_calls` (the backend status), `ModelOutcome::with_reported_cost` (the Claude Code backend's reported cost).
 - `InMemorySecretStore`: secrets in memory with a configurable `SecretBackend`; `set` and `delete` refuse while it is unavailable; `probes()` counts backend checks.
 - `InMemoryDocumentStore`: `remove` (op `DocumentStoreOp::Remove`) and `names()`.

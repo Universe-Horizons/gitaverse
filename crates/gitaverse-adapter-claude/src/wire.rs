@@ -161,6 +161,7 @@ pub fn parse_message(body: &[u8]) -> Result<ModelResponse> {
             cache_creation: count(&usage, "cache_creation_input_tokens"),
             cache_read: count(&usage, "cache_read_input_tokens"),
         },
+        reported_cost_micro_usd: None,
     })
 }
 

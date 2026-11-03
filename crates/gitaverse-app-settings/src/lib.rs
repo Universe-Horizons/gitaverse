@@ -79,13 +79,13 @@ pub use locale::{
     DateFormatter, FALLBACK_LANGUAGE, LocalePreferences, create_date_formatter, resolve_language,
 };
 pub use model::{
-    CommitTemplate, DEFAULT_ANALYSIS_MODEL, DiffLayer, LocaleDateFormat, LocaleTimeFormat,
-    LocaleTimeZone, MAX_DIFF_LAYER_PATTERNS, MAX_DIFF_LAYERS, NOTIFICATION_ROUTES,
-    NOTIFICATION_SEVERITIES, NotificationPosition, NotificationRoute, NotificationRoutes,
-    NotificationSeverity, SETTING_KEYS, SETTINGS_SCHEMA_VERSION, Setting, SettingDefinition,
-    SettingKey, SettingOrigin, SettingScope, SettingValues, SettingsDocument, SettingsIssue,
-    SettingsValidation, TOOL_KINDS, ToolKind, ToolSelection, UiAvatarStyle, is_setting_key,
-    setting, validate_values, validate_values_strict,
+    ANALYSIS_BACKENDS, CommitTemplate, DEFAULT_ANALYSIS_BACKEND, DEFAULT_ANALYSIS_MODEL, DiffLayer,
+    LocaleDateFormat, LocaleTimeFormat, LocaleTimeZone, MAX_DIFF_LAYER_PATTERNS, MAX_DIFF_LAYERS,
+    NOTIFICATION_ROUTES, NOTIFICATION_SEVERITIES, NotificationPosition, NotificationRoute,
+    NotificationRoutes, NotificationSeverity, SETTING_KEYS, SETTINGS_SCHEMA_VERSION, Setting,
+    SettingDefinition, SettingKey, SettingOrigin, SettingScope, SettingValues, SettingsDocument,
+    SettingsIssue, SettingsValidation, TOOL_KINDS, ToolKind, ToolSelection, UiAvatarStyle,
+    is_setting_key, setting, validate_values, validate_values_strict,
 };
 pub use notifications::{
     DeliveredNotification, DeliveryRoute, MAX_TRACKED_NOTIFICATIONS, Notification,

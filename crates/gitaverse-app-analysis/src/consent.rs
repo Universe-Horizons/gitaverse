@@ -2,7 +2,8 @@
 //!
 //! The record lives in `analysis-consent/<repoKey>` of the document store (outside `analysis/`,
 //! so clearing the cache keeps it) and holds the prompt version, model, effort, byte count and a
-//! hashed path set: never a path in clear, never content.
+//! hashed path set: never a path in clear, never content. It also names the backend, so
+//! switching between the Claude Code CLI and the API key asks again.
 
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,14 @@ pub struct ConsentRecord {
     pub bytes: u64,
     /// Sorted 16-hex-digit SHA-256 prefixes of the included paths.
     pub paths: Vec<String>,
+    /// The backend (`claude-code` or `api-key`); records written before the setting existed
+    /// were for the API.
+    #[serde(default = "legacy_backend")]
+    pub backend: String,
+}
+
+fn legacy_backend() -> String {
+    "api-key".to_owned()
 }
 
 /// The document of a repository's consent.
@@ -43,6 +52,8 @@ pub fn path_hash(path: &str) -> String {
 /// The facts of a send that consent depends on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SendFacts<'a> {
+    /// The backend (`claude-code` or `api-key`).
+    pub backend: &'a str,
     /// The model.
     pub model: &'a str,
     /// The effort (wire name).
@@ -72,6 +83,7 @@ impl SendFacts<'_> {
             effort: self.effort.to_owned(),
             bytes: self.bytes,
             paths,
+            backend: self.backend.to_owned(),
         }
     }
 }
@@ -85,6 +97,9 @@ pub fn need(record: Option<&ConsentRecord>, facts: &SendFacts<'_>) -> ConsentNee
         Some(r) => {
             if r.prompt_version != PROMPT_VERSION {
                 reasons.push(ConsentReason::PromptChanged);
+            }
+            if r.backend != facts.backend {
+                reasons.push(ConsentReason::BackendChanged);
             }
             if r.model != facts.model {
                 reasons.push(ConsentReason::ModelChanged);
@@ -126,6 +141,7 @@ mod tests {
 
     fn facts<'a>(paths: &'a [&'a str]) -> SendFacts<'a> {
         SendFacts {
+            backend: "claude-code",
             model: "claude-opus-5-5",
             effort: "medium",
             bytes: 10_000,
@@ -188,6 +204,21 @@ mod tests {
         assert_eq!(
             reasons(&need(Some(&rec), &unknown)),
             [ConsentReason::UnknownCost]
+        );
+        let mut api = facts(&paths);
+        api.backend = "api-key";
+        assert_eq!(
+            reasons(&need(Some(&rec), &api)),
+            [ConsentReason::BackendChanged]
+        );
+        let legacy: ConsentRecord = serde_json::from_value(serde_json::json!({
+            "atMs": 1, "promptVersion": 1, "model": "m", "effort": "medium", "bytes": 1,
+            "paths": []
+        }))
+        .unwrap();
+        assert_eq!(
+            legacy.backend, "api-key",
+            "records before the setting were for the API"
         );
         let mut old = rec.clone();
         old.prompt_version = 0;

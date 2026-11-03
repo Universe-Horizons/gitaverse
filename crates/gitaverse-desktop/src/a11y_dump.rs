@@ -12,7 +12,9 @@
 
 use std::sync::Arc;
 
-use gitaverse_ui_model::analysis::{AnalysisTarget, Phase};
+use gitaverse_ui_model::analysis::{
+    AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
+};
 use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
 use gitaverse_ui_model::graph::lane_commits;
@@ -36,7 +38,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 27] = [
+pub(crate) const SCREENS: [Screen; 28] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -203,8 +205,24 @@ pub(crate) const SCREENS: [Screen; 27] = [
         name: "analysis-settings",
         show: |store| {
             store.close_all_overlays();
-            store.open_analysis_settings();
+            // The dialog as "Claude analysis settings" opens it, with a fixed CLI status: the
+            // dump never runs the user's `claude`.
+            store.show_analysis_settings();
+            store.update(|s| {
+                s.analysis.cli_status = CliStatus::Found {
+                    version: Some("2.1.316 (Claude Code)".into()),
+                    login: CliLogin::LoggedIn,
+                    auth_method: Some("claude.ai".into()),
+                };
+                true
+            });
         },
+    },
+    Screen {
+        name: "analysis-settings-key",
+        // The open dialog of the previous screen, switched to the API key backend (no reload,
+        // so the switch is not overwritten by the settings read).
+        show: |store| store.set_analysis_setting(AnalysisSettingChange::Backend(Backend::ApiKey)),
     },
     Screen {
         name: "analysis-running",
@@ -430,7 +448,15 @@ mod tests {
                     assert_eq!(s.modal, Some(Modal::AnalysisConsent));
                     assert!(matches!(s.analysis.status, AnalysisStatus::Consent(_)));
                 }
-                "analysis-settings" => assert_eq!(s.modal, Some(Modal::AnalysisSettings)),
+                "analysis-settings" => {
+                    assert_eq!(s.modal, Some(Modal::AnalysisSettings));
+                    assert!(s.analysis.cli_status.ready(), "the demo's CLI status");
+                }
+                "analysis-settings-key" => {
+                    assert_eq!(s.modal, Some(Modal::AnalysisSettings));
+                    let backend = s.analysis.settings.as_ref().map(|x| x.backend);
+                    assert_eq!(backend, Some(Backend::ApiKey));
+                }
                 "imagination-gallery" | "imagination-editor" => {
                     let tab = s.active_tab().unwrap();
                     assert_eq!(tab.kind, gitaverse_ui_model::TabKind::Imagination);
