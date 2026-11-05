@@ -416,6 +416,56 @@ pub const RULES: &[Rule] = &[
         expect: Expect::Node(&["Label"], Name::StartsWith("Pen pressure: ")),
         why: "the editor says where pen pressure comes from",
     },
+    Rule {
+        screens: Screens::Named("imagination-editor"),
+        expect: Expect::Node(&["Button"], Name::Is("Paint bucket (G)")),
+        why: "the tool rail's paint bucket is a named button",
+    },
+    Rule {
+        screens: Screens::Named("imagination-history"),
+        expect: Expect::Node(&["List"], Name::Is("Versions of the drawing")),
+        why: "the History panel lists the drawing's versions",
+    },
+    Rule {
+        screens: Screens::Named("imagination-history"),
+        expect: Expect::Node(&["ListItem"], Name::Contains(" · ")),
+        why: "each version is named by its commit's summary, author and date",
+    },
+    Rule {
+        screens: Screens::Named("imagination-compare"),
+        expect: Expect::Node(&["Figure"], Name::StartsWith("Comparing ")),
+        why: "the compare view names the two versions and what changed",
+    },
+    Rule {
+        screens: Screens::Named("imagination-compare"),
+        expect: Expect::Node(&["Button"], Name::Is("Restore this version")),
+        why: "a version can be restored from the History panel",
+    },
+    Rule {
+        screens: Screens::Named("imagination-fill"),
+        expect: Expect::Node(&["Slider"], Name::Is("Tolerance")),
+        why: "the paint bucket's tolerance is a named slider",
+    },
+    Rule {
+        screens: Screens::Named("imagination-export"),
+        expect: Expect::Node(&["Group"], Name::Is("Export PNG")),
+        why: "the export options are a named group",
+    },
+    Rule {
+        screens: Screens::Named("imagination-export"),
+        expect: Expect::Node(&["Button"], Name::Is("Transparent background")),
+        why: "the export's options are named buttons",
+    },
+    Rule {
+        screens: Screens::Named("diff-drawing"),
+        expect: Expect::Node(&["Region"], Name::StartsWith("Versions of the drawing ")),
+        why: "a changed drawing shows as pictures in the diff pane",
+    },
+    Rule {
+        screens: Screens::Named("diff-drawing"),
+        expect: Expect::Node(&["Button"], Name::Is("Open in Imagination")),
+        why: "a changed drawing opens in Imagination from the diff pane",
+    },
 ];
 
 // ------------------------------------------------------------------ the trees

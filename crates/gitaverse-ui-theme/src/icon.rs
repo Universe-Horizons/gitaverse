@@ -7,6 +7,11 @@
 //! (`FILL 1`, `<name>-fill.svg`), in the font's 960-unit em box (`viewBox="0 -960 960 960"`)
 //! so an icon of size N fills the same N × N box as the TS glyph at `font-size: N`.
 //!
+//! Imagination's drawing tools (Rust addition) have glyphs the font does not: the pencil, ink
+//! pen, marker, airbrush, eraser and paint bucket (`brush_*.svg`, `paint_bucket.svg`) are drawn
+//! for Gitaverse in the same em box and style, one filled path each with strokes about as heavy
+//! as the font's weight 400 (`assets/icons/draw_tools.py` draws them).
+//!
 //! [`Icon`] paints the embedded SVG directly (`svg().data(..)`), so it needs no asset source.
 //! [`Assets`] serves the same files under [`IconName::path`] for GPUI Kit widgets that take
 //! an icon path, and forwards every other path to an optional fallback (GPUI Kit's own icons).
@@ -93,6 +98,11 @@ icon_names! {
     AutoAwesome => "auto_awesome",
     Block => "block",
     Bolt => "bolt",
+    BrushAirbrush => "brush_airbrush",
+    BrushEraser => "brush_eraser",
+    BrushInk => "brush_ink",
+    BrushMarker => "brush_marker",
+    BrushPencil => "brush_pencil",
     CallMerge => "call_merge",
     Cancel => "cancel",
     Check => "check",
@@ -131,6 +141,7 @@ icon_names! {
     MyLocation => "my_location",
     North => "north",
     OpenInNew => "open_in_new",
+    PaintBucket => "paint_bucket",
     Person => "person",
     PriorityHigh => "priority_high",
     RadioButtonChecked => "radio_button_checked",

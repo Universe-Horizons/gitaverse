@@ -27,14 +27,26 @@
 //!
 //! A point is `[x, y, pressure]` or `[x, y, pressure, tilt_x, tilt_y]`. Layers are listed
 //! bottom first: their order in the array is their stacking order.
+//!
+//! A paint-bucket fill is a line of the same `strokes` array, in drawing order, told apart by
+//! its `fill` key (the colour). `region` is its bounding box `[x, y, width, height]` and `runs`
+//! the run lengths over it (see [`FillRegion`]); `seed`, `tolerance` and `sample`
+//! (`"layer"` or `"all"`) record how it was made:
+//!
+//! ```json
+//! {"fill": "#e8b04a", "opacity": 1, "seed": [120, 340], "tolerance": 0.2, "sample": "layer", "region": [96, 300, 64, 80], "runs": [0, 40, 24, 40, 24, 4952]}
+//! ```
+//!
+//! Fills did not change the format version: a build without them refuses such a file (a
+//! stroke without `brush` is invalid), so it never opens it and never saves over it.
 
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 
 use crate::model::{
-    BrushKind, COORD_DECIMALS, Drawing, Layer, MAX_SIDE, Rgb8, Stroke, StrokePoint, UNIT_DECIMALS,
-    quantize,
+    BrushKind, COORD_DECIMALS, Drawing, FillRegion, Layer, MAX_SIDE, MIN_BRUSH_SIZE, Rgb8, Stroke,
+    StrokePoint, UNIT_DECIMALS, quantize,
 };
 
 /// The `format` value of a drawing file.
@@ -93,7 +105,46 @@ fn write_point(out: &mut String, p: &StrokePoint) {
     out.push(']');
 }
 
+fn write_fill(out: &mut String, s: &Stroke, f: &FillRegion) {
+    out.push_str("{\"fill\": ");
+    out.push_str(&json_string(&s.color.to_hex()));
+    out.push_str(", \"opacity\": ");
+    out.push_str(&format_number(s.opacity, UNIT_DECIMALS));
+    let _ = write!(
+        out,
+        ", \"seed\": [{}, {}], \"tolerance\": {}, \"sample\": {}",
+        f.seed.0,
+        f.seed.1,
+        format_number(f.tolerance, UNIT_DECIMALS),
+        json_string(if f.sample_all { "all" } else { "layer" })
+    );
+    let _ = write!(
+        out,
+        ", \"region\": [{}, {}, {}, {}], \"runs\": [",
+        f.x, f.y, f.width, f.height
+    );
+    for (i, r) in f.runs.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let _ = write!(out, "{r}");
+    }
+    out.push_str("]}");
+}
+
+/// The line of `drawing.json` that holds `s` (without indentation or the comma): the stroke's
+/// canonical form, which the history's diff matches strokes by.
+pub fn stroke_line(s: &Stroke) -> String {
+    let mut out = String::with_capacity(96 + s.points.len() * 24);
+    write_stroke(&mut out, s);
+    out
+}
+
 fn write_stroke(out: &mut String, s: &Stroke) {
+    if let Some(f) = &s.fill {
+        write_fill(out, s, f);
+        return;
+    }
     out.push_str("{\"brush\": ");
     out.push_str(&json_string(s.brush.as_str()));
     out.push_str(", \"color\": ");
@@ -192,13 +243,98 @@ struct LayerV1 {
     strokes: Vec<StrokeV1>,
 }
 
+/// A stroke line, or a fill line (with `fill` instead of `brush`, `color`, `size` and
+/// `points`).
 #[derive(Deserialize)]
 struct StrokeV1 {
-    brush: String,
-    color: String,
-    size: f32,
+    brush: Option<String>,
+    color: Option<String>,
+    size: Option<f32>,
     opacity: f32,
-    points: Vec<Vec<f32>>,
+    points: Option<Vec<Vec<f32>>>,
+    fill: Option<String>,
+    seed: Option<(u32, u32)>,
+    tolerance: Option<f32>,
+    sample: Option<String>,
+    region: Option<(u32, u32, u32, u32)>,
+    runs: Option<Vec<u32>>,
+}
+
+#[expect(
+    clippy::many_single_char_names,
+    reason = "x, y, w, h of the region as the file names them"
+)]
+fn parse_fill(s: StrokeV1, width: u32, height: u32) -> Result<Stroke, FormatError> {
+    let invalid = |why: &str| FormatError::Invalid(why.to_owned());
+    let hex = s.fill.unwrap_or_default();
+    let color =
+        Rgb8::from_hex(&hex).ok_or_else(|| FormatError::Invalid(format!("bad colour {hex}")))?;
+    let (x, y, w, h) = s
+        .region
+        .ok_or_else(|| invalid("a fill without \"region\""))?;
+    let runs = s.runs.ok_or_else(|| invalid("a fill without \"runs\""))?;
+    let sample_all = match s.sample.as_deref() {
+        None | Some("layer") => false,
+        Some("all") => true,
+        Some(other) => return Err(FormatError::Invalid(format!("unknown sample {other}"))),
+    };
+    let region = FillRegion {
+        seed: s.seed.unwrap_or((x, y)),
+        tolerance: s.tolerance.unwrap_or(0.0),
+        sample_all,
+        x,
+        y,
+        width: w,
+        height: h,
+        runs,
+    };
+    if !region.is_valid(width, height) {
+        return Err(invalid("a fill region outside the canvas"));
+    }
+    Ok(Stroke::fill(region, color, s.opacity))
+}
+
+fn parse_stroke(s: StrokeV1, width: u32, height: u32) -> Result<Stroke, FormatError> {
+    if s.fill.is_some() {
+        return parse_fill(s, width, height);
+    }
+    let name = s
+        .brush
+        .ok_or_else(|| FormatError::Invalid("a stroke without \"brush\"".to_owned()))?;
+    let brush = BrushKind::from_name(&name)
+        .ok_or_else(|| FormatError::Invalid(format!("unknown brush {name}")))?;
+    let hex = s.color.unwrap_or_default();
+    let color =
+        Rgb8::from_hex(&hex).ok_or_else(|| FormatError::Invalid(format!("bad colour {hex}")))?;
+    let raw = s.points.unwrap_or_default();
+    let mut points = Vec::with_capacity(raw.len());
+    for p in &raw {
+        points.push(match p.as_slice() {
+            [x, y, pressure] => StrokePoint::new(*x, *y, *pressure),
+            [x, y, pressure, tx, ty] => StrokePoint {
+                x: *x,
+                y: *y,
+                pressure: *pressure,
+                tilt: Some((*tx, *ty)),
+            },
+            _ => {
+                return Err(FormatError::Invalid(format!(
+                    "a point has {} numbers (3 or 5 expected)",
+                    p.len()
+                )));
+            }
+        });
+    }
+    let mut stroke = Stroke {
+        brush,
+        color,
+        size: s.size.unwrap_or(MIN_BRUSH_SIZE),
+        opacity: s.opacity,
+        points,
+        fill: None,
+    };
+    stroke.quantize();
+    Ok(stroke)
 }
 
 /// The version a file declares, checked against [`FORMAT_VERSION`] (also used before
@@ -249,37 +385,7 @@ pub fn from_json(bytes: &[u8]) -> Result<Drawing, FormatError> {
     for l in file.layers {
         let mut strokes = Vec::with_capacity(l.strokes.len());
         for s in l.strokes {
-            let brush = BrushKind::from_name(&s.brush)
-                .ok_or_else(|| FormatError::Invalid(format!("unknown brush {}", s.brush)))?;
-            let color = Rgb8::from_hex(&s.color)
-                .ok_or_else(|| FormatError::Invalid(format!("bad colour {}", s.color)))?;
-            let mut points = Vec::with_capacity(s.points.len());
-            for p in &s.points {
-                points.push(match p.as_slice() {
-                    [x, y, pressure] => StrokePoint::new(*x, *y, *pressure),
-                    [x, y, pressure, tx, ty] => StrokePoint {
-                        x: *x,
-                        y: *y,
-                        pressure: *pressure,
-                        tilt: Some((*tx, *ty)),
-                    },
-                    _ => {
-                        return Err(FormatError::Invalid(format!(
-                            "a point has {} numbers (3 or 5 expected)",
-                            p.len()
-                        )));
-                    }
-                });
-            }
-            let mut stroke = Stroke {
-                brush,
-                color,
-                size: s.size,
-                opacity: s.opacity,
-                points,
-            };
-            stroke.quantize();
-            strokes.push(stroke);
+            strokes.push(parse_stroke(s, file.width, file.height)?);
         }
         layers.push(Layer {
             name: l.name,
@@ -334,6 +440,7 @@ mod tests {
                     tilt: Some((-0.12, 0.3)),
                 },
             ],
+            fill: None,
         });
         let mut top = Layer::new("Ink \"top\"");
         top.visible = false;
@@ -448,6 +555,57 @@ mod tests {
             "\"width\": 640,\n  \"comment\": \"hand edited\",",
         );
         assert_eq!(from_json(json.as_bytes()).unwrap(), sample());
+    }
+
+    fn with_fill() -> Drawing {
+        let mut d = sample();
+        let mut region = FillRegion::from_mask(
+            (96, 300),
+            (4, 2),
+            [true, true, false, false, false, true, true, true],
+        );
+        region.seed = (97, 300);
+        region.tolerance = 0.2;
+        d.layers[0]
+            .strokes
+            .push(Stroke::fill(region, Rgb8::new(0xe8, 0xb0, 0x4a), 1.0));
+        d
+    }
+
+    #[test]
+    fn fills_are_one_line_and_round_trip() {
+        let d = with_fill();
+        let json = to_json(&d);
+        assert!(json.contains(
+            "        {\"fill\": \"#e8b04a\", \"opacity\": 1, \"seed\": [97, 300], \"tolerance\": 0.2, \"sample\": \"layer\", \"region\": [96, 300, 4, 2], \"runs\": [0, 2, 3, 3]}\n"
+        ));
+        assert!(json.contains("\"version\": 1,"), "fills keep version 1");
+        let back = from_json(json.as_bytes()).unwrap();
+        assert_eq!(back, d);
+        assert_eq!(to_json(&back), json);
+        assert_eq!(
+            stroke_line(&d.layers[0].strokes[1]),
+            json.lines().nth(13).unwrap().trim().trim_end_matches(',')
+        );
+    }
+
+    #[test]
+    fn bad_fills_are_refused() {
+        let json = to_json(&with_fill());
+        for (from, to) in [
+            ("[96, 300, 4, 2]", "[96, 300, 4000, 2]"),
+            ("\"runs\": [0, 2, 3, 3]", "\"runs\": [0, 2, 3, 30]"),
+            ("\"sample\": \"layer\"", "\"sample\": \"some\""),
+            ("\"fill\": \"#e8b04a\"", "\"fill\": \"orange\""),
+        ] {
+            let bad = json.replace(from, to);
+            assert!(
+                matches!(from_json(bad.as_bytes()), Err(FormatError::Invalid(_))),
+                "{to}"
+            );
+        }
+        let no_runs = json.replace(", \"runs\": [0, 2, 3, 3]", "");
+        assert!(from_json(no_runs.as_bytes()).is_err());
     }
 
     #[test]

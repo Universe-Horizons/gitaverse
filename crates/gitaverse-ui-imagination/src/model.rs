@@ -5,6 +5,7 @@
 //! memory and the same drawing read back from disk render identically.
 
 use std::fmt;
+use std::sync::Arc;
 
 /// Default canvas width of a new drawing, in canvas pixels.
 pub const DEFAULT_WIDTH: u32 = 2560;
@@ -183,7 +184,131 @@ impl StrokePoint {
     }
 }
 
-/// A stroke: the brush settings it was drawn with and its samples.
+/// A paint-bucket fill (G): the pixels it painted, stored as runs over their bounding box, with
+/// the seed, tolerance and sampling it was made with (kept for reference: the runs are what is
+/// drawn, so a fill renders the same whatever the layers under it became).
+///
+/// `runs` alternate between pixels left alone and pixels painted, starting with pixels left
+/// alone, in row-major order over `width` × `height` from `(x, y)`. A trailing run of pixels
+/// left alone is not stored and no other run is empty, so one region has one encoding: a fill
+/// of a whole 2560 × 1600 canvas is `[0, 4096000]`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FillRegion {
+    /// The pixel clicked.
+    pub seed: (u32, u32),
+    /// How far a colour may be from the seed's and still be filled, 0 to 1.
+    pub tolerance: f32,
+    /// Whether the colours were sampled from every visible layer (`false`: the active layer).
+    pub sample_all: bool,
+    /// Left of the bounding box.
+    pub x: u32,
+    /// Top of the bounding box.
+    pub y: u32,
+    /// Width of the bounding box.
+    pub width: u32,
+    /// Height of the bounding box.
+    pub height: u32,
+    /// Alternating run lengths: left alone, painted, left alone, ...
+    pub runs: Vec<u32>,
+}
+
+/// A row span of painted pixels: `y`, and `x0..x1`.
+pub type Span = (u32, u32, u32);
+
+impl FillRegion {
+    /// The region of a `width` × `height` mask at `(x, y)` (`mask[row * width + col]`), its runs
+    /// in the canonical form.
+    pub fn from_mask(
+        origin: (u32, u32),
+        size: (u32, u32),
+        mask: impl IntoIterator<Item = bool>,
+    ) -> Self {
+        let mut runs = Vec::new();
+        let mut on = false;
+        let mut len: u32 = 0;
+        for m in mask {
+            if m == on {
+                len += 1;
+            } else {
+                runs.push(len);
+                on = m;
+                len = 1;
+            }
+        }
+        if on {
+            runs.push(len);
+        }
+        Self {
+            seed: origin,
+            tolerance: 0.0,
+            sample_all: false,
+            x: origin.0,
+            y: origin.1,
+            width: size.0,
+            height: size.1,
+            runs,
+        }
+    }
+
+    /// Whether the runs fit the bounding box and the box fits a `canvas_w` × `canvas_h`
+    /// canvas.
+    pub fn is_valid(&self, canvas_w: u32, canvas_h: u32) -> bool {
+        let area = u64::from(self.width) * u64::from(self.height);
+        let total: u64 = self.runs.iter().map(|&r| u64::from(r)).sum();
+        u64::from(self.x) + u64::from(self.width) <= u64::from(canvas_w)
+            && u64::from(self.y) + u64::from(self.height) <= u64::from(canvas_h)
+            && total <= area
+    }
+
+    /// The painted pixels as row spans in canvas coordinates, top to bottom.
+    pub fn spans(&self) -> impl Iterator<Item = Span> + '_ {
+        let w = u64::from(self.width.max(1));
+        let mut pos: u64 = 0;
+        let mut pending: Option<(u64, u64)> = None;
+        let mut runs = self.runs.iter().enumerate();
+        std::iter::from_fn(move || {
+            loop {
+                if let Some((start, end)) = pending {
+                    let row = start / w;
+                    let row_end = (row + 1) * w;
+                    let stop = end.min(row_end);
+                    pending = (stop < end).then_some((stop, end));
+                    let to = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
+                    return Some((
+                        self.y + to(row),
+                        self.x + to(start - row * w),
+                        self.x + to(stop - row * w),
+                    ));
+                }
+                let (i, &len) = runs.next()?;
+                let len = u64::from(len);
+                if i % 2 == 1 && len > 0 {
+                    pending = Some((pos, pos + len));
+                }
+                pos += len;
+            }
+        })
+    }
+
+    /// The number of painted pixels.
+    pub fn area(&self) -> u64 {
+        self.runs
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .map(|&r| u64::from(r))
+            .sum()
+    }
+
+    /// An estimate of the heap bytes the region holds.
+    pub fn heap_bytes(&self) -> usize {
+        size_of::<Self>() + self.runs.capacity() * size_of::<u32>()
+    }
+}
+
+/// A stroke: the brush settings it was drawn with and its samples. When `fill` is set it is a
+/// paint-bucket fill instead: `color` and `opacity` paint the region, and `brush`, `size` and
+/// `points` are unused.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stroke {
     /// The brush.
@@ -196,9 +321,30 @@ pub struct Stroke {
     pub opacity: f32,
     /// The samples, in drawing order.
     pub points: Vec<StrokePoint>,
+    /// The region of a paint-bucket fill (shared: undo and the diff copy strokes).
+    pub fill: Option<Arc<FillRegion>>,
 }
 
 impl Stroke {
+    /// A paint-bucket fill of `region` with `color` at `opacity`.
+    pub fn fill(region: FillRegion, color: Rgb8, opacity: f32) -> Self {
+        let mut s = Self {
+            brush: BrushKind::Ink,
+            color,
+            size: MIN_BRUSH_SIZE,
+            opacity,
+            points: Vec::new(),
+            fill: Some(Arc::new(region)),
+        };
+        s.quantize();
+        s
+    }
+
+    /// Whether this is a paint-bucket fill.
+    pub fn is_fill(&self) -> bool {
+        self.fill.is_some()
+    }
+
     /// Rounds every value to the precision `drawing.json` stores.
     pub fn quantize(&mut self) {
         self.size = quantize(
@@ -208,6 +354,12 @@ impl Stroke {
         self.opacity = quantize(self.opacity.clamp(0.0, 1.0), UNIT_DECIMALS);
         for p in &mut self.points {
             *p = p.quantized();
+        }
+        if let Some(f) = self.fill.as_mut() {
+            let t = quantize(f.tolerance.clamp(0.0, 1.0), UNIT_DECIMALS);
+            if t.to_bits() != f.tolerance.to_bits() {
+                Arc::make_mut(f).tolerance = t;
+            }
         }
     }
 
@@ -227,6 +379,7 @@ impl Stroke {
     /// An estimate of the heap bytes the stroke holds (the undo budget).
     pub fn heap_bytes(&self) -> usize {
         self.points.capacity() * size_of::<StrokePoint>()
+            + self.fill.as_ref().map_or(0, |f| f.heap_bytes())
     }
 }
 
@@ -373,12 +526,38 @@ mod tests {
                 pressure: 0.5,
                 tilt: Some((0.25, 0.5)),
             }],
+            fill: None,
         };
         let m = s.mirrored(100.0);
         assert_eq!(m.points[0].x, 190.0);
         assert_eq!(m.points[0].y, 5.0);
         assert_eq!(m.points[0].tilt, Some((-0.25, 0.5)));
         assert_eq!(m.mirrored(100.0), s);
+    }
+
+    #[test]
+    fn fill_regions_encode_canonically_and_iterate_spans() {
+        // A 4 × 3 box at (10, 20): row 0 ..##, row 1 ####, row 2 #...
+        let mask = [
+            false, false, true, true, //
+            true, true, true, true, //
+            true, false, false, false,
+        ];
+        let r = FillRegion::from_mask((10, 20), (4, 3), mask);
+        assert_eq!(r.runs, [2, 7]);
+        assert_eq!(r.area(), 7);
+        assert!(r.is_valid(14, 23));
+        assert!(!r.is_valid(13, 23));
+        let spans: Vec<Span> = r.spans().collect();
+        assert_eq!(spans, [(20, 12, 14), (21, 10, 14), (22, 10, 11)]);
+        // A box that starts painted has a leading empty run; a full canvas is two numbers.
+        let full =
+            FillRegion::from_mask((0, 0), (2560, 1600), std::iter::repeat_n(true, 4_096_000));
+        assert_eq!(full.runs, [0, 4_096_000]);
+        assert_eq!(full.spans().count(), 1600);
+        let empty = FillRegion::from_mask((0, 0), (3, 1), [false; 3]);
+        assert!(empty.runs.is_empty());
+        assert_eq!(empty.spans().count(), 0);
     }
 
     #[test]

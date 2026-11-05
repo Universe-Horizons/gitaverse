@@ -9,6 +9,9 @@
 //! |---|---|
 //! | [`model`] | drawings, layers, vector strokes |
 //! | [`format`] | `drawing.json`: the deterministic writer and the reader |
+//! | [`fill`] | the paint bucket: a flood fill stored as run lengths |
+//! | [`diff`] | comparing two versions of a drawing (the history's visual compare) |
+//! | [`export`] | flattening without the layer cache: PNG export, history thumbnails |
 //! | [`storage`] | the `.imagination/` folder through the injected `ImaginationFs`: catalog, create, rename, move, delete, save |
 //! | [`smoothing`] | one-euro input filter, Catmull-Rom interpolation |
 //! | [`raster`] | stroke rasterization with tiny-skia |
@@ -27,7 +30,10 @@
 pub mod cache;
 pub mod color;
 pub mod demo;
+pub mod diff;
 pub mod editor;
+pub mod export;
+pub mod fill;
 pub mod format;
 pub mod history;
 pub mod keys;
@@ -42,6 +48,6 @@ pub mod view;
 pub mod viewport;
 
 pub use crate::editor::Editor;
-pub use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke, StrokePoint};
+pub use crate::model::{BrushKind, Drawing, FillRegion, Layer, Rgb8, Stroke, StrokePoint};
 pub use crate::storage::{Catalog, DrawingRef, Library};
 pub use crate::view::ImaginationView;

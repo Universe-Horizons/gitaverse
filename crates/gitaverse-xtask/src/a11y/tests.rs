@@ -434,6 +434,7 @@ fn imagination(editor: bool) -> Value {
                     &[],
                 ),
             ),
+            ("fill", button("Paint bucket (G)")),
         ]);
     } else {
         nodes.extend([
@@ -444,6 +445,73 @@ fn imagination(editor: bool) -> Value {
             ("open", button("Open Moon base")),
         ]);
     }
+    let top: Vec<&str> = nodes.iter().map(|(id, _)| *id).collect();
+    tree(&nodes, &top, None)
+}
+
+/// Imagination's history, compare, fill and export screens (Rust addition): the tab and the
+/// nodes their rules ask for.
+fn imagination_step(screen: &str) -> Value {
+    let tab = node(
+        &json!({ "role": "Tab", "label": "gitaverse-demo · Imagination", "on_action": ["Click"] }),
+        &[],
+    );
+    let mut nodes = vec![("tab", tab)];
+    match screen {
+        "imagination-history" => nodes.extend([
+            (
+                "list",
+                node(&json!({ "role": "List", "label": "Versions of the drawing" }), &[]),
+            ),
+            (
+                "entry",
+                node(
+                    &json!({ "role": "ListItem", "label": "Add stars, Ana · 2026-10-21 12:00", "on_action": ["Click"] }),
+                    &[],
+                ),
+            ),
+        ]),
+        "imagination-compare" => nodes.extend([
+            (
+                "figure",
+                node(
+                    &json!({ "role": "Figure", "label": "Comparing “Add stars” with “Sketch”: 3 strokes added" }),
+                    &[],
+                ),
+            ),
+            ("restore", button("Restore this version")),
+        ]),
+        "imagination-fill" => nodes.push((
+            "tolerance",
+            node(
+                &json!({ "role": "Slider", "label": "Tolerance", "on_action": ["Click"] }),
+                &[],
+            ),
+        )),
+        _ => nodes.extend([
+            (
+                "group",
+                node(&json!({ "role": "Group", "label": "Export PNG" }), &[]),
+            ),
+            ("transparent", button("Transparent background")),
+        ]),
+    }
+    let top: Vec<&str> = nodes.iter().map(|(id, _)| *id).collect();
+    tree(&nodes, &top, None)
+}
+
+/// The diff pane showing a changed drawing as pictures (Rust addition).
+fn diff_drawing() -> Value {
+    let nodes = vec![
+        (
+            "pictures",
+            node(
+                &json!({ "role": "Region", "label": "Versions of the drawing .imagination/a/drawing.json" }),
+                &[],
+            ),
+        ),
+        ("open", button("Open in Imagination")),
+    ];
     let top: Vec<&str> = nodes.iter().map(|(id, _)| *id).collect();
     tree(&nodes, &top, None)
 }
@@ -471,8 +539,13 @@ fn passing() -> Value {
             { "name": "analysis-settings", "tree": analysis_settings_cli() },
             { "name": "analysis-settings-key", "tree": analysis_settings(None) },
             { "name": "analysis-running", "tree": analysis_running() },
+            { "name": "diff-drawing", "tree": diff_drawing() },
             { "name": "imagination-gallery", "tree": imagination(false) },
             { "name": "imagination-editor", "tree": imagination(true) },
+            { "name": "imagination-history", "tree": imagination_step("imagination-history") },
+            { "name": "imagination-compare", "tree": imagination_step("imagination-compare") },
+            { "name": "imagination-fill", "tree": imagination_step("imagination-fill") },
+            { "name": "imagination-export", "tree": imagination_step("imagination-export") },
         ]
     })
 }
@@ -503,7 +576,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 20);
+    assert_eq!(dump.screens.len(), 25);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -758,8 +831,9 @@ fn a_dump_that_stopped_early_fails() {
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
-    // changed-files screens, the seventeen of the analysis screens and the six of Imagination's.
-    assert_eq!(f.len(), 36, "{f:?}");
+    // changed-files screens, the seventeen of the analysis screens, the fifteen of Imagination's
+    // and the two of the diff pane's drawing.
+    assert_eq!(f.len(), 46, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -838,7 +912,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 20 screens, 97 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 25 screens, 116 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"

@@ -253,6 +253,10 @@ pub struct DiffState {
     pub data: Option<Arc<FileDiff>>,
     /// The error, if loading failed.
     pub error: Option<String>,
+    /// Both sides of the file as bytes, for a drawing (`.imagination/**/drawing.json`) or a
+    /// PNG, which the diff pane shows as pictures (Rust addition); `None` for other files and
+    /// until loaded.
+    pub versions: Option<Arc<crate::bridge::FileVersions>>,
 }
 
 /// Where a selected file comes from (TS `SelectedFile['src']`).
@@ -989,6 +993,10 @@ pub struct AppState {
     /// "Analyse with Claude": the bottom pane's boards, the run and its dialogs (Rust addition,
     /// ADR-0007).
     pub analysis: AnalysisState,
+    /// A drawing to open in the active Imagination tab, as a repository-relative path
+    /// (`.imagination/<drawing>/drawing.json`): "Open in Imagination" in the diff pane sets it
+    /// and the window takes it (Rust addition).
+    pub imagination_open: Option<String>,
 }
 
 impl AppState {
@@ -1111,6 +1119,7 @@ impl AppState {
             push_remote: "origin".to_owned(),
             authors: Authors::new(),
             analysis: AnalysisState::default(),
+            imagination_open: None,
         }
     }
 

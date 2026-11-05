@@ -358,6 +358,12 @@ impl LayerCache {
         Some(Rgb8::new(to8(acc[0]), to8(acc[1]), to8(acc[2])))
     }
 
+    /// The whole drawing as seen, at canvas size (the paint bucket sampling every layer). Uses
+    /// the cached buffers (call [`LayerCache::ensure`] first).
+    pub fn flatten_full(&self, d: &Drawing) -> Option<Pixmap> {
+        self.flatten_scaled(d, self.width, self.height)
+    }
+
     /// Renders the whole drawing into a pixmap of `width` × `height` (scaled to fit), for the
     /// thumbnail. Uses the cached buffers (call [`LayerCache::ensure`] first).
     pub fn flatten_scaled(&self, d: &Drawing, width: u32, height: u32) -> Option<Pixmap> {
@@ -410,6 +416,7 @@ mod tests {
                 StrokePoint::new(5.0, y, 1.0),
                 StrokePoint::new(95.0, y, 1.0),
             ],
+            fill: None,
         }
     }
 

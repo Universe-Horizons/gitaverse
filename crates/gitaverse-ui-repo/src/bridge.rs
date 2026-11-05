@@ -21,11 +21,12 @@ use gitaverse_api_remote::NetworkProgressPayload;
 use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
 use gitaverse_domain::{CHANGE_AREAS, ChangeArea};
 use gitaverse_kernel::{BoxFuture, CallOptions, EventBus, Release, Secret};
-use gitaverse_ports::AskpassKind;
+use gitaverse_ports::{AskpassKind, FileSystemPort};
 use gitaverse_ui_model::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
     CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileArea, FileDiff, FileStat,
-    GitBridge, OpOutcome, RecentRepository, RepoOp, RepoSnapshot, StatusSnapshot,
+    FileVersions, GitBridge, OpOutcome, PathCommit, RecentRepository, RepoOp, RepoSnapshot,
+    StatusSnapshot,
 };
 
 use gitaverse_ui_model::analysis::{
@@ -101,6 +102,9 @@ struct Inner {
     subscriptions: Mutex<Vec<Release>>,
     /// Commits loaded when a repository opens (see [`RepoBridge::set_initial_limit`]).
     initial_limit: AtomicUsize,
+    /// The files of the working copy, for the diff pane's pictures of a changed image (see
+    /// [`RepoBridge::set_worktree_files`]).
+    files: Mutex<Option<Arc<dyn FileSystemPort>>>,
 }
 
 /// The real-repository [`GitBridge`] over the core's in-process client (TS `electron/main.ts`
@@ -137,6 +141,7 @@ impl RepoBridge {
                 events: EventBus::new(),
                 subscriptions: Mutex::default(),
                 initial_limit: AtomicUsize::new(DEFAULT_LIMIT),
+                files: Mutex::new(None),
             }),
         }
     }
@@ -146,6 +151,13 @@ impl RepoBridge {
     /// when the core attaches, so it is set before [`attach`](Self::attach).
     pub fn set_initial_limit(&self, limit: usize) {
         self.inner.initial_limit.store(limit, Ordering::Relaxed);
+    }
+
+    /// Reads the working copy's files through `files` for
+    /// [`GitBridge::file_versions`](gitaverse_ui_model::GitBridge::file_versions) (an image
+    /// changed on disk); without it only text files are read, through the core (Rust addition).
+    pub fn set_worktree_files(&self, files: Arc<dyn FileSystemPort>) {
+        *lock(&self.inner.files) = Some(files);
     }
 
     /// A bridge over a running core's client.
@@ -450,6 +462,53 @@ impl GitBridge for RepoBridge {
         self.with_service(
             move |s| async move { s.diff(&repo_id, &target, &path, full, &opts).await },
         )
+    }
+
+    fn path_history(
+        &self,
+        repo_path: String,
+        path: String,
+        limit: usize,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<PathCommit>>> {
+        self.with_service(
+            move |s| async move { s.path_history(&repo_path, &path, limit, &opts).await },
+        )
+    }
+
+    fn read_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Vec<u8>>>> {
+        self.with_service(move |s| async move { s.read_at(&repo_path, &rev, &path, &opts).await })
+    }
+
+    fn uncommitted_paths(
+        &self,
+        repo_path: String,
+        prefix: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        self.with_service(
+            move |s| async move { s.uncommitted_paths(&repo_path, &prefix, &opts).await },
+        )
+    }
+
+    fn file_versions(
+        &self,
+        repo_id: String,
+        target: DiffTarget,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FileVersions>> {
+        let files = lock(&self.inner.files).clone();
+        self.with_service(move |s| async move {
+            s.file_versions(&repo_id, &target, &path, files, &opts)
+                .await
+        })
     }
 
     fn run(

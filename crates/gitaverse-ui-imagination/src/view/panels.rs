@@ -19,7 +19,9 @@ use gpui::{
 };
 
 use gitaverse_ui_theme::metrics::{font, icon, radius, row, space};
-use gitaverse_ui_theme::widgets::{IconButton, eyebrow, field, labelled, scroll_area, static_text};
+use gitaverse_ui_theme::widgets::{
+    ChipButton, IconButton, eyebrow, field, labelled, scroll_area, static_text,
+};
 use gitaverse_ui_theme::{IconName, Theme};
 
 use super::{Drag, ImaginationView, Mode, RenameTarget, Slider};
@@ -53,6 +55,7 @@ impl Slider {
             Self::Size => "slider-size",
             Self::Opacity => "slider-opacity",
             Self::LayerOpacity => "slider-layer-opacity",
+            Self::Tolerance => "slider-tolerance",
         }
     }
 }
@@ -88,9 +91,12 @@ impl ImaginationView {
             return false;
         };
         p.frame_dirty = true;
+        let filling = p.editor.tool() == crate::editor::Tool::Fill;
         match s {
             Slider::Size => p.editor.set_size(fraction_to_size(t)),
+            Slider::Opacity if filling => p.editor.set_fill_opacity(t),
             Slider::Opacity => p.editor.set_opacity(t),
+            Slider::Tolerance => p.editor.set_fill_tolerance(t),
             Slider::LayerOpacity => {
                 let active = p.editor.active();
                 p.editor.set_layer_opacity(active, t);
@@ -106,9 +112,13 @@ impl ImaginationView {
         };
         let e = &p.editor;
         let b = e.brush_settings(e.current_brush());
+        let fill = e.fill_settings();
+        let filling = e.tool() == crate::editor::Tool::Fill;
         match s {
             Slider::Size => size_to_fraction(b.size),
+            Slider::Opacity if filling => fill.opacity,
             Slider::Opacity => b.opacity,
+            Slider::Tolerance => fill.tolerance,
             Slider::LayerOpacity => e
                 .drawing()
                 .layers
@@ -301,10 +311,74 @@ impl ImaginationView {
             .into_any_element()
     }
 
+    /// The paint bucket's settings: tolerance, opacity and what it samples.
+    fn fill_section(&self, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Mode::Editor(p) = &self.mode else {
+            return div().into_any_element();
+        };
+        let f = p.editor.fill_settings();
+        let mut samples = div()
+            .flex()
+            .items_center()
+            .gap(space::PX6)
+            .text_size(font::SMALL)
+            .child(div().text_color(t.muted).child("Sample"));
+        for (all, label, id) in [
+            (false, "Layer", "fill-sample-layer"),
+            (true, "All layers", "fill-sample-all"),
+        ] {
+            samples = samples.child(
+                ChipButton::new(id, label)
+                    .on(f.sample_all == all)
+                    .title(if all {
+                        "Fill by the colours of every visible layer"
+                    } else {
+                        "Fill by the colours of the active layer only"
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(p) = this.pane_mut() {
+                            p.editor.set_fill_sample_all(all);
+                        }
+                        this.changed(cx);
+                    })),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::PX10)
+            .child(eyebrow("Paint bucket", t))
+            .child(
+                div()
+                    .text_size(font::CAPTION)
+                    .text_color(t.faint)
+                    .child("Click to fill an area of the active layer with the colour."),
+            )
+            .child(self.slider(
+                Slider::Tolerance,
+                "Tolerance",
+                format!("{:.0}%", f.tolerance * 100.0),
+                t,
+                cx,
+            ))
+            .child(self.slider(
+                Slider::Opacity,
+                "Opacity",
+                format!("{:.0}%", f.opacity * 100.0),
+                t,
+                cx,
+            ))
+            .child(samples)
+            .into_any_element()
+    }
+
     fn brush_section(&self, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
         let Mode::Editor(p) = &self.mode else {
             return div().into_any_element();
         };
+        if p.editor.tool() == crate::editor::Tool::Fill {
+            return self.fill_section(t, cx);
+        }
         let e = &p.editor;
         let brush = e.current_brush();
         let b = e.brush_settings(brush);

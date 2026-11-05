@@ -21,6 +21,10 @@ pub enum Command {
     Select(BrushKind),
     /// The eyedropper.
     Eyedropper,
+    /// The paint bucket.
+    Fill,
+    /// Show or hide the drawing's history.
+    History,
     /// Undo.
     Undo,
     /// Redo.
@@ -65,6 +69,8 @@ impl From<map::Command> for Command {
             map::Command::Brush => Self::Brush,
             map::Command::Select(b) => Self::Select(b.into()),
             map::Command::Eyedropper => Self::Eyedropper,
+            map::Command::Fill => Self::Fill,
+            map::Command::History => Self::History,
             map::Command::Undo => Self::Undo,
             map::Command::Redo => Self::Redo,
             map::Command::ZoomIn => Self::ZoomIn,
@@ -107,6 +113,8 @@ mod tests {
         assert_eq!(command("b", none), Some(Command::Brush));
         assert_eq!(command("E", none), Some(Command::Select(BrushKind::Eraser)));
         assert_eq!(command("n", none), Some(Command::Select(BrushKind::Ink)));
+        assert_eq!(command("g", none), Some(Command::Fill));
+        assert_eq!(command("h", none), Some(Command::History));
         assert_eq!(command("z", ctrl), Some(Command::Undo));
         assert_eq!(command("q", none), None);
         assert_eq!(command("p", ctrl), None, "Ctrl+P reaches the window");

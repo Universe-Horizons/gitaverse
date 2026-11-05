@@ -287,6 +287,10 @@ pub struct FakeState {
     pub tokens: Vec<(&'static str, CancellationToken)>,
     /// "Analyse with Claude": its answers and calls.
     pub analysis: FakeAnalysis,
+    /// What `file_versions` answers (default: `Unsupported`, as the trait's default).
+    pub versions: Option<crate::bridge::FileVersions>,
+    /// `file_versions` calls: repository, target and path.
+    pub versions_calls: Vec<(String, DiffTarget, String)>,
 }
 
 /// The analysis half of a [`FakeBridge`]: what it answers and the calls it received. The key
@@ -467,6 +471,8 @@ impl FakeBridge {
                 tests_nested_sets: Vec::new(),
                 tokens: Vec::new(),
                 analysis: FakeAnalysis::default(),
+                versions: None,
+                versions_calls: Vec::new(),
             }),
             events: EventBus::new(),
         })
@@ -618,6 +624,22 @@ impl FakeBridge {
 }
 
 impl GitBridge for FakeBridge {
+    fn file_versions(
+        &self,
+        repo_id: String,
+        target: DiffTarget,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<crate::bridge::FileVersions>> {
+        let mut s = self.lock();
+        s.token("file_versions", &opts);
+        s.versions_calls.push((repo_id, target, path));
+        ready(s.versions.clone().ok_or_else(|| BridgeError {
+            code: "Unsupported".to_owned(),
+            message: "no versions".to_owned(),
+        }))
+    }
+
     fn launch_paths(&self) -> BoxFuture<'static, Vec<String>> {
         let mut s = self.lock();
         s.launch_paths_calls += 1;

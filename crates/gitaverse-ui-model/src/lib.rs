@@ -55,9 +55,10 @@ pub mod test_support;
 pub use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CheckoutPolicy,
     CommitDetail, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff,
-    GitBridge, HeadState, HunkSelection, JournalEntry, LayerSpec, LocalBranch, OpOutcome,
-    OperationKind, PathSet, PullStrategy, RecentRepository, Remember, RemoteBranches,
-    RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, ResetMode, SetUpstream, StatusSnapshot,
+    FileVersions, GitBridge, HeadState, HunkSelection, JournalEntry, LayerSpec, LocalBranch,
+    OpOutcome, OperationKind, PathCommit, PathSet, PullStrategy, RecentRepository, Remember,
+    RemoteBranches, RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, ResetMode, SetUpstream,
+    StatusSnapshot,
 };
 pub use crate::fold::Fold;
 pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};

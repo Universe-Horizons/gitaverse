@@ -11,6 +11,7 @@
 //! |---|---|
 //! | `src/components/diff/DiffView.tsx` | [`DiffView`] (unified and split, word-level highlights, Stage/Unstage/Discard per hunk, line selection and Stage lines, whitespace toggle), [`rows`] |
 //! | (new) "Analyse with Claude" (ADR-0007) | [`AnalysisPane`]: the bottom pane's tabs, boards B (impact map), C (gained / lost) and D (review tour), status cards and footer, in [`analysis`] |
+//! | (new) the pictures of a changed drawing or PNG image (Imagination) | [`DiffView::set_drawing_renderer`], [`pictures`] |
 //! | `src/components/diff/MergeTool.tsx` | [`MergeTool`] (current, base and incoming panes, one checkbox per conflict, take all, output with conflict markers, Mark resolved), [`panes`] |
 //!
 //! `gitaverse-desktop` puts one of the two views in the window's bottom pane (TS `App.tsx`:
@@ -23,6 +24,7 @@ mod chip;
 mod diff_view;
 mod merge_tool;
 pub mod panes;
+pub mod pictures;
 pub mod rows;
 
 pub use crate::analysis::AnalysisPane;

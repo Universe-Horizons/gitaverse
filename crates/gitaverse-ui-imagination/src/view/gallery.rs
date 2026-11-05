@@ -10,12 +10,12 @@ use gpui::{
 
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, ChipButton, IconButton, empty_state, eyebrow, field, heading, pane_head, scroll_area,
-    static_text,
+    Button, ChipButton, IconButton, empty_state, eyebrow, field, heading, labelled, pane_head,
+    scroll_area, static_text,
 };
 use gitaverse_ui_theme::{Icon, IconName, Theme, theme};
 
-use super::{DeleteTarget, ImaginationView, RenameTarget, THUMB_WIDTH};
+use super::{DeleteTarget, GitBadge, ImaginationView, RenameTarget, THUMB_WIDTH};
 use crate::storage::DrawingRef;
 
 /// The width of a gallery card (the decoded thumbnail width).
@@ -374,6 +374,9 @@ impl ImaginationView {
                             })),
                     ),
             )
+            .when_some(self.badge(r), |d, badge| {
+                d.child(Self::git_row(&key, badge, t))
+            })
             .when(moving, |d| d.child(self.move_chips(r, t, cx)))
             .when(confirming, |d| {
                 d.child(
@@ -386,6 +389,47 @@ impl ImaginationView {
                             t,
                             cx,
                         )),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// "Changed in N commits" and the uncommitted badge of a card.
+    fn git_row(key: &str, badge: GitBadge, t: &Theme) -> AnyElement {
+        let commits = match badge.commits {
+            0 => "Not committed yet".to_owned(),
+            1 => "Changed in 1 commit".to_owned(),
+            n => format!("Changed in {n} commits"),
+        };
+        let commits_selector = format!("card-commits-{key}");
+        let badge_selector = format!("card-uncommitted-{key}");
+        div()
+            .flex()
+            .items_center()
+            .gap(space::PX6)
+            .px(space::PX10)
+            .pb(space::PX8)
+            .child(
+                static_text(id("card-commits", key), commits)
+                    .debug_selector(move || commits_selector.clone())
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(font::CAPTION)
+                    .text_color(t.muted),
+            )
+            .when(badge.uncommitted, |d| {
+                d.child(
+                    labelled(id("card-uncommitted", key), "Uncommitted changes")
+                        .debug_selector(move || badge_selector.clone())
+                        .flex_none()
+                        .px(space::PX6)
+                        .rounded(radius::PILL)
+                        .bg(t.warn_bg)
+                        .text_color(t.warn)
+                        .text_size(font::CAPTION)
+                        .font_weight(font::MEDIUM)
+                        .child("Uncommitted"),
                 )
             })
             .into_any_element()

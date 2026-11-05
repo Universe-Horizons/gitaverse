@@ -9,13 +9,22 @@
 //! sketchbook (nothing is written to disk) and the view tests.
 //!
 //! Every method returns a `'static` future, so the view can run it on GPUI's executors.
+//!
+//! The history of the drawings (the editor's History panel, the gallery's commit counts) comes
+//! through [`ImaginationGit`], bound to one repository: [`BridgeImaginationGit`] answers it
+//! through the [`GitBridge`](crate::GitBridge) (the core's file history, blobs and status), and
+//! [`MemoryImaginationGit`] keeps a made-up history for the demo and the tests.
+//! [`DrawingRenderer`] lets the diff pane show a `drawing.json` as pictures without depending on
+//! the view crate that draws them.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gitaverse_kernel::BoxFuture;
+use gitaverse_kernel::{BoxFuture, CallOptions};
+
+use crate::bridge::{GitBridge, PathCommit};
 
 /// Why a file operation failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -309,6 +318,251 @@ impl ImaginationFs for MemoryImaginationFs {
             nodes.remove(&p);
         }
         ready(Ok(()))
+    }
+}
+
+// ------------------------------------------------------------------ history
+
+/// The most commits of one drawing's history that are listed.
+pub const HISTORY_LIMIT: usize = 500;
+
+/// The git history of one repository's drawings: Imagination's view of the repository's
+/// commits. Paths are repository-relative with `/` (`.imagination/<drawing>/drawing.json`).
+pub trait ImaginationGit: Send + Sync {
+    /// The commits that changed `path`, newest first, following renames (at most
+    /// [`HISTORY_LIMIT`]).
+    ///
+    /// # Errors
+    ///
+    /// When the history cannot be read (not a repository, git failed).
+    fn history(&self, path: String) -> BoxFuture<'static, FsResult<Vec<PathCommit>>>;
+
+    /// The bytes of `path` in commit `oid`; `None` when the file is not in that commit.
+    ///
+    /// # Errors
+    ///
+    /// When the commit cannot be read.
+    fn read_at(&self, oid: String, path: String) -> BoxFuture<'static, FsResult<Option<Vec<u8>>>>;
+
+    /// The paths under `prefix` with uncommitted changes (staged, unstaged or untracked).
+    ///
+    /// # Errors
+    ///
+    /// When the status cannot be read.
+    fn uncommitted(&self, prefix: String) -> BoxFuture<'static, FsResult<Vec<String>>>;
+}
+
+/// Draws `drawing.json` bytes as a PNG thumbnail, `max_side` pixels on its long side at most;
+/// `None` when the bytes are not a drawing this build reads. `gitaverse-ui-imagination`
+/// implements it and `gitaverse-desktop` hands it to the diff pane.
+pub trait DrawingRenderer: Send + Sync {
+    /// The PNG thumbnail.
+    fn thumbnail_png(&self, drawing_json: &[u8], max_side: u32) -> Option<Vec<u8>>;
+}
+
+/// Whether a repository-relative path is a drawing's `drawing.json` under `.imagination/`.
+pub fn is_drawing_file(path: &str) -> bool {
+    path.starts_with(".imagination/") && path.ends_with("/drawing.json")
+}
+
+/// Whether a repository-relative path is an image the diff pane shows as a picture (a
+/// drawing's `preview.png`, or any PNG).
+pub fn is_png_file(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".png")
+}
+
+fn bridge_fs_error(e: &crate::bridge::BridgeError) -> FsError {
+    let kind = if e.code == "NotFound" {
+        FsErrorKind::NotFound
+    } else {
+        FsErrorKind::Other
+    };
+    FsError::new(kind, e.message.clone())
+}
+
+/// [`ImaginationGit`] through a [`GitBridge`], for the repository at `repo_path`.
+#[derive(Clone)]
+pub struct BridgeImaginationGit {
+    bridge: Arc<dyn GitBridge>,
+    repo_path: String,
+}
+
+impl fmt::Debug for BridgeImaginationGit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BridgeImaginationGit")
+            .field("repo_path", &self.repo_path)
+            .finish_non_exhaustive()
+    }
+}
+
+impl BridgeImaginationGit {
+    /// The history of the repository at `repo_path` through `bridge`.
+    pub fn new(bridge: Arc<dyn GitBridge>, repo_path: impl Into<String>) -> Self {
+        Self {
+            bridge,
+            repo_path: repo_path.into(),
+        }
+    }
+}
+
+impl ImaginationGit for BridgeImaginationGit {
+    fn history(&self, path: String) -> BoxFuture<'static, FsResult<Vec<PathCommit>>> {
+        let call = self.bridge.path_history(
+            self.repo_path.clone(),
+            path,
+            HISTORY_LIMIT,
+            CallOptions::default(),
+        );
+        Box::pin(async move { call.await.map_err(|e| bridge_fs_error(&e)) })
+    }
+
+    fn read_at(&self, oid: String, path: String) -> BoxFuture<'static, FsResult<Option<Vec<u8>>>> {
+        let call = self
+            .bridge
+            .read_at(self.repo_path.clone(), oid, path, CallOptions::default());
+        Box::pin(async move { call.await.map_err(|e| bridge_fs_error(&e)) })
+    }
+
+    fn uncommitted(&self, prefix: String) -> BoxFuture<'static, FsResult<Vec<String>>> {
+        let call =
+            self.bridge
+                .uncommitted_paths(self.repo_path.clone(), prefix, CallOptions::default());
+        Box::pin(async move { call.await.map_err(|e| bridge_fs_error(&e)) })
+    }
+}
+
+/// One commit of a [`MemoryImaginationGit`].
+#[derive(Debug, Clone)]
+struct MemoryCommit {
+    commit: PathCommit,
+    /// Every file of the commit's tree.
+    tree: BTreeMap<String, Arc<[u8]>>,
+    /// The files it renamed: `(from, to)`.
+    renames: Vec<(String, String)>,
+}
+
+#[derive(Debug, Default)]
+struct MemoryHistory {
+    /// Oldest first.
+    commits: Vec<MemoryCommit>,
+    uncommitted: Vec<String>,
+}
+
+/// [`ImaginationGit`] in memory: a linear history built with [`MemoryImaginationGit::commit`],
+/// for the demo repository's sketchbook and the tests. Clones share the history.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryImaginationGit {
+    inner: Arc<Mutex<MemoryHistory>>,
+}
+
+impl MemoryImaginationGit {
+    /// An empty history.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn inner(&self) -> MutexGuard<'_, MemoryHistory> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Records a commit on top of the history: `changes` sets (or, with `None`, deletes)
+    /// files, and `renames` moves files (`(from, to)`) before the changes apply. Returns the
+    /// commit's id (`m1`, `m2`, ...).
+    pub fn commit(
+        &self,
+        summary: &str,
+        author: &str,
+        time_ms: i64,
+        renames: &[(&str, &str)],
+        changes: &[(&str, Option<&[u8]>)],
+    ) -> String {
+        let mut h = self.inner();
+        let mut tree = h.commits.last().map(|c| c.tree.clone()).unwrap_or_default();
+        for (from, to) in renames {
+            if let Some(bytes) = tree.remove(*from) {
+                tree.insert((*to).to_owned(), bytes);
+            }
+        }
+        for (path, bytes) in changes {
+            match bytes {
+                Some(b) => tree.insert((*path).to_owned(), Arc::from(*b)),
+                None => tree.remove(*path),
+            };
+        }
+        let oid = format!("m{}", h.commits.len() + 1);
+        h.commits.push(MemoryCommit {
+            commit: PathCommit {
+                oid: oid.clone(),
+                summary: summary.to_owned(),
+                author: author.to_owned(),
+                time_ms,
+                path: String::new(),
+            },
+            tree,
+            renames: renames
+                .iter()
+                .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+                .collect(),
+        });
+        oid
+    }
+
+    /// Sets the paths [`ImaginationGit::uncommitted`] reports.
+    pub fn set_uncommitted(&self, paths: &[&str]) {
+        self.inner().uncommitted = paths.iter().map(|p| (*p).to_owned()).collect();
+    }
+}
+
+impl ImaginationGit for MemoryImaginationGit {
+    fn history(&self, path: String) -> BoxFuture<'static, FsResult<Vec<PathCommit>>> {
+        let h = self.inner();
+        let mut out = Vec::new();
+        let mut path = path;
+        let empty = BTreeMap::new();
+        for (i, c) in h.commits.iter().enumerate().rev() {
+            let parent = i.checked_sub(1).map_or(&empty, |p| &h.commits[p].tree);
+            let renamed_from = c
+                .renames
+                .iter()
+                .find(|(_, to)| *to == path)
+                .map(|(from, _)| from.clone());
+            let before = renamed_from.as_ref().unwrap_or(&path);
+            if c.tree.get(&path) != parent.get(before) || renamed_from.is_some() {
+                out.push(PathCommit {
+                    path: path.clone(),
+                    ..c.commit.clone()
+                });
+            }
+            if let Some(from) = renamed_from {
+                path = from;
+            }
+            if out.len() >= HISTORY_LIMIT {
+                break;
+            }
+        }
+        ready(Ok(out))
+    }
+
+    fn read_at(&self, oid: String, path: String) -> BoxFuture<'static, FsResult<Option<Vec<u8>>>> {
+        let h = self.inner();
+        let result = match h.commits.iter().find(|c| c.commit.oid == oid) {
+            Some(c) => Ok(c.tree.get(&path).map(|b| b.to_vec())),
+            None => Err(FsError::new(
+                FsErrorKind::NotFound,
+                format!("Unknown commit {oid}"),
+            )),
+        };
+        ready(result)
+    }
+
+    fn uncommitted(&self, prefix: String) -> BoxFuture<'static, FsResult<Vec<String>>> {
+        let h = self.inner();
+        ready(Ok(h
+            .uncommitted
+            .iter()
+            .filter(|p| p.starts_with(&prefix))
+            .cloned()
+            .collect()))
     }
 }
 
