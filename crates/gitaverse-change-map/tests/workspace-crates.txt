@@ -61,6 +61,7 @@ gitaverse-testing
 gitaverse-ui-diff
 gitaverse-ui-graph
 gitaverse-ui-imagination
+gitaverse-ui-macos-pen
 gitaverse-ui-model
 gitaverse-ui-overlays
 gitaverse-ui-panels

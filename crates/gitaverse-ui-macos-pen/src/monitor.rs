@@ -1,0 +1,182 @@
+//! The `NSEvent` local monitor (macOS only).
+//!
+//! `AppKit` calls a local monitor's handler on the main thread, from the application's event
+//! dispatch, before the event reaches the window, so the tablet data is recorded before GPUI
+//! turns the same event into a mouse event. The handler returns the event it was given, which
+//! leaves it unchanged for GPUI.
+//!
+//! Only the accessors valid for each kind of event are read: `AppKit` raises an Objective-C
+//! exception for an accessor of the wrong kind (for example `pointingDeviceType` on a
+//! tablet-point event), and an exception cannot unwind through Rust.
+
+use std::ffi::c_void;
+use std::ptr::NonNull;
+
+use block2::RcBlock;
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::runtime::AnyObject;
+use objc2_app_kit::{NSEvent, NSEventMask, NSEventSubtype, NSEventType, NSView};
+
+use crate::{PointEvent, ProximityEvent, TabletEvent};
+
+/// The handler block's type, as `addLocalMonitorForEventsMatchingMask:handler:` takes it.
+type Handler = RcBlock<dyn Fn(NonNull<NSEvent>) -> *mut NSEvent>;
+
+/// An installed local monitor; dropping it removes the monitor.
+///
+/// It is neither `Send` nor `Sync` (it holds Objective-C objects), so it is dropped on the
+/// thread that installed it, the main thread.
+pub struct LocalMonitor {
+    monitor: Retained<AnyObject>,
+    /// Kept alive with the monitor (`AppKit` holds its own copy too).
+    _handler: Handler,
+}
+
+impl std::fmt::Debug for LocalMonitor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalMonitor").finish_non_exhaustive()
+    }
+}
+
+/// The events the monitor sees: left-button mouse events and hover (a pen's are tablet events
+/// in disguise, with the tablet-point subtype) and the tablet event types.
+fn mask() -> NSEventMask {
+    NSEventMask::LeftMouseDown
+        | NSEventMask::LeftMouseUp
+        | NSEventMask::LeftMouseDragged
+        | NSEventMask::MouseMoved
+        | NSEventMask::TabletPoint
+        | NSEventMask::TabletProximity
+}
+
+impl LocalMonitor {
+    /// Installs a monitor that reports the tablet events of the window whose content holds
+    /// `ns_view` (raw-window-handle's `AppKitWindowHandle::ns_view`, GPUI's view) to
+    /// `on_event`. Proximity events are reported whatever window they name, because `AppKit`
+    /// sends them to the application rather than to a window.
+    ///
+    /// # Errors
+    ///
+    /// A message when not called on the main thread, when the view is not in a window, or when
+    /// `AppKit` refuses the monitor.
+    #[expect(
+        unsafe_code,
+        reason = "AppKit FFI: the raw NSView pointer and the monitor installation (ADR-0008)"
+    )]
+    pub fn install(
+        ns_view: NonNull<c_void>,
+        on_event: impl Fn(TabletEvent) + 'static,
+    ) -> Result<Self, String> {
+        let mtm = MainThreadMarker::new()
+            .ok_or_else(|| "the pen monitor must be installed on the main thread".to_owned())?;
+        // SAFETY: raw-window-handle's AppKit handle is a pointer to a live NSView: GPUI hands
+        // it out only for an open window, and the caller passes it straight from
+        // `HasWindowHandle::window_handle`. The reference does not outlive this call.
+        let view: &NSView = unsafe { ns_view.cast::<NSView>().as_ref() };
+        let window_number = view
+            .window()
+            .ok_or_else(|| "GPUI's view is not in a window".to_owned())?
+            .windowNumber();
+        let handler: Handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+            report(event, window_number, mtm, &on_event);
+            // The event itself, unchanged: GPUI receives it as if there were no monitor.
+            event.as_ptr()
+        });
+        // SAFETY: the handler always returns the event it was given, which is a valid pointer
+        // (the method's only safety requirement on the block).
+        let monitor =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask(), &handler) }
+                .ok_or_else(|| "AppKit did not install the event monitor".to_owned())?;
+        Ok(Self {
+            monitor,
+            _handler: handler,
+        })
+    }
+}
+
+impl Drop for LocalMonitor {
+    #[expect(unsafe_code, reason = "AppKit FFI: removing the monitor (ADR-0008)")]
+    fn drop(&mut self) {
+        // SAFETY: `monitor` is the object `addLocalMonitorForEventsMatchingMask:handler:`
+        // returned, which is what `removeMonitor:` takes, and it is removed once. The type is
+        // not `Send`, so this runs on the main thread that installed it.
+        unsafe { NSEvent::removeMonitor(&self.monitor) };
+    }
+}
+
+/// Reads the tablet data of one event and passes it on.
+#[expect(
+    unsafe_code,
+    reason = "AppKit FFI: the event pointer of the handler (ADR-0008)"
+)]
+fn report(
+    event: NonNull<NSEvent>,
+    window_number: isize,
+    mtm: MainThreadMarker,
+    on_event: &impl Fn(TabletEvent),
+) {
+    // SAFETY: AppKit calls the handler with a valid NSEvent that it keeps alive for the whole
+    // call; the reference does not outlive it.
+    let event: &NSEvent = unsafe { event.as_ref() };
+    if let Some(tablet) = read(event, window_number, mtm) {
+        on_event(tablet);
+    }
+}
+
+/// What kind of tablet data an event carries.
+enum Kind {
+    Point,
+    Proximity,
+    Mouse,
+}
+
+/// The tablet data of `event`, reading only the accessors valid for its type and subtype.
+fn read(event: &NSEvent, window_number: isize, mtm: MainThreadMarker) -> Option<TabletEvent> {
+    let ty = event.r#type();
+    let kind = if ty == NSEventType::TabletPoint {
+        Kind::Point
+    } else if ty == NSEventType::TabletProximity {
+        Kind::Proximity
+    } else if ty == NSEventType::LeftMouseDown
+        || ty == NSEventType::LeftMouseUp
+        || ty == NSEventType::LeftMouseDragged
+        || ty == NSEventType::MouseMoved
+    {
+        // `subtype` is valid for mouse events.
+        match event.subtype() {
+            NSEventSubtype::TabletPoint => Kind::Point,
+            NSEventSubtype::TabletProximity => Kind::Proximity,
+            _ => Kind::Mouse,
+        }
+    } else {
+        return None;
+    };
+    match kind {
+        Kind::Proximity => Some(TabletEvent::Proximity(ProximityEvent {
+            entering: event.isEnteringProximity(),
+            device_type: event.pointingDeviceType().0,
+            device_id: event.deviceID(),
+        })),
+        Kind::Mouse => (event.windowNumber() == window_number).then_some(TabletEvent::Mouse),
+        Kind::Point => {
+            if event.windowNumber() != window_number {
+                return None;
+            }
+            let window = event.window(mtm)?;
+            // GPUI flips y with the content view's height (`content_size`), so the same is
+            // recorded here.
+            let content_height = window.contentView()?.frame().size.height;
+            let location = event.locationInWindow();
+            let tilt = event.tilt();
+            Some(TabletEvent::Point(PointEvent {
+                location: (location.x, location.y),
+                content_height,
+                backing_scale: window.backingScaleFactor(),
+                pressure: event.pressure(),
+                tilt: (tilt.x, tilt.y),
+                device_id: event.deviceID(),
+            }))
+        }
+    }
+}

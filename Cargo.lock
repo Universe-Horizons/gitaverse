@@ -3376,6 +3376,7 @@ version = "0.0.0"
 dependencies = [
  "futures-lite",
  "gitaverse-adapter-os",
+ "gitaverse-ui-macos-pen",
  "gitaverse-ui-model",
  "gitaverse-ui-repo",
  "gitaverse-ui-theme",
@@ -3391,6 +3392,15 @@ dependencies = [
  "tiny-skia",
  "tracing",
  "x11rb",
+]
+
+[[package]]
+name = "gitaverse-ui-macos-pen"
+version = "0.0.0"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
 ]
 
 [[package]]

@@ -20,7 +20,7 @@
 //! | [`transform`] | pan, zoom and rotation of the canvas view |
 //! | [`color`] | HSV colour, recent colours |
 //! | [`editor`] | the canvas editor's state machine (no GPUI) |
-//! | [`pressure`] | pen pressure: the `XInput2` side channel and the speed-based fallback |
+//! | [`pressure`] | pen pressure: the `XInput2` side channel (X11), the `NSEvent` monitor (macOS) and the speed-based fallback |
 //! | [`keys`] | the editor's keys (the map is `gitaverse_ui_model::keyboard::imagination`) |
 //! | [`demo`] | the demo repository's drawings |
 //! | [`preview`] | the `preview.png` thumbnail |

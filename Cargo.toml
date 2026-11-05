@@ -129,6 +129,8 @@ gitaverse-ui-panels = { path = "crates/gitaverse-ui-panels" }
 gitaverse-ui-diff = { path = "crates/gitaverse-ui-diff" }
 gitaverse-ui-overlays = { path = "crates/gitaverse-ui-overlays" }
 gitaverse-ui-imagination = { path = "crates/gitaverse-ui-imagination" }
+# The AppKit pen monitor of Imagination on macOS, the one crate allowed unsafe code (ADR-0008).
+gitaverse-ui-macos-pen = { path = "crates/gitaverse-ui-macos-pen" }
 
 # Errors and data.
 thiserror = "2.0.21"
@@ -250,6 +252,12 @@ tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "
 x11rb = { version = "0.13.2", default-features = false, features = ["xinput"] }
 # The X11 window id of GPUI's window (`gpui::Window` implements `HasWindowHandle`).
 raw-window-handle = "0.6.2"
+# Pen pressure on macOS (gitaverse-ui-macos-pen, ADR-0008): an NSEvent local monitor. All three are
+# already in the lock file through GPUI's macOS backend (gpui-pre-macos 0.3.9), at these
+# versions. Licences: objc2 and block2 MIT; objc2-app-kit Zlib OR Apache-2.0 OR MIT.
+objc2 = "0.6.5"
+block2 = "0.6.2"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
 
 [profile.dev]
 # Keep debug builds usable for parser and graph benchmarks run from tests.

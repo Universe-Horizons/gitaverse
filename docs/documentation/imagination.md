@@ -112,4 +112,8 @@ The diff pane reads both sides of a pictured file through `GitBridge::file_versi
 
 ## Pen pressure
 
-On X11, pressure and tilt come from an XInput2 side channel on the app's own window (a second X connection that only reads tablet valuators). Without a tablet, without XInput2, on Wayland, macOS and Windows, pressure is simulated from the pointer's speed, and the editor's top bar says which source is in use. Real pressure on those platforms needs a GPUI change; see the crate README.
+On X11, pressure and tilt come from an XInput2 side channel on the app's own window (a second X connection that only reads tablet valuators).
+
+On macOS, they come from the pen's own events: the app watches its window's tablet events with an `NSEvent` local monitor and passes every event on unchanged ([ADR-0008](../management/decisions/0008-macos-pen-unsafe-exception.md)). It also notices when the pen comes near the tablet and leaves it. While the pen's eraser end is near the tablet, the editor uses the eraser, and the tool you had comes back when you turn the pen round.
+
+Without a tablet (on macOS, with no pen near it), without XInput2, and on Wayland and Windows, pressure is simulated from the pointer's speed. Mouse and trackpad drawing work the same everywhere. The editor's top bar says which source is in use, for example `Pen pressure: macOS tablet, pen tip, pressure 0.42, tilt 0.10 -0.25`. Real pressure on Wayland and Windows needs a GPUI change. The crate README has the details and a manual test for macOS with a Wacom tablet.

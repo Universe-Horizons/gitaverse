@@ -27,6 +27,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 # The X11 window id of GPUI's window, for the XInput2 pen side channel.
 raw-window-handle.workspace = true
+# The macOS pen monitor (an NSEvent local monitor; ADR-0008). On other platforms it holds only
+# the event types, which `pressure::appkit` converts and tests everywhere.
+gitaverse-ui-macos-pen.workspace = true
 tracing.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]

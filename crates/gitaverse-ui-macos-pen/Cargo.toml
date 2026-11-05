@@ -1,0 +1,46 @@
+[package]
+name = "gitaverse-ui-macos-pen"
+description = "Gitaverse: the one crate allowed unsafe code (ADR-0008). An AppKit local event monitor that reads pen pressure, tilt and proximity from NSEvent tablet events for Imagination; empty on other platforms."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Not `[lints] workspace = true`: the workspace forbids unsafe code, and a forbidden lint cannot
+# be allowed locally. This table is the workspace's (keep them in step) with `unsafe_code`
+# lowered to `deny`, so every function that holds unsafe code needs its own
+# `#[expect(unsafe_code, reason = "...")]`, and clippy requires a `// SAFETY:` comment on each
+# unsafe block, with one unsafe operation per block (ADR-0008).
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+must_use_candidate = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+unimplemented = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+exit = "warn"
+mem_forget = "warn"
+# The unsafe exception's own rules (ADR-0008).
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+unnecessary_safety_comment = "warn"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# All three are already in the lock file through GPUI's macOS backend (gpui-pre-macos 0.3.9).
+objc2.workspace = true
+objc2-app-kit.workspace = true
+block2.workspace = true
