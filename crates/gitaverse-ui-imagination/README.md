@@ -206,10 +206,11 @@ the strokes are scaled as vectors, so a 160 px thumbnail needs one small buffer,
 
 ## Pen pressure
 
-GPUI's pointer events carry no pressure or tilt on Linux or Windows (gpui-pre 0.3.9).
-`MousePressureEvent` is only for the macOS Force Touch trackpad, and a Wacom pen arrives as
-plain mouse events. Pressure therefore comes from a `pressure::PressureSource` that runs beside
-GPUI.
+GPUI's pointer events carry no pressure or tilt (gpui-pre 0.3.9). `MousePressureEvent` is only
+for the macOS Force Touch trackpad, and a Wacom pen arrives as plain mouse events. Pressure
+therefore comes from a `pressure::PressureSource` that runs beside GPUI. Its samples are kept
+at physical window positions, and each GPUI pointer event takes the newest sample within a few
+pixels and at most 150 ms old (`pressure::match_sample`).
 
 **X11: `pressure::x11::XInputPressure`.** This is a second, pure-Rust X connection (x11rb). It
 gets GPUI's X window id from `raw-window-handle`, which `gpui::Window` implements. It then:
@@ -230,15 +231,84 @@ valuator data.
 If there is no `DISPLAY`, no XInput 2.0 or no tablet, or the connection is lost, the source
 returns nothing and the editor falls back to simulation. It never panics.
 
-**Fallback: `VelocityPressure`.** Without a tablet, and on Wayland, macOS and Windows, pressure
-is simulated from pointer speed: slow is heavy, fast is light, and each stroke starts with a
-short taper. The editor's top bar shows which source is in use.
+**macOS: `pressure::macos::AppKitPressure`.** A pen's `NSEvent`s carry `pressure`, `tilt` and,
+in proximity events, `pointingDeviceType` (pen tip or eraser), but GPUI drops them. When the
+first drawing is opened, the source installs an `NSEvent` local monitor for the window
+(crate `gitaverse-ui-macos-pen`, the workspace's one exception to "no unsafe code",
+[ADR-0008](../../docs/management/decisions/0008-macos-pen-unsafe-exception.md)). It watches
+left-button and hover mouse events, `tabletPoint` and `tabletProximity` events. AppKit calls the
+monitor on the main thread before GPUI sees the event, and the monitor returns every event
+unchanged. Closing the tab drops the source, which removes the monitor. The conversion is the
+pure module `pressure::appkit`, unit-tested on Linux:
 
-**Real pressure on Wayland, Windows and macOS needs a GPUI patch.** GPUI would have to forward
-`zwp_tablet_tool_v2` pressure and tilt (Wayland), `WM_POINTER` / `POINTER_PEN_INFO` (Windows)
-or `NSEvent.pressure` and `tilt` for pen events (macOS).
+- a sample's `locationInWindow` (points from the bottom-left) is flipped with the content
+  view's height, as GPUI does, and multiplied by the window's backing scale;
+- pressure is clamped to 0–1, and tilt to -1–1 with y negated, so positive y leans towards the
+  user as on X11. Tilt is written only once the pen has reported a non-zero tilt since it came
+  near the tablet;
+- a pen is near between its entering and leaving proximity events. A tablet sample while
+  nothing is near counts as the pen coming near. A plain mouse or trackpad event means no pen
+  is near, because a leaving event can go to another application;
+- while the pen's **eraser end** is near, the editor switches to the eraser, and the rail shows
+  it. When the eraser end leaves, the previous tool comes back, and so does the brush B returns
+  to. If you choose another tool in the meantime, your choice is kept.
+
+The status line says what macOS detected, for example `Pen pressure: macOS tablet, pen tip,
+pressure 0.42, tilt 0.10 -0.25`, or `macOS tablet events, no pen near the tablet; simulated
+from speed`. If the monitor cannot be installed, it shows the reason and pressure is
+simulated.
+
+**Fallback: `VelocityPressure`.** Without a tablet (on macOS: with no pen near it), and on
+Wayland and Windows, pressure is simulated from pointer speed: slow is heavy, fast is light,
+and each stroke starts with a short taper. The editor's top bar shows which source is in use.
+
+**Real pressure on Wayland and Windows needs a GPUI patch.** GPUI would have to forward
+`zwp_tablet_tool_v2` pressure and tilt (Wayland) or `WM_POINTER` / `POINTER_PEN_INFO`
+(Windows).
 
 **Status:** the X11 side channel is implemented and its decoding is unit-tested. Under
 `xvfb-run`, `--example sketch -- <dir> --new` connects, queries XI 2 and selects events on
 GPUI's window, then reports "no tablet found" and simulates pressure. It has not been tried
-with a real tablet, because none was attached during development.
+with a real tablet, because none was attached during development. The macOS source is
+type-checked and linted for `aarch64-apple-darwin` from Linux, and its conversion is
+unit-tested, but it has not run on a Mac yet. The tilt direction and whether every Wacom driver
+sends the proximity events are still to be confirmed with the plan below.
+
+### Manual test on macOS with a Wacom tablet
+
+Build and run the app (`cargo desktop`) or the example
+(`cargo run -p gitaverse-ui-imagination --example sketch -- /path/to/repo --new`), with the
+tablet driver installed, and open a drawing.
+
+1. **Monitor installed.** With the pen away from the tablet, the top bar reads
+   `Pen pressure: macOS tablet events, no pen near the tablet; simulated from speed`. If it
+   reads `simulated from speed (…)`, the reason is in brackets; report it.
+2. **Proximity.** Bring the pen tip near the tablet without touching it and move it. The
+   status changes to `macOS tablet, pen tip`. Lift the pen away: it goes back to "no pen near
+   the tablet".
+3. **Pressure changes the width.** Choose the ink pen (N) at a large size (`]`). Draw one slow
+   stroke, pressing lightly, then harder, then lightly. The line gets thin, thick, thin, and
+   the status shows the pressure changing. Repeat quickly: the width still follows the
+   pressure, not the speed.
+4. **Tilt is read.** Hold the pen straight and then tilted left, right, towards you and away
+   from you while drawing. The status shows `tilt x y`: x is negative to the left and
+   positive to the right; y should be positive towards you. If y has the opposite sign, report
+   it. Save (Ctrl+S): the stroke's points in `.imagination/<drawing>/drawing.json` have five
+   values, `[x, y, pressure, tilt_x, tilt_y]`.
+5. **Eraser end.** Choose the marker (M), then turn the pen round and bring the eraser end
+   near the tablet. The rail switches to the eraser and the status says `eraser end`. Rub over
+   a stroke: it is erased, and the eraser follows the pressure. Turn the pen back: the marker
+   is selected again. Then try it with the eyedropper (I) chosen. After turning back, I is
+   selected and B still returns to the last brush.
+6. **Kept choice.** With the eraser end near, click the pencil in the rail. Turn the pen back:
+   the pencil stays.
+7. **Mouse and trackpad still work.** Put the pen away and draw with a mouse or the trackpad.
+   Strokes appear, and the status goes back to "no pen near the tablet; simulated from speed".
+   Slow strokes are thicker than fast ones. Pan (Space+drag), zoom and the eyedropper work as
+   before.
+8. **Retina and window size.** Repeat step 3 on a Retina display and on an external non-Retina
+   display, and after resizing the window. The stroke stays under the pen tip, and the
+   pressure is applied: the status shows a pressure value, not "no pen sample yet".
+9. **Clean close.** Close the Imagination tab and open it again, then draw with the pen. The
+   app does not crash and pressure still works, so the monitor was removed and installed
+   again.

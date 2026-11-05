@@ -520,6 +520,10 @@ impl ImaginationView {
         let Mode::Editor(pane) = mode else {
             return;
         };
+        // The pen's eraser end takes the eraser (macOS); the rail shows it after `changed`.
+        if let Some(pen) = pen.as_mut() {
+            pen.sync_eraser_end(&mut pane.editor);
+        }
         let mut status = None;
         let mut filled = false;
         match ev.button {
@@ -594,6 +598,11 @@ impl ImaginationView {
         let mut frame = false;
         let mut finished = false;
         let drag = pane.drag;
+        // A hovering pen turned round switches between its tip and the eraser (macOS).
+        let switched = drag.is_none()
+            && pen
+                .as_mut()
+                .is_some_and(|pen| pen.sync_eraser_end(&mut pane.editor));
         match drag {
             Some(Drag::Draw) => {
                 if ev.pressed_button == Some(MouseButton::Left) {
@@ -639,7 +648,7 @@ impl ImaginationView {
             self.edited(cx);
         } else if frame {
             self.changed(cx);
-        } else if moved_cursor || self.pane_mut().is_some_and(|p| p.drag.is_some()) {
+        } else if switched || moved_cursor || self.pane_mut().is_some_and(|p| p.drag.is_some()) {
             cx.notify();
         }
     }

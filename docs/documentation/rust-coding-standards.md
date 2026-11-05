@@ -6,7 +6,7 @@ Rules for code under `crates/`. They implement [ADR-0004](../management/decision
 
 - Rust **1.99.1**, pinned in `rust-toolchain.toml` with `clippy` and `rustfmt`. **Edition 2024**, `resolver = "3"`, `rust-version = "1.99"`. Toolchain bumps get their own pull request.
 - One Cargo workspace at the repository root. Members are `crates/*`. Each crate is `crates/gitaverse-<name>/` with package name `gitaverse-<name>`.
-- Every crate's `Cargo.toml` inherits `version`, `edition`, `rust-version`, `license` and `publish` from `[workspace.package]` and has `[lints] workspace = true`. Dependencies use `name.workspace = true`. A new third-party dependency goes into `[workspace.dependencies]` with an exact version, added by the orchestrator at integration (a porter proposes it in its crate's `PARITY.md`, or declares it locally with an exact version until integration).
+- Every crate's `Cargo.toml` inherits `version`, `edition`, `rust-version`, `license` and `publish` from `[workspace.package]` and has `[lints] workspace = true` (except `gitaverse-ui-macos-pen`, whose copy of the table allows its unsafe code, §2). Dependencies use `name.workspace = true`. A new third-party dependency goes into `[workspace.dependencies]` with an exact version, added by the orchestrator at integration (a porter proposes it in its crate's `PARITY.md`, or declares it locally with an exact version until integration).
 - Dependencies must be MIT, Apache-2.0, BSD, ISC, Zlib or Unicode licensed (the licence of Gitaverse itself is still open). New dependencies are justified in the pull request. Prefer small crates with few transitive dependencies.
 
 ## 2. Lints
@@ -15,7 +15,7 @@ The workspace sets these in `Cargo.toml` (`[workspace.lints]`), and `clippy.toml
 
 | Lint | Level | Why |
 |---|---|---|
-| `unsafe_code` | **forbid** | No unsafe code anywhere. A future exception (for example a platform API) needs an ADR and its own crate |
+| `unsafe_code` | **forbid** | No unsafe code anywhere. An exception (for example a platform API) needs an ADR and its own crate. The one exception is `gitaverse-ui-macos-pen` (AppKit tablet events, [ADR-0008](../management/decisions/0008-macos-pen-unsafe-exception.md)): its own lint table lowers the lint to `deny` and requires a `#[expect(unsafe_code)]` per function and a `// SAFETY:` comment per block |
 | `missing_docs`, `unreachable_pub`, `unused_qualifications`, `rust_2018_idioms` | warn | Documented public API; no accidental `pub` |
 | `clippy::pedantic` | warn | Group, with the short allow-list below |
 | `clippy::unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `dbg_macro`, `print_stdout`, `print_stderr`, `exit`, `mem_forget` | warn | No panics, debugging leftovers or console output in library code (section 5) |

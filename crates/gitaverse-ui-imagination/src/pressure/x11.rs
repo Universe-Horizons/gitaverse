@@ -14,7 +14,7 @@
 //! source return no samples, and the editor falls back to simulated pressure.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::protocol::Event;
@@ -23,43 +23,7 @@ use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::xi2::{self, AxisAtoms, DeviceAxes, RawState, ValuatorInfo};
-use super::{PenSample, PressureSource};
-
-/// How long a tablet sample stays usable for matching.
-const MAX_AGE: Duration = Duration::from_millis(150);
-/// How many recent samples are kept.
-const KEEP: usize = 64;
-
-/// A decoded tablet sample at a window position (physical pixels).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TabletSample {
-    /// Horizontal position in the window.
-    pub x: f32,
-    /// Vertical position in the window.
-    pub y: f32,
-    /// The pen state.
-    pub pen: PenSample,
-    /// When it was read.
-    pub at: Instant,
-}
-
-/// Picks the sample for a GPUI pointer event at `pos` (logical pixels): the newest sample
-/// within `tolerance` physical pixels of it and younger than [`MAX_AGE`].
-pub fn match_sample(
-    samples: &VecDeque<TabletSample>,
-    pos: (f32, f32),
-    scale: f32,
-    now: Instant,
-) -> Option<PenSample> {
-    let (px, py) = (pos.0 * scale, pos.1 * scale);
-    let tolerance = 2.0 + 2.0 * scale;
-    samples
-        .iter()
-        .rev()
-        .take_while(|s| now.saturating_duration_since(s.at) <= MAX_AGE)
-        .find(|s| (s.x - px).abs() <= tolerance && (s.y - py).abs() <= tolerance)
-        .map(|s| s.pen)
-}
+use super::{KEEP, PenSample, PressureSource, TabletSample, match_sample, push_sample};
 
 struct Tablet {
     name: String,
@@ -214,10 +178,7 @@ impl XInputPressure {
                             pen,
                             at: now,
                         };
-                        if self.samples.len() == KEEP {
-                            self.samples.pop_front();
-                        }
-                        self.samples.push_back(sample);
+                        push_sample(&mut self.samples, sample);
                     }
                 }
                 Ok(Some(Event::XinputHierarchy(_) | Event::XinputDeviceChanged(_))) => {
@@ -262,6 +223,10 @@ impl PressureSource for XInputPressure {
         true
     }
 
+    fn has_tablet(&self) -> bool {
+        !self.broken && !self.tablets.is_empty()
+    }
+
     fn begin_stroke(&mut self, _pos: (f32, f32), now: Instant) {
         self.drain(now);
     }
@@ -284,38 +249,6 @@ impl PressureSource for XInputPressure {
 )]
 mod tests {
     use super::*;
-
-    fn sample(x: f32, y: f32, pressure: f32, at: Instant) -> TabletSample {
-        TabletSample {
-            x,
-            y,
-            pen: PenSample {
-                pressure,
-                tilt: None,
-            },
-            at,
-        }
-    }
-
-    #[test]
-    fn matching_uses_position_scale_and_age() {
-        let now = Instant::now();
-        let mut q = VecDeque::new();
-        q.push_back(sample(200.0, 100.0, 0.3, now - Duration::from_millis(400)));
-        q.push_back(sample(200.0, 100.0, 0.6, now - Duration::from_millis(20)));
-        q.push_back(sample(500.0, 500.0, 0.9, now));
-        // A scale of 2: the GPUI position (100, 50) is the physical (200, 100).
-        assert_eq!(
-            match_sample(&q, (100.0, 50.0), 2.0, now).unwrap().pressure,
-            0.6
-        );
-        // Too far away.
-        assert_eq!(match_sample(&q, (150.0, 50.0), 2.0, now), None);
-        // Only the stale sample is near.
-        q.pop_back();
-        q.pop_back();
-        assert_eq!(match_sample(&q, (100.0, 50.0), 2.0, now), None);
-    }
 
     #[test]
     fn without_a_display_connecting_fails_gracefully() {
