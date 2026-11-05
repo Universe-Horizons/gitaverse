@@ -33,7 +33,9 @@ use gitaverse_ui_model::{
     AppState, AppStore, ContextMenu, Selection, Shared, ToastAction, ToastOptions, ViewHooks,
 };
 use gitaverse_ui_theme::metrics::{font, line_height, radius, space};
-use gitaverse_ui_theme::widgets::{DelayedShow, FocusRing as _, GRAPH_TIP_DELAY, tooltip};
+use gitaverse_ui_theme::widgets::{
+    DelayedShow, FocusRing as _, GRAPH_TIP_DELAY, title_label, tooltip,
+};
 use gitaverse_ui_theme::{
     Avatar, Icon, IconName, StoreHandle, Theme, css_color, fonts, palette, theme,
 };
@@ -236,8 +238,9 @@ impl Universe {
         cx: &mut Context<'_, Self>,
     ) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        let search = cx
-            .new(|cx| InputState::new(window, cx).placeholder("Message, SHA or author  (Ctrl+F)"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(title_label("Message, SHA or author  (Ctrl+F)"))
+        });
         let on_search = cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::Change) {
                 let value = input.read(cx).value().to_string();

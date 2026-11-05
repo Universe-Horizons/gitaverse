@@ -11,7 +11,7 @@ use gpui::{
 
 use crate::metrics::{font, radius, space};
 use crate::theme::theme;
-use crate::widgets::kbd;
+use crate::widgets::{kbd, title_label};
 
 /// How long the pointer rests on a control before its tooltip shows (GPUI's default, close to
 /// the native `title` delay the prototype had).
@@ -29,10 +29,11 @@ pub struct Tooltip {
 }
 
 impl Tooltip {
-    /// A tooltip showing `text`.
+    /// A tooltip showing `text`, its parenthesised shortcuts written for this platform
+    /// ([`title_label`]): the titles are written for Linux and Windows.
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
-            text: text.into(),
+            text: title_label(&text.into()).into(),
             keys: None,
         }
     }

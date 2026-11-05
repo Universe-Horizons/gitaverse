@@ -214,7 +214,10 @@ fn search(kind: TransportKind) {
         // The command palette lists the commands registered in the core.
         assert!(!query(&s, "cherry", Some(&["command"])).await.is_empty());
 
-        // The real watcher refreshes the session; a rebuild then finds the new branch.
+        // The real watcher refreshes the session; a rebuild then finds the new branch. An
+        // FSEvents stream (macOS) goes live a moment after the watch starts, and a change before
+        // that is never reported: let it start first (as `core_int` does before its commit).
+        support::sleep(1000).await;
         s.git(&["branch", "hotfix/urgent"]);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         loop {

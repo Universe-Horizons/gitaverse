@@ -396,7 +396,8 @@ fn watches_inside_rebase_merge_while_an_interactive_rebase_is_stopped() {
     let status = r
         .env
         .command(&r.work)
-        .env("GIT_SEQUENCE_EDITOR", "sed -i s/^pick/edit/")
+        // `-i.bak`: BSD sed (macOS) needs a suffix after `-i`, GNU sed accepts one.
+        .env("GIT_SEQUENCE_EDITOR", "sed -i.bak s/^pick/edit/")
         .args(["rebase", "-i", "HEAD~2"])
         .output()
         .unwrap()

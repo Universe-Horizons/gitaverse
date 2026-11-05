@@ -546,3 +546,33 @@ fn mentions_matches_whole_crate_names_only() {
     assert!(!mentions("tracing-subscriber", "tracing"));
     assert!(!mentions("", "serde"));
 }
+
+#[test]
+fn merging_per_platform_metadata_unions_packages_and_members_by_id() {
+    let core = package("gitaverse-core", vec![dep("serde", None)]);
+    let serde = Package {
+        name: "serde".to_owned(),
+        id: "registry#serde@1".to_owned(),
+        dependencies: vec![],
+    };
+    let winapi = Package {
+        name: "winapi".to_owned(),
+        id: "registry#winapi@0.3".to_owned(),
+        dependencies: vec![],
+    };
+    let linux = Metadata {
+        packages: vec![core.clone(), serde.clone()],
+        workspace_members: vec![core.id.clone()],
+    };
+    let windows = Metadata {
+        packages: vec![core.clone(), serde, winapi],
+        workspace_members: vec![core.id.clone()],
+    };
+    let merged = merge_metadata(vec![linux, windows]);
+    let ids: Vec<&str> = merged.packages.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [core.id.as_str(), "registry#serde@1", "registry#winapi@0.3"]
+    );
+    assert_eq!(merged.workspace_members, std::slice::from_ref(&core.id));
+}

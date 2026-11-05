@@ -46,7 +46,82 @@ use crate::fonts;
 use crate::metrics::{control, font, frame, radius, space};
 use crate::theme::Theme;
 
-/// A key hint (`.kbd`): `Ctrl+P` in small mono text inside a rounded outline.
+/// A shortcut label as this platform writes it: the labels are written for Linux and Windows
+/// (`Ctrl Shift P`); on macOS, where the keymap answers to Command as well as Control, the
+/// leading modifiers become Apple's symbols in Apple's order (`⇧⌘P`). See [`key_label_for`].
+pub fn key_label(label: &str) -> String {
+    key_label_for(label, cfg!(target_os = "macos"))
+}
+
+/// [`key_label`] for an explicit platform: with `mac`, the leading `Ctrl`, `Shift` and `Alt`
+/// words become `⌘`, `⇧` and `⌥` (ordered `⌥⇧⌘`), `Enter` becomes `↩`, and the rest follows with
+/// no space (`Ctrl / shortcuts` is `⌘/ shortcuts`); otherwise the label is unchanged.
+pub fn key_label_for(label: &str, mac: bool) -> String {
+    if !mac {
+        return label.to_owned();
+    }
+    let (mut alt, mut shift, mut cmd) = (false, false, false);
+    let mut rest = label.trim_start();
+    loop {
+        let word = rest.split([' ', '+']).next().unwrap_or("");
+        match word {
+            "Ctrl" | "Cmd" => cmd = true,
+            "Shift" => shift = true,
+            "Alt" => alt = true,
+            _ => break,
+        }
+        rest = rest[word.len()..].trim_start_matches([' ', '+']);
+    }
+    let mut out = String::new();
+    for (on, symbol) in [(alt, '⌥'), (shift, '⇧'), (cmd, '⌘')] {
+        if on {
+            out.push(symbol);
+        }
+    }
+    out.push_str(match rest {
+        "Enter" => "↩",
+        other => other,
+    });
+    out
+}
+
+/// A text naming shortcuts in parentheses (`Push (Ctrl+Shift+P)`, a tooltip or a placeholder)
+/// as this platform writes them: on macOS each parenthesised shortcut goes through
+/// [`key_label`] (`Push (⇧⌘P)`). See [`title_label_for`].
+pub fn title_label(text: &str) -> String {
+    title_label_for(text, cfg!(target_os = "macos"))
+}
+
+/// [`title_label`] for an explicit platform: a parenthesised part that starts with a modifier
+/// word (`Ctrl`, `Shift`, `Alt`) followed by `+` or a space is a shortcut; the rest is kept.
+pub fn title_label_for(text: &str, mac: bool) -> String {
+    let is_shortcut = |s: &str| {
+        ["Ctrl", "Shift", "Alt"]
+            .iter()
+            .any(|m| s.strip_prefix(m).is_some_and(|r| r.starts_with(['+', ' '])))
+    };
+    if !mac {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('(') {
+        let (before, after) = rest.split_at(open + 1);
+        out.push_str(before);
+        rest = after;
+        if let Some(close) = after.find(')')
+            && is_shortcut(&after[..close])
+        {
+            out.push_str(&key_label_for(&after[..close], true));
+            rest = &after[close..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A key hint (`.kbd`): `Ctrl+P` in small mono text inside a rounded outline, written for this
+/// platform ([`key_label`]).
 pub fn kbd(keys: impl Into<SharedString>, theme: &Theme) -> Div {
     div()
         .flex_none()
@@ -60,7 +135,7 @@ pub fn kbd(keys: impl Into<SharedString>, theme: &Theme) -> Div {
         .font_weight(font::MEDIUM)
         .text_size(font::CAPTION)
         .whitespace_nowrap()
-        .child(keys.into())
+        .child(key_label(&keys.into()))
 }
 
 /// A small upper-case section label (`.eyebrow`). GPUI has no `text-transform`, so the text is
@@ -150,4 +225,50 @@ pub fn mono(text: impl Into<SharedString>, color: Option<gpui::Rgba>) -> Div {
         .font_family(fonts::MONO)
         .when_some(color, Styled::text_color)
         .child(text.into())
+}
+
+#[cfg(test)]
+mod key_label_tests {
+    use super::{key_label_for, title_label_for};
+
+    #[test]
+    fn mac_labels_use_apples_symbols_in_apples_order() {
+        let mac = |l| key_label_for(l, true);
+        assert_eq!(mac("Ctrl P"), "⌘P");
+        assert_eq!(mac("Ctrl 1"), "⌘1");
+        assert_eq!(mac("Ctrl Shift P"), "⇧⌘P");
+        assert_eq!(mac("Ctrl+Alt+F"), "⌥⌘F");
+        assert_eq!(mac("Ctrl Shift Enter"), "⇧⌘↩");
+        assert_eq!(mac("Ctrl ↵"), "⌘↵");
+        assert_eq!(mac("Ctrl / shortcuts"), "⌘/ shortcuts");
+        assert_eq!(mac("Esc"), "Esc");
+        assert_eq!(mac("Shift"), "⇧");
+    }
+
+    #[test]
+    fn other_platforms_keep_the_label() {
+        assert_eq!(key_label_for("Ctrl Shift P", false), "Ctrl Shift P");
+        assert_eq!(
+            title_label_for("Push (Ctrl+Shift+P)", false),
+            "Push (Ctrl+Shift+P)"
+        );
+    }
+
+    #[test]
+    fn mac_titles_rewrite_only_their_parenthesised_shortcuts() {
+        let mac = |l| title_label_for(l, true);
+        assert_eq!(mac("Push (Ctrl+Shift+P)"), "Push (⇧⌘P)");
+        assert_eq!(mac("Zoom out (Ctrl+-)"), "Zoom out (⌘-)");
+        assert_eq!(mac("Open in terminal (Ctrl+`)"), "Open in terminal (⌘`)");
+        assert_eq!(mac("Filter  (Ctrl+Alt+F)"), "Filter  (⌥⌘F)");
+        assert_eq!(
+            mac("Undo: stage a (1).ts (Ctrl+Z)"),
+            "Undo: stage a (1).ts (⌘Z)"
+        );
+        assert_eq!(mac("Zoom in (⌘ scroll)"), "Zoom in (⌘ scroll)");
+        assert_eq!(
+            mac("Filters (Controls) (unclosed"),
+            "Filters (Controls) (unclosed"
+        );
+    }
 }

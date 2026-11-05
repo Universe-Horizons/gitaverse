@@ -31,6 +31,15 @@ fn scope_of(s: &str) -> Option<ConfigScope> {
     })
 }
 
+/// The scope of a git distribution's built-in config file. Apple Git (Xcode and the
+/// command-line tools) reads `<prefix>/share/git-core/gitconfig` before the system file and
+/// lists it as scope `unknown` with a `file:` origin, even with `GIT_CONFIG_NOSYSTEM`; it sits
+/// below the system scope, so it is reported as [`ConfigScope::System`] (the origin keeps its
+/// path). `unknown` for blob or stdin config stays an error.
+fn distribution_scope(scope: &str, origin: &str) -> Option<ConfigScope> {
+    (scope == "unknown" && origin.starts_with("file:")).then_some(ConfigScope::System)
+}
+
 /// Parses `git config --list -z --show-scope --show-origin` (in that form: each entry is `scope
 /// NUL origin NUL key LF value NUL`). A key without a value (`[core] bare`, boolean true) has an
 /// empty `value`. Values may contain LF.
@@ -47,8 +56,9 @@ impl ConfigListParser {
     ///
     /// # Errors
     ///
-    /// `ParseError` for an unknown scope (git's `unknown`, e.g. for blob or stdin config, is not
-    /// supported), an empty key, or an incomplete entry.
+    /// `ParseError` for an unknown scope (git's `unknown` for blob or stdin config is not
+    /// supported; `unknown` for a file is a distribution's built-in config, read as the system
+    /// scope), an empty key, or an incomplete entry.
     pub fn parse_all(&self, bytes: &[u8]) -> Result<Vec<ConfigEntry>> {
         let tokens = split_bytes(bytes, NUL);
         if bytes.last().is_some_and(|&b| b != NUL) {
@@ -68,7 +78,9 @@ impl ConfigListParser {
             let scope_text = decode_owned(scope);
             let origin = decode_owned(origin);
             let (key, value) = split_config_token(kv);
-            let Some(scope) = scope_of(&scope_text) else {
+            let Some(scope) =
+                scope_of(&scope_text).or_else(|| distribution_scope(&scope_text, &origin))
+            else {
                 return parse_fail(
                     PARSER,
                     "unknown config scope",
@@ -152,6 +164,21 @@ mod tests {
                 ),
                 entry("x.y", "z", ConfigScope::System, "file:/etc/gitconfig"),
             ]
+        );
+    }
+
+    #[test]
+    fn reads_apple_gits_built_in_config_file_as_system_scope() {
+        let origin = "file:/Applications/Xcode.app/Contents/Developer/usr/share/git-core/gitconfig";
+        let input = nul_join(&["unknown", origin, "credential.helper\nosxkeychain"]);
+        assert_eq!(
+            unwrap(ConfigListParser::new().parse_all(&input)),
+            [entry(
+                "credential.helper",
+                "osxkeychain",
+                ConfigScope::System,
+                origin
+            )]
         );
     }
 

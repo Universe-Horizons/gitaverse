@@ -757,13 +757,52 @@ pub fn check(plan: &Plan, metadata: &Metadata) -> Report {
 ///
 /// `Io` when cargo cannot run or fails, `ParseError` when its output is not the expected JSON.
 pub fn load_metadata(root: &Path) -> Result<Metadata> {
+    if let Ok(metadata) = run_metadata(root, &DESKTOP_PLATFORMS) {
+        return Ok(metadata);
+    }
+    // Some cargo releases panic ("no entry found for key", `cargo_metadata.rs`) when one call
+    // filters for Linux and Windows together on a macOS host. One call per platform, merged by
+    // package id, resolves the same graph.
+    let mut parts = Vec::with_capacity(DESKTOP_PLATFORMS.len());
+    for platform in DESKTOP_PLATFORMS {
+        parts.push(run_metadata(root, &[platform])?);
+    }
+    Ok(merge_metadata(parts))
+}
+
+/// Merges the `cargo metadata` of several platforms: the union of the packages (by id) and of
+/// the workspace members, in first-seen order.
+pub fn merge_metadata(parts: Vec<Metadata>) -> Metadata {
+    let mut seen = BTreeSet::new();
+    let mut members = BTreeSet::new();
+    let mut merged = Metadata {
+        packages: Vec::new(),
+        workspace_members: Vec::new(),
+    };
+    for part in parts {
+        for package in part.packages {
+            if seen.insert(package.id.clone()) {
+                merged.packages.push(package);
+            }
+        }
+        for member in part.workspace_members {
+            if members.insert(member.clone()) {
+                merged.workspace_members.push(member);
+            }
+        }
+    }
+    merged
+}
+
+/// One `cargo metadata` call filtered for `platforms`.
+fn run_metadata(root: &Path, platforms: &[&str]) -> Result<Metadata> {
     // `--locked`: the check never changes `Cargo.lock`. Offline first; the resolved graph covers
     // every desktop platform, so a crate for a platform never built here may still need a
     // download.
     let run = |offline: bool| {
         let mut cmd = Command::new(cargo_program());
         cmd.args(["metadata", "--format-version", "1", "--locked"]);
-        for platform in DESKTOP_PLATFORMS {
+        for platform in platforms {
             cmd.args(["--filter-platform", platform]);
         }
         if offline {

@@ -220,8 +220,11 @@ fn a_success_sends_the_prompt_on_stdin_with_the_locked_down_argv() {
     );
 
     let cwd = r.read("cwd");
+    // The script prints the resolved path: on macOS the temporary directory lives behind the
+    // `/var` -> `/private/var` symlink.
+    let tmp = std::fs::canonicalize(r.tmp.path()).expect("canonical temporary directory");
     assert!(
-        cwd.starts_with(&r.tmp.path().to_string_lossy().into_owned()),
+        cwd.starts_with(&tmp.to_string_lossy().into_owned()),
         "a private directory under the temporary directory: {cwd}"
     );
     assert!(!exists(&cwd), "the working directory is deleted afterwards");

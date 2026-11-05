@@ -226,3 +226,87 @@ fn the_notify_hub_watches_and_unwatches_real_directories() {
         .unwrap();
     assert!(missing.is_vanished(), "{missing:?}");
 }
+
+#[test]
+fn on_macos_nested_watches_share_the_recursive_watch_above_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("refs").join("heads");
+    std::fs::create_dir_all(&nested).unwrap();
+    let hub = NotifyFsWatch::new();
+    let top = hub.watch(dir.path(), false, Arc::new(|_| {})).unwrap();
+    let inner = hub.watch(&nested, false, Arc::new(|_| {})).unwrap();
+    {
+        let registry = lock(&hub.inner.registry);
+        assert_eq!(registry.covered.contains(&nested), COVER_NESTED);
+    }
+    // The top directory's last registration goes; its watch stays for the nested one.
+    top.close().unwrap();
+    {
+        let registry = lock(&hub.inner.registry);
+        assert_eq!(registry.lingering.contains(dir.path()), COVER_NESTED);
+    }
+    inner.close().unwrap();
+    let registry = lock(&hub.inner.registry);
+    assert!(registry.os_watches.is_empty());
+    assert!(registry.covered.is_empty());
+    assert!(registry.lingering.is_empty());
+    assert!(registry.real.is_empty());
+}
+
+#[test]
+fn a_missing_directory_under_a_watched_one_is_vanished() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = NotifyFsWatch::new();
+    let _top = hub.watch(dir.path(), true, Arc::new(|_| {})).unwrap();
+    let missing = hub
+        .watch(&dir.path().join("gone"), false, Arc::new(|_| {}))
+        .err()
+        .unwrap();
+    assert!(missing.is_vanished(), "{missing:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_reached_through_a_symlink_below_a_watch_is_not_covered() {
+    // An FSEvents stream does not follow symlinks inside its tree, so the linked directory
+    // needs a watch of its own.
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path().join("a");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&top).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let linked = top.join("vendor");
+    std::os::unix::fs::symlink(&elsewhere, &linked).unwrap();
+    let hub = NotifyFsWatch::new();
+    let _top = hub.watch(&top, true, Arc::new(|_| {})).unwrap();
+    let _linked = hub.watch(&linked, false, Arc::new(|_| {})).unwrap();
+    let registry = lock(&hub.inner.registry);
+    assert!(!registry.covered.contains(&linked));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_covered_through_an_alias_keeps_its_covering_watch() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path().join("top");
+    std::fs::create_dir_all(top.join("refs")).unwrap();
+    let alias = dir.path().join("alias");
+    std::os::unix::fs::symlink(&top, &alias).unwrap();
+    let nested = alias.join("refs");
+    let hub = NotifyFsWatch::new();
+    let top_watch = hub.watch(&top, false, Arc::new(|_| {})).unwrap();
+    let inner = hub.watch(&nested, false, Arc::new(|_| {})).unwrap();
+    {
+        let registry = lock(&hub.inner.registry);
+        assert_eq!(registry.covered.contains(&nested), COVER_NESTED);
+    }
+    top_watch.close().unwrap();
+    {
+        let registry = lock(&hub.inner.registry);
+        assert_eq!(registry.lingering.contains(&top), COVER_NESTED);
+    }
+    inner.close().unwrap();
+    let registry = lock(&hub.inner.registry);
+    assert!(registry.lingering.is_empty());
+    assert!(registry.real.is_empty());
+}

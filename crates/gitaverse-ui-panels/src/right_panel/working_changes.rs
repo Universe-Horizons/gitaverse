@@ -13,6 +13,7 @@ use std::sync::Arc;
 use gitaverse_ui_model::file_tree::TreeSide;
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, line_height, radius, row, space};
+use gitaverse_ui_theme::widgets::key_label;
 use gitaverse_ui_theme::widgets::{
     Button, FocusRing as _, IconButton, bare_input, eyebrow, filter_box, heading, labelled,
     static_text, tooltip,
@@ -586,7 +587,7 @@ fn composer(
                                 .font_weight(font::MEDIUM)
                                 .text_size(font::CAPTION)
                                 .opacity(sizes::HINT_OPACITY)
-                                .child("Ctrl ↵"),
+                                .child(key_label("Ctrl ↵")),
                         )
                         .on_click(move |_, _, _| commit.commit(false))
                 })
