@@ -16,7 +16,7 @@ use gpui::{
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, ParentElement as _, Pixels, Point, RenderImage, Role, ScrollDelta,
     ScrollWheelEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas,
-    div, img, px,
+    div, px,
 };
 use tiny_skia::Pixmap;
 
@@ -29,14 +29,13 @@ use gitaverse_ui_theme::{Icon, IconName, Theme, theme};
 use super::{Drag, ImaginationView, Mode};
 use crate::editor::{StrokeRefused, Tool};
 use crate::keys::Command;
-use crate::model::{BrushKind, Rgb8, Stroke, StrokePoint};
-use crate::raster;
+use crate::model::{BrushKind, Rgb8};
 use crate::viewport::{FrameStyle, to_render_image};
 
 /// The width of the tool rail.
 const RAIL_WIDTH: f32 = 52.0;
-/// The size of a brush icon in the rail (logical pixels).
-const BRUSH_ICON: (f32, f32) = (36.0, 22.0);
+/// The size of a tool icon in the rail (logical pixels).
+const TOOL_ICON: f32 = 22.0;
 
 pub(super) fn rgb8(c: gpui::Rgba) -> Rgb8 {
     let to8 = |f: f32| (f * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -59,58 +58,15 @@ pub(super) fn straight_image(p: &Pixmap) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
 }
 
-/// A short S-curve drawn with `brush`: the tool rail's icons.
-fn brush_icon(brush: BrushKind, color: Rgb8, scale: f32) -> Option<Arc<RenderImage>> {
-    let (w, h) = (
-        (BRUSH_ICON.0 * scale).round() as u32,
-        (BRUSH_ICON.1 * scale).round() as u32,
-    );
-    let mut p = Pixmap::new(w.max(1), h.max(1))?;
-    let (wf, hf) = (w as f32, h as f32);
-    let points: Vec<StrokePoint> = (0..=12)
-        .map(|i| {
-            let t = i as f32 / 12.0;
-            StrokePoint::new(
-                wf * (0.12 + 0.76 * t),
-                hf * (0.5 - 0.28 * (t * std::f32::consts::TAU).sin()),
-                0.35 + 0.65 * (t * std::f32::consts::PI).sin(),
-            )
-        })
-        .collect();
-    let size = match brush {
-        BrushKind::Pencil => 2.0,
-        BrushKind::Ink => 4.0,
-        BrushKind::Marker | BrushKind::Eraser => 7.0,
-        BrushKind::Airbrush => 12.0,
-    } * scale;
-    let mut stroke = Stroke {
-        brush: if brush == BrushKind::Eraser {
-            BrushKind::Marker
-        } else {
-            brush
-        },
-        color,
-        size,
-        opacity: if brush == BrushKind::Marker || brush == BrushKind::Eraser {
-            0.55
-        } else {
-            1.0
-        },
-        points,
-    };
-    raster::render_stroke(&mut p, &stroke);
-    if brush == BrushKind::Eraser {
-        // A gap erased through the middle of the stroke.
-        stroke.brush = BrushKind::Eraser;
-        stroke.opacity = 1.0;
-        stroke.size = 6.0 * scale;
-        stroke.points = vec![
-            StrokePoint::new(wf * 0.5, hf * 0.05, 1.0),
-            StrokePoint::new(wf * 0.5, hf * 0.95, 1.0),
-        ];
-        raster::render_stroke(&mut p, &stroke);
+/// The tool rail's icon of a brush.
+pub(super) const fn brush_icon(brush: BrushKind) -> IconName {
+    match brush {
+        BrushKind::Pencil => IconName::BrushPencil,
+        BrushKind::Ink => IconName::BrushInk,
+        BrushKind::Marker => IconName::BrushMarker,
+        BrushKind::Airbrush => IconName::BrushAirbrush,
+        BrushKind::Eraser => IconName::BrushEraser,
     }
-    straight_image(&p)
 }
 
 fn local(pos: Point<Pixels>, bounds: Bounds<Pixels>) -> (f32, f32) {
@@ -138,9 +94,13 @@ impl ImaginationView {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(self.tool_rail(&t, window, cx))
+                    .child(self.tool_rail(&t, cx))
                     .child(self.canvas_area(&t, cx))
-                    .child(self.side_panel(&t, window, cx)),
+                    .child(if self.history_open() {
+                        self.history_panel(&t, cx)
+                    } else {
+                        self.side_panel(&t, window, cx)
+                    }),
             )
     }
 
@@ -160,6 +120,7 @@ impl ImaginationView {
         let rotation = format!("{:.0}°", e.view.rotation_degrees());
         let dirty = e.is_dirty();
         let (can_undo, can_redo, symmetry) = (e.can_undo(), e.can_redo(), e.symmetry());
+        let (history, exporting) = (pane.history.is_some(), pane.export.is_some());
         let save_state = if saving {
             "Saving…"
         } else if dirty {
@@ -253,6 +214,23 @@ impl ImaginationView {
                         this.run(Command::ResetRotation, window, cx);
                     })),
             )
+            .child(separator_vertical(t))
+            .child(
+                ChipButton::new("history", "History")
+                    .icon(IconName::History)
+                    .on(history)
+                    .title("The drawing's git history (H)")
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.run(Command::History, window, cx)),
+                    ),
+            )
+            .child(
+                ChipButton::new("export", "Export PNG")
+                    .icon(IconName::Download)
+                    .on(exporting)
+                    .title("Export the drawing as a PNG image")
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_export(cx))),
+            )
             .child(div().flex_1())
             .when_some(pen, |d, pen| {
                 d.child(
@@ -280,37 +258,12 @@ impl ImaginationView {
             .into_any_element()
     }
 
-    fn tool_rail(
-        &mut self,
-        t: &Theme,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) -> AnyElement {
-        let scale = window.scale_factor();
-        let text = rgb8(t.text);
-        let key =
-            (scale.to_bits() ^ u32::from_be_bytes([text.r, text.g, text.b, 0])).rotate_left(1);
-        let mut retired = Vec::new();
-        let Mode::Editor(pane) = &mut self.mode else {
+    fn tool_rail(&self, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Mode::Editor(pane) = &self.mode else {
             return div().into_any_element();
         };
-        if pane.brush_icons.as_ref().is_none_or(|(k, _)| *k != key) {
-            let icons: Vec<_> = BrushKind::ALL
-                .iter()
-                .filter_map(|b| brush_icon(*b, text, scale))
-                .collect();
-            if let Some((_, old)) = pane.brush_icons.replace((key, icons)) {
-                retired.extend(old);
-            }
-        }
-        let icons = pane
-            .brush_icons
-            .as_ref()
-            .map(|(_, i)| i.clone())
-            .unwrap_or_default();
         let tool = pane.editor.tool();
         let alt = pane.alt;
-        self.retired.extend(retired);
         let mut rail = div()
             .flex()
             .flex_col()
@@ -322,36 +275,43 @@ impl ImaginationView {
             .border_r_1()
             .border_color(t.line)
             .bg(t.panel);
+        let icon_of = |name: IconName, selected: bool| {
+            Icon::new(name)
+                .size(px(TOOL_ICON))
+                .color(if selected { t.accent } else { t.text })
+                .into_any_element()
+        };
         let shortcuts = ["P", "N", "M", "A", "E"];
         for (i, brush) in BrushKind::ALL.into_iter().enumerate() {
             let selected = tool == Tool::Brush(brush) && !alt;
             let label = format!("{} ({})", brush.label(), shortcuts[i]);
-            let content: AnyElement = match icons.get(i) {
-                Some(image) => img(image.clone())
-                    .w(px(BRUSH_ICON.0))
-                    .h(px(BRUSH_ICON.1))
-                    .into_any_element(),
-                None => div().child(brush.label()).into_any_element(),
-            };
             rail = rail.child(Self::rail_button(
                 SharedString::from(format!("tool-{}", brush.as_str())),
                 label,
                 selected,
-                content,
+                icon_of(brush_icon(brush), selected),
                 Command::Select(brush),
                 t,
                 cx,
             ));
         }
         rail = rail.child(div().h(space::PX1).w(px(RAIL_WIDTH - 16.0)).bg(t.line));
+        let filling = tool == Tool::Fill && !alt;
+        rail = rail.child(Self::rail_button(
+            SharedString::from("tool-fill"),
+            "Paint bucket (G)".to_owned(),
+            filling,
+            icon_of(IconName::PaintBucket, filling),
+            Command::Fill,
+            t,
+            cx,
+        ));
+        let picking = tool == Tool::Eyedropper || alt;
         rail = rail.child(Self::rail_button(
             SharedString::from("tool-eyedropper"),
             "Eyedropper (I, or hold Alt)".to_owned(),
-            tool == Tool::Eyedropper || alt,
-            Icon::new(IconName::MyLocation)
-                .size(icon::TOOLBAR)
-                .color(t.text)
-                .into_any_element(),
+            picking,
+            icon_of(IconName::MyLocation, picking),
             Command::Eyedropper,
             t,
             cx,
@@ -398,6 +358,18 @@ impl ImaginationView {
     }
 
     fn canvas_area(&mut self, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
+        if let Some(compare) = self.compare_view(t) {
+            return div()
+                .relative()
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .child(compare)
+                .children(self.export_popover(t, cx))
+                .into_any_element();
+        }
+        let export = self.export_popover(t, cx);
         let entity = cx.entity();
         let style = FrameStyle {
             workspace: rgb8(t.bg),
@@ -466,6 +438,7 @@ impl ImaginationView {
                         .border_color(gpui::Rgba { a: 0.6, ..ring }),
                 )
             })
+            .children(export)
             .into_any_element()
     }
 
@@ -548,6 +521,7 @@ impl ImaginationView {
             return;
         };
         let mut status = None;
+        let mut filled = false;
         match ev.button {
             MouseButton::Middle => pane.drag = Some(Drag::Pan(ev.position)),
             MouseButton::Left if pane.space => {
@@ -562,6 +536,14 @@ impl ImaginationView {
                 let q = pane.editor.view.to_canvas(p);
                 pane.editor.pick_color(q);
                 pane.drag = Some(Drag::Eyedrop);
+            }
+            MouseButton::Left if pane.editor.tool() == Tool::Fill => {
+                let q = pane.editor.view.to_canvas(p);
+                match pane.editor.fill_at(q) {
+                    Ok(true) => filled = true,
+                    Ok(false) => {}
+                    Err(_) => status = Some("The active layer is hidden: show it to fill on it"),
+                }
             }
             MouseButton::Left => {
                 let pen = pen.get_or_insert_with(crate::pressure::PenInput::simulated);
@@ -581,7 +563,11 @@ impl ImaginationView {
         if let Some(msg) = status {
             self.set_status(msg, true);
         }
-        self.changed(cx);
+        if filled {
+            self.edited(cx);
+        } else {
+            self.changed(cx);
+        }
     }
 
     pub(super) fn pointer_move(
@@ -768,15 +754,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn brush_icons_render_for_every_brush() {
-        for b in BrushKind::ALL {
-            let img = brush_icon(b, Rgb8::WHITE, 2.0).unwrap();
-            let bytes = img.as_bytes(0).unwrap();
-            assert!(
-                bytes.as_chunks::<4>().0.iter().any(|p| p[3] > 0),
-                "{b:?} drew nothing"
-            );
-        }
+    fn every_brush_has_its_own_icon() {
+        let icons: std::collections::BTreeSet<IconName> =
+            BrushKind::ALL.into_iter().map(brush_icon).collect();
+        assert_eq!(icons.len(), BrushKind::ALL.len());
     }
 
     #[test]

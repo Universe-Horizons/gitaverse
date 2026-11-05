@@ -80,6 +80,16 @@ const TS_ICON_NAMES: [&str; 70] = [
     "widgets",
 ];
 
+/// Imagination's drawing tools (Rust addition): drawn for Gitaverse, not from the font.
+const GITAVERSE_ICON_NAMES: [&str; 6] = [
+    "brush_airbrush",
+    "brush_eraser",
+    "brush_ink",
+    "brush_marker",
+    "brush_pencil",
+    "paint_bucket",
+];
+
 #[test]
 fn every_icon_the_prototype_uses_is_embedded() {
     for name in TS_ICON_NAMES {
@@ -87,7 +97,19 @@ fn every_icon_the_prototype_uses_is_embedded() {
         assert!(icon.is_some(), "missing icon {name}");
         assert_eq!(icon.map(IconName::as_str), Some(name));
     }
-    assert_eq!(IconName::ALL.len(), TS_ICON_NAMES.len());
+    for name in GITAVERSE_ICON_NAMES {
+        assert!(IconName::from_name(name).is_some(), "missing icon {name}");
+    }
+    assert_eq!(
+        IconName::ALL.len(),
+        TS_ICON_NAMES.len() + GITAVERSE_ICON_NAMES.len()
+    );
+    // In name order.
+    assert!(
+        IconName::ALL
+            .windows(2)
+            .all(|w| w[0].as_str() < w[1].as_str())
+    );
     assert_eq!(IconName::from_name("no_such_icon"), None);
 }
 

@@ -252,6 +252,7 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
         full: false,
         data: None,
         error: None,
+        versions: None,
     });
     assert!(hunks_of(&s, &f).is_empty());
     assert_eq!(diff_note(&s, 0).as_deref(), Some("Loading…"));
@@ -262,6 +263,7 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
         full: false,
         data: None,
         error: Some("boom".to_owned()),
+        versions: None,
     });
     assert_eq!(diff_note(&s, 0).as_deref(), Some("boom"));
 
@@ -278,6 +280,7 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
         full: false,
         data: Some(Arc::new(data.clone())),
         error: None,
+        versions: None,
     });
     assert_eq!(hunks_of(&s, &f).len(), 1);
     assert_eq!(diff_note(&s, 1), None);
@@ -298,6 +301,7 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
             ..data.clone()
         })),
         error: None,
+        versions: None,
     });
     assert_eq!(diff_note(&s, 0).as_deref(), Some("Binary file"));
 
@@ -310,6 +314,7 @@ fn a_real_repository_shows_the_side_and_the_loaded_diff_or_its_note() {
             ..data
         })),
         error: None,
+        versions: None,
     });
     assert_eq!(diff_note(&s, 0).as_deref(), Some("No changes to show"));
     s.diff = None;
@@ -331,6 +336,7 @@ fn only_a_loaded_cut_diff_of_a_real_repository_offers_the_whole_diff() {
             truncated,
         })),
         error: None,
+        versions: None,
     };
     assert!(!offers_full_diff(&s));
     s.diff = Some(cut(false, false, true));

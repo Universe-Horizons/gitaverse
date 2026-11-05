@@ -32,20 +32,25 @@ use gitaverse_ui_theme::{
     Icon, IconName, StatusBadge, Theme, css_color, fonts, palette, path_label, theme,
 };
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, Context, Entity, FocusHandle, HighlightStyle,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Rgba, Role,
-    ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText, Window,
-    div, font as gfont, point, prelude::FluentBuilder as _, px, size,
+    AnyElement, App, AppContext as _, BoxShadow, ClickEvent, Context, Entity, FocusHandle,
+    HighlightStyle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render,
+    Rgba, Role, ScrollStrategy, SharedString, Size, StatefulInteractiveElement, Styled, StyledText,
+    Window, div, font as gfont, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::scroll::Scrollbar;
 use gpui_component::{VirtualListScrollHandle, v_virtual_list};
 
 use crate::chip::Chip;
+use crate::pictures::{
+    OpenHandler, Pictures, is_pictured, make_pictures, pictures_panel, side_names,
+};
 use crate::rows::{
     self, DiffRow, EMPTY_HINT, EMPTY_TEXT, MELD_TOAST, RowOptions, SHOW_FULL_DIFF, SplitCell,
     compare_label, diff_note, diff_rows, history_toast, hunk_buttons, hunk_is_staged, hunks_of,
     lines_selected_label, longest_line, measure_row, offers_full_diff, region_label, step_cursor,
 };
+use gitaverse_ui_model::FileVersions;
+use gitaverse_ui_model::imagination::DrawingRenderer;
 
 /// The size of the empty state's icon (TS `<Icon name="difference" size={28} />`).
 const EMPTY_ICON: Pixels = px(28.0);
@@ -134,6 +139,15 @@ pub struct DiffView {
     frames_built: usize,
     /// The last reveal acted on ([`gitaverse_ui_model::Reveal::seq`]).
     revealed: u64,
+    /// Draws a drawing's versions as pictures (injected by the window; Rust addition).
+    renderer: Option<Arc<dyn DrawingRenderer>>,
+    /// The raw diff of a pictured file is shown instead of its pictures.
+    show_raw: bool,
+    /// The pictures of the pictured file shown: made for these versions of this path (`None`
+    /// pictures while they are made).
+    pictures: Option<(String, Arc<FileVersions>, Option<Pictures>)>,
+    /// Makes the pictures in the background.
+    picture_task: Option<gpui::Task<()>>,
 }
 
 impl DiffView {
@@ -150,7 +164,73 @@ impl DiffView {
             cursor_for: None,
             frames_built: 0,
             revealed: 0,
+            renderer: None,
+            show_raw: false,
+            pictures: None,
+            picture_task: None,
         }
+    }
+
+    /// Draws the versions of a changed drawing (`.imagination/**/drawing.json`) as pictures
+    /// with `renderer` (Rust addition: Imagination's renderer, which `gitaverse-desktop`
+    /// injects). Without one a drawing's diff shows its text.
+    pub fn set_drawing_renderer(&mut self, renderer: Arc<dyn DrawingRenderer>) {
+        self.renderer = Some(renderer);
+    }
+
+    /// Whether a pictured file shows its raw diff (the "Raw diff" chip).
+    pub fn shows_raw(&self) -> bool {
+        self.show_raw
+    }
+
+    /// The pictures of the file shown, once made (for tests and the window).
+    pub fn pictures(&self) -> Option<&Pictures> {
+        self.pictures.as_ref().and_then(|(_, _, p)| p.as_ref())
+    }
+
+    /// The versions of the selected file when it is shown as pictures.
+    fn pictured_versions(s: &AppState, f: &SelectedFile) -> Option<Arc<FileVersions>> {
+        if !is_pictured(&f.p) {
+            return None;
+        }
+        s.diff.as_ref()?.versions.clone()
+    }
+
+    /// Starts making the pictures of `versions` of `path` unless they are made or being made.
+    fn ensure_pictures(
+        &mut self,
+        path: &str,
+        versions: &Arc<FileVersions>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self
+            .pictures
+            .as_ref()
+            .is_some_and(|(p, v, _)| p == path && Arc::ptr_eq(v, versions))
+        {
+            return;
+        }
+        self.pictures = Some((path.to_owned(), Arc::clone(versions), None));
+        let renderer = self.renderer.clone();
+        let (path, versions) = (path.to_owned(), Arc::clone(versions));
+        self.picture_task = Some(cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_spawn({
+                    let (path, versions) = (path.clone(), Arc::clone(&versions));
+                    async move { make_pictures(&path, &versions, renderer.as_ref()) }
+                })
+                .await;
+            this.update(cx, |view, cx| {
+                if let Some((p, v, slot)) = view.pictures.as_mut()
+                    && *p == path
+                    && Arc::ptr_eq(v, &versions)
+                {
+                    *slot = Some(made);
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
     }
 
     /// The focus handle of the code region (for the window's focus moves).
@@ -393,6 +473,13 @@ impl Render for DiffView {
         let measure = measure_row(&self.frame.rows);
         let sizes = Rc::clone(&self.frame.sizes);
         let has_rows = !self.frame.rows.is_empty();
+        // A drawing or an image: its two versions as pictures unless the raw diff is asked
+        // for (Rust addition).
+        let pictured = Self::pictured_versions(&s, &f);
+        if let Some(versions) = &pictured {
+            self.ensure_pictures(&f.p, versions, cx);
+        }
+        let picture_mode = pictured.is_some() && !self.show_raw;
 
         let mode_button = |m: DiffMode| {
             let store = Arc::clone(&store);
@@ -450,6 +537,17 @@ impl Render for DiffView {
                             true
                         });
                     })
+            })
+            .when(pictured.is_some(), |d| {
+                d.child(
+                    Chip::new("diff-raw", "Raw diff")
+                        .pressed(self.show_raw)
+                        .title("Show the raw diff instead of the pictures")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.show_raw = !this.show_raw;
+                            cx.notify();
+                        })),
+                )
             })
             .child({
                 let store = Arc::clone(&store);
@@ -528,6 +626,21 @@ impl Render for DiffView {
             });
 
         let bar = (line_sel > 0).then(|| floating_bar(line_sel, &store, &t));
+        let body = if picture_mode {
+            let path = f.p.clone();
+            let open_store = Arc::clone(&store);
+            let open: OpenHandler =
+                Box::new(move |_, _, _| open_store.open_imagination_drawing(&path));
+            pictures_panel(
+                &f.p,
+                side_names(f.src),
+                self.pictures.as_ref().and_then(|(_, _, p)| p.as_ref()),
+                Some(open),
+                &t,
+            )
+        } else {
+            code.into_any_element()
+        };
 
         div()
             .id("diff-view")
@@ -537,7 +650,7 @@ impl Render for DiffView {
             .flex_col()
             .min_h_0()
             .child(head)
-            .child(code)
+            .child(body)
             .children(bar)
             .into_any_element()
     }

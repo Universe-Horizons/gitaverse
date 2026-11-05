@@ -83,6 +83,7 @@ fn big_drawing() -> Drawing {
                 size,
                 opacity: 0.5 + rng.next() * 0.5,
                 points,
+                fill: None,
             };
             stroke.quantize();
             layer.strokes.push(stroke);

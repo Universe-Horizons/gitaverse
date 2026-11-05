@@ -135,6 +135,39 @@ impl AppStore {
         );
     }
 
+    /// Opens the active repository's Imagination tab with the drawing whose `drawing.json` is
+    /// `path` (repository-relative) open in its editor: "Open in Imagination" in the diff pane
+    /// (Rust addition). The window takes the request from
+    /// [`AppState::imagination_open`](crate::AppState::imagination_open).
+    pub fn open_imagination_drawing(&self, path: &str) {
+        if !crate::imagination::is_drawing_file(path) {
+            return;
+        }
+        if self
+            .state()
+            .active_tab()
+            .is_none_or(|t| t.kind != TabKind::Repo)
+        {
+            return;
+        }
+        self.open_imagination();
+        let path = path.to_owned();
+        self.update(|s| {
+            s.imagination_open = Some(path);
+            true
+        });
+    }
+
+    /// Takes the drawing [`AppStore::open_imagination_drawing`] asked to open, if any.
+    pub fn take_imagination_open(&self) -> Option<String> {
+        let mut taken = None;
+        self.update(|s| {
+            taken = s.imagination_open.take();
+            taken.is_some()
+        });
+        taken
+    }
+
     /// Opens a repository folder in a tab, or switches to its tab if it is already open (TS
     /// `openRepository`). Resolves to whether a repository tab is now shown; failures are
     /// toasted. While it runs, `opening` names the folder (the start screen shows it); one open
@@ -818,11 +851,12 @@ impl AppStore {
         let full = s.diff.as_ref().is_some_and(|d| d.full && d.key == key);
         // The same file, side and commit: its diff stays on screen until the new one arrives
         // (a live update would otherwise blank the pane for a moment). Another target clears.
-        let shown = s
+        let same = s
             .diff
             .as_ref()
-            .filter(|d| diff_target(&d.key) == diff_target(&key))
-            .and_then(|d| d.data.clone());
+            .filter(|d| diff_target(&d.key) == diff_target(&key));
+        let shown = same.and_then(|d| d.data.clone());
+        let shown_versions = same.and_then(|d| d.versions.clone());
         let loading = key.clone();
         self.set(|s| {
             s.diff = Some(DiffState {
@@ -831,14 +865,31 @@ impl AppStore {
                 full,
                 data: shown,
                 error: None,
+                versions: shown_versions,
             });
         });
         let opts = self.superseding(Load::Diff);
         let token = opts.cancel.clone();
+        // A drawing or an image: both sides as bytes too, for the pane's pictures (Rust
+        // addition).
+        let pictured =
+            crate::imagination::is_drawing_file(&f.p) || crate::imagination::is_png_file(&f.p);
+        let versions = pictured.then(|| {
+            bridge.file_versions(
+                real.repo_id.clone(),
+                target.clone(),
+                f.p.clone(),
+                opts.clone(),
+            )
+        });
         let pending = bridge.diff(real.repo_id, target, f.p, full, opts);
         let me = self.me.clone();
         Box::pin(async move {
             let result = pending.await;
+            let versions = match versions {
+                Some(v) => v.await.ok().map(Arc::new),
+                None => None,
+            };
             let Some(store) = me.upgrade() else {
                 return;
             };
@@ -857,6 +908,7 @@ impl AppStore {
                         full,
                         data: Some(Arc::new(data)),
                         error: None,
+                        versions,
                     },
                     Err(e) => DiffState {
                         key,
@@ -864,6 +916,7 @@ impl AppStore {
                         full,
                         data: None,
                         error: Some(e.message),
+                        versions,
                     },
                 });
                 true

@@ -833,6 +833,12 @@ impl AppStore {
         })
     }
 
+    /// The real-repository backend, when the window has one (Rust addition: the window hands
+    /// it to Imagination's history of a repository's drawings).
+    pub fn bridge(&self) -> Option<Arc<dyn GitBridge>> {
+        self.deps.bridge.clone()
+    }
+
     fn real_bridge(&self) -> Option<(RealRepo, Arc<dyn GitBridge>)> {
         let real = self.real()?;
         Some((real, Arc::clone(self.deps.bridge.as_ref()?)))

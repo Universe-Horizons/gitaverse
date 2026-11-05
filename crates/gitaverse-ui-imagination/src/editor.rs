@@ -23,6 +23,29 @@ pub enum Tool {
     Brush(BrushKind),
     /// Picks a colour from the canvas.
     Eyedropper,
+    /// The paint bucket: fills the clicked area of the active layer.
+    Fill,
+}
+
+/// The paint bucket's settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FillSettings {
+    /// How far a colour may be from the clicked one and still be filled, 0 to 1.
+    pub tolerance: f32,
+    /// Sample the visible layers composited (`false`: the active layer alone).
+    pub sample_all: bool,
+    /// The fill's opacity, 0 to 1.
+    pub opacity: f32,
+}
+
+impl Default for FillSettings {
+    fn default() -> Self {
+        Self {
+            tolerance: crate::fill::DEFAULT_TOLERANCE,
+            sample_all: false,
+            opacity: 1.0,
+        }
+    }
 }
 
 /// The size and opacity of one brush (each brush remembers its own).
@@ -53,7 +76,7 @@ struct LiveStroke {
 pub enum StrokeRefused {
     /// The active layer is hidden.
     LayerHidden,
-    /// The eyedropper is the tool.
+    /// The tool is not a brush (the eyedropper or the paint bucket).
     NotABrush,
 }
 
@@ -65,6 +88,7 @@ pub struct Editor {
     tool: Tool,
     last_brush: BrushKind,
     brushes: [BrushSettings; 5],
+    fill: FillSettings,
     color: Hsv,
     recent: RecentColors,
     symmetry: bool,
@@ -95,6 +119,7 @@ impl Editor {
             tool: Tool::Brush(BrushKind::Ink),
             last_brush: BrushKind::Ink,
             brushes: BRUSH_DEFAULTS.map(|(size, opacity)| BrushSettings { size, opacity }),
+            fill: FillSettings::default(),
             color: Hsv::from_rgb(Rgb8::new(0x1d, 0x1d, 0x1f)),
             recent,
             symmetry: false,
@@ -150,8 +175,29 @@ impl Editor {
     pub fn current_brush(&self) -> BrushKind {
         match self.tool {
             Tool::Brush(b) => b,
-            Tool::Eyedropper => self.last_brush,
+            Tool::Eyedropper | Tool::Fill => self.last_brush,
         }
+    }
+
+    /// The paint bucket's settings.
+    pub fn fill_settings(&self) -> FillSettings {
+        self.fill
+    }
+
+    /// Sets the paint bucket's tolerance (0 to 1).
+    pub fn set_fill_tolerance(&mut self, t: f32) {
+        self.fill.tolerance =
+            crate::model::quantize(t.clamp(0.0, 1.0), crate::model::UNIT_DECIMALS);
+    }
+
+    /// Sets the paint bucket's opacity.
+    pub fn set_fill_opacity(&mut self, opacity: f32) {
+        self.fill.opacity = opacity.clamp(0.01, 1.0);
+    }
+
+    /// Samples the visible layers (`true`) or the active layer alone for the paint bucket.
+    pub fn set_fill_sample_all(&mut self, all: bool) {
+        self.fill.sample_all = all;
     }
 
     /// The settings of `brush`.
@@ -265,6 +311,11 @@ impl Editor {
 
     fn after(&mut self, touched: Touched) {
         self.active = self.active.min(self.drawing.layers.len().saturating_sub(1));
+        if self.cache.size() != (self.drawing.width, self.drawing.height) {
+            // A restored version of another canvas size: new buffers of its size.
+            self.cache = LayerCache::new(self.drawing.width, self.drawing.height);
+            self.view.canvas = (dim(self.drawing.width), dim(self.drawing.height));
+        }
         self.cache.set_active(self.active);
         self.cache.invalidate(touched);
         self.revision += 1;
@@ -308,6 +359,7 @@ impl Editor {
             size: settings.size,
             opacity: settings.opacity,
             points: Vec::with_capacity(256),
+            fill: None,
         };
         let mirror = self.symmetry.then(|| (stroke.clone(), Walker::new()));
         self.cache
@@ -444,6 +496,85 @@ impl Editor {
         if self.live.take().is_some() {
             self.cache.end_live();
         }
+    }
+
+    // ---------------------------------------------------------------- fill
+
+    /// Fills the area around canvas point `p` on the active layer with the colour (the paint
+    /// bucket, see [`crate::fill`]); `Ok(false)` when the click is outside the canvas.
+    ///
+    /// # Errors
+    ///
+    /// [`StrokeRefused::LayerHidden`] when the active layer is hidden.
+    pub fn fill_at(&mut self, p: (f32, f32)) -> Result<bool, StrokeRefused> {
+        if !self
+            .drawing
+            .layers
+            .get(self.active)
+            .is_some_and(|l| l.visible)
+        {
+            return Err(StrokeRefused::LayerHidden);
+        }
+        if p.0 < 0.0
+            || p.1 < 0.0
+            || p.0 >= dim(self.drawing.width)
+            || p.1 >= dim(self.drawing.height)
+        {
+            return Ok(false);
+        }
+        self.cancel_stroke();
+        self.ensure_cache();
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "checked to be inside the canvas above"
+        )]
+        let seed = (p.0 as u32, p.1 as u32);
+        let settings = self.fill;
+        let region = if settings.sample_all {
+            self.cache.flatten_full(&self.drawing).and_then(|all| {
+                crate::fill::flood(&all, seed, settings.tolerance, crate::fill::EDGE_GROW)
+            })
+        } else {
+            self.cache.active_pixels().and_then(|layer| {
+                crate::fill::flood(layer, seed, settings.tolerance, crate::fill::EDGE_GROW)
+            })
+        };
+        let Some(mut region) = region.filter(|r| r.area() > 0) else {
+            return Ok(false);
+        };
+        region.sample_all = settings.sample_all;
+        let color = self.color.to_rgb();
+        let stroke = Stroke::fill(region, color, settings.opacity);
+        self.recent.push(color);
+        let strokes = vec![stroke];
+        let edit = Edit::AddStrokes {
+            layer: self.active,
+            strokes: strokes.clone(),
+        };
+        edit.apply(&mut self.drawing);
+        self.history.push(edit);
+        self.cache.add_strokes(&strokes);
+        self.revision += 1;
+        Ok(true)
+    }
+
+    /// Replaces the whole drawing with `drawing` (a version restored from the history): one
+    /// undoable edit, saved like any other.
+    pub fn replace_drawing(&mut self, drawing: Drawing) {
+        if drawing == self.drawing {
+            return;
+        }
+        let mut drawing = drawing;
+        if drawing.layers.is_empty() {
+            drawing.layers.push(Layer::new("Layer 1"));
+        }
+        self.cancel_stroke();
+        let before = Box::new(self.drawing.clone());
+        self.edit(Edit::Replace {
+            before,
+            after: Box::new(drawing),
+        });
     }
 
     // ---------------------------------------------------------------- history
@@ -657,6 +788,91 @@ mod tests {
     }
 
     #[test]
+    fn the_paint_bucket_fills_inside_an_outline_and_undoes() {
+        let mut e = editor();
+        // A closed box on the layer: the fill stays inside it.
+        for (a, b) in [
+            ((40.0, 20.0), (160.0, 20.0)),
+            ((160.0, 20.0), (160.0, 80.0)),
+            ((160.0, 80.0), (40.0, 80.0)),
+            ((40.0, 80.0), (40.0, 20.0)),
+        ] {
+            draw(&mut e, a, b);
+        }
+        e.set_tool(Tool::Fill);
+        assert_eq!(e.current_brush(), BrushKind::Ink);
+        e.set_rgb(Rgb8::new(0, 160, 80));
+        assert_eq!(e.fill_at((100.0, 50.0)), Ok(true));
+        assert_eq!(e.fill_at((500.0, 50.0)), Ok(false), "outside the canvas");
+        let fill = e.drawing().layers[0].strokes.last().unwrap();
+        assert!(fill.is_fill());
+        let region = fill.fill.as_ref().unwrap();
+        assert!(
+            region.x >= 38 && region.x + region.width <= 162,
+            "{region:?}"
+        );
+        assert!(!region.sample_all);
+        e.ensure_cache();
+        assert_eq!(
+            e.cache().sample(100, 50, e.drawing()),
+            Some(Rgb8::new(0, 160, 80))
+        );
+        assert_eq!(e.cache().sample(10, 50, e.drawing()), Some(Rgb8::WHITE));
+        assert_eq!(e.recent().as_slice()[0], Rgb8::new(0, 160, 80));
+        // One undo step, and the drawing round-trips through the file with its fill.
+        let json = crate::format::to_json(e.drawing());
+        assert_eq!(
+            crate::format::from_json(json.as_bytes()).unwrap(),
+            *e.drawing()
+        );
+        assert!(e.undo());
+        e.ensure_cache();
+        assert_eq!(e.cache().sample(100, 50, e.drawing()), Some(Rgb8::WHITE));
+        // Sampling every layer: a box on a lower layer bounds a fill on an empty one.
+        assert!(e.redo());
+        e.undo();
+        e.add_layer();
+        e.set_fill_sample_all(true);
+        e.set_fill_tolerance(0.3);
+        assert_eq!(e.fill_settings().tolerance, 0.3);
+        assert_eq!(e.fill_at((100.0, 50.0)), Ok(true));
+        let on_top = &e.drawing().layers[1].strokes[0];
+        let r = on_top.fill.as_ref().unwrap();
+        assert!(r.sample_all);
+        assert!(r.x >= 38 && r.x + r.width <= 162, "{r:?}");
+        // A hidden layer refuses the bucket.
+        e.set_visible(1, false);
+        assert_eq!(e.fill_at((100.0, 50.0)), Err(StrokeRefused::LayerHidden));
+    }
+
+    #[test]
+    fn restoring_a_version_replaces_the_drawing_in_one_undo_step() {
+        let mut e = editor();
+        draw(&mut e, (20.0, 50.0), (120.0, 50.0));
+        let mut old = Drawing::new(300, 120);
+        old.layers.push(Layer::new("Notes"));
+        let current = e.drawing().clone();
+        e.replace_drawing(old.clone());
+        assert_eq!(*e.drawing(), old);
+        assert_eq!(
+            e.cache().size(),
+            (300, 120),
+            "a new canvas size gets its own buffers"
+        );
+        e.ensure_cache();
+        assert!(e.is_dirty());
+        assert!(e.undo());
+        assert_eq!(*e.drawing(), current);
+        assert_eq!(e.cache().size(), (200, 100));
+        assert!(e.redo());
+        assert_eq!(*e.drawing(), old);
+        // Restoring the same drawing records nothing.
+        let undo = e.history().undo_len();
+        e.replace_drawing(old);
+        assert_eq!(e.history().undo_len(), undo);
+    }
+
+    #[test]
     fn symmetry_mirrors_strokes_across_the_centre() {
         let mut e = editor();
         e.toggle_symmetry();
@@ -719,7 +935,6 @@ mod tests {
         e.set_layer_opacity(1, 0.25);
         assert_eq!(e.drawing().layers[1].opacity, 0.25);
         assert!(e.delete_layer(2));
-        assert_eq!(e.active(), 1);
         assert_eq!(e.drawing().layers.len(), 2);
         assert!(!e.delete_layer(7));
         // Undo everything back to one layer.

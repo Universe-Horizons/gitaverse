@@ -158,6 +158,36 @@ impl DrawingRef {
         }
     }
 
+    /// Its `drawing.json` relative to the repository root, with `/`
+    /// (`.imagination/idea/name/drawing.json`): the path git knows it by.
+    pub fn repo_path(&self) -> String {
+        format!("{FOLDER}/{}/{DRAWING_FILE}", self.key())
+    }
+
+    /// The folder relative to the repository root, with `/` and a final `/` (a prefix of
+    /// every file of the drawing).
+    pub fn repo_dir(&self) -> String {
+        format!("{FOLDER}/{}/", self.key())
+    }
+
+    /// The drawing whose `drawing.json` is the repository-relative `path` (the inverse of
+    /// [`DrawingRef::repo_path`]); `None` for another path.
+    pub fn from_repo_path(path: &str) -> Option<Self> {
+        let rest = path
+            .strip_prefix(FOLDER)?
+            .strip_prefix('/')?
+            .strip_suffix(DRAWING_FILE)?
+            .strip_suffix('/')?;
+        let parts: Vec<&str> = rest.split('/').collect();
+        match parts.as_slice() {
+            [name] if !name.is_empty() => Some(Self::loose(*name)),
+            [idea, name] if !idea.is_empty() && !name.is_empty() => {
+                Some(Self::in_idea(*idea, *name))
+            }
+            _ => None,
+        }
+    }
+
     /// A stable key (element ids, maps): `idea/name` or `name`.
     pub fn key(&self) -> String {
         match &self.idea {
@@ -595,6 +625,7 @@ mod tests {
                 StrokePoint::new(1.0, 2.0, 0.3),
                 StrokePoint::new(5.25, 6.5, 0.7),
             ],
+            fill: None,
         });
         d
     }
@@ -753,5 +784,25 @@ mod tests {
             "Could not open /repo/.imagination/Gone/drawing.json: \
              Path not found: /repo/.imagination/Gone/drawing.json"
         );
+    }
+
+    #[test]
+    fn repository_paths_round_trip() {
+        let loose = DrawingRef::loose("Moon base");
+        assert_eq!(loose.repo_path(), ".imagination/Moon base/drawing.json");
+        assert_eq!(loose.repo_dir(), ".imagination/Moon base/");
+        let idea = DrawingRef::in_idea("Universe", "Lanes");
+        assert_eq!(idea.repo_path(), ".imagination/Universe/Lanes/drawing.json");
+        for r in [loose, idea] {
+            assert_eq!(DrawingRef::from_repo_path(&r.repo_path()), Some(r));
+        }
+        for bad in [
+            "src/drawing.json",
+            ".imagination/drawing.json",
+            ".imagination/a/b/c/drawing.json",
+            ".imagination/a/preview.png",
+        ] {
+            assert_eq!(DrawingRef::from_repo_path(bad), None, "{bad}");
+        }
     }
 }

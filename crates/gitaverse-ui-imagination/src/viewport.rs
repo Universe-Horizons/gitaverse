@@ -253,6 +253,7 @@ mod tests {
                 StrokePoint::new(0.0, 50.0, 1.0),
                 StrokePoint::new(200.0, 50.0, 1.0),
             ],
+            fill: None,
         });
         let mut cache = LayerCache::new(200, 100);
         cache.ensure(&d);

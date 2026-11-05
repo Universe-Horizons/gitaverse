@@ -26,7 +26,7 @@
 
 use tiny_skia::{BlendMode, Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Transform};
 
-use crate::model::{BrushKind, Layer, Rgb8, Stroke, StrokePoint};
+use crate::model::{BrushKind, FillRegion, Layer, Rgb8, Stroke, StrokePoint};
 use crate::smoothing::catmull_rom;
 
 /// The pressure response of a brush at one size.
@@ -356,8 +356,150 @@ fn fill_dabs(target: &mut Pixmap, dabs: &[Dab], paint: &Paint<'_>, ox: f32, oy: 
     }
 }
 
+/// Blends `color` at alpha `a` (0 to 1) over one premultiplied pixel (source-over).
+fn blend_px(px: &mut [u8], color: Rgb8, a: f32) {
+    let inv = 1.0 - a;
+    let blend = |src: u8, dst: u8| (f32::from(src) * a + f32::from(dst) * inv).round() as u8;
+    px[0] = blend(color.r, px[0]);
+    px[1] = blend(color.g, px[1]);
+    px[2] = blend(color.b, px[2]);
+    px[3] = (a * 255.0 + f32::from(px[3]) * inv).round().min(255.0) as u8;
+}
+
+/// Paints a fill region onto `target` (canvas pixels) with `color` at `opacity`.
+pub fn render_fill(target: &mut Pixmap, fill: &FillRegion, color: Rgb8, opacity: f32) {
+    let a = opacity.clamp(0.0, 1.0);
+    if a <= 0.0 {
+        return;
+    }
+    let (w, h) = (target.width(), target.height());
+    let stride = w as usize * 4;
+    let data = target.data_mut();
+    for (y, x0, x1) in fill.spans() {
+        if y >= h {
+            break;
+        }
+        let x1 = x1.min(w);
+        if x0 >= x1 {
+            continue;
+        }
+        let row = y as usize * stride;
+        for px in data[row + x0 as usize * 4..row + x1 as usize * 4]
+            .as_chunks_mut::<4>()
+            .0
+        {
+            blend_px(px, color, a);
+        }
+    }
+}
+
+/// Paints a fill region onto `target` drawn at `scale` (a thumbnail below 1, an export at 1
+/// or 2): each canvas pixel covers `scale` × `scale` target pixels, and partly covered target
+/// pixels are blended by their coverage.
+pub fn render_fill_scaled(
+    target: &mut Pixmap,
+    fill: &FillRegion,
+    color: Rgb8,
+    opacity: f32,
+    scale: f32,
+) {
+    if (scale - 1.0).abs() < f32::EPSILON {
+        render_fill(target, fill, color, opacity);
+        return;
+    }
+    let a = opacity.clamp(0.0, 1.0);
+    if a <= 0.0 || scale <= 0.0 {
+        return;
+    }
+    let (tw, th) = (i64::from(target.width()), i64::from(target.height()));
+    // The coverage of the target pixels under the region's bounding box.
+    let bx0 = ((fill.x as f32 * scale).floor() as i64).clamp(0, tw);
+    let by0 = ((fill.y as f32 * scale).floor() as i64).clamp(0, th);
+    let bx1 = (((fill.x + fill.width) as f32 * scale).ceil() as i64).clamp(0, tw);
+    let by1 = (((fill.y + fill.height) as f32 * scale).ceil() as i64).clamp(0, th);
+    let (cw, ch) = ((bx1 - bx0).max(0) as usize, (by1 - by0).max(0) as usize);
+    if cw == 0 || ch == 0 {
+        return;
+    }
+    let mut cov = vec![0.0f32; cw * ch];
+    for (y, x0, x1) in fill.spans() {
+        let (top, bottom) = (y as f32 * scale, (y + 1) as f32 * scale);
+        let (left, right) = (x0 as f32 * scale, x1 as f32 * scale);
+        let r0 = (top.floor() as i64).max(by0);
+        let r1 = (bottom.ceil() as i64).min(by1);
+        let c0 = (left.floor() as i64).max(bx0);
+        let c1 = (right.ceil() as i64).min(bx1);
+        for r in r0..r1 {
+            let v = bottom.min((r + 1) as f32) - top.max(r as f32);
+            if v <= 0.0 {
+                continue;
+            }
+            let base = (r - by0) as usize * cw;
+            for c in c0..c1 {
+                let hz = right.min((c + 1) as f32) - left.max(c as f32);
+                if hz > 0.0 {
+                    cov[base + (c - bx0) as usize] += v * hz;
+                }
+            }
+        }
+    }
+    let stride = tw as usize * 4;
+    let data = target.data_mut();
+    for (i, c) in cov.iter().enumerate() {
+        if *c <= 0.0 {
+            continue;
+        }
+        let (r, col) = (i / cw, i % cw);
+        let at = (by0 as usize + r) * stride + (bx0 as usize + col) * 4;
+        blend_px(&mut data[at..at + 4], color, a * c.min(1.0));
+    }
+}
+
+/// Rasterizes a stroke drawn at `scale` (a thumbnail, an export at 2×): its points and size
+/// are scaled, so it stays sharp; fills are scaled by coverage.
+pub fn render_stroke_scaled(target: &mut Pixmap, stroke: &Stroke, scale: f32) {
+    if let Some(fill) = &stroke.fill {
+        render_fill_scaled(target, fill, stroke.color, stroke.opacity, scale);
+        return;
+    }
+    if (scale - 1.0).abs() < f32::EPSILON {
+        render_stroke(target, stroke);
+        return;
+    }
+    let mut scaled = Stroke {
+        brush: stroke.brush,
+        color: stroke.color,
+        size: stroke.size * scale,
+        opacity: stroke.opacity,
+        points: stroke
+            .points
+            .iter()
+            .map(|p| StrokePoint {
+                x: p.x * scale,
+                y: p.y * scale,
+                ..*p
+            })
+            .collect(),
+        fill: None,
+    };
+    // A dab narrower than a pixel keeps its ink as coverage (see `blit_dab`).
+    scaled.size = scaled.size.max(0.1);
+    render_stroke(target, &scaled);
+}
+
+/// Rasterizes every stroke of `layer` at `scale` (see [`render_stroke_scaled`]).
+pub fn render_layer_scaled(target: &mut Pixmap, layer: &Layer, scale: f32) {
+    for stroke in &layer.strokes {
+        render_stroke_scaled(target, stroke, scale);
+    }
+}
+
 /// Rasterizes a stroke onto `target` (a layer), with its opacity and blend mode.
 pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
+    if let Some(fill) = &stroke.fill {
+        render_fill(target, fill, stroke.color, stroke.opacity);
+        return;
+    }
     let dabs = stroke_dabs(stroke);
     if dabs.is_empty() || stroke.opacity <= 0.0 {
         return;
@@ -519,6 +661,7 @@ mod tests {
             points: (0..=10)
                 .map(|i| StrokePoint::new(10.0 + i as f32 * 8.0, 50.0, 1.0))
                 .collect(),
+            fill: None,
         }
     }
 

@@ -683,3 +683,96 @@ fn the_output_lists_every_merged_line(cx: &mut TestAppContext) {
     assert!(w.has(&format!("merge-out-{}", lines - 1)));
     assert!(!w.has(&format!("merge-out-{lines}")));
 }
+
+// ---------------------------------------------------------------- pictures (Rust addition)
+
+/// A tiny PNG (one white pixel).
+const PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+    0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63, 0xf8, 0xff, 0xff, 0x3f,
+    0x00, 0x05, 0xfe, 0x02, 0xfe, 0xa7, 0x35, 0x81, 0x84, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e,
+    0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+/// Draws every readable drawing as the one-pixel PNG.
+struct Renderer;
+
+impl gitaverse_ui_model::imagination::DrawingRenderer for Renderer {
+    fn thumbnail_png(&self, json: &[u8], _max_side: u32) -> Option<Vec<u8>> {
+        json.starts_with(b"{").then(|| PNG_1X1.to_vec())
+    }
+}
+
+#[gpui::test]
+fn a_changed_drawing_shows_its_versions_as_pictures_and_opens_in_imagination(
+    cx: &mut TestAppContext,
+) {
+    let (mut w, bridge) = real_diff(cx);
+    bridge.lock().versions = Some(gitaverse_ui_model::FileVersions {
+        before: None,
+        after: Some(Arc::from(
+            &b"{\"format\": \"gitaverse-imagination-drawing\"}"[..],
+        )),
+    });
+    w.view
+        .update(w.window, |v, _| v.set_drawing_renderer(Arc::new(Renderer)));
+    let drawing = ".imagination/Idea/Sketch/drawing.json";
+    w.select_wip(drawing, FileStatus::Added, Some(FileArea::Unstaged));
+    w.settle();
+    assert!(w.has("diff-pictures"));
+    assert!(w.has("diff-picture-before"));
+    assert!(w.has("diff-picture-after"));
+    let (before, after) = w.view.read_with(w.window, |v, _| {
+        let p = v.pictures().expect("pictures");
+        (p.before.is_some(), p.after.is_some())
+    });
+    assert_eq!((before, after), (false, true), "added: nothing before");
+    // The raw diff stays reachable.
+    w.click("chip-diff-raw");
+    assert!(w.view.read_with(w.window, |v, _| v.shows_raw()));
+    assert!(!w.has("diff-pictures"));
+    w.click("chip-diff-raw");
+    assert!(w.has("diff-pictures"));
+    // "Open in Imagination" opens the repository's sketchbook with the drawing.
+    w.click("button-diff-open-imagination");
+    let s = w.store.state();
+    assert_eq!(
+        s.active_tab().map(|t| t.kind),
+        Some(gitaverse_ui_model::TabKind::Imagination)
+    );
+    assert_eq!(s.imagination_open.as_deref(), Some(drawing));
+}
+
+#[gpui::test]
+fn a_changed_png_shows_as_pictures_not_as_binary(cx: &mut TestAppContext) {
+    let (mut w, bridge) = real_diff(cx);
+    bridge.lock().versions = Some(gitaverse_ui_model::FileVersions {
+        before: Some(Arc::from(PNG_1X1)),
+        after: Some(Arc::from(PNG_1X1)),
+    });
+    w.select_wip(
+        ".imagination/Sketch/preview.png",
+        FileStatus::Modified,
+        Some(FileArea::Unstaged),
+    );
+    w.settle();
+    assert!(w.has("diff-pictures"));
+    assert!(
+        !w.has("button-diff-open-imagination"),
+        "only a drawing opens"
+    );
+    let both = w.view.read_with(w.window, |v, _| {
+        let p = v.pictures().unwrap();
+        p.before.is_some() && p.after.is_some()
+    });
+    assert!(both);
+    // A source file has no pictures.
+    w.select_wip(
+        "src/cart.ts",
+        FileStatus::Modified,
+        Some(FileArea::Unstaged),
+    );
+    w.settle();
+    assert!(!w.has("diff-pictures"));
+}

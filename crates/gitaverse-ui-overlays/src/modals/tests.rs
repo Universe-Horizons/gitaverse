@@ -150,7 +150,7 @@ fn the_shortcut_sheet_lists_every_group() {
             "Imagination"
         ]
     );
-    assert_eq!(KEY_GROUPS.iter().map(|g| g.1.len()).sum::<usize>(), 30);
+    assert_eq!(KEY_GROUPS.iter().map(|g| g.1.len()).sum::<usize>(), 32);
     assert_eq!(KEY_GROUPS[4].1[2], ("Ctrl /", "This sheet"));
     // Rust addition: Imagination's canvas keys, from the view model's map.
     assert_eq!(KEY_GROUPS[5].1[0], ("Ctrl Shift D", "Open Imagination"));

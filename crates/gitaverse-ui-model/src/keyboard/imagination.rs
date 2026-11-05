@@ -48,6 +48,10 @@ pub enum Command {
     Select(Brush),
     /// I: the eyedropper (holding Alt picks too, outside the map).
     Eyedropper,
+    /// G: the paint bucket (flood fill).
+    Fill,
+    /// H: the drawing's git history (show or hide the panel).
+    History,
     /// Ctrl+Z.
     Undo,
     /// Ctrl+Shift+Z or Ctrl+Y.
@@ -101,6 +105,8 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
         "a" => Some(Command::Select(Brush::Airbrush)),
         "e" => Some(Command::Select(Brush::Eraser)),
         "i" => Some(Command::Eyedropper),
+        "g" => Some(Command::Fill),
+        "h" => Some(Command::History),
         "f" => Some(Command::Fit),
         "0" => Some(Command::ResetRotation),
         "y" => Some(Command::Symmetry),
@@ -112,10 +118,12 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
 }
 
 /// The Imagination group of the shortcut sheet: keys and what they do.
-pub const SHORTCUTS: [(&str, &str); 10] = [
+pub const SHORTCUTS: [(&str, &str); 12] = [
     (OPEN_KEYS, "Open Imagination"),
     ("B · P N M A", "Brush · pencil, ink, marker, airbrush"),
     ("E / I", "Eraser / eyedropper"),
+    ("G", "Paint bucket (fill)"),
+    ("H", "History of the drawing"),
     ("[ / ]", "Smaller / larger brush"),
     ("Space drag", "Pan (Shift: rotate)"),
     ("F / 0", "Fit / reset rotation"),
@@ -146,6 +154,8 @@ mod tests {
         assert_eq!(command("b", none), Some(Command::Brush));
         assert_eq!(command("E", none), Some(Command::Select(Brush::Eraser)));
         assert_eq!(command("i", none), Some(Command::Eyedropper));
+        assert_eq!(command("g", none), Some(Command::Fill));
+        assert_eq!(command("H", none), Some(Command::History));
         assert_eq!(command("z", CTRL), Some(Command::Undo));
         assert_eq!(command("z", CTRL_SHIFT), Some(Command::Redo));
         assert_eq!(command("y", CTRL), Some(Command::Redo));

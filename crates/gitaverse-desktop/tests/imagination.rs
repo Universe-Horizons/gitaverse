@@ -127,3 +127,31 @@ fn closing_the_imagination_tab_drops_its_view(cx: &mut TestAppContext) {
     assert_ne!(active_kind(&w), Some(TabKind::Imagination));
     assert_eq!(w.view.read_with(w.window, |v, _| v.imagination_views()), 0);
 }
+
+/// "Open in Imagination" in the diff pane opens the sketchbook's tab with the drawing in its
+/// editor, and the demo's sketchbook has its made-up history.
+#[gpui::test]
+fn open_in_imagination_opens_the_drawing_in_its_tab(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.store
+        .open_imagination_drawing(gitaverse_ui_imagination::demo::LANES_PATH);
+    w.settle();
+    assert_eq!(active_kind(&w), Some(TabKind::Imagination));
+    let view = w
+        .view
+        .read_with(w.window, |v, _| v.imagination_view(DEMO_TAB).cloned())
+        .unwrap();
+    let opened = view.read_with(w.window, |v, _| v.open_drawing().cloned());
+    assert_eq!(
+        opened,
+        Some(gitaverse_ui_imagination::storage::DrawingRef::in_idea(
+            "Universe",
+            "Lanes and stars"
+        ))
+    );
+    assert!(w.st().imagination_open.is_none(), "the request was taken");
+    w.keys("h");
+    let versions = view.read_with(w.window, |v, _| v.history_versions().len());
+    assert_eq!(versions, 4);
+    assert!(w.has("history-entry-0"));
+}

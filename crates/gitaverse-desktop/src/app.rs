@@ -238,6 +238,9 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
             let spawn = background_spawner(cx);
             let (host, requests) = DesktopHost::new(launch, cx.background_executor().clone());
             let bridge = RepoBridge::new(host);
+            // The diff pane's pictures of a changed image read the working copy through the
+            // OS port (Rust addition).
+            bridge.set_worktree_files(Arc::new(gitaverse_adapter_os::OsFileSystem::new()));
             if let Some(limit) = memory.history_limit {
                 bridge.set_initial_limit(limit);
             }

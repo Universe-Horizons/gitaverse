@@ -37,7 +37,8 @@ optimized without rebuilding GPUI:
   Ctrl+=/-), rotate (Shift+Space+drag or Shift+wheel), fit (F) and a Y-axis symmetry ruler (Y).
   A mirrored stroke is stored as a second stroke.
 - **Gallery:** thumbnails; create, open, rename, delete and move drawings between ideas (one
-  level of folders).
+  level of folders). Each card says how many commits changed the drawing and shows an
+  "Uncommitted" badge when its folder has uncommitted changes.
 
 ### Shortcuts
 
@@ -50,6 +51,8 @@ while the view has keyboard focus, and each key the view runs is stopped there.
 | B | Brush; press again to cycle pencil → ink → marker → airbrush |
 | P / N / M / A / E | Pencil / ink pen / marker / airbrush / eraser |
 | I, or hold Alt | Eyedropper |
+| G | Paint bucket |
+| H | History panel |
 | Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y | Undo / redo |
 | [ / ] | Smaller / larger brush |
 | Space+drag / Shift+Space+drag | Pan / rotate |
@@ -58,6 +61,31 @@ while the view has keyboard focus, and each key the view runs is stopped there.
 | Ctrl+Shift+N | New layer |
 | Ctrl+S | Save now |
 | Esc | Cancel the current stroke, or go back to the gallery (saving first) |
+
+## Since v1
+
+- **History** (H, `view::history`): the commits that changed the open drawing (git log over its
+  `drawing.json`, following renames), each with its summary, author, date and a thumbnail of
+  that version, and a "Working copy" entry when there are uncommitted changes or unsaved edits.
+  Choosing a version compares it with the one before (or with any other, "Compare against"):
+  `diff::diff_drawings` matches strokes by their canonical line (`format::stroke_line`) as a
+  multiset and lists the layer changes; `diff::render_compare` draws the newer version dimmed,
+  removed strokes as red ghosts and added ones over a green halo. "Restore this version" is one
+  undoable edit (`history::Edit::Replace`), saved as an ordinary uncommitted change.
+- **Paint bucket** (G, `fill`): a scanline flood fill at the clicked pixel over the active
+  layer's pixels or the visible layers composited, with a tolerance (the largest difference of
+  the premultiplied channels), grown one pixel into the anti-aliased edge it stopped at. It is
+  stored as a fill line of the layer's `strokes` (see "Storage format") and is one undo step.
+- **Export PNG** (`view::export`, `export`): the visible layers flattened at 1× or 2×, on the
+  paper or transparent, to a file chosen with GPUI's save dialog (`App::prompt_for_new_path`).
+  Strokes are drawn again at the export's scale, not scaled as pixels.
+- **Drawings in the diff pane:** `gitaverse-ui-diff` shows a changed `drawing.json` (and any
+  PNG) as before and after pictures with "Open in Imagination"; it draws them with
+  `export::ThumbnailRenderer`, which `gitaverse-desktop` injects as the view model's
+  `imagination::DrawingRenderer`.
+- **Tool icons:** the tool rail's pencil, ink pen, marker, airbrush, eraser and paint bucket are
+  SVG icons of the theme (`gitaverse_ui_theme::IconName::Brush*`, `PaintBucket`), drawn in the
+  Material Symbols em box and weight; their accessible names are unchanged ("Pencil (P)", ...).
 
 ## Storage format
 
@@ -91,6 +119,22 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   replaced by an older format. Unknown fields in a file of the same version are ignored.
 - **Erasing:** the eraser stores ordinary strokes, drawn with `destination-out`. Erasing is
   vector data too and can be undone.
+- **Fills:** a paint-bucket fill is a line of the layer's `strokes`, in drawing order, with a
+  `fill` key (the colour) in place of `brush`:
+
+  ```json
+  {"fill": "#e8b04a", "opacity": 1, "seed": [120, 340], "tolerance": 0.2, "sample": "layer", "region": [96, 300, 64, 80], "runs": [0, 40, 24, 40, 24, 4952]}
+  ```
+
+  `region` is the bounding box `[x, y, width, height]`; `runs` alternate between pixels left
+  alone and pixels painted, in row-major order over the box, starting with pixels left alone.
+  A trailing run of pixels left alone is not written and no other run is empty, so a region has
+  one encoding (`model::FillRegion::from_mask`); a whole 2560 × 1600 canvas is `[0, 4096000]`.
+  `seed`, `tolerance` and `sample` record how the fill was made; the runs are what is drawn, so
+  the fill renders the same whatever the layers under it became. The reader checks that the box
+  fits the canvas and the runs fit the box. Fills did not bump `version`: a build without them
+  refuses the file (a stroke without `brush` is invalid) rather than misreading it, and so never
+  overwrites it.
 
 **Where the I/O lives.** The crate does no file I/O itself. It goes through
 `gitaverse_ui_model::imagination::ImaginationFs`, an asynchronous contract in the view model
@@ -99,7 +143,13 @@ while the view has keyboard focus, and each key the view runs is stopped there.
 `gitaverse_ports::FileSystemPort` (the OS adapter's atomic writes, retries and long paths), and
 `gitaverse-desktop` injects it. `MemoryImaginationFs` serves the demo repository and the tests.
 Every operation is awaited in a task; serialization, PNG encoding, writes and thumbnail decoding
-run on GPUI's background executor. Unsaved edits are written when the view is released (its tab
+run on GPUI's background executor.
+
+The git history comes the same way, through `gitaverse_ui_model::imagination::ImaginationGit`
+(one repository's `history` following renames, `read_at` and `uncommitted`): the app passes the
+view model's `BridgeImaginationGit` over its `GitBridge` (`gitaverse-ui-repo` answers with the
+core's `history.file`, `blob.read` and `status.get`), the demo and the tests a
+`MemoryImaginationGit`. Versions are parsed, diffed and drawn on the background executor. Unsaved edits are written when the view is released (its tab
 closes) and when the app quits.
 
 ## Rendering and memory
@@ -143,6 +193,16 @@ renders the thumbnail.
 | **Peak RSS of the test process (VmHWM)** | **≈106 MB**, from a 3.4 MB baseline |
 
 The test fails if the peak goes above 400 MiB.
+
+**Fill.** `tests/fill_memory.rs` fills a whole 2560 × 1600 canvas through the editor. The fill
+works on two bit masks (500 KiB each) and a stack of one entry per run of pixels; the peak RSS
+grows by the active layer's buffer, which the first fill writes in full (about 16 MiB), and less
+than 8 MiB more. It takes about 2 s in an unoptimized test build and milliseconds optimized;
+`fill.rs` also bounds the region's encoding (two numbers) and the time.
+
+**History thumbnails and exports** are drawn without the layer cache (`export::render_flat`):
+the strokes are scaled as vectors, so a 160 px thumbnail needs one small buffer, and an export at
+2× one buffer of the export's size (and one more while a translucent or erased layer is drawn).
 
 ## Pen pressure
 

@@ -705,6 +705,40 @@ pub enum BridgeEvent {
     },
 }
 
+/// A commit that changed a file, from the file's history (Rust addition: Imagination's history
+/// of a drawing).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PathCommit {
+    /// Object id.
+    pub oid: String,
+    /// First line of the message.
+    pub summary: String,
+    /// The author's name.
+    pub author: String,
+    /// The author date, in milliseconds since the Unix epoch.
+    pub time_ms: i64,
+    /// The file's repository-relative path in that commit (it changes across renames).
+    pub path: String,
+}
+
+/// The two sides of a file diff as bytes (Rust addition: the diff pane's pictures of a drawing
+/// or an image). `None` where the file does not exist (added, deleted).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct FileVersions {
+    /// The older side: the commit's first parent, or HEAD for the working copy.
+    pub before: Option<Arc<[u8]>>,
+    /// The newer side: the commit, or the file on disk for the working copy.
+    pub after: Option<Arc<[u8]>>,
+}
+
+/// The error of a repository method a backend does not implement (Rust addition).
+fn repo_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "This repository's history is not available here.".to_owned(),
+    }
+}
+
 /// The error of an analysis method a backend does not implement.
 fn bridge_unsupported() -> BridgeError {
     BridgeError {
@@ -1018,6 +1052,56 @@ pub trait GitBridge: Send + Sync {
     }
     /// Opens the platform terminal in a folder.
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;
+    /// The commits that changed `path` (repository-relative) in the repository at `repo_path`,
+    /// newest first, following renames, at most `limit` (Rust addition: Imagination's history,
+    /// whose tab has a repository path but no session). The default answers `Unsupported`.
+    fn path_history(
+        &self,
+        repo_path: String,
+        path: String,
+        limit: usize,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<PathCommit>>> {
+        let _ = (repo_path, path, limit, opts);
+        Box::pin(std::future::ready(Err(repo_unsupported())))
+    }
+    /// The bytes of `path` at commit `rev` in the repository at `repo_path`; `None` when the
+    /// file is not in that commit (Rust addition). The default answers `Unsupported`.
+    fn read_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<Vec<u8>>>> {
+        let _ = (repo_path, rev, path, opts);
+        Box::pin(std::future::ready(Err(repo_unsupported())))
+    }
+    /// The repository-relative paths under `prefix` with uncommitted changes (staged, unstaged
+    /// or untracked) in the repository at `repo_path` (Rust addition). The default answers
+    /// `Unsupported`.
+    fn uncommitted_paths(
+        &self,
+        repo_path: String,
+        prefix: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        let _ = (repo_path, prefix, opts);
+        Box::pin(std::future::ready(Err(repo_unsupported())))
+    }
+    /// Both sides of a file's diff as bytes (Rust addition: the diff pane shows a drawing's or
+    /// an image's versions as pictures). For the working copy the older side is HEAD's and the
+    /// newer the file on disk. The default answers `Unsupported`.
+    fn file_versions(
+        &self,
+        repo_id: String,
+        target: DiffTarget,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FileVersions>> {
+        let _ = (repo_id, target, path, opts);
+        Box::pin(std::future::ready(Err(repo_unsupported())))
+    }
     /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an
     /// unsubscribe function per event kind).
     fn subscribe(&self, listener: BridgeListener) -> Release;

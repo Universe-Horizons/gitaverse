@@ -11,7 +11,9 @@ use gitaverse_ui_graph::Universe;
 use gitaverse_ui_imagination::ImaginationView;
 use gitaverse_ui_imagination::storage::Library;
 use gitaverse_ui_model::demo::DEMO_NOW;
-use gitaverse_ui_model::imagination::{ImaginationFs, MemoryImaginationFs};
+use gitaverse_ui_model::imagination::{
+    BridgeImaginationGit, ImaginationFs, ImaginationGit, MemoryImaginationFs, MemoryImaginationGit,
+};
 use gitaverse_ui_model::{AppStore, BottomPane, TabKind, handle_key};
 use gitaverse_ui_overlays::Overlays;
 use gitaverse_ui_overlays::keys::key_input;
@@ -73,6 +75,8 @@ pub struct DesktopWindow {
     files: Arc<dyn ImaginationFs>,
     /// The demo repository's sketchbook, in memory; made when its tab first opens.
     demo_files: Option<MemoryImaginationFs>,
+    /// The demo sketchbook's made-up git history, in memory.
+    demo_git: Option<MemoryImaginationGit>,
     /// The open Imagination tabs' views, by tab id. A view is made when its tab is first shown
     /// and dropped (saving its edits) when the tab closes; without an Imagination tab this is
     /// empty and costs nothing.
@@ -155,6 +159,12 @@ impl DesktopWindow {
             right.set_clock(PanelClock::new(move || now_for(&weak), offset), cx);
         });
         let diff = cx.new(|cx| DiffView::new(store.clone(), cx));
+        // A changed drawing shows as pictures in the diff pane, drawn by Imagination.
+        diff.update(cx, |diff, _| {
+            diff.set_drawing_renderer(Arc::new(
+                gitaverse_ui_imagination::export::ThumbnailRenderer,
+            ));
+        });
         let analysis = {
             let (store, diff) = (store.clone(), diff.clone());
             cx.new(|cx| AnalysisPane::new(store, diff, cx))
@@ -176,6 +186,7 @@ impl DesktopWindow {
             main_height: Rc::new(Cell::new(None)),
             files,
             demo_files: None,
+            demo_git: None,
             imagination: HashMap::new(),
             shown_tab: None,
             demo_seed: None,
@@ -219,6 +230,14 @@ impl DesktopWindow {
         if became_active {
             window.focus(&view.focus_handle(cx), cx);
         }
+        // "Open in Imagination" from the diff pane: the drawing it names.
+        if s.imagination_open.is_some()
+            && let Some(path) = self.store(cx).take_imagination_open()
+        {
+            view.update(cx, |view, cx| {
+                view.open_repo_path(&path, window, cx);
+            });
+        }
     }
 
     /// The Imagination view of a repository at `path` (the demo when `None`).
@@ -231,6 +250,16 @@ impl DesktopWindow {
         let Some(path) = path else {
             let demo = self.demo_files.get_or_insert_with(MemoryImaginationFs::new);
             let library = Library::new(DEMO_IMAGINATION_ROOT, Arc::new(demo.clone()));
+            // The demo's made-up history of its drawings, in memory.
+            let git = self
+                .demo_git
+                .get_or_insert_with(|| {
+                    let git = MemoryImaginationGit::new();
+                    gitaverse_ui_imagination::demo::seed_history(&git);
+                    git
+                })
+                .clone();
+            let exports = Arc::clone(&self.files);
             let view = cx.new(|cx| {
                 ImaginationView::with_library(
                     library.clone(),
@@ -238,6 +267,9 @@ impl DesktopWindow {
                     window,
                     cx,
                 )
+                .with_git(Arc::new(git), cx)
+                // The demo's sketchbook is in memory; what it exports goes to disk.
+                .with_export_fs(exports)
             });
             // The demo's drawings, once per window, made off the foreground thread.
             if self.demo_seed.is_none() {
@@ -258,7 +290,16 @@ impl DesktopWindow {
         };
         let root = PathBuf::from(path);
         let files = Arc::clone(&self.files);
-        cx.new(|cx| ImaginationView::new(&root, files, window, cx))
+        let git = self.store(cx).bridge().map(|bridge| {
+            Arc::new(BridgeImaginationGit::new(bridge, path)) as Arc<dyn ImaginationGit>
+        });
+        cx.new(|cx| {
+            let view = ImaginationView::new(&root, files, window, cx);
+            match git {
+                Some(git) => view.with_git(git, cx),
+                None => view,
+            }
+        })
     }
 
     /// The active tab's Imagination view, if it is an Imagination tab.
@@ -278,6 +319,27 @@ impl DesktopWindow {
                     view.open(&first, window, cx);
                 }
             });
+        }
+    }
+
+    /// Opens the drawing whose `drawing.json` is the repository-relative `path` in the active
+    /// Imagination tab (the accessibility dump's editor screen).
+    pub fn open_drawing_at(&mut self, path: &str, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(view) = self.active_imagination(cx) {
+            view.update(cx, |view, cx| {
+                view.open_repo_path(path, window, cx);
+            });
+        }
+    }
+
+    /// Runs `f` on the active Imagination tab's view (the accessibility dump's steps).
+    pub fn with_imagination(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut ImaginationView, &mut Context<'_, ImaginationView>),
+    ) {
+        if let Some(view) = self.active_imagination(cx) {
+            view.update(cx, f);
         }
     }
 

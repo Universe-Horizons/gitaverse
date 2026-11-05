@@ -12,6 +12,8 @@
 
 use std::sync::Arc;
 
+use gitaverse_ui_imagination::ImaginationView;
+use gitaverse_ui_imagination::model::Rgb8;
 use gitaverse_ui_model::analysis::{
     AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
 };
@@ -38,7 +40,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 28] = [
+pub(crate) const SCREENS: [Screen; 33] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -242,8 +244,16 @@ pub(crate) const SCREENS: [Screen; 28] = [
             });
         },
     },
-    // Imagination (Rust addition): the demo's sketchbook tab (its drawings are seeded in
-    // memory), then its first drawing in the editor (a step of the window, `window_step`).
+    // A commit's changed drawing in the diff pane, as pictures (Rust addition): the demo's
+    // newest version of "Lanes and stars" against the one before.
+    Screen {
+        name: "diff-drawing",
+        show: show_drawing_diff,
+    },
+    // Imagination (Rust addition): the demo's sketchbook tab (its drawings and their history
+    // are seeded in memory), then "Lanes and stars" in the editor, its History panel, a
+    // compare of its newest commit, a paint-bucket fill and the export popover (steps of the
+    // window, `window_step`).
     Screen {
         name: "imagination-gallery",
         show: |store| {
@@ -256,7 +266,61 @@ pub(crate) const SCREENS: [Screen; 28] = [
         name: "imagination-editor",
         show: |_| {},
     },
+    Screen {
+        name: "imagination-history",
+        show: |_| {},
+    },
+    Screen {
+        name: "imagination-compare",
+        show: |_| {},
+    },
+    Screen {
+        name: "imagination-fill",
+        show: |_| {},
+    },
+    Screen {
+        name: "imagination-export",
+        show: |_| {},
+    },
 ];
+
+/// Selects the demo's newest commit with "Lanes and stars" as its changed file, and its two
+/// versions (the diff pane draws them).
+fn show_drawing_diff(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        s.analysis.status = AnalysisStatus::Idle;
+        s.analysis.board = Board::Diff;
+        true
+    });
+    let newest = store.state().commits.last().map(|c| c.id.clone());
+    if let Some(id) = newest {
+        store.select(&id);
+    }
+    store.select_file(
+        &FileChange {
+            p: gitaverse_ui_imagination::demo::LANES_PATH.to_owned(),
+            s: gitaverse_ui_model::types::FileStatus::Modified,
+        },
+        gitaverse_ui_model::FileSource::Commit,
+        None,
+    );
+    let (before, after) = gitaverse_ui_imagination::demo::lanes_diff_versions();
+    store.update(|s| {
+        s.diff = Some(gitaverse_ui_model::DiffState {
+            key: "demo-drawing".to_owned(),
+            loading: false,
+            full: false,
+            data: None,
+            error: None,
+            versions: Some(Arc::new(gitaverse_ui_model::FileVersions {
+                before: Some(Arc::from(before)),
+                after: Some(Arc::from(after)),
+            })),
+        });
+        true
+    });
+}
 
 /// A step of the dump that acts on the window's views rather than on the store.
 pub(crate) type WindowStep = fn(&mut DesktopWindow, &mut Window, &mut Context<'_, DesktopWindow>);
@@ -264,7 +328,26 @@ pub(crate) type WindowStep = fn(&mut DesktopWindow, &mut Window, &mut Context<'_
 /// The window step of the screen `name`, run after its store action.
 pub(crate) fn window_step(name: &str) -> Option<WindowStep> {
     match name {
-        "imagination-editor" => Some(DesktopWindow::open_first_drawing),
+        "imagination-editor" => Some(|w, window, cx| {
+            w.open_drawing_at(gitaverse_ui_imagination::demo::LANES_PATH, window, cx);
+        }),
+        "imagination-history" => {
+            Some(|w, _, cx| w.with_imagination(cx, ImaginationView::toggle_history))
+        }
+        "imagination-compare" => {
+            Some(|w, _, cx| w.with_imagination(cx, |v, cx| v.select_version(0, cx)))
+        }
+        "imagination-fill" => Some(|w, _, cx| {
+            w.with_imagination(cx, |v, cx| {
+                // Back to the drawing, then the paint bucket on the sky between two lanes,
+                // sampling every layer.
+                v.toggle_history(cx);
+                v.fill_with((480.0, 120.0), Rgb8::new(0x1f, 0x3b, 0x5c), true, cx);
+            });
+        }),
+        "imagination-export" => {
+            Some(|w, _, cx| w.with_imagination(cx, ImaginationView::toggle_export))
+        }
         _ => None,
     }
 }
@@ -457,15 +540,21 @@ mod tests {
                     let backend = s.analysis.settings.as_ref().map(|x| x.backend);
                     assert_eq!(backend, Some(Backend::ApiKey));
                 }
-                "imagination-gallery" | "imagination-editor" => {
+                name if name.starts_with("imagination-") => {
                     let tab = s.active_tab().unwrap();
                     assert_eq!(tab.kind, gitaverse_ui_model::TabKind::Imagination);
                     assert_eq!(tab.name, "gitaverse-demo · Imagination");
                     assert!(s.modal.is_none() && !s.palette);
                     assert_eq!(
                         window_step(screen.name).is_some(),
-                        screen.name == "imagination-editor"
+                        screen.name != "imagination-gallery"
                     );
+                }
+                "diff-drawing" => {
+                    let f = s.sel_file.as_ref().unwrap();
+                    assert_eq!(f.p, gitaverse_ui_imagination::demo::LANES_PATH);
+                    assert!(s.diff.as_ref().is_some_and(|d| d.versions.is_some()));
+                    assert_eq!(s.analysis.board, Board::Diff);
                 }
                 "analysis-running" => {
                     assert!(s.modal.is_none());

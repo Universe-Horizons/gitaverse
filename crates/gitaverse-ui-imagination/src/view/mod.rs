@@ -11,8 +11,12 @@
 //! run on GPUI's background executor.
 
 mod canvas;
+mod export;
 mod gallery;
+mod history;
 mod panels;
+
+pub use history::{Version, WORKING_COPY, format_time};
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -30,12 +34,14 @@ use gpui_component::input::{InputEvent, InputState};
 use gitaverse_ui_theme::{fonts, theme};
 
 use crate::editor::{Editor, Tool};
+use crate::export::ExportOptions;
 use crate::format;
 use crate::keys::{self, Command, Mods};
 use crate::model::Drawing;
 use crate::preview;
 use crate::storage::{Catalog, DrawingRef, ImaginationFs, Library, StorageError};
 use crate::viewport::Viewport;
+use gitaverse_ui_model::imagination::ImaginationGit;
 
 /// Delay between the last edit and the automatic save.
 pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(1500);
@@ -85,6 +91,16 @@ pub(crate) enum Drag {
     Slider(Slider),
 }
 
+/// What a drawing's gallery card says about git: how many commits changed it, and whether it
+/// has uncommitted changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GitBadge {
+    /// Commits that changed the drawing (following renames).
+    pub commits: usize,
+    /// The drawing's folder has uncommitted changes.
+    pub uncommitted: bool,
+}
+
 /// The sliders of the brush and layer panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slider {
@@ -94,6 +110,8 @@ pub enum Slider {
     Opacity,
     /// The active layer's opacity.
     LayerOpacity,
+    /// The paint bucket's tolerance.
+    Tolerance,
 }
 
 /// The open drawing.
@@ -116,8 +134,11 @@ pub(crate) struct EditorPane {
     pub(crate) alt: bool,
     pub(crate) shift: bool,
     pub(crate) wheel: Option<(u32, Arc<RenderImage>)>,
-    pub(crate) brush_icons: Option<(u32, Vec<Arc<RenderImage>>)>,
     pub(crate) bounds: HashMap<&'static str, gpui::Bounds<Pixels>>,
+    /// The History panel, when open (H).
+    pub(crate) history: Option<history::HistoryPanel>,
+    /// The export options, while the export popover is open.
+    pub(crate) export: Option<ExportOptions>,
 }
 
 pub(crate) enum Mode {
@@ -128,6 +149,14 @@ pub(crate) enum Mode {
 /// The Imagination view of one repository.
 pub struct ImaginationView {
     library: Library,
+    /// The repository's history of the drawings, when there is one.
+    git: Option<Arc<dyn ImaginationGit>>,
+    /// The gallery's git badges, by drawing key.
+    badges: HashMap<String, GitBadge>,
+    /// The repository root (the export dialog starts there).
+    repo_root: std::path::PathBuf,
+    /// Where exports are written (`None`: through the sketchbook's file access).
+    export_fs: Option<Arc<dyn ImaginationFs>>,
     repo_name: String,
     focus: FocusHandle,
     pub(crate) mode: Mode,
@@ -179,6 +208,10 @@ impl ImaginationView {
         );
         let mut view = Self {
             library,
+            git: None,
+            badges: HashMap::new(),
+            repo_root: repo_root.to_path_buf(),
+            export_fs: None,
             repo_name,
             focus: cx.focus_handle(),
             mode: Mode::Gallery,
@@ -215,6 +248,62 @@ impl ImaginationView {
         };
         view.refresh(cx);
         view
+    }
+
+    /// The view with the repository's history of its drawings: the editor's History panel
+    /// and the gallery's commit counts and uncommitted badges.
+    #[must_use]
+    pub fn with_git(mut self, git: Arc<dyn ImaginationGit>, cx: &mut Context<'_, Self>) -> Self {
+        self.git = Some(git);
+        self.refresh(cx);
+        self
+    }
+
+    /// The gallery's git badge of a drawing (`None` before it is known, or without git).
+    pub fn badge(&self, r: &DrawingRef) -> Option<GitBadge> {
+        self.badges.get(&r.key()).copied()
+    }
+
+    /// Opens the drawing whose `drawing.json` is the repository-relative `path` ("Open in
+    /// Imagination" from the diff pane); `false` when the path is not a drawing.
+    pub fn open_repo_path(
+        &mut self,
+        path: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some(r) = DrawingRef::from_repo_path(path) else {
+            return false;
+        };
+        if self.open_drawing() != Some(&r) {
+            self.open(&r, window, cx);
+        }
+        true
+    }
+
+    /// Fills around canvas point `p` of the open drawing with `color`, sampling every visible
+    /// layer or the active one (the paint bucket as a click runs it); `false` when nothing was
+    /// filled.
+    pub fn fill_with(
+        &mut self,
+        p: (f32, f32),
+        color: crate::model::Rgb8,
+        sample_all: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some(pane) = self.pane_mut() else {
+            return false;
+        };
+        pane.editor.set_tool(Tool::Fill);
+        pane.editor.set_rgb(color);
+        pane.editor.set_fill_sample_all(sample_all);
+        let filled = pane.editor.fill_at(p) == Ok(true);
+        if filled {
+            self.edited(cx);
+        } else {
+            self.changed(cx);
+        }
+        filled
     }
 
     /// The `.imagination/` folder.
@@ -316,16 +405,53 @@ impl ImaginationView {
                     out
                 })
                 .await;
-            this.update(cx, |view, cx| {
+            let Ok((git, drawings)) = this.update(cx, |view, cx| {
                 for (key, img) in decoded {
                     if let Some(old) = view.thumbs.insert(key, img) {
                         view.retired.push(old);
                     }
                 }
-                view.refresh_task = None;
                 cx.notify();
-            })
-            .ok();
+                (
+                    view.git.clone(),
+                    view.catalog.all().cloned().collect::<Vec<DrawingRef>>(),
+                )
+            }) else {
+                return;
+            };
+            // The git badges: one history read per drawing and one status read.
+            if let Some(git) = git {
+                let badges = cx
+                    .background_spawn(async move {
+                        let changed = git
+                            .uncommitted(format!("{}/", crate::storage::FOLDER))
+                            .await
+                            .unwrap_or_default();
+                        let mut out = HashMap::new();
+                        for r in drawings {
+                            let commits = git.history(r.repo_path()).await.map_or(0, |h| h.len());
+                            let dir = r.repo_dir();
+                            let uncommitted = changed
+                                .iter()
+                                .any(|p| p.starts_with(&dir) || dir.starts_with(p.as_str()));
+                            out.insert(
+                                r.key(),
+                                GitBadge {
+                                    commits,
+                                    uncommitted,
+                                },
+                            );
+                        }
+                        out
+                    })
+                    .await;
+                this.update(cx, |view, cx| {
+                    view.badges = badges;
+                    cx.notify();
+                })
+                .ok();
+            }
+            this.update(cx, |view, _| view.refresh_task = None).ok();
         }));
     }
 
@@ -453,8 +579,9 @@ impl ImaginationView {
             alt: false,
             shift: false,
             wheel: None,
-            brush_icons: None,
             bounds: HashMap::new(),
+            history: None,
+            export: None,
         }));
         self.status = None;
         window.focus(&self.focus, cx);
@@ -475,8 +602,9 @@ impl ImaginationView {
             if let Some((_, img)) = pane.wheel {
                 self.retired.push(img);
             }
-            if let Some((_, icons)) = pane.brush_icons {
-                self.retired.extend(icons);
+            if let Some(h) = pane.history {
+                self.retired.extend(h.thumbs.into_values());
+                self.retired.extend(h.compare.and_then(|c| c.image));
             }
         }
         self.rename = None;
@@ -819,6 +947,13 @@ impl ImaginationView {
             Command::Brush => e.brush_key(),
             Command::Select(b) => e.set_tool(Tool::Brush(b)),
             Command::Eyedropper => e.set_tool(Tool::Eyedropper),
+            Command::Fill => e.set_tool(Tool::Fill),
+            Command::History => {
+                self.toggle_history(cx);
+                // The panel's controls go away with it: the canvas keeps the keys.
+                window.focus(&self.focus, cx);
+                return;
+            }
             Command::Undo => edited = e.undo(),
             Command::Redo => edited = e.redo(),
             Command::ZoomIn | Command::ZoomOut => {
@@ -847,6 +982,11 @@ impl ImaginationView {
                 if e.is_drawing() {
                     e.cancel_stroke();
                     pane.drag = None;
+                } else if pane.export.is_some() {
+                    pane.export = None;
+                } else if pane.history.as_ref().is_some_and(|h| h.compare.is_some()) {
+                    self.close_compare(cx);
+                    return;
                 } else {
                     self.leave_editor(cx);
                     window.focus(&self.focus, cx);

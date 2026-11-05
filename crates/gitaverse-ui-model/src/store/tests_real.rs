@@ -1490,6 +1490,67 @@ fn a_failed_diff_shows_its_error() {
     assert_eq!(diff.error.as_deref(), Some("disk error"));
 }
 
+/// Rust addition: a drawing's diff loads both sides as bytes too (the pane draws them), other
+/// files do not.
+#[test]
+fn a_drawing_diff_loads_both_versions_as_bytes() {
+    let r = shop();
+    let drawing = ".imagination/Sketch/drawing.json";
+    r.bridge.lock().versions = Some(crate::bridge::FileVersions {
+        before: Some(Arc::from(&b"old"[..])),
+        after: Some(Arc::from(&b"new"[..])),
+    });
+    r.store.select_file(
+        &FileChange {
+            p: drawing.to_owned(),
+            s: FileStatus::Modified,
+        },
+        FileSource::Wip,
+        None,
+    );
+    r.settle();
+    let diff = r.st().diff.clone().unwrap();
+    let v = diff.versions.expect("versions");
+    assert_eq!(v.after.as_deref(), Some(&b"new"[..]));
+    assert_eq!(
+        r.bridge.lock().versions_calls,
+        [("r1".to_owned(), DiffTarget::Unstaged, drawing.to_owned())]
+    );
+    // A source file asks for no versions.
+    r.store.select_file(
+        &FileChange {
+            p: "src/cart.ts".to_owned(),
+            s: FileStatus::Modified,
+        },
+        FileSource::Wip,
+        None,
+    );
+    r.settle();
+    assert!(r.st().diff.clone().unwrap().versions.is_none());
+    assert_eq!(r.bridge.lock().versions_calls.len(), 1);
+}
+
+/// Rust addition: "Open in Imagination" opens the repository's Imagination tab and leaves the
+/// drawing for the window to open.
+#[test]
+fn open_in_imagination_opens_the_tab_with_a_drawing_request() {
+    let r = shop();
+    r.store.open_imagination_drawing("src/cart.ts");
+    assert_eq!(r.st().tabs.len(), 1, "not a drawing");
+    r.store
+        .open_imagination_drawing(".imagination/Idea/Sketch/drawing.json");
+    assert_eq!(r.st().active_tab().unwrap().kind, TabKind::Imagination);
+    assert_eq!(
+        r.store.take_imagination_open().as_deref(),
+        Some(".imagination/Idea/Sketch/drawing.json")
+    );
+    assert_eq!(r.store.take_imagination_open(), None);
+    // From the Imagination tab itself nothing happens.
+    r.store
+        .open_imagination_drawing(".imagination/Idea/Sketch/drawing.json");
+    assert_eq!(r.store.take_imagination_open(), None);
+}
+
 #[test]
 fn load_older_asks_for_more_commits_a_complete_history_says_so() {
     let r = shop();

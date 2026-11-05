@@ -68,6 +68,17 @@ pub enum Edit {
         /// The new visibility.
         visible: bool,
     },
+    /// The whole drawing replaced (a version restored from the history).
+    Replace {
+        /// The drawing before.
+        before: Box<Drawing>,
+        /// The drawing after.
+        after: Box<Drawing>,
+    },
+}
+
+fn drawing_bytes(d: &Drawing) -> usize {
+    size_of::<Drawing>() + d.layers.iter().map(Layer::heap_bytes).sum::<usize>()
 }
 
 /// What an applied or reverted edit touched, for the layer cache.
@@ -123,6 +134,10 @@ impl Edit {
                 }
                 Touched::Composite(*index)
             }
+            Self::Replace { after, .. } => {
+                d.clone_from(after);
+                Touched::Stack
+            }
         }
     }
 
@@ -168,6 +183,10 @@ impl Edit {
                 }
                 Touched::Composite(*index)
             }
+            Self::Replace { before, .. } => {
+                d.clone_from(before);
+                Touched::Stack
+            }
         }
     }
 
@@ -183,6 +202,7 @@ impl Edit {
                     layer.heap_bytes()
                 }
                 Self::RenameLayer { before, after, .. } => before.capacity() + after.capacity(),
+                Self::Replace { before, after } => drawing_bytes(before) + drawing_bytes(after),
                 Self::MoveLayer { .. } | Self::LayerOpacity { .. } | Self::LayerVisible { .. } => 0,
             }
     }
@@ -325,6 +345,7 @@ mod tests {
             points: (0..n)
                 .map(|i| StrokePoint::new(i as f32, 0.0, 1.0))
                 .collect(),
+            fill: None,
         }
     }
 
