@@ -50,6 +50,23 @@ fn mode_id(mode: SizeBy) -> &'static str {
     }
 }
 
+// The zoom gesture as each platform names it (the wheel handler takes Control or Command).
+const ZOOM_OUT_TITLE: &str = if cfg!(target_os = "macos") {
+    "Zoom out (⌘ scroll)"
+} else {
+    "Zoom out (Ctrl+wheel)"
+};
+const ZOOM_IN_TITLE: &str = if cfg!(target_os = "macos") {
+    "Zoom in (⌘ scroll)"
+} else {
+    "Zoom in (Ctrl+wheel)"
+};
+const PAN_ZOOM_HINT: &str = if cfg!(target_os = "macos") {
+    "time flows → · drag to pan · ⌘ scroll to zoom"
+} else {
+    "time flows → · drag to pan · Ctrl+wheel to zoom"
+};
+
 /// A `.zoom-btn`: a 22 px square glyph button.
 fn zoom_button(
     id: &'static str,
@@ -204,7 +221,7 @@ pub(crate) fn header(
             "zoom-out",
             IconName::Remove,
             "Zoom out",
-            "Zoom out (Ctrl+wheel)",
+            ZOOM_OUT_TITLE,
             1.0 / BUTTON_ZOOM,
             t,
             cx,
@@ -214,7 +231,7 @@ pub(crate) fn header(
             "zoom-in",
             IconName::Add,
             "Zoom in",
-            "Zoom in (Ctrl+wheel)",
+            ZOOM_IN_TITLE,
             BUTTON_ZOOM,
             t,
             cx,
@@ -245,7 +262,7 @@ pub(crate) fn header(
                 div()
                     .text_size(font::CODE)
                     .text_color(t.faint)
-                    .child("time flows → · drag to pan · Ctrl+wheel to zoom"),
+                    .child(PAN_ZOOM_HINT),
             )
         })
         .child(search_box)

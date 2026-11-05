@@ -63,13 +63,27 @@ pub async fn flush() {
     }
 }
 
-/// Waits until `f` holds (TS `eventually`), letting the other tasks run in between.
+/// Waits until `f` holds (TS `eventually`), letting the other tasks run in between. Bounded
+/// by time, not by a count of yields: work on another thread (the provider call) can take
+/// longer than any fixed number of yields on a fast machine.
+#[allow(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a test-only deadline on the wall clock: the awaited work runs on another thread, \
+              outside the fake clock"
+)]
 pub async fn eventually(mut f: impl FnMut() -> bool) {
-    for _ in 0..20_000 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut spins = 0_u32;
+    while std::time::Instant::now() < deadline {
         if f() {
             return;
         }
         future::yield_now().await;
+        spins += 1;
+        if spins.is_multiple_of(1_000) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
     panic!("the condition never held");
 }

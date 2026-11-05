@@ -7,7 +7,7 @@
 //! thread routes it to the registered listeners, so listeners may add and remove watches (a
 //! notify call made from notify's own thread would deadlock).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -182,6 +182,51 @@ struct Registry {
     canonical: HashMap<PathBuf, PathBuf>,
     /// OS watches: reference count and whether the watch is recursive.
     os_watches: HashMap<PathBuf, (usize, bool)>,
+    /// Watched directories that have no notify watch of their own because a recursive one
+    /// above them covers them ([`COVER_NESTED`]).
+    covered: HashSet<PathBuf>,
+    /// Notify watches kept after their last registration closed, because directories they
+    /// cover are still watched ([`COVER_NESTED`]).
+    lingering: HashSet<PathBuf>,
+    /// The resolved form of every directory in `os_watches` or `lingering`
+    /// ([`COVER_NESTED`]): coverage is decided on these, since an `FSEvents` stream does not
+    /// follow symlinks inside its tree, so a directory reached through one is not covered.
+    real: HashMap<PathBuf, PathBuf>,
+}
+
+/// macOS: every notify watch is recursive and a directory under one gets no watch of its own.
+/// notify's `FSEvents` watcher stops and restarts its stream (from "now") on every `watch` and
+/// `unwatch`, so each adopted or dropped directory (`rebase-merge/` appearing, a new refs
+/// directory) would lose the events written meanwhile. `FSEvents` streams are recursive anyway
+/// (notify's non-recursive mode filters a recursive stream), and [`route`] filters by
+/// registration, so listeners see the same events. A restart still happens when a directory
+/// outside every watch is added or its last watch goes (another repository, a repository's
+/// worktree after its git dir); a change in that moment can go unreported until the next one.
+const COVER_NESTED: bool = cfg!(target_os = "macos");
+
+impl Registry {
+    /// The resolved form of a watched directory (itself when it was never resolved).
+    fn real_of<'a>(&'a self, dir: &'a Path) -> &'a Path {
+        self.real.get(dir).map_or(dir, PathBuf::as_path)
+    }
+
+    /// Whether a notify watch (recursive, as every one is with [`COVER_NESTED`]) already
+    /// covers `dir`, whose resolved form is `real`.
+    fn covering_watch(&self, dir: &Path, real: &Path) -> bool {
+        self.os_watches
+            .keys()
+            .chain(&self.lingering)
+            .any(|w| w != dir && !self.covered.contains(w) && real.starts_with(self.real_of(w)))
+    }
+
+    /// Whether a watched directory other than `dir` lies under it (resolved, like
+    /// [`Self::covering_watch`], so a directory covered across an alias keeps `dir` alive).
+    fn covers_others(&self, dir: &Path) -> bool {
+        let real = self.real_of(dir);
+        self.os_watches
+            .keys()
+            .any(|other| other != dir && self.real_of(other).starts_with(real))
+    }
 }
 
 struct HubInner {
@@ -376,15 +421,44 @@ impl DirWatchHandle for HubHandle {
             }
             None => false,
         };
-        if last && let Some(watcher) = lock(&hub.watcher).as_mut() {
-            match watcher.unwatch(&reg.dir) {
-                // Gone with its directory (inotify drops the watch itself).
-                Ok(())
-                | Err(notify::Error {
-                    kind: notify::ErrorKind::WatchNotFound,
-                    ..
-                }) => {}
-                Err(e) => return Err(WatchError::from(&e)),
+        let mut unwatch = Vec::new();
+        if last && COVER_NESTED {
+            if registry.covered.remove(&reg.dir) {
+                // It never had a notify watch.
+            } else if registry.covers_others(&reg.dir) {
+                registry.lingering.insert(reg.dir.clone());
+            } else {
+                unwatch.push(reg.dir.clone());
+            }
+            // Lingering watches whose last covered directory just went.
+            let idle: Vec<PathBuf> = registry
+                .lingering
+                .iter()
+                .filter(|l| !registry.covers_others(l))
+                .cloned()
+                .collect();
+            for l in idle {
+                registry.lingering.remove(&l);
+                registry.real.remove(&l);
+                unwatch.push(l);
+            }
+            if !registry.lingering.contains(&reg.dir) {
+                registry.real.remove(&reg.dir);
+            }
+        } else if last {
+            unwatch.push(reg.dir.clone());
+        }
+        if let Some(watcher) = lock(&hub.watcher).as_mut() {
+            for dir in &unwatch {
+                match watcher.unwatch(dir) {
+                    // Gone with its directory (inotify drops the watch itself).
+                    Ok(())
+                    | Err(notify::Error {
+                        kind: notify::ErrorKind::WatchNotFound,
+                        ..
+                    }) => {}
+                    Err(e) => return Err(WatchError::from(&e)),
+                }
             }
         }
         drop(registry);
@@ -403,9 +477,30 @@ impl FsWatch for NotifyFsWatch {
         self.ensure_watcher()?;
         let mut registry = lock(&self.inner.registry);
         let existing = registry.os_watches.get(dir).copied();
-        let needs_os_watch = match existing {
-            None => true,
-            Some((_, was_recursive)) => recursive && !was_recursive,
+        if COVER_NESTED && existing.is_none() && !dir.is_dir() {
+            // A covered directory never reaches notify: fail as its watch would have.
+            return Err(watch_failed(dir, &notify::Error::path_not_found()));
+        }
+        let real = if COVER_NESTED && existing.is_none() && !registry.lingering.contains(dir) {
+            Some(std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()))
+        } else {
+            None
+        };
+        let needs_os_watch = if COVER_NESTED {
+            // A lingering watch comes back into use; a covered directory needs none.
+            existing.is_none() && !registry.lingering.remove(dir) && {
+                let real = real.as_deref().unwrap_or(dir);
+                let covered = registry.covering_watch(dir, real);
+                if covered {
+                    registry.covered.insert(dir.to_path_buf());
+                }
+                !covered
+            }
+        } else {
+            match existing {
+                None => true,
+                Some((_, was_recursive)) => recursive && !was_recursive,
+            }
         };
         if needs_os_watch {
             let mut slot = lock(&self.inner.watcher);
@@ -413,7 +508,7 @@ impl FsWatch for NotifyFsWatch {
                 if existing.is_some() {
                     let _ = watcher.unwatch(dir);
                 }
-                let mode = if recursive {
+                let mode = if recursive || COVER_NESTED {
                     RecursiveMode::Recursive
                 } else {
                     RecursiveMode::NonRecursive
@@ -428,10 +523,13 @@ impl FsWatch for NotifyFsWatch {
             }
         }
         let count = existing.map_or(0, |(count, _)| count) + 1;
-        let is_recursive = recursive || existing.is_some_and(|(_, r)| r);
+        let is_recursive = recursive || COVER_NESTED || existing.is_some_and(|(_, r)| r);
         registry
             .os_watches
             .insert(dir.to_path_buf(), (count, is_recursive));
+        if let Some(real) = real {
+            registry.real.insert(dir.to_path_buf(), real);
+        }
         if let Ok(canonical) = std::fs::canonicalize(dir)
             && canonical != dir
         {

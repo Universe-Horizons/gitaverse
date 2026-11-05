@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::{AppStore, RightPanelMode, ToastOptions};
 use gitaverse_ui_theme::metrics::{font, radius, row, space};
-use gitaverse_ui_theme::widgets::{FocusRing as _, IconButton, bare_input, filter_box, tooltip};
+use gitaverse_ui_theme::widgets::{
+    FocusRing as _, IconButton, bare_input, filter_box, title_label, tooltip,
+};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, css_color, fonts, theme};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, FocusHandle, FontWeight, InteractiveElement as _,
@@ -82,7 +84,7 @@ impl LeftPanel {
         let initial = store.read(cx).state().filter.clone();
         let filter = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(FILTER_PLACEHOLDER)
+                .placeholder(title_label(FILTER_PLACEHOLDER))
                 .default_value(initial)
         });
         let typed = cx.subscribe_in(&filter, window, |this, input, event, _, cx| {

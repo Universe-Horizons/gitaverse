@@ -563,7 +563,15 @@ fn discovers_a_repository_under_a_directory_that_is_not_valid_utf8() {
 
     let env = IsolatedGitEnv::new();
     let dir = env.home().join(OsStr::from_bytes(b"repo-\xff-latin1"));
-    std::fs::create_dir_all(&dir).unwrap();
+    match std::fs::create_dir_all(&dir) {
+        Ok(()) => {}
+        // APFS (macOS) stores only UTF-8 names: EILSEQ, "Illegal byte sequence".
+        Err(e) if cfg!(target_os = "macos") && e.raw_os_error() == Some(92) => {
+            eprintln!("skipped: the file system stores only UTF-8 names");
+            return;
+        }
+        Err(e) => panic!("create {}: {e}", dir.display()),
+    }
     env.run_ok(&dir, &["init", "--quiet"]);
     env.commit_files(&dir, &[("a.txt", b"a\n")], "a");
     let sub = dir.join("sub");

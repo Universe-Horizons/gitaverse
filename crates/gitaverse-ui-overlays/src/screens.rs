@@ -13,7 +13,8 @@ use gitaverse_ui_model::demo::recent_repos;
 use gitaverse_ui_model::{AppState, AppStore, Modal, TabKind, ToastOptions, folder_name};
 use gitaverse_ui_theme::metrics::{font, frame, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, FocusRing as _, Progress, bare_input, eyebrow, labelled, static_text, tooltip,
+    Button, FocusRing as _, Progress, bare_input, eyebrow, key_label, labelled, static_text,
+    tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, fonts, theme};
 use gpui::{
@@ -542,7 +543,9 @@ impl Render for StartScreen {
                         .font_family(fonts::MONO)
                         .font_weight(font::MEDIUM)
                         .text_size(font::LABEL)
-                        .child(card.sub()),
+                        // The shortcut as this platform writes it; the init card's detail
+                        // has no modifiers and stays as is.
+                        .child(key_label(card.sub())),
                 )
                 .on_click(move |_, _, _| card.run(&store))
                 .into_any_element()

@@ -702,13 +702,72 @@ fn diff_spec_s() {
     }
 }
 
+/// A `commits.search` page holding the one commit `oid`.
+fn found(oid: &str) -> Answer {
+    let sig = json!({ "name": "n", "email": "e", "time": 0, "offsetMinutes": 0 });
+    ok(json!({ "items": [{ "oid": oid, "parents": [], "author": sig, "subject": "s" }] }))
+}
+
 #[test]
-fn diff_commit_compares_a_commit_with_its_parent() {
-    let h = rig(vec![("diff.summary", diff())]);
-    h.run(&["open", ".", "diff", "--commit", "ab12"]);
+fn diff_commit_resolves_the_revision_then_compares_it_with_its_parent() {
+    let full = "a".repeat(40);
+    let h = rig(vec![
+        ("commits.search", found(&full)),
+        ("diff.summary", diff()),
+    ]);
+    assert_eq!(h.run(&["open", ".", "diff", "--commit", "HEAD~1"]), 0);
     assert_eq!(
-        h.call(1).params["spec"],
-        json!({ "kind": "commit", "oid": "ab12" })
+        h.methods(),
+        [
+            "repos.open",
+            "commits.search",
+            "diff.summary",
+            "repos.close"
+        ]
+    );
+    assert_eq!(
+        h.call(1).params,
+        json!({ "repoId": "repo-1", "query": { "refs": ["HEAD~1"] }, "limit": 1 })
+    );
+    assert_eq!(
+        h.call(2).params["spec"],
+        json!({ "kind": "commit", "oid": full })
+    );
+}
+
+#[test]
+fn a_commit_that_starts_with_a_dash_or_names_a_set_is_refused_before_any_git_call() {
+    for rev in [
+        "--output=x",
+        "-1",
+        "a..b",
+        "a...b",
+        "^a",
+        "a^@",
+        "a^!",
+        "a^-",
+        "a^-2",
+    ] {
+        for view in ["diff", "details"] {
+            let h = rig(vec![]);
+            let arg = format!("--commit={rev}");
+            assert_eq!(h.run(&["open", ".", view, &arg]), 1, "{view} {rev}");
+            assert_eq!(h.methods(), ["repos.open", "repos.close"], "{view} {rev}");
+            assert_eq!(
+                h.err_text(),
+                format!("error: InvalidArgument: Not a single commit: {rev}\n")
+            );
+        }
+    }
+}
+
+#[test]
+fn a_revision_whose_walk_is_empty_is_not_found() {
+    let h = rig(vec![("commits.search", ok(json!({ "items": [] })))]);
+    assert_eq!(h.run(&["open", ".", "details", "--commit", "x"]), 1);
+    assert_eq!(
+        h.err_text(),
+        "error: NotFound: The revision x names no commit.\n"
     );
 }
 
@@ -819,11 +878,24 @@ fn details_defaults_to_head_read_from_the_status() {
 }
 
 #[test]
-fn details_commit_skips_the_status_call() {
-    let h = rig(vec![("commit.details", details())]);
-    h.run(&["open", ".", "details", "--commit", "cafe"]);
-    assert_eq!(h.methods(), ["repos.open", "commit.details", "repos.close"]);
-    assert_eq!(h.call(1).params["oid"], "cafe");
+fn details_commit_resolves_the_revision_instead_of_reading_the_status() {
+    let full = "c".repeat(40);
+    let h = rig(vec![
+        ("commits.search", found(&full)),
+        ("commit.details", details()),
+    ]);
+    assert_eq!(h.run(&["open", ".", "details", "--commit", "cafe"]), 0);
+    assert_eq!(
+        h.methods(),
+        [
+            "repos.open",
+            "commits.search",
+            "commit.details",
+            "repos.close"
+        ]
+    );
+    assert_eq!(h.call(1).params["query"]["refs"], json!(["cafe"]));
+    assert_eq!(h.call(2).params["oid"], full);
 }
 
 #[test]

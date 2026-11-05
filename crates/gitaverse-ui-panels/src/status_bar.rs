@@ -3,7 +3,7 @@
 //! when live updates are degraded, the repository path or the demo's notes, the theme switch and the shortcuts link.
 
 use gitaverse_ui_theme::metrics::{font, frame, space};
-use gitaverse_ui_theme::widgets::{Button, Progress, labelled, static_text, tooltip};
+use gitaverse_ui_theme::widgets::{Button, Progress, key_label, labelled, static_text, tooltip};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, fonts, theme};
 use gpui::{
     Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
@@ -159,7 +159,7 @@ impl Render for StatusBar {
                     .on_click(move |_, _, _| theme_store.cycle_theme()),
             )
             .child(
-                LinkButton::new("shortcuts", SHORTCUTS_LINK)
+                LinkButton::new("shortcuts", key_label(SHORTCUTS_LINK))
                     .mono()
                     .on_click(move |_, _, _| keys_store.open_shortcuts()),
             )

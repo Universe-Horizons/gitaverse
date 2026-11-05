@@ -333,6 +333,62 @@ fn refs_diff_history_and_details_views_are_schema_valid() {
 }
 
 #[test]
+fn commit_takes_any_revision_for_diff_and_details_and_an_unknown_one_is_a_clear_error() {
+    let iso = IsolatedGitEnv::new();
+    let repo = basic(&iso);
+    let data = data_dir();
+    let (d, p) = (text(data.path()), text(repo.path()));
+    let base = ["--app-data", d.as_str(), "open", p.as_str()];
+    let with = |rest: &[&str]| {
+        let args: Vec<&str> = base.iter().chain(rest).copied().collect();
+        cli(&iso, &args)
+    };
+    // HEAD is `c` on `main`; its parent `b` is `feature`.
+    let (c, b) = (repo.oid("c").to_owned(), repo.oid("b").to_owned());
+    let by_full = with(&["diff", "--commit", &c, "--json"]);
+    assert_eq!(by_full.code, 0, "{}", by_full.stderr);
+    for (rev, oid) in [
+        ("HEAD", &c),
+        (&c[..7], &c),
+        ("main", &c),
+        ("feature", &b),
+        ("HEAD~1", &b),
+    ] {
+        let details = with(&["details", "--commit", rev, "--json"]);
+        assert_eq!(details.code, 0, "details {rev}: {}", details.stderr);
+        let parsed: CommitDetailsDto = parse(&details.stdout);
+        assert_eq!(&parsed.commit.oid, oid, "details {rev}");
+        let diff = with(&["diff", "--commit", rev, "--json"]);
+        assert_eq!(diff.code, 0, "diff {rev}: {}", diff.stderr);
+        let expected = with(&["diff", "--commit", oid, "--json"]);
+        assert_eq!(diff.stdout, expected.stdout, "diff {rev}");
+    }
+    assert_eq!(
+        with(&["diff", "--commit", "HEAD"]).stdout,
+        with(&["diff", "--commit", &c]).stdout
+    );
+
+    for view in ["diff", "details"] {
+        let unknown = with(&[view, "--commit", "no-such-rev"]);
+        assert_eq!(unknown.code, 1, "{view}");
+        assert!(
+            unknown
+                .stderr
+                .starts_with("error: UnknownRevision: The revision does not exist."),
+            "{view}: {}",
+            unknown.stderr
+        );
+        assert!(unknown.stderr.contains("no-such-rev"), "{view}");
+        let dashed = with(&[view, "--commit=--output=x"]);
+        assert_eq!(dashed.code, 1, "{view}");
+        assert_eq!(
+            dashed.stderr,
+            "error: InvalidArgument: Not a single commit: --output=x\n"
+        );
+    }
+}
+
+#[test]
 fn text_output_of_every_view_is_non_empty_and_free_of_json() {
     let iso = IsolatedGitEnv::new();
     let repo = basic(&iso);

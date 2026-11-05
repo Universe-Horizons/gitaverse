@@ -15,6 +15,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use tempfile::TempDir;
 
@@ -62,7 +63,8 @@ pub const PINNED_ENV_KEYS: &[&str] = &[
 /// Options for [`IsolatedGitEnv::with_options`].
 #[derive(Debug, Clone, Default)]
 pub struct IsolatedGitEnvOptions {
-    /// Git executable. Default: `GITAVERSE_TEST_GIT`, then `git` from `PATH`.
+    /// Git executable. Default: `GITAVERSE_TEST_GIT`, then `git` from `PATH` (on macOS the
+    /// binary behind the `/usr/bin/git` shim).
     pub git: Option<OsString>,
     /// Pinned `core.autocrlf`. Default false.
     pub autocrlf: bool,
@@ -113,7 +115,8 @@ impl IsolatedGitEnv {
         let git = options
             .git
             .or_else(|| std::env::var_os("GITAVERSE_TEST_GIT"))
-            .unwrap_or_else(|| OsString::from("git"));
+            // Only the default is resolved past the shim: an explicit choice is kept as given.
+            .unwrap_or_else(|| without_xcode_shim(OsString::from("git")));
         let dir = tempfile::Builder::new()
             .prefix("gitaverse-fx-")
             .tempdir()
@@ -205,8 +208,9 @@ impl IsolatedGitEnv {
         let run = Self::execute(self.command(&self.home), args, None);
         assert!(
             run.code == 0,
-            "git {} failed: {}",
+            "git {} failed with exit code {}: {}",
             args.join(" "),
+            run.code,
             run.stderr.trim()
         );
     }
@@ -228,9 +232,16 @@ impl IsolatedGitEnv {
             let _ = pipe.write_all(bytes);
         }
         let out = child.wait_with_output().expect("wait for git");
+        #[allow(unused_mut, reason = "only Unix appends the signal")]
+        let mut stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        // A signal leaves no exit code and often no stderr: name it, or a failure says nothing.
+        #[cfg(unix)]
+        if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&out.status) {
+            stderr = format!("{stderr}(git was terminated by signal {signal})");
+        }
         GitRun {
             stdout: out.stdout,
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            stderr,
             code: out.status.code().unwrap_or(-1),
         }
     }
@@ -281,6 +292,39 @@ impl Default for IsolatedGitEnv {
 /// True when `GITAVERSE_TEST_KEEP_TMP=1`: temporary directories are left behind for inspection.
 pub fn keep_temporary_files() -> bool {
     std::env::var("GITAVERSE_TEST_KEEP_TMP").is_ok_and(|v| v == "1")
+}
+
+/// The git binary behind Apple's `/usr/bin/git` shim when `git` on `PATH` is that shim (macOS),
+/// else `git` unchanged. Started from a test process that runs `FSEvents` streams, the shim
+/// (an `xcrun` trampoline) is now and then killed by `SIGKILL` at launch with nothing on stderr
+/// (`watcher_int`, about one run in three on macOS 27); the Xcode or Command Line Tools git it
+/// would exec never is. Running that binary directly is the same git without the trampoline.
+fn without_xcode_shim(git: OsString) -> OsString {
+    static REAL: OnceLock<Option<OsString>> = OnceLock::new();
+    if !cfg!(target_os = "macos") || git != "git" {
+        return git;
+    }
+    REAL.get_or_init(|| {
+        let path = std::env::var_os("PATH")?;
+        let first = std::env::split_paths(&path)
+            .map(|dir| dir.join("git"))
+            .find(|candidate| candidate.is_file())?;
+        if first != Path::new("/usr/bin/git") {
+            return None;
+        }
+        let out = Command::new("xcrun")
+            .args(["--find", "git"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let found = String::from_utf8(out.stdout).ok()?;
+        let found = Path::new(found.trim());
+        (out.status.success() && found.is_absolute() && found.is_file())
+            .then(|| found.as_os_str().to_owned())
+    })
+    .clone()
+    .unwrap_or(git)
 }
 
 /// Puts the directory of an explicit git executable (`GITAVERSE_TEST_GIT=/opt/git/bin/git`)
@@ -354,7 +398,7 @@ pub fn assemble_env(
 
 /// Content of the pinned global git config (same as `renderGlobalConfig` in TS).
 pub fn render_global_config(autocrlf: bool) -> String {
-    let lines = [
+    let mut lines = vec![
         "[user]",
         "\tname = Fixture User",
         "\temail = fixture@example.com",
@@ -397,8 +441,15 @@ pub fn render_global_config(autocrlf: bool) -> String {
         "\tallow = always",
         "[safe]",
         "\tdirectory = *",
-        "",
     ];
+    if cfg!(target_os = "macos") {
+        // An empty helper clears the helpers of earlier files: Apple Git reads its built-in
+        // config (`credential.helper = osxkeychain`) even with `GIT_CONFIG_NOSYSTEM`, and a test
+        // must never reach the developer's keychain. Elsewhere the config stays as recorded in
+        // the golden corpus (`git config --list` lists every global entry).
+        lines.extend(["[credential]", "\thelper ="]);
+    }
+    lines.push("");
     lines.join("\n")
 }
 
@@ -494,5 +545,13 @@ mod tests {
         assert!(config.contains("defaultBranch = main"));
         assert!(config.contains("gpgsign = false"));
         assert!(render_global_config(true).contains("autocrlf = true"));
+    }
+
+    #[test]
+    fn global_config_clears_credential_helpers_only_on_macos() {
+        let config = render_global_config(false);
+        // Only Apple Git brings a helper of its own; elsewhere the recorded corpus has none.
+        assert_eq!(config.contains("[credential]"), cfg!(target_os = "macos"));
+        assert!(config.ends_with('\n'));
     }
 }

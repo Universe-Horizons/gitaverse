@@ -23,13 +23,14 @@ use clap::{ArgAction, CommandFactory as _, Parser, Subcommand};
 use gitaverse_adapter_os::ConsoleLogSink;
 use gitaverse_api::dto::{GraphRowDto, graph_rows_from_dto};
 use gitaverse_api::methods::{
-    AppDoctor, CommitDetails, DiffFile, DiffSummary, GraphClose, GraphOpen, GraphRows, HistoryFile,
-    RefsList, ReposClose, ReposOpen, StatusGet,
+    AppDoctor, CommitDetails, CommitsSearch, DiffFile, DiffSummary, GraphClose, GraphOpen,
+    GraphRows, HistoryFile, RefsList, ReposClose, ReposOpen, StatusGet,
 };
 use gitaverse_api::{
-    ApiCallOptions, ApiClient, CommitDetailsParams, DiffFileParams, DiffSpecParam,
-    DiffSummaryParams, ErrorDto, GraphCloseParams, GraphOpenParams, GraphRowsParams,
-    HistoryFileParams, MessageDto, NoParams, RepoIdParams, ReposOpenParams, Spawner,
+    ApiCallOptions, ApiClient, CommitDetailsParams, CommitQueryParam, CommitsSearchParams,
+    DiffFileParams, DiffSpecParam, DiffSummaryParams, ErrorDto, GraphCloseParams, GraphOpenParams,
+    GraphRowsParams, HistoryFileParams, MessageDto, NoParams, RefsParam, RepoIdParams,
+    ReposOpenParams, Spawner,
 };
 use gitaverse_host::{
     CORE_VERSION, Core, CoreOptions, CoreSink, LOG_LEVEL_ENV_VAR, LogThreshold,
@@ -227,7 +228,8 @@ Options:
   --json           machine-readable output
   --limit <n>      graph: commits to print (default 50)
   --order <order>  graph: commit order (choices: \"topo\", \"date\", \"auto\")
-  --commit <oid>   diff, details: the commit (default: HEAD for details)
+  --commit <rev>   diff, details: the commit, any revision (HEAD, HEAD~1, a
+                   branch, a tag, a short id) (default: HEAD for details)
   --spec <spec>    diff: what to compare (default worktree) (choices:
                    \"worktree\", \"index\", \"head\")
   --file <path>    history: the file; diff: print this file only
@@ -319,8 +321,8 @@ enum Command {
         /// graph: commit order (choices: "topo", "date", "auto")
         #[arg(long, value_name = "order", value_parser = order_arg)]
         order: Option<String>,
-        /// diff, details: the commit (default: HEAD for details)
-        #[arg(long, value_name = "oid")]
+        /// diff, details: the commit, any revision (default: HEAD for details)
+        #[arg(long, value_name = "rev")]
         commit: Option<String>,
         /// diff: what to compare (default worktree) (choices: "worktree", "index", "head")
         #[arg(long, value_name = "spec", value_parser = spec_arg)]
@@ -818,7 +820,7 @@ impl Run<'_> {
                 }
             }
             "diff" => {
-                let spec = diff_spec(o);
+                let spec = diff_spec(client, repo_id, o, opts).await?;
                 if let Some(file) = &o.file {
                     let r = client
                         .call::<DiffFile>(
@@ -881,15 +883,15 @@ impl Run<'_> {
     }
 }
 
-/// The commit of `details`: `--commit`, else HEAD from the status.
+/// The commit of `details`: `--commit` resolved, else HEAD from the status.
 async fn commit_oid(
     client: &ApiClient,
     repo_id: &str,
     o: &OpenOptions,
     opts: &ApiCallOptions,
 ) -> Result<String, ErrorDto> {
-    if let Some(commit) = &o.commit {
-        return Ok(commit.clone());
+    if let Some(rev) = &o.commit {
+        return resolve_commit(client, repo_id, rev, opts).await;
     }
     let status = client
         .call::<StatusGet>(
@@ -908,19 +910,94 @@ async fn commit_oid(
     })
 }
 
-/// What `diff` compares: `--commit` against its parent, else `--spec` (default worktree).
-fn diff_spec(o: &OpenOptions) -> DiffSpecParam {
-    if let Some(oid) = &o.commit {
-        return DiffSpecParam::Commit {
-            oid: oid.clone(),
+/// What `diff` compares: `--commit` (resolved) against its parent, else `--spec` (default
+/// worktree).
+async fn diff_spec(
+    client: &ApiClient,
+    repo_id: &str,
+    o: &OpenOptions,
+    opts: &ApiCallOptions,
+) -> Result<DiffSpecParam, ErrorDto> {
+    if let Some(rev) = &o.commit {
+        return Ok(DiffSpecParam::Commit {
+            oid: resolve_commit(client, repo_id, rev, opts).await?,
             parent: None,
-        };
+        });
     }
-    match o.spec.as_deref() {
+    Ok(match o.spec.as_deref() {
         Some("index") => DiffSpecParam::Index {},
         Some("head") => DiffSpecParam::Head {},
         _ => DiffSpecParam::Worktree {},
+    })
+}
+
+/// `InvalidArgument` / `NotFound` `error.host.badRevision`: `--commit` names no single commit.
+fn bad_revision(code: ErrorCode, fallback: &str, rev: &str) -> ErrorDto {
+    let mut e = ErrorDto::new(code, "error.host.badRevision", fallback);
+    e.message = MessageDto {
+        params: Some([("revision".to_owned(), Value::from(rev))].into()),
+        ..e.message
+    };
+    e
+}
+
+/// Whether `rev` can name more than one commit: a range (`a..b`, `a...b`), a negation (`^a`) or
+/// a parent shorthand (`a^@`, `a^!`, `a^-`). Walking one of those would print some commit of
+/// the set as if it were the one asked for.
+fn names_a_set(rev: &str) -> bool {
+    rev.contains("..")
+        || rev.starts_with('^')
+        || rev.ends_with("^@")
+        || rev.ends_with("^!")
+        || rev
+            .rsplit_once("^-")
+            .is_some_and(|(_, n)| n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The full object id of the commit `rev` names (`HEAD`, `HEAD~1`, a branch or tag, a short
+/// id). The API takes only full ids, and has no rev-parse method, so the revision goes to
+/// `commits.search` as its only starting point with a page of one: the first commit of that
+/// walk is the revision itself. The core runs it as a revision argument (never as an option),
+/// and text starting with `-` is refused here before any call, so it never reaches git.
+async fn resolve_commit(
+    client: &ApiClient,
+    repo_id: &str,
+    rev: &str,
+    opts: &ApiCallOptions,
+) -> Result<String, ErrorDto> {
+    if rev.is_empty() || rev.starts_with('-') || names_a_set(rev) {
+        return Err(bad_revision(
+            ErrorCode::InvalidArgument,
+            "Not a single commit: {revision}",
+            rev,
+        ));
     }
+    let found = client
+        .call::<CommitsSearch>(
+            CommitsSearchParams {
+                repo_id: repo_id.to_owned(),
+                query: CommitQueryParam {
+                    refs: Some(RefsParam::Revs(vec![rev.to_owned()])),
+                    ..CommitQueryParam::default()
+                },
+                cursor: None,
+                limit: Some(1),
+            },
+            opts,
+        )
+        .await?;
+    found
+        .items
+        .into_iter()
+        .next()
+        .map(|c| c.oid)
+        .ok_or_else(|| {
+            bad_revision(
+                ErrorCode::NotFound,
+                "The revision {revision} names no commit.",
+                rev,
+            )
+        })
 }
 
 /// `path` made absolute against the working directory and normalised lexically, as Node's

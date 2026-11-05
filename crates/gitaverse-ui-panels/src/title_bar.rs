@@ -3,7 +3,7 @@
 
 use gitaverse_ui_model::TabKind;
 use gitaverse_ui_theme::metrics::{control, font, frame, radius, space};
-use gitaverse_ui_theme::widgets::{FocusRing as _, IconButton, Tab, tab_list, tooltip};
+use gitaverse_ui_theme::widgets::{FocusRing as _, IconButton, Tab, key_label, tab_list, tooltip};
 use gitaverse_ui_theme::{Avatar, Icon, IconName, StoreHandle, Theme, fonts, palette, theme};
 use gpui::{
     Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Rgba, Role,
@@ -90,7 +90,7 @@ impl Render for TitleBar {
                     .font_family(fonts::MONO)
                     .text_size(font::LABEL)
                     .text_color(t.faint)
-                    .child(tab_key(i));
+                    .child(key_label(&tab_key(i)));
                 let close_button = IconButton::new(
                     SharedString::from(format!("close-tab-{}", tab.id)),
                     IconName::Close,

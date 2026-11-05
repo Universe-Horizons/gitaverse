@@ -17,7 +17,7 @@ use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::{AppState, AppStore, Callback, Confirm, LaneKind, ToastOptions};
 use gitaverse_ui_theme::metrics::{font, radius};
 use gitaverse_ui_theme::widgets::{
-    ContextMenu as MenuSurface, MenuItem, RichMenuItem, menu, menu_separator, menu_title,
+    ContextMenu as MenuSurface, MenuItem, RichMenuItem, key_label, menu, menu_separator, menu_title,
 };
 use gitaverse_ui_theme::{IconName, StoreHandle, theme};
 use gpui::{
@@ -657,7 +657,7 @@ impl Render for ContextMenu {
                     let store = Arc::clone(&store);
                     let action = action.clone();
                     MenuItem::new(ElementId::Name(format!("ctx-{label}").into()), label)
-                        .hint(keys)
+                        .hint(key_label(keys))
                         .danger(danger)
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();

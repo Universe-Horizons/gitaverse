@@ -105,13 +105,23 @@ struct Setup {
     tasks: Tasks,
 }
 
+/// The base directory. macOS's per-user temporary directory (`/var/folders/.../T/`) is long
+/// enough to push the socket past the `sun_path` limit, so the bridge would fall back to TCP;
+/// `/tmp` keeps the Unix socket these cases are about.
+fn short_tempdir() -> tempfile::TempDir {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("ga-askpass-test-");
+    if cfg!(target_os = "macos") {
+        builder.tempdir_in("/tmp").unwrap()
+    } else {
+        builder.tempdir().unwrap()
+    }
+}
+
 impl Setup {
     fn new() -> Self {
         Self {
-            base: tempfile::Builder::new()
-                .prefix("ga-askpass-test-")
-                .tempdir()
-                .unwrap(),
+            base: short_tempdir(),
             clock: Arc::new(FakeClock::new()),
             logger: RecordingLogger::new(),
             tasks: Tasks::default(),
