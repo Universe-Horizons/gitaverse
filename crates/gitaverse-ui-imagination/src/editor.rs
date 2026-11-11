@@ -6,14 +6,15 @@ use std::time::Instant;
 
 use crate::cache::LayerCache;
 use crate::color::{Hsv, RecentColors};
+use crate::feel::{PressureCurve, Smoother};
 use crate::history::{Edit, History, Touched};
 use crate::keys;
 use crate::model::{
-    BrushKind, Drawing, Layer, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, Rgb8, Stroke, StrokePoint,
+    BrushKind, Drawing, Dynamics, Layer, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, PressureDrives, Rgb8,
+    Stroke, StrokePoint,
 };
 use crate::pressure::PenSample;
 use crate::raster::{self, BRUSH_DEFAULTS, Walker};
-use crate::smoothing::PointFilter;
 use crate::transform::ViewTransform;
 
 /// The tool in the hand.
@@ -25,6 +26,19 @@ pub enum Tool {
     Eyedropper,
     /// The paint bucket: fills the clicked area of the active layer.
     Fill,
+    /// The hand: dragging pans the canvas.
+    Hand,
+    /// The zoom tool: a tap zooms in (out with Alt), a drag up or right zooms in continuously.
+    Zoom,
+    /// The rotate tool: dragging around the view centre rotates, a tap resets the rotation.
+    Rotate,
+}
+
+impl Tool {
+    /// Whether the tool moves the view instead of changing the drawing (it never draws).
+    pub const fn is_navigation(self) -> bool {
+        matches!(self, Self::Hand | Self::Zoom | Self::Rotate)
+    }
 }
 
 /// The paint bucket's settings.
@@ -48,17 +62,46 @@ impl Default for FillSettings {
     }
 }
 
-/// The size and opacity of one brush (each brush remembers its own).
+/// The settings of one brush (each brush remembers its own; they are the brush presets the
+/// app settings keep).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BrushSettings {
     /// Diameter at full pressure, canvas pixels.
     pub size: f32,
     /// Opacity, 0..=1.
     pub opacity: f32,
+    /// Smoothing (the stabilizer), 0..=1: 0 is raw, higher trails behind the pen.
+    pub smoothing: f32,
+    /// What pressure drives, and whether tilt shades.
+    pub dynamics: Dynamics,
+    /// Tapered start and end (the ink pen's default).
+    pub taper: bool,
+}
+
+impl BrushSettings {
+    /// The defaults of `brush`.
+    pub fn default_for(brush: BrushKind) -> Self {
+        let (size, opacity) = BRUSH_DEFAULTS[brush.index()];
+        Self {
+            size,
+            opacity,
+            smoothing: crate::feel::ONE_EURO_SHARE,
+            dynamics: Dynamics::default_for(brush),
+            taper: brush == BrushKind::Ink,
+        }
+    }
+
+    /// Every brush's defaults, in [`BrushKind::ALL`] order.
+    pub fn defaults() -> [Self; 5] {
+        BrushKind::ALL.map(Self::default_for)
+    }
 }
 
 /// Points closer than this to the previous one (canvas pixels) are not stored.
 const MIN_POINT_DISTANCE: f32 = 0.4;
+/// A stroke whose pen stayed within this many view pixels of where it touched down is a tap
+/// (however long the pen rested): it leaves one round dot at the touch point.
+pub const DOT_DISTANCE: f32 = 2.0;
 
 /// The stroke being drawn.
 #[derive(Debug, Clone)]
@@ -67,8 +110,20 @@ struct LiveStroke {
     mirror: Option<(Stroke, Walker)>,
     walker: Walker,
     drawn: usize,
-    filter: PointFilter,
+    smoother: Smoother,
     last: Instant,
+    /// Where the pen touched down (canvas pixels, raw).
+    origin: (f32, f32),
+    /// The farthest the raw pen went from `origin` (canvas pixels).
+    reach: f32,
+    /// The strongest pressure seen (after the curve, before the taper).
+    peak: f32,
+    /// The last pen state (after the curve).
+    pen: PenSample,
+    /// The length of the stored path so far (canvas pixels), for the start taper.
+    length: f32,
+    /// Whether the stroke tapers.
+    taper: bool,
 }
 
 /// Why a stroke could not start.
@@ -88,6 +143,8 @@ pub struct Editor {
     tool: Tool,
     last_brush: BrushKind,
     brushes: [BrushSettings; 5],
+    curve: PressureCurve,
+    previous: Tool,
     fill: FillSettings,
     color: Hsv,
     recent: RecentColors,
@@ -118,7 +175,9 @@ impl Editor {
             active,
             tool: Tool::Brush(BrushKind::Ink),
             last_brush: BrushKind::Ink,
-            brushes: BRUSH_DEFAULTS.map(|(size, opacity)| BrushSettings { size, opacity }),
+            brushes: BrushSettings::defaults(),
+            curve: PressureCurve::default(),
+            previous: Tool::Brush(BrushKind::Ink),
             fill: FillSettings::default(),
             color: Hsv::from_rgb(Rgb8::new(0x1d, 0x1d, 0x1f)),
             recent,
@@ -152,12 +211,37 @@ impl Editor {
         self.last_brush
     }
 
-    /// Chooses a tool.
+    /// Chooses a tool. Choosing a navigation tool remembers the tool before it
+    /// ([`Editor::previous_tool`]).
     pub fn set_tool(&mut self, tool: Tool) {
         if let Tool::Brush(b) = tool {
             self.last_brush = b;
         }
+        if tool.is_navigation() && !self.tool.is_navigation() {
+            self.previous = self.tool;
+        }
         self.tool = tool;
+    }
+
+    /// The tool in use before the current navigation tool was chosen (the current tool when
+    /// it is not a navigation tool).
+    pub fn previous_tool(&self) -> Tool {
+        if self.tool.is_navigation() {
+            self.previous
+        } else {
+            self.tool
+        }
+    }
+
+    /// Chooses navigation tool `tool`, or, when it is already in the hand, goes back to the
+    /// tool before it (one tap on a navigation tool's button toggles it).
+    pub fn toggle_navigation(&mut self, tool: Tool) {
+        if self.tool == tool {
+            let back = self.previous;
+            self.set_tool(back);
+        } else {
+            self.set_tool(tool);
+        }
     }
 
     /// B: the last brush, or the next one in the cycle when a brush is already in hand.
@@ -175,7 +259,9 @@ impl Editor {
     pub fn current_brush(&self) -> BrushKind {
         match self.tool {
             Tool::Brush(b) => b,
-            Tool::Eyedropper | Tool::Fill => self.last_brush,
+            Tool::Eyedropper | Tool::Fill | Tool::Hand | Tool::Zoom | Tool::Rotate => {
+                self.last_brush
+            }
         }
     }
 
@@ -205,16 +291,100 @@ impl Editor {
         self.brushes[brush.index()]
     }
 
-    /// Sets the current brush's diameter.
+    /// Sets the current brush's diameter (with the precision a stroke stores).
     pub fn set_size(&mut self, size: f32) {
         let b = self.current_brush();
-        self.brushes[b.index()].size = size.clamp(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE);
+        self.brushes[b.index()].size = crate::model::quantize(
+            size.clamp(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE),
+            crate::model::COORD_DECIMALS,
+        );
     }
 
-    /// Sets the current brush's opacity.
+    /// Sets the current brush's opacity (with the precision a stroke stores).
     pub fn set_opacity(&mut self, opacity: f32) {
         let b = self.current_brush();
-        self.brushes[b.index()].opacity = opacity.clamp(0.01, 1.0);
+        self.brushes[b.index()].opacity =
+            crate::model::quantize(opacity.clamp(0.01, 1.0), crate::model::UNIT_DECIMALS);
+    }
+
+    /// Sets the current brush's smoothing (0 to 1).
+    pub fn set_smoothing(&mut self, smoothing: f32) {
+        let b = self.current_brush();
+        self.brushes[b.index()].smoothing =
+            crate::model::quantize(smoothing.clamp(0.0, 1.0), crate::model::COORD_DECIMALS);
+    }
+
+    /// Sets what pressure drives on the current brush.
+    pub fn set_pressure_drives(&mut self, drives: PressureDrives) {
+        let b = self.current_brush();
+        self.brushes[b.index()].dynamics.pressure = drives;
+    }
+
+    /// Turns tilt shading on or off for the current brush.
+    pub fn set_tilt_shading(&mut self, on: bool) {
+        let b = self.current_brush();
+        self.brushes[b.index()].dynamics.tilt = on;
+    }
+
+    /// Turns the tapered ends on or off for the current brush.
+    pub fn set_taper(&mut self, on: bool) {
+        let b = self.current_brush();
+        self.brushes[b.index()].taper = on;
+    }
+
+    /// Every brush's settings, in [`BrushKind::ALL`] order (the brush presets).
+    pub fn brush_presets(&self) -> [BrushSettings; 5] {
+        self.brushes
+    }
+
+    /// Restores the brush presets (from the app settings), each clamped to its range.
+    pub fn set_brush_presets(&mut self, presets: [BrushSettings; 5]) {
+        for (i, p) in presets.into_iter().enumerate() {
+            self.brushes[i] = BrushSettings {
+                size: if p.size.is_finite() {
+                    p.size.clamp(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE)
+                } else {
+                    self.brushes[i].size
+                },
+                opacity: if p.opacity.is_finite() {
+                    p.opacity.clamp(0.01, 1.0)
+                } else {
+                    self.brushes[i].opacity
+                },
+                smoothing: if p.smoothing.is_finite() {
+                    p.smoothing.clamp(0.0, 1.0)
+                } else {
+                    self.brushes[i].smoothing
+                },
+                ..p
+            };
+        }
+    }
+
+    /// The pen pressure curve.
+    pub fn pressure_curve(&self) -> PressureCurve {
+        self.curve
+    }
+
+    /// Sets the pen pressure curve.
+    pub fn set_pressure_curve(&mut self, curve: PressureCurve) {
+        self.curve = PressureCurve::new(curve.firmness, curve.min);
+    }
+
+    /// The diameter in canvas pixels the current brush draws at `pressure` (before the curve:
+    /// the curve is applied here), for the hover outline.
+    pub fn brush_diameter(&self, pressure: f32) -> f32 {
+        let b = self.current_brush();
+        let s = self.brushes[b.index()];
+        raster::BrushParams::new(b, s.size)
+            .with_dynamics(s.dynamics)
+            .radius(self.curve.apply(pressure))
+            * 2.0
+    }
+
+    /// The pressure of the stroke being drawn (after the curve), `None` when not drawing.
+    pub fn live_pressure(&self) -> Option<f32> {
+        self.live.as_ref().map(|l| l.pen.pressure)
     }
 
     /// Scales the current brush's size by `factor` ([ and ]).
@@ -360,22 +530,38 @@ impl Editor {
             opacity: settings.opacity,
             points: Vec::with_capacity(256),
             fill: None,
+            dynamics: Some(settings.dynamics),
         };
         let mirror = self.symmetry.then(|| (stroke.clone(), Walker::new()));
         self.cache
             .begin_live(settings.opacity, brush == BrushKind::Eraser);
-        let mut filter = PointFilter::default();
-        filter.filter(p, 0.0);
+        let mut smoother = Smoother::new(settings.smoothing);
+        smoother.push(p, 0.0);
+        let pen = self.curved(pen);
         self.live = Some(LiveStroke {
             stroke,
             mirror,
             walker: Walker::new(),
             drawn: 0,
-            filter,
+            smoother,
             last: now,
+            origin: p,
+            reach: 0.0,
+            peak: pen.pressure,
+            pen,
+            length: 0.0,
+            taper: settings.taper,
         });
         self.push_point(p, pen);
         Ok(())
+    }
+
+    /// The pen state after the pressure curve.
+    fn curved(&self, pen: PenSample) -> PenSample {
+        PenSample {
+            pressure: self.curve.apply(pen.pressure),
+            tilt: pen.tilt,
+        }
     }
 
     /// Adds a sample to the stroke being drawn.
@@ -385,8 +571,17 @@ impl Editor {
         };
         let dt = now.saturating_duration_since(live.last).as_secs_f32();
         live.last = now;
-        let filtered = live.filter.filter(p, dt);
-        self.push_point(filtered, pen);
+        live.reach = live
+            .reach
+            .max((p.0 - live.origin.0).hypot(p.1 - live.origin.1));
+        let smoothed = live.smoother.push(p, dt);
+        let pen = PenSample {
+            pressure: self.curve.apply(pen.pressure),
+            tilt: pen.tilt,
+        };
+        live.peak = live.peak.max(pen.pressure);
+        live.pen = pen;
+        self.push_point(smoothed, pen);
     }
 
     fn push_point(&mut self, p: (f32, f32), pen: PenSample) {
@@ -394,19 +589,28 @@ impl Editor {
         let Some(live) = self.live.as_mut() else {
             return;
         };
+        let step = live
+            .stroke
+            .points
+            .last()
+            .map(|last| (last.x - p.0).hypot(last.y - p.1));
+        if step.is_some_and(|d| d < MIN_POINT_DISTANCE) {
+            return;
+        }
+        live.length += step.unwrap_or(0.0);
+        // The tapered start: thin where the pen touched down, full after two diameters.
+        let pressure = if live.taper {
+            pen.pressure * crate::feel::taper(live.length, live.stroke.size)
+        } else {
+            pen.pressure
+        };
         let point = StrokePoint {
             x: p.0,
             y: p.1,
-            pressure: pen.pressure,
+            pressure,
             tilt: pen.tilt,
         }
         .quantized();
-        if let Some(last) = live.stroke.points.last() {
-            let d = ((last.x - point.x).powi(2) + (last.y - point.y).powi(2)).sqrt();
-            if d < MIN_POINT_DISTANCE {
-                return;
-            }
-        }
         live.stroke.points.push(point);
         if let Some((m, _)) = live.mirror.as_mut() {
             let mut mp = point;
@@ -435,8 +639,7 @@ impl Editor {
         let mut touched = raster::draw_segment(
             scratch,
             &mut live.walker,
-            main.brush,
-            main.size,
+            raster::BrushParams::of(main),
             main.color,
             &main.points,
             i,
@@ -445,8 +648,7 @@ impl Editor {
             let more = raster::draw_segment(
                 scratch,
                 walker,
-                mirror.brush,
-                mirror.size,
+                raster::BrushParams::of(mirror),
                 mirror.color,
                 &mirror.points,
                 i,
@@ -461,11 +663,45 @@ impl Editor {
         }
     }
 
-    /// Finishes the stroke being drawn and records it (with its mirror image).
+    /// Finishes the stroke being drawn and records it (with its mirror image): the stroke is
+    /// finished to the pen's last point (the stabilizer trails behind it), a tap becomes a
+    /// round dot ([`DOT_DISTANCE`]), and a tapering brush thins its end.
     pub fn end_stroke(&mut self) {
-        let Some(live) = self.live.take() else {
+        // The pen's last raw point, where the stabilizer was heading.
+        if let Some(live) = self.live.as_ref()
+            && let Some(raw) = live.smoother.last_raw()
+        {
+            let pen = live.pen;
+            self.push_point(raw, pen);
+        }
+        let zoom = self.view.zoom.max(1e-3);
+        let axis = self.drawing.symmetry_axis();
+        let Some(mut live) = self.live.take() else {
             return;
         };
+        let tap = live.reach * zoom < DOT_DISTANCE;
+        if tap && !live.stroke.points.is_empty() {
+            // A dot at the touch point, at the strongest pressure of the tap (no taper).
+            let mut dot = StrokePoint {
+                x: live.origin.0,
+                y: live.origin.1,
+                pressure: live.peak,
+                tilt: live.pen.tilt,
+            }
+            .quantized();
+            live.stroke.points = vec![dot];
+            if let Some((m, _)) = live.mirror.as_mut() {
+                dot.x = 2.0 * axis - dot.x;
+                dot.tilt = dot.tilt.map(|(tx, ty)| (-tx, ty));
+                m.points = vec![dot.quantized()];
+            }
+        } else if live.taper {
+            let size = live.stroke.size;
+            taper_end(&mut live.stroke.points, size);
+            if let Some((m, _)) = live.mirror.as_mut() {
+                taper_end(&mut m.points, size);
+            }
+        }
         let mut strokes = vec![live.stroke];
         if let Some((m, _)) = live.mirror {
             strokes.push(m);
@@ -726,6 +962,26 @@ impl Editor {
     }
 }
 
+/// Thins the end of a stroke: each point within [`crate::feel::taper_length`] of the last one
+/// keeps the share of its pressure [`crate::feel::taper`] gives for its distance along the
+/// path to the end.
+fn taper_end(points: &mut [StrokePoint], size: f32) {
+    let length = crate::feel::taper_length(size);
+    let mut to_end = 0.0;
+    let mut next: Option<(f32, f32)> = None;
+    for p in points.iter_mut().rev() {
+        if let Some(n) = next {
+            to_end += (n.0 - p.x).hypot(n.1 - p.y);
+        }
+        if to_end >= length {
+            break;
+        }
+        next = Some((p.x, p.y));
+        p.pressure *= crate::feel::taper(to_end, size);
+        *p = p.quantized();
+    }
+}
+
 /// A canvas side as `f32` (sides are at most 8192, exact in `f32`).
 pub fn dim(side: u32) -> f32 {
     f32::from(u16::try_from(side).unwrap_or(u16::MAX))
@@ -980,5 +1236,97 @@ mod tests {
         e.cancel_stroke();
         assert_eq!(e.drawing().stroke_count(), 1);
         assert_eq!(e.cache().sample(150, 50, e.drawing()), Some(Rgb8::WHITE));
+    }
+
+    #[test]
+    fn navigation_tools_remember_and_give_back_the_drawing_tool() {
+        let mut e = editor();
+        e.set_tool(Tool::Brush(BrushKind::Marker));
+        e.toggle_navigation(Tool::Hand);
+        assert_eq!(e.tool(), Tool::Hand);
+        assert_eq!(e.previous_tool(), Tool::Brush(BrushKind::Marker));
+        // From one navigation tool to another, the drawing tool is still remembered.
+        e.toggle_navigation(Tool::Zoom);
+        assert_eq!(e.previous_tool(), Tool::Brush(BrushKind::Marker));
+        assert_eq!(e.current_brush(), BrushKind::Marker);
+        e.toggle_navigation(Tool::Zoom);
+        assert_eq!(e.tool(), Tool::Brush(BrushKind::Marker));
+        // Navigation tools never draw.
+        e.set_tool(Tool::Rotate);
+        assert_eq!(
+            e.begin_stroke((10.0, 10.0), PEN, Instant::now()),
+            Err(StrokeRefused::NotABrush)
+        );
+    }
+
+    #[test]
+    fn the_pressure_curve_is_applied_before_the_brush() {
+        let mut e = editor();
+        e.set_tool(Tool::Brush(BrushKind::Pencil));
+        e.set_pressure_curve(PressureCurve::new(1.0, 0.0));
+        let half = PenSample {
+            pressure: 0.5,
+            tilt: None,
+        };
+        let t0 = Instant::now();
+        e.begin_stroke((20.0, 50.0), half, t0).unwrap();
+        e.extend_stroke((60.0, 50.0), half, t0 + Duration::from_millis(8));
+        e.end_stroke();
+        let s = &e.drawing().layers[0].strokes[0];
+        assert!(
+            s.points.iter().all(|p| (p.pressure - 0.125).abs() < 0.002),
+            "{:?}",
+            s.points
+        );
+        // The pencil's default (tilt shading) is not its classic response, so it is stored.
+        assert_eq!(s.dynamics, Some(Dynamics::default_for(BrushKind::Pencil)));
+        assert_eq!(
+            e.brush_diameter(1.0),
+            e.brush_settings(BrushKind::Pencil).size
+        );
+    }
+
+    #[test]
+    fn the_ink_pen_tapers_both_ends_and_the_pencil_stores_its_tilt_shading() {
+        let mut e = editor();
+        e.set_size(12.0);
+        draw(&mut e, (20.0, 50.0), (180.0, 50.0));
+        let s = &e.drawing().layers[0].strokes[0];
+        let first = s.points.first().unwrap().pressure;
+        let last = s.points.last().unwrap().pressure;
+        let middle = s.points[s.points.len() / 2].pressure;
+        assert!(first < 0.3 && last < 0.3, "{first} {last}");
+        assert_eq!(middle, 1.0);
+        // Without the taper the ends are full.
+        e.set_taper(false);
+        draw(&mut e, (20.0, 80.0), (180.0, 80.0));
+        let s = &e.drawing().layers[0].strokes[1];
+        assert_eq!(s.points[0].pressure, 1.0);
+        // The pencil keeps tilt shading in its stroke.
+        e.set_tool(Tool::Brush(BrushKind::Pencil));
+        draw(&mut e, (20.0, 20.0), (180.0, 20.0));
+        let s = &e.drawing().layers[0].strokes[2];
+        assert_eq!(s.dynamics, Some(Dynamics::default_for(BrushKind::Pencil)));
+        assert!(s.dynamics().tilt);
+    }
+
+    #[test]
+    fn smoothing_finishes_the_stroke_at_the_pen() {
+        let mut e = editor();
+        e.set_smoothing(1.0);
+        let t0 = Instant::now();
+        e.begin_stroke((20.0, 50.0), PEN, t0).unwrap();
+        for i in 1..=10u64 {
+            e.extend_stroke(
+                (20.0 + i as f32 * 10.0, 50.0),
+                PEN,
+                t0 + Duration::from_millis(8 * i),
+            );
+        }
+        let lagging = e.live.as_ref().unwrap().stroke.points.last().unwrap().x;
+        assert!(lagging < 110.0, "the stroke trails: {lagging}");
+        e.end_stroke();
+        let s = &e.drawing().layers[0].strokes[0];
+        assert_eq!(s.points.last().unwrap().x, 120.0);
     }
 }

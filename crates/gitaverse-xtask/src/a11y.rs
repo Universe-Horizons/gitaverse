@@ -422,6 +422,21 @@ pub const RULES: &[Rule] = &[
         why: "the tool rail's paint bucket is a named button",
     },
     Rule {
+        screens: Screens::Named("imagination-editor"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Zoom: tap")),
+        why: "the tool rail's zoom tool is a named button (pen-only navigation)",
+    },
+    Rule {
+        screens: Screens::Named("imagination-editor"),
+        expect: Expect::Node(&["Group"], Name::StartsWith("Navigation puck")),
+        why: "the navigation puck says what its parts do",
+    },
+    Rule {
+        screens: Screens::Named("imagination-editor"),
+        expect: Expect::Node(&["Button"], Name::Is("Zoom in")),
+        why: "the top bar's zoom buttons are named",
+    },
+    Rule {
         screens: Screens::Named("imagination-history"),
         expect: Expect::Node(&["List"], Name::Is("Versions of the drawing")),
         why: "the History panel lists the drawing's versions",
@@ -455,6 +470,31 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("imagination-export"),
         expect: Expect::Node(&["Button"], Name::Is("Transparent background")),
         why: "the export's options are named buttons",
+    },
+    Rule {
+        screens: Screens::Named("imagination-navigation"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Back to ")),
+        why: "a navigation tool offers the way back to the tool drawn with",
+    },
+    Rule {
+        screens: Screens::Named("imagination-navigation"),
+        expect: Expect::Node(&["Button"], Name::Is("Tap zooms out")),
+        why: "the zoom tool's tap direction is a named toggle",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pen"),
+        expect: Expect::Node(&["Group"], Name::Is("Pen pressure")),
+        why: "the pen pressure settings are a named group",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pen"),
+        expect: Expect::Node(&["Slider"], Name::Is("Soft … firm")),
+        why: "the pressure curve is a named slider",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pen"),
+        expect: Expect::Node(&["Slider"], Name::Is("Minimum width")),
+        why: "the pressure minimum is a named slider",
     },
     Rule {
         screens: Screens::Named("diff-drawing"),

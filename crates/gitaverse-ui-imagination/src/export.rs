@@ -162,6 +162,7 @@ mod tests {
                 StrokePoint::new(180.0, 50.0, 1.0),
             ],
             fill: None,
+            dynamics: None,
         };
         s.quantize();
         d.layers[0].strokes.push(s);

@@ -52,6 +52,14 @@ pub enum Command {
     Fill,
     /// H: the drawing's git history (show or hide the panel).
     History,
+    /// V: the hand tool (drag to pan); again: back to the tool before it.
+    Hand,
+    /// Z: the zoom tool (tap to zoom in, drag up or right to zoom); again: back.
+    ZoomTool,
+    /// R: the rotate tool (drag around the centre; tap to reset); again: back.
+    RotateTool,
+    /// 1: zoom to 100 %.
+    ActualSize,
     /// Ctrl+Z.
     Undo,
     /// Ctrl+Shift+Z or Ctrl+Y.
@@ -107,6 +115,10 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
         "i" => Some(Command::Eyedropper),
         "g" => Some(Command::Fill),
         "h" => Some(Command::History),
+        "v" => Some(Command::Hand),
+        "z" => Some(Command::ZoomTool),
+        "r" => Some(Command::RotateTool),
+        "1" => Some(Command::ActualSize),
         "f" => Some(Command::Fit),
         "0" => Some(Command::ResetRotation),
         "y" => Some(Command::Symmetry),
@@ -118,15 +130,17 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
 }
 
 /// The Imagination group of the shortcut sheet: keys and what they do.
-pub const SHORTCUTS: [(&str, &str); 12] = [
+pub const SHORTCUTS: [(&str, &str); 14] = [
     (OPEN_KEYS, "Open Imagination"),
     ("B · P N M A", "Brush · pencil, ink, marker, airbrush"),
     ("E / I", "Eraser / eyedropper"),
     ("G", "Paint bucket (fill)"),
     ("H", "History of the drawing"),
     ("[ / ]", "Smaller / larger brush"),
+    ("V / Z / R", "Hand / zoom / rotate tool (again: back)"),
     ("Space drag", "Pan (Shift: rotate)"),
-    ("F / 0", "Fit / reset rotation"),
+    ("F / 1 / 0", "Fit / 100% / reset rotation"),
+    ("Pen buttons", "Lower: pan · upper: zoom"),
     ("Y", "Symmetry ruler"),
     ("Ctrl Shift N", "New layer"),
     ("Ctrl S", "Save now"),
@@ -166,6 +180,15 @@ mod tests {
         assert_eq!(command("n", CTRL_SHIFT), Some(Command::NewLayer));
         assert_eq!(command("s", CTRL), Some(Command::Save));
         assert_eq!(command("escape", none), Some(Command::Escape));
+        assert_eq!(command("v", none), Some(Command::Hand));
+        assert_eq!(command("Z", none), Some(Command::ZoomTool));
+        assert_eq!(command("r", none), Some(Command::RotateTool));
+        assert_eq!(command("1", none), Some(Command::ActualSize));
+        assert_eq!(
+            command("z", CTRL),
+            Some(Command::Undo),
+            "Ctrl+Z still undoes"
+        );
         assert_eq!(command("q", none), None);
         assert_eq!(command("b", Mods { alt: true, ..none }), None);
     }

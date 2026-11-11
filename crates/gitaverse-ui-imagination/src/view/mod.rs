@@ -14,7 +14,9 @@ mod canvas;
 mod export;
 mod gallery;
 mod history;
+mod nav;
 mod panels;
+mod pen;
 
 pub use history::{Version, WORKING_COPY, format_time};
 
@@ -26,8 +28,8 @@ use std::time::Duration;
 
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement as _,
-    IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, ParentElement as _, Pixels,
-    Point, Render, RenderImage, Styled as _, Subscription, Task, Window, div,
+    IntoElement, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent, MouseButton, ParentElement as _,
+    Pixels, Point, Render, RenderImage, Styled as _, Subscription, Task, Window, div,
 };
 use gpui_component::input::{InputEvent, InputState};
 
@@ -38,13 +40,16 @@ use crate::export::ExportOptions;
 use crate::format;
 use crate::keys::{self, Command, Mods};
 use crate::model::Drawing;
+use crate::prefs::Prefs;
 use crate::preview;
 use crate::storage::{Catalog, DrawingRef, ImaginationFs, Library, StorageError};
 use crate::viewport::Viewport;
-use gitaverse_ui_model::imagination::ImaginationGit;
+use gitaverse_ui_model::imagination::{ImaginationGit, ImaginationPrefs};
 
 /// Delay between the last edit and the automatic save.
 pub const AUTOSAVE_DELAY: Duration = Duration::from_millis(1500);
+/// Delay between the last change of a setting that follows the user and its save.
+pub const PREFS_SAVE_DELAY: Duration = Duration::from_millis(400);
 /// The width thumbnails are decoded to for the gallery.
 pub const THUMB_WIDTH: u32 = 240;
 
@@ -79,10 +84,34 @@ struct Rename {
 pub(crate) enum Drag {
     /// Drawing a stroke.
     Draw,
-    /// Panning (Space or the middle button).
+    /// Panning (the hand tool, the puck's centre, Space or the middle button): the last
+    /// pointer position.
     Pan(Point<Pixels>),
-    /// Rotating (Shift+Space): the last pointer angle around the view centre.
-    Rotate(f32),
+    /// Rotating around the view centre (the rotate tool, Shift+Space): the last pointer angle
+    /// around the centre and the unsnapped rotation.
+    Rotate {
+        /// The pointer's last angle around the view centre.
+        last: f32,
+        /// The rotation before snapping.
+        raw: f32,
+    },
+    /// Scrubby zoom (the zoom tool, the upper barrel button): around `anchor` (view pixels),
+    /// from the last pointer position.
+    Zoom {
+        /// The point zoomed around.
+        anchor: (f32, f32),
+        /// The last pointer position.
+        last: Point<Pixels>,
+    },
+    /// The puck's ring, top or bottom: a vertical drag zooms around the view centre.
+    PuckZoom(Point<Pixels>),
+    /// The puck's ring, left or right: a twist around the puck rotates the view.
+    PuckTwist {
+        /// The pointer's last angle around the puck's centre.
+        last: f32,
+        /// The rotation before snapping.
+        raw: f32,
+    },
     /// Picking colours.
     Eyedrop,
     /// The colour wheel: on the hue ring (`true`) or the square.
@@ -112,6 +141,48 @@ pub enum Slider {
     LayerOpacity,
     /// The paint bucket's tolerance.
     Tolerance,
+    /// The current brush's smoothing.
+    Smoothing,
+    /// The pen pressure curve: soft to firm.
+    Firmness,
+    /// The pen pressure curve's minimum.
+    MinPressure,
+}
+
+/// A press of the pen on the canvas with a navigation tool, to tell a tap from a drag.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Press {
+    /// Where it touched down (window pixels).
+    pub(crate) at: Point<Pixels>,
+    /// The farthest it moved (logical pixels).
+    pub(crate) reach: f32,
+    /// The zoom before it (a tap of the zoom tool undoes its tiny drag).
+    pub(crate) zoom: f32,
+    /// Alt was held (the zoom tool zooms out).
+    pub(crate) alt: bool,
+}
+
+/// A press on a navigation tool's rail button: a tap keeps the tool; pressing and dragging on
+/// onto the canvas uses it only until the pen lifts (a spring-loaded tool).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Spring {
+    /// The tool pressed.
+    pub(crate) tool: Tool,
+    /// The tool in the hand before the press.
+    pub(crate) before: Tool,
+    /// The pen went on to drag on the canvas.
+    pub(crate) used: bool,
+}
+
+/// The popover open over the canvas (the export popover has its own state).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Popover {
+    /// Pen pressure: the curve, the minimum and a preview stroke.
+    Pen,
+    /// The View menu: the navigation puck.
+    View,
+    /// The zoom presets (Fit, 50, 100, 200 %).
+    Zoom,
 }
 
 /// The open drawing.
@@ -139,6 +210,18 @@ pub(crate) struct EditorPane {
     pub(crate) history: Option<history::HistoryPanel>,
     /// The export options, while the export popover is open.
     pub(crate) export: Option<ExportOptions>,
+    /// The button whose drag is in progress (a drag ends when that button goes up).
+    pub(crate) drag_button: Option<MouseButton>,
+    /// A press with a navigation tool, while it may still be a tap.
+    pub(crate) press: Option<Press>,
+    /// A press on a navigation tool's rail button.
+    pub(crate) spring: Option<Spring>,
+    /// The popover open over the canvas.
+    pub(crate) popover: Option<Popover>,
+    /// The zoom tool's taps zoom out (its toggle in the side panel).
+    pub(crate) zoom_out: bool,
+    /// The pen pressure preview (a key of what it shows, and the image).
+    pub(crate) pen_preview: Option<(u64, Arc<RenderImage>)>,
 }
 
 pub(crate) enum Mode {
@@ -173,6 +256,16 @@ pub struct ImaginationView {
     save_again: bool,
     /// The listing and thumbnail reload in progress (a newer refresh replaces it).
     refresh_task: Option<Task<()>>,
+    /// Where the settings that follow the user are kept (`ui.imagination`).
+    prefs_store: Option<Arc<dyn ImaginationPrefs>>,
+    /// Those settings: pressure curve, puck, brush presets.
+    prefs: Prefs,
+    /// The settings were read (or there is nothing to read), so changes may be saved.
+    prefs_loaded: bool,
+    /// The settings save waiting for edits to settle.
+    prefs_task: Option<Task<()>>,
+    /// The settings changed since they were last saved.
+    prefs_pending: bool,
     /// The drawing being opened (opening another one replaces it).
     open_task: Option<Task<()>>,
     _release: [Subscription; 2],
@@ -227,6 +320,11 @@ impl ImaginationView {
             saving: None,
             save_again: false,
             refresh_task: None,
+            prefs_store: None,
+            prefs: Prefs::default(),
+            prefs_loaded: false,
+            prefs_task: None,
+            prefs_pending: false,
             open_task: None,
             // Unsaved edits are written when the view goes away (its tab closed) and when the
             // app quits; GPUI waits for the quit hook's future.
@@ -235,12 +333,19 @@ impl ImaginationView {
                     if let Some(save) = this.flush() {
                         cx.background_spawn(save).detach();
                     }
+                    if let Some(save) = this.flush_prefs() {
+                        cx.background_spawn(save).detach();
+                    }
                 }),
                 cx.on_app_quit(|this, _| {
                     let save = this.flush();
+                    let prefs = this.flush_prefs();
                     async move {
                         if let Some(save) = save {
                             save.await;
+                        }
+                        if let Some(prefs) = prefs {
+                            prefs.await;
                         }
                     }
                 }),
@@ -257,6 +362,119 @@ impl ImaginationView {
         self.git = Some(git);
         self.refresh(cx);
         self
+    }
+
+    /// The view with the settings that follow the user (the pen pressure curve, the navigation
+    /// puck, the brush presets), read from and saved to `store` (the app's `ui.imagination`
+    /// setting). Without it they last as long as the view.
+    #[must_use]
+    pub fn with_prefs(
+        mut self,
+        store: Arc<dyn ImaginationPrefs>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
+        let load = store.load();
+        self.prefs_store = Some(store);
+        cx.spawn(async move |this, cx| {
+            let json = load.await;
+            this.update(cx, |view, cx| {
+                if let Some(json) = json {
+                    view.prefs = Prefs::from_json(&json);
+                    let prefs = view.prefs;
+                    if let Some(p) = view.pane_mut() {
+                        p.editor.set_pressure_curve(prefs.curve);
+                        p.editor.set_brush_presets(prefs.brushes);
+                    }
+                }
+                view.prefs_loaded = true;
+                view.changed(cx);
+            })
+            .ok();
+        })
+        .detach();
+        self
+    }
+
+    /// The settings that follow the user, as the view holds them now.
+    pub fn prefs(&self) -> Prefs {
+        self.prefs
+    }
+
+    /// Whether the navigation puck shows.
+    pub fn puck_visible(&self) -> bool {
+        self.prefs.puck
+    }
+
+    /// Chooses a tool in the open editor (as its rail button or key does).
+    pub fn choose_tool(&mut self, tool: Tool, cx: &mut Context<'_, Self>) {
+        if let Some(p) = self.pane_mut() {
+            p.editor.set_tool(tool);
+        }
+        self.changed(cx);
+    }
+
+    /// The popover open over the canvas.
+    pub fn popover(&self) -> Option<Popover> {
+        match &self.mode {
+            Mode::Editor(p) => p.popover,
+            Mode::Gallery => None,
+        }
+    }
+
+    /// Opens `popover`, or closes it when it is open (one popover at a time).
+    pub fn toggle_popover(&mut self, popover: Popover, cx: &mut Context<'_, Self>) {
+        if let Some(p) = self.pane_mut() {
+            p.popover = (p.popover != Some(popover)).then_some(popover);
+            if p.popover.is_some() {
+                p.export = None;
+            }
+        }
+        self.changed(cx);
+    }
+
+    /// Takes the editor's brush presets and pressure curve into the settings, and saves them a
+    /// moment later when they changed.
+    fn sync_prefs(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(p) = self.pane_mut() else {
+            return;
+        };
+        let next = Prefs {
+            curve: p.editor.pressure_curve(),
+            brushes: p.editor.brush_presets(),
+            ..self.prefs
+        };
+        if next != self.prefs {
+            self.prefs = next;
+            self.schedule_prefs_save(cx);
+        }
+    }
+
+    fn schedule_prefs_save(&mut self, cx: &mut Context<'_, Self>) {
+        if !self.prefs_loaded || self.prefs_store.is_none() {
+            return;
+        }
+        self.prefs_pending = true;
+        self.prefs_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PREFS_SAVE_DELAY).await;
+            let Ok(Some(save)) = this.update(cx, |view, _| view.flush_prefs()) else {
+                return;
+            };
+            save.await;
+        }));
+    }
+
+    /// The save of settings waiting to be saved (`None` when there are none).
+    fn flush_prefs(&mut self) -> Option<impl Future<Output = ()> + Send + use<>> {
+        if !std::mem::take(&mut self.prefs_pending) {
+            return None;
+        }
+        let store = self.prefs_store.clone()?;
+        let save = store.save(self.prefs.to_json());
+        Some(async move {
+            if let Err(e) = save.await {
+                tracing::warn!(error = %e, "ui.imagination.prefsSaveFailed");
+            }
+        })
     }
 
     /// The gallery's git badge of a drawing (`None` before it is known, or without git).
@@ -563,7 +781,9 @@ impl ImaginationView {
         if self.pen.is_none() {
             self.pen = Some(crate::pressure::PenInput::for_window(window));
         }
-        let editor = Editor::new(drawing, (1200.0, 800.0));
+        let mut editor = Editor::new(drawing, (1200.0, 800.0));
+        editor.set_pressure_curve(self.prefs.curve);
+        editor.set_brush_presets(self.prefs.brushes);
         self.mode = Mode::Editor(Box::new(EditorPane {
             reference,
             editor,
@@ -582,6 +802,12 @@ impl ImaginationView {
             bounds: HashMap::new(),
             history: None,
             export: None,
+            drag_button: None,
+            press: None,
+            spring: None,
+            popover: None,
+            zoom_out: false,
+            pen_preview: None,
         }));
         self.status = None;
         window.focus(&self.focus, cx);
@@ -600,6 +826,9 @@ impl ImaginationView {
                 self.retired.push(img);
             }
             if let Some((_, img)) = pane.wheel {
+                self.retired.push(img);
+            }
+            if let Some((_, img)) = pane.pen_preview {
                 self.retired.push(img);
             }
             if let Some(h) = pane.history {
@@ -708,11 +937,13 @@ impl ImaginationView {
         }));
     }
 
-    /// Marks the frame for re-composition and asks for a render.
+    /// Marks the frame for re-composition and asks for a render (and saves the brush presets
+    /// and pressure curve when they changed).
     pub(crate) fn changed(&mut self, cx: &mut Context<'_, Self>) {
         if let Some(p) = self.pane_mut() {
             p.frame_dirty = true;
         }
+        self.sync_prefs(cx);
         cx.notify();
     }
 
@@ -916,8 +1147,12 @@ impl ImaginationView {
             && let Some(pane) = self.pane_mut()
         {
             pane.space = false;
-            if matches!(pane.drag, Some(Drag::Pan(_) | Drag::Rotate(_))) {
+            if matches!(pane.drag, Some(Drag::Pan(_) | Drag::Rotate { .. }))
+                && pane.drag_button == Some(MouseButton::Left)
+                && !pane.editor.tool().is_navigation()
+            {
                 pane.drag = None;
+                pane.drag_button = None;
             }
             cx.notify();
         }
@@ -954,6 +1189,25 @@ impl ImaginationView {
                 window.focus(&self.focus, cx);
                 return;
             }
+            Command::Hand => e.toggle_navigation(Tool::Hand),
+            Command::ZoomTool => e.toggle_navigation(Tool::Zoom),
+            Command::RotateTool => e.toggle_navigation(Tool::Rotate),
+            Command::ActualSize | Command::ZoomTo(_) => {
+                let percent = match command {
+                    Command::ZoomTo(p) => f32::from(p),
+                    _ => 100.0,
+                };
+                let centre = (e.view.view.0 * 0.5, e.view.view.1 * 0.5);
+                let factor = percent / 100.0 / e.view.zoom.max(1e-3);
+                e.view.zoom_about(centre, factor);
+                pane.popover = None;
+            }
+            Command::TogglePuck => {
+                self.prefs.puck = !self.prefs.puck;
+                self.schedule_prefs_save(cx);
+                self.changed(cx);
+                return;
+            }
             Command::Undo => edited = e.undo(),
             Command::Redo => edited = e.redo(),
             Command::ZoomIn | Command::ZoomOut => {
@@ -965,7 +1219,10 @@ impl ImaginationView {
                 let centre = (e.view.view.0 * 0.5, e.view.view.1 * 0.5);
                 e.view.zoom_about(centre, factor);
             }
-            Command::Fit => e.view.fit(),
+            Command::Fit => {
+                e.view.fit();
+                pane.popover = None;
+            }
             Command::ResetRotation => e.view.reset_rotation(),
             Command::Symmetry => e.toggle_symmetry(),
             Command::SizeDown => e.scale_size(1.0 / 1.2),
@@ -982,6 +1239,8 @@ impl ImaginationView {
                 if e.is_drawing() {
                     e.cancel_stroke();
                     pane.drag = None;
+                } else if pane.popover.is_some() {
+                    pane.popover = None;
                 } else if pane.export.is_some() {
                     pane.export = None;
                 } else if pane.history.as_ref().is_some_and(|h| h.compare.is_some()) {

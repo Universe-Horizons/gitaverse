@@ -27,14 +27,51 @@ The canvas keys act only while the Imagination tab has keyboard focus (clicking 
 | H | History of the drawing |
 | Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y | Undo / redo |
 | [ / ] | Smaller / larger brush |
+| V / Z / R | Hand / zoom / rotate tool; press again to go back to the tool before |
 | Space+drag / Shift+Space+drag | Pan / rotate |
-| F or Ctrl+0, 0 | Fit; reset the rotation |
+| F or Ctrl+0, 1, 0 | Fit; 100 %; reset the rotation |
 | Y | Symmetry ruler |
 | Ctrl+Shift+N | New layer |
 | Ctrl+S | Save now |
 | Esc | Cancel the current stroke, or go back to the gallery (saving first) |
 
 The map is `gitaverse_ui_model::keyboard::imagination` (rust-coding-standards.md §15.3).
+
+## Drawing with only a pen
+
+Everything works with a pen alone (a Wacom or another tablet), with no keyboard or mouse:
+
+| With the pen | Does |
+|---|---|
+| **Hand** (rail) + drag | Pan |
+| **Zoom** (rail) + tap | Zoom in around the tap (out with Alt, or with "Tap zooms out" in the side panel) |
+| **Zoom** + drag | Up or right zooms in, down or left zooms out, around where you started |
+| Double-tap the zoom tool | Fit the drawing to the screen |
+| **Rotate** (rail) + drag | Turn the canvas; it rests on 0°, 90°, 180° and 270°; Shift: 15° steps |
+| **Rotate** + tap, or "0°" in the top bar | Back to 0° |
+| Press a navigation tool and drag onto the canvas | Use it until the pen lifts, then the previous tool is back |
+| Tap the navigation tool again, or "Back to …" | The tool you drew with |
+| **Puck** (bottom-right corner) | Centre: pan · top or bottom of the ring: zoom · left or right: twist to rotate · Fit, 100% |
+| Lower barrel button + drag (hovering or touching) | Pan |
+| Upper barrel button + drag | Zoom around where you pressed |
+| Back / forward buttons | Undo / redo |
+| Trackpad pinch · two fingers · Ctrl/⌘ + scroll · wheel | Zoom · pan · zoom · zoom (Shift: rotate) |
+| Tap with a brush | A round dot |
+
+The puck can be hidden from **View** in the top bar. The zoom percentage in the top bar opens
+Fit, 50 %, 100 % and 200 %. What the barrel buttons send depends on the tablet driver: by
+default on Linux the lower one is the middle button and the upper one the right button; on
+macOS the Wacom control panel decides.
+
+**Pen** in the top bar sets the pen pressure for every brush: from soft (a light touch already
+draws wide and dark) to firm, and a minimum width, with a preview. Each brush has, in the side
+panel, its size and opacity, **Smoothing** (0 draws exactly what the pen did; higher values
+trail behind the pen for steadier lines, and the line still ends under the pen), what
+**pressure drives** (size, opacity or both), **Tilt shading** (the pencil's default: a leaning
+pen draws broader and softer) and **Tapered ends** (the ink pen's default). The marker never
+darkens where a stroke crosses itself. These settings, the pressure curve and the puck are kept
+in the app settings (`ui.imagination`) and come back in every drawing; switching brushes brings
+back each brush's own. Over the canvas a circle shows the brush's size at the current zoom.
 
 ## The `.imagination/` folder
 
@@ -47,7 +84,8 @@ The map is `gitaverse_ui_model::keyboard::imagination` (rust-coding-standards.md
 ```
 
 - **Names.** A folder's name is the drawing's or idea's name, so renaming a drawing is a folder rename that git records as a pure rename. Names are checked so they work on Linux, macOS and Windows. Folders whose name starts with a dot are ignored.
-- **`drawing.json`.** `format` (`"gitaverse-imagination-drawing"`), `version` (1), `width`, `height`, `background` (`#rrggbb`) and `layers`, bottom first. A layer has `name`, `visible`, `opacity` and `strokes`; a stroke has `brush` (`pencil`, `ink`, `marker`, `airbrush` or `eraser`), `color`, `size`, `opacity` and `points`, each point `[x, y, pressure]` or `[x, y, pressure, tilt_x, tilt_y]`.
+- **`drawing.json`.** `format` (`"gitaverse-imagination-drawing"`), `version` (1), `width`, `height`, `background` (`#rrggbb`) and `layers`, bottom first. A layer has `name`, `visible`, `opacity` and `strokes`; a stroke has `brush` (`pencil`, `ink`, `marker`, `airbrush` or `eraser`), `color`, `size`, `opacity`, an optional `dynamics` and `points`, each point `[x, y, pressure]` or `[x, y, pressure, tilt_x, tilt_y]`.
+- **Dynamics.** `"dynamics": "both+tilt"` records what pressure drove (`size`, `opacity` or `both`) and whether tilt shaded the stroke. It is written only when it differs from the brush's classic response (pencil: both; airbrush: opacity; the others: size; no tilt), so older files read and look exactly as before. The format `version` stays 1: an older Gitaverse ignores the key and draws the stroke with the classic response (and drops the key if it saves); the points are kept.
 - **Deterministic.** Keys in a fixed order, two-space indentation, one stroke per line, coordinates rounded to 2 decimals and pressure, tilt and opacity to 3. Saving twice, or loading and saving again, gives the same bytes.
 - **Versions.** A file with a newer `version` is not opened, and a save never replaces a newer file.
 - **Erasing** stores ordinary strokes drawn with `destination-out`, so it is vector data too and can be undone.

@@ -28,6 +28,7 @@ fn stroke(brush: BrushKind, color: Rgb8, size: f32, points: Vec<StrokePoint>) ->
         opacity: 1.0,
         points,
         fill: None,
+        dynamics: None,
     };
     s.quantize();
     s

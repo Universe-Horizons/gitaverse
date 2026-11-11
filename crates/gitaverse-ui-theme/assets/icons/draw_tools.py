@@ -1,5 +1,6 @@
-"""Draws Imagination's tool icons (the Rust addition's pencil, ink pen, marker, airbrush, eraser
-and paint bucket, which Material Symbols has no glyphs for) as one filled path each in the
+"""Draws Imagination's tool icons (the Rust addition's pencil, ink pen, marker, airbrush, eraser,
+paint bucket and the hand, zoom and rotate navigation tools, which Material Symbols has no
+glyphs for) as one filled path each in the
 font's em box (viewBox "0 -960 960 960"): outlined, with 64-unit rings close to the font's
 weight 400, and filled (<name>-fill.svg).
 
@@ -100,6 +101,33 @@ ICONS = {
                       circle((820, 730), 74),
                       [(820, 560), (752, 700), (888, 700)]]),
 }
+
+def arc(c, r, a0, a1, w, n=28):
+    """A thick arc from angle a0 to a1 (degrees, clockwise on screen) as overlapping bars."""
+    pts = [(c[0]+r*math.cos(math.radians(a0+(a1-a0)*k/n)), c[1]+r*math.sin(math.radians(a0+(a1-a0)*k/n)))
+           for k in range(n+1)]
+    return [bar(pts[k], pts[k+1], w) for k in range(n)]
+
+ROT_C, ROT_R, ROT_A0, ROT_A1 = (480, 500), 270, -70, 200
+_end = (ROT_C[0]+ROT_R*math.cos(math.radians(ROT_A1)), ROT_C[1]+ROT_R*math.sin(math.radians(ROT_A1)))
+_tan = (-math.sin(math.radians(ROT_A1)), math.cos(math.radians(ROT_A1)))  # direction of travel
+_nrm = (math.cos(math.radians(ROT_A1)), math.sin(math.radians(ROT_A1)))
+
+ICONS.update({
+    # The hand tool: arrows to the four sides (move the canvas).
+    "nav_pan": ([], [bar((480, 250), (480, 710), 64), bar((250, 480), (710, 480), 64),
+                     [(480, 100), (360, 250), (600, 250)], [(480, 860), (360, 710), (600, 710)],
+                     [(100, 480), (250, 360), (250, 600)], [(860, 480), (710, 360), (710, 600)]]),
+    # The zoom tool: a magnifier with a plus.
+    "nav_zoom": ([circle((400, 400), 270)],
+                 [bar((610, 610), (830, 830), 96), bar((290, 400), (510, 400), 60),
+                  bar((400, 290), (400, 510), 60)]),
+    # The rotate tool: an arc with an arrowhead.
+    "nav_rotate": ([], arc(ROT_C, ROT_R, ROT_A0, ROT_A1, 64) +
+                   [[(_end[0]+_nrm[0]*120, _end[1]+_nrm[1]*120),
+                     (_end[0]+_tan[0]*150, _end[1]+_tan[1]*150),
+                     (_end[0]-_nrm[0]*120, _end[1]-_nrm[1]*120)]]),
+})
 
 out = pathlib.Path(sys.argv[1])
 for name, (rings, solids) in ICONS.items():

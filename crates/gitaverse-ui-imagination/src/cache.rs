@@ -42,6 +42,10 @@ pub struct LayerCache {
     live_style: Option<(f32, bool)>,
     live_dirty: Option<PixelRect>,
     revision: u64,
+    /// The revision of the last change that was not a live stroke's rectangle.
+    full_revision: u64,
+    /// The rectangles a live stroke changed since `full_revision`, with their revisions.
+    damage: Vec<(u64, PixelRect)>,
     below_revision: u64,
     above_revision: u64,
     rebuilds: u64,
@@ -83,6 +87,8 @@ impl LayerCache {
             live_style: None,
             live_dirty: None,
             revision: 1,
+            full_revision: 1,
+            damage: Vec::new(),
             below_revision: 1,
             above_revision: 1,
             rebuilds: 0,
@@ -117,6 +123,24 @@ impl LayerCache {
 
     fn bump(&mut self) {
         self.revision += 1;
+        self.full_revision = self.revision;
+        self.damage.clear();
+    }
+
+    /// What changed since revision `since` (of [`LayerCache::revision`]): `Some(None)` nothing,
+    /// `Some(Some(rect))` only that canvas rectangle of the active layer (a live stroke),
+    /// `None` anything (draw everything again).
+    pub fn damage_since(&self, since: u64) -> Option<Option<PixelRect>> {
+        if since < self.full_revision || since > self.revision {
+            return None;
+        }
+        Some(
+            self.damage
+                .iter()
+                .filter(|(r, _)| *r > since)
+                .map(|(_, rect)| *rect)
+                .reduce(PixelRect::union),
+        )
     }
 
     /// Forgets what `touched` changed.
@@ -177,6 +201,7 @@ impl LayerCache {
         let active = self.active.min(d.layers.len().saturating_sub(1));
         self.active = active;
         let mut temp = None;
+        let rebuilt = self.below.is_none() || self.layer.is_none() || self.above.is_none();
         if self.below.is_none() {
             if let Some(mut p) = new_pixmap(self.width, self.height) {
                 let bg = d.background;
@@ -204,6 +229,9 @@ impl LayerCache {
             }
             self.above_revision += 1;
             self.rebuilds += 1;
+        }
+        if rebuilt {
+            self.bump();
         }
     }
 
@@ -261,7 +289,8 @@ impl LayerCache {
             raster::copy_rect(display, layer, rect);
             raster::composite_live(display, live, rect, opacity, eraser);
         }
-        self.bump();
+        self.revision += 1;
+        self.damage.push((self.revision, rect));
     }
 
     /// Ends the live stroke (after its strokes were committed with [`LayerCache::add_strokes`]
@@ -417,6 +446,7 @@ mod tests {
                 StrokePoint::new(95.0, y, 1.0),
             ],
             fill: None,
+            dynamics: None,
         }
     }
 
@@ -511,8 +541,7 @@ mod tests {
         let rect = raster::draw_segment(
             c.live_mut().unwrap(),
             &mut w,
-            s.brush,
-            s.size,
+            raster::BrushParams::of(&s),
             red,
             &s.points,
             0,
@@ -530,8 +559,7 @@ mod tests {
         let rect = raster::draw_segment(
             c.live_mut().unwrap(),
             &mut w,
-            s2.brush,
-            s2.size,
+            raster::BrushParams::of(&s2),
             red,
             &s2.points,
             0,

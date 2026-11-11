@@ -56,6 +56,9 @@ impl Slider {
             Self::Opacity => "slider-opacity",
             Self::LayerOpacity => "slider-layer-opacity",
             Self::Tolerance => "slider-tolerance",
+            Self::Smoothing => "slider-smoothing",
+            Self::Firmness => "slider-firmness",
+            Self::MinPressure => "slider-min-pressure",
         }
     }
 }
@@ -97,6 +100,19 @@ impl ImaginationView {
             Slider::Opacity if filling => p.editor.set_fill_opacity(t),
             Slider::Opacity => p.editor.set_opacity(t),
             Slider::Tolerance => p.editor.set_fill_tolerance(t),
+            Slider::Smoothing => p.editor.set_smoothing(t),
+            Slider::Firmness => {
+                let c = p.editor.pressure_curve();
+                p.editor
+                    .set_pressure_curve(crate::feel::PressureCurve::new(t, c.min));
+            }
+            Slider::MinPressure => {
+                let c = p.editor.pressure_curve();
+                p.editor.set_pressure_curve(crate::feel::PressureCurve::new(
+                    c.firmness,
+                    t * crate::feel::MAX_MIN_PRESSURE,
+                ));
+            }
             Slider::LayerOpacity => {
                 let active = p.editor.active();
                 p.editor.set_layer_opacity(active, t);
@@ -106,7 +122,7 @@ impl ImaginationView {
         false
     }
 
-    fn slider_fraction(&self, s: Slider) -> f32 {
+    pub(super) fn slider_fraction(&self, s: Slider) -> f32 {
         let Mode::Editor(p) = &self.mode else {
             return 0.0;
         };
@@ -119,6 +135,9 @@ impl ImaginationView {
             Slider::Opacity if filling => fill.opacity,
             Slider::Opacity => b.opacity,
             Slider::Tolerance => fill.tolerance,
+            Slider::Smoothing => b.smoothing,
+            Slider::Firmness => e.pressure_curve().firmness,
+            Slider::MinPressure => e.pressure_curve().min / crate::feel::MAX_MIN_PRESSURE,
             Slider::LayerOpacity => e
                 .drawing()
                 .layers
@@ -207,7 +226,7 @@ impl ImaginationView {
         image
     }
 
-    fn bounds_probe(key: &'static str, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    pub(super) fn bounds_probe(key: &'static str, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let entity = cx.entity();
         canvas(
             move |bounds, _, cx| entity.update(cx, |v, _| v.store_bounds(key, bounds)),
@@ -219,7 +238,7 @@ impl ImaginationView {
         .size_full()
     }
 
-    fn slider(
+    pub(super) fn slider(
         &self,
         s: Slider,
         label: &str,
@@ -379,6 +398,9 @@ impl ImaginationView {
         if p.editor.tool() == crate::editor::Tool::Fill {
             return self.fill_section(t, cx);
         }
+        if p.editor.tool().is_navigation() {
+            return self.nav_section(t, cx);
+        }
         let e = &p.editor;
         let brush = e.current_brush();
         let b = e.brush_settings(brush);
@@ -445,6 +467,85 @@ impl ImaginationView {
                 t,
                 cx,
             ))
+            .child(self.slider(
+                Slider::Smoothing,
+                "Smoothing",
+                format!("{:.0}", b.smoothing * 100.0),
+                t,
+                cx,
+            ))
+            .child(Self::dynamics_controls(b, t, cx))
+            .into_any_element()
+    }
+
+    /// What pressure drives on the brush (size, opacity or both), tilt shading and tapered
+    /// ends.
+    fn dynamics_controls(
+        b: crate::editor::BrushSettings,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let mut drives = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(space::PX6)
+            .text_size(font::SMALL)
+            .child(div().text_color(t.muted).child("Pressure drives"));
+        for d in crate::model::PressureDrives::ALL {
+            drives = drives.child(
+                ChipButton::new(
+                    gpui::SharedString::from(format!("pressure-drives-{}", d.as_str())),
+                    d.label(),
+                )
+                .on(b.dynamics.pressure == d)
+                .title(match d {
+                    crate::model::PressureDrives::Size => "Pressing harder draws wider",
+                    crate::model::PressureDrives::Opacity => "Pressing harder draws darker",
+                    crate::model::PressureDrives::Both => "Pressing harder draws wider and darker",
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(p) = this.pane_mut() {
+                        p.editor.set_pressure_drives(d);
+                    }
+                    this.changed(cx);
+                })),
+            );
+        }
+        let (tilt, taper) = (b.dynamics.tilt, b.taper);
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::PX8)
+            .child(drives)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(space::PX6)
+                    .child(
+                        ChipButton::new("brush-tilt", "Tilt shading")
+                            .on(tilt)
+                            .title("A leaning pen draws broader and softer (needs a pen with tilt)")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(p) = this.pane_mut() {
+                                    p.editor.set_tilt_shading(!tilt);
+                                }
+                                this.changed(cx);
+                            })),
+                    )
+                    .child(
+                        ChipButton::new("brush-taper", "Tapered ends")
+                            .on(taper)
+                            .title("Strokes start and end thin")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(p) = this.pane_mut() {
+                                    p.editor.set_taper(!taper);
+                                }
+                                this.changed(cx);
+                            })),
+                    ),
+            )
             .into_any_element()
     }
 

@@ -80,14 +80,17 @@ const TS_ICON_NAMES: [&str; 70] = [
     "widgets",
 ];
 
-/// Imagination's drawing tools (Rust addition): drawn for Gitaverse, not from the font.
-const GITAVERSE_ICON_NAMES: [&str; 6] = [
+/// Imagination's drawing and navigation tools (Rust addition): drawn for Gitaverse.
+const GITAVERSE_ICON_NAMES: [&str; 9] = [
     "brush_airbrush",
     "brush_eraser",
     "brush_ink",
     "brush_marker",
     "brush_pencil",
     "paint_bucket",
+    "nav_pan",
+    "nav_zoom",
+    "nav_rotate",
 ];
 
 #[test]

@@ -11,6 +11,11 @@
 //!   the size of the stroke's bounds, so slow or repeated passes deepen; the scratch is then
 //!   composited with the stroke opacity.
 //!
+//! What pressure drives comes from the stroke's [`Dynamics`]: the width, the opacity (a solid
+//! brush then keeps, per pixel, the strongest dab that touched it, so the stroke still does not
+//! darken where it crosses itself: [`DabMode::Strongest`]) or both. With tilt shading a leaning
+//! pen broadens, lightens and softens the dabs (the pencil's side).
+//!
 //! The same [`Walker`] drives the full render ([`render_stroke`]) and the live, incremental
 //! render of the stroke being drawn ([`draw_segment`]), so both place the same dabs.
 
@@ -26,7 +31,7 @@
 
 use tiny_skia::{BlendMode, Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Transform};
 
-use crate::model::{BrushKind, FillRegion, Layer, Rgb8, Stroke, StrokePoint};
+use crate::model::{BrushKind, Dynamics, FillRegion, Layer, Rgb8, Stroke, StrokePoint};
 use crate::smoothing::catmull_rom;
 
 /// The pressure response of a brush at one size.
@@ -36,6 +41,8 @@ pub struct BrushParams {
     pub kind: BrushKind,
     /// The diameter at full pressure.
     pub size: f32,
+    /// What pressure drives, and whether tilt shades.
+    pub dynamics: Dynamics,
 }
 
 /// The default diameter and opacity of each brush, in [`BrushKind::ALL`] order.
@@ -47,13 +54,47 @@ pub const BRUSH_DEFAULTS: [(f32, f32); 5] = [
     (30.0, 1.0),
 ];
 
+/// How a stroke's dabs reach the pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DabMode {
+    /// Every dab is a circle of one path, filled once: overlaps do not darken (ink, marker,
+    /// eraser whose pressure drives the width).
+    OnePath,
+    /// Dabs are blended one over the other: slow or repeated passes deepen (pencil, airbrush).
+    BuildUp,
+    /// Each pixel keeps the strongest dab that touched it: the opacity follows the pressure
+    /// and overlaps within the stroke still do not darken (ink, marker, eraser whose pressure
+    /// drives the opacity).
+    Strongest,
+}
+
 impl BrushParams {
-    /// The response of `kind` at diameter `size`.
+    /// The classic response of `kind` at diameter `size` (see [`Dynamics::classic`]).
     pub const fn new(kind: BrushKind, size: f32) -> Self {
-        Self { kind, size }
+        Self {
+            kind,
+            size,
+            dynamics: Dynamics::classic(kind),
+        }
     }
 
-    /// Whether the brush fills one path per stroke (no build-up within the stroke).
+    /// The response of `stroke`.
+    pub fn of(stroke: &Stroke) -> Self {
+        Self {
+            kind: stroke.brush,
+            size: stroke.size,
+            dynamics: stroke.dynamics(),
+        }
+    }
+
+    /// With `dynamics`.
+    #[must_use]
+    pub const fn with_dynamics(mut self, dynamics: Dynamics) -> Self {
+        self.dynamics = dynamics;
+        self
+    }
+
+    /// Whether the brush never builds up within a stroke (ink, marker, eraser).
     pub const fn is_solid(self) -> bool {
         matches!(
             self.kind,
@@ -61,15 +102,30 @@ impl BrushParams {
         )
     }
 
+    /// How the dabs reach the pixels.
+    pub const fn mode(self) -> DabMode {
+        if !self.is_solid() {
+            DabMode::BuildUp
+        } else if self.dynamics.pressure.opacity() {
+            DabMode::Strongest
+        } else {
+            DabMode::OnePath
+        }
+    }
+
     /// The dab radius at `pressure`.
     pub fn radius(self, pressure: f32) -> f32 {
-        let p = pressure.clamp(0.0, 1.0);
+        let p = if self.dynamics.pressure.size() {
+            pressure.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         let half = self.size * 0.5;
         let r = match self.kind {
             BrushKind::Pencil => half * (0.6 + 0.4 * p),
             BrushKind::Ink => half * (0.15 + 0.85 * p),
             BrushKind::Marker => half * (0.8 + 0.2 * p),
-            BrushKind::Airbrush => half,
+            BrushKind::Airbrush => half * (0.3 + 0.7 * p),
             BrushKind::Eraser => half * (0.4 + 0.6 * p),
         };
         r.max(0.35)
@@ -85,19 +141,58 @@ impl BrushParams {
         (radius * ratio).max(0.3)
     }
 
+    /// The coverage a pass of the brush reaches at `pressure` (before the stroke opacity).
+    fn target(self, pressure: f32) -> f32 {
+        let p = if self.dynamics.pressure.opacity() {
+            pressure.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        match self.kind {
+            BrushKind::Pencil => 0.25 + 0.75 * p,
+            BrushKind::Airbrush => 0.04 + 0.36 * p,
+            BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => 0.08 + 0.92 * p,
+        }
+    }
+
     /// The alpha of one dab at `pressure`, before the stroke opacity. Built-up brushes divide
     /// the target coverage by the number of dabs that overlap a pixel, so the look does not
     /// depend on the spacing.
     pub fn dab_alpha(self, pressure: f32) -> f32 {
-        let p = pressure.clamp(0.0, 1.0);
-        let target = match self.kind {
-            BrushKind::Pencil => 0.25 + 0.75 * p,
-            BrushKind::Airbrush => 0.04 + 0.36 * p,
-            BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => return 1.0,
-        };
-        let r = self.radius(p);
-        let overlap = (2.0 * r / self.spacing(r)).max(1.0);
-        1.0 - (1.0 - target).powf(1.0 / overlap)
+        match self.mode() {
+            DabMode::OnePath => 1.0,
+            DabMode::Strongest => self.target(pressure),
+            DabMode::BuildUp => {
+                let target = self.target(pressure);
+                let r = self.radius(pressure);
+                let overlap = (2.0 * r / self.spacing(r)).max(1.0);
+                1.0 - (1.0 - target).powf(1.0 / overlap)
+            }
+        }
+    }
+
+    /// The dab at sample `s` (`[x, y, pressure, tilt_x, tilt_y]`): with tilt shading, a leaning
+    /// pen broadens the dab (up to 2.5 times), lightens it and softens its edge.
+    fn dab(self, s: [f32; 5]) -> Dab {
+        let mut radius = self.radius(s[2]);
+        let mut alpha = self.dab_alpha(s[2]);
+        let mut softness = 0.0;
+        if self.dynamics.tilt {
+            let lean = s[3].hypot(s[4]).clamp(0.0, 1.0);
+            if lean > 0.0 {
+                radius *= 1.0 + 1.5 * lean;
+                // The same ink spread over a wider dab, and a soft edge like a pencil's side.
+                alpha *= 1.0 - 0.6 * lean;
+                softness = lean;
+            }
+        }
+        Dab {
+            x: s[0],
+            y: s[1],
+            radius,
+            alpha,
+            softness,
+        }
     }
 }
 
@@ -112,6 +207,8 @@ pub struct Dab {
     pub radius: f32,
     /// Alpha before the stroke opacity.
     pub alpha: f32,
+    /// 0 for a hard edge, 1 for the airbrush's soft falloff (tilt shading lies between).
+    pub softness: f32,
 }
 
 /// Walks a stroke's curve and places dabs; it carries the distance to the next dab across
@@ -131,15 +228,6 @@ impl Walker {
         Self::default()
     }
 
-    fn dab_at(params: BrushParams, s: [f32; 3]) -> Dab {
-        Dab {
-            x: s[0],
-            y: s[1],
-            radius: params.radius(s[2]),
-            alpha: params.dab_alpha(s[2]),
-        }
-    }
-
     /// Places the dabs of segment `i` (from `points[i]` to `points[i + 1]`), using the points
     /// on either side as the curve's neighbours. A one-point stroke is walked with `i = 0`.
     pub fn segment(
@@ -153,11 +241,14 @@ impl Walker {
         if n == 0 || i >= n {
             return;
         }
-        let c = |p: &StrokePoint| [p.x, p.y, p.pressure];
+        let c = |p: &StrokePoint| {
+            let (tx, ty) = p.tilt.unwrap_or((0.0, 0.0));
+            [p.x, p.y, p.pressure, tx, ty]
+        };
         let p1 = c(&points[i]);
         if !self.started {
             self.started = true;
-            let first = Self::dab_at(params, p1);
+            let first = params.dab(p1);
             self.to_next = params.spacing(first.radius);
             emit(first);
         }
@@ -177,12 +268,11 @@ impl Walker {
             while len - along >= self.to_next {
                 along += self.to_next;
                 let t = along / len;
-                let s = [
-                    prev[0] + (cur[0] - prev[0]) * t,
-                    prev[1] + (cur[1] - prev[1]) * t,
-                    prev[2] + (cur[2] - prev[2]) * t,
-                ];
-                let dab = Self::dab_at(params, s);
+                let mut s = [0.0; 5];
+                for (k, v) in s.iter_mut().enumerate() {
+                    *v = prev[k] + (cur[k] - prev[k]) * t;
+                }
+                let dab = params.dab(s);
                 self.to_next = params.spacing(dab.radius);
                 emit(dab);
             }
@@ -194,7 +284,7 @@ impl Walker {
 
 /// Every dab of a stroke.
 pub fn stroke_dabs(stroke: &Stroke) -> Vec<Dab> {
-    let params = BrushParams::new(stroke.brush, stroke.size);
+    let params = BrushParams::of(stroke);
     let mut walker = Walker::new();
     let mut dabs = Vec::new();
     let segments = stroke.points.len().saturating_sub(1).max(1);
@@ -267,17 +357,31 @@ pub fn dabs_bounds(dabs: &[Dab]) -> Option<PixelRect> {
     dabs.iter().map(PixelRect::of_dab).reduce(PixelRect::union)
 }
 
-/// Blends one soft or hard dab into `target` (source-over, premultiplied), offset by
-/// `(-ox, -oy)`. Hand-written rather than a tiny-skia path per dab: built-up brushes place
-/// hundreds of small dabs per stroke.
-pub fn blit_dab(target: &mut Pixmap, dab: &Dab, color: Rgb8, soft: bool, ox: i32, oy: i32) {
+/// Blends one dab into `target` (premultiplied), offset by `(-offset.0, -offset.1)`: source-over,
+/// or keeping the strongest coverage when `strongest` (a solid brush whose opacity follows the
+/// pressure). `soft` gives the airbrush's falloff; a dab's own `softness` (tilt shading) blends
+/// between the hard and the soft edge. Hand-written rather than a tiny-skia path per dab:
+/// built-up brushes place hundreds of small dabs per stroke.
+pub fn blit_dab(
+    target: &mut Pixmap,
+    dab: &Dab,
+    color: Rgb8,
+    soft: bool,
+    strongest: bool,
+    offset: (i32, i32),
+) {
     let (w, h) = (target.width() as i32, target.height() as i32);
-    let cx = dab.x - ox as f32;
-    let cy = dab.y - oy as f32;
+    let cx = dab.x - offset.0 as f32;
+    let cy = dab.y - offset.1 as f32;
     let (r, alpha) = if dab.radius < 0.5 {
         (0.5, dab.alpha * (dab.radius * 2.0).powi(2))
     } else {
         (dab.radius, dab.alpha)
+    };
+    let softness = if soft {
+        1.0
+    } else {
+        dab.softness.clamp(0.0, 1.0)
     };
     let x0 = ((cx - r - 1.0).floor() as i32).max(0);
     let y0 = ((cy - r - 1.0).floor() as i32).max(0);
@@ -299,11 +403,12 @@ pub fn blit_dab(target: &mut Pixmap, dab: &Dab, color: Rgb8, soft: bool, ox: i32
         for x in x0..=x1 {
             let dx = x as f32 + 0.5 - cx;
             let d = (dx * dx + dy * dy).sqrt();
-            let coverage = if soft {
+            let hard = (r - d + 0.5).clamp(0.0, 1.0);
+            let coverage = if softness > 0.0 {
                 let t = (1.0 - d / r).clamp(0.0, 1.0);
-                t * t
+                hard + (t * t - hard) * softness
             } else {
-                (r - d + 0.5).clamp(0.0, 1.0)
+                hard
             };
             if coverage <= 0.0 {
                 continue;
@@ -311,6 +416,17 @@ pub fn blit_dab(target: &mut Pixmap, dab: &Dab, color: Rgb8, soft: bool, ox: i32
             let sa = alpha * coverage;
             let i = row + x as usize * 4;
             let px = &mut data[i..i + 4];
+            if strongest {
+                // One colour per stroke: the pixel is that colour at the strongest coverage.
+                let a = (sa * 255.0).round().min(255.0);
+                if a > f32::from(px[3]) {
+                    px[0] = (sr * a).round() as u8;
+                    px[1] = (sg * a).round() as u8;
+                    px[2] = (sb * a).round() as u8;
+                    px[3] = a as u8;
+                }
+                continue;
+            }
             let inv = 1.0 - sa;
             let blend = |src: f32, dst: u8| (src * sa * 255.0 + f32::from(dst) * inv).round() as u8;
             px[0] = blend(sr, px[0]);
@@ -481,6 +597,7 @@ pub fn render_stroke_scaled(target: &mut Pixmap, stroke: &Stroke, scale: f32) {
             })
             .collect(),
         fill: None,
+        dynamics: stroke.dynamics,
     };
     // A dab narrower than a pixel keeps its ink as coverage (see `blit_dab`).
     scaled.size = scaled.size.max(0.1);
@@ -504,9 +621,9 @@ pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
     if dabs.is_empty() || stroke.opacity <= 0.0 {
         return;
     }
-    let params = BrushParams::new(stroke.brush, stroke.size);
+    let params = BrushParams::of(stroke);
     let eraser = stroke.brush == BrushKind::Eraser;
-    if params.is_solid() {
+    if params.mode() == DabMode::OnePath {
         fill_dabs(
             target,
             &dabs,
@@ -524,8 +641,16 @@ pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
         return;
     };
     let soft = stroke.brush == BrushKind::Airbrush;
+    let strongest = params.mode() == DabMode::Strongest;
     for d in &dabs {
-        blit_dab(&mut scratch, d, stroke.color, soft, bounds.x0, bounds.y0);
+        blit_dab(
+            &mut scratch,
+            d,
+            stroke.color,
+            soft,
+            strongest,
+            (bounds.x0, bounds.y0),
+        );
     }
     target.draw_pixmap(
         bounds.x0,
@@ -533,7 +658,11 @@ pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
         scratch.as_ref(),
         &PixmapPaint {
             opacity: stroke.opacity.clamp(0.0, 1.0),
-            blend_mode: BlendMode::SourceOver,
+            blend_mode: if eraser {
+                BlendMode::DestinationOut
+            } else {
+                BlendMode::SourceOver
+            },
             quality: tiny_skia::FilterQuality::Nearest,
         },
         Transform::identity(),
@@ -555,22 +684,23 @@ pub fn render_layer(target: &mut Pixmap, layer: &Layer) {
 pub fn draw_segment(
     scratch: &mut Pixmap,
     walker: &mut Walker,
-    brush: BrushKind,
-    size: f32,
+    params: BrushParams,
     color: Rgb8,
     points: &[StrokePoint],
     i: usize,
 ) -> Option<PixelRect> {
-    let params = BrushParams::new(brush, size);
     let mut dabs = Vec::new();
     walker.segment(params, points, i, &mut |d| dabs.push(d));
     let bounds = dabs_bounds(&dabs)?.clamp(scratch.width(), scratch.height())?;
-    if params.is_solid() {
-        fill_dabs(scratch, &dabs, &solid_paint(color, 1.0, false), 0.0, 0.0);
-    } else {
-        let soft = brush == BrushKind::Airbrush;
-        for d in &dabs {
-            blit_dab(scratch, d, color, soft, 0, 0);
+    match params.mode() {
+        DabMode::OnePath => {
+            fill_dabs(scratch, &dabs, &solid_paint(color, 1.0, false), 0.0, 0.0);
+        }
+        mode => {
+            let soft = params.kind == BrushKind::Airbrush;
+            for d in &dabs {
+                blit_dab(scratch, d, color, soft, mode == DabMode::Strongest, (0, 0));
+            }
         }
     }
     Some(bounds)
@@ -662,6 +792,7 @@ mod tests {
                 .map(|i| StrokePoint::new(10.0 + i as f32 * 8.0, 50.0, 1.0))
                 .collect(),
             fill: None,
+            dynamics: None,
         }
     }
 
@@ -783,5 +914,97 @@ mod tests {
             })
         );
         assert_eq!(a.clamp(0, 8), None);
+    }
+
+    fn coverage(p: &Pixmap, x: u32, y: u32) -> u8 {
+        p.pixel(x, y).unwrap().alpha()
+    }
+
+    #[test]
+    fn a_solid_brush_whose_opacity_follows_pressure_does_not_darken_where_it_crosses() {
+        // A loop that crosses itself at (50, 50), at half pressure.
+        let mut s = line(BrushKind::Marker, 12.0, 1.0);
+        s.points = [
+            (20.0, 50.0),
+            (80.0, 50.0),
+            (80.0, 20.0),
+            (50.0, 20.0),
+            (50.0, 80.0),
+        ]
+        .into_iter()
+        .map(|(x, y)| StrokePoint::new(x, y, 0.5))
+        .collect();
+        s.dynamics = Some(Dynamics {
+            pressure: crate::model::PressureDrives::Opacity,
+            tilt: false,
+        });
+        assert_eq!(BrushParams::of(&s).mode(), DabMode::Strongest);
+        let mut p = Pixmap::new(100, 100).unwrap();
+        render_stroke(&mut p, &s);
+        let crossing = coverage(&p, 50, 50);
+        let alone = coverage(&p, 30, 50);
+        assert!(alone > 100 && alone < 200, "half pressure: {alone}");
+        assert!(crossing.abs_diff(alone) <= 2, "{crossing} vs {alone}");
+        // Full pressure is darker than half.
+        for pt in &mut s.points {
+            pt.pressure = 1.0;
+        }
+        let mut full = Pixmap::new(100, 100).unwrap();
+        render_stroke(&mut full, &s);
+        assert!(coverage(&full, 30, 50) > alone);
+    }
+
+    #[test]
+    fn pressure_drives_size_opacity_or_both() {
+        let size = BrushParams::new(BrushKind::Ink, 10.0);
+        assert!(size.radius(0.2) < size.radius(1.0));
+        assert_eq!(size.dab_alpha(0.2), 1.0);
+        let opacity = size.with_dynamics(Dynamics {
+            pressure: crate::model::PressureDrives::Opacity,
+            tilt: false,
+        });
+        assert_eq!(opacity.radius(0.2), opacity.radius(1.0));
+        assert!(opacity.dab_alpha(0.2) < opacity.dab_alpha(1.0));
+        let both = size.with_dynamics(Dynamics {
+            pressure: crate::model::PressureDrives::Both,
+            tilt: false,
+        });
+        assert!(both.radius(0.2) < both.radius(1.0));
+        assert!(both.dab_alpha(0.2) < both.dab_alpha(1.0));
+        // The airbrush's classic response: pressure drives its flow, not its size.
+        let air = BrushParams::new(BrushKind::Airbrush, 40.0);
+        assert_eq!(air.radius(0.1), air.radius(1.0));
+        assert!(air.dab_alpha(0.1) < air.dab_alpha(1.0));
+    }
+
+    #[test]
+    fn a_leaning_pencil_shades_broader_and_softer() {
+        let mut upright = line(BrushKind::Pencil, 4.0, 1.0);
+        upright.dynamics = Some(Dynamics::default_for(BrushKind::Pencil));
+        let mut leaning = upright.clone();
+        for pt in &mut leaning.points {
+            pt.tilt = Some((0.8, 0.0));
+        }
+        let width = |s: &Stroke| {
+            let mut p = Pixmap::new(100, 100).unwrap();
+            render_stroke(&mut p, s);
+            (0..100).filter(|y| coverage(&p, 50, *y) > 8).count()
+        };
+        let peak = |s: &Stroke| {
+            let mut p = Pixmap::new(100, 100).unwrap();
+            render_stroke(&mut p, s);
+            coverage(&p, 50, 50)
+        };
+        assert!(
+            width(&leaning) > width(&upright) * 2,
+            "{} vs {}",
+            width(&leaning),
+            width(&upright)
+        );
+        assert!(peak(&leaning) < peak(&upright));
+        // Without tilt shading (the classic pencil), tilt changes nothing.
+        let mut classic = leaning.clone();
+        classic.dynamics = None;
+        assert_eq!(width(&classic), width(&upright));
     }
 }

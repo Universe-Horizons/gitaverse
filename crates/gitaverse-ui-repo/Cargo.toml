@@ -37,6 +37,8 @@ gitaverse-application.workspace = true
 gitaverse-host.workspace = true
 futures-lite.workspace = true
 async-channel.workspace = true
+# Imagination's settings arrive from the view as JSON text (`set_imagination_settings`).
+serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

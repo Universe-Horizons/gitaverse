@@ -96,3 +96,5 @@ The TS members and their Rust names (rust-coding-standards.md §15.2). Methods t
 
 - **Hooks off the foreground thread.** `ViewHooks` and `Callback`s may run on the background executor (an action finishing in a spawned future, a timer of `SystemClock`); views forward them to their foreground task.
 - **Local time zone.** The desktop has to supply a UTC offset (deviation 1) when it formats dates.
+
+25. **Imagination's settings** (Rust addition, F-194). `imagination::ImaginationPrefs` (load and save the `ui.imagination` JSON text), `MemoryImaginationPrefs` and `BridgeImaginationPrefs` over the new defaulted `GitBridge::imagination_settings` / `set_imagination_settings`; `keyboard::imagination` gains V, Z, R (hand, zoom, rotate tools) and 1 (100 %), and `SHORTCUTS` has 14 entries. Tests: `src/imagination/tests.rs`, `src/keyboard/imagination.rs`.

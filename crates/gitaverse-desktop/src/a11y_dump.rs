@@ -5,7 +5,8 @@
 //! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
-//! theme, the analysis boards and dialogs, and Imagination's gallery and editor, recording GPUI's tree
+//! theme, the analysis boards and dialogs, and Imagination's gallery, editor, history, compare,
+//! fill, export, navigation tools and pen pressure settings, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -13,7 +14,9 @@
 use std::sync::Arc;
 
 use gitaverse_ui_imagination::ImaginationView;
-use gitaverse_ui_imagination::model::Rgb8;
+use gitaverse_ui_imagination::editor::Tool;
+use gitaverse_ui_imagination::model::{BrushKind, Rgb8};
+use gitaverse_ui_imagination::view::Popover;
 use gitaverse_ui_model::analysis::{
     AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
 };
@@ -40,7 +43,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 33] = [
+pub(crate) const SCREENS: [Screen; 35] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -282,6 +285,14 @@ pub(crate) const SCREENS: [Screen; 33] = [
         name: "imagination-export",
         show: |_| {},
     },
+    Screen {
+        name: "imagination-navigation",
+        show: |_| {},
+    },
+    Screen {
+        name: "imagination-pen",
+        show: |_| {},
+    },
 ];
 
 /// Selects the demo's newest commit with "Lanes and stars" as its changed file, and its two
@@ -348,6 +359,20 @@ pub(crate) fn window_step(name: &str) -> Option<WindowStep> {
         "imagination-export" => {
             Some(|w, _, cx| w.with_imagination(cx, ImaginationView::toggle_export))
         }
+        "imagination-navigation" => Some(|w, _, cx| {
+            w.with_imagination(cx, |v, cx| {
+                // The export popover closes; the zoom tool shows its section and the puck.
+                v.toggle_export(cx);
+                v.choose_tool(Tool::Zoom, cx);
+            });
+        }),
+        "imagination-pen" => Some(|w, _, cx| {
+            w.with_imagination(cx, |v, cx| {
+                // Back to the ink pen, then the pen pressure popover.
+                v.choose_tool(Tool::Brush(BrushKind::Ink), cx);
+                v.toggle_popover(Popover::Pen, cx);
+            });
+        }),
         _ => None,
     }
 }

@@ -83,3 +83,5 @@ No new third-party dependency. Runtime: `gitaverse-kernel`, `gitaverse-git-parse
 ## Rust addition: `check-test-egress` (ADR-0007)
 
 `test_egress`: scans test code (files under `tests/`, `tests.rs` and `*_tests.rs`, and source files after `#[cfg(test)]`) for `KeyringSecretStore::new()`, the real HTTP client next to a `ClaudeClient` or with a non-loopback host, and `ANTHROPIC_API_KEY` through `std::env`. A gate step after `check-docs`. Tests: `src/test_egress/tests.rs` (each rule, test-module detection, loopback and reserved hosts, this repository passes), `check/tests.rs` (the gate's steps).
+
+- **`check-a11y` pen-only Imagination rules** (F-194): the rail's zoom tool, the navigation puck and the zoom buttons on `imagination-editor`; "Back to …" and "Tap zooms out" on `imagination-navigation`; the "Pen pressure" group and its two sliders on `imagination-pen`.

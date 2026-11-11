@@ -14,6 +14,9 @@
 //! | [`export`] | flattening without the layer cache: PNG export, history thumbnails |
 //! | [`storage`] | the `.imagination/` folder through the injected `ImaginationFs`: catalog, create, rename, move, delete, save |
 //! | [`smoothing`] | one-euro input filter, Catmull-Rom interpolation |
+//! | [`feel`] | the pen pressure curve, the stabilizer, the ink pen's taper |
+//! | [`navigation`] | pen-only navigation: hand, zoom and rotate tools, the puck, snapping |
+//! | [`prefs`] | the settings that follow the user: pressure curve, puck, brush presets |
 //! | [`raster`] | stroke rasterization with tiny-skia |
 //! | [`cache`] | the memory-bounded layer cache (below / active / above composites) |
 //! | [`history`] | undo and redo with a memory budget |
@@ -33,11 +36,14 @@ pub mod demo;
 pub mod diff;
 pub mod editor;
 pub mod export;
+pub mod feel;
 pub mod fill;
 pub mod format;
 pub mod history;
 pub mod keys;
 pub mod model;
+pub mod navigation;
+pub mod prefs;
 pub mod pressure;
 pub mod preview;
 pub mod raster;
@@ -48,6 +54,8 @@ pub mod view;
 pub mod viewport;
 
 pub use crate::editor::Editor;
-pub use crate::model::{BrushKind, Drawing, FillRegion, Layer, Rgb8, Stroke, StrokePoint};
+pub use crate::model::{
+    BrushKind, Drawing, Dynamics, FillRegion, Layer, PressureDrives, Rgb8, Stroke, StrokePoint,
+};
 pub use crate::storage::{Catalog, DrawingRef, Library};
 pub use crate::view::ImaginationView;

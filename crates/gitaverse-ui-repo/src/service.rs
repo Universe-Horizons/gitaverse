@@ -84,6 +84,9 @@ pub const SHOW_MERGED_WORK: &str = "ui.showMergedWork";
 pub const DIFF_LAYERS: &str = "ui.diffLayers";
 /// The setting of "Tests under code" in the changed-files tree (`gitaverse-app-settings`).
 pub const DIFF_TESTS_NESTED: &str = "ui.diffTestsNested";
+/// The setting of Imagination's pen pressure curve, puck and brush presets
+/// (`gitaverse-app-settings`).
+pub const IMAGINATION_SETTINGS: &str = "ui.imagination";
 /// Untracked files counted per call of [`RepoService::wip_stats`]; the rest are reported as not
 /// counted.
 pub const MAX_UNTRACKED_COUNTED: usize = 500;
@@ -1060,6 +1063,62 @@ impl RepoService {
                 SettingsSetParams {
                     key: DIFF_TESTS_NESTED.to_owned(),
                     value: Some(JsonValue::Bool(on)),
+                    repo_id: None,
+                },
+                &s.opts,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| bridge_error(&e))
+    }
+
+    /// Imagination's settings (`ui.imagination`) as JSON text; `None` when unset (the empty
+    /// default object) or unreadable.
+    pub async fn imagination_settings(&self, o: &CallOptions) -> Option<String> {
+        let s = self.scoped(None, o);
+        let read = self
+            .client
+            .call::<SettingsGet>(
+                SettingsGetParams {
+                    key: IMAGINATION_SETTINGS.to_owned(),
+                    repo_id: None,
+                },
+                &s.opts,
+            )
+            .await;
+        match read {
+            Ok(entry) => match entry.value {
+                JsonValue::Object(map) if !map.is_empty() => {
+                    Some(JsonValue::Object(map).to_serde().to_string())
+                }
+                _ => None,
+            },
+            Err(e) => {
+                tracing::debug!(code = e.code.as_str(), "ui.repo.imaginationSettingsUnread");
+                None
+            }
+        }
+    }
+
+    /// Saves Imagination's settings (`json`: the text of an object).
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` when `json` is not JSON; the core's error when the setting cannot be
+    /// saved (for example a value out of range).
+    pub async fn set_imagination_settings(&self, json: &str, o: &CallOptions) -> BridgeResult<()> {
+        let value: JsonValue = serde_json::from_str::<serde_json::Value>(json)
+            .map_err(|e| BridgeError {
+                code: "InvalidArgument".to_owned(),
+                message: format!("Imagination settings are not JSON: {e}"),
+            })?
+            .into();
+        let s = self.scoped(None, o);
+        self.client
+            .call::<SettingsSet>(
+                SettingsSetParams {
+                    key: IMAGINATION_SETTINGS.to_owned(),
+                    value: Some(value),
                     repo_id: None,
                 },
                 &s.opts,

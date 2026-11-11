@@ -626,6 +626,7 @@ mod tests {
                 StrokePoint::new(5.25, 6.5, 0.7),
             ],
             fill: None,
+            dynamics: None,
         });
         d
     }

@@ -42,11 +42,28 @@ struct BaseKey {
     style: [u8; 11],
 }
 
+/// What the frame shows: when only the cache's revision moved on by a live stroke's
+/// rectangles, only those rectangles are composited again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FrameKey {
+    base: BaseKey,
+    active: usize,
+    layer: (bool, u32),
+    symmetry: bool,
+}
+
 /// The view's compositor and its buffers.
 #[derive(Debug, Default)]
 pub struct Viewport {
     frame: Option<Pixmap>,
     base: Option<(BaseKey, Pixmap, Pixmap)>,
+    /// What `frame` shows and the cache revision it shows.
+    drawn: Option<(FrameKey, u64)>,
+    /// The device rectangle `(x, y, width, height)` composited by the last
+    /// [`Viewport::render`] (`None`: all of it).
+    last_damage: Option<(u32, u32, u32, u32)>,
+    /// The frame in GPUI's byte order (BGRA), updated where the frame changed.
+    bgra: Vec<u8>,
 }
 
 fn quality(zoom: f32) -> FilterQuality {
@@ -136,65 +153,145 @@ impl Viewport {
             }
             self.base = Some((key, below, above));
         }
-        let (_, below, above) = self.base.as_ref()?;
+        let frame_key = FrameKey {
+            base: key,
+            active,
+            layer: drawing
+                .layers
+                .get(active)
+                .map_or((false, 0), |l| (l.visible, l.opacity.to_bits())),
+            symmetry,
+        };
         if self
             .frame
             .as_ref()
             .is_none_or(|f| (f.width(), f.height()) != size)
         {
             self.frame = Pixmap::new(size.0, size.1);
+            self.drawn = None;
         }
+        // Only a live stroke drew since the last frame: composite just its rectangles.
+        let damage = match self.drawn {
+            Some((k, rev)) if k == frame_key => cache.damage_since(rev),
+            _ => None,
+        };
+        self.drawn = Some((frame_key, cache.revision()));
+        let (_, below, above) = self.base.as_ref()?;
         let frame = self.frame.as_mut()?;
-        frame.data_mut().copy_from_slice(below.data());
-        if let (Some(layer), Some(px)) = (drawing.layers.get(active), cache.active_pixels())
-            && layer.visible
-        {
-            frame.draw_pixmap(
-                0,
-                0,
-                px.as_ref(),
-                &pixmap_paint(layer.opacity, zoom),
-                t,
-                None,
-            );
-        }
-        frame.draw_pixmap(
-            0,
-            0,
-            above.as_ref(),
-            &PixmapPaint::default(),
-            Transform::identity(),
-            None,
-        );
-        if symmetry {
-            let axis = drawing.symmetry_axis();
-            let mut pb = PathBuilder::new();
-            pb.move_to(axis, 0.0);
-            pb.line_to(axis, dim(drawing.height));
-            if let Some(path) = pb.finish() {
-                let mut paint = Paint::default();
-                paint.set_color(color(style.ruler));
-                paint.anti_alias = true;
-                let w = 1.5 / view.zoom.max(0.01);
-                frame.stroke_path(
-                    &path,
-                    &paint,
-                    &Stroke {
-                        width: w,
-                        dash: StrokeDash::new(vec![8.0 * w, 5.0 * w], 0.0),
-                        ..Stroke::default()
-                    },
-                    t,
+        let layer = drawing.layers.get(active).filter(|l| l.visible);
+        let ruler = if symmetry {
+            ruler(drawing, view, style)
+        } else {
+            None
+        };
+        let damage = damage.map(|d| d.and_then(|rect| device_rect(rect, &t, size)));
+        match damage {
+            Some(None) => {
+                self.last_damage = Some((0, 0, 0, 0));
+            }
+            Some(Some(r)) => {
+                self.last_damage = Some((r.x() as u32, r.y() as u32, r.width(), r.height()));
+                // The rectangle alone, in a buffer of its size, then copied into the frame.
+                let mut part = Pixmap::new(r.width(), r.height())?;
+                let shift = t.post_translate(-(r.x() as f32), -(r.y() as f32));
+                copy_area(&mut part, below, r);
+                if let (Some(layer), Some(px)) = (layer, cache.active_pixels()) {
+                    part.draw_pixmap(
+                        0,
+                        0,
+                        px.as_ref(),
+                        &pixmap_paint(layer.opacity, zoom),
+                        shift,
+                        None,
+                    );
+                }
+                part.draw_pixmap(
+                    -r.x(),
+                    -r.y(),
+                    above.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
                     None,
                 );
+                if let Some((path, paint, stroke)) = &ruler {
+                    part.stroke_path(path, paint, stroke, shift, None);
+                }
+                paste_area(frame, &part, r);
+            }
+            None => {
+                self.last_damage = None;
+                frame.data_mut().copy_from_slice(below.data());
+                if let (Some(layer), Some(px)) = (layer, cache.active_pixels()) {
+                    frame.draw_pixmap(
+                        0,
+                        0,
+                        px.as_ref(),
+                        &pixmap_paint(layer.opacity, zoom),
+                        t,
+                        None,
+                    );
+                }
+                frame.draw_pixmap(
+                    0,
+                    0,
+                    above.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                );
+                if let Some((path, paint, stroke)) = &ruler {
+                    frame.stroke_path(path, paint, stroke, t, None);
+                }
             }
         }
         self.frame.as_ref()
     }
 
+    /// The device rectangle the last [`Viewport::render`] composited again: `None` when it
+    /// composited the whole frame, an empty rectangle when nothing changed.
+    pub fn last_damage(&self) -> Option<(u32, u32, u32, u32)> {
+        self.last_damage
+    }
+
+    /// The last rendered frame as an image GPUI can paint (BGRA): only the rows of the
+    /// rectangle the last [`Viewport::render`] composited are converted again.
+    pub fn image(&mut self) -> Option<Arc<gpui::RenderImage>> {
+        let frame = self.frame.as_ref()?;
+        let (w, h) = (frame.width(), frame.height());
+        let len = frame.data().len();
+        let whole = self.bgra.len() != len;
+        let (x, y, rw, rh) = match self.last_damage {
+            Some(r) if !whole => r,
+            _ => (0, 0, w, h),
+        };
+        if whole {
+            self.bgra = vec![0; len];
+        }
+        let stride = w as usize * 4;
+        let (from, to) = (x as usize * 4, (x + rw) as usize * 4);
+        for row in y as usize..(y + rh) as usize {
+            let at = row * stride;
+            let src = &frame.data()[at + from..at + to];
+            let dst = &mut self.bgra[at + from..at + to];
+            for (d, s) in dst
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(src.as_chunks::<4>().0)
+            {
+                *d = [s[2], s[1], s[0], s[3]];
+            }
+        }
+        let buffer = image::RgbaImage::from_raw(w, h, self.bgra.clone())?;
+        Some(Arc::new(gpui::RenderImage::new([image::Frame::new(
+            buffer,
+        )])))
+    }
+
     /// The bytes of the view's buffers.
     pub fn memory_bytes(&self) -> usize {
         self.frame.as_ref().map_or(0, |f| f.data().len())
+            + self.bgra.len()
             + self
                 .base
                 .as_ref()
@@ -205,6 +302,87 @@ impl Viewport {
     pub fn clear(&mut self) {
         self.frame = None;
         self.base = None;
+        self.drawn = None;
+        self.bgra = Vec::new();
+    }
+}
+
+/// The symmetry ruler: a dashed line down the canvas's centre.
+fn ruler(
+    drawing: &Drawing,
+    view: &ViewTransform,
+    style: FrameStyle,
+) -> Option<(tiny_skia::Path, Paint<'static>, Stroke)> {
+    let axis = drawing.symmetry_axis();
+    let mut pb = PathBuilder::new();
+    pb.move_to(axis, 0.0);
+    pb.line_to(axis, dim(drawing.height));
+    let path = pb.finish()?;
+    let mut paint = Paint::default();
+    paint.set_color(color(style.ruler));
+    paint.anti_alias = true;
+    let w = 1.5 / view.zoom.max(0.01);
+    let stroke = Stroke {
+        width: w,
+        dash: StrokeDash::new(vec![8.0 * w, 5.0 * w], 0.0),
+        ..Stroke::default()
+    };
+    Some((path, paint, stroke))
+}
+
+/// The device pixels a canvas rectangle covers through `t`, grown by two pixels for the
+/// filtering and clamped to the frame; `None` when it is off the frame.
+fn device_rect(
+    rect: crate::raster::PixelRect,
+    t: &Transform,
+    size: (u32, u32),
+) -> Option<tiny_skia::IntRect> {
+    let corners = [
+        (rect.x0, rect.y0),
+        (rect.x1, rect.y0),
+        (rect.x0, rect.y1),
+        (rect.x1, rect.y1),
+    ];
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (x, y) in corners {
+        let mut p = tiny_skia::Point::from_xy(x as f32, y as f32);
+        t.map_point(&mut p);
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    }
+    let x0 = ((x0 - 2.0).floor().max(0.0)) as u32;
+    let y0 = ((y0 - 2.0).floor().max(0.0)) as u32;
+    let x1 = ((x1 + 2.0).ceil().max(0.0) as u32).min(size.0);
+    let y1 = ((y1 + 2.0).ceil().max(0.0) as u32).min(size.1);
+    if x0 >= x1 || y0 >= y1 {
+        return None;
+    }
+    tiny_skia::IntRect::from_xywh(x0.cast_signed(), y0.cast_signed(), x1 - x0, y1 - y0)
+}
+
+/// Copies area `r` of `src` (frame-sized) into `dst` (the size of `r`).
+fn copy_area(dst: &mut Pixmap, src: &Pixmap, r: tiny_skia::IntRect) {
+    let (sw, row) = (src.width() as usize * 4, r.width() as usize * 4);
+    let x = r.x() as usize * 4;
+    let s = src.data();
+    let d = dst.data_mut();
+    for i in 0..r.height() as usize {
+        let from = (r.y() as usize + i) * sw + x;
+        d[i * row..(i + 1) * row].copy_from_slice(&s[from..from + row]);
+    }
+}
+
+/// Copies `src` (the size of `r`) into area `r` of `dst` (frame-sized).
+fn paste_area(dst: &mut Pixmap, src: &Pixmap, r: tiny_skia::IntRect) {
+    let (dw, row) = (dst.width() as usize * 4, r.width() as usize * 4);
+    let x = r.x() as usize * 4;
+    let s = src.data();
+    let d = dst.data_mut();
+    for i in 0..r.height() as usize {
+        let to = (r.y() as usize + i) * dw + x;
+        d[to..to + row].copy_from_slice(&s[i * row..(i + 1) * row]);
     }
 }
 
@@ -254,6 +432,7 @@ mod tests {
                 StrokePoint::new(200.0, 50.0, 1.0),
             ],
             fill: None,
+            dynamics: None,
         });
         let mut cache = LayerCache::new(200, 100);
         cache.ensure(&d);
@@ -274,5 +453,59 @@ mod tests {
         assert_eq!(vp.memory_bytes(), 3 * 400 * 400 * 4);
         let img = to_render_image(vp.frame.as_ref().unwrap()).unwrap();
         assert_eq!(img.as_bytes(0).unwrap().len(), 400 * 400 * 4);
+    }
+
+    #[test]
+    fn a_live_stroke_recomposites_only_its_rectangle_and_matches_a_full_frame() {
+        use crate::editor::Editor;
+        use crate::pressure::PenSample;
+        let mut d = Drawing::new(400, 300);
+        d.layers.push(crate::model::Layer::new("Top"));
+        let mut e = Editor::new(d, (500.0, 400.0));
+        e.view.rotate_about((250.0, 200.0), 0.3);
+        e.ensure_cache();
+        let mut vp = Viewport::default();
+        let style = STYLE;
+        let frame = |vp: &mut Viewport, e: &Editor| {
+            vp.render(
+                e.cache(),
+                e.drawing(),
+                e.active(),
+                &e.view,
+                1.0,
+                (500, 400),
+                style,
+                true,
+            )
+            .cloned()
+            .unwrap()
+        };
+        frame(&mut vp, &e);
+        assert_eq!(vp.last_damage(), None, "the first frame is drawn whole");
+        frame(&mut vp, &e);
+        assert_eq!(vp.last_damage(), Some((0, 0, 0, 0)), "nothing changed");
+        let pen = PenSample {
+            pressure: 1.0,
+            tilt: None,
+        };
+        let t0 = std::time::Instant::now();
+        e.begin_stroke((100.0, 100.0), pen, t0).unwrap();
+        for i in 1..=8u64 {
+            e.extend_stroke(
+                (100.0 + i as f32 * 6.0, 100.0 + i as f32 * 3.0),
+                pen,
+                t0 + std::time::Duration::from_millis(8 * i),
+            );
+        }
+        let partial = frame(&mut vp, &e);
+        let (_, _, w, h) = vp.last_damage().expect("a rectangle");
+        assert!(w > 0 && h > 0 && w < 200 && h < 200, "{w} x {h}");
+        let image = vp.image().unwrap();
+        // The same frame drawn whole from scratch.
+        let mut fresh = Viewport::default();
+        let whole = frame(&mut fresh, &e);
+        assert_eq!(partial.data(), whole.data());
+        let full = to_render_image(&whole).unwrap();
+        assert_eq!(image.as_bytes(0), full.as_bytes(0));
     }
 }
