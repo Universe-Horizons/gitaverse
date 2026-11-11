@@ -267,6 +267,8 @@ fn mark(s: &Stroke, color: Rgb8, opacity: f32, grow: f32) -> Stroke {
     let mut m = s.clone();
     m.color = color;
     m.opacity = opacity;
+    // A plain mark: the brush's classic response, no tilt shading or flow.
+    m.dynamics = None;
     if m.brush == BrushKind::Eraser || m.brush == BrushKind::Pencil {
         m.brush = BrushKind::Ink;
     }
@@ -366,6 +368,7 @@ mod tests {
                 StrokePoint::new(90.0, y, 1.0),
             ],
             fill: None,
+            dynamics: None,
         };
         s.quantize();
         s

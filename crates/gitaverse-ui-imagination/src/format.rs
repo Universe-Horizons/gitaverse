@@ -39,14 +39,23 @@
 //!
 //! Fills did not change the format version: a build without them refuses such a file (a
 //! stroke without `brush` is invalid), so it never opens it and never saves over it.
+//!
+//! A stroke may have a `dynamics` key after `opacity`: what the pen's pressure drove
+//! (`"size"`, `"opacity"` or `"both"`) and `+tilt` when the pen's tilt broadened and softened
+//! it (pencil shading), for example `"dynamics": "both+tilt"`. It is written only when it
+//! differs from the brush's classic response (pencil: both; airbrush: opacity; ink, marker and
+//! eraser: size; no tilt), which every stroke without the key has, so files written before it
+//! read and render as they did. Dynamics did not change the format version either: a build
+//! without them ignores the key (an unknown key of the same version) and draws such a stroke
+//! with the classic response, and if it saves, the key is gone; the points are kept.
 
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 
 use crate::model::{
-    BrushKind, COORD_DECIMALS, Drawing, FillRegion, Layer, MAX_SIDE, MIN_BRUSH_SIZE, Rgb8, Stroke,
-    StrokePoint, UNIT_DECIMALS, quantize,
+    BrushKind, COORD_DECIMALS, Drawing, Dynamics, FillRegion, Layer, MAX_SIDE, MIN_BRUSH_SIZE,
+    Rgb8, Stroke, StrokePoint, UNIT_DECIMALS, quantize,
 };
 
 /// The `format` value of a drawing file.
@@ -153,6 +162,10 @@ fn write_stroke(out: &mut String, s: &Stroke) {
     out.push_str(&format_number(s.size, COORD_DECIMALS));
     out.push_str(", \"opacity\": ");
     out.push_str(&format_number(s.opacity, UNIT_DECIMALS));
+    if let Some(d) = s.dynamics {
+        out.push_str(", \"dynamics\": ");
+        out.push_str(&json_string(&d.to_name()));
+    }
     out.push_str(", \"points\": [");
     for (i, p) in s.points.iter().enumerate() {
         if i > 0 {
@@ -252,6 +265,7 @@ struct StrokeV1 {
     size: Option<f32>,
     opacity: f32,
     points: Option<Vec<Vec<f32>>>,
+    dynamics: Option<String>,
     fill: Option<String>,
     seed: Option<(u32, u32)>,
     tolerance: Option<f32>,
@@ -325,6 +339,13 @@ fn parse_stroke(s: StrokeV1, width: u32, height: u32) -> Result<Stroke, FormatEr
             }
         });
     }
+    let dynamics = match s.dynamics.as_deref() {
+        None => None,
+        Some(name) => Some(
+            Dynamics::from_name(name)
+                .ok_or_else(|| FormatError::Invalid(format!("unknown dynamics {name}")))?,
+        ),
+    };
     let mut stroke = Stroke {
         brush,
         color,
@@ -332,6 +353,7 @@ fn parse_stroke(s: StrokeV1, width: u32, height: u32) -> Result<Stroke, FormatEr
         opacity: s.opacity,
         points,
         fill: None,
+        dynamics,
     };
     stroke.quantize();
     Ok(stroke)
@@ -441,6 +463,7 @@ mod tests {
                 },
             ],
             fill: None,
+            dynamics: None,
         });
         let mut top = Layer::new("Ink \"top\"");
         top.visible = false;
@@ -612,5 +635,48 @@ mod tests {
     fn idea_json_is_valid() {
         let v: serde_json::Value = serde_json::from_str(&idea_json()).unwrap();
         assert_eq!(v["format"], IDEA_FORMAT_NAME);
+    }
+
+    #[test]
+    fn dynamics_are_written_only_when_not_classic_and_read_back() {
+        let mut d = sample();
+        let mut pencil = d.layers[0].strokes[0].clone();
+        pencil.brush = BrushKind::Pencil;
+        pencil.dynamics = Some(Dynamics::default_for(BrushKind::Pencil));
+        pencil.quantize();
+        d.layers[0].strokes.push(pencil);
+        let mut classic = d.layers[0].strokes[0].clone();
+        classic.dynamics = Some(Dynamics::classic(BrushKind::Ink));
+        classic.quantize();
+        assert_eq!(classic.dynamics, None, "the classic response is not stored");
+        let json = to_json(&d);
+        assert!(json.contains("\"opacity\": 1, \"dynamics\": \"both+tilt\", \"points\""));
+        assert_eq!(json.matches("\"dynamics\"").count(), 1);
+        let back = from_json(json.as_bytes()).unwrap();
+        assert_eq!(back, d);
+        assert_eq!(to_json(&back), json);
+        // Every value parses; an unknown one is refused rather than misread.
+        for name in ["size", "opacity", "both", "size+tilt", "opacity+tilt"] {
+            let line = json.replace("both+tilt", name);
+            let read = from_json(line.as_bytes()).unwrap();
+            let s = &read.layers[0].strokes[1];
+            assert_eq!(s.dynamics().to_name(), name);
+        }
+        assert!(from_json(json.replace("both+tilt", "loud").as_bytes()).is_err());
+    }
+
+    #[test]
+    fn files_without_dynamics_read_as_before() {
+        // A version 1 file from before dynamics: every stroke has its brush's classic response.
+        let old = r##"{"format": "gitaverse-imagination-drawing", "version": 1, "width": 100, "height": 80, "background": "#ffffff", "layers": [{"name": "Layer 1", "visible": true, "opacity": 1, "strokes": [{"brush": "pencil", "color": "#000000", "size": 4, "opacity": 1, "points": [[1, 2, 0.5, 0.3, -0.2]]}]}]}"##;
+        let d = from_json(old.as_bytes()).unwrap();
+        let s = &d.layers[0].strokes[0];
+        assert_eq!(s.dynamics, None);
+        assert_eq!(s.dynamics(), Dynamics::classic(BrushKind::Pencil));
+        assert!(
+            !s.dynamics().tilt,
+            "old strokes keep their look: no tilt shading"
+        );
+        assert!(!to_json(&d).contains("dynamics"));
     }
 }

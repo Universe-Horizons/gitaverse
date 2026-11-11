@@ -8,7 +8,8 @@
 //! so an icon of size N fills the same N × N box as the TS glyph at `font-size: N`.
 //!
 //! Imagination's drawing tools (Rust addition) have glyphs the font does not: the pencil, ink
-//! pen, marker, airbrush, eraser and paint bucket (`brush_*.svg`, `paint_bucket.svg`) are drawn
+//! pen, marker, airbrush, eraser and paint bucket (`brush_*.svg`, `paint_bucket.svg`) and the
+//! hand, zoom and rotate navigation tools (`nav_*.svg`) are drawn
 //! for Gitaverse in the same em box and style, one filled path each with strokes about as heavy
 //! as the font's weight 400 (`assets/icons/draw_tools.py` draws them).
 //!
@@ -139,6 +140,9 @@ icon_names! {
     Key => "key",
     MoreHoriz => "more_horiz",
     MyLocation => "my_location",
+    NavPan => "nav_pan",
+    NavRotate => "nav_rotate",
+    NavZoom => "nav_zoom",
     North => "north",
     OpenInNew => "open_in_new",
     PaintBucket => "paint_bucket",

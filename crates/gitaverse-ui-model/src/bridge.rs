@@ -910,6 +910,25 @@ pub trait GitBridge: Send + Sync {
         let _ = (on, opts);
         Box::pin(std::future::ready(Ok(())))
     }
+    /// Imagination's settings (Rust addition: the `ui.imagination` setting) as JSON text,
+    /// `None` when unset. The default answers `None`.
+    fn imagination_settings(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<String>>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Ok(None)))
+    }
+    /// Saves Imagination's settings (JSON text of an object; Rust addition). The default does
+    /// nothing.
+    fn set_imagination_settings(
+        &self,
+        json: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (json, opts);
+        Box::pin(std::future::ready(Ok(())))
+    }
     /// "Analyse with Claude" (Rust addition, ADR-0007), step one: what would be sent for
     /// `target` with the user's `excluded` flips, and what it may cost. Local only: nothing
     /// leaves the machine. `probe` identifies a working-copy area for the cached lookup. The

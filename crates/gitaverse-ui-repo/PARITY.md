@@ -57,3 +57,5 @@ Rust-only tests (16):
 - `electron/main.ts` window creation, `launchPaths` (`process.argv`), `pickFolder` (`dialog.showOpenDialog`), `openTerminal` (platform terminals), `before-quit` (`core.dispose()`) and the `ipcMain` guards (`fromOurWindow`, `invokeMethods`): `gitaverse-desktop` (the window half is its `WindowHost`; there is no IPC to guard).
 - `electron/build.mjs`, `preload.ts` `contextBridge` and `webUtils.getPathForFile`: no renderer process.
 - `src/test/fakeBridge.ts`, `src/state/real.test.ts` and the store-level `AppReal.test.tsx` cases: `gitaverse-ui-model` (`test_support::FakeBridge`, `src/store/tests_real.rs`, `src/store/tests_window.rs`).
+
+16. **Imagination's settings** (Rust addition, F-194). `RepoService::imagination_settings` / `set_imagination_settings` read and save `ui.imagination` (`IMAGINATION_SETTINGS`) through `settings.get` / `settings.set`; the empty default reads as nothing saved; the bridge implements `GitBridge::imagination_settings` / `set_imagination_settings`. Tests: `tests/service_int.rs` (`imagination_settings_are_saved_checked_and_read_back`, the real core).

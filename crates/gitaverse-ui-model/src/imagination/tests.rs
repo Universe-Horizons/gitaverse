@@ -146,3 +146,36 @@ fn drawing_and_image_paths_are_recognized() {
     assert!(is_png_file("assets/Logo.PNG"));
     assert!(!is_png_file("src/png.rs"));
 }
+
+use super::{BridgeImaginationPrefs, ImaginationPrefs, MemoryImaginationPrefs};
+
+#[test]
+fn memory_prefs_keep_the_last_save() {
+    let prefs = MemoryImaginationPrefs::new();
+    assert_eq!(futures_ready(prefs.load()), None);
+    assert_eq!(
+        futures_ready(prefs.save("{\"puck\":false}".to_owned())),
+        Ok(())
+    );
+    assert_eq!(
+        futures_ready(prefs.load()).as_deref(),
+        Some("{\"puck\":false}")
+    );
+    assert_eq!(prefs.saves(), 1);
+    // Clones share the value.
+    let other = prefs.clone();
+    assert_eq!(other.value().as_deref(), Some("{\"puck\":false}"));
+}
+
+#[test]
+fn bridge_prefs_answer_nothing_from_a_backend_without_them() {
+    let bridge = crate::test_support::FakeBridge::new();
+    let prefs = BridgeImaginationPrefs::new(bridge);
+    assert_eq!(futures_ready(prefs.load()), None);
+    assert_eq!(futures_ready(prefs.save("{}".to_owned())), Ok(()));
+}
+
+/// Polls a future that is ready when it is returned.
+fn futures_ready<T>(f: gitaverse_kernel::BoxFuture<'static, T>) -> T {
+    smol::block_on(f)
+}

@@ -472,3 +472,30 @@ fn merged_and_deleted_branches_fold_and_show_merged_work_is_saved() {
         b.dispose().await;
     });
 }
+
+#[test]
+fn imagination_settings_are_saved_checked_and_read_back() {
+    let iso = IsolatedGitEnv::new();
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        // Unset: the empty default object reads as nothing saved.
+        assert_eq!(b.service.imagination_settings(&o()).await, None);
+        let json = r#"{"brushes":{"ink":{"size":9,"taper":false}},"pressure":{"firmness":0.75,"min":0.1},"puck":false}"#;
+        ok(b.service.set_imagination_settings(json, &o()).await);
+        let fresh = gitaverse_ui_repo::RepoService::new(b.service.client().clone());
+        let read = fresh.imagination_settings(&o()).await.expect("saved");
+        let a: serde_json::Value = serde_json::from_str(&read).unwrap();
+        let e: serde_json::Value = serde_json::from_str(json).unwrap();
+        assert_eq!(a, e);
+        // Out of range and not JSON are refused; the saved value stays.
+        assert!(
+            b.service
+                .set_imagination_settings(r#"{"puck":"yes"}"#, &o())
+                .await
+                .is_err()
+        );
+        assert!(b.service.set_imagination_settings("{", &o()).await.is_err());
+        assert!(fresh.imagination_settings(&o()).await.is_some());
+        b.dispose().await;
+    });
+}

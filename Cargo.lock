@@ -3463,6 +3463,7 @@ dependencies = [
  "gitaverse-ports",
  "gitaverse-testing",
  "gitaverse-ui-model",
+ "serde_json",
  "smol",
  "tempfile",
  "tracing",

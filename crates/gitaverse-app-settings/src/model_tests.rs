@@ -447,6 +447,38 @@ mod diff_layers {
     }
 
     #[test]
+    fn imagination_settings_are_an_object_of_known_ranges() {
+        let d = SettingKey::UiImagination.definition();
+        assert!(d.profile && !d.repo);
+        assert_eq!(d.default_value, json!({}));
+        assert_eq!(
+            SettingKey::parse("ui.imagination"),
+            Some(SettingKey::UiImagination)
+        );
+        let good = json!({
+            "pressure": {"firmness": 0.75, "min": 0.1},
+            "puck": false,
+            "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size",
+                                "tilt": false, "taper": true}},
+            "later": "kept"
+        });
+        assert!(ok(SettingKey::UiImagination, &good));
+        assert!(ok(SettingKey::UiImagination, &json!({})));
+        for bad in [
+            json!([]),
+            json!({"puck": "yes"}),
+            json!({"pressure": {"firmness": 2}}),
+            json!({"pressure": {"min": 0.95}}),
+            json!({"brushes": {"crayon": {}}}),
+            json!({"brushes": {"ink": {"size": 0}}}),
+            json!({"brushes": {"ink": {"pressure": "loud"}}}),
+            json!({"brushes": {"ink": {"taper": 1}}}),
+        ] {
+            assert!(!ok(SettingKey::UiImagination, &bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_bad_glob_a_long_pattern_and_too_many_layers_are_refused() {
         let bad_glob = json!([{"name": "X", "patterns": ["src/{a,b"]}]);
         let e = layers(&bad_glob).unwrap_err();
@@ -468,7 +500,7 @@ mod diff_layers {
 
     #[test]
     fn analysis_settings_have_their_defaults_scopes_and_bounds() {
-        assert_eq!(SETTING_KEYS.len(), 34);
+        assert_eq!(SETTING_KEYS.len(), 35);
         assert!(setting::ANALYSIS_ENABLED.default_value());
         assert_eq!(setting::ANALYSIS_BACKEND.default_value(), "claude-code");
         assert_eq!(setting::ANALYSIS_MODEL.default_value(), "claude-opus-5-5");

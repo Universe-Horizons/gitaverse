@@ -143,6 +143,112 @@ impl BrushKind {
     }
 }
 
+/// What the pen's pressure drives on a brush.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PressureDrives {
+    /// The width.
+    Size,
+    /// The opacity (the flow of the airbrush).
+    Opacity,
+    /// Both.
+    Both,
+}
+
+impl PressureDrives {
+    /// Every choice, in the order the brush panel shows them.
+    pub const ALL: [Self; 3] = [Self::Size, Self::Opacity, Self::Both];
+
+    /// The name stored in `drawing.json` and in the settings.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Size => "size",
+            Self::Opacity => "opacity",
+            Self::Both => "both",
+        }
+    }
+
+    /// The choice stored as `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|d| d.as_str() == name)
+    }
+
+    /// The label of the brush panel.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Size => "Size",
+            Self::Opacity => "Opacity",
+            Self::Both => "Both",
+        }
+    }
+
+    /// Whether pressure changes the width.
+    pub const fn size(self) -> bool {
+        matches!(self, Self::Size | Self::Both)
+    }
+
+    /// Whether pressure changes the opacity.
+    pub const fn opacity(self) -> bool {
+        matches!(self, Self::Opacity | Self::Both)
+    }
+}
+
+/// How a stroke responds to the pen: what pressure drives, and whether the pen's tilt broadens
+/// and softens it (pencil shading). Stored per stroke, so a stroke renders the same whatever
+/// the brush settings became; strokes of the first format version have the brush's
+/// [`Dynamics::classic`] response, which is not written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Dynamics {
+    /// What pressure drives.
+    pub pressure: PressureDrives,
+    /// Tilt broadens and softens the stroke (when the points carry tilt).
+    pub tilt: bool,
+}
+
+impl Dynamics {
+    /// The response every stroke had before dynamics were stored: the pencil's pressure drives
+    /// width and opacity, the airbrush's its flow, the others' their width; no tilt.
+    pub const fn classic(brush: BrushKind) -> Self {
+        Self {
+            pressure: match brush {
+                BrushKind::Pencil => PressureDrives::Both,
+                BrushKind::Airbrush => PressureDrives::Opacity,
+                BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => PressureDrives::Size,
+            },
+            tilt: false,
+        }
+    }
+
+    /// The response a new stroke of `brush` gets by default: the classic one, with tilt
+    /// shading on the pencil.
+    pub const fn default_for(brush: BrushKind) -> Self {
+        let mut d = Self::classic(brush);
+        d.tilt = matches!(brush, BrushKind::Pencil);
+        d
+    }
+
+    /// The `dynamics` value of `drawing.json`: `size`, `opacity` or `both`, with `+tilt` when
+    /// tilt shades.
+    pub fn to_name(self) -> String {
+        if self.tilt {
+            format!("{}+tilt", self.pressure.as_str())
+        } else {
+            self.pressure.as_str().to_owned()
+        }
+    }
+
+    /// Parses a `dynamics` value ([`Dynamics::to_name`]).
+    pub fn from_name(name: &str) -> Option<Self> {
+        let (pressure, tilt) = match name.strip_suffix("+tilt") {
+            Some(p) => (p, true),
+            None => (name, false),
+        };
+        Some(Self {
+            pressure: PressureDrives::from_name(pressure)?,
+            tilt,
+        })
+    }
+}
+
 /// One input sample of a stroke, in canvas pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct StrokePoint {
@@ -323,6 +429,9 @@ pub struct Stroke {
     pub points: Vec<StrokePoint>,
     /// The region of a paint-bucket fill (shared: undo and the diff copy strokes).
     pub fill: Option<Arc<FillRegion>>,
+    /// The stroke's response to the pen, when it is not the brush's
+    /// [`Dynamics::classic`] one (which is `None`: see [`Stroke::quantize`]).
+    pub dynamics: Option<Dynamics>,
 }
 
 impl Stroke {
@@ -335,6 +444,7 @@ impl Stroke {
             opacity,
             points: Vec::new(),
             fill: Some(Arc::new(region)),
+            dynamics: None,
         };
         s.quantize();
         s
@@ -345,8 +455,18 @@ impl Stroke {
         self.fill.is_some()
     }
 
-    /// Rounds every value to the precision `drawing.json` stores.
+    /// The stroke's response to the pen.
+    pub fn dynamics(&self) -> Dynamics {
+        self.dynamics
+            .unwrap_or_else(|| Dynamics::classic(self.brush))
+    }
+
+    /// Rounds every value to the precision `drawing.json` stores, and drops a
+    /// [`Stroke::dynamics`] that is the brush's classic one (so one stroke has one form).
     pub fn quantize(&mut self) {
+        if self.fill.is_some() || self.dynamics == Some(Dynamics::classic(self.brush)) {
+            self.dynamics = None;
+        }
         self.size = quantize(
             self.size.clamp(MIN_BRUSH_SIZE, MAX_BRUSH_SIZE),
             COORD_DECIMALS,
@@ -527,6 +647,7 @@ mod tests {
                 tilt: Some((0.25, 0.5)),
             }],
             fill: None,
+            dynamics: None,
         };
         let m = s.mirrored(100.0);
         assert_eq!(m.points[0].x, 190.0);

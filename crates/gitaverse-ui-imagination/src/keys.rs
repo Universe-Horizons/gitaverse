@@ -25,6 +25,18 @@ pub enum Command {
     Fill,
     /// Show or hide the drawing's history.
     History,
+    /// The hand tool, or back to the tool before it when it is in the hand.
+    Hand,
+    /// The zoom tool, or back.
+    ZoomTool,
+    /// The rotate tool, or back.
+    RotateTool,
+    /// Zoom to 100 % around the view centre.
+    ActualSize,
+    /// Zoom to `percent` % around the view centre (the zoom menu).
+    ZoomTo(u16),
+    /// Show or hide the navigation puck.
+    TogglePuck,
     /// Undo.
     Undo,
     /// Redo.
@@ -71,6 +83,10 @@ impl From<map::Command> for Command {
             map::Command::Eyedropper => Self::Eyedropper,
             map::Command::Fill => Self::Fill,
             map::Command::History => Self::History,
+            map::Command::Hand => Self::Hand,
+            map::Command::ZoomTool => Self::ZoomTool,
+            map::Command::RotateTool => Self::RotateTool,
+            map::Command::ActualSize => Self::ActualSize,
             map::Command::Undo => Self::Undo,
             map::Command::Redo => Self::Redo,
             map::Command::ZoomIn => Self::ZoomIn,
@@ -115,6 +131,10 @@ mod tests {
         assert_eq!(command("n", none), Some(Command::Select(BrushKind::Ink)));
         assert_eq!(command("g", none), Some(Command::Fill));
         assert_eq!(command("h", none), Some(Command::History));
+        assert_eq!(command("v", none), Some(Command::Hand));
+        assert_eq!(command("z", none), Some(Command::ZoomTool));
+        assert_eq!(command("r", none), Some(Command::RotateTool));
+        assert_eq!(command("1", none), Some(Command::ActualSize));
         assert_eq!(command("z", ctrl), Some(Command::Undo));
         assert_eq!(command("q", none), None);
         assert_eq!(command("p", ctrl), None, "Ctrl+P reaches the window");

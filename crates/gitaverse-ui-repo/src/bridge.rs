@@ -575,6 +575,21 @@ impl GitBridge for RepoBridge {
         self.with_service(move |s| async move { s.set_tests_nested(on, &opts).await })
     }
 
+    fn imagination_settings(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<String>>> {
+        self.with_service(move |s| async move { Ok(s.imagination_settings(&opts).await) })
+    }
+
+    fn set_imagination_settings(
+        &self,
+        json: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.set_imagination_settings(&json, &opts).await })
+    }
+
     fn analysis_prepare(
         &self,
         repo_id: String,

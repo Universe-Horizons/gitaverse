@@ -439,6 +439,9 @@ pub enum SettingKey {
     /// `ui.diffTestsNested`: tests shown under the code they test in the changed-files tree
     /// (Rust addition).
     UiDiffTestsNested,
+    /// `ui.imagination`: Imagination's pen pressure curve, navigation puck and brush presets,
+    /// one object (Rust addition).
+    UiImagination,
     /// `analysis.enabled`: "Analyse with Claude" offered; the repository override is the
     /// per-repository off switch (Rust addition, ADR-0007).
     AnalysisEnabled,
@@ -496,7 +499,7 @@ pub enum SettingKey {
 }
 
 /// Every key, in catalogue order (TS `settingKeys`).
-pub const SETTING_KEYS: [SettingKey; 34] = [
+pub const SETTING_KEYS: [SettingKey; 35] = [
     SettingKey::UiTheme,
     SettingKey::UiThemeSync,
     SettingKey::UiThemeLight,
@@ -507,6 +510,7 @@ pub const SETTING_KEYS: [SettingKey; 34] = [
     SettingKey::UiShowMergedWork,
     SettingKey::UiDiffLayers,
     SettingKey::UiDiffTestsNested,
+    SettingKey::UiImagination,
     SettingKey::AnalysisEnabled,
     SettingKey::AnalysisBackend,
     SettingKey::AnalysisModel,
@@ -547,6 +551,7 @@ impl SettingKey {
             Self::UiShowMergedWork => "ui.showMergedWork",
             Self::UiDiffLayers => "ui.diffLayers",
             Self::UiDiffTestsNested => "ui.diffTestsNested",
+            Self::UiImagination => "ui.imagination",
             Self::AnalysisEnabled => "analysis.enabled",
             Self::AnalysisBackend => "analysis.backend",
             Self::AnalysisModel => "analysis.model",
@@ -590,6 +595,7 @@ impl SettingKey {
             }
             K::UiAvatars => (json!("avatars"), true, false),
             K::UiDiffLayers => (json!([]), true, true),
+            K::UiImagination => (json!({}), true, false),
             K::UiNotificationPosition => (json!("bottom-right"), true, false),
             K::UiHiddenPanels | K::NotificationsMutedSources => (json!([]), true, false),
             K::LocaleLanguage => (json!("system"), true, false),
@@ -705,6 +711,7 @@ impl SettingDefinition {
                 zod::each(items, |item| DiffLayer::check(item).map(|_| ()))?;
                 Ok(v.clone())
             }
+            K::UiImagination => imagination(v).map(|()| v.clone()),
             K::UiAvatars => zod::one_of(v, &["avatars", "initials"]).map(|_| v.clone()),
             K::UiNotificationPosition => {
                 zod::one_of(v, &["top-left", "top-right", "bottom-left", "bottom-right"])
@@ -793,6 +800,57 @@ impl SettingDefinition {
             }
         }
     }
+}
+
+/// The brushes `ui.imagination` keeps presets for.
+pub(crate) const IMAGINATION_BRUSHES: [&str; 5] = ["pencil", "ink", "marker", "airbrush", "eraser"];
+
+/// Checks `ui.imagination` (Rust addition): an object with an optional `pressure`
+/// (`firmness` 0 to 1, `min` 0 to 0.9), `puck` (a boolean) and `brushes` (by brush name:
+/// `size` 0.5 to 500, `opacity` and `smoothing` 0 to 1, `pressure` `size`, `opacity` or
+/// `both`, `tilt` and `taper` booleans). Keys it does not know are kept, so a newer Gitaverse's
+/// settings survive an older one.
+fn imagination(v: &Value) -> Check<()> {
+    let map = zod::object(v)?;
+    if let Some(p) = map.get("pressure") {
+        let p = zod::object(p).map_err(|e| e.at("pressure"))?;
+        for (field, max) in [("firmness", 1.0), ("min", 0.9)] {
+            if let Some(n) = p.get(field) {
+                zod::number(n, 0.0, max).map_err(|e| e.at(field).at("pressure"))?;
+            }
+        }
+    }
+    if let Some(puck) = map.get("puck") {
+        zod::boolean(puck).map_err(|e| e.at("puck"))?;
+    }
+    if let Some(brushes) = map.get("brushes") {
+        let brushes = zod::object(brushes).map_err(|e| e.at("brushes"))?;
+        for (name, b) in brushes {
+            let at = |e: Issue| e.at(name.as_str()).at("brushes");
+            if !IMAGINATION_BRUSHES.contains(&name.as_str()) {
+                return Err(at(Issue::new("unknown brush")));
+            }
+            let b = zod::object(b).map_err(at)?;
+            for (field, min, max) in [
+                ("size", 0.5, 500.0),
+                ("opacity", 0.0, 1.0),
+                ("smoothing", 0.0, 1.0),
+            ] {
+                if let Some(n) = b.get(field) {
+                    zod::number(n, min, max).map_err(|e| at(e.at(field)))?;
+                }
+            }
+            if let Some(d) = b.get("pressure") {
+                zod::one_of(d, &["size", "opacity", "both"]).map_err(|e| at(e.at("pressure")))?;
+            }
+            for field in ["tilt", "taper"] {
+                if let Some(t) = b.get(field) {
+                    zod::boolean(t).map_err(|e| at(e.at(field)))?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A setting with its value type, for typed reads and writes (TS `SettingValue<K>`). The

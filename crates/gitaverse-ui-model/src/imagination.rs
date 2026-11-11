@@ -566,5 +566,93 @@ impl ImaginationGit for MemoryImaginationGit {
     }
 }
 
+/// Imagination's settings that follow the user (the pen pressure curve, the navigation puck,
+/// the brush presets), kept as one JSON object in the app settings (`ui.imagination`). The
+/// view crate owns the object's shape; this contract only loads and saves its text.
+pub trait ImaginationPrefs: Send + Sync {
+    /// The saved settings as JSON text, `None` when none were saved (or they cannot be read).
+    fn load(&self) -> BoxFuture<'static, Option<String>>;
+
+    /// Saves the settings (JSON text of an object).
+    ///
+    /// # Errors
+    ///
+    /// The message for the user when they cannot be saved.
+    fn save(&self, json: String) -> BoxFuture<'static, Result<(), String>>;
+}
+
+/// [`ImaginationPrefs`] in memory (the tests, and windows without a core). Clones share the
+/// value.
+#[derive(Debug, Clone, Default)]
+pub struct MemoryImaginationPrefs {
+    value: Arc<Mutex<Option<String>>>,
+    saves: Arc<Mutex<usize>>,
+}
+
+impl MemoryImaginationPrefs {
+    /// No saved settings.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The saved JSON text (for tests).
+    pub fn value(&self) -> Option<String> {
+        self.value
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// How many times the settings were saved (for tests).
+    pub fn saves(&self) -> usize {
+        *self.saves.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl ImaginationPrefs for MemoryImaginationPrefs {
+    fn load(&self) -> BoxFuture<'static, Option<String>> {
+        Box::pin(std::future::ready(self.value()))
+    }
+
+    fn save(&self, json: String) -> BoxFuture<'static, Result<(), String>> {
+        *self.value.lock().unwrap_or_else(PoisonError::into_inner) = Some(json);
+        *self.saves.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// [`ImaginationPrefs`] through the [`GitBridge`]: the core's settings (`ui.imagination`).
+pub struct BridgeImaginationPrefs {
+    bridge: Arc<dyn GitBridge>,
+}
+
+impl fmt::Debug for BridgeImaginationPrefs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BridgeImaginationPrefs")
+            .finish_non_exhaustive()
+    }
+}
+
+impl BridgeImaginationPrefs {
+    /// The settings through `bridge`.
+    pub fn new(bridge: Arc<dyn GitBridge>) -> Self {
+        Self { bridge }
+    }
+}
+
+impl ImaginationPrefs for BridgeImaginationPrefs {
+    fn load(&self) -> BoxFuture<'static, Option<String>> {
+        let call = self.bridge.imagination_settings(CallOptions::default());
+        Box::pin(async move { call.await.ok().flatten() })
+    }
+
+    fn save(&self, json: String) -> BoxFuture<'static, Result<(), String>> {
+        let call = self
+            .bridge
+            .set_imagination_settings(json, CallOptions::default());
+        Box::pin(async move { call.await.map_err(|e| e.message) })
+    }
+}
+
 #[cfg(test)]
 mod tests;

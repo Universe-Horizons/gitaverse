@@ -346,6 +346,7 @@ mod tests {
                 .map(|i| StrokePoint::new(i as f32, 0.0, 1.0))
                 .collect(),
             fill: None,
+            dynamics: None,
         }
     }
 

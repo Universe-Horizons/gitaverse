@@ -35,7 +35,8 @@ optimized without rebuilding GPUI:
   the opacity of each layer.
 - **Canvas:** pan (Space+drag, the middle button, or two-finger scroll), zoom (the wheel or
   Ctrl+=/-), rotate (Shift+Space+drag or Shift+wheel), fit (F) and a Y-axis symmetry ruler (Y).
-  A mirrored stroke is stored as a second stroke.
+  A mirrored stroke is stored as a second stroke. Everything also works with a pen alone: see
+  "Pen-only navigation" below.
 - **Gallery:** thumbnails; create, open, rename, delete and move drawings between ideas (one
   level of folders). Each card says how many commits changed the drawing and shows an
   "Uncommitted" badge when its folder has uncommitted changes.
@@ -55,8 +56,9 @@ while the view has keyboard focus, and each key the view runs is stopped there.
 | H | History panel |
 | Ctrl+Z / Ctrl+Shift+Z or Ctrl+Y | Undo / redo |
 | [ / ] | Smaller / larger brush |
+| V / Z / R | Hand / zoom / rotate tool; the same key again goes back to the tool before |
 | Space+drag / Shift+Space+drag | Pan / rotate |
-| F or Ctrl+0, 0 | Fit; reset the rotation |
+| F or Ctrl+0, 1, 0 | Fit; 100 %; reset the rotation |
 | Y | Symmetry ruler |
 | Ctrl+Shift+N | New layer |
 | Ctrl+S | Save now |
@@ -87,6 +89,85 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   SVG icons of the theme (`gitaverse_ui_theme::IconName::Brush*`, `PaintBucket`), drawn in the
   Material Symbols em box and weight; their accessible names are unchanged ("Pencil (P)", ...).
 
+## Pen-only navigation and the pen's feel
+
+For people who draw with only a pen (a Wacom or another tablet), with no keyboard or mouse at
+hand. The maths is `navigation` (pure, unit-tested), the input handling `view::canvas`, the
+puck `view::nav`, the Pen popover `view::pen`.
+
+| With the pen | Does |
+|---|---|
+| **Hand** tool (rail, V) + drag | pans |
+| **Zoom** tool (rail, Z) + tap | zooms in ×1.5 around the tap; with Alt, or "Tap zooms out" in the side panel, out |
+| **Zoom** tool + drag | up or right zooms in, down or left out, continuously, around where the drag started (scrubby zoom: ×2 per 120 px) |
+| Double-tap the zoom tool's rail button | fits the drawing to the screen |
+| **Rotate** tool (rail, R) + drag | turns the canvas around the view centre; it rests on 0°, 90°, 180° and 270° (within 4°), Shift gives 15° steps |
+| **Rotate** tool + tap, or the top bar's "0°" | resets the rotation |
+| Press a navigation tool's rail button and drag on onto the canvas | uses that tool until the pen lifts, then the previous tool comes back (spring-loaded) |
+| Tap a navigation tool again, or "Back to …" in the side panel | gives back the tool drawn with |
+| **Puck** (bottom-right corner): drag its centre | pans |
+| Puck: drag the top or bottom of its ring up or down | zooms around the view centre |
+| Puck: twist the left or right of its ring around its centre | rotates (snapping as the rotate tool) |
+| Puck's **Fit** / **100%** buttons | fit; 100 % |
+| Lower barrel button (middle button) + drag, hovering or touching | pans |
+| Upper barrel button (right button) + drag, hovering or touching | scrubby zoom around where it was pressed (it opens nothing) |
+| Back / forward buttons (if the driver sends them) | undo / redo |
+| Trackpad pinch | zooms around the gesture's centre |
+| Two-finger scroll / Ctrl or ⌘ + scroll / mouse wheel / Shift + wheel | pan / zoom / zoom around the pointer / rotate |
+| Tap with a brush (moves less than 2 px) | one round dot at the touch point, at the tap's strongest pressure |
+
+A tap is told from a drag by distance alone (under 3 px for the navigation tools, 2 px for a
+dot), not by time: GPUI's pointer events carry no timestamps, and a frame drawn between two
+events must not turn a tap into a drag. A barrel button pressed while the tip draws keeps the
+stroke so far and takes over; a drag ends when the button that started it is released. The
+puck can be hidden from the top bar's **View** menu. The top bar's zoom buttons, the zoom
+percentage (a menu: Fit, 50 %, 100 %, 200 %), the rotation and its "0°" reset are 30 px pen
+targets with tooltips.
+
+**Pen pressure** (the top bar's **Pen** popover, `feel::PressureCurve`): a soft…firm slider (a
+gamma from 1/3 to 3; linear in the middle) and a minimum width (0 to 90 % of full pressure),
+applied to every pen sample before the brush maps it to width or opacity, with a live preview
+of the curve and of a stroke from light to full pressure with the current brush.
+
+**Per brush** (side panel; `editor::BrushSettings`):
+
+- **Smoothing** 0–100 (`feel::Smoother`): 0 stores the pen's samples raw; up to 20 it is the
+  one-euro filter (20, the default, is the filter of v1); above, the stroke also trails behind
+  the pen (a lag of up to 120 ms at 100) for steadier lines. When the pen lifts, the stroke is
+  finished to the pen's last point.
+- **Pressure drives** size, opacity or both (`model::Dynamics`). The ink pen, marker and eraser
+  whose opacity follows pressure keep, per pixel, the strongest dab of the stroke, so a stroke
+  still does not darken where it crosses itself (`raster::DabMode::Strongest`); the marker
+  stays flat. The airbrush's pressure drives its flow.
+- **Tilt shading** (the pencil's default): a leaning pen broadens the dab up to 2.5 times,
+  lightens it and softens its edge, when the tablet reports tilt.
+- **Tapered ends** (the ink pen's default): the stroke starts and ends thin over about two
+  diameters (the pressure of those points is scaled; the end is tapered when the pen lifts).
+
+These, with the pressure curve and whether the puck shows, are the settings that follow the
+user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated by
+`gitaverse-app-settings`) through the view model's `ImaginationPrefs` contract
+(`BridgeImaginationPrefs` over the window's `GitBridge`, or `MemoryImaginationPrefs` without a
+core), saved 400 ms after the last change and when the view goes away, and restored in every
+drawing and tab. Switching brushes restores each brush's own settings.
+
+**Hover outline:** over the canvas the brush's outline shows at its real size for the zoom
+(full pressure while hovering, the stroke's pressure while drawing), with a crosshair when it
+is under 8 px. GPUI 0.3.9 has no hidden cursor style, so the system cursor stays a thin
+crosshair over the canvas (an open or closed hand while panning) and is the arrow on the
+panels.
+
+**Barrel buttons by platform.** GPUI maps X11 buttons 2, 3, 8 and 9 to middle, right, back and
+forward, and macOS button numbers 1, 2, 3 and 4 the same way (`RightMouseDown`,
+`OtherMouseDown`), so the barrel buttons arrive as ordinary GPUI mouse buttons on both; the
+macOS `NSEvent` monitor is not involved and was not changed. xf86-input-wacom sends the lower
+barrel button as button 2 and the upper as 3 by default; on macOS the Wacom driver sends what
+its control panel says (often right click and middle click, or a modifier). A button the driver
+maps to a key or a modifier never reaches the canvas as a button. On macOS a Ctrl+click
+arrives as a right button (GPUI), so it zooms too.
+
+**Latency** (`examples/latency.rs`): see "Rendering and memory".
+
 ## Storage format
 
 ```text
@@ -105,7 +186,16 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   has `brush` (`pencil|ink|marker|airbrush|eraser`), `color`, `size` (the diameter at full
   pressure), `opacity` and `points`.
 - **Points:** each point is `[x, y, pressure]`, or `[x, y, pressure, tilt_x, tilt_y]` with tilt
-  from -1 to 1.
+  from -1 to 1. The pressure is stored after the pressure curve and the ink pen's taper, so
+  what is stored is what was drawn.
+- **Dynamics:** a stroke may have `"dynamics"` after `opacity`: what pressure drove (`size`,
+  `opacity` or `both`) and `+tilt` when tilt shaded it, for example `"dynamics": "both+tilt"`.
+  It is written only when it differs from the brush's classic response (pencil `both`,
+  airbrush `opacity`, ink, marker and eraser `size`, no tilt), so files written before it read
+  and render exactly as before and a stroke has one form. `version` stays 1: an older build
+  ignores the key (an unknown key of the same version) and draws such a stroke with the classic
+  response, and drops the key if it saves the file; the points are kept. An unknown value is
+  refused.
 - **Determinism:** the writer is hand-written, not serde's pretty printer. Keys come in a fixed
   order with two-space indentation, and there is **one stroke per line**. Coordinates and sizes
   are rounded to 2 decimals; pressure, tilt and opacity to 3. Numbers have no trailing zeros, and
@@ -163,7 +253,8 @@ alpha come from the pressure. There are two kinds of brush:
 - **Built-up brushes** (pencil, airbrush): dabs are blended one at a time into a scratch buffer
   the size of the stroke's bounds.
 
-Input is smoothed with a one-euro filter.
+Input is smoothed with a one-euro filter and, at higher smoothing, a lag (see "Pen-only
+navigation and the pen's feel").
 
 **Layer cache** (`cache.rs`). Memory does not depend on the number of layers. The cache holds:
 
@@ -177,6 +268,30 @@ straight onto `layer`. Hiding a lower layer rebuilds only `below`. The live stro
 incrementally, and only the changed rectangle of `display` is recomposited. The viewport keeps
 the layers under and over the active one at view resolution, so a frame during a stroke costs
 one transformed draw of the active layer.
+
+**Live stroke latency.** The live stroke is drawn incrementally end to end: the editor draws
+the new segment's dabs into the `live` buffer and recomposites only that rectangle of
+`display`; the layer cache records the rectangles (`LayerCache::damage_since`); the viewport
+then composites only their device rectangle into the frame (`Viewport::render` keeps what the
+frame shows and redraws it whole only when the view, the outer layers or the active layer's
+opacity changed); and `Viewport::image` converts only those rows to GPUI's BGRA. Measured with
+`examples/latency.rs` (a 2560 × 1600 canvas with three layers, a 1600 × 1000 view, a wavy
+stroke of 400 pen samples, this crate and tiny-skia at opt-level 3:
+`cargo run -p gitaverse-ui-imagination --example latency --config
+'profile.dev.package.gitaverse-ui-imagination.opt-level=3' --config
+'profile.dev.package.tiny-skia.opt-level=3'`), per pen sample, from the sample to the image
+GPUI paints:
+
+| Brush | Before (whole frame) p50 / p95 | Now p50 / p95 |
+|---|---|---|
+| Ink pen | 29.8 / 38.7 ms | 0.28 / 0.51 ms |
+| Pencil (tilt shading) | 29.1 / 34.3 ms | 0.23 / 0.25 ms |
+| Marker | 28.3 / 30.0 ms | 0.26 / 0.35 ms |
+| Airbrush | 30.6 / 39.0 ms | 0.49 / 0.54 ms |
+
+A frame drawn whole (the view moved) still costs about 28 ms, 60–70 ms with a fresh viewport
+whose view-resolution buffers are built too, plus 2.5–4 ms for a whole image. GPUI's texture
+upload of the 6 MiB frame and the display's refresh come on top and are not measured.
 
 **Measured** with `cargo test -p gitaverse-ui-imagination --test memory -- --nocapture`. The
 drawing is 2560×1600 with 10 layers, 2,000 strokes (about 109,000 points) and a mix of all
@@ -273,6 +388,45 @@ with a real tablet, because none was attached during development. The macOS sour
 type-checked and linted for `aarch64-apple-darwin` from Linux, and its conversion is
 unit-tested, but it has not run on a Mac yet. The tilt direction and whether every Wacom driver
 sends the proximity events are still to be confirmed with the plan below.
+
+### Manual pen-only navigation test (macOS or Linux X11, a Wacom pen, no keyboard or mouse)
+
+Open a drawing, put the keyboard and mouse away.
+
+1. **Rail.** The rail shows a hand, a magnifier and a turning arrow under the eyedropper; the
+   active tool is highlighted. Tap the hand and drag on the canvas: the canvas moves, nothing is
+   drawn. Tap the hand again: the brush you had comes back. The side panel's "Back to …" does
+   the same.
+2. **Zoom tool.** Tap it, then tap the canvas: it zooms in around the pen tip. Turn on "Tap
+   zooms out" in the side panel and tap: it zooms out. Drag up or right: it zooms in smoothly
+   around where you started. Double-tap the tool's button: the drawing fits the screen.
+3. **Rotate tool.** Drag around the middle of the canvas: it turns and rests on 0°, 90°, 180°,
+   270° when close. Tap: back to 0°. The top bar's "0°" does the same.
+4. **Spring-loaded.** With the ink pen chosen, press the hand's rail button and, without
+   lifting, drag onto the canvas: it pans; lift: the ink pen is back.
+5. **Puck.** In the canvas's bottom-right corner: drag its centre (pans), the top or bottom of
+   its ring up and down (zooms), its left or right side around the centre (rotates). Fit and
+   100% under it work. View → Navigation puck hides it; restart the app: still hidden.
+6. **Barrel buttons.** Hovering, hold the lower button and move: pans. Hold the upper button
+   and move up or down: zooms (no menu opens). Now draw and press a barrel button mid-stroke:
+   the stroke so far stays and the canvas pans or zooms. Report what each button does if
+   different: on macOS the Wacom control panel decides what they send.
+7. **Taps.** With the pencil, tap the canvas: a round dot. With a navigation tool, tap: never a
+   dot.
+8. **Pressure curve.** Top bar → Pen. Move Soft … firm to soft: the preview stroke gets wider at
+   light pressure; light strokes on the tablet are wider and darker. Set a minimum width: the
+   thinnest parts of a stroke stay at that width. Restart: the curve is kept.
+9. **Smoothing and dynamics.** Smoothing 0: a quick wobbly line keeps its wobble. 80: the line
+   trails behind the pen and is steady, and still ends under the pen when you lift. Pencil
+   with Tilt shading: lean the pen: the stroke broadens and softens. Ink pen: strokes start and
+   end thin. Marker with Pressure drives Opacity: crossing the stroke over itself does not
+   darken it.
+10. **Hover outline.** Hover over the canvas: a circle the size of the brush at this zoom
+    follows the pen (a crosshair when it is tiny); zooming changes its size.
+11. **Trackpad (macOS).** Pinch zooms around the fingers, two fingers pan, ⌘ + scroll zooms.
+12. **Presets.** Set the pencil to size 10, smoothing 60, pressure drives opacity; choose the
+    marker, then the pencil: its settings come back, also in another drawing and after a
+    restart.
 
 ### Manual test on macOS with a Wacom tablet
 

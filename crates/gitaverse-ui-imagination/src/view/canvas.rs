@@ -14,28 +14,34 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Bounds, Context, Corners, CursorStyle, DispatchPhase, HitboxBehavior,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, RenderImage, Role, ScrollDelta,
-    ScrollWheelEvent, SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas,
-    div, px,
+    MouseUpEvent, NavigationDirection, ParentElement as _, PinchEvent, Pixels, Point, RenderImage,
+    Role, ScrollDelta, ScrollWheelEvent, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, canvas, div, px,
 };
 use tiny_skia::Pixmap;
 
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, ChipButton, IconButton, labelled, pane_head, separator_vertical, static_text, tooltip,
+    ChipButton, IconButton, labelled, pane_head, separator_vertical, static_text, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, Theme, theme};
 
-use super::{Drag, ImaginationView, Mode};
+use super::{Drag, ImaginationView, Mode, Press, Spring};
 use crate::editor::{StrokeRefused, Tool};
 use crate::keys::Command;
 use crate::model::{BrushKind, Rgb8};
-use crate::viewport::{FrameStyle, to_render_image};
+use crate::navigation::{self, PuckPart};
+use crate::transform::ViewTransform;
+use crate::viewport::FrameStyle;
 
 /// The width of the tool rail.
 const RAIL_WIDTH: f32 = 52.0;
 /// The size of a tool icon in the rail (logical pixels).
 const TOOL_ICON: f32 = 22.0;
+/// Below this diameter (view pixels) the hover outline gets a crosshair.
+const CROSSHAIR_BELOW: f32 = 8.0;
+/// The side of a top-bar navigation button: a target a pen hits easily.
+pub(super) const BAR_TARGET: f32 = 30.0;
 
 pub(super) fn rgb8(c: gpui::Rgba) -> Rgb8 {
     let to8 = |f: f32| (f * 255.0).round().clamp(0.0, 255.0) as u8;
@@ -95,7 +101,7 @@ impl ImaginationView {
                     .flex_1()
                     .min_h_0()
                     .child(self.tool_rail(&t, cx))
-                    .child(self.canvas_area(&t, cx))
+                    .child(self.canvas_area(&t, window, cx))
                     .child(if self.history_open() {
                         self.history_panel(&t, cx)
                     } else {
@@ -121,6 +127,7 @@ impl ImaginationView {
         let dirty = e.is_dirty();
         let (can_undo, can_redo, symmetry) = (e.can_undo(), e.can_redo(), e.symmetry());
         let (history, exporting) = (pane.history.is_some(), pane.export.is_some());
+        let popover = pane.popover;
         let save_state = if saving {
             "Saving…"
         } else if dirty {
@@ -172,46 +179,111 @@ impl ImaginationView {
                         cx.listener(|this, _, window, cx| this.run(Command::Symmetry, window, cx)),
                     ),
             )
+            .child(Self::bar_button(
+                "fit",
+                IconName::FilterCenterFocus,
+                "Fit to screen",
+                "Fit the drawing to the screen (F, or double-tap the zoom tool)",
+                Command::Fit,
+                t,
+                cx,
+            ))
+            .child(Self::bar_button(
+                "zoom-out",
+                IconName::Remove,
+                "Zoom out",
+                "Zoom out (Ctrl+-)",
+                Command::ZoomOut,
+                t,
+                cx,
+            ))
             .child(
-                Button::new("fit", "Fit")
-                    .icon(IconName::FilterCenterFocus)
-                    .small()
-                    .title("Fit to screen (F)")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.run(Command::Fit, window, cx)),
-                    ),
+                div()
+                    .id("zoom")
+                    .debug_selector(|| "zoom".to_owned())
+                    .role(Role::Button)
+                    .aria_label(format!("Zoom {zoom}: choose a zoom"))
+                    .tab_index(0)
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(BAR_TARGET))
+                    .min_w(px(58.0))
+                    .px(space::PX6)
+                    .rounded(radius::CONTROL)
+                    .border_1()
+                    .border_color(t.line)
+                    .text_size(font::CODE)
+                    .text_color(t.text)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(t.surface))
+                    .child(zoom.clone())
+                    .child(Self::bounds_probe("zoom", cx))
+                    .tooltip(tooltip("Zoom: Fit, 50%, 100% or 200%"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_popover(super::Popover::Zoom, cx);
+                    })),
             )
+            .child(Self::bar_button(
+                "zoom-in",
+                IconName::Add,
+                "Zoom in",
+                "Zoom in (Ctrl+=)",
+                Command::ZoomIn,
+                t,
+                cx,
+            ))
             .child(
-                IconButton::new("zoom-out", IconName::Remove, "Zoom out")
-                    .title("Zoom out (Ctrl+-)")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.run(Command::ZoomOut, window, cx)),
-                    ),
-            )
-            .child(
-                static_text("zoom", zoom)
-                    .text_size(font::SMALL)
+                static_text("rotation", format!("Rotation {rotation}"))
+                    .text_size(font::CODE)
                     .text_color(t.muted)
-                    .min_w(px(38.0))
-                    .text_center(),
+                    .ml(space::PX4),
             )
             .child(
-                IconButton::new("zoom-in", IconName::Add, "Zoom in")
-                    .title("Zoom in (Ctrl+=)")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.run(Command::ZoomIn, window, cx)),
-                    ),
-            )
-            .child(
-                static_text("rotation", rotation)
-                    .text_size(font::SMALL)
-                    .text_color(t.muted),
-            )
-            .child(
-                IconButton::new("reset-rotation", IconName::RestartAlt, "Reset rotation")
-                    .title("Reset rotation (0) — Shift+Space+drag rotates")
+                div()
+                    .id("reset-rotation")
+                    .debug_selector(|| "reset-rotation".to_owned())
+                    .role(Role::Button)
+                    .aria_label("Reset rotation to 0°")
+                    .tab_index(0)
+                    .flex()
+                    .items_center()
+                    .gap(space::PX4)
+                    .h(px(BAR_TARGET))
+                    .px(space::PX8)
+                    .rounded(radius::CONTROL)
+                    .border_1()
+                    .border_color(t.line)
+                    .text_size(font::CODE)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(t.surface))
+                    .child(Icon::new(IconName::RestartAlt).size(px(16.0)).color(t.text))
+                    .child("0°")
+                    .tooltip(tooltip(
+                        "Reset the rotation to 0° (0, or tap with the rotate tool)",
+                    ))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.run(Command::ResetRotation, window, cx);
+                    })),
+            )
+            .child(separator_vertical(t))
+            .child(
+                ChipButton::new("pen-settings", "Pen")
+                    .icon(IconName::Tune)
+                    .on(popover == Some(super::Popover::Pen))
+                    .title("Pen pressure: soft or firm, minimum width, preview")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_popover(super::Popover::Pen, cx);
+                    })),
+            )
+            .child(
+                ChipButton::new("view-menu", "View")
+                    .icon(IconName::Visibility)
+                    .on(popover == Some(super::Popover::View))
+                    .title("View options: the navigation puck")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_popover(super::Popover::View, cx);
                     })),
             )
             .child(separator_vertical(t))
@@ -306,7 +378,7 @@ impl ImaginationView {
             t,
             cx,
         ));
-        let picking = tool == Tool::Eyedropper || alt;
+        let picking = tool == Tool::Eyedropper || (alt && !tool.is_navigation());
         rail = rail.child(Self::rail_button(
             SharedString::from("tool-eyedropper"),
             "Eyedropper (I, or hold Alt)".to_owned(),
@@ -316,7 +388,125 @@ impl ImaginationView {
             t,
             cx,
         ));
+        rail = rail.child(div().h(space::PX1).w(px(RAIL_WIDTH - 16.0)).bg(t.line));
+        for (nav, id, label, icon) in [
+            (
+                Tool::Hand,
+                "tool-hand",
+                "Hand: drag to pan (V)",
+                IconName::NavPan,
+            ),
+            (
+                Tool::Zoom,
+                "tool-zoom",
+                "Zoom: tap to zoom in, drag up or right; double-tap fits (Z)",
+                IconName::NavZoom,
+            ),
+            (
+                Tool::Rotate,
+                "tool-rotate",
+                "Rotate: drag around the centre, tap resets (R)",
+                IconName::NavRotate,
+            ),
+        ] {
+            let selected = tool == nav;
+            rail = rail.child(Self::rail_nav_button(
+                nav,
+                id,
+                label,
+                selected,
+                icon_of(icon, selected),
+                t,
+                cx,
+            ));
+        }
         rail.into_any_element()
+    }
+
+    /// A navigation tool's rail button: a tap chooses the tool (again: back to the tool before
+    /// it), a hold or a drag onto the canvas uses it until the pen lifts.
+    fn rail_nav_button(
+        tool: Tool,
+        id: &'static str,
+        label: &'static str,
+        selected: bool,
+        content: AnyElement,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let command = match tool {
+            Tool::Zoom => Command::ZoomTool,
+            Tool::Rotate => Command::RotateTool,
+            _ => Command::Hand,
+        };
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .role(Role::Button)
+            .aria_label(label)
+            .aria_toggled(if selected {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
+            .tab_index(0)
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(RAIL_WIDTH - 10.0))
+            .h(control::COMMIT_BUTTON_HEIGHT)
+            .rounded(radius::CONTROL)
+            .cursor_pointer()
+            .when(selected, |d| {
+                d.bg(t.accent_soft).border_1().border_color(t.accent)
+            })
+            .when(!selected, |d| d.hover(|s| s.bg(t.surface)))
+            .child(content)
+            .tooltip(tooltip(label))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                    this.rail_nav_down(tool, ev, window, cx);
+                }),
+            )
+            // The pen and the mouse go through the press above; Enter and Space here.
+            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
+                if ev.is_keyboard() {
+                    this.run(command, window, cx);
+                }
+            }))
+            .into_any_element()
+    }
+
+    /// A top-bar button for the pen: a [`BAR_TARGET`]-sided target with an icon, an accessible
+    /// name and a tooltip.
+    fn bar_button(
+        id: &'static str,
+        icon: IconName,
+        label: &'static str,
+        title: &'static str,
+        command: Command,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .debug_selector(move || format!("icon-button-{id}"))
+            .role(Role::Button)
+            .aria_label(label)
+            .tab_index(0)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(BAR_TARGET))
+            .rounded(radius::CONTROL)
+            .cursor_pointer()
+            .hover(|s| s.bg(t.surface))
+            .child(Icon::new(icon).size(px(20.0)).color(t.text))
+            .tooltip(tooltip(title))
+            .on_click(cx.listener(move |this, _, window, cx| this.run(command, window, cx)))
+            .into_any_element()
     }
 
     fn rail_button(
@@ -357,7 +547,12 @@ impl ImaginationView {
             .into_any_element()
     }
 
-    fn canvas_area(&mut self, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn canvas_area(
+        &mut self,
+        t: &Theme,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         if let Some(compare) = self.compare_view(t) {
             return div()
                 .relative()
@@ -377,15 +572,18 @@ impl ImaginationView {
             ruler: rgba8(t.accent),
         };
         let ring = t.text;
+        let outline = self.hover_outline();
+        let puck = self.prefs.puck.then(|| Self::puck(t, cx));
+        let popover = self.canvas_popover(t, window, cx);
         let Mode::Editor(pane) = &self.mode else {
             return div().into_any_element();
         };
-        let outline = match (pane.cursor, pane.editor.tool(), pane.space || pane.alt) {
-            (Some(c), Tool::Brush(b), false) => {
-                let d = (pane.editor.brush_settings(b).size * pane.editor.view.zoom).max(3.0);
-                Some((c, d))
-            }
-            _ => None,
+        let tool = pane.editor.tool();
+        let cursor_style = match (pane.drag, tool) {
+            (Some(Drag::Pan(_)), _) => CursorStyle::ClosedHand,
+            (None, Tool::Hand) => CursorStyle::OpenHand,
+            _ if pane.space => CursorStyle::OpenHand,
+            _ => CursorStyle::Crosshair,
         };
         div()
             .id("imagination-canvas")
@@ -401,7 +599,7 @@ impl ImaginationView {
                 canvas(
                     move |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                     move |bounds, hitbox, window, cx| {
-                        window.set_cursor_style(CursorStyle::Crosshair, &hitbox);
+                        window.set_cursor_style(cursor_style, &hitbox);
                         let scale = window.scale_factor();
                         let (image, old) = entity.update(cx, |v, _| v.frame(bounds, scale, style));
                         if let Some(old) = old
@@ -427,6 +625,9 @@ impl ImaginationView {
                 .size_full(),
             )
             .when_some(outline, |d, (c, size)| {
+                let line = gpui::Rgba { a: 0.7, ..ring };
+                // The brush's outline at its real size; a crosshair marks a tiny brush.
+                let size = size.max(1.0);
                 d.child(
                     div()
                         .absolute()
@@ -435,11 +636,66 @@ impl ImaginationView {
                         .size(px(size))
                         .rounded_full()
                         .border_1()
-                        .border_color(gpui::Rgba { a: 0.6, ..ring }),
+                        .border_color(line),
                 )
+                .when(size < CROSSHAIR_BELOW, |d| {
+                    let arm = 6.0;
+                    d.child(
+                        div()
+                            .absolute()
+                            .left(c.x - px(arm + size / 2.0 + 2.0))
+                            .top(c.y)
+                            .w(px(2.0 * arm + size + 4.0))
+                            .h(px(1.0))
+                            .bg(line),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(c.x)
+                            .top(c.y - px(arm + size / 2.0 + 2.0))
+                            .w(px(1.0))
+                            .h(px(2.0 * arm + size + 4.0))
+                            .bg(line),
+                    )
+                })
             })
+            .children(puck)
+            .children(popover)
             .children(export)
             .into_any_element()
+    }
+
+    /// The hover outline of the brush: where the pen is over the canvas (view pixels) and the
+    /// brush's diameter there at the current zoom, at the pressure of the stroke being drawn
+    /// or, while hovering, at full pressure. `None` without a brush in the hand, off the canvas
+    /// or while panning.
+    pub fn hover_outline(&self) -> Option<(Point<Pixels>, f32)> {
+        let Mode::Editor(pane) = &self.mode else {
+            return None;
+        };
+        let cursor = pane.cursor?;
+        if pane.space || pane.alt || !matches!(pane.editor.tool(), Tool::Brush(_)) {
+            return None;
+        }
+        if pane.drag.is_some_and(|d| d != Drag::Draw) {
+            return None;
+        }
+        let editor = &pane.editor;
+        // While drawing, the stroke's pressure (already through the curve); while hovering,
+        // full pressure (`brush_diameter` applies the curve).
+        let diameter = match editor.live_pressure() {
+            Some(pressure) => {
+                let brush = editor.current_brush();
+                let settings = editor.brush_settings(brush);
+                crate::raster::BrushParams::new(brush, settings.size)
+                    .with_dynamics(settings.dynamics)
+                    .radius(pressure)
+                    * 2.0
+            }
+            None => editor.brush_diameter(1.0),
+        };
+        Some((cursor, diameter * editor.view.zoom))
     }
 
     /// The frame to paint, re-composited only when something changed; also returns the
@@ -481,19 +737,23 @@ impl ImaginationView {
         pane.editor.ensure_cache();
         let active = pane.editor.active();
         let symmetry = pane.editor.symmetry();
-        let Some(frame) = pane.viewport.render(
-            pane.editor.cache(),
-            pane.editor.drawing(),
-            active,
-            &pane.editor.view,
-            scale,
-            size,
-            style,
-            symmetry,
-        ) else {
+        if pane
+            .viewport
+            .render(
+                pane.editor.cache(),
+                pane.editor.drawing(),
+                active,
+                &pane.editor.view,
+                scale,
+                size,
+                style,
+                symmetry,
+            )
+            .is_none()
+        {
             return (pane.image.clone(), None);
-        };
-        let image = to_render_image(frame);
+        }
+        let image = pane.viewport.image();
         pane.frame_dirty = false;
         let old = match image.clone() {
             Some(img) => pane.image.replace(img),
@@ -524,27 +784,68 @@ impl ImaginationView {
         if let Some(pen) = pen.as_mut() {
             pen.sync_eraser_end(&mut pane.editor);
         }
+        // A popover closes when the canvas is touched.
+        pane.popover = None;
         let mut status = None;
-        let mut filled = false;
+        let mut edited = false;
+        // A barrel button pressed while the tip draws: the stroke so far is kept, and the
+        // button's navigation takes over.
+        if matches!(ev.button, MouseButton::Middle | MouseButton::Right)
+            && pane.drag == Some(Drag::Draw)
+        {
+            pane.editor.end_stroke();
+            edited = true;
+        }
+        let tool = pane.editor.tool();
+        let mut drag = None;
         match ev.button {
-            MouseButton::Middle => pane.drag = Some(Drag::Pan(ev.position)),
+            // The lower barrel button (or the middle button) pans, hovering or touching.
+            MouseButton::Middle => drag = Some(Drag::Pan(ev.position)),
+            // The upper barrel button (or the right button): scrubby zoom around the press.
+            MouseButton::Right => {
+                drag = Some(Drag::Zoom {
+                    anchor: p,
+                    last: ev.position,
+                });
+            }
+            MouseButton::Navigate(NavigationDirection::Back) => {
+                edited |= pane.editor.undo();
+            }
+            MouseButton::Navigate(NavigationDirection::Forward) => {
+                edited |= pane.editor.redo();
+            }
             MouseButton::Left if pane.space => {
-                pane.drag = Some(if pane.shift || ev.modifiers.shift {
-                    let c = (pane.editor.view.view.0 * 0.5, pane.editor.view.view.1 * 0.5);
-                    Drag::Rotate((p.1 - c.1).atan2(p.0 - c.0))
+                drag = Some(if pane.shift || ev.modifiers.shift {
+                    rotate_drag(&pane.editor.view, p)
                 } else {
                     Drag::Pan(ev.position)
                 });
             }
-            MouseButton::Left if pane.editor.tool() == Tool::Eyedropper || ev.modifiers.alt => {
+            MouseButton::Left if tool.is_navigation() => {
+                drag = Some(match tool {
+                    Tool::Zoom => Drag::Zoom {
+                        anchor: p,
+                        last: ev.position,
+                    },
+                    Tool::Rotate => rotate_drag(&pane.editor.view, p),
+                    _ => Drag::Pan(ev.position),
+                });
+                pane.press = Some(Press {
+                    at: ev.position,
+                    reach: 0.0,
+                    zoom: pane.editor.view.zoom,
+                    alt: ev.modifiers.alt,
+                });
+            }
+            MouseButton::Left if tool == Tool::Eyedropper || ev.modifiers.alt => {
                 let q = pane.editor.view.to_canvas(p);
                 pane.editor.pick_color(q);
-                pane.drag = Some(Drag::Eyedrop);
+                drag = Some(Drag::Eyedrop);
             }
-            MouseButton::Left if pane.editor.tool() == Tool::Fill => {
+            MouseButton::Left if tool == Tool::Fill => {
                 let q = pane.editor.view.to_canvas(p);
                 match pane.editor.fill_at(q) {
-                    Ok(true) => filled = true,
+                    Ok(true) => edited = true,
                     Ok(false) => {}
                     Err(_) => status = Some("The active layer is hidden: show it to fill on it"),
                 }
@@ -555,19 +856,22 @@ impl ImaginationView {
                 let sample = pen.sample(window_pos, scale, now);
                 let q = pane.editor.view.to_canvas(p);
                 match pane.editor.begin_stroke(q, sample, now) {
-                    Ok(()) => pane.drag = Some(Drag::Draw),
+                    Ok(()) => drag = Some(Drag::Draw),
                     Err(StrokeRefused::LayerHidden) => {
                         status = Some("The active layer is hidden: show it to draw on it");
                     }
                     Err(StrokeRefused::NotABrush) => {}
                 }
             }
-            _ => {}
+        }
+        if drag.is_some() {
+            pane.drag = drag;
+            pane.drag_button = Some(ev.button);
         }
         if let Some(msg) = status {
             self.set_status(msg, true);
         }
-        if filled {
+        if edited {
             self.edited(cx);
         } else {
             self.changed(cx);
@@ -595,6 +899,28 @@ impl ImaginationView {
         let cursor = inside.then(|| ev.position - bounds.origin);
         let moved_cursor = pane.cursor != cursor;
         pane.cursor = cursor;
+        // A navigation tool held on its rail button and dragged onto the canvas: it works
+        // from there until the pen lifts.
+        if let Some(spring) = pane.spring.as_mut()
+            && pane.drag.is_none()
+            && inside
+            && ev.pressed_button == Some(MouseButton::Left)
+        {
+            spring.used = true;
+            pane.drag = Some(match spring.tool {
+                Tool::Zoom => Drag::Zoom {
+                    anchor: p,
+                    last: ev.position,
+                },
+                Tool::Rotate => rotate_drag(&pane.editor.view, p),
+                _ => Drag::Pan(ev.position),
+            });
+            pane.drag_button = Some(MouseButton::Left);
+        }
+        if let Some(press) = pane.press.as_mut() {
+            let d = ev.position - press.at;
+            press.reach = press.reach.max(f32::from(d.x).hypot(f32::from(d.y)));
+        }
         let mut frame = false;
         let mut finished = false;
         let drag = pane.drag;
@@ -603,6 +929,7 @@ impl ImaginationView {
             && pen
                 .as_mut()
                 .is_some_and(|pen| pen.sync_eraser_end(&mut pane.editor));
+        let steps = pane.shift || ev.modifiers.shift;
         match drag {
             Some(Drag::Draw) => {
                 if ev.pressed_button == Some(MouseButton::Left) {
@@ -614,6 +941,7 @@ impl ImaginationView {
                     // The button went up outside the window.
                     pane.editor.end_stroke();
                     pane.drag = None;
+                    pane.drag_button = None;
                     finished = true;
                 }
                 frame = true;
@@ -624,11 +952,42 @@ impl ImaginationView {
                 pane.drag = Some(Drag::Pan(ev.position));
                 frame = true;
             }
-            Some(Drag::Rotate(last)) => {
-                let c = (pane.editor.view.view.0 * 0.5, pane.editor.view.view.1 * 0.5);
-                let angle = (p.1 - c.1).atan2(p.0 - c.0);
-                pane.editor.view.rotate_about(c, angle - last);
-                pane.drag = Some(Drag::Rotate(angle));
+            Some(Drag::Rotate { last, raw }) => {
+                let v = &mut pane.editor.view;
+                let c = (v.view.0 * 0.5, v.view.1 * 0.5);
+                let angle = navigation::angle_around(c, p);
+                let raw = raw + navigation::angle_delta(last, angle);
+                rotate_to(v, raw, steps);
+                pane.drag = Some(Drag::Rotate { last: angle, raw });
+                frame = true;
+            }
+            Some(Drag::Zoom { anchor, last }) => {
+                let d = ev.position - last;
+                let factor = navigation::scrub_factor(f32::from(d.x), f32::from(d.y));
+                pane.editor.view.zoom_about(anchor, factor);
+                pane.drag = Some(Drag::Zoom {
+                    anchor,
+                    last: ev.position,
+                });
+                frame = true;
+            }
+            Some(Drag::PuckZoom(last)) => {
+                let v = &mut pane.editor.view;
+                let c = (v.view.0 * 0.5, v.view.1 * 0.5);
+                v.zoom_about(
+                    c,
+                    navigation::vertical_zoom_factor(f32::from(ev.position.y - last.y)),
+                );
+                pane.drag = Some(Drag::PuckZoom(ev.position));
+                frame = true;
+            }
+            Some(Drag::PuckTwist { last, raw }) => {
+                let v = &mut pane.editor.view;
+                let puck = navigation::Puck::in_view(v.view);
+                let angle = navigation::angle_around(puck.centre, p);
+                let raw = raw + navigation::angle_delta(last, angle);
+                rotate_to(v, raw, steps);
+                pane.drag = Some(Drag::PuckTwist { last: angle, raw });
                 frame = true;
             }
             Some(Drag::Eyedrop) => {
@@ -642,7 +1001,8 @@ impl ImaginationView {
                 self.edited(cx);
                 return;
             }
-            Some(Drag::Slider(_)) | None => {}
+            Some(Drag::Slider(_)) => self.changed(cx),
+            None => {}
         }
         if finished {
             self.edited(cx);
@@ -655,19 +1015,67 @@ impl ImaginationView {
 
     pub(super) fn pointer_up(
         &mut self,
-        _ev: &MouseUpEvent,
+        ev: &MouseUpEvent,
         _window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let Some(pane) = self.pane_mut() else {
             return;
         };
-        match pane.drag.take() {
+        // A press on a navigation tool's rail button ends with the pen: when the pen went on
+        // to drag on the canvas, the tool before it comes back; a tap keeps the tool (or, when
+        // it was already in the hand, goes back to the tool before it).
+        let mut changed = false;
+        if ev.button == MouseButton::Left
+            && let Some(spring) = pane.spring.take()
+        {
+            if spring.used {
+                pane.editor.set_tool(spring.before);
+            } else if spring.before == spring.tool {
+                pane.editor.toggle_navigation(spring.tool);
+            }
+            changed = true;
+        }
+        // A drag ends when the button that started it goes up (a barrel button released while
+        // the tip stays down ends its pan or zoom, not the other way round).
+        if pane.drag.is_some() && pane.drag_button.is_some_and(|b| b != ev.button) {
+            if changed {
+                self.changed(cx);
+            }
+            return;
+        }
+        pane.drag_button = None;
+        // A tap with a navigation tool: zoom in (out with Alt or the toggle) around the tapped
+        // point, or reset the rotation.
+        let press = pane.press.take();
+        let drag = pane.drag.take();
+        if let Some(press) = press
+            && navigation::is_tap(press.reach)
+        {
+            let v = &mut pane.editor.view;
+            match drag {
+                Some(Drag::Zoom { anchor, .. }) => {
+                    // Undo the drag's tiny scrub, then one step.
+                    v.zoom_about(anchor, press.zoom / v.zoom.max(1e-3));
+                    let out = press.alt || pane.zoom_out;
+                    let step = if out {
+                        1.0 / navigation::TAP_ZOOM
+                    } else {
+                        navigation::TAP_ZOOM
+                    };
+                    v.zoom_about(anchor, step);
+                }
+                Some(Drag::Rotate { .. }) => v.reset_rotation(),
+                _ => {}
+            }
+        }
+        match drag {
             Some(Drag::Draw) => {
                 pane.editor.end_stroke();
                 self.edited(cx);
             }
             Some(_) => self.changed(cx),
+            None if changed => self.changed(cx),
             None => {}
         }
     }
@@ -684,6 +1092,7 @@ impl ImaginationView {
         let anchor = local(ev.position, bounds);
         let ctrl = ev.modifiers.control || ev.modifiers.platform;
         match ev.delta {
+            // A mouse wheel: zoom around the pointer (Shift: rotate).
             ScrollDelta::Lines(l) => {
                 if ev.modifiers.shift && !ctrl {
                     pane.editor
@@ -693,6 +1102,7 @@ impl ImaginationView {
                     pane.editor.view.zoom_about(anchor, 1.15f32.powf(l.y));
                 }
             }
+            // A trackpad: two fingers pan; Ctrl or Cmd zooms around the pointer.
             ScrollDelta::Pixels(d) => {
                 let (dx, dy) = (f32::from(d.x), f32::from(d.y));
                 if ctrl {
@@ -704,11 +1114,114 @@ impl ImaginationView {
         }
         self.changed(cx);
     }
+
+    /// A trackpad pinch: zoom around the gesture's centre.
+    pub(super) fn canvas_pinch(
+        &mut self,
+        ev: &PinchEvent,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(pane) = self.pane_mut() else {
+            return;
+        };
+        let anchor = local(ev.position, bounds);
+        let factor = (1.0 + ev.delta).clamp(0.5, 2.0);
+        if factor.is_finite() && (factor - 1.0).abs() > f32::EPSILON {
+            pane.editor.view.zoom_about(anchor, factor);
+            self.changed(cx);
+        }
+    }
+
+    /// A press on a navigation tool's rail button (see [`Spring`]): the tool is in the hand at
+    /// once, so the pen can go straight on to drag on the canvas with it; a double tap on the
+    /// zoom tool fits the drawing to the screen.
+    pub(super) fn rail_nav_down(
+        &mut self,
+        tool: Tool,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        let Some(pane) = self.pane_mut() else {
+            return;
+        };
+        if tool == Tool::Zoom && ev.click_count >= 2 {
+            pane.editor.set_tool(Tool::Zoom);
+            pane.editor.view.fit();
+            pane.spring = None;
+            self.changed(cx);
+            return;
+        }
+        let before = pane.editor.tool();
+        pane.spring = Some(Spring {
+            tool,
+            before,
+            used: false,
+        });
+        if before != tool {
+            pane.editor.set_tool(tool);
+        }
+        self.changed(cx);
+    }
+
+    /// A press on the navigation puck: its centre pans, the top and bottom of its ring zoom,
+    /// the left and right twist.
+    pub(super) fn puck_down(
+        &mut self,
+        ev: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        window.focus(&self.focus, cx);
+        let Some(pane) = self.pane_mut() else {
+            return;
+        };
+        let Some(bounds) = pane.canvas_bounds else {
+            return;
+        };
+        let p = local(ev.position, bounds);
+        let puck = navigation::Puck::in_view(pane.editor.view.view);
+        let drag = match puck.hit(p) {
+            Some(PuckPart::Centre) => Drag::Pan(ev.position),
+            Some(PuckPart::ZoomRing) => Drag::PuckZoom(ev.position),
+            Some(PuckPart::TwistRing) => Drag::PuckTwist {
+                last: navigation::angle_around(puck.centre, p),
+                raw: pane.editor.view.rotation,
+            },
+            None => return,
+        };
+        pane.popover = None;
+        pane.drag = Some(drag);
+        pane.drag_button = Some(MouseButton::Left);
+        cx.stop_propagation();
+        self.changed(cx);
+    }
 }
 
-/// Registers the window-level pointer listeners of the canvas for this frame: presses and
-/// wheel turns over the canvas, and every move and release (strokes, pans and slider drags
-/// continue outside the canvas).
+/// A rotation drag starting at `p` (view pixels), around the view centre.
+fn rotate_drag(view: &ViewTransform, p: (f32, f32)) -> Drag {
+    let c = (view.view.0 * 0.5, view.view.1 * 0.5);
+    Drag::Rotate {
+        last: navigation::angle_around(c, p),
+        raw: view.rotation,
+    }
+}
+
+/// Rotates the view around its centre to the unsnapped rotation `raw`, snapped to 15° steps
+/// with Shift and lightly onto right angles otherwise.
+fn rotate_to(view: &mut ViewTransform, raw: f32, steps: bool) {
+    let target = navigation::snap_rotation(raw, steps);
+    let c = (view.view.0 * 0.5, view.view.1 * 0.5);
+    let by = navigation::angle_delta(view.rotation, target);
+    view.rotate_about(c, by);
+    view.rotation = target;
+}
+
+/// Registers the window-level pointer listeners of the canvas for this frame: presses, wheel
+/// turns and pinches over the canvas, and every move and release (strokes, pans and slider
+/// drags continue outside the canvas).
 fn register_pointer(
     entity: &gpui::Entity<ImaginationView>,
     hitbox: &gpui::Hitbox,
@@ -744,6 +1257,14 @@ fn register_pointer(
         move |ev: &ScrollWheelEvent, phase, window: &mut Window, cx: &mut App| {
             if phase == DispatchPhase::Bubble && h.is_hovered(window) {
                 e.update(cx, |v, cx| v.canvas_scroll(ev, bounds, cx));
+            }
+        },
+    );
+    let (e, h) = (entity.clone(), hitbox.clone());
+    window.on_mouse_event(
+        move |ev: &PinchEvent, phase, window: &mut Window, cx: &mut App| {
+            if phase == DispatchPhase::Bubble && h.should_handle_scroll(window) {
+                e.update(cx, |v, cx| v.canvas_pinch(ev, bounds, cx));
             }
         },
     );

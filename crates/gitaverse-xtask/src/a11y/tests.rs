@@ -435,6 +435,18 @@ fn imagination(editor: bool) -> Value {
                 ),
             ),
             ("fill", button("Paint bucket (G)")),
+            (
+                "zoom-tool",
+                button("Zoom: tap to zoom in, drag up or right; double-tap fits (Z)"),
+            ),
+            (
+                "puck",
+                node(
+                    &json!({ "role": "Group", "label": "Navigation puck: drag the centre to pan" }),
+                    &[],
+                ),
+            ),
+            ("zoom-in", button("Zoom in")),
         ]);
     } else {
         nodes.extend([
@@ -480,6 +492,30 @@ fn imagination_step(screen: &str) -> Value {
                 ),
             ),
             ("restore", button("Restore this version")),
+        ]),
+        "imagination-navigation" => nodes.extend([
+            ("back", button("Back to Ink pen")),
+            ("out", button("Tap zooms out")),
+        ]),
+        "imagination-pen" => nodes.extend([
+            (
+                "group",
+                node(&json!({ "role": "Group", "label": "Pen pressure" }), &[]),
+            ),
+            (
+                "firmness",
+                node(
+                    &json!({ "role": "Slider", "label": "Soft … firm", "on_action": ["Click"] }),
+                    &[],
+                ),
+            ),
+            (
+                "minimum",
+                node(
+                    &json!({ "role": "Slider", "label": "Minimum width", "on_action": ["Click"] }),
+                    &[],
+                ),
+            ),
         ]),
         "imagination-fill" => nodes.push((
             "tolerance",
@@ -546,6 +582,8 @@ fn passing() -> Value {
             { "name": "imagination-compare", "tree": imagination_step("imagination-compare") },
             { "name": "imagination-fill", "tree": imagination_step("imagination-fill") },
             { "name": "imagination-export", "tree": imagination_step("imagination-export") },
+            { "name": "imagination-navigation", "tree": imagination_step("imagination-navigation") },
+            { "name": "imagination-pen", "tree": imagination_step("imagination-pen") },
         ]
     })
 }
@@ -576,7 +614,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 25);
+    assert_eq!(dump.screens.len(), 27);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -831,9 +869,9 @@ fn a_dump_that_stopped_early_fails() {
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
-    // changed-files screens, the seventeen of the analysis screens, the fifteen of Imagination's
-    // and the two of the diff pane's drawing.
-    assert_eq!(f.len(), 46, "{f:?}");
+    // changed-files screens, the seventeen of the analysis screens, the twenty-three of
+    // Imagination's and the two of the diff pane's drawing.
+    assert_eq!(f.len(), 54, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -912,7 +950,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 25 screens, 116 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 27 screens, 128 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"

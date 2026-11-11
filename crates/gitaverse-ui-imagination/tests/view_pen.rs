@@ -1,0 +1,581 @@
+//! Pen-only use of the editor on GPUI's headless test platform (rust-coding-standards.md
+//! §15.6): the hand, zoom and rotate tools, the navigation puck, the pen's barrel buttons, a
+//! trackpad pinch, taps that leave dots, the pressure curve, smoothing, brush presets kept in
+//! the settings, and the hover outline.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::float_cmp,
+    clippy::assert_is_empty,
+    clippy::many_single_char_names
+)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gitaverse_ui_imagination::ImaginationView;
+use gitaverse_ui_imagination::editor::Tool;
+use gitaverse_ui_imagination::model::{BrushKind, PressureDrives};
+use gitaverse_ui_imagination::navigation::TAP_ZOOM;
+use gitaverse_ui_imagination::prefs::Prefs;
+use gitaverse_ui_imagination::storage::MemoryImaginationFs;
+use gitaverse_ui_imagination::transform::ViewTransform;
+use gitaverse_ui_imagination::view::{Popover, Slider};
+use gitaverse_ui_model::ThemeKind;
+use gitaverse_ui_model::imagination::{ImaginationPrefs, MemoryImaginationPrefs};
+use gpui::{
+    Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, NavigationDirection, PinchEvent,
+    Pixels, Point, TestAppContext, TouchPhase, VisualTestContext, point, px, size,
+};
+
+fn sel(selector: &str) -> &'static str {
+    Box::leak(selector.to_owned().into_boxed_str())
+}
+
+fn bounds(window: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+    window
+        .debug_bounds(sel(selector))
+        .unwrap_or_else(|| panic!("no element {selector}"))
+}
+
+fn click(window: &mut VisualTestContext, selector: &str) {
+    let b = bounds(window, selector);
+    window.simulate_click(b.center(), Modifiers::none());
+    window.run_until_parked();
+}
+
+/// A new drawing open in the editor, with the settings kept in `prefs`.
+fn editor<'a>(
+    cx: &'a mut TestAppContext,
+    prefs: &MemoryImaginationPrefs,
+) -> (Entity<ImaginationView>, &'a mut VisualTestContext) {
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let fs = Arc::new(MemoryImaginationFs::new());
+    let prefs: Arc<dyn ImaginationPrefs> = Arc::new(prefs.clone());
+    let (view, window) = cx.add_window_view(|window, cx| {
+        ImaginationView::new(PathBuf::from("/repo"), fs, window, cx).with_prefs(prefs, cx)
+    });
+    window.simulate_resize(size(px(1440.0), px(900.0)));
+    window.run_until_parked();
+    click(window, "button-new-drawing");
+    assert!(view.read_with(window, |v, _| v.editor().is_some()));
+    (view, window)
+}
+
+/// A point of the canvas at fractions of its size.
+fn at(window: &mut VisualTestContext, f: (f32, f32)) -> Point<Pixels> {
+    let c = bounds(window, "imagination-canvas");
+    point(
+        c.origin.x + c.size.width * f.0,
+        c.origin.y + c.size.height * f.1,
+    )
+}
+
+/// Presses `button` at `from`, moves to `to` in steps and lets go.
+fn drag_with(
+    window: &mut VisualTestContext,
+    button: MouseButton,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    mods: Modifiers,
+) {
+    window.simulate_mouse_down(from, button, mods);
+    for i in 1..=10 {
+        let t = i as f32 / 10.0;
+        let p = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        window.simulate_mouse_move(p, button, mods);
+    }
+    window.simulate_mouse_up(to, button, mods);
+    window.run_until_parked();
+}
+
+fn view_of(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> ViewTransform {
+    view.read_with(window, |v, _| v.editor().unwrap().view)
+}
+
+fn tool(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> Tool {
+    view.read_with(window, |v, _| v.editor().unwrap().tool())
+}
+
+fn strokes(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> usize {
+    view.read_with(window, |v, _| v.editor().unwrap().drawing().stroke_count())
+}
+
+fn close(a: f32, b: f32, eps: f32) -> bool {
+    (a - b).abs() <= eps
+}
+
+#[gpui::test]
+fn the_hand_tool_pans_and_never_draws(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    click(window, "tool-hand");
+    assert_eq!(tool(&view, window), Tool::Hand);
+    let before = view_of(&view, window);
+    let (a, b) = (at(window, (0.4, 0.4)), at(window, (0.6, 0.5)));
+    drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+    let after = view_of(&view, window);
+    assert_eq!(strokes(&view, window), 0);
+    assert!(close(after.pan.0 - before.pan.0, f32::from(b.x - a.x), 0.5));
+    assert!(close(after.pan.1 - before.pan.1, f32::from(b.y - a.y), 0.5));
+    // A tap with the hand leaves no dot either.
+    let p = at(window, (0.5, 0.5));
+    window.simulate_click(p, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 0);
+    // One more tap on the tool brings back the ink pen; the keys do the same.
+    click(window, "tool-hand");
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Ink));
+    window.simulate_keystrokes("v");
+    assert_eq!(tool(&view, window), Tool::Hand);
+    window.simulate_keystrokes("v");
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Ink));
+}
+
+#[gpui::test]
+fn the_zoom_tool_taps_in_and_out_scrubs_and_fits_on_a_double_tap(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    window.simulate_keystrokes("z");
+    assert_eq!(tool(&view, window), Tool::Zoom);
+    let fitted = view_of(&view, window);
+    let c = bounds(window, "imagination-canvas");
+    // A tap zooms in around the tapped point: that point stays under the pen.
+    let p = at(window, (0.3, 0.3));
+    let local = (f32::from(p.x - c.origin.x), f32::from(p.y - c.origin.y));
+    let q = fitted.to_canvas(local);
+    window.simulate_click(p, Modifiers::none());
+    window.run_until_parked();
+    let zoomed = view_of(&view, window);
+    assert!(
+        close(zoomed.zoom, fitted.zoom * TAP_ZOOM, 1e-3),
+        "{}",
+        zoomed.zoom
+    );
+    let s = zoomed.to_screen(q);
+    assert!(close(s.0, local.0, 0.5) && close(s.1, local.1, 0.5));
+    assert_eq!(strokes(&view, window), 0);
+    // With Alt it zooms out.
+    window.simulate_click(p, Modifiers::alt());
+    window.run_until_parked();
+    assert!(close(view_of(&view, window).zoom, fitted.zoom, 1e-3));
+    // The panel's toggle makes taps zoom out.
+    click(window, "chip-zoom-tap-out");
+    window.simulate_click(p, Modifiers::none());
+    window.run_until_parked();
+    assert!(close(
+        view_of(&view, window).zoom,
+        fitted.zoom / TAP_ZOOM,
+        1e-3
+    ));
+    click(window, "chip-zoom-tap-in");
+    // Dragging up zooms in continuously; down zooms out.
+    let before = view_of(&view, window).zoom;
+    let (a, b) = (at(window, (0.5, 0.6)), at(window, (0.5, 0.3)));
+    drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+    let up = view_of(&view, window).zoom;
+    assert!(up > before * 2.0, "{before} -> {up}");
+    drag_with(window, MouseButton::Left, b, a, Modifiers::none());
+    assert!(close(view_of(&view, window).zoom, before, before * 0.01));
+    // A double tap on the tool fits the drawing.
+    let tool_at = bounds(window, "tool-zoom").center();
+    window.simulate_event(MouseDownEvent {
+        position: tool_at,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    window.simulate_mouse_up(tool_at, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(view_of(&view, window).zoom, fitted.zoom);
+    assert_eq!(tool(&view, window), Tool::Zoom);
+}
+
+#[gpui::test]
+fn the_rotate_tool_turns_snaps_and_resets_on_a_tap(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    window.simulate_keystrokes("r");
+    assert_eq!(tool(&view, window), Tool::Rotate);
+    // A quarter turn around the centre, from the right to the bottom.
+    let (a, b) = (at(window, (0.8, 0.5)), at(window, (0.5, 0.9)));
+    window.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+    for i in 1..=12 {
+        let t = i as f32 / 12.0 * std::f32::consts::FRAC_PI_2;
+        let c = at(window, (0.5, 0.5));
+        let r = f32::from(a.x - c.x);
+        let p = point(c.x + px(r * t.cos()), c.y + px(r * t.sin()));
+        window.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    }
+    window.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    let deg = view_of(&view, window).rotation_degrees();
+    assert_eq!(deg, 90.0, "near a right angle it rests on it");
+    assert_eq!(strokes(&view, window), 0);
+    // Shift: 15° steps.
+    let c = at(window, (0.5, 0.5));
+    let a = at(window, (0.8, 0.5));
+    let r = f32::from(a.x - c.x);
+    let t = 20f32.to_radians();
+    let b = point(c.x + px(r * t.cos()), c.y + px(r * t.sin()));
+    drag_with(window, MouseButton::Left, a, b, Modifiers::shift());
+    let deg = view_of(&view, window).rotation_degrees();
+    assert!(deg == 105.0 || deg == 120.0, "{deg}");
+    // A tap resets the rotation.
+    let tap = at(window, (0.3, 0.3));
+    window.simulate_click(tap, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(view_of(&view, window).rotation, 0.0);
+    // The top bar's 0° button too.
+    drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+    assert_ne!(view_of(&view, window).rotation, 0.0);
+    click(window, "reset-rotation");
+    assert_eq!(view_of(&view, window).rotation, 0.0);
+}
+
+#[gpui::test]
+fn the_puck_pans_zooms_twists_fits_and_shows_100_percent(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    let fitted = view_of(&view, window);
+    let puck = bounds(window, "nav-puck");
+    let c = puck.center();
+    // The centre pans (with the ink pen in the hand: the puck never draws).
+    drag_with(
+        window,
+        MouseButton::Left,
+        c,
+        point(c.x - px(80.0), c.y - px(40.0)),
+        Modifiers::none(),
+    );
+    let panned = view_of(&view, window);
+    assert!(close(panned.pan.0 - fitted.pan.0, -80.0, 0.5));
+    assert!(close(panned.pan.1 - fitted.pan.1, -40.0, 0.5));
+    assert_eq!(strokes(&view, window), 0);
+    // The top of the ring, dragged up, zooms in.
+    let top = point(c.x, c.y - px(36.0));
+    drag_with(
+        window,
+        MouseButton::Left,
+        top,
+        point(top.x, top.y - px(120.0)),
+        Modifiers::none(),
+    );
+    assert!(close(view_of(&view, window).zoom, fitted.zoom * 2.0, 1e-3));
+    // The side of the ring, twisted a quarter turn, rotates.
+    let side = point(c.x + px(36.0), c.y);
+    window.simulate_mouse_down(side, MouseButton::Left, Modifiers::none());
+    for i in 1..=10 {
+        let t = i as f32 / 10.0 * std::f32::consts::FRAC_PI_2;
+        let p = point(c.x + px(36.0 * t.cos()), c.y + px(36.0 * t.sin()));
+        window.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    }
+    window.simulate_mouse_up(side, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(view_of(&view, window).rotation_degrees(), 90.0);
+    assert_eq!(strokes(&view, window), 0);
+    // 100% and Fit.
+    click(window, "puck-actual");
+    assert!(close(view_of(&view, window).zoom, 1.0, 1e-4));
+    click(window, "puck-fit");
+    assert_eq!(view_of(&view, window), fitted);
+    // The View menu hides the puck, and the choice is saved.
+    click(window, "chip-view-menu");
+    assert_eq!(
+        view.read_with(window, |v, _| v.popover()),
+        Some(Popover::View)
+    );
+    click(window, "chip-view-puck");
+    assert!(!view.read_with(window, |v, _| v.puck_visible()));
+    assert!(window.debug_bounds("nav-puck").is_none());
+}
+
+#[gpui::test]
+fn barrel_buttons_pan_and_zoom_while_hovering_or_drawing(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    let fitted = view_of(&view, window);
+    // The lower button (middle) pans.
+    let (a, b) = (at(window, (0.5, 0.5)), at(window, (0.55, 0.6)));
+    drag_with(window, MouseButton::Middle, a, b, Modifiers::none());
+    let panned = view_of(&view, window);
+    assert!(close(
+        panned.pan.0 - fitted.pan.0,
+        f32::from(b.x - a.x),
+        0.5
+    ));
+    assert_eq!(strokes(&view, window), 0);
+    // The upper button (right) zooms like the zoom tool: up zooms in, around the press.
+    let (a, b) = (at(window, (0.4, 0.6)), at(window, (0.4, 0.4)));
+    let c = bounds(window, "imagination-canvas");
+    let local = (f32::from(a.x - c.origin.x), f32::from(a.y - c.origin.y));
+    let q = panned.to_canvas(local);
+    drag_with(window, MouseButton::Right, a, b, Modifiers::none());
+    let zoomed = view_of(&view, window);
+    assert!(zoomed.zoom > panned.zoom * 1.5);
+    let s = zoomed.to_screen(q);
+    assert!(close(s.0, local.0, 0.5) && close(s.1, local.1, 0.5));
+    assert_eq!(strokes(&view, window), 0);
+    // Pressed while the tip draws: the stroke so far is kept, then the button pans; releasing
+    // the barrel button ends the pan, the tip's release does nothing more.
+    let p0 = at(window, (0.3, 0.3));
+    window.simulate_mouse_down(p0, MouseButton::Left, Modifiers::none());
+    for i in 1..=6 {
+        let p = point(p0.x + px(10.0 * i as f32), p0.y);
+        window.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    }
+    let here = point(p0.x + px(60.0), p0.y);
+    window.simulate_mouse_down(here, MouseButton::Middle, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 1, "the stroke so far is kept");
+    let before = view_of(&view, window).pan;
+    window.simulate_mouse_move(
+        point(here.x + px(30.0), here.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    window.simulate_mouse_up(
+        point(here.x + px(30.0), here.y),
+        MouseButton::Middle,
+        Modifiers::none(),
+    );
+    window.simulate_mouse_move(
+        point(here.x + px(60.0), here.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    window.simulate_mouse_up(
+        point(here.x + px(60.0), here.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    window.run_until_parked();
+    assert!(close(view_of(&view, window).pan.0 - before.0, 30.0, 0.5));
+    assert_eq!(strokes(&view, window), 1);
+    // Back and forward buttons undo and redo.
+    let navigate = |window: &mut VisualTestContext, d| {
+        let p = at(window, (0.5, 0.5));
+        window.simulate_mouse_down(p, MouseButton::Navigate(d), Modifiers::none());
+        window.simulate_mouse_up(p, MouseButton::Navigate(d), Modifiers::none());
+        window.run_until_parked();
+    };
+    navigate(window, NavigationDirection::Back);
+    assert_eq!(strokes(&view, window), 0);
+    navigate(window, NavigationDirection::Forward);
+    assert_eq!(strokes(&view, window), 1);
+}
+
+#[gpui::test]
+fn a_pinch_zooms_around_its_centre(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    let before = view_of(&view, window);
+    let p = at(window, (0.25, 0.35));
+    window.simulate_mouse_move(p, None, Modifiers::none());
+    window.simulate_event(PinchEvent {
+        position: p,
+        delta: 0.5,
+        modifiers: Modifiers::none(),
+        phase: TouchPhase::Moved,
+    });
+    window.run_until_parked();
+    let after = view_of(&view, window);
+    assert!(close(after.zoom, before.zoom * 1.5, 1e-3), "{}", after.zoom);
+    let c = bounds(window, "imagination-canvas");
+    let local = (f32::from(p.x - c.origin.x), f32::from(p.y - c.origin.y));
+    let s = after.to_screen(before.to_canvas(local));
+    assert!(close(s.0, local.0, 0.5) && close(s.1, local.1, 0.5));
+}
+
+#[gpui::test]
+fn a_tap_leaves_a_round_dot_and_a_held_rail_tool_comes_back(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    let p = at(window, (0.5, 0.5));
+    window.simulate_mouse_down(p, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(
+        point(p.x + px(1.0), p.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    window.simulate_mouse_up(
+        point(p.x + px(1.0), p.y),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    window.run_until_parked();
+    let points = view.read_with(window, |v, _| {
+        v.editor().unwrap().drawing().layers[0].strokes[0]
+            .points
+            .clone()
+    });
+    assert_eq!(points.len(), 1, "a dot: {points:?}");
+    // Holding the hand tool's button and dragging onto the canvas pans, then the ink pen
+    // comes back.
+    let before = view_of(&view, window).pan;
+    let rail = bounds(window, "tool-hand").center();
+    window.simulate_mouse_down(rail, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(tool(&view, window), Tool::Hand);
+    let (a, b) = (at(window, (0.3, 0.5)), at(window, (0.4, 0.5)));
+    window.simulate_mouse_move(a, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(b, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert!(close(
+        view_of(&view, window).pan.0 - before.0,
+        f32::from(b.x - a.x),
+        0.5
+    ));
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Ink));
+    assert_eq!(strokes(&view, window), 1);
+}
+
+#[gpui::test]
+fn the_pressure_curve_and_smoothing_shape_the_stored_points(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    window.simulate_keystrokes("p");
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        view.read_with(window, |v, _| v.popover()),
+        Some(Popover::Pen)
+    );
+    assert!(window.debug_bounds("pen-preview").is_some());
+    // The largest minimum: every stored pressure is at least 0.9 (the pencil has no taper).
+    view.update(window, |v, _| {
+        v.set_slider_fraction(Slider::MinPressure, 1.0);
+    });
+    let curve = view.read_with(window, |v, _| v.editor().unwrap().pressure_curve());
+    assert_eq!(curve.min, 0.9);
+    window.simulate_keystrokes("escape");
+    assert_eq!(view.read_with(window, |v, _| v.popover()), None);
+    let (a, b) = (at(window, (0.2, 0.3)), at(window, (0.7, 0.3)));
+    drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+    let pressures: Vec<f32> = view.read_with(window, |v, _| {
+        v.editor().unwrap().drawing().layers[0].strokes[0]
+            .points
+            .iter()
+            .map(|p| p.pressure)
+            .collect()
+    });
+    assert!(pressures.iter().all(|p| *p >= 0.9), "{pressures:?}");
+    // Smoothing 0 stores the pen's path as it came (a zigzag keeps its corners); at 100 the
+    // stroke trails and is smoother, and still ends at the pen's last point.
+    let zigzag = |window: &mut VisualTestContext| {
+        let c = bounds(window, "imagination-canvas");
+        let o = point(c.origin.x + px(300.0), c.origin.y + px(500.0));
+        window.simulate_mouse_down(o, MouseButton::Left, Modifiers::none());
+        let mut last = o;
+        for i in 1..=24 {
+            let y = if i % 2 == 0 { 0.0 } else { 12.0 };
+            last = point(o.x + px(i as f32 * 12.0), o.y + px(y));
+            window.simulate_mouse_move(last, MouseButton::Left, Modifiers::none());
+        }
+        window.simulate_mouse_up(last, MouseButton::Left, Modifiers::none());
+        window.run_until_parked();
+        last
+    };
+    let spread = |view: &Entity<ImaginationView>, window: &mut VisualTestContext| {
+        view.read_with(window, |v, _| {
+            let e = v.editor().unwrap();
+            let s = e.drawing().layers[0].strokes.last().unwrap();
+            let ys: Vec<f32> = s.points.iter().map(|p| p.y).collect();
+            let (lo, hi) = ys
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(*y), hi.max(*y)));
+            (hi - lo, *s.points.last().unwrap())
+        })
+    };
+    view.update(window, |v, _| {
+        v.set_slider_fraction(Slider::Smoothing, 0.0);
+    });
+    zigzag(window);
+    let (raw, _) = spread(&view, window);
+    view.update(window, |v, _| {
+        v.set_slider_fraction(Slider::Smoothing, 1.0);
+    });
+    let last = zigzag(window);
+    let (smooth, end) = spread(&view, window);
+    let zoom = view_of(&view, window).zoom;
+    assert!(close(raw, 12.0 / zoom, 0.05), "{raw} vs {}", 12.0 / zoom);
+    assert!(smooth < raw * 0.8, "{smooth} vs {raw}");
+    let c = bounds(window, "imagination-canvas");
+    let local = (
+        f32::from(last.x - c.origin.x),
+        f32::from(last.y - c.origin.y),
+    );
+    let pen = view_of(&view, window).to_canvas(local);
+    assert!(
+        close(end.x, pen.0, 0.02) && close(end.y, pen.1, 0.02),
+        "{end:?} {pen:?}"
+    );
+}
+
+#[gpui::test]
+fn brush_presets_come_back_in_a_new_view_from_the_settings(cx: &mut TestAppContext) {
+    let prefs = MemoryImaginationPrefs::new();
+    {
+        let (view, window) = editor(cx, &prefs);
+        window.simulate_keystrokes("p");
+        view.update(window, |v, cx| {
+            v.set_slider_fraction(Slider::Size, 0.5);
+            v.set_slider_fraction(Slider::Smoothing, 0.7);
+            v.choose_tool(Tool::Brush(BrushKind::Pencil), cx);
+        });
+        click(window, "chip-pressure-drives-opacity");
+        let pencil = view.read_with(window, |v, _| {
+            v.editor().unwrap().brush_settings(BrushKind::Pencil)
+        });
+        assert_eq!(pencil.dynamics.pressure, PressureDrives::Opacity);
+        // Another brush, then back: the pencil's settings return.
+        window.simulate_keystrokes("m");
+        window.simulate_keystrokes("p");
+        let again = view.read_with(window, |v, _| {
+            v.editor().unwrap().brush_settings(BrushKind::Pencil)
+        });
+        assert_eq!(again, pencil);
+        window.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+        let saved = Prefs::from_json(&prefs.value().expect("saved"));
+        assert_eq!(saved.brushes[BrushKind::Pencil.index()], pencil);
+    }
+    // A new view (another tab, the next start) restores them.
+    let (view, window) = editor(cx, &prefs);
+    let restored = view.read_with(window, |v, _| {
+        v.editor().unwrap().brush_settings(BrushKind::Pencil)
+    });
+    assert_eq!(restored.dynamics.pressure, PressureDrives::Opacity);
+    assert!(close(restored.smoothing, 0.7, 1e-3));
+}
+
+#[gpui::test]
+fn the_hover_outline_has_the_brush_size_at_the_zoom(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    let p = at(window, (0.5, 0.5));
+    window.simulate_mouse_move(p, None, Modifiers::none());
+    window.run_until_parked();
+    let outline = |view: &Entity<ImaginationView>, window: &mut VisualTestContext| {
+        view.read_with(window, |v, _| v.hover_outline().map(|(_, d)| d))
+    };
+    let (expected, zoom) = view.read_with(window, |v, _| {
+        let e = v.editor().unwrap();
+        (e.brush_diameter(1.0), e.view.zoom)
+    });
+    let d = outline(&view, window).expect("an outline over the canvas");
+    assert!(
+        close(d, expected * zoom, 1e-3),
+        "{d} vs {}",
+        expected * zoom
+    );
+    // Zoomed in, the same brush covers more of the screen.
+    window.simulate_keystrokes("1");
+    let d100 = outline(&view, window).unwrap();
+    assert!(close(d100, expected, 1e-3), "{d100}");
+    // No outline with a navigation tool or off the canvas.
+    window.simulate_keystrokes("v");
+    assert_eq!(outline(&view, window), None);
+    window.simulate_keystrokes("v");
+    window.simulate_mouse_move(point(px(2.0), px(2.0)), None, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(outline(&view, window), None);
+}
