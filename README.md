@@ -64,6 +64,18 @@ cargo run -q -p gitaverse-cli --bin gitaverse-core -- open . graph --json --limi
 cargo build --release -p gitaverse-desktop -p gitaverse-cli       # → target/release/gitaverse, target/release/gitaverse-core
 ```
 
+To build and install for your user on Linux or macOS (no sudo):
+
+```sh
+make            # build target/release/gitaverse and gitaverse-core
+make install    # Linux: ~/.local/bin plus a launcher entry and icons
+                # macOS: ~/Applications/Gitaverse.app, with both commands linked into ~/.local/bin
+make uninstall  # remove them again
+make app        # macOS: only build target/release/Gitaverse.app
+```
+
+`PREFIX=/usr/local` or `APP_DIR=/Applications` installs system-wide (with sudo).
+
 The short forms `cargo desktop [<path>...]` and `cargo core <command>` are cargo aliases (`.cargo/config.toml`); `cargo core --help` lists the commands of `gitaverse-core`. See [desktop-ui.md](docs/documentation/desktop-ui.md) for the app.
 
 ### Check and test
