@@ -2,6 +2,7 @@
 #
 #   make            build the release binaries (target/release/gitaverse, gitaverse-core)
 #   make install    build, then install for the current user (no sudo needed)
+#   make update     pull the latest changes, then rebuild and reinstall where `make install` put it
 #   make uninstall  remove what `make install` put in place
 #   make app        macOS only: build target/release/Gitaverse.app
 #   make run        build and start the desktop app
@@ -11,7 +12,12 @@
 # and icons under $(PREFIX)/share. macOS installs Gitaverse.app into $(APP_DIR) (default
 # ~/Applications) and links both commands into $(PREFIX)/bin so `gitaverse .` works in a shell.
 # Override either, for example: `make install PREFIX=/usr/local APP_DIR=/Applications`
-# (those need sudo).
+# (those need sudo). `make install` remembers the locations in .install.mk, so later
+# `make update`, `make install` and `make uninstall` runs use them without repeating the overrides.
+
+# Locations recorded by the last `make install`; command-line overrides still win.
+INSTALL_RECORD := .install.mk
+-include $(INSTALL_RECORD)
 
 CARGO   ?= cargo
 PREFIX  ?= $(HOME)/.local
@@ -34,7 +40,7 @@ else
   $(error Unsupported system $(UNAME_S): this Makefile covers Linux and macOS)
 endif
 
-.PHONY: all build install uninstall app run clean syslibs not-mac \
+.PHONY: all build install uninstall update app run clean syslibs not-mac record-install \
         install-linux install-mac uninstall-linux uninstall-mac
 
 all: build
@@ -63,8 +69,42 @@ clean:
 # ---------------------------------------------------------------------------------------------
 # Install
 
-install: install-$(PLATFORM)
+install: install-$(PLATFORM) record-install
 uninstall: uninstall-$(PLATFORM)
+	rm -f $(INSTALL_RECORD)
+
+record-install: install-$(PLATFORM)
+	@printf '%s\n' '# Written by `make install`; read by `make update`. Delete to go back to the defaults.' \
+		'PREFIX  := $(PREFIX)' 'BINDIR  := $(BINDIR)' 'DATADIR := $(DATADIR)' 'APP_DIR := $(APP_DIR)' \
+		> $(INSTALL_RECORD)
+
+# ---------------------------------------------------------------------------------------------
+# Update an existing install: fast-forward the checkout, then reinstall with the new Makefile
+# (it may have changed in the pull). Run it again after a manual `git pull` to just reinstall.
+# Under sudo (system-wide install), git runs as the invoking user so .git stays theirs.
+
+INSTALLED := $(if $(filter mac,$(PLATFORM)),$(APP_DIR)/Gitaverse.app,$(BINDIR)/gitaverse)
+GIT_AS_USER := $(if $(SUDO_USER),sudo -u $(SUDO_USER) )git
+
+update:
+	@if [ ! -e "$(INSTALLED)" ]; then \
+		echo "No Gitaverse install found at $(INSTALLED)."; \
+		echo "Run \`make install\` first, or pass the PREFIX/APP_DIR you installed with."; \
+		exit 1; \
+	fi
+	@if ! $(GIT_AS_USER) rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then \
+		echo "The current branch has no upstream to pull from; skipping the pull."; \
+	else \
+		old=$$($(GIT_AS_USER) rev-parse HEAD); \
+		$(GIT_AS_USER) pull --ff-only || { \
+			echo "Could not fast-forward. Commit, stash or rebase your local changes, then run \`make update\` again."; \
+			exit 1; }; \
+		new=$$($(GIT_AS_USER) rev-parse HEAD); \
+		if [ "$$old" = "$$new" ]; then echo "Already up to date; reinstalling the current checkout."; \
+		else echo "Updated $$(git rev-parse --short $$old)..$$(git rev-parse --short $$new):"; \
+			$(GIT_AS_USER) --no-pager log --oneline --no-decorate $$old..$$new; fi; \
+	fi
+	@$(MAKE) --no-print-directory install
 
 # Each binary is copied next to its destination and then renamed over it, so a running
 # Gitaverse keeps working and picks up the new version on its next start.

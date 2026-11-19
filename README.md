@@ -70,6 +70,7 @@ To build and install for your user on Linux or macOS (no sudo):
 make            # build target/release/gitaverse and gitaverse-core
 make install    # Linux: ~/.local/bin plus a launcher entry and icons
                 # macOS: ~/Applications/Gitaverse.app, with both commands linked into ~/.local/bin
+make update     # git pull, then rebuild and reinstall to the same place
 make uninstall  # remove them again
 make app        # macOS: only build target/release/Gitaverse.app
 ```

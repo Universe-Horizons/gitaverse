@@ -8,3 +8,5 @@ mutants.out*/
 .cache/
 *.log
 .DS_Store
+# Install locations recorded by `make install` (read by `make update`)
+.install.mk
