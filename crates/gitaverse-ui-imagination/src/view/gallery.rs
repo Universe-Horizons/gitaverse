@@ -16,7 +16,11 @@ use gitaverse_ui_theme::widgets::{
 use gitaverse_ui_theme::{Icon, IconName, Theme, theme};
 
 use super::{DeleteTarget, GitBadge, ImaginationView, RenameTarget, THUMB_WIDTH};
+use crate::model::CanvasPreset;
 use crate::storage::DrawingRef;
+
+/// The new-drawing dialog's width.
+const NEW_DIALOG_WIDTH: f32 = 460.0;
 
 /// The width of a gallery card (the decoded thumbnail width).
 #[expect(clippy::cast_precision_loss, reason = "240 is exact in f32")]
@@ -31,10 +35,12 @@ fn id(prefix: &str, key: &str) -> SharedString {
 impl ImaginationView {
     pub(super) fn render_gallery(
         &mut self,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> impl IntoElement {
         let t = *theme(cx);
+        self.ensure_new_inputs(window, cx);
+        let dialog = self.new_dialog_view(&t, cx);
         let empty = self.catalog.drawings.is_empty() && self.catalog.ideas.is_empty();
         let mut body = scroll_area("imagination-gallery")
             .flex_1()
@@ -59,6 +65,7 @@ impl ImaginationView {
             }
         }
         div()
+            .relative()
             .flex()
             .flex_col()
             .size_full()
@@ -94,12 +101,146 @@ impl ImaginationView {
                         Button::new("new-drawing", "New drawing")
                             .icon(IconName::Add)
                             .primary()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.new_drawing(None, window, cx);
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_new_dialog(None, cx);
                             })),
                     ),
             )
             .child(body)
+            .children(dialog)
+    }
+
+    /// The new-drawing dialog over the gallery: the canvas size, from a preset or typed.
+    fn new_dialog_view(&self, t: &Theme, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let d = self.new_dialog.as_ref()?;
+        let size = d.size();
+        let preset = self.new_dialog_preset();
+        let mut presets = div().flex().flex_wrap().gap(space::PX6);
+        for (k, p) in CanvasPreset::ALL.into_iter().enumerate() {
+            presets = presets.child(
+                ChipButton::new(("new-preset", k), p.label())
+                    .on(preset == Some(p))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_new_dialog_size(p.size(), cx);
+                    })),
+            );
+        }
+        let inputs = d
+            .inputs
+            .as_ref()
+            .map(|i| (i.width.clone(), i.height.clone()));
+        let custom = div()
+            .flex()
+            .items_center()
+            .gap(space::PX6)
+            .child(
+                div()
+                    .text_size(font::SMALL)
+                    .text_color(t.muted)
+                    .child("Custom"),
+            )
+            .when_some(inputs, |row, (w, h)| {
+                row.child(div().w(px(96.0)).child(field(&w, "Width", t)))
+                    .child(div().text_color(t.faint).child("×"))
+                    .child(div().w(px(96.0)).child(field(&h, "Height", t)))
+            })
+            .child(div().text_size(font::SMALL).text_color(t.muted).child("px"))
+            .child(
+                IconButton::new("new-swap", IconName::Sync, "Swap orientation")
+                    .title("Swap width and height")
+                    .on_click(cx.listener(|this, _, _, cx| this.swap_new_dialog(cx))),
+            );
+        let (memory, error) = match &size {
+            Ok(s) => {
+                let mib = (s.memory_bytes() + (1 << 19)) >> 20;
+                (
+                    Some(format!("≈ {mib} MiB of canvas memory while drawing")),
+                    None,
+                )
+            }
+            Err(e) => (None, Some(e.clone())),
+        };
+        let valid = size.is_ok();
+        Some(
+            div()
+                .id("new-backdrop")
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(gitaverse_ui_theme::palette::MODAL_BACKDROP)
+                .child(
+                    div()
+                        .id("new-dialog")
+                        .debug_selector(|| "new-dialog".to_owned())
+                        .role(Role::Group)
+                        .aria_label("New drawing")
+                        .w(px(NEW_DIALOG_WIDTH))
+                        .max_w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(space::PX12)
+                        .p(space::PX16)
+                        .rounded(radius::MENU)
+                        .bg(t.raised)
+                        .border_1()
+                        .border_color(t.line2)
+                        .shadow(t.shadow())
+                        .child(
+                            heading("new-title", "New drawing", 2)
+                                .text_size(font::BODY)
+                                .font_weight(font::SEMIBOLD)
+                                .child("New drawing"),
+                        )
+                        .child(eyebrow("Size", t))
+                        .child(presets)
+                        .child(custom)
+                        .when_some(memory, |d, m| {
+                            d.child(
+                                static_text("new-memory", m)
+                                    .text_size(font::CAPTION)
+                                    .text_color(t.faint),
+                            )
+                        })
+                        .when_some(error, |d, e| {
+                            d.child(
+                                static_text("new-error", e)
+                                    .text_size(font::CAPTION)
+                                    .text_color(t.del),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(space::PX6)
+                                .child(
+                                    Button::new("new-cancel", "Cancel")
+                                        .ghost()
+                                        .small()
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.cancel_new_dialog(cx);
+                                            window.focus(&this.focus, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("new-create", "Create")
+                                        .icon(IconName::Add)
+                                        .small()
+                                        .when(valid, Button::primary)
+                                        .disabled(!valid)
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.confirm_new_dialog(window, cx);
+                                        })),
+                                ),
+                        ),
+                )
+                .into_any_element(),
+        )
     }
 
     fn section(
@@ -169,11 +310,9 @@ impl ImaginationView {
                             "New drawing in this idea",
                         )
                         .title("New drawing in this idea")
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                this.new_drawing(Some(&new_in), window, cx);
-                            },
-                        )),
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_new_dialog(Some(new_in.clone()), cx);
+                        })),
                     )
                     .child(
                         IconButton::new(id("idea-rename", name), IconName::Edit, "Rename idea")

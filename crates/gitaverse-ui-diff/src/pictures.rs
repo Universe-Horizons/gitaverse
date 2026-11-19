@@ -6,7 +6,9 @@
 //! The bytes of both versions come with the diff (`DiffState::versions`, loaded by the store
 //! through `GitBridge::file_versions`). A drawing is drawn by the injected
 //! [`DrawingRenderer`] (the view crate that draws drawings is not a dependency of this one), on
-//! GPUI's background executor; a PNG is shown as it is.
+//! GPUI's background executor; a PNG is shown as it is. A drawing with several pages shows the
+//! pairs of its changed pages one under the other, each captioned with its page
+//! ([`DrawingRenderer::page_pictures`]).
 
 use std::sync::Arc;
 
@@ -14,7 +16,7 @@ use gitaverse_ui_model::imagination::{DrawingRenderer, is_drawing_file, is_png_f
 use gitaverse_ui_model::{FileSource, FileVersions};
 use gitaverse_ui_theme::Theme;
 use gitaverse_ui_theme::metrics::{font, radius, space};
-use gitaverse_ui_theme::widgets::{Button, labelled, static_text};
+use gitaverse_ui_theme::widgets::{Button, labelled, scroll_area, static_text};
 use gpui::{
     AnyElement, Image, ImageFormat, InteractiveElement, IntoElement, ObjectFit, ParentElement,
     Role, SharedString, StatefulInteractiveElement as _, Styled, StyledImage, div, img,
@@ -32,17 +34,36 @@ pub fn is_pictured(path: &str) -> bool {
     is_drawing_file(path) || is_png_file(path)
 }
 
-/// The two pictures of a file, once made.
+/// The height of one page's pair of pictures when a drawing shows several pages.
+const PAGE_ROW_HEIGHT: f32 = 300.0;
+
+/// One picture of a file, once made.
+pub type Picture = Option<Arc<Image>>;
+
+/// The pictures of a file, once made.
 #[derive(Clone, Default)]
 pub struct Pictures {
-    /// The older side (`None`: the file did not exist, or could not be drawn).
-    pub before: Option<Arc<Image>>,
-    /// The newer side.
-    pub after: Option<Arc<Image>>,
+    /// The older side of the first pair (`None`: the file did not exist, or could not be
+    /// drawn).
+    pub before: Picture,
+    /// The newer side of the first pair.
+    pub after: Picture,
     /// The file existed on the older side.
     pub had_before: bool,
     /// The file exists on the newer side.
     pub has_after: bool,
+    /// Every pair shown: its caption (empty for a one-page drawing or an image), older and
+    /// newer side. A drawing with several pages has one pair per changed page.
+    pub pages: Vec<(String, Picture, Picture)>,
+    /// How many pages changed (more than `pages` holds when the renderer caps them).
+    pub changed: usize,
+}
+
+impl Pictures {
+    /// Whether the pictures are one uncaptioned pair (an image, or a one-page drawing).
+    pub fn is_single(&self) -> bool {
+        self.pages.len() <= 1 && self.pages.first().is_none_or(|(l, _, _)| l.is_empty())
+    }
 }
 
 /// The pictures of `versions` of `path`: PNG files as they are, drawings through `renderer`.
@@ -52,21 +73,43 @@ pub fn make_pictures(
     versions: &FileVersions,
     renderer: Option<&Arc<dyn DrawingRenderer>>,
 ) -> Pictures {
-    let drawing = is_drawing_file(path);
-    let picture = |bytes: &Option<Arc<[u8]>>| -> Option<Arc<Image>> {
-        let bytes = bytes.as_ref()?;
-        let png = if drawing {
-            renderer?.thumbnail_png(bytes, PICTURE_SIDE)?
-        } else {
-            bytes.to_vec()
-        };
-        Some(Arc::new(Image::from_bytes(ImageFormat::Png, png)))
+    let image =
+        |png: Option<Vec<u8>>| png.map(|b| Arc::new(Image::from_bytes(ImageFormat::Png, b)));
+    let (pages, changed) = if is_drawing_file(path) {
+        match renderer {
+            Some(r) => {
+                let paged = r.page_pictures(
+                    versions.before.as_deref(),
+                    versions.after.as_deref(),
+                    PICTURE_SIDE,
+                );
+                let pages: Vec<(String, Picture, Picture)> = paged
+                    .pages
+                    .into_iter()
+                    .map(|p| (p.label, image(p.before), image(p.after)))
+                    .collect();
+                (pages, paged.changed)
+            }
+            None => (vec![(String::new(), None, None)], 1),
+        }
+    } else {
+        let raw = |b: &Option<Arc<[u8]>>| image(b.as_ref().map(|b| b.to_vec()));
+        (
+            vec![(String::new(), raw(&versions.before), raw(&versions.after))],
+            1,
+        )
     };
+    let (before, after) = pages
+        .first()
+        .map(|(_, b, a)| (b.clone(), a.clone()))
+        .unwrap_or_default();
     Pictures {
-        before: picture(&versions.before),
-        after: picture(&versions.after),
+        before,
+        after,
         had_before: versions.before.is_some(),
         has_after: versions.after.is_some(),
+        pages,
+        changed,
     }
 }
 
@@ -80,12 +123,13 @@ pub fn side_names(src: FileSource) -> (&'static str, &'static str) {
 
 /// One side: its name and its picture, or why there is none.
 fn side(
-    key: &'static str,
+    key: &str,
     name: &'static str,
     picture: Option<Arc<Image>>,
     existed: bool,
     t: &Theme,
 ) -> AnyElement {
+    let key = key.to_owned();
     let missing = if existed {
         "Cannot be drawn"
     } else {
@@ -110,7 +154,10 @@ fn side(
         )
         .child(
             labelled(SharedString::from(format!("diff-picture-{key}")), label)
-                .debug_selector(move || format!("diff-picture-{key}"))
+                .debug_selector({
+                    let key = key.clone();
+                    move || format!("diff-picture-{key}")
+                })
                 .role(Role::Image)
                 .flex()
                 .flex_1()
@@ -153,7 +200,7 @@ pub fn pictures_panel(
             .text_size(font::UI)
             .text_color(t.muted)
             .into_any_element(),
-        Some(p) => div()
+        Some(p) if p.is_single() => div()
             .flex()
             .flex_1()
             .min_h_0()
@@ -161,6 +208,7 @@ pub fn pictures_panel(
             .child(side("before", names.0, p.before.clone(), p.had_before, t))
             .child(side("after", names.1, p.after.clone(), p.has_after, t))
             .into_any_element(),
+        Some(p) => paged_body(p, names, t),
     };
     div()
         .id("diff-pictures")
@@ -201,6 +249,59 @@ pub fn pictures_panel(
         .into_any_element()
 }
 
+/// The pairs of a drawing's changed pages, one under the other with their captions.
+fn paged_body(p: &Pictures, names: (&'static str, &'static str), t: &Theme) -> AnyElement {
+    let mut list = scroll_area("diff-pictures-pages")
+        .flex_1()
+        .min_h_0()
+        .gap(space::PX16);
+    if p.pages.len() < p.changed {
+        list = list.child(
+            static_text(
+                "diff-pictures-count",
+                format!("Showing {} of {} changed pages", p.pages.len(), p.changed),
+            )
+            .text_size(font::SMALL)
+            .text_color(t.muted),
+        );
+    }
+    for (k, (label, before, after)) in p.pages.iter().enumerate() {
+        list = list.child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(space::PX6)
+                .child(
+                    static_text(SharedString::from(format!("diff-page-{k}")), label.clone())
+                        .text_size(font::UI)
+                        .font_weight(font::SEMIBOLD),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .h(gpui::px(PAGE_ROW_HEIGHT))
+                        .gap(space::PX16)
+                        .child(side(
+                            &format!("before-{k}"),
+                            names.0,
+                            before.clone(),
+                            before.is_some(),
+                            t,
+                        ))
+                        .child(side(
+                            &format!("after-{k}"),
+                            names.1,
+                            after.clone(),
+                            after.is_some(),
+                            t,
+                        )),
+                ),
+        );
+    }
+    list.into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,12 +334,70 @@ mod tests {
         };
         let p = make_pictures("a/b.png", &png, None);
         assert!(p.before.is_none() && !p.had_before);
-        assert_eq!(p.after.unwrap().bytes, b"\x89PNG raw");
+        assert_eq!(p.after.as_ref().unwrap().bytes, b"\x89PNG raw");
+        assert!(p.is_single());
         // Without a renderer a drawing cannot be drawn.
         assert!(
             make_pictures(".imagination/S/drawing.json", &v, None)
                 .after
                 .is_none()
         );
+    }
+
+    struct Paged;
+
+    impl DrawingRenderer for Paged {
+        fn thumbnail_png(&self, _json: &[u8], _max_side: u32) -> Option<Vec<u8>> {
+            Some(b"\x89PNG one".to_vec())
+        }
+
+        fn page_pictures(
+            &self,
+            _before: Option<&[u8]>,
+            _after: Option<&[u8]>,
+            _max_side: u32,
+        ) -> gitaverse_ui_model::imagination::PagedPictures {
+            use gitaverse_ui_model::imagination::{PagePicture, PagedPictures};
+            PagedPictures {
+                pages: vec![
+                    PagePicture {
+                        label: "Page 1 · Cover".to_owned(),
+                        before: Some(b"\x89PNG a".to_vec()),
+                        after: Some(b"\x89PNG b".to_vec()),
+                    },
+                    PagePicture {
+                        label: "Page 2 · Moon (added)".to_owned(),
+                        before: None,
+                        after: Some(b"\x89PNG c".to_vec()),
+                    },
+                ],
+                changed: 3,
+            }
+        }
+    }
+
+    #[test]
+    fn a_drawing_with_several_pages_has_one_captioned_pair_per_changed_page() {
+        let v = FileVersions {
+            before: Some(Arc::from(&b"{}"[..])),
+            after: Some(Arc::from(&b"{}"[..])),
+        };
+        let paged: Arc<dyn DrawingRenderer> = Arc::new(Paged);
+        let p = make_pictures(".imagination/S/drawing.json", &v, Some(&paged));
+        assert!(!p.is_single());
+        assert_eq!(p.changed, 3);
+        let labels: Vec<&str> = p.pages.iter().map(|(l, _, _)| l.as_str()).collect();
+        assert_eq!(labels, ["Page 1 · Cover", "Page 2 · Moon (added)"]);
+        assert!(p.pages[1].1.is_none() && p.pages[1].2.is_some());
+        assert_eq!(p.before.unwrap().bytes, b"\x89PNG a");
+        // The trait's default (one page) keeps the single uncaptioned pair.
+        let single: Arc<dyn DrawingRenderer> = Arc::new(Fake);
+        let ok = FileVersions {
+            before: Some(Arc::from(&b"ok"[..])),
+            after: Some(Arc::from(&b"ok"[..])),
+        };
+        let p = make_pictures(".imagination/S/drawing.json", &ok, Some(&single));
+        assert!(p.is_single());
+        assert_eq!((p.pages.len(), p.changed), (1, 1));
     }
 }

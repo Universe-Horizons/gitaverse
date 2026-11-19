@@ -61,6 +61,20 @@ pub enum Command {
     Save,
     /// Cancel the stroke, or leave the editor.
     Escape,
+    /// Show the previous page.
+    PreviousPage,
+    /// Show the next page.
+    NextPage,
+    /// Add a page after the current one.
+    NewPage,
+    /// Show or hide the page strip.
+    TogglePages,
+    /// Group the selected layers.
+    Group,
+    /// Ungroup the selected group.
+    Ungroup,
+    /// Merge the active layer down.
+    MergeDown,
 }
 
 impl From<Brush> for BrushKind {
@@ -99,6 +113,13 @@ impl From<map::Command> for Command {
             map::Command::NewLayer => Self::NewLayer,
             map::Command::Save => Self::Save,
             map::Command::Escape => Self::Escape,
+            map::Command::PreviousPage => Self::PreviousPage,
+            map::Command::NextPage => Self::NextPage,
+            map::Command::NewPage => Self::NewPage,
+            map::Command::TogglePages => Self::TogglePages,
+            map::Command::Group => Self::Group,
+            map::Command::Ungroup => Self::Ungroup,
+            map::Command::MergeDown => Self::MergeDown,
         }
     }
 }
@@ -138,6 +159,17 @@ mod tests {
         assert_eq!(command("z", ctrl), Some(Command::Undo));
         assert_eq!(command("q", none), None);
         assert_eq!(command("p", ctrl), None, "Ctrl+P reaches the window");
+        let ctrl_shift = Mods {
+            shift: true,
+            ..ctrl
+        };
+        assert_eq!(command("pagedown", none), Some(Command::NextPage));
+        assert_eq!(command("pageup", none), Some(Command::PreviousPage));
+        assert_eq!(command("enter", ctrl), Some(Command::NewPage));
+        assert_eq!(command("p", ctrl_shift), Some(Command::TogglePages));
+        assert_eq!(command("g", ctrl), Some(Command::Group));
+        assert_eq!(command("g", ctrl_shift), Some(Command::Ungroup));
+        assert_eq!(command("e", ctrl), Some(Command::MergeDown));
     }
 
     #[test]

@@ -2,8 +2,8 @@
 //!
 //! ```text
 //! .imagination/
-//!   <drawing>/drawing.json      vector data (crate::format)
-//!   <drawing>/preview.png       thumbnail, 512 px on the long side
+//!   <drawing>/drawing.json      the notebook: its pages, layers and strokes (crate::format)
+//!   <drawing>/preview.png       thumbnail of the first page, 512 px on the long side
 //!   <idea>/idea.json            marks an idea folder (and keeps it in git when empty)
 //!   <idea>/<drawing>/...        drawings grouped in the idea
 //! ```
@@ -29,7 +29,7 @@ pub use gitaverse_ui_model::imagination::{
 };
 
 use crate::format::{self, FormatError};
-use crate::model::Drawing;
+use crate::model::Notebook;
 
 /// The folder at the repository root that holds Imagination's files.
 pub const FOLDER: &str = ".imagination";
@@ -354,7 +354,7 @@ impl Library {
         Ok(base.to_owned())
     }
 
-    /// Creates a drawing folder holding `drawing` (no preview yet).
+    /// Creates a drawing folder holding `notebook` (no preview yet).
     ///
     /// # Errors
     ///
@@ -363,7 +363,7 @@ impl Library {
         &self,
         idea: Option<&str>,
         name: &str,
-        drawing: &Drawing,
+        notebook: &Notebook,
     ) -> Result<DrawingRef, StorageError> {
         let name = validate_name(name)?;
         let parent = self.parent_of(idea);
@@ -388,7 +388,7 @@ impl Library {
             .map_err(|e| StorageError::io("Could not create", &dir, &e))?;
         let path = dir.join(DRAWING_FILE);
         self.fs
-            .write_atomic(path.clone(), format::to_json(drawing).into_bytes())
+            .write_atomic(path.clone(), format::to_json(notebook).into_bytes())
             .await
             .map_err(|e| StorageError::io("Could not save", &path, &e))?;
         Ok(reference)
@@ -417,26 +417,25 @@ impl Library {
         Ok(name)
     }
 
-    /// Reads a drawing.
+    /// Reads a drawing's notebook (normalized: at least one page, each with a layer; a
+    /// version 1 file is one page).
     ///
     /// # Errors
     ///
     /// [`StorageError::Io`]; [`StorageError::Format`], including a newer format version.
-    pub async fn load(&self, drawing: &DrawingRef) -> Result<Drawing, StorageError> {
+    pub async fn load(&self, drawing: &DrawingRef) -> Result<Notebook, StorageError> {
         let path = self.drawing_dir(drawing).join(DRAWING_FILE);
         let bytes = self
             .fs
             .read(path.clone())
             .await
             .map_err(|e| StorageError::io("Could not open", &path, &e))?;
-        let mut d = format::from_json(&bytes).map_err(|source| StorageError::Format {
+        let mut notebook = format::from_json(&bytes).map_err(|source| StorageError::Format {
             path: path.display().to_string(),
             source,
         })?;
-        if d.layers.is_empty() {
-            d.layers.push(crate::model::Layer::new("Layer 1"));
-        }
-        Ok(d)
+        notebook.normalize();
+        Ok(notebook)
     }
 
     /// Writes a drawing's `drawing.json` (and `preview.png` when given), each atomically.
@@ -604,7 +603,7 @@ mod tests {
     use futures_lite::future::block_on;
 
     use super::*;
-    use crate::model::{BrushKind, Rgb8, Stroke, StrokePoint};
+    use crate::model::{BrushKind, Drawing, Group, GroupId, PageId, Rgb8, Stroke, StrokePoint};
 
     const REPO: &str = "/repo";
 
@@ -614,7 +613,11 @@ mod tests {
         (fs, lib)
     }
 
-    fn drawing() -> Drawing {
+    fn drawing() -> Notebook {
+        Notebook::from_drawing(one_page())
+    }
+
+    fn one_page() -> Drawing {
         let mut d = Drawing::new(320, 200);
         d.layers[0].strokes.push(Stroke {
             brush: BrushKind::Pencil,
@@ -761,7 +764,7 @@ mod tests {
         let path = lib.drawing_dir(&r).join(DRAWING_FILE);
         let newer = String::from_utf8(fs.file(&path).unwrap())
             .unwrap()
-            .replace("\"version\": 1", "\"version\": 7");
+            .replace("\"version\": 2", "\"version\": 7");
         fs.put(&path, newer.as_bytes());
         assert!(matches!(
             block_on(lib.load(&r)),
@@ -774,6 +777,49 @@ mod tests {
             block_on(lib.save(&r, format::to_json(&drawing()).into_bytes(), None)).unwrap_err();
         assert!(err.to_string().contains("newer"), "{err}");
         assert_eq!(fs.file(&path).unwrap(), newer.as_bytes());
+    }
+
+    #[test]
+    fn multi_page_notebooks_are_created_loaded_and_saved() {
+        let (fs, lib) = lib();
+        let mut nb = drawing();
+        let mut cover = nb.blank_page();
+        cover.name = "Cover".into();
+        cover.drawing.layers.push(crate::model::Layer::new("Ink"));
+        cover
+            .drawing
+            .groups
+            .push(Group::new(GroupId(1), "Sky", None));
+        cover.drawing.layers[1].group = Some(GroupId(1));
+        cover.drawing.layers[1].locked = true;
+        nb.pages.insert(0, cover);
+        let r = block_on(lib.create_drawing(None, "Book", &nb)).unwrap();
+        let path = lib.drawing_dir(&r).join(DRAWING_FILE);
+        let written = fs.file(&path).unwrap();
+        let loaded = block_on(lib.load(&r)).unwrap();
+        assert_eq!(loaded, nb);
+        assert_eq!(loaded.pages[0].id, PageId(2));
+        assert_eq!(loaded.pages[1].id, PageId(1));
+        block_on(lib.save(&r, format::to_json(&loaded).into_bytes(), None)).unwrap();
+        assert_eq!(fs.file(&path).unwrap(), written);
+    }
+
+    #[test]
+    fn a_version_1_file_loads_as_one_page() {
+        let (fs, lib) = lib();
+        let r = block_on(lib.create_drawing(None, "Old", &drawing())).unwrap();
+        let path = lib.drawing_dir(&r).join(DRAWING_FILE);
+        let v1 = r##"{"format": "gitaverse-imagination-drawing", "version": 1, "width": 320, "height": 200, "background": "#ffffff", "layers": []}"##;
+        fs.put(&path, v1.as_bytes());
+        let nb = block_on(lib.load(&r)).unwrap();
+        assert_eq!(nb.pages.len(), 1);
+        assert_eq!(nb.pages[0].name, "Page 1");
+        assert_eq!(
+            nb.pages[0].drawing.layers.len(),
+            1,
+            "an empty page gets a layer"
+        );
+        assert_eq!((nb.width(), nb.height()), (320, 200));
     }
 
     #[test]

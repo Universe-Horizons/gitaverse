@@ -101,6 +101,7 @@ impl ImaginationView {
                     .flex_1()
                     .min_h_0()
                     .child(self.tool_rail(&t, cx))
+                    .children(self.page_strip(&t, cx))
                     .child(self.canvas_area(&t, window, cx))
                     .child(if self.history_open() {
                         self.history_panel(&t, cx)
@@ -128,6 +129,8 @@ impl ImaginationView {
         let (can_undo, can_redo, symmetry) = (e.can_undo(), e.can_redo(), e.symmetry());
         let (history, exporting) = (pane.history.is_some(), pane.export.is_some());
         let popover = pane.popover;
+        let (page, pages) = (e.page(), e.page_count());
+        let strip = self.prefs.pages_strip;
         let save_state = if saving {
             "Saving…"
         } else if dirty {
@@ -168,6 +171,44 @@ impl ImaginationView {
                     .on_click(
                         cx.listener(|this, _, window, cx| this.run(Command::Redo, window, cx)),
                     ),
+            )
+            .child(separator_vertical(t))
+            .child(
+                IconButton::new(
+                    "page-previous",
+                    IconName::ChevronLeft,
+                    "Previous page (PgUp)",
+                )
+                .title("Previous page (PgUp)")
+                .shortcut("PageUp")
+                .color(if page > 0 { t.text } else { t.faint })
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.run(Command::PreviousPage, window, cx);
+                })),
+            )
+            .child(
+                static_text("page-of", format!("Page {} of {pages}", page + 1))
+                    .text_size(font::CODE)
+                    .text_color(t.muted)
+                    .whitespace_nowrap(),
+            )
+            .child(
+                IconButton::new("page-next", IconName::ChevronRight, "Next page (PgDn)")
+                    .title("Next page (PgDn)")
+                    .shortcut("PageDown")
+                    .color(if page + 1 < pages { t.text } else { t.faint })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run(Command::NextPage, window, cx);
+                    })),
+            )
+            .child(
+                IconButton::new("pages-toggle", IconName::Description, "Pages")
+                    .title("Show or hide the pages (Ctrl+Shift+P)")
+                    .shortcut("Control+Shift+P")
+                    .selected(strip)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run(Command::TogglePages, window, cx);
+                    })),
             )
             .child(separator_vertical(t))
             .child(
@@ -553,7 +594,7 @@ impl ImaginationView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        if let Some(compare) = self.compare_view(t) {
+        if let Some(compare) = self.compare_view(t, cx) {
             return div()
                 .relative()
                 .flex()
@@ -847,6 +888,7 @@ impl ImaginationView {
                 match pane.editor.fill_at(q) {
                     Ok(true) => edited = true,
                     Ok(false) => {}
+                    Err(StrokeRefused::LayerLocked) => status = Some("The layer is locked"),
                     Err(_) => status = Some("The active layer is hidden: show it to fill on it"),
                 }
             }
@@ -860,6 +902,7 @@ impl ImaginationView {
                     Err(StrokeRefused::LayerHidden) => {
                         status = Some("The active layer is hidden: show it to draw on it");
                     }
+                    Err(StrokeRefused::LayerLocked) => status = Some("The layer is locked"),
                     Err(StrokeRefused::NotABrush) => {}
                 }
             }

@@ -56,7 +56,14 @@ fn main() {
                     let fs = Arc::new(PortImaginationFs::new(Arc::new(OsFileSystem::new())));
                     let view = cx.new(|cx| ImaginationView::new(&repo, fs, window, cx));
                     if open_new {
-                        view.update(cx, |v, cx| v.new_drawing(None, window, cx));
+                        view.update(cx, |v, cx| {
+                            v.new_drawing(
+                                None,
+                                gitaverse_ui_imagination::model::CanvasSize::DEFAULT,
+                                window,
+                                cx,
+                            );
+                        });
                         let watched = view.clone();
                         cx.spawn(async move |cx| {
                             cx.background_executor().timer(Duration::from_secs(2)).await;

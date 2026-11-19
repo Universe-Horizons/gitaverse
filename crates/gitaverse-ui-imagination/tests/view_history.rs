@@ -147,7 +147,7 @@ fn the_history_compares_versions_and_restores_one(cx: &mut TestAppContext) {
         .join(".imagination/Universe/Lanes and stars")
         .join(DRAWING_FILE);
     let saved = format::from_json(&fs.file(&file).unwrap()).unwrap();
-    assert_eq!(saved, drawing);
+    assert_eq!(saved.pages[0].drawing, drawing);
     window.simulate_keystrokes("ctrl-z");
     let back = view.read_with(window, |v, _| v.editor().unwrap().drawing().clone());
     assert_eq!(back, demo::lanes_and_stars());
@@ -221,7 +221,8 @@ fn export_png_saves_where_the_dialog_says(cx: &mut TestAppContext) {
         view.read_with(window, |v, _| v.export_options()),
         Some(ExportOptions {
             scale: 2,
-            transparent: true
+            transparent: true,
+            all_pages: false
         })
     );
     click(window, "button-export-save");
@@ -246,4 +247,155 @@ fn export_png_saves_where_the_dialog_says(cx: &mut TestAppContext) {
         "{status:?}"
     );
     assert!(view.read_with(cx, |v, _| v.export_options()).is_none());
+}
+
+/// A drawing whose only commit is a version 1 file and whose working copy is a two-page
+/// notebook: the compare reads both, and restoring the commit gives its one page back.
+#[gpui::test]
+fn a_version_1_commit_compares_and_restores_as_one_page(cx: &mut TestAppContext) {
+    const PATH: &str = ".imagination/Book/drawing.json";
+    const V1: &str = r##"{"format": "gitaverse-imagination-drawing", "version": 1, "width": 200, "height": 100, "background": "#ffffff", "layers": [{"name": "Layer 1", "visible": true, "opacity": 1, "strokes": [{"brush": "ink", "color": "#000000", "size": 8, "opacity": 1, "points": [[10, 10, 1], [90, 90, 1]]}]}]}"##;
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let fs = MemoryImaginationFs::new();
+    let lib = Library::new(REPO, Arc::new(fs.clone()));
+    let old = format::from_json(V1.as_bytes()).unwrap();
+    let mut working = old.clone();
+    let mut cover = working.blank_page();
+    cover.name = "Cover".to_owned();
+    cover.drawing.layers[0].strokes = old.pages[0].drawing.layers[0].strokes.clone();
+    working.pages.push(cover);
+    futures_lite::future::block_on(lib.create_drawing(None, "Book", &working)).unwrap();
+    let git = MemoryImaginationGit::new();
+    git.commit(
+        "Sketch",
+        "Ana Ruiz",
+        1_000,
+        &[],
+        &[(PATH, Some(V1.as_bytes()))],
+    );
+    git.set_uncommitted(&[PATH]);
+    let files = Arc::new(fs.clone());
+    let (view, window) = cx.add_window_view(move |window, cx| {
+        ImaginationView::new(REPO, files, window, cx).with_git(Arc::new(git), cx)
+    });
+    window.simulate_resize(size(px(1440.0), px(900.0)));
+    window.run_until_parked();
+    assert!(view.update_in(window, |v, window, cx| v.open_repo_path(PATH, window, cx)));
+    window.run_until_parked();
+    let pages = view.read_with(window, |v, _| v.editor().unwrap().notebook().pages.len());
+    assert_eq!(pages, 2);
+    window.simulate_keystrokes("h");
+    window.run_until_parked();
+    let versions = view.read_with(window, |v, _| v.history_versions());
+    assert_eq!(versions.len(), 2, "the working copy and the commit");
+    assert_eq!(versions[0].id, WORKING_COPY);
+
+    // The working copy against the version 1 commit: page 2 was added.
+    click(window, "history-entry-0");
+    let (summary, changes) = view.read_with(window, |v, _| v.compare_summary()).unwrap();
+    assert_eq!(summary, "1 page added · 1 stroke added");
+    assert!(changes.is_empty(), "{changes:?}");
+    assert!(bounds(window, "history-compare").is_some());
+
+    // Restoring the commit: its one page, as version 2 in memory.
+    click(window, "history-entry-1");
+    click(window, "button-history-restore");
+    let nb = view.read_with(window, |v, _| v.editor().unwrap().notebook().clone());
+    assert_eq!(nb, old);
+    assert_eq!(nb.pages.len(), 1);
+    window.simulate_keystrokes("ctrl-s");
+    window.run_until_parked();
+    let saved = fs
+        .file(
+            &PathBuf::from(REPO)
+                .join(".imagination/Book")
+                .join(DRAWING_FILE),
+        )
+        .unwrap();
+    let saved = String::from_utf8(saved).unwrap();
+    assert!(saved.contains("\"version\": 2,"));
+    assert_eq!(format::from_json(saved.as_bytes()).unwrap(), old);
+    // Undo brings the two pages back.
+    window.simulate_keystrokes("ctrl-z");
+    let pages = view.read_with(window, |v, _| v.editor().unwrap().notebook().pages.len());
+    assert_eq!(pages, 2);
+}
+
+/// A two-page drawing changed on both pages: the compare offers a chip per changed page, and
+/// "Restore this page" brings back only the current page.
+#[gpui::test]
+fn compare_page_chips_and_restoring_one_page(cx: &mut TestAppContext) {
+    use gitaverse_ui_imagination::model::{Notebook, Stroke, StrokePoint};
+    const PATH: &str = ".imagination/Book/drawing.json";
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let stroke = |y: f32| Stroke {
+        brush: gitaverse_ui_imagination::model::BrushKind::Ink,
+        color: gitaverse_ui_imagination::model::Rgb8::BLACK,
+        size: 6.0,
+        opacity: 1.0,
+        points: vec![
+            StrokePoint::new(10.0, y, 1.0),
+            StrokePoint::new(150.0, y, 1.0),
+        ],
+        fill: None,
+        dynamics: None,
+    };
+    let mut committed = Notebook::new(200, 100);
+    let second = committed.blank_page();
+    committed.pages.push(second);
+    committed.pages[0].drawing.layers[0]
+        .strokes
+        .push(stroke(20.0));
+    committed.pages[1].drawing.layers[0]
+        .strokes
+        .push(stroke(30.0));
+    let mut working = committed.clone();
+    working.pages[0].drawing.layers[0]
+        .strokes
+        .push(stroke(60.0));
+    working.pages[1].drawing.layers[0]
+        .strokes
+        .push(stroke(70.0));
+    let fs = MemoryImaginationFs::new();
+    let lib = Library::new(REPO, Arc::new(fs.clone()));
+    futures_lite::future::block_on(lib.create_drawing(None, "Book", &working)).unwrap();
+    let git = MemoryImaginationGit::new();
+    let json = format::to_json(&committed);
+    git.commit(
+        "Two pages",
+        "Ana Ruiz",
+        1_000,
+        &[],
+        &[(PATH, Some(json.as_bytes()))],
+    );
+    git.set_uncommitted(&[PATH]);
+    let files = Arc::new(fs.clone());
+    let (view, window) = cx.add_window_view(move |window, cx| {
+        ImaginationView::new(REPO, files, window, cx).with_git(Arc::new(git), cx)
+    });
+    window.simulate_resize(size(px(1440.0), px(900.0)));
+    window.run_until_parked();
+    assert!(view.update_in(window, |v, window, cx| v.open_repo_path(PATH, window, cx)));
+    window.run_until_parked();
+    window.simulate_keystrokes("h");
+    window.run_until_parked();
+    click(window, "history-entry-0");
+    let chips = view.read_with(window, |v, _| v.compare_pages());
+    assert_eq!(chips, ["Page 1 · Page 1", "Page 2 · Page 2"]);
+    view.update(window, |v, cx| v.select_compare_page(1, cx));
+    window.run_until_parked();
+    assert!(view.read_with(window, |v, _| v.compare_summary()).is_some());
+    // The working copy is not a version to restore from.
+    assert!(!view.read_with(window, |v, _| v.can_restore_page()));
+
+    // The commit: its first page replaces the current (first) page only.
+    click(window, "history-entry-1");
+    assert!(view.read_with(window, |v, _| v.can_restore_page()));
+    click(window, "button-history-restore-page");
+    let nb = view.read_with(window, |v, _| v.editor().unwrap().notebook().clone());
+    assert_eq!(nb.pages[0], committed.pages[0]);
+    assert_eq!(nb.pages[1], working.pages[1]);
+    window.simulate_keystrokes("ctrl-z");
+    let nb = view.read_with(window, |v, _| v.editor().unwrap().notebook().clone());
+    assert_eq!(nb, working);
 }

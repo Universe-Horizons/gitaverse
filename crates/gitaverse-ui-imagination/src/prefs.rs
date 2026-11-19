@@ -1,6 +1,7 @@
 //! Imagination's settings that follow the user rather than a drawing: the pen pressure curve,
-//! whether the navigation puck shows, and the brush presets (each brush's size, opacity,
-//! smoothing and dynamics, restored when the brush is chosen again, in every drawing).
+//! whether the navigation puck shows, the brush presets (each brush's size, opacity,
+//! smoothing and dynamics, restored when the brush is chosen again, in every drawing), the
+//! canvas size of the last new drawing and whether the page strip shows.
 //!
 //! They are kept in the app settings as one JSON object, the `ui.imagination` setting, read and
 //! written through the view model's
@@ -8,6 +9,7 @@
 //!
 //! ```json
 //! {"pressure": {"firmness": 0.5, "min": 0}, "puck": true,
+//!  "canvas": {"width": 2560, "height": 1600}, "pages": true,
 //!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true}, ...}}
 //! ```
 //!
@@ -18,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::editor::BrushSettings;
 use crate::feel::PressureCurve;
-use crate::model::{BrushKind, PressureDrives};
+use crate::model::{BrushKind, CanvasSize, PressureDrives};
 
 /// The settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -29,6 +31,10 @@ pub struct Prefs {
     pub puck: bool,
     /// Each brush's settings, in [`BrushKind::ALL`] order.
     pub brushes: [BrushSettings; 5],
+    /// The canvas size the new-drawing dialog starts with (the last one created).
+    pub canvas: CanvasSize,
+    /// Whether the editor's page strip shows.
+    pub pages_strip: bool,
 }
 
 impl Default for Prefs {
@@ -37,6 +43,8 @@ impl Default for Prefs {
             curve: PressureCurve::default(),
             puck: true,
             brushes: BrushSettings::defaults(),
+            canvas: CanvasSize::DEFAULT,
+            pages_strip: true,
         }
     }
 }
@@ -74,6 +82,21 @@ impl Prefs {
         }
         if let Some(puck) = root.get("puck").and_then(Value::as_bool) {
             out.puck = puck;
+        }
+        if let Some(Value::Object(c)) = root.get("canvas") {
+            let side = |k: &str| {
+                c.get(k)
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+            };
+            if let (Some(w), Some(h)) = (side("width"), side("height"))
+                && let Ok(size) = CanvasSize::new(w, h)
+            {
+                out.canvas = size;
+            }
+        }
+        if let Some(pages) = root.get("pages").and_then(Value::as_bool) {
+            out.pages_strip = pages;
         }
         if let Some(Value::Object(brushes)) = root.get("brushes") {
             for brush in BrushKind::ALL {
@@ -130,6 +153,8 @@ impl Prefs {
         json!({
             "pressure": {"firmness": round(self.curve.firmness), "min": round(self.curve.min)},
             "puck": self.puck,
+            "canvas": {"width": self.canvas.width, "height": self.canvas.height},
+            "pages": self.pages_strip,
             "brushes": brushes,
         })
         .to_string()
@@ -154,6 +179,8 @@ mod tests {
         let mut p = Prefs {
             curve: PressureCurve::new(0.8, 0.15),
             puck: false,
+            canvas: CanvasSize::new(1920, 1080).unwrap(),
+            pages_strip: false,
             ..Prefs::default()
         };
         let pencil = &mut p.brushes[BrushKind::Pencil.index()];
@@ -181,6 +208,18 @@ mod tests {
         assert_eq!(p.curve.firmness, 0.5);
         assert_eq!(p.curve.min, crate::feel::MAX_MIN_PRESSURE);
         assert!(p.puck);
+        assert_eq!(p.canvas, CanvasSize::DEFAULT);
+        assert!(p.pages_strip);
+        for bad in [
+            r#"{"canvas": {"width": 8, "height": 900}}"#,
+            r#"{"canvas": {"width": 9000, "height": 900}}"#,
+            r#"{"canvas": {"width": "wide"}}"#,
+            r#"{"canvas": [1, 2], "pages": "no"}"#,
+        ] {
+            let p = Prefs::from_json(bad);
+            assert_eq!(p.canvas, CanvasSize::DEFAULT, "{bad}");
+            assert!(p.pages_strip, "{bad}");
+        }
         let ink = p.brushes[BrushKind::Ink.index()];
         assert_eq!(ink.size, crate::model::MAX_BRUSH_SIZE);
         assert_eq!(ink.dynamics.pressure, PressureDrives::Size);

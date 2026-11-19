@@ -4,7 +4,7 @@
 //! | Buffer | Holds |
 //! |---|---|
 //! | `below` | the paper and every visible layer under the active one, composited |
-//! | `layer` | the active layer alone (its opacity and visibility are applied when compositing) |
+//! | `layer` | the active layer alone (its opacity and visibility, combined with its groups', are applied when compositing) |
 //! | `above` | every visible layer over the active one, composited, transparent elsewhere |
 //! | `display` | `layer` with the stroke being drawn (only while drawing) |
 //! | `live` | the stroke being drawn at full opacity (only while drawing) |
@@ -14,6 +14,9 @@
 //! or 100. A change re-rasterizes only the buffer it affects: a new stroke is drawn onto
 //! `layer` directly, a hidden lower layer rebuilds `below`, switching the active layer rebuilds
 //! all three.
+//!
+//! Layer groups add no buffer: a group's visibility and opacity multiply into its layers'
+//! ([`Drawing::layer_effect`]), which are composited one by one in stacking order.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -21,6 +24,8 @@
     clippy::cast_precision_loss,
     reason = "pixel coordinates are clamped to the canvas (at most 8192) before every cast"
 )]
+
+use std::ops::Range;
 
 use tiny_skia::{BlendMode, Color, Pixmap, PixmapPaint, Transform};
 
@@ -146,7 +151,8 @@ impl LayerCache {
     /// Forgets what `touched` changed.
     pub fn invalidate(&mut self, touched: Touched) {
         match touched {
-            Touched::Stack => self.invalidate_all(),
+            Touched::Meta => {}
+            Touched::Stack | Touched::Pages => self.invalidate_all(),
             Touched::Layer(i) => {
                 match i.cmp(&self.active) {
                     std::cmp::Ordering::Less => self.below = None,
@@ -167,15 +173,18 @@ impl LayerCache {
         }
     }
 
-    /// Composites `layers` over `out` (each with its opacity, hidden ones skipped). A layer
+    /// Composites the layers of `d` in `range` over `out` (each with its effective opacity,
+    /// hidden ones and those in hidden groups skipped: [`Drawing::layer_effect`]). A layer
     /// that is translucent or holds eraser strokes is drawn into `temp` first, so its eraser
     /// strokes do not cut through the layers under it.
-    fn composite(out: &mut Pixmap, layers: &[Layer], temp: &mut Option<Pixmap>) {
-        for layer in layers {
-            if !layer.visible || layer.opacity <= 0.0 || layer.strokes.is_empty() {
+    fn composite(out: &mut Pixmap, d: &Drawing, range: Range<usize>, temp: &mut Option<Pixmap>) {
+        for i in range {
+            let Some(layer) = d.layers.get(i) else { break };
+            let effect = d.layer_effect(i);
+            if !effect.visible || effect.opacity <= 0.0 || layer.strokes.is_empty() {
                 continue;
             }
-            if layer.opacity >= 1.0 && !has_eraser(layer) {
+            if effect.opacity >= 1.0 && !has_eraser(layer) {
                 raster::render_layer(out, layer);
                 continue;
             }
@@ -189,7 +198,7 @@ impl LayerCache {
                 0,
                 0,
                 t.as_ref(),
-                &paint(layer.opacity),
+                &paint(effect.opacity),
                 Transform::identity(),
                 None,
             );
@@ -206,7 +215,7 @@ impl LayerCache {
             if let Some(mut p) = new_pixmap(self.width, self.height) {
                 let bg = d.background;
                 p.fill(Color::from_rgba8(bg.r, bg.g, bg.b, 255));
-                Self::composite(&mut p, &d.layers[..active.min(d.layers.len())], &mut temp);
+                Self::composite(&mut p, d, 0..active.min(d.layers.len()), &mut temp);
                 self.below = Some(p);
             }
             self.below_revision += 1;
@@ -224,7 +233,7 @@ impl LayerCache {
         if self.above.is_none() {
             if let Some(mut p) = new_pixmap(self.width, self.height) {
                 let from = (active + 1).min(d.layers.len());
-                Self::composite(&mut p, &d.layers[from..], &mut temp);
+                Self::composite(&mut p, d, from..d.layers.len(), &mut temp);
                 self.above = Some(p);
             }
             self.above_revision += 1;
@@ -376,10 +385,11 @@ impl LayerCache {
                 acc[c] = f32::from(px[c]) * a + acc[c] * (1.0 - a);
             }
         };
-        if let Some(layer) = d.layers.get(self.active).filter(|l| l.visible) {
+        let effect = d.layer_effect(self.active);
+        if effect.visible {
             over(
                 raster::pixel_rgba(self.active_pixels()?, x, y)?,
-                layer.opacity,
+                effect.opacity,
             );
         }
         over(raster::pixel_rgba(self.above.as_ref()?, x, y)?, 1.0);
@@ -406,12 +416,13 @@ impl LayerCache {
             quality: tiny_skia::FilterQuality::Bilinear,
         };
         out.draw_pixmap(0, 0, self.below.as_ref()?.as_ref(), &scaled(1.0), t, None);
-        if let Some(layer) = d.layers.get(self.active).filter(|l| l.visible) {
+        let effect = d.layer_effect(self.active);
+        if effect.visible {
             out.draw_pixmap(
                 0,
                 0,
                 self.layer.as_ref()?.as_ref(),
-                &scaled(layer.opacity),
+                &scaled(effect.opacity),
                 t,
                 None,
             );
@@ -527,6 +538,54 @@ mod tests {
         );
         // Layer 3's eraser only clears layer 3: layer 2 at 50 % over layer 1 shows through.
         assert!(seen[0].r < 200 && seen[0] != Rgb8::WHITE);
+    }
+
+    #[test]
+    fn a_translucent_group_composites_like_the_export() {
+        use crate::model::{Group, GroupId};
+        let mut d = drawing(4);
+        d.groups.push(Group::new(GroupId(1), "G", None));
+        d.groups[0].opacity = 0.4;
+        d.layers[1].group = Some(GroupId(1));
+        d.layers[2].group = Some(GroupId(1));
+        d.layers[2].opacity = 0.5;
+        let flat = crate::export::render_flat(&d, 1.0, true).unwrap();
+        let want = raster::pixel_rgba(&flat, 50, 30).unwrap();
+        for active in 0..4 {
+            let mut c = LayerCache::new(100, 60);
+            c.set_active(active);
+            c.ensure(&d);
+            let seen = c.sample(50, 30, &d).unwrap();
+            for (a, b) in [seen.r, seen.g, seen.b].into_iter().zip(want) {
+                assert!(a.abs_diff(b) <= 1, "active {active}: {seen:?} vs {want:?}");
+            }
+        }
+        // Hiding the group hides both of its layers in every split.
+        d.groups[0].visible = false;
+        let flat = crate::export::render_flat(&d, 1.0, true).unwrap();
+        let want = raster::pixel_rgba(&flat, 50, 30).unwrap();
+        let mut c = LayerCache::new(100, 60);
+        c.set_active(1);
+        c.ensure(&d);
+        let seen = c.sample(50, 30, &d).unwrap();
+        assert!(seen.r.abs_diff(want[0]) <= 1, "{seen:?} vs {want:?}");
+    }
+
+    #[test]
+    fn names_and_locks_rebuild_nothing_and_pages_rebuild_everything() {
+        let d = drawing(3);
+        let mut c = LayerCache::new(100, 60);
+        c.set_active(1);
+        c.ensure(&d);
+        let rebuilds = c.rebuilds();
+        let revision = c.revision();
+        c.invalidate(Touched::Meta);
+        c.ensure(&d);
+        assert_eq!(c.rebuilds(), rebuilds);
+        assert_eq!(c.revision(), revision);
+        c.invalidate(Touched::Pages);
+        c.ensure(&d);
+        assert_eq!(c.rebuilds(), rebuilds + 3);
     }
 
     #[test]

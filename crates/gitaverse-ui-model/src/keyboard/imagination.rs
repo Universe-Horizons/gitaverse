@@ -84,6 +84,20 @@ pub enum Command {
     Save,
     /// Escape: cancel the stroke, or back to the gallery.
     Escape,
+    /// Page Up: the previous page of the drawing.
+    PreviousPage,
+    /// Page Down: the next page.
+    NextPage,
+    /// Ctrl+Enter: a new page after the current one.
+    NewPage,
+    /// Ctrl+Shift+P: show or hide the page strip.
+    TogglePages,
+    /// Ctrl+G: group the selected layers.
+    Group,
+    /// Ctrl+Shift+G: ungroup the selected group.
+    Ungroup,
+    /// Ctrl+E: merge the active layer into the one below.
+    MergeDown,
 }
 
 /// The command for a key press on the canvas (`key` as GPUI names it: `"b"`, `"z"`, `"["`,
@@ -99,10 +113,18 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
             ("0", false) => Some(Command::Fit),
             ("n", true) => Some(Command::NewLayer),
             ("s", false) => Some(Command::Save),
+            ("enter", false) => Some(Command::NewPage),
+            ("p", true) => Some(Command::TogglePages),
+            ("g", false) => Some(Command::Group),
+            ("g", true) => Some(Command::Ungroup),
+            ("e", false) => Some(Command::MergeDown),
             _ => None,
         };
     }
     if m.alt {
+        return None;
+    }
+    if m.shift && matches!(key.as_str(), "pageup" | "pagedown") {
         return None;
     }
     match key.as_str() {
@@ -125,12 +147,14 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
         "[" => Some(Command::SizeDown),
         "]" => Some(Command::SizeUp),
         "escape" => Some(Command::Escape),
+        "pageup" => Some(Command::PreviousPage),
+        "pagedown" => Some(Command::NextPage),
         _ => None,
     }
 }
 
 /// The Imagination group of the shortcut sheet: keys and what they do.
-pub const SHORTCUTS: [(&str, &str); 14] = [
+pub const SHORTCUTS: [(&str, &str); 19] = [
     (OPEN_KEYS, "Open Imagination"),
     ("B · P N M A", "Brush · pencil, ink, marker, airbrush"),
     ("E / I", "Eraser / eyedropper"),
@@ -143,6 +167,11 @@ pub const SHORTCUTS: [(&str, &str); 14] = [
     ("Pen buttons", "Lower: pan · upper: zoom"),
     ("Y", "Symmetry ruler"),
     ("Ctrl Shift N", "New layer"),
+    ("PgUp / PgDn", "Previous / next page"),
+    ("Ctrl Enter", "New page"),
+    ("Ctrl Shift P", "Show or hide pages"),
+    ("Ctrl G / Ctrl Shift G", "Group / ungroup layers"),
+    ("Ctrl E", "Merge layer down"),
     ("Ctrl S", "Save now"),
     ("Esc", "Back to the gallery"),
 ];
@@ -193,13 +222,32 @@ mod tests {
         assert_eq!(command("b", Mods { alt: true, ..none }), None);
     }
 
+    #[test]
+    fn page_and_group_keys() {
+        let none = Mods::default();
+        assert_eq!(command("pageup", none), Some(Command::PreviousPage));
+        assert_eq!(command("pagedown", none), Some(Command::NextPage));
+        assert_eq!(command("enter", CTRL), Some(Command::NewPage));
+        assert_eq!(command("enter", none), None);
+        assert_eq!(command("p", CTRL_SHIFT), Some(Command::TogglePages));
+        assert_eq!(command("g", CTRL), Some(Command::Group));
+        assert_eq!(command("G", CTRL_SHIFT), Some(Command::Ungroup));
+        assert_eq!(command("e", CTRL), Some(Command::MergeDown));
+        assert_eq!(
+            command("g", none),
+            Some(Command::Fill),
+            "G alone stays the bucket"
+        );
+        assert_eq!(command("e", none), Some(Command::Select(Brush::Eraser)));
+        assert_eq!(command("p", CTRL), None, "Ctrl+P still opens the palette");
+    }
+
     /// The window-wide shortcuts reach the window from the canvas: the canvas map leaves them
     /// alone.
     #[test]
     fn window_shortcuts_pass_through_the_canvas() {
-        for key in [
-            "p", "/", "t", "1", "9", "i", "o", "j", "k", "f", "b", "enter",
-        ] {
+        // Ctrl+Enter commits on a repository tab only; on an Imagination tab it is New page.
+        for key in ["p", "/", "t", "1", "9", "i", "o", "j", "k", "f", "b"] {
             assert_eq!(command(key, CTRL), None, "Ctrl+{key}");
         }
         assert_eq!(command("d", CTRL_SHIFT), None, "Ctrl+Shift+D");
@@ -208,6 +256,8 @@ mod tests {
     #[test]
     fn the_sheet_starts_with_the_open_shortcut() {
         assert_eq!(SHORTCUTS[0], ("Ctrl Shift D", "Open Imagination"));
+        assert_eq!(SHORTCUTS.len(), 19);
+        assert!(SHORTCUTS.contains(&("Ctrl E", "Merge layer down")));
         assert!(
             SHORTCUTS
                 .iter()

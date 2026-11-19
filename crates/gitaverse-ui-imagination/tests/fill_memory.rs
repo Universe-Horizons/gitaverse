@@ -15,7 +15,7 @@
 use std::time::Instant;
 
 use gitaverse_ui_imagination::editor::{Editor, Tool};
-use gitaverse_ui_imagination::model::{Drawing, Rgb8};
+use gitaverse_ui_imagination::model::{Notebook, Rgb8};
 
 fn status_kib(field: &str) -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
@@ -30,7 +30,7 @@ fn status_kib(field: &str) -> Option<u64> {
 
 #[test]
 fn a_whole_canvas_fill_stays_within_its_memory_and_time_bounds() {
-    let mut editor = Editor::new(Drawing::new(2560, 1600), (1600.0, 1000.0));
+    let mut editor = Editor::new(Notebook::new(2560, 1600), (1600.0, 1000.0));
     editor.ensure_cache();
     let cache = editor.cache().memory_bytes();
     let before = status_kib("VmHWM:");

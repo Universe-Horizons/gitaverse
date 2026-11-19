@@ -7,8 +7,9 @@
 //!
 //! | Module | What |
 //! |---|---|
-//! | [`model`] | drawings, layers, vector strokes |
-//! | [`format`] | `drawing.json`: the deterministic writer and the reader |
+//! | [`model`] | notebooks, pages, layers, layer groups, vector strokes |
+//! | [`format`] | notebooks: the deterministic writer and the reader |
+//! | [`stack`] | the layer stack's planners: group, ungroup, move, duplicate, merge, flatten |
 //! | [`fill`] | the paint bucket: a flood fill stored as run lengths |
 //! | [`diff`] | comparing two versions of a drawing (the history's visual compare) |
 //! | [`export`] | flattening without the layer cache: PNG export, history thumbnails |
@@ -48,6 +49,7 @@ pub mod pressure;
 pub mod preview;
 pub mod raster;
 pub mod smoothing;
+pub mod stack;
 pub mod storage;
 pub mod transform;
 pub mod view;
@@ -55,7 +57,8 @@ pub mod viewport;
 
 pub use crate::editor::Editor;
 pub use crate::model::{
-    BrushKind, Drawing, Dynamics, FillRegion, Layer, PressureDrives, Rgb8, Stroke, StrokePoint,
+    BrushKind, CanvasPreset, CanvasSize, Drawing, Dynamics, FillRegion, Group, GroupId, Layer,
+    LayerEffect, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
 };
 pub use crate::storage::{Catalog, DrawingRef, Library};
 pub use crate::view::ImaginationView;

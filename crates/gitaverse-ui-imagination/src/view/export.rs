@@ -1,12 +1,16 @@
 //! "Export PNG": the drawing's visible layers flattened into a PNG file the user picks with the
-//! platform's save dialog, at 1× or 2× the canvas size, on its paper or transparent.
+//! platform's save dialog, at 1× or 2× the canvas size, on its paper or transparent: the
+//! current page, or every page as `<name>-01.png`, `<name>-02.png`, ... next to the chosen path
+//! (or `<name>-2-01.png`, ... when an earlier export already has those names: the save dialog
+//! never asked about them, so they are not overwritten).
 //!
 //! The image is drawn and encoded on GPUI's background executor ([`crate::export`]) and written
 //! through the view's [`ImaginationFs`] (atomically, like a drawing).
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, StatefulInteractiveElement as _, Styled as _, div, px,
@@ -17,7 +21,7 @@ use gitaverse_ui_theme::widgets::{Button, ChipButton, eyebrow, static_text};
 use gitaverse_ui_theme::{IconName, Theme};
 
 use super::{ImaginationView, Mode};
-use crate::export::{ExportOptions, SCALES, export_png};
+use crate::export::{ExportOptions, SCALES, export_png, page_export_choices};
 use crate::storage::ImaginationFs;
 
 /// The export popover's width.
@@ -78,13 +82,13 @@ impl ImaginationView {
                     return;
                 }
             };
-            this.update(cx, |view, cx| view.export_to(path, cx)).ok();
+            this.update(cx, |view, cx| view.export_to(&path, cx)).ok();
         })
         .detach();
     }
 
     /// Exports the open drawing to `path` with the popover's options (or the defaults).
-    pub fn export_to(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) {
+    pub fn export_to(&mut self, path: &Path, cx: &mut Context<'_, Self>) {
         let fs = self
             .export_fs
             .clone()
@@ -93,16 +97,85 @@ impl ImaginationView {
             return;
         };
         let options = pane.export.take().unwrap_or_default();
-        let drawing = pane.editor.drawing().clone();
-        let shown = path.display().to_string();
+        let e = &pane.editor;
+        let drawings: Vec<crate::model::Drawing> = if options.all_pages && e.page_count() > 1 {
+            e.notebook()
+                .pages
+                .iter()
+                .map(|p| p.drawing.clone())
+                .collect()
+        } else {
+            vec![e.drawing().clone()]
+        };
+        let choices = page_export_choices(path, drawings.len());
+        let dir = path
+            .parent()
+            .map_or_else(|| path.display().to_string(), |d| d.display().to_string());
+        let single = path.display().to_string();
         cx.spawn(async move |this, cx| {
-            let written = cx
-                .background_spawn(async move {
-                    let png = export_png(&drawing, options)
-                        .ok_or_else(|| "The image could not be drawn".to_owned())?;
-                    fs.write_atomic(path, png).await.map_err(|e| e.message)
+            // Several pages: the numbered files were never shown in the save dialog, so take
+            // the first set of names none of which exists rather than overwrite silently.
+            let mut paths = None;
+            if drawings.len() > 1 {
+                for set in choices {
+                    let mut free = true;
+                    for p in &set {
+                        if fs.exists(p.clone()).await {
+                            free = false;
+                            break;
+                        }
+                    }
+                    if free {
+                        paths = Some(set);
+                        break;
+                    }
+                }
+            } else {
+                paths = choices.into_iter().next();
+            }
+            let file_name = |p: &std::path::PathBuf| {
+                p.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+            };
+            let Some(paths) = paths else {
+                this.update(cx, |view, cx| {
+                    view.set_status(
+                        format!(
+                            "Could not export {} pages to {dir}: too many earlier exports \
+                             have the same name",
+                            drawings.len()
+                        ),
+                        true,
+                    );
+                    view.changed(cx);
                 })
-                .await;
+                .ok();
+                return;
+            };
+            let shown = match (paths.first(), paths.last()) {
+                (Some(first), Some(last)) if paths.len() > 1 => format!(
+                    "{} pages to {dir} ({} … {})",
+                    paths.len(),
+                    file_name(first),
+                    file_name(last)
+                ),
+                _ => single,
+            };
+            // One page at a time: each is drawn, encoded and written before the next.
+            let mut written = Ok(());
+            for (drawing, path) in drawings.into_iter().zip(paths) {
+                let fs = Arc::clone(&fs);
+                written = cx
+                    .background_spawn(async move {
+                        let png = export_png(&drawing, options)
+                            .ok_or_else(|| "The image could not be drawn".to_owned())?;
+                        fs.write_atomic(path, png).await.map_err(|e| e.message)
+                    })
+                    .await;
+                if written.is_err() {
+                    break;
+                }
+            }
             this.update(cx, |view, cx| {
                 match written {
                     Ok(()) => view.set_status(format!("Exported {shown}"), false),
@@ -127,6 +200,7 @@ impl ImaginationView {
         };
         let options = pane.export?;
         let d = pane.editor.drawing();
+        let pages = pane.editor.page_count();
         let size = format!(
             "{} × {} px",
             d.width * options.scale,
@@ -175,6 +249,43 @@ impl ImaginationView {
                         .child(div().text_color(t.muted).child("Scale"))
                         .child(scales),
                 )
+                .when(pages > 1, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .gap(space::PX4)
+                            .child(
+                                ChipButton::new("export-current-page", "Current page")
+                                    .on(!options.all_pages)
+                                    .title("Export the page shown")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.set_export_options(
+                                            ExportOptions {
+                                                all_pages: false,
+                                                ..options
+                                            },
+                                            cx,
+                                        );
+                                    })),
+                            )
+                            .child(
+                                ChipButton::new("export-all-pages", "All pages")
+                                    .on(options.all_pages)
+                                    .title(format!(
+                                        "Export the {pages} pages, one numbered file each"
+                                    ))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.set_export_options(
+                                            ExportOptions {
+                                                all_pages: true,
+                                                ..options
+                                            },
+                                            cx,
+                                        );
+                                    })),
+                            ),
+                    )
+                })
                 .child(
                     ChipButton::new("export-transparent", "Transparent background")
                         .on(options.transparent)

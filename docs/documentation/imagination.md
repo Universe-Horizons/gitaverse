@@ -32,10 +32,50 @@ The canvas keys act only while the Imagination tab has keyboard focus (clicking 
 | F or Ctrl+0, 1, 0 | Fit; 100 %; reset the rotation |
 | Y | Symmetry ruler |
 | Ctrl+Shift+N | New layer |
+| PgUp / PgDn | Previous / next page |
+| Ctrl+Enter | New page after the current one |
+| Ctrl+Shift+P | Show or hide the page strip |
+| Ctrl+G / Ctrl+Shift+G | Group the selected layers / ungroup the selected group |
+| Ctrl+E | Merge the active layer into the one below |
 | Ctrl+S | Save now |
 | Esc | Cancel the current stroke, or go back to the gallery (saving first) |
 
+Some page and layer operations have no shortcut and are reached with the pointer or pen only: deleting, duplicating, moving and renaming a page (the page strip's buttons and a double-click), and locking, renaming and deleting a layer (the layers panel's buttons and a double-click).
+
 The map is `gitaverse_ui_model::keyboard::imagination` (rust-coding-standards.md §15.3).
+
+## New drawing size
+
+**New drawing** (and the **+** of an idea) opens the **New drawing** dialog over the gallery. Choose a size preset or type a custom one:
+
+| Preset | Size |
+|---|---|
+| Full HD | 1920 × 1080 |
+| Laptop (the default) | 2560 × 1600 |
+| 4K | 3840 × 2160 |
+| A4 portrait | 2480 × 3508 (300 dpi) |
+| A4 landscape | 3508 × 2480 (300 dpi) |
+| Square | 2048 × 2048 |
+
+The **Width** and **Height** fields take whole pixels, from 16 to 8192 per side; the swap button turns portrait into landscape. A line shows the canvas memory the editor uses while drawing (five RGBA buffers: about 78 MiB for the default size, 158 MiB for 4K). **Create** is disabled while the size is not valid, and the error line says why. Enter creates, Esc cancels. The dialog starts at the size of the last drawing created (a setting that follows the user). The size belongs to the whole drawing: every page has it, and it does not change after the drawing is made.
+
+## Pages
+
+Each drawing is a notebook of pages, all of the drawing's size and paper. The **page strip** sits between the tool rail and the canvas (the **Pages** button in the top bar, or Ctrl+Shift+P, shows or hides it). Each card has a thumbnail, the page's name and "n / N"; a click shows the page and a double-click renames it (names are trimmed and cut to 80 characters). The current page's card has buttons to **duplicate** it, **move it up** or **down**, and **delete** it (asked first: "Its layers go too (Ctrl+Z brings it back)"; the only page cannot be deleted). **Add page** (or Ctrl+Enter) adds a blank page after the current one. The top bar says "Page n of N" with previous and next buttons (PgUp, PgDn). Every action is a button, so pages work with only a pen.
+
+Each page has its own layers and remembers its active layer. There is one undo history for the whole drawing: undoing a stroke drawn on another page, or a page that was added, deleted, moved or renamed, shows the page it touched. Thumbnails, the gallery card and the history show the first page.
+
+## Layers and groups
+
+The layers panel lists the current page's layers top first. Layers can be gathered into **groups** (folders), nested up to four deep; each row is indented by its depth.
+
+- **Rows.** A layer row has its visibility, name, a **lock**, its opacity and up/down buttons. A group row has a disclosure button (collapse or expand; this is not saved in the file), its visibility, its name, its opacity and up/down buttons.
+- **Selection.** A click selects a layer (it becomes the layer strokes go to) or a group; Ctrl (Cmd) click adds or removes, Shift click selects the siblings in between. Selecting a group leaves the active layer as it is.
+- **Toolbar.** **Add** (in the active layer's group), **Duplicate**, **Group** (Ctrl+G: the selected layers and groups, which must be in the same group), **Ungroup** (Ctrl+Shift+G: the group's contents stay in place, one level up), **Merge** (Ctrl+E: into the layer below in the same group), **Flatten** (a group into one layer), **Move out** (of the group) and **Delete** (a group is deleted with its layers, after asking). A button that cannot act is greyed and its tooltip says why. Deleting a group's last layer deletes the emptied group.
+- **Up and down.** A layer's up button moves it past the layer above; at the top of its group it steps out of the group, and below a group it steps into it. Groups move past their siblings the same way.
+- **Group visibility and opacity.** They apply to the group's layers by multiplication: a layer shows when it and all its groups are visible, at its opacity times its groups' opacities. A group is not drawn on a buffer of its own, so where two layers of a translucent group overlap they show through each other (unlike Photoshop or Krita, which would blend the group first). The opacity slider acts on the selected group when one group is selected ("Group opacity"), else on the active layer.
+- **Lock.** A locked layer takes no strokes or fills and cannot be merged or flattened; it can still be renamed, moved, hidden and deleted.
+- **Merge and flatten** bake the layers' (or inner groups') opacity into the strokes. A merged layer takes the higher of the two layers' opacities and each layer's strokes are scaled to match, so an opaque layer merged onto a translucent one stays opaque. That is exact where strokes do not overlap each other (within a layer or across the two layers) or every opacity is 1; where translucent strokes overlap the result differs a little. A layer with eraser strokes cannot be merged down, since its eraser would cut the layer below. Flattening a group with hidden layers asks first: "N hidden layers will be discarded".
 
 ## Drawing with only a pen
 
@@ -65,8 +105,10 @@ macOS the Wacom control panel decides.
 
 **Pen** in the top bar sets the pen pressure for every brush: from soft (a light touch already
 draws wide and dark) to firm, and a minimum width, with a preview. Each brush has, in the side
-panel, its size and opacity, **Smoothing** (0 draws exactly what the pen did; higher values
-trail behind the pen for steadier lines, and the line still ends under the pen), what
+panel, its size and opacity, **Smoothing** (0 draws exactly what the pen did; the default of 20
+only takes out the pen's jitter and keeps handwriting at its size; higher values follow the pen
+on a short string for steadier lines, rounding corners a little, and the line still ends under
+the pen), what
 **pressure drives** (size, opacity or both), **Tilt shading** (the pencil's default: a leaning
 pen draws broader and softer) and **Tapered ends** (the ink pen's default). The marker never
 darkens where a stroke crosses itself. These settings, the pressure curve and the puck are kept
@@ -77,17 +119,17 @@ back each brush's own. Over the canvas a circle shows the brush's size at the cu
 
 ```text
 .imagination/
-  <drawing>/drawing.json        vector data
+  <drawing>/drawing.json        vector data: every page of the drawing
   <drawing>/preview.png         thumbnail, 512 px on the long side, RGB
   <idea>/idea.json              marks an idea folder and keeps it in git when empty
   <idea>/<drawing>/...          drawings grouped in an idea (one level)
 ```
 
 - **Names.** A folder's name is the drawing's or idea's name, so renaming a drawing is a folder rename that git records as a pure rename. Names are checked so they work on Linux, macOS and Windows. Folders whose name starts with a dot are ignored.
-- **`drawing.json`.** `format` (`"gitaverse-imagination-drawing"`), `version` (1), `width`, `height`, `background` (`#rrggbb`) and `layers`, bottom first. A layer has `name`, `visible`, `opacity` and `strokes`; a stroke has `brush` (`pencil`, `ink`, `marker`, `airbrush` or `eraser`), `color`, `size`, `opacity`, an optional `dynamics` and `points`, each point `[x, y, pressure]` or `[x, y, pressure, tilt_x, tilt_y]`.
-- **Dynamics.** `"dynamics": "both+tilt"` records what pressure drove (`size`, `opacity` or `both`) and whether tilt shaded the stroke. It is written only when it differs from the brush's classic response (pencil: both; airbrush: opacity; the others: size; no tilt), so older files read and look exactly as before. The format `version` stays 1: an older Gitaverse ignores the key and draws the stroke with the classic response (and drops the key if it saves); the points are kept.
+- **`drawing.json`.** `format` (`"gitaverse-imagination-drawing"`), `version` (2), `width`, `height`, `background` (`#rrggbb`), `pages` (one line per page: `id` such as `"p1"` and `name`, in the user's order), `groups` (one line per group, left out when there is none: `page`, `id` such as `"g1"`, `name`, an optional `parent`, `visible`, `opacity`) and `layers`. The layout is flat: each layer names its `page` and, when grouped, its `group`, so moving a layer into a group changes one line, and reordering pages changes only the `pages` lines (layers and groups are written page by page in page id order, bottom first). A layer has `page`, `name`, an optional `group`, `visible`, `opacity`, `locked` (written only when true) and `strokes`; a stroke has `brush` (`pencil`, `ink`, `marker`, `airbrush` or `eraser`), `color`, `size`, `opacity`, an optional `dynamics` and `points`, each point `[x, y, pressure]` or `[x, y, pressure, tilt_x, tilt_y]`.
+- **Dynamics.** `"dynamics": "both+tilt"` records what pressure drove (`size`, `opacity` or `both`) and whether tilt shaded the stroke. It is written only when it differs from the brush's classic response (pencil: both; airbrush: opacity; the others: size; no tilt), so older files read and look exactly as before. The dynamics key did not change the format `version` (it was 1 then; the notebook pages and layer groups later moved it to 2): a Gitaverse of the same version that predates the key ignores it and draws the stroke with the classic response (and drops the key if it saves); the points are kept.
 - **Deterministic.** Keys in a fixed order, two-space indentation, one stroke per line, coordinates rounded to 2 decimals and pressure, tilt and opacity to 3. Saving twice, or loading and saving again, gives the same bytes.
-- **Versions.** A file with a newer `version` is not opened, and a save never replaces a newer file.
+- **Versions.** A file with a newer `version` is not opened, and a save never replaces a newer file. A version 1 file (one page, no groups) opens as a one-page drawing; the first save writes version 2, and its git diff is the `version` line, the added `pages` block and one `"page": "p1",` line per layer: stroke lines do not change. A Gitaverse that only knows version 1 refuses a version 2 file and never saves over it. Old commits still open in the history, compare and restore.
 - **Erasing** stores ordinary strokes drawn with `destination-out`, so it is vector data too and can be undone.
 - **Fills.** A paint-bucket fill is a line of the same `strokes` array, in drawing order, with a `fill` key (its colour) instead of `brush`. It stores the pixels it painted as run lengths over their bounding box, plus how it was made (the clicked pixel, the tolerance, and whether it sampled the layer or every layer):
 
@@ -109,7 +151,7 @@ A line's anti-aliased edge is neither the paper's colour nor the line's, so the 
 
 ## Export PNG
 
-**Export PNG** in the editor's top bar opens its options: **1×** or **2×** the canvas size and **Transparent background** (leave the paper out). **Export…** asks where to save with the platform's save dialog, starting in the repository folder, and writes the visible layers flattened. At 2× the strokes are drawn again at twice the size, so they stay sharp. The demo's exports go to disk too, although its sketchbook is in memory.
+**Export PNG** in the editor's top bar opens its options: **1×** or **2×** the canvas size and **Transparent background** (leave the paper out). A drawing with several pages adds **Current page** / **All pages**: all pages are written one file each, `<name>-01.png`, `<name>-02.png`, ... next to the chosen path (three digits from 100 pages), one page at a time in the background. **Export…** asks where to save with the platform's save dialog, starting in the repository folder, and writes the visible layers flattened. At 2× the strokes are drawn again at twice the size, so they stay sharp. The demo's exports go to disk too, although its sketchbook is in memory.
 
 ## History
 
@@ -117,7 +159,9 @@ The drawings are committed with the code, so git has their history. **History** 
 
 - **The versions.** Each commit that changed the drawing's `drawing.json`, newest first, with its summary, author, date (UTC) and a thumbnail drawn from that version. The list follows renames, so a drawing renamed or moved into an idea keeps its history. A **Working copy** entry comes first when the drawing has uncommitted changes (or unsaved edits).
 - **Compare.** Choosing a version compares it with the one before it; the radio button beside another version compares against that one instead. The canvas shows the newer version dimmed, strokes only in the older one as red ghosts, and strokes only in the newer one at full strength over a green halo. Above the picture: a summary ("3 strokes added · 1 stroke removed · 1 layer change") and the layer changes (added, removed, renamed, opacity or visibility changed). Strokes are matched by their line in `drawing.json`: the format is deterministic, so a stroke that did not change has the same line. **Show drawing** (or Esc) goes back to the canvas.
-- **Restore this version** makes the chosen version the current drawing. It is one edit: Ctrl+Z undoes it, and it is saved like any other edit, as an uncommitted change to commit or discard as usual.
+- **Pages.** When more than one page changed (or pages were added, removed or renamed), chips under the summary name the changed pages ("Page 2 · Cover (added)"); a chip draws that page's compare. The compare starts on the current page when it changed. "pages reordered" is part of the summary when the page order changed.
+- **Restore this page** replaces only the current page with its copy in the chosen version (matched by the page's id, when the canvas sizes are the same). One edit, undone with Ctrl+Z.
+- **Restore this version** makes the chosen version the current drawing, every page. It is one edit: Ctrl+Z undoes it, and it is saved like any other edit, as an uncommitted change to commit or discard as usual.
 
 In the gallery, each card says how many commits changed the drawing ("Changed in 4 commits", or "Not committed yet"), and a drawing with uncommitted changes has an **Uncommitted** badge.
 
@@ -125,7 +169,7 @@ The demo repository's sketchbook has a made-up history in memory: "Lanes and sta
 
 ## Drawings in the diff pane
 
-When a commit or the working copy changes a drawing (`.imagination/**/drawing.json`), the diff pane shows the two versions side by side as pictures (the commit's parent and the commit, or HEAD and the working copy) with **Open in Imagination**, which opens the repository's Imagination tab with that drawing in the editor. **Raw diff** in the pane's header switches to the JSON text and back. A changed PNG image, such as a drawing's `preview.png`, shows as its two pictures too, instead of "Binary file". The working copy's side of a staged file is the file on disk (the index is not read).
+When a commit or the working copy changes a drawing (`.imagination/**/drawing.json`), the diff pane shows the two versions side by side as pictures (the commit's parent and the commit, or HEAD and the working copy) with **Open in Imagination**, which opens the repository's Imagination tab with that drawing in the editor. **Raw diff** in the pane's header switches to the JSON text and back. A drawing with several pages shows the pairs of its changed pages one under the other, each captioned with its page ("Page 2 · Cover"), at most six, with "Showing 6 of N changed pages" when there are more. A changed PNG image, such as a drawing's `preview.png`, shows as its two pictures too, instead of "Binary file". The working copy's side of a staged file is the file on disk (the index is not read).
 
 ## Saving
 

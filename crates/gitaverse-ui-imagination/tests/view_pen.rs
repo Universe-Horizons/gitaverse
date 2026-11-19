@@ -64,6 +64,7 @@ fn editor<'a>(
     window.simulate_resize(size(px(1440.0), px(900.0)));
     window.run_until_parked();
     click(window, "button-new-drawing");
+    click(window, "button-new-create");
     assert!(view.read_with(window, |v, _| v.editor().is_some()));
     (view, window)
 }

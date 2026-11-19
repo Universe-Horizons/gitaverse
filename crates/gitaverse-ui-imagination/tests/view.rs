@@ -21,7 +21,7 @@ use std::sync::Arc;
 use gitaverse_ui_imagination::ImaginationView;
 use gitaverse_ui_imagination::editor::Tool;
 use gitaverse_ui_imagination::format;
-use gitaverse_ui_imagination::model::{BrushKind, Drawing};
+use gitaverse_ui_imagination::model::{BrushKind, Notebook};
 use gitaverse_ui_imagination::storage::{
     DRAWING_FILE, DrawingRef, Library, MemoryImaginationFs, PREVIEW_FILE,
 };
@@ -100,6 +100,7 @@ fn new_drawing_opens_the_editor_and_draws_with_the_pointer(cx: &mut TestAppConte
         bounds(window, "gallery-empty").is_none() || bounds(window, "button-new-drawing").is_some()
     );
     click(window, "button-new-drawing");
+    click(window, "button-new-create");
     let r = view
         .read_with(window, |v, _| v.open_drawing().cloned())
         .expect("an open drawing");
@@ -132,6 +133,7 @@ fn sketchbook_shortcuts_switch_tools_and_symmetry(cx: &mut TestAppContext) {
     let (fs, dir) = repo();
     let (view, window) = open(cx, &fs, &dir);
     click(window, "button-new-drawing");
+    click(window, "button-new-create");
     let tool =
         |window: &mut VisualTestContext| view.read_with(window, |v, _| v.editor().unwrap().tool());
     window.simulate_keystrokes("e");
@@ -188,7 +190,8 @@ fn layers_panel_adds_and_sliders_set_the_brush(cx: &mut TestAppContext) {
     let (fs, dir) = repo();
     let (view, window) = open(cx, &fs, &dir);
     click(window, "button-new-drawing");
-    click(window, "icon-button-layer-add");
+    click(window, "button-new-create");
+    click(window, "button-layer-add");
     let (layers, active) = view.read_with(window, |v, _| {
         let e = v.editor().unwrap();
         (e.drawing().layers.len(), e.active())
@@ -239,6 +242,7 @@ fn leaving_the_editor_saves_and_the_gallery_lists_the_drawing(cx: &mut TestAppCo
     let (fs, dir) = repo();
     let (view, window) = open(cx, &fs, &dir);
     click(window, "button-new-drawing");
+    click(window, "button-new-create");
     drag(window, (0.3, 0.3), (0.6, 0.6));
     window.simulate_keystrokes("escape");
     window.run_until_parked();
@@ -262,16 +266,16 @@ fn ideas_group_drawings_and_newer_files_do_not_open(cx: &mut TestAppContext) {
     futures_lite::future::block_on(lib.create_drawing(
         Some(&idea),
         "Engine",
-        &Drawing::new(64, 64),
+        &Notebook::new(64, 64),
     ))
     .unwrap();
     let future =
-        futures_lite::future::block_on(lib.create_drawing(None, "Future", &Drawing::new(64, 64)))
+        futures_lite::future::block_on(lib.create_drawing(None, "Future", &Notebook::new(64, 64)))
             .unwrap();
     let path = lib.drawing_dir(&future).join(DRAWING_FILE);
     let newer = String::from_utf8(fs.file(&path).unwrap())
         .unwrap()
-        .replace("\"version\": 1", "\"version\": 9");
+        .replace("\"version\": 2", "\"version\": 9");
     fs.put(&path, newer.as_bytes());
 
     let (view, window) = open(cx, &fs, &dir);
@@ -296,6 +300,7 @@ fn releasing_the_view_saves_unsaved_edits(cx: &mut TestAppContext) {
     let (fs, dir) = repo();
     let (view, window) = open(cx, &fs, &dir);
     click(window, "button-new-drawing");
+    click(window, "button-new-create");
     drag(window, (0.3, 0.3), (0.6, 0.6));
     assert!(view.read_with(window, |v, _| v.has_unsaved_changes()));
     let file = dir.join(".imagination/Untitled sketch").join(DRAWING_FILE);
@@ -309,4 +314,393 @@ fn releasing_the_view_saves_unsaved_edits(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let after = format::from_json(&fs.file(&file).unwrap()).unwrap();
     assert_eq!(after.stroke_count(), 1);
+}
+
+#[gpui::test]
+fn the_new_drawing_dialog_creates_the_chosen_size_and_remembers_it(cx: &mut TestAppContext) {
+    use gitaverse_ui_imagination::model::{CanvasPreset, CanvasSize};
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    click(window, "button-new-drawing");
+    assert!(view.read_with(window, |v, _| v.new_dialog_open()));
+    assert!(bounds(window, "new-dialog").is_some());
+    assert_eq!(
+        view.read_with(window, |v, _| v.new_dialog_size()),
+        Some(CanvasSize::DEFAULT)
+    );
+    // An invalid custom size: Create does nothing.
+    view.update(window, |v, cx| v.set_new_dialog_text("8", "900", cx));
+    window.run_until_parked();
+    assert_eq!(view.read_with(window, |v, _| v.new_dialog_size()), None);
+    click(window, "button-new-create");
+    assert!(view.read_with(window, |v, _| v.new_dialog_open()));
+    assert!(view.read_with(window, |v, _| v.open_drawing().is_none()));
+    // A preset: Full HD.
+    view.update(window, |v, cx| {
+        v.set_new_dialog_size(CanvasPreset::FullHd.size(), cx);
+    });
+    window.run_until_parked();
+    click(window, "button-new-create");
+    assert!(!view.read_with(window, |v, _| v.new_dialog_open()));
+    let json = fs
+        .file(&dir.join(".imagination/Untitled sketch").join(DRAWING_FILE))
+        .expect("the new drawing");
+    let nb = format::from_json(&json).unwrap();
+    assert_eq!((nb.width(), nb.height()), (1920, 1080));
+    assert_eq!(
+        view.read_with(window, |v, _| v.prefs().canvas),
+        CanvasSize::new(1920, 1080).unwrap()
+    );
+    // Escape closes the dialog without creating anything.
+    view.update(window, ImaginationView::leave_editor);
+    window.run_until_parked();
+    click(window, "button-new-drawing");
+    assert_eq!(
+        view.read_with(window, |v, _| v.new_dialog_size()),
+        Some(CanvasSize::new(1920, 1080).unwrap()),
+        "the last size again"
+    );
+    window.simulate_keystrokes("escape");
+    assert!(!view.read_with(window, |v, _| v.new_dialog_open()));
+}
+
+#[gpui::test]
+fn pages_are_added_saved_and_exported_one_file_each(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    assert!(bounds(window, "page-list").is_some());
+    click(window, "icon-button-page-add");
+    let (pages, page) = view.read_with(window, |v, _| {
+        let e = v.editor().unwrap();
+        (e.page_count(), e.page())
+    });
+    assert_eq!((pages, page), (2, 1));
+    drag(window, (0.3, 0.4), (0.7, 0.6));
+    // PageUp / PageDown move between the pages.
+    window.simulate_keystrokes("pageup");
+    assert_eq!(view.read_with(window, |v, _| v.editor().unwrap().page()), 0);
+    window.simulate_keystrokes("pagedown");
+    assert_eq!(view.read_with(window, |v, _| v.editor().unwrap().page()), 1);
+    window.simulate_keystrokes("ctrl-s");
+    window.run_until_parked();
+    let json = fs
+        .file(&dir.join(".imagination/Untitled sketch").join(DRAWING_FILE))
+        .unwrap();
+    let nb = format::from_json(&json).unwrap();
+    assert_eq!(nb.pages.len(), 2);
+    assert_eq!(nb.pages[1].drawing.stroke_count(), 1);
+
+    // Export all pages: one numbered file per page.
+    click(window, "chip-export");
+    click(window, "chip-export-all-pages");
+    view.update(window, |v, cx| {
+        v.export_to(Path::new("/repo/sketch.png"), cx);
+    });
+    window.run_until_parked();
+    for n in ["01", "02"] {
+        let png = fs
+            .file(Path::new(&format!("/repo/sketch-{n}.png")))
+            .unwrap_or_else(|| panic!("page {n}"));
+        assert!(image::load_from_memory(&png).is_ok());
+    }
+    let status = view.read_with(window, |v, _| v.status().cloned()).unwrap();
+    assert_eq!(
+        status.0,
+        "Exported 2 pages to /repo (sketch-01.png … sketch-02.png)"
+    );
+
+    // Exporting again does not overwrite the earlier export's numbered files, which the save
+    // dialog never asked about: the next free names are taken and named in the status.
+    let first = fs.file(Path::new("/repo/sketch-01.png")).unwrap();
+    fs.put(Path::new("/repo/sketch-01.png"), b"keep me");
+    click(window, "chip-export");
+    click(window, "chip-export-all-pages");
+    view.update(window, |v, cx| {
+        v.export_to(Path::new("/repo/sketch.png"), cx);
+    });
+    window.run_until_parked();
+    assert_eq!(
+        fs.file(Path::new("/repo/sketch-01.png")).unwrap(),
+        b"keep me"
+    );
+    for n in ["01", "02"] {
+        let png = fs
+            .file(Path::new(&format!("/repo/sketch-2-{n}.png")))
+            .unwrap_or_else(|| panic!("page {n} under a new name"));
+        assert!(image::load_from_memory(&png).is_ok());
+    }
+    assert_eq!(fs.file(Path::new("/repo/sketch-2-01.png")).unwrap(), first);
+    let status = view.read_with(window, |v, _| v.status().cloned()).unwrap();
+    assert_eq!(
+        status.0,
+        "Exported 2 pages to /repo (sketch-2-01.png … sketch-2-02.png)"
+    );
+}
+
+/// A double click (a click with a click count of 2) on `selector`.
+fn double_click(window: &mut VisualTestContext, selector: &str) {
+    let c = bounds(window, selector)
+        .unwrap_or_else(|| panic!("no element {selector}"))
+        .center();
+    window.simulate_event(gpui::MouseDownEvent {
+        position: c,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    window.simulate_event(gpui::MouseUpEvent {
+        position: c,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+    });
+    window.run_until_parked();
+}
+
+/// Types `name` into the rename field a double click opened (replacing its text) and
+/// presses Enter.
+fn type_name(window: &mut VisualTestContext, name: &str) {
+    window.simulate_keystrokes("ctrl-a");
+    window.simulate_input(name);
+    window.simulate_keystrokes("enter");
+    window.run_until_parked();
+}
+
+fn page_names(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(window, |v, _| {
+        v.editor()
+            .unwrap()
+            .notebook()
+            .pages
+            .iter()
+            .map(|p| p.name.clone())
+            .collect()
+    })
+}
+
+fn current_page(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> usize {
+    view.read_with(window, |v, _| v.editor().unwrap().page())
+}
+
+#[gpui::test]
+fn the_page_strip_duplicates_moves_renames_and_deletes_by_clicks(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    drag(window, (0.3, 0.4), (0.7, 0.6));
+    // The only page cannot be deleted: no confirmation.
+    click(window, "icon-button-page-delete");
+    assert!(bounds(window, "button-confirm-delete-page").is_none());
+    assert_eq!(page_names(&view, window).len(), 1);
+
+    // Duplicate: a copy with the stroke, shown after the original.
+    click(window, "icon-button-page-duplicate");
+    let names = page_names(&view, window);
+    assert_eq!(names.len(), 2);
+    assert_eq!(current_page(&view, window), 1);
+    assert_eq!(
+        view.read_with(window, |v, _| v.editor().unwrap().drawing().stroke_count()),
+        1
+    );
+
+    // Rename the copy by double-clicking its card.
+    double_click(window, "page-1");
+    type_name(window, "Copy");
+    assert_eq!(page_names(&view, window)[1], "Copy");
+
+    // Move it up, then down again; it stays the current page.
+    click(window, "icon-button-page-up");
+    assert_eq!(
+        page_names(&view, window),
+        ["Copy".to_owned(), names[0].clone()]
+    );
+    assert_eq!(current_page(&view, window), 0);
+    click(window, "icon-button-page-down");
+    assert_eq!(
+        page_names(&view, window),
+        [names[0].clone(), "Copy".to_owned()]
+    );
+    assert_eq!(current_page(&view, window), 1);
+
+    // Delete asks first; Cancel keeps the page.
+    click(window, "icon-button-page-delete");
+    assert!(bounds(window, "button-confirm-delete-page").is_some());
+    click(window, "button-cancel-delete-page");
+    assert!(bounds(window, "button-confirm-delete-page").is_none());
+    assert_eq!(page_names(&view, window).len(), 2);
+    // Delete, confirmed.
+    click(window, "icon-button-page-delete");
+    click(window, "button-confirm-delete-page");
+    assert_eq!(page_names(&view, window), [names[0].clone()]);
+    // Now the last page: the delete button does nothing.
+    click(window, "icon-button-page-delete");
+    assert!(bounds(window, "button-confirm-delete-page").is_none());
+    // Ctrl+Z brings the deleted page back.
+    window.simulate_keystrokes("ctrl-z");
+    window.run_until_parked();
+    assert_eq!(
+        page_names(&view, window),
+        [names[0].clone(), "Copy".to_owned()]
+    );
+}
+
+#[gpui::test]
+fn the_layer_toolbar_groups_locks_renames_and_deletes(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    // Tall enough that the side panel shows the layer toolbar without scrolling.
+    window.simulate_resize(size(px(1440.0), px(1400.0)));
+    window.run_until_parked();
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    click(window, "button-layer-add");
+    click(window, "button-layer-add");
+    let layers = |window: &mut VisualTestContext| {
+        view.read_with(window, |v, _| v.editor().unwrap().drawing().layers.clone())
+    };
+    let groups = |window: &mut VisualTestContext| {
+        view.read_with(window, |v, _| v.editor().unwrap().drawing().groups.clone())
+    };
+    assert_eq!(layers(window).len(), 3);
+    // Nothing grouped yet: Ungroup and Move out cannot act.
+    click(window, "button-layer-ungroup");
+    click(window, "button-layer-move-out");
+    assert!(groups(window).is_empty());
+
+    // Select layers 1 and 2 and press Ctrl+G: a group row appears.
+    click(window, "layer-1");
+    let b = bounds(window, "layer-2").unwrap();
+    window.simulate_click(b.center(), Modifiers::secondary_key());
+    window.run_until_parked();
+    window.simulate_keystrokes("ctrl-g");
+    window.run_until_parked();
+    let g = groups(window);
+    assert_eq!(g.len(), 1, "Ctrl+G grouped the selection");
+    let id = g[0].id;
+    let row = format!("group-{}", id.0);
+    assert!(bounds(window, &row).is_some());
+    let l = layers(window);
+    assert_eq!(
+        (l[0].group, l[1].group, l[2].group),
+        (None, Some(id), Some(id))
+    );
+
+    // Collapse hides the group's layer rows; expanding shows them again.
+    let toggle = format!("icon-button-group-toggle-{}", id.0);
+    click(window, &toggle);
+    assert!(bounds(window, "layer-1").is_none() && bounds(window, "layer-2").is_none());
+    assert!(bounds(window, "layer-0").is_some());
+    click(window, &toggle);
+    assert!(bounds(window, "layer-1").is_some());
+
+    // The group's eye hides it, and shows it again.
+    let eye = format!("icon-button-group-visible-{}", id.0);
+    click(window, &eye);
+    assert!(!groups(window)[0].visible);
+    click(window, &eye);
+    assert!(groups(window)[0].visible);
+
+    // Rename the group by double-clicking its row.
+    double_click(window, &row);
+    type_name(window, "Sky");
+    assert_eq!(groups(window)[0].name, "Sky");
+
+    // Lock layer 2: a stroke on it is refused; unlocked, it draws.
+    click(window, "layer-2");
+    click(window, "icon-button-layer-lock-2");
+    assert!(layers(window)[2].locked);
+    drag(window, (0.3, 0.4), (0.7, 0.6));
+    assert_eq!(strokes(&view, window), 0, "a locked layer takes no strokes");
+    click(window, "icon-button-layer-lock-2");
+    assert!(!layers(window)[2].locked);
+    drag(window, (0.3, 0.4), (0.7, 0.6));
+    assert_eq!(strokes(&view, window), 1);
+
+    // Move layer 2 out of the group with the toolbar.
+    click(window, "button-layer-move-out");
+    let l = layers(window);
+    assert_eq!(l.iter().filter(|l| l.group == Some(id)).count(), 1);
+
+    // Select the group and ungroup it with Ctrl+Shift+G.
+    click(window, &row);
+    window.simulate_keystrokes("ctrl-shift-g");
+    window.run_until_parked();
+    assert!(groups(window).is_empty());
+    assert!(layers(window).iter().all(|l| l.group.is_none()));
+
+    // Group layers 0 and 1 with the toolbar button, then delete the group: it asks first.
+    click(window, "layer-0");
+    let b = bounds(window, "layer-1").unwrap();
+    window.simulate_click(b.center(), Modifiers::secondary_key());
+    window.run_until_parked();
+    click(window, "button-layer-group");
+    let g = groups(window);
+    assert_eq!(g.len(), 1);
+    click(window, &format!("group-{}", g[0].id.0));
+    click(window, "button-layer-delete-selected");
+    assert!(bounds(window, "button-confirm-layers-yes").is_some());
+    click(window, "button-confirm-layers-no");
+    assert_eq!(groups(window).len(), 1);
+    click(window, "button-layer-delete-selected");
+    click(window, "button-confirm-layers-yes");
+    assert!(groups(window).is_empty());
+    assert_eq!(layers(window).len(), 1);
+    // Ctrl+Z brings the group and its layers back.
+    window.simulate_keystrokes("ctrl-z");
+    window.run_until_parked();
+    assert_eq!(groups(window).len(), 1);
+    assert_eq!(layers(window).len(), 3);
+}
+
+#[gpui::test]
+fn a_new_drawing_in_an_idea_gets_the_chosen_size(cx: &mut TestAppContext) {
+    use gitaverse_ui_imagination::model::CanvasPreset;
+    let (fs, dir) = repo();
+    let lib = Library::new(&dir, Arc::new(fs.clone()));
+    futures_lite::future::block_on(lib.create_idea("Rockets")).unwrap();
+    let (view, window) = open(cx, &fs, &dir);
+    click(window, "icon-button-idea-new-Rockets");
+    assert!(view.read_with(window, |v, _| v.new_dialog_open()));
+    view.update(window, |v, cx| {
+        v.set_new_dialog_size(CanvasPreset::FullHd.size(), cx);
+    });
+    window.run_until_parked();
+    click(window, "button-new-create");
+    let r = view
+        .read_with(window, |v, _| v.open_drawing().cloned())
+        .expect("an open drawing");
+    assert_eq!(r.idea.as_deref(), Some("Rockets"));
+    let json = fs
+        .file(
+            &dir.join(".imagination/Rockets")
+                .join(&r.name)
+                .join(DRAWING_FILE),
+        )
+        .expect("the drawing in the idea's folder");
+    let nb = format::from_json(&json).unwrap();
+    assert_eq!((nb.width(), nb.height()), (1920, 1080));
+    // A custom size too.
+    view.update(window, ImaginationView::leave_editor);
+    window.run_until_parked();
+    click(window, "icon-button-idea-new-Rockets");
+    view.update(window, |v, cx| v.set_new_dialog_text("640", "480", cx));
+    window.run_until_parked();
+    click(window, "button-new-create");
+    let r = view
+        .read_with(window, |v, _| v.open_drawing().cloned())
+        .expect("a second open drawing");
+    assert_eq!(r.idea.as_deref(), Some("Rockets"));
+    let json = fs
+        .file(
+            &dir.join(".imagination/Rockets")
+                .join(&r.name)
+                .join(DRAWING_FILE),
+        )
+        .unwrap();
+    let nb = format::from_json(&json).unwrap();
+    assert_eq!((nb.width(), nb.height()), (640, 480));
 }

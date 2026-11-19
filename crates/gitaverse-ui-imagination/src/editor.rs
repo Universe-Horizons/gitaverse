@@ -1,20 +1,26 @@
-//! The canvas editor's state: the drawing, tools, brush settings, colour, layers, undo
-//! history, view transform, layer cache and the stroke being drawn. No GPUI: the view feeds it
-//! canvas-space pointer samples and renders what it holds.
+//! The canvas editor's state: the notebook and its current page, tools, brush settings,
+//! colour, layers, undo history, view transform, layer cache and the stroke being drawn. No
+//! GPUI: the view feeds it canvas-space pointer samples and renders what it holds.
+//!
+//! The editor works on one page at a time ([`Editor::drawing`]); the layer cache holds that
+//! page. Every change is an [`Edit`] of the notebook, so there is one undo history for all the
+//! pages, and undoing an edit of another page shows that page.
 
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
 
 use crate::cache::LayerCache;
 use crate::color::{Hsv, RecentColors};
 use crate::feel::{PressureCurve, Smoother};
-use crate::history::{Edit, History, Touched};
+use crate::history::{Applied, Edit, History, PageEdit, Touched};
 use crate::keys;
 use crate::model::{
-    BrushKind, Drawing, Dynamics, Layer, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, PressureDrives, Rgb8,
-    Stroke, StrokePoint,
+    BrushKind, Drawing, Dynamics, GroupId, Layer, MAX_BRUSH_SIZE, MAX_PAGE_NAME_CHARS, MAX_PAGES,
+    MIN_BRUSH_SIZE, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
 };
 use crate::pressure::PenSample;
 use crate::raster::{self, BRUSH_DEFAULTS, Walker};
+use crate::stack::{self, GroupRefused, MergeRefused, StackItem, StackRow};
 use crate::transform::ViewTransform;
 
 /// The tool in the hand.
@@ -129,16 +135,50 @@ struct LiveStroke {
 /// Why a stroke could not start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StrokeRefused {
-    /// The active layer is hidden.
+    /// The active layer is hidden (or a group it is in).
     LayerHidden,
+    /// The active layer is locked.
+    LayerLocked,
     /// The tool is not a brush (the eyedropper or the paint bucket).
     NotABrush,
 }
 
-/// The editor of one drawing.
+/// How a click on a layer or group row changes the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectMode {
+    /// The item alone (a plain click).
+    Replace,
+    /// Adds or removes the item (Ctrl or Cmd click).
+    Toggle,
+    /// The siblings from the last item clicked to this one (Shift click).
+    Range,
+}
+
+/// Trims a page or group name and cuts it to [`MAX_PAGE_NAME_CHARS`]; `None` when blank.
+fn clean_name(name: &str) -> Option<String> {
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.chars().take(MAX_PAGE_NAME_CHARS).collect())
+}
+
+/// Shown if the notebook ever had no page (it is normalized, so it never does).
+static NO_PAGE: Drawing = Drawing {
+    width: 1,
+    height: 1,
+    background: Rgb8::WHITE,
+    layers: Vec::new(),
+    groups: Vec::new(),
+};
+
+/// The drawing of page `page` of `nb`.
+fn page_of(nb: &Notebook, page: usize) -> &Drawing {
+    nb.pages.get(page).map_or(&NO_PAGE, |p| &p.drawing)
+}
+
+/// The editor of one drawing (a notebook of pages).
 #[derive(Debug)]
 pub struct Editor {
-    drawing: Drawing,
+    notebook: Notebook,
+    page: usize,
     active: usize,
     tool: Tool,
     last_brush: BrushKind,
@@ -156,22 +196,32 @@ pub struct Editor {
     live: Option<LiveStroke>,
     revision: u64,
     saved_revision: u64,
+    /// The selected rows of the layers panel (layers and groups of the current page).
+    selection: BTreeSet<StackItem>,
+    /// The item a Shift click selects a range from.
+    anchor: Option<StackItem>,
+    /// The collapsed groups of the layers panel (session only, never saved).
+    collapsed: HashSet<(PageId, GroupId)>,
+    /// A counter per page, bumped by every edit of that page (the page strip's thumbnails).
+    page_revisions: HashMap<PageId, u64>,
+    /// The active layer each page had when it was left.
+    page_active: HashMap<PageId, usize>,
 }
 
 impl Editor {
-    /// An editor for `drawing`, fitted in a view of `view` logical pixels.
-    pub fn new(mut drawing: Drawing, view: (f32, f32)) -> Self {
-        if drawing.layers.is_empty() {
-            drawing.layers.push(Layer::new("Layer 1"));
-        }
-        let active = drawing.layers.len() - 1;
-        let mut cache = LayerCache::new(drawing.width, drawing.height);
+    /// An editor for `notebook` (normalized first) on its first page, fitted in a view of
+    /// `view` logical pixels.
+    pub fn new(mut notebook: Notebook, view: (f32, f32)) -> Self {
+        notebook.normalize();
+        let active = page_of(&notebook, 0).layers.len().saturating_sub(1);
+        let mut cache = LayerCache::new(notebook.width(), notebook.height());
         cache.set_active(active);
-        let canvas = (dim(drawing.width), dim(drawing.height));
+        let canvas = (dim(notebook.width()), dim(notebook.height()));
         let mut recent = RecentColors::default();
         recent.push(Rgb8::new(0x1d, 0x1d, 0x1f));
         Self {
-            drawing,
+            notebook,
+            page: 0,
             active,
             tool: Tool::Brush(BrushKind::Ink),
             last_brush: BrushKind::Ink,
@@ -188,12 +238,27 @@ impl Editor {
             live: None,
             revision: 0,
             saved_revision: 0,
+            selection: BTreeSet::from([StackItem::Layer(active)]),
+            anchor: Some(StackItem::Layer(active)),
+            collapsed: HashSet::new(),
+            page_revisions: HashMap::new(),
+            page_active: HashMap::new(),
         }
     }
 
-    /// The drawing.
+    /// The current page's canvas.
     pub fn drawing(&self) -> &Drawing {
-        &self.drawing
+        page_of(&self.notebook, self.page)
+    }
+
+    /// The notebook: every page.
+    pub fn notebook(&self) -> &Notebook {
+        &self.notebook
+    }
+
+    /// The index of the current page.
+    pub fn page(&self) -> usize {
+        self.page
     }
 
     /// The active layer's index.
@@ -435,7 +500,7 @@ impl Editor {
 
     /// Rasterizes whatever is out of date.
     pub fn ensure_cache(&mut self) {
-        self.cache.ensure(&self.drawing);
+        self.cache.ensure(page_of(&self.notebook, self.page));
     }
 
     /// Drops the buffers only needed while drawing.
@@ -474,20 +539,75 @@ impl Editor {
     }
 
     fn edit(&mut self, edit: Edit) {
-        let touched = edit.apply(&mut self.drawing);
+        let before = self.page_id();
+        let applied = edit.apply(&mut self.notebook);
         self.history.push(edit);
-        self.after(touched);
+        self.after(applied, before);
     }
 
-    fn after(&mut self, touched: Touched) {
-        self.active = self.active.min(self.drawing.layers.len().saturating_sub(1));
-        if self.cache.size() != (self.drawing.width, self.drawing.height) {
+    /// Applies `edit` to the current page and records it.
+    fn edit_page(&mut self, edit: PageEdit) {
+        self.edit(Edit::Page {
+            page: self.page,
+            edit,
+        });
+    }
+
+    /// The current page's id.
+    fn page_id(&self) -> Option<PageId> {
+        self.notebook.pages.get(self.page).map(|p| p.id)
+    }
+
+    /// The active layer to show on page `index` (the one it had when it was left, else its
+    /// top layer).
+    fn remembered_active(&self, index: usize) -> usize {
+        let Some(page) = self.notebook.pages.get(index) else {
+            return 0;
+        };
+        let top = page.drawing.layers.len().saturating_sub(1);
+        self.page_active.get(&page.id).map_or(top, |&a| a.min(top))
+    }
+
+    /// After an edit that was made while page `before` was current.
+    fn after(&mut self, applied: Applied, before: Option<PageId>) {
+        let last_page = self.notebook.pages.len().saturating_sub(1);
+        if let Some(p) = applied.page
+            && p != self.page
+        {
+            // The edit was on another page: show it.
+            self.page = p.min(last_page);
+            self.cache.invalidate_all();
+        }
+        if applied.touched == Touched::Pages {
+            self.page = self.page.min(last_page);
+        }
+        // Count the edit against the page it touched (every page for a whole notebook).
+        match applied.page.and_then(|p| self.notebook.pages.get(p)) {
+            Some(page) => *self.page_revisions.entry(page.id).or_default() += 1,
+            None => {
+                for page in &self.notebook.pages {
+                    *self.page_revisions.entry(page.id).or_default() += 1;
+                }
+            }
+        }
+        if self.page_id() != before {
+            // Another page is shown: it gets back its own active layer and selection.
+            if let Some(old) = before {
+                self.page_active.insert(old, self.active);
+            }
+            self.active = self.remembered_active(self.page);
+            self.reset_selection();
+        }
+        let d = page_of(&self.notebook, self.page);
+        self.active = self.active.min(d.layers.len().saturating_sub(1));
+        if self.cache.size() != (d.width, d.height) {
             // A restored version of another canvas size: new buffers of its size.
-            self.cache = LayerCache::new(self.drawing.width, self.drawing.height);
-            self.view.canvas = (dim(self.drawing.width), dim(self.drawing.height));
+            self.cache = LayerCache::new(d.width, d.height);
+            self.view.canvas = (dim(d.width), dim(d.height));
         }
         self.cache.set_active(self.active);
-        self.cache.invalidate(touched);
+        self.cache.invalidate(applied.touched);
+        self.drop_stale_selection();
         self.revision += 1;
     }
 
@@ -512,14 +632,7 @@ impl Editor {
         let Tool::Brush(brush) = self.tool else {
             return Err(StrokeRefused::NotABrush);
         };
-        if !self
-            .drawing
-            .layers
-            .get(self.active)
-            .is_some_and(|l| l.visible)
-        {
-            return Err(StrokeRefused::LayerHidden);
-        }
+        self.can_paint()?;
         self.cancel_stroke();
         self.ensure_cache();
         let settings = self.brush_settings(brush);
@@ -535,7 +648,7 @@ impl Editor {
         let mirror = self.symmetry.then(|| (stroke.clone(), Walker::new()));
         self.cache
             .begin_live(settings.opacity, brush == BrushKind::Eraser);
-        let mut smoother = Smoother::new(settings.smoothing);
+        let mut smoother = Smoother::new(settings.smoothing, self.view.zoom);
         smoother.push(p, 0.0);
         let pen = self.curved(pen);
         self.live = Some(LiveStroke {
@@ -585,7 +698,7 @@ impl Editor {
     }
 
     fn push_point(&mut self, p: (f32, f32), pen: PenSample) {
-        let axis = self.drawing.symmetry_axis();
+        let axis = self.drawing().symmetry_axis();
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -675,7 +788,7 @@ impl Editor {
             self.push_point(raw, pen);
         }
         let zoom = self.view.zoom.max(1e-3);
-        let axis = self.drawing.symmetry_axis();
+        let axis = self.drawing().symmetry_axis();
         let Some(mut live) = self.live.take() else {
             return;
         };
@@ -716,15 +829,39 @@ impl Editor {
         if strokes[0].brush != BrushKind::Eraser {
             self.recent.push(strokes[0].color);
         }
-        let edit = Edit::AddStrokes {
-            layer: self.active,
-            strokes: strokes.clone(),
-        };
-        edit.apply(&mut self.drawing);
-        self.history.push(edit);
-        self.cache.add_strokes(&strokes);
+        self.commit_strokes(&strokes);
         self.cache.end_live();
+    }
+
+    /// Records `strokes` on the active layer and draws them onto its buffer (no
+    /// re-rasterization).
+    fn commit_strokes(&mut self, strokes: &[Stroke]) {
+        let edit = Edit::Page {
+            page: self.page,
+            edit: PageEdit::AddStrokes {
+                layer: self.active,
+                strokes: strokes.to_vec(),
+            },
+        };
+        edit.apply(&mut self.notebook);
+        self.history.push(edit);
+        self.cache.add_strokes(strokes);
+        if let Some(id) = self.page_id() {
+            *self.page_revisions.entry(id).or_default() += 1;
+        }
         self.revision += 1;
+    }
+
+    /// Whether strokes and fills can go to the active layer.
+    fn can_paint(&self) -> Result<(), StrokeRefused> {
+        let d = self.drawing();
+        if !d.layer_effect(self.active).visible {
+            return Err(StrokeRefused::LayerHidden);
+        }
+        if d.layers.get(self.active).is_some_and(|l| l.locked) {
+            return Err(StrokeRefused::LayerLocked);
+        }
+        Ok(())
     }
 
     /// Drops the stroke being drawn.
@@ -741,21 +878,12 @@ impl Editor {
     ///
     /// # Errors
     ///
-    /// [`StrokeRefused::LayerHidden`] when the active layer is hidden.
+    /// [`StrokeRefused::LayerHidden`] when the active layer is hidden,
+    /// [`StrokeRefused::LayerLocked`] when it is locked.
     pub fn fill_at(&mut self, p: (f32, f32)) -> Result<bool, StrokeRefused> {
-        if !self
-            .drawing
-            .layers
-            .get(self.active)
-            .is_some_and(|l| l.visible)
-        {
-            return Err(StrokeRefused::LayerHidden);
-        }
-        if p.0 < 0.0
-            || p.1 < 0.0
-            || p.0 >= dim(self.drawing.width)
-            || p.1 >= dim(self.drawing.height)
-        {
+        self.can_paint()?;
+        let (w, h) = (dim(self.drawing().width), dim(self.drawing().height));
+        if p.0 < 0.0 || p.1 < 0.0 || p.0 >= w || p.1 >= h {
             return Ok(false);
         }
         self.cancel_stroke();
@@ -768,7 +896,7 @@ impl Editor {
         let seed = (p.0 as u32, p.1 as u32);
         let settings = self.fill;
         let region = if settings.sample_all {
-            self.cache.flatten_full(&self.drawing).and_then(|all| {
+            self.cache.flatten_full(self.drawing()).and_then(|all| {
                 crate::fill::flood(&all, seed, settings.tolerance, crate::fill::EDGE_GROW)
             })
         } else {
@@ -783,33 +911,23 @@ impl Editor {
         let color = self.color.to_rgb();
         let stroke = Stroke::fill(region, color, settings.opacity);
         self.recent.push(color);
-        let strokes = vec![stroke];
-        let edit = Edit::AddStrokes {
-            layer: self.active,
-            strokes: strokes.clone(),
-        };
-        edit.apply(&mut self.drawing);
-        self.history.push(edit);
-        self.cache.add_strokes(&strokes);
-        self.revision += 1;
+        self.commit_strokes(&[stroke]);
         Ok(true)
     }
 
-    /// Replaces the whole drawing with `drawing` (a version restored from the history): one
+    /// Replaces the whole notebook with `notebook` (a version restored from the history): one
     /// undoable edit, saved like any other.
-    pub fn replace_drawing(&mut self, drawing: Drawing) {
-        if drawing == self.drawing {
+    pub fn replace_notebook(&mut self, notebook: Notebook) {
+        let mut notebook = notebook;
+        notebook.normalize();
+        if notebook == self.notebook {
             return;
         }
-        let mut drawing = drawing;
-        if drawing.layers.is_empty() {
-            drawing.layers.push(Layer::new("Layer 1"));
-        }
         self.cancel_stroke();
-        let before = Box::new(self.drawing.clone());
+        let before = Box::new(self.notebook.clone());
         self.edit(Edit::Replace {
             before,
-            after: Box::new(drawing),
+            after: Box::new(notebook),
         });
     }
 
@@ -818,9 +936,11 @@ impl Editor {
     /// Undoes the last edit.
     pub fn undo(&mut self) -> bool {
         self.cancel_stroke();
-        match self.history.undo(&mut self.drawing) {
+        let before = self.page_id();
+        match self.history.undo(&mut self.notebook) {
             Some(t) => {
-                self.after(t);
+                self.after(t, before);
+                self.reset_selection();
                 true
             }
             None => false,
@@ -830,9 +950,11 @@ impl Editor {
     /// Redoes the last undone edit.
     pub fn redo(&mut self) -> bool {
         self.cancel_stroke();
-        match self.history.redo(&mut self.drawing) {
+        let before = self.page_id();
+        match self.history.redo(&mut self.notebook) {
             Some(t) => {
-                self.after(t);
+                self.after(t, before);
+                self.reset_selection();
                 true
             }
             None => false,
@@ -843,40 +965,48 @@ impl Editor {
 
     /// Makes layer `index` the one strokes go to.
     pub fn set_active(&mut self, index: usize) {
-        if index < self.drawing.layers.len() && index != self.active {
+        if index >= self.drawing().layers.len() {
+            return;
+        }
+        if index != self.active {
             self.cancel_stroke();
             self.active = index;
             self.cache.set_active(index);
         }
+        self.reset_selection();
     }
 
-    /// Adds a layer above the active one and makes it active.
+    /// Adds a layer above the active one, in the active layer's group, and makes it active.
     pub fn add_layer(&mut self) {
         self.cancel_stroke();
-        let index = (self.active + 1).min(self.drawing.layers.len());
-        let layer = Layer::new(self.drawing.next_layer_name());
+        let d = self.drawing();
+        let index = (self.active + 1).min(d.layers.len());
+        let mut layer = Layer::new(d.next_layer_name());
+        layer.group = d.layers.get(self.active).and_then(|l| l.group);
         self.active = index;
-        self.edit(Edit::AddLayer { index, layer });
+        self.edit_page(PageEdit::AddLayer { index, layer });
+        self.reset_selection();
     }
 
-    /// Deletes layer `index` (the last remaining layer cannot be deleted).
+    /// Deletes layer `index` and the groups that leaves empty (the last remaining layer cannot
+    /// be deleted).
     pub fn delete_layer(&mut self, index: usize) -> bool {
-        if self.drawing.layers.len() <= 1 || index >= self.drawing.layers.len() {
+        let Some(edit) = stack::delete_layer(self.drawing(), index) else {
             return false;
-        }
+        };
         self.cancel_stroke();
-        let layer = self.drawing.layers[index].clone();
         if index < self.active || (index == self.active && self.active > 0) {
             self.active -= 1;
         }
-        self.edit(Edit::DeleteLayer { index, layer });
+        self.edit_page(edit);
+        self.reset_selection();
         true
     }
 
     /// Shows or hides layer `index`.
     pub fn set_visible(&mut self, index: usize, visible: bool) {
         if self
-            .drawing
+            .drawing()
             .layers
             .get(index)
             .is_some_and(|l| l.visible != visible)
@@ -884,13 +1014,13 @@ impl Editor {
             if index == self.active {
                 self.cancel_stroke();
             }
-            self.edit(Edit::LayerVisible { index, visible });
+            self.edit_page(PageEdit::LayerVisible { index, visible });
         }
     }
 
     /// Moves layer `from` to position `to` (0 is the bottom).
     pub fn move_layer(&mut self, from: usize, to: usize) {
-        let n = self.drawing.layers.len();
+        let n = self.drawing().layers.len();
         if from >= n || to >= n || from == to {
             return;
         }
@@ -904,7 +1034,8 @@ impl Editor {
         } else {
             self.active
         };
-        self.edit(Edit::MoveLayer { from, to });
+        self.edit_page(PageEdit::MoveLayer { from, to });
+        self.reset_selection();
     }
 
     /// Renames layer `index` (blank names are ignored).
@@ -913,10 +1044,10 @@ impl Editor {
         if name.is_empty() {
             return;
         }
-        if let Some(before) = self.drawing.layers.get(index).map(|l| l.name.clone())
+        if let Some(before) = self.drawing().layers.get(index).map(|l| l.name.clone())
             && before != name
         {
-            self.edit(Edit::RenameLayer {
+            self.edit_page(PageEdit::RenameLayer {
                 index,
                 before,
                 after: name.to_owned(),
@@ -927,10 +1058,10 @@ impl Editor {
     /// Sets layer `index`'s opacity (consecutive changes are one undo step).
     pub fn set_layer_opacity(&mut self, index: usize, opacity: f32) {
         let opacity = crate::model::quantize(opacity.clamp(0.0, 1.0), crate::model::UNIT_DECIMALS);
-        if let Some(before) = self.drawing.layers.get(index).map(|l| l.opacity)
+        if let Some(before) = self.drawing().layers.get(index).map(|l| l.opacity)
             && (before - opacity).abs() > f32::EPSILON
         {
-            self.edit(Edit::LayerOpacity {
+            self.edit_page(PageEdit::LayerOpacity {
                 index,
                 before,
                 after: opacity,
@@ -938,15 +1069,500 @@ impl Editor {
         }
     }
 
+    /// Locks or unlocks layer `index` (a locked layer takes no strokes or fills).
+    pub fn set_locked(&mut self, index: usize, locked: bool) {
+        if self
+            .drawing()
+            .layers
+            .get(index)
+            .is_some_and(|l| l.locked != locked)
+        {
+            if index == self.active {
+                self.cancel_stroke();
+            }
+            self.edit_page(PageEdit::LayerLocked { index, locked });
+        }
+    }
+
+    // ---------------------------------------------------------------- pages
+
+    /// The number of pages.
+    pub fn page_count(&self) -> usize {
+        self.notebook.pages.len()
+    }
+
+    /// A counter of the edits of page `index` (0 for a page never edited).
+    pub fn page_revision(&self, index: usize) -> u64 {
+        self.notebook
+            .pages
+            .get(index)
+            .and_then(|p| self.page_revisions.get(&p.id))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Shows page `index` (it keeps the active layer each page had); `false` when it is the
+    /// current page or does not exist.
+    pub fn set_page(&mut self, index: usize) -> bool {
+        if index >= self.notebook.pages.len() || index == self.page {
+            return false;
+        }
+        self.cancel_stroke();
+        if let Some(id) = self.page_id() {
+            self.page_active.insert(id, self.active);
+        }
+        self.page = index;
+        self.active = self.remembered_active(index);
+        self.cache.invalidate_all();
+        self.cache.set_active(self.active);
+        self.reset_selection();
+        true
+    }
+
+    /// Shows the next page.
+    pub fn next_page(&mut self) -> bool {
+        self.set_page(self.page + 1)
+    }
+
+    /// Shows the previous page.
+    pub fn previous_page(&mut self) -> bool {
+        match self.page.checked_sub(1) {
+            Some(p) => self.set_page(p),
+            None => false,
+        }
+    }
+
+    /// Adds a blank page after the current one and shows it; returns the current page (the
+    /// same one when the notebook already has [`MAX_PAGES`] pages).
+    pub fn add_page(&mut self) -> usize {
+        if self.notebook.pages.len() >= MAX_PAGES {
+            return self.page;
+        }
+        self.cancel_stroke();
+        let page = self.notebook.blank_page();
+        self.edit(Edit::AddPage {
+            index: self.page + 1,
+            page: Box::new(page),
+        });
+        self.page
+    }
+
+    /// Duplicates page `index` (named `<name> copy`) just after it and shows the copy.
+    pub fn duplicate_page(&mut self, index: usize) -> Option<usize> {
+        if self.notebook.pages.len() >= MAX_PAGES {
+            return None;
+        }
+        let page = self.notebook.duplicate_page(index)?;
+        self.cancel_stroke();
+        self.edit(Edit::AddPage {
+            index: index + 1,
+            page: Box::new(page),
+        });
+        Some(self.page)
+    }
+
+    /// Renames page `index` (trimmed, cut to [`MAX_PAGE_NAME_CHARS`]; blank names are
+    /// ignored).
+    pub fn rename_page(&mut self, index: usize, name: &str) -> bool {
+        let Some(after) = clean_name(name) else {
+            return false;
+        };
+        let Some(before) = self.notebook.pages.get(index).map(|p| p.name.clone()) else {
+            return false;
+        };
+        if before == after {
+            return false;
+        }
+        self.edit(Edit::RenamePage {
+            index,
+            before,
+            after,
+        });
+        true
+    }
+
+    /// Moves page `from` to position `to`; the moved page is shown.
+    pub fn move_page(&mut self, from: usize, to: usize) -> bool {
+        let n = self.notebook.pages.len();
+        if from >= n || to >= n || from == to {
+            return false;
+        }
+        self.cancel_stroke();
+        self.edit(Edit::MovePage { from, to });
+        true
+    }
+
+    /// Deletes page `index` with its layers (undoable); `false` for the only page. The page
+    /// shown stays the same, or, when it was the deleted one, the page that takes its place.
+    pub fn delete_page(&mut self, index: usize) -> bool {
+        let n = self.notebook.pages.len();
+        let Some(page) = self.notebook.pages.get(index).cloned().filter(|_| n > 1) else {
+            return false;
+        };
+        self.cancel_stroke();
+        let target = match index.cmp(&self.page) {
+            std::cmp::Ordering::Less => self.page - 1,
+            std::cmp::Ordering::Equal => index.min(n - 2),
+            std::cmp::Ordering::Greater => self.page,
+        };
+        self.edit(Edit::DeletePage {
+            index,
+            page: Box::new(page),
+        });
+        self.set_page(target);
+        true
+    }
+
+    /// Replaces page `index` with `page` ("Restore this page"); `false` when its canvas size
+    /// differs from the notebook's or nothing changes.
+    pub fn replace_page(&mut self, index: usize, page: Page) -> bool {
+        let mut page = page;
+        if page.drawing.width != self.notebook.width()
+            || page.drawing.height != self.notebook.height()
+        {
+            return false;
+        }
+        let Some(before) = self.notebook.pages.get(index).cloned() else {
+            return false;
+        };
+        page.drawing.background = self.notebook.background();
+        if page.drawing.layers.is_empty() {
+            page.drawing.layers.push(Layer::new("Layer 1"));
+        }
+        page.drawing.normalize_groups();
+        if page == before {
+            return false;
+        }
+        self.cancel_stroke();
+        self.edit(Edit::ReplacePage {
+            index,
+            before: Box::new(before),
+            after: Box::new(page),
+        });
+        true
+    }
+
+    // ---------------------------------------------------------------- selection and groups
+
+    /// The selected rows of the layers panel.
+    pub fn selection(&self) -> &BTreeSet<StackItem> {
+        &self.selection
+    }
+
+    /// The selection back to the active layer alone.
+    fn reset_selection(&mut self) {
+        self.selection = BTreeSet::from([StackItem::Layer(self.active)]);
+        self.anchor = Some(StackItem::Layer(self.active));
+    }
+
+    /// Drops selected items that are gone (after an edit).
+    fn drop_stale_selection(&mut self) {
+        let d = page_of(&self.notebook, self.page);
+        let exists = |it: &StackItem| match *it {
+            StackItem::Layer(i) => i < d.layers.len(),
+            StackItem::Group(id) => d.group(id).is_some(),
+        };
+        self.selection.retain(exists);
+        if self.anchor.is_some_and(|a| !exists(&a)) {
+            self.anchor = None;
+        }
+        if self.selection.is_empty() {
+            self.reset_selection();
+        }
+    }
+
+    /// The direct parent of `item` on the current page.
+    fn parent_of(&self, item: StackItem) -> Option<GroupId> {
+        let d = self.drawing();
+        match item {
+            StackItem::Layer(i) => d.layers.get(i).and_then(|l| l.group),
+            StackItem::Group(id) => d.group(id).and_then(|g| g.parent),
+        }
+    }
+
+    /// Selects `item`: alone, toggled, or the siblings from the last item clicked to it.
+    /// Selecting a layer makes it active (strokes always go to a layer); selecting a group
+    /// leaves the active layer as it is.
+    pub fn select(&mut self, item: StackItem, mode: SelectMode) {
+        let d = self.drawing();
+        let exists = match item {
+            StackItem::Layer(i) => i < d.layers.len(),
+            StackItem::Group(id) => d.group(id).is_some(),
+        };
+        if !exists {
+            return;
+        }
+        match mode {
+            SelectMode::Replace => {
+                self.selection = BTreeSet::from([item]);
+                self.anchor = Some(item);
+            }
+            SelectMode::Toggle => {
+                if self.selection.contains(&item) {
+                    if self.selection.len() > 1 {
+                        self.selection.remove(&item);
+                    }
+                    return;
+                }
+                self.selection.insert(item);
+                self.anchor = Some(item);
+            }
+            SelectMode::Range => {
+                let anchor = self.anchor.unwrap_or(item);
+                let parent = self.parent_of(item);
+                if self.parent_of(anchor) == parent {
+                    let siblings = self.drawing().children(parent);
+                    let at = |x: StackItem| siblings.iter().position(|&s| s == x);
+                    if let (Some(a), Some(b)) = (at(anchor), at(item)) {
+                        let (lo, hi) = (a.min(b), a.max(b));
+                        self.selection = siblings[lo..=hi].iter().copied().collect();
+                    } else {
+                        self.selection = BTreeSet::from([item]);
+                    }
+                } else {
+                    self.selection = BTreeSet::from([item]);
+                    self.anchor = Some(item);
+                }
+            }
+        }
+        if let StackItem::Layer(i) = item
+            && i != self.active
+        {
+            self.cancel_stroke();
+            self.active = i;
+            self.cache.set_active(i);
+        }
+    }
+
+    /// The selected group when exactly one group is selected.
+    pub fn selected_group(&self) -> Option<GroupId> {
+        match self.selection.iter().collect::<Vec<_>>().as_slice() {
+            [StackItem::Group(id)] => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// Applies a planner's edit of the current page: the active layer becomes `active`, or
+    /// follows its layer through the edit; the selection goes back to the active layer.
+    fn apply_plan(&mut self, edit: PageEdit, active: Option<usize>) {
+        self.cancel_stroke();
+        let len = self.drawing().layers.len();
+        let followed = stack::track_index(&edit, self.active);
+        self.active = active.or(followed).unwrap_or_else(|| self.active.min(len));
+        self.edit_page(edit);
+        self.reset_selection();
+    }
+
+    /// Duplicates layer `index` just above it; the copy becomes active.
+    pub fn duplicate_layer(&mut self, index: usize) -> bool {
+        let Some((edit, copy)) = stack::duplicate_layer(self.drawing(), index) else {
+            return false;
+        };
+        self.apply_plan(edit, Some(copy));
+        true
+    }
+
+    /// Moves layer `index` one step up the group tree (see [`stack::move_layer_up`]).
+    pub fn move_layer_up(&mut self, index: usize) -> bool {
+        let Some((edit, to)) = stack::move_layer_up(self.drawing(), index) else {
+            return false;
+        };
+        let active = (index == self.active).then_some(to);
+        self.apply_plan(edit, active);
+        true
+    }
+
+    /// Moves layer `index` one step down the group tree.
+    pub fn move_layer_down(&mut self, index: usize) -> bool {
+        let Some((edit, to)) = stack::move_layer_down(self.drawing(), index) else {
+            return false;
+        };
+        let active = (index == self.active).then_some(to);
+        self.apply_plan(edit, active);
+        true
+    }
+
+    /// Merges layer `index` into the layer below it, which becomes active.
+    ///
+    /// # Errors
+    ///
+    /// The [`MergeRefused`] reason.
+    pub fn merge_down(&mut self, index: usize) -> Result<(), MergeRefused> {
+        let edit = stack::merge_down(self.drawing(), index)?;
+        self.apply_plan(edit, Some(index - 1));
+        Ok(())
+    }
+
+    /// Groups the selected layers and groups; the new group is left selected.
+    ///
+    /// # Errors
+    ///
+    /// The [`GroupRefused`] reason.
+    pub fn group_selection(&mut self) -> Result<GroupId, GroupRefused> {
+        let items: Vec<StackItem> = self.selection.iter().copied().collect();
+        let (edit, id) = stack::group_items(self.drawing(), &items)?;
+        self.apply_plan(edit, None);
+        self.selection = BTreeSet::from([StackItem::Group(id)]);
+        self.anchor = Some(StackItem::Group(id));
+        Ok(id)
+    }
+
+    /// Separates group `id`: its contents move to its parent, in place.
+    pub fn ungroup(&mut self, id: GroupId) -> bool {
+        let Some(edit) = stack::ungroup(self.drawing(), id) else {
+            return false;
+        };
+        self.apply_plan(edit, None);
+        true
+    }
+
+    /// Deletes group `id` with its layers; `false` when that would leave no layer.
+    pub fn delete_group(&mut self, id: GroupId) -> bool {
+        let Some(edit) = stack::delete_group(self.drawing(), id) else {
+            return false;
+        };
+        let start = self.drawing().group_range(id).map_or(0, |r| r.start);
+        let fallback = start.saturating_sub(1);
+        let followed = stack::track_index(&edit, self.active).unwrap_or(fallback);
+        self.apply_plan(edit, Some(followed));
+        true
+    }
+
+    /// Duplicates group `id` with its contents just above it.
+    pub fn duplicate_group(&mut self, id: GroupId) -> bool {
+        let Some((edit, _)) = stack::duplicate_group(self.drawing(), id) else {
+            return false;
+        };
+        self.apply_plan(edit, None);
+        true
+    }
+
+    /// Renames group `id` (trimmed, cut to [`MAX_PAGE_NAME_CHARS`]; blank names are ignored).
+    pub fn rename_group(&mut self, id: GroupId, name: &str) {
+        let Some(after) = clean_name(name) else {
+            return;
+        };
+        if let Some(before) = self.drawing().group(id).map(|g| g.name.clone())
+            && before != after
+        {
+            self.edit_page(PageEdit::RenameGroup { id, before, after });
+        }
+    }
+
+    /// Shows or hides group `id` (and so its contents).
+    pub fn set_group_visible(&mut self, id: GroupId, visible: bool) {
+        if self
+            .drawing()
+            .group(id)
+            .is_some_and(|g| g.visible != visible)
+        {
+            self.cancel_stroke();
+            self.edit_page(PageEdit::GroupVisible { id, visible });
+        }
+    }
+
+    /// Sets group `id`'s opacity (consecutive changes are one undo step).
+    pub fn set_group_opacity(&mut self, id: GroupId, opacity: f32) {
+        let opacity = crate::model::quantize(opacity.clamp(0.0, 1.0), crate::model::UNIT_DECIMALS);
+        if let Some(before) = self.drawing().group(id).map(|g| g.opacity)
+            && (before - opacity).abs() > f32::EPSILON
+        {
+            self.edit_page(PageEdit::GroupOpacity {
+                id,
+                before,
+                after: opacity,
+            });
+        }
+    }
+
+    /// Moves group `id` one step up (past its sibling above, or out of its parent).
+    pub fn move_group_up(&mut self, id: GroupId) -> bool {
+        let Some(edit) = stack::move_group_up(self.drawing(), id) else {
+            return false;
+        };
+        self.apply_plan(edit, None);
+        self.selection = BTreeSet::from([StackItem::Group(id)]);
+        true
+    }
+
+    /// Moves group `id` one step down.
+    pub fn move_group_down(&mut self, id: GroupId) -> bool {
+        let Some(edit) = stack::move_group_down(self.drawing(), id) else {
+            return false;
+        };
+        self.apply_plan(edit, None);
+        self.selection = BTreeSet::from([StackItem::Group(id)]);
+        true
+    }
+
+    /// Moves `item` out of its group, just above it.
+    pub fn move_out_of_group(&mut self, item: StackItem) -> bool {
+        let Some((edit, to)) = stack::move_out_of_group(self.drawing(), item) else {
+            return false;
+        };
+        let active = match item {
+            StackItem::Layer(i) if i == self.active => to,
+            _ => None,
+        };
+        self.apply_plan(edit, active);
+        true
+    }
+
+    /// Moves layer `index` into group `id`, at its top.
+    pub fn move_into_group(&mut self, index: usize, id: GroupId) -> bool {
+        let Some((edit, to)) = stack::move_into_group(self.drawing(), index, id) else {
+            return false;
+        };
+        let active = (index == self.active).then_some(to);
+        self.apply_plan(edit, active);
+        true
+    }
+
+    /// Flattens group `id` into one layer, which becomes active.
+    ///
+    /// # Errors
+    ///
+    /// The [`MergeRefused`] reason.
+    pub fn flatten_group(&mut self, id: GroupId) -> Result<(), MergeRefused> {
+        let (edit, at) = stack::flatten_group(self.drawing(), id)?;
+        self.apply_plan(edit, Some(at));
+        Ok(())
+    }
+
+    /// Collapses or expands group `id` in the layers panel (not saved).
+    pub fn toggle_collapsed(&mut self, id: GroupId) {
+        let Some(page) = self.page_id() else {
+            return;
+        };
+        if !self.collapsed.remove(&(page, id)) {
+            self.collapsed.insert((page, id));
+        }
+    }
+
+    /// Whether group `id` of the current page is collapsed in the layers panel.
+    pub fn is_collapsed(&self, id: GroupId) -> bool {
+        self.page_id()
+            .is_some_and(|page| self.collapsed.contains(&(page, id)))
+    }
+
+    /// The layers panel's rows of the current page, top first, collapsed groups applied.
+    pub fn rows(&self) -> Vec<StackRow> {
+        let page = self.page_id();
+        let collapsed: BTreeSet<GroupId> = self
+            .collapsed
+            .iter()
+            .filter(|(p, _)| Some(*p) == page)
+            .map(|&(_, g)| g)
+            .collect();
+        self.drawing().rows(&collapsed)
+    }
+
     // ---------------------------------------------------------------- colour
 
     /// Picks the colour seen at canvas point `p` (the eyedropper); `None` outside the canvas.
     pub fn pick_color(&mut self, p: (f32, f32)) -> Option<Rgb8> {
-        if p.0 < 0.0
-            || p.1 < 0.0
-            || p.0 >= dim(self.drawing.width)
-            || p.1 >= dim(self.drawing.height)
-        {
+        let (w, h) = (dim(self.drawing().width), dim(self.drawing().height));
+        if p.0 < 0.0 || p.1 < 0.0 || p.0 >= w || p.1 >= h {
             return None;
         }
         self.ensure_cache();
@@ -955,7 +1571,9 @@ impl Editor {
             clippy::cast_sign_loss,
             reason = "checked to be inside the canvas above"
         )]
-        let c = self.cache.sample(p.0 as u32, p.1 as u32, &self.drawing)?;
+        let c = self
+            .cache
+            .sample(p.0 as u32, p.1 as u32, page_of(&self.notebook, self.page))?;
         self.set_rgb(c);
         self.recent.push(c);
         Some(c)
@@ -1007,7 +1625,7 @@ mod tests {
     };
 
     fn editor() -> Editor {
-        Editor::new(Drawing::new(200, 100), (400.0, 300.0))
+        Editor::new(Notebook::new(200, 100), (400.0, 300.0))
     }
 
     fn draw(e: &mut Editor, from: (f32, f32), to: (f32, f32)) {
@@ -1076,10 +1694,10 @@ mod tests {
         assert_eq!(e.cache().sample(10, 50, e.drawing()), Some(Rgb8::WHITE));
         assert_eq!(e.recent().as_slice()[0], Rgb8::new(0, 160, 80));
         // One undo step, and the drawing round-trips through the file with its fill.
-        let json = crate::format::to_json(e.drawing());
+        let json = crate::format::to_json(e.notebook());
         assert_eq!(
             crate::format::from_json(json.as_bytes()).unwrap(),
-            *e.drawing()
+            *e.notebook()
         );
         assert!(e.undo());
         e.ensure_cache();
@@ -1101,6 +1719,108 @@ mod tests {
         assert_eq!(e.fill_at((100.0, 50.0)), Err(StrokeRefused::LayerHidden));
     }
 
+    /// Applies `edit` to the current page as the editor's own operations do (step B adds
+    /// methods for these).
+    fn edit_page(e: &mut Editor, edit: PageEdit) {
+        e.edit_page(edit);
+    }
+
+    #[test]
+    fn locked_layers_and_hidden_groups_refuse_strokes_and_fills() {
+        let mut e = editor();
+        edit_page(
+            &mut e,
+            PageEdit::LayerLocked {
+                index: 0,
+                locked: true,
+            },
+        );
+        let t0 = Instant::now();
+        assert_eq!(
+            e.begin_stroke((10.0, 10.0), PEN, t0),
+            Err(StrokeRefused::LayerLocked)
+        );
+        assert_eq!(e.fill_at((10.0, 10.0)), Err(StrokeRefused::LayerLocked));
+        let rebuilds = e.cache().rebuilds();
+        e.ensure_cache();
+        assert!(e.undo());
+        e.ensure_cache();
+        assert_eq!(
+            e.cache().rebuilds(),
+            rebuilds + 3,
+            "only the first ensure built the buffers: the lock is not a pixel change"
+        );
+        // A layer in a hidden group is hidden.
+        edit_page(
+            &mut e,
+            PageEdit::AddGroup {
+                group: crate::model::Group::new(GroupId(1), "G", None),
+            },
+        );
+        edit_page(
+            &mut e,
+            PageEdit::SetLayerGroup {
+                index: 0,
+                before: None,
+                after: Some(GroupId(1)),
+            },
+        );
+        edit_page(
+            &mut e,
+            PageEdit::GroupVisible {
+                id: GroupId(1),
+                visible: false,
+            },
+        );
+        assert_eq!(
+            e.begin_stroke((10.0, 10.0), PEN, t0),
+            Err(StrokeRefused::LayerHidden)
+        );
+    }
+
+    #[test]
+    fn undoing_an_edit_of_another_page_shows_that_page() {
+        let mut nb = Notebook::new(200, 100);
+        let p2 = nb.blank_page();
+        nb.pages.push(p2);
+        let mut e = Editor::new(nb, (400.0, 300.0));
+        assert_eq!(e.page(), 0);
+        // Page 2 gets a stroke through the history, then the editor goes back to page 1.
+        e.edit(Edit::Page {
+            page: 1,
+            edit: PageEdit::AddStrokes {
+                layer: 0,
+                strokes: vec![Stroke::fill(
+                    crate::model::FillRegion::from_mask((0, 0), (1, 1), [true]),
+                    Rgb8::BLACK,
+                    1.0,
+                )],
+            },
+        });
+        assert_eq!(e.page(), 1, "the edit's page is shown");
+        e.edit(Edit::RenamePage {
+            index: 0,
+            before: "Page 1".into(),
+            after: "Cover".into(),
+        });
+        assert_eq!(e.page(), 0);
+        assert!(e.undo());
+        assert_eq!(e.page(), 0);
+        assert!(e.undo());
+        assert_eq!(e.page(), 1, "undoing the stroke on page 2 shows page 2");
+        assert_eq!(e.drawing().stroke_count(), 0);
+        // Undoing a deleted page brings it back with its layers.
+        e.edit(Edit::DeletePage {
+            index: 1,
+            page: Box::new(e.notebook().pages[1].clone()),
+        });
+        assert_eq!(e.notebook().pages.len(), 1);
+        assert_eq!(e.page(), 0);
+        assert!(e.undo());
+        assert_eq!(e.notebook().pages.len(), 2);
+        assert_eq!(e.page(), 1);
+    }
+
     #[test]
     fn restoring_a_version_replaces_the_drawing_in_one_undo_step() {
         let mut e = editor();
@@ -1108,7 +1828,7 @@ mod tests {
         let mut old = Drawing::new(300, 120);
         old.layers.push(Layer::new("Notes"));
         let current = e.drawing().clone();
-        e.replace_drawing(old.clone());
+        e.replace_notebook(Notebook::from_drawing(old.clone()));
         assert_eq!(*e.drawing(), old);
         assert_eq!(
             e.cache().size(),
@@ -1124,7 +1844,7 @@ mod tests {
         assert_eq!(*e.drawing(), old);
         // Restoring the same drawing records nothing.
         let undo = e.history().undo_len();
-        e.replace_drawing(old);
+        e.replace_notebook(Notebook::from_drawing(old));
         assert_eq!(e.history().undo_len(), undo);
     }
 
@@ -1310,6 +2030,173 @@ mod tests {
         assert!(s.dynamics().tilt);
     }
 
+    /// Handwriting-like input: a zig-zag "w" with sharp corners followed by two small loops,
+    /// sampled at 200 Hz, as (canvas point, sample index).
+    fn handwriting() -> Vec<(f32, f32)> {
+        let mut pts = Vec::new();
+        // A zig-zag 24 px tall, 12 px per stroke, drawn at about 240 canvas px/s.
+        let corners = [
+            (20.0, 30.0),
+            (32.0, 54.0),
+            (44.0, 30.0),
+            (56.0, 54.0),
+            (68.0, 30.0),
+        ];
+        for w in corners.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let n = 22;
+            for i in 0..n {
+                let t = i as f32 / n as f32;
+                pts.push((a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t));
+            }
+        }
+        pts.push(corners[4]);
+        // Two loops of radius 8 px, 40 samples each.
+        for k in 0..2 {
+            let c = (76.0 + 16.0 * k as f32, 38.0);
+            for i in 1..=40 {
+                let a = std::f32::consts::PI + i as f32 / 40.0 * std::f32::consts::TAU;
+                pts.push((c.0 + 8.0 * a.cos(), c.1 + 8.0 * a.sin()));
+            }
+        }
+        pts
+    }
+
+    fn distance_to_polyline(p: (f32, f32), line: &[StrokePoint]) -> f32 {
+        let mut best = f32::MAX;
+        for w in line.windows(2) {
+            let (a, b) = ((w[0].x, w[0].y), (w[1].x, w[1].y));
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len2 = dx * dx + dy * dy;
+            let t = if len2 > 0.0 {
+                (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            best = best.min((p.0 - a.0 - dx * t).hypot(p.1 - a.1 - dy * t));
+        }
+        if line.len() == 1 {
+            best = (p.0 - line[0].x).hypot(p.1 - line[0].y);
+        }
+        best
+    }
+
+    /// Draws `input` with the timing `at(i)` (ms after touch-down) and returns the worst
+    /// distance from a pen sample to the committed stroke, and from a stored point to the pen's
+    /// path, and the committed stroke's bounding box over the input's.
+    fn trace(e: &mut Editor, input: &[(f32, f32)], at: impl Fn(usize) -> u64) -> (f32, f32, f32) {
+        let t0 = Instant::now();
+        e.begin_stroke(input[0], PEN, t0).unwrap();
+        for (i, p) in input.iter().enumerate().skip(1) {
+            e.extend_stroke(*p, PEN, t0 + Duration::from_millis(at(i)));
+        }
+        e.end_stroke();
+        let layer = &e.drawing().layers[e.active()];
+        let s = layer.strokes.last().unwrap();
+        let missed = input
+            .iter()
+            .map(|p| distance_to_polyline(*p, &s.points))
+            .fold(0.0, f32::max);
+        let pen: Vec<StrokePoint> = input
+            .iter()
+            .map(|p| StrokePoint {
+                x: p.0,
+                y: p.1,
+                pressure: 1.0,
+                tilt: None,
+            })
+            .collect();
+        let strayed = s
+            .points
+            .iter()
+            .map(|q| distance_to_polyline((q.x, q.y), &pen))
+            .fold(0.0, f32::max);
+        let extent = |xs: &mut dyn Iterator<Item = (f32, f32)>| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for (x, y) in xs {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+            (x1 - x0) * (y1 - y0)
+        };
+        let area_in = extent(&mut input.iter().copied());
+        let area_out = extent(&mut s.points.iter().map(|q| (q.x, q.y)));
+        let last = s.points.last().unwrap();
+        let end = input[input.len() - 1];
+        assert!(
+            (last.x - end.0).abs() < 0.05 && (last.y - end.1).abs() < 0.05,
+            "the stroke ends at the pen: {last:?} vs {end:?}"
+        );
+        (missed, strayed, area_out / area_in)
+    }
+
+    #[test]
+    fn default_smoothing_follows_handwriting_exactly() {
+        let input = handwriting();
+        for brush in BrushKind::ALL {
+            // Steady 200 Hz samples.
+            let mut e = editor();
+            e.set_tool(Tool::Brush(brush));
+            let (missed, strayed, area) = trace(&mut e, &input, |i| 5 * i as u64);
+            assert!(missed < 1.0, "{brush:?} misses the pen by {missed} px");
+            assert!(
+                strayed < 1.0,
+                "{brush:?} strays from the pen by {strayed} px"
+            );
+            assert!(area > 0.95, "{brush:?} shrinks the writing to {area}");
+            // Samples handled in bursts (several per frame, read with the same clock time):
+            // the time between them is 0 and must not freeze the stroke.
+            let mut e = editor();
+            e.set_tool(Tool::Brush(brush));
+            let (missed, strayed, area) = trace(&mut e, &input, |i| 16 * (i / 4) as u64);
+            assert!(
+                missed < 1.0,
+                "{brush:?} in bursts misses the pen by {missed} px"
+            );
+            assert!(strayed < 1.0, "{brush:?} in bursts strays by {strayed} px");
+            assert!(
+                area > 0.95,
+                "{brush:?} in bursts shrinks the writing to {area}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_strong_stabilizer_keeps_the_shape_and_catches_up_at_the_end() {
+        let input = handwriting();
+        let zoom = editor().view.zoom;
+        for amount in [0.35, 0.5, 0.65, 1.0] {
+            let bound = Smoother::new(amount, zoom);
+            // The most the stroke can be off the pen, canvas pixels.
+            let reach = (bound.leash() + bound.string()) / zoom;
+            for burst in [false, true] {
+                let mut e = editor();
+                e.set_smoothing(amount);
+                let (_, strayed, area) = trace(&mut e, &input, |i| {
+                    if burst {
+                        16 * (i / 4) as u64
+                    } else {
+                        5 * i as u64
+                    }
+                });
+                // A stabilizer rounds corners by at most its reach and ends at the pen
+                // (checked in `trace`); light settings keep the writing's size.
+                assert!(
+                    strayed <= reach + 0.05,
+                    "smoothing {amount} (burst {burst}) strays {strayed} > {reach}"
+                );
+                if amount <= 0.5 {
+                    assert!(
+                        area > 0.9,
+                        "smoothing {amount} (burst {burst}) shrinks to {area}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn smoothing_finishes_the_stroke_at_the_pen() {
         let mut e = editor();
@@ -1324,9 +2211,236 @@ mod tests {
             );
         }
         let lagging = e.live.as_ref().unwrap().stroke.points.last().unwrap().x;
-        assert!(lagging < 110.0, "the stroke trails: {lagging}");
+        assert!(lagging < 115.0, "the stroke trails: {lagging}");
         e.end_stroke();
         let s = &e.drawing().layers[0].strokes[0];
         assert_eq!(s.points.last().unwrap().x, 120.0);
+    }
+
+    // ------------------------------------------------------------ pages, groups (step B)
+
+    fn names(e: &Editor) -> Vec<String> {
+        e.notebook().pages.iter().map(|p| p.name.clone()).collect()
+    }
+
+    #[test]
+    fn page_crud_moves_the_current_page_and_keeps_one_page() {
+        let mut e = editor();
+        assert_eq!((e.page_count(), e.page()), (1, 0));
+        assert!(!e.delete_page(0), "the only page stays");
+        assert_eq!(e.add_page(), 1);
+        assert_eq!(names(&e), ["Page 1", "Page 2"]);
+        assert_eq!(e.duplicate_page(0), Some(1));
+        assert_eq!(names(&e), ["Page 1", "Page 1 copy", "Page 2"]);
+        assert!(e.rename_page(1, "  Cover  "));
+        assert!(!e.rename_page(1, "   "), "blank names are ignored");
+        assert_eq!(e.notebook().pages[1].name, "Cover");
+        assert!(e.rename_page(2, &"x".repeat(200)));
+        assert_eq!(
+            e.notebook().pages[2].name.chars().count(),
+            MAX_PAGE_NAME_CHARS
+        );
+        // Moving a page shows it at its new place.
+        assert!(e.move_page(1, 0));
+        assert_eq!(e.page(), 0);
+        assert_eq!(e.notebook().pages[0].name, "Cover");
+        assert!(!e.move_page(0, 9));
+        // Deleting the current page shows the page that takes its place.
+        assert!(e.set_page(1));
+        assert!(e.delete_page(1));
+        assert_eq!(e.page_count(), 2);
+        assert_eq!(e.page(), 1);
+        // Deleting a page before the current one keeps showing the same page.
+        let shown = e.notebook().pages[1].id;
+        assert!(e.delete_page(0));
+        assert_eq!(e.notebook().pages[e.page()].id, shown);
+        assert!(e.next_page() || e.page_count() == 1);
+        assert!(!e.previous_page() || e.page() == 0);
+    }
+
+    #[test]
+    fn undoing_a_stroke_of_another_page_shows_that_page() {
+        let mut e = editor();
+        e.add_page();
+        assert_eq!(e.page(), 1);
+        draw(&mut e, (20.0, 50.0), (120.0, 50.0));
+        assert!(e.set_page(0));
+        let before = e.page_revision(1);
+        assert!(e.undo());
+        assert_eq!(e.page(), 1, "the undone stroke's page is shown");
+        assert_eq!(e.drawing().stroke_count(), 0);
+        assert!(e.page_revision(1) > before);
+    }
+
+    #[test]
+    fn undoing_a_page_delete_brings_it_back_with_its_layers() {
+        let mut e = editor();
+        e.add_page();
+        e.add_layer();
+        draw(&mut e, (20.0, 50.0), (120.0, 50.0));
+        let page = e.notebook().pages[1].clone();
+        assert!(e.delete_page(1));
+        assert_eq!(e.page_count(), 1);
+        assert!(e.undo());
+        assert_eq!(e.page_count(), 2);
+        assert_eq!(e.page(), 1);
+        assert_eq!(e.notebook().pages[1], page);
+        assert_eq!(e.drawing().layers.len(), 2);
+    }
+
+    #[test]
+    fn each_page_remembers_its_active_layer() {
+        let mut e = editor();
+        e.add_layer();
+        e.add_layer();
+        e.set_active(1);
+        e.add_page();
+        assert_eq!(e.active(), 0);
+        e.add_layer();
+        assert_eq!(e.active(), 1);
+        assert!(e.set_page(0));
+        assert_eq!(e.active(), 1);
+        assert!(e.set_page(1));
+        assert_eq!(e.active(), 1);
+    }
+
+    #[test]
+    fn grouping_and_ungrouping_round_trip_with_the_selection_rules() {
+        let mut e = editor();
+        e.add_layer();
+        e.add_layer();
+        e.select(StackItem::Layer(0), SelectMode::Replace);
+        assert_eq!(e.active(), 0);
+        e.select(StackItem::Layer(1), SelectMode::Toggle);
+        assert_eq!(e.selection().len(), 2);
+        let g = e.group_selection().unwrap();
+        assert_eq!(
+            e.selection().iter().copied().collect::<Vec<_>>(),
+            [StackItem::Group(g)]
+        );
+        assert_eq!(e.selected_group(), Some(g));
+        assert_eq!(e.drawing().group_range(g), Some(0..2));
+        assert!(matches!(e.rows()[1], StackRow::Group { id, .. } if id == g));
+        // Collapsing hides the group's layers in the panel only.
+        e.toggle_collapsed(g);
+        assert!(e.is_collapsed(g));
+        assert_eq!(e.rows().len(), 2);
+        e.toggle_collapsed(g);
+        // Selecting a group leaves the active layer as it is.
+        let active = e.active();
+        e.select(StackItem::Group(g), SelectMode::Replace);
+        assert_eq!(e.active(), active);
+        // Ungroup: the layers stay in place, the selection goes back to the active layer.
+        let order: Vec<String> = e.drawing().layers.iter().map(|l| l.name.clone()).collect();
+        assert!(e.ungroup(g));
+        assert!(e.drawing().groups.is_empty());
+        let after: Vec<String> = e.drawing().layers.iter().map(|l| l.name.clone()).collect();
+        assert_eq!(order, after);
+        assert_eq!(
+            e.selection().iter().copied().collect::<Vec<_>>(),
+            [StackItem::Layer(e.active())]
+        );
+        assert!(e.undo());
+        assert!(e.drawing().group(g).is_some());
+        assert_eq!(e.selection().len(), 1, "undo resets the selection");
+        // Grouping layers of different groups is refused.
+        e.select(StackItem::Layer(0), SelectMode::Replace);
+        e.select(StackItem::Layer(2), SelectMode::Toggle);
+        assert_eq!(e.group_selection(), Err(GroupRefused::NotSiblings));
+        // A range click selects the siblings in between.
+        e.select(StackItem::Layer(0), SelectMode::Replace);
+        e.select(StackItem::Group(g), SelectMode::Range);
+        assert_eq!(e.selection().len(), 1, "not siblings: a plain selection");
+    }
+
+    #[test]
+    fn deleting_the_last_layer_of_a_group_deletes_the_group() {
+        let mut e = editor();
+        e.add_layer();
+        e.select(StackItem::Layer(1), SelectMode::Replace);
+        let g = e.group_selection().unwrap();
+        assert!(e.delete_layer(1));
+        assert!(e.drawing().group(g).is_none());
+        assert!(e.undo());
+        assert_eq!(e.drawing().layers[1].group, Some(g));
+        // A new layer goes into the active layer's group.
+        e.set_active(1);
+        e.add_layer();
+        assert_eq!(e.drawing().layers[2].group, Some(g));
+        assert_eq!(e.drawing().group_range(g), Some(1..3));
+    }
+
+    #[test]
+    fn a_locked_layer_refuses_strokes_and_fills() {
+        let mut e = editor();
+        e.set_locked(0, true);
+        assert_eq!(
+            e.begin_stroke((10.0, 10.0), PEN, Instant::now()),
+            Err(StrokeRefused::LayerLocked)
+        );
+        e.set_tool(Tool::Fill);
+        assert_eq!(e.fill_at((50.0, 50.0)), Err(StrokeRefused::LayerLocked));
+        assert!(e.undo());
+        assert!(!e.drawing().layers[0].locked);
+    }
+
+    #[test]
+    fn the_group_opacity_slider_is_one_undo_step() {
+        let mut e = editor();
+        e.add_layer();
+        e.select(StackItem::Layer(0), SelectMode::Replace);
+        e.select(StackItem::Layer(1), SelectMode::Toggle);
+        let g = e.group_selection().unwrap();
+        let steps = e.history().undo_len();
+        for o in [0.9, 0.7, 0.5, 0.3] {
+            e.set_group_opacity(g, o);
+        }
+        assert_eq!(e.history().undo_len(), steps + 1);
+        assert_eq!(e.drawing().group(g).unwrap().opacity, 0.3);
+        assert!(e.undo());
+        assert_eq!(e.drawing().group(g).unwrap().opacity, 1.0);
+        e.set_group_visible(g, false);
+        assert_eq!(
+            e.begin_stroke((10.0, 10.0), PEN, Instant::now()),
+            Err(StrokeRefused::LayerHidden)
+        );
+    }
+
+    #[test]
+    fn merge_down_and_flatten_keep_the_active_layer_on_the_result() {
+        let mut e = editor();
+        draw(&mut e, (20.0, 50.0), (120.0, 50.0));
+        e.add_layer();
+        draw(&mut e, (20.0, 70.0), (120.0, 70.0));
+        assert_eq!(e.merge_down(0), Err(MergeRefused::NoLayerBelow));
+        e.merge_down(1).unwrap();
+        assert_eq!(e.drawing().layers.len(), 1);
+        assert_eq!(e.active(), 0);
+        assert_eq!(e.drawing().stroke_count(), 2);
+        e.add_layer();
+        e.select(StackItem::Layer(0), SelectMode::Replace);
+        e.select(StackItem::Layer(1), SelectMode::Toggle);
+        let g = e.group_selection().unwrap();
+        e.flatten_group(g).unwrap();
+        assert_eq!(e.drawing().layers.len(), 1);
+        assert!(e.drawing().groups.is_empty());
+        assert_eq!(e.drawing().layers[0].name, "Group 1");
+        assert!(e.duplicate_layer(0));
+        assert_eq!(e.active(), 1);
+        assert_eq!(e.drawing().layers[1].name, "Group 1 copy");
+    }
+
+    #[test]
+    fn restoring_a_page_needs_the_same_canvas_size() {
+        let mut e = editor();
+        let mut page = e.notebook().pages[0].clone();
+        page.drawing.layers[0].name = "Restored".to_owned();
+        let mut wrong = page.clone();
+        wrong.drawing.width = 50;
+        assert!(!e.replace_page(0, wrong));
+        assert!(e.replace_page(0, page));
+        assert_eq!(e.drawing().layers[0].name, "Restored");
+        assert!(e.undo());
+        assert_eq!(e.drawing().layers[0].name, "Layer 1");
     }
 }

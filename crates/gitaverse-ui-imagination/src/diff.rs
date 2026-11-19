@@ -1,11 +1,15 @@
 //! Comparing two versions of a drawing (the history's visual compare).
 //!
-//! [`diff_drawings`] is pure. Layers are matched by name first; layers left over on both sides
+//! [`diff_notebooks`] matches the pages of two notebooks by id (so a renamed or moved page is
+//! still the same page) and compares each pair with [`diff_drawings`]; a page only on one side
+//! is compared with an empty copy of itself. [`diff_drawings`] is pure. Layers are matched by name first; layers left over on both sides
 //! are paired in stacking order and count as renamed, and the rest were added or removed.
 //! Within a matched pair of layers, strokes are matched by their canonical line
 //! ([`format::stroke_line`]: the writer is deterministic, so an unchanged stroke has the same
 //! line), as a multiset: a stroke drawn twice and removed once leaves one unchanged and one
 //! removed. Strokes of an added layer are all added; those of a removed layer all removed.
+//! Groups are matched by id. A change of the paired layers' stacking order, or of a group's
+//! parent, is a layer change too, since it changes what the page looks like.
 //!
 //! [`render_compare`] draws the result: the newer version dimmed, strokes only in the older
 //! one as red ghosts, and strokes only in the newer one at full strength with a green halo.
@@ -23,7 +27,7 @@ use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
 
 use crate::export::fit_scale;
 use crate::format;
-use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke};
+use crate::model::{BrushKind, Drawing, GroupId, Layer, Notebook, PageId, Rgb8, Stroke};
 use crate::raster;
 
 /// A stroke of one side of a diff: its layer and its index in that layer.
@@ -71,6 +75,66 @@ pub enum LayerChange {
         /// Whether it is visible in the newer version.
         visible: bool,
     },
+    /// Locked or unlocked.
+    Locked {
+        /// The layer (its newer name).
+        name: String,
+        /// Whether it is locked in the newer version.
+        locked: bool,
+    },
+    /// Moved into, out of or between groups.
+    Regrouped {
+        /// The layer (its newer name).
+        name: String,
+        /// The older group's name (`None`: the top level).
+        from: Option<String>,
+        /// The newer group's name (`None`: the top level).
+        to: Option<String>,
+    },
+    /// Layers in both versions are stacked in another order.
+    Reordered,
+    /// A group moved into, out of or between groups.
+    GroupMoved {
+        /// The group (its newer name).
+        name: String,
+        /// The older parent group's name (`None`: the top level).
+        from: Option<String>,
+        /// The newer parent group's name (`None`: the top level).
+        to: Option<String>,
+    },
+    /// A group only in the newer version.
+    GroupAdded {
+        /// Its name.
+        name: String,
+    },
+    /// A group only in the older version.
+    GroupRemoved {
+        /// Its name.
+        name: String,
+    },
+    /// A group renamed.
+    GroupRenamed {
+        /// The old name.
+        from: String,
+        /// The new name.
+        to: String,
+    },
+    /// A group's opacity changed.
+    GroupOpacity {
+        /// The group (its newer name).
+        name: String,
+        /// The old opacity.
+        before: f32,
+        /// The new opacity.
+        after: f32,
+    },
+    /// A group shown or hidden.
+    GroupVisibility {
+        /// The group (its newer name).
+        name: String,
+        /// Whether it is visible in the newer version.
+        visible: bool,
+    },
 }
 
 impl LayerChange {
@@ -91,6 +155,43 @@ impl LayerChange {
             ),
             Self::Visibility { name, visible } => format!(
                 "Layer “{name}” {}",
+                if *visible { "shown" } else { "hidden" }
+            ),
+            Self::Locked { name, locked } => format!(
+                "Layer “{name}” {}",
+                if *locked { "locked" } else { "unlocked" }
+            ),
+            Self::Regrouped { name, from, to } => match (from, to) {
+                (None, Some(to)) => format!("Layer “{name}” moved into group “{to}”"),
+                (Some(from), None) => format!("Layer “{name}” moved out of group “{from}”"),
+                (Some(from), Some(to)) => {
+                    format!("Layer “{name}” moved from group “{from}” to group “{to}”")
+                }
+                (None, None) => format!("Layer “{name}” regrouped"),
+            },
+            Self::Reordered => "Layers reordered".to_owned(),
+            Self::GroupMoved { name, from, to } => match (from, to) {
+                (None, Some(to)) => format!("Group “{name}” moved into group “{to}”"),
+                (Some(from), None) => format!("Group “{name}” moved out of group “{from}”"),
+                (Some(from), Some(to)) => {
+                    format!("Group “{name}” moved from group “{from}” to group “{to}”")
+                }
+                (None, None) => format!("Group “{name}” moved"),
+            },
+            Self::GroupAdded { name } => format!("Group “{name}” added"),
+            Self::GroupRemoved { name } => format!("Group “{name}” removed"),
+            Self::GroupRenamed { from, to } => format!("Group “{from}” renamed to “{to}”"),
+            Self::GroupOpacity {
+                name,
+                before,
+                after,
+            } => format!(
+                "Group “{name}” opacity {:.0}% → {:.0}%",
+                before * 100.0,
+                after * 100.0
+            ),
+            Self::GroupVisibility { name, visible } => format!(
+                "Group “{name}” {}",
                 if *visible { "shown" } else { "hidden" }
             ),
         }
@@ -215,6 +316,19 @@ pub fn diff_drawings(old: &Drawing, new: &Drawing) -> DrawingDiff {
                 visible: nl.visible,
             });
         }
+        if ol.locked != nl.locked {
+            out.layers.push(LayerChange::Locked {
+                name: nl.name.clone(),
+                locked: nl.locked,
+            });
+        }
+        if ol.group != nl.group {
+            out.layers.push(LayerChange::Regrouped {
+                name: nl.name.clone(),
+                from: group_name(old, ol.group),
+                to: group_name(new, nl.group),
+            });
+        }
         // The multiset of the older layer's lines; each newer stroke takes one.
         let mut left: HashMap<String, Vec<usize>> = HashMap::new();
         for (si, s) in ol.strokes.iter().enumerate().rev() {
@@ -251,9 +365,267 @@ pub fn diff_drawings(old: &Drawing, new: &Drawing) -> DrawingDiff {
         out.removed
             .extend((0..old.layers[oi].strokes.len()).map(|index| StrokeAt { layer: oi, index }));
     }
+    // The paired layers are in the newer order; their older indexes must rise with it.
+    if pairs.windows(2).any(|w| w[0].0 > w[1].0) {
+        out.layers.push(LayerChange::Reordered);
+    }
+    diff_groups(old, new, &mut out.layers);
     out.added.sort();
     out.removed.sort();
     out
+}
+
+fn group_name(d: &Drawing, id: Option<GroupId>) -> Option<String> {
+    id.map(|id| d.group(id).map_or_else(|| id.key(), |g| g.name.clone()))
+}
+
+/// The group changes from `old` to `new`, groups matched by id.
+fn diff_groups(old: &Drawing, new: &Drawing, out: &mut Vec<LayerChange>) {
+    for ng in &new.groups {
+        let Some(og) = old.group(ng.id) else {
+            out.push(LayerChange::GroupAdded {
+                name: ng.name.clone(),
+            });
+            continue;
+        };
+        if og.name != ng.name {
+            out.push(LayerChange::GroupRenamed {
+                from: og.name.clone(),
+                to: ng.name.clone(),
+            });
+        }
+        if (og.opacity - ng.opacity).abs() > f32::EPSILON {
+            out.push(LayerChange::GroupOpacity {
+                name: ng.name.clone(),
+                before: og.opacity,
+                after: ng.opacity,
+            });
+        }
+        if og.visible != ng.visible {
+            out.push(LayerChange::GroupVisibility {
+                name: ng.name.clone(),
+                visible: ng.visible,
+            });
+        }
+        if og.parent != ng.parent {
+            out.push(LayerChange::GroupMoved {
+                name: ng.name.clone(),
+                from: group_name(old, og.parent),
+                to: group_name(new, ng.parent),
+            });
+        }
+    }
+    for og in old.groups.iter().filter(|g| new.group(g.id).is_none()) {
+        out.push(LayerChange::GroupRemoved {
+            name: og.name.clone(),
+        });
+    }
+}
+
+/// One page of a [`NotebookDiff`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageDiff {
+    /// The page's id.
+    pub id: PageId,
+    /// Its name (the newer one; the older one for a removed page).
+    pub name: String,
+    /// Its index in the older notebook.
+    pub old: Option<usize>,
+    /// Its index in the newer notebook.
+    pub new: Option<usize>,
+    /// Its older name, when it was renamed.
+    pub renamed_from: Option<String>,
+    /// What changed on it (an added or removed page against an empty copy of itself).
+    pub diff: DrawingDiff,
+}
+
+impl PageDiff {
+    /// Only in the newer notebook.
+    pub fn is_added(&self) -> bool {
+        self.old.is_none()
+    }
+
+    /// Only in the older notebook.
+    pub fn is_removed(&self) -> bool {
+        self.new.is_none()
+    }
+
+    /// Added, removed, renamed or drawn on.
+    pub fn is_changed(&self) -> bool {
+        self.is_added() || self.is_removed() || self.renamed_from.is_some() || !self.diff.is_empty()
+    }
+
+    /// "Page 2 · Cover", numbered by its position in the newer notebook (the older one for a
+    /// removed page), with " (added)", " (removed)" or " (renamed from “X”)".
+    pub fn label(&self) -> String {
+        let number = self.new.or(self.old).unwrap_or(0) + 1;
+        let suffix = if self.is_added() {
+            " (added)".to_owned()
+        } else if self.is_removed() {
+            " (removed)".to_owned()
+        } else if let Some(from) = &self.renamed_from {
+            format!(" (renamed from “{from}”)")
+        } else {
+            String::new()
+        };
+        format!("Page {number} · {}{suffix}", self.name)
+    }
+}
+
+/// What changed between an older and a newer version of a notebook.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NotebookDiff {
+    /// Every page: the newer notebook's in its order, then the removed ones in the older order.
+    pub pages: Vec<PageDiff>,
+    /// The canvas size changed.
+    pub resized: bool,
+    /// The paper colour changed.
+    pub background: bool,
+    /// Pages in both versions are in another order.
+    pub reordered: bool,
+}
+
+impl NotebookDiff {
+    /// Whether the two versions are the same.
+    pub fn is_empty(&self) -> bool {
+        !self.resized
+            && !self.background
+            && !self.reordered
+            && self.pages.iter().all(|p| !p.is_changed())
+    }
+
+    /// The changed pages, with their index in [`NotebookDiff::pages`].
+    pub fn changed(&self) -> impl Iterator<Item = (usize, &PageDiff)> {
+        self.pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.is_changed())
+    }
+
+    /// The index in [`NotebookDiff::pages`] of the first changed page.
+    pub fn first_changed(&self) -> Option<usize> {
+        self.changed().next().map(|(i, _)| i)
+    }
+
+    /// A one-line summary: a one-page drawing's is [`DrawingDiff::summary`]; otherwise
+    /// "2 pages changed · 1 page added · 5 strokes added · pages reordered".
+    pub fn summary(&self) -> String {
+        // Both versions are one page with the same id: that page's summary.
+        if let [p] = self.pages.as_slice()
+            && p.old.is_some()
+            && p.new.is_some()
+        {
+            return p.diff.summary();
+        }
+        if self.is_empty() {
+            return "No changes".to_owned();
+        }
+        let plural =
+            |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let count = |f: &dyn Fn(&PageDiff) -> bool| self.pages.iter().filter(|p| f(p)).count();
+        let changed = count(&|p| p.is_changed() && !p.is_added() && !p.is_removed());
+        let added = count(&PageDiff::is_added);
+        let removed = count(&PageDiff::is_removed);
+        let strokes_added: usize = self.pages.iter().map(|p| p.diff.added.len()).sum();
+        let strokes_removed: usize = self.pages.iter().map(|p| p.diff.removed.len()).sum();
+        let mut parts = Vec::new();
+        if changed > 0 {
+            parts.push(format!("{} changed", plural(changed, "page", "pages")));
+        }
+        if added > 0 {
+            parts.push(format!("{} added", plural(added, "page", "pages")));
+        }
+        if removed > 0 {
+            parts.push(format!("{} removed", plural(removed, "page", "pages")));
+        }
+        if strokes_added > 0 {
+            parts.push(format!(
+                "{} added",
+                plural(strokes_added, "stroke", "strokes")
+            ));
+        }
+        if strokes_removed > 0 {
+            parts.push(format!(
+                "{} removed",
+                plural(strokes_removed, "stroke", "strokes")
+            ));
+        }
+        if self.reordered {
+            parts.push("pages reordered".to_owned());
+        }
+        if self.resized {
+            parts.push("canvas resized".to_owned());
+        }
+        if self.background {
+            parts.push("paper colour changed".to_owned());
+        }
+        parts.join(" · ")
+    }
+}
+
+/// What changed from `old` to `new` (see the module docs).
+pub fn diff_notebooks(old: &Notebook, new: &Notebook) -> NotebookDiff {
+    let mut pages = Vec::with_capacity(new.pages.len());
+    let mut matched_old = Vec::new();
+    for (ni, np) in new.pages.iter().enumerate() {
+        match old.index_of(np.id) {
+            Some(oi) => {
+                matched_old.push(oi);
+                let op = &old.pages[oi];
+                pages.push(PageDiff {
+                    id: np.id,
+                    name: np.name.clone(),
+                    old: Some(oi),
+                    new: Some(ni),
+                    renamed_from: (op.name != np.name).then(|| op.name.clone()),
+                    diff: diff_drawings(&op.drawing, &np.drawing),
+                });
+            }
+            None => pages.push(PageDiff {
+                id: np.id,
+                name: np.name.clone(),
+                old: None,
+                new: Some(ni),
+                renamed_from: None,
+                diff: diff_drawings(&np.drawing.emptied(), &np.drawing),
+            }),
+        }
+    }
+    for (oi, op) in old.pages.iter().enumerate() {
+        if new.index_of(op.id).is_none() {
+            pages.push(PageDiff {
+                id: op.id,
+                name: op.name.clone(),
+                old: Some(oi),
+                new: None,
+                renamed_from: None,
+                diff: diff_drawings(&op.drawing, &op.drawing.emptied()),
+            });
+        }
+    }
+    let (o0, n0) = (old.pages.first(), new.pages.first());
+    let both = o0.zip(n0);
+    NotebookDiff {
+        pages,
+        resized: both.is_some_and(|(o, n)| {
+            (o.drawing.width, o.drawing.height) != (n.drawing.width, n.drawing.height)
+        }),
+        background: both.is_some_and(|(o, n)| o.drawing.background != n.drawing.background),
+        reordered: matched_old.windows(2).any(|w| w[0] > w[1]),
+    }
+}
+
+/// The two drawings [`render_compare`] draws for `page` of [`diff_notebooks`]`(old, new)`: an
+/// empty copy stands in for the side where the page does not exist.
+pub fn page_pair(old: &Notebook, new: &Notebook, page: &PageDiff) -> Option<(Drawing, Drawing)> {
+    let o = page.old.and_then(|i| old.pages.get(i)).map(|p| &p.drawing);
+    let n = page.new.and_then(|i| new.pages.get(i)).map(|p| &p.drawing);
+    match (o, n) {
+        (Some(o), Some(n)) => Some((o.clone(), n.clone())),
+        (Some(o), None) => Some((o.clone(), o.emptied())),
+        (None, Some(n)) => Some((n.emptied(), n.clone())),
+        (None, None) => None,
+    }
 }
 
 /// The colour removed strokes are ghosted in.
@@ -467,6 +839,191 @@ mod tests {
             name: "Notes".to_owned()
         }));
         assert_eq!(gone.removed, [StrokeAt { layer: 2, index: 0 }]);
+    }
+
+    #[test]
+    fn group_changes_are_listed_and_described() {
+        use crate::model::Group;
+        let mut old = base();
+        old.groups.push(Group::new(GroupId(1), "Sky", None));
+        old.groups.push(Group::new(GroupId(2), "Gone", None));
+        old.layers[1].group = Some(GroupId(1));
+        old.layers[0].group = Some(GroupId(2));
+        let mut new = base();
+        let mut sky = Group::new(GroupId(1), "Night sky", None);
+        sky.opacity = 0.5;
+        sky.visible = false;
+        new.groups.push(sky);
+        new.groups.push(Group::new(GroupId(3), "Ground", None));
+        new.layers[0].group = Some(GroupId(3));
+        new.layers[1].locked = true;
+        let diff = diff_drawings(&old, &new);
+        let said: Vec<String> = diff.layers.iter().map(LayerChange::describe).collect();
+        assert_eq!(
+            said,
+            [
+                "Layer “Layer 1” moved from group “Gone” to group “Ground”",
+                "Layer “Top” locked",
+                "Layer “Top” moved out of group “Sky”",
+                "Group “Sky” renamed to “Night sky”",
+                "Group “Night sky” opacity 100% → 50%",
+                "Group “Night sky” hidden",
+                "Group “Ground” added",
+                "Group “Gone” removed",
+            ]
+        );
+        assert_eq!(
+            LayerChange::Regrouped {
+                name: "Moon".into(),
+                from: None,
+                to: Some("Sky".into())
+            }
+            .describe(),
+            "Layer “Moon” moved into group “Sky”"
+        );
+        assert_eq!(
+            LayerChange::Locked {
+                name: "Moon".into(),
+                locked: false
+            }
+            .describe(),
+            "Layer “Moon” unlocked"
+        );
+        // Strokes are unchanged by regrouping.
+        assert!(diff.added.is_empty() && diff.removed.is_empty());
+    }
+
+    #[test]
+    fn reordering_layers_and_moving_groups_are_changes() {
+        use crate::model::Group;
+        let old = base();
+        let mut new = base();
+        new.layers.swap(0, 1);
+        let diff = diff_drawings(&old, &new);
+        assert_eq!(diff.layers, [LayerChange::Reordered]);
+        assert!(!diff.is_empty());
+        assert_eq!(diff.summary(), "1 layer change");
+        assert_eq!(diff.layers[0].describe(), "Layers reordered");
+        // Adding a layer below does not reorder the others.
+        let mut added = base();
+        added.layers.insert(0, Layer::new("Under"));
+        assert_eq!(
+            diff_drawings(&old, &added).layers,
+            [LayerChange::Added {
+                name: "Under".to_owned()
+            }]
+        );
+        // A group nested into another (its parent only changes).
+        let mut grouped = base();
+        grouped.groups.push(Group::new(GroupId(1), "Outer", None));
+        grouped.groups.push(Group::new(GroupId(2), "Inner", None));
+        grouped.layers[0].group = Some(GroupId(2));
+        grouped.layers[1].group = Some(GroupId(1));
+        let mut nested = grouped.clone();
+        nested.groups[1].parent = Some(GroupId(1));
+        let diff = diff_drawings(&grouped, &nested);
+        let said: Vec<String> = diff.layers.iter().map(LayerChange::describe).collect();
+        assert_eq!(said, ["Group “Inner” moved into group “Outer”"]);
+        // A page whose only change is a reorder is a changed page of the notebook.
+        let nd = diff_notebooks(
+            &notebook(&[(1, "Cover", base()), (2, "Two", old)]),
+            &notebook(&[(1, "Cover", base()), (2, "Two", new)]),
+        );
+        let changed: Vec<usize> = nd.changed().map(|(i, _)| i).collect();
+        assert_eq!(changed, [1]);
+    }
+
+    fn notebook(pages: &[(u32, &str, Drawing)]) -> Notebook {
+        Notebook {
+            pages: pages
+                .iter()
+                .map(|(id, name, d)| crate::model::Page {
+                    id: PageId(*id),
+                    name: (*name).to_owned(),
+                    drawing: d.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn one_page_notebooks_summarize_like_drawings() {
+        let old = base();
+        let mut new = base();
+        new.layers[0].strokes.push(line(30.0, Rgb8::BLACK));
+        let nd = diff_notebooks(
+            &notebook(&[(1, "Page 1", old.clone())]),
+            &notebook(&[(1, "Page 1", new.clone())]),
+        );
+        assert_eq!(nd.summary(), diff_drawings(&old, &new).summary());
+        assert_eq!(nd.summary(), "1 stroke added");
+        assert_eq!(nd.first_changed(), Some(0));
+        assert!(!nd.is_empty());
+        let same = diff_notebooks(
+            &notebook(&[(1, "Page 1", old.clone())]),
+            &notebook(&[(1, "Page 1", old)]),
+        );
+        assert!(same.is_empty());
+        assert_eq!(same.summary(), "No changes");
+        assert_eq!(same.first_changed(), None);
+    }
+
+    #[test]
+    fn pages_are_matched_by_id_across_renames_and_reorders() {
+        let a = base();
+        let mut b = base();
+        b.layers[0].strokes.clear();
+        let mut b2 = b.clone();
+        b2.layers[0].strokes.push(line(60.0, Rgb8::BLACK));
+        let old = notebook(&[
+            (1, "Cover", a.clone()),
+            (2, "Sketch", b),
+            (3, "Old", base()),
+        ]);
+        // p2 renamed and drawn on, moved first; p3 removed; p4 added.
+        let new = notebook(&[(2, "Moon", b2), (1, "Cover", a), (4, "New", base())]);
+        let nd = diff_notebooks(&old, &new);
+        let ids: Vec<u32> = nd.pages.iter().map(|p| p.id.0).collect();
+        assert_eq!(ids, [2, 1, 4, 3], "newer order, then removed pages");
+        assert!(nd.reordered);
+        assert!(!nd.resized && !nd.background);
+        let p2 = &nd.pages[0];
+        assert_eq!((p2.old, p2.new), (Some(1), Some(0)));
+        assert_eq!(p2.renamed_from.as_deref(), Some("Sketch"));
+        assert_eq!(p2.diff.added.len(), 1);
+        assert_eq!(p2.label(), "Page 1 · Moon (renamed from “Sketch”)");
+        assert!(!nd.pages[1].is_changed(), "the cover only moved");
+        let added = &nd.pages[2];
+        assert!(added.is_added() && added.is_changed());
+        assert_eq!(
+            added.diff.added.len(),
+            3,
+            "every stroke of an added page is added"
+        );
+        assert_eq!(added.label(), "Page 3 · New (added)");
+        let removed = &nd.pages[3];
+        assert!(removed.is_removed());
+        assert_eq!(removed.diff.removed.len(), 3);
+        assert_eq!(removed.label(), "Page 3 · Old (removed)");
+        let changed: Vec<usize> = nd.changed().map(|(i, _)| i).collect();
+        assert_eq!(changed, [0, 2, 3]);
+        assert_eq!(
+            nd.summary(),
+            "1 page changed · 1 page added · 1 page removed · 4 strokes added · 3 strokes removed · pages reordered"
+        );
+        // The compare pairs: an empty copy stands in for the missing side.
+        let (o, n) = page_pair(&old, &new, added).unwrap();
+        assert_eq!(o.stroke_count(), 0);
+        assert_eq!(o.layers.len(), n.layers.len());
+        assert_eq!(n, new.pages[2].drawing);
+        let (o, n) = page_pair(&old, &new, removed).unwrap();
+        assert_eq!(o, old.pages[2].drawing);
+        assert_eq!(n.stroke_count(), 0);
+        let (o, n) = page_pair(&old, &new, p2).unwrap();
+        assert_eq!(
+            (o, n),
+            (old.pages[1].drawing.clone(), new.pages[0].drawing.clone())
+        );
     }
 
     #[test]

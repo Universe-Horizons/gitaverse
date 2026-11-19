@@ -45,6 +45,15 @@ impl OneEuro {
         x_hat
     }
 
+    /// Moves the filtered value to `x` (keeping the speed estimate), so the next sample is
+    /// filtered from there: a caller that bounds the output keeps the filter from building up
+    /// lag beyond the bound.
+    pub fn hold(&mut self, x: f32) {
+        if let Some((_, dx)) = self.prev {
+            self.prev = Some((x, dx));
+        }
+    }
+
     /// Forgets the history (a new stroke).
     pub fn reset(&mut self) {
         self.prev = None;
@@ -76,6 +85,12 @@ impl PointFilter {
     /// Filters a position sampled `dt` seconds after the previous one.
     pub fn filter(&mut self, p: (f32, f32), dt: f32) -> (f32, f32) {
         (self.x.filter(p.0, dt), self.y.filter(p.1, dt))
+    }
+
+    /// Moves the filtered position to `p` (see [`OneEuro::hold`]).
+    pub fn hold(&mut self, p: (f32, f32)) {
+        self.x.hold(p.0);
+        self.y.hold(p.1);
     }
 
     /// Forgets the history.
