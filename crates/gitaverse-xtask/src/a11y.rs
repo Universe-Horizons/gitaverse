@@ -402,6 +402,21 @@ pub const RULES: &[Rule] = &[
         why: "each drawing of the gallery is a button named after the drawing",
     },
     Rule {
+        screens: Screens::Named("imagination-new"),
+        expect: Expect::Node(&["Group"], Name::Is("New drawing")),
+        why: "the new-drawing dialog is a named group",
+    },
+    Rule {
+        screens: Screens::Named("imagination-new"),
+        expect: Expect::Node(&["Button"], Name::Is("Full HD · 1920 × 1080")),
+        why: "each canvas size preset is a button named after its size",
+    },
+    Rule {
+        screens: Screens::Named("imagination-new"),
+        expect: Expect::Node(&["Button"], Name::Is("Create")),
+        why: "the new-drawing dialog creates the drawing with a named button",
+    },
+    Rule {
         screens: Screens::Named("imagination-editor"),
         expect: Expect::Node(&["Canvas"], Name::Is("Drawing canvas")),
         why: "the editor's canvas is a named canvas",
@@ -495,6 +510,36 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("imagination-pen"),
         expect: Expect::Node(&["Slider"], Name::Is("Minimum width")),
         why: "the pressure minimum is a named slider",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pages"),
+        expect: Expect::Node(&["List"], Name::Is("Pages")),
+        why: "the page strip lists the drawing's pages",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pages"),
+        expect: Expect::Node(&["ListItem"], Name::StartsWith("Page ")),
+        why: "each page is named by its number and name",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pages"),
+        expect: Expect::Node(&["Label"], Name::Is("Page 2 of 2")),
+        why: "the top bar says which page is shown",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pages"),
+        expect: Expect::Node(&["Button"], Name::Is("Add page")),
+        why: "a page can be added with a named button (pen-only use)",
+    },
+    Rule {
+        screens: Screens::Named("imagination-groups"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Group “")),
+        why: "a layer group is a button named after the group, its size and state",
+    },
+    Rule {
+        screens: Screens::Named("imagination-groups"),
+        expect: Expect::Node(&["Button"], Name::Is("Ungroup (Ctrl+Shift+G)")),
+        why: "a selected group can be ungrouped with a named button",
     },
     Rule {
         screens: Screens::Named("diff-drawing"),

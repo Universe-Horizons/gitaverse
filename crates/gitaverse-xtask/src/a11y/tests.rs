@@ -517,6 +517,36 @@ fn imagination_step(screen: &str) -> Value {
                 ),
             ),
         ]),
+        "imagination-new" => nodes.extend([
+            (
+                "group",
+                node(&json!({ "role": "Group", "label": "New drawing" }), &[]),
+            ),
+            ("full-hd", button("Full HD · 1920 × 1080")),
+            ("create", button("Create")),
+        ]),
+        "imagination-pages" => nodes.extend([
+            (
+                "list",
+                node(&json!({ "role": "List", "label": "Pages" }), &[]),
+            ),
+            (
+                "page",
+                node(
+                    &json!({ "role": "ListItem", "label": "Page 2: Page 2, current", "on_action": ["Click"] }),
+                    &[],
+                ),
+            ),
+            (
+                "of",
+                node(&json!({ "role": "Label", "label": "Page 2 of 2" }), &[]),
+            ),
+            ("add", button("Add page")),
+        ]),
+        "imagination-groups" => nodes.extend([
+            ("group", button("Group “Group 1”, 2 layers, expanded")),
+            ("ungroup", button("Ungroup (Ctrl+Shift+G)")),
+        ]),
         "imagination-fill" => nodes.push((
             "tolerance",
             node(
@@ -584,6 +614,9 @@ fn passing() -> Value {
             { "name": "imagination-export", "tree": imagination_step("imagination-export") },
             { "name": "imagination-navigation", "tree": imagination_step("imagination-navigation") },
             { "name": "imagination-pen", "tree": imagination_step("imagination-pen") },
+            { "name": "imagination-new", "tree": imagination_step("imagination-new") },
+            { "name": "imagination-pages", "tree": imagination_step("imagination-pages") },
+            { "name": "imagination-groups", "tree": imagination_step("imagination-groups") },
         ]
     })
 }
@@ -614,7 +647,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 27);
+    assert_eq!(dump.screens.len(), 30);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -869,9 +902,9 @@ fn a_dump_that_stopped_early_fails() {
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
-    // changed-files screens, the seventeen of the analysis screens, the twenty-three of
+    // changed-files screens, the seventeen of the analysis screens, the thirty-two of
     // Imagination's and the two of the diff pane's drawing.
-    assert_eq!(f.len(), 54, "{f:?}");
+    assert_eq!(f.len(), 63, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -950,7 +983,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 27 screens, 128 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 30 screens, 143 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"

@@ -156,10 +156,10 @@ impl Viewport {
         let frame_key = FrameKey {
             base: key,
             active,
-            layer: drawing
-                .layers
-                .get(active)
-                .map_or((false, 0), |l| (l.visible, l.opacity.to_bits())),
+            layer: {
+                let e = drawing.layer_effect(active);
+                (e.visible, e.opacity.to_bits())
+            },
             symmetry,
         };
         if self
@@ -178,7 +178,8 @@ impl Viewport {
         self.drawn = Some((frame_key, cache.revision()));
         let (_, below, above) = self.base.as_ref()?;
         let frame = self.frame.as_mut()?;
-        let layer = drawing.layers.get(active).filter(|l| l.visible);
+        let effect = drawing.layer_effect(active);
+        let layer = effect.visible.then_some(effect);
         let ruler = if symmetry {
             ruler(drawing, view, style)
         } else {
@@ -461,7 +462,7 @@ mod tests {
         use crate::pressure::PenSample;
         let mut d = Drawing::new(400, 300);
         d.layers.push(crate::model::Layer::new("Top"));
-        let mut e = Editor::new(d, (500.0, 400.0));
+        let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
         e.view.rotate_about((250.0, 200.0), 0.3);
         e.ensure_cache();
         let mut vp = Viewport::default();

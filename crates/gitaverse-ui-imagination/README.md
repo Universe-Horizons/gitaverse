@@ -61,6 +61,11 @@ while the view has keyboard focus, and each key the view runs is stopped there.
 | F or Ctrl+0, 1, 0 | Fit; 100 %; reset the rotation |
 | Y | Symmetry ruler |
 | Ctrl+Shift+N | New layer |
+| PgUp / PgDn | Previous / next page |
+| Ctrl+Enter | New page after the current one |
+| Ctrl+Shift+P | Show or hide the page strip |
+| Ctrl+G / Ctrl+Shift+G | Group the selected layers / ungroup the selected group |
+| Ctrl+E | Merge the active layer down |
 | Ctrl+S | Save now |
 | Esc | Cancel the current stroke, or go back to the gallery (saving first) |
 
@@ -85,6 +90,24 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   PNG) as before and after pictures with "Open in Imagination"; it draws them with
   `export::ThumbnailRenderer`, which `gitaverse-desktop` injects as the view model's
   `imagination::DrawingRenderer`.
+- **Notebooks and pages** (`model::Notebook`, `view::pages`): each drawing is a notebook of
+  pages of one canvas size and paper. The page strip between the tool rail and the canvas shows
+  a thumbnail per page (the current page from the layer cache 500 ms after the last edit, the
+  others with `export::thumbnail` on the background executor whenever their
+  `Editor::page_revision` moves on) with show, add, duplicate, rename, move up/down and delete
+  (confirmed) as buttons. One linear undo history covers every page (`history::Edit`); undoing
+  an edit of another page shows that page. Each page remembers its active layer.
+- **Canvas size for new drawings** (`model::CanvasSize`, `CanvasPreset`): the gallery's "New
+  drawing" opens a dialog with six presets, a custom width and height (16 to 8192 px per side),
+  a swap button and the canvas memory the editor will use (five RGBA buffers). The last size is
+  kept in `prefs` (`"canvas"`), as is whether the page strip shows (`"pages"`).
+- **Layer groups and lock** (`stack`, `view::panels`): groups nest up to four deep and are a
+  flat model (each layer names its group, each group its parent; a group's layers are one
+  contiguous run of the stack). The pure planners of `stack` build every operation as a
+  `history::PageEdit` (group, ungroup, delete, duplicate, move up/down/in/out, merge down,
+  flatten) and the editor applies it as one undo step. Selection is per page (Ctrl toggles,
+  Shift selects a range of siblings); collapsed groups are session state. A locked layer
+  refuses strokes, fills, merging and flattening.
 - **Tool icons:** the tool rail's pencil, ink pen, marker, airbrush, eraser and paint bucket are
   SVG icons of the theme (`gitaverse_ui_theme::IconName::Brush*`, `PaintBucket`), drawn in the
   Material Symbols em box and weight; their accessible names are unchanged ("Pencil (P)", ...).
@@ -131,9 +154,13 @@ of the curve and of a stroke from light to full pressure with the current brush.
 
 **Per brush** (side panel; `editor::BrushSettings`):
 
-- **Smoothing** 0–100 (`feel::Smoother`): 0 stores the pen's samples raw; up to 20 it is the
-  one-euro filter (20, the default, is the filter of v1); above, the stroke also trails behind
-  the pen (a lag of up to 120 ms at 100) for steadier lines. When the pen lifts, the stroke is
+- **Smoothing** 0–100 (`feel::Smoother`): 0 stores the pen's samples raw; up to 20 (the
+  default) it is the one-euro filter against jitter, held within 0.75 view pixels of the pen
+  (`feel::JITTER_LEASH`) so handwriting keeps its size and corners; above, the stroke also
+  follows the pen on a pulled string (a lazy brush, up to 16 view pixels at 100,
+  `feel::MAX_STRING`) for steadier lines: it rounds corners by at most the string and never
+  shrinks a shape. Distances are in view pixels whatever the zoom, and samples dispatched in a
+  burst (0 s apart) are filtered as at least 4 ms apart. When the pen lifts, the stroke is
   finished to the pen's last point.
 - **Pressure drives** size, opacity or both (`model::Dynamics`). The ink pen, marker and eraser
   whose opacity follows pressure keep, per pixel, the strongest dab of the stroke, so a stroke
@@ -180,11 +207,68 @@ arrives as a right button (GPUI), so it zooms too.
 
 - **Names:** the folder name is the drawing's name. Renaming a drawing renames its folder, and
   git records that as a pure rename. Names are checked so they work on Linux, macOS and Windows.
-- **`drawing.json` fields:** `format` (`"gitaverse-imagination-drawing"`), `version` (1),
-  `width`, `height`, `background` (`#rrggbb`) and `layers`, listed bottom first. The array order
-  is the stacking order. Each layer has `name`, `visible`, `opacity` and `strokes`. Each stroke
-  has `brush` (`pencil|ink|marker|airbrush|eraser`), `color`, `size` (the diameter at full
-  pressure), `opacity` and `points`.
+- **Example** (version 2; the full one is in `src/format.rs`):
+
+  ```json
+  {
+    "format": "gitaverse-imagination-drawing",
+    "version": 2,
+    "width": 2560,
+    "height": 1600,
+    "background": "#ffffff",
+    "pages": [
+      {"id": "p1", "name": "Page 1"},
+      {"id": "p3", "name": "Cover"}
+    ],
+    "groups": [
+      {"page": "p1", "id": "g1", "name": "Sky", "visible": true, "opacity": 1}
+    ],
+    "layers": [
+      {
+        "page": "p1",
+        "name": "Moon",
+        "group": "g1",
+        "visible": true,
+        "opacity": 1,
+        "locked": true,
+        "strokes": [
+          {"brush": "ink", "color": "#1d1d1f", "size": 8, "opacity": 1, "points": [[10.5, 20, 0.42]]}
+        ]
+      },
+      {
+        "page": "p3",
+        "name": "Layer 1",
+        "visible": true,
+        "opacity": 1,
+        "strokes": []
+      }
+    ]
+  }
+  ```
+
+  Key orders: a page line is `id, name`; a group line `page, id, name, [parent,] visible,
+  opacity`; a layer `page, name, [group,] visible, opacity, [locked,] strokes`. Optional keys
+  are left out when they hold their default. A new page or group id is the largest one + 1
+  (so deleting the highest page and adding one reuses its id).
+- **`drawing.json` fields:** each drawing is a notebook of pages, all in one file:
+  `format` (`"gitaverse-imagination-drawing"`), `version` (2), `width`, `height`, `background`
+  (`#rrggbb`, shared by every page), `pages` (one line per page, `{"id": "p1", "name": "Page 1"}`,
+  in the user's order), `groups` (one line per layer group, left out when there is none) and a
+  flat `layers` array. Each layer names its `page` and has `name`, an optional `group`,
+  `visible`, `opacity`, an optional `locked` and `strokes`; a group names its `page`, `id`, an
+  optional `parent`, `visible` and `opacity`. Groups and layers are written page by page in
+  ascending page id order (so reordering pages changes only the `pages` lines), layers bottom
+  first: their order is the stacking order. Page ids (`p<n>`) are unique in the file, group ids
+  (`g<n>`) unique within their page. Each stroke has `brush`
+  (`pencil|ink|marker|airbrush|eraser`), `color`, `size` (the diameter at full pressure),
+  `opacity` and `points`. The full example is in `src/format.rs`.
+- **Migration from version 1:** a version 1 file (no `pages`, no `page` keys) reads as a
+  one-page notebook (`p1`, "Page 1", no groups, nothing locked). Saving writes version 2; the
+  git diff of that first save is the `version` line, the added `pages` block and one
+  `"page": "p1",` line per layer, and the stroke lines do not change. A build that only knows
+  version 1 refuses a version 2 file (`UnsupportedVersion(2)`) and never saves over it. Old
+  revisions still open in the history, compare and restore, since every reader goes through
+  `format::from_json`. `idea.json` keeps version 1.
 - **Points:** each point is `[x, y, pressure]`, or `[x, y, pressure, tilt_x, tilt_y]` with tilt
   from -1 to 1. The pressure is stored after the pressure curve and the ink pen's taper, so
   what is stored is what was drawn.
@@ -192,7 +276,8 @@ arrives as a right button (GPUI), so it zooms too.
   `opacity` or `both`) and `+tilt` when tilt shaded it, for example `"dynamics": "both+tilt"`.
   It is written only when it differs from the brush's classic response (pencil `both`,
   airbrush `opacity`, ink, marker and eraser `size`, no tilt), so files written before it read
-  and render exactly as before and a stroke has one form. `version` stays 1: an older build
+  and render exactly as before and a stroke has one form. It did not bump `version` (1 at the
+  time; pages and groups made it 2): an older build
   ignores the key (an unknown key of the same version) and draws such a stroke with the classic
   response, and drops the key if it saves the file; the points are kept. An unknown value is
   refused.
@@ -263,7 +348,14 @@ navigation and the pen's feel").
 - `above`: every layer over the active one;
 - while drawing, a `display` buffer and a `live` scratch buffer.
 
-That is at most 5 canvas buffers, whether the drawing has 1 layer or 100. A new stroke is drawn
+That is at most 5 canvas buffers, whether the drawing has 1 layer or 100, however deep its groups
+nest and however many pages it has: the cache holds the current page only, and switching pages
+rebuilds it. A group's visibility and opacity are applied to each of its layers
+(`Drawing::layer_effect`: visible when the layer and every enclosing group are visible, opacity
+the product of theirs), so a group never needs a buffer of its own; the price is that two
+overlapping layers of a translucent group show through each other. Renaming or locking
+(`history::Touched::Meta`) rebuilds nothing. Page thumbnails in the strip fit 112 × 84 (drawn
+at 2×) and are drawn small from the vectors, so they cost no canvas buffer. A new stroke is drawn
 straight onto `layer`. Hiding a lower layer rebuilds only `below`. The live stroke is drawn
 incrementally, and only the changed rectangle of `display` is recomposited. The viewport keeps
 the layers under and over the active one at view resolution, so a frame during a stroke costs

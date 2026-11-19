@@ -1,29 +1,70 @@
-//! `drawing.json`: the deterministic, diff-friendly text form of a [`Drawing`].
+//! `drawing.json`: the deterministic, diff-friendly text form of a [`Notebook`].
 //!
 //! The writer is hand-made rather than `serde_json::to_string_pretty`, so the layout is fixed:
 //! keys in a stable order, two-space indentation, numbers rounded and printed without trailing
-//! zeros, and one stroke per line, so adding a stroke is a one-line diff. The same drawing
-//! always produces the same bytes. The reader uses serde and accepts any JSON layout.
+//! zeros, one page and one group per line, and one stroke per line, so adding a stroke is a
+//! one-line diff. The same notebook always produces the same bytes. The reader uses serde and
+//! accepts any JSON layout.
 //!
 //! ```json
 //! {
 //!   "format": "gitaverse-imagination-drawing",
-//!   "version": 1,
+//!   "version": 2,
 //!   "width": 2560,
 //!   "height": 1600,
 //!   "background": "#ffffff",
+//!   "pages": [
+//!     {"id": "p1", "name": "Page 1"},
+//!     {"id": "p3", "name": "Cover"}
+//!   ],
+//!   "groups": [
+//!     {"page": "p1", "id": "g1", "name": "Sky", "visible": true, "opacity": 1},
+//!     {"page": "p1", "id": "g2", "name": "Stars", "parent": "g1", "visible": false, "opacity": 0.5}
+//!   ],
 //!   "layers": [
 //!     {
+//!       "page": "p1",
 //!       "name": "Layer 1",
 //!       "visible": true,
 //!       "opacity": 1,
 //!       "strokes": [
 //!         {"brush": "ink", "color": "#1d1d1f", "size": 8, "opacity": 1, "points": [[10.5, 20, 0.42], [11, 21.25, 0.5, -0.12, 0.3]]}
 //!       ]
+//!     },
+//!     {
+//!       "page": "p1",
+//!       "name": "Moon",
+//!       "group": "g2",
+//!       "visible": true,
+//!       "opacity": 1,
+//!       "locked": true,
+//!       "strokes": []
+//!     },
+//!     {
+//!       "page": "p3",
+//!       "name": "Layer 1",
+//!       "visible": true,
+//!       "opacity": 1,
+//!       "strokes": []
 //!     }
 //!   ]
 //! }
 //! ```
+//!
+//! The layout is flat: `pages` lists the pages in the user's order; `groups` and `layers` name
+//! their page (and a layer its innermost group, a group its parent). Groups and layers are
+//! written page by page in ascending page id order, whatever the user's order, so reordering
+//! pages changes only the `pages` lines; within a page, layers are listed bottom first (their
+//! order is their stacking order) and groups by id. Page ids (`p<n>`) are unique in the file,
+//! group ids (`g<n>`) unique within their page. Every page has the file's `width`, `height`
+//! and `background`. Optional keys are left out when they hold their default: `group` and
+//! `parent` (the top level), `locked` (false), and `groups` when there is none.
+//!
+//! Version 1 had no `pages` or `groups` and no `page` key on layers: it reads as a one-page
+//! notebook (`p1`, "Page 1"). Saving writes version 2, and that first save's diff is the
+//! `version` line, the added `pages` block and one `"page": "p1",` line per layer; the stroke
+//! lines do not change. A build that only knows version 1 refuses a version 2 file
+//! ([`FormatError::UnsupportedVersion`]), so it never saves over it.
 //!
 //! A point is `[x, y, pressure]` or `[x, y, pressure, tilt_x, tilt_y]`. Layers are listed
 //! bottom first: their order in the array is their stacking order.
@@ -54,16 +95,19 @@ use std::fmt::Write as _;
 use serde::Deserialize;
 
 use crate::model::{
-    BrushKind, COORD_DECIMALS, Drawing, Dynamics, FillRegion, Layer, MAX_SIDE, MIN_BRUSH_SIZE,
-    Rgb8, Stroke, StrokePoint, UNIT_DECIMALS, quantize,
+    BrushKind, COORD_DECIMALS, Drawing, Dynamics, FillRegion, Group, GroupId, Layer,
+    MAX_GROUP_DEPTH, MAX_PAGES, MAX_SIDE, MIN_BRUSH_SIZE, Notebook, Page, PageId, Rgb8, Stroke,
+    StrokePoint, UNIT_DECIMALS, quantize,
 };
 
 /// The `format` value of a drawing file.
 pub const FORMAT_NAME: &str = "gitaverse-imagination-drawing";
 /// The `format` value of an idea folder's `idea.json`.
 pub const IDEA_FORMAT_NAME: &str = "gitaverse-imagination-idea";
-/// The newest format version this build reads and writes.
-pub const FORMAT_VERSION: u32 = 1;
+/// The newest format version this build reads and writes (it reads 1 too).
+pub const FORMAT_VERSION: u32 = 2;
+/// The version of an idea folder's `idea.json` (the drawing format's bump did not change it).
+pub const IDEA_FORMAT_VERSION: u32 = 1;
 
 /// Why a `drawing.json` could not be read.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -176,61 +220,128 @@ fn write_stroke(out: &mut String, s: &Stroke) {
     out.push_str("]}");
 }
 
-/// The bytes of `drawing.json` for `drawing` (UTF-8, `\n` line ends, final newline).
-pub fn to_json(drawing: &Drawing) -> String {
-    let mut out = String::with_capacity(
-        256 + drawing.stroke_count() * 96
-            + drawing
-                .layers
-                .iter()
-                .flat_map(|l| &l.strokes)
-                .map(|s| s.points.len() * 24)
-                .sum::<usize>(),
+fn write_layer(out: &mut String, page: PageId, layer: &Layer) {
+    out.push_str("    {\n");
+    let _ = writeln!(out, "      \"page\": {},", json_string(&page.key()));
+    let _ = writeln!(out, "      \"name\": {},", json_string(&layer.name));
+    if let Some(g) = layer.group {
+        let _ = writeln!(out, "      \"group\": {},", json_string(&g.key()));
+    }
+    let _ = writeln!(out, "      \"visible\": {},", layer.visible);
+    let _ = writeln!(
+        out,
+        "      \"opacity\": {},",
+        format_number(layer.opacity, UNIT_DECIMALS)
     );
+    if layer.locked {
+        out.push_str("      \"locked\": true,\n");
+    }
+    if layer.strokes.is_empty() {
+        out.push_str("      \"strokes\": []\n");
+    } else {
+        out.push_str("      \"strokes\": [\n");
+        for (si, stroke) in layer.strokes.iter().enumerate() {
+            out.push_str("        ");
+            write_stroke(out, stroke);
+            out.push_str(if si + 1 < layer.strokes.len() {
+                ",\n"
+            } else {
+                "\n"
+            });
+        }
+        out.push_str("      ]\n");
+    }
+    out.push_str("    }");
+}
+
+fn write_group(out: &mut String, page: PageId, g: &Group) {
+    let _ = write!(
+        out,
+        "    {{\"page\": {}, \"id\": {}, \"name\": {}",
+        json_string(&page.key()),
+        json_string(&g.id.key()),
+        json_string(&g.name)
+    );
+    if let Some(p) = g.parent {
+        let _ = write!(out, ", \"parent\": {}", json_string(&p.key()));
+    }
+    let _ = write!(
+        out,
+        ", \"visible\": {}, \"opacity\": {}}}",
+        g.visible,
+        format_number(g.opacity, UNIT_DECIMALS)
+    );
+}
+
+/// Writes `items` as the lines of a JSON array whose `[` is already written: `[]` when empty.
+fn write_lines<T>(out: &mut String, items: &[T], mut write: impl FnMut(&mut String, &T)) {
+    if items.is_empty() {
+        out.push(']');
+        return;
+    }
+    for (i, item) in items.iter().enumerate() {
+        out.push_str(if i == 0 { "\n" } else { ",\n" });
+        write(out, item);
+    }
+    out.push_str("\n  ]");
+}
+
+/// The bytes of `drawing.json` for `notebook` (UTF-8, `\n` line ends, final newline).
+///
+/// Pages are listed in the user's order; groups and layers page by page in ascending page id
+/// order (so reordering pages changes only the `pages` lines), layers bottom first.
+pub fn to_json(notebook: &Notebook) -> String {
+    let points: usize = notebook
+        .pages
+        .iter()
+        .flat_map(|p| &p.drawing.layers)
+        .flat_map(|l| &l.strokes)
+        .map(|s| 96 + s.points.len() * 24)
+        .sum();
+    let mut out = String::with_capacity(512 + notebook.pages.len() * 160 + points);
     out.push_str("{\n");
     let _ = writeln!(out, "  \"format\": {},", json_string(FORMAT_NAME));
     let _ = writeln!(out, "  \"version\": {FORMAT_VERSION},");
-    let _ = writeln!(out, "  \"width\": {},", drawing.width);
-    let _ = writeln!(out, "  \"height\": {},", drawing.height);
+    let _ = writeln!(out, "  \"width\": {},", notebook.width());
+    let _ = writeln!(out, "  \"height\": {},", notebook.height());
     let _ = writeln!(
         out,
         "  \"background\": {},",
-        json_string(&drawing.background.to_hex())
+        json_string(&notebook.background().to_hex())
     );
-    out.push_str("  \"layers\": [");
-    for (li, layer) in drawing.layers.iter().enumerate() {
-        out.push_str(if li == 0 { "\n" } else { ",\n" });
-        out.push_str("    {\n");
-        let _ = writeln!(out, "      \"name\": {},", json_string(&layer.name));
-        let _ = writeln!(out, "      \"visible\": {},", layer.visible);
-        let _ = writeln!(
+    out.push_str("  \"pages\": [");
+    write_lines(&mut out, &notebook.pages, |out, p| {
+        let _ = write!(
             out,
-            "      \"opacity\": {},",
-            format_number(layer.opacity, UNIT_DECIMALS)
+            "    {{\"id\": {}, \"name\": {}}}",
+            json_string(&p.id.key()),
+            json_string(&p.name)
         );
-        if layer.strokes.is_empty() {
-            out.push_str("      \"strokes\": []\n");
-        } else {
-            out.push_str("      \"strokes\": [\n");
-            for (si, stroke) in layer.strokes.iter().enumerate() {
-                out.push_str("        ");
-                write_stroke(&mut out, stroke);
-                out.push_str(if si + 1 < layer.strokes.len() {
-                    ",\n"
-                } else {
-                    "\n"
-                });
-            }
-            out.push_str("      ]\n");
-        }
-        out.push_str("    }");
+    });
+    out.push_str(",\n");
+    let mut by_id: Vec<&Page> = notebook.pages.iter().collect();
+    by_id.sort_by_key(|p| p.id);
+    let mut groups: Vec<(PageId, &Group)> = by_id
+        .iter()
+        .flat_map(|p| p.drawing.groups.iter().map(move |g| (p.id, g)))
+        .collect();
+    groups.sort_by_key(|(page, g)| (*page, g.id));
+    if !groups.is_empty() {
+        out.push_str("  \"groups\": [");
+        write_lines(&mut out, &groups, |out, (page, g)| {
+            write_group(out, *page, g);
+        });
+        out.push_str(",\n");
     }
-    if drawing.layers.is_empty() {
-        out.push_str("]\n");
-    } else {
-        out.push_str("\n  ]\n");
-    }
-    out.push_str("}\n");
+    let layers: Vec<(PageId, &Layer)> = by_id
+        .iter()
+        .flat_map(|p| p.drawing.layers.iter().map(move |l| (p.id, l)))
+        .collect();
+    out.push_str("  \"layers\": [");
+    write_lines(&mut out, &layers, |out, (page, l)| {
+        write_layer(out, *page, l);
+    });
+    out.push_str("\n}\n");
     out
 }
 
@@ -253,6 +364,45 @@ struct LayerV1 {
     name: String,
     visible: bool,
     opacity: f32,
+    strokes: Vec<StrokeV1>,
+}
+
+#[derive(Deserialize)]
+struct FileV2 {
+    width: u32,
+    height: u32,
+    background: String,
+    pages: Vec<PageV2>,
+    #[serde(default)]
+    groups: Vec<GroupV2>,
+    layers: Vec<LayerV2>,
+}
+
+#[derive(Deserialize)]
+struct PageV2 {
+    id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct GroupV2 {
+    page: String,
+    id: String,
+    name: String,
+    parent: Option<String>,
+    visible: bool,
+    opacity: f32,
+}
+
+#[derive(Deserialize)]
+struct LayerV2 {
+    page: String,
+    name: String,
+    group: Option<String>,
+    visible: bool,
+    opacity: f32,
+    #[serde(default)]
+    locked: bool,
     strokes: Vec<StrokeV1>,
 }
 
@@ -384,23 +534,45 @@ pub fn check_version(bytes: &[u8]) -> Result<u32, FormatError> {
     Ok(version)
 }
 
-/// Parses `drawing.json`. Values are quantized to the stored precision and clamped to their
-/// ranges.
+/// Parses `drawing.json` into a notebook (a version 1 file is one page, `p1` "Page 1").
+/// Values are quantized to the stored precision and clamped to their ranges, and the notebook
+/// is normalized ([`Notebook::normalize`]: an empty page gets a layer, split or empty groups
+/// are repaired rather than refused).
 ///
 /// # Errors
 ///
 /// See [`check_version`]; [`FormatError::Invalid`] for a canvas size out of range, an unknown
-/// brush, a bad colour or a point that is not 3 or 5 numbers.
-pub fn from_json(bytes: &[u8]) -> Result<Drawing, FormatError> {
-    check_version(bytes)?;
-    let file: FileV1 =
-        serde_json::from_slice(bytes).map_err(|e| FormatError::Invalid(e.to_string()))?;
-    if !(1..=MAX_SIDE).contains(&file.width) || !(1..=MAX_SIDE).contains(&file.height) {
+/// brush, a bad colour, a point that is not 3 or 5 numbers, no pages or too many, a bad or
+/// duplicate page or group id, a reference to a page or group that does not exist, a parent
+/// cycle or groups nested deeper than [`MAX_GROUP_DEPTH`].
+pub fn from_json(bytes: &[u8]) -> Result<Notebook, FormatError> {
+    let version = check_version(bytes)?;
+    let mut notebook = if version == 1 {
+        Notebook::from_drawing(read_v1(bytes)?)
+    } else {
+        read_v2(bytes)?
+    };
+    notebook.normalize();
+    Ok(notebook)
+}
+
+fn check_canvas(width: u32, height: u32) -> Result<(), FormatError> {
+    if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) {
         return Err(FormatError::Invalid(format!(
-            "canvas {}×{} is outside 1..={MAX_SIDE}",
-            file.width, file.height
+            "canvas {width}×{height} is outside 1..={MAX_SIDE}"
         )));
     }
+    Ok(())
+}
+
+fn unit(v: f32) -> f32 {
+    quantize(v.clamp(0.0, 1.0), UNIT_DECIMALS)
+}
+
+fn read_v1(bytes: &[u8]) -> Result<Drawing, FormatError> {
+    let file: FileV1 =
+        serde_json::from_slice(bytes).map_err(|e| FormatError::Invalid(e.to_string()))?;
+    check_canvas(file.width, file.height)?;
     let background = Rgb8::from_hex(&file.background)
         .ok_or_else(|| FormatError::Invalid(format!("bad colour {}", file.background)))?;
     let mut layers = Vec::with_capacity(file.layers.len());
@@ -412,8 +584,10 @@ pub fn from_json(bytes: &[u8]) -> Result<Drawing, FormatError> {
         layers.push(Layer {
             name: l.name,
             visible: l.visible,
-            opacity: quantize(l.opacity.clamp(0.0, 1.0), UNIT_DECIMALS),
+            opacity: unit(l.opacity),
             strokes,
+            group: None,
+            locked: false,
         });
     }
     Ok(Drawing {
@@ -421,13 +595,139 @@ pub fn from_json(bytes: &[u8]) -> Result<Drawing, FormatError> {
         height: file.height,
         background,
         layers,
+        groups: Vec::new(),
     })
+}
+
+fn invalid(why: impl Into<String>) -> FormatError {
+    FormatError::Invalid(why.into())
+}
+
+fn read_v2(bytes: &[u8]) -> Result<Notebook, FormatError> {
+    let file: FileV2 =
+        serde_json::from_slice(bytes).map_err(|e| FormatError::Invalid(e.to_string()))?;
+    check_canvas(file.width, file.height)?;
+    let background = Rgb8::from_hex(&file.background)
+        .ok_or_else(|| invalid(format!("bad colour {}", file.background)))?;
+    if file.pages.is_empty() {
+        return Err(invalid("no pages"));
+    }
+    if file.pages.len() > MAX_PAGES {
+        return Err(invalid(format!(
+            "{} pages (at most {MAX_PAGES})",
+            file.pages.len()
+        )));
+    }
+    let mut pages: Vec<Page> = Vec::with_capacity(file.pages.len());
+    for p in file.pages {
+        let id = PageId::parse(&p.id).ok_or_else(|| invalid(format!("bad page id {}", p.id)))?;
+        if pages.iter().any(|q| q.id == id) {
+            return Err(invalid(format!("duplicate page id {}", p.id)));
+        }
+        let mut drawing = Drawing::new(file.width, file.height);
+        drawing.background = background;
+        drawing.layers.clear();
+        pages.push(Page {
+            id,
+            name: p.name,
+            drawing,
+        });
+    }
+    let ids: Vec<PageId> = pages.iter().map(|p| p.id).collect();
+    let page_index = |key: &str| -> Result<usize, FormatError> {
+        let id = PageId::parse(key).ok_or_else(|| invalid(format!("bad page id {key}")))?;
+        ids.iter()
+            .position(|&p| p == id)
+            .ok_or_else(|| invalid(format!("unknown page {key}")))
+    };
+    let group_id =
+        |key: &str| GroupId::parse(key).ok_or_else(|| invalid(format!("bad group id {key}")));
+    let mut groups: Vec<(usize, Group)> = Vec::with_capacity(file.groups.len());
+    for g in file.groups {
+        let page = page_index(&g.page)?;
+        let id = group_id(&g.id)?;
+        if groups.iter().any(|(p, q)| *p == page && q.id == id) {
+            return Err(invalid(format!(
+                "duplicate group id {} on {}",
+                g.id, g.page
+            )));
+        }
+        let parent = g.parent.as_deref().map(group_id).transpose()?;
+        groups.push((
+            page,
+            Group {
+                id,
+                name: g.name,
+                parent,
+                visible: g.visible,
+                opacity: unit(g.opacity),
+            },
+        ));
+    }
+    for (page, g) in &groups {
+        pages[*page].drawing.groups.push(g.clone());
+    }
+    for page in &mut pages {
+        let d = &mut page.drawing;
+        d.groups.sort_by_key(|g| g.id);
+        for g in &d.groups {
+            if let Some(parent) = g.parent
+                && d.group(parent).is_none()
+            {
+                return Err(invalid(format!(
+                    "group {} has an unknown parent {parent}",
+                    g.id
+                )));
+            }
+        }
+        for g in &d.groups {
+            // Walk up: a chain longer than the depth limit is a cycle or too deep.
+            let mut depth = 1;
+            let mut next = g.parent;
+            while let Some(p) = next {
+                depth += 1;
+                if p == g.id {
+                    return Err(invalid(format!("group {} is its own ancestor", g.id)));
+                }
+                if depth > MAX_GROUP_DEPTH {
+                    return Err(invalid(format!(
+                        "group {} is nested deeper than {MAX_GROUP_DEPTH} (or in a cycle)",
+                        g.id
+                    )));
+                }
+                next = d.group(p).and_then(|x| x.parent);
+            }
+        }
+    }
+    for l in file.layers {
+        let page = page_index(&l.page)?;
+        let d = &mut pages[page].drawing;
+        let group = l.group.as_deref().map(group_id).transpose()?;
+        if let Some(g) = group
+            && d.group(g).is_none()
+        {
+            return Err(invalid(format!("unknown group {g} on {}", l.page)));
+        }
+        let mut strokes = Vec::with_capacity(l.strokes.len());
+        for s in l.strokes {
+            strokes.push(parse_stroke(s, file.width, file.height)?);
+        }
+        d.layers.push(Layer {
+            name: l.name,
+            visible: l.visible,
+            opacity: unit(l.opacity),
+            strokes,
+            group,
+            locked: l.locked,
+        });
+    }
+    Ok(Notebook { pages })
 }
 
 /// The bytes of an idea folder's `idea.json` (it keeps the folder in git when it is empty).
 pub fn idea_json() -> String {
     format!(
-        "{{\n  \"format\": {},\n  \"version\": {FORMAT_VERSION}\n}}\n",
+        "{{\n  \"format\": {},\n  \"version\": {IDEA_FORMAT_VERSION}\n}}\n",
         json_string(IDEA_FORMAT_NAME)
     )
 }
@@ -445,7 +745,7 @@ pub fn idea_json() -> String {
 mod tests {
     use super::*;
 
-    fn sample() -> Drawing {
+    fn sample_drawing() -> Drawing {
         let mut d = Drawing::new(640, 480);
         d.background = Rgb8::new(250, 248, 240);
         d.layers[0].strokes.push(Stroke {
@@ -472,6 +772,15 @@ mod tests {
         d
     }
 
+    fn sample() -> Notebook {
+        Notebook::from_drawing(sample_drawing())
+    }
+
+    /// The first page's drawing of `json`.
+    fn first(json: &str) -> Drawing {
+        from_json(json.as_bytes()).unwrap().pages.remove(0).drawing
+    }
+
     #[test]
     fn numbers_have_no_trailing_zeros() {
         assert_eq!(format_number(1.0, 2), "1");
@@ -482,10 +791,38 @@ mod tests {
         assert_eq!(format_number(100.0, 2), "100");
     }
 
-    #[test]
-    fn layout_is_one_stroke_per_line() {
-        let json = to_json(&sample());
-        let expected = r##"{
+    const SAMPLE_V2: &str = r##"{
+  "format": "gitaverse-imagination-drawing",
+  "version": 2,
+  "width": 640,
+  "height": 480,
+  "background": "#faf8f0",
+  "pages": [
+    {"id": "p1", "name": "Page 1"}
+  ],
+  "layers": [
+    {
+      "page": "p1",
+      "name": "Layer 1",
+      "visible": true,
+      "opacity": 1,
+      "strokes": [
+        {"brush": "ink", "color": "#1d1d1f", "size": 8, "opacity": 1, "points": [[10.5, 20, 0.42], [11, 21.25, 0.5, -0.12, 0.3]]}
+      ]
+    },
+    {
+      "page": "p1",
+      "name": "Ink \"top\"",
+      "visible": false,
+      "opacity": 0.5,
+      "strokes": []
+    }
+  ]
+}
+"##;
+
+    /// The same drawing as written by version 1.
+    const SAMPLE_V1: &str = r##"{
   "format": "gitaverse-imagination-drawing",
   "version": 1,
   "width": 640,
@@ -509,7 +846,274 @@ mod tests {
   ]
 }
 "##;
-        assert_eq!(json, expected);
+
+    #[test]
+    fn layout_is_one_stroke_per_line() {
+        assert_eq!(to_json(&sample()), SAMPLE_V2);
+    }
+
+    #[test]
+    fn version_1_converts_to_version_2_touching_only_the_header_pages_and_page_keys() {
+        let nb = from_json(SAMPLE_V1.as_bytes()).unwrap();
+        assert_eq!(nb, sample());
+        assert_eq!(nb.pages.len(), 1);
+        assert_eq!(nb.pages[0].id, PageId(1));
+        assert_eq!(nb.pages[0].name, "Page 1");
+        assert!(nb.pages[0].drawing.groups.is_empty());
+        let v2 = to_json(&nb);
+        assert_eq!(v2, SAMPLE_V2);
+        // Every stroke line of the v1 file is in the v2 file, byte for byte.
+        let strokes = |s: &str| -> Vec<String> {
+            s.lines()
+                .filter(|l| l.starts_with("        {"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert!(!strokes(SAMPLE_V1).is_empty());
+        assert_eq!(strokes(SAMPLE_V1), strokes(&v2));
+        // The diff: the version line, the pages block, and one page line per layer.
+        let old: Vec<&str> = SAMPLE_V1.lines().collect();
+        let added: Vec<&str> = v2.lines().filter(|l| !old.contains(l)).collect();
+        assert_eq!(
+            added,
+            [
+                "  \"version\": 2,",
+                "  \"pages\": [",
+                "    {\"id\": \"p1\", \"name\": \"Page 1\"}",
+                "  ],",
+                "      \"page\": \"p1\",",
+                "      \"page\": \"p1\","
+            ]
+        );
+        let new: Vec<&str> = v2.lines().collect();
+        let removed: Vec<&str> = old.iter().copied().filter(|l| !new.contains(l)).collect();
+        assert_eq!(removed, ["  \"version\": 1,"]);
+    }
+
+    /// A notebook with three pages (ids out of the user's order), groups, a lock.
+    fn rich() -> Notebook {
+        let mut nb = sample();
+        nb.pages[0].name = "Cover".into();
+        let mut p3 = nb.blank_page();
+        p3.id = PageId(3);
+        p3.name = "Sky".into();
+        let d = &mut p3.drawing;
+        d.layers.push(Layer::new("Moon"));
+        d.layers.push(Layer::new("Stars"));
+        d.groups.push(Group::new(GroupId(1), "Night", None));
+        let mut inner = Group::new(GroupId(2), "Up \"high\"", Some(GroupId(1)));
+        inner.visible = false;
+        inner.opacity = 0.5;
+        d.groups.push(inner);
+        d.layers[1].group = Some(GroupId(1));
+        d.layers[1].locked = true;
+        d.layers[2].group = Some(GroupId(2));
+        d.layers[2].strokes = nb.pages[0].drawing.layers[0].strokes.clone();
+        let mut p2 = nb.blank_page();
+        p2.id = PageId(2);
+        p2.name = "Page 2".into();
+        // The user's order: p3, p1, p2.
+        nb.pages.insert(0, p3);
+        nb.pages.push(p2);
+        nb.normalize();
+        nb
+    }
+
+    #[test]
+    fn version_2_round_trips_byte_for_byte() {
+        let nb = rich();
+        let a = to_json(&nb);
+        let back = from_json(a.as_bytes()).unwrap();
+        assert_eq!(back, nb);
+        assert_eq!(to_json(&back), a);
+        // Written twice, the same bytes.
+        assert_eq!(to_json(&nb), a);
+        assert!(a.contains(
+            "  \"pages\": [\n    {\"id\": \"p3\", \"name\": \"Sky\"},\n    {\"id\": \"p1\", \"name\": \"Cover\"},\n    {\"id\": \"p2\", \"name\": \"Page 2\"}\n  ],\n"
+        ));
+        assert!(a.contains(
+            "  \"groups\": [\n    {\"page\": \"p3\", \"id\": \"g1\", \"name\": \"Night\", \"visible\": true, \"opacity\": 1},\n    {\"page\": \"p3\", \"id\": \"g2\", \"name\": \"Up \\\"high\\\"\", \"parent\": \"g1\", \"visible\": false, \"opacity\": 0.5}\n  ],\n"
+        ));
+        assert!(a.contains(
+            "      \"page\": \"p3\",\n      \"name\": \"Moon\",\n      \"group\": \"g1\",\n      \"visible\": true,\n      \"opacity\": 1,\n      \"locked\": true,\n      \"strokes\": []\n"
+        ));
+        // Layers are written page by page in id order: p1's before p2's before p3's.
+        let at = |needle: &str| a.find(needle).unwrap();
+        assert!(at("\"page\": \"p1\",\n      \"name\"") < at("\"page\": \"p2\",\n      \"name\""));
+        assert!(at("\"page\": \"p2\",\n      \"name\"") < at("\"page\": \"p3\",\n      \"name\""));
+        // Without groups, there is no groups key.
+        assert!(!to_json(&sample()).contains("\"groups\""));
+    }
+
+    fn section<'a>(json: &'a str, key: &str) -> &'a str {
+        let start = json.find(&format!("  \"{key}\": [")).unwrap();
+        let rest = &json[start..];
+        let end = rest.find("\n  ]").map_or(rest.len(), |e| e + 4);
+        &rest[..end]
+    }
+
+    #[test]
+    fn reordering_pages_changes_only_the_pages_lines() {
+        let nb = rich();
+        let mut moved = nb.clone();
+        moved.pages.swap(0, 2);
+        let (a, b) = (to_json(&nb), to_json(&moved));
+        assert_ne!(section(&a, "pages"), section(&b, "pages"));
+        assert_eq!(section(&a, "layers"), section(&b, "layers"));
+        assert_eq!(section(&a, "groups"), section(&b, "groups"));
+        let changed = a.lines().zip(b.lines()).filter(|(x, y)| x != y).count();
+        assert_eq!(a.lines().count(), b.lines().count());
+        assert_eq!(changed, 2);
+    }
+
+    #[test]
+    fn moving_a_layer_into_a_group_changes_one_line() {
+        let nb = rich();
+        let mut moved = nb.clone();
+        // "Layer 1" of p3 (index 0) joins "Night", which then starts at it: still contiguous.
+        moved.pages[0].drawing.layers[0].group = Some(GroupId(1));
+        let (a, b) = (to_json(&nb), to_json(&moved));
+        let a_lines: Vec<&str> = a.lines().collect();
+        let b_lines: Vec<&str> = b.lines().collect();
+        assert_eq!(b_lines.len(), a_lines.len() + 1);
+        let extra: Vec<&&str> = b_lines.iter().filter(|l| !a_lines.contains(l)).collect();
+        assert!(extra.is_empty(), "{extra:?}");
+        // One inserted line, everything else in place.
+        let pos = a_lines
+            .iter()
+            .zip(&b_lines)
+            .position(|(x, y)| x != y)
+            .unwrap();
+        assert_eq!(b_lines[pos], "      \"group\": \"g1\",");
+        assert_eq!(&b_lines[pos + 1..], &a_lines[pos..]);
+    }
+
+    fn rejects(json: &str, why: &str) {
+        assert!(
+            matches!(from_json(json.as_bytes()), Err(FormatError::Invalid(_))),
+            "{why}: {:?}",
+            from_json(json.as_bytes()).map(|_| ())
+        );
+    }
+
+    #[test]
+    fn bad_references_and_ids_are_refused() {
+        let a = to_json(&rich());
+        rejects(
+            &a.replace(
+                "{\"id\": \"p2\", \"name\": \"Page 2\"}",
+                "{\"id\": \"p1\", \"name\": \"Page 2\"}",
+            ),
+            "duplicate page id",
+        );
+        rejects(
+            &a.replace("{\"id\": \"p2\",", "{\"id\": \"p02\","),
+            "bad page id",
+        );
+        rejects(
+            &a.replacen(
+                "\"page\": \"p3\",\n      \"name\"",
+                "\"page\": \"p9\",\n      \"name\"",
+                1,
+            ),
+            "unknown page on a layer",
+        );
+        rejects(
+            &a.replace("\"group\": \"g2\"", "\"group\": \"g7\""),
+            "unknown group on a layer",
+        );
+        rejects(
+            &a.replace(
+                "{\"page\": \"p3\", \"id\": \"g1\"",
+                "{\"page\": \"p1\", \"id\": \"g1\"",
+            ),
+            "a group of another page",
+        );
+        rejects(
+            &a.replace("\"id\": \"g2\", \"name\"", "\"id\": \"g1\", \"name\""),
+            "duplicate group id",
+        );
+        rejects(
+            &a.replace(
+                "\"name\": \"Night\", \"visible\"",
+                "\"name\": \"Night\", \"parent\": \"g2\", \"visible\"",
+            ),
+            "a parent cycle",
+        );
+        rejects(
+            &a.replace("\"parent\": \"g1\"", "\"parent\": \"g5\""),
+            "an unknown parent",
+        );
+        rejects(
+            &a.replace(
+                "  \"pages\": [\n    {\"id\": \"p3\", \"name\": \"Sky\"},\n    {\"id\": \"p1\", \"name\": \"Cover\"},\n    {\"id\": \"p2\", \"name\": \"Page 2\"}\n  ],",
+                "  \"pages\": [],",
+            ),
+            "no pages",
+        );
+    }
+
+    #[test]
+    fn groups_nested_deeper_than_four_are_refused() {
+        let mut nb = Notebook::new(100, 100);
+        let d = &mut nb.pages[0].drawing;
+        for id in 1..=5 {
+            d.groups.push(Group::new(
+                GroupId(id),
+                format!("G{id}"),
+                (id > 1).then(|| GroupId(id - 1)),
+            ));
+        }
+        d.layers[0].group = Some(GroupId(5));
+        // Written as is (the writer does not check), refused when read.
+        rejects(&to_json(&nb), "depth 5");
+        nb.pages[0].drawing.groups.pop();
+        nb.pages[0].drawing.layers[0].group = Some(GroupId(4));
+        let ok = from_json(to_json(&nb).as_bytes()).unwrap();
+        assert_eq!(ok.pages[0].drawing.groups.len(), 4);
+        assert_eq!(ok.pages[0].drawing.depth_of_group(GroupId(4)), 4);
+    }
+
+    #[test]
+    fn split_and_empty_groups_are_repaired_on_read() {
+        let mut nb = Notebook::new(100, 100);
+        let d = &mut nb.pages[0].drawing;
+        d.layers = ["A", "B", "C"].map(Layer::new).to_vec();
+        d.groups.push(Group::new(GroupId(1), "Split", None));
+        d.groups.push(Group::new(GroupId(2), "Empty", None));
+        d.layers[0].group = Some(GroupId(1));
+        d.layers[2].group = Some(GroupId(1));
+        let read = from_json(to_json(&nb).as_bytes()).unwrap();
+        let d = &read.pages[0].drawing;
+        let names: Vec<&str> = d.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["A", "B", "C"], "not reordered");
+        assert_eq!(d.layers[0].group, Some(GroupId(1)));
+        assert_eq!(d.layers[2].group, None, "the second run left the group");
+        assert_eq!(d.groups.len(), 1, "the empty group is gone");
+        // A page without layers gets one.
+        let mut bare = to_json(&Notebook::new(100, 100));
+        bare = bare.replace(
+            "{\"id\": \"p1\", \"name\": \"Page 1\"}",
+            "{\"id\": \"p1\", \"name\": \"Page 1\"},\n    {\"id\": \"p2\", \"name\": \"Empty\"}",
+        );
+        let read = from_json(bare.as_bytes()).unwrap();
+        assert_eq!(read.pages[1].drawing.layers.len(), 1);
+        assert_eq!(read.pages[1].drawing.layers[0].name, "Layer 1");
+    }
+
+    #[test]
+    fn versions_1_and_2_are_read_and_3_refused() {
+        assert_eq!(check_version(SAMPLE_V1.as_bytes()), Ok(1));
+        assert_eq!(check_version(SAMPLE_V2.as_bytes()), Ok(2));
+        let v3 = SAMPLE_V2.replace("\"version\": 2", "\"version\": 3");
+        assert_eq!(
+            from_json(v3.as_bytes()),
+            Err(FormatError::UnsupportedVersion(3))
+        );
+        assert_eq!(
+            check_version(v3.as_bytes()),
+            Err(FormatError::UnsupportedVersion(3))
+        );
     }
 
     #[test]
@@ -524,23 +1128,10 @@ mod tests {
     #[test]
     fn values_are_quantized_on_read() {
         let json = to_json(&sample()).replace("10.5, 20, 0.42", "10.5049, 20.0001, 0.42049");
-        let d = from_json(json.as_bytes()).unwrap();
+        let d = first(&json);
         assert_eq!(
             d.layers[0].strokes[0].points[0],
             StrokePoint::new(10.5, 20.0, 0.42)
-        );
-    }
-
-    #[test]
-    fn newer_versions_are_refused() {
-        let json = to_json(&sample()).replace("\"version\": 1", "\"version\": 2");
-        assert_eq!(
-            from_json(json.as_bytes()),
-            Err(FormatError::UnsupportedVersion(2))
-        );
-        assert_eq!(
-            check_version(json.as_bytes()),
-            Err(FormatError::UnsupportedVersion(2))
         );
     }
 
@@ -554,21 +1145,14 @@ mod tests {
             from_json(b"not json"),
             Err(FormatError::Invalid(_))
         ));
-        let bad_point = to_json(&sample()).replace("[10.5, 20, 0.42]", "[10.5, 20]");
-        assert!(matches!(
-            from_json(bad_point.as_bytes()),
-            Err(FormatError::Invalid(_))
-        ));
-        let bad_brush = to_json(&sample()).replace("\"ink\"", "\"crayon\"");
-        assert!(matches!(
-            from_json(bad_brush.as_bytes()),
-            Err(FormatError::Invalid(_))
-        ));
-        let huge = to_json(&sample()).replace("\"width\": 640", "\"width\": 100000");
-        assert!(matches!(
-            from_json(huge.as_bytes()),
-            Err(FormatError::Invalid(_))
-        ));
+        for json in [SAMPLE_V1, SAMPLE_V2] {
+            let bad_point = json.replace("[10.5, 20, 0.42]", "[10.5, 20]");
+            rejects(&bad_point, "a point of 2 numbers");
+            let bad_brush = json.replace("\"ink\"", "\"crayon\"");
+            rejects(&bad_brush, "an unknown brush");
+            let huge = json.replace("\"width\": 640", "\"width\": 100000");
+            rejects(&huge, "a huge canvas");
+        }
     }
 
     #[test]
@@ -580,8 +1164,8 @@ mod tests {
         assert_eq!(from_json(json.as_bytes()).unwrap(), sample());
     }
 
-    fn with_fill() -> Drawing {
-        let mut d = sample();
+    fn with_fill() -> Notebook {
+        let mut d = sample_drawing();
         let mut region = FillRegion::from_mask(
             (96, 300),
             (4, 2),
@@ -592,7 +1176,7 @@ mod tests {
         d.layers[0]
             .strokes
             .push(Stroke::fill(region, Rgb8::new(0xe8, 0xb0, 0x4a), 1.0));
-        d
+        Notebook::from_drawing(d)
     }
 
     #[test]
@@ -602,14 +1186,16 @@ mod tests {
         assert!(json.contains(
             "        {\"fill\": \"#e8b04a\", \"opacity\": 1, \"seed\": [97, 300], \"tolerance\": 0.2, \"sample\": \"layer\", \"region\": [96, 300, 4, 2], \"runs\": [0, 2, 3, 3]}\n"
         ));
-        assert!(json.contains("\"version\": 1,"), "fills keep version 1");
         let back = from_json(json.as_bytes()).unwrap();
         assert_eq!(back, d);
         assert_eq!(to_json(&back), json);
-        assert_eq!(
-            stroke_line(&d.layers[0].strokes[1]),
-            json.lines().nth(13).unwrap().trim().trim_end_matches(',')
-        );
+        let line = json
+            .lines()
+            .find(|l| l.contains("\"fill\""))
+            .unwrap()
+            .trim()
+            .trim_end_matches(',');
+        assert_eq!(stroke_line(&d.pages[0].drawing.layers[0].strokes[1]), line);
     }
 
     #[test]
@@ -621,25 +1207,22 @@ mod tests {
             ("\"sample\": \"layer\"", "\"sample\": \"some\""),
             ("\"fill\": \"#e8b04a\"", "\"fill\": \"orange\""),
         ] {
-            let bad = json.replace(from, to);
-            assert!(
-                matches!(from_json(bad.as_bytes()), Err(FormatError::Invalid(_))),
-                "{to}"
-            );
+            rejects(&json.replace(from, to), to);
         }
         let no_runs = json.replace(", \"runs\": [0, 2, 3, 3]", "");
         assert!(from_json(no_runs.as_bytes()).is_err());
     }
 
     #[test]
-    fn idea_json_is_valid() {
+    fn idea_json_is_valid_and_keeps_version_1() {
         let v: serde_json::Value = serde_json::from_str(&idea_json()).unwrap();
         assert_eq!(v["format"], IDEA_FORMAT_NAME);
+        assert_eq!(v["version"], 1);
     }
 
     #[test]
     fn dynamics_are_written_only_when_not_classic_and_read_back() {
-        let mut d = sample();
+        let mut d = sample_drawing();
         let mut pencil = d.layers[0].strokes[0].clone();
         pencil.brush = BrushKind::Pencil;
         pencil.dynamics = Some(Dynamics::default_for(BrushKind::Pencil));
@@ -649,16 +1232,16 @@ mod tests {
         classic.dynamics = Some(Dynamics::classic(BrushKind::Ink));
         classic.quantize();
         assert_eq!(classic.dynamics, None, "the classic response is not stored");
-        let json = to_json(&d);
+        let nb = Notebook::from_drawing(d);
+        let json = to_json(&nb);
         assert!(json.contains("\"opacity\": 1, \"dynamics\": \"both+tilt\", \"points\""));
         assert_eq!(json.matches("\"dynamics\"").count(), 1);
         let back = from_json(json.as_bytes()).unwrap();
-        assert_eq!(back, d);
+        assert_eq!(back, nb);
         assert_eq!(to_json(&back), json);
         // Every value parses; an unknown one is refused rather than misread.
         for name in ["size", "opacity", "both", "size+tilt", "opacity+tilt"] {
-            let line = json.replace("both+tilt", name);
-            let read = from_json(line.as_bytes()).unwrap();
+            let read = first(&json.replace("both+tilt", name));
             let s = &read.layers[0].strokes[1];
             assert_eq!(s.dynamics().to_name(), name);
         }
@@ -669,14 +1252,14 @@ mod tests {
     fn files_without_dynamics_read_as_before() {
         // A version 1 file from before dynamics: every stroke has its brush's classic response.
         let old = r##"{"format": "gitaverse-imagination-drawing", "version": 1, "width": 100, "height": 80, "background": "#ffffff", "layers": [{"name": "Layer 1", "visible": true, "opacity": 1, "strokes": [{"brush": "pencil", "color": "#000000", "size": 4, "opacity": 1, "points": [[1, 2, 0.5, 0.3, -0.2]]}]}]}"##;
-        let d = from_json(old.as_bytes()).unwrap();
-        let s = &d.layers[0].strokes[0];
+        let nb = from_json(old.as_bytes()).unwrap();
+        let s = &nb.pages[0].drawing.layers[0].strokes[0];
         assert_eq!(s.dynamics, None);
         assert_eq!(s.dynamics(), Dynamics::classic(BrushKind::Pencil));
         assert!(
             !s.dynamics().tilt,
             "old strokes keep their look: no tilt shading"
         );
-        assert!(!to_json(&d).contains("dynamics"));
+        assert!(!to_json(&nb).contains("dynamics"));
     }
 }

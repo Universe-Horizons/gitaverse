@@ -1,8 +1,9 @@
 //! The GPUI view: the gallery of a repository's drawings and ideas, and the canvas editor.
 //!
 //! [`ImaginationView::new`] takes the repository root. The gallery lists `.imagination/`;
-//! opening a drawing switches to the editor (tool rail, canvas, brush and colour panel,
-//! layers). Edits are saved in the background a moment after the last change, when leaving
+//! "New drawing" asks for the canvas size first (the new-drawing dialog); opening a drawing
+//! switches to the editor (tool rail, page strip, canvas, brush and colour panel, layers and
+//! groups). Edits are saved in the background a moment after the last change, when leaving
 //! the editor, with Ctrl+S, when the view is released (its tab closes) and when the app quits.
 //!
 //! Every file operation goes through the injected
@@ -15,6 +16,7 @@ mod export;
 mod gallery;
 mod history;
 mod nav;
+mod pages;
 mod panels;
 mod pen;
 
@@ -35,13 +37,14 @@ use gpui_component::input::{InputEvent, InputState};
 
 use gitaverse_ui_theme::{fonts, theme};
 
-use crate::editor::{Editor, Tool};
+use crate::editor::{Editor, SelectMode, Tool};
 use crate::export::ExportOptions;
 use crate::format;
 use crate::keys::{self, Command, Mods};
-use crate::model::Drawing;
+use crate::model::{CanvasPreset, CanvasSize, CanvasSizeError, GroupId, Notebook, PageId};
 use crate::prefs::Prefs;
 use crate::preview;
+use crate::stack::{GroupRefused, StackItem};
 use crate::storage::{Catalog, DrawingRef, ImaginationFs, Library, StorageError};
 use crate::viewport::Viewport;
 use gitaverse_ui_model::imagination::{ImaginationGit, ImaginationPrefs};
@@ -60,8 +63,12 @@ pub enum RenameTarget {
     Drawing(DrawingRef),
     /// An idea folder.
     Idea(String),
-    /// A layer of the open drawing.
+    /// A layer of the open drawing's current page.
     Layer(usize),
+    /// A page of the open drawing.
+    Page(PageId),
+    /// A layer group of the current page.
+    Group(GroupId),
 }
 
 /// What waits for a delete confirmation.
@@ -71,6 +78,66 @@ pub enum DeleteTarget {
     Drawing(DrawingRef),
     /// An idea with its drawings.
     Idea(String),
+    /// A page of the open drawing, with its layers.
+    Page(PageId),
+    /// A layer group of a page, with its layers.
+    Group(PageId, GroupId),
+    /// Flattening a group that has hidden layers (they are discarded).
+    FlattenGroup(PageId, GroupId),
+}
+
+/// The new-drawing dialog's size fields.
+pub(crate) struct NewInputs {
+    pub(crate) width: Entity<InputState>,
+    pub(crate) height: Entity<InputState>,
+    _subscriptions: [Subscription; 2],
+}
+
+/// The new-drawing dialog: where the drawing goes and the canvas size typed so far.
+pub(crate) struct NewDialog {
+    /// The idea the drawing is created in (`None`: loose).
+    pub(crate) idea: Option<String>,
+    /// The width field's text.
+    pub(crate) width: String,
+    /// The height field's text.
+    pub(crate) height: String,
+    /// The fields, made at the next render (they need the window); dropped to show a size
+    /// set by a preset or the swap button.
+    pub(crate) inputs: Option<NewInputs>,
+}
+
+impl NewDialog {
+    fn new(idea: Option<String>, size: CanvasSize) -> Self {
+        Self {
+            idea,
+            width: size.width.to_string(),
+            height: size.height.to_string(),
+            inputs: None,
+        }
+    }
+
+    /// The size the fields hold.
+    ///
+    /// # Errors
+    ///
+    /// A message for the error line: not numbers, or a side out of range.
+    pub(crate) fn size(&self) -> Result<CanvasSize, String> {
+        let side = |t: &str| {
+            let t = t.trim();
+            (!t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| t.parse::<u32>().unwrap_or(u32::MAX))
+        };
+        match (side(&self.width), side(&self.height)) {
+            (Some(w), Some(h)) => CanvasSize::new(w, h).map_err(|e: CanvasSizeError| e.to_string()),
+            _ => Err("Type the width and height in pixels".to_owned()),
+        }
+    }
+
+    fn set_size(&mut self, size: CanvasSize) {
+        self.width = size.width.to_string();
+        self.height = size.height.to_string();
+        self.inputs = None;
+    }
 }
 
 struct Rename {
@@ -222,6 +289,12 @@ pub(crate) struct EditorPane {
     pub(crate) zoom_out: bool,
     /// The pen pressure preview (a key of what it shows, and the image).
     pub(crate) pen_preview: Option<(u64, Arc<RenderImage>)>,
+    /// The page strip's thumbnails: the page revision each was drawn at, and the image.
+    pub(crate) page_thumbs: HashMap<PageId, (u64, Arc<RenderImage>)>,
+    /// Draws the current page's thumbnail a moment after the last edit.
+    pub(crate) page_thumb_timer: Option<Task<()>>,
+    /// Draws the other pages' thumbnails in the background.
+    pub(crate) page_thumb_task: Option<Task<()>>,
 }
 
 pub(crate) enum Mode {
@@ -268,6 +341,8 @@ pub struct ImaginationView {
     prefs_pending: bool,
     /// The drawing being opened (opening another one replaces it).
     open_task: Option<Task<()>>,
+    /// The new-drawing dialog, while it is open.
+    pub(crate) new_dialog: Option<NewDialog>,
     _release: [Subscription; 2],
 }
 
@@ -326,6 +401,7 @@ impl ImaginationView {
             prefs_task: None,
             prefs_pending: false,
             open_task: None,
+            new_dialog: None,
             // Unsaved edits are written when the view goes away (its tab closed) and when the
             // app quits; GPUI waits for the quit hook's future.
             _release: [
@@ -689,10 +765,11 @@ impl ImaginationView {
         }
     }
 
-    /// Creates a drawing (in `idea`, or loose) and opens it.
+    /// Creates a drawing of canvas `size` (in `idea`, or loose) and opens it.
     pub fn new_drawing(
         &mut self,
         idea: Option<&str>,
+        size: CanvasSize,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -702,7 +779,7 @@ impl ImaginationView {
             let created = match library.free_name(idea.as_deref(), "Untitled sketch").await {
                 Ok(name) => {
                     library
-                        .create_drawing(idea.as_deref(), &name, &Drawing::default())
+                        .create_drawing(idea.as_deref(), &name, &Notebook::with_size(size))
                         .await
                 }
                 Err(e) => Err(e),
@@ -720,6 +797,129 @@ impl ImaginationView {
             .ok();
         })
         .detach();
+    }
+
+    /// Opens the new-drawing dialog (the drawing goes into `idea`, or is loose), starting at
+    /// the size of the last drawing created.
+    pub fn open_new_dialog(&mut self, idea: Option<String>, cx: &mut Context<'_, Self>) {
+        self.new_dialog = Some(NewDialog::new(idea, self.prefs.canvas));
+        cx.notify();
+    }
+
+    /// Whether the new-drawing dialog is open.
+    pub fn new_dialog_open(&self) -> bool {
+        self.new_dialog.is_some()
+    }
+
+    /// The size the new-drawing dialog holds (`None`: closed, or the fields are not a valid
+    /// size).
+    pub fn new_dialog_size(&self) -> Option<CanvasSize> {
+        self.new_dialog.as_ref().and_then(|d| d.size().ok())
+    }
+
+    /// Sets the new-drawing dialog's size (a preset chosen, or the fields typed).
+    pub fn set_new_dialog_size(&mut self, size: CanvasSize, cx: &mut Context<'_, Self>) {
+        if let Some(d) = self.new_dialog.as_mut() {
+            d.set_size(size);
+        }
+        cx.notify();
+    }
+
+    /// Sets the new-drawing dialog's fields to text (as typing does; it need not be valid).
+    pub fn set_new_dialog_text(&mut self, width: &str, height: &str, cx: &mut Context<'_, Self>) {
+        if let Some(d) = self.new_dialog.as_mut() {
+            width.clone_into(&mut d.width);
+            height.clone_into(&mut d.height);
+            d.inputs = None;
+        }
+        cx.notify();
+    }
+
+    /// Swaps the new-drawing dialog's width and height.
+    pub fn swap_new_dialog(&mut self, cx: &mut Context<'_, Self>) {
+        if let Some(d) = self.new_dialog.as_mut() {
+            std::mem::swap(&mut d.width, &mut d.height);
+            d.inputs = None;
+        }
+        cx.notify();
+    }
+
+    /// Creates the drawing the new-drawing dialog describes and opens it (nothing while the
+    /// size is not valid). The size is remembered for the next new drawing.
+    pub fn confirm_new_dialog(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(d) = self.new_dialog.as_ref() else {
+            return;
+        };
+        let Ok(size) = d.size() else {
+            return;
+        };
+        let idea = d.idea.clone();
+        self.new_dialog = None;
+        if self.prefs.canvas != size {
+            self.prefs.canvas = size;
+            self.schedule_prefs_save(cx);
+        }
+        self.new_drawing(idea.as_deref(), size, window, cx);
+        cx.notify();
+    }
+
+    /// Closes the new-drawing dialog without creating anything.
+    pub fn cancel_new_dialog(&mut self, cx: &mut Context<'_, Self>) {
+        self.new_dialog = None;
+        cx.notify();
+    }
+
+    /// Makes the new-drawing dialog's fields (they need the window), once per shown size.
+    pub(crate) fn ensure_new_inputs(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(d) = self.new_dialog.as_ref() else {
+            return;
+        };
+        if d.inputs.is_some() {
+            return;
+        }
+        let (w, h) = (d.width.clone(), d.height.clone());
+        let width = cx.new(|cx| InputState::new(window, cx).default_value(w));
+        let height = cx.new(|cx| InputState::new(window, cx).default_value(h));
+        let watch = |this: &mut Self,
+                     input: &Entity<InputState>,
+                     event: &InputEvent,
+                     is_width: bool,
+                     window: &mut Window,
+                     cx: &mut Context<'_, Self>| match event {
+            InputEvent::Change => {
+                let value = input.read(cx).value().to_string();
+                if let Some(d) = this.new_dialog.as_mut() {
+                    if is_width {
+                        d.width = value;
+                    } else {
+                        d.height = value;
+                    }
+                }
+                cx.notify();
+            }
+            InputEvent::PressEnter { .. } => this.confirm_new_dialog(window, cx),
+            InputEvent::Blur | InputEvent::Focus => {}
+        };
+        let subscriptions = [
+            cx.subscribe_in(&width, window, move |this, input, event, window, cx| {
+                watch(this, input, event, true, window, cx);
+            }),
+            cx.subscribe_in(&height, window, move |this, input, event, window, cx| {
+                watch(this, input, event, false, window, cx);
+            }),
+        ];
+        if let Some(d) = self.new_dialog.as_mut() {
+            d.inputs = Some(NewInputs {
+                width,
+                height,
+                _subscriptions: subscriptions,
+            });
+        }
+    }
+
+    /// The preset the new-drawing dialog's size is, if any.
+    pub(crate) fn new_dialog_preset(&self) -> Option<CanvasPreset> {
+        self.new_dialog_size().and_then(CanvasPreset::of)
     }
 
     /// Creates an idea folder and starts renaming it.
@@ -753,6 +953,7 @@ impl ImaginationView {
         cx: &mut Context<'_, Self>,
     ) {
         self.leave_editor(cx);
+        self.new_dialog = None;
         let library = self.library.clone();
         let reference = reference.clone();
         self.open_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -760,7 +961,7 @@ impl ImaginationView {
             this.update_in(cx, |view, window, cx| {
                 view.open_task = None;
                 match loaded {
-                    Ok(drawing) => view.show_editor(reference, drawing, window, cx),
+                    Ok(notebook) => view.show_editor(reference, notebook, window, cx),
                     Err(e) => {
                         view.report(Err(e));
                     }
@@ -774,14 +975,14 @@ impl ImaginationView {
     fn show_editor(
         &mut self,
         reference: DrawingRef,
-        drawing: Drawing,
+        notebook: Notebook,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         if self.pen.is_none() {
             self.pen = Some(crate::pressure::PenInput::for_window(window));
         }
-        let mut editor = Editor::new(drawing, (1200.0, 800.0));
+        let mut editor = Editor::new(notebook, (1200.0, 800.0));
         editor.set_pressure_curve(self.prefs.curve);
         editor.set_brush_presets(self.prefs.brushes);
         self.mode = Mode::Editor(Box::new(EditorPane {
@@ -808,9 +1009,13 @@ impl ImaginationView {
             popover: None,
             zoom_out: false,
             pen_preview: None,
+            page_thumbs: HashMap::new(),
+            page_thumb_timer: None,
+            page_thumb_task: None,
         }));
         self.status = None;
         window.focus(&self.focus, cx);
+        self.sync_page_thumbs(cx);
     }
 
     /// Saves (if needed) and goes back to the gallery.
@@ -831,6 +1036,8 @@ impl ImaginationView {
             if let Some((_, img)) = pane.pen_preview {
                 self.retired.push(img);
             }
+            self.retired
+                .extend(pane.page_thumbs.into_values().map(|(_, img)| img));
             if let Some(h) = pane.history {
                 self.retired.extend(h.thumbs.into_values());
                 self.retired.extend(h.compare.and_then(|c| c.image));
@@ -860,15 +1067,15 @@ impl ImaginationView {
         pane.editor.cancel_stroke();
         pane.editor.ensure_cache();
         let revision = pane.editor.revision();
-        let drawing = pane.editor.drawing().clone();
-        let thumb = preview::render(pane.editor.cache(), pane.editor.drawing());
+        let notebook = pane.editor.notebook().clone();
+        let thumb = first_page_preview(&pane.editor);
         let reference = pane.reference.clone();
         let library = self.library.clone();
         self.saving = Some(cx.spawn(async move |this, cx| {
             let key = reference.key();
             let result = cx
                 .background_spawn(async move {
-                    let json = format::to_json(&drawing);
+                    let json = format::to_json(&notebook);
                     let png = thumb.as_ref().and_then(preview::encode_png);
                     let decoded = png.as_deref().and_then(decode_thumbnail);
                     library.save(&reference, json.into_bytes(), png).await?;
@@ -913,8 +1120,8 @@ impl ImaginationView {
         }
         pane.editor.cancel_stroke();
         pane.editor.ensure_cache();
-        let json = format::to_json(pane.editor.drawing());
-        let thumb = preview::render(pane.editor.cache(), pane.editor.drawing());
+        let json = format::to_json(pane.editor.notebook());
+        let thumb = first_page_preview(&pane.editor);
         let reference = pane.reference.clone();
         let revision = pane.editor.revision();
         pane.editor.mark_saved(revision);
@@ -951,6 +1158,71 @@ impl ImaginationView {
     pub(crate) fn edited(&mut self, cx: &mut Context<'_, Self>) {
         self.changed(cx);
         self.schedule_autosave(cx);
+        self.sync_page_thumbs(cx);
+    }
+
+    /// Runs `f` on the open editor; an edit (`f` returns `true`) is saved and redrawn, else
+    /// the frame is redrawn.
+    pub(crate) fn with_editor(
+        &mut self,
+        cx: &mut Context<'_, Self>,
+        f: impl FnOnce(&mut Editor) -> bool,
+    ) -> bool {
+        let Some(p) = self.pane_mut() else {
+            return false;
+        };
+        let edited = f(&mut p.editor);
+        if edited {
+            self.edited(cx);
+        } else {
+            self.changed(cx);
+        }
+        edited
+    }
+
+    // ------------------------------------------------------------ pages and layers
+
+    /// Adds a page after the current one and shows it.
+    pub fn add_page(&mut self, cx: &mut Context<'_, Self>) {
+        self.with_editor(cx, |e| {
+            let before = e.page_count();
+            e.add_page();
+            e.page_count() > before
+        });
+    }
+
+    /// Shows page `index`.
+    pub fn set_page(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        self.with_editor(cx, |e| {
+            e.set_page(index);
+            false
+        });
+        self.sync_page_thumbs(cx);
+    }
+
+    /// Selects a layer or a group in the layers panel.
+    pub fn select_layer(&mut self, item: StackItem, mode: SelectMode, cx: &mut Context<'_, Self>) {
+        self.with_editor(cx, |e| {
+            e.select(item, mode);
+            false
+        });
+    }
+
+    /// Groups the selected layers and groups (Ctrl+G); the refusal goes to the status line.
+    ///
+    /// # Errors
+    ///
+    /// The [`GroupRefused`] reason.
+    pub fn group_selection(&mut self, cx: &mut Context<'_, Self>) -> Result<GroupId, GroupRefused> {
+        let mut result = Err(GroupRefused::Empty);
+        self.with_editor(cx, |e| {
+            result = e.group_selection();
+            result.is_ok()
+        });
+        if let Err(r) = result {
+            self.set_status(r.to_string(), true);
+        }
+        result
     }
 
     // ------------------------------------------------------------ renaming and deleting
@@ -1049,6 +1321,19 @@ impl ImaginationView {
                 }
                 self.edited(cx);
             }
+            RenameTarget::Page(id) => {
+                self.with_editor(cx, |e| {
+                    e.notebook()
+                        .index_of(id)
+                        .is_some_and(|i| e.rename_page(i, value))
+                });
+            }
+            RenameTarget::Group(id) => {
+                if let Some(p) = self.pane_mut() {
+                    p.editor.rename_group(id, value);
+                }
+                self.edited(cx);
+            }
         }
         window.focus(&self.focus, cx);
         cx.notify();
@@ -1065,11 +1350,17 @@ impl ImaginationView {
         let Some(target) = self.confirm_delete.take() else {
             return;
         };
+        if self.confirm_in_editor(&target, cx) {
+            return;
+        }
         let library = self.library.clone();
         cx.spawn(async move |this, cx| {
             let result = match &target {
                 DeleteTarget::Drawing(r) => library.delete_drawing(r).await,
                 DeleteTarget::Idea(name) => library.delete_idea(name).await,
+                DeleteTarget::Page(_)
+                | DeleteTarget::Group(..)
+                | DeleteTarget::FlattenGroup(..) => Ok(()),
             };
             this.update(cx, |view, cx| {
                 if view.report(result) {
@@ -1081,6 +1372,45 @@ impl ImaginationView {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Runs a confirmed change of the open drawing (a page or group deleted, a group
+    /// flattened); `false` when `target` is not one.
+    fn confirm_in_editor(&mut self, target: &DeleteTarget, cx: &mut Context<'_, Self>) -> bool {
+        let mut status = None;
+        match *target {
+            DeleteTarget::Drawing(_) | DeleteTarget::Idea(_) => return false,
+            DeleteTarget::Page(id) => {
+                self.with_editor(cx, |e| {
+                    e.notebook().index_of(id).is_some_and(|i| e.delete_page(i))
+                });
+                status = Some("Deleted the page (Ctrl+Z brings it back)".to_owned());
+            }
+            DeleteTarget::Group(page, group) => {
+                self.with_editor(cx, |e| {
+                    e.notebook().index_of(page) == Some(e.page()) && e.delete_group(group)
+                });
+            }
+            DeleteTarget::FlattenGroup(page, group) => {
+                self.with_editor(cx, |e| {
+                    if e.notebook().index_of(page) != Some(e.page()) {
+                        return false;
+                    }
+                    match e.flatten_group(group) {
+                        Ok(()) => true,
+                        Err(r) => {
+                            status = Some(r.to_string());
+                            false
+                        }
+                    }
+                });
+            }
+        }
+        if let Some(s) = status {
+            self.set_status(s, false);
+        }
+        cx.notify();
+        true
     }
 
     /// Moves a drawing into `idea` (or out of any idea).
@@ -1120,6 +1450,15 @@ impl ImaginationView {
         if self.confirm_delete.is_some() && key == "escape" {
             self.confirm_delete = None;
             cx.notify();
+            return;
+        }
+        if self.new_dialog.is_some() {
+            match key {
+                "escape" => self.cancel_new_dialog(cx),
+                "enter" => self.confirm_new_dialog(window, cx),
+                _ => return,
+            }
+            cx.stop_propagation();
             return;
         }
         let Some(pane) = self.pane_mut() else {
@@ -1178,6 +1517,7 @@ impl ImaginationView {
         };
         let e = &mut pane.editor;
         let mut edited = false;
+        let mut status: Option<String> = None;
         match command {
             Command::Brush => e.brush_key(),
             Command::Select(b) => e.set_tool(Tool::Brush(b)),
@@ -1231,6 +1571,50 @@ impl ImaginationView {
                 e.add_layer();
                 edited = true;
             }
+            Command::PreviousPage | Command::NextPage => {
+                let moved = if command == Command::NextPage {
+                    e.next_page()
+                } else {
+                    e.previous_page()
+                };
+                if moved {
+                    self.changed(cx);
+                    self.sync_page_thumbs(cx);
+                }
+                return;
+            }
+            Command::NewPage => {
+                let before = e.page_count();
+                e.add_page();
+                edited = e.page_count() > before;
+                if !edited {
+                    status = Some(format!(
+                        "A drawing has at most {} pages",
+                        crate::model::MAX_PAGES
+                    ));
+                }
+            }
+            Command::TogglePages => {
+                self.prefs.pages_strip = !self.prefs.pages_strip;
+                self.schedule_prefs_save(cx);
+                self.changed(cx);
+                return;
+            }
+            Command::Group => match e.group_selection() {
+                Ok(_) => edited = true,
+                Err(r) => status = Some(r.to_string()),
+            },
+            Command::Ungroup => match e.selected_group() {
+                Some(g) => edited = e.ungroup(g),
+                None => status = Some("Select a group to ungroup".to_owned()),
+            },
+            Command::MergeDown => {
+                let active = e.active();
+                match e.merge_down(active) {
+                    Ok(()) => edited = true,
+                    Err(r) => status = Some(r.to_string()),
+                }
+            }
             Command::Save => {
                 self.autosave = None;
                 self.save(cx);
@@ -1252,6 +1636,9 @@ impl ImaginationView {
                 }
             }
         }
+        if let Some(s) = status {
+            self.set_status(s, true);
+        }
         if edited {
             self.edited(cx);
         } else {
@@ -1266,6 +1653,16 @@ impl ImaginationView {
             }
         }
     }
+}
+
+/// The gallery thumbnail (`preview.png`): the first page, from the layer cache when it is the
+/// current page (call `ensure_cache` first), else drawn without it.
+fn first_page_preview(editor: &Editor) -> Option<tiny_skia::Pixmap> {
+    if editor.page() == 0 {
+        return preview::render(editor.cache(), editor.drawing());
+    }
+    let first = &editor.notebook().pages.first()?.drawing;
+    crate::export::thumbnail(first, preview::PREVIEW_LONG_SIDE)
 }
 
 /// Decodes a `preview.png` into a gallery thumbnail image ([`THUMB_WIDTH`] wide, BGRA).

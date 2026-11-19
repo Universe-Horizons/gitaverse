@@ -20,13 +20,16 @@ use gpui::{
 
 use gitaverse_ui_theme::metrics::{font, icon, radius, row, space};
 use gitaverse_ui_theme::widgets::{
-    ChipButton, IconButton, eyebrow, field, labelled, scroll_area, static_text,
+    Button, ChipButton, IconButton, eyebrow, field, labelled, scroll_area, static_text,
 };
 use gitaverse_ui_theme::{IconName, Theme};
 
-use super::{Drag, ImaginationView, Mode, RenameTarget, Slider};
+use super::{DeleteTarget, Drag, ImaginationView, Mode, RenameTarget, Slider};
 use crate::color::{self, Hsv, WheelHit};
+use crate::editor::SelectMode;
+use crate::model::GroupId;
 use crate::model::{MAX_BRUSH_SIZE, MIN_BRUSH_SIZE};
+use crate::stack::{self, StackItem, StackRow};
 
 /// The side panel's width.
 const PANEL_WIDTH: f32 = 268.0;
@@ -114,8 +117,12 @@ impl ImaginationView {
                 ));
             }
             Slider::LayerOpacity => {
-                let active = p.editor.active();
-                p.editor.set_layer_opacity(active, t);
+                if let Some(g) = p.editor.selected_group() {
+                    p.editor.set_group_opacity(g, t);
+                } else {
+                    let active = p.editor.active();
+                    p.editor.set_layer_opacity(active, t);
+                }
                 return true;
             }
         }
@@ -138,11 +145,14 @@ impl ImaginationView {
             Slider::Smoothing => b.smoothing,
             Slider::Firmness => e.pressure_curve().firmness,
             Slider::MinPressure => e.pressure_curve().min / crate::feel::MAX_MIN_PRESSURE,
-            Slider::LayerOpacity => e
-                .drawing()
-                .layers
-                .get(e.active())
-                .map_or(1.0, |l| l.opacity),
+            Slider::LayerOpacity => match e.selected_group() {
+                Some(g) => e.drawing().group(g).map_or(1.0, |g| g.opacity),
+                None => e
+                    .drawing()
+                    .layers
+                    .get(e.active())
+                    .map_or(1.0, |l| l.opacity),
+            },
         }
     }
 
@@ -665,177 +675,639 @@ impl ImaginationView {
             .into_any_element()
     }
 
+    /// The layers panel: the current page's layer tree (groups and layers, top first), the
+    /// layer toolbar and the opacity slider of the active layer or the selected group.
     fn layers_section(&self, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
         let Mode::Editor(p) = &self.mode else {
             return div().into_any_element();
         };
         let e = &p.editor;
-        let layers = e.drawing().layers.clone();
-        let active = e.active();
-        let n = layers.len();
-        let mut list = div().flex().flex_col().gap(space::PX2);
-        for (i, layer) in layers.iter().enumerate().rev() {
-            let is_active = i == active;
-            let renaming = self
-                .rename
-                .as_ref()
-                .filter(|r| r.target == RenameTarget::Layer(i))
-                .map(|r| r.input.clone());
-            let name = layer.name.clone();
-            let visible = layer.visible;
-            let selector = format!("layer-{i}");
-            list = list.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(space::PX2)
-                    .h(row::TREE)
-                    .px(space::PX4)
-                    .rounded(radius::ROW)
-                    .when(is_active, |d| d.bg(t.accent_soft))
-                    .child(
-                        IconButton::new(
-                            ("layer-visible", i),
-                            if visible {
-                                IconName::Visibility
-                            } else {
-                                IconName::VisibilityOff
-                            },
-                            if visible {
-                                format!("Hide {name}")
-                            } else {
-                                format!("Show {name}")
-                            },
-                        )
-                        .selected(visible)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(p) = this.pane_mut() {
-                                p.editor.set_visible(i, !visible);
-                            }
-                            this.edited(cx);
-                        })),
-                    )
-                    .when_some(renaming, |d, input| {
-                        d.child(div().flex_1().child(field(&input, "Layer name", t)))
-                    })
-                    .when(
-                        self.rename
-                            .as_ref()
-                            .is_none_or(|r| r.target != RenameTarget::Layer(i)),
-                        |d| {
-                            let rename_name = name.clone();
-                            d.child(
-                                div()
-                                    .id(("layer", i))
-                                    .debug_selector(move || selector.clone())
-                                    .role(Role::ListBoxOption)
-                                    .aria_label(name.clone())
-                                    .aria_selected(is_active)
-                                    .tab_index(0)
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .cursor_pointer()
-                                    .text_size(font::UI)
-                                    .when(!visible, |d| d.text_color(t.faint))
-                                    .when(is_active, |d| d.font_weight(font::SEMIBOLD))
-                                    .child(name.clone())
-                                    .tooltip(gitaverse_ui_theme::widgets::tooltip(
-                                        "Double-click to rename",
-                                    ))
-                                    .on_click(cx.listener(
-                                        move |this, ev: &gpui::ClickEvent, window, cx| {
-                                            if ev.click_count() >= 2 {
-                                                this.start_rename(
-                                                    RenameTarget::Layer(i),
-                                                    &rename_name,
-                                                    window,
-                                                    cx,
-                                                );
-                                            } else {
-                                                if let Some(p) = this.pane_mut() {
-                                                    p.editor.set_active(i);
-                                                }
-                                                this.changed(cx);
-                                            }
-                                        },
-                                    )),
-                            )
-                        },
-                    )
-                    .child(
-                        div()
-                            .text_size(font::CAPTION)
-                            .text_color(t.faint)
-                            .child(format!("{:.0}%", layer.opacity * 100.0)),
-                    )
-                    .when(i + 1 < n, |d| {
-                        d.child(
-                            IconButton::new(("layer-up", i), IconName::North, "Move layer up")
-                                .size(icon::SMALL)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(p) = this.pane_mut() {
-                                        p.editor.move_layer(i, i + 1);
-                                    }
-                                    this.edited(cx);
-                                })),
-                        )
-                    })
-                    .when(i > 0, |d| {
-                        d.child(
-                            IconButton::new(("layer-down", i), IconName::South, "Move layer down")
-                                .size(icon::SMALL)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(p) = this.pane_mut() {
-                                        p.editor.move_layer(i, i - 1);
-                                    }
-                                    this.edited(cx);
-                                })),
-                        )
-                    })
-                    .when(n > 1, |d| {
-                        d.child(
-                            IconButton::new(("layer-delete", i), IconName::Delete, "Delete layer")
-                                .size(icon::SMALL)
-                                .hover_color(t.del)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(p) = this.pane_mut() {
-                                        p.editor.delete_layer(i);
-                                    }
-                                    this.edited(cx);
-                                })),
-                        )
-                    }),
-            );
+        let d = e.drawing();
+        let mut list = div()
+            .id("layer-list")
+            .role(Role::ListBox)
+            .aria_label("Layers")
+            .flex()
+            .flex_col()
+            .gap(space::PX2);
+        for row in e.rows() {
+            list = list.child(match row {
+                StackRow::Layer { index, depth } => self.layer_row(index, depth, t, cx),
+                StackRow::Group {
+                    id,
+                    depth,
+                    collapsed,
+                } => self.group_row(id, depth, collapsed, t, cx),
+            });
         }
-        let opacity = layers.get(active).map_or(1.0, |l| l.opacity);
+        let group = e.selected_group();
+        let opacity = match group {
+            Some(g) => d.group(g).map_or(1.0, |g| g.opacity),
+            None => d.layers.get(e.active()).map_or(1.0, |l| l.opacity),
+        };
+        let slider_label = if group.is_some() {
+            "Group opacity"
+        } else {
+            "Layer opacity"
+        };
         div()
             .flex()
             .flex_col()
             .gap(space::PX8)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(eyebrow("Layers", t))
-                    .child(
-                        IconButton::new("layer-add", IconName::Add, "Add layer")
-                            .title("Add layer (Ctrl+Shift+N)")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.run(crate::keys::Command::NewLayer, window, cx);
-                            })),
-                    ),
-            )
+            .child(eyebrow("Layers", t))
             .child(list)
+            .children(self.layer_confirm(t, cx))
+            .child(self.layer_toolbar(cx))
             .child(self.slider(
                 Slider::LayerOpacity,
-                "Layer opacity",
+                slider_label,
                 format!("{:.0}%", opacity * 100.0),
                 t,
                 cx,
             ))
             .into_any_element()
+    }
+
+    fn layer_row(
+        &self,
+        i: usize,
+        depth: usize,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let Mode::Editor(p) = &self.mode else {
+            return div().into_any_element();
+        };
+        let e = &p.editor;
+        let d = e.drawing();
+        let Some(layer) = d.layers.get(i) else {
+            return div().into_any_element();
+        };
+        let n = d.layers.len();
+        let is_active = i == e.active();
+        let selected = e.selection().contains(&StackItem::Layer(i));
+        let renaming = self
+            .rename
+            .as_ref()
+            .filter(|r| r.target == RenameTarget::Layer(i))
+            .map(|r| r.input.clone());
+        let name = layer.name.clone();
+        let visible = layer.visible;
+        let shown = d.layer_effect(i).visible;
+        let locked = layer.locked;
+        let grouped = layer.group.is_some();
+        let selector = format!("layer-{i}");
+        div()
+            .flex()
+            .items_center()
+            .gap(space::PX2)
+            .h(row::TREE)
+            .pl(indent(depth))
+            .pr(space::PX4)
+            .rounded(radius::ROW)
+            .when(selected, |d| d.bg(t.accent_soft))
+            .child(
+                IconButton::new(
+                    ("layer-visible", i),
+                    if visible {
+                        IconName::Visibility
+                    } else {
+                        IconName::VisibilityOff
+                    },
+                    if visible {
+                        format!("Hide {name}")
+                    } else {
+                        format!("Show {name}")
+                    },
+                )
+                .selected(visible)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.with_editor(cx, |e| {
+                        e.set_visible(i, !visible);
+                        true
+                    });
+                })),
+            )
+            .when_some(renaming, |d, input| {
+                d.child(div().flex_1().child(field(&input, "Layer name", t)))
+            })
+            .when(
+                self.rename
+                    .as_ref()
+                    .is_none_or(|r| r.target != RenameTarget::Layer(i)),
+                |d| {
+                    let rename_name = name.clone();
+                    d.child(
+                        div()
+                            .id(("layer", i))
+                            .debug_selector(move || selector.clone())
+                            .role(Role::ListBoxOption)
+                            .aria_label(name.clone())
+                            .aria_selected(selected)
+                            .tab_index(0)
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .cursor_pointer()
+                            .text_size(font::UI)
+                            .when(!shown, |d| d.text_color(t.faint))
+                            .when(is_active, |d| d.font_weight(font::SEMIBOLD))
+                            .child(name.clone())
+                            .tooltip(gitaverse_ui_theme::widgets::tooltip(
+                                "Double-click to rename; Ctrl or Shift click selects more",
+                            ))
+                            .on_click(cx.listener(
+                                move |this, ev: &gpui::ClickEvent, window, cx| {
+                                    if ev.click_count() >= 2 {
+                                        this.start_rename(
+                                            RenameTarget::Layer(i),
+                                            &rename_name,
+                                            window,
+                                            cx,
+                                        );
+                                    } else {
+                                        let mode = select_mode(ev.modifiers());
+                                        this.select_layer(StackItem::Layer(i), mode, cx);
+                                    }
+                                },
+                            )),
+                    )
+                },
+            )
+            .child(
+                IconButton::new(
+                    ("layer-lock", i),
+                    IconName::Key,
+                    if locked { "Unlock layer" } else { "Lock layer" },
+                )
+                .title(if locked {
+                    "Locked: no strokes or fills (click to unlock)"
+                } else {
+                    "Lock layer"
+                })
+                .size(icon::SMALL)
+                .selected(locked)
+                .color(if locked { t.accent } else { t.faint })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.with_editor(cx, |e| {
+                        e.set_locked(i, !locked);
+                        true
+                    });
+                })),
+            )
+            .child(
+                div()
+                    .text_size(font::CAPTION)
+                    .text_color(t.faint)
+                    .child(format!("{:.0}%", layer.opacity * 100.0)),
+            )
+            .when(i + 1 < n || grouped, |d| {
+                d.child(
+                    IconButton::new(("layer-up", i), IconName::North, "Move layer up")
+                        .size(icon::SMALL)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.with_editor(cx, |e| e.move_layer_up(i));
+                        })),
+                )
+            })
+            .when(i > 0 || grouped, |d| {
+                d.child(
+                    IconButton::new(("layer-down", i), IconName::South, "Move layer down")
+                        .size(icon::SMALL)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.with_editor(cx, |e| e.move_layer_down(i));
+                        })),
+                )
+            })
+            .when(n > 1, |d| {
+                d.child(
+                    IconButton::new(("layer-delete", i), IconName::Delete, "Delete layer")
+                        .size(icon::SMALL)
+                        .hover_color(t.del)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.with_editor(cx, |e| e.delete_layer(i));
+                        })),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn group_row(
+        &self,
+        id: GroupId,
+        depth: usize,
+        collapsed: bool,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let Mode::Editor(p) = &self.mode else {
+            return div().into_any_element();
+        };
+        let e = &p.editor;
+        let d = e.drawing();
+        let Some(group) = d.group(id) else {
+            return div().into_any_element();
+        };
+        let key = usize::try_from(id.0).unwrap_or(usize::MAX);
+        let selected = e.selection().contains(&StackItem::Group(id));
+        let count = d.group_range(id).map_or(0, |r| r.len());
+        let name = group.name.clone();
+        let visible = group.visible;
+        let label = format!(
+            "Group “{name}”, {count} layer{}, {}",
+            if count == 1 { "" } else { "s" },
+            if collapsed { "collapsed" } else { "expanded" }
+        );
+        let renaming = self
+            .rename
+            .as_ref()
+            .filter(|r| r.target == RenameTarget::Group(id))
+            .map(|r| r.input.clone());
+        let selector = format!("group-{}", id.0);
+        let rename_name = name.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap(space::PX2)
+            .h(row::TREE)
+            .pl(indent(depth))
+            .pr(space::PX4)
+            .rounded(radius::ROW)
+            .when(selected, |d| d.bg(t.accent_soft))
+            .child(
+                IconButton::new(
+                    ("group-toggle", key),
+                    if collapsed {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ExpandMore
+                    },
+                    if collapsed {
+                        "Expand group"
+                    } else {
+                        "Collapse group"
+                    },
+                )
+                .size(icon::SMALL)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.with_editor(cx, |e| {
+                        e.toggle_collapsed(id);
+                        false
+                    });
+                })),
+            )
+            .child(
+                IconButton::new(
+                    ("group-visible", key),
+                    if visible {
+                        IconName::Visibility
+                    } else {
+                        IconName::VisibilityOff
+                    },
+                    if visible {
+                        format!("Hide group {name}")
+                    } else {
+                        format!("Show group {name}")
+                    },
+                )
+                .selected(visible)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.with_editor(cx, |e| {
+                        e.set_group_visible(id, !visible);
+                        true
+                    });
+                })),
+            )
+            .when_some(renaming, |d, input| {
+                d.child(div().flex_1().child(field(&input, "Group name", t)))
+            })
+            .when(
+                self.rename
+                    .as_ref()
+                    .is_none_or(|r| r.target != RenameTarget::Group(id)),
+                |d| {
+                    d.child(
+                        div()
+                            .id(("group", key))
+                            .debug_selector(move || selector.clone())
+                            .role(Role::Button)
+                            .aria_label(label)
+                            .aria_selected(selected)
+                            .tab_index(0)
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap(space::PX4)
+                            .cursor_pointer()
+                            .text_size(font::UI)
+                            .font_weight(font::MEDIUM)
+                            .when(!visible, |d| d.text_color(t.faint))
+                            .child(
+                                gitaverse_ui_theme::Icon::new(if collapsed {
+                                    IconName::Folder
+                                } else {
+                                    IconName::FolderOpen
+                                })
+                                .size(icon::SMALL)
+                                .color(t.muted),
+                            )
+                            .child(div().truncate().min_w_0().child(name.clone()))
+                            .tooltip(gitaverse_ui_theme::widgets::tooltip(
+                                "Double-click to rename; Ctrl or Shift click selects more",
+                            ))
+                            .on_click(cx.listener(
+                                move |this, ev: &gpui::ClickEvent, window, cx| {
+                                    if ev.click_count() >= 2 {
+                                        this.start_rename(
+                                            RenameTarget::Group(id),
+                                            &rename_name,
+                                            window,
+                                            cx,
+                                        );
+                                    } else {
+                                        let mode = select_mode(ev.modifiers());
+                                        this.select_layer(StackItem::Group(id), mode, cx);
+                                    }
+                                },
+                            )),
+                    )
+                },
+            )
+            .child(
+                div()
+                    .text_size(font::CAPTION)
+                    .text_color(t.faint)
+                    .child(format!("{:.0}%", group.opacity * 100.0)),
+            )
+            .child(
+                IconButton::new(("group-up", key), IconName::North, "Move group up")
+                    .size(icon::SMALL)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.with_editor(cx, |e| e.move_group_up(id));
+                    })),
+            )
+            .child(
+                IconButton::new(("group-down", key), IconName::South, "Move group down")
+                    .size(icon::SMALL)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.with_editor(cx, |e| e.move_group_down(id));
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// The layer toolbar: every layer and group operation as a button (pen-only use); a
+    /// button that cannot act says why in its tooltip.
+    fn layer_toolbar(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Mode::Editor(p) = &self.mode else {
+            return div().into_any_element();
+        };
+        let e = &p.editor;
+        let d = e.drawing();
+        let active = e.active();
+        let group = e.selected_group();
+        let page = e.notebook().page(e.page()).map(|p| p.id);
+        let items: Vec<StackItem> = e.selection().iter().copied().collect();
+        let can_group = stack::can_group(d, &items).map_err(|r| r.to_string());
+        let can_ungroup = group.ok_or_else(|| "Select a group to ungroup".to_owned());
+        let can_merge = stack::can_merge_down(d, active).map_err(|r| r.to_string());
+        let can_flatten = match group {
+            Some(g) => stack::can_flatten_group(d, g).map_err(|r| r.to_string()),
+            None => Err("Select a group to flatten".to_owned()),
+        };
+        let out_item = group.map_or(StackItem::Layer(active), StackItem::Group);
+        let can_move_out = match out_item {
+            StackItem::Group(g) => d.group(g).is_some_and(|g| g.parent.is_some()),
+            StackItem::Layer(i) => d.layers.get(i).is_some_and(|l| l.group.is_some()),
+        };
+        let can_delete = match group {
+            Some(g) => d.group_range(g).is_some_and(|r| r.len() < d.layers.len()),
+            None => d.layers.len() > 1,
+        };
+        let tool = |id: &'static str,
+                    label: &'static str,
+                    name: &'static str,
+                    icon: IconName,
+                    refusal: Option<String>| {
+            Button::new(id, label)
+                .icon(icon)
+                .small()
+                .ghost()
+                .aria_label(name)
+                .title(refusal.clone().unwrap_or_else(|| name.to_owned()))
+                .disabled(refusal.is_some())
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(space::PX4)
+            .child(
+                tool(
+                    "layer-add",
+                    "Add",
+                    "Add layer (Ctrl+Shift+N)",
+                    IconName::Add,
+                    None,
+                )
+                .shortcut("Control+Shift+N")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.run(crate::keys::Command::NewLayer, window, cx);
+                })),
+            )
+            .child(
+                tool(
+                    "layer-duplicate",
+                    "Duplicate",
+                    "Duplicate",
+                    IconName::ContentCopy,
+                    None,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.with_editor(cx, |e| match e.selected_group() {
+                        Some(g) => e.duplicate_group(g),
+                        None => e.duplicate_layer(e.active()),
+                    });
+                })),
+            )
+            .child(
+                tool(
+                    "layer-group",
+                    "Group",
+                    "Group layers (Ctrl+G)",
+                    IconName::Folder,
+                    can_group.err(),
+                )
+                .shortcut("Control+G")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.run(crate::keys::Command::Group, window, cx);
+                })),
+            )
+            .child(
+                tool(
+                    "layer-ungroup",
+                    "Ungroup",
+                    "Ungroup (Ctrl+Shift+G)",
+                    IconName::FolderOpen,
+                    can_ungroup.err(),
+                )
+                .shortcut("Control+Shift+G")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.run(crate::keys::Command::Ungroup, window, cx);
+                })),
+            )
+            .child(
+                tool(
+                    "layer-merge",
+                    "Merge",
+                    "Merge down (Ctrl+E)",
+                    IconName::CallMerge,
+                    can_merge.err(),
+                )
+                .shortcut("Control+E")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.run(crate::keys::Command::MergeDown, window, cx);
+                })),
+            )
+            .child(
+                tool(
+                    "layer-flatten",
+                    "Flatten",
+                    "Flatten group",
+                    IconName::Inventory2,
+                    can_flatten.as_ref().err().cloned(),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let (Some(g), Some(page)) = (group, page) else {
+                        return;
+                    };
+                    match can_flatten {
+                        Ok(0) => {
+                            this.with_editor(cx, |e| e.flatten_group(g).is_ok());
+                        }
+                        Ok(_) => this.ask_delete(DeleteTarget::FlattenGroup(page, g), cx),
+                        Err(_) => {}
+                    }
+                })),
+            )
+            .child(
+                tool(
+                    "layer-move-out",
+                    "Move out",
+                    "Move out of group",
+                    IconName::Unarchive,
+                    (!can_move_out).then(|| "Not in a group".to_owned()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.with_editor(cx, |e| e.move_out_of_group(out_item));
+                })),
+            )
+            .child(
+                tool(
+                    "layer-delete-selected",
+                    "Delete",
+                    "Delete",
+                    IconName::Delete,
+                    (!can_delete).then(|| "A page keeps at least one layer".to_owned()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| match (group, page) {
+                    (Some(g), Some(page)) => this.ask_delete(DeleteTarget::Group(page, g), cx),
+                    _ => {
+                        this.with_editor(cx, |e| e.delete_layer(e.active()));
+                    }
+                })),
+            )
+            .into_any_element()
+    }
+
+    /// The confirmation of deleting or flattening a group of the current page, while one
+    /// waits.
+    fn layer_confirm(&self, t: &Theme, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let Mode::Editor(p) = &self.mode else {
+            return None;
+        };
+        let e = &p.editor;
+        let d = e.drawing();
+        let page = e.notebook().page(e.page()).map(|p| p.id)?;
+        let (question, action) = match self.confirm_delete.as_ref()? {
+            DeleteTarget::Group(pg, g) if *pg == page => {
+                let group = d.group(*g)?;
+                let n = d.group_range(*g).map_or(0, |r| r.len());
+                (
+                    format!(
+                        "Delete group “{}” and its {n} layer{}?",
+                        group.name,
+                        if n == 1 { "" } else { "s" }
+                    ),
+                    "Delete",
+                )
+            }
+            DeleteTarget::FlattenGroup(pg, g) if *pg == page => {
+                let hidden = stack::can_flatten_group(d, *g).ok()?;
+                (
+                    format!(
+                        "{hidden} hidden layer{} will be discarded.",
+                        if hidden == 1 { "" } else { "s" }
+                    ),
+                    "Flatten",
+                )
+            }
+            _ => return None,
+        };
+        Some(
+            div()
+                .id("confirm-layers")
+                .role(Role::Group)
+                .aria_label(question.clone())
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(space::PX6)
+                .child(
+                    div()
+                        .text_size(font::SMALL)
+                        .text_color(t.del)
+                        .child(question),
+                )
+                .child(
+                    Button::new("confirm-layers-yes", action)
+                        .danger()
+                        .small()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm_delete(cx);
+                            // The button goes away with the question: keep the keys
+                            // (Ctrl+Z) on the sketchbook.
+                            window.focus(&this.focus, cx);
+                        })),
+                )
+                .child(
+                    Button::new("confirm-layers-no", "Cancel")
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm_delete = None;
+                            window.focus(&this.focus, cx);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
+/// The left padding of a layers-panel row at `depth` (12 px per level).
+fn indent(depth: usize) -> Pixels {
+    px(4.0 + 12.0 * depth as f32)
+}
+
+/// How a click with `m` held changes the layer selection.
+fn select_mode(m: gpui::Modifiers) -> SelectMode {
+    if m.shift {
+        SelectMode::Range
+    } else if m.control || m.platform {
+        SelectMode::Toggle
+    } else {
+        SelectMode::Replace
     }
 }
 

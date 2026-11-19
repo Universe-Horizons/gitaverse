@@ -1,11 +1,24 @@
-//! The drawing model: a canvas of layers holding vector strokes.
+//! The drawing model: a notebook of pages, each a canvas of layers holding vector strokes.
 //!
 //! Everything here is plain data with no I/O and no GPUI. Values are quantized when a stroke is
 //! committed ([`Stroke::quantize`]), with the precision `drawing.json` stores, so a drawing in
 //! memory and the same drawing read back from disk render identically.
+//!
+//! A [`Notebook`] is the content of one `drawing.json`: its [`Page`]s in the user's order,
+//! every page with the notebook's canvas size and paper. A page's canvas is a [`Drawing`]:
+//! its layers, bottom first, and its layer [`Group`]s. Groups are a flat model: a layer names
+//! its innermost group ([`Layer::group`]) and a group its parent ([`Group::parent`]). Every
+//! group's leaf layers form one contiguous range of the layer stack and no group is empty
+//! ([`Drawing::normalize_groups`] repairs a drawing that breaks this), so the stacking order
+//! stays the plain `layers` order. A group's visibility and opacity multiply into its layers'
+//! ([`Drawing::layer_effect`]); groups are not composited as isolated buffers.
 
+use std::collections::BTreeSet;
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
+
+pub use crate::stack::{StackItem, StackRow};
 
 /// Default canvas width of a new drawing, in canvas pixels.
 pub const DEFAULT_WIDTH: u32 = 2560;
@@ -14,6 +27,15 @@ pub const DEFAULT_HEIGHT: u32 = 1600;
 /// Largest canvas side accepted when reading a drawing (bounds memory: 8192² RGBA is 256 MiB
 /// per buffer, the layer cache holds a handful).
 pub const MAX_SIDE: u32 = 8192;
+/// Smallest canvas side accepted for a new drawing.
+pub const MIN_SIDE: u32 = 16;
+/// Most pages a notebook holds (a file with more is refused; extra pages are dropped when
+/// normalizing).
+pub const MAX_PAGES: usize = 500;
+/// How deep layer groups nest (a top-level group is depth 1).
+pub const MAX_GROUP_DEPTH: usize = 4;
+/// Longest page or group name, in characters, when renaming.
+pub const MAX_PAGE_NAME_CHARS: usize = 80;
 
 /// Decimal places kept for coordinates and sizes.
 pub const COORD_DECIMALS: u32 = 2;
@@ -519,16 +541,22 @@ pub struct Layer {
     pub opacity: f32,
     /// The strokes, oldest first.
     pub strokes: Vec<Stroke>,
+    /// The innermost group the layer belongs to (`None`: the page's top level).
+    pub group: Option<GroupId>,
+    /// A locked layer refuses strokes, fills, merging and flattening.
+    pub locked: bool,
 }
 
 impl Layer {
-    /// An empty, visible, opaque layer.
+    /// An empty, visible, opaque, unlocked layer at the top level.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
             visible: true,
             opacity: 1.0,
             strokes: Vec::new(),
+            group: None,
+            locked: false,
         }
     }
 
@@ -551,6 +579,8 @@ pub struct Drawing {
     pub background: Rgb8,
     /// The layers, bottom first. Never empty in a drawing the editor holds.
     pub layers: Vec<Layer>,
+    /// The layer groups, sorted by id.
+    pub groups: Vec<Group>,
 }
 
 impl Drawing {
@@ -561,6 +591,7 @@ impl Drawing {
             height: height.clamp(1, MAX_SIDE),
             background: Rgb8::WHITE,
             layers: vec![Layer::new("Layer 1")],
+            groups: Vec::new(),
         }
     }
 
@@ -581,11 +612,654 @@ impl Drawing {
             .find(|name| self.layers.iter().all(|l| &l.name != name))
             .unwrap_or_else(|| "Layer".to_owned())
     }
+
+    /// The group `id`.
+    pub fn group(&self, id: GroupId) -> Option<&Group> {
+        self.groups.iter().find(|g| g.id == id)
+    }
+
+    /// The group `id`, to change it.
+    pub fn group_mut(&mut self, id: GroupId) -> Option<&mut Group> {
+        self.groups.iter_mut().find(|g| g.id == id)
+    }
+
+    /// `start` and its ancestors, innermost first. Stops at a missing id, and after
+    /// [`MAX_GROUP_DEPTH`] + 1 steps (a cycle).
+    pub fn ancestors(&self, start: Option<GroupId>) -> Vec<GroupId> {
+        let mut out = Vec::new();
+        let mut next = start;
+        while let Some(id) = next {
+            if out.len() > MAX_GROUP_DEPTH {
+                break;
+            }
+            let Some(g) = self.group(id) else { break };
+            out.push(id);
+            next = g.parent;
+        }
+        out
+    }
+
+    /// How deep group `id` is nested: 1 for a top-level group, 0 for a missing one.
+    pub fn depth_of_group(&self, id: GroupId) -> usize {
+        self.ancestors(Some(id)).len()
+    }
+
+    /// What the compositor applies to layer `index`: its own visibility and opacity combined
+    /// with every enclosing group's (visible only when all are, opacities multiplied).
+    pub fn layer_effect(&self, index: usize) -> LayerEffect {
+        let Some(layer) = self.layers.get(index) else {
+            return LayerEffect {
+                visible: false,
+                opacity: 0.0,
+            };
+        };
+        let mut effect = LayerEffect {
+            visible: layer.visible,
+            opacity: layer.opacity,
+        };
+        for id in self.ancestors(layer.group) {
+            if let Some(g) = self.group(id) {
+                effect.visible &= g.visible;
+                effect.opacity *= g.opacity;
+            }
+        }
+        effect.opacity = effect.opacity.clamp(0.0, 1.0);
+        effect
+    }
+
+    /// Whether layer `index` is inside group `id` (directly or through nested groups).
+    pub fn in_group(&self, index: usize, id: GroupId) -> bool {
+        self.layers
+            .get(index)
+            .is_some_and(|l| self.ancestors(l.group).contains(&id))
+    }
+
+    /// The layers inside group `id`, as an index range; `None` when it has none (or does not
+    /// exist). Assumes the group is contiguous ([`Drawing::normalize_groups`]).
+    pub fn group_range(&self, id: GroupId) -> Option<Range<usize>> {
+        let first = (0..self.layers.len()).find(|&i| self.in_group(i, id))?;
+        let last = (first..self.layers.len())
+            .rev()
+            .find(|&i| self.in_group(i, id))?;
+        Some(first..last + 1)
+    }
+
+    /// The groups inside group `id` (not `id` itself), at any depth.
+    pub fn descendants(&self, id: GroupId) -> Vec<GroupId> {
+        self.groups
+            .iter()
+            .filter(|g| g.id != id && self.ancestors(Some(g.id)).contains(&id))
+            .map(|g| g.id)
+            .collect()
+    }
+
+    /// The direct children of `parent` (`None`: the top level), bottom first. A child group
+    /// is placed by the start of its range; empty groups are left out.
+    pub fn children(&self, parent: Option<GroupId>) -> Vec<StackItem> {
+        let mut out: Vec<(usize, StackItem)> = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.group == parent)
+            .map(|(i, _)| (i, StackItem::Layer(i)))
+            .collect();
+        for g in self.groups.iter().filter(|g| g.parent == parent) {
+            if let Some(r) = self.group_range(g.id) {
+                out.push((r.start, StackItem::Group(g.id)));
+            }
+        }
+        out.sort_by_key(|&(at, item)| (at, item));
+        out.into_iter().map(|(_, item)| item).collect()
+    }
+
+    /// The rows of the layers panel, top first; the contents of a group in `collapsed` are
+    /// left out.
+    pub fn rows(&self, collapsed: &BTreeSet<GroupId>) -> Vec<StackRow> {
+        let mut out = Vec::with_capacity(self.layers.len() + self.groups.len());
+        self.push_rows(None, 0, collapsed, &mut out);
+        out
+    }
+
+    fn push_rows(
+        &self,
+        parent: Option<GroupId>,
+        depth: usize,
+        collapsed: &BTreeSet<GroupId>,
+        out: &mut Vec<StackRow>,
+    ) {
+        if depth > MAX_GROUP_DEPTH {
+            return;
+        }
+        for item in self.children(parent).into_iter().rev() {
+            match item {
+                StackItem::Layer(index) => out.push(StackRow::Layer { index, depth }),
+                StackItem::Group(id) => {
+                    let folded = collapsed.contains(&id);
+                    out.push(StackRow::Group {
+                        id,
+                        depth,
+                        collapsed: folded,
+                    });
+                    if !folded {
+                        self.push_rows(Some(id), depth + 1, collapsed, out);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The id a new group gets: the largest in use + 1.
+    pub fn next_group_id(&self) -> GroupId {
+        GroupId(self.groups.iter().map(|g| g.id.0).max().unwrap_or(0) + 1)
+    }
+
+    /// A name for a new group: `Group N` with the smallest N not in use.
+    pub fn next_group_name(&self) -> String {
+        (1..=self.groups.len() + 1)
+            .map(|n| format!("Group {n}"))
+            .find(|name| self.groups.iter().all(|g| &g.name != name))
+            .unwrap_or_else(|| "Group".to_owned())
+    }
+
+    /// A name for a copy of the layer named `base`: `<base> copy`, then `<base> copy 2`, ...
+    pub fn copy_layer_name(&self, base: &str) -> String {
+        copy_name(base, |name| self.layers.iter().any(|l| l.name == name))
+    }
+
+    /// Repairs the groups so the invariant holds: groups without layers are dropped, a group
+    /// whose layers are split keeps its first contiguous run (the others leave it for its
+    /// parent, without reordering), dangling references and parent cycles are cut, and
+    /// `groups` is sorted by id.
+    pub fn normalize_groups(&mut self) {
+        let mut repaired = false;
+        // Dangling references and cycles (the reader refuses them; edits never make them).
+        for i in 0..self.layers.len() {
+            if let Some(id) = self.layers[i].group
+                && self.group(id).is_none()
+            {
+                self.layers[i].group = None;
+                repaired = true;
+            }
+        }
+        for gi in 0..self.groups.len() {
+            let id = self.groups[gi].id;
+            let parent = self.groups[gi].parent;
+            let chain = self.ancestors(Some(id));
+            let ends_at_root = chain
+                .last()
+                .and_then(|&top| self.group(top))
+                .is_some_and(|top| top.parent.is_none());
+            let dangling = parent.is_some_and(|p| self.group(p).is_none());
+            if dangling || !ends_at_root || chain.len() > MAX_GROUP_DEPTH {
+                self.groups[gi].parent = None;
+                repaired = true;
+            }
+        }
+        self.drop_empty_groups();
+        // Contiguity.
+        let mut ids: Vec<GroupId> = self.groups.iter().map(|g| g.id).collect();
+        ids.sort();
+        for id in ids {
+            let Some(parent) = self.group(id).map(|g| g.parent) else {
+                continue;
+            };
+            let Some(first) = (0..self.layers.len()).find(|&i| self.in_group(i, id)) else {
+                continue;
+            };
+            let mut end = first;
+            while end < self.layers.len() && self.in_group(end, id) {
+                end += 1;
+            }
+            for i in end..self.layers.len() {
+                if self.in_group(i, id) {
+                    self.layers[i].group = parent;
+                    repaired = true;
+                }
+            }
+        }
+        self.drop_empty_groups();
+        self.groups.sort_by_key(|g| g.id);
+        if repaired {
+            tracing::warn!("ui.imagination.groupsRepaired");
+        }
+    }
+
+    fn drop_empty_groups(&mut self) {
+        loop {
+            let before = self.groups.len();
+            let keep: Vec<bool> = self
+                .groups
+                .iter()
+                .map(|g| (0..self.layers.len()).any(|i| self.in_group(i, g.id)))
+                .collect();
+            let mut k = keep.into_iter();
+            self.groups.retain(|_| k.next().unwrap_or(true));
+            if self.groups.len() == before {
+                break;
+            }
+        }
+    }
+
+    /// An estimate of the heap bytes the drawing holds.
+    pub fn heap_bytes(&self) -> usize {
+        self.layers.capacity() * size_of::<Layer>()
+            + self.layers.iter().map(Layer::heap_bytes).sum::<usize>()
+            + self.groups.capacity() * size_of::<Group>()
+            + self.groups.iter().map(|g| g.name.capacity()).sum::<usize>()
+    }
+
+    /// The drawing with every layer's strokes removed (the stand-in for a missing side of a
+    /// compare).
+    #[must_use]
+    pub fn emptied(&self) -> Self {
+        let mut d = self.clone();
+        for l in &mut d.layers {
+            l.strokes.clear();
+        }
+        d
+    }
 }
 
 impl Default for Drawing {
     fn default() -> Self {
         Self::new(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+    }
+}
+
+/// `base copy`, then `base copy 2`, `base copy 3`, ...: the first that `taken` says is free.
+fn copy_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    let first = format!("{base} copy");
+    if !taken(&first) {
+        return first;
+    }
+    (2..=usize::MAX)
+        .map(|n| format!("{base} copy {n}"))
+        .find(|name| !taken(name))
+        .unwrap_or(first)
+}
+
+/// Parses `<prefix><n>`: `n` decimal, 1 to 999 999, no leading zero, no sign.
+fn parse_id(s: &str, prefix: char) -> Option<u32> {
+    let digits = s.strip_prefix(prefix)?;
+    if digits.is_empty()
+        || digits.len() > 6
+        || digits.starts_with('0')
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// A page's id: `p<n>` in `drawing.json`, unique in its notebook, n >= 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PageId(pub u32);
+
+impl PageId {
+    /// The id as `drawing.json` writes it (`p3`).
+    pub fn key(self) -> String {
+        format!("p{}", self.0)
+    }
+
+    /// Parses [`PageId::key`].
+    pub fn parse(s: &str) -> Option<Self> {
+        parse_id(s, 'p').map(Self)
+    }
+}
+
+impl fmt::Display for PageId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "p{}", self.0)
+    }
+}
+
+/// A layer group's id: `g<n>` in `drawing.json`, unique within its page, n >= 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct GroupId(pub u32);
+
+impl GroupId {
+    /// The id as `drawing.json` writes it (`g2`).
+    pub fn key(self) -> String {
+        format!("g{}", self.0)
+    }
+
+    /// Parses [`GroupId::key`].
+    pub fn parse(s: &str) -> Option<Self> {
+        parse_id(s, 'g').map(Self)
+    }
+}
+
+impl fmt::Display for GroupId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "g{}", self.0)
+    }
+}
+
+/// A group of layers (and of other groups) on one page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group {
+    /// Its id.
+    pub id: GroupId,
+    /// The name shown in the layers panel.
+    pub name: String,
+    /// The enclosing group (`None`: the page's top level).
+    pub parent: Option<GroupId>,
+    /// Whether its layers are drawn.
+    pub visible: bool,
+    /// Multiplies its layers' opacity, 0 to 1 (quantized to [`UNIT_DECIMALS`]).
+    pub opacity: f32,
+}
+
+impl Group {
+    /// A visible, opaque group.
+    pub fn new(id: GroupId, name: impl Into<String>, parent: Option<GroupId>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            parent,
+            visible: true,
+            opacity: 1.0,
+        }
+    }
+}
+
+/// What the compositor applies to a layer: its flags combined with its groups'.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerEffect {
+    /// The layer and every enclosing group are visible.
+    pub visible: bool,
+    /// The layer's opacity times every enclosing group's.
+    pub opacity: f32,
+}
+
+/// A page: its id, its name and its canvas.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Page {
+    /// Its id.
+    pub id: PageId,
+    /// The name shown in the pages strip.
+    pub name: String,
+    /// Its canvas.
+    pub drawing: Drawing,
+}
+
+impl Page {
+    /// An estimate of the heap bytes the page holds.
+    pub fn heap_bytes(&self) -> usize {
+        self.name.capacity() + self.drawing.heap_bytes()
+    }
+}
+
+/// A notebook: the pages of one drawing file, in the user's order. Never empty once
+/// normalized; every page has the size and paper of the first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notebook {
+    /// The pages, in the user's order.
+    pub pages: Vec<Page>,
+}
+
+impl Default for Notebook {
+    fn default() -> Self {
+        Self::new(DEFAULT_WIDTH, DEFAULT_HEIGHT)
+    }
+}
+
+impl Notebook {
+    /// One blank page, `p1` "Page 1", of `width` × `height`.
+    pub fn new(width: u32, height: u32) -> Self {
+        Self::from_drawing(Drawing::new(width, height))
+    }
+
+    /// One blank page of `size`.
+    pub fn with_size(size: CanvasSize) -> Self {
+        Self::new(size.width, size.height)
+    }
+
+    /// `drawing` as the only page, `p1` "Page 1" (a version 1 file, the demo, tests).
+    pub fn from_drawing(drawing: Drawing) -> Self {
+        Self {
+            pages: vec![Page {
+                id: PageId(1),
+                name: "Page 1".to_owned(),
+                drawing,
+            }],
+        }
+    }
+
+    /// The canvas width (the first page's).
+    pub fn width(&self) -> u32 {
+        self.pages
+            .first()
+            .map_or(DEFAULT_WIDTH, |p| p.drawing.width)
+    }
+
+    /// The canvas height (the first page's).
+    pub fn height(&self) -> u32 {
+        self.pages
+            .first()
+            .map_or(DEFAULT_HEIGHT, |p| p.drawing.height)
+    }
+
+    /// The paper colour (the first page's).
+    pub fn background(&self) -> Rgb8 {
+        self.pages
+            .first()
+            .map_or(Rgb8::WHITE, |p| p.drawing.background)
+    }
+
+    /// The page at `index`.
+    pub fn page(&self, index: usize) -> Option<&Page> {
+        self.pages.get(index)
+    }
+
+    /// The page at `index`, to change it.
+    pub fn page_mut(&mut self, index: usize) -> Option<&mut Page> {
+        self.pages.get_mut(index)
+    }
+
+    /// The index of page `id`.
+    pub fn index_of(&self, id: PageId) -> Option<usize> {
+        self.pages.iter().position(|p| p.id == id)
+    }
+
+    /// The id a new page gets: the largest in use + 1.
+    pub fn next_page_id(&self) -> PageId {
+        PageId(self.pages.iter().map(|p| p.id.0).max().unwrap_or(0) + 1)
+    }
+
+    /// A name for a new page: `Page N` with the smallest N not in use.
+    pub fn next_page_name(&self) -> String {
+        (1..=self.pages.len() + 1)
+            .map(|n| format!("Page {n}"))
+            .find(|name| self.pages.iter().all(|p| &p.name != name))
+            .unwrap_or_else(|| "Page".to_owned())
+    }
+
+    /// A name for a copy of the page named `base`: `<base> copy`, then `<base> copy 2`, ...
+    pub fn copy_page_name(&self, base: &str) -> String {
+        copy_name(base, |name| self.pages.iter().any(|p| p.name == name))
+    }
+
+    /// A new blank page: the next id and name, the notebook's size and paper, one layer.
+    pub fn blank_page(&self) -> Page {
+        let mut drawing = Drawing::new(self.width(), self.height());
+        drawing.background = self.background();
+        Page {
+            id: self.next_page_id(),
+            name: self.next_page_name(),
+            drawing,
+        }
+    }
+
+    /// A copy of the page at `index` with a new id and a copy name; its canvas is cloned as is
+    /// (group ids are per page, so they are kept).
+    pub fn duplicate_page(&self, index: usize) -> Option<Page> {
+        let page = self.pages.get(index)?;
+        Some(Page {
+            id: self.next_page_id(),
+            name: self.copy_page_name(&page.name),
+            drawing: page.drawing.clone(),
+        })
+    }
+
+    /// The number of strokes on every page.
+    pub fn stroke_count(&self) -> usize {
+        self.pages.iter().map(|p| p.drawing.stroke_count()).sum()
+    }
+
+    /// An estimate of the heap bytes the notebook holds.
+    pub fn heap_bytes(&self) -> usize {
+        self.pages.capacity() * size_of::<Page>()
+            + self.pages.iter().map(Page::heap_bytes).sum::<usize>()
+    }
+
+    /// Makes the notebook valid: at least one page, at most [`MAX_PAGES`], unique ids, every
+    /// page at least one layer and the first page's size and paper, and its groups repaired
+    /// ([`Drawing::normalize_groups`]).
+    pub fn normalize(&mut self) {
+        if self.pages.is_empty() {
+            *self = Self::default();
+        }
+        if self.pages.len() > MAX_PAGES {
+            tracing::warn!(pages = self.pages.len(), "ui.imagination.pagesDropped");
+            self.pages.truncate(MAX_PAGES);
+        }
+        let mut seen = BTreeSet::new();
+        for i in 0..self.pages.len() {
+            let id = self.pages[i].id;
+            if id.0 == 0 || !seen.insert(id) {
+                let fresh = PageId(self.pages.iter().map(|p| p.id.0).max().unwrap_or(0) + 1);
+                self.pages[i].id = fresh;
+                seen.insert(fresh);
+            }
+        }
+        let (w, h, bg) = (self.width(), self.height(), self.background());
+        for page in &mut self.pages {
+            let d = &mut page.drawing;
+            d.width = w;
+            d.height = h;
+            d.background = bg;
+            if d.layers.is_empty() {
+                d.layers.push(Layer::new("Layer 1"));
+            }
+            d.normalize_groups();
+        }
+    }
+}
+
+/// A canvas size accepted for a new drawing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CanvasSize {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+}
+
+/// Why a canvas size is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CanvasSizeError {
+    /// A side under [`MIN_SIDE`].
+    #[error("Each side must be at least 16 px")]
+    TooSmall,
+    /// A side over [`MAX_SIDE`].
+    #[error("Each side must be at most 8192 px")]
+    TooLarge,
+}
+
+impl CanvasSize {
+    /// The size of a new drawing unless the user picks another.
+    pub const DEFAULT: Self = Self {
+        width: DEFAULT_WIDTH,
+        height: DEFAULT_HEIGHT,
+    };
+
+    /// `width` × `height`, each side within [`MIN_SIDE`]..=[`MAX_SIDE`].
+    ///
+    /// # Errors
+    ///
+    /// [`CanvasSizeError`] for a side out of range.
+    pub fn new(width: u32, height: u32) -> Result<Self, CanvasSizeError> {
+        if width < MIN_SIDE || height < MIN_SIDE {
+            return Err(CanvasSizeError::TooSmall);
+        }
+        if width > MAX_SIDE || height > MAX_SIDE {
+            return Err(CanvasSizeError::TooLarge);
+        }
+        Ok(Self { width, height })
+    }
+
+    /// Portrait for landscape and the other way round.
+    #[must_use]
+    pub fn swapped(self) -> Self {
+        Self {
+            width: self.height,
+            height: self.width,
+        }
+    }
+
+    /// The canvas memory of the open editor: five RGBA buffers.
+    pub fn memory_bytes(self) -> u64 {
+        5 * u64::from(self.width) * u64::from(self.height) * 4
+    }
+}
+
+/// The sizes the new drawing dialog offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CanvasPreset {
+    /// 1920 × 1080.
+    FullHd,
+    /// 2560 × 1600 (the default).
+    Laptop,
+    /// 3840 × 2160.
+    Uhd4k,
+    /// A4 at 300 dpi, portrait.
+    A4Portrait,
+    /// A4 at 300 dpi, landscape.
+    A4Landscape,
+    /// 2048 × 2048.
+    Square,
+}
+
+impl CanvasPreset {
+    /// Every preset, in the dialog's order.
+    pub const ALL: [Self; 6] = [
+        Self::FullHd,
+        Self::Laptop,
+        Self::Uhd4k,
+        Self::A4Portrait,
+        Self::A4Landscape,
+        Self::Square,
+    ];
+
+    /// The preset's size.
+    pub const fn size(self) -> CanvasSize {
+        let (width, height) = match self {
+            Self::FullHd => (1920, 1080),
+            Self::Laptop => (2560, 1600),
+            Self::Uhd4k => (3840, 2160),
+            Self::A4Portrait => (2480, 3508),
+            Self::A4Landscape => (3508, 2480),
+            Self::Square => (2048, 2048),
+        };
+        CanvasSize { width, height }
+    }
+
+    /// The label of the preset's button (also its accessible name).
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FullHd => "Full HD · 1920 × 1080",
+            Self::Laptop => "Laptop · 2560 × 1600",
+            Self::Uhd4k => "4K · 3840 × 2160",
+            Self::A4Portrait => "A4 portrait · 2480 × 3508 (300 dpi)",
+            Self::A4Landscape => "A4 landscape · 3508 × 2480 (300 dpi)",
+            Self::Square => "Square · 2048 × 2048",
+        }
+    }
+
+    /// The preset of `size`, if one has it.
+    pub fn of(size: CanvasSize) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.size() == size)
     }
 }
 
@@ -679,6 +1353,287 @@ mod tests {
         let empty = FillRegion::from_mask((0, 0), (3, 1), [false; 3]);
         assert!(empty.runs.is_empty());
         assert_eq!(empty.spans().count(), 0);
+    }
+
+    #[test]
+    fn page_and_group_ids_parse_and_print() {
+        for n in [1, 3, 42, 999_999] {
+            assert_eq!(PageId::parse(&PageId(n).key()), Some(PageId(n)));
+            assert_eq!(GroupId::parse(&GroupId(n).key()), Some(GroupId(n)));
+        }
+        assert_eq!(PageId(3).key(), "p3");
+        assert_eq!(PageId(3).to_string(), "p3");
+        assert_eq!(GroupId(2).key(), "g2");
+        for bad in [
+            "p0", "p01", "x1", "p-1", "p+1", "p", "p1000000", "P1", "p1 ", "g1",
+        ] {
+            assert_eq!(PageId::parse(bad), None, "{bad}");
+        }
+        assert_eq!(GroupId::parse("p1"), None);
+        assert_eq!(GroupId::parse("g0"), None);
+    }
+
+    /// Layers bottom first (name, group) and groups (id, parent).
+    fn grouped(layers: &[(&str, Option<u32>)], groups: &[(u32, Option<u32>)]) -> Drawing {
+        let mut d = Drawing::new(10, 10);
+        d.layers = layers
+            .iter()
+            .map(|&(name, g)| {
+                let mut l = Layer::new(name);
+                l.group = g.map(GroupId);
+                l
+            })
+            .collect();
+        d.groups = groups
+            .iter()
+            .map(|&(id, p)| Group::new(GroupId(id), format!("G{id}"), p.map(GroupId)))
+            .collect();
+        d
+    }
+
+    #[test]
+    fn layer_effects_multiply_through_nested_groups() {
+        let mut d = grouped(
+            &[("A", Some(2)), ("B", Some(1)), ("C", None)],
+            &[(1, None), (2, Some(1))],
+        );
+        d.groups[0].opacity = 0.5;
+        d.groups[1].opacity = 0.5;
+        d.layers[0].opacity = 0.8;
+        assert_eq!(
+            d.layer_effect(0),
+            LayerEffect {
+                visible: true,
+                opacity: 0.2
+            }
+        );
+        assert_eq!(d.layer_effect(1).opacity, 0.5);
+        assert_eq!(d.layer_effect(2).opacity, 1.0);
+        assert_eq!(d.ancestors(Some(GroupId(2))), [GroupId(2), GroupId(1)]);
+        assert_eq!(d.depth_of_group(GroupId(2)), 2);
+        assert!(d.in_group(0, GroupId(1)));
+        assert!(!d.in_group(2, GroupId(1)));
+        assert_eq!(d.group_range(GroupId(1)), Some(0..2));
+        assert_eq!(d.group_range(GroupId(2)), Some(0..1));
+        // A hidden outer group hides every layer inside.
+        d.groups[0].visible = false;
+        assert!(!d.layer_effect(0).visible);
+        assert!(!d.layer_effect(1).visible);
+        assert!(d.layer_effect(2).visible);
+        assert_eq!(
+            d.layer_effect(9),
+            LayerEffect {
+                visible: false,
+                opacity: 0.0
+            }
+        );
+        // A parent cycle does not loop.
+        d.groups[0].parent = Some(GroupId(2));
+        assert!(d.ancestors(Some(GroupId(1))).len() <= MAX_GROUP_DEPTH + 1);
+    }
+
+    #[test]
+    fn children_and_rows_follow_the_stack() {
+        let d = grouped(
+            &[("A", None), ("B", Some(2)), ("C", Some(1)), ("D", None)],
+            &[(1, None), (2, Some(1))],
+        );
+        assert_eq!(
+            d.children(None),
+            [
+                StackItem::Layer(0),
+                StackItem::Group(GroupId(1)),
+                StackItem::Layer(3)
+            ]
+        );
+        assert_eq!(
+            d.children(Some(GroupId(1))),
+            [StackItem::Group(GroupId(2)), StackItem::Layer(2)]
+        );
+        let rows = d.rows(&BTreeSet::new());
+        assert_eq!(
+            rows,
+            [
+                StackRow::Layer { index: 3, depth: 0 },
+                StackRow::Group {
+                    id: GroupId(1),
+                    depth: 0,
+                    collapsed: false
+                },
+                StackRow::Layer { index: 2, depth: 1 },
+                StackRow::Group {
+                    id: GroupId(2),
+                    depth: 1,
+                    collapsed: false
+                },
+                StackRow::Layer { index: 1, depth: 2 },
+                StackRow::Layer { index: 0, depth: 0 },
+            ]
+        );
+        let folded = d.rows(&BTreeSet::from([GroupId(1)]));
+        assert_eq!(folded.len(), 3);
+        assert_eq!(
+            folded[1],
+            StackRow::Group {
+                id: GroupId(1),
+                depth: 0,
+                collapsed: true
+            }
+        );
+        assert_eq!(d.next_group_id(), GroupId(3));
+        assert_eq!(d.next_group_name(), "Group 1");
+    }
+
+    #[test]
+    fn normalize_groups_drops_empty_groups_and_repairs_split_ones_in_place() {
+        // g1 holds A and C with B between: C's run leaves g1 (for g1's parent, the top
+        // level). g2 is empty; g3 only holds g4, which is empty too.
+        let mut d = grouped(
+            &[("A", Some(1)), ("B", None), ("C", Some(1))],
+            &[(3, None), (1, None), (2, None), (4, Some(3))],
+        );
+        d.normalize_groups();
+        let names: Vec<&str> = d.layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["A", "B", "C"]);
+        assert_eq!(d.layers[0].group, Some(GroupId(1)));
+        assert_eq!(d.layers[2].group, None);
+        assert_eq!(d.groups.len(), 1);
+        assert_eq!(d.groups[0].id, GroupId(1));
+        // A split nested group: the stray leaf moves to the parent and stays in it.
+        let mut d = grouped(
+            &[("A", Some(2)), ("B", Some(1)), ("C", Some(2))],
+            &[(1, None), (2, Some(1))],
+        );
+        d.normalize_groups();
+        assert_eq!(d.layers[2].group, Some(GroupId(1)));
+        assert_eq!(d.group_range(GroupId(2)), Some(0..1));
+        // Dangling references are cut; a sound drawing does not change.
+        let mut d = grouped(&[("A", Some(7)), ("B", None)], &[(1, Some(9))]);
+        d.normalize_groups();
+        assert_eq!(d.layers[0].group, None);
+        assert!(d.groups.is_empty());
+        let sound = grouped(
+            &[("A", Some(2)), ("B", Some(1)), ("C", None)],
+            &[(1, None), (2, Some(1))],
+        );
+        let mut again = sound.clone();
+        again.normalize_groups();
+        assert_eq!(again, sound);
+    }
+
+    #[test]
+    fn notebooks_normalize_size_paper_and_layers() {
+        let mut nb = Notebook::new(300, 200);
+        nb.pages[0].drawing.background = Rgb8::BLACK;
+        let mut other = Page {
+            id: PageId(1),
+            name: "Odd".into(),
+            drawing: Drawing::new(50, 60),
+        };
+        other.drawing.layers.clear();
+        nb.pages.push(other);
+        nb.normalize();
+        let d = &nb.pages[1].drawing;
+        assert_eq!((d.width, d.height, d.background), (300, 200, Rgb8::BLACK));
+        assert_eq!(d.layers.len(), 1);
+        assert_eq!(d.layers[0].name, "Layer 1");
+        assert_eq!(nb.pages[1].id, PageId(2), "a duplicate id is replaced");
+        let mut empty = Notebook { pages: Vec::new() };
+        empty.normalize();
+        assert_eq!(empty, Notebook::default());
+        let mut many = Notebook::new(16, 16);
+        for _ in 0..MAX_PAGES + 3 {
+            let p = many.blank_page();
+            many.pages.push(p);
+        }
+        many.normalize();
+        assert_eq!(many.pages.len(), MAX_PAGES);
+    }
+
+    #[test]
+    fn page_ids_and_names() {
+        let mut nb = Notebook::new(100, 100);
+        assert_eq!(nb.next_page_id(), PageId(2));
+        assert_eq!(nb.next_page_name(), "Page 2");
+        let mut p = nb.blank_page();
+        p.id = PageId(5);
+        p.name = "Page 3".into();
+        nb.pages.push(p);
+        assert_eq!(nb.next_page_id(), PageId(6));
+        assert_eq!(nb.next_page_name(), "Page 2");
+        assert_eq!(nb.copy_page_name("Page 1"), "Page 1 copy");
+        nb.pages[1].name = "Page 1 copy".into();
+        assert_eq!(nb.copy_page_name("Page 1"), "Page 1 copy 2");
+        assert_eq!(nb.index_of(PageId(5)), Some(1));
+        // A blank page has the notebook's size and paper; a duplicate keeps the canvas.
+        nb.pages[0].drawing.background = Rgb8::BLACK;
+        let blank = nb.blank_page();
+        assert_eq!(blank.drawing.background, Rgb8::BLACK);
+        assert_eq!(blank.drawing.layers.len(), 1);
+        nb.pages[0]
+            .drawing
+            .groups
+            .push(Group::new(GroupId(4), "G", None));
+        let dup = nb.duplicate_page(0).unwrap();
+        assert_eq!(dup.id, PageId(6));
+        assert_eq!(dup.name, "Page 1 copy 2");
+        assert_eq!(dup.drawing, nb.pages[0].drawing);
+        assert!(nb.duplicate_page(9).is_none());
+        assert_eq!(
+            Drawing::new(1, 1).copy_layer_name("Layer 1"),
+            "Layer 1 copy"
+        );
+    }
+
+    #[test]
+    fn canvas_sizes_and_presets() {
+        assert_eq!(
+            CanvasSize::new(16, 8192).map(CanvasSize::swapped),
+            Ok(CanvasSize {
+                width: 8192,
+                height: 16
+            })
+        );
+        assert_eq!(CanvasSize::new(15, 100), Err(CanvasSizeError::TooSmall));
+        assert_eq!(CanvasSize::new(100, 8193), Err(CanvasSizeError::TooLarge));
+        assert_eq!(
+            CanvasSizeError::TooSmall.to_string(),
+            "Each side must be at least 16 px"
+        );
+        assert_eq!(CanvasSize::DEFAULT.memory_bytes(), 5 * 2560 * 1600 * 4);
+        let expected = [
+            (CanvasPreset::FullHd, 1920, 1080, "Full HD · 1920 × 1080"),
+            (CanvasPreset::Laptop, 2560, 1600, "Laptop · 2560 × 1600"),
+            (CanvasPreset::Uhd4k, 3840, 2160, "4K · 3840 × 2160"),
+            (
+                CanvasPreset::A4Portrait,
+                2480,
+                3508,
+                "A4 portrait · 2480 × 3508 (300 dpi)",
+            ),
+            (
+                CanvasPreset::A4Landscape,
+                3508,
+                2480,
+                "A4 landscape · 3508 × 2480 (300 dpi)",
+            ),
+            (CanvasPreset::Square, 2048, 2048, "Square · 2048 × 2048"),
+        ];
+        assert_eq!(CanvasPreset::ALL.len(), expected.len());
+        for (preset, w, h, label) in expected {
+            assert_eq!(preset.size(), CanvasSize::new(w, h).unwrap());
+            assert_eq!(preset.label(), label);
+            assert_eq!(CanvasPreset::of(preset.size()), Some(preset));
+        }
+        assert_eq!(
+            CanvasPreset::of(CanvasSize::DEFAULT),
+            Some(CanvasPreset::Laptop)
+        );
+        assert_eq!(CanvasPreset::of(CanvasSize::new(100, 100).unwrap()), None);
+        assert_eq!(
+            Notebook::with_size(CanvasPreset::FullHd.size()).width(),
+            1920
+        );
     }
 
     #[test]

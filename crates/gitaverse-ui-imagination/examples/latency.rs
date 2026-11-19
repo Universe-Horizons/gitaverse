@@ -24,7 +24,7 @@
 use std::time::{Duration, Instant};
 
 use gitaverse_ui_imagination::editor::{Editor, Tool};
-use gitaverse_ui_imagination::model::{BrushKind, Drawing, Layer, Rgb8};
+use gitaverse_ui_imagination::model::{BrushKind, Drawing, Layer, Notebook, Rgb8};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::viewport::{FrameStyle, Viewport, to_render_image};
 
@@ -56,7 +56,7 @@ fn main() {
         (BrushKind::Marker, "marker"),
         (BrushKind::Airbrush, "airbrush"),
     ] {
-        let mut e = Editor::new(d.clone(), view);
+        let mut e = Editor::new(Notebook::from_drawing(d.clone()), view);
         e.set_active(1);
         e.set_tool(Tool::Brush(brush));
         e.ensure_cache();

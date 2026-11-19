@@ -10,7 +10,7 @@
 
 use crate::cache::LayerCache;
 use crate::format;
-use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke, StrokePoint};
+use crate::model::{BrushKind, Drawing, Layer, Notebook, Rgb8, Stroke, StrokePoint};
 use crate::preview;
 use crate::storage::{Library, StorageError};
 use gitaverse_ui_model::imagination::MemoryImaginationGit;
@@ -212,8 +212,8 @@ pub const MOON_PATH: &str = ".imagination/Moon base/drawing.json";
 /// pictures): `(before, after)` as `drawing.json` bytes.
 pub fn lanes_diff_versions() -> (Vec<u8>, Vec<u8>) {
     (
-        format::to_json(&lanes_and_stars_at(2, Some(false))).into_bytes(),
-        format::to_json(&lanes_and_stars()).into_bytes(),
+        json(lanes_and_stars_at(2, Some(false))),
+        json(lanes_and_stars()),
     )
 }
 
@@ -223,12 +223,11 @@ pub fn lanes_diff_versions() -> (Vec<u8>, Vec<u8>) {
 pub fn seed_history(git: &MemoryImaginationGit) {
     const DAY: i64 = 86_400_000;
     let now = gitaverse_ui_model::demo::DEMO_NOW;
-    let json = |d: &Drawing| format::to_json(d).into_bytes();
-    let lanes1 = json(&lanes_and_stars_at(2, None));
-    let lanes2 = json(&lanes_and_stars_at(2, Some(false)));
-    let lanes3 = json(&lanes_and_stars());
-    let moon1 = json(&moon_base_at(false));
-    let moon2 = json(&moon_base());
+    let lanes1 = json(lanes_and_stars_at(2, None));
+    let lanes2 = json(lanes_and_stars_at(2, Some(false)));
+    let lanes3 = json(lanes_and_stars());
+    let moon1 = json(moon_base_at(false));
+    let moon2 = json(moon_base());
     git.commit(
         "Sketch two lanes",
         "Ana Ruiz",
@@ -277,6 +276,11 @@ pub fn seed_history(git: &MemoryImaginationGit) {
     ]);
 }
 
+/// The `drawing.json` bytes of `d` as a one-page notebook.
+fn json(d: Drawing) -> Vec<u8> {
+    format::to_json(&Notebook::from_drawing(d)).into_bytes()
+}
+
 /// The thumbnail of a drawing, as the editor writes it.
 fn thumbnail(d: &Drawing) -> Option<Vec<u8>> {
     let mut cache = LayerCache::new(d.width, d.height);
@@ -300,13 +304,11 @@ pub async fn seed(library: &Library) -> Result<(), StorageError> {
         (Some(idea.as_str()), "Lanes and stars", lanes_and_stars()),
         (None, "Moon base", moon_base()),
     ] {
-        let r = library.create_drawing(idea, name, &drawing).await?;
+        let png = thumbnail(&drawing);
+        let notebook = Notebook::from_drawing(drawing);
+        let r = library.create_drawing(idea, name, &notebook).await?;
         library
-            .save(
-                &r,
-                format::to_json(&drawing).into_bytes(),
-                thumbnail(&drawing),
-            )
+            .save(&r, format::to_json(&notebook).into_bytes(), png)
             .await?;
     }
     Ok(())
@@ -362,7 +364,10 @@ mod tests {
         let newest = block_on(git.read_at(lanes[0].oid.clone(), LANES_PATH.to_owned()))
             .unwrap()
             .unwrap();
-        assert_eq!(format::from_json(&newest).unwrap(), lanes_and_stars());
+        assert_eq!(
+            format::from_json(&newest).unwrap(),
+            Notebook::from_drawing(lanes_and_stars())
+        );
         assert_eq!(
             block_on(git.history(MOON_PATH.to_owned())).unwrap().len(),
             2
@@ -375,8 +380,8 @@ mod tests {
         );
         let (before, after) = lanes_diff_versions();
         let diff = crate::diff::diff_drawings(
-            &format::from_json(&before).unwrap(),
-            &format::from_json(&after).unwrap(),
+            &format::from_json(&before).unwrap().pages[0].drawing,
+            &format::from_json(&after).unwrap().pages[0].drawing,
         );
         assert!(!diff.added.is_empty() && !diff.removed.is_empty());
     }

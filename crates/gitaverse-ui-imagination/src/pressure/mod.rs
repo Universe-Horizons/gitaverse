@@ -641,8 +641,8 @@ mod tests {
 
     #[test]
     fn switching_the_editor_restores_the_tool_and_the_last_brush() {
-        use crate::model::Drawing;
-        let mut editor = Editor::new(Drawing::new(64, 64), (100.0, 100.0));
+        use crate::model::Notebook;
+        let mut editor = Editor::new(Notebook::new(64, 64), (100.0, 100.0));
         editor.set_tool(Tool::Brush(BrushKind::Pencil));
         editor.set_tool(Tool::Eyedropper);
         let mut input = PenInput::with_hardware(Box::new(Pen {

@@ -155,3 +155,28 @@ fn open_in_imagination_opens_the_drawing_in_its_tab(cx: &mut TestAppContext) {
     assert_eq!(versions, 4);
     assert!(w.has("history-entry-0"));
 }
+
+/// Ctrl+Enter adds a page and Page Up / Page Down move between pages while the Imagination
+/// tab has focus (Ctrl+Enter commits only on a repository tab).
+#[gpui::test]
+fn page_keys_switch_pages_while_the_tab_has_focus(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.keys("ctrl-shift-d");
+    w.click("open-Moon base");
+    let view = w
+        .view
+        .read_with(w.window, |v, _| v.imagination_view(DEMO_TAB).cloned())
+        .unwrap();
+    let page = |w: &mut Win<'_>| {
+        view.read_with(w.window, |v, _| {
+            v.editor().map(|e| (e.page(), e.page_count()))
+        })
+    };
+    assert_eq!(page(&mut w), Some((0, 1)));
+    w.keys("ctrl-enter");
+    assert_eq!(page(&mut w), Some((1, 2)));
+    w.keys("pageup");
+    assert_eq!(page(&mut w), Some((0, 2)));
+    w.keys("pagedown");
+    assert_eq!(page(&mut w), Some((1, 2)));
+}

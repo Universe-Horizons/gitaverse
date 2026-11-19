@@ -6,7 +6,9 @@
 //! against"): the canvas shows the newer version dimmed, strokes only in the older one as red
 //! ghosts and strokes only in the newer one with a green halo, and the layer changes are
 //! listed (see [`crate::diff`]). "Restore this version" makes the chosen version the current
-//! drawing: one undoable edit, saved as an ordinary uncommitted change.
+//! drawing: one undoable edit, saved as an ordinary uncommitted change. In a drawing with
+//! several pages, chips name the changed pages and draw each one's compare, and "Restore this
+//! page" brings back only the current page.
 //!
 //! Versions are read through the injected [`ImaginationGit`] and parsed, diffed and drawn on
 //! GPUI's background executor.
@@ -38,10 +40,10 @@ use gitaverse_ui_theme::{Icon, IconName, Theme};
 
 use super::canvas::straight_image;
 use super::{ImaginationView, Mode};
-use crate::diff::{diff_drawings, render_compare};
+use crate::diff::{NotebookDiff, diff_notebooks, page_pair, render_compare};
 use crate::export;
 use crate::format;
-use crate::model::Drawing;
+use crate::model::{Notebook, PageId};
 
 /// The long side of a history thumbnail, in image pixels.
 const THUMB_SIDE: u32 = 160;
@@ -102,8 +104,44 @@ pub(crate) struct Compare {
     pub(crate) changes: Vec<String>,
     /// The error, if a version could not be read.
     pub(crate) error: Option<String>,
+    /// The changed pages a chip can show: index into the diff's pages, and label (empty
+    /// for a notebook with one page).
+    pub(crate) pages: Vec<(usize, String)>,
+    /// The page drawn (index into the diff's pages).
+    pub(crate) page: usize,
+    /// The two versions and their diff, once read.
+    pub(crate) versions: Option<Arc<CompareVersions>>,
     /// Draws the picture; dropped (cancelled) with the compare.
-    _task: Option<Task<()>>,
+    task: Option<Task<()>>,
+}
+
+/// The two versions of a compare and their diff.
+pub(crate) struct CompareVersions {
+    pub(crate) old: Notebook,
+    pub(crate) new: Notebook,
+    pub(crate) diff: NotebookDiff,
+}
+
+/// Draws page `page` (index into the diff's pages) of a compare: the picture and the layer
+/// changes.
+fn draw_compare_page(v: &CompareVersions, page: usize) -> (Option<Arc<RenderImage>>, Vec<String>) {
+    let pair = v
+        .diff
+        .pages
+        .get(page)
+        .and_then(|p| page_pair(&v.old, &v.new, p).map(|pair| (pair, &p.diff)));
+    let image = pair.as_ref().and_then(|((o, n), d)| {
+        render_compare(o, n, d, COMPARE_SIDE).and_then(|p| straight_image(&p))
+    });
+    let changes = pair
+        .map(|(_, d)| {
+            d.layers
+                .iter()
+                .map(crate::diff::LayerChange::describe)
+                .collect()
+        })
+        .unwrap_or_default();
+    (image, changes)
 }
 
 /// The History panel of the open drawing.
@@ -148,9 +186,9 @@ pub fn format_time(ms: i64) -> String {
 /// Reads a version: the working copy is `current`, a commit is read through `git`.
 async fn load_version(
     git: Option<Arc<dyn ImaginationGit>>,
-    current: Drawing,
+    current: Notebook,
     version: Version,
-) -> Result<Drawing, String> {
+) -> Result<Notebook, String> {
     let Some(commit) = version.commit else {
         return Ok(current);
     };
@@ -236,7 +274,7 @@ impl ImaginationView {
             return;
         };
         let dirty = pane.editor.is_dirty();
-        let current = pane.editor.drawing().clone();
+        let current = pane.editor.notebook().clone();
         let Some(h) = pane.history.as_mut() else {
             return;
         };
@@ -298,8 +336,9 @@ impl ImaginationView {
                 let id = v.id.clone();
                 let thumb = cx
                     .background_spawn(async move {
-                        let d = load_version(git, current, v).await.ok()?;
-                        straight_image(&export::thumbnail(&d, THUMB_SIDE)?)
+                        let nb = load_version(git, current, v).await.ok()?;
+                        let first = &nb.pages.first()?.drawing;
+                        straight_image(&export::thumbnail(first, THUMB_SIDE)?)
                     })
                     .await;
                 let Some(thumb) = thumb else { continue };
@@ -365,7 +404,8 @@ impl ImaginationView {
         let Some(pane) = self.pane_mut() else {
             return;
         };
-        let current = pane.editor.drawing().clone();
+        let current = pane.editor.notebook().clone();
+        let current_page: Option<PageId> = current.page(pane.editor.page()).map(|p| p.id);
         let Some(h) = pane.history.as_mut() else {
             return;
         };
@@ -392,29 +432,41 @@ impl ImaginationView {
                         load_version(git, current, v).await?
                     } else {
                         let mut empty = new.clone();
-                        for l in &mut empty.layers {
-                            l.strokes.clear();
+                        for p in &mut empty.pages {
+                            p.drawing = p.drawing.emptied();
                         }
                         empty
                     };
-                    let diff = diff_drawings(&old, &new);
-                    let image = render_compare(&old, &new, &diff, COMPARE_SIDE)
-                        .and_then(|p| straight_image(&p));
-                    let changes = diff
-                        .layers
-                        .iter()
-                        .map(crate::diff::LayerChange::describe)
-                        .collect();
-                    Ok::<_, String>((diff.summary(), changes, image))
+                    let diff = diff_notebooks(&old, &new);
+                    // The current page when it changed, else the first changed page.
+                    let shown = diff
+                        .changed()
+                        .find(|(_, p)| Some(p.id) == current_page)
+                        .map(|(i, _)| i)
+                        .or_else(|| diff.first_changed())
+                        .unwrap_or(0);
+                    let multi = diff.pages.len() > 1 || diff.changed().count() > 1;
+                    let pages: Vec<(usize, String)> = if multi {
+                        diff.changed().map(|(i, p)| (i, p.label())).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let summary = diff.summary();
+                    let versions = Arc::new(CompareVersions { old, new, diff });
+                    let (image, changes) = draw_compare_page(&versions, shown);
+                    Ok::<_, String>((summary, changes, image, pages, shown, versions))
                 })
                 .await;
             this.update(cx, |view, cx| {
                 let mut old = None;
                 if let Some(c) = view.history_mut().and_then(|h| h.compare.as_mut()) {
                     match result {
-                        Ok((summary, changes, image)) => {
+                        Ok((summary, changes, image, pages, shown, versions)) => {
                             c.summary = summary;
                             c.changes = changes;
+                            c.pages = pages;
+                            c.page = shown;
+                            c.versions = Some(versions);
                             old = std::mem::replace(&mut c.image, image);
                         }
                         Err(e) => c.error = Some(e),
@@ -432,10 +484,106 @@ impl ImaginationView {
             summary: String::new(),
             changes: Vec::new(),
             error: None,
-            _task: Some(task),
+            pages: Vec::new(),
+            page: 0,
+            versions: None,
+            task: Some(task),
         });
         self.retired.extend(old_image);
         self.changed(cx);
+    }
+
+    /// The compare's page chips (labels of the changed pages), empty for one page.
+    pub fn compare_pages(&self) -> Vec<String> {
+        let Mode::Editor(p) = &self.mode else {
+            return Vec::new();
+        };
+        p.history
+            .as_ref()
+            .and_then(|h| h.compare.as_ref())
+            .map(|c| c.pages.iter().map(|(_, l)| l.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    /// Draws chip `i` of the compare's changed pages.
+    pub fn select_compare_page(&mut self, i: usize, cx: &mut Context<'_, Self>) {
+        let Some(c) = self.history_mut().and_then(|h| h.compare.as_mut()) else {
+            return;
+        };
+        let Some(&(page, _)) = c.pages.get(i) else {
+            return;
+        };
+        let Some(versions) = c.versions.clone() else {
+            return;
+        };
+        c.page = page;
+        let task = cx.spawn(async move |this, cx| {
+            let (image, changes) = cx
+                .background_spawn(async move { draw_compare_page(&versions, page) })
+                .await;
+            this.update(cx, |view, cx| {
+                let mut old = None;
+                if let Some(c) = view.history_mut().and_then(|h| h.compare.as_mut())
+                    && c.page == page
+                {
+                    c.changes = changes;
+                    old = std::mem::replace(&mut c.image, image);
+                }
+                view.retired.extend(old);
+                view.changed(cx);
+            })
+            .ok();
+        });
+        c.task = Some(task);
+        self.changed(cx);
+    }
+
+    /// The page of the selected version that "Restore this page" would bring back: the one
+    /// with the current page's id, when the canvas sizes match.
+    fn restorable_page(&self) -> Option<crate::model::Page> {
+        let Mode::Editor(p) = &self.mode else {
+            return None;
+        };
+        let h = p.history.as_ref()?;
+        let c = h.compare.as_ref()?;
+        let v = c.versions.as_ref()?;
+        let selected = h.selected?;
+        h.versions.get(selected)?.commit.as_ref()?;
+        let nb = if selected == c.newer {
+            &v.new
+        } else if c.older == Some(selected) {
+            &v.old
+        } else {
+            return None;
+        };
+        let current = p.editor.notebook();
+        let id = current.page(p.editor.page())?.id;
+        if nb.width() != current.width() || nb.height() != current.height() {
+            return None;
+        }
+        nb.index_of(id).and_then(|i| nb.page(i)).cloned()
+    }
+
+    /// Whether "Restore this page" is offered for the chosen version.
+    pub fn can_restore_page(&self) -> bool {
+        self.restorable_page().is_some()
+    }
+
+    /// Replaces the current page with the same page of the chosen version (undoable).
+    pub fn restore_page(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(page) = self.restorable_page() else {
+            return;
+        };
+        let name = page.name.clone();
+        let restored = self.with_editor(cx, |e| {
+            let index = e.page();
+            e.replace_page(index, page)
+        });
+        if restored {
+            self.close_compare(cx);
+            self.set_status(format!("Restored page “{name}” (Ctrl+Z undoes)"), false);
+        }
+        cx.notify();
     }
 
     /// Makes the chosen version the current drawing (undoable; saved as an uncommitted change).
@@ -444,7 +592,7 @@ impl ImaginationView {
         let Some(pane) = self.pane_mut() else {
             return;
         };
-        let current = pane.editor.drawing().clone();
+        let current = pane.editor.notebook().clone();
         let Some(h) = pane.history.as_ref() else {
             return;
         };
@@ -463,7 +611,7 @@ impl ImaginationView {
                 match loaded {
                     Ok(d) => {
                         if let Some(p) = view.pane_mut() {
-                            p.editor.replace_drawing(d);
+                            p.editor.replace_notebook(d);
                         }
                         view.close_compare(cx);
                         view.set_status(format!("Restored “{title}” (Ctrl+Z undoes)"), false);
@@ -611,6 +759,7 @@ impl ImaginationView {
             .selected
             .and_then(|i| h.versions.get(i))
             .is_some_and(|v| v.commit.is_some());
+        let can_restore_page = self.can_restore_page();
         let body: AnyElement = if h.loading {
             static_text("history-loading", "Reading the history…")
                 .text_size(font::SMALL)
@@ -699,6 +848,17 @@ impl ImaginationView {
                                 window.focus(&this.focus, cx);
                             })),
                     )
+                    .when(can_restore_page, |d| {
+                        d.child(
+                            Button::new("history-restore-page", "Restore this page")
+                                .small()
+                                .title("Make the chosen version's copy of this page the current page (Ctrl+Z undoes)")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.restore_page(cx);
+                                    window.focus(&this.focus, cx);
+                                })),
+                        )
+                    })
                     .when(compare.is_some(), |d| {
                         d.child(
                             Button::new("history-close-compare", "Show drawing")
@@ -715,7 +875,7 @@ impl ImaginationView {
     }
 
     /// The compare view, in place of the canvas.
-    pub(super) fn compare_view(&self, t: &Theme) -> Option<AnyElement> {
+    pub(super) fn compare_view(&self, t: &Theme, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
         let Mode::Editor(pane) = &self.mode else {
             return None;
         };
@@ -727,6 +887,22 @@ impl ImaginationView {
             .and_then(|o| h.versions.get(o))
             .map_or_else(|| "an empty drawing".to_owned(), Version::short);
         let heading = format!("Comparing {newer} with {older}");
+        let page_label = c
+            .pages
+            .iter()
+            .find(|(i, _)| *i == c.page)
+            .map(|(_, l)| l.clone());
+        let mut chips = div().flex().flex_wrap().gap(space::PX4);
+        for (k, (i, label)) in c.pages.iter().enumerate() {
+            chips = chips.child(
+                gitaverse_ui_theme::widgets::ChipButton::new(("compare-page", k), label.clone())
+                    .on(*i == c.page)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.select_compare_page(k, cx);
+                    })),
+            );
+        }
+        let has_chips = !c.pages.is_empty();
         let status = match (&c.error, &c.image) {
             (Some(e), _) => e.clone(),
             (None, Some(_)) => c.summary.clone(),
@@ -757,7 +933,10 @@ impl ImaginationView {
                 .id("history-compare")
                 .debug_selector(|| "history-compare".to_owned())
                 .role(Role::Figure)
-                .aria_label(format!("{heading}: {status}"))
+                .aria_label(match &page_label {
+                    Some(l) => format!("{heading}: {status} · {l}"),
+                    None => format!("{heading}: {status}"),
+                })
                 .relative()
                 .flex()
                 .flex_col()
@@ -796,6 +975,7 @@ impl ImaginationView {
                                 .child(legend(rgba(crate::diff::ADDED), "Added"))
                                 .child(legend(rgba(crate::diff::REMOVED), "Removed")),
                         )
+                        .when(has_chips, |d| d.child(chips))
                         .children(c.changes.iter().enumerate().map(|(i, change)| {
                             static_text(
                                 SharedString::from(format!("compare-change-{i}")),

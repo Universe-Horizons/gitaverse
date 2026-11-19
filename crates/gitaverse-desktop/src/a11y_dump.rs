@@ -5,8 +5,9 @@
 //! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
-//! theme, the analysis boards and dialogs, and Imagination's gallery, editor, history, compare,
-//! fill, export, navigation tools and pen pressure settings, recording GPUI's tree
+//! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
+//! editor, history, compare, fill, export, navigation tools, pen pressure settings, page strip
+//! and layer groups, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -14,8 +15,9 @@
 use std::sync::Arc;
 
 use gitaverse_ui_imagination::ImaginationView;
-use gitaverse_ui_imagination::editor::Tool;
+use gitaverse_ui_imagination::editor::{SelectMode, Tool};
 use gitaverse_ui_imagination::model::{BrushKind, Rgb8};
+use gitaverse_ui_imagination::stack::StackItem;
 use gitaverse_ui_imagination::view::Popover;
 use gitaverse_ui_model::analysis::{
     AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
@@ -43,7 +45,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 35] = [
+pub(crate) const SCREENS: [Screen; 38] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -265,6 +267,11 @@ pub(crate) const SCREENS: [Screen; 35] = [
             store.open_imagination();
         },
     },
+    // The new-drawing dialog over the gallery (opening the drawing next closes it).
+    Screen {
+        name: "imagination-new",
+        show: |_| {},
+    },
     Screen {
         name: "imagination-editor",
         show: |_| {},
@@ -291,6 +298,16 @@ pub(crate) const SCREENS: [Screen; 35] = [
     },
     Screen {
         name: "imagination-pen",
+        show: |_| {},
+    },
+    // A second page added: the page strip lists both, the top bar says "Page 2 of 2".
+    Screen {
+        name: "imagination-pages",
+        show: |_| {},
+    },
+    // Back on the first page, its two layers grouped.
+    Screen {
+        name: "imagination-groups",
         show: |_| {},
     },
 ];
@@ -339,6 +356,9 @@ pub(crate) type WindowStep = fn(&mut DesktopWindow, &mut Window, &mut Context<'_
 /// The window step of the screen `name`, run after its store action.
 pub(crate) fn window_step(name: &str) -> Option<WindowStep> {
     match name {
+        "imagination-new" => {
+            Some(|w, _, cx| w.with_imagination(cx, |v, cx| v.open_new_dialog(None, cx)))
+        }
         "imagination-editor" => Some(|w, window, cx| {
             w.open_drawing_at(gitaverse_ui_imagination::demo::LANES_PATH, window, cx);
         }),
@@ -371,6 +391,20 @@ pub(crate) fn window_step(name: &str) -> Option<WindowStep> {
                 // Back to the ink pen, then the pen pressure popover.
                 v.choose_tool(Tool::Brush(BrushKind::Ink), cx);
                 v.toggle_popover(Popover::Pen, cx);
+            });
+        }),
+        "imagination-pages" => Some(|w, _, cx| {
+            w.with_imagination(cx, |v, cx| {
+                v.toggle_popover(Popover::Pen, cx);
+                v.add_page(cx);
+            });
+        }),
+        "imagination-groups" => Some(|w, _, cx| {
+            w.with_imagination(cx, |v, cx| {
+                v.set_page(0, cx);
+                v.select_layer(StackItem::Layer(0), SelectMode::Replace, cx);
+                v.select_layer(StackItem::Layer(1), SelectMode::Toggle, cx);
+                v.group_selection(cx).ok();
             });
         }),
         _ => None,

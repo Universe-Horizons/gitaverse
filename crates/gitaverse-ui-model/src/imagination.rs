@@ -352,12 +352,52 @@ pub trait ImaginationGit: Send + Sync {
     fn uncommitted(&self, prefix: String) -> BoxFuture<'static, FsResult<Vec<String>>>;
 }
 
+/// The pictures of one page of a drawing in the diff pane: its label ("Page 2 · Cover",
+/// empty for a one-page drawing) and its PNG before and after (`None` where the page, or the
+/// file, does not exist on that side).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PagePicture {
+    /// The page's label; empty when the drawing is one page.
+    pub label: String,
+    /// The older version's PNG.
+    pub before: Option<Vec<u8>>,
+    /// The newer version's PNG.
+    pub after: Option<Vec<u8>>,
+}
+
+/// The pictures of the changed pages of two versions of a drawing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PagedPictures {
+    /// At most a handful of changed pages, in the newer version's order.
+    pub pages: Vec<PagePicture>,
+    /// How many pages changed in all (may be more than `pages` holds).
+    pub changed: usize,
+}
+
 /// Draws `drawing.json` bytes as a PNG thumbnail, `max_side` pixels on its long side at most;
 /// `None` when the bytes are not a drawing this build reads. `gitaverse-ui-imagination`
 /// implements it and `gitaverse-desktop` hands it to the diff pane.
 pub trait DrawingRenderer: Send + Sync {
-    /// The PNG thumbnail.
+    /// The PNG thumbnail (of the first page).
     fn thumbnail_png(&self, drawing_json: &[u8], max_side: u32) -> Option<Vec<u8>>;
+
+    /// The pictures of the changed pages of two versions (either may be missing). The default
+    /// is one unlabelled pair of thumbnails.
+    fn page_pictures(
+        &self,
+        before: Option<&[u8]>,
+        after: Option<&[u8]>,
+        max_side: u32,
+    ) -> PagedPictures {
+        PagedPictures {
+            pages: vec![PagePicture {
+                label: String::new(),
+                before: before.and_then(|b| self.thumbnail_png(b, max_side)),
+                after: after.and_then(|a| self.thumbnail_png(a, max_side)),
+            }],
+            changed: 1,
+        }
+    }
 }
 
 /// Whether a repository-relative path is a drawing's `drawing.json` under `.imagination/`.

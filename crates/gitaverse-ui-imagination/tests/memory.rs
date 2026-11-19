@@ -20,7 +20,9 @@ use std::time::{Duration, Instant};
 
 use gitaverse_ui_imagination::editor::Editor;
 use gitaverse_ui_imagination::format;
-use gitaverse_ui_imagination::model::{BrushKind, Drawing, Layer, Rgb8, Stroke, StrokePoint};
+use gitaverse_ui_imagination::model::{
+    BrushKind, Drawing, Layer, Notebook, Rgb8, Stroke, StrokePoint,
+};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::preview;
 use gitaverse_ui_imagination::viewport::{FrameStyle, Viewport};
@@ -118,7 +120,7 @@ fn peak_memory_of_a_2560_by_1600_drawing_with_10_layers_and_2000_strokes() {
         .sum();
 
     let t0 = Instant::now();
-    let mut editor = Editor::new(d, (1600.0, 1000.0));
+    let mut editor = Editor::new(Notebook::from_drawing(d), (1600.0, 1000.0));
     // Split the cache in the middle of the stack.
     editor.set_active(5);
     editor.ensure_cache();
@@ -165,7 +167,7 @@ fn peak_memory_of_a_2560_by_1600_drawing_with_10_layers_and_2000_strokes() {
 
     let thumb = preview::render(editor.cache(), editor.drawing()).unwrap();
     let png = preview::encode_png(&thumb).unwrap();
-    let json = format::to_json(editor.drawing());
+    let json = format::to_json(editor.notebook());
 
     let cache_bytes = editor.cache().memory_bytes();
     let view_bytes = viewport.memory_bytes();
