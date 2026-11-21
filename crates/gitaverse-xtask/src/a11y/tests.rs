@@ -533,14 +533,17 @@ fn imagination_step(screen: &str) -> Value {
             (
                 "page",
                 node(
-                    &json!({ "role": "ListItem", "label": "Page 2: Page 2, current", "on_action": ["Click"] }),
+                    &json!({ "role": "ListItem", "label": "Page 2: Page 2, current" }),
                     &[],
                 ),
             ),
+            ("open", button("Open page 2")),
+            ("later", button("Move page later")),
             (
-                "of",
-                node(&json!({ "role": "Label", "label": "Page 2 of 2" }), &[]),
+                "bar",
+                node(&json!({ "role": "Toolbar", "label": "Page bar" }), &[]),
             ),
+            ("of", button("Page 2 of 2: type a page number to go to")),
             ("add", button("Add page")),
         ]),
         "imagination-groups" => nodes.extend([
@@ -902,9 +905,9 @@ fn a_dump_that_stopped_early_fails() {
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
-    // changed-files screens, the seventeen of the analysis screens, the thirty-two of
+    // changed-files screens, the seventeen of the analysis screens, the thirty-four of
     // Imagination's and the two of the diff pane's drawing.
-    assert_eq!(f.len(), 63, "{f:?}");
+    assert_eq!(f.len(), 65, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -983,7 +986,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 30 screens, 143 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 30 screens, 146 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"

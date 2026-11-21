@@ -62,8 +62,9 @@ while the view has keyboard focus, and each key the view runs is stopped there.
 | Y | Symmetry ruler |
 | Ctrl+Shift+N | New layer |
 | PgUp / PgDn | Previous / next page |
+| Home / End | First / last page |
 | Ctrl+Enter | New page after the current one |
-| Ctrl+Shift+P | Show or hide the page strip |
+| Ctrl+Shift+P | Open or close the page overview |
 | Ctrl+G / Ctrl+Shift+G | Group the selected layers / ungroup the selected group |
 | Ctrl+E | Merge the active layer down |
 | Ctrl+S | Save now |
@@ -91,16 +92,37 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   `export::ThumbnailRenderer`, which `gitaverse-desktop` injects as the view model's
   `imagination::DrawingRenderer`.
 - **Notebooks and pages** (`model::Notebook`, `view::pages`): each drawing is a notebook of
-  pages of one canvas size and paper. The page strip between the tool rail and the canvas shows
-  a thumbnail per page (the current page from the layer cache 500 ms after the last edit, the
-  others with `export::thumbnail` on the background executor whenever their
-  `Editor::page_revision` moves on) with show, add, duplicate, rename, move up/down and delete
-  (confirmed) as buttons. One linear undo history covers every page (`history::Edit`); undoing
+  pages of one canvas size and paper, turned like a notebook. The page bar under the canvas
+  (outside the canvas element, so the canvas and the puck end above it) has the previous and
+  next arrows, "Page n / N" (a tap types a page number, `RenameTarget::PageNumber`), Add page
+  and the page overview button, as 36 px pen targets; PgUp, PgDn, Home and End turn pages too.
+  Changing pages plays a page turn (`pages::TurnKind`): the old page's last frame slides aside
+  over the canvas for 200 ms (left going forward, right going back) or, for a far jump, fades
+  out in 140 ms. It is detected at render by the shown page's id (so a key, a button, adding,
+  deleting or undoing all turn), is a picture with no hitbox (the canvas under it already shows
+  the new page and takes the pen), and is off with `prefs` `"page_turn": false` (View menu) or
+  GPUI's `reduce_motion`. The page overview (the bar's button, Ctrl+Shift+P) is a grid of
+  cards over the canvas with a thumbnail per page (the current page from the layer cache
+  500 ms after the last edit, or at once when the overview opens, the others with
+  `export::thumbnail` on the background executor whenever their `Editor::page_revision` moves
+  on) and open (tap), add, rename (double tap or pencil; Enter or a tap elsewhere keeps the
+  name, Esc cancels), duplicate, move earlier/later (buttons, or drag a card onto another) and
+  delete (confirmed) as 32 px buttons. Home and End always fade, even to the next page. One linear undo history covers every page (`history::Edit`); undoing
   an edit of another page shows that page. Each page remembers its active layer.
+- **Layer thumbnails** (`view::layer_thumbs`): each layer and group row of the layers panel
+  starts with a 32 × 24 picture (the page's shape, on its paper): a layer's strokes alone, or a
+  group's layers composited with their own and inner groups' visibility and opacity; a hidden
+  item's is dimmed. They are drawn with `export::render_flat` on the background executor 500 ms
+  after an edit, like the page overview's, and kept by a content fingerprint of each item, so only
+  the items whose strokes (or, for a group, whose layers' effects) changed are drawn again; the
+  fingerprints are taken on a copy of the page in the background. When the rows move (another
+  page, or layers added, deleted, moved or grouped, by an edit or undo), each row is pointed
+  at its own picture at once and the missing ones are drawn without the delay.
+  They are decorative and stay out of the accessibility tree.
 - **Canvas size for new drawings** (`model::CanvasSize`, `CanvasPreset`): the gallery's "New
   drawing" opens a dialog with six presets, a custom width and height (16 to 8192 px per side),
   a swap button and the canvas memory the editor will use (five RGBA buffers). The last size is
-  kept in `prefs` (`"canvas"`), as is whether the page strip shows (`"pages"`).
+  kept in `prefs` (`"canvas"`). The page strip's old `"pages"` flag is ignored when read.
 - **Layer groups and lock** (`stack`, `view::panels`): groups nest up to four deep and are a
   flat model (each layer names its group, each group its parent; a group's layers are one
   contiguous run of the stack). The pure planners of `stack` build every operation as a
@@ -128,10 +150,12 @@ puck `view::nav`, the Pen popover `view::pen`.
 | **Rotate** tool + tap, or the top bar's "0°" | resets the rotation |
 | Press a navigation tool's rail button and drag on onto the canvas | uses that tool until the pen lifts, then the previous tool comes back (spring-loaded) |
 | Tap a navigation tool again, or "Back to …" in the side panel | gives back the tool drawn with |
-| **Puck** (bottom-right corner): drag its centre | pans |
+| **Puck** (bottom-right corner until moved): drag its centre | pans |
 | Puck: drag the top or bottom of its ring up or down | zooms around the view centre |
 | Puck: twist the left or right of its ring around its centre | rotates (snapping as the rotate tool) |
 | Puck's **Fit** / **100%** buttons | fit; 100 % |
+| Puck's **grip** (the handle above the right of its ring) + drag | moves the puck anywhere over the canvas, never past its 16 px margin |
+| Double-tap the puck's grip, or View → "Puck back to the corner" | puts the puck back in the bottom-right corner |
 | Lower barrel button (middle button) + drag, hovering or touching | pans |
 | Upper barrel button (right button) + drag, hovering or touching | scrubby zoom around where it was pressed (it opens nothing) |
 | Back / forward buttons (if the driver sends them) | undo / redo |
@@ -143,7 +167,13 @@ A tap is told from a drag by distance alone (under 3 px for the navigation tools
 dot), not by time: GPUI's pointer events carry no timestamps, and a frame drawn between two
 events must not turn a tap into a drag. A barrel button pressed while the tip draws keeps the
 stroke so far and takes over; a drag ends when the button that started it is released. The
-puck can be hidden from the top bar's **View** menu. The top bar's zoom buttons, the zoom
+puck can be hidden from the top bar's **View** menu. Its grip is a 36 × 28 px target in its own
+row above the ring, to the right of the ring's zoom mark, so a zoom or twist drag on the ring
+never moves it. Where it sits is a `navigation::PuckPlace`: fractions (0 to 1) of the room the
+puck has over the canvas, `(1, 1)` being the bottom-right corner. The view lays it out with
+spacers that share that room in those fractions, so it stays inside the canvas on the very
+frame the window or a panel changes the canvas's size. The page bar sits under the canvas, so
+the puck is always clear of it. The top bar's zoom buttons, the zoom
 percentage (a menu: Fit, 50 %, 100 %, 200 %), the rotation and its "0°" reset are 30 px pen
 targets with tooltips.
 
@@ -171,7 +201,8 @@ of the curve and of a stroke from light to full pressure with the current brush.
 - **Tapered ends** (the ink pen's default): the stroke starts and ends thin over about two
   diameters (the pressure of those points is scaled; the end is tapered when the pen lifts).
 
-These, with the pressure curve and whether the puck shows, are the settings that follow the
+These, with the pressure curve, whether the puck shows and where it sits (`puck_at`: `x` and
+`y` from 0 to 1; missing or out of range, the corner), are the settings that follow the
 user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated by
 `gitaverse-app-settings`) through the view model's `ImaginationPrefs` contract
 (`BridgeImaginationPrefs` over the window's `GitBridge`, or `MemoryImaginationPrefs` without a
@@ -355,7 +386,8 @@ rebuilds it. A group's visibility and opacity are applied to each of its layers
 the product of theirs), so a group never needs a buffer of its own; the price is that two
 overlapping layers of a translucent group show through each other. Renaming or locking
 (`history::Touched::Meta`) rebuilds nothing. Page thumbnails in the strip fit 112 × 84 (drawn
-at 2×) and are drawn small from the vectors, so they cost no canvas buffer. A new stroke is drawn
+at 2×) and are drawn small from the vectors, so they cost no canvas buffer; so are the layers panel's
+thumbnails (64 × 48 at most, one image per distinct content). A new stroke is drawn
 straight onto `layer`. Hiding a lower layer rebuilds only `below`. The live stroke is drawn
 incrementally, and only the changed rectangle of `display` is recomposited. The viewport keeps
 the layers under and over the active one at view resolution, so a frame during a stroke costs
@@ -498,7 +530,10 @@ Open a drawing, put the keyboard and mouse away.
    lifting, drag onto the canvas: it pans; lift: the ink pen is back.
 5. **Puck.** In the canvas's bottom-right corner: drag its centre (pans), the top or bottom of
    its ring up and down (zooms), its left or right side around the centre (rotates). Fit and
-   100% under it work. View → Navigation puck hides it; restart the app: still hidden.
+   100% under it work. Drag the small grip above the right of its ring: the puck follows the
+   pen and stops at the canvas's edges, above the page bar; resize the window: it stays
+   inside the canvas. Restart the app: it is where you left it. Double-tap the grip: back in
+   the corner. View → Navigation puck hides it; restart the app: still hidden.
 6. **Barrel buttons.** Hovering, hold the lower button and move: pans. Hold the upper button
    and move up or down: zooms (no menu opens). Now draw and press a barrel button mid-stroke:
    the stroke so far stays and the canvas pans or zooms. Report what each button does if

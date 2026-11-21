@@ -33,14 +33,15 @@ The canvas keys act only while the Imagination tab has keyboard focus (clicking 
 | Y | Symmetry ruler |
 | Ctrl+Shift+N | New layer |
 | PgUp / PgDn | Previous / next page |
+| Home / End | First / last page |
 | Ctrl+Enter | New page after the current one |
-| Ctrl+Shift+P | Show or hide the page strip |
+| Ctrl+Shift+P | Open or close the page overview |
 | Ctrl+G / Ctrl+Shift+G | Group the selected layers / ungroup the selected group |
 | Ctrl+E | Merge the active layer into the one below |
 | Ctrl+S | Save now |
 | Esc | Cancel the current stroke, or go back to the gallery (saving first) |
 
-Some page and layer operations have no shortcut and are reached with the pointer or pen only: deleting, duplicating, moving and renaming a page (the page strip's buttons and a double-click), and locking, renaming and deleting a layer (the layers panel's buttons and a double-click).
+Some page and layer operations have no shortcut and are reached with the pointer or pen only: deleting, duplicating, moving and renaming a page (the page overview's buttons, a drag and a double tap), and locking, renaming and deleting a layer (the layers panel's buttons and a double-click).
 
 The map is `gitaverse_ui_model::keyboard::imagination` (rust-coding-standards.md §15.3).
 
@@ -61,7 +62,13 @@ The **Width** and **Height** fields take whole pixels, from 16 to 8192 per side;
 
 ## Pages
 
-Each drawing is a notebook of pages, all of the drawing's size and paper. The **page strip** sits between the tool rail and the canvas (the **Pages** button in the top bar, or Ctrl+Shift+P, shows or hides it). Each card has a thumbnail, the page's name and "n / N"; a click shows the page and a double-click renames it (names are trimmed and cut to 80 characters). The current page's card has buttons to **duplicate** it, **move it up** or **down**, and **delete** it (asked first: "Its layers go too (Ctrl+Z brings it back)"; the only page cannot be deleted). **Add page** (or Ctrl+Enter) adds a blank page after the current one. The top bar says "Page n of N" with previous and next buttons (PgUp, PgDn). Every action is a button, so pages work with only a pen.
+Each drawing is a notebook of pages, all of the drawing's size and paper, and the editor turns them like one.
+
+- **Page bar**, under the canvas: the current page's name, the previous and next arrows (PgUp, PgDn; Home and End go to the first and last page), "Page n / N", **Add page** (or Ctrl+Enter: a blank page after the current one) and the **page overview** button. A tap on "Page n / N" opens a field: type a page number and press Enter, or tap anywhere else with the pen, to go there (Esc, or a number that is not a page, cancels). The buttons are 36 px, large enough for a pen.
+- **Page turn**: going to the next or previous page slides the old page aside (to the left going forward, to the right going back) in 0.2 s; a jump farther away (the overview, a typed number, Home, End, a deleted page) fades it out instead. The new page is under it from the start: the pen draws on it at once and no stroke waits for the animation. **View** in the top bar has **Page-turn animation** to switch it off (a setting that follows the user); it is also off when the system asks for reduced motion.
+- **Page overview** (the bar's button or Ctrl+Shift+P; Esc or its close button closes it): every page as a card over the canvas, with a thumbnail, the page's name and "n / N". A tap on a card opens that page and closes the overview; a double tap or the pencil button renames it (Enter, or a tap anywhere else, keeps the name; Esc cancels; names are trimmed and cut to 80 characters). Each card has 32 px buttons, pen targets, to **duplicate** the page, **move it earlier** or **later**, and **delete** it (asked first: "Its layers go too (Ctrl+Z brings it back)"; the only page cannot be deleted); a card dragged onto another moves its page there. **Add page** is in the overview's header too.
+
+Every action is a button, so pages work with only a pen.
 
 Each page has its own layers and remembers its active layer. There is one undo history for the whole drawing: undoing a stroke drawn on another page, or a page that was added, deleted, moved or renamed, shows the page it touched. Thumbnails, the gallery card and the history show the first page.
 
@@ -69,7 +76,8 @@ Each page has its own layers and remembers its active layer. There is one undo h
 
 The layers panel lists the current page's layers top first. Layers can be gathered into **groups** (folders), nested up to four deep; each row is indented by its depth.
 
-- **Rows.** A layer row has its visibility, name, a **lock**, its opacity and up/down buttons. A group row has a disclosure button (collapse or expand; this is not saved in the file), its visibility, its name, its opacity and up/down buttons.
+- **Rows.** A layer row has its visibility, a thumbnail, its name, a **lock**, its opacity and up/down buttons. A group row has a disclosure button (collapse or expand; this is not saved in the file), its visibility, a thumbnail, its name, its opacity and up/down buttons.
+- **Thumbnails.** A layer's thumbnail shows its strokes alone; a group's shows its layers composited with their own and their inner groups' visibility and opacity. The item's own visibility and opacity are shown by the row, not baked into its picture: a hidden layer or group (or one in a hidden group) has a dimmed thumbnail. Thumbnails keep the page's shape inside a 32 × 24 box, on the page's paper colour. They are drawn in the background half a second after an edit (at once when a page is first shown), and only those whose content changed are drawn again: a stroke redraws its layer's thumbnail and its groups', while hiding, renaming, locking or moving a layer redraws nothing. They are decorative, so screen readers skip them (the row's name says what it is).
 - **Selection.** A click selects a layer (it becomes the layer strokes go to) or a group; Ctrl (Cmd) click adds or removes, Shift click selects the siblings in between. Selecting a group leaves the active layer as it is.
 - **Toolbar.** **Add** (in the active layer's group), **Duplicate**, **Group** (Ctrl+G: the selected layers and groups, which must be in the same group), **Ungroup** (Ctrl+Shift+G: the group's contents stay in place, one level up), **Merge** (Ctrl+E: into the layer below in the same group), **Flatten** (a group into one layer), **Move out** (of the group) and **Delete** (a group is deleted with its layers, after asking). A button that cannot act is greyed and its tooltip says why. Deleting a group's last layer deletes the emptied group.
 - **Up and down.** A layer's up button moves it past the layer above; at the top of its group it steps out of the group, and below a group it steps into it. Groups move past their siblings the same way.
@@ -91,14 +99,17 @@ Everything works with a pen alone (a Wacom or another tablet), with no keyboard 
 | **Rotate** + tap, or "0°" in the top bar | Back to 0° |
 | Press a navigation tool and drag onto the canvas | Use it until the pen lifts, then the previous tool is back |
 | Tap the navigation tool again, or "Back to …" | The tool you drew with |
-| **Puck** (bottom-right corner) | Centre: pan · top or bottom of the ring: zoom · left or right: twist to rotate · Fit, 100% |
+| **Puck** (bottom-right corner until moved) | Centre: pan · top or bottom of the ring: zoom · left or right: twist to rotate · Fit, 100% |
+| The puck's grip (above the right of its ring) + drag | Move the puck anywhere over the canvas · double-tap the grip: back to the corner |
 | Lower barrel button + drag (hovering or touching) | Pan |
 | Upper barrel button + drag | Zoom around where you pressed |
 | Back / forward buttons | Undo / redo |
 | Trackpad pinch · two fingers · Ctrl/⌘ + scroll · wheel | Zoom · pan · zoom · zoom (Shift: rotate) |
 | Tap with a brush | A round dot |
 
-The puck can be hidden from **View** in the top bar. The zoom percentage in the top bar opens
+The puck can be hidden from **View** in the top bar, which also puts a moved puck back in the
+corner. A moved puck keeps its place as a share of the canvas, so it stays inside the canvas
+when the window or the panels change its size. The page bar is under the canvas, so the puck never covers it. The zoom percentage in the top bar opens
 Fit, 50 %, 100 % and 200 %. What the barrel buttons send depends on the tablet driver: by
 default on Linux the lower one is the middle button and the upper one the right button; on
 macOS the Wacom control panel decides.
@@ -111,7 +122,7 @@ on a short string for steadier lines, rounding corners a little, and the line st
 the pen), what
 **pressure drives** (size, opacity or both), **Tilt shading** (the pencil's default: a leaning
 pen draws broader and softer) and **Tapered ends** (the ink pen's default). The marker never
-darkens where a stroke crosses itself. These settings, the pressure curve and the puck are kept
+darkens where a stroke crosses itself. These settings, the pressure curve and the puck (whether it shows and where) are kept
 in the app settings (`ui.imagination`) and come back in every drawing; switching brushes brings
 back each brush's own. Over the canvas a circle shows the brush's size at the current zoom.
 

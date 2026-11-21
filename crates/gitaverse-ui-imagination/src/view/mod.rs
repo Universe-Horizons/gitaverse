@@ -2,8 +2,8 @@
 //!
 //! [`ImaginationView::new`] takes the repository root. The gallery lists `.imagination/`;
 //! "New drawing" asks for the canvas size first (the new-drawing dialog); opening a drawing
-//! switches to the editor (tool rail, page strip, canvas, brush and colour panel, layers and
-//! groups). Edits are saved in the background a moment after the last change, when leaving
+//! switches to the editor (tool rail, canvas with its page bar and page overview, brush and
+//! colour panel, layers and groups). Edits are saved in the background a moment after the last change, when leaving
 //! the editor, with Ctrl+S, when the view is released (its tab closes) and when the app quits.
 //!
 //! Every file operation goes through the injected
@@ -15,12 +15,14 @@ mod canvas;
 mod export;
 mod gallery;
 mod history;
+mod layer_thumbs;
 mod nav;
 mod pages;
 mod panels;
 mod pen;
 
 pub use history::{Version, WORKING_COPY, format_time};
+pub use pages::{PAGE_FADE, PAGE_TURN, TurnKind};
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -42,6 +44,7 @@ use crate::export::ExportOptions;
 use crate::format;
 use crate::keys::{self, Command, Mods};
 use crate::model::{CanvasPreset, CanvasSize, CanvasSizeError, GroupId, Notebook, PageId};
+use crate::navigation::PuckPlace;
 use crate::prefs::Prefs;
 use crate::preview;
 use crate::stack::{GroupRefused, StackItem};
@@ -69,6 +72,8 @@ pub enum RenameTarget {
     Page(PageId),
     /// A layer group of the current page.
     Group(GroupId),
+    /// The page bar's page number: typing a number and Enter goes to that page.
+    PageNumber,
 }
 
 /// What waits for a delete confirmation.
@@ -174,10 +179,17 @@ pub(crate) enum Drag {
     PuckZoom(Point<Pixels>),
     /// The puck's ring, left or right: a twist around the puck rotates the view.
     PuckTwist {
+        /// The puck's centre (view pixels).
+        centre: (f32, f32),
         /// The pointer's last angle around the puck's centre.
         last: f32,
         /// The rotation before snapping.
         raw: f32,
+    },
+    /// The puck's grip: moving the puck over the canvas.
+    PuckMove {
+        /// The pointer's offset from the puck's top-left corner (view pixels).
+        grab: (f32, f32),
     },
     /// Picking colours.
     Eyedrop,
@@ -289,12 +301,26 @@ pub(crate) struct EditorPane {
     pub(crate) zoom_out: bool,
     /// The pen pressure preview (a key of what it shows, and the image).
     pub(crate) pen_preview: Option<(u64, Arc<RenderImage>)>,
-    /// The page strip's thumbnails: the page revision each was drawn at, and the image.
+    /// The page overview's thumbnails: the page revision each was drawn at, and the image.
     pub(crate) page_thumbs: HashMap<PageId, (u64, Arc<RenderImage>)>,
     /// Draws the current page's thumbnail a moment after the last edit.
     pub(crate) page_thumb_timer: Option<Task<()>>,
     /// Draws the other pages' thumbnails in the background.
     pub(crate) page_thumb_task: Option<Task<()>>,
+    /// The layers panel's thumbnails of the current page.
+    pub(crate) layer_thumbs: layer_thumbs::LayerThumbs,
+    /// The page overview is open (Ctrl+Shift+P, the page bar's button).
+    pub(crate) overview: bool,
+    /// The page the editor last rendered, and its index then (a change starts a page turn).
+    pub(crate) shown_page: Option<(PageId, usize)>,
+    /// The next page change is a far jump (the overview, the page number): a crossfade.
+    pub(crate) far_jump: bool,
+    /// The page turn playing over the canvas.
+    pub(crate) turn: Option<pages::PageTurn>,
+    /// Ends the page turn.
+    pub(crate) turn_task: Option<Task<()>>,
+    /// Page turns so far (each turn's animation has its own element id).
+    pub(crate) turns: u64,
 }
 
 pub(crate) enum Mode {
@@ -479,6 +505,28 @@ impl ImaginationView {
     /// Whether the navigation puck shows.
     pub fn puck_visible(&self) -> bool {
         self.prefs.puck
+    }
+
+    /// Where the navigation puck sits over the canvas.
+    pub fn puck_place(&self) -> PuckPlace {
+        self.prefs.puck_at
+    }
+
+    /// Puts the navigation puck back in the canvas's bottom-right corner (a double tap on its
+    /// grip, or the View menu), and saves that.
+    pub fn reset_puck_place(&mut self, cx: &mut Context<'_, Self>) {
+        if self.prefs.puck_at != PuckPlace::CORNER {
+            self.prefs.puck_at = PuckPlace::CORNER;
+            self.schedule_prefs_save(cx);
+        }
+        cx.notify();
+    }
+
+    /// Turns the page-turn animation on or off (the View menu), and saves that.
+    pub fn toggle_page_turn(&mut self, cx: &mut Context<'_, Self>) {
+        self.prefs.page_turn = !self.prefs.page_turn;
+        self.schedule_prefs_save(cx);
+        cx.notify();
     }
 
     /// Chooses a tool in the open editor (as its rail button or key does).
@@ -1012,6 +1060,13 @@ impl ImaginationView {
             page_thumbs: HashMap::new(),
             page_thumb_timer: None,
             page_thumb_task: None,
+            layer_thumbs: layer_thumbs::LayerThumbs::default(),
+            overview: false,
+            shown_page: None,
+            far_jump: false,
+            turn: None,
+            turn_task: None,
+            turns: 0,
         }));
         self.status = None;
         window.focus(&self.focus, cx);
@@ -1027,6 +1082,15 @@ impl ImaginationView {
         self.save(cx);
         if let Mode::Editor(pane) = std::mem::replace(&mut self.mode, Mode::Gallery) {
             let pane = *pane;
+            // A page turn's picture, unless it is still the canvas's frame (freed just below).
+            if let Some(turn) = pane.turn
+                && !pane
+                    .image
+                    .as_ref()
+                    .is_some_and(|i| Arc::ptr_eq(i, &turn.image))
+            {
+                self.retired.push(turn.image);
+            }
             if let Some(img) = pane.image {
                 self.retired.push(img);
             }
@@ -1038,6 +1102,7 @@ impl ImaginationView {
             }
             self.retired
                 .extend(pane.page_thumbs.into_values().map(|(_, img)| img));
+            self.retired.extend(pane.layer_thumbs.into_images());
             if let Some(h) = pane.history {
                 self.retired.extend(h.thumbs.into_values());
                 self.retired.extend(h.compare.and_then(|c| c.image));
@@ -1191,13 +1256,49 @@ impl ImaginationView {
         });
     }
 
-    /// Shows page `index`.
+    /// Shows page `index` (a neighbour turns the page; a page farther away fades in).
     pub fn set_page(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         self.with_editor(cx, |e| {
             e.set_page(index);
             false
         });
         self.sync_page_thumbs(cx);
+    }
+
+    /// Goes to page `index` from the page overview or the page number: the overview closes and
+    /// the page fades in (a far jump).
+    pub fn jump_to_page(&mut self, index: usize, cx: &mut Context<'_, Self>) {
+        if let Some(p) = self.pane_mut() {
+            p.overview = false;
+            p.far_jump = index != p.editor.page();
+        }
+        // A delete question of the overview goes with it.
+        self.confirm_delete = None;
+        self.set_page(index, cx);
+    }
+
+    /// Whether the page overview is open.
+    pub fn page_overview_open(&self) -> bool {
+        matches!(&self.mode, Mode::Editor(p) if p.overview)
+    }
+
+    /// Opens the page overview, or closes it when it is open (Ctrl+Shift+P, the page bar).
+    pub fn toggle_page_overview(&mut self, cx: &mut Context<'_, Self>) {
+        let mut opened = false;
+        if let Some(p) = self.pane_mut() {
+            p.overview = !p.overview;
+            if p.overview {
+                p.popover = None;
+                p.export = None;
+                opened = true;
+            }
+        }
+        self.confirm_delete = None;
+        if opened {
+            // The current page's card shows its last edit, not the picture from before it.
+            self.draw_current_thumb_if_stale(cx);
+        }
+        self.changed(cx);
     }
 
     /// Selects a layer or a group in the layers panel.
@@ -1245,9 +1346,27 @@ impl ImaginationView {
                         this.finish_rename(&value, window, cx);
                     }
                     InputEvent::Blur => {
-                        this.rename = None;
-                        window.focus(&this.focus, cx);
-                        cx.notify();
+                        // A page name or number typed with a pen is kept when the pen taps
+                        // elsewhere (there is no Enter key on a pen); other renames cancel.
+                        let commit = this.rename.as_ref().is_some_and(|r| match r.target {
+                            RenameTarget::Page(_) => true,
+                            RenameTarget::PageNumber => {
+                                let value = input.read(cx).value().to_string();
+                                this.editor().is_some_and(|e| {
+                                    pages::parse_page_number(&value, e.page_count())
+                                        .is_some_and(|i| i != e.page())
+                                })
+                            }
+                            _ => false,
+                        });
+                        if commit {
+                            let value = input.read(cx).value().to_string();
+                            this.finish_rename(&value, window, cx);
+                        } else {
+                            this.rename = None;
+                            window.focus(&this.focus, cx);
+                            cx.notify();
+                        }
                     }
                     InputEvent::Change | InputEvent::Focus => {}
                 },
@@ -1320,6 +1439,14 @@ impl ImaginationView {
                     p.editor.rename_layer(i, value);
                 }
                 self.edited(cx);
+            }
+            RenameTarget::PageNumber => {
+                let count = self.editor().map_or(0, Editor::page_count);
+                match pages::parse_page_number(value, count) {
+                    Some(index) => self.jump_to_page(index, cx),
+                    None if value.trim().is_empty() => {}
+                    None => self.set_status(format!("Type a page number from 1 to {count}"), true),
+                }
             }
             RenameTarget::Page(id) => {
                 self.with_editor(cx, |e| {
@@ -1571,13 +1698,16 @@ impl ImaginationView {
                 e.add_layer();
                 edited = true;
             }
-            Command::PreviousPage | Command::NextPage => {
-                let moved = if command == Command::NextPage {
-                    e.next_page()
-                } else {
-                    e.previous_page()
+            Command::PreviousPage | Command::NextPage | Command::FirstPage | Command::LastPage => {
+                let moved = match command {
+                    Command::NextPage => e.next_page(),
+                    Command::PreviousPage => e.previous_page(),
+                    Command::FirstPage => e.set_page(0),
+                    _ => e.set_page(e.page_count().saturating_sub(1)),
                 };
                 if moved {
+                    // Home and End are jumps: they fade, even to the next page.
+                    pane.far_jump = matches!(command, Command::FirstPage | Command::LastPage);
                     self.changed(cx);
                     self.sync_page_thumbs(cx);
                 }
@@ -1595,9 +1725,7 @@ impl ImaginationView {
                 }
             }
             Command::TogglePages => {
-                self.prefs.pages_strip = !self.prefs.pages_strip;
-                self.schedule_prefs_save(cx);
-                self.changed(cx);
+                self.toggle_page_overview(cx);
                 return;
             }
             Command::Group => match e.group_selection() {
@@ -1625,6 +1753,9 @@ impl ImaginationView {
                     pane.drag = None;
                 } else if pane.popover.is_some() {
                     pane.popover = None;
+                } else if pane.overview {
+                    pane.overview = false;
+                    self.confirm_delete = None;
                 } else if pane.export.is_some() {
                     pane.export = None;
                 } else if pane.history.as_ref().is_some_and(|h| h.compare.is_some()) {

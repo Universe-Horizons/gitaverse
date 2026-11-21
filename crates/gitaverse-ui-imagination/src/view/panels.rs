@@ -788,6 +788,7 @@ impl ImaginationView {
                     });
                 })),
             )
+            .child(self.layer_thumb(StackItem::Layer(i), format!("layer-thumb-{i}"), !shown, t))
             .when_some(renaming, |d, input| {
                 d.child(div().flex_1().child(field(&input, "Layer name", t)))
             })
@@ -913,6 +914,11 @@ impl ImaginationView {
         let count = d.group_range(id).map_or(0, |r| r.len());
         let name = group.name.clone();
         let visible = group.visible;
+        // Hidden by itself or by a group around it.
+        let shown = d
+            .ancestors(Some(id))
+            .iter()
+            .all(|g| d.group(*g).is_none_or(|g| g.visible));
         let label = format!(
             "Group “{name}”, {count} layer{}, {}",
             if count == 1 { "" } else { "s" },
@@ -978,6 +984,12 @@ impl ImaginationView {
                     });
                 })),
             )
+            .child(self.layer_thumb(
+                StackItem::Group(id),
+                format!("group-thumb-{}", id.0),
+                !shown,
+                t,
+            ))
             .when_some(renaming, |d, input| {
                 d.child(div().flex_1().child(field(&input, "Group name", t)))
             })

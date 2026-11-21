@@ -9,9 +9,11 @@
 //!   its toggle) by [`TAP_ZOOM`] around a tapped point; the rotate tool resets the rotation.
 //! - **Rotation** ([`snap_rotation`]): 15° steps while Shift is held, and a light pull to 0°,
 //!   90°, 180° and 270° otherwise; [`angle_delta`] measures a twist around a centre.
-//! - **The puck** ([`Puck`]): a small round control in a corner of the canvas: its centre pans,
-//!   the top and bottom of its ring zoom with a vertical drag, the left and right of its ring
-//!   rotate with a twist around its centre.
+//! - **The puck** ([`Puck`]): a small round control over the canvas: its centre pans, the top
+//!   and bottom of its ring zoom with a vertical drag, the left and right of its ring rotate
+//!   with a twist around its centre. A grip above its top-right edge moves it; where it sits
+//!   ([`PuckPlace`]) is kept as fractions of the room it has, so it stays inside the canvas
+//!   whatever the window's size.
 
 #![allow(
     clippy::many_single_char_names,
@@ -41,6 +43,12 @@ pub const PUCK_CENTRE: f32 = 0.42;
 pub const PUCK_MARGIN: f32 = 16.0;
 /// The height of the row of Fit and 100% buttons under the puck.
 pub const PUCK_BUTTONS: f32 = 30.0;
+/// The height of the row above the puck that holds its grip (the handle that moves it): tall
+/// enough for a pen tip.
+pub const PUCK_GRIP: f32 = 28.0;
+/// The width of the puck's grip, at the right end of its row: away from the zoom mark on top
+/// of the ring, so a zoom drag never catches it.
+pub const PUCK_GRIP_WIDTH: f32 = 36.0;
 /// The zoom presets of the zoom menu (Fit is the first entry, outside this list).
 pub const ZOOM_PRESETS: [f32; 3] = [0.5, 1.0, 2.0];
 
@@ -103,9 +111,85 @@ pub enum PuckPart {
     ZoomRing,
     /// The left or right of the ring: twist around the centre to rotate.
     TwistRing,
+    /// The grip above the ring: drag to move the puck.
+    Grip,
 }
 
-/// The navigation puck's geometry: a disc of [`PUCK_RADIUS`] at `centre` (view pixels).
+/// The size of the whole puck (grip row, ring and the Fit and 100% buttons), in logical pixels.
+pub const fn puck_size() -> (f32, f32) {
+    (
+        2.0 * PUCK_RADIUS,
+        PUCK_GRIP + 2.0 * PUCK_RADIUS + PUCK_BUTTONS,
+    )
+}
+
+/// How far the puck can move in a canvas view of `view` logical pixels, keeping
+/// [`PUCK_MARGIN`] from every edge (none when the view is too small for it).
+fn puck_room(view: (f32, f32)) -> (f32, f32) {
+    let (w, h) = puck_size();
+    (
+        (view.0 - 2.0 * PUCK_MARGIN - w).max(0.0),
+        (view.1 - 2.0 * PUCK_MARGIN - h).max(0.0),
+    )
+}
+
+/// Where the puck sits over the canvas: fractions (0 to 1) of the room it can move in, from
+/// the left and from the top. `(1, 1)` is the bottom-right corner, where it starts; a place
+/// in fractions stays inside the canvas when the window or the panels change its size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PuckPlace {
+    /// From the left (0) to the right (1).
+    pub x: f32,
+    /// From the top (0) to the bottom (1).
+    pub y: f32,
+}
+
+impl Default for PuckPlace {
+    fn default() -> Self {
+        Self::CORNER
+    }
+}
+
+impl PuckPlace {
+    /// The bottom-right corner: the puck's place until it is moved.
+    pub const CORNER: Self = Self { x: 1.0, y: 1.0 };
+
+    /// The place at fractions `x` and `y`, `None` unless both are finite and within 0 to 1.
+    pub fn new(x: f32, y: f32) -> Option<Self> {
+        let ok = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
+        (ok(x) && ok(y)).then_some(Self { x, y })
+    }
+
+    /// The top-left corner of the puck (its grip row) in a canvas view of `view` logical
+    /// pixels: always inside the view's margins when it has room for the puck.
+    pub fn origin(self, view: (f32, f32)) -> (f32, f32) {
+        let room = puck_room(view);
+        (
+            PUCK_MARGIN + self.x.clamp(0.0, 1.0) * room.0,
+            PUCK_MARGIN + self.y.clamp(0.0, 1.0) * room.1,
+        )
+    }
+
+    /// The place that puts the puck's top-left corner as near `origin` as the view allows
+    /// (a drag past an edge stops at the edge).
+    pub fn from_origin(origin: (f32, f32), view: (f32, f32)) -> Self {
+        let room = puck_room(view);
+        let along = |o: f32, room: f32| {
+            if room > 0.0 {
+                ((o - PUCK_MARGIN) / room).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        Self {
+            x: along(origin.0, room.0),
+            y: along(origin.1, room.1),
+        }
+    }
+}
+
+/// The navigation puck's geometry: a disc of [`PUCK_RADIUS`] at `centre` (view pixels), with
+/// its grip above the right of the disc.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Puck {
     /// The puck's centre.
@@ -115,21 +199,35 @@ pub struct Puck {
 }
 
 impl Puck {
-    /// The puck of a canvas view of `view` logical pixels: in its bottom-right corner, above
-    /// the row of Fit and 100% buttons.
+    /// The puck of a canvas view of `view` logical pixels in its first place: the bottom-right
+    /// corner, above the row of Fit and 100% buttons.
     pub fn in_view(view: (f32, f32)) -> Self {
+        Self::placed(view, PuckPlace::CORNER)
+    }
+
+    /// The puck of a canvas view of `view` logical pixels at `place`.
+    pub fn placed(view: (f32, f32), place: PuckPlace) -> Self {
         let r = PUCK_RADIUS;
+        let o = place.origin(view);
         Self {
-            centre: (
-                view.0 - PUCK_MARGIN - r,
-                view.1 - PUCK_MARGIN - PUCK_BUTTONS - r,
-            ),
+            centre: (o.0 + r, o.1 + PUCK_GRIP + r),
             radius: r,
         }
     }
 
+    /// The puck's grip: left, top, right and bottom edges (view pixels).
+    pub fn grip(&self) -> (f32, f32, f32, f32) {
+        let right = self.centre.0 + self.radius;
+        let bottom = self.centre.1 - self.radius;
+        (right - PUCK_GRIP_WIDTH, bottom - PUCK_GRIP, right, bottom)
+    }
+
     /// The part of the puck at `p`, `None` outside it.
     pub fn hit(&self, p: (f32, f32)) -> Option<PuckPart> {
+        let (l, t, r, b) = self.grip();
+        if (l..=r).contains(&p.0) && (t..=b).contains(&p.1) {
+            return Some(PuckPart::Grip);
+        }
         let (dx, dy) = (p.0 - self.centre.0, p.1 - self.centre.1);
         let d = dx.hypot(dy);
         if d > self.radius {
@@ -235,5 +333,59 @@ mod tests {
         assert_eq!(p.hit((cx - 40.0, cy + 5.0)), Some(PuckPart::TwistRing));
         assert_eq!(p.hit((cx + 50.0, cy)), None);
         assert_eq!(zoom_label(1.0), "100%");
+        // The grip sits above the right of the ring, clear of the zoom mark on top.
+        assert_eq!(p.hit((cx + 30.0, cy - 46.0 - 10.0)), Some(PuckPart::Grip));
+        assert_eq!(p.hit((cx, cy - 46.0 - 10.0)), None);
+        assert_eq!(p.hit((cx, cy - 44.0)), Some(PuckPart::ZoomRing));
+    }
+
+    #[test]
+    fn the_puck_moves_within_the_canvas_and_keeps_its_place_across_sizes() {
+        let (w, h) = puck_size();
+        let view = (1000.0, 700.0);
+        // The first place is today's corner.
+        assert_eq!(PuckPlace::default(), PuckPlace::CORNER);
+        assert_eq!(
+            PuckPlace::CORNER.origin(view),
+            (1000.0 - 16.0 - w, 700.0 - 16.0 - h)
+        );
+        assert_eq!(PuckPlace { x: 0.0, y: 0.0 }.origin(view), (16.0, 16.0));
+        // A place round-trips through its origin.
+        let place = PuckPlace { x: 0.25, y: 0.5 };
+        let back = PuckPlace::from_origin(place.origin(view), view);
+        assert!((back.x - 0.25).abs() < 1e-5 && (back.y - 0.5).abs() < 1e-5);
+        // A drag past any edge stops at the margin.
+        for (origin, want) in [
+            ((-500.0, -500.0), (16.0, 16.0)),
+            ((5000.0, 5000.0), (1000.0 - 16.0 - w, 700.0 - 16.0 - h)),
+            ((-10.0, 5000.0), (16.0, 700.0 - 16.0 - h)),
+        ] {
+            let got = PuckPlace::from_origin(origin, view).origin(view);
+            assert!(
+                (got.0 - want.0).abs() < 1e-3 && (got.1 - want.1).abs() < 1e-3,
+                "{origin:?}: {got:?}"
+            );
+        }
+        // The same place in a smaller view stays inside it, at the same share of the room.
+        let small = (500.0, 400.0);
+        let o = place.origin(small);
+        assert!(o.0 >= 16.0 && o.0 + w <= 500.0 - 16.0);
+        assert!(o.1 >= 16.0 && o.1 + h <= 400.0 - 16.0);
+        assert!((o.0 - (16.0 + 0.25 * (500.0 - 32.0 - w))).abs() < 1e-3);
+        // A view too small for the puck pins it to the top-left margin.
+        let tiny = (60.0, 60.0);
+        assert_eq!(PuckPlace::CORNER.origin(tiny), (16.0, 16.0));
+        assert_eq!(
+            PuckPlace::from_origin((40.0, 40.0), tiny),
+            PuckPlace { x: 0.0, y: 0.0 }
+        );
+        // The puck's centre follows its place.
+        let p = Puck::placed(view, PuckPlace { x: 0.0, y: 0.0 });
+        assert_eq!(p.centre, (16.0 + 46.0, 16.0 + PUCK_GRIP + 46.0));
+        // Only fractions within 0 to 1 make a place.
+        assert_eq!(PuckPlace::new(0.3, 1.0), Some(PuckPlace { x: 0.3, y: 1.0 }));
+        assert_eq!(PuckPlace::new(1.2, 0.5), None);
+        assert_eq!(PuckPlace::new(0.5, -0.1), None);
+        assert_eq!(PuckPlace::new(f32::NAN, 0.5), None);
     }
 }

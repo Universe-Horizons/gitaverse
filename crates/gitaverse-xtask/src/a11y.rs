@@ -514,7 +514,7 @@ pub const RULES: &[Rule] = &[
     Rule {
         screens: Screens::Named("imagination-pages"),
         expect: Expect::Node(&["List"], Name::Is("Pages")),
-        why: "the page strip lists the drawing's pages",
+        why: "the page overview lists the drawing's pages",
     },
     Rule {
         screens: Screens::Named("imagination-pages"),
@@ -523,13 +523,23 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Named("imagination-pages"),
-        expect: Expect::Node(&["Label"], Name::Is("Page 2 of 2")),
-        why: "the top bar says which page is shown",
+        expect: Expect::Node(&["Button"], Name::StartsWith("Page 2 of 2")),
+        why: "the page bar says which page is shown, and goes to a typed page number",
     },
     Rule {
         screens: Screens::Named("imagination-pages"),
         expect: Expect::Node(&["Button"], Name::Is("Add page")),
         why: "a page can be added with a named button (pen-only use)",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pages"),
+        expect: Expect::Node(&["Toolbar"], Name::Is("Page bar")),
+        why: "the page controls under the canvas are a named toolbar",
+    },
+    Rule {
+        screens: Screens::Named("imagination-pages"),
+        expect: Expect::Node(&["Button"], Name::Is("Move page later")),
+        why: "a page can be reordered with named buttons as well as by dragging",
     },
     Rule {
         screens: Screens::Named("imagination-groups"),

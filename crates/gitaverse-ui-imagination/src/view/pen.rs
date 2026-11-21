@@ -29,7 +29,7 @@ use super::{ImaginationView, Mode, Popover, Slider};
 use crate::feel::PressureCurve;
 use crate::keys::Command;
 use crate::model::{BrushKind, Rgb8, Stroke, StrokePoint};
-use crate::navigation::ZOOM_PRESETS;
+use crate::navigation::{PuckPlace, ZOOM_PRESETS};
 
 /// The pen popover's width.
 const POPOVER_WIDTH: f32 = 300.0;
@@ -307,7 +307,7 @@ impl ImaginationView {
                 .child(
                     ChipButton::new("view-puck", "Navigation puck")
                         .on(self.prefs.puck)
-                        .title("Show the round pan, zoom and rotate control in the corner")
+                        .title("Show the round pan, zoom and rotate control over the canvas")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.run(Command::TogglePuck, window, cx);
                         })),
@@ -316,10 +316,27 @@ impl ImaginationView {
                     static_text(
                         "view-puck-help",
                         "Drag its centre to pan, the top or bottom of its ring to zoom, its \
-                         sides to rotate.",
+                         sides to rotate, the grip above it to move it.",
                     )
                     .text_size(font::CAPTION)
                     .text_color(t.faint),
+                )
+                .child(
+                    div().flex().justify_end().child(
+                        Button::new("view-puck-corner", "Puck back to the corner")
+                            .ghost()
+                            .disabled(self.prefs.puck_at == PuckPlace::CORNER)
+                            .title("Put the navigation puck back in the bottom-right corner")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.reset_puck_place(cx);
+                            })),
+                    ),
+                )
+                .child(
+                    ChipButton::new("view-page-turn", "Page-turn animation")
+                        .on(self.prefs.page_turn)
+                        .title("Slide the page aside when turning to the next or previous page")
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_page_turn(cx))),
                 )
                 .into_any_element(),
             Popover::Zoom => {
