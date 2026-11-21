@@ -1,4 +1,5 @@
-//! The editor: top bar, tool rail and the canvas (painting and pointer input).
+//! The editor: top bar, tool rail and the canvas (painting and pointer input), with the page
+//! bar under it.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -89,6 +90,7 @@ impl ImaginationView {
         cx: &mut Context<'_, Self>,
     ) -> impl IntoElement {
         let t = *theme(cx);
+        self.track_page_turn(cx);
         div()
             .flex()
             .flex_col()
@@ -101,8 +103,7 @@ impl ImaginationView {
                     .flex_1()
                     .min_h_0()
                     .child(self.tool_rail(&t, cx))
-                    .children(self.page_strip(&t, cx))
-                    .child(self.canvas_area(&t, window, cx))
+                    .child(self.canvas_column(&t, window, cx))
                     .child(if self.history_open() {
                         self.history_panel(&t, cx)
                     } else {
@@ -129,8 +130,6 @@ impl ImaginationView {
         let (can_undo, can_redo, symmetry) = (e.can_undo(), e.can_redo(), e.symmetry());
         let (history, exporting) = (pane.history.is_some(), pane.export.is_some());
         let popover = pane.popover;
-        let (page, pages) = (e.page(), e.page_count());
-        let strip = self.prefs.pages_strip;
         let save_state = if saving {
             "Saving…"
         } else if dirty {
@@ -171,44 +170,6 @@ impl ImaginationView {
                     .on_click(
                         cx.listener(|this, _, window, cx| this.run(Command::Redo, window, cx)),
                     ),
-            )
-            .child(separator_vertical(t))
-            .child(
-                IconButton::new(
-                    "page-previous",
-                    IconName::ChevronLeft,
-                    "Previous page (PgUp)",
-                )
-                .title("Previous page (PgUp)")
-                .shortcut("PageUp")
-                .color(if page > 0 { t.text } else { t.faint })
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.run(Command::PreviousPage, window, cx);
-                })),
-            )
-            .child(
-                static_text("page-of", format!("Page {} of {pages}", page + 1))
-                    .text_size(font::CODE)
-                    .text_color(t.muted)
-                    .whitespace_nowrap(),
-            )
-            .child(
-                IconButton::new("page-next", IconName::ChevronRight, "Next page (PgDn)")
-                    .title("Next page (PgDn)")
-                    .shortcut("PageDown")
-                    .color(if page + 1 < pages { t.text } else { t.faint })
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.run(Command::NextPage, window, cx);
-                    })),
-            )
-            .child(
-                IconButton::new("pages-toggle", IconName::Description, "Pages")
-                    .title("Show or hide the pages (Ctrl+Shift+P)")
-                    .shortcut("Control+Shift+P")
-                    .selected(strip)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.run(Command::TogglePages, window, cx);
-                    })),
             )
             .child(separator_vertical(t))
             .child(
@@ -322,7 +283,7 @@ impl ImaginationView {
                 ChipButton::new("view-menu", "View")
                     .icon(IconName::Visibility)
                     .on(popover == Some(super::Popover::View))
-                    .title("View options: the navigation puck")
+                    .title("View options: the navigation puck, the page-turn animation")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.toggle_popover(super::Popover::View, cx);
                     })),
@@ -588,7 +549,7 @@ impl ImaginationView {
             .into_any_element()
     }
 
-    fn canvas_area(
+    pub(super) fn canvas_area(
         &mut self,
         t: &Theme,
         window: &mut Window,
@@ -614,11 +575,15 @@ impl ImaginationView {
         };
         let ring = t.text;
         let outline = self.hover_outline();
-        let puck = self.prefs.puck.then(|| Self::puck(t, cx));
+        let puck = self
+            .prefs
+            .puck
+            .then(|| Self::puck(self.prefs.puck_at, t, cx));
         let popover = self.canvas_popover(t, window, cx);
         let Mode::Editor(pane) = &self.mode else {
             return div().into_any_element();
         };
+        let turn = pane.turn.as_ref().map(Self::turn_overlay);
         let tool = pane.editor.tool();
         let cursor_style = match (pane.drag, tool) {
             (Some(Drag::Pan(_)), _) => CursorStyle::ClosedHand,
@@ -665,6 +630,7 @@ impl ImaginationView {
                 )
                 .size_full(),
             )
+            .children(turn)
             .when_some(outline, |d, (c, size)| {
                 let line = gpui::Rgba { a: 0.7, ..ring };
                 // The brush's outline at its real size; a crosshair marks a tiny brush.
@@ -800,6 +766,13 @@ impl ImaginationView {
             Some(img) => pane.image.replace(img),
             None => None,
         };
+        // The page turn still shows the old frame: it is freed when the turn ends.
+        let old = old.filter(|o| {
+            !pane
+                .turn
+                .as_ref()
+                .is_some_and(|turn| Arc::ptr_eq(&turn.image, o))
+        });
         (image.or_else(|| pane.image.clone()), old)
     }
 
@@ -930,7 +903,9 @@ impl ImaginationView {
         let scale = window.scale_factor();
         let now = Instant::now();
         let window_pos = (f32::from(ev.position.x), f32::from(ev.position.y));
-        let Self { mode, pen, .. } = self;
+        let Self {
+            mode, pen, prefs, ..
+        } = self;
         let Mode::Editor(pane) = mode else {
             return;
         };
@@ -1024,14 +999,22 @@ impl ImaginationView {
                 pane.drag = Some(Drag::PuckZoom(ev.position));
                 frame = true;
             }
-            Some(Drag::PuckTwist { last, raw }) => {
+            Some(Drag::PuckTwist { centre, last, raw }) => {
                 let v = &mut pane.editor.view;
-                let puck = navigation::Puck::in_view(v.view);
-                let angle = navigation::angle_around(puck.centre, p);
+                let angle = navigation::angle_around(centre, p);
                 let raw = raw + navigation::angle_delta(last, angle);
                 rotate_to(v, raw, steps);
-                pane.drag = Some(Drag::PuckTwist { last: angle, raw });
+                pane.drag = Some(Drag::PuckTwist {
+                    centre,
+                    last: angle,
+                    raw,
+                });
                 frame = true;
+            }
+            Some(Drag::PuckMove { grab }) => {
+                // The layout keeps the puck inside the canvas; the place is clamped the same.
+                let origin = (p.0 - grab.0, p.1 - grab.1);
+                prefs.puck_at = navigation::PuckPlace::from_origin(origin, pane.editor.view.view);
             }
             Some(Drag::Eyedrop) => {
                 let q = pane.editor.view.to_canvas(p);
@@ -1116,6 +1099,10 @@ impl ImaginationView {
             Some(Drag::Draw) => {
                 pane.editor.end_stroke();
                 self.edited(cx);
+            }
+            Some(Drag::PuckMove { .. }) => {
+                self.schedule_prefs_save(cx);
+                cx.notify();
             }
             Some(_) => self.changed(cx),
             None if changed => self.changed(cx),
@@ -1210,7 +1197,8 @@ impl ImaginationView {
     }
 
     /// A press on the navigation puck: its centre pans, the top and bottom of its ring zoom,
-    /// the left and right twist.
+    /// the left and right twist, its grip moves it (a double tap on the grip puts it back in
+    /// the corner).
     pub(super) fn puck_down(
         &mut self,
         ev: &MouseDownEvent,
@@ -1218,6 +1206,7 @@ impl ImaginationView {
         cx: &mut Context<'_, Self>,
     ) {
         window.focus(&self.focus, cx);
+        let place = self.prefs.puck_at;
         let Some(pane) = self.pane_mut() else {
             return;
         };
@@ -1225,14 +1214,28 @@ impl ImaginationView {
             return;
         };
         let p = local(ev.position, bounds);
-        let puck = navigation::Puck::in_view(pane.editor.view.view);
+        let view = pane.editor.view.view;
+        let puck = navigation::Puck::placed(view, place);
         let drag = match puck.hit(p) {
             Some(PuckPart::Centre) => Drag::Pan(ev.position),
             Some(PuckPart::ZoomRing) => Drag::PuckZoom(ev.position),
             Some(PuckPart::TwistRing) => Drag::PuckTwist {
+                centre: puck.centre,
                 last: navigation::angle_around(puck.centre, p),
                 raw: pane.editor.view.rotation,
             },
+            Some(PuckPart::Grip) if ev.click_count >= 2 => {
+                pane.popover = None;
+                cx.stop_propagation();
+                self.reset_puck_place(cx);
+                return;
+            }
+            Some(PuckPart::Grip) => {
+                let origin = place.origin(view);
+                Drag::PuckMove {
+                    grab: (p.0 - origin.0, p.1 - origin.1),
+                }
+            }
             None => return,
         };
         pane.popover = None;

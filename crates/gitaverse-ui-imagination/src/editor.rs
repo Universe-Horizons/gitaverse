@@ -202,7 +202,7 @@ pub struct Editor {
     anchor: Option<StackItem>,
     /// The collapsed groups of the layers panel (session only, never saved).
     collapsed: HashSet<(PageId, GroupId)>,
-    /// A counter per page, bumped by every edit of that page (the page strip's thumbnails).
+    /// A counter per page, bumped by every edit of that page (the page overview's thumbnails).
     page_revisions: HashMap<PageId, u64>,
     /// The active layer each page had when it was left.
     page_active: HashMap<PageId, usize>,

@@ -1,10 +1,12 @@
-//! Pen-only navigation in the editor: the navigation puck over the canvas's bottom-right
-//! corner, and the side panel's section for the hand, zoom and rotate tools.
+//! Pen-only navigation in the editor: the navigation puck over the canvas (in its bottom-right
+//! corner until it is moved), and the side panel's section for the hand, zoom and rotate tools.
 //!
 //! The puck ([`crate::navigation::Puck`]) is one round control: its centre pans, the top and
 //! bottom of its ring zoom with a vertical drag, its left and right sides rotate with a twist,
-//! and the Fit and 100% buttons under it reset the zoom. It is semi-transparent and can be
-//! hidden from the View menu; the choice is kept in the settings.
+//! and the Fit and 100% buttons under it reset the zoom. The grip above the right of its ring
+//! moves it anywhere over the canvas; a double tap on the grip, or the View menu, puts it back
+//! in the corner. It is semi-transparent and can be hidden from the View menu; whether it shows
+//! and where it sits are kept in the settings.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -25,11 +27,16 @@ use gitaverse_ui_theme::{Icon, IconName, Theme};
 use super::{ImaginationView, Mode};
 use crate::editor::Tool;
 use crate::keys::Command;
-use crate::navigation::{PUCK_BUTTONS, PUCK_CENTRE, PUCK_MARGIN, PUCK_RADIUS};
+use crate::navigation::{
+    PUCK_BUTTONS, PUCK_CENTRE, PUCK_GRIP, PUCK_GRIP_WIDTH, PUCK_MARGIN, PUCK_RADIUS, PuckPlace,
+};
 
 /// The puck's accessible name: what each part does.
 const PUCK_LABEL: &str = "Navigation puck: drag the centre to pan, the top or bottom of the \
                           ring to zoom, its left or right side to rotate";
+/// The accessible name of the puck's grip.
+const GRIP_LABEL: &str = "Move the navigation puck: drag the grip; double-tap it to put the \
+                          puck back in the corner";
 
 /// The name of a tool, as the rail and the side panel say it.
 pub(super) fn tool_label(tool: Tool) -> &'static str {
@@ -79,8 +86,14 @@ impl ImaginationView {
             .into_any_element()
     }
 
-    /// The navigation puck and its Fit and 100% buttons, over the canvas's bottom-right corner.
-    pub(super) fn puck(t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
+    /// The navigation puck with its grip and its Fit and 100% buttons, at `place` over the
+    /// canvas.
+    ///
+    /// The place is laid out rather than computed from the canvas's last size: spacers that
+    /// share the room left around the puck in the place's fractions keep it inside the canvas
+    /// on the very frame the window or a panel changes its size, exactly where
+    /// [`PuckPlace::origin`] (which the pointer handlers use) puts it.
+    pub(super) fn puck(place: PuckPlace, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
         let r = PUCK_RADIUS;
         let centre = r * PUCK_CENTRE;
         let veil = |c: gpui::Rgba, a: f32| gpui::Rgba { a, ..c };
@@ -152,13 +165,52 @@ impl ImaginationView {
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, window, cx| this.puck_down(ev, window, cx)),
             );
-        div()
-            .absolute()
-            .right(px(PUCK_MARGIN))
-            .bottom(px(PUCK_MARGIN))
+        let grip = div()
+            .id("nav-puck-grip")
+            .debug_selector(|| "nav-puck-grip".to_owned())
+            .role(Role::Button)
+            .aria_label(GRIP_LABEL)
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(PUCK_GRIP_WIDTH))
+            .h(px(PUCK_GRIP))
+            .cursor_grab()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(PUCK_GRIP_WIDTH - 4.0))
+                    .h(px(PUCK_GRIP - 8.0))
+                    .rounded(radius::CONTROL)
+                    .bg(veil(t.panel, 0.72))
+                    .border_1()
+                    .border_color(veil(t.line2, 0.9))
+                    .opacity(0.85)
+                    .hover(|s| s.opacity(1.0))
+                    .child(
+                        div().flex().items_center().justify_center().child(
+                            Icon::new(IconName::DragIndicator)
+                                .size(px(14.0))
+                                .color(t.muted),
+                        ),
+                    ),
+            )
+            .tooltip(tooltip(
+                "Drag to move the puck · double-tap to put it back in the corner",
+            ))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| this.puck_down(ev, window, cx)),
+            );
+        let widget = div()
+            .flex_none()
             .w(px(2.0 * r))
             .flex()
             .flex_col()
+            .child(div().flex().justify_end().h(px(PUCK_GRIP)).child(grip))
             .child(ring)
             .child(
                 div()
@@ -184,7 +236,27 @@ impl ImaginationView {
                         t,
                         cx,
                     )),
+            );
+        // The room around the puck, shared in the place's fractions.
+        let spacer = |grow: f32| div().flex_basis(px(0.0)).flex_grow(grow.clamp(0.0, 1.0));
+        div()
+            .absolute()
+            .top(px(PUCK_MARGIN))
+            .left(px(PUCK_MARGIN))
+            .right(px(PUCK_MARGIN))
+            .bottom(px(PUCK_MARGIN))
+            .flex()
+            .flex_col()
+            .child(spacer(place.y))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .child(spacer(place.x))
+                    .child(widget)
+                    .child(spacer(1.0 - place.x)),
             )
+            .child(spacer(1.0 - place.y))
             .into_any_element()
     }
 

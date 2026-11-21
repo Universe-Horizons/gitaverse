@@ -1,26 +1,31 @@
 //! Imagination's settings that follow the user rather than a drawing: the pen pressure curve,
-//! whether the navigation puck shows, the brush presets (each brush's size, opacity,
-//! smoothing and dynamics, restored when the brush is chosen again, in every drawing), the
-//! canvas size of the last new drawing and whether the page strip shows.
+//! whether the navigation puck shows and where it sits, the brush presets (each brush's size,
+//! opacity, smoothing and dynamics, restored when the brush is chosen again, in every drawing),
+//! the canvas size of the last new drawing and whether changing pages is animated.
 //!
 //! They are kept in the app settings as one JSON object, the `ui.imagination` setting, read and
 //! written through the view model's
 //! [`ImaginationPrefs`](gitaverse_ui_model::imagination::ImaginationPrefs) contract:
 //!
 //! ```json
-//! {"pressure": {"firmness": 0.5, "min": 0}, "puck": true,
-//!  "canvas": {"width": 2560, "height": 1600}, "pages": true,
+//! {"pressure": {"firmness": 0.5, "min": 0}, "puck": true, "puck_at": {"x": 1, "y": 1},
+//!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true,
 //!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true}, ...}}
 //! ```
 //!
 //! Reading is lenient: a missing or malformed field keeps its default, so a settings file
-//! written by another version never stops the editor from opening.
+//! written by another version never stops the editor from opening. `puck_at` is the puck's
+//! [`PuckPlace`]: fractions of the room it can move in over the canvas (1, 1 is the
+//! bottom-right corner); without it, or with a value outside 0 to 1, the puck sits in the
+//! corner. `pages` (whether the old page strip showed) is no longer read: the page bar is
+//! always there and the page overview opens on demand.
 
 use serde_json::{Map, Value, json};
 
 use crate::editor::BrushSettings;
 use crate::feel::PressureCurve;
 use crate::model::{BrushKind, CanvasSize, PressureDrives};
+use crate::navigation::PuckPlace;
 
 /// The settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -29,12 +34,15 @@ pub struct Prefs {
     pub curve: PressureCurve,
     /// Whether the navigation puck shows on the canvas.
     pub puck: bool,
+    /// Where the navigation puck sits over the canvas.
+    pub puck_at: PuckPlace,
     /// Each brush's settings, in [`BrushKind::ALL`] order.
     pub brushes: [BrushSettings; 5],
     /// The canvas size the new-drawing dialog starts with (the last one created).
     pub canvas: CanvasSize,
-    /// Whether the editor's page strip shows.
-    pub pages_strip: bool,
+    /// Whether changing pages plays the short page-turn animation (off: the page changes at
+    /// once, for those who prefer less motion).
+    pub page_turn: bool,
 }
 
 impl Default for Prefs {
@@ -42,9 +50,10 @@ impl Default for Prefs {
         Self {
             curve: PressureCurve::default(),
             puck: true,
+            puck_at: PuckPlace::CORNER,
             brushes: BrushSettings::defaults(),
             canvas: CanvasSize::DEFAULT,
-            pages_strip: true,
+            page_turn: true,
         }
     }
 }
@@ -83,6 +92,12 @@ impl Prefs {
         if let Some(puck) = root.get("puck").and_then(Value::as_bool) {
             out.puck = puck;
         }
+        if let Some(Value::Object(at)) = root.get("puck_at")
+            && let (Some(x), Some(y)) = (number(at.get("x")), number(at.get("y")))
+            && let Some(place) = PuckPlace::new(x, y)
+        {
+            out.puck_at = place;
+        }
         if let Some(Value::Object(c)) = root.get("canvas") {
             let side = |k: &str| {
                 c.get(k)
@@ -95,8 +110,8 @@ impl Prefs {
                 out.canvas = size;
             }
         }
-        if let Some(pages) = root.get("pages").and_then(Value::as_bool) {
-            out.pages_strip = pages;
+        if let Some(turn) = root.get("page_turn").and_then(Value::as_bool) {
+            out.page_turn = turn;
         }
         if let Some(Value::Object(brushes)) = root.get("brushes") {
             for brush in BrushKind::ALL {
@@ -153,8 +168,9 @@ impl Prefs {
         json!({
             "pressure": {"firmness": round(self.curve.firmness), "min": round(self.curve.min)},
             "puck": self.puck,
+            "puck_at": {"x": round(self.puck_at.x), "y": round(self.puck_at.y)},
             "canvas": {"width": self.canvas.width, "height": self.canvas.height},
-            "pages": self.pages_strip,
+            "page_turn": self.page_turn,
             "brushes": brushes,
         })
         .to_string()
@@ -179,8 +195,9 @@ mod tests {
         let mut p = Prefs {
             curve: PressureCurve::new(0.8, 0.15),
             puck: false,
+            puck_at: PuckPlace { x: 0.25, y: 0.5 },
             canvas: CanvasSize::new(1920, 1080).unwrap(),
-            pages_strip: false,
+            page_turn: false,
             ..Prefs::default()
         };
         let pencil = &mut p.brushes[BrushKind::Pencil.index()];
@@ -209,17 +226,34 @@ mod tests {
         assert_eq!(p.curve.min, crate::feel::MAX_MIN_PRESSURE);
         assert!(p.puck);
         assert_eq!(p.canvas, CanvasSize::DEFAULT);
-        assert!(p.pages_strip);
+        assert!(p.page_turn);
         for bad in [
             r#"{"canvas": {"width": 8, "height": 900}}"#,
             r#"{"canvas": {"width": 9000, "height": 900}}"#,
             r#"{"canvas": {"width": "wide"}}"#,
-            r#"{"canvas": [1, 2], "pages": "no"}"#,
+            r#"{"canvas": [1, 2], "page_turn": "no"}"#,
+            r#"{"puck_at": {"x": 1.5, "y": 0.5}}"#,
+            r#"{"puck_at": {"x": 0.5, "y": -0.2}}"#,
+            r#"{"puck_at": {"x": "left", "y": 0.5}}"#,
+            r#"{"puck_at": {"x": 0.5}}"#,
+            r#"{"puck_at": [0.5, 0.5]}"#,
         ] {
             let p = Prefs::from_json(bad);
             assert_eq!(p.canvas, CanvasSize::DEFAULT, "{bad}");
-            assert!(p.pages_strip, "{bad}");
+            assert!(p.page_turn, "{bad}");
+            assert_eq!(p.puck_at, PuckPlace::CORNER, "{bad}");
         }
+        // Settings from the page strip's days still load: its `pages` flag is ignored.
+        let strip = Prefs::from_json(r#"{"pages": false, "puck": false}"#);
+        assert!(!strip.puck);
+        assert!(strip.page_turn);
+        assert!(!strip.to_json().contains("\"pages\""));
+        // Settings from before the puck moved keep it in the corner; a place is read back.
+        let old = Prefs::from_json(r#"{"puck": true}"#);
+        assert_eq!(old.puck_at, PuckPlace::CORNER);
+        let moved = Prefs::from_json(r#"{"puck_at": {"x": 0, "y": 0.75}}"#);
+        assert_eq!(moved.puck_at, PuckPlace { x: 0.0, y: 0.75 });
+        assert_eq!(p.puck_at, PuckPlace::CORNER);
         let ink = p.brushes[BrushKind::Ink.index()];
         assert_eq!(ink.size, crate::model::MAX_BRUSH_SIZE);
         assert_eq!(ink.dynamics.pressure, PressureDrives::Size);

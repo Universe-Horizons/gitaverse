@@ -65,9 +65,13 @@ pub enum Command {
     PreviousPage,
     /// Show the next page.
     NextPage,
+    /// Show the first page.
+    FirstPage,
+    /// Show the last page.
+    LastPage,
     /// Add a page after the current one.
     NewPage,
-    /// Show or hide the page strip.
+    /// Open or close the page overview.
     TogglePages,
     /// Group the selected layers.
     Group,
@@ -115,6 +119,8 @@ impl From<map::Command> for Command {
             map::Command::Escape => Self::Escape,
             map::Command::PreviousPage => Self::PreviousPage,
             map::Command::NextPage => Self::NextPage,
+            map::Command::FirstPage => Self::FirstPage,
+            map::Command::LastPage => Self::LastPage,
             map::Command::NewPage => Self::NewPage,
             map::Command::TogglePages => Self::TogglePages,
             map::Command::Group => Self::Group,
@@ -165,6 +171,8 @@ mod tests {
         };
         assert_eq!(command("pagedown", none), Some(Command::NextPage));
         assert_eq!(command("pageup", none), Some(Command::PreviousPage));
+        assert_eq!(command("home", none), Some(Command::FirstPage));
+        assert_eq!(command("end", none), Some(Command::LastPage));
         assert_eq!(command("enter", ctrl), Some(Command::NewPage));
         assert_eq!(command("p", ctrl_shift), Some(Command::TogglePages));
         assert_eq!(command("g", ctrl), Some(Command::Group));

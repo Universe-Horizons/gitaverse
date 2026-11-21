@@ -88,9 +88,13 @@ pub enum Command {
     PreviousPage,
     /// Page Down: the next page.
     NextPage,
+    /// Home: the first page.
+    FirstPage,
+    /// End: the last page.
+    LastPage,
     /// Ctrl+Enter: a new page after the current one.
     NewPage,
-    /// Ctrl+Shift+P: show or hide the page strip.
+    /// Ctrl+Shift+P: open or close the page overview.
     TogglePages,
     /// Ctrl+G: group the selected layers.
     Group,
@@ -124,7 +128,7 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
     if m.alt {
         return None;
     }
-    if m.shift && matches!(key.as_str(), "pageup" | "pagedown") {
+    if m.shift && matches!(key.as_str(), "pageup" | "pagedown" | "home" | "end") {
         return None;
     }
     match key.as_str() {
@@ -149,6 +153,8 @@ pub fn command(key: &str, m: Mods) -> Option<Command> {
         "escape" => Some(Command::Escape),
         "pageup" => Some(Command::PreviousPage),
         "pagedown" => Some(Command::NextPage),
+        "home" => Some(Command::FirstPage),
+        "end" => Some(Command::LastPage),
         _ => None,
     }
 }
@@ -167,9 +173,12 @@ pub const SHORTCUTS: [(&str, &str); 19] = [
     ("Pen buttons", "Lower: pan · upper: zoom"),
     ("Y", "Symmetry ruler"),
     ("Ctrl Shift N", "New layer"),
-    ("PgUp / PgDn", "Previous / next page"),
+    (
+        "PgUp / PgDn · Home / End",
+        "Previous / next · first / last page",
+    ),
     ("Ctrl Enter", "New page"),
-    ("Ctrl Shift P", "Show or hide pages"),
+    ("Ctrl Shift P", "Page overview"),
     ("Ctrl G / Ctrl Shift G", "Group / ungroup layers"),
     ("Ctrl E", "Merge layer down"),
     ("Ctrl S", "Save now"),
@@ -227,6 +236,19 @@ mod tests {
         let none = Mods::default();
         assert_eq!(command("pageup", none), Some(Command::PreviousPage));
         assert_eq!(command("pagedown", none), Some(Command::NextPage));
+        assert_eq!(command("home", none), Some(Command::FirstPage));
+        assert_eq!(command("end", none), Some(Command::LastPage));
+        assert_eq!(
+            command(
+                "end",
+                Mods {
+                    shift: true,
+                    ..none
+                }
+            ),
+            None,
+            "Shift+End is not a page key"
+        );
         assert_eq!(command("enter", CTRL), Some(Command::NewPage));
         assert_eq!(command("enter", none), None);
         assert_eq!(command("p", CTRL_SHIFT), Some(Command::TogglePages));

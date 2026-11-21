@@ -458,6 +458,7 @@ mod diff_layers {
         let good = json!({
             "pressure": {"firmness": 0.75, "min": 0.1},
             "puck": false,
+            "puck_at": {"x": 0.25, "y": 1},
             "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size",
                                 "tilt": false, "taper": true}},
             "later": "kept"
@@ -467,6 +468,9 @@ mod diff_layers {
         for bad in [
             json!([]),
             json!({"puck": "yes"}),
+            json!({"puck_at": [0.5, 0.5]}),
+            json!({"puck_at": {"x": 1.5}}),
+            json!({"puck_at": {"y": "top"}}),
             json!({"pressure": {"firmness": 2}}),
             json!({"pressure": {"min": 0.95}}),
             json!({"brushes": {"crayon": {}}}),

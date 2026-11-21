@@ -370,7 +370,9 @@ fn pages_are_added_saved_and_exported_one_file_each(cx: &mut TestAppContext) {
     let (view, window) = open(cx, &fs, &dir);
     click(window, "button-new-drawing");
     click(window, "button-new-create");
-    assert!(bounds(window, "page-list").is_some());
+    // The page bar is always there; the overview opens on demand.
+    assert!(bounds(window, "page-bar").is_some());
+    assert!(bounds(window, "page-list").is_none());
     click(window, "icon-button-page-add");
     let (pages, page) = view.read_with(window, |v, _| {
         let e = v.editor().unwrap();
@@ -486,19 +488,22 @@ fn current_page(view: &Entity<ImaginationView>, window: &mut VisualTestContext) 
 }
 
 #[gpui::test]
-fn the_page_strip_duplicates_moves_renames_and_deletes_by_clicks(cx: &mut TestAppContext) {
+fn the_page_overview_duplicates_moves_renames_and_deletes_by_clicks(cx: &mut TestAppContext) {
     let (fs, dir) = repo();
     let (view, window) = open(cx, &fs, &dir);
     click(window, "button-new-drawing");
     click(window, "button-new-create");
     drag(window, (0.3, 0.4), (0.7, 0.6));
+    click(window, "icon-button-pages-overview");
+    assert!(view.read_with(window, |v, _| v.page_overview_open()));
+    assert!(bounds(window, "page-list").is_some());
     // The only page cannot be deleted: no confirmation.
-    click(window, "icon-button-page-delete");
+    click(window, "icon-button-page-delete-0");
     assert!(bounds(window, "button-confirm-delete-page").is_none());
     assert_eq!(page_names(&view, window).len(), 1);
 
     // Duplicate: a copy with the stroke, shown after the original.
-    click(window, "icon-button-page-duplicate");
+    click(window, "icon-button-page-duplicate-0");
     let names = page_names(&view, window);
     assert_eq!(names.len(), 2);
     assert_eq!(current_page(&view, window), 1);
@@ -507,45 +512,163 @@ fn the_page_strip_duplicates_moves_renames_and_deletes_by_clicks(cx: &mut TestAp
         1
     );
 
-    // Rename the copy by double-clicking its card.
+    // Rename the copy by double-tapping its card.
     double_click(window, "page-1");
     type_name(window, "Copy");
     assert_eq!(page_names(&view, window)[1], "Copy");
+    // Or with its pencil button.
+    click(window, "icon-button-page-rename-0");
+    type_name(window, "First");
+    assert_eq!(page_names(&view, window), ["First", "Copy"]);
 
-    // Move it up, then down again; it stays the current page.
-    click(window, "icon-button-page-up");
-    assert_eq!(
-        page_names(&view, window),
-        ["Copy".to_owned(), names[0].clone()]
-    );
+    // Move it earlier, then later again; it stays the current page.
+    click(window, "icon-button-page-earlier-1");
+    assert_eq!(page_names(&view, window), ["Copy", "First"]);
     assert_eq!(current_page(&view, window), 0);
-    click(window, "icon-button-page-down");
-    assert_eq!(
-        page_names(&view, window),
-        [names[0].clone(), "Copy".to_owned()]
-    );
+    click(window, "icon-button-page-later-0");
+    assert_eq!(page_names(&view, window), ["First", "Copy"]);
     assert_eq!(current_page(&view, window), 1);
 
     // Delete asks first; Cancel keeps the page.
-    click(window, "icon-button-page-delete");
+    click(window, "icon-button-page-delete-1");
     assert!(bounds(window, "button-confirm-delete-page").is_some());
     click(window, "button-cancel-delete-page");
     assert!(bounds(window, "button-confirm-delete-page").is_none());
     assert_eq!(page_names(&view, window).len(), 2);
     // Delete, confirmed.
-    click(window, "icon-button-page-delete");
+    click(window, "icon-button-page-delete-1");
     click(window, "button-confirm-delete-page");
-    assert_eq!(page_names(&view, window), [names[0].clone()]);
+    assert_eq!(page_names(&view, window), ["First"]);
     // Now the last page: the delete button does nothing.
-    click(window, "icon-button-page-delete");
+    click(window, "icon-button-page-delete-0");
     assert!(bounds(window, "button-confirm-delete-page").is_none());
     // Ctrl+Z brings the deleted page back.
     window.simulate_keystrokes("ctrl-z");
     window.run_until_parked();
+    assert_eq!(page_names(&view, window), ["First", "Copy"]);
+
+    // Add a page from the overview; it stays open.
+    click(window, "button-overview-add");
+    assert_eq!(page_names(&view, window).len(), 3);
+    assert!(view.read_with(window, |v, _| v.page_overview_open()));
+
+    // A tap on a card opens that page and closes the overview.
+    click(window, "page-0");
+    assert_eq!(current_page(&view, window), 0);
+    assert!(!view.read_with(window, |v, _| v.page_overview_open()));
+    assert!(bounds(window, "page-list").is_none());
+    // Ctrl+Shift+P opens it again; Esc closes it and stays in the editor.
+    window.simulate_keystrokes("ctrl-shift-p");
+    assert!(view.read_with(window, |v, _| v.page_overview_open()));
+    window.simulate_keystrokes("escape");
+    assert!(!view.read_with(window, |v, _| v.page_overview_open()));
+    assert!(view.read_with(window, |v, _| v.editor().is_some()));
+}
+
+#[gpui::test]
+fn a_page_card_drags_onto_another_to_move_the_page(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    click(window, "icon-button-page-add");
+    click(window, "icon-button-page-add");
+    let names = page_names(&view, window);
+    click(window, "icon-button-pages-overview");
+    let from = bounds(window, "page-card-0").unwrap().center();
+    let to = bounds(window, "page-card-2").unwrap().center();
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    for i in 1..=10 {
+        let t = i as f32 / 10.0;
+        let p = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        window.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    }
+    window.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
     assert_eq!(
         page_names(&view, window),
-        [names[0].clone(), "Copy".to_owned()]
+        [names[1].clone(), names[2].clone(), names[0].clone()]
     );
+    // The overview stays open after a move.
+    assert!(view.read_with(window, |v, _| v.page_overview_open()));
+}
+
+#[gpui::test]
+fn the_page_bar_turns_pages_and_goes_to_a_typed_number(cx: &mut TestAppContext) {
+    use gitaverse_ui_imagination::view::TurnKind;
+    use std::time::Duration;
+
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    click(window, "icon-button-page-add");
+    click(window, "icon-button-page-add");
+    let turn = |view: &Entity<ImaginationView>, window: &mut VisualTestContext| {
+        view.read_with(window, |v, _| v.page_turn())
+    };
+    let settle = |window: &mut VisualTestContext| {
+        window.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+    };
+    // Adding a page turns forward to it.
+    assert_eq!(turn(&view, window), Some(TurnKind::Forward));
+    settle(window);
+    assert_eq!(turn(&view, window), None);
+    assert!(bounds(window, "page-turn").is_none());
+    assert_eq!(current_page(&view, window), 2);
+    // The canvas ends where the bar begins.
+    let canvas = bounds(window, "imagination-canvas").unwrap();
+    let bar = bounds(window, "page-bar").unwrap();
+    assert!(canvas.origin.y + canvas.size.height <= bar.origin.y + px(0.5));
+
+    // Previous: the page turns backward, and the pen draws on the new page at once.
+    click(window, "icon-button-page-previous");
+    assert_eq!(current_page(&view, window), 1);
+    assert_eq!(turn(&view, window), Some(TurnKind::Backward));
+    assert!(bounds(window, "page-turn").is_some());
+    drag(window, (0.3, 0.4), (0.7, 0.6));
+    assert_eq!(strokes(&view, window), 1);
+    assert_eq!(
+        view.read_with(window, |v, _| v.editor().unwrap().notebook().pages[1]
+            .drawing
+            .stroke_count()),
+        1
+    );
+    settle(window);
+    assert!(bounds(window, "page-turn").is_none());
+    click(window, "icon-button-page-next");
+    assert_eq!(turn(&view, window), Some(TurnKind::Forward));
+    settle(window);
+
+    // Home and End: the first and last page, a fade.
+    window.simulate_keystrokes("home");
+    assert_eq!(current_page(&view, window), 0);
+    assert_eq!(turn(&view, window), Some(TurnKind::Fade));
+    window.simulate_keystrokes("end");
+    assert_eq!(current_page(&view, window), 2);
+    settle(window);
+
+    // A tap on the page number types a page to go to: a fade.
+    click(window, "page-number");
+    type_name(window, "2");
+    assert_eq!(current_page(&view, window), 1);
+    assert_eq!(turn(&view, window), Some(TurnKind::Fade));
+    settle(window);
+    // Not a page: the status says so and the page stays.
+    click(window, "page-number");
+    type_name(window, "9");
+    assert_eq!(current_page(&view, window), 1);
+    let status = view.read_with(window, |v, _| v.status().cloned()).unwrap();
+    assert_eq!(status, ("Type a page number from 1 to 3".to_owned(), true));
+
+    // The View menu turns the animation off (a setting that follows the user).
+    click(window, "chip-view-menu");
+    click(window, "chip-view-page-turn");
+    assert!(!view.read_with(window, |v, _| v.prefs().page_turn));
+    window.simulate_keystrokes("pageup");
+    assert_eq!(current_page(&view, window), 0);
+    assert_eq!(turn(&view, window), None);
 }
 
 #[gpui::test]

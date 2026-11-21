@@ -6,8 +6,8 @@
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
 //! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
-//! editor, history, compare, fill, export, navigation tools, pen pressure settings, page strip
-//! and layer groups, recording GPUI's tree
+//! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
+//! overview and layer groups, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -300,7 +300,8 @@ pub(crate) const SCREENS: [Screen; 38] = [
         name: "imagination-pen",
         show: |_| {},
     },
-    // A second page added: the page strip lists both, the top bar says "Page 2 of 2".
+    // A second page added and the page overview open: it lists both, the page bar says
+    // "Page 2 of 2".
     Screen {
         name: "imagination-pages",
         show: |_| {},
@@ -397,10 +398,12 @@ pub(crate) fn window_step(name: &str) -> Option<WindowStep> {
             w.with_imagination(cx, |v, cx| {
                 v.toggle_popover(Popover::Pen, cx);
                 v.add_page(cx);
+                v.toggle_page_overview(cx);
             });
         }),
         "imagination-groups" => Some(|w, _, cx| {
             w.with_imagination(cx, |v, cx| {
+                v.toggle_page_overview(cx);
                 v.set_page(0, cx);
                 v.select_layer(StackItem::Layer(0), SelectMode::Replace, cx);
                 v.select_layer(StackItem::Layer(1), SelectMode::Toggle, cx);

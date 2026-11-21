@@ -22,7 +22,7 @@ use std::time::Duration;
 use gitaverse_ui_imagination::ImaginationView;
 use gitaverse_ui_imagination::editor::Tool;
 use gitaverse_ui_imagination::model::{BrushKind, PressureDrives};
-use gitaverse_ui_imagination::navigation::TAP_ZOOM;
+use gitaverse_ui_imagination::navigation::{PUCK_MARGIN, PUCK_RADIUS, PuckPlace, TAP_ZOOM};
 use gitaverse_ui_imagination::prefs::Prefs;
 use gitaverse_ui_imagination::storage::MemoryImaginationFs;
 use gitaverse_ui_imagination::transform::ViewTransform;
@@ -292,6 +292,159 @@ fn the_puck_pans_zooms_twists_fits_and_shows_100_percent(cx: &mut TestAppContext
     click(window, "chip-view-puck");
     assert!(!view.read_with(window, |v, _| v.puck_visible()));
     assert!(window.debug_bounds("nav-puck").is_none());
+}
+
+/// Whether `inner` lies within `outer`, `margin` pixels in from every edge.
+fn inside(inner: Bounds<Pixels>, outer: Bounds<Pixels>, margin: f32) -> bool {
+    let m = px(margin - 0.5);
+    inner.origin.x >= outer.origin.x + m
+        && inner.origin.y >= outer.origin.y + m
+        && inner.origin.x + inner.size.width <= outer.origin.x + outer.size.width - m
+        && inner.origin.y + inner.size.height <= outer.origin.y + outer.size.height - m
+}
+
+#[gpui::test]
+fn the_puck_moves_by_its_grip_stays_inside_and_goes_back_to_the_corner(cx: &mut TestAppContext) {
+    let prefs = MemoryImaginationPrefs::new();
+    {
+        let (view, window) = editor(cx, &prefs);
+        let fitted = view_of(&view, window);
+        let ring = bounds(window, "nav-puck");
+        let grip = bounds(window, "nav-puck-grip");
+        // The grip sits above the right of the ring, apart from it.
+        assert!(grip.origin.y + grip.size.height <= ring.origin.y + px(0.5));
+        assert!(grip.center().x > ring.center().x + px(PUCK_RADIUS * 0.2));
+        // Dragging the grip up and left moves the whole puck by as much, and never the view.
+        let g = grip.center();
+        drag_with(
+            window,
+            MouseButton::Left,
+            g,
+            point(g.x - px(300.0), g.y - px(200.0)),
+            Modifiers::none(),
+        );
+        let moved = bounds(window, "nav-puck");
+        assert!(close(
+            f32::from(moved.origin.x - ring.origin.x),
+            -300.0,
+            0.5
+        ));
+        assert!(close(
+            f32::from(moved.origin.y - ring.origin.y),
+            -200.0,
+            0.5
+        ));
+        assert_eq!(view_of(&view, window), fitted);
+        assert_eq!(strokes(&view, window), 0);
+        let place = view.read_with(window, |v, _| v.puck_place());
+        assert!(place.x < 1.0 && place.y < 1.0);
+        // The ring still works where it went: its centre pans.
+        let c = moved.center();
+        drag_with(
+            window,
+            MouseButton::Left,
+            c,
+            point(c.x + px(40.0), c.y),
+            Modifiers::none(),
+        );
+        assert!(close(
+            view_of(&view, window).pan.0 - fitted.pan.0,
+            40.0,
+            0.5
+        ));
+        // A drag far past the canvas's top-left stops at its margin.
+        let canvas = bounds(window, "imagination-canvas");
+        let g = bounds(window, "nav-puck-grip").center();
+        drag_with(
+            window,
+            MouseButton::Left,
+            g,
+            point(px(-2000.0), px(-2000.0)),
+            Modifiers::none(),
+        );
+        assert_eq!(
+            view.read_with(window, |v, _| v.puck_place()),
+            PuckPlace { x: 0.0, y: 0.0 }
+        );
+        let grip = bounds(window, "nav-puck-grip");
+        assert!(close(
+            f32::from(grip.origin.y - canvas.origin.y),
+            PUCK_MARGIN,
+            0.5
+        ));
+        // Somewhere in the middle, then a smaller window: the puck stays inside the canvas.
+        let g = grip.center();
+        drag_with(
+            window,
+            MouseButton::Left,
+            g,
+            point(g.x + px(500.0), g.y + px(300.0)),
+            Modifiers::none(),
+        );
+        let place = view.read_with(window, |v, _| v.puck_place());
+        assert!(place.x > 0.0 && place.x < 1.0 && place.y > 0.0 && place.y < 1.0);
+        window.simulate_resize(size(px(900.0), px(620.0)));
+        window.run_until_parked();
+        let canvas = bounds(window, "imagination-canvas");
+        assert!(inside(bounds(window, "nav-puck"), canvas, PUCK_MARGIN));
+        assert!(inside(bounds(window, "nav-puck-grip"), canvas, PUCK_MARGIN));
+        // The page bar is under the canvas, not over it: the puck stays clear of it.
+        let bar = bounds(window, "page-bar");
+        let puck = bounds(window, "nav-puck");
+        assert!(canvas.origin.y + canvas.size.height <= bar.origin.y + px(0.5));
+        assert!(puck.origin.y + puck.size.height <= bar.origin.y);
+        window.simulate_resize(size(px(1440.0), px(900.0)));
+        window.run_until_parked();
+        // The place is saved.
+        window.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+        let saved = Prefs::from_json(&prefs.value().expect("saved"));
+        assert!(close(saved.puck_at.x, place.x, 1e-3) && close(saved.puck_at.y, place.y, 1e-3));
+    }
+    // A new view finds the puck where it was left; a double tap on its grip puts it back.
+    let (view, window) = editor(cx, &prefs);
+    let place = view.read_with(window, |v, _| v.puck_place());
+    assert_ne!(place, PuckPlace::CORNER);
+    let g = bounds(window, "nav-puck-grip").center();
+    window.simulate_event(MouseDownEvent {
+        position: g,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count: 2,
+        first_mouse: false,
+    });
+    window.simulate_mouse_up(g, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(
+        view.read_with(window, |v, _| v.puck_place()),
+        PuckPlace::CORNER
+    );
+    let canvas = bounds(window, "imagination-canvas");
+    let ring = bounds(window, "nav-puck");
+    assert!(close(
+        f32::from(canvas.origin.x + canvas.size.width - (ring.origin.x + ring.size.width)),
+        PUCK_MARGIN,
+        0.5
+    ));
+    // Moved again, the View menu puts it back too.
+    let g = bounds(window, "nav-puck-grip").center();
+    drag_with(
+        window,
+        MouseButton::Left,
+        g,
+        point(g.x - px(200.0), g.y - px(100.0)),
+        Modifiers::none(),
+    );
+    assert_ne!(
+        view.read_with(window, |v, _| v.puck_place()),
+        PuckPlace::CORNER
+    );
+    click(window, "chip-view-menu");
+    click(window, "button-view-puck-corner");
+    assert_eq!(
+        view.read_with(window, |v, _| v.puck_place()),
+        PuckPlace::CORNER
+    );
 }
 
 #[gpui::test]
