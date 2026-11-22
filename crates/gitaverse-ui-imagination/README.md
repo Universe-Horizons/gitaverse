@@ -186,20 +186,32 @@ of the curve and of a stroke from light to full pressure with the current brush.
 
 - **Smoothing** 0–100 (`feel::Smoother`): 0 stores the pen's samples raw; up to 20 (the
   default) it is the one-euro filter against jitter, held within 0.75 view pixels of the pen
-  (`feel::JITTER_LEASH`) so handwriting keeps its size and corners; above, the stroke also
-  follows the pen on a pulled string (a lazy brush, up to 16 view pixels at 100,
+  (`feel::JITTER_LEASH`) so handwriting keeps its size and corners. Where the pen turns back
+  (the tip of a u) the stroke is put on the turning point, and at a sharp corner the leash
+  shortens; both are judged against the steadied stroke's heading and the pen's measured
+  jitter, never a single raw step, so a shaky pen keeps its jitter filtered. Above 20 the
+  stroke also follows the pen on a pulled string (a lazy brush, up to 16 view pixels at 100,
   `feel::MAX_STRING`) for steadier lines: it rounds corners by at most the string and never
   shrinks a shape. Distances are in view pixels whatever the zoom, and samples dispatched in a
   burst (0 s apart) are filtered as at least 4 ms apart. When the pen lifts, the stroke is
   finished to the pen's last point.
-- **Pressure drives** size, opacity or both (`model::Dynamics`). The ink pen, marker and eraser
-  whose opacity follows pressure keep, per pixel, the strongest dab of the stroke, so a stroke
-  still does not darken where it crosses itself (`raster::DabMode::Strongest`); the marker
-  stays flat. The airbrush's pressure drives its flow.
-- **Tilt shading** (the pencil's default): a leaning pen broadens the dab up to 2.5 times,
-  lightens it and softens its edge, when the tablet reports tilt.
-- **Tapered ends** (the ink pen's default): the stroke starts and ends thin over about two
-  diameters (the pressure of those points is scaled; the end is tapered when the pen lifts).
+- **Pressure drives** size, opacity or both (`model::Dynamics`). Every brush but the airbrush
+  keeps, per pixel, the strongest dab of the stroke, so a stroke does not darken where it
+  crosses or retraces itself (`raster::DabMode::Strongest` / `OnePath`); the marker stays flat.
+  The airbrush's pressure drives its flow. The pencil (3 px, opacity 1 by default) reaches
+  `0.45 + 0.55·p^0.6` of its colour at pressure `p` and a radius of `(0.75 + 0.25·p)` half its
+  size, with a paper grain fixed to the canvas (`raster::paper_grain`) taking up to
+  `0.4·(1 − p)` of the coverage.
+- **Tilt shading** (off by default for every brush; `raster::TILT_FROM`): only a pen leaning
+  past 0.75 (0 upright, 1 flat) shades, eased in: the dab broadens up to 1.3 times, lightens up
+  to 15 %, and softens its edge only when the pen is nearly flat. A writing grip (a lean of 0.5
+  to 0.7) renders exactly as without tilt. This is decided when a stroke is drawn, not stored,
+  so pencil strokes saved with `+tilt` under the older, much stronger response (2.5 times
+  broader, 60 % lighter, soft) render with the new one.
+- **Tapered ends** (the ink pen's default, `feel::taper`): each end thins over about one
+  diameter (at least 3 px), at most 30 % of the stroke's length, down to 35 % of the pressure at
+  the tip; where the two ends meet the thinner wins, so a short stroke keeps its body. The
+  shares are applied once the stroke's length is known: the stored pressure includes them.
 
 These, with the pressure curve, whether the puck shows and where it sits (`puck_at`: `x` and
 `y` from 0 to 1; missing or out of range, the corner), are the settings that follow the
@@ -302,7 +314,9 @@ arrives as a right button (GPUI), so it zooms too.
   `format::from_json`. `idea.json` keeps version 1.
 - **Points:** each point is `[x, y, pressure]`, or `[x, y, pressure, tilt_x, tilt_y]` with tilt
   from -1 to 1. The pressure is stored after the pressure curve and the ink pen's taper, so
-  what is stored is what was drawn.
+  what is stored is what was drawn. How a stored stroke looks (the brushes' response to
+  pressure and tilt, the curve through the points) is decided when it is rendered, so files do
+  not change when it improves, and older strokes render with the current response.
 - **Dynamics:** a stroke may have `"dynamics"` after `opacity`: what pressure drove (`size`,
   `opacity` or `both`) and `+tilt` when tilt shaded it, for example `"dynamics": "both+tilt"`.
   It is written only when it differs from the brush's classic response (pencil `both`,
@@ -360,14 +374,22 @@ closes) and when the app quits.
 
 ## Rendering and memory
 
-Strokes are rasterized with tiny-skia. Each stroke is a Catmull-Rom curve through its samples,
-walked in steps proportional to the brush radius, with a dab at each step. The dab's radius and
-alpha come from the pressure. There are two kinds of brush:
+Strokes are rasterized with tiny-skia pixmaps. Each stroke's position is a centripetal
+Catmull-Rom curve through its samples (`smoothing::catmull_rom_centripetal`, which neither
+bulges nor loops where samples are unevenly spaced, as a fast stroke at 60 Hz), walked in steps
+proportional to the brush radius, with a dab at each step. Pressure and tilt are interpolated
+linearly between samples and clamped, so they never overshoot. The dab's radius and alpha come
+from the pressure. A stroke's dabs go into a scratch buffer the size of its bounds, composited
+with the stroke opacity (`destination-out` for the eraser), in one of two ways:
 
-- **Solid brushes** (ink, marker, eraser): all of a stroke's dabs form one path, filled once.
-  Overlaps do not darken, and the stroke opacity applies to the whole stroke.
-- **Built-up brushes** (pencil, airbrush): dabs are blended one at a time into a scratch buffer
-  the size of the stroke's bounds.
+- **Strongest** (pencil, ink, marker, eraser): each pixel keeps the strongest coverage any dab
+  gave it. Overlaps within a stroke do not darken, a single dab reaches the full coverage of its
+  pressure (dots and taps are as dark as lines), and the stroke opacity applies to the whole
+  stroke. Separate strokes build up over each other.
+- **Built up** (airbrush): dabs are blended one at a time, so slow or repeated passes deepen.
+
+Both combine dabs in an order-independent way per batch, so the live stroke, drawn a segment
+at a time, has the pixels of the committed one.
 
 Input is smoothed with a one-euro filter and, at higher smoothing, a lag (see "Pen-only
 navigation and the pen's feel").
@@ -377,7 +399,12 @@ navigation and the pen's feel").
 - `below`: the paper and every layer under the active one, composited;
 - `layer`: the active layer alone;
 - `above`: every layer over the active one;
-- while drawing, a `display` buffer and a `live` scratch buffer.
+- while drawing, a `display` buffer and a `live` scratch buffer (the stroke's final segments).
+  The newest part of the stroke, whose curve and end taper the next sample can still change,
+  is a small provisional tail (`raster::LiveTail`, the size of its own bounds) merged over
+  `live` into `display` and replaced at every sample. It is drawn as the stroke would be
+  committed if the pen lifted now (finished at the pen's raw position, with its end taper, or
+  as a tap's dot), so the stroke reaches the pen and lifting it changes no pixel.
 
 That is at most 5 canvas buffers, whether the drawing has 1 layer or 100, however deep its groups
 nest and however many pages it has: the cache holds the current page only, and switching pages
@@ -406,12 +433,17 @@ stroke of 400 pen samples, this crate and tiny-skia at opt-level 3:
 'profile.dev.package.tiny-skia.opt-level=3'`), per pen sample, from the sample to the image
 GPUI paints:
 
-| Brush | Before (whole frame) p50 / p95 | Now p50 / p95 |
-|---|---|---|
-| Ink pen | 29.8 / 38.7 ms | 0.28 / 0.51 ms |
-| Pencil (tilt shading) | 29.1 / 34.3 ms | 0.23 / 0.25 ms |
-| Marker | 28.3 / 30.0 ms | 0.26 / 0.35 ms |
-| Airbrush | 30.6 / 39.0 ms | 0.49 / 0.54 ms |
+| Brush | Before (whole frame) p50 / p95 | Incremental p50 / p95 | With the provisional tail p50 / p95 |
+|---|---|---|---|
+| Ink pen | 29.8 / 38.7 ms | 0.28 / 0.51 ms | 0.45 / 0.73 ms |
+| Pencil | 29.1 / 34.3 ms | 0.23 / 0.25 ms | 0.47 / 0.81 ms |
+| Marker | 28.3 / 30.0 ms | 0.26 / 0.35 ms | 0.41 / 2.19 ms |
+| Airbrush | 30.6 / 39.0 ms | 0.49 / 0.54 ms | 1.41 / 1.79 ms |
+
+The last column redraws the stroke's provisional tail at every sample (the editor's part is
+0.03 to 0.08 ms, 0.8 ms for the airbrush's large soft dabs). On the same machine and day the
+code before the tail measured 0.43 / 0.68, 0.42 / 1.93, 0.35 / 0.62 and 0.71 / 1.51 ms, so the
+middle column's numbers are from a faster run.
 
 A frame drawn whole (the view moved) still costs about 28 ms, 60–70 ms with a fresh viewport
 whose view-resolution buffers are built too, plus 2.5–4 ms for a whole image. GPUI's texture

@@ -12,7 +12,9 @@
 //!   [`MAX_STRING`] view pixels. When the pen lifts, the stroke is finished to the pen's last
 //!   point ([`Smoother::last_raw`]).
 //! - [`taper`]: the ink pen's tapered start and end, as a pressure factor by the distance from
-//!   the stroke's start or end.
+//!   the stroke's start and end: about one diameter long, never more than
+//!   [`TAPER_MAX_SHARE`] of the stroke, and never thinner than [`TAPER_FLOOR`] (a short stem
+//!   keeps its body).
 
 use crate::smoothing::PointFilter;
 
@@ -84,6 +86,22 @@ pub const ONE_EURO_SHARE: f32 = 0.2;
 /// and the cutoff drops to its minimum) cut every corner by several pixels and shrank small
 /// writing.
 pub const JITTER_LEASH: f32 = 0.75;
+/// The length of the string the stroke's heading is measured on, view pixels. The heading is
+/// taken from the steadied stroke (never from one raw step), so the pen's jitter does not
+/// turn it.
+pub const HEADING_STRING: f32 = 1.0;
+/// How far the pen must come back behind the farthest point the steadied stroke reached
+/// along its heading before that counts as turning back, in multiples of the pen's measured
+/// jitter (the standard deviation of its samples' noise). Also the jitter taken off a corner
+/// before the leash shortens there.
+pub const TURN_NOISE_FACTOR: f32 = 3.0;
+/// How far the pen must come back behind the farthest point it reached itself along the
+/// heading before that counts as turning back, in multiples of its measured jitter: more
+/// than [`TURN_NOISE_FACTOR`], as the farthest of a run of noisy samples is itself ahead by
+/// the noise. With a steady pen this catches the tip of a u at the first sample back.
+pub const PEN_NOISE_FACTOR: f32 = 5.0;
+/// The share of each sample in the running estimate of the pen's jitter.
+const NOISE_RATE: f32 = 0.1;
 /// The string of the stabilizer at smoothing 100, view pixels.
 pub const MAX_STRING: f32 = 16.0;
 /// The shortest time the one-euro filter assumes between two samples, seconds. Samples handled
@@ -96,7 +114,13 @@ pub const MIN_SAMPLE_INTERVAL: f32 = 0.004;
 /// Two stages, both bounded in distance so the stroke keeps the shape the pen drew:
 ///
 /// 1. The one-euro filter (smoothing above 0) against jitter, held within [`JITTER_LEASH`]
-///    view pixels of the pen.
+///    view pixels of the pen. Where the pen turns back (the tip of a u, the hairpin where two
+///    letters join), the stroke is put on the turning point instead, as far as the leash
+///    allows, so small letters keep their tips; on a turn sharper than about 45° from the
+///    stroke's heading the leash shortens (to nothing at 90°), so tight arches and corners are
+///    not cut either. Both are judged against the pen's measured jitter and the heading of the
+///    steadied stroke, not single raw steps: on a shaky pen about every other step points
+///    backwards, and taking those for turns would let all the jitter through.
 /// 2. Above [`ONE_EURO_SHARE`], a pulled string: the stroke stays put until the pen is
 ///    farther than the string's length from it, then follows on the string (a lazy brush). It
 ///    rounds a corner by at most the string's length and never shrinks a shape otherwise,
@@ -112,6 +136,22 @@ pub struct Smoother {
     /// The stroke's position in view pixels (the string's end).
     held: Option<(f32, f32)>,
     last_raw: Option<(f32, f32)>,
+    /// The pen's four previous positions, view pixels (the newest first).
+    recent: [Option<(f32, f32)>; 4],
+    /// The running mean of the squared jitter of the pen's samples, view pixels squared.
+    noise: f32,
+    /// The last steadied position (after stage 1), view pixels.
+    steady: Option<(f32, f32)>,
+    /// A point trailing `steady` on a string of [`HEADING_STRING`]: the stroke's heading is
+    /// from it to `steady`.
+    anchor: Option<(f32, f32)>,
+    /// The farthest the pen and the steadied stroke went along the heading since it was
+    /// taken up (since the last turn, or since the heading was last lost).
+    tip: Option<Tip>,
+    /// Where the stroke was put on a turning point, and the heading then: no other turn is
+    /// looked for until the heading turns away from it, or the pen goes on past that point
+    /// (it was not a turn after all).
+    turned: Option<((f32, f32), (f32, f32))>,
 }
 
 impl Smoother {
@@ -136,6 +176,12 @@ impl Smoother {
             filter: PointFilter::new(cutoff, 0.02),
             held: None,
             last_raw: None,
+            recent: [None; 4],
+            noise: 0.0,
+            steady: None,
+            anchor: None,
+            tip: None,
+            turned: None,
         }
     }
 
@@ -164,6 +210,7 @@ impl Smoother {
         }
         let z = self.zoom;
         let raw = (p.0 * z, p.1 * z);
+        self.measure_noise(raw);
         // Stage 1: the jitter filter, on a leash.
         let dt = if dt.is_finite() {
             dt.max(MIN_SAMPLE_INTERVAL)
@@ -171,8 +218,24 @@ impl Smoother {
             MIN_SAMPLE_INTERVAL
         };
         let filtered = self.filter.filter(raw, dt);
-        let steady = toward(raw, filtered, self.leash());
+        let heading = self.heading(raw);
+        let mut steady = toward(
+            raw,
+            filtered,
+            self.leash() * self.corner_share(raw, heading),
+        );
+        if let Some(turning) = self.turning_point(raw, heading) {
+            // On the turning point, within the leash.
+            steady = toward(raw, turning, self.leash());
+        }
         self.filter.hold(steady);
+        // The heading follows the steadied stroke on a string, so the noise of single samples
+        // does not turn it.
+        self.anchor = Some(match self.anchor {
+            Some(a) => toward(steady, a, HEADING_STRING),
+            None => steady,
+        });
+        self.steady = Some(steady);
         // Stage 2: the pulled string.
         let string = self.string();
         let out = match self.held {
@@ -183,11 +246,119 @@ impl Smoother {
         (out.0 / z, out.1 / z)
     }
 
+    /// Updates the estimate of the pen's jitter with the raw sample `raw` (view pixels): the
+    /// fourth difference of five samples in a row (1, -4, 6, -4, 1) is blind to any motion
+    /// smooth enough to be a cubic over them, a hand's included even at a cusp (where the pen
+    /// slows to a stop in time), and has 70 times the variance of the samples' noise.
+    fn measure_noise(&mut self, raw: (f32, f32)) {
+        if let [Some(a), Some(b), Some(c), Some(d)] = self.recent {
+            let f = |r: f32, a: f32, b: f32, c: f32, d: f32| r - 4.0 * a + 6.0 * b - 4.0 * c + d;
+            let e = (f(raw.0, a.0, b.0, c.0, d.0), f(raw.1, a.1, b.1, c.1, d.1));
+            let v = (e.0 * e.0 + e.1 * e.1) / 140.0;
+            self.noise += NOISE_RATE * (v - self.noise);
+        }
+        self.recent = [Some(raw), self.recent[0], self.recent[1], self.recent[2]];
+    }
+
+    /// The share of the leash kept where the pen turns a corner (view pixels): all of it up to
+    /// a 45° turn from the stroke's heading, none at 90°, so tight arches and corners are not
+    /// cut. The turn is judged by where the pen is from the stroke, with the pen's jitter
+    /// taken off sideways (and given to it forwards), so a shaky line keeps its full leash.
+    fn corner_share(&self, raw: (f32, f32), heading: Option<(f32, f32)>) -> f32 {
+        let (Some(h), Some(steady)) = (heading, self.steady) else {
+            return 1.0;
+        };
+        let v = (raw.0 - steady.0, raw.1 - steady.1);
+        let jitter = TURN_NOISE_FACTOR * self.noise.sqrt();
+        let across = (v.0 * h.1 - v.1 * h.0).abs() - jitter;
+        if across <= 0.0 {
+            return 1.0;
+        }
+        let along = v.0 * h.0 + v.1 * h.1 + jitter;
+        let cos = along / along.hypot(across);
+        (cos / 0.7).clamp(0.0, 1.0)
+    }
+
+    /// Where the pen turned back, if it just did (view pixels): the farthest it went along
+    /// the stroke's heading, once it is back behind the farthest the stroke went by more than
+    /// its jitter. One noisy sample neither turns the heading nor comes back that far, so the
+    /// jitter filter stays on along a shaky line; at the tip of a u the stroke is put on the
+    /// tip, so small letters keep their tips.
+    fn turning_point(
+        &mut self,
+        raw: (f32, f32),
+        heading: Option<(f32, f32)>,
+    ) -> Option<(f32, f32)> {
+        // How far `a` is ahead of `b` along `h`.
+        let ahead =
+            |a: (f32, f32), b: (f32, f32), h: (f32, f32)| (a.0 - b.0) * h.0 + (a.1 - b.1) * h.1;
+        let Some(h) = heading else {
+            self.tip = None;
+            self.turned = None;
+            return None;
+        };
+        if let Some((at, was)) = self.turned {
+            if h.0 * was.0 + h.1 * was.1 < 0.0 || ahead(raw, at, was) > 0.0 {
+                self.turned = None;
+            } else {
+                return None;
+            }
+        }
+        let steady = self.steady.unwrap_or(raw);
+        let tip = self.tip.get_or_insert(Tip {
+            pen: raw,
+            stroke: steady,
+        });
+        if ahead(raw, tip.pen, h) > 0.0 {
+            tip.pen = raw;
+        }
+        if ahead(steady, tip.stroke, h) > 0.0 {
+            tip.stroke = steady;
+        }
+        let sd = self.noise.sqrt();
+        let behind_stroke = ahead(tip.stroke, raw, h) > (TURN_NOISE_FACTOR * sd).max(1e-3);
+        let behind_pen = ahead(tip.pen, raw, h) > (PEN_NOISE_FACTOR * sd).max(1e-3);
+        if behind_stroke || behind_pen {
+            let at = tip.pen;
+            self.tip = None;
+            self.turned = Some((at, h));
+            // The heading starts over from the turning point.
+            self.anchor = Some(at);
+            Some(at)
+        } else {
+            None
+        }
+    }
+
+    /// The way the stroke is going (a unit vector) with the pen at `raw`: the steadied
+    /// stroke's way once it has moved at least half of [`HEADING_STRING`] from where it was a
+    /// string's length ago; until then (just after the stroke started or turned back) the way
+    /// from there to the pen, once the pen is clear of its jitter.
+    fn heading(&self, raw: (f32, f32)) -> Option<(f32, f32)> {
+        let a = self.anchor?;
+        let unit = |to: (f32, f32), min: f32| {
+            let (dx, dy) = (to.0 - a.0, to.1 - a.1);
+            let d = dx.hypot(dy);
+            (d >= min && d > 0.0).then(|| (dx / d, dy / d))
+        };
+        let clear = (0.25 * HEADING_STRING).max(PEN_NOISE_FACTOR * self.noise.sqrt());
+        self.steady
+            .and_then(|s| unit(s, 0.5 * HEADING_STRING))
+            .or_else(|| unit(raw, clear))
+    }
+
     /// The pen's last raw position: where the stroke is finished when the pen lifts (at most
     /// the leash and the string away from the last smoothed point).
     pub fn last_raw(&self) -> Option<(f32, f32)> {
         self.last_raw
     }
+}
+
+/// The farthest the pen and the steadied stroke went along the heading (view pixels).
+#[derive(Debug, Clone, Copy)]
+struct Tip {
+    pen: (f32, f32),
+    stroke: (f32, f32),
 }
 
 /// `to`, moved toward `from` so that it is at most `limit` away from `from`.
@@ -201,18 +372,41 @@ fn toward(from: (f32, f32), to: (f32, f32), limit: f32) -> (f32, f32) {
     (from.0 + dx * k, from.1 + dy * k)
 }
 
-/// The ink pen's taper: the share of the pressure kept at `distance` canvas pixels from the
-/// stroke's start (or end), for a brush of diameter `size`. Full after about two diameters.
-pub fn taper(distance: f32, size: f32) -> f32 {
-    let length = taper_length(size);
-    let t = (distance / length).clamp(0.0, 1.0);
-    let smooth = t * t * (3.0 - 2.0 * t);
-    0.2 + 0.8 * smooth
+/// The share of the pressure a tapered end keeps at its very tip.
+pub const TAPER_FLOOR: f32 = 0.35;
+/// The largest share of a stroke's length each tapered end may take.
+pub const TAPER_MAX_SHARE: f32 = 0.3;
+
+/// The ink pen's taper: the share of the pressure kept by a point `from_start` canvas pixels
+/// along a stroke of length `total` (and so `total - from_start` from its end), for a brush of
+/// diameter `size`. Each end thins over [`taper_length`], or [`TAPER_MAX_SHARE`] of the stroke
+/// if that is shorter; where the two ends meet the thinner one wins. A stroke of no length is
+/// not tapered.
+pub fn taper(from_start: f32, total: f32, size: f32) -> f32 {
+    let length = taper_length(size).min(TAPER_MAX_SHARE * total);
+    if length <= 1e-4 {
+        return 1.0;
+    }
+    let end = |d: f32| {
+        let t = (d / length).clamp(0.0, 1.0);
+        TAPER_FLOOR + (1.0 - TAPER_FLOOR) * t * t * (3.0 - 2.0 * t)
+    };
+    end(from_start).min(end(total - from_start))
 }
 
-/// How long the ink pen's tapered ends are, canvas pixels.
+/// How long the ink pen's tapered ends are, canvas pixels, before the limit by the stroke's
+/// length: about one diameter.
 pub fn taper_length(size: f32) -> f32 {
-    (size * 2.0).max(6.0)
+    size.max(3.0)
+}
+
+/// Whether a point `from_start` canvas pixels along a stroke whose length so far is `total`
+/// already has the taper share it will keep however the stroke goes on (see [`taper`]): it is
+/// out of reach of the end taper, and its start taper can no longer lengthen.
+pub fn taper_settled(from_start: f32, total: f32, size: f32) -> bool {
+    let full = taper_length(size);
+    let start = from_start >= full || TAPER_MAX_SHARE * total >= full;
+    start && total - from_start >= full
 }
 
 #[cfg(test)]
@@ -385,6 +579,93 @@ mod tests {
     }
 
     #[test]
+    fn the_default_filter_keeps_the_tip_of_a_cusp() {
+        // Up 8 px and straight back down, slowing to a stop at the tip (like the top of a u at
+        // 8 px x-height), at 200 Hz.
+        let mut path = Vec::new();
+        let mut y: f32 = 0.0;
+        while y < 8.0 {
+            path.push((10.0, 50.0 - y));
+            y += (0.06 + 0.4 * (8.0 - y) / 8.0).min(8.0 - y + 0.06);
+        }
+        path.push((10.0, 42.0));
+        let mut y: f32 = 8.0;
+        while y > 0.0 {
+            y -= 0.06 + 0.4 * (8.0 - y) / 8.0;
+            path.push((10.0, 50.0 - y.max(0.0)));
+        }
+        for zoom in [1.0, 2.0] {
+            let mut s = Smoother::new(ONE_EURO_SHARE, zoom);
+            let top = path
+                .iter()
+                .map(|p| s.push(*p, 0.005).1)
+                .fold(f32::MAX, f32::min);
+            assert!(top - 42.0 < 0.1, "zoom {zoom}: the tip is cut to {top}");
+        }
+    }
+
+    /// A deterministic standard normal sample (xorshift and Box-Muller).
+    fn gauss(state: &mut u64) -> f32 {
+        let mut uniform = || {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            (*state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        let (a, b) = (uniform().max(1e-7), uniform());
+        (-2.0 * a.ln()).sqrt() * (std::f32::consts::TAU * b).cos()
+    }
+
+    #[test]
+    fn the_default_filter_steadies_a_slow_shaky_line() {
+        // A slow straight line with sensor noise, at 200 Hz: one raw step in two points
+        // backwards, which must not be taken for the pen turning back (that let all the jitter
+        // through: the stroke was as shaky as the pen, about `sd` off the line). The bounds
+        // are what the plain leashed filter keeps to over many noise seeds.
+        for (speed, sd, most) in [
+            (5.0f32, 0.25f32, 0.11f32),
+            (20.0, 0.25, 0.12),
+            (20.0, 0.1, 0.04),
+        ] {
+            for zoom in [1.0, 2.0] {
+                let mut s = Smoother::new(ONE_EURO_SHARE, zoom);
+                let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+                let (mut sum, mut n) = (0.0, 0);
+                for i in 0..400 {
+                    let x = 10.0 + speed * i as f32 / 200.0 + sd * gauss(&mut seed);
+                    let y = 50.0 + sd * gauss(&mut seed);
+                    let out = s.push((x / zoom, y / zoom), 0.005);
+                    if i > 20 {
+                        sum += (out.1 * zoom - 50.0).powi(2);
+                        n += 1;
+                    }
+                }
+                let rms = (sum / n as f32).sqrt();
+                assert!(
+                    rms <= most,
+                    "{speed} px/s, sd {sd}, zoom {zoom}: {rms} px off the line"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_shaky_cusp_keeps_most_of_its_tip() {
+        // The tip of a u drawn with a shaky pen: the turn is found above the jitter, and the
+        // stroke still reaches close to the tip.
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut s = Smoother::new(ONE_EURO_SHARE, 1.0);
+        let mut top = f32::MAX;
+        for i in 0..=120 {
+            let t = i as f32 / 120.0;
+            let y = 50.0 - 8.0 * (std::f32::consts::PI * t).sin().powf(0.5);
+            let p = (10.0 + 0.1 * gauss(&mut seed), y + 0.1 * gauss(&mut seed));
+            top = top.min(s.push(p, 0.005).1);
+        }
+        assert!(top - 42.0 < 0.5, "the tip is cut to {top}");
+    }
+
+    #[test]
     fn odd_settings_and_timings_do_not_break_the_stabilizer() {
         let mut s = Smoother::new(f32::NAN, f32::NAN);
         assert_eq!(s.amount(), ONE_EURO_SHARE);
@@ -397,11 +678,49 @@ mod tests {
 
     #[test]
     fn the_taper_grows_from_a_point_to_full_pressure() {
-        assert!((taper(0.0, 10.0) - 0.2).abs() < 1e-6);
-        assert_eq!(taper(20.0, 10.0), 1.0);
-        assert_eq!(taper(100.0, 10.0), 1.0);
-        assert!(taper(5.0, 10.0) < taper(10.0, 10.0));
+        // A long stroke: each end thins over one diameter.
+        assert!((taper(0.0, 200.0, 10.0) - TAPER_FLOOR).abs() < 1e-6);
+        assert!((taper(200.0, 200.0, 10.0) - TAPER_FLOOR).abs() < 1e-6);
+        assert_eq!(taper(10.0, 200.0, 10.0), 1.0);
+        assert_eq!(taper(100.0, 200.0, 10.0), 1.0);
+        assert!(taper(3.0, 200.0, 10.0) < taper(6.0, 200.0, 10.0));
         // Thin pens still get a visible taper.
-        assert_eq!(taper_length(1.0), 6.0);
+        assert_eq!(taper_length(1.0), 3.0);
+        // A stroke of no length (a dot) is not tapered.
+        assert_eq!(taper(0.0, 0.0, 10.0), 1.0);
+    }
+
+    #[test]
+    fn a_short_stroke_keeps_its_body() {
+        // A 10 px stem of a 6 px pen: each end takes at most 30 %, the middle stays full, and
+        // the ends combine by the thinner (not multiplied).
+        let (total, size) = (10.0, 6.0);
+        assert_eq!(taper(5.0, total, size), 1.0);
+        assert_eq!(taper(3.0, total, size), 1.0);
+        assert!(taper(1.5, total, size) > 0.6);
+        for i in 0..=100 {
+            let d = i as f32 / 10.0;
+            let share = taper(d, total, size);
+            assert!(share >= TAPER_FLOOR - 1e-6, "{d}: {share}");
+            // Symmetric.
+            assert!((share - taper(total - d, total, size)).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn a_settled_point_keeps_its_share() {
+        let size = 6.0;
+        for total in [4.0f32, 12.0, 25.0, 60.0] {
+            for i in 0..=60 {
+                let d = i as f32;
+                if d > total || !taper_settled(d, total, size) {
+                    continue;
+                }
+                let now = taper(d, total, size);
+                for more in [0.0f32, 1.0, 7.5, 40.0, 500.0] {
+                    assert_eq!(now, taper(d, total + more, size), "{d} of {total} + {more}");
+                }
+            }
+        }
     }
 }

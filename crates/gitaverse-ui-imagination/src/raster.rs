@@ -2,22 +2,30 @@
 //!
 //! A stroke is a Catmull-Rom curve through its samples, walked at a spacing proportional to the
 //! brush radius; each step places a *dab* whose radius and alpha come from the pressure
-//! ([`BrushParams`]). Two kinds of brush:
+//! ([`BrushParams`]). The dabs of one stroke go into a scratch buffer the size of the stroke's
+//! bounds, which is then composited with the stroke opacity (`destination-out` for the
+//! eraser). Two ways a dab reaches the scratch ([`DabMode`]):
 //!
-//! - **Solid** (ink pen, marker, eraser): every dab of the stroke is a circle of one path, filled
-//!   once with the non-zero rule. Overlaps do not darken, and the stroke opacity applies to the
-//!   whole stroke (a marker stays flat; an eraser at 50 % removes half everywhere).
-//! - **Built up** (pencil, airbrush): dabs are blended one over the other into a scratch buffer
-//!   the size of the stroke's bounds, so slow or repeated passes deepen; the scratch is then
-//!   composited with the stroke opacity.
+//! - **Strongest** (ink pen, marker, eraser, pencil): each pixel keeps the strongest coverage
+//!   any dab of the stroke gave it. A stroke does not darken where it crosses or retraces
+//!   itself, a single dab (an i dot, a period) reaches the full coverage of its pressure, and
+//!   the stroke opacity applies to the whole stroke (a marker stays flat; an eraser at 50 %
+//!   removes half everywhere). Separate strokes still build up over each other.
+//! - **Built up** (airbrush): dabs are blended one over the other, so slow or repeated passes
+//!   deepen.
 //!
-//! What pressure drives comes from the stroke's [`Dynamics`]: the width, the opacity (a solid
-//! brush then keeps, per pixel, the strongest dab that touched it, so the stroke still does not
-//! darken where it crosses itself: [`DabMode::Strongest`]) or both. With tilt shading a leaning
-//! pen broadens, lightens and softens the dabs (the pencil's side).
+//! What pressure drives comes from the stroke's [`Dynamics`]: the width, the opacity or both.
+//! With tilt shading a pen laid nearly flat broadens and lightens the dabs a little (the
+//! pencil's side); a normal writing grip changes nothing. The pencil has a faint paper grain,
+//! fixed to the canvas, that shows more at light pressure.
+//!
+//! The position follows a centripetal Catmull-Rom curve through the samples; pressure and tilt
+//! are interpolated linearly between them, so they never overshoot.
 //!
 //! The same [`Walker`] drives the full render ([`render_stroke`]) and the live, incremental
-//! render of the stroke being drawn ([`draw_segment`]), so both place the same dabs.
+//! render of the stroke being drawn ([`draw_segment`], [`draw_tail`]), and every mode combines
+//! dabs per pixel in a way that does not depend on how they are split into batches, so the
+//! live stroke and the committed one have the same pixels.
 
 #![allow(
     clippy::many_single_char_names,
@@ -29,10 +37,10 @@
               cast, and colour channels to 0..=255"
 )]
 
-use tiny_skia::{BlendMode, Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{BlendMode, Pixmap, PixmapPaint, Transform};
 
 use crate::model::{BrushKind, Dynamics, FillRegion, Layer, Rgb8, Stroke, StrokePoint};
-use crate::smoothing::catmull_rom;
+use crate::smoothing::catmull_rom_centripetal;
 
 /// The pressure response of a brush at one size.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -47,7 +55,7 @@ pub struct BrushParams {
 
 /// The default diameter and opacity of each brush, in [`BrushKind::ALL`] order.
 pub const BRUSH_DEFAULTS: [(f32, f32); 5] = [
-    (3.0, 0.9),
+    (3.0, 1.0),
     (6.0, 1.0),
     (24.0, 0.5),
     (80.0, 0.6),
@@ -57,14 +65,14 @@ pub const BRUSH_DEFAULTS: [(f32, f32); 5] = [
 /// How a stroke's dabs reach the pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DabMode {
-    /// Every dab is a circle of one path, filled once: overlaps do not darken (ink, marker,
-    /// eraser whose pressure drives the width).
+    /// Every dab is fully opaque and each pixel keeps the strongest coverage: overlaps do not
+    /// darken (ink, marker, eraser whose pressure drives the width).
     OnePath,
-    /// Dabs are blended one over the other: slow or repeated passes deepen (pencil, airbrush).
+    /// Dabs are blended one over the other: slow or repeated passes deepen (airbrush).
     BuildUp,
     /// Each pixel keeps the strongest dab that touched it: the opacity follows the pressure
-    /// and overlaps within the stroke still do not darken (ink, marker, eraser whose pressure
-    /// drives the opacity).
+    /// and overlaps within the stroke still do not darken (pencil; ink, marker, eraser whose
+    /// pressure drives the opacity).
     Strongest,
 }
 
@@ -94,7 +102,9 @@ impl BrushParams {
         self
     }
 
-    /// Whether the brush never builds up within a stroke (ink, marker, eraser).
+    /// Whether the brush is a solid one (ink, marker, eraser): fully opaque dabs unless its
+    /// pressure drives the opacity. (The pencil does not build up within a stroke either, but
+    /// its pressure always shades it.)
     pub const fn is_solid(self) -> bool {
         matches!(
             self.kind,
@@ -104,9 +114,9 @@ impl BrushParams {
 
     /// How the dabs reach the pixels.
     pub const fn mode(self) -> DabMode {
-        if !self.is_solid() {
+        if matches!(self.kind, BrushKind::Airbrush) {
             DabMode::BuildUp
-        } else if self.dynamics.pressure.opacity() {
+        } else if !self.is_solid() || self.dynamics.pressure.opacity() {
             DabMode::Strongest
         } else {
             DabMode::OnePath
@@ -122,7 +132,7 @@ impl BrushParams {
         };
         let half = self.size * 0.5;
         let r = match self.kind {
-            BrushKind::Pencil => half * (0.6 + 0.4 * p),
+            BrushKind::Pencil => half * (0.75 + 0.25 * p),
             BrushKind::Ink => half * (0.15 + 0.85 * p),
             BrushKind::Marker => half * (0.8 + 0.2 * p),
             BrushKind::Airbrush => half * (0.3 + 0.7 * p),
@@ -149,7 +159,8 @@ impl BrushParams {
             1.0
         };
         match self.kind {
-            BrushKind::Pencil => 0.25 + 0.75 * p,
+            // A graphite line is dark already at a light touch.
+            BrushKind::Pencil => 0.45 + 0.55 * p.powf(0.6),
             BrushKind::Airbrush => 0.04 + 0.36 * p,
             BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => 0.08 + 0.92 * p,
         }
@@ -157,7 +168,7 @@ impl BrushParams {
 
     /// The alpha of one dab at `pressure`, before the stroke opacity. Built-up brushes divide
     /// the target coverage by the number of dabs that overlap a pixel, so the look does not
-    /// depend on the spacing.
+    /// depend on the spacing; the others reach the target with a single dab.
     pub fn dab_alpha(self, pressure: f32) -> f32 {
         match self.mode() {
             DabMode::OnePath => 1.0,
@@ -171,28 +182,80 @@ impl BrushParams {
         }
     }
 
-    /// The dab at sample `s` (`[x, y, pressure, tilt_x, tilt_y]`): with tilt shading, a leaning
-    /// pen broadens the dab (up to 2.5 times), lightens it and softens its edge.
+    /// The dab at sample `s` (`[x, y, pressure, tilt_x, tilt_y]`). With tilt shading, only a
+    /// pen leaning past [`TILT_FROM`] shades: eased in, the dab broadens up to 1.3 times and
+    /// lightens up to 15 %, and its edge softens only when the pen lies nearly flat. A normal
+    /// writing grip (a lean around 0.5 to 0.7) draws exactly as without tilt.
     fn dab(self, s: [f32; 5]) -> Dab {
         let mut radius = self.radius(s[2]);
         let mut alpha = self.dab_alpha(s[2]);
         let mut softness = 0.0;
         if self.dynamics.tilt {
-            let lean = s[3].hypot(s[4]).clamp(0.0, 1.0);
-            if lean > 0.0 {
-                radius *= 1.0 + 1.5 * lean;
-                // The same ink spread over a wider dab, and a soft edge like a pencil's side.
-                alpha *= 1.0 - 0.6 * lean;
-                softness = lean;
+            let lean = s[3].hypot(s[4]);
+            let k = smoothstep(TILT_FROM, 1.0, lean);
+            if k > 0.0 {
+                radius *= 1.0 + 0.3 * k;
+                alpha *= 1.0 - 0.15 * k;
+                softness = 0.4 * smoothstep(TILT_FLAT, 1.0, lean);
             }
         }
+        let grain = if self.kind == BrushKind::Pencil {
+            GRAIN_STRENGTH * (1.0 - s[2].clamp(0.0, 1.0))
+        } else {
+            0.0
+        };
         Dab {
             x: s[0],
             y: s[1],
             radius,
             alpha,
             softness,
+            grain,
         }
+    }
+}
+
+/// The lean (0 upright, 1 flat) from which tilt shading starts.
+pub const TILT_FROM: f32 = 0.75;
+/// The lean from which tilt shading also softens the dab's edge (the pen nearly flat).
+const TILT_FLAT: f32 = 0.92;
+/// How much of the coverage the pencil's paper grain can take away (at zero pressure; none
+/// at full pressure).
+const GRAIN_STRENGTH: f32 = 0.4;
+
+/// 0 below `from`, 1 above `to`, eased between.
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The paper grain at canvas pixel `(x, y)`, 0 (a pit the graphite skips) to 1 (a ridge it
+/// marks): mostly a per-pixel hash (paper tooth is finer than a canvas pixel) over a little
+/// value noise on a 2-pixel lattice, fixed to the canvas so a stroke drawn live and the
+/// committed one, or two strokes over each other, share it.
+fn paper_grain(x: i32, y: i32) -> f32 {
+    fn hash(x: i32, y: i32) -> f32 {
+        let mut h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841);
+        h ^= h >> 13;
+        h = h.wrapping_mul(0x5bd1_e995);
+        h ^= h >> 15;
+        (h & 0xffff) as f32 / 65535.0
+    }
+    let (cx, cy) = (x.div_euclid(2), y.div_euclid(2));
+    let (fx, fy) = (
+        if x.rem_euclid(2) == 0 { 0.25 } else { 0.75 },
+        if y.rem_euclid(2) == 0 { 0.25 } else { 0.75 },
+    );
+    let top = hash(cx, cy) + (hash(cx + 1, cy) - hash(cx, cy)) * fx;
+    let bottom = hash(cx, cy + 1) + (hash(cx + 1, cy + 1) - hash(cx, cy + 1)) * fx;
+    let lattice = top + (bottom - top) * fy;
+    0.35 * lattice + 0.65 * hash(x.wrapping_add(7919), y.wrapping_sub(104_729))
+}
+
+impl BrushParams {
+    /// Whether the dabs keep the strongest coverage per pixel (every mode but build-up).
+    pub const fn strongest(self) -> bool {
+        !matches!(self.mode(), DabMode::BuildUp)
     }
 }
 
@@ -209,6 +272,8 @@ pub struct Dab {
     pub alpha: f32,
     /// 0 for a hard edge, 1 for the airbrush's soft falloff (tilt shading lies between).
     pub softness: f32,
+    /// How much of the coverage the paper grain can take away, 0 for none (the pencil).
+    pub grain: f32,
 }
 
 /// Walks a stroke's curve and places dabs; it carries the distance to the next dab across
@@ -237,20 +302,41 @@ impl Walker {
         i: usize,
         emit: &mut impl FnMut(Dab),
     ) {
+        self.walk(params, points, i, &mut |_, d| emit(d));
+    }
+
+    /// As [`Walker::segment`], also giving each dab's sample (`[x, y, pressure, tilt_x,
+    /// tilt_y]`). The position follows a centripetal Catmull-Rom curve; pressure and tilt go
+    /// linearly from one point to the next (a spline would overshoot them), clamped to their
+    /// ranges.
+    fn walk(
+        &mut self,
+        params: BrushParams,
+        points: &[StrokePoint],
+        i: usize,
+        emit: &mut impl FnMut([f32; 5], Dab),
+    ) {
         let n = points.len();
         if n == 0 || i >= n {
             return;
         }
         let c = |p: &StrokePoint| {
             let (tx, ty) = p.tilt.unwrap_or((0.0, 0.0));
-            [p.x, p.y, p.pressure, tx, ty]
+            [
+                p.x,
+                p.y,
+                p.pressure.clamp(0.0, 1.0),
+                tx.clamp(-1.0, 1.0),
+                ty.clamp(-1.0, 1.0),
+            ]
         };
+        let xy = |s: [f32; 5]| [s[0], s[1]];
         let p1 = c(&points[i]);
         if !self.started {
             self.started = true;
             let first = params.dab(p1);
             self.to_next = params.spacing(first.radius);
-            emit(first);
+            emit(p1, first);
         }
         if i + 1 >= n {
             return;
@@ -262,7 +348,12 @@ impl Walker {
         let steps = ((chord / FLATTEN_STEP).ceil() as usize).clamp(1, 16_384);
         let mut prev = p1;
         for j in 1..=steps {
-            let cur = catmull_rom(p0, p1, p2, p3, j as f32 / steps as f32);
+            let u = j as f32 / steps as f32;
+            let pos = catmull_rom_centripetal(xy(p0), xy(p1), xy(p2), xy(p3), u);
+            let mut cur = [pos[0], pos[1], 0.0, 0.0, 0.0];
+            for k in 2..5 {
+                cur[k] = p1[k] + (p2[k] - p1[k]) * u;
+            }
             let len = ((cur[0] - prev[0]).powi(2) + (cur[1] - prev[1]).powi(2)).sqrt();
             let mut along = 0.0;
             while len - along >= self.to_next {
@@ -274,7 +365,7 @@ impl Walker {
                 }
                 let dab = params.dab(s);
                 self.to_next = params.spacing(dab.radius);
-                emit(dab);
+                emit(s, dab);
             }
             self.to_next -= len - along;
             prev = cur;
@@ -357,11 +448,12 @@ pub fn dabs_bounds(dabs: &[Dab]) -> Option<PixelRect> {
     dabs.iter().map(PixelRect::of_dab).reduce(PixelRect::union)
 }
 
-/// Blends one dab into `target` (premultiplied), offset by `(-offset.0, -offset.1)`: source-over,
-/// or keeping the strongest coverage when `strongest` (a solid brush whose opacity follows the
-/// pressure). `soft` gives the airbrush's falloff; a dab's own `softness` (tilt shading) blends
-/// between the hard and the soft edge. Hand-written rather than a tiny-skia path per dab:
-/// built-up brushes place hundreds of small dabs per stroke.
+/// Blends one dab into `target` (premultiplied), whose pixel `(0, 0)` is canvas pixel `offset`:
+/// source-over, or keeping the strongest coverage when `strongest` (every brush but the
+/// airbrush). `soft` gives the airbrush's falloff; a dab's own `softness` (tilt shading) blends
+/// between the hard and the soft edge, and its `grain` takes coverage away where the paper
+/// grain (in canvas pixels) is low. Hand-written rather than a tiny-skia path per dab: a stroke
+/// places hundreds of small dabs.
 pub fn blit_dab(
     target: &mut Pixmap,
     dab: &Dab,
@@ -404,7 +496,7 @@ pub fn blit_dab(
             let dx = x as f32 + 0.5 - cx;
             let d = (dx * dx + dy * dy).sqrt();
             let hard = (r - d + 0.5).clamp(0.0, 1.0);
-            let coverage = if softness > 0.0 {
+            let mut coverage = if softness > 0.0 {
                 let t = (1.0 - d / r).clamp(0.0, 1.0);
                 hard + (t * t - hard) * softness
             } else {
@@ -412,6 +504,10 @@ pub fn blit_dab(
             };
             if coverage <= 0.0 {
                 continue;
+            }
+            if dab.grain > 0.0 {
+                let g = paper_grain(x + offset.0, y + offset.1);
+                coverage *= 1.0 - dab.grain * (1.0 - g);
             }
             let sa = alpha * coverage;
             let i = row + x as usize * 4;
@@ -437,38 +533,19 @@ pub fn blit_dab(
     }
 }
 
-fn solid_paint(color: Rgb8, alpha: f32, eraser: bool) -> Paint<'static> {
-    let mut paint = Paint {
-        anti_alias: true,
-        ..Paint::default()
-    };
-    if eraser {
-        paint.set_color(
-            Color::from_rgba(0.0, 0.0, 0.0, alpha.clamp(0.0, 1.0)).unwrap_or(Color::BLACK),
-        );
-        paint.blend_mode = BlendMode::DestinationOut;
-    } else {
-        paint.set_color(
-            Color::from_rgba(
-                f32::from(color.r) / 255.0,
-                f32::from(color.g) / 255.0,
-                f32::from(color.b) / 255.0,
-                alpha.clamp(0.0, 1.0),
-            )
-            .unwrap_or(Color::BLACK),
-        );
-    }
-    paint
-}
-
-/// Fills the dabs as circles of one path (the solid brushes).
-fn fill_dabs(target: &mut Pixmap, dabs: &[Dab], paint: &Paint<'_>, ox: f32, oy: f32) {
-    let mut pb = PathBuilder::with_capacity(dabs.len() * 6, dabs.len() * 13);
+/// Blends `dabs` of a stroke with brush `params` into `target`, whose pixel `(0, 0)` is canvas
+/// pixel `offset` (see [`blit_dab`]).
+pub fn blit_dabs(
+    target: &mut Pixmap,
+    dabs: &[Dab],
+    params: BrushParams,
+    color: Rgb8,
+    offset: (i32, i32),
+) {
+    let soft = params.kind == BrushKind::Airbrush;
+    let strongest = params.strongest();
     for d in dabs {
-        pb.push_circle(d.x - ox, d.y - oy, d.radius);
-    }
-    if let Some(path) = pb.finish() {
-        target.fill_path(&path, paint, FillRule::Winding, Transform::identity(), None);
+        blit_dab(target, d, color, soft, strongest, offset);
     }
 }
 
@@ -623,16 +700,6 @@ pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
     }
     let params = BrushParams::of(stroke);
     let eraser = stroke.brush == BrushKind::Eraser;
-    if params.mode() == DabMode::OnePath {
-        fill_dabs(
-            target,
-            &dabs,
-            &solid_paint(stroke.color, stroke.opacity, eraser),
-            0.0,
-            0.0,
-        );
-        return;
-    }
     let Some(bounds) = dabs_bounds(&dabs).and_then(|b| b.clamp(target.width(), target.height()))
     else {
         return;
@@ -640,18 +707,13 @@ pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
     let Some(mut scratch) = Pixmap::new(bounds.width(), bounds.height()) else {
         return;
     };
-    let soft = stroke.brush == BrushKind::Airbrush;
-    let strongest = params.mode() == DabMode::Strongest;
-    for d in &dabs {
-        blit_dab(
-            &mut scratch,
-            d,
-            stroke.color,
-            soft,
-            strongest,
-            (bounds.x0, bounds.y0),
-        );
-    }
+    blit_dabs(
+        &mut scratch,
+        &dabs,
+        params,
+        stroke.color,
+        (bounds.x0, bounds.y0),
+    );
     target.draw_pixmap(
         bounds.x0,
         bounds.y0,
@@ -692,18 +754,84 @@ pub fn draw_segment(
     let mut dabs = Vec::new();
     walker.segment(params, points, i, &mut |d| dabs.push(d));
     let bounds = dabs_bounds(&dabs)?.clamp(scratch.width(), scratch.height())?;
-    match params.mode() {
-        DabMode::OnePath => {
-            fill_dabs(scratch, &dabs, &solid_paint(color, 1.0, false), 0.0, 0.0);
+    blit_dabs(scratch, &dabs, params, color, (0, 0));
+    Some(bounds)
+}
+
+/// The provisional end of a stroke being drawn: pixels that are shown over the live scratch
+/// until the next input replaces them (see [`draw_tail`]).
+#[derive(Debug, Clone)]
+pub struct LiveTail {
+    /// The tail's pixels at full opacity, premultiplied; its pixel `(0, 0)` is canvas pixel
+    /// `(rect.x0, rect.y0)`.
+    pub pixmap: Pixmap,
+    /// Where it lies on the canvas (already inside it).
+    pub rect: PixelRect,
+    /// Whether it combines with the scratch by the strongest coverage (else source-over).
+    pub strongest: bool,
+}
+
+/// Draws the provisional end of a stroke being drawn: the dabs of `segments` of each
+/// `(params, points, walker)` (the walker is copied, so the final walk is not moved on), into
+/// a tail of the canvas `width` × `height`; `None` when there is nothing to show. Every stroke
+/// has the same colour and mode (a stroke and its mirror image).
+pub fn draw_tail(
+    parts: &[(BrushParams, &[StrokePoint], Walker, std::ops::Range<usize>)],
+    color: Rgb8,
+    width: u32,
+    height: u32,
+) -> Option<LiveTail> {
+    let mut dabs = Vec::new();
+    for (params, points, walker, segments) in parts {
+        let mut walker = *walker;
+        for i in segments.clone() {
+            walker.segment(*params, points, i, &mut |d| dabs.push(d));
         }
-        mode => {
-            let soft = params.kind == BrushKind::Airbrush;
-            for d in &dabs {
-                blit_dab(scratch, d, color, soft, mode == DabMode::Strongest, (0, 0));
+    }
+    let params = parts.first()?.0;
+    let rect = dabs_bounds(&dabs)?.clamp(width, height)?;
+    let mut pixmap = Pixmap::new(rect.width(), rect.height())?;
+    blit_dabs(&mut pixmap, &dabs, params, color, (rect.x0, rect.y0));
+    Some(LiveTail {
+        pixmap,
+        rect,
+        strongest: params.strongest(),
+    })
+}
+
+/// Combines `rect` of the live scratch with `tail` (where they overlap) into a pixmap of
+/// `rect`'s size: the strongest coverage of each pixel, or the tail over the scratch.
+pub fn merge_tail(scratch: &Pixmap, rect: PixelRect, tail: &LiveTail) -> Option<Pixmap> {
+    let r = tiny_skia::IntRect::from_xywh(rect.x0, rect.y0, rect.width(), rect.height())?;
+    let mut out = scratch.clone_rect(r)?;
+    let x0 = rect.x0.max(tail.rect.x0);
+    let x1 = rect.x1.min(tail.rect.x1);
+    let y0 = rect.y0.max(tail.rect.y0);
+    let y1 = rect.y1.min(tail.rect.y1);
+    if x0 >= x1 || y0 >= y1 {
+        return Some(out);
+    }
+    let (ow, tw) = (out.width() as usize, tail.pixmap.width() as usize);
+    let src = tail.pixmap.data();
+    let dst = out.data_mut();
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let o = ((y - rect.y0) as usize * ow + (x - rect.x0) as usize) * 4;
+            let t = ((y - tail.rect.y0) as usize * tw + (x - tail.rect.x0) as usize) * 4;
+            let (d, s) = (&mut dst[o..o + 4], &src[t..t + 4]);
+            if tail.strongest {
+                if s[3] > d[3] {
+                    d.copy_from_slice(s);
+                }
+            } else {
+                let inv = 1.0 - f32::from(s[3]) / 255.0;
+                for k in 0..4 {
+                    d[k] = (f32::from(s[k]) + f32::from(d[k]) * inv).round().min(255.0) as u8;
+                }
             }
         }
     }
-    Some(bounds)
+    Some(out)
 }
 
 /// Copies `rect` of `src` into `dst` (both the same size).
@@ -730,19 +858,21 @@ pub fn clear_rect(dst: &mut Pixmap, rect: PixelRect) {
 }
 
 /// Composites `rect` of the live scratch over `dst` with the stroke opacity (`destination-out`
-/// for the eraser).
+/// for the eraser), with the provisional `tail` merged in where it overlaps.
 pub fn composite_live(
     dst: &mut Pixmap,
     scratch: &Pixmap,
+    tail: Option<&LiveTail>,
     rect: PixelRect,
     opacity: f32,
     eraser: bool,
 ) {
-    let Some(r) = tiny_skia::IntRect::from_xywh(rect.x0, rect.y0, rect.width(), rect.height())
-    else {
-        return;
+    let part = match tail {
+        Some(t) => merge_tail(scratch, rect, t),
+        None => tiny_skia::IntRect::from_xywh(rect.x0, rect.y0, rect.width(), rect.height())
+            .and_then(|r| scratch.clone_rect(r)),
     };
-    let Some(part) = scratch.clone_rect(r) else {
+    let Some(part) = part else {
         return;
     };
     dst.draw_pixmap(
@@ -978,33 +1108,333 @@ mod tests {
     }
 
     #[test]
-    fn a_leaning_pencil_shades_broader_and_softer() {
+    fn a_pencil_shades_only_when_laid_nearly_flat() {
         let mut upright = line(BrushKind::Pencil, 4.0, 1.0);
-        upright.dynamics = Some(Dynamics::default_for(BrushKind::Pencil));
-        let mut leaning = upright.clone();
-        for pt in &mut leaning.points {
-            pt.tilt = Some((0.8, 0.0));
-        }
-        let width = |s: &Stroke| {
+        upright.dynamics = Some(Dynamics {
+            tilt: true,
+            ..Dynamics::classic(BrushKind::Pencil)
+        });
+        let leaning = |lean: f32| {
+            let mut s = upright.clone();
+            for pt in &mut s.points {
+                pt.tilt = Some((lean * 0.8, lean * 0.6));
+            }
+            s
+        };
+        let render = |s: &Stroke| {
             let mut p = Pixmap::new(100, 100).unwrap();
             render_stroke(&mut p, s);
+            p
+        };
+        let width = |s: &Stroke| {
+            let p = render(s);
             (0..100).filter(|y| coverage(&p, 50, *y) > 8).count()
         };
-        let peak = |s: &Stroke| {
-            let mut p = Pixmap::new(100, 100).unwrap();
-            render_stroke(&mut p, s);
-            coverage(&p, 50, 50)
-        };
+        let peak = |s: &Stroke| coverage(&render(s), 50, 50);
+        // A writing grip (a lean of 0.5 to 0.71) draws exactly as an upright pen.
+        for lean in [0.3, 0.5, 0.71] {
+            assert_eq!(
+                render(&leaning(lean)).data(),
+                render(&upright).data(),
+                "{lean}"
+            );
+        }
+        // Laid flat: broader (at most 1.3 times) and lighter (at most 15 %).
+        let flat = leaning(1.0);
+        let (wf, wu) = (width(&flat), width(&upright));
         assert!(
-            width(&leaning) > width(&upright) * 2,
-            "{} vs {}",
-            width(&leaning),
-            width(&upright)
+            wf > wu && wf as f32 <= wu as f32 * 1.3 + 1.0,
+            "{wf} vs {wu}"
         );
-        assert!(peak(&leaning) < peak(&upright));
+        // (The peak also loses a little to the soft edge of a flat pen.)
+        let (pf, pu) = (f32::from(peak(&flat)), f32::from(peak(&upright)));
+        assert!(pf < pu && pf >= pu * 0.7, "{pf} vs {pu}");
         // Without tilt shading (the classic pencil), tilt changes nothing.
-        let mut classic = leaning.clone();
+        let mut classic = flat.clone();
         classic.dynamics = None;
-        assert_eq!(width(&classic), width(&upright));
+        assert_eq!(render(&classic).data(), render(&upright).data());
+    }
+
+    #[test]
+    fn an_old_pencil_stroke_with_tilt_shading_still_renders() {
+        // A pencil stroke as saved before tilt shading was off by default: tilt shading on,
+        // the old opacity of 0.9, drawn at a writing grip (a lean of 0.71).
+        let saved = r##"{"format": "gitaverse-imagination-drawing", "version": 1, "width": 100, "height": 40, "background": "#ffffff", "layers": [{"name": "Layer 1", "visible": true, "opacity": 1, "strokes": [{"brush": "pencil", "color": "#202020", "size": 3, "opacity": 0.9, "dynamics": "both+tilt", "points": [[10, 20, 0.5, 0.55, 0.45], [40, 22, 0.6, 0.55, 0.45], [70, 20, 0.5, 0.55, 0.45]]}]}]}"##;
+        let nb = crate::format::from_json(saved.as_bytes()).unwrap();
+        let s = &nb.pages[0].drawing.layers[0].strokes[0];
+        assert!(s.dynamics().tilt);
+        let mut p = Pixmap::new(100, 40).unwrap();
+        render_stroke(&mut p, s);
+        // At a writing grip, tilt shading changes nothing.
+        let mut plain = s.clone();
+        plain.dynamics = None;
+        let mut q = Pixmap::new(100, 40).unwrap();
+        render_stroke(&mut q, &plain);
+        assert_eq!(p.data(), q.data());
+        // Dark and narrow as a pencil line, not a pale smear.
+        let column: Vec<u8> = (0..40).map(|y| coverage(&p, 40, y)).collect();
+        let darkest = *column.iter().max().unwrap();
+        let inked = column.iter().filter(|a| **a > 8).count();
+        assert!(f32::from(darkest) / 255.0 >= 0.9 * 0.6, "{column:?}");
+        assert!(inked <= 4, "{column:?}");
+    }
+
+    #[test]
+    fn a_light_pencil_line_is_already_dark() {
+        let mut s = line(BrushKind::Pencil, 3.0, BRUSH_DEFAULTS[0].1);
+        for pt in &mut s.points {
+            pt.pressure = 0.3;
+        }
+        let mut p = Pixmap::new(100, 100).unwrap();
+        render_stroke(&mut p, &s);
+        let darkest = (40..60).map(|y| coverage(&p, 50, y)).max().unwrap();
+        assert!(f32::from(darkest) / 255.0 >= 0.5, "{darkest}");
+        // And darker as the pressure rises.
+        let pencil = BrushParams::new(BrushKind::Pencil, 3.0);
+        let mut last = 0.0;
+        for i in 0..=10 {
+            let a = pencil.dab_alpha(i as f32 / 10.0);
+            assert!(a > last);
+            last = a;
+        }
+    }
+
+    #[test]
+    fn a_pencil_does_not_darken_where_it_retraces_itself_and_its_dot_is_full() {
+        let mut s = line(BrushKind::Pencil, 3.0, 1.0);
+        // There and back along the same line, then across it.
+        s.points = [
+            (20.0, 50.0),
+            (80.0, 50.0),
+            (20.0, 50.5),
+            (50.0, 20.0),
+            (50.0, 80.0),
+        ]
+        .into_iter()
+        .map(|(x, y)| StrokePoint::new(x, y, 0.5))
+        .collect();
+        let mut p = Pixmap::new(100, 100).unwrap();
+        render_stroke(&mut p, &s);
+        let mut once = line(BrushKind::Pencil, 3.0, 1.0);
+        once.points = vec![
+            StrokePoint::new(20.0, 50.0, 0.5),
+            StrokePoint::new(80.0, 50.0, 0.5),
+        ];
+        let mut q = Pixmap::new(100, 100).unwrap();
+        render_stroke(&mut q, &once);
+        // The same pixels (the paper grain differs from pixel to pixel) after one pass and
+        // after going over them two or three times. (The way back is half a pixel off, so its
+        // edge may add a little.)
+        for x in [30, 50] {
+            let (over, single) = (coverage(&p, x, 50), coverage(&q, x, 50));
+            assert!(over.abs_diff(single) <= 8, "{x}: {over} vs {single}");
+        }
+        // A dot (one point) reaches the line's darkness on the same pixel.
+        let mut dot = line(BrushKind::Pencil, 3.0, 1.0);
+        dot.points = vec![StrokePoint::new(30.5, 50.0, 0.5)];
+        let mut d = Pixmap::new(100, 100).unwrap();
+        render_stroke(&mut d, &dot);
+        let (dot, single) = (coverage(&d, 30, 50), coverage(&q, 30, 50));
+        assert!(dot.abs_diff(single) <= 2, "dot {dot} vs line {single}");
+        // Separate strokes still build up.
+        render_stroke(&mut q, &once);
+        assert!(coverage(&q, 30, 50) > single);
+    }
+
+    #[test]
+    fn interpolated_pressure_and_tilt_stay_between_their_points() {
+        let pressures = [0.1, 1.0, 0.2, 0.9, 0.0, 1.0];
+        let points: Vec<StrokePoint> = pressures
+            .iter()
+            .enumerate()
+            .map(|(i, p)| StrokePoint {
+                tilt: Some((*p, -*p)),
+                ..StrokePoint::new(10.0 + i as f32 * 7.0, 30.0 + (i % 2) as f32 * 9.0, *p)
+            })
+            .collect();
+        let params = BrushParams::new(BrushKind::Pencil, 6.0).with_dynamics(Dynamics {
+            tilt: true,
+            ..Dynamics::classic(BrushKind::Pencil)
+        });
+        let mut w = Walker::new();
+        let mut count = 0;
+        for i in 0..points.len() - 1 {
+            let (a, b) = (pressures[i], pressures[i + 1]);
+            let (lo, hi) = (a.min(b) - 1e-5, a.max(b) + 1e-5);
+            w.walk(params, &points, i, &mut |s, _| {
+                if count > 0 {
+                    assert!(
+                        s[2] >= lo && s[2] <= hi,
+                        "segment {i}: {} not in {lo}..{hi}",
+                        s[2]
+                    );
+                    assert!(s[3] >= lo && s[3] <= hi && -s[4] >= lo && -s[4] <= hi);
+                }
+                count += 1;
+            });
+        }
+        assert!(count > 20);
+    }
+
+    /// The live render (segment by segment into a scratch, the last ones as a provisional
+    /// tail merged over it) has the pixels of the committed stroke.
+    fn live_matches_commit(stroke: &Stroke, split: usize) {
+        let params = BrushParams::of(stroke);
+        let mut committed = Pixmap::new(120, 120).unwrap();
+        render_stroke(&mut committed, stroke);
+        let mut scratch = Pixmap::new(120, 120).unwrap();
+        let mut walker = Walker::new();
+        for i in 0..split {
+            draw_segment(
+                &mut scratch,
+                &mut walker,
+                params,
+                stroke.color,
+                &stroke.points,
+                i,
+            );
+        }
+        let n = stroke.points.len();
+        let tail = draw_tail(
+            &[(params, &stroke.points, walker, split..n - 1)],
+            stroke.color,
+            120,
+            120,
+        );
+        let mut live = Pixmap::new(120, 120).unwrap();
+        let all = PixelRect {
+            x0: 0,
+            y0: 0,
+            x1: 120,
+            y1: 120,
+        };
+        composite_live(
+            &mut live,
+            &scratch,
+            tail.as_ref(),
+            all,
+            stroke.opacity,
+            false,
+        );
+        let worst = live
+            .data()
+            .chunks(4)
+            .zip(committed.data().chunks(4))
+            .map(|(a, b)| a[3].abs_diff(b[3]))
+            .max()
+            .unwrap();
+        assert!(
+            worst <= 2,
+            "{:?}: live and committed differ by {worst}",
+            stroke.brush
+        );
+    }
+
+    fn wavy(brush: BrushKind, size: f32, opacity: f32) -> Stroke {
+        let mut s = line(brush, size, opacity);
+        s.points = (0..40)
+            .map(|i| {
+                let t = i as f32 / 39.0;
+                // Uneven spacing, varying pressure.
+                let u = t * t * 0.5 + t * 0.5;
+                StrokePoint::new(
+                    10.0 + u * 95.0,
+                    60.0 + (t * 9.0).sin() * 30.0,
+                    0.3 + 0.6 * t,
+                )
+            })
+            .collect();
+        s
+    }
+
+    #[test]
+    fn the_live_stroke_has_the_pixels_of_the_committed_one() {
+        for (brush, size, opacity) in [
+            (BrushKind::Ink, 6.0, 1.0),
+            (BrushKind::Marker, 24.0, 0.5),
+            (BrushKind::Pencil, 3.0, 1.0),
+            (BrushKind::Airbrush, 30.0, 0.6),
+        ] {
+            for split in [0, 5, 37, 38] {
+                live_matches_commit(&wavy(brush, size, opacity), split);
+            }
+        }
+    }
+
+    /// Ink (alpha) summed down each column `x0..x1` of `p`.
+    fn column_sums(p: &Pixmap, x0: u32, x1: u32) -> Vec<f32> {
+        (x0..x1)
+            .map(|x| {
+                (0..p.height())
+                    .map(|y| f32::from(coverage(p, x, y)) / 255.0)
+                    .sum()
+            })
+            .collect()
+    }
+
+    fn variation(v: &[f32]) -> f32 {
+        let m = v.iter().sum::<f32>() / v.len() as f32;
+        let var = v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len() as f32;
+        var.sqrt() / m.max(1e-6)
+    }
+
+    #[test]
+    fn a_constant_line_has_an_even_width_without_beads() {
+        for (brush, size, limit) in [
+            (BrushKind::Ink, 6.0, 0.005),
+            (BrushKind::Marker, 24.0, 0.005),
+            // The pencil's paper grain varies by column; judged smoothed over 9 columns.
+            (BrushKind::Pencil, 3.0, 0.02),
+        ] {
+            let mut s = line(brush, size, 1.0);
+            // Samples at an uneven, non-integer spacing and a slight slope.
+            s.points = (0..30)
+                .map(|i| {
+                    let x = 5.0 + i as f32 * 3.7 + (i % 3) as f32 * 0.9;
+                    StrokePoint::new(x, 50.3 + x * 0.01, 0.5)
+                })
+                .collect();
+            let mut p = Pixmap::new(120, 100).unwrap();
+            render_stroke(&mut p, &s);
+            let cols = column_sums(&p, 20, 100);
+            let smooth: Vec<f32> = cols
+                .windows(9)
+                .map(|w| w.iter().sum::<f32>() / 9.0)
+                .collect();
+            let v = variation(&smooth);
+            assert!(v <= limit, "{brush:?}: {v}");
+        }
+    }
+
+    #[test]
+    fn dabs_follow_unevenly_sampled_curves() {
+        // A circle of radius 25 sampled every 12° and 24° in turn (a fast stroke at a low
+        // rate): every dab stays close to the circle (a uniform spline strays 0.34 px).
+        let mut angles = vec![0.0f32];
+        while *angles.last().unwrap() < 360.0 {
+            let step = if angles.len() % 2 == 0 { 12.0 } else { 24.0 };
+            angles.push(angles.last().unwrap() + step);
+        }
+        let mut s = line(BrushKind::Ink, 2.0, 1.0);
+        s.points = angles
+            .iter()
+            .map(|a| {
+                let a = a.to_radians();
+                StrokePoint::new(60.0 + 25.0 * a.cos(), 60.0 + 25.0 * a.sin(), 1.0)
+            })
+            .collect();
+        // Away from the stroke's ends (whose missing neighbour bends the end tangent).
+        let worst = stroke_dabs(&s)
+            .iter()
+            .filter(|d| {
+                let a = (d.y - 60.0)
+                    .atan2(d.x - 60.0)
+                    .to_degrees()
+                    .rem_euclid(360.0);
+                (45.0..315.0).contains(&a)
+            })
+            .map(|d| ((d.x - 60.0).hypot(d.y - 60.0) - 25.0).abs())
+            .fold(0.0, f32::max);
+        assert!(worst < 0.25, "{worst}");
     }
 }

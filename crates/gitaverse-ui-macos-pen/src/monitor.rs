@@ -5,10 +5,16 @@
 //! turns the same event into a mouse event. The handler returns the event it was given, which
 //! leaves it unchanged for GPUI.
 //!
+//! While any monitor is installed, `AppKit`'s mouse coalescing is off: with it, `AppKit` merges
+//! the drags queued within a display frame into one, so a pen sampled at 133 to 200 Hz reached
+//! GPUI at 60 to 120 Hz and handwriting lost the detail between frames. The first monitor
+//! records the application's setting and the last one dropped restores it ([`Coalescing`]).
+//!
 //! Only the accessors valid for each kind of event are read: `AppKit` raises an Objective-C
 //! exception for an accessor of the wrong kind (for example `pointingDeviceType` on a
 //! tablet-point event), and an exception cannot unwind through Rust.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -31,11 +37,54 @@ pub struct LocalMonitor {
     monitor: Retained<AnyObject>,
     /// Kept alive with the monitor (`AppKit` holds its own copy too).
     _handler: Handler,
+    /// Coalescing stays off while the monitor is installed. Declared last: dropped after
+    /// `Drop::drop` has removed the monitor.
+    _coalescing: Coalescing,
 }
 
 impl std::fmt::Debug for LocalMonitor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LocalMonitor").finish_non_exhaustive()
+    }
+}
+
+thread_local! {
+    /// The monitors installed on this (the main) thread, and the coalescing setting before
+    /// the first.
+    static COALESCING: Cell<(usize, bool)> = const { Cell::new((0, true)) };
+}
+
+/// Mouse coalescing turned off for as long as a monitor holds this; the application's own
+/// setting comes back when the last one is dropped.
+struct Coalescing;
+
+impl Coalescing {
+    /// Turns coalescing off (on the main thread: `mtm` proves it).
+    fn off(_mtm: MainThreadMarker) -> Self {
+        COALESCING.with(|c| {
+            let (count, before) = c.get();
+            let before = if count == 0 {
+                NSEvent::isMouseCoalescingEnabled()
+            } else {
+                before
+            };
+            NSEvent::setMouseCoalescingEnabled(false);
+            c.set((count + 1, before));
+        });
+        Self
+    }
+}
+
+impl Drop for Coalescing {
+    fn drop(&mut self) {
+        COALESCING.with(|c| {
+            let (count, before) = c.get();
+            let count = count.saturating_sub(1);
+            if count == 0 {
+                NSEvent::setMouseCoalescingEnabled(before);
+            }
+            c.set((count, before));
+        });
     }
 }
 
@@ -91,6 +140,7 @@ impl LocalMonitor {
         Ok(Self {
             monitor,
             _handler: handler,
+            _coalescing: Coalescing::off(mtm),
         })
     }
 }
@@ -176,6 +226,7 @@ fn read(event: &NSEvent, window_number: isize, mtm: MainThreadMarker) -> Option<
                 pressure: event.pressure(),
                 tilt: (tilt.x, tilt.y),
                 device_id: event.deviceID(),
+                timestamp: event.timestamp(),
             }))
         }
     }

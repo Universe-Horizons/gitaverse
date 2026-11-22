@@ -103,8 +103,14 @@ impl BrushSettings {
     }
 }
 
-/// Points closer than this to the previous one (canvas pixels) are not stored.
+/// Samples closer than this to the previous stored point (view pixels: what the hand moved on
+/// the screen, whatever the zoom) are not stored, unless the stroke turns sharply at them.
 const MIN_POINT_DISTANCE: f32 = 0.4;
+/// The least distance (canvas pixels) between two stored points at any zoom.
+const MIN_POINT_FLOOR: f32 = 0.05;
+/// A held-back sample is stored after all when the stroke turns more than this there (the
+/// cosine of 60°): the tip of a u or the corner of an n.
+const SHARP_TURN_COS: f32 = 0.5;
 /// A stroke whose pen stayed within this many view pixels of where it touched down is a tap
 /// (however long the pen rested): it leaves one round dot at the touch point.
 pub const DOT_DISTANCE: f32 = 2.0;
@@ -126,10 +132,17 @@ struct LiveStroke {
     peak: f32,
     /// The last pen state (after the curve).
     pen: PenSample,
-    /// The length of the stored path so far (canvas pixels), for the start taper.
+    /// The length of the stored path so far (canvas pixels), for the taper.
     length: f32,
+    /// Each stored point's pressure before the taper (after the curve).
+    raw: Vec<f32>,
+    /// Each stored point's distance along the path from the first one (canvas pixels).
+    arc: Vec<f32>,
     /// Whether the stroke tapers.
     taper: bool,
+    /// The last sample too close to the previous point to be stored: it is stored after all
+    /// when the stroke turns sharply there.
+    pending: Option<((f32, f32), PenSample)>,
 }
 
 /// Why a stroke could not start.
@@ -636,7 +649,7 @@ impl Editor {
         self.cancel_stroke();
         self.ensure_cache();
         let settings = self.brush_settings(brush);
-        let stroke = Stroke {
+        let mut stroke = Stroke {
             brush,
             color: self.color.to_rgb(),
             size: settings.size,
@@ -645,9 +658,11 @@ impl Editor {
             fill: None,
             dynamics: Some(settings.dynamics),
         };
+        // The size and opacity as they will be stored, so the live stroke is the committed one.
+        stroke.quantize();
         let mirror = self.symmetry.then(|| (stroke.clone(), Walker::new()));
         self.cache
-            .begin_live(settings.opacity, brush == BrushKind::Eraser);
+            .begin_live(stroke.opacity, brush == BrushKind::Eraser);
         let mut smoother = Smoother::new(settings.smoothing, self.view.zoom);
         smoother.push(p, 0.0);
         let pen = self.curved(pen);
@@ -663,9 +678,13 @@ impl Editor {
             peak: pen.pressure,
             pen,
             length: 0.0,
+            raw: Vec::with_capacity(256),
+            arc: Vec::with_capacity(256),
             taper: settings.taper,
+            pending: None,
         });
         self.push_point(p, pen);
+        self.refresh_live();
         Ok(())
     }
 
@@ -678,7 +697,19 @@ impl Editor {
     }
 
     /// Adds a sample to the stroke being drawn.
+    ///
+    /// A sample closer than [`MIN_POINT_DISTANCE`] view pixels to the last stored point is held
+    /// back, and stored after all if the stroke turns more than 60° at it (so the tips of
+    /// small letters are not cut off); otherwise the next sample replaces it.
     pub fn extend_stroke(&mut self, p: (f32, f32), pen: PenSample, now: Instant) {
+        self.store_sample(p, pen, now);
+        self.refresh_live();
+    }
+
+    /// Stores what `extend_stroke` keeps of a sample.
+    fn store_sample(&mut self, p: (f32, f32), pen: PenSample, now: Instant) {
+        let min_step = (MIN_POINT_DISTANCE / self.view.zoom.max(1e-3)).max(MIN_POINT_FLOOR);
+        let curve = self.curve;
         let Some(live) = self.live.as_mut() else {
             return;
         };
@@ -689,12 +720,94 @@ impl Editor {
             .max((p.0 - live.origin.0).hypot(p.1 - live.origin.1));
         let smoothed = live.smoother.push(p, dt);
         let pen = PenSample {
-            pressure: self.curve.apply(pen.pressure),
+            pressure: curve.apply(pen.pressure),
             tilt: pen.tilt,
         };
         live.peak = live.peak.max(pen.pressure);
         live.pen = pen;
-        self.push_point(smoothed, pen);
+        let points = &live.stroke.points;
+        let at = |i: usize| points.get(i).map(|q| (q.x, q.y));
+        let last = points.len().checked_sub(1).and_then(at);
+        let before = points.len().checked_sub(2).and_then(at);
+        let near = last.is_some_and(|l| dist(l, smoothed) < min_step);
+        // The turn is judged once the stroke has moved on from the held-back sample by a
+        // quarter of the step (shorter moves have no reliable direction).
+        let arm = min_step * 0.25;
+        let mut turn = None;
+        if let Some((q, qpen)) = live.pending.take() {
+            if near && dist(q, smoothed) < arm {
+                live.pending = Some((q, qpen));
+                return;
+            }
+            if let Some(l) = last
+                && dist(l, q) >= MIN_POINT_FLOOR
+            {
+                let into = if dist(l, q) >= arm {
+                    Some((q.0 - l.0, q.1 - l.1))
+                } else {
+                    before.map(|b| (l.0 - b.0, l.1 - b.1))
+                };
+                let out = (smoothed.0 - q.0, smoothed.1 - q.1);
+                if into.is_some_and(|d| cos_between(d, out) < SHARP_TURN_COS) {
+                    turn = Some((q, qpen));
+                }
+            }
+        }
+        if near {
+            live.pending = Some((smoothed, pen));
+        }
+        if let Some((q, qpen)) = turn {
+            self.push_point(q, qpen);
+        }
+        if !near {
+            self.push_point(smoothed, pen);
+        }
+    }
+
+    /// The pen's last raw position in the stroke being drawn (canvas pixels).
+    pub fn last_raw_point(&self) -> Option<(f32, f32)> {
+        self.live.as_ref().and_then(|l| l.smoother.last_raw())
+    }
+
+    /// Gives the stroke's first point the pen state `pen` (before the curve): the first
+    /// hardware sample with pressure, when the press itself had none (see
+    /// `PenInput::take_first_pressure`). The first point keeps its share of the start taper.
+    pub fn correct_first_pressure(&mut self, pen: PenSample) {
+        self.correct_first_point(pen);
+        self.refresh_live();
+    }
+
+    fn correct_first_point(&mut self, pen: PenSample) {
+        let pressure = self.curve.apply(pen.pressure);
+        let axis = self.drawing().symmetry_axis();
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        // The taper share is applied by `refresh_live` (the first segment is not final until
+        // two more points arrived, so it is not drawn yet).
+        if let Some(r) = live.raw.first_mut() {
+            *r = pressure;
+        }
+        let Some(first) = live.stroke.points.first_mut() else {
+            return;
+        };
+        first.pressure = pressure;
+        if first.tilt.is_none() {
+            first.tilt = pen.tilt;
+        }
+        *first = first.quantized();
+        let first = *first;
+        if let Some((m, _)) = live.mirror.as_mut()
+            && let Some(mp) = m.points.first_mut()
+        {
+            *mp = StrokePoint {
+                x: 2.0 * axis - first.x,
+                tilt: first.tilt.map(|(tx, ty)| (-tx, ty)),
+                ..first
+            }
+            .quantized();
+        }
+        live.peak = pressure.max(live.pen.pressure);
     }
 
     fn push_point(&mut self, p: (f32, f32), pen: PenSample) {
@@ -707,41 +820,144 @@ impl Editor {
             .points
             .last()
             .map(|last| (last.x - p.0).hypot(last.y - p.1));
-        if step.is_some_and(|d| d < MIN_POINT_DISTANCE) {
+        // `extend_stroke` chooses which samples to keep; this only refuses repeats.
+        if step.is_some_and(|d| d < MIN_POINT_FLOOR) {
             return;
         }
         live.length += step.unwrap_or(0.0);
-        // The tapered start: thin where the pen touched down, full after two diameters.
-        let pressure = if live.taper {
-            pen.pressure * crate::feel::taper(live.length, live.stroke.size)
-        } else {
-            pen.pressure
-        };
+        // The pressure before the taper: `refresh_live` gives each point its share once the
+        // stroke's length is known well enough, and `end_stroke` for good.
         let point = StrokePoint {
             x: p.0,
             y: p.1,
-            pressure,
+            pressure: pen.pressure,
             tilt: pen.tilt,
         }
         .quantized();
         live.stroke.points.push(point);
+        live.raw.push(pen.pressure);
+        live.arc.push(live.length);
         if let Some((m, _)) = live.mirror.as_mut() {
-            let mut mp = point;
-            mp.x = 2.0 * axis - mp.x;
-            mp.tilt = mp.tilt.map(|(tx, ty)| (-tx, ty));
-            m.points.push(mp.quantized());
+            m.points.push(mirrored(point, axis));
         }
-        // The first point places the first dab; segment i is final once point i + 2 exists
-        // (its far neighbour is known).
+    }
+
+    /// Brings the display of the stroke being drawn up to date after new input.
+    ///
+    /// Segment `i` (points `i` to `i + 1`) is final, and drawn into the live scratch for good,
+    /// once its far neighbour (point `i + 2`) is known, its points' taper shares can no longer
+    /// change ([`crate::feel::taper_settled`]), the stroke is no longer a tap and, for the
+    /// first segment, the press's pressure can no longer be corrected. Everything after the
+    /// last final segment is drawn each time into a provisional tail, as the stroke would be
+    /// committed if the pen lifted now (finished to the pen's raw position, with its end
+    /// taper, or as the tap's dot), so the stroke shows up to the pen and lifting it changes
+    /// nothing.
+    fn refresh_live(&mut self) {
+        let zoom = self.view.zoom.max(1e-3);
+        let axis = self.drawing().symmetry_axis();
+        let (width, height) = self.cache.size();
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
         let n = live.stroke.points.len();
-        if n == 1 {
-            Self::draw_live_segment(&mut self.cache, live, 0);
+        if n == 0 {
+            return;
         }
-        while live.drawn + 2 < n {
+        let tap = live.reach * zoom < DOT_DISTANCE;
+        let total = live.length;
+        let size = live.stroke.size;
+        if live.taper {
+            for k in live.drawn..n {
+                let pressure = tapered(live.raw[k], live.arc[k], total, size);
+                live.stroke.points[k].pressure = pressure;
+                if let Some((m, _)) = live.mirror.as_mut() {
+                    m.points[k].pressure = pressure;
+                }
+            }
+        }
+        loop {
             let i = live.drawn;
+            let settled =
+                |k: usize| !live.taper || crate::feel::taper_settled(live.arc[k], total, size);
+            if tap || i + 2 >= n || (i == 0 && n < 4) || !settled(i) || !settled(i + 1) {
+                break;
+            }
             Self::draw_live_segment(&mut self.cache, live, i);
             live.drawn += 1;
         }
+        let tail = Self::live_tail(live, tap, axis, width, height);
+        self.cache.set_live_tail(tail);
+    }
+
+    /// The provisional tail of the stroke being drawn (see [`Editor::refresh_live`]).
+    fn live_tail(
+        live: &LiveStroke,
+        tap: bool,
+        axis: f32,
+        width: u32,
+        height: u32,
+    ) -> Option<raster::LiveTail> {
+        let params = raster::BrushParams::of(&live.stroke);
+        let color = live.stroke.color;
+        if tap {
+            let dot = vec![tap_dot(live)];
+            let mirror = live.mirror.as_ref().map(|_| vec![mirrored(dot[0], axis)]);
+            let mut parts = vec![(params, dot.as_slice(), Walker::new(), 0..1)];
+            if let Some(m) = &mirror {
+                parts.push((params, m.as_slice(), Walker::new(), 0..1));
+            }
+            return raster::draw_tail(&parts, color, width, height);
+        }
+        let n = live.stroke.points.len();
+        let start = live.drawn.saturating_sub(1);
+        let first = live.drawn - start;
+        let mut points = live.stroke.points[start..].to_vec();
+        // Finished to the pen's raw position, as `end_stroke` does.
+        let mut total = live.length;
+        let mut end = None;
+        if let (Some(raw), Some(last)) = (live.smoother.last_raw(), points.last()) {
+            let step = (last.x - raw.0).hypot(last.y - raw.1);
+            if step >= MIN_POINT_FLOOR {
+                total += step;
+                points.push(
+                    StrokePoint {
+                        x: raw.0,
+                        y: raw.1,
+                        pressure: live.pen.pressure,
+                        tilt: live.pen.tilt,
+                    }
+                    .quantized(),
+                );
+                end = Some(live.pen.pressure);
+            }
+        }
+        if live.taper {
+            let size = live.stroke.size;
+            for (j, p) in points.iter_mut().enumerate().skip(first) {
+                let k = start + j;
+                let (raw, arc) = if k < n {
+                    (live.raw[k], live.arc[k])
+                } else {
+                    (end.unwrap_or(p.pressure), total)
+                };
+                p.pressure = tapered(raw, arc, total, size);
+            }
+        }
+        let segments = first..(points.len() - 1).max(first + 1);
+        let mirror = live.mirror.as_ref().map(|(_, w)| {
+            (
+                points
+                    .iter()
+                    .map(|p| mirrored(*p, axis))
+                    .collect::<Vec<_>>(),
+                *w,
+            )
+        });
+        let mut parts = vec![(params, points.as_slice(), live.walker, segments.clone())];
+        if let Some((m, w)) = &mirror {
+            parts.push((params, m.as_slice(), *w, segments));
+        }
+        raster::draw_tail(&parts, color, width, height)
     }
 
     fn draw_live_segment(cache: &mut LayerCache, live: &mut LiveStroke, i: usize) {
@@ -795,24 +1011,20 @@ impl Editor {
         let tap = live.reach * zoom < DOT_DISTANCE;
         if tap && !live.stroke.points.is_empty() {
             // A dot at the touch point, at the strongest pressure of the tap (no taper).
-            let mut dot = StrokePoint {
-                x: live.origin.0,
-                y: live.origin.1,
-                pressure: live.peak,
-                tilt: live.pen.tilt,
-            }
-            .quantized();
+            let dot = tap_dot(&live);
             live.stroke.points = vec![dot];
             if let Some((m, _)) = live.mirror.as_mut() {
-                dot.x = 2.0 * axis - dot.x;
-                dot.tilt = dot.tilt.map(|(tx, ty)| (-tx, ty));
-                m.points = vec![dot.quantized()];
+                m.points = vec![mirrored(dot, axis)];
             }
         } else if live.taper {
-            let size = live.stroke.size;
-            taper_end(&mut live.stroke.points, size);
-            if let Some((m, _)) = live.mirror.as_mut() {
-                taper_end(&mut m.points, size);
+            // Both tapered ends, now that the stroke's length is known.
+            let (total, size) = (live.length, live.stroke.size);
+            for (k, (raw, arc)) in live.raw.iter().zip(&live.arc).enumerate() {
+                let pressure = tapered(*raw, *arc, total, size);
+                live.stroke.points[k].pressure = pressure;
+                if let Some((m, _)) = live.mirror.as_mut() {
+                    m.points[k].pressure = pressure;
+                }
             }
         }
         let mut strokes = vec![live.stroke];
@@ -1580,24 +1792,49 @@ impl Editor {
     }
 }
 
-/// Thins the end of a stroke: each point within [`crate::feel::taper_length`] of the last one
-/// keeps the share of its pressure [`crate::feel::taper`] gives for its distance along the
-/// path to the end.
-fn taper_end(points: &mut [StrokePoint], size: f32) {
-    let length = crate::feel::taper_length(size);
-    let mut to_end = 0.0;
-    let mut next: Option<(f32, f32)> = None;
-    for p in points.iter_mut().rev() {
-        if let Some(n) = next {
-            to_end += (n.0 - p.x).hypot(n.1 - p.y);
-        }
-        if to_end >= length {
-            break;
-        }
-        next = Some((p.x, p.y));
-        p.pressure *= crate::feel::taper(to_end, size);
-        *p = p.quantized();
+/// The distance between two points.
+fn dist(a: (f32, f32), b: (f32, f32)) -> f32 {
+    (b.0 - a.0).hypot(b.1 - a.1)
+}
+
+/// The cosine of the angle between two directions (1 when either has no length).
+fn cos_between(a: (f32, f32), b: (f32, f32)) -> f32 {
+    let l = a.0.hypot(a.1) * b.0.hypot(b.1);
+    if l > 0.0 {
+        (a.0 * b.0 + a.1 * b.1) / l
+    } else {
+        1.0
     }
+}
+
+/// The stored pressure of a point with pressure `raw` (before the taper) `arc` canvas pixels
+/// along a tapering stroke of length `total` and diameter `size` (see [`crate::feel::taper`]).
+fn tapered(raw: f32, arc: f32, total: f32, size: f32) -> f32 {
+    crate::model::quantize(
+        (raw * crate::feel::taper(arc, total, size)).clamp(0.0, 1.0),
+        crate::model::UNIT_DECIMALS,
+    )
+}
+
+/// The dot a tap leaves: at the touch point, at the strongest pressure of the tap (no taper).
+fn tap_dot(live: &LiveStroke) -> StrokePoint {
+    StrokePoint {
+        x: live.origin.0,
+        y: live.origin.1,
+        pressure: live.peak,
+        tilt: live.pen.tilt,
+    }
+    .quantized()
+}
+
+/// `point` mirrored across the vertical line `x = axis` (symmetry), tilt included.
+fn mirrored(point: StrokePoint, axis: f32) -> StrokePoint {
+    StrokePoint {
+        x: 2.0 * axis - point.x,
+        tilt: point.tilt.map(|(tx, ty)| (-tx, ty)),
+        ..point
+    }
+    .quantized()
 }
 
 /// A canvas side as `f32` (sides are at most 8192, exact in `f32`).
@@ -1998,8 +2235,8 @@ mod tests {
             "{:?}",
             s.points
         );
-        // The pencil's default (tilt shading) is not its classic response, so it is stored.
-        assert_eq!(s.dynamics, Some(Dynamics::default_for(BrushKind::Pencil)));
+        // The pencil's default is its classic response (no tilt shading), which is not stored.
+        assert_eq!(s.dynamics, None);
         assert_eq!(
             e.brush_diameter(1.0),
             e.brush_settings(BrushKind::Pencil).size
@@ -2015,19 +2252,78 @@ mod tests {
         let first = s.points.first().unwrap().pressure;
         let last = s.points.last().unwrap().pressure;
         let middle = s.points[s.points.len() / 2].pressure;
-        assert!(first < 0.3 && last < 0.3, "{first} {last}");
+        assert!(first < 0.4 && last < 0.4, "{first} {last}");
         assert_eq!(middle, 1.0);
         // Without the taper the ends are full.
         e.set_taper(false);
         draw(&mut e, (20.0, 80.0), (180.0, 80.0));
         let s = &e.drawing().layers[0].strokes[1];
         assert_eq!(s.points[0].pressure, 1.0);
-        // The pencil keeps tilt shading in its stroke.
+        // The pencil keeps tilt shading in its stroke when it is turned on.
         e.set_tool(Tool::Brush(BrushKind::Pencil));
+        e.set_tilt_shading(true);
         draw(&mut e, (20.0, 20.0), (180.0, 20.0));
         let s = &e.drawing().layers[0].strokes[2];
-        assert_eq!(s.dynamics, Some(Dynamics::default_for(BrushKind::Pencil)));
         assert!(s.dynamics().tilt);
+    }
+
+    /// Draws a stroke through `points` (canvas pixels, 5 ms apart, pressure rising and falling)
+    /// and returns the largest alpha difference between the display just before the pen lifts
+    /// and the committed layer.
+    fn live_against_commit(e: &mut Editor, points: &[(f32, f32)]) -> u8 {
+        let t0 = Instant::now();
+        let n = points.len();
+        let pen = |i: usize| PenSample {
+            pressure: 0.2 + 0.7 * (i as f32 / n as f32 * std::f32::consts::PI).sin(),
+            tilt: None,
+        };
+        e.begin_stroke(points[0], pen(0), t0).unwrap();
+        for (i, p) in points.iter().enumerate().skip(1) {
+            e.extend_stroke(*p, pen(i), t0 + Duration::from_millis(5 * i as u64));
+        }
+        let live = e.cache().active_pixels().unwrap().clone();
+        e.end_stroke();
+        let committed = e.cache().active_pixels().unwrap();
+        live.data()
+            .chunks(4)
+            .zip(committed.data().chunks(4))
+            .map(|(a, b)| a[3].abs_diff(b[3]))
+            .max()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_live_stroke_shows_what_lifting_the_pen_commits() {
+        let wave: Vec<(f32, f32)> = (0..60)
+            .map(|i| (10.0 + i as f32 * 1.2, 50.0 + (i as f32 * 0.2).sin() * 20.0))
+            .collect();
+        let short: Vec<(f32, f32)> = (0..8).map(|i| (40.0, 30.0 + i as f32 * 1.5)).collect();
+        for brush in [
+            BrushKind::Ink,
+            BrushKind::Pencil,
+            BrushKind::Marker,
+            BrushKind::Airbrush,
+        ] {
+            for symmetry in [false, true] {
+                let mut e = editor();
+                e.set_tool(Tool::Brush(brush));
+                if symmetry {
+                    e.toggle_symmetry();
+                }
+                // A long tapered stroke, a short one (its tapers limited by its length) and a
+                // tap (a dot, shown before the pen lifts). Each stays clear of its mirror image
+                // (the live stroke and its image share one scratch, so where they overlapped
+                // they would combine by the strongest coverage, not one over the other).
+                for (what, points) in [
+                    ("wave", wave.clone()),
+                    ("short", short.clone()),
+                    ("tap", vec![(150.0, 30.0), (150.3, 30.2), (150.1, 30.4)]),
+                ] {
+                    let worst = live_against_commit(&mut e, &points);
+                    assert!(worst <= 2, "{brush:?} {what} symmetry {symmetry}: {worst}");
+                }
+            }
+        }
     }
 
     /// Handwriting-like input: a zig-zag "w" with sharp corners followed by two small loops,
@@ -2195,6 +2491,83 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The stored points of one stroke drawn through `path` at 200 Hz.
+    fn stored(e: &mut Editor, path: &[(f32, f32)]) -> Vec<(f32, f32)> {
+        let t0 = Instant::now();
+        e.begin_stroke(path[0], PEN, t0).unwrap();
+        for (i, p) in path.iter().enumerate().skip(1) {
+            e.extend_stroke(*p, PEN, t0 + Duration::from_millis(5 * i as u64));
+        }
+        e.end_stroke();
+        let layer = &e.drawing().layers[e.active()];
+        let s = layer.strokes.last().unwrap();
+        s.points.iter().map(|q| (q.x, q.y)).collect()
+    }
+
+    #[test]
+    fn the_point_spacing_follows_the_zoom() {
+        // Samples 0.15 canvas pixels apart: 0.6 view pixels at 400 %, 0.15 at 100 %.
+        let path: Vec<(f32, f32)> = (0..40).map(|i| (20.0 + 0.15 * i as f32, 50.0)).collect();
+        let mut near = editor();
+        near.set_smoothing(0.0);
+        near.view.zoom = 4.0;
+        let mut far = editor();
+        far.set_smoothing(0.0);
+        far.view.zoom = 1.0;
+        let (near, far) = (stored(&mut near, &path), stored(&mut far, &path));
+        assert_eq!(near.len(), path.len(), "zoomed in, every sample counts");
+        assert!(far.len() < path.len() / 2, "{}", far.len());
+    }
+
+    #[test]
+    fn a_sharp_turn_is_kept_however_close_its_samples() {
+        // Up 0.9 px in 0.3 px steps and back down: the tip comes 0.3 px after a stored point,
+        // closer than the spacing, but the stroke turns back there.
+        let mut path = Vec::new();
+        for i in 0..=3 {
+            path.push((30.0, 50.0 - 0.3 * i as f32));
+        }
+        // (Far enough down not to be a tap.)
+        for i in 1..=16 {
+            path.push((30.0 + 0.05 * i as f32, 49.1 + 0.3 * i as f32));
+        }
+        for amount in [0.0, crate::feel::ONE_EURO_SHARE] {
+            let mut e = editor();
+            e.set_smoothing(amount);
+            e.view.zoom = 1.0;
+            let pts = stored(&mut e, &path);
+            assert!(pts.len() < path.len(), "some samples are dropped");
+            let tip = pts
+                .iter()
+                .map(|p| (p.0 - 30.0).hypot(p.1 - 49.1))
+                .fold(f32::MAX, f32::min);
+            assert!(tip < 0.05, "smoothing {amount}: the tip is missed by {tip}");
+        }
+    }
+
+    #[test]
+    fn the_first_point_takes_the_first_contact_pressure() {
+        let mut e = editor();
+        e.set_tool(Tool::Brush(BrushKind::Marker));
+        let t0 = Instant::now();
+        let hover = PenSample {
+            pressure: 0.0,
+            tilt: None,
+        };
+        e.begin_stroke((20.0, 20.0), hover, t0).unwrap();
+        e.extend_stroke((25.0, 20.0), PEN, t0 + Duration::from_millis(5));
+        e.correct_first_pressure(PenSample {
+            pressure: 0.4,
+            tilt: Some((0.1, 0.2)),
+        });
+        assert_eq!(e.last_raw_point(), Some((25.0, 20.0)));
+        e.end_stroke();
+        let first = e.drawing().layers[0].strokes[0].points[0];
+        assert!((first.pressure - 0.4).abs() < 0.01, "{}", first.pressure);
+        assert!(first.tilt.is_some());
+        assert_eq!(e.last_raw_point(), None);
     }
 
     #[test]

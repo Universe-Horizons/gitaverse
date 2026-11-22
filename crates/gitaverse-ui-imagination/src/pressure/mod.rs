@@ -16,9 +16,16 @@
 //!   pressure on Wayland and Windows needs GPUI to forward the platform's pen data
 //!   (`wl_tablet_v2`, `WM_POINTER`), which is a GPUI patch.
 //!
-//! Hardware samples are kept as [`TabletSample`]s at physical window positions and matched to
-//! GPUI's pointer events by position and age ([`match_sample`]). [`PenInput`] combines the
-//! sources: the tablet when it has a matching sample, the simulation otherwise.
+//! Hardware samples are kept as [`TabletSample`]s at physical window positions in a
+//! [`SampleQueue`] and paired with GPUI's pointer events by position and age: each pointer event
+//! takes the oldest unused sample at its exact position (the event it came from), and the
+//! samples before it are dropped. [`PenInput`] combines the sources: once a stroke has a
+//! hardware sample, a pointer event without one keeps the last hardware pen state (a width
+//! blip otherwise); only a stroke without any hardware sample is simulated.
+//!
+//! Each sample also carries the event's own time ([`EventClock`] maps the platform's event
+//! clock onto [`Instant`]), so the stabilizer and the simulation see the pen's real sample
+//! intervals rather than when the events happened to be handled.
 
 pub mod appkit;
 #[cfg(target_os = "macos")]
@@ -63,10 +70,19 @@ pub trait PressureSource {
     /// The pen state for a pointer event at `pos` (window logical pixels; `scale` is the
     /// window's scale factor), or `None` when this source has nothing for it.
     fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample>;
+    /// When the event of the sample the last [`Self::sample`] returned happened (the platform's
+    /// event time on the [`Instant`] clock), if the source knows.
+    fn event_time(&self) -> Option<Instant> {
+        None
+    }
 }
 
-/// How long a tablet sample stays usable for matching.
+/// How long a tablet sample stays usable for matching (by when it was read, not by its event
+/// time).
 pub const MAX_AGE: Duration = Duration::from_millis(150);
+/// Two positions this close (physical pixels) are the same event's: GPUI's and the side
+/// channel's copies of one position differ only by float rounding.
+pub const EXACT: f32 = 0.02;
 /// How many recent samples are kept.
 pub const KEEP: usize = 64;
 
@@ -79,8 +95,11 @@ pub struct TabletSample {
     pub y: f32,
     /// The pen state.
     pub pen: PenSample,
-    /// When it was read.
+    /// When it was read (for its age).
     pub at: Instant,
+    /// When the event happened, on the [`Instant`] clock ([`EventClock`]), if the platform
+    /// says.
+    pub time: Option<Instant>,
 }
 
 /// Keeps `sample`, dropping the oldest beyond [`KEEP`].
@@ -91,22 +110,142 @@ pub fn push_sample(samples: &mut VecDeque<TabletSample>, sample: TabletSample) {
     samples.push_back(sample);
 }
 
-/// Picks the sample for a GPUI pointer event at `pos` (logical pixels): the newest sample
-/// within `tolerance` physical pixels of it and younger than [`MAX_AGE`].
+/// The sample for a GPUI pointer event at `pos` (logical pixels, `scale` the window's scale
+/// factor) among `samples` (oldest first), younger than [`MAX_AGE`] and within `2 + 2·scale`
+/// physical pixels: the oldest one at the exact position ([`EXACT`]), else the nearest (the
+/// oldest of equals). With `newest`, the newest exact one instead (else the nearest, the newest
+/// of equals): a button press comes after the motion that brought the pen there, and a pen
+/// resting on one spot sends several samples there. The sample and every sample before it are
+/// removed: they belong to this event or to earlier ones.
 pub fn match_sample(
-    samples: &VecDeque<TabletSample>,
+    samples: &mut VecDeque<TabletSample>,
     pos: (f32, f32),
     scale: f32,
     now: Instant,
-) -> Option<PenSample> {
+    newest: bool,
+) -> Option<TabletSample> {
     let (px, py) = (pos.0 * scale, pos.1 * scale);
     let tolerance = 2.0 + 2.0 * scale;
-    samples
-        .iter()
-        .rev()
-        .take_while(|s| now.saturating_duration_since(s.at) <= MAX_AGE)
-        .find(|s| (s.x - px).abs() <= tolerance && (s.y - py).abs() <= tolerance)
-        .map(|s| s.pen)
+    let mut best: Option<(usize, f32)> = None;
+    for (i, s) in samples.iter().enumerate() {
+        if now.saturating_duration_since(s.at) > MAX_AGE {
+            continue;
+        }
+        let (dx, dy) = ((s.x - px).abs(), (s.y - py).abs());
+        if dx > tolerance || dy > tolerance {
+            continue;
+        }
+        let d = dx.hypot(dy);
+        let better = match best {
+            None => true,
+            Some((_, b)) if newest => d <= EXACT || (b > EXACT && d <= b),
+            Some((_, b)) => b > EXACT && d < b,
+        };
+        if better {
+            best = Some((i, d));
+        }
+    }
+    let (i, _) = best?;
+    let sample = samples.get(i).copied();
+    samples.drain(..=i);
+    sample
+}
+
+/// The recent hardware samples of a source and their pairing with pointer events
+/// ([`match_sample`]).
+#[derive(Debug, Clone, Default)]
+pub struct SampleQueue {
+    samples: VecDeque<TabletSample>,
+    /// A stroke just started: the next pointer event is the press.
+    press: bool,
+    /// The event time of the sample [`Self::take`] returned last.
+    time: Option<Instant>,
+}
+
+impl SampleQueue {
+    /// Keeps `sample` (bounded by [`KEEP`]).
+    pub fn push(&mut self, sample: TabletSample) {
+        push_sample(&mut self.samples, sample);
+    }
+
+    /// Forgets every sample.
+    pub fn clear(&mut self) {
+        self.samples.clear();
+        self.time = None;
+    }
+
+    /// A stroke starts: the next [`Self::take`] is for the button press.
+    pub fn begin_stroke(&mut self) {
+        self.press = true;
+    }
+
+    /// The sample for a pointer event at `pos`, removed with the ones before it.
+    pub fn take(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<TabletSample> {
+        let newest = std::mem::take(&mut self.press);
+        let sample = match_sample(&mut self.samples, pos, scale, now, newest);
+        self.time = sample.and_then(|s| s.time);
+        sample
+    }
+
+    /// The event time of the sample [`Self::take`] returned last.
+    pub fn event_time(&self) -> Option<Instant> {
+        self.time
+    }
+
+    /// How many samples are waiting.
+    pub fn len(&self) -> usize {
+        self.samples.len()
+    }
+
+    /// Whether no sample is waiting.
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
+}
+
+/// Maps a platform's event clock (seconds; `XInput2` server milliseconds, `NSEvent`
+/// timestamps) onto [`Instant`], keeping the intervals between events exact.
+///
+/// The first event is taken to have happened when it was read; an event that would then land
+/// after the moment it was read moves the mapping back (it cannot have happened in the future),
+/// so the mapping settles on the shortest delivery delay. An event more than a second before it
+/// was read means the clocks parted (a wrapped server clock, a suspended machine): the mapping
+/// starts over.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EventClock {
+    anchor: Option<(Instant, f64)>,
+}
+
+/// The longest believable delay between an event and its reading.
+const MAX_DELAY: Duration = Duration::from_secs(1);
+
+impl EventClock {
+    /// The [`Instant`] of an event stamped `secs` on the platform's clock and read at `now`.
+    pub fn at(&mut self, secs: f64, now: Instant) -> Instant {
+        if !secs.is_finite() {
+            return now;
+        }
+        if let Some((instant, base)) = self.anchor {
+            let d = secs - base;
+            let t = if d >= 0.0 {
+                Duration::try_from_secs_f64(d)
+                    .ok()
+                    .and_then(|d| instant.checked_add(d))
+            } else {
+                Duration::try_from_secs_f64(-d)
+                    .ok()
+                    .and_then(|d| instant.checked_sub(d))
+            };
+            if let Some(t) = t
+                && t <= now
+                && now.saturating_duration_since(t) <= MAX_DELAY
+            {
+                return t;
+            }
+        }
+        self.anchor = Some((now, secs));
+        now
+    }
 }
 
 /// A tool change asked for by the pen's eraser end.
@@ -247,13 +386,38 @@ impl PressureSource for VelocityPressure {
     }
 }
 
-/// The pressure the editor uses: the hardware source when it has a sample, the speed-based
-/// simulation otherwise.
+/// What [`PenInput`] knows about the stroke being drawn.
+#[derive(Debug, Clone, Copy, Default)]
+struct StrokeInput {
+    /// Pointer events sampled since the stroke started (the press is the first).
+    events: u32,
+    /// The last hardware pen state of the stroke.
+    held: Option<PenSample>,
+    /// The hardware pen state before it.
+    before: Option<PenSample>,
+    /// What a pointer event without a hardware sample got (the run of misses keeps it).
+    fill: Option<PenSample>,
+    /// The hardware pressure of the press, `None` when the press was simulated.
+    press: Option<f32>,
+    /// Whether a hardware sample with pressure arrived.
+    contact: bool,
+    /// The event time of the last sample.
+    time: Option<Instant>,
+    /// A better pressure for the stroke's first point (see [`PenInput::take_first_pressure`]).
+    first: Option<PenSample>,
+}
+
+/// How many pointer events after the press may still correct its pressure.
+const FIRST_CONTACT_EVENTS: u32 = 2;
+
+/// The pressure the editor uses: the hardware source when it has a sample (holding the last
+/// one through a missed match), the speed-based simulation for strokes without any.
 pub struct PenInput {
     hardware: Option<Box<dyn PressureSource>>,
     simulated: VelocityPressure,
     last_hardware: bool,
     eraser: EraserSwitch,
+    stroke: StrokeInput,
     /// Why the hardware source is not available (shown in the status line).
     pub unavailable: Option<String>,
 }
@@ -281,6 +445,7 @@ impl PenInput {
             simulated: VelocityPressure::default(),
             last_hardware: false,
             eraser: EraserSwitch::default(),
+            stroke: StrokeInput::default(),
             unavailable: None,
         }
     }
@@ -370,29 +535,75 @@ impl PenInput {
 
     /// A stroke starts.
     pub fn begin_stroke(&mut self, pos: (f32, f32), now: Instant) {
+        self.stroke = StrokeInput::default();
         self.simulated.begin_stroke(pos, now);
         if let Some(h) = self.hardware.as_mut() {
             h.begin_stroke(pos, now);
         }
     }
 
-    /// The pen state for a pointer event.
+    /// The pen state for a pointer event (the first after [`Self::begin_stroke`] is the
+    /// press). Once the stroke has had a hardware sample, an event without one keeps the last
+    /// hardware state; a stroke without any is simulated from speed.
     pub fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> PenSample {
-        let simulated = self.simulated.sample(pos, scale, now);
-        if let Some(s) = self
+        let event = self.stroke.events;
+        self.stroke.events = event.saturating_add(1);
+        let hardware = self
             .hardware
             .as_mut()
             .filter(|h| h.has_tablet())
-            .and_then(|h| h.sample(pos, scale, now))
-        {
+            .and_then(|h| h.sample(pos, scale, now).map(|s| (s, h.event_time())));
+        let time = hardware.and_then(|(_, t)| t);
+        self.stroke.time = time;
+        let simulated = self.simulated.sample(pos, scale, time.unwrap_or(now));
+        if let Some((s, _)) = hardware {
             self.last_hardware = true;
+            let st = &mut self.stroke;
+            if event == 0 {
+                st.press = Some(s.pressure);
+            } else if event <= FIRST_CONTACT_EVENTS
+                && !st.contact
+                && s.pressure > 0.0
+                && st.press.is_none_or(|p| p < s.pressure)
+            {
+                st.first = Some(s);
+            }
+            st.contact |= s.pressure > 0.0;
+            st.before = st.held.replace(s);
+            st.fill = None;
             return s;
+        }
+        if let Some(held) = self.stroke.held {
+            self.last_hardware = true;
+            let st = &mut self.stroke;
+            // The pressure goes on as it went over the last two samples (one step; a longer run
+            // of misses keeps it).
+            let fill = *st.fill.get_or_insert_with(|| PenSample {
+                pressure: st.before.map_or(held.pressure, |b| {
+                    (2.0 * held.pressure - b.pressure).clamp(0.0, 1.0)
+                }),
+                tilt: held.tilt,
+            });
+            return fill;
         }
         self.last_hardware = false;
         simulated.unwrap_or(PenSample {
             pressure: 1.0,
             tilt: None,
         })
+    }
+
+    /// When the event of the last [`Self::sample`] happened, if the hardware source knows (the
+    /// editor's stroke timing; `None` means use the time it was handled).
+    pub fn event_time(&self) -> Option<Instant> {
+        self.stroke.time
+    }
+
+    /// The pen state the stroke's first point should have had, once: the first hardware
+    /// sample with pressure, when it arrives within two events of the press and the press had
+    /// none (it matched a hovering sample, or no sample and was simulated) or less.
+    pub fn take_first_pressure(&mut self) -> Option<PenSample> {
+        self.stroke.first.take()
     }
 
     /// What the status line says about pressure.
@@ -516,6 +727,7 @@ mod tests {
                 tilt: None,
             },
             at,
+            time: Some(at),
         }
     }
 
@@ -536,17 +748,173 @@ mod tests {
             now - Duration::from_millis(20),
         ));
         q.push_back(tablet_sample(500.0, 500.0, 0.9, now));
-        // A scale of 2: the GPUI position (100, 50) is the physical (200, 100).
+        // Too far away: nothing taken, nothing dropped.
+        assert_eq!(match_sample(&mut q, (150.0, 50.0), 2.0, now, false), None);
+        assert_eq!(q.len(), 3);
+        // A scale of 2: the GPUI position (100, 50) is the physical (200, 100). The stale
+        // sample is skipped (and dropped with the match).
+        let s = match_sample(&mut q, (100.0, 50.0), 2.0, now, false).unwrap();
+        assert_eq!(s.pen.pressure, 0.6);
+        assert_eq!(q.len(), 1);
+        // Used up.
+        assert_eq!(match_sample(&mut q, (100.0, 50.0), 2.0, now, false), None);
+        // Only a stale sample is near.
+        let mut q = VecDeque::from([tablet_sample(
+            200.0,
+            100.0,
+            0.3,
+            now - Duration::from_millis(400),
+        )]);
+        assert_eq!(match_sample(&mut q, (100.0, 50.0), 2.0, now, false), None);
+    }
+
+    #[test]
+    fn slow_writing_pairs_each_event_with_its_own_sample() {
+        // Slow writing: a frame's worth of samples 0.3 px apart are queued (all within the
+        // tolerance) before GPUI's events for them are handled. Each event gets the pressure of
+        // its own sample, not the newest nearby.
+        let now = Instant::now();
+        let mut q = SampleQueue::default();
+        let xs: Vec<f32> = (0..8).map(|i| 300.0 + 0.3 * i as f32).collect();
+        for (i, x) in xs.iter().enumerate() {
+            q.push(tablet_sample(*x, 80.0, 0.2 + 0.05 * i as f32, now));
+        }
+        for (i, x) in xs.iter().enumerate() {
+            let s = q.take((*x, 80.0), 1.0, now).unwrap();
+            assert!(
+                (s.pen.pressure - (0.2 + 0.05 * i as f32)).abs() < 1e-6,
+                "{i}"
+            );
+        }
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn a_missing_exact_sample_takes_the_nearest_and_the_press_the_newest() {
+        let now = Instant::now();
+        let mut q = SampleQueue::default();
+        // Hovering, then the pen rests on one spot while its pressure rises.
+        q.push(tablet_sample(98.0, 50.0, 0.0, now));
+        q.push(tablet_sample(100.0, 50.0, 0.0, now));
+        q.push(tablet_sample(100.0, 50.0, 0.04, now));
+        q.push(tablet_sample(100.0, 50.0, 0.08, now));
+        // The press takes the newest sample at its position and drops the hover.
+        q.begin_stroke();
+        assert_eq!(q.take((100.0, 50.0), 1.0, now).unwrap().pen.pressure, 0.08);
+        assert!(q.is_empty());
+        // Later events: no sample at 101, so the nearest (the oldest of equals).
+        q.push(tablet_sample(100.5, 50.0, 0.3, now));
+        q.push(tablet_sample(101.5, 50.0, 0.4, now));
+        q.push(tablet_sample(102.0, 50.0, 0.5, now));
+        assert_eq!(q.take((101.0, 50.0), 1.0, now).unwrap().pen.pressure, 0.3);
+        assert_eq!(q.take((102.0, 50.0), 1.0, now).unwrap().pen.pressure, 0.5);
+        assert!(q.is_empty());
+        assert_eq!(q.event_time(), Some(now));
+    }
+
+    #[test]
+    fn the_event_clock_keeps_intervals_and_never_runs_ahead() {
+        let t0 = Instant::now();
+        let mut c = EventClock::default();
+        // The first event: read 3 ms after it happened, but nothing tells yet.
+        assert_eq!(c.at(10.000, t0), t0);
+        // A burst read at once keeps the 5 ms intervals.
+        let read = t0 + Duration::from_millis(12);
+        let a = c.at(10.005, read);
+        let b = c.at(10.010, read);
+        assert_eq!(b.duration_since(a), Duration::from_millis(5));
+        assert_eq!(a.duration_since(t0), Duration::from_millis(5));
+        // An event that would land after its reading moves the mapping back.
+        let read = t0 + Duration::from_millis(14);
+        assert_eq!(c.at(10.020, read), read);
+        let next = c.at(10.025, read + Duration::from_millis(9));
+        assert_eq!(next, read + Duration::from_millis(5));
+        // A wrapped clock (far in the past) starts over.
+        let late = read + Duration::from_millis(30);
+        assert_eq!(c.at(0.001, late), late);
+        assert_eq!(c.at(f64::NAN, late), late);
+    }
+
+    /// A source that answers from a script, one entry per pointer event.
+    struct Script(VecDeque<Option<f32>>);
+    impl PressureSource for Script {
+        fn label(&self) -> String {
+            "Script".to_owned()
+        }
+        fn is_hardware(&self) -> bool {
+            true
+        }
+        fn begin_stroke(&mut self, _: (f32, f32), _: Instant) {}
+        fn sample(&mut self, _: (f32, f32), _: f32, _: Instant) -> Option<PenSample> {
+            self.0.pop_front().flatten().map(|pressure| PenSample {
+                pressure,
+                tilt: None,
+            })
+        }
+    }
+
+    #[test]
+    fn a_missed_sample_mid_stroke_keeps_the_pen_pressure() {
+        let t0 = Instant::now();
+        let script = [0.40, 0.42, 0.44, 0.46, 0.48, 0.50, 0.52, 0.54];
+        let mut events: VecDeque<Option<f32>> = script.iter().copied().map(Some).collect();
+        events[4] = None;
+        let mut input = PenInput::with_hardware(Box::new(Script(events)));
+        input.begin_stroke((0.0, 0.0), t0);
+        let got: Vec<f32> = (0..script.len())
+            .map(|i| {
+                let at = t0 + Duration::from_millis(5 * i as u64);
+                input.sample((i as f32 * 3.0, 0.0), 1.0, at).pressure
+            })
+            .collect();
+        assert!(input.last_was_hardware());
+        for i in 1..got.len() - 1 {
+            for j in [i - 1, i + 1] {
+                let jump = (got[i] - got[j]).abs() / got[j];
+                assert!(jump <= 0.05, "event {i}: {} next to {}", got[i], got[j]);
+            }
+        }
+        assert!((got[4] - 0.48).abs() < 1e-6, "{}", got[4]);
+        // A stroke without any hardware sample is simulated.
+        let mut input = PenInput::with_hardware(Box::new(Script(VecDeque::new())));
+        input.begin_stroke((0.0, 0.0), t0);
+        let s = input.sample((5.0, 0.0), 1.0, t0 + Duration::from_millis(5));
+        assert!(!input.last_was_hardware());
+        assert!(s.pressure > 0.0);
+    }
+
+    #[test]
+    fn the_first_contact_corrects_a_press_without_pressure() {
+        let t0 = Instant::now();
+        let run = |events: Vec<Option<f32>>| {
+            let mut input = PenInput::with_hardware(Box::new(Script(events.into())));
+            input.begin_stroke((0.0, 0.0), t0);
+            (0..4u64)
+                .map(|i| {
+                    input.sample((i as f32, 0.0), 1.0, t0 + Duration::from_millis(5 * i));
+                    input.take_first_pressure().map(|p| p.pressure)
+                })
+                .collect::<Vec<_>>()
+        };
+        // The press matched a hovering sample: the first sample with pressure corrects it.
         assert_eq!(
-            match_sample(&q, (100.0, 50.0), 2.0, now).unwrap().pressure,
-            0.6
+            run(vec![Some(0.0), Some(0.3), Some(0.4), Some(0.5)]),
+            [None, Some(0.3), None, None]
         );
-        // Too far away.
-        assert_eq!(match_sample(&q, (150.0, 50.0), 2.0, now), None);
-        // Only the stale sample is near.
-        q.pop_back();
-        q.pop_back();
-        assert_eq!(match_sample(&q, (100.0, 50.0), 2.0, now), None);
+        // The press had no sample at all (simulated).
+        assert_eq!(
+            run(vec![None, None, Some(0.2), Some(0.5)]),
+            [None, None, Some(0.2), None]
+        );
+        // Too late, or the press already had more.
+        assert_eq!(
+            run(vec![Some(0.0), Some(0.0), Some(0.0), Some(0.5)]),
+            [None; 4]
+        );
+        assert_eq!(
+            run(vec![Some(0.6), Some(0.3), Some(0.4), Some(0.5)]),
+            [None; 4]
+        );
     }
 
     #[test]

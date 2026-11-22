@@ -1225,7 +1225,10 @@ mod tests {
         let mut d = sample_drawing();
         let mut pencil = d.layers[0].strokes[0].clone();
         pencil.brush = BrushKind::Pencil;
-        pencil.dynamics = Some(Dynamics::default_for(BrushKind::Pencil));
+        pencil.dynamics = Some(Dynamics {
+            tilt: true,
+            ..Dynamics::classic(BrushKind::Pencil)
+        });
         pencil.quantize();
         d.layers[0].strokes.push(pencil);
         let mut classic = d.layers[0].strokes[0].clone();

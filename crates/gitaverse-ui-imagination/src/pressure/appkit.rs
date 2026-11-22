@@ -1,8 +1,8 @@
 //! `AppKit` tablet data as pen samples: the platform-independent half of the macOS source.
 //!
 //! `gitaverse-ui-macos-pen` copies each tablet `NSEvent` into a [`TabletEvent`] with `AppKit`'s own
-//! values; [`TabletState`] turns them into [`TabletSample`]s that [`match_sample`] pairs with
-//! GPUI's pointer events, as on X11. Nothing here calls `AppKit`, so it is unit-tested on every
+//! values; [`TabletState`] turns them into [`TabletSample`]s that a [`SampleQueue`] pairs with
+//! GPUI's pointer events, as on X11, each with the event's own timestamp. Nothing here calls `AppKit`, so it is unit-tested on every
 //! platform:
 //!
 //! - **Position:** `AppKit`'s `locationInWindow` is in points from the bottom-left corner. GPUI
@@ -19,12 +19,11 @@
 //!   event can go to another application). Which end is near comes from the proximity event's
 //!   device type ([`pen_end`]).
 
-use std::collections::VecDeque;
 use std::time::Instant;
 
 pub use gitaverse_ui_macos_pen::{PointEvent, ProximityEvent, TabletEvent, device_type};
 
-use super::{PenSample, TabletSample, match_sample, push_sample};
+use super::{EventClock, PenSample, SampleQueue, TabletSample};
 
 /// Which device is near the tablet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +122,8 @@ pub struct TabletState {
     /// end is known again when its samples resume.
     known: Option<Near>,
     tilt_seen: bool,
-    samples: VecDeque<TabletSample>,
+    samples: SampleQueue,
+    clock: EventClock,
     last: Option<PenSample>,
 }
 
@@ -180,7 +180,14 @@ impl TabletState {
             tilt: self.tilt_seen.then_some(tilt),
         };
         self.last = Some(pen);
-        push_sample(&mut self.samples, TabletSample { x, y, pen, at: now });
+        let time = Some(self.clock.at(p.timestamp, now));
+        self.samples.push(TabletSample {
+            x,
+            y,
+            pen,
+            at: now,
+            time,
+        });
     }
 
     /// Whether a pen (or puck) is near the tablet.
@@ -198,11 +205,21 @@ impl TabletState {
         self.end() == Some(PenEnd::Eraser)
     }
 
+    /// A stroke starts: the next pointer event is the press.
+    pub fn begin_stroke(&mut self) {
+        self.samples.begin_stroke();
+    }
+
     /// The pen state for a GPUI pointer event at `pos` (logical pixels, `scale` GPUI's scale
-    /// factor), when a pen is near and a sample matches.
-    pub fn sample(&self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {
+    /// factor), when a pen is near and a sample matches; the sample is used up.
+    pub fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {
         self.near?;
-        match_sample(&self.samples, pos, scale, now)
+        self.samples.take(pos, scale, now).map(|s| s.pen)
+    }
+
+    /// When the event of the sample [`Self::sample`] returned last happened.
+    pub fn event_time(&self) -> Option<Instant> {
+        self.samples.event_time()
     }
 
     /// The status line's description: which end is near, and the last pressure and tilt read.
@@ -244,6 +261,7 @@ mod tests {
             pressure,
             tilt,
             device_id: 7,
+            timestamp: 100.0,
         })
     }
 
@@ -307,6 +325,9 @@ mod tests {
         assert_eq!(pen.pressure, 0.6);
         assert_eq!(pen.tilt, Some((0.2, -0.4)));
         assert_eq!(s.sample((300.0, 50.0), 2.0, now), None);
+        // A sample is used once, and an old one not at all.
+        assert_eq!(s.sample((100.0, 50.0), 2.0, now), None);
+        s.apply(point((100.0, 550.0), 0.6, (0.2, 0.4)), now);
         assert_eq!(
             s.sample((100.0, 50.0), 2.0, now + Duration::from_secs(1)),
             None
@@ -331,6 +352,11 @@ mod tests {
         assert!(s.label().ends_with("no tilt"));
         s.apply(point((10.0, 590.0), 0.5, (0.1, 0.0)), now);
         s.apply(point((10.0, 590.0), 0.5, (0.0, 0.0)), now);
+        // One pointer event per tablet event, in order.
+        assert_eq!(
+            s.sample((10.0, 10.0), 2.0, now).unwrap().tilt,
+            Some((0.1, 0.0))
+        );
         assert_eq!(
             s.sample((10.0, 10.0), 2.0, now).unwrap().tilt,
             Some((0.0, 0.0))
@@ -361,6 +387,42 @@ mod tests {
         s.apply(proximity(false, device_type::ERASER), now);
         assert!(!s.eraser_end());
         assert!(!s.has_tablet());
+    }
+
+    #[test]
+    fn samples_carry_the_event_timestamps_intervals() {
+        let now = Instant::now();
+        let mut s = TabletState::default();
+        s.apply(proximity(true, device_type::PEN), now);
+        let at = |t: f64, x: f64| {
+            TabletEvent::Point(PointEvent {
+                location: (x, 500.0),
+                content_height: 600.0,
+                backing_scale: 2.0,
+                pressure: 0.5,
+                tilt: (0.0, 0.0),
+                device_id: 7,
+                timestamp: t,
+            })
+        };
+        // An event read as it happened sets the clock; then three events 5 ms apart on
+        // AppKit's clock, all read at once (a burst).
+        s.apply(at(999.98, 9.0), now);
+        assert!(s.sample((9.0, 100.0), 2.0, now).is_some());
+        let read = now + Duration::from_millis(32);
+        for (t, x) in [(1000.0, 10.0), (1000.005, 11.0), (1000.01, 12.0)] {
+            s.apply(at(t, x), read);
+        }
+        let mut times = Vec::new();
+        for x in [10.0, 11.0, 12.0] {
+            assert!(s.sample((x, 100.0), 2.0, read).is_some());
+            times.push(s.event_time().unwrap());
+        }
+        for w in times.windows(2) {
+            let d = w[1].duration_since(w[0]).as_secs_f64();
+            assert!((d - 0.005).abs() < 1e-6, "{d}");
+        }
+        assert!(times.iter().all(|t| *t <= read));
     }
 
     #[test]

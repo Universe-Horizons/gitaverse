@@ -7,7 +7,11 @@
 //! | `layer` | the active layer alone (its opacity and visibility, combined with its groups', are applied when compositing) |
 //! | `above` | every visible layer over the active one, composited, transparent elsewhere |
 //! | `display` | `layer` with the stroke being drawn (only while drawing) |
-//! | `live` | the stroke being drawn at full opacity (only while drawing) |
+//! | `live` | the final part of the stroke being drawn at full opacity (only while drawing) |
+//!
+//! The newest part of the stroke being drawn (whose curve or taper the next input can still
+//! change) is a small provisional tail ([`raster::LiveTail`]), merged into `display` over
+//! `live` and replaced at every input; it is not a canvas buffer.
 //!
 //! So memory is at most five canvas buffers (plus one temporary while a composite with a
 //! translucent or erased layer is rebuilt): 5 × 16 MiB for a 2560 × 1600 canvas, with 1 layer
@@ -31,7 +35,7 @@ use tiny_skia::{BlendMode, Color, Pixmap, PixmapPaint, Transform};
 
 use crate::history::Touched;
 use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke};
-use crate::raster::{self, PixelRect};
+use crate::raster::{self, LiveTail, PixelRect};
 
 /// The layer cache of one drawing.
 #[derive(Debug)]
@@ -46,6 +50,7 @@ pub struct LayerCache {
     live: Option<Pixmap>,
     live_style: Option<(f32, bool)>,
     live_dirty: Option<PixelRect>,
+    live_tail: Option<LiveTail>,
     revision: u64,
     /// The revision of the last change that was not a live stroke's rectangle.
     full_revision: u64,
@@ -91,6 +96,7 @@ impl LayerCache {
             live: None,
             live_style: None,
             live_dirty: None,
+            live_tail: None,
             revision: 1,
             full_revision: 1,
             damage: Vec::new(),
@@ -270,6 +276,7 @@ impl LayerCache {
             }
         }
         self.live_style = Some((opacity, eraser));
+        self.live_tail = None;
     }
 
     /// The live scratch buffer, while a stroke is drawn.
@@ -283,20 +290,57 @@ impl LayerCache {
 
     /// Updates the display in `rect` after the live stroke drew there.
     pub fn live_touched(&mut self, rect: PixelRect) {
+        let Some(rect) = rect.clamp(self.width, self.height) else {
+            return;
+        };
+        self.live_dirty = Some(self.live_dirty.map_or(rect, |d| d.union(rect)));
+        self.refresh_display(rect);
+    }
+
+    /// Replaces the provisional tail of the live stroke (`None` removes it) and updates the
+    /// display where the old and the new tail lie.
+    pub fn set_live_tail(&mut self, tail: Option<LiveTail>) {
+        if self.live_style.is_none() {
+            return;
+        }
+        let old = self.live_tail.as_ref().map(|t| t.rect);
+        let new = tail.as_ref().map(|t| t.rect);
+        self.live_tail = tail;
+        match (old, new) {
+            (Some(a), Some(b)) if a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 => {
+                self.refresh_display(a.union(b));
+            }
+            (a, b) => {
+                for r in [a, b].into_iter().flatten() {
+                    self.refresh_display(r);
+                }
+            }
+        }
+    }
+
+    /// Recomposites `rect` of the display: the active layer, then the live stroke (with its
+    /// tail) at the stroke opacity.
+    fn refresh_display(&mut self, rect: PixelRect) {
         let Some((opacity, eraser)) = self.live_style else {
             return;
         };
         let Some(rect) = rect.clamp(self.width, self.height) else {
             return;
         };
-        self.live_dirty = Some(self.live_dirty.map_or(rect, |d| d.union(rect)));
         if let (Some(display), Some(layer), Some(live)) = (
             self.display.as_mut(),
             self.layer.as_ref(),
             self.live.as_ref(),
         ) {
             raster::copy_rect(display, layer, rect);
-            raster::composite_live(display, live, rect, opacity, eraser);
+            raster::composite_live(
+                display,
+                live,
+                self.live_tail.as_ref(),
+                rect,
+                opacity,
+                eraser,
+            );
         }
         self.revision += 1;
         self.damage.push((self.revision, rect));
@@ -309,6 +353,7 @@ impl LayerCache {
             raster::clear_rect(live, dirty);
         }
         self.live_style = None;
+        self.live_tail = None;
         self.bump();
     }
 

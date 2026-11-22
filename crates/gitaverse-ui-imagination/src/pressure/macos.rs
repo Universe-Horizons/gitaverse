@@ -4,7 +4,8 @@
 //! editor is open in the window and removed when this source is dropped. `AppKit` runs it on the
 //! main thread before GPUI handles the same event, so each tablet event is recorded in the
 //! [`TabletState`] before GPUI's pointer event asks for it. The conversion is the pure
-//! [`super::appkit`] module.
+//! [`super::appkit`] module. While the monitor is installed `AppKit`'s mouse coalescing is
+//! off, so a pen's drags reach GPUI at the tablet's rate rather than once per display frame.
 
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -75,12 +76,20 @@ impl PressureSource for AppKitPressure {
         self.state.try_borrow().is_ok_and(|s| s.eraser_end())
     }
 
-    fn begin_stroke(&mut self, _pos: (f32, f32), _now: Instant) {}
+    fn begin_stroke(&mut self, _pos: (f32, f32), _now: Instant) {
+        if let Ok(mut s) = self.state.try_borrow_mut() {
+            s.begin_stroke();
+        }
+    }
 
     fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {
         self.state
-            .try_borrow()
+            .try_borrow_mut()
             .ok()
-            .and_then(|s| s.sample(pos, scale, now))
+            .and_then(|mut s| s.sample(pos, scale, now))
+    }
+
+    fn event_time(&self) -> Option<Instant> {
+        self.state.try_borrow().ok().and_then(|s| s.event_time())
     }
 }
