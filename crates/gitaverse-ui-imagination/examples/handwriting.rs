@@ -1,0 +1,1759 @@
+//! A deterministic handwriting render harness: synthetic but realistic pen input (cursive and
+//! print words, digits, loops, a pressure ramp, a circle) fed through the same path a live
+//! stroke takes in the view (`Editor::begin_stroke` / `extend_stroke` / `end_stroke` with
+//! timestamps: the stabilizer, the pressure curve, the dynamics, the taper and the rasterizer),
+//! written as PNGs for a before/after look, with metrics printed to stdout.
+//!
+//! ```text
+//! cargo run -p gitaverse-ui-imagination --example handwriting -- /path/to/out
+//! ```
+//!
+//! The output folder gets, for every case, `<case>.png` (the page at canvas resolution),
+//! `<case>_zoom.png` (a crop of the small cursive words magnified, the rendered ink on the
+//! left and the same with the ideal pen path in red on the right) and, for the live/commit
+//! comparison, `<case>_livediff.png`. `metrics.txt` repeats what is printed.
+//!
+//! The pen model: the path is a Catmull-Rom curve through hand-placed control points (a
+//! repeated point is a sharp corner); the pen's speed follows the two-thirds power law (slow
+//! in the turns, near zero at corners, accelerating from the touch-down); pressure ramps in
+//! and out and is heavier where the pen is slower; tilt leans a little and wanders. Samples
+//! are taken at the tablet's rate and delivered as the view would see them: each one with its
+//! own time, coalesced to 60 Hz (only the newest per frame) or in 60 Hz bursts that share one
+//! timestamp. An optional variant also routes pressure through `PenInput` and a fake `XInput2`
+//! side channel (hover samples at zero pressure, samples arriving a few milliseconds late) to
+//! exercise the position matching.
+
+#![allow(
+    clippy::print_stdout,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::many_single_char_names,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    clippy::too_many_arguments,
+    clippy::needless_pass_by_value,
+    clippy::suboptimal_flops,
+    missing_docs,
+    reason = "a developer harness that writes images and prints measurements"
+)]
+
+use std::collections::VecDeque;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use gitaverse_ui_imagination::editor::{Editor, Tool};
+use gitaverse_ui_imagination::model::{BrushKind, Drawing, Notebook, Rgb8};
+use gitaverse_ui_imagination::pressure::{
+    PenInput, PenSample, PressureSource, SampleQueue, TabletSample,
+};
+use gitaverse_ui_imagination::smoothing::{catmull_rom, catmull_rom_centripetal};
+use tiny_skia::Pixmap;
+
+// ------------------------------------------------------------------ deterministic noise
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 40) as f32) / ((1u64 << 24) as f32)
+    }
+    /// Roughly normal, mean 0, sd 1.
+    fn gauss(&mut self) -> f32 {
+        (0..4).map(|_| self.next()).sum::<f32>().mul_add(1.0, -2.0) * 1.732
+    }
+}
+
+// ------------------------------------------------------------------ glyphs
+
+type Pt = (f32, f32);
+
+/// A glyph: strokes of control points in x-height units (y up, baseline 0), and its advance.
+struct Glyph {
+    strokes: Vec<Vec<Pt>>,
+    advance: f32,
+}
+
+fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32, from: f32, to: f32, n: usize) -> Vec<Pt> {
+    (0..=n)
+        .map(|i| {
+            let a = (from + (to - from) * i as f32 / n as f32).to_radians();
+            (cx + rx * a.cos(), cy + ry * a.sin())
+        })
+        .collect()
+}
+
+/// Cursive lowercase: one connected path per letter, joined into one stroke per word.
+fn cursive(c: char) -> Glyph {
+    let (pts, advance): (Vec<Pt>, f32) = match c {
+        'h' => (
+            vec![
+                (0.0, 0.05),
+                (0.3, 1.2),
+                (0.38, 1.85),
+                (0.22, 2.0),
+                (0.12, 1.75),
+                (0.15, 1.0),
+                (0.18, 0.0),
+                (0.18, 0.0),
+                (0.28, 0.6),
+                (0.45, 0.95),
+                (0.6, 0.8),
+                (0.62, 0.3),
+                (0.72, 0.02),
+                (0.88, 0.15),
+            ],
+            0.88,
+        ),
+        'o' => (
+            vec![
+                (0.0, 0.15),
+                (0.3, 0.8),
+                (0.55, 1.0),
+                (0.3, 0.95),
+                (0.12, 0.6),
+                (0.2, 0.1),
+                (0.45, 0.02),
+                (0.62, 0.45),
+                (0.55, 1.0),
+                (0.75, 0.85),
+                (0.9, 0.82),
+            ],
+            0.9,
+        ),
+        'l' => (
+            vec![
+                (0.0, 0.5),
+                (0.3, 1.3),
+                (0.38, 1.88),
+                (0.22, 2.0),
+                (0.12, 1.7),
+                (0.17, 0.6),
+                (0.28, 0.03),
+                (0.48, 0.15),
+            ],
+            0.48,
+        ),
+        'a' => (
+            vec![
+                (0.0, 0.2),
+                (0.55, 0.85),
+                (0.35, 1.0),
+                (0.1, 0.7),
+                (0.1, 0.2),
+                (0.3, 0.0),
+                (0.55, 0.4),
+                (0.6, 0.95),
+                (0.6, 0.95),
+                (0.6, 0.3),
+                (0.7, 0.0),
+                (0.85, 0.15),
+            ],
+            0.85,
+        ),
+        'm' => (
+            vec![
+                (0.0, 0.05),
+                (0.1, 0.8),
+                (0.17, 0.95),
+                (0.26, 0.8),
+                (0.27, 0.0),
+                (0.27, 0.0),
+                (0.32, 0.6),
+                (0.45, 0.95),
+                (0.55, 0.8),
+                (0.55, 0.0),
+                (0.55, 0.0),
+                (0.6, 0.6),
+                (0.72, 0.95),
+                (0.82, 0.8),
+                (0.82, 0.15),
+                (0.95, 0.0),
+                (1.05, 0.15),
+            ],
+            1.05,
+        ),
+        'u' => (
+            vec![
+                (0.0, 0.3),
+                (0.08, 0.95),
+                (0.08, 0.95),
+                (0.07, 0.25),
+                (0.22, 0.0),
+                (0.42, 0.15),
+                (0.5, 0.95),
+                (0.5, 0.95),
+                (0.5, 0.25),
+                (0.6, 0.0),
+                (0.75, 0.15),
+            ],
+            0.75,
+        ),
+        'n' => (
+            vec![
+                (0.0, 0.05),
+                (0.1, 0.8),
+                (0.17, 0.95),
+                (0.26, 0.8),
+                (0.27, 0.0),
+                (0.27, 0.0),
+                (0.32, 0.6),
+                (0.45, 0.95),
+                (0.55, 0.8),
+                (0.55, 0.15),
+                (0.65, 0.0),
+                (0.8, 0.15),
+            ],
+            0.8,
+        ),
+        'd' => (
+            vec![
+                (0.0, 0.2),
+                (0.55, 0.85),
+                (0.35, 1.0),
+                (0.1, 0.7),
+                (0.1, 0.2),
+                (0.3, 0.0),
+                (0.55, 0.4),
+                (0.62, 2.0),
+                (0.62, 2.0),
+                (0.6, 0.3),
+                (0.7, 0.0),
+                (0.85, 0.15),
+            ],
+            0.85,
+        ),
+        'e' => (
+            vec![
+                (0.0, 0.2),
+                (0.25, 0.4),
+                (0.5, 0.75),
+                (0.35, 0.95),
+                (0.15, 0.7),
+                (0.18, 0.15),
+                (0.4, 0.0),
+                (0.6, 0.15),
+            ],
+            0.6,
+        ),
+        _ => (vec![(0.0, 0.0), (0.5, 0.0)], 0.5),
+    };
+    Glyph {
+        strokes: vec![pts],
+        advance,
+    }
+}
+
+/// Print letters and digits: one stroke per pen-down.
+fn print(c: char) -> Glyph {
+    let (strokes, advance): (Vec<Vec<Pt>>, f32) = match c {
+        'G' => {
+            let mut arc = ellipse(0.5, 0.75, 0.48, 0.75, 50.0, 330.0, 14);
+            arc.push((0.92, 0.38));
+            arc.push((0.92, 0.75));
+            arc.push((0.92, 0.75));
+            arc.push((0.6, 0.75));
+            (vec![arc], 1.05)
+        }
+        'i' => (
+            vec![vec![(0.1, 1.0), (0.1, 0.0)], vec![(0.1, 1.45), (0.1, 1.45)]],
+            0.35,
+        ),
+        't' => (
+            vec![
+                vec![(0.2, 1.6), (0.2, 0.15), (0.3, 0.0), (0.42, 0.05)],
+                vec![(0.0, 1.0), (0.45, 1.0)],
+            ],
+            0.55,
+        ),
+        'a' => (
+            vec![
+                vec![
+                    (0.6, 0.75),
+                    (0.4, 1.0),
+                    (0.1, 0.75),
+                    (0.08, 0.3),
+                    (0.35, 0.0),
+                    (0.6, 0.3),
+                ],
+                vec![(0.62, 1.0), (0.62, 0.0)],
+            ],
+            0.8,
+        ),
+        'v' => (
+            vec![vec![(0.0, 1.0), (0.3, 0.0), (0.3, 0.0), (0.6, 1.0)]],
+            0.7,
+        ),
+        'e' => (
+            vec![vec![
+                (0.08, 0.5),
+                (0.65, 0.5),
+                (0.65, 0.5),
+                (0.6, 0.85),
+                (0.35, 1.0),
+                (0.1, 0.75),
+                (0.1, 0.25),
+                (0.35, 0.0),
+                (0.65, 0.15),
+            ]],
+            0.75,
+        ),
+        'r' => (
+            vec![
+                vec![(0.1, 1.0), (0.1, 0.0)],
+                vec![(0.1, 0.6), (0.3, 0.95), (0.55, 0.9)],
+            ],
+            0.6,
+        ),
+        's' => (
+            vec![vec![
+                (0.55, 0.85),
+                (0.35, 1.0),
+                (0.1, 0.85),
+                (0.15, 0.6),
+                (0.45, 0.4),
+                (0.55, 0.15),
+                (0.35, 0.0),
+                (0.05, 0.1),
+            ]],
+            0.65,
+        ),
+        '0' => (vec![ellipse(0.3, 0.75, 0.3, 0.75, 100.0, 470.0, 16)], 0.75),
+        '1' => (
+            vec![vec![(0.05, 1.2), (0.25, 1.5), (0.25, 1.5), (0.25, 0.0)]],
+            0.5,
+        ),
+        '2' => (
+            vec![vec![
+                (0.05, 1.2),
+                (0.3, 1.5),
+                (0.55, 1.2),
+                (0.45, 0.8),
+                (0.05, 0.0),
+                (0.05, 0.0),
+                (0.6, 0.0),
+            ]],
+            0.75,
+        ),
+        '3' => (
+            vec![vec![
+                (0.05, 1.35),
+                (0.3, 1.5),
+                (0.55, 1.25),
+                (0.3, 0.8),
+                (0.3, 0.8),
+                (0.6, 0.4),
+                (0.3, 0.0),
+                (0.0, 0.15),
+            ]],
+            0.75,
+        ),
+        '4' => (
+            vec![vec![
+                (0.45, 0.0),
+                (0.45, 1.5),
+                (0.45, 1.5),
+                (0.0, 0.45),
+                (0.0, 0.45),
+                (0.65, 0.45),
+            ]],
+            0.8,
+        ),
+        '5' => (
+            vec![vec![
+                (0.55, 1.5),
+                (0.1, 1.5),
+                (0.1, 1.5),
+                (0.05, 0.85),
+                (0.05, 0.85),
+                (0.35, 0.95),
+                (0.6, 0.5),
+                (0.35, 0.0),
+                (0.0, 0.15),
+            ]],
+            0.75,
+        ),
+        '6' => (
+            vec![vec![
+                (0.5, 1.45),
+                (0.2, 1.2),
+                (0.05, 0.5),
+                (0.3, 0.0),
+                (0.55, 0.4),
+                (0.3, 0.8),
+                (0.07, 0.5),
+            ]],
+            0.75,
+        ),
+        '7' => (
+            vec![vec![(0.0, 1.5), (0.6, 1.5), (0.6, 1.5), (0.2, 0.0)]],
+            0.75,
+        ),
+        '8' => (
+            vec![vec![
+                (0.3, 0.8),
+                (0.55, 1.15),
+                (0.3, 1.5),
+                (0.05, 1.15),
+                (0.3, 0.8),
+                (0.6, 0.4),
+                (0.3, 0.0),
+                (0.0, 0.4),
+                (0.3, 0.8),
+            ]],
+            0.75,
+        ),
+        '9' => (
+            vec![vec![
+                (0.55, 1.1),
+                (0.3, 0.75),
+                (0.05, 1.1),
+                (0.3, 1.5),
+                (0.55, 1.1),
+                (0.5, 0.4),
+                (0.2, 0.0),
+            ]],
+            0.75,
+        ),
+        _ => (vec![], 0.5),
+    };
+    Glyph { strokes, advance }
+}
+
+/// The dense ideal path of control points (a repeated point is a corner), canvas pixels.
+fn dense(ctrl: &[Pt]) -> Vec<Pt> {
+    if ctrl.len() < 2 {
+        return ctrl.to_vec();
+    }
+    let n = ctrl.len();
+    let mut out = vec![ctrl[0]];
+    for i in 0..n - 1 {
+        let p0 = ctrl[i.saturating_sub(1)];
+        let (p1, p2) = (ctrl[i], ctrl[i + 1]);
+        let p3 = ctrl[(i + 2).min(n - 1)];
+        let len = (p2.0 - p1.0).hypot(p2.1 - p1.1);
+        let steps = ((len / 0.1).ceil() as usize).max(1);
+        if len < 1e-4 {
+            continue;
+        }
+        for j in 1..=steps {
+            let q = catmull_rom(
+                [p0.0, p0.1],
+                [p1.0, p1.1],
+                [p2.0, p2.1],
+                [p3.0, p3.1],
+                j as f32 / steps as f32,
+            );
+            out.push((q[0], q[1]));
+        }
+    }
+    out
+}
+
+/// Lays text out: strokes in canvas pixels at `origin` (baseline, left) with x-height `xh`.
+fn layout(text: &str, cursive_words: bool, origin: Pt, xh: f32) -> Vec<Vec<Pt>> {
+    let to = |x0: f32, p: Pt| (origin.0 + (x0 + p.0) * xh, origin.1 - p.1 * xh);
+    let mut strokes = Vec::new();
+    let mut x = 0.0;
+    if cursive_words {
+        for word in text.split(' ') {
+            let mut path: Vec<Pt> = vec![to(x - 0.25, (0.0, 0.0))];
+            for c in word.chars() {
+                let g = cursive(c);
+                for p in &g.strokes[0] {
+                    path.push(to(x, *p));
+                }
+                x += g.advance;
+            }
+            strokes.push(dense(&path));
+            x += 0.7;
+        }
+    } else {
+        for c in text.chars() {
+            if c == ' ' {
+                x += 0.6;
+                continue;
+            }
+            let g = print(c);
+            for s in &g.strokes {
+                let pts: Vec<Pt> = s.iter().map(|p| to(x, *p)).collect();
+                strokes.push(dense(&pts));
+            }
+            x += g.advance + 0.15;
+        }
+    }
+    strokes
+}
+
+/// A row of cursive loops (a prolate cycloid), like "eeee" or "llll".
+fn loops(origin: Pt, xh: f32, tall: f32, count: usize) -> Vec<Pt> {
+    let n = count * 80;
+    (0..=n)
+        .map(|i| {
+            let t = i as f32 / 80.0 * std::f32::consts::TAU;
+            let x = 0.12 * t - 0.32 * t.sin();
+            let y = 0.5 * tall * (1.0 - t.cos());
+            (origin.0 + x * xh, origin.1 - y * xh)
+        })
+        .collect()
+}
+
+/// The page every case writes.
+struct Page {
+    width: u32,
+    height: u32,
+    strokes: Vec<Vec<Pt>>,
+    /// Strokes with a forced pressure profile (the ramp): index → (from, to).
+    ramps: Vec<(usize, f32, f32)>,
+    /// The x-height of each stroke, for its speed.
+    xh: Vec<f32>,
+    /// The crop of the small cursive rows, magnified in `_zoom.png`.
+    crop: (u32, u32, u32, u32),
+}
+
+fn page() -> Page {
+    let mut strokes = Vec::new();
+    let mut xh = Vec::new();
+    let mut ramps = Vec::new();
+    let mut add = |s: Vec<Vec<Pt>>, h: f32, strokes: &mut Vec<Vec<Pt>>| {
+        for st in s {
+            strokes.push(st);
+            xh.push(h);
+        }
+    };
+    add(
+        layout("hola mundo", true, (20.0, 40.0), 8.0),
+        8.0,
+        &mut strokes,
+    );
+    add(
+        layout("hola mundo", true, (20.0, 85.0), 12.0),
+        12.0,
+        &mut strokes,
+    );
+    add(
+        layout("Gitaverse 0123456789", false, (20.0, 135.0), 10.0),
+        10.0,
+        &mut strokes,
+    );
+    add(
+        layout("hola mundo", true, (20.0, 215.0), 22.0),
+        22.0,
+        &mut strokes,
+    );
+    add(vec![loops((20.0, 260.0), 10.0, 1.0, 8)], 10.0, &mut strokes);
+    add(
+        vec![loops((150.0, 260.0), 10.0, 2.0, 6)],
+        10.0,
+        &mut strokes,
+    );
+    // A pressure ramp, light to full, and a full-to-light one.
+    let ramp: Vec<Pt> = (0..=600).map(|i| (20.0 + i as f32 * 0.5, 290.0)).collect();
+    ramps.push((strokes.len(), 0.05, 0.95));
+    add(vec![ramp], 10.0, &mut strokes);
+    let diag: Vec<Pt> = (0..=400)
+        .map(|i| (20.0 + i as f32 * 0.5, 310.0 + i as f32 * 0.12))
+        .collect();
+    ramps.push((strokes.len(), 0.5, 0.5));
+    add(vec![diag], 10.0, &mut strokes);
+    // A circle written fast, and a long constant-pressure horizontal line.
+    let circle: Vec<Pt> = (0..=720)
+        .map(|i| {
+            let a = (i as f32 * 0.5).to_radians();
+            (300.0 + 25.0 * a.cos(), 330.0 + 25.0 * a.sin())
+        })
+        .collect();
+    add(vec![circle], 30.0, &mut strokes);
+    let line: Vec<Pt> = (0..=500).map(|i| (20.0 + i as f32 * 0.5, 370.0)).collect();
+    ramps.push((strokes.len(), 0.5, 0.5));
+    add(vec![line], 10.0, &mut strokes);
+    Page {
+        width: 360,
+        height: 390,
+        strokes,
+        ramps,
+        xh,
+        crop: (10, 15, 150, 80),
+    }
+}
+
+// ------------------------------------------------------------------ the hand
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Delivery {
+    /// Every tablet sample is a pointer event with its own time.
+    Each,
+    /// Only the newest sample of each 60 Hz frame reaches the view.
+    Coalesce60,
+    /// Every sample reaches the view, in 60 Hz bursts that share the frame's time.
+    Burst60,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Hand {
+    hz: f32,
+    delivery: Delivery,
+    /// The pressure of the body of a stroke.
+    base: f32,
+    /// Sensor noise, view pixels (sd).
+    noise: f32,
+    /// Route pressure through `PenInput` and a fake `XInput2` channel, with this lag (ms).
+    xi2_lag: Option<f32>,
+    /// With `xi2_lag`: every n-th tablet sample reaches the side channel 3 ms after its own
+    /// pointer event (a missed match).
+    xi2_late: Option<usize>,
+    /// How fast the hand writes: 1 normal, below 1 slower (more samples queued per frame).
+    pace: f32,
+    /// The pen's lean (tilt x, y in -1..=1 of the tablet's ±64°), `None` for a tablet that
+    /// reports no tilt.
+    tilt: Option<Pt>,
+}
+
+impl Hand {
+    const fn tablet(hz: f32) -> Self {
+        Self {
+            hz,
+            delivery: Delivery::Each,
+            base: 0.55,
+            noise: 0.0,
+            xi2_lag: None,
+            xi2_late: None,
+            pace: 1.0,
+            tilt: Some((0.35, -0.25)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Sample {
+    t: f32,
+    p: Pt,
+    pressure: f32,
+    tilt: Option<Pt>,
+}
+
+/// The pen's samples along `path` (canvas pixels) at `zoom`: speed by the two-thirds power
+/// law in view pixels, pressure ramping in and out.
+fn pen_samples(
+    path: &[Pt],
+    xh: f32,
+    zoom: f32,
+    hand: Hand,
+    ramp: Option<(f32, f32)>,
+    rng: &mut Rng,
+) -> Vec<Sample> {
+    if path.len() == 1 || path.windows(2).all(|w| w[0] == w[1]) {
+        // A dot: the pen rests 60 ms.
+        let n = (0.06 * hand.hz) as usize + 1;
+        return (0..n)
+            .map(|i| Sample {
+                t: i as f32 / hand.hz,
+                p: path[0],
+                pressure: 0.2 + 0.4 * (i as f32 / n as f32),
+                tilt: hand.tilt,
+            })
+            .collect();
+    }
+    let n = path.len();
+    // Arc length (view pixels) and radius of curvature at each point.
+    let mut s = vec![0.0f32; n];
+    for i in 1..n {
+        s[i] = s[i - 1] + (path[i].0 - path[i - 1].0).hypot(path[i].1 - path[i - 1].1) * zoom;
+    }
+    let total = s[n - 1];
+    let vxh = xh * zoom;
+    let mut v = vec![0.0f32; n];
+    for i in 0..n {
+        let a = path[i.saturating_sub(2)];
+        let b = path[i];
+        let c = path[(i + 2).min(n - 1)];
+        let (d1, d2) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
+        let l1 = d1.0.hypot(d1.1);
+        let l2 = d2.0.hypot(d2.1);
+        let r = if l1 < 1e-5 || l2 < 1e-5 {
+            1e-3
+        } else {
+            let cross = (d1.0 * d2.1 - d1.1 * d2.0) / (l1 * l2);
+            let dot = (d1.0 * d2.0 + d1.1 * d2.1) / (l1 * l2);
+            let ang = cross.atan2(dot).abs();
+            if ang < 1e-5 {
+                1e5
+            } else {
+                f32::midpoint(l1, l2) * zoom / ang
+            }
+        };
+        let vv = 25.0 * vxh.powf(2.0 / 3.0) * r.powf(1.0 / 3.0);
+        v[i] = vv.clamp(1.5 * vxh, 60.0 * vxh);
+    }
+    // The pen cannot change speed instantly: it slows into a corner and speeds up out of it
+    // with a bounded acceleration, so each point is at most as fast as any point within
+    // reach allows (v² ≤ v_j² + 2·a·d).
+    let accel = 400.0 * vxh;
+    let reach = (60.0 * vxh).powi(2) / (2.0 * accel);
+    let mut vs = v.clone();
+    for i in 0..n {
+        let mut best = v[i];
+        let mut j = i;
+        while j > 0 && s[i] - s[j - 1] <= reach {
+            j -= 1;
+            best = best.min((v[j] * v[j] + 2.0 * accel * (s[i] - s[j])).sqrt());
+        }
+        let mut j = i;
+        while j + 1 < n && s[j + 1] - s[i] <= reach {
+            j += 1;
+            best = best.min((v[j] * v[j] + 2.0 * accel * (s[j] - s[i])).sqrt());
+        }
+        vs[i] = best;
+    }
+    for i in 0..n {
+        let start = (s[i] / (0.4 * vxh)).clamp(0.0, 1.0);
+        let end = ((total - s[i]) / (0.3 * vxh)).clamp(0.0, 1.0);
+        vs[i] *= 0.15 + 0.85 * start.min(end).sqrt();
+    }
+    let mean_v = vs.iter().sum::<f32>() / n as f32;
+    // Time at each point.
+    let mut t = vec![0.0f32; n];
+    for i in 1..n {
+        let ds = s[i] - s[i - 1];
+        t[i] = t[i - 1] + ds / (f32::midpoint(vs[i], vs[i - 1]).max(1e-3) * hand.pace);
+    }
+    let duration = t[n - 1];
+    let mut out = Vec::new();
+    let mut k = 0;
+    let steps = (duration * hand.hz).ceil() as usize;
+    for j in 0..=steps {
+        let tj = (j as f32 / hand.hz).min(duration);
+        while k + 1 < n - 1 && t[k + 1] < tj {
+            k += 1;
+        }
+        let span = (t[k + 1] - t[k]).max(1e-6);
+        let u = ((tj - t[k]) / span).clamp(0.0, 1.0);
+        let p = (
+            path[k].0 + (path[k + 1].0 - path[k].0) * u,
+            path[k].1 + (path[k + 1].1 - path[k].1) * u,
+        );
+        let sj = s[k] + (s[k + 1] - s[k]) * u;
+        let vj = vs[k] + (vs[k + 1] - vs[k]) * u;
+        let pressure = if let Some((from, to)) = ramp {
+            from + (to - from) * sj / total.max(1e-3)
+        } else {
+            let body =
+                hand.base + 0.15 * (1.0 - vj / mean_v).clamp(-1.0, 1.0) + 0.04 * (sj * 0.15).sin();
+            let into = (sj / (0.6 * vxh)).clamp(0.0, 1.0);
+            let out_ = ((total - sj) / (0.5 * vxh)).clamp(0.0, 1.0);
+            let ease = |x: f32| x * x * (3.0 - 2.0 * x);
+            let lift = ease(into).min(ease(out_));
+            0.1 + (body - 0.1) * lift
+        };
+        let noise = hand.noise / zoom;
+        let p = (p.0 + rng.gauss() * noise, p.1 + rng.gauss() * noise);
+        out.push(Sample {
+            t: tj,
+            p,
+            pressure: pressure.clamp(0.02, 0.98),
+            tilt: hand
+                .tilt
+                .map(|(x, y)| (x + 0.05 * (tj * 3.0).sin(), y + 0.04 * (tj * 2.0).cos())),
+        });
+        if tj >= duration {
+            break;
+        }
+    }
+    out
+}
+
+// ------------------------------------------------------------------ a fake XInput2 channel
+
+struct FakeXi2 {
+    feed: VecDeque<TabletSample>,
+    visible: SampleQueue,
+    lag: Duration,
+}
+
+impl FakeXi2 {
+    fn drain(&mut self, now: Instant) {
+        while let Some(s) = self.feed.front() {
+            if s.at + self.lag <= now {
+                let mut s = *s;
+                s.at += self.lag;
+                self.visible.push(s);
+                self.feed.pop_front();
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+impl PressureSource for FakeXi2 {
+    fn label(&self) -> String {
+        "fake XInput2".to_owned()
+    }
+    fn is_hardware(&self) -> bool {
+        true
+    }
+    fn begin_stroke(&mut self, _: (f32, f32), now: Instant) {
+        self.drain(now);
+        self.visible.begin_stroke();
+    }
+    fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {
+        self.drain(now);
+        self.visible.take(pos, scale, now).map(|s| s.pen)
+    }
+    fn event_time(&self) -> Option<Instant> {
+        self.visible.event_time()
+    }
+}
+
+// ------------------------------------------------------------------ driving the editor
+
+struct Case {
+    name: String,
+    brush: BrushKind,
+    size: Option<f32>,
+    opacity: Option<f32>,
+    zoom: f32,
+    hand: Hand,
+    /// Turn tilt shading on (as pencil strokes saved before it was off by default).
+    tilt_shading: bool,
+}
+
+struct Rendered {
+    flat: Pixmap,
+    /// The largest per-pixel alpha difference between the live display and the committed
+    /// layer, for each stroke, and its map.
+    live_diff: Vec<u8>,
+    stored: Vec<Vec<Pt>>,
+    /// The side channel's pressure error against each sample's own, per pointer event.
+    pen_errs: Vec<f32>,
+    /// Each committed stroke's stored pressures.
+    stored_pressure: Vec<Vec<f32>>,
+    /// Each stroke's strongest pen pressure (the hand's, before the curve).
+    raw_peak: Vec<f32>,
+}
+
+fn run(case: &Case, page: &Page) -> Rendered {
+    let mut d = Drawing::new(page.width, page.height);
+    d.background = Rgb8::WHITE;
+    let mut e = Editor::new(Notebook::from_drawing(d), (1200.0, 900.0));
+    e.set_tool(Tool::Brush(case.brush));
+    if let Some(s) = case.size {
+        e.set_size(s);
+    }
+    if let Some(o) = case.opacity {
+        e.set_opacity(o);
+    }
+    if case.tilt_shading {
+        e.set_tilt_shading(true);
+    }
+    let mut stored_pressure = Vec::new();
+    let mut raw_peak = Vec::new();
+    e.view.zoom = case.zoom;
+    e.ensure_cache();
+    let t0 = Instant::now();
+    let mut clock = 0.0f32;
+    let mut rng = Rng(0x5eed);
+    let (w, h) = (page.width as usize, page.height as usize);
+    let mut live_diff = vec![0u8; w * h];
+    let mut stored = Vec::new();
+    let mut pen_errs: Vec<f32> = Vec::new();
+    // The window position of canvas point p: zoom and an origin (the view's scale is 1).
+    let win = |p: Pt| (100.0 + p.0 * case.zoom, 80.0 + p.1 * case.zoom);
+    for (si, path) in page.strokes.iter().enumerate() {
+        let ramp = page.ramps.iter().find(|r| r.0 == si).map(|r| (r.1, r.2));
+        let samples = pen_samples(path, page.xh[si], case.zoom, case.hand, ramp, &mut rng);
+        raw_peak.push(samples.iter().map(|s| s.pressure).fold(0.0, f32::max));
+        let at = |t: f32| t0 + Duration::from_secs_f32(t);
+        // The view's events: (time, sample).
+        let mut events: Vec<(f32, Sample)> = Vec::new();
+        let frame = 1.0 / 60.0;
+        match case.hand.delivery {
+            Delivery::Each => events.extend(samples.iter().map(|s| (clock + s.t, *s))),
+            Delivery::Coalesce60 => {
+                events.push((clock + samples[0].t, samples[0]));
+                let mut next = frame;
+                let mut pending: Option<Sample> = None;
+                for s in &samples[1..] {
+                    while s.t >= next {
+                        if let Some(p) = pending.take() {
+                            events.push((clock + next, p));
+                        }
+                        next += frame;
+                    }
+                    pending = Some(*s);
+                }
+                if let Some(p) = pending {
+                    events.push((clock + next, p));
+                }
+            }
+            Delivery::Burst60 => {
+                events.push((clock + samples[0].t, samples[0]));
+                for s in &samples[1..] {
+                    let f = (s.t / frame).ceil() * frame;
+                    events.push((clock + f, *s));
+                }
+            }
+        }
+        // The pen input, when pressure goes through the side channel.
+        let mut input = case.hand.xi2_lag.map(|lag| {
+            let mut feed = VecDeque::new();
+            // Hover samples before the touch: no pressure.
+            for k in (1..=6).rev() {
+                let p = samples[0].p;
+                let wp = win((p.0 - k as f32 * 0.6 / case.zoom, p.1 + k as f32 * 0.4));
+                feed.push_back(TabletSample {
+                    x: wp.0,
+                    y: wp.1,
+                    pen: PenSample {
+                        pressure: 0.0,
+                        tilt: samples[0].tilt,
+                    },
+                    at: at((clock - k as f32 * 0.005).max(0.0)),
+                    time: Some(at((clock - k as f32 * 0.005).max(0.0))),
+                });
+            }
+            for (j, s) in samples.iter().enumerate() {
+                let wp = win(s.p);
+                // A late sample reaches the channel 3 ms after its own pointer event.
+                let late = case.hand.xi2_late.is_some_and(|n| j > 2 && j % n == n / 2);
+                feed.push_back(TabletSample {
+                    x: wp.0,
+                    y: wp.1,
+                    pen: PenSample {
+                        pressure: s.pressure,
+                        tilt: s.tilt,
+                    },
+                    at: at(clock + s.t + if late { 0.003 } else { 0.0 }),
+                    time: Some(at(clock + s.t)),
+                });
+            }
+            PenInput::with_hardware(Box::new(FakeXi2 {
+                feed,
+                visible: SampleQueue::default(),
+                lag: Duration::from_secs_f32(lag / 1000.0),
+            }))
+        });
+        // As the view does: the pen state, the event's own time when the side channel has
+        // one, and the first point's correction when the press had no pressure. The pressure's
+        // error against the sample's own is kept for the input metrics.
+        let mut pen_for =
+            |s: &Sample, t: f32, first: bool| -> (PenSample, Instant, Option<PenSample>) {
+                match input.as_mut() {
+                    Some(inp) => {
+                        if first {
+                            inp.begin_stroke(win(s.p), at(t));
+                        }
+                        let pen = inp.sample(win(s.p), 1.0, at(t));
+                        let when = inp.event_time().unwrap_or(at(t));
+                        (pen, when, inp.take_first_pressure())
+                    }
+                    None => (
+                        PenSample {
+                            pressure: s.pressure,
+                            tilt: s.tilt,
+                        },
+                        at(t),
+                        None,
+                    ),
+                }
+            };
+        let xi2 = case.hand.xi2_lag.is_some();
+        let (t_first, first) = events[0];
+        let (pen, when, _) = pen_for(&first, t_first, true);
+        let press = pen_errs.len();
+        if xi2 {
+            pen_errs.push((pen.pressure - first.pressure).abs());
+        }
+        e.begin_stroke(first.p, pen, when).unwrap();
+        for (t, s) in &events[1..] {
+            let (pen, when, fix) = pen_for(s, *t, false);
+            if xi2 {
+                pen_errs.push((pen.pressure - s.pressure).abs());
+            }
+            e.extend_stroke(s.p, pen, when);
+            if let Some(fix) = fix {
+                e.correct_first_pressure(fix);
+                pen_errs[press] = (fix.pressure - first.pressure).abs();
+            }
+        }
+        let before = e.cache().active_pixels().unwrap().clone();
+        e.end_stroke();
+        let after = e.cache().active_pixels().unwrap();
+        for (i, (a, b)) in before
+            .data()
+            .chunks(4)
+            .zip(after.data().chunks(4))
+            .enumerate()
+        {
+            let dlt = a[3].abs_diff(b[3]);
+            live_diff[i] = live_diff[i].max(dlt);
+        }
+        if let Some(layer) = e.drawing().layers.get(e.active())
+            && let Some(st) = layer.strokes.last()
+        {
+            stored.push(st.points.iter().map(|p| (p.x, p.y)).collect());
+            stored_pressure.push(st.points.iter().map(|p| p.pressure).collect());
+        }
+        clock += events.last().unwrap().0 - clock + 0.15;
+    }
+    let flat = gitaverse_ui_imagination::export::render_flat(e.drawing(), 1.0, true).unwrap();
+    Rendered {
+        flat,
+        live_diff,
+        stored,
+        pen_errs,
+        stored_pressure,
+        raw_peak,
+    }
+}
+
+// ------------------------------------------------------------------ images
+
+struct Img {
+    w: usize,
+    h: usize,
+    px: Vec<[u8; 3]>,
+}
+
+impl Img {
+    fn from_pixmap(p: &Pixmap) -> Self {
+        let px = p
+            .pixels()
+            .iter()
+            .map(|c| {
+                let c = c.demultiply();
+                let a = f32::from(c.alpha()) / 255.0;
+                let ch = |v: u8| (f32::from(v) * a + 255.0 * (1.0 - a)).round() as u8;
+                [ch(c.red()), ch(c.green()), ch(c.blue())]
+            })
+            .collect();
+        Self {
+            w: p.width() as usize,
+            h: p.height() as usize,
+            px,
+        }
+    }
+
+    fn crop_scale(&self, (x, y, w, h): (u32, u32, u32, u32), k: usize) -> Self {
+        let (w, h) = (w as usize, h as usize);
+        let mut px = vec![[255; 3]; w * k * h * k];
+        for yy in 0..h * k {
+            for xx in 0..w * k {
+                let sx = (x as usize + xx / k).min(self.w - 1);
+                let sy = (y as usize + yy / k).min(self.h - 1);
+                px[yy * w * k + xx] = self.px[sy * self.w + sx];
+            }
+        }
+        Self {
+            w: w * k,
+            h: h * k,
+            px,
+        }
+    }
+
+    /// Draws `path` (source pixels) in red, mapped by the crop and the scale.
+    fn overlay(&mut self, path: &[Pt], crop: (u32, u32), k: f32, color: [u8; 3]) {
+        for win in path.windows(2) {
+            let (a, b) = (win[0], win[1]);
+            let len = (b.0 - a.0).hypot(b.1 - a.1) * k;
+            let steps = (len * 2.0).ceil().max(1.0) as usize;
+            for j in 0..=steps {
+                let u = j as f32 / steps as f32;
+                let x = ((a.0 + (b.0 - a.0) * u - crop.0 as f32) * k).floor();
+                let y = ((a.1 + (b.1 - a.1) * u - crop.1 as f32) * k).floor();
+                if x >= 0.0 && y >= 0.0 && (x as usize) < self.w && (y as usize) < self.h {
+                    self.px[y as usize * self.w + x as usize] = color;
+                }
+            }
+        }
+    }
+
+    fn beside(&self, o: &Self) -> Self {
+        let gap = 8;
+        let w = self.w + gap + o.w;
+        let h = self.h.max(o.h);
+        let mut px = vec![[200; 3]; w * h];
+        for y in 0..self.h {
+            px[y * w..y * w + self.w].copy_from_slice(&self.px[y * self.w..(y + 1) * self.w]);
+        }
+        for y in 0..o.h {
+            let at = y * w + self.w + gap;
+            px[at..at + o.w].copy_from_slice(&o.px[y * o.w..(y + 1) * o.w]);
+        }
+        Self { w, h, px }
+    }
+
+    fn save(&self, path: &Path) {
+        let flat: Vec<u8> = self.px.iter().flatten().copied().collect();
+        image::save_buffer(
+            path,
+            &flat,
+            self.w as u32,
+            self.h as u32,
+            image::ColorType::Rgb8,
+        )
+        .unwrap();
+    }
+}
+
+// ------------------------------------------------------------------ measurements
+
+/// The farthest any ideal point is from the stored polyline, and the mean, canvas pixels.
+fn fidelity(ideal: &[Pt], stored: &[Pt]) -> (f32, f32) {
+    if stored.len() < 2 {
+        return (0.0, 0.0);
+    }
+    let seg = |p: Pt, a: Pt, b: Pt| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 {
+            (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+    };
+    let mut worst: f32 = 0.0;
+    let mut sum = 0.0;
+    for p in ideal.iter().step_by(3) {
+        let d = stored
+            .windows(2)
+            .map(|w| seg(*p, w[0], w[1]))
+            .fold(f32::MAX, f32::min);
+        worst = worst.max(d);
+        sum += d;
+    }
+    (worst, sum / ideal.iter().step_by(3).count() as f32)
+}
+
+/// Ink (darkness, 0..1 of black on white) summed down each column of rows `y0..y1`, for
+/// columns `x0..x1`.
+fn column_ink(img: &Img, x0: usize, x1: usize, y0: usize, y1: usize) -> Vec<f32> {
+    (x0..x1)
+        .map(|x| {
+            (y0..y1)
+                .map(|y| 1.0 - f32::from(img.px[y * img.w + x][1]) / 255.0)
+                .sum()
+        })
+        .collect()
+}
+
+/// Peak darkness down each column.
+fn column_peak(img: &Img, x0: usize, x1: usize, y0: usize, y1: usize) -> Vec<f32> {
+    (x0..x1)
+        .map(|x| {
+            (y0..y1)
+                .map(|y| 1.0 - f32::from(img.px[y * img.w + x][1]) / 255.0)
+                .fold(0.0, f32::max)
+        })
+        .collect()
+}
+
+fn cv(v: &[f32]) -> f32 {
+    let m = v.iter().sum::<f32>() / v.len() as f32;
+    let var = v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len() as f32;
+    var.sqrt() / m.max(1e-6)
+}
+
+fn main() {
+    let out: PathBuf = std::env::args_os()
+        .nth(1)
+        .map_or_else(|| PathBuf::from("handwriting-out"), PathBuf::from);
+    std::fs::create_dir_all(&out).unwrap();
+    let page = page();
+    let mut cases = Vec::new();
+    for b in BrushKind::ALL {
+        cases.push(Case {
+            name: format!("{}_200hz", b.as_str()),
+            brush: b,
+            size: None,
+            opacity: None,
+            zoom: 1.0,
+            hand: Hand::tablet(200.0),
+            tilt_shading: false,
+        });
+    }
+    for b in [BrushKind::Pencil, BrushKind::Ink] {
+        let n = b.as_str();
+        for (tag, hand, zoom) in [
+            ("133hz", Hand::tablet(133.0), 1.0),
+            (
+                "mouse60",
+                Hand {
+                    delivery: Delivery::Coalesce60,
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "burst60",
+                Hand {
+                    delivery: Delivery::Burst60,
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "noise",
+                Hand {
+                    noise: 0.25,
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "light",
+                Hand {
+                    base: 0.25,
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "xi2lag4",
+                Hand {
+                    xi2_lag: Some(4.0),
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "xi2lag0",
+                Hand {
+                    xi2_lag: Some(0.0),
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "xi2miss",
+                Hand {
+                    xi2_lag: Some(0.0),
+                    xi2_late: Some(7),
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "xi2slow",
+                Hand {
+                    xi2_lag: Some(0.0),
+                    delivery: Delivery::Burst60,
+                    pace: 0.3,
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "notilt",
+                Hand {
+                    tilt: None,
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "grip",
+                Hand {
+                    tilt: Some((0.55, 0.45)),
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            (
+                "lightgrip",
+                Hand {
+                    base: 0.3,
+                    tilt: Some((0.55, 0.45)),
+                    ..Hand::tablet(200.0)
+                },
+                1.0,
+            ),
+            ("zoom200", Hand::tablet(200.0), 2.0),
+            ("zoom50", Hand::tablet(200.0), 0.5),
+        ] {
+            cases.push(Case {
+                name: format!("{n}_{tag}"),
+                brush: b,
+                size: None,
+                opacity: None,
+                zoom,
+                hand,
+                tilt_shading: false,
+            });
+        }
+    }
+    for size in [1.5, 6.0] {
+        cases.push(Case {
+            name: format!("pencil_size{size}"),
+            brush: BrushKind::Pencil,
+            size: Some(size),
+            opacity: None,
+            zoom: 1.0,
+            hand: Hand::tablet(200.0),
+            tilt_shading: false,
+        });
+    }
+    // A pencil as strokes were saved before: tilt shading on, the old default opacity, at a
+    // normal and a light writing grip.
+    for (tag, base) in [("oldgrip", 0.55), ("oldlightgrip", 0.3)] {
+        cases.push(Case {
+            name: format!("pencil_{tag}"),
+            brush: BrushKind::Pencil,
+            size: None,
+            opacity: Some(0.9),
+            zoom: 1.0,
+            hand: Hand {
+                base,
+                tilt: Some((0.55, 0.45)),
+                ..Hand::tablet(200.0)
+            },
+            tilt_shading: true,
+        });
+    }
+    for op in [0.3, 0.6] {
+        cases.push(Case {
+            name: format!("pencil_opacity{op}"),
+            brush: BrushKind::Pencil,
+            size: None,
+            opacity: Some(op),
+            zoom: 1.0,
+            hand: Hand::tablet(200.0),
+            tilt_shading: false,
+        });
+    }
+    let mut report = String::new();
+    let mut input_report = String::new();
+    let mut render_report = String::new();
+    for case in &cases {
+        let r = run(case, &page);
+        let img = Img::from_pixmap(&r.flat);
+        img.save(&out.join(format!("{}.png", case.name)));
+        // The magnified crop, plain and with the ideal path in red.
+        let k = 6;
+        let plain = img.crop_scale(page.crop, k);
+        let mut lined = img.crop_scale(page.crop, k);
+        for s in &page.strokes {
+            lined.overlay(s, (page.crop.0, page.crop.1), k as f32, [230, 20, 20]);
+        }
+        for s in &r.stored {
+            for p in s {
+                let x = ((p.0 - page.crop.0 as f32) * k as f32) as i64;
+                let y = ((p.1 - page.crop.1 as f32) * k as f32) as i64;
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (x, y) = (x + dx, y + dy);
+                    if x >= 0 && y >= 0 && (x as usize) < lined.w && (y as usize) < lined.h {
+                        lined.px[y as usize * lined.w + x as usize] = [20, 120, 255];
+                    }
+                }
+            }
+        }
+        plain
+            .beside(&lined)
+            .save(&out.join(format!("{}_zoom.png", case.name)));
+        // Details, magnified: the start of the constant line, the circle, the loops, the
+        // print row and the big word.
+        for (tag, rect, k) in [
+            ("line", (16, 362, 60, 16), 12),
+            ("circle", (270, 300, 60, 60), 8),
+            ("loops", (14, 236, 100, 30), 8),
+            ("print", (14, 112, 120, 30), 8),
+            ("big", (14, 160, 120, 62), 6),
+            ("ramp", (14, 282, 160, 16), 6),
+        ] {
+            let plain = img.crop_scale(rect, k);
+            let mut lined = img.crop_scale(rect, k);
+            for s in &page.strokes {
+                lined.overlay(s, (rect.0, rect.1), k as f32, [230, 20, 20]);
+            }
+            plain
+                .beside(&lined)
+                .save(&out.join(format!("{}_{tag}.png", case.name)));
+        }
+        // The live/commit difference.
+        let (w, h) = (page.width as usize, page.height as usize);
+        let diff_max = r.live_diff.iter().copied().max().unwrap_or(0);
+        let diff_px = r.live_diff.iter().filter(|v| **v > 8).count();
+        let mut nz: Vec<u8> = r.live_diff.iter().copied().filter(|v| *v > 0).collect();
+        nz.sort_unstable();
+        let diff_med = nz.get(nz.len() / 2).copied().unwrap_or(0);
+        let diff_p90 = nz.get(nz.len() * 9 / 10).copied().unwrap_or(0);
+        if diff_max > 8 {
+            let px = r
+                .live_diff
+                .iter()
+                .map(|v| {
+                    let s = (u16::from(*v) * 4).min(255) as u8;
+                    [255, 255 - s, 255 - s]
+                })
+                .collect();
+            Img { w, h, px }.save(&out.join(format!("{}_livediff.png", case.name)));
+        }
+        // Shape: how far the stored points leave the ideal path (the small cursive word).
+        let mut worst: f32 = 0.0;
+        let mut mean = 0.0;
+        let mut cnt = 0.0;
+        for (i, s) in page.strokes.iter().enumerate().take(4) {
+            if let Some(st) = r.stored.get(i) {
+                // Against the curve the rasterizer walks (Catmull-Rom through the points).
+                let (wst, m) = fidelity(s, &walked(st));
+                worst = worst.max(wst);
+                mean += m;
+                cnt += 1.0;
+            }
+        }
+        // The fast circle: how far its curve strays from the true circle.
+        let ci = page.strokes.len() - 2;
+        let (circle_worst, circle_mean) = r
+            .stored
+            .get(ci)
+            .map_or((0.0, 0.0), |st| fidelity(&page.strokes[ci], &walked(st)));
+        // Beading and width along the constant-pressure line (y 370) and diagonal.
+        let line = column_ink(&img, 40, 250, 362, 380);
+        let line_peak = column_peak(&img, 40, 250, 362, 380);
+        let line_mean = line.iter().sum::<f32>() / line.len() as f32;
+        let peak_mean = line_peak.iter().sum::<f32>() / line_peak.len() as f32;
+        // The ramp at y 290: ink width at light, mid and full pressure.
+        let ramp = column_ink(&img, 20, 320, 278, 302);
+        let at = |f: f32| {
+            let i = (f * 299.0) as usize;
+            ramp[i.saturating_sub(3)..(i + 3).min(299)]
+                .iter()
+                .sum::<f32>()
+                / 6.0
+        };
+        let ramp_peak = column_peak(&img, 20, 320, 278, 302);
+        let at_peak = |f: f32| ramp_peak[(f * 299.0) as usize];
+        let points: usize = r.stored.iter().map(Vec::len).sum();
+        let _ = writeln!(
+            report,
+            "{:22} shape worst {:5.2} mean {:5.3} px circle {:4.2}/{:5.3} | line ink/col {:5.2} cv {:5.3} peak {:4.2} \
+             peak-cv {:5.3} | ramp ink 10% {:4.2} 30% {:4.2} 60% {:4.2} 95% {:4.2} \
+             peak 10% {:4.2} 30% {:4.2} 95% {:4.2} | live≠commit max {:3} px>8 {:5} med {:3} p90 {:3} | points {}",
+            case.name,
+            worst,
+            mean / cnt,
+            circle_worst,
+            circle_mean,
+            line_mean,
+            cv(&line),
+            peak_mean,
+            cv(&line_peak),
+            at(0.06),
+            at(0.28),
+            at(0.6),
+            at(0.95),
+            at_peak(0.06),
+            at_peak(0.28),
+            at_peak(0.95),
+            diff_max,
+            diff_px,
+            diff_med,
+            diff_p90,
+            points,
+        );
+        input_metrics(&mut input_report, &case.name, &page, &r);
+        render_metrics(&mut render_report, &case.name, &page, &r, &img);
+    }
+    print!("{report}");
+    print!("{render_report}");
+    std::fs::write(out.join("render_metrics.txt"), &render_report).unwrap();
+    std::fs::write(out.join("metrics.txt"), report).unwrap();
+    print!("{input_report}");
+    std::fs::write(out.join("input_metrics.txt"), input_report).unwrap();
+}
+
+// ------------------------------------------------------------------ input metrics
+
+/// The sharp turns (cusps and corners) of an ideal path: points where it turns more than 100°
+/// within ±0.3 px.
+fn cusps(ideal: &[Pt]) -> Vec<Pt> {
+    let k = 3;
+    let n = ideal.len();
+    if n < 2 * k + 1 {
+        return Vec::new();
+    }
+    let turn = |i: usize| {
+        let (a, b, c) = (ideal[i - k], ideal[i], ideal[i + k]);
+        let (d1, d2) = ((b.0 - a.0, b.1 - a.1), (c.0 - b.0, c.1 - b.1));
+        let l = d1.0.hypot(d1.1) * d2.0.hypot(d2.1);
+        if l < 1e-9 {
+            0.0
+        } else {
+            ((d1.0 * d2.0 + d1.1 * d2.1) / l)
+                .clamp(-1.0, 1.0)
+                .acos()
+                .to_degrees()
+        }
+    };
+    let angles: Vec<f32> = (0..n)
+        .map(|i| if i < k || i + k >= n { 0.0 } else { turn(i) })
+        .collect();
+    (k..n - k)
+        .filter(|&i| {
+            angles[i] > 100.0
+                && (i - k..i).all(|j| angles[j] < angles[i])
+                && (i + 1..=i + k).all(|j| angles[j] <= angles[i])
+        })
+        .map(|i| ideal[i])
+        .collect()
+}
+
+/// The distance from `p` to the polyline `line`.
+fn to_polyline(p: Pt, line: &[Pt]) -> f32 {
+    line.windows(2)
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 {
+                (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+        })
+        .fold(f32::MAX, f32::min)
+}
+
+/// Input quality: how much of the sharp turns of the small (8 px x-height) cursive words the
+/// stored curve cuts off, and, through the side channel, how far the pressure strays from each
+/// sample's own.
+fn input_metrics(report: &mut String, name: &str, page: &Page, r: &Rendered) {
+    let mut cuts = Vec::new();
+    for (i, s) in page.strokes.iter().enumerate().take(4) {
+        if page.xh[i] > 8.0 {
+            continue;
+        }
+        if let Some(st) = r.stored.get(i) {
+            let curve = walked(st);
+            cuts.extend(cusps(s).into_iter().map(|c| to_polyline(c, &curve)));
+        }
+    }
+    let worst = cuts.iter().copied().fold(0.0, f32::max);
+    let mean = cuts.iter().sum::<f32>() / cuts.len().max(1) as f32;
+    // The shape of the four small cursive words, as in metrics.txt, to three decimals, and
+    // where its worst deviation is.
+    let mut shape: (f32, Pt) = (0.0, (0.0, 0.0));
+    for (i, s) in page.strokes.iter().enumerate().take(4) {
+        if let Some(st) = r.stored.get(i) {
+            let curve = walked(st);
+            for p in s.iter().step_by(3) {
+                let d = to_polyline(*p, &curve);
+                if d > shape.0 {
+                    shape = (d, *p);
+                }
+            }
+        }
+    }
+    let ci = page.strokes.len() - 2;
+    let circle = r
+        .stored
+        .get(ci)
+        .map_or((0.0, 0.0), |st| fidelity(&page.strokes[ci], &walked(st)));
+    let points: usize = r.stored.iter().map(Vec::len).sum();
+    let pen = if r.pen_errs.is_empty() {
+        "pressure from the pen".to_owned()
+    } else {
+        let max = r.pen_errs.iter().copied().fold(0.0, f32::max);
+        let mean = r.pen_errs.iter().sum::<f32>() / r.pen_errs.len() as f32;
+        let big = r.pen_errs.iter().filter(|e| **e > 0.025).count();
+        format!(
+            "xi2 pressure err max {max:5.3} mean {mean:6.4} >0.025 {big:4} of {:5}",
+            r.pen_errs.len()
+        )
+    };
+    let _ = writeln!(
+        report,
+        "{name:22} cusp cut (8 px) worst {worst:4.2} mean {mean:5.3} over {:2} | shape worst {:5.3} at ({:.1}, {:.1}) circle {:5.3}/{:5.3} | {pen} | points {points}",
+        cuts.len(),
+        shape.0,
+        shape.1.0,
+        shape.1.1,
+        circle.0,
+        circle.1
+    );
+}
+
+// ------------------------------------------------------------------ render metrics
+
+/// The curve the rasterizer walks through stored points (centripetal Catmull-Rom), densely.
+fn walked(ctrl: &[Pt]) -> Vec<Pt> {
+    if ctrl.len() < 2 {
+        return ctrl.to_vec();
+    }
+    let n = ctrl.len();
+    let mut out = vec![ctrl[0]];
+    for i in 0..n - 1 {
+        let p0 = ctrl[i.saturating_sub(1)];
+        let (p1, p2) = (ctrl[i], ctrl[i + 1]);
+        let p3 = ctrl[(i + 2).min(n - 1)];
+        let len = (p2.0 - p1.0).hypot(p2.1 - p1.1);
+        if len < 1e-4 {
+            continue;
+        }
+        let steps = ((len / 0.1).ceil() as usize).max(1);
+        for j in 1..=steps {
+            let q = catmull_rom_centripetal(
+                [p0.0, p0.1],
+                [p1.0, p1.1],
+                [p2.0, p2.1],
+                [p3.0, p3.1],
+                j as f32 / steps as f32,
+            );
+            out.push((q[0], q[1]));
+        }
+    }
+    out
+}
+
+fn darkness(img: &Img, x: usize, y: usize) -> f32 {
+    1.0 - f32::from(img.px[y * img.w + x][1]) / 255.0
+}
+
+fn bbox(path: &[Pt]) -> (f32, f32, f32, f32) {
+    path.iter().fold(
+        (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
+        |(a, b, c, d), p| (a.min(p.0), b.min(p.1), c.max(p.0), d.max(p.1)),
+    )
+}
+
+fn percentile_of(v: &mut [f32], p: f32) -> f32 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(f32::total_cmp);
+    v[((v.len() - 1) as f32 * p).round() as usize]
+}
+
+/// How the ink looks: the width of the constant line, self-overlap on the big word, the i of
+/// the print row (its dot against its stem, the stem's stored pressure and width), whether the
+/// ramp darkens steadily, and the live/commit difference as a share of the inked pixels.
+fn render_metrics(report: &mut String, name: &str, page: &Page, r: &Rendered, img: &Img) {
+    // The constant line (y 370): rows darker than 0.05 per column, and its column ink
+    // smoothed over 9 columns (paper grain varies from pixel to pixel).
+    let widths: Vec<f32> = (40..250)
+        .map(|x| (362..380).filter(|y| darkness(img, x, *y) > 0.05).count() as f32)
+        .collect();
+    let line_width = widths.iter().sum::<f32>() / widths.len() as f32;
+    let ink = column_ink(img, 40, 250, 362, 380);
+    let smooth: Vec<f32> = ink
+        .windows(9)
+        .map(|w| w.iter().sum::<f32>() / 9.0)
+        .collect();
+    let smooth_cv = cv(&smooth);
+    // Self-overlap on the big cursive words (the last cursive row): the 99th percentile of
+    // the inked pixels' darkness against the median core darkness (each column's peak).
+    let (bx, by, bw, bh) = (14usize, 160usize, 330usize, 62usize);
+    let mut px = Vec::new();
+    let mut cores = Vec::new();
+    for x in bx..bx + bw {
+        let mut peak: f32 = 0.0;
+        for y in by..by + bh {
+            let d = darkness(img, x, y);
+            if d > 0.05 {
+                px.push(d);
+            }
+            peak = peak.max(d);
+        }
+        if peak > 0.05 {
+            cores.push(peak);
+        }
+    }
+    let p99 = percentile_of(&mut px, 0.99);
+    let core = percentile_of(&mut cores, 0.5);
+    // The print row's i: stroke 5 is its stem, 6 its dot (after four cursive words and G).
+    let (stem, dot) = (&page.strokes[5], &page.strokes[6]);
+    let (sx0, sy0, sx1, sy1) = bbox(stem);
+    let mut stem_peaks = Vec::new();
+    let mut stem_widths = Vec::new();
+    let y_from = (sy0 + 0.3 * (sy1 - sy0)) as usize;
+    let y_to = (sy0 + 0.7 * (sy1 - sy0)) as usize;
+    for y in y_from..=y_to {
+        let row: Vec<f32> = ((sx0 - 6.0) as usize..=(sx1 + 6.0) as usize)
+            .map(|x| darkness(img, x, y))
+            .collect();
+        stem_peaks.push(row.iter().copied().fold(0.0, f32::max));
+        // Twice its right half, 3 px (G's bar is just left of it, t's stem 4.5 px right).
+        let cx = f32::midpoint(sx0, sx1).floor() as usize;
+        let right: f32 = (cx..=cx + 2).map(|x| darkness(img, x, y)).sum();
+        stem_widths.push(2.0 * right);
+    }
+    let stem_dark = percentile_of(&mut stem_peaks, 0.5);
+    let stem_ink = percentile_of(&mut stem_widths, 0.5);
+    let (dx0, dy0, dx1, dy1) = bbox(dot);
+    let mut dot_peak: f32 = 0.0;
+    // (Rows from 4 px above to 2 px below it: the stem's top is 4.5 px below.)
+    for y in (dy0 - 4.0) as usize..=(dy1 + 2.0) as usize {
+        for x in (dx0 - 4.0) as usize..=(dx1 + 4.0) as usize {
+            dot_peak = dot_peak.max(darkness(img, x, y));
+        }
+    }
+    let stem_pressure = r
+        .stored_pressure
+        .get(5)
+        .map_or(0.0, |p| p.iter().copied().fold(0.0, f32::max));
+    let stem_raw = r.raw_peak.get(5).copied().unwrap_or(1.0);
+    // The constant line's ink per column at its middle, for the stem's width.
+    let line_ink = ink.iter().sum::<f32>() / ink.len() as f32;
+    // The ramp: peak darkness averaged over 6 columns, every 6 columns; a step down of more
+    // than 0.02 breaks monotony.
+    let ramp = column_peak(img, 20, 320, 278, 302);
+    let avg: Vec<f32> = ramp
+        .chunks(6)
+        .map(|c| c.iter().sum::<f32>() / c.len() as f32)
+        .collect();
+    let drops = avg.windows(2).filter(|w| w[1] < w[0] - 0.02).count();
+    // Live against commit, as a share of the inked pixels.
+    let inked = img
+        .px
+        .iter()
+        .filter(|p| 1.0 - f32::from(p[1]) / 255.0 > 0.02)
+        .count()
+        .max(1);
+    let diff8 = r.live_diff.iter().filter(|v| **v > 8).count();
+    // Where the circle strays most from the curve through its stored points, as an angle
+    // (0° is where it starts, at the right; it runs clockwise on screen).
+    let ci = page.strokes.len() - 2;
+    let mut circle_at = (0.0f32, 0.0f32);
+    if let Some(st) = r.stored.get(ci) {
+        let curve = walked(st);
+        for p in page.strokes[ci].iter().step_by(3) {
+            let d = to_polyline(*p, &curve);
+            if d > circle_at.0 {
+                circle_at = (
+                    d,
+                    (p.1 - 330.0)
+                        .atan2(p.0 - 300.0)
+                        .to_degrees()
+                        .rem_euclid(360.0),
+                );
+            }
+        }
+    }
+    // How far the stored points themselves are off the circle (input, not the curve).
+    let points_off = r.stored.get(ci).map_or(0.0, |st| {
+        st.iter()
+            .map(|p| ((p.0 - 300.0).hypot(p.1 - 330.0) - 25.0).abs())
+            .fold(0.0, f32::max)
+    });
+    let _ = writeln!(
+        report,
+        "{name:22} circle worst {:4.2} at {:3.0}° (points off {points_off:4.2}) | line width {line_width:4.2} smooth-cv {smooth_cv:5.3} | big p99 {p99:4.2} core {core:4.2} ratio {:4.2} | \
+         i dot {dot_peak:4.2} stem {stem_dark:4.2} ratio {:4.2} | stem p {stem_pressure:4.2} of raw {stem_raw:4.2} ({:4.2}) ink {:4.2}x line | \
+         ramp drops {drops} | live px>8 {:5.2}% of {inked}",
+        circle_at.0,
+        circle_at.1,
+        p99 / core.max(1e-3),
+        dot_peak / stem_dark.max(1e-3),
+        stem_pressure / stem_raw.max(1e-3),
+        stem_ink / line_ink.max(1e-3),
+        100.0 * diff8 as f32 / inked as f32,
+    );
+}
