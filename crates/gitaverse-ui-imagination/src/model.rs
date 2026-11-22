@@ -240,12 +240,11 @@ impl Dynamics {
         }
     }
 
-    /// The response a new stroke of `brush` gets by default: the classic one, with tilt
-    /// shading on the pencil.
+    /// The response a new stroke of `brush` gets by default: the classic one. Tilt shading is
+    /// off for every brush (it is a choice for shading with the pencil's side; strokes saved
+    /// with it keep it).
     pub const fn default_for(brush: BrushKind) -> Self {
-        let mut d = Self::classic(brush);
-        d.tilt = matches!(brush, BrushKind::Pencil);
-        d
+        Self::classic(brush)
     }
 
     /// The `dynamics` value of `drawing.json`: `size`, `opacity` or `both`, with `+tilt` when

@@ -117,14 +117,29 @@ macOS the Wacom control panel decides.
 **Pen** in the top bar sets the pen pressure for every brush: from soft (a light touch already
 draws wide and dark) to firm, and a minimum width, with a preview. Each brush has, in the side
 panel, its size and opacity, **Smoothing** (0 draws exactly what the pen did; the default of 20
-only takes out the pen's jitter and keeps handwriting at its size; higher values follow the pen
+only takes out the pen's jitter and keeps handwriting at its size and its sharp tips, such as the top of a small u; higher values follow the pen
 on a short string for steadier lines, rounding corners a little, and the line still ends under
 the pen), what
-**pressure drives** (size, opacity or both), **Tilt shading** (the pencil's default: a leaning
-pen draws broader and softer) and **Tapered ends** (the ink pen's default). The marker never
-darkens where a stroke crosses itself. These settings, the pressure curve and the puck (whether it shows and where) are kept
+**pressure drives** (size, opacity or both), **Tilt shading** (off by default: with it on, a
+pen laid nearly flat draws up to 1.3 times broader and a little lighter, like a pencil's side;
+a normal writing grip draws exactly as without it) and **Tapered ends** (the ink pen's default:
+each end thins over about one diameter, never more than 30 % of the stroke and never below about
+a third of the width, so the stem of a small i keeps its body). No brush but the airbrush
+darkens where a stroke crosses or goes back over itself; separate strokes still build up. These settings, the pressure curve and the puck (whether it shows and where) are kept
 in the app settings (`ui.imagination`) and come back in every drawing; switching brushes brings
 back each brush's own. Over the canvas a circle shows the brush's size at the current zoom.
+
+**How the brushes write.** The **pencil** (3 px, opacity 100 % by default) draws a dark
+graphite line already at a light touch: pressure makes it darker more than wider (at 30 %
+pressure about two-thirds dark, at full pressure fully dark), with a faint paper grain fixed to the
+page that shows more at light pressure. A tap, an i dot or a period is as dark as the line
+around it. The **ink pen** stays fully dark and pressure sets its width. While you draw, the
+stroke reaches the pen tip and already shows the end and the tap's dot it will have, so
+lifting the pen changes nothing. Strokes drawn with an older Gitaverse keep their points and
+their settings; they render with the same pencil and tilt response, so an old pencil stroke
+with tilt shading no longer looks pale and smeared. Brush settings you already had are kept as
+they were: if the pencil was at its old default of 90 % opacity with tilt shading, set it to
+100 % (and tilt shading off, if you like) for the new default look.
 
 ## The `.imagination/` folder
 
@@ -208,5 +223,9 @@ The diff pane reads both sides of a pictured file through `GitBridge::file_versi
 On X11, pressure and tilt come from an XInput2 side channel on the app's own window (a second X connection that only reads tablet valuators).
 
 On macOS, they come from the pen's own events: the app watches its window's tablet events with an `NSEvent` local monitor and passes every event on unchanged ([ADR-0008](../management/decisions/0008-macos-pen-unsafe-exception.md)). It also notices when the pen comes near the tablet and leaves it. While the pen's eraser end is near the tablet, the editor uses the eraser, and the tool you had comes back when you turn the pen round.
+
+While the editor is open on macOS, the app also turns off AppKit's mouse coalescing, so the pen's moves arrive at the tablet's own rate (133 to 200 Hz) instead of once per display frame. The setting is restored when the editor closes.
+
+Each pointer event is paired with the tablet sample of the same event: the oldest unused sample at exactly its position (the nearest one if none matches exactly). That sample's pressure, tilt and event time are used. The stroke is timed by the events' own clock rather than by when the app handled them. If a pointer event in the middle of a stroke finds no sample, the pressure carries on from the last samples. A stroke only uses simulated pressure when it has no tablet sample at all. When the pen touches down, the first sample with pressure (if it arrives within two events) also sets the first point's pressure.
 
 Without a tablet (on macOS, with no pen near it), without XInput2, and on Wayland and Windows, pressure is simulated from the pointer's speed. Mouse and trackpad drawing work the same everywhere. The editor's top bar says which source is in use, for example `Pen pressure: macOS tablet, pen tip, pressure 0.42, tilt 0.10 -0.25`. Real pressure on Wayland and Windows needs a GPUI change. The crate README has the details and a manual test for macOS with a Wacom tablet.

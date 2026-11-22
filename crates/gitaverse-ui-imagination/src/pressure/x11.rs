@@ -10,10 +10,16 @@
 //! matched by position (XI2 event coordinates are physical pixels relative to the window,
 //! GPUI's are logical) and age.
 //!
+//! Selecting for all devices delivers each tablet event twice, from the tablet (slave) device
+//! and from the master pointer it drives; only one copy is kept ([`EventKey`]). Positions are
+//! converted exactly as GPUI converts them ([`xi2::window_px`]), so the copy GPUI turned into a
+//! pointer event is found at its exact position, and each sample carries the event's server
+//! time.
+//!
 //! Any failure (no `DISPLAY`, no `XInputExtension` or XI < 2.0, a lost connection) makes the
 //! source return no samples, and the editor falls back to simulated pressure.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::time::Instant;
 
 use x11rb::connection::{Connection as _, RequestConnection as _};
@@ -23,7 +29,7 @@ use x11rb::protocol::xproto::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 use super::xi2::{self, AxisAtoms, DeviceAxes, RawState, ValuatorInfo};
-use super::{KEEP, PenSample, PressureSource, TabletSample, match_sample, push_sample};
+use super::{EventClock, PenSample, PressureSource, SampleQueue, TabletSample};
 
 struct Tablet {
     name: String,
@@ -31,12 +37,34 @@ struct Tablet {
     state: RawState,
 }
 
+/// What identifies one hardware event among its copies: the tablet it came from, its server
+/// time and its window position (`FP1616`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventKey {
+    /// The tablet (slave) device.
+    pub source: u16,
+    /// The server time, milliseconds.
+    pub time: u32,
+    /// The window position.
+    pub x: i32,
+    /// The window position.
+    pub y: i32,
+}
+
+/// Whether an event is another copy of the last one kept: the master pointer's copy of a
+/// tablet event (or the tablet's copy of the master's) has the same source, time and position.
+pub fn is_copy(last: Option<EventKey>, key: EventKey) -> bool {
+    last == Some(key)
+}
+
 /// Pen pressure and tilt from `XInput2` valuators.
 pub struct XInputPressure {
     conn: RustConnection,
     atoms: AxisAtoms,
     tablets: HashMap<u16, Tablet>,
-    samples: VecDeque<TabletSample>,
+    samples: SampleQueue,
+    clock: EventClock,
+    last: Option<EventKey>,
     broken: bool,
 }
 
@@ -81,7 +109,9 @@ impl XInputPressure {
             conn,
             atoms,
             tablets: HashMap::new(),
-            samples: VecDeque::with_capacity(KEEP),
+            samples: SampleQueue::default(),
+            clock: EventClock::default(),
+            last: None,
             broken: false,
         };
         source.query_devices()?;
@@ -163,6 +193,16 @@ impl XInputPressure {
                     let Some(tablet) = self.tablets.get_mut(&id) else {
                         continue;
                     };
+                    let key = EventKey {
+                        source: id,
+                        time: e.time,
+                        x: e.event_x,
+                        y: e.event_y,
+                    };
+                    if is_copy(self.last, key) {
+                        continue;
+                    }
+                    self.last = Some(key);
                     let values: Vec<f64> = e
                         .axisvalues
                         .iter()
@@ -171,14 +211,14 @@ impl XInputPressure {
                     if let Some(pen) =
                         xi2::decode(&tablet.axes, &mut tablet.state, &e.valuator_mask, &values)
                     {
-                        #[expect(clippy::cast_possible_truncation, reason = "window coordinates")]
-                        let sample = TabletSample {
-                            x: xi2::fp1616(e.event_x) as f32,
-                            y: xi2::fp1616(e.event_y) as f32,
+                        let time = self.clock.at(f64::from(e.time) / 1000.0, now);
+                        self.samples.push(TabletSample {
+                            x: xi2::window_px(e.event_x),
+                            y: xi2::window_px(e.event_y),
                             pen,
                             at: now,
-                        };
-                        push_sample(&mut self.samples, sample);
+                            time: Some(time),
+                        });
                     }
                 }
                 Ok(Some(Event::XinputHierarchy(_) | Event::XinputDeviceChanged(_))) => {
@@ -229,11 +269,16 @@ impl PressureSource for XInputPressure {
 
     fn begin_stroke(&mut self, _pos: (f32, f32), now: Instant) {
         self.drain(now);
+        self.samples.begin_stroke();
     }
 
     fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {
         self.drain(now);
-        match_sample(&self.samples, pos, scale, now)
+        self.samples.take(pos, scale, now).map(|s| s.pen)
+    }
+
+    fn event_time(&self) -> Option<Instant> {
+        self.samples.event_time()
     }
 }
 
@@ -258,5 +303,27 @@ mod tests {
             assert!(XInputPressure::connect(1).is_err());
         }
         assert!(x11rb::connect(Some(":4242")).is_err());
+    }
+
+    #[test]
+    fn the_master_copy_of_a_tablet_event_is_dropped() {
+        let key = EventKey {
+            source: 12,
+            time: 1000,
+            x: 100 << 16,
+            y: 50 << 16,
+        };
+        assert!(!is_copy(None, key));
+        assert!(is_copy(Some(key), key));
+        // The next event: a later time, or the same time elsewhere, or another tablet.
+        assert!(!is_copy(Some(key), EventKey { time: 1005, ..key }));
+        assert!(!is_copy(
+            Some(key),
+            EventKey {
+                x: key.x + 1,
+                ..key
+            }
+        ));
+        assert!(!is_copy(Some(key), EventKey { source: 13, ..key }));
     }
 }

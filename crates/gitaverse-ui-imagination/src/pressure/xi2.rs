@@ -27,6 +27,17 @@ pub fn fp1616(v: i32) -> f64 {
     f64::from(v) / 65_536.0
 }
 
+/// An event's `FP1616` window coordinate in physical pixels as GPUI's X11 backend computes it
+/// (gpui-pre-linux 0.3.9 divides by `u16::MAX`, not 2¹⁶, before dividing by the scale), so a
+/// side-channel sample sits at exactly the position GPUI reports for the same event.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the same f32 conversion as GPUI's"
+)]
+pub fn window_px(v: i32) -> f32 {
+    v as f32 / f32::from(u16::MAX)
+}
+
 /// The atoms of the three axis labels on one X server (`0` when the server has no such atom).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AxisAtoms {
@@ -243,6 +254,12 @@ mod tests {
         assert_eq!(fp3232(-2, 0x4000_0000), -1.75);
         assert_eq!(fp1616(0x0001_8000), 1.5);
         assert_eq!(fp1616(-0x0000_8000), -0.5);
+        // GPUI's conversion: the logical position times the scale is the physical one.
+        let raw = (1234 << 16) + 0x4000;
+        let scale = 2.0f32;
+        let gpui = raw as f32 / f32::from(u16::MAX) / scale;
+        assert!((gpui * scale - window_px(raw)).abs() < 1e-3);
+        assert!((window_px(raw) - fp1616(raw) as f32).abs() < 0.03);
     }
 
     #[test]

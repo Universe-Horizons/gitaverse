@@ -4,7 +4,9 @@
 //! events and drops their tablet data. [`LocalMonitor`] installs an `NSEvent` local monitor
 //! (`+[NSEvent addLocalMonitorForEventsMatchingMask:handler:]`) that sees the same events
 //! first, copies their tablet data into a [`TabletEvent`] and returns each event unchanged, so
-//! GPUI still receives it. Dropping the monitor removes it.
+//! GPUI still receives it. While a monitor is installed, `AppKit`'s mouse coalescing is turned
+//! off (a pen's drags would otherwise reach GPUI once per display frame, not at the tablet's
+//! rate). Dropping the monitor removes it and restores coalescing.
 //!
 //! This is the one crate of the workspace allowed unsafe code (ADR-0008): three calls into
 //! `AppKit` that objc2 marks unsafe. Everything that can be written without `AppKit`, and so tested
@@ -58,6 +60,8 @@ pub struct PointEvent {
     pub tilt: (f64, f64),
     /// `deviceID`, which matches the device's proximity events.
     pub device_id: usize,
+    /// `timestamp`: when the event happened, seconds since the machine started.
+    pub timestamp: f64,
 }
 
 /// A proximity change.

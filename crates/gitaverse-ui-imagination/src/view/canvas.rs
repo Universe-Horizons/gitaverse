@@ -869,8 +869,11 @@ impl ImaginationView {
                 let pen = pen.get_or_insert_with(crate::pressure::PenInput::simulated);
                 pen.begin_stroke(window_pos, now);
                 let sample = pen.sample(window_pos, scale, now);
+                // The event's own time when the side channel has it (`now` is when it was
+                // handled, which bunches events dispatched together).
+                let when = pen.event_time().unwrap_or(now);
                 let q = pane.editor.view.to_canvas(p);
-                match pane.editor.begin_stroke(q, sample, now) {
+                match pane.editor.begin_stroke(q, sample, when) {
                     Ok(()) => drag = Some(Drag::Draw),
                     Err(StrokeRefused::LayerHidden) => {
                         status = Some("The active layer is hidden: show it to draw on it");
@@ -953,8 +956,13 @@ impl ImaginationView {
                 if ev.pressed_button == Some(MouseButton::Left) {
                     let pen = pen.get_or_insert_with(crate::pressure::PenInput::simulated);
                     let sample = pen.sample(window_pos, scale, now);
+                    let when = pen.event_time().unwrap_or(now);
                     let q = pane.editor.view.to_canvas(p);
-                    pane.editor.extend_stroke(q, sample, now);
+                    pane.editor.extend_stroke(q, sample, when);
+                    // The press matched no pressure; the first sample with some came now.
+                    if let Some(first) = pen.take_first_pressure() {
+                        pane.editor.correct_first_pressure(first);
+                    }
                 } else {
                     // The button went up outside the window.
                     pane.editor.end_stroke();
@@ -1042,10 +1050,12 @@ impl ImaginationView {
     pub(super) fn pointer_up(
         &mut self,
         ev: &MouseUpEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some(pane) = self.pane_mut() else {
+        let scale = window.scale_factor();
+        let Self { mode, pen, .. } = self;
+        let Mode::Editor(pane) = mode else {
             return;
         };
         // A press on a navigation tool's rail button ends with the pen: when the pen went on
@@ -1097,6 +1107,22 @@ impl ImaginationView {
         }
         match drag {
             Some(Drag::Draw) => {
+                // Where the pen lifted, when the last move did not get there.
+                if let Some(bounds) = pane.canvas_bounds {
+                    let q = pane.editor.view.to_canvas(local(ev.position, bounds));
+                    if pane
+                        .editor
+                        .last_raw_point()
+                        .is_some_and(|r| (r.0 - q.0).hypot(r.1 - q.1) > 1e-3)
+                    {
+                        let now = Instant::now();
+                        let window_pos = (f32::from(ev.position.x), f32::from(ev.position.y));
+                        let pen = pen.get_or_insert_with(crate::pressure::PenInput::simulated);
+                        let sample = pen.sample(window_pos, scale, now);
+                        let when = pen.event_time().unwrap_or(now);
+                        pane.editor.extend_stroke(q, sample, when);
+                    }
+                }
                 pane.editor.end_stroke();
                 self.edited(cx);
             }
