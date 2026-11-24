@@ -13,6 +13,12 @@
 //! left and the same with the ideal pen path in red on the right) and, for the live/commit
 //! comparison, `<case>_livediff.png`. `metrics.txt` repeats what is printed.
 //!
+//! The `pencil_pressure` case draws the pencil's pressure response on a page of its own:
+//! lines at 0.05, 0.2, 0.35, 0.5 and 1.0, a 0 → 1 ramp and handwriting at a constant 0.3 and
+//! 0.6 (`pencil_pressure*.png`, also as the canvas shows them at zoom 0.5 and 0.33), directly
+//! and through the fake `XInput2` channel (`pencil_pressure_xi2*.png`). Each line's rows
+//! touched, peak alpha, mean darkness and ink per column go to `metrics.txt`.
+//!
 //! The pen model: the path is a Catmull-Rom curve through hand-placed control points (a
 //! repeated point is a sharp corner); the pen's speed follows the two-thirds power law (slow
 //! in the turns, near zero at corners, accelerating from the touch-down); pressure ramps in
@@ -1461,12 +1467,357 @@ fn main() {
         input_metrics(&mut input_report, &case.name, &page, &r);
         render_metrics(&mut render_report, &case.name, &page, &r, &img);
     }
+    pencil_pressure(&out, &mut report);
     print!("{report}");
     print!("{render_report}");
     std::fs::write(out.join("render_metrics.txt"), &render_report).unwrap();
     std::fs::write(out.join("metrics.txt"), report).unwrap();
     print!("{input_report}");
     std::fs::write(out.join("input_metrics.txt"), input_report).unwrap();
+}
+
+// ------------------------------------------------------------------ the pencil's pressure response
+
+/// The pressures of the `pencil_pressure` lines (after the curve, which is the default
+/// straight one).
+const PP_LINES: [f32; 5] = [0.05, 0.2, 0.35, 0.5, 1.0];
+/// The y of line `i` (a pixel centre, so its centre row is fully covered at every pressure).
+fn pp_line_y(i: usize) -> f32 {
+    20.5 + 20.0 * i as f32
+}
+/// The y of the ramp, 0 to 1 from left to right (x 20 to 340).
+const PP_RAMP_Y: f32 = 130.5;
+const PP_W: u32 = 360;
+const PP_H: u32 = 260;
+
+/// The `pencil_pressure` page: each stroke's path and its pressure from start to end.
+fn pp_page() -> Vec<(Vec<Pt>, f32, f32)> {
+    let mut out = Vec::new();
+    for (i, p) in PP_LINES.iter().enumerate() {
+        let y = pp_line_y(i);
+        out.push((vec![(20.0, y), (300.0, y)], *p, *p));
+    }
+    out.push((vec![(20.0, PP_RAMP_Y), (340.0, PP_RAMP_Y)], 0.0, 1.0));
+    // Handwriting at a constant light (0.3) and medium (0.6) grip, at two sizes.
+    for (p, y) in [(0.3, 185.0), (0.6, 235.0)] {
+        for (x, xh) in [(20.0, 12.0), (215.0, 8.0)] {
+            for word in layout("hola mundo", true, (x, y), xh) {
+                out.push((word, p, p));
+            }
+        }
+    }
+    out
+}
+
+/// Points every `step` pixels along `path`, with the share of the path walked.
+fn pp_resample(path: &[Pt], step: f32) -> Vec<(Pt, f32)> {
+    let mut len = vec![0.0f32];
+    for w in path.windows(2) {
+        len.push(len.last().unwrap() + (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1));
+    }
+    let total = *len.last().unwrap();
+    if total < step {
+        // A dot: the pen rests 60 ms.
+        return (0..12).map(|_| (path[0], 0.0)).collect();
+    }
+    let n = (total / step).ceil() as usize;
+    let mut out = Vec::with_capacity(n + 1);
+    let mut k = 0;
+    for j in 0..=n {
+        let s = (j as f32 * step).min(total);
+        while k + 2 < len.len() && len[k + 1] < s {
+            k += 1;
+        }
+        let span = (len[k + 1] - len[k]).max(1e-6);
+        let u = ((s - len[k]) / span).clamp(0.0, 1.0);
+        let (a, b) = (path[k], path[k + 1]);
+        out.push(((a.0 + (b.0 - a.0) * u, a.1 + (b.1 - a.1) * u), s / total));
+    }
+    out
+}
+
+/// Draws the `pencil_pressure` page with the default pencil (size 3, opacity 1, pressure
+/// drives both, no tilt, no taper) in black, a sample every 5 ms and 0.75 px (150 px/s). With
+/// `xi2`, pressure goes through `PenInput` and the fake `XInput2` channel: six hover samples
+/// at zero pressure before each touch, every 7th sample 3 ms late. Returns the page and each
+/// stroke's stored pressures.
+fn pp_run(xi2: bool) -> (Pixmap, Vec<Vec<f32>>) {
+    let mut d = Drawing::new(PP_W, PP_H);
+    d.background = Rgb8::WHITE;
+    let mut e = Editor::new(Notebook::from_drawing(d), (1200.0, 900.0));
+    e.set_tool(Tool::Brush(BrushKind::Pencil));
+    e.set_rgb(Rgb8::BLACK);
+    e.view.zoom = 1.0;
+    e.ensure_cache();
+    let t0 = Instant::now();
+    let at = |t: f32| t0 + Duration::from_secs_f32(t);
+    let win = |p: Pt| (100.0 + p.0, 80.0 + p.1);
+    let mut clock = 0.2f32;
+    let mut stored = Vec::new();
+    for (path, from, to) in pp_page() {
+        let samples: Vec<(f32, Pt, f32)> = pp_resample(&path, 0.75)
+            .into_iter()
+            .enumerate()
+            .map(|(j, (p, f))| (clock + j as f32 * 0.005, p, from + (to - from) * f))
+            .collect();
+        let mut input = xi2.then(|| {
+            let mut feed = VecDeque::new();
+            let first = samples[0].1;
+            for k in (1..=6).rev() {
+                let wp = win((first.0 - k as f32 * 0.6, first.1 + k as f32 * 0.4));
+                let t = at(clock - k as f32 * 0.005);
+                feed.push_back(TabletSample {
+                    x: wp.0,
+                    y: wp.1,
+                    pen: PenSample {
+                        pressure: 0.0,
+                        tilt: None,
+                    },
+                    at: t,
+                    time: Some(t),
+                });
+            }
+            for (j, (t, p, pressure)) in samples.iter().enumerate() {
+                let wp = win(*p);
+                let late = j > 2 && j % 7 == 3;
+                feed.push_back(TabletSample {
+                    x: wp.0,
+                    y: wp.1,
+                    pen: PenSample {
+                        pressure: *pressure,
+                        tilt: None,
+                    },
+                    at: at(t + if late { 0.003 } else { 0.0 }),
+                    time: Some(at(*t)),
+                });
+            }
+            PenInput::with_hardware(Box::new(FakeXi2 {
+                feed,
+                visible: SampleQueue::default(),
+                lag: Duration::ZERO,
+            }))
+        });
+        let mut pen_for = |t: f32, p: Pt, pressure: f32, first: bool| match input.as_mut() {
+            Some(inp) => {
+                if first {
+                    inp.begin_stroke(win(p), at(t));
+                }
+                let pen = inp.sample(win(p), 1.0, at(t));
+                let when = inp.event_time().unwrap_or(at(t));
+                (pen, when, inp.take_first_pressure())
+            }
+            None => (
+                PenSample {
+                    pressure,
+                    tilt: None,
+                },
+                at(t),
+                None,
+            ),
+        };
+        let (t, p, pressure) = samples[0];
+        let (pen, when, _) = pen_for(t, p, pressure, true);
+        e.begin_stroke(p, pen, when).unwrap();
+        for (t, p, pressure) in &samples[1..] {
+            let (pen, when, fix) = pen_for(*t, *p, *pressure, false);
+            e.extend_stroke(*p, pen, when);
+            if let Some(fix) = fix {
+                e.correct_first_pressure(fix);
+            }
+        }
+        e.end_stroke();
+        if let Some(st) = e
+            .drawing()
+            .layers
+            .get(e.active())
+            .and_then(|l| l.strokes.last())
+        {
+            stored.push(st.points.iter().map(|p| p.pressure).collect());
+        }
+        clock = samples.last().unwrap().0 + 0.15;
+    }
+    let flat = gitaverse_ui_imagination::export::render_flat(e.drawing(), 1.0, true).unwrap();
+    (flat, stored)
+}
+
+/// `p` drawn at `k` with bilinear sampling, as the canvas shows a page below 2× zoom (no
+/// mipmaps: the worst case for the paper grain's aliasing).
+fn pp_minify(p: &Pixmap, k: f32) -> Pixmap {
+    let w = (p.width() as f32 * k).ceil() as u32;
+    let h = (p.height() as f32 * k).ceil() as u32;
+    let mut out = Pixmap::new(w, h).unwrap();
+    out.fill(tiny_skia::Color::WHITE);
+    out.draw_pixmap(
+        0,
+        0,
+        p.as_ref(),
+        &tiny_skia::PixmapPaint {
+            quality: tiny_skia::FilterQuality::Bilinear,
+            ..tiny_skia::PixmapPaint::default()
+        },
+        tiny_skia::Transform::from_scale(k, k),
+        None,
+    );
+    out
+}
+
+/// One line's measurements over columns `x0..x1` around row `y` (its centre row): rows
+/// touched (any pixel of a 9-column block darker than 0.02), peak alpha (the centre row's
+/// darkest pixel: a paper ridge), mean darkness (the centre row's mean: alpha × the share of
+/// paper marked) and ink per column (darkness summed down a column).
+fn pp_line(img: &Img, x0: usize, x1: usize, y: usize) -> (f32, f32, f32, f32) {
+    let (y0, y1) = (y - 6, y + 7);
+    let blocks: Vec<f32> = (x0..x1)
+        .step_by(9)
+        .map(|bx| {
+            (y0..y1)
+                .filter(|yy| (bx..(bx + 9).min(x1)).any(|xx| darkness(img, xx, *yy) > 0.02))
+                .count() as f32
+        })
+        .collect();
+    let rows = blocks.iter().sum::<f32>() / blocks.len() as f32;
+    let centre: Vec<f32> = (x0..x1).map(|x| darkness(img, x, y)).collect();
+    let peak = centre.iter().copied().fold(0.0, f32::max);
+    let mean = centre.iter().sum::<f32>() / centre.len() as f32;
+    let ink = column_ink(img, x0, x1, y0, y1);
+    (rows, peak, mean, ink.iter().sum::<f32>() / ink.len() as f32)
+}
+
+/// The `pencil_pressure` case: five lines at 0.05, 0.2, 0.35, 0.5 and 1.0, a 0 → 1 ramp and
+/// handwriting at a constant 0.3 and 0.6, written as PNGs (also as the canvas shows them at
+/// fit-like zooms of 0.5 and 0.33), with their measurements appended to `report`.
+fn pencil_pressure(out: &Path, report: &mut String) {
+    use gitaverse_ui_imagination::raster::{pencil_grain_factor, pencil_response};
+    let _ = writeln!(
+        report,
+        "\n== pencil_pressure (size 3, opacity 1, pressure drives both, no tilt, no taper, black)\n\
+         response:  p    | diam px | ridge alpha | mean grain | mean dark"
+    );
+    for p in [0.05, 0.2, 0.35, 0.5, 1.0] {
+        let (w, a, _) = pencil_response(p);
+        let mut g = 0.0f64;
+        for y in 0..256 {
+            for x in 0..256 {
+                g += f64::from(pencil_grain_factor(p, x, y));
+            }
+        }
+        let g = (g / 65536.0) as f32;
+        let _ = writeln!(
+            report,
+            "           {p:4.2} | {:7.3} | {a:11.3} | {g:10.3} | {:9.3}",
+            3.0 * w,
+            a * g
+        );
+    }
+    for (tag, xi2) in [("pencil_pressure", false), ("pencil_pressure_xi2", true)] {
+        let (flat, stored) = pp_run(xi2);
+        let img = Img::from_pixmap(&flat);
+        img.save(&out.join(format!("{tag}.png")));
+        img.crop_scale((14, 10, 200, 128), 4)
+            .save(&out.join(format!("{tag}_lines.png")));
+        img.crop_scale((14, 120, 332, 22), 4)
+            .save(&out.join(format!("{tag}_ramp.png")));
+        img.crop_scale((14, 160, 340, 90), 3)
+            .save(&out.join(format!("{tag}_words.png")));
+        let _ = writeln!(
+            report,
+            "{tag}: line  p    | rows touched | peak alpha | mean dark | ink/col | stored p"
+        );
+        let mut inks = Vec::new();
+        for (i, p) in PP_LINES.iter().enumerate() {
+            let (rows, peak, mean, ink) = pp_line(&img, 60, 260, pp_line_y(i) as usize);
+            inks.push(ink);
+            let s = &stored[i];
+            let (lo, hi) = s
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+            let _ = writeln!(
+                report,
+                "      {p:4.2} | {rows:12.2} | {peak:10.3} | {mean:9.3} | {ink:7.3} | {lo:.3}..{hi:.3}"
+            );
+        }
+        let _ = writeln!(
+            report,
+            "      ratios: ink 1.0/0.2 {:.2}, ink 1.0/0.05 {:.2}",
+            inks[4] / inks[1],
+            inks[4] / inks[0]
+        );
+        // The ramp: ±3 columns around each pressure, and whether it darkens steadily.
+        let ramp_at = |img: &Img, k: f32, f: f32| {
+            let x = ((20.0 + 320.0 * f) * k) as usize;
+            let y = (PP_RAMP_Y * k) as usize;
+            let x0 = x.saturating_sub(3).max((20.0 * k) as usize + 1);
+            let x1 = (x + 4).min((340.0 * k) as usize - 1);
+            let ink = column_ink(img, x0, x1, y.saturating_sub(5), y + 6);
+            let peak = column_peak(img, x0, x1, y.saturating_sub(5), y + 6);
+            (
+                ink.iter().sum::<f32>() / ink.len() as f32,
+                peak.iter().sum::<f32>() / peak.len() as f32,
+            )
+        };
+        let drops = |img: &Img, k: f32| {
+            let y = (PP_RAMP_Y * k) as usize;
+            let ink = column_ink(
+                img,
+                (24.0 * k) as usize,
+                (336.0 * k) as usize,
+                y.saturating_sub(5),
+                y + 6,
+            );
+            let avg: Vec<f32> = ink
+                .chunks(((12.0 * k) as usize).max(2))
+                .map(|c| c.iter().sum::<f32>() / c.len() as f32)
+                .collect();
+            avg.windows(2).filter(|w| w[1] < w[0] - 0.02).count()
+        };
+        let mut line = String::from("      ramp ink/col (peak):");
+        for f in [0.05, 0.2, 0.35, 0.5, 0.8, 1.0] {
+            let (ink, peak) = ramp_at(&img, 1.0, f);
+            let _ = write!(line, " {f:.2} {ink:.2} ({peak:.2})");
+        }
+        let _ = writeln!(report, "{line} | drops {}", drops(&img, 1.0));
+        // The words: the darkest 5 % of their inked pixels (the readable core) and the mean.
+        for (p, y0) in [(0.3, 165usize), (0.6, 215usize)] {
+            let mut px: Vec<f32> = (y0..y0 + 30)
+                .flat_map(|y| (14..350).map(move |x| (x, y)))
+                .map(|(x, y)| darkness(&img, x, y))
+                .filter(|d| *d > 0.02)
+                .collect();
+            let mean = px.iter().sum::<f32>() / px.len().max(1) as f32;
+            let core = percentile_of(&mut px, 0.95);
+            let _ = writeln!(
+                report,
+                "      words at {p:.1}: inked px {} mean dark {mean:.3} core (p95) {core:.3}",
+                px.len()
+            );
+        }
+        // As the canvas shows the page at fit-like zooms (bilinear, no mipmaps).
+        for (k, name) in [(0.5, "fit50"), (0.33, "fit33")] {
+            let small = Img::from_pixmap(&pp_minify(&flat, k));
+            small.save(&out.join(format!("{tag}_{name}.png")));
+            small
+                .crop_scale((0, 0, small.w as u32, small.h as u32), 3)
+                .save(&out.join(format!("{tag}_{name}_x3.png")));
+            let mut line = format!("      at zoom {k}: line peak");
+            for (i, p) in PP_LINES.iter().enumerate() {
+                let y = (pp_line_y(i) * k) as usize;
+                let peak = column_peak(
+                    &small,
+                    (60.0 * k) as usize,
+                    (260.0 * k) as usize,
+                    y.saturating_sub(3),
+                    y + 4,
+                );
+                let _ = write!(
+                    line,
+                    " {p:.2} {:.2} (cv {:.2})",
+                    peak.iter().sum::<f32>() / peak.len() as f32,
+                    cv(&peak)
+                );
+            }
+            let _ = writeln!(report, "{line} | ramp drops {}", drops(&small, k));
+        }
+    }
 }
 
 // ------------------------------------------------------------------ input metrics

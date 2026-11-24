@@ -16,7 +16,7 @@ use std::time::Instant;
 use gitaverse_ui_macos_pen::LocalMonitor;
 
 use super::appkit::TabletState;
-use super::{PenSample, PressureSource};
+use super::{PenSample, PressureSource, diag};
 
 /// Pen pressure and tilt from `AppKit` tablet events.
 pub struct AppKitPressure {
@@ -80,6 +80,27 @@ impl PressureSource for AppKitPressure {
         if let Ok(mut s) = self.state.try_borrow_mut() {
             s.begin_stroke();
         }
+    }
+
+    fn end_stroke(&mut self) {
+        if let Ok(mut s) = self.state.try_borrow_mut() {
+            s.end_stroke();
+        }
+    }
+
+    fn live(&mut self, _now: Instant) -> Option<diag::LiveSample> {
+        self.state.try_borrow().ok().and_then(|s| s.live())
+    }
+
+    fn diag(&self) -> diag::SourceDiag {
+        self.state
+            .try_borrow()
+            .map(|s| s.diag())
+            .unwrap_or_default()
+    }
+
+    fn last_match(&self) -> Option<diag::TraceMatch> {
+        self.state.try_borrow().ok().and_then(|s| s.last_match())
     }
 
     fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {

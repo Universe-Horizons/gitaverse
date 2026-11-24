@@ -116,7 +116,7 @@ default on Linux the lower one is the middle button and the upper one the right 
 macOS the Wacom control panel decides.
 
 **Pen** in the top bar sets the pen pressure for every brush: from soft (a light touch already
-draws wide and dark) to firm, and a minimum width, with a preview. Each brush has, in the side
+draws wide and dark) to firm, and a minimum width, with a preview. It also tells you whether the pen's pressure arrives (see "Pen pressure" below). Each brush has, in the side
 panel, its size and opacity, **Smoothing** (0 draws exactly what the pen did; the default of 20
 only takes out the pen's jitter and keeps handwriting at its size and its sharp tips, such as the top of a small u; higher values follow the pen
 on a short string for steadier lines, rounding corners a little, and the line still ends under
@@ -130,17 +130,11 @@ darkens where a stroke crosses or goes back over itself; separate strokes still 
 in the app settings (`ui.imagination`) and come back in every drawing; switching brushes brings
 back each brush's own. Over the canvas a circle shows the brush's size at the current zoom.
 
-**How the brushes write.** The **pencil** (3 px, opacity 100 % by default) draws a dark
-graphite line already at a light touch: pressure makes it darker more than wider (at 30 %
-pressure about two-thirds dark, at full pressure fully dark), with a faint paper grain fixed to the
-page that shows more at light pressure. A tap, an i dot or a period is as dark as the line
-around it. The **ink pen** stays fully dark and pressure sets its width. While you draw, the
-stroke reaches the pen tip and already shows the end and the tap's dot it will have, so
-lifting the pen changes nothing. Strokes drawn with an older Gitaverse keep their points and
-their settings; they render with the same pencil and tilt response, so an old pencil stroke
-with tilt shading no longer looks pale and smeared. Brush settings you already had are kept as
-they were: if the pencil was at its old default of 90 % opacity with tilt shading, set it to
-100 % (and tilt shading off, if you like) for the new default look.
+**How the brushes write.** The **pencil** (3 px, opacity 100 % by default) follows pressure from a faint, grainy line to a solid black one. A light touch (about 5 % pressure) is thin (about half the width) and faint, and marks only the ridges of the paper's grain, so the line looks speckled; at 20 % it is about a fifth dark on average and a little wider; at 50 % it is more than half dark and nearly solid; at full pressure it is solid black at the full width. From a light to a firm press the line gets about 8 times as much ink, where it used to get about 2 times, so pressing harder shows. The grain is fixed to the page (the live stroke and the saved one match, and two strokes over each other share it) and only the pencil has it. A tap, an i dot or a period is as dark as the line around it. If a light touch looks too faint for your handwriting, choose a softer curve in **Pen**: the brush bakes in no softening. The **ink pen** stays fully dark and pressure sets its width. While you draw, the stroke reaches the pen tip and already shows the end and the tap's dot it will have, so lifting the pen changes nothing.
+
+Strokes drawn with an older Gitaverse keep their points and their settings, and `drawing.json` does not change; they are drawn with the current response. An old pencil stroke therefore looks lighter where it was drawn lightly, and one with tilt shading no longer looks pale and smeared. The other brushes draw exactly as before.
+
+**Pencil presets from before this change.** The pencil's saved settings are migrated once (the setting `ui.imagination` now records `"brush_rev": 2`). Only values that still hold the old defaults change: opacity 90 % becomes 100 % and tilt shading on becomes off. A value you chose, what pressure drives, the other brushes and the pressure curve are kept (a pencil you really wanted at 90 % has to be set again once).
 
 ## The `.imagination/` folder
 
@@ -227,6 +221,23 @@ On macOS, they come from the pen's own events: the app watches its window's tabl
 
 While the editor is open on macOS, the app also turns off AppKit's mouse coalescing, so the pen's moves arrive at the tablet's own rate (133 to 200 Hz) instead of once per display frame. The setting is restored when the editor closes.
 
-Each pointer event is paired with the tablet sample of the same event: the oldest unused sample at exactly its position (the nearest one if none matches exactly). That sample's pressure, tilt and event time are used. The stroke is timed by the events' own clock rather than by when the app handled them. If a pointer event in the middle of a stroke finds no sample, the pressure carries on from the last samples. A stroke only uses simulated pressure when it has no tablet sample at all. When the pen touches down, the first sample with pressure (if it arrives within two events) also sets the first point's pressure.
+Each pointer event is paired with the tablet sample of the same event: the oldest unused sample at exactly its position (the nearest one if none matches exactly). When the pointer has not moved since the last event (GPUI repeats the last drag while a pen rests), the newest sample is used, so pressing harder in place reaches the stroke. That sample's pressure, tilt and event time are used. The stroke is timed by the events' own clock rather than by when the app handled them. If a pointer event in the middle of a stroke finds no sample, it keeps the last pressure read (it is not extrapolated). A stroke only uses simulated pressure when it has no tablet sample at all. A press that matched a hovering sample, with pressure 0, counts as unknown: the first sample with pressure, if it arrives within four events or 40 ms, sets the pressure of the first points. Pressing harder without moving raises the first point of a stroke instead of being lost, and the pen lifting with pressure 0 does not shorten the stroke's last point. On macOS, plain mouse events that some drivers mix into a pen's stream no longer drop a stroke to simulated pressure; they are counted and shown in the status line.
 
 Without a tablet (on macOS, with no pen near it), without XInput2, and on Wayland and Windows, pressure is simulated from the pointer's speed. Mouse and trackpad drawing work the same everywhere. The editor's top bar says which source is in use, for example `Pen pressure: macOS tablet, pen tip, pressure 0.42, tilt 0.10 -0.25`. Real pressure on Wayland and Windows needs a GPUI change. The crate README has the details and a manual test for macOS with a Wacom tablet.
+
+### Checking that the pressure arrives
+
+The **Pen** popover shows what the pen sends, so you can tell a pen that sends no pressure from a brush or a setting:
+
+- **Status and live reading.** The status line names the source (for example `macOS tablet, pen tip` or `XInput2 <device>, range 0..65535`; in a Wayland session it says that pen pressure needs an X11 session). Under it, the live reading shows the raw pressure and what it is after your curve, such as `pressure 0.42 → 0.42 after curve`, or `no pen sample`. If plain mouse events arrived while the pen was near, the status adds a count ("3 plain mouse events during pen").
+- **Test strip.** Press on the strip with the pen: two bars show the raw and the curved pressure while you press, and a marker and a line ("Test press peak") keep the highest value of the press. It also follows a pen held still.
+- **Last stroke.** After each stroke, the popover shows `Last stroke: 142 events: 138 pen, 4 filled, 0 simulated; pressure 0.08–0.86 before the curve`, with a small graph of the stroke's pressures (dots mark filled and simulated values). "Pen" events got a tablet sample, "filled" ones reused the last pressure read, and "simulated" ones came from the pointer's speed. When a tablet is there but some events were simulated, or the pressure range is under 0.15 wide, a hint reads "Pressure barely changed. Check the Wacom driver and its Tip Feel".
+- **Trace.** Start Gitaverse with `GITAVERSE_PEN_TRACE=~/pen.csv`, draw a few strokes and the file gets one row for every tablet event and for every pointer event the stroke used (the time, its source, type, position, pressure, how it was matched and the pressure used). A trace can be replayed in a developer build with `cargo run -p gitaverse-ui-imagination --example pen_replay -- ~/pen.csv <outdir>`, which draws the strokes and prints the same counts. The trace holds only pen data and positions, never drawing content.
+
+### Check your Wacom
+
+1. **Driver.** Install the Wacom driver and check that the tablet is listed (on macOS, Wacom Center). Without the driver the system reports a pressure that is 0 or 1 only, and the pencil cannot show a gradient.
+2. **Tip Feel.** The driver applies its own pressure curve before Gitaverse reads the pen. In Wacom Center's Pen settings, put Tip Feel at the middle (its default). A soft Tip Feel reaches full pressure early, and Gitaverse's curve then adds to it. In the Pen popover, put the curve at Linear with a minimum width of 0 (or use Reset). On Linux, `xsetwacom get "<stylus>" PressureCurve` should print `0 0 100 100`, and `echo $XDG_SESSION_TYPE` should print `x11`.
+3. **The readout.** Open **Pen** and press on the test strip with the pen. The status names the tablet. A light press should read about 0.05 to 0.15 and a firm press should reach about 0.9 to 1.0, with the pen held still. Write a word and read "Last stroke": it should show 0 simulated, at most a few filled, and a pressure range wider than 0.3.
+4. **The line.** Draw lines from light to firm with the pencil: the light ones are thin, faint and grainy, the firm ones solid black.
+5. **If it is wrong.** A readout that stays at 0 or 1, or a narrow range, points at the driver or its Tip Feel. A line of "simulated" events means the pen did not reach Gitaverse: check that the status shows a tablet, then record a trace and send it with a note of the system and driver version.

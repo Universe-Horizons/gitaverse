@@ -837,6 +837,9 @@ impl ImaginationView {
             && pane.drag == Some(Drag::Draw)
         {
             pane.editor.end_stroke();
+            if let Some(pen) = pen.as_mut() {
+                pen.end_stroke();
+            }
             edited = true;
         }
         let tool = pane.editor.tool();
@@ -902,13 +905,18 @@ impl ImaginationView {
                 // handled, which bunches events dispatched together).
                 let when = pen.event_time().unwrap_or(now);
                 let q = pane.editor.view.to_canvas(p);
-                match pane.editor.begin_stroke(q, sample, when) {
-                    Ok(()) => drag = Some(Drag::Draw),
-                    Err(StrokeRefused::LayerHidden) => {
+                let refused = pane.editor.begin_stroke(q, sample, when).err();
+                if refused.is_some() {
+                    // No stroke: the source must not think one is being drawn.
+                    pen.end_stroke();
+                }
+                match refused {
+                    None => drag = Some(Drag::Draw),
+                    Some(StrokeRefused::LayerHidden) => {
                         status = Some("The active layer is hidden: show it to draw on it");
                     }
-                    Err(StrokeRefused::LayerLocked) => status = Some("The layer is locked"),
-                    Err(StrokeRefused::NotABrush) => {}
+                    Some(StrokeRefused::LayerLocked) => status = Some("The layer is locked"),
+                    Some(StrokeRefused::NotABrush) => {}
                 }
             }
         }
@@ -995,6 +1003,9 @@ impl ImaginationView {
                 } else {
                     // The button went up outside the window.
                     pane.editor.end_stroke();
+                    if let Some(pen) = pen.as_mut() {
+                        pen.end_stroke();
+                    }
                     pane.drag = None;
                     pane.drag_button = None;
                     finished = true;
@@ -1150,9 +1161,15 @@ impl ImaginationView {
                         let sample = pen.sample(window_pos, scale, now);
                         let when = pen.event_time().unwrap_or(now);
                         pane.editor.extend_stroke(q, sample, when);
+                        if let Some(first) = pen.take_first_pressure() {
+                            pane.editor.correct_first_pressure(first);
+                        }
                     }
                 }
                 pane.editor.end_stroke();
+                if let Some(pen) = pen.as_mut() {
+                    pen.end_stroke();
+                }
                 self.edited(cx);
             }
             Some(Drag::PuckMove { .. }) => {

@@ -16,8 +16,10 @@
 //!
 //! What pressure drives comes from the stroke's [`Dynamics`]: the width, the opacity or both.
 //! With tilt shading a pen laid nearly flat broadens and lightens the dabs a little (the
-//! pencil's side); a normal writing grip changes nothing. The pencil has a faint paper grain,
-//! fixed to the canvas, that shows more at light pressure.
+//! pencil's side); a normal writing grip changes nothing. The pencil follows pressure from a
+//! faint, half-width line to a solid black one ([`pencil_response`]), and its paper grain is a
+//! threshold fixed to the canvas: a light touch marks only the paper's ridges (the pits stay
+//! bare), firmer pressure fills the pits, full pressure is solid.
 //!
 //! The position follows a centripetal Catmull-Rom curve through the samples; pressure and tilt
 //! are interpolated linearly between them, so they never overshoot.
@@ -132,7 +134,7 @@ impl BrushParams {
         };
         let half = self.size * 0.5;
         let r = match self.kind {
-            BrushKind::Pencil => half * (0.75 + 0.25 * p),
+            BrushKind::Pencil => half * pencil_width(p),
             BrushKind::Ink => half * (0.15 + 0.85 * p),
             BrushKind::Marker => half * (0.8 + 0.2 * p),
             BrushKind::Airbrush => half * (0.3 + 0.7 * p),
@@ -159,8 +161,9 @@ impl BrushParams {
             1.0
         };
         match self.kind {
-            // A graphite line is dark already at a light touch.
-            BrushKind::Pencil => 0.45 + 0.55 * p.powf(0.6),
+            // Graphite darkens with pressure, from a faint grey at a light touch to solid
+            // black (each pixel keeps its strongest dab, so this is the line's darkness).
+            BrushKind::Pencil => pencil_alpha(p),
             BrushKind::Airbrush => 0.04 + 0.36 * p,
             BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => 0.08 + 0.92 * p,
         }
@@ -199,10 +202,12 @@ impl BrushParams {
                 softness = 0.4 * smoothstep(TILT_FLAT, 1.0, lean);
             }
         }
-        let grain = if self.kind == BrushKind::Pencil {
-            GRAIN_STRENGTH * (1.0 - s[2].clamp(0.0, 1.0))
+        // The paper tooth shades with the pressure that shades the line: none when pressure
+        // drives only the width (a full-darkness line).
+        let tooth = if self.kind == BrushKind::Pencil && self.dynamics.pressure.opacity() {
+            pencil_tooth(s[2].clamp(0.0, 1.0))
         } else {
-            0.0
+            None
         };
         Dab {
             x: s[0],
@@ -210,7 +215,7 @@ impl BrushParams {
             radius,
             alpha,
             softness,
-            grain,
+            tooth,
         }
     }
 }
@@ -219,9 +224,105 @@ impl BrushParams {
 pub const TILT_FROM: f32 = 0.75;
 /// The lean from which tilt shading also softens the dab's edge (the pen nearly flat).
 const TILT_FLAT: f32 = 0.92;
-/// How much of the coverage the pencil's paper grain can take away (at zero pressure; none
-/// at full pressure).
-const GRAIN_STRENGTH: f32 = 0.4;
+
+/// The pencil's width at zero pressure, as a share of its size (full pressure draws the whole
+/// size): a light touch draws a line half as wide.
+pub const PENCIL_MIN_WIDTH: f32 = 0.5;
+/// The pencil's darkness (dab alpha) at zero pressure; full pressure reaches 1.
+pub const PENCIL_MIN_ALPHA: f32 = 0.10;
+/// The exponent of the pencil's darkness over pressure: a little under 1, nearly straight, so
+/// a writing grip still reads clearly (a ridge pixel at 0.35 is above 0.45 dark) while a light
+/// touch stays faint.
+pub const PENCIL_ALPHA_EXP: f32 = 0.88;
+/// How high the paper grain's threshold reaches at zero pressure (before
+/// [`GRAIN_SOFT`] is taken off): a light touch marks only the paper's ridges.
+pub const GRAIN_DEPTH: f32 = 0.75;
+/// The exponent of the grain threshold over `1 - pressure`: the pits fill in towards half
+/// pressure (from about 0.5 to 0.6 the line is nearly solid). A little lower than a quick fill
+/// (1.5), so a 0.35 writing grip still shows some tooth (about 0.38 dark on average).
+pub const GRAIN_EXP: f32 = 1.3;
+/// Half the width of the grain threshold's soft edge (paper grain units, 0 to 1); the
+/// threshold also starts this far below the darkest pit, so full pressure marks every pixel.
+pub const GRAIN_SOFT: f32 = 0.15;
+
+/// Below this render scale (a page thumbnail, the spread's pictures, a layer thumbnail), one
+/// pixel spans several canvas pixels of paper tooth: the pencil's grain is drawn as its average
+/// over the paper (an even, lighter tone that follows pressure) instead of per pixel, where it
+/// would alias into gaps and a darkness that no longer rises with pressure. Rendering only:
+/// the stored strokes are the same.
+pub const GRAIN_FINE_SCALE: f32 = 0.5;
+
+/// The pencil's width factor at pressure `p` (0 to 1): the share of its size it draws.
+fn pencil_width(p: f32) -> f32 {
+    PENCIL_MIN_WIDTH + (1.0 - PENCIL_MIN_WIDTH) * p
+}
+
+/// The pencil's darkness (dab alpha) at pressure `p` (0 to 1).
+fn pencil_alpha(p: f32) -> f32 {
+    (PENCIL_MIN_ALPHA + (1.0 - PENCIL_MIN_ALPHA) * p.powf(PENCIL_ALPHA_EXP)).min(1.0)
+}
+
+/// The paper grain threshold at pressure `p` (0 to 1): a pixel whose [`paper_grain`] lies
+/// above it gets the graphite, one below stays bare paper, softened over ±[`GRAIN_SOFT`].
+/// `None` where every pixel is marked fully (full pressure: a solid line).
+fn pencil_tooth(p: f32) -> Option<f32> {
+    let t = GRAIN_DEPTH * (1.0 - p).powf(GRAIN_EXP) - GRAIN_SOFT;
+    (t > -GRAIN_SOFT).then_some(t)
+}
+
+/// How much of a dab's coverage the paper keeps at a pixel whose grain is `g`, under the
+/// threshold `tooth` (see [`pencil_tooth`]).
+fn tooth_factor(tooth: f32, g: f32) -> f32 {
+    smoothstep(tooth - GRAIN_SOFT, tooth + GRAIN_SOFT, g)
+}
+
+/// Bins of [`grain_shares`].
+const GRAIN_BINS: usize = 64;
+
+/// The share of the paper's pixels whose [`paper_grain`] falls in each of [`GRAIN_BINS`] equal
+/// bins of 0 to 1 (over a 128 × 128 block of canvas pixels, computed once).
+fn grain_shares() -> &'static [f32; GRAIN_BINS] {
+    static SHARES: std::sync::OnceLock<[f32; GRAIN_BINS]> = std::sync::OnceLock::new();
+    SHARES.get_or_init(|| {
+        const SIDE: i32 = 128;
+        let mut counts = [0u32; GRAIN_BINS];
+        for y in 0..SIDE {
+            for x in 0..SIDE {
+                let b = (paper_grain(x, y) * GRAIN_BINS as f32) as usize;
+                counts[b.min(GRAIN_BINS - 1)] += 1;
+            }
+        }
+        let total = (SIDE * SIDE) as f32;
+        counts.map(|c| c as f32 / total)
+    })
+}
+
+/// The share of a pencil dab's coverage the paper keeps on average under the threshold
+/// `tooth` (the mean of [`tooth_factor`] over the paper).
+fn mean_tooth_factor(tooth: f32) -> f32 {
+    grain_shares()
+        .iter()
+        .enumerate()
+        .map(|(b, share)| share * tooth_factor(tooth, (b as f32 + 0.5) / GRAIN_BINS as f32))
+        .sum()
+}
+
+/// The pencil's classic response (pressure drives width and darkness, no tilt) at pressure
+/// `p` after the pressure curve: the radius factor (the share of half the size: 0.5 to 1),
+/// the dab alpha (the darkness of a ridge pixel: 0.10 to 1) and the paper grain threshold
+/// (`None` at full pressure: solid). For tests and the handwriting harness.
+#[doc(hidden)]
+pub fn pencil_response(p: f32) -> (f32, f32, Option<f32>) {
+    let p = p.clamp(0.0, 1.0);
+    (pencil_width(p), pencil_alpha(p), pencil_tooth(p))
+}
+
+/// The share of a pencil dab's coverage that canvas pixel `(x, y)` keeps at pressure `p`
+/// (1 everywhere at full pressure). For tests and the handwriting harness.
+#[doc(hidden)]
+pub fn pencil_grain_factor(p: f32, x: i32, y: i32) -> f32 {
+    pencil_tooth(p.clamp(0.0, 1.0)).map_or(1.0, |t| tooth_factor(t, paper_grain(x, y)))
+}
 
 /// 0 below `from`, 1 above `to`, eased between.
 fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
@@ -272,8 +373,9 @@ pub struct Dab {
     pub alpha: f32,
     /// 0 for a hard edge, 1 for the airbrush's soft falloff (tilt shading lies between).
     pub softness: f32,
-    /// How much of the coverage the paper grain can take away, 0 for none (the pencil).
-    pub grain: f32,
+    /// The paper grain threshold (the pencil at less than full pressure): only pixels whose
+    /// grain lies above it get the dab's coverage. `None` for a solid dab.
+    pub tooth: Option<f32>,
 }
 
 /// Walks a stroke's curve and places dabs; it carries the distance to the next dab across
@@ -451,8 +553,8 @@ pub fn dabs_bounds(dabs: &[Dab]) -> Option<PixelRect> {
 /// Blends one dab into `target` (premultiplied), whose pixel `(0, 0)` is canvas pixel `offset`:
 /// source-over, or keeping the strongest coverage when `strongest` (every brush but the
 /// airbrush). `soft` gives the airbrush's falloff; a dab's own `softness` (tilt shading) blends
-/// between the hard and the soft edge, and its `grain` takes coverage away where the paper
-/// grain (in canvas pixels) is low. Hand-written rather than a tiny-skia path per dab: a stroke
+/// between the hard and the soft edge, and its `tooth` leaves bare the pixels whose paper
+/// grain (in canvas pixels) lies below the threshold. Hand-written rather than a tiny-skia path per dab: a stroke
 /// places hundreds of small dabs.
 pub fn blit_dab(
     target: &mut Pixmap,
@@ -505,9 +607,8 @@ pub fn blit_dab(
             if coverage <= 0.0 {
                 continue;
             }
-            if dab.grain > 0.0 {
-                let g = paper_grain(x + offset.0, y + offset.1);
-                coverage *= 1.0 - dab.grain * (1.0 - g);
+            if let Some(tooth) = dab.tooth {
+                coverage *= tooth_factor(tooth, paper_grain(x + offset.0, y + offset.1));
             }
             let sa = alpha * coverage;
             let i = row + x as usize * 4;
@@ -678,7 +779,16 @@ pub fn render_stroke_scaled(target: &mut Pixmap, stroke: &Stroke, scale: f32) {
     };
     // A dab narrower than a pixel keeps its ink as coverage (see `blit_dab`).
     scaled.size = scaled.size.max(0.1);
-    render_stroke(target, &scaled);
+    let mut dabs = stroke_dabs(&scaled);
+    if scale < GRAIN_FINE_SCALE {
+        // The paper tooth is finer than a pixel here: its average, not a per-pixel threshold.
+        for d in &mut dabs {
+            if let Some(tooth) = d.tooth.take() {
+                d.alpha *= mean_tooth_factor(tooth);
+            }
+        }
+    }
+    render_dabs(target, &scaled, &dabs);
 }
 
 /// Rasterizes every stroke of `layer` at `scale` (see [`render_stroke_scaled`]).
@@ -694,13 +804,18 @@ pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
         render_fill(target, fill, stroke.color, stroke.opacity);
         return;
     }
-    let dabs = stroke_dabs(stroke);
+    render_dabs(target, stroke, &stroke_dabs(stroke));
+}
+
+/// Blends `dabs` (placed along `stroke`) onto `target`, with the stroke's colour, opacity and
+/// blend mode (see [`render_stroke`]).
+fn render_dabs(target: &mut Pixmap, stroke: &Stroke, dabs: &[Dab]) {
     if dabs.is_empty() || stroke.opacity <= 0.0 {
         return;
     }
     let params = BrushParams::of(stroke);
     let eraser = stroke.brush == BrushKind::Eraser;
-    let Some(bounds) = dabs_bounds(&dabs).and_then(|b| b.clamp(target.width(), target.height()))
+    let Some(bounds) = dabs_bounds(dabs).and_then(|b| b.clamp(target.width(), target.height()))
     else {
         return;
     };
@@ -709,7 +824,7 @@ pub fn render_stroke(target: &mut Pixmap, stroke: &Stroke) {
     };
     blit_dabs(
         &mut scratch,
-        &dabs,
+        dabs,
         params,
         stroke.color,
         (bounds.x0, bounds.y0),
@@ -1171,24 +1286,34 @@ mod tests {
         let mut q = Pixmap::new(100, 40).unwrap();
         render_stroke(&mut q, &plain);
         assert_eq!(p.data(), q.data());
-        // Dark and narrow as a pencil line, not a pale smear.
+        // As dark as a ridge pixel of a 0.6 press at that opacity (the paper tooth is nearly
+        // filled in there), and narrow as a pencil line (0.8 of the size), not a pale smear.
         let column: Vec<u8> = (0..40).map(|y| coverage(&p, 40, y)).collect();
-        let darkest = *column.iter().max().unwrap();
+        let darkest = f32::from(*column.iter().max().unwrap()) / 255.0;
         let inked = column.iter().filter(|a| **a > 8).count();
-        assert!(f32::from(darkest) / 255.0 >= 0.9 * 0.6, "{column:?}");
+        let (_, ridge, _) = pencil_response(0.6);
+        assert!(darkest >= 0.9 * ridge * 0.95, "{column:?}");
+        assert!(darkest <= 0.9 * ridge + 0.01, "{column:?}");
         assert!(inked <= 4, "{column:?}");
     }
 
     #[test]
-    fn a_light_pencil_line_is_already_dark() {
+    fn a_writing_grip_pencil_line_stays_readable() {
+        // Handwriting at 0.35 (a light writing grip): its ridge pixels are at least 0.45 dark,
+        // not the faint grey of a light touch.
         let mut s = line(BrushKind::Pencil, 3.0, BRUSH_DEFAULTS[0].1);
         for pt in &mut s.points {
-            pt.pressure = 0.3;
+            pt.pressure = 0.35;
         }
         let mut p = Pixmap::new(100, 100).unwrap();
         render_stroke(&mut p, &s);
-        let darkest = (40..60).map(|y| coverage(&p, 50, y)).max().unwrap();
-        assert!(f32::from(darkest) / 255.0 >= 0.5, "{darkest}");
+        let darkest = (20..80)
+            .flat_map(|x| (40..60).map(move |y| (x, y)))
+            .map(|(x, y)| coverage(&p, x, y))
+            .max()
+            .unwrap();
+        assert!(f32::from(darkest) / 255.0 >= 0.45, "{darkest}");
+        assert!(pencil_response(0.35).1 >= 0.45);
         // And darker as the pressure rises.
         let pencil = BrushParams::new(BrushKind::Pencil, 3.0);
         let mut last = 0.0;
@@ -1378,32 +1503,69 @@ mod tests {
         var.sqrt() / m.max(1e-6)
     }
 
+    /// A line at constant `pressure` with samples at an uneven, non-integer spacing and a
+    /// slight slope.
+    fn uneven_line(brush: BrushKind, size: f32, pressure: f32) -> Stroke {
+        let mut s = line(brush, size, 1.0);
+        s.points = (0..30)
+            .map(|i| {
+                let x = 5.0 + i as f32 * 3.7 + (i % 3) as f32 * 0.9;
+                StrokePoint::new(x, 50.3 + x * 0.01, pressure)
+            })
+            .collect();
+        s
+    }
+
+    /// The column ink of `p` (columns 20 to 100), smoothed over 9 columns.
+    fn smoothed_columns(p: &Pixmap) -> Vec<f32> {
+        column_sums(p, 20, 100)
+            .windows(9)
+            .map(|w| w.iter().sum::<f32>() / 9.0)
+            .collect()
+    }
+
     #[test]
     fn a_constant_line_has_an_even_width_without_beads() {
-        for (brush, size, limit) in [
-            (BrushKind::Ink, 6.0, 0.005),
-            (BrushKind::Marker, 24.0, 0.005),
-            // The pencil's paper grain varies by column; judged smoothed over 9 columns.
-            (BrushKind::Pencil, 3.0, 0.02),
+        for (brush, size, pressure) in [
+            (BrushKind::Ink, 6.0, 0.5),
+            (BrushKind::Marker, 24.0, 0.5),
+            // At full pressure the pencil has no paper grain: as even as the ink.
+            (BrushKind::Pencil, 3.0, 1.0),
         ] {
-            let mut s = line(brush, size, 1.0);
-            // Samples at an uneven, non-integer spacing and a slight slope.
-            s.points = (0..30)
-                .map(|i| {
-                    let x = 5.0 + i as f32 * 3.7 + (i % 3) as f32 * 0.9;
-                    StrokePoint::new(x, 50.3 + x * 0.01, 0.5)
-                })
-                .collect();
             let mut p = Pixmap::new(120, 100).unwrap();
-            render_stroke(&mut p, &s);
-            let cols = column_sums(&p, 20, 100);
-            let smooth: Vec<f32> = cols
-                .windows(9)
-                .map(|w| w.iter().sum::<f32>() / 9.0)
-                .collect();
-            let v = variation(&smooth);
-            assert!(v <= limit, "{brush:?}: {v}");
+            render_stroke(&mut p, &uneven_line(brush, size, pressure));
+            let v = variation(&smoothed_columns(&p));
+            assert!(v <= 0.005, "{brush:?}: {v}");
         }
+    }
+
+    #[test]
+    fn a_grainy_pencil_line_is_even_under_its_grain() {
+        // At half pressure the paper grain varies from pixel to pixel. Its dabs alone (the
+        // grain left out) are as even as the ink, and the grain is exactly the threshold
+        // model: each pixel keeps `pencil_grain_factor` of that coverage.
+        let s = uneven_line(BrushKind::Pencil, 3.0, 0.5);
+        let mut grainy = Pixmap::new(120, 100).unwrap();
+        render_stroke(&mut grainy, &s);
+        let mut dabs = stroke_dabs(&s);
+        assert!(dabs.iter().all(|d| d.tooth.is_some()));
+        for d in &mut dabs {
+            d.tooth = None;
+        }
+        let mut plain = Pixmap::new(120, 100).unwrap();
+        blit_dabs(&mut plain, &dabs, BrushParams::of(&s), s.color, (0, 0));
+        let v = variation(&smoothed_columns(&plain));
+        assert!(v <= 0.005, "without the grain: {v}");
+        let mut worst: f32 = 0.0;
+        for x in 0..120u32 {
+            for y in 0..100u32 {
+                let a = f32::from(coverage(&plain, x, y)) / 255.0;
+                let expected = a * pencil_grain_factor(0.5, x as i32, y as i32);
+                let got = f32::from(coverage(&grainy, x, y)) / 255.0;
+                worst = worst.max((got - expected).abs());
+            }
+        }
+        assert!(worst <= 1.5 / 255.0, "{worst}");
     }
 
     #[test]
@@ -1436,5 +1598,361 @@ mod tests {
             .map(|d| ((d.x - 60.0).hypot(d.y - 60.0) - 25.0).abs())
             .fold(0.0, f32::max);
         assert!(worst < 0.25, "{worst}");
+    }
+
+    // ---------------------------------------------------------------- the pencil's response
+
+    /// One row of the pencil's target response (size 3, opacity 1, pressure drives both, no
+    /// tilt, no taper).
+    struct Target {
+        /// The pressure after the curve.
+        p: f32,
+        /// The diameter as a share of the size.
+        width: f32,
+        /// The alpha of a ridge pixel.
+        alpha: f32,
+        /// The mean share of paper marked (low, high).
+        grain: (f32, f32),
+        /// Ink per column at size 3 (low, high).
+        ink: (f32, f32),
+    }
+
+    const PENCIL_TABLE: [Target; 4] = [
+        Target {
+            p: 0.05,
+            width: 0.525,
+            alpha: 0.16,
+            grain: (0.40, 0.45),
+            ink: (0.10, 0.15),
+        },
+        Target {
+            p: 0.20,
+            width: 0.60,
+            alpha: 0.31,
+            grain: (0.65, 0.70),
+            ink: (0.35, 0.45),
+        },
+        Target {
+            p: 0.50,
+            width: 0.75,
+            alpha: 0.58,
+            grain: (0.92, 0.96),
+            ink: (1.2, 1.3),
+        },
+        Target {
+            p: 1.00,
+            width: 1.00,
+            alpha: 1.00,
+            grain: (1.0, 1.0),
+            ink: (2.95, 3.0),
+        },
+    ];
+
+    /// The mean share of a pencil dab's coverage the paper keeps at pressure `p`, over a
+    /// 256 × 256 block of canvas pixels.
+    fn mean_grain(p: f32) -> f32 {
+        let mut sum = 0.0f64;
+        for y in 0..256 {
+            for x in 0..256 {
+                sum += f64::from(pencil_grain_factor(p, x, y));
+            }
+        }
+        (sum / 65536.0) as f32
+    }
+
+    /// The mean darkness of a pencil line's ridge at pressure `p`: its alpha times the share
+    /// of the paper it marks.
+    fn mean_darkness(p: f32) -> f32 {
+        pencil_response(p).1 * mean_grain(p)
+    }
+
+    fn within(v: f32, target: f32, tolerance: f32) -> bool {
+        (v - target).abs() <= target * tolerance
+    }
+
+    #[test]
+    fn the_pencil_response_follows_the_table() {
+        for Target {
+            p, width, alpha, ..
+        } in PENCIL_TABLE
+        {
+            let (w, a, tooth) = pencil_response(p);
+            assert!(within(w, width, 0.10), "width at {p}: {w} vs {width}");
+            assert!(within(a, alpha, 0.10), "alpha at {p}: {a} vs {alpha}");
+            assert_eq!(tooth.is_none(), p >= 1.0, "{p}");
+            // The brush's own radius and alpha are the response (size 3: half is 1.5).
+            let pencil = BrushParams::new(BrushKind::Pencil, 3.0);
+            assert!((pencil.radius(p) - 1.5 * w).abs() < 1e-6);
+            assert!((pencil.dab_alpha(p) - a).abs() < 1e-6);
+        }
+        // Width, darkness and mean darkness all rise with every step of pressure.
+        let mut last = (0.0, 0.0, 0.0);
+        for i in 0..=100 {
+            let p = i as f32 / 100.0;
+            let (w, a, _) = pencil_response(p);
+            let d = mean_darkness(p);
+            assert!(
+                w > last.0 && a > last.1 && d > last.2,
+                "{p}: {w} {a} {d} vs {last:?}"
+            );
+            last = (w, a, d);
+        }
+        // A firm press against a light one.
+        let alpha = |p: f32| pencil_response(p).1;
+        assert!(
+            alpha(1.0) / alpha(0.2) >= 2.8,
+            "{}",
+            alpha(1.0) / alpha(0.2)
+        );
+        let ratio = mean_darkness(1.0) / mean_darkness(0.05);
+        assert!(ratio >= 8.0, "{ratio}");
+        // The handwriting check point: a 0.35 grip reads clearly, about 0.35 dark on average.
+        assert!(alpha(0.35) >= 0.45, "{}", alpha(0.35));
+        assert!(
+            within(mean_darkness(0.35), 0.35, 0.10),
+            "{}",
+            mean_darkness(0.35)
+        );
+    }
+
+    #[test]
+    fn the_pencil_grain_is_a_threshold_that_pressure_fills_in() {
+        let ranges = [(0.05, 0.35, 0.5), (0.2, 0.6, 0.75), (0.5, 0.9, 1.0)];
+        for (p, lo, hi) in ranges {
+            let g = mean_grain(p);
+            assert!(g >= lo && g <= hi, "mean grain at {p}: {g}");
+        }
+        for Target {
+            p, grain: (lo, hi), ..
+        } in PENCIL_TABLE
+        {
+            let g = mean_grain(p);
+            assert!(
+                g >= lo * 0.9 && g <= (hi * 1.1).min(1.0),
+                "table grain at {p}: {g}"
+            );
+        }
+        assert_eq!(mean_grain(1.0), 1.0);
+        // A light touch leaves bare paper in the pits (not a dimmer over every pixel).
+        let bare = (0..64)
+            .flat_map(|y| (0..64).map(move |x| (x, y)))
+            .filter(|(x, y)| pencil_grain_factor(0.05, *x, *y) == 0.0)
+            .count();
+        assert!(bare > 64 * 64 / 4, "{bare}");
+    }
+
+    /// A 160 px horizontal pencil line at pressure `p` (as the pressure audit draws it), and
+    /// its mean ink per column (alpha summed down a column) away from the ends.
+    fn pencil_ink(p: f32) -> f32 {
+        let mut s = line(BrushKind::Pencil, 3.0, 1.0);
+        s.color = Rgb8::new(0, 0, 0);
+        s.points = (0..=160)
+            .map(|i| StrokePoint::new(20.0 + i as f32, 50.3, p))
+            .collect();
+        let mut pm = Pixmap::new(200, 100).unwrap();
+        render_stroke(&mut pm, &s);
+        let cols: Vec<f32> = (40..160)
+            .map(|x| {
+                (30..70)
+                    .map(|y| f32::from(coverage(&pm, x, y)) / 255.0)
+                    .sum()
+            })
+            .collect();
+        cols.iter().sum::<f32>() / cols.len() as f32
+    }
+
+    #[test]
+    fn a_pencil_line_carries_far_more_ink_when_pressed_firmly() {
+        for Target {
+            p, ink: (lo, hi), ..
+        } in PENCIL_TABLE
+        {
+            let ink = pencil_ink(p);
+            assert!(
+                ink >= lo * 0.9 && ink <= hi * 1.1,
+                "ink per column at {p}: {ink}"
+            );
+        }
+        let (light, writing, firm) = (pencil_ink(0.05), pencil_ink(0.2), pencil_ink(1.0));
+        assert!(firm / writing >= 5.0, "{firm} / {writing}");
+        assert!(light < 0.25, "{light}");
+    }
+
+    #[test]
+    fn the_average_tooth_is_the_mean_of_the_paper() {
+        for p in [0.05, 0.2, 0.35, 0.5, 0.8] {
+            let tooth = pencil_tooth(p).unwrap();
+            let (avg, mean) = (mean_tooth_factor(tooth), mean_grain(p));
+            assert!((avg - mean).abs() < 0.02, "{p}: {avg} vs {mean}");
+        }
+    }
+
+    /// A 160 px horizontal pencil line at pressure `p` drawn at `scale` (a thumbnail): its ink
+    /// per canvas column (alpha summed down a column, over the scale) away from the ends, and
+    /// the share of its columns left without any.
+    fn scaled_pencil_ink(p: f32, scale: f32, y: f32) -> (f32, f32) {
+        let mut s = line(BrushKind::Pencil, 3.0, 1.0);
+        s.color = Rgb8::new(0, 0, 0);
+        s.points = (0..=160)
+            .map(|i| StrokePoint::new(20.0 + i as f32, y, p))
+            .collect();
+        let (w, h) = ((200.0 * scale).ceil() as u32, (100.0 * scale).ceil() as u32);
+        let mut pm = Pixmap::new(w, h).unwrap();
+        render_stroke_scaled(&mut pm, &s, scale);
+        let cols: Vec<f32> = ((40.0 * scale) as u32..(160.0 * scale) as u32)
+            .map(|x| (0..h).map(|y| f32::from(coverage(&pm, x, y)) / 255.0).sum())
+            .collect();
+        let ink = cols.iter().sum::<f32>() / cols.len() as f32 / scale;
+        let gaps = cols.iter().filter(|c| **c < 0.02).count() as f32 / cols.len() as f32;
+        (ink, gaps)
+    }
+
+    #[test]
+    fn a_thumbnail_pencil_line_darkens_with_pressure_without_gaps() {
+        for scale in [0.33, 0.2, 0.125] {
+            for y in [50.0, 50.3, 51.5] {
+                let mut last = 0.0;
+                for p in [0.05, 0.2, 0.35, 0.5, 1.0] {
+                    let (ink, gaps) = scaled_pencil_ink(p, scale, y);
+                    assert!(ink > last, "scale {scale}, y {y}, {p}: {ink} after {last}");
+                    assert!(
+                        gaps == 0.0,
+                        "scale {scale}, y {y}, {p}: {gaps} of the columns bare"
+                    );
+                    last = ink;
+                }
+            }
+        }
+        // At half scale and above the grain is still drawn per pixel.
+        let mut s = line(BrushKind::Pencil, 3.0, 1.0);
+        s.points = vec![
+            StrokePoint::new(10.0, 10.0, 0.2),
+            StrokePoint::new(90.0, 10.0, 0.2),
+        ];
+        let mut a = Pixmap::new(50, 10).unwrap();
+        render_stroke_scaled(&mut a, &s, 0.5);
+        let mut scaled = s.clone();
+        scaled.size *= 0.5;
+        for p in &mut scaled.points {
+            (p.x, p.y) = (p.x * 0.5, p.y * 0.5);
+        }
+        let mut b = Pixmap::new(50, 10).unwrap();
+        render_stroke(&mut b, &scaled);
+        assert!(a.data() == b.data(), "half scale changed");
+    }
+
+    #[test]
+    fn a_live_pencil_stroke_has_exactly_the_committed_pixels() {
+        // Light to firm, so the paper grain's threshold changes along the stroke.
+        let mut s = wavy(BrushKind::Pencil, 3.0, 1.0);
+        let n = s.points.len();
+        for (i, pt) in s.points.iter_mut().enumerate() {
+            pt.pressure = 0.05 + 0.95 * i as f32 / (n - 1) as f32;
+        }
+        let params = BrushParams::of(&s);
+        let mut committed = Pixmap::new(120, 120).unwrap();
+        render_stroke(&mut committed, &s);
+        for split in [0, 1, 7, 20, n - 2] {
+            let mut scratch = Pixmap::new(120, 120).unwrap();
+            let mut walker = Walker::new();
+            for i in 0..split {
+                draw_segment(&mut scratch, &mut walker, params, s.color, &s.points, i);
+            }
+            let tail = draw_tail(
+                &[(params, &s.points, walker, split..n - 1)],
+                s.color,
+                120,
+                120,
+            );
+            let mut live = Pixmap::new(120, 120).unwrap();
+            let all = PixelRect {
+                x0: 0,
+                y0: 0,
+                x1: 120,
+                y1: 120,
+            };
+            composite_live(&mut live, &scratch, tail.as_ref(), all, 1.0, false);
+            assert!(live.data() == committed.data(), "split {split}");
+        }
+    }
+
+    /// FNV-1a over the pixmap's bytes.
+    fn fnv(p: &Pixmap) -> u64 {
+        p.data().iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+
+    /// One stroke of every brush but the pencil, with each pressure response, hashed.
+    fn golden_renders() -> Vec<(String, u64)> {
+        use crate::model::PressureDrives;
+        let mut out = Vec::new();
+        for (brush, size, opacity) in [
+            (BrushKind::Ink, 6.0, 1.0),
+            (BrushKind::Marker, 24.0, 0.5),
+            (BrushKind::Airbrush, 30.0, 0.6),
+            (BrushKind::Eraser, 18.0, 1.0),
+        ] {
+            for (tag, dynamics) in [
+                ("classic", None),
+                (
+                    "opacity",
+                    Some(Dynamics {
+                        pressure: PressureDrives::Opacity,
+                        tilt: false,
+                    }),
+                ),
+                (
+                    "both+tilt",
+                    Some(Dynamics {
+                        pressure: PressureDrives::Both,
+                        tilt: true,
+                    }),
+                ),
+            ] {
+                let mut s = wavy(brush, size, opacity);
+                s.dynamics = dynamics;
+                for (i, pt) in s.points.iter_mut().enumerate() {
+                    let lean = (i % 7) as f32 / 6.0;
+                    pt.tilt = Some((lean * 0.8, -lean * 0.6));
+                }
+                let mut p = Pixmap::new(120, 120).unwrap();
+                if brush == BrushKind::Eraser {
+                    p.fill(tiny_skia::Color::from_rgba8(40, 60, 80, 255));
+                }
+                render_stroke(&mut p, &s);
+                out.push((format!("{brush:?} {tag}"), fnv(&p)));
+            }
+        }
+        out
+    }
+
+    /// The ink pen, marker, airbrush and eraser render byte for byte as they did before the
+    /// pencil's response changed (hashes recorded on the code before that change). Pinned to
+    /// one platform: the airbrush and tilt shading go through the platform's `powf` and
+    /// `hypot`, whose last bit may differ elsewhere.
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn the_other_brushes_render_byte_identical() {
+        const WANT: [(&str, u64); 12] = [
+            ("Ink classic", 0x7bcd_58a8_0269_2233),
+            ("Ink opacity", 0x8380_fe1a_45cf_3e94),
+            ("Ink both+tilt", 0x7f27_fc45_b10f_6124),
+            ("Marker classic", 0x6a40_3014_2278_037d),
+            ("Marker opacity", 0x1dba_fd19_9f55_4c96),
+            ("Marker both+tilt", 0x1544_0914_2f9c_e894),
+            ("Airbrush classic", 0x65ee_05c3_5679_faa0),
+            ("Airbrush opacity", 0x65ee_05c3_5679_faa0),
+            ("Airbrush both+tilt", 0xf326_ee45_dfea_1398),
+            ("Eraser classic", 0xa8fd_18f2_5ec0_a885),
+            ("Eraser opacity", 0x88ee_fd66_5396_c929),
+            ("Eraser both+tilt", 0x17b3_bd02_b975_2028),
+        ];
+        let got = golden_renders();
+        assert_eq!(got.len(), WANT.len());
+        for ((name, hash), (want_name, want)) in got.iter().zip(WANT) {
+            assert_eq!(name, want_name);
+            assert_eq!(*hash, want, "{name} renders differently: 0x{hash:016x}");
+        }
     }
 }

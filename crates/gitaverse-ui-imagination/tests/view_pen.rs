@@ -24,9 +24,10 @@ use gitaverse_ui_imagination::editor::Tool;
 use gitaverse_ui_imagination::model::{BrushKind, PressureDrives};
 use gitaverse_ui_imagination::navigation::{PUCK_MARGIN, PUCK_RADIUS, PuckPlace, TAP_ZOOM};
 use gitaverse_ui_imagination::prefs::Prefs;
+use gitaverse_ui_imagination::pressure::diag::{SampleKind, StrokeStats};
 use gitaverse_ui_imagination::storage::MemoryImaginationFs;
 use gitaverse_ui_imagination::transform::ViewTransform;
-use gitaverse_ui_imagination::view::{Popover, Slider};
+use gitaverse_ui_imagination::view::{Popover, Slider, last_stroke_text, pressure_hint};
 use gitaverse_ui_model::ThemeKind;
 use gitaverse_ui_model::imagination::{ImaginationPrefs, MemoryImaginationPrefs};
 use gpui::{
@@ -732,4 +733,89 @@ fn the_hover_outline_has_the_brush_size_at_the_zoom(cx: &mut TestAppContext) {
     window.simulate_mouse_move(point(px(2.0), px(2.0)), None, Modifiers::none());
     window.run_until_parked();
     assert_eq!(outline(&view, window), None);
+}
+
+fn stats(samples: &[(f32, SampleKind)]) -> StrokeStats {
+    let mut s = StrokeStats::default();
+    for (p, kind) in samples {
+        s.record(*p, *kind);
+    }
+    s
+}
+
+#[test]
+fn the_last_stroke_line_counts_what_the_events_got() {
+    assert_eq!(
+        last_stroke_text(&StrokeStats::default()),
+        "Last stroke: none yet"
+    );
+    let s = stats(&[
+        (0.08, SampleKind::Hardware),
+        (0.5, SampleKind::Hardware),
+        (0.5, SampleKind::Filled),
+        (0.86, SampleKind::Hardware),
+    ]);
+    assert_eq!(
+        last_stroke_text(&s),
+        "Last stroke: 4 events: 3 pen, 1 filled, 0 simulated; pressure 0.08\u{2013}0.86 before the curve"
+    );
+}
+
+#[test]
+fn the_pressure_hint_shows_only_for_a_tablet_whose_pressure_did_not_move() {
+    let flat = stats(&[(0.99, SampleKind::Hardware), (0.97, SampleKind::Hardware)]);
+    let wide = stats(&[(0.1, SampleKind::Hardware), (0.9, SampleKind::Hardware)]);
+    let simulated = stats(&[(0.1, SampleKind::Simulated), (0.9, SampleKind::Hardware)]);
+    assert!(pressure_hint(&flat, true).is_some_and(|h| h.contains("Wacom driver")));
+    assert!(pressure_hint(&simulated, true).is_some());
+    assert_eq!(pressure_hint(&wide, true), None);
+    // A plain mouse has no tablet: no hint, however flat its pressure.
+    assert_eq!(pressure_hint(&flat, false), None);
+    assert_eq!(pressure_hint(&StrokeStats::default(), true), None);
+}
+
+#[gpui::test]
+fn the_pen_popover_shows_the_live_reading_the_test_strip_and_the_last_stroke(
+    cx: &mut TestAppContext,
+) {
+    let prefs = MemoryImaginationPrefs::default();
+    let (view, window) = editor(cx, &prefs);
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        view.read_with(window, |v, _| v.popover()),
+        Some(Popover::Pen)
+    );
+    for id in [
+        "pen-live-pressure",
+        "pen-test-strip",
+        "pen-last-stroke-sparkline",
+        "pen-last-stroke",
+    ] {
+        assert!(window.debug_bounds(id).is_some(), "no element {id}");
+    }
+    assert_eq!(
+        view.read_with(window, |v, _| v.pen_last_stroke()),
+        "Last stroke: none yet"
+    );
+    // A mouse has no tablet: no hint.
+    assert!(window.debug_bounds("pen-pressure-hint").is_none());
+    // Pressing on the strip does not draw.
+    let strip = bounds(window, "pen-test-strip");
+    window.simulate_click(strip.center(), Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 0);
+    // A stroke drawn with the mouse (simulated pressure) is counted.
+    window.simulate_keystrokes("escape");
+    let (a, b) = (at(window, (0.2, 0.5)), at(window, (0.7, 0.5)));
+    drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+    assert_eq!(strokes(&view, window), 1);
+    let line = view.read_with(window, |v, _| v.pen_last_stroke());
+    assert!(
+        line.starts_with("Last stroke: ") && line.contains(" events: 0 pen, 0 filled, "),
+        "{line}"
+    );
+    assert!(!line.contains("0 simulated"), "{line}");
+    click(window, "chip-pen-settings");
+    assert!(window.debug_bounds("pen-last-stroke").is_some());
+    assert!(window.debug_bounds("pen-pressure-hint").is_none());
 }
