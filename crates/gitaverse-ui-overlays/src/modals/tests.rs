@@ -169,3 +169,525 @@ fn rebase_actions_are_coloured() {
         gitaverse_ui_theme::palette::LANE_COLORS[0]
     );
 }
+
+// ------------------------------------------------------------------ profile editor
+
+#[test]
+fn the_profile_dialog_is_named_and_titled() {
+    let mut s = initial_state(false);
+    s.modal = Some(Modal::Profile);
+    assert_eq!(Dialog::of(&s), Some(Dialog::Modal(Modal::Profile)));
+    assert_eq!(
+        dialog_title(&s).as_deref(),
+        Some("Profile and git identity")
+    );
+    assert_eq!(Dialog::Modal(Modal::Profile).name(), "profile");
+}
+
+#[test]
+fn the_profile_fields_have_their_names() {
+    use gitaverse_ui_model::ProfileField as F;
+    assert_eq!(profile_field_label(F::DisplayName), "Display name");
+    assert_eq!(profile_field_label(F::GitName), "Name (user.name)");
+    assert_eq!(profile_field_label(F::GitEmail), "Email (user.email)");
+    assert_eq!(
+        profile_field_label(F::SigningKey),
+        "Signing key (user.signingkey)"
+    );
+    assert_eq!(
+        profile_field_label(F::Sync),
+        "Use this identity for git (writes your global git config)"
+    );
+}
+
+#[test]
+fn the_profile_dialog_key_follows_the_load_state() {
+    let mut s = initial_state(false);
+    s.modal = Some(Modal::Profile);
+    assert_eq!(dialog_key(&s).as_deref(), Some("profile:loading"));
+    s.profile.view = Some(gitaverse_ui_model::test_support::fake_profile());
+    assert_eq!(dialog_key(&s).as_deref(), Some("profile:default"));
+}
+
+#[test]
+fn the_sync_explanation_says_what_git_uses() {
+    use gitaverse_ui_model::GitIdentity;
+    let global = GitIdentity {
+        name: Some("Alex Example".to_owned()),
+        email: Some("alex@example.com".to_owned()),
+        signing_key: None,
+    };
+    let on = profile_sync_text(true, &global);
+    assert_eq!(on, SYNC_ON_TEXT);
+    assert!(on.starts_with("Gitaverse writes user.name, user.email and user.signingkey"));
+    assert!(on.ends_with("Leaving the signing key empty removes user.signingkey."));
+    assert_eq!(
+        profile_sync_text(false, &global),
+        "Your global git config is left as it is. Commits use: Alex Example <alex@example.com>"
+    );
+    let refuse = "not set. git will refuse to commit until a name and email are set.";
+    let none = profile_sync_text(false, &GitIdentity::default());
+    assert_eq!(
+        none,
+        format!("Your global git config is left as it is. Commits use: {refuse}")
+    );
+    let name_only = GitIdentity {
+        email: None,
+        ..global.clone()
+    };
+    assert!(profile_sync_text(false, &name_only).ends_with(&format!("email {refuse}")));
+    let email_only = GitIdentity {
+        name: None,
+        ..global
+    };
+    assert!(profile_sync_text(false, &email_only).ends_with(&format!("name {refuse}")));
+}
+
+#[test]
+fn a_changed_global_identity_is_called_out_while_the_sync_is_on() {
+    use gitaverse_ui_model::GitIdentity;
+    let id = |name: Option<&str>, email: Option<&str>| GitIdentity {
+        name: name.map(str::to_owned),
+        email: email.map(str::to_owned),
+        signing_key: None,
+    };
+    let draft = id(Some("Alex Example"), Some("alex@example.com"));
+    let changed = id(Some("Alex Example"), Some("alex@new.example"));
+    assert_eq!(
+        profile_replace_text(true, &draft, &changed).as_deref(),
+        Some(
+            "Your global git config now uses Alex Example <alex@new.example>. Saving replaces \
+             it with the identity above."
+        )
+    );
+    // Off: nothing is written, the OFF text already says what git uses.
+    assert_eq!(profile_replace_text(false, &draft, &changed), None);
+    // The same name and email (a different signing key does not count).
+    let same = GitIdentity {
+        signing_key: Some("ABC".to_owned()),
+        ..draft.clone()
+    };
+    assert_eq!(profile_replace_text(true, &draft, &same), None);
+    // Nothing set globally: nothing is replaced.
+    assert_eq!(
+        profile_replace_text(true, &draft, &GitIdentity::default()),
+        None
+    );
+    assert_eq!(
+        profile_replace_text(true, &draft, &id(None, Some("alex@new.example"))).as_deref(),
+        Some(
+            "Your global git config now uses <alex@new.example>, with no name. Saving replaces \
+             it with the identity above."
+        )
+    );
+}
+
+#[test]
+fn a_repository_identity_is_called_out() {
+    use gitaverse_ui_model::RepoIdentityOverride;
+    let both = RepoIdentityOverride {
+        name: Some("Alex Work".to_owned()),
+        email: Some("alex@work.example".to_owned()),
+    };
+    assert_eq!(
+        profile_repo_text("shop", &both).as_deref(),
+        Some(
+            "In shop, commits use Alex Work <alex@work.example> from the repository's own config."
+        )
+    );
+    let email = RepoIdentityOverride {
+        name: None,
+        email: Some("alex@work.example".to_owned()),
+    };
+    assert_eq!(
+        profile_repo_text("shop", &email).as_deref(),
+        Some("In shop, commits use the email alex@work.example from the repository's own config.")
+    );
+    let neither = RepoIdentityOverride {
+        name: None,
+        email: None,
+    };
+    assert_eq!(profile_repo_text("shop", &neither), None);
+}
+
+#[test]
+fn errors_without_a_field_go_under_the_check_box() {
+    use gitaverse_ui_model::{ProfileField, ProfileSaveError};
+    let e = ProfileSaveError {
+        field: None,
+        message: "Could not write the git config.".to_owned(),
+    };
+    assert_eq!(profile_error_slot(&e), ProfileField::Sync);
+    let e = ProfileSaveError {
+        field: Some(ProfileField::GitEmail),
+        message: String::new(),
+    };
+    assert_eq!(profile_error_slot(&e), ProfileField::GitEmail);
+}
+
+/// The profile editor on GPUI's headless test platform: the modal layer alone over a store
+/// with the fake bridge (its profile is the fictional "Alex Example").
+mod profile_views {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use gitaverse_testing::FakeClock;
+    use gitaverse_ui_model::demo::DEMO_NOW;
+    use gitaverse_ui_model::test_support::FakeBridge;
+    use gitaverse_ui_model::{
+        AppStore, GitBridge, Modal, ProfileEdit, ProfileField, ProfileSaveError, StoreDeps,
+        ThemeKind,
+    };
+    use gitaverse_ui_theme::StoreHandle;
+    use gpui::{
+        AppContext as _, Context, Entity, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke,
+        Modifiers, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext,
+        Window, div, px, size,
+    };
+    use gpui_component::input::InputState;
+
+    use super::super::Modals;
+
+    struct Root {
+        modals: Entity<Modals>,
+    }
+
+    impl Render for Root {
+        fn render(&mut self, _: &mut Window, _: &mut Context<'_, Self>) -> impl IntoElement {
+            div().relative().size_full().child(self.modals.clone())
+        }
+    }
+
+    struct Win<'a> {
+        store: Arc<AppStore>,
+        bridge: Arc<FakeBridge>,
+        modals: Entity<Modals>,
+        window: &'a mut VisualTestContext,
+    }
+
+    fn open(cx: &mut TestAppContext) -> Win<'_> {
+        let bridge = FakeBridge::new();
+        let clock = FakeClock::starting_at(
+            Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
+            Duration::ZERO,
+        );
+        let ex = cx.executor();
+        let store = AppStore::new(StoreDeps {
+            clock: Arc::new(clock),
+            bridge: Some(Arc::clone(&bridge) as Arc<dyn GitBridge>),
+            spawn: Arc::new(move |f| ex.spawn(f).detach()),
+        });
+        cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+        let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
+        let (root, window) = cx.add_window_view(move |_, cx| Root {
+            modals: cx.new(|cx| Modals::new(handle, cx)),
+        });
+        window.simulate_resize(size(px(1440.0), px(900.0)));
+        let modals = root.read_with(window, |r, _| r.modals.clone());
+        let mut w = Win {
+            store,
+            bridge,
+            modals,
+            window,
+        };
+        w.settle();
+        w
+    }
+
+    fn leak(s: &str) -> &'static str {
+        Box::leak(s.to_owned().into_boxed_str())
+    }
+
+    impl Win<'_> {
+        fn settle(&mut self) {
+            for _ in 0..3 {
+                self.window.run_until_parked();
+            }
+        }
+
+        fn has(&mut self, selector: &str) -> bool {
+            self.window.debug_bounds(leak(selector)).is_some()
+        }
+
+        fn click(&mut self, selector: &str) {
+            let b = self
+                .window
+                .debug_bounds(leak(selector))
+                .unwrap_or_else(|| panic!("no element {selector}"));
+            self.window.simulate_click(b.center(), Modifiers::none());
+            self.settle();
+        }
+
+        fn field(&mut self, name: &str) -> Entity<InputState> {
+            self.modals
+                .read_with(self.window, |m, _| m.text_field(name))
+                .unwrap_or_else(|| panic!("no field {name}"))
+        }
+
+        fn value(&mut self, name: &str) -> String {
+            let input = self.field(name);
+            input.read_with(self.window, |i, _| i.value().to_string())
+        }
+
+        fn is_focused(&mut self, name: &str) -> bool {
+            let input = self.field(name);
+            self.window.update(|window, cx| {
+                gpui::Focusable::focus_handle(input.read(cx), cx).contains_focused(window, cx)
+            })
+        }
+
+        /// Replaces the text of field `name` with `text`, typed.
+        fn type_into(&mut self, name: &str, text: &str) {
+            let input = self.field(name);
+            self.window.update(|window, cx| {
+                input.update(cx, |state, cx| {
+                    state.focus(window, cx);
+                    state.select_all(window, cx);
+                });
+            });
+            self.settle();
+            self.window.simulate_input(text);
+            self.settle();
+        }
+
+        fn press(&mut self, key: &str) {
+            let keystroke = Keystroke::parse(key).unwrap();
+            self.window.simulate_event(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            self.window.simulate_event(KeyUpEvent { keystroke });
+            self.settle();
+        }
+
+        fn draft(&mut self) -> Option<ProfileEdit> {
+            let modals = self.modals.clone();
+            self.window
+                .update(|_, cx| modals.read(cx).profile_draft(cx))
+        }
+
+        fn editor(&mut self) {
+            self.store.open_profile_editor();
+            self.settle();
+            assert!(self.has("dialog-profile"));
+        }
+    }
+
+    #[gpui::test]
+    fn the_fields_start_from_the_profile_and_the_name_has_focus(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        assert_eq!(w.value("profile-name"), "Alex Example");
+        assert_eq!(w.value("profile-git-name"), "Alex Example");
+        assert_eq!(w.value("profile-git-email"), "alex@example.com");
+        assert_eq!(w.value("profile-signing-key"), "");
+        assert!(w.is_focused("profile-name"));
+        assert!(w.has("check-profile-sync"));
+        assert!(w.has("profile-sync-text-on"));
+        // The avatar preview follows the display name as it is typed.
+        assert!(w.has("profile-avatar-AE"));
+        w.type_into("profile-name", "Sam Sample");
+        assert!(w.has("profile-avatar-SS"));
+    }
+
+    #[gpui::test]
+    fn save_sends_the_draft_closes_and_confirms(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        w.type_into("profile-name", "Alex Q. Example");
+        w.type_into("profile-signing-key", "ABCDEF12");
+        let want = ProfileEdit {
+            display_name: "Alex Q. Example".to_owned(),
+            git_name: "Alex Example".to_owned(),
+            git_email: "alex@example.com".to_owned(),
+            signing_key: "ABCDEF12".to_owned(),
+            gitconfig_sync: true,
+        };
+        assert_eq!(w.draft(), Some(want.clone()));
+        w.click("button-profile-save");
+        assert_eq!(
+            w.bridge.lock().profile.saves,
+            [("default".to_owned(), want)]
+        );
+        let s = w.store.state();
+        assert_eq!(s.modal, None);
+        assert_eq!(
+            s.profile.view.as_ref().map(|v| v.display_name.as_str()),
+            Some("Alex Q. Example")
+        );
+        assert!(
+            s.toasts
+                .iter()
+                .any(|t| t.msg == "Profile saved and written to your global git config"),
+            "{:?}",
+            s.toasts
+        );
+        assert!(!w.has("dialog-profile"));
+    }
+
+    #[gpui::test]
+    fn enter_in_a_field_saves(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        w.type_into("profile-git-email", "alex@work.example");
+        w.press("enter");
+        let saves = w.bridge.lock().profile.saves.clone();
+        assert_eq!(saves.len(), 1);
+        assert_eq!(saves[0].1.git_email, "alex@work.example");
+        assert_eq!(w.store.state().modal, None);
+    }
+
+    #[gpui::test]
+    fn a_global_identity_changed_outside_gitaverse_is_shown_before_saving(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        // `git config --global user.email …` ran since the profile was saved.
+        let mut changed = gitaverse_ui_model::test_support::fake_profile();
+        changed.global.email = Some("alex@new.example".to_owned());
+        w.bridge.lock().profile.view = Ok(changed);
+        w.editor();
+        assert!(w.has("profile-global-replaced"));
+        // Off: nothing is replaced.
+        w.click("check-profile-sync");
+        assert!(!w.has("profile-global-replaced"));
+        w.click("check-profile-sync");
+        assert!(w.has("profile-global-replaced"));
+        // Typing the global email makes the draft match: nothing to call out.
+        w.type_into("profile-git-email", "alex@new.example");
+        assert!(!w.has("profile-global-replaced"));
+    }
+
+    #[gpui::test]
+    fn the_matching_global_identity_needs_no_note(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        assert!(w.has("profile-sync-text-on"));
+        assert!(!w.has("profile-global-replaced"));
+    }
+
+    #[gpui::test]
+    fn turning_the_sync_off_explains_what_git_uses(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        assert!(w.has("profile-sync-text-on"));
+        w.click("check-profile-sync");
+        assert!(w.has("profile-sync-text-off"));
+        assert!(!w.has("profile-sync-text-on"));
+        assert_eq!(w.draft().map(|d| d.gitconfig_sync), Some(false));
+        w.click("button-profile-save");
+        let s = w.store.state();
+        assert!(
+            s.toasts.iter().any(|t| t.msg == "Profile saved"),
+            "{:?}",
+            s.toasts
+        );
+    }
+
+    #[gpui::test]
+    fn a_save_error_shows_under_its_field_and_takes_the_focus(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        w.bridge.lock().profile.next_save = Some(Err(ProfileSaveError {
+            field: Some(ProfileField::GitEmail),
+            message: "Enter a valid email address.".to_owned(),
+        }));
+        w.click("button-profile-save");
+        assert_eq!(w.store.state().modal, Some(Modal::Profile));
+        assert!(w.has("profile-error-git-email"));
+        assert!(!w.has("profile-error-display-name"));
+        assert!(w.is_focused("profile-git-email"));
+        // The client-side check: a blank display name never reaches the bridge.
+        w.type_into("profile-name", "   ");
+        w.click("button-profile-save");
+        assert_eq!(w.bridge.lock().profile.saves.len(), 1);
+        assert!(w.has("profile-error-display-name"));
+        assert!(!w.has("profile-error-git-email"));
+        assert!(w.is_focused("profile-name"));
+    }
+
+    #[gpui::test]
+    fn an_error_without_a_field_shows_under_the_check_box(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        w.store.update(|s| {
+            s.profile.error = Some(ProfileSaveError {
+                field: Some(ProfileField::Sync),
+                message: "Gitaverse could not write your global git config.".to_owned(),
+            });
+            true
+        });
+        w.settle();
+        assert!(w.has("profile-error-sync"));
+    }
+
+    #[gpui::test]
+    fn the_dialog_waits_for_the_profile(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.store.update(|s| {
+            s.profile.view = None;
+            s.modal = Some(Modal::Profile);
+            true
+        });
+        w.settle();
+        assert!(w.has("dialog-profile"));
+        assert!(w.has("profile-loading"));
+        assert!(w.has("button-profile-save"));
+        assert!(
+            w.modals
+                .read_with(w.window, |m, _| m.text_field("profile-name"))
+                .is_none()
+        );
+        // Save is disabled: a click does nothing.
+        w.click("button-profile-save");
+        assert_eq!(w.bridge.lock().profile.saves.len(), 0);
+        w.store.update(|s| {
+            s.profile.load_error = Some("Profiles are not available here.".to_owned());
+            true
+        });
+        w.settle();
+        assert!(w.has("profile-load-error"));
+        // The profile arrives: the fields are built and the name takes the focus.
+        w.store.update(|s| {
+            s.profile.load_error = None;
+            s.profile.view = Some(gitaverse_ui_model::test_support::fake_profile());
+            true
+        });
+        w.settle();
+        assert_eq!(w.value("profile-name"), "Alex Example");
+        assert!(w.is_focused("profile-name"));
+        w.click("button-profile-cancel");
+        assert_eq!(w.store.state().modal, None);
+    }
+
+    #[gpui::test]
+    fn escape_and_the_backdrop_discard_the_draft(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        w.type_into("profile-name", "Draft name");
+        w.press("escape");
+        assert_eq!(w.store.state().modal, None);
+        w.editor();
+        assert_eq!(w.value("profile-name"), "Alex Example");
+        w.window
+            .simulate_click(gpui::point(px(5.0), px(5.0)), Modifiers::none());
+        w.settle();
+        assert_eq!(w.store.state().modal, None);
+        assert_eq!(w.bridge.lock().profile.saves.len(), 0);
+    }
+
+    #[gpui::test]
+    fn a_repository_identity_is_shown(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        assert!(!w.has("profile-repo-override"));
+        w.store.update(|s| {
+            s.profile.repo_override = Some(gitaverse_ui_model::RepoIdentityOverride {
+                name: None,
+                email: Some("alex@work.example".to_owned()),
+            });
+            true
+        });
+        w.settle();
+        assert!(w.has("profile-repo-override"));
+    }
+}

@@ -54,6 +54,9 @@ impl AppStore {
             self.cancel_consent();
         }
         self.set(|s| {
+            if s.modal == Some(Modal::Profile) {
+                s.profile.error = None;
+            }
             s.modal = None;
             s.confirm = None;
         });
@@ -92,6 +95,10 @@ impl AppStore {
             self.cancel_consent();
         }
         self.set(|s| {
+            // Escape discards the profile editor's error as Cancel does.
+            if s.modal == Some(Modal::Profile) {
+                s.profile.error = None;
+            }
             s.palette = false;
             s.modal = None;
             s.confirm = None;

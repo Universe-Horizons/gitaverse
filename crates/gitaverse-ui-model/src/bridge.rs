@@ -21,6 +21,7 @@ use crate::analysis::{
     CliStatus, KeyStatus, Mark, Phase,
 };
 use crate::fold::Fold;
+use crate::profile::{ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride};
 use crate::state::FileArea;
 use crate::types::{
     Author, BranchRef, Churn, Commit, FileChange, FileStat, Hunk, Lane, Stash, WipFile,
@@ -703,6 +704,9 @@ pub enum BridgeEvent {
         /// The repository whose override turned it off, `None` for the global switch.
         repo_path: Option<String>,
     },
+    /// A profile changed, here or in another process: the store reloads the active profile
+    /// (Rust addition, F-141).
+    ProfileChanged,
 }
 
 /// A commit that changed a file, from the file's history (Rust addition: Imagination's history
@@ -744,6 +748,14 @@ fn bridge_unsupported() -> BridgeError {
     BridgeError {
         code: "Unsupported".to_owned(),
         message: "Analyse with Claude is not available here.".to_owned(),
+    }
+}
+
+/// The error of the profile methods a backend does not implement (Rust addition).
+fn profile_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Profiles are not available here.".to_owned(),
     }
 }
 
@@ -1068,6 +1080,38 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<()>> {
         let _ = (repo_id, change, opts);
         Box::pin(std::future::ready(Err(bridge_unsupported())))
+    }
+    /// The active profile with the global git config's identity (Rust addition, F-141). The
+    /// default answers `Unsupported`.
+    fn profile(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<ProfileView>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Err(profile_unsupported())))
+    }
+    /// Saves the editor's draft to profile `id` (written to the global git config when its
+    /// sync is on) and answers the profile as stored, or the error with the field it belongs
+    /// to. The default fails.
+    fn save_profile(
+        &self,
+        id: String,
+        edit: ProfileEdit,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ProfileView, ProfileSaveError>> {
+        let _ = (id, edit, opts);
+        Box::pin(std::future::ready(Err(ProfileSaveError {
+            field: None,
+            message: profile_unsupported().message,
+        })))
+    }
+    /// The `user.name`/`user.email` that repository `repo_id`'s own config (local or worktree
+    /// scope) sets, which beat the profile's in that repository; `None` when it sets neither.
+    /// The default answers `None`.
+    fn repo_identity_override(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<RepoIdentityOverride>>> {
+        let _ = (repo_id, opts);
+        Box::pin(std::future::ready(Ok(None)))
     }
     /// Opens the platform terminal in a folder.
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;

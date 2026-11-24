@@ -1,19 +1,20 @@
 //! The modal layer (TS `components/modals/Modals.tsx`): one dialog at a time, the confirmation
 //! first; then interactive rebase, force push, push to a new upstream, reset, checkout with
-//! local changes, create branch, the keyboard shortcut sheet, clone, create pull request and
-//! the credential prompt.
+//! local changes, create branch, the keyboard shortcut sheet, clone, create pull request, the
+//! credential prompt, the analysis dialogs and the profile editor.
 //!
 //! A dialog is announced as a dialog named by its title, takes focus when it opens (its first
 //! field, else the dialog), keeps Tab inside itself, closes on Escape (the window's keyboard
 //! map, which declines a credential prompt) or a click on the backdrop, and gives focus back
 //! when it closes. Fields bound to the store write through on every change (the TS controlled
-//! inputs); what TS kept in component state (the credential fields, the PR description) lives
-//! in the view while the dialog is open.
+//! inputs); what TS kept in component state (the credential fields, the PR description) and the
+//! profile editor's draft live in the view while the dialog is open.
 
 mod analysis;
 mod clone;
 mod credential;
 mod dialogs;
+mod profile;
 mod pull_request;
 mod rebase;
 mod reset;
@@ -37,6 +38,10 @@ pub use self::analysis::{CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_fact
 pub use self::clone::{CLONE_OPTIONS, CLONE_PROVIDERS, clone_progress};
 pub use self::credential::{CredentialFields, credential_answer, credential_fields};
 pub use self::dialogs::KEY_GROUPS;
+pub use self::profile::{
+    PROFILE_TITLE, SYNC_LABEL, SYNC_ON_TEXT, profile_error_slot, profile_field_label,
+    profile_replace_text, profile_repo_text, profile_sync_text,
+};
 pub use self::pull_request::{PR_BODY, default_pr_title, pr_targets};
 pub use self::rebase::{TodoDrag, action_color};
 pub use self::reset::reset_modes;
@@ -82,6 +87,7 @@ impl Dialog {
                 Modal::Credential => "credential",
                 Modal::AnalysisConsent => "analysis-consent",
                 Modal::AnalysisSettings => "analysis-settings",
+                Modal::Profile => "profile",
             },
         }
     }
@@ -112,6 +118,7 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::PullRequest => "Create pull request".to_owned(),
             Modal::AnalysisConsent => CONSENT_TITLE.to_owned(),
             Modal::AnalysisSettings => SETTINGS_TITLE.to_owned(),
+            Modal::Profile => PROFILE_TITLE.to_owned(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -139,6 +146,11 @@ fn dialog_key(s: &AppState) -> Option<String> {
             "credential:{}",
             s.credential.as_ref().map_or("", |p| p.request_id.as_str())
         ),
+        // The fields are built from the profile, so they are built again when it arrives.
+        Dialog::Modal(Modal::Profile) => format!(
+            "profile:{}",
+            s.profile.view.as_ref().map_or("loading", |v| v.id.as_str())
+        ),
         other @ Dialog::Modal(_) => other.name().to_owned(),
     })
 }
@@ -155,6 +167,7 @@ struct Forms {
     pr_body: Option<Entity<TextareaState>>,
     reword: HashMap<String, Entity<InputState>>,
     analysis: analysis::AnalysisForm,
+    profile: Option<profile::ProfileForm>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -175,6 +188,9 @@ impl Forms {
         inputs.extend(self.analysis.key.iter());
         inputs.extend(self.analysis.model.iter());
         inputs.extend(self.analysis.threshold.iter());
+        if let Some(p) = &self.profile {
+            inputs.extend(p.inputs());
+        }
         let mut handles: Vec<FocusHandle> = inputs
             .into_iter()
             .map(|i| i.read(cx).focus_handle(cx))
@@ -209,7 +225,9 @@ impl Modals {
     }
 
     /// The open dialog's text field named by `name` (tests type into it): `user`, `secret`,
-    /// `branch`, `push-branch`, `clone-url`, `clone-dest`, `pr-title`, or `reword:<commit id>`.
+    /// `branch`, `push-branch`, `clone-url`, `clone-dest`, `pr-title`, `reword:<commit id>`, or
+    /// the profile editor's `profile-name`, `profile-git-name`, `profile-git-email` and
+    /// `profile-signing-key`.
     pub fn text_field(&self, name: &str) -> Option<Entity<InputState>> {
         let f = &self.forms;
         match name {
@@ -220,6 +238,10 @@ impl Modals {
             "clone-url" => f.clone_url.clone(),
             "clone-dest" => f.clone_dest.clone(),
             "pr-title" => f.pr_title.clone(),
+            "profile-name" => f.profile.as_ref().map(|p| p.display_name.clone()),
+            "profile-git-name" => f.profile.as_ref().map(|p| p.git_name.clone()),
+            "profile-git-email" => f.profile.as_ref().map(|p| p.git_email.clone()),
+            "profile-signing-key" => f.profile.as_ref().map(|p| p.signing_key.clone()),
             other => other
                 .strip_prefix("reword:")
                 .and_then(|id| f.reword.get(id).cloned()),
@@ -267,6 +289,7 @@ impl Modals {
             Some(Dialog::Modal(Modal::AnalysisSettings)) => {
                 self.analysis_settings_form(s, window, cx);
             }
+            Some(Dialog::Modal(Modal::Profile)) => self.profile_form(s, window, cx),
             Some(Dialog::Modal(Modal::PullRequest)) => {
                 self.forms.pr_title = Some(
                     self.bound_input(window, cx, None, |s, v| replace(&mut s.pr_form.title, v)),
@@ -337,7 +360,10 @@ impl Modals {
             .as_ref()
             .and_then(|c| c.username.clone().or_else(|| c.secret.clone()))
             .or_else(|| self.forms.branch.clone());
-        first.map_or_else(|| self.focus.clone(), |i| i.read(cx).focus_handle(cx))
+        first
+            .map(|i| i.read(cx).focus_handle(cx))
+            .or_else(|| self.profile_autofocus(cx))
+            .unwrap_or_else(|| self.focus.clone())
     }
 }
 
@@ -394,6 +420,7 @@ impl Render for Modals {
                 Modal::Credential => self.credential_dialog(&s, &store, cx),
                 Modal::AnalysisConsent => self.consent_dialog(&s, &store, cx),
                 Modal::AnalysisSettings => self.analysis_settings_dialog(&s, &store, cx),
+                Modal::Profile => self.profile_dialog(&s, &store, window, cx),
             },
         };
         let t = *theme(cx);
@@ -418,7 +445,11 @@ impl Render for Modals {
                     .occlude()
                     .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
                         cx.stop_propagation();
-                        backdrop.close_modal();
+                        if dialog == Dialog::Modal(Modal::Profile) {
+                            backdrop.close_profile_editor();
+                        } else {
+                            backdrop.close_modal();
+                        }
                     })
                     .child(
                         div()

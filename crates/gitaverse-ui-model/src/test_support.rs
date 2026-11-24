@@ -29,6 +29,9 @@ use crate::bridge::{
     RepoOperation, RepoSnapshot, StatusSnapshot,
 };
 use crate::demo::utc_millis;
+use crate::profile::{
+    GitIdentity, ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, initials_of,
+};
 use crate::state::FileArea;
 use crate::store::Spawner;
 use crate::types::{
@@ -291,6 +294,93 @@ pub struct FakeState {
     pub versions: Option<crate::bridge::FileVersions>,
     /// `file_versions` calls: repository, target and path.
     pub versions_calls: Vec<(String, DiffTarget, String)>,
+    /// The active profile: its answers and calls.
+    pub profile: FakeProfile,
+}
+
+/// The profile half of a [`FakeBridge`] (F-141): what it answers and the calls it received.
+#[derive(Debug, Clone)]
+pub struct FakeProfile {
+    /// What `profile` answers (default: [`fake_profile`]).
+    pub view: BridgeResult<ProfileView>,
+    /// The next `save_profile` answer (default: the draft applied to `view`, which is then
+    /// stored there).
+    pub next_save: Option<Result<ProfileView, ProfileSaveError>>,
+    /// `profile` calls.
+    pub calls: usize,
+    /// While true, `profile` answers (with what it would answer when called) only once its
+    /// gate in `held` is opened.
+    pub hold_load: bool,
+    /// The gates of held `profile` calls, in call order.
+    pub held: Vec<Gate>,
+    /// `save_profile` calls: profile id and draft.
+    pub saves: Vec<(String, ProfileEdit)>,
+    /// What `repo_identity_override` answers.
+    pub repo_override: Option<RepoIdentityOverride>,
+    /// `repo_identity_override` calls: repository.
+    pub override_calls: Vec<String>,
+}
+
+impl Default for FakeProfile {
+    fn default() -> Self {
+        Self {
+            view: Ok(fake_profile()),
+            next_save: None,
+            calls: 0,
+            hold_load: false,
+            held: Vec::new(),
+            saves: Vec::new(),
+            repo_override: None,
+            override_calls: Vec::new(),
+        }
+    }
+}
+
+/// The fictional profile a [`FakeBridge`] answers: "Alex Example" <alex@example.com>, synced to
+/// the global git config, which holds the same identity.
+pub fn fake_profile() -> ProfileView {
+    let identity = GitIdentity {
+        name: Some("Alex Example".to_owned()),
+        email: Some("alex@example.com".to_owned()),
+        signing_key: None,
+    };
+    ProfileView {
+        id: "default".to_owned(),
+        display_name: "Alex Example".to_owned(),
+        initials: "AE".to_owned(),
+        color: "#56B4E9".to_owned(),
+        identity: identity.clone(),
+        gitconfig_sync: true,
+        global: identity,
+    }
+}
+
+/// `edit` applied to `view` the way the backend stores it (trimmed, blanks unset; the global
+/// identity follows when the sync is on).
+pub fn apply_profile_edit(view: &ProfileView, edit: &ProfileEdit) -> ProfileView {
+    let opt = |s: &str| {
+        let t = s.trim();
+        (!t.is_empty()).then(|| t.to_owned())
+    };
+    let identity = GitIdentity {
+        name: opt(&edit.git_name),
+        email: opt(&edit.git_email),
+        signing_key: opt(&edit.signing_key),
+    };
+    let display_name = edit.display_name.trim().to_owned();
+    ProfileView {
+        id: view.id.clone(),
+        initials: initials_of(&display_name),
+        display_name,
+        color: view.color.clone(),
+        global: if edit.gitconfig_sync {
+            identity.clone()
+        } else {
+            view.global.clone()
+        },
+        identity,
+        gitconfig_sync: edit.gitconfig_sync,
+    }
 }
 
 /// The analysis half of a [`FakeBridge`]: what it answers and the calls it received. The key
@@ -473,6 +563,7 @@ impl FakeBridge {
                 analysis: FakeAnalysis::default(),
                 versions: None,
                 versions_calls: Vec::new(),
+                profile: FakeProfile::default(),
             }),
             events: EventBus::new(),
         })
@@ -545,6 +636,19 @@ impl FakeBridge {
     pub fn emit_cache_offer(&self) {
         self.events
             .emit(&BridgeEvent::AnalysisCacheOffer { repo_path: None });
+    }
+
+    /// A profile changed (the core's `profile.changed`).
+    pub fn emit_profile_changed(&self) {
+        self.events.emit(&BridgeEvent::ProfileChanged);
+    }
+
+    /// Lets the `i`-th held `profile` call answer.
+    pub fn release_profile(&self, i: usize) {
+        let gate = self.lock().profile.held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
     }
 
     /// Lets the `i`-th held analysis run answer.
@@ -1141,6 +1245,45 @@ impl GitBridge for FakeBridge {
         s.analysis.settings = Some(settings);
         s.analysis.changes.push(change);
         ready(Ok(()))
+    }
+
+    fn profile(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<ProfileView>> {
+        let mut s = self.lock();
+        s.token("profile", &opts);
+        s.profile.calls += 1;
+        let result = s.profile.view.clone();
+        let p = &mut s.profile;
+        answer(p.hold_load, &mut p.held, result)
+    }
+
+    fn save_profile(
+        &self,
+        id: String,
+        edit: ProfileEdit,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ProfileView, ProfileSaveError>> {
+        let mut s = self.lock();
+        s.token("saveProfile", &opts);
+        s.profile.saves.push((id, edit.clone()));
+        let result = s.profile.next_save.take().unwrap_or_else(|| {
+            let current = s.profile.view.clone().unwrap_or_else(|_| fake_profile());
+            Ok(apply_profile_edit(&current, &edit))
+        });
+        if let Ok(view) = &result {
+            s.profile.view = Ok(view.clone());
+        }
+        ready(result)
+    }
+
+    fn repo_identity_override(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<RepoIdentityOverride>>> {
+        let mut s = self.lock();
+        s.token("repoIdentityOverride", &opts);
+        s.profile.override_calls.push(repo_id);
+        ready(Ok(s.profile.repo_override.clone()))
     }
 
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {

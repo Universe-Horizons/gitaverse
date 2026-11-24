@@ -230,7 +230,7 @@ Research: 05, 07 (see [research index](../research/gitkraken/README.md)).
 | F-138 | Customisable keybindings | VS Code-style keybindings.json to rebind any shortcut (GK has no remapping). | Not in GK | P1 | 0.6.0 | Planned |
 | F-139 | Custom themes | Open JSONC / CSS-variable theme files with live reload (GK disabled custom themes in 11.8.0). | Unknown (disabled) | P1 | 0.6.0 | Planned |
 | F-140 | System theme sync | Follow OS light/dark setting. | Free | P1 | 0.6.0 | Planned |
-| F-141 | Multiple profiles | Separate identity, integrations, preferences, tabs and avatar per profile; optional global .gitconfig sync. | Pro | P1 | 0.6.0 | Planned |
+| F-141 | Multiple profiles | Separate identity, integrations, preferences, tabs and avatar per profile; optional global .gitconfig sync. Wired so far: the active profile's editor (title-bar profile button: display name, git name, email, signing key, "Use this identity for git") and the global git config sync; the first profile is seeded from the global git identity, and an untouched "Default" profile adopts it. Switching and creating profiles in the window are pending (the `profiles.*` API exists). | Pro | P1 | 0.6.0 | In progress |
 | F-142 | UI customisation | Date/time locale, initials vs avatars, notification position, hide optional panels. | Free | P1 | 0.6.0 | Planned |
 | F-143 | External editor integration | Configure an external IDE/editor; detected editors offered in the palette. | Free | P1 | 0.6.0 | Planned |
 | F-144 | Built-in code editor | Edit files in-app with save, Save and stage, encoding, search, Markdown preview. | Pro (Community: public/local) | P2 | 0.6.0 | Planned |

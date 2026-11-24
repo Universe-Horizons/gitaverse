@@ -7,7 +7,7 @@
 //!
 //! | TypeScript | Rust |
 //! |---|---|
-//! | `src/components/TitleBar.tsx` | [`TitleBar`] (tabs, profile switcher); titles in [`chrome`] |
+//! | `src/components/TitleBar.tsx` | [`TitleBar`] (tabs, profile button); titles in [`chrome`] |
 //! | `src/components/Toolbar.tsx` | [`Toolbar`] (undo/redo, fetch, pull with modes, push, branch, stash, pop, terminal, palette trigger) |
 //! | `src/components/StatusBar.tsx` | [`StatusBar`] (operation progress and Cancel, theme cycling); texts in [`chrome::status_model`] |
 //! | `src/components/RebaseBanner.tsx` | [`RebaseBanner`] (the demo rebase and the operation banner); [`chrome::banner_model`] |

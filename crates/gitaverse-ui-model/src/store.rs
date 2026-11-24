@@ -54,6 +54,7 @@ mod changes;
 mod layout;
 mod live;
 mod merged;
+mod profile;
 mod repos;
 mod slice;
 
@@ -211,6 +212,9 @@ struct Inner {
     analysis_cached_token: Option<CancellationToken>,
     /// Counts the debounced working-copy lookups: only the latest runs.
     analysis_wip_lookup: u64,
+    /// Bumped when a profile save starts and when it succeeds: a profile load that started
+    /// before (and may have read the profile before the save) drops its answer.
+    profile_generation: u64,
     bridge_subscription: Option<Release>,
     /// The window has focus ([`AppStore::set_window_active`]): the safety-net poll runs.
     window_active: bool,
@@ -872,6 +876,7 @@ impl AppStore {
                 phase,
             } => self.analysis_progress(repo_id, plan_id, *phase),
             BridgeEvent::AnalysisCacheOffer { .. } => self.analysis_cache_offered(),
+            BridgeEvent::ProfileChanged => self.spawn(self.load_profile()),
             BridgeEvent::Progress {
                 repo_id,
                 label,
@@ -1026,6 +1031,8 @@ mod tests_changes;
 mod tests_demo;
 #[cfg(test)]
 mod tests_merged;
+#[cfg(test)]
+mod tests_profile;
 #[cfg(test)]
 mod tests_real;
 #[cfg(test)]

@@ -289,6 +289,59 @@ pub const RULES: &[Rule] = &[
         why: "every dialog has the Dialog role, a name and the focus",
     },
     Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["Dialog"], Name::Is("Profile and git identity")),
+        why: "the profile editor is a dialog named by its title",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["TextInput"], Name::Is("Display name")),
+        why: "the profile's display name is a named text field",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["TextInput"], Name::Is("Name (user.name)")),
+        why: "the git name field says which git setting it is",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["TextInput"], Name::Is("Email (user.email)")),
+        why: "the git email field says which git setting it is",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["TextInput"], Name::Is("Signing key (user.signingkey)")),
+        why: "the signing key field says which git setting it is",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(
+            &["CheckBox"],
+            Name::Is("Use this identity for git (writes your global git config)"),
+        ),
+        why: "writing the global git config is a check box that says what it does",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["Button"], Name::Is("Save")),
+        why: "the profile editor saves with a named button",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["Button"], Name::Is("Cancel")),
+        why: "the profile editor can be left with a named button",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["Button"], Name::Is("Alex Example, edit profile")),
+        why: "the title bar's profile button is named after the profile and says it edits it",
+    },
+    Rule {
+        screens: Screens::Named("dialog-profile-error"),
+        expect: Expect::Node(&["Alert"], Name::StartsWith("Enter an email address")),
+        why: "a save error is an alert under its field",
+    },
+    Rule {
         screens: Screens::Named("confirm"),
         expect: Expect::Dialog,
         why: "a confirmation is a dialog",

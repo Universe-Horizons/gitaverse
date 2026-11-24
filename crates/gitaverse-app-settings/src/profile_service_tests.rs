@@ -266,6 +266,288 @@ mod load {
     }
 }
 
+/// Seeding the first profile from the global git identity, and adopting it into an untouched
+/// default profile of an earlier version. Fixture identities only.
+mod seed {
+    use super::*;
+
+    fn full_git() -> FakeGitConfig {
+        git_with(&[
+            ("user.name", "Alex Example"),
+            ("user.email", "alex@example.com"),
+            ("user.signingkey", "ABC123"),
+        ])
+    }
+
+    fn service(
+        store: &Arc<InMemoryDocumentStore>,
+        git: Option<Arc<FakeGitConfig>>,
+    ) -> ProfileService {
+        ProfileService::new(ProfileServiceDeps {
+            store: Arc::clone(store) as Arc<dyn DocumentStorePort>,
+            clock: Arc::new(gitaverse_testing::FakeClock::new()),
+            tabs: Arc::new(FakeTabs::default()),
+            settings: None,
+            git_config: git.map(|g| g as Arc<dyn GlobalGitConfig>),
+        })
+    }
+
+    /// A stored document with only the default profile, as given.
+    fn legacy(store: &InMemoryDocumentStore, profile: &Value) {
+        let mut p = json!({
+            "id": "default",
+            "name": "Default",
+            "identity": {},
+            "avatar": { "kind": "initials" },
+            "integrations": [],
+            "preferences": {},
+            "tabs": [],
+            "gitconfigSync": false,
+            "createdAt": 1,
+            "updatedAt": 1
+        });
+        if let (Value::Object(base), Value::Object(over)) = (&mut p, profile) {
+            for (k, v) in over {
+                base.insert(k.clone(), v.clone());
+            }
+        }
+        let doc = json!({ "schemaVersion": 1, "activeId": "default", "profiles": [p] });
+        store.seed_raw(NAME, &doc.to_string(), 1);
+    }
+
+    fn writes(store: &InMemoryDocumentStore) -> usize {
+        store.writes().iter().filter(|w| w.name == NAME).count()
+    }
+
+    #[test]
+    fn a_full_global_identity_seeds_the_default_profile_without_writing_git() {
+        let t = make_with(MakeOpts {
+            git: Some(full_git()),
+            ..MakeOpts::default()
+        });
+        let p = t.profiles.active().unwrap();
+        assert_eq!(p.id, DEFAULT_PROFILE_ID);
+        assert_eq!(p.name, "Alex Example");
+        assert_eq!(
+            p.identity,
+            identity(
+                Some("Alex Example"),
+                Some("alex@example.com"),
+                Some("ABC123")
+            )
+        );
+        assert!(p.gitconfig_sync);
+        assert_eq!(p.avatar, ProfileAvatar::Initials);
+        assert!(t.git.log().is_empty(), "{:?}", t.git.log());
+    }
+
+    #[test]
+    fn no_global_identity_seeds_the_plain_default() {
+        let t = make();
+        let p = t.profiles.active().unwrap();
+        assert_eq!(p.name, "Default");
+        assert_eq!(p.identity, ProfileIdentity::default());
+        assert!(!p.gitconfig_sync);
+    }
+
+    #[test]
+    fn an_invalid_email_is_dropped_and_the_sync_stays_off() {
+        let t = make_with(MakeOpts {
+            git: Some(git_with(&[
+                ("user.name", "Alex Example"),
+                ("user.email", "not an email"),
+            ])),
+            ..MakeOpts::default()
+        });
+        let p = t.profiles.active().unwrap();
+        assert_eq!(p.name, "Alex Example");
+        assert_eq!(p.identity, identity(Some("Alex Example"), None, None));
+        assert!(!p.gitconfig_sync);
+    }
+
+    #[test]
+    fn a_long_git_name_is_cut_for_the_display_name_only() {
+        let long = "n".repeat(150);
+        let t = make_with(MakeOpts {
+            git: Some(git_with(&[("user.name", &long)])),
+            ..MakeOpts::default()
+        });
+        let p = t.profiles.active().unwrap();
+        assert_eq!(p.name, "n".repeat(100));
+        assert_eq!(p.identity.name.as_deref(), Some(long.as_str()));
+        assert!(!p.gitconfig_sync);
+    }
+
+    #[test]
+    fn a_git_read_failure_seeds_the_defaults_and_load_succeeds() {
+        let git = full_git();
+        git.fail_on(GitOp::Get, "user.email");
+        let t = make_with(MakeOpts {
+            git: Some(git),
+            ..MakeOpts::default()
+        });
+        let p = t.profiles.active().unwrap();
+        assert_eq!(p.name, "Default");
+        assert_eq!(p.identity, ProfileIdentity::default());
+        assert!(!p.gitconfig_sync);
+    }
+
+    #[test]
+    fn without_a_git_config_the_default_stays_plain() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        let p = service(&store, None);
+        run(p.load(&o())).unwrap();
+        assert_eq!(p.active().unwrap().name, "Default");
+        assert_eq!(p.active().unwrap().identity, ProfileIdentity::default());
+    }
+
+    #[test]
+    fn an_untouched_default_adopts_the_global_identity_once() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        legacy(&store, &json!({}));
+        let git = Arc::new(full_git());
+        let p = service(&store, Some(Arc::clone(&git)));
+        run(p.load(&o())).unwrap();
+        let active = p.active().unwrap();
+        assert_eq!(active.name, "Alex Example");
+        assert_eq!(
+            active.identity,
+            identity(
+                Some("Alex Example"),
+                Some("alex@example.com"),
+                Some("ABC123")
+            )
+        );
+        assert!(active.gitconfig_sync);
+        assert_eq!(active.created_at, 1);
+        assert!(git.log().is_empty());
+        assert_eq!(writes(&store), 1);
+        // The next launch finds a profile that is no longer the untouched seed.
+        let again = service(&store, Some(Arc::clone(&git)));
+        run(again.load(&o())).unwrap();
+        assert_eq!(writes(&store), 1);
+        assert_eq!(again.active().unwrap().name, "Alex Example");
+    }
+
+    #[test]
+    fn a_changed_default_profile_is_never_adopted() {
+        for changed in [
+            json!({ "name": "Personal" }),
+            json!({ "identity": { "email": "alex@work.example" } }),
+            json!({ "gitconfigSync": true, "identity": { "name": "A", "email": "a@b.c" } }),
+            json!({ "avatar": { "kind": "url", "url": "https://example.com/a.png" } }),
+        ] {
+            let store = Arc::new(InMemoryDocumentStore::new());
+            legacy(&store, &changed);
+            let before = stored(&store, NAME).unwrap();
+            let git = Arc::new(full_git());
+            let p = service(&store, Some(Arc::clone(&git)));
+            run(p.load(&o())).unwrap();
+            assert_eq!(writes(&store), 0, "{changed}");
+            assert_eq!(stored(&store, NAME).unwrap(), before, "{changed}");
+        }
+    }
+
+    #[test]
+    fn an_untouched_default_waits_while_git_has_no_identity() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        legacy(&store, &json!({}));
+        let git = Arc::new(FakeGitConfig::default());
+        let p = service(&store, Some(Arc::clone(&git)));
+        run(p.load(&o())).unwrap();
+        assert_eq!(writes(&store), 0);
+        assert_eq!(p.active().unwrap().name, "Default");
+        // Once git has one, a later launch adopts it.
+        run(git.set("user.email", "alex@example.com", &o())).unwrap();
+        let again = service(&store, Some(Arc::clone(&git)));
+        run(again.load(&o())).unwrap();
+        let active = again.active().unwrap();
+        assert_eq!(active.name, "Default");
+        assert_eq!(
+            active.identity,
+            identity(None, Some("alex@example.com"), None)
+        );
+        assert!(!active.gitconfig_sync);
+    }
+
+    /// A literal SSH RSA key (`key::ssh-rsa …`) is valid for git but over the 512-character
+    /// profile limit: it is left out of the identity, and the sync stays off so a later save
+    /// cannot remove it from the global config.
+    #[test]
+    fn a_dropped_signing_key_keeps_the_sync_off_and_a_later_save_keeps_it() {
+        let long_key = format!("key::ssh-rsa {}", "A".repeat(600));
+        let git = || {
+            git_with(&[
+                ("user.name", "Alex Example"),
+                ("user.email", "alex@example.com"),
+                ("user.signingkey", &long_key),
+            ])
+        };
+        let t = make_with(MakeOpts {
+            git: Some(git()),
+            ..MakeOpts::default()
+        });
+        let p = t.profiles.active().unwrap();
+        assert_eq!(p.name, "Alex Example");
+        assert_eq!(
+            p.identity,
+            identity(Some("Alex Example"), Some("alex@example.com"), None)
+        );
+        assert!(!p.gitconfig_sync);
+        t.update(
+            DEFAULT_PROFILE_ID,
+            &ProfilePatch {
+                name: Some("Alex".to_owned()),
+                ..ProfilePatch::default()
+            },
+        )
+        .unwrap();
+        assert!(t.git.log().is_empty(), "{:?}", t.git.log());
+        assert_eq!(
+            t.git.value("user.signingkey").as_deref(),
+            Some(long_key.as_str())
+        );
+
+        // Adoption by an untouched default follows the same rule.
+        let store = Arc::new(InMemoryDocumentStore::new());
+        legacy(&store, &json!({}));
+        let git = Arc::new(git());
+        let adopted = service(&store, Some(Arc::clone(&git)));
+        run(adopted.load(&o())).unwrap();
+        let active = adopted.active().unwrap();
+        assert_eq!(active.name, "Alex Example");
+        assert!(!active.gitconfig_sync);
+        assert!(git.log().is_empty(), "{:?}", git.log());
+    }
+
+    #[test]
+    fn saving_with_sync_and_an_empty_signing_key_removes_the_global_one() {
+        let t = make_with(MakeOpts {
+            git: Some(full_git()),
+            ..MakeOpts::default()
+        });
+        t.update(
+            DEFAULT_PROFILE_ID,
+            &ProfilePatch {
+                identity: Some(identity(
+                    Some("Alex Example"),
+                    Some("alex@example.com"),
+                    None,
+                )),
+                gitconfig_sync: Some(true),
+                ..ProfilePatch::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(t.git.log(), ["unset user.signingkey"]);
+        assert_eq!(t.git.value("user.signingkey"), None);
+        assert_eq!(
+            t.git.value("user.email").as_deref(),
+            Some("alex@example.com")
+        );
+    }
+}
+
 mod create {
     use super::*;
 

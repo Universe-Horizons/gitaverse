@@ -9,7 +9,8 @@ use gitaverse_kernel::{BoxFuture, CallOptions, Message, Result};
 use gitaverse_ports::{ConfigPort, ConfigScope};
 use serde::{Deserialize, Serialize};
 
-use crate::errors::invalid;
+use crate::errors::{invalid, js_trim};
+use crate::profiles::ProfileIdentity;
 
 /// Reads and writes `--global` git config values; keys are `section.name` (TS
 /// `GlobalGitConfig`).
@@ -228,6 +229,58 @@ pub async fn apply_identity(
         }
     }
     Ok(previous)
+}
+
+/// Reads the identity the global config holds now: `user.name`, `user.email` and
+/// `user.signingkey`, each trimmed. A value that is empty or breaks the profile identity rules
+/// (name 1 to 200 characters without control characters; email 3 to 320 characters with an
+/// `@` and no white space; signing key 1 to 512 characters) is left out, so the identity is
+/// always a valid [`ProfileIdentity`]. The flag is `true` when a non-blank value was left out
+/// that way: git still holds it, so syncing the identity as read would overwrite or remove it
+/// (a long literal SSH signing key, say). Used to seed the first profile; the values are never
+/// logged.
+///
+/// # Errors
+///
+/// The config's errors.
+pub async fn read_identity(
+    git: &dyn GlobalGitConfig,
+    opts: &CallOptions,
+) -> Result<(ProfileIdentity, bool)> {
+    let mut read = [None, None, None];
+    for (slot, key) in read.iter_mut().zip(IDENTITY_CONFIG_KEYS) {
+        *slot = git
+            .get(key.as_str(), opts)
+            .await?
+            .map(|v| js_trim(&v).to_owned())
+            .filter(|v| !v.is_empty());
+    }
+    let [name, email, signing_key] = read;
+    let mut dropped = false;
+    let mut keep = |value: Option<String>, field: fn(String) -> ProfileIdentity| {
+        let value = value?;
+        if field(value.clone()).issue().is_none() {
+            Some(value)
+        } else {
+            dropped = true;
+            None
+        }
+    };
+    let identity = ProfileIdentity {
+        name: keep(name, |v| ProfileIdentity {
+            name: Some(v),
+            ..ProfileIdentity::default()
+        }),
+        email: keep(email, |v| ProfileIdentity {
+            email: Some(v),
+            ..ProfileIdentity::default()
+        }),
+        signing_key: keep(signing_key, |v| ProfileIdentity {
+            signing_key: Some(v),
+            ..ProfileIdentity::default()
+        }),
+    };
+    Ok((identity, dropped))
 }
 
 /// Puts the identity keys back to `memento`. Never cancelled; keeps going after a failure.
