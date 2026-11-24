@@ -77,3 +77,11 @@ pub(crate) const REPLY_HEIGHT: Pixels = px(32.0);
 pub(crate) const HINT_OPACITY: f32 = 0.7;
 /// `RightPanel.tsx`: the line height of notes and comments (`lineHeight: 1.5`).
 pub(crate) const NOTE_LINE_HEIGHT: f32 = 1.5;
+/// The folder home's column (Rust addition): its three cards side by side.
+pub(crate) const FOLDER_HOME_WIDTH: Pixels = px(760.0);
+/// A folder home card's narrowest width before the cards wrap.
+pub(crate) const FOLDER_CARD_MIN: Pixels = px(200.0);
+/// A drawing thumbnail on the folder home's Imagination card.
+pub(crate) const FOLDER_THUMB_HEIGHT: Pixels = px(48.0);
+/// The folder home cards' glyph.
+pub(crate) const FOLDER_CARD_ICON: Pixels = px(22.0);

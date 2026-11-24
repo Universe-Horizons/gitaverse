@@ -1,7 +1,7 @@
 //! The window's root view (TS `App.tsx`).
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
@@ -15,11 +15,11 @@ use gitaverse_ui_model::imagination::{
     BridgeImaginationGit, BridgeImaginationPrefs, ImaginationFs, ImaginationGit, ImaginationPrefs,
     MemoryImaginationFs, MemoryImaginationGit, MemoryImaginationPrefs,
 };
-use gitaverse_ui_model::{AppStore, BottomPane, TabKind, handle_key};
+use gitaverse_ui_model::{AppStore, BottomPane, ImaginationGitState, Tab, TabKind, handle_key};
 use gitaverse_ui_overlays::Overlays;
 use gitaverse_ui_overlays::keys::key_input;
 use gitaverse_ui_panels::{
-    LeftPanel, PanelClock, RebaseBanner, RightPanel, StatusBar, TitleBar, Toolbar,
+    FolderHomeView, LeftPanel, PanelClock, RebaseBanner, RightPanel, StatusBar, TitleBar, Toolbar,
 };
 use gitaverse_ui_theme::metrics::{font, layout};
 use gitaverse_ui_theme::widgets::{SplitPane, Starfield};
@@ -69,6 +69,8 @@ pub struct DesktopWindow {
     analysis: Entity<AnalysisPane>,
     merge: Entity<MergeTool>,
     status: Entity<StatusBar>,
+    /// A folder tab's home (a folder without git), in place of the panels and the graph.
+    folder_home: Entity<FolderHomeView>,
     overlays: Entity<Overlays>,
     /// The main column's height in the last frame (the graph's 62 % cap).
     main_height: Rc<Cell<Option<Pixels>>>,
@@ -85,6 +87,9 @@ pub struct DesktopWindow {
     /// and dropped (saving its edits) when the tab closes; without an Imagination tab this is
     /// empty and costs nothing.
     imagination: HashMap<String, Entity<ImaginationView>>,
+    /// The Imagination tabs whose folder had no git repository when their view was made: they
+    /// get the repository's history once the folder becomes one.
+    no_git_views: HashSet<String>,
     /// The active tab's id the last time the store changed (focus moves into an Imagination
     /// tab when it becomes active).
     shown_tab: Option<String>,
@@ -153,7 +158,13 @@ impl DesktopWindow {
         // The safety net of live updates: focus coming back checks the repository for changes
         // the watcher missed, and the slow poll runs only while the window has focus.
         let activation = cx.observe_window_activation(window, |this, window, cx| {
-            this.store(cx).set_window_active(window.is_window_active());
+            let active = window.is_window_active();
+            let store = this.store(cx);
+            store.set_window_active(active);
+            // A folder tab reads its folder again: new drawings, or a `.git` made outside.
+            if active && store.state().active_folder().is_some() {
+                store.spawn(store.refresh_folder_home());
+            }
         });
 
         let right = cx.new(|cx| RightPanel::new(store.clone(), window, cx));
@@ -184,6 +195,7 @@ impl DesktopWindow {
             analysis,
             merge: cx.new(|cx| MergeTool::new(store.clone(), cx)),
             status: cx.new(|cx| StatusBar::new(store.clone(), cx)),
+            folder_home: cx.new(|cx| FolderHomeView::new(store.clone(), cx)),
             overlays: cx.new(|cx| Overlays::new(&store, window, cx)),
             store,
             focus,
@@ -193,6 +205,7 @@ impl DesktopWindow {
             demo_git: None,
             memory_prefs: MemoryImaginationPrefs::new(),
             imagination: HashMap::new(),
+            no_git_views: HashSet::new(),
             shown_tab: None,
             demo_seed: None,
             _focus_lost: focus_lost,
@@ -218,6 +231,25 @@ impl DesktopWindow {
         if !self.imagination.is_empty() {
             self.imagination
                 .retain(|id, _| s.tabs.iter().any(|t| &t.id == id));
+            self.no_git_views
+                .retain(|id| self.imagination.contains_key(id));
+        }
+        // A folder that became a repository (initialised): its sketchbook gets the history.
+        if !self.no_git_views.is_empty() {
+            let bridge = self.store(cx).bridge();
+            let became: Vec<(String, String)> = s
+                .tabs
+                .iter()
+                .filter(|t| self.no_git_views.contains(&t.id) && s.imagination_git(t).has_git())
+                .filter_map(|t| Some((t.id.clone(), t.path.clone()?)))
+                .collect();
+            for (id, path) in became {
+                self.no_git_views.remove(&id);
+                if let (Some(bridge), Some(view)) = (bridge.clone(), self.imagination.get(&id)) {
+                    let git = Arc::new(BridgeImaginationGit::new(bridge, &path));
+                    view.update(cx, |view, cx| view.attach_git(git, cx));
+                }
+            }
         }
         let active = s.active_tab().cloned();
         let became_active = active.as_ref().map(|t| &t.id) != self.shown_tab.as_ref();
@@ -228,7 +260,7 @@ impl DesktopWindow {
         let view = if let Some(view) = self.imagination.get(&tab.id) {
             view.clone()
         } else {
-            let view = self.make_imagination(tab.path.as_deref(), window, cx);
+            let view = self.make_imagination(&tab, window, cx);
             self.imagination.insert(tab.id.clone(), view.clone());
             view
         };
@@ -245,13 +277,20 @@ impl DesktopWindow {
         }
     }
 
-    /// The Imagination view of a repository at `path` (the demo when `None`).
+    /// The Imagination view of the Imagination tab `tab`: its repository's or folder's (the
+    /// demo's when it has no path). A folder without git gets no history and offers to
+    /// initialise it instead.
     fn make_imagination(
         &mut self,
-        path: Option<&str>,
+        tab: &Tab,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Entity<ImaginationView> {
+        let path = tab.path.as_deref();
+        let no_git = match self.store(cx).state().imagination_git(tab) {
+            ImaginationGitState::NoGit { folder } => Some(folder),
+            ImaginationGitState::Repository => None,
+        };
         // The settings that follow the user: the core's `ui.imagination`, or the window's
         // memory without a core.
         let prefs: Arc<dyn ImaginationPrefs> = match self.store(cx).bridge() {
@@ -302,6 +341,19 @@ impl DesktopWindow {
         };
         let root = PathBuf::from(path);
         let files = Arc::clone(&self.files);
+        if let Some(folder) = no_git {
+            self.no_git_views.insert(tab.id.clone());
+            let store = Arc::downgrade(&self.store(cx));
+            return cx.new(|cx| {
+                ImaginationView::new(&root, files, window, cx)
+                    .with_prefs(prefs, cx)
+                    .without_git(move |_, _| {
+                        if let Some(store) = store.upgrade() {
+                            store.open_init(folder.clone());
+                        }
+                    })
+            });
+        }
         let git = self.store(cx).bridge().map(|bridge| {
             Arc::new(BridgeImaginationGit::new(bridge, path)) as Arc<dyn ImaginationGit>
         });
@@ -521,6 +573,10 @@ impl Render for DesktopWindow {
         let is_sketch = s
             .active_tab()
             .is_some_and(|tab| tab.kind == TabKind::Imagination);
+        // A folder without git: its home in place of the panels and the graph.
+        let is_folder = s
+            .active_tab()
+            .is_some_and(|tab| tab.kind == TabKind::Folder);
         let close_menus = Arc::clone(&store);
         // Folders dragged from the file manager (TS `onDragOver`/`onDrop` on the window). The
         // screens and dialogs block the pointer for what lies under them, so while something
@@ -569,7 +625,18 @@ impl Render for DesktopWindow {
             .when_some(sketch.filter(|_| !covered), |root, view| {
                 root.child(div().id("imagination-tab").flex_1().min_h_0().child(view))
             })
-            .when(!covered && !is_sketch, |root| {
+            .when(is_folder, |root| {
+                root.child(self.toolbar.clone())
+                    .child(
+                        div()
+                            .id("folder-tab")
+                            .flex_1()
+                            .min_h_0()
+                            .child(self.folder_home.clone()),
+                    )
+                    .child(self.status.clone())
+            })
+            .when(!covered && !is_sketch && !is_folder, |root| {
                 root.child(self.toolbar.clone())
                     .child(self.banner.clone())
                     .child(div().flex_1().min_h_0().child(workspace))

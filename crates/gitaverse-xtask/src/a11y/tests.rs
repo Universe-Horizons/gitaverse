@@ -239,6 +239,93 @@ fn profile_dialog(error: bool) -> Value {
     tree(&nodes, &top, Some("name"))
 }
 
+/// A folder tab: the folder home's three cards and header, the toolbar's Initialize git and
+/// the status bar's text and link.
+fn folder_home() -> Value {
+    tree(
+        &[
+            ("init", button("Initialize git")),
+            (
+                "header",
+                node(
+                    &json!({
+                        "role": "Label",
+                        "label": "/home/alex/art/sketches · not a git repository"
+                    }),
+                    &[],
+                ),
+            ),
+            ("open", button("Open sketchbook")),
+            ("card", button("Initialize git…")),
+            ("reveal", button("Reveal folder")),
+            (
+                "status",
+                node(
+                    &json!({ "role": "Status", "label": "Not a git repository" }),
+                    &[],
+                ),
+            ),
+            ("link", button("Initialize…")),
+        ],
+        &["init", "header", "open", "card", "reveal", "status", "link"],
+        None,
+    )
+}
+
+/// "Initialize git repository" with its fields, focused in the branch field.
+fn init_dialog() -> Value {
+    let control = |role: &str, label: &str| {
+        node(
+            &json!({ "role": role, "label": label, "on_action": ["Click", "Focus"] }),
+            &[],
+        )
+    };
+    tree(
+        &[
+            (
+                "d",
+                node(
+                    &json!({ "role": "Dialog", "label": "Initialize git repository" }),
+                    &[
+                        "folder", "branch", "ignore", "readme", "lic", "licid", "first", "cancel",
+                        "ok",
+                    ],
+                ),
+            ),
+            (
+                "folder",
+                node(
+                    &json!({ "role": "Label", "label": "Folder /home/alex/art/sketches" }),
+                    &[],
+                ),
+            ),
+            (
+                "branch",
+                node(
+                    &json!({
+                        "role": "TextInput",
+                        "label": "Default branch",
+                        "on_action": ["Focus", "SetValue"]
+                    }),
+                    &[],
+                ),
+            ),
+            ("ignore", control("ComboBox", ".gitignore")),
+            ("readme", control("CheckBox", "Add a README.md")),
+            ("lic", control("CheckBox", "Add a licence")),
+            ("licid", control("ComboBox", "Licence")),
+            (
+                "first",
+                control("CheckBox", "Make a first commit (as Alex Example)"),
+            ),
+            ("cancel", button("Cancel")),
+            ("ok", button("Initialize")),
+        ],
+        &["d"],
+        Some("branch"),
+    )
+}
+
 fn toast() -> Value {
     tree(
         &[(
@@ -677,6 +764,8 @@ fn passing() -> Value {
             { "name": "imagination-new", "tree": imagination_step("imagination-new") },
             { "name": "imagination-pages", "tree": imagination_step("imagination-pages") },
             { "name": "imagination-groups", "tree": imagination_step("imagination-groups") },
+            { "name": "folder-home", "tree": folder_home() },
+            { "name": "dialog-init", "tree": init_dialog() },
         ]
     })
 }
@@ -707,7 +796,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 32);
+    assert_eq!(dump.screens.len(), 34);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -963,8 +1052,9 @@ fn a_dump_that_stopped_early_fails() {
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, the ten of the profile editor, confirm, toast, the three of
     // merged-work, the five of the changed-files screens, the seventeen of the analysis
-    // screens, the thirty-four of Imagination's and the two of the diff pane's drawing.
-    assert_eq!(f.len(), 75, "{f:?}");
+    // screens, the thirty-four of Imagination's, the two of the diff pane's drawing, the seven
+    // of the folder home and the ten of the init dialog.
+    assert_eq!(f.len(), 92, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1043,7 +1133,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 32 screens, 167 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 34 screens, 186 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1223,4 +1313,61 @@ fn the_profile_editor_needs_its_fields_buttons_and_error() {
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].starts_with("dialog-profile-error:"), "{f:?}");
     assert!(f[0].contains("Alert"), "{f:?}");
+}
+
+#[test]
+fn the_folder_home_needs_its_cards_header_and_status() {
+    let bare = with_tree(passing(), "folder-home", start());
+    let f = messages(&findings(&bare));
+    for name in [
+        "Open sketchbook",
+        "Initialize git…",
+        "Reveal folder",
+        "not a git repository",
+        "Not a git repository",
+        "Initialize git\")",
+        "Initialize…",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("folder-home:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+}
+
+#[test]
+fn the_init_dialog_needs_its_fields_check_boxes_and_buttons() {
+    let bare = with_tree(
+        passing(),
+        "dialog-init",
+        dialog("Initialize git repository"),
+    );
+    let f = messages(&findings(&bare));
+    for name in [
+        "Folder ",
+        "Default branch",
+        ".gitignore",
+        "Add a README.md",
+        "Add a licence",
+        "Licence",
+        "Make a first commit (as ",
+        "Initialize",
+        "Cancel",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("dialog-init:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    // Not named as the init dialog.
+    let other = with_tree(passing(), "dialog-init", {
+        let mut t = init_dialog();
+        t["nodes"]["d"]["aria"]["label"] = json!("Init");
+        t
+    });
+    let f = messages(&findings(&other));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("Initialize git repository"), "{f:?}");
 }

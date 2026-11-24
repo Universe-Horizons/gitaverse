@@ -49,7 +49,7 @@ Only `gitaverse-ui-theme`, the view crates (the four above and `gitaverse-ui-ima
 
 | Area | In the UI |
 |---|---|
-| Window | Repository tabs (repo, loading and start kinds), profile button and editor, toolbar with Undo/Redo, Fetch, Pull (with modes), Push, Branch, Stash, Pop and Terminal, the command-palette trigger, status bar with operation progress and Cancel, theme cycling |
+| Window | Repository tabs (repo, folder, Imagination, loading and start kinds), profile button and editor, toolbar with Undo/Redo, Fetch, Pull (with modes), Push, Branch, Stash, Pop and Terminal, the command-palette trigger, status bar with operation progress and Cancel, theme cycling |
 | Graph ("Universe") | Time runs left → right with one lane per branch. Commits are stars sized by lines, files or uniformly. Edges glow. Hovering a commit highlights its ancestors and descendants and shows a tooltip. Also: search with a match count, Focus HEAD, hide/solo per lane, Ctrl+wheel zoom anchored on the pointer, drag to pan, a working-changes node, stash diamonds, tag/remote/branch pills, month ticks, and "Load older" |
 | Lanes | Double-click to checkout. Drag a lane onto another for fast-forward, merge, rebase, interactive rebase or a PR. Right-click for the branch menu. Lanes also show a PR badge with CI status and a "1 conflict" badge |
 | Left panel | Local branches in folders, remotes, pull requests, tags, stashes (pop and drop), worktrees and submodules, with a filter, collapsible sections and per-branch hide/solo |
@@ -57,7 +57,7 @@ Only `gitaverse-ui-theme`, the view crates (the four above and `gitaverse-ui-ima
 | Diff | Unified and split views, word-level highlights, Stage/Unstage per hunk, Discard per hunk, line selection with "Stage lines", whitespace toggle, history and external-tool actions |
 | Merge tool | Current, Base (optional) and Incoming panes with one checkbox per conflict, Take main/theirs, an output pane with conflict markers, and Mark resolved |
 | Rebase | Banner with "Open merge tool", Skip, Abort and Continue. Continue stays disabled until the conflict is resolved |
-| Dialogs | Confirm with an undo hint, interactive rebase (drag to reorder, P/R/S/F/E/D keys, result preview), force push with lease, push to a new upstream, reset soft/mixed/hard listing the commits that leave the branch, checkout with local changes (stash or bring along), create branch, keyboard shortcuts, clone (providers, shallow, single-branch, blobless, sparse, progress), create PR (target picker, conflict warning, draft) |
+| Dialogs | Confirm with an undo hint, interactive rebase (drag to reorder, P/R/S/F/E/D keys, result preview), force push with lease, push to a new upstream, reset soft/mixed/hard listing the commits that leave the branch, checkout with local changes (stash or bring along), create branch, keyboard shortcuts, clone (providers, shallow, single-branch, blobless, sparse, progress), create PR (target picker, conflict warning, draft), initialize git repository (see "Folders without git" below) |
 | Feedback | Toasts with Undo, errors that stay until closed and offer fix actions, at most four at a time |
 | Themes | Dark (starfield), light and high contrast, all from the same tokens |
 
@@ -101,6 +101,33 @@ The title bar's profile button shows the active profile: its display name and an
 - **First run.** The first profile is seeded from the global git config: its display name is `user.name` (else "Default"), its identity the global name, email and signing key, and the sync is on when a name and an email were found, so nothing changes for an existing setup. A profile that was seeded before this existed and never edited ("Default", no identity, sync off) adopts the global identity once in the same way. Seeding writes nothing to the git config.
 - **Not yet.** The avatar cannot be edited (initials from the display name, colour from the email); there is one profile, and switching or creating profiles is not offered (the `profiles.*` API exists for it); an identity that only lives in a file included from `~/.gitconfig` is not seeded, so set it in the editor.
 
+## Folders without git
+
+Any folder opens, not only repositories. A folder that is not a git repository opens in a **folder tab**, marked with a folder glyph in the tab strip (dropped folders, the folder picker, paths on the command line and the recent list all work this way). Opening the same folder again switches to its tab, and the folder is remembered in the recent list like a repository. Before opening your home folder or the root of a disk, Gitaverse asks first ("Open your whole home folder?"), since Imagination would save drawings in it.
+
+A folder tab has no repository, so it hides everything that needs git: Fetch, Pull, Push, Branch, Stash, Pop, Undo and Redo, the commit graph, the left panel, the changed files, the commit form and the details. The repository's keyboard shortcuts (Ctrl+B, Ctrl+Z, Ctrl+Enter, ...) do nothing there; the window-wide ones (the palette, tabs, opening folders) still work.
+
+- **Toolbar.** An amber **Initialize git** button, **Imagination**, **Terminal** (opens the platform terminal in the folder) and the palette.
+- **Folder home**, in place of the graph: the line `<path> · not a git repository` and three cards. **Imagination** says how many drawings the folder's `.imagination/` holds and when one was last saved, shows up to three thumbnails and opens the sketchbook ("Open sketchbook"). **Initialize git** opens the dialog below. **Files here** counts the files and folders at the top level and opens the folder in the system file browser ("Reveal folder"). While the folder is read the home says "Reading the folder…"; if it cannot be read it says why and the cards stay.
+- **Status bar.** The path, an amber "● Not a git repository" and an **Initialize…** link.
+- **Palette.** "Initialize git repository" (in a folder tab, its Imagination tab and on the start screen).
+- **Coming back to the window** reads the folder again: new drawings show up, and a folder that got a `.git` in the meantime (for example `git init` in a terminal) turns into a repository tab in place.
+
+### Initialize git repository
+
+The dialog opens from the toolbar, the folder home, the status bar, the palette, the History panel of the folder's Imagination tab, and the start screen's **Init new** card (which first asks for a folder). Its fields:
+
+- **Folder**: the path, read-only.
+- **Default branch**: `main` unless changed. A name git would refuse (spaces, `..`, `~ ^ : ? * [ \`, ...) is reported under the field before anything runs.
+- **.gitignore**: none, or one of the built-in templates (Node, Rust, Python, macOS, ...).
+- **Add a README.md** (on): a README titled with the folder's name.
+- **Add a licence** (off), with a licence picker (MIT unless changed; picking a licence turns this on).
+- **Make a first commit (as <name>)** (on): the name is the one git will use, from your global git config or your profile. When git does not know your name and email yet, the label says "(needs your git name and email)" instead.
+
+**Initialize** (or Enter in the branch field) creates the repository with the core's `init.create`; Cancel or Escape closes the dialog. While it runs, both buttons are disabled. An error (git missing, permission denied, an invalid branch name) shows in the dialog and the tab stays a folder tab. On success the same tab turns into the repository's tab, at the same place in the tab strip, and "Initialized a git repository in <folder>" is shown. With **Make a first commit**, everything in the folder is staged and committed as "Initial commit" through the ordinary staging and commit; when git does not know your name and email yet, the commit is skipped and a message offers **Edit profile** (the profile editor sets them). Files that already exist (a README, a licence, a `.gitignore`) are left as they are. The folder's Imagination tab, if it is open, gets the drawings' history from then on.
+
+In the demo (no core) **Init new** only says what it would do.
+
 ## Real repositories
 
 ### How a repository becomes the "Universe"
@@ -141,7 +168,7 @@ The title bar's profile button shows the active profile: its display name and an
 
 These are demo-only in the Rust app as they were in the Electron prototype; the core has them all. When one of these is used on a real repository, the app says so instead of pretending:
 
-- clone and init;
+- clone;
 - interactive rebase;
 - dropping or rewording a commit;
 - creating tags;

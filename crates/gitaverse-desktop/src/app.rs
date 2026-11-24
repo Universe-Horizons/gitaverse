@@ -241,6 +241,10 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
             // The diff pane's pictures of a changed image read the working copy through the
             // OS port (Rust addition).
             bridge.set_worktree_files(Arc::new(gitaverse_adapter_os::OsFileSystem::new()));
+            // Opening the home folder as a folder without git asks first (Rust addition).
+            if let Some(home) = std::env::home_dir() {
+                bridge.set_home_dir(home.to_string_lossy());
+            }
             if let Some(limit) = memory.history_limit {
                 bridge.set_initial_limit(limit);
             }

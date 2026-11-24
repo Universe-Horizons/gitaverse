@@ -181,7 +181,7 @@ pub enum StartCard {
     OpenFolder,
     /// Clone (`openModal('clone')`).
     Clone,
-    /// Init new (a demo toast).
+    /// Init new (`init_new`: a folder, then "Initialize git repository"; a toast in the demo).
     InitNew,
 }
 
@@ -230,10 +230,7 @@ impl StartCard {
         match self {
             Self::OpenFolder => store.spawn(store.pick_repository()),
             Self::Clone => store.open_modal(Modal::Clone),
-            Self::InitNew => store.toast(
-                "Init: choose folder, .gitignore template, licence, README",
-                ToastOptions::default(),
-            ),
+            Self::InitNew => store.spawn(store.init_new()),
         }
     }
 }

@@ -29,6 +29,7 @@ use crate::bridge::{
     RepoOperation, RepoSnapshot, StatusSnapshot,
 };
 use crate::demo::utc_millis;
+use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
 use crate::profile::{
     GitIdentity, ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, initials_of,
 };
@@ -296,6 +297,55 @@ pub struct FakeState {
     pub versions_calls: Vec<(String, DiffTarget, String)>,
     /// The active profile: its answers and calls.
     pub profile: FakeProfile,
+    /// Folders without git and `init.create`: answers and calls.
+    pub init: FakeInit,
+}
+
+/// The folder and init half of a [`FakeBridge`] (F-028): what it answers and the calls it
+/// received.
+#[derive(Debug, Clone)]
+pub struct FakeInit {
+    /// What `init_templates` answers (default: [`fake_templates`]).
+    pub templates: BridgeResult<InitTemplates>,
+    /// `init_templates` calls.
+    pub template_calls: usize,
+    /// The next `init_repository` answer (default: success at the request's path, which then
+    /// opens: `open` of an initialised path answers `snap` whatever `open_result` says).
+    pub next_init: Option<Result<InitDone, InitError>>,
+    /// `init_repository` calls.
+    pub inits: Vec<InitRequest>,
+    /// Paths initialised successfully.
+    pub initialised: Vec<String>,
+    /// What `folder_summary` answers, by path (default: an empty [`FolderSummary`]).
+    pub summaries: BTreeMap<String, BridgeResult<FolderSummary>>,
+    /// `folder_summary` calls: path.
+    pub summary_calls: Vec<String>,
+    /// `remember_folder` calls: path.
+    pub remembered: Vec<String>,
+}
+
+impl Default for FakeInit {
+    fn default() -> Self {
+        Self {
+            templates: Ok(fake_templates()),
+            template_calls: 0,
+            next_init: None,
+            inits: Vec::new(),
+            initialised: Vec::new(),
+            summaries: BTreeMap::new(),
+            summary_calls: Vec::new(),
+            remembered: Vec::new(),
+        }
+    }
+}
+
+/// The template catalogue a [`FakeBridge`] answers: `.gitignore` sets `Node` and `Rust`,
+/// licences `Apache-2.0` and `MIT`.
+pub fn fake_templates() -> InitTemplates {
+    InitTemplates {
+        gitignore: vec!["Node".to_owned(), "Rust".to_owned()],
+        licences: vec!["Apache-2.0".to_owned(), "MIT".to_owned()],
+    }
 }
 
 /// The profile half of a [`FakeBridge`] (F-141): what it answers and the calls it received.
@@ -564,6 +614,7 @@ impl FakeBridge {
                 versions: None,
                 versions_calls: Vec::new(),
                 profile: FakeProfile::default(),
+                init: FakeInit::default(),
             }),
             events: EventBus::new(),
         })
@@ -728,6 +779,68 @@ impl FakeBridge {
 }
 
 impl GitBridge for FakeBridge {
+    fn init_templates(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<InitTemplates>> {
+        let mut s = self.lock();
+        s.token("init_templates", &opts);
+        s.init.template_calls += 1;
+        ready(s.init.templates.clone())
+    }
+
+    fn init_repository(
+        &self,
+        request: InitRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<InitDone, InitError>> {
+        let mut s = self.lock();
+        s.token("init_repository", &opts);
+        s.init.inits.push(request.clone());
+        let result = s.init.next_init.take().unwrap_or_else(|| {
+            let mut created = Vec::new();
+            if request.readme {
+                created.push("README.md".to_owned());
+            }
+            if request.licence.is_some() {
+                created.push("LICENSE".to_owned());
+            }
+            if !request.gitignore.is_empty() {
+                created.push(".gitignore".to_owned());
+            }
+            Ok(InitDone {
+                path: request.path.clone(),
+                created,
+                skipped: Vec::new(),
+            })
+        });
+        if let Ok(done) = &result {
+            s.init.initialised.push(done.path.clone());
+        }
+        ready(result)
+    }
+
+    fn folder_summary(
+        &self,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderSummary>> {
+        let mut s = self.lock();
+        s.token("folder_summary", &opts);
+        s.init.summary_calls.push(path.clone());
+        ready(
+            s.init
+                .summaries
+                .get(&path)
+                .cloned()
+                .unwrap_or_else(|| Ok(FolderSummary::default())),
+        )
+    }
+
+    fn remember_folder(&self, path: String, opts: CallOptions) -> BoxFuture<'static, ()> {
+        let mut s = self.lock();
+        s.token("remember_folder", &opts);
+        s.init.remembered.push(path);
+        ready(())
+    }
+
     fn file_versions(
         &self,
         repo_id: String,
@@ -774,12 +887,17 @@ impl GitBridge for FakeBridge {
         let mut s = self.lock();
         s.token("open", &opts);
         s.opened.push(path.clone());
-        let result = s.open_result.clone().unwrap_or_else(|| {
-            Ok(RepoSnapshot {
-                path,
-                ..s.snap.clone()
-            })
-        });
+        let initialised = s.init.initialised.contains(&path);
+        let result = s
+            .open_result
+            .clone()
+            .filter(|_| !initialised)
+            .unwrap_or_else(|| {
+                Ok(RepoSnapshot {
+                    path,
+                    ..s.snap.clone()
+                })
+            });
         let s = &mut *s;
         answer(s.hold, &mut s.held, result)
     }

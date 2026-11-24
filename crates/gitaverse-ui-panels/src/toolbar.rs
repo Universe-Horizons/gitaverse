@@ -1,9 +1,10 @@
 //! The toolbar (TS `components/Toolbar.tsx`): Undo and Redo, Fetch, Pull with its mode menu,
 //! Push, Branch, Stash, Pop, Terminal, Imagination (a Rust addition) and the command-palette
-//! trigger.
+//! trigger. A folder tab (a folder without git, Rust addition) has no repository to act on: its
+//! toolbar holds "Initialize git", Imagination, Terminal and the palette trigger only.
 
-use gitaverse_ui_model::PullMode;
 use gitaverse_ui_model::keyboard::imagination;
+use gitaverse_ui_model::{PullMode, TabKind};
 use gitaverse_ui_theme::metrics::{self, control, font, frame, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, kbd, menu, separator_vertical, tooltip};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
@@ -105,6 +106,28 @@ fn pull_mode_item(
         .into_any_element()
 }
 
+/// The toolbar's bar, named `label`.
+fn toolbar_frame(label: &'static str, t: &Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("toolbar")
+        .role(Role::Toolbar)
+        .aria_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(space::PX4)
+        .h(frame::TOOLBAR)
+        .px(space::PX12)
+        .bg(t.panel)
+        .border_b_1()
+        .border_color(t.line)
+        .text_color(t.text)
+        .font_family(fonts::SANS)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .min_w_0()
+}
+
 impl Render for Toolbar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let handle = self.store.read(cx);
@@ -173,24 +196,92 @@ impl Render for Toolbar {
         });
 
         let palette_store = store.clone();
-        div()
-            .id("toolbar")
-            .role(Role::Toolbar)
-            .aria_label("Repository actions")
+        let palette = div()
+            .id(ElementId::Name(SharedString::new_static("palette-trigger")))
+            .debug_selector(|| "palette-trigger".to_owned())
+            .role(Role::Button)
+            .aria_label(PALETTE_TRIGGER_TEXT)
+            .aria_keyshortcuts("Control+P")
             .flex()
-            .flex_none()
             .items_center()
-            .gap(space::PX4)
-            .h(frame::TOOLBAR)
-            .px(space::PX12)
-            .bg(t.panel)
-            .border_b_1()
+            .gap(space::PX10)
+            .h(control::FILTER_HEIGHT)
+            .flex_basis(sizes::PALETTE_TRIGGER_BASIS)
+            .flex_shrink(1.0)
+            .min_w(sizes::PALETTE_TRIGGER_MIN)
+            .pl(space::PX10)
+            .pr(space::PX6)
+            .rounded(radius::FIELD)
+            .border_1()
             .border_color(t.line)
-            .text_color(t.text)
-            .font_family(fonts::SANS)
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .min_w_0()
+            .bg(t.surface)
+            .text_color(t.muted)
+            .text_size(font::UI)
+            .cursor_pointer()
+            .hover(|st| st.border_color(t.line2))
+            .tab_index(0)
+            .focus_ring(&t)
+            .child(
+                Icon::new(IconName::Search)
+                    .size(sizes::PALETTE_ICON)
+                    .color(t.muted),
+            )
+            .when(!narrow, |d| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(PALETTE_TRIGGER_TEXT),
+                )
+            })
+            .child(div().flex_1())
+            .child(kbd("Ctrl P", &t).bg(t.raised).border_color(t.line))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                palette_store.open_palette();
+            });
+        let folder = s
+            .active_tab()
+            .is_some_and(|tab| tab.kind == TabKind::Folder);
+        if folder {
+            return toolbar_frame("Folder actions", &t)
+                .child(
+                    ToolButton::new(
+                        "init",
+                        IconName::AddBox,
+                        "Initialize git",
+                        "Make this folder a git repository",
+                    )
+                    .warn()
+                    .on_click(action(gitaverse_ui_model::AppStore::init_active)),
+                )
+                .child(
+                    ToolButton::new(
+                        "imagination",
+                        IconName::Edit,
+                        "Imagination",
+                        IMAGINATION_TITLE,
+                    )
+                    .shortcut(imagination::OPEN_ARIA_KEYS)
+                    .on_click(action(gitaverse_ui_model::AppStore::open_imagination)),
+                )
+                .child(separator_vertical(&t))
+                .child(
+                    ToolButton::new(
+                        "terminal",
+                        IconName::Terminal,
+                        "Terminal",
+                        "Open in terminal (Ctrl+`)",
+                    )
+                    .shortcut("Control+`")
+                    .on_click(action(gitaverse_ui_model::AppStore::open_terminal)),
+                )
+                .child(div().flex_1())
+                .child(palette)
+                .into_any_element();
+        }
+        toolbar_frame("Repository actions", &t)
             .child(
                 ToolButton::new("undo", IconName::Undo, "Undo", undo_tip)
                     .off(undo_off)
@@ -275,52 +366,7 @@ impl Render for Toolbar {
                 .on_click(action(gitaverse_ui_model::AppStore::open_imagination)),
             )
             .child(div().flex_1())
-            .child(
-                div()
-                    .id(ElementId::Name(SharedString::new_static("palette-trigger")))
-                    .debug_selector(|| "palette-trigger".to_owned())
-                    .role(Role::Button)
-                    .aria_label(PALETTE_TRIGGER_TEXT)
-                    .aria_keyshortcuts("Control+P")
-                    .flex()
-                    .items_center()
-                    .gap(space::PX10)
-                    .h(control::FILTER_HEIGHT)
-                    .flex_basis(sizes::PALETTE_TRIGGER_BASIS)
-                    .flex_shrink(1.0)
-                    .min_w(sizes::PALETTE_TRIGGER_MIN)
-                    .pl(space::PX10)
-                    .pr(space::PX6)
-                    .rounded(radius::FIELD)
-                    .border_1()
-                    .border_color(t.line)
-                    .bg(t.surface)
-                    .text_color(t.muted)
-                    .text_size(font::UI)
-                    .cursor_pointer()
-                    .hover(|st| st.border_color(t.line2))
-                    .tab_index(0)
-                    .focus_ring(&t)
-                    .child(
-                        Icon::new(IconName::Search)
-                            .size(sizes::PALETTE_ICON)
-                            .color(t.muted),
-                    )
-                    .when(!narrow, |d| {
-                        d.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(PALETTE_TRIGGER_TEXT),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .child(kbd("Ctrl P", &t).bg(t.raised).border_color(t.line))
-                    .on_click(move |_, _, cx| {
-                        cx.stop_propagation();
-                        palette_store.open_palette();
-                    }),
-            )
+            .child(palette)
+            .into_any_element()
     }
 }

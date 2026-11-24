@@ -8,7 +8,8 @@
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
 //! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
 //! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
-//! overview and layer groups, recording GPUI's tree
+//! overview and layer groups, then a folder without git in its folder tab and its "Initialize
+//! git repository" dialog, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -28,8 +29,9 @@ use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, T
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::types::FileChange;
 use gitaverse_ui_model::{
-    AnalysisStatus, AppStore, Board, FileArea, GitIdentity, Modal, ProfileField, ProfileSaveError,
-    ProfileView, ThemeKind,
+    AnalysisStatus, AppStore, Board, FileArea, FolderHome, FolderSummary, GitIdentity, InitForm,
+    InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileView, Tab, TabKind, ThemeKind,
+    folder_tab_id,
 };
 use gpui::{Context, Window};
 
@@ -49,7 +51,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 40] = [
+pub(crate) const SCREENS: [Screen; 42] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -343,7 +345,68 @@ pub(crate) const SCREENS: [Screen; 40] = [
         name: "imagination-groups",
         show: |_| {},
     },
+    // A folder without git in its folder tab (Rust addition, F-028): the folder home. The dump
+    // has no core, so the tab and its home are set as opening the folder would set them.
+    Screen {
+        name: "folder-home",
+        show: show_dump_folder,
+    },
+    // Its "Initialize git repository" dialog, with the template catalogue loaded.
+    Screen {
+        name: "dialog-init",
+        show: |store| {
+            store.update(|s| {
+                let mut form = InitForm::for_folder(DUMP_FOLDER);
+                form.templates = Some(InitTemplates {
+                    gitignore: ["Node", "Python", "Rust", "macOS"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                    licences: ["Apache-2.0", "MIT", "Unlicense"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                });
+                s.init = form;
+                s.profile.view = Some(dump_profile());
+                s.modal = Some(Modal::Init);
+                true
+            });
+        },
+    },
 ];
+
+/// The dump's folder without git (fictional).
+const DUMP_FOLDER: &str = "/home/alex/art/sketches";
+
+/// Shows [`DUMP_FOLDER`] in a folder tab with its home: three drawings, twelve files.
+fn show_dump_folder(store: &AppStore) {
+    store.close_all_overlays();
+    let now = store.now_ms();
+    store.update(|s| {
+        s.tabs.push(Tab {
+            id: folder_tab_id(DUMP_FOLDER),
+            name: "sketches".to_owned(),
+            kind: TabKind::Folder,
+            path: Some(DUMP_FOLDER.to_owned()),
+            repo_id: None,
+        });
+        s.active = s.tabs.len() - 1;
+        s.no_git.insert(DUMP_FOLDER.to_owned());
+        s.folder_homes.insert(
+            DUMP_FOLDER.to_owned(),
+            FolderHome {
+                summary: Some(FolderSummary {
+                    files: 12,
+                    folders: 2,
+                    drawings: 3,
+                    last_edited_ms: Some(now),
+                    ..FolderSummary::default()
+                }),
+                error: None,
+            },
+        );
+        true
+    });
+}
 
 /// The error the dump's profile editor shows under its email.
 const PROFILE_EMAIL_ERROR: &str = "Enter an email address like name@example.com.";
@@ -595,7 +658,7 @@ mod tests {
     #[test]
     fn the_steps_open_the_palette_every_dialog_a_confirmation_and_a_toast() {
         let store = demo_store();
-        let expected: [(&str, Option<Modal>); 10] = [
+        let expected: [(&str, Option<Modal>); 11] = [
             ("dialog-keys", Some(Modal::Keys)),
             ("dialog-branch", Some(Modal::Branch)),
             ("dialog-clone", Some(Modal::Clone)),
@@ -606,6 +669,7 @@ mod tests {
             ("dialog-checkout", Some(Modal::Checkout)),
             ("dialog-ir", Some(Modal::InteractiveRebase)),
             ("dialog-profile", Some(Modal::Profile)),
+            ("dialog-init", Some(Modal::Init)),
         ];
         for screen in &SCREENS {
             (screen.show)(&store);
@@ -665,7 +729,7 @@ mod tests {
                 }
                 name if name.starts_with("imagination-") => {
                     let tab = s.active_tab().unwrap();
-                    assert_eq!(tab.kind, gitaverse_ui_model::TabKind::Imagination);
+                    assert_eq!(tab.kind, TabKind::Imagination);
                     assert_eq!(tab.name, "gitaverse-demo · Imagination");
                     assert!(s.modal.is_none() && !s.palette);
                     assert_eq!(
@@ -684,6 +748,11 @@ mod tests {
                     assert!(matches!(s.analysis.status, AnalysisStatus::Running { .. }));
                 }
                 "palette" => assert!(s.palette),
+                "folder-home" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    assert_eq!(s.active_folder(), Some(DUMP_FOLDER));
+                    assert!(s.folder_homes.contains_key(DUMP_FOLDER));
+                }
                 "confirm" => {
                     assert!(s.modal.is_none() && !s.palette);
                     assert!(s.profile.error.is_none());

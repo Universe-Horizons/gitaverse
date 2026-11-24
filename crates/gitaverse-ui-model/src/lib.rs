@@ -30,6 +30,7 @@
 //! | (new) the changed-files tree and the composition bar (change map, board A) | [`file_tree`], [`composition`] |
 //! | (new) "Analyse with Claude": boards B, C and D, consent and settings (ADR-0007) | [`analysis`], the store's analysis actions |
 //! | (new) the active profile and its git identity (F-141): the title bar's profile button and the profile editor | [`profile`], [`ProfileState`], [`AppStore::open_profile_editor`] |
+//! | (new) folders without git: the folder tab, its home and "Initialize git repository" (F-028) | [`init`], [`AppStore::open_init`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 
 pub mod analysis;
@@ -42,6 +43,7 @@ pub mod fold;
 pub mod fuzzy;
 pub mod graph;
 pub mod imagination;
+pub mod init;
 pub mod keyboard;
 pub mod merge;
 pub mod profile;
@@ -63,6 +65,11 @@ pub use crate::bridge::{
     StatusSnapshot,
 };
 pub use crate::fold::Fold;
+pub use crate::imagination::ImaginationGitState;
+pub use crate::init::{
+    FolderHome, FolderSummary, InitDone, InitError, InitField, InitForm, InitRequest,
+    InitTemplates, folder_tab_id,
+};
 pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
 pub use crate::profile::{
     GitIdentity, ProfileEdit, ProfileField, ProfileSaveError, ProfileView, RepoIdentityOverride,

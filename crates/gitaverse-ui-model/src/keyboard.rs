@@ -9,7 +9,7 @@
 //!
 //! Rust addition: on an Imagination tab only the window-wide shortcuts act (the palette, the
 //! sheet, tabs, opening and cloning); the repository's keys would act on a repository the tab
-//! does not show. The canvas keys are [`imagination`], handled by the Imagination view while
+//! does not show. A folder tab (a folder without git) is the same: it has no repository. The canvas keys are [`imagination`], handled by the Imagination view while
 //! it has focus.
 
 pub mod imagination;
@@ -125,9 +125,10 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
     let kl = k.to_lowercase();
     let kl = kl.as_str();
     let typing = e.typing;
+    // An Imagination tab or a folder without git: no repository to act on.
     let sketch = s
         .active_tab()
-        .is_some_and(|t| t.kind == TabKind::Imagination);
+        .is_some_and(|t| matches!(t.kind, TabKind::Imagination | TabKind::Folder));
 
     if mods && kl == "p" && !e.shift_key {
         store.update(|s| {

@@ -26,8 +26,9 @@ use gitaverse_ports::{AskpassKind, FileSystemPort};
 use gitaverse_ui_model::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
     CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileArea, FileDiff, FileStat,
-    FileVersions, GitBridge, OpOutcome, PathCommit, ProfileEdit, ProfileSaveError, ProfileView,
-    RecentRepository, RepoIdentityOverride, RepoOp, RepoSnapshot, StatusSnapshot,
+    FileVersions, FolderSummary, GitBridge, InitDone, InitError, InitRequest, InitTemplates,
+    OpOutcome, PathCommit, ProfileEdit, ProfileSaveError, ProfileView, RecentRepository,
+    RepoIdentityOverride, RepoOp, RepoSnapshot, StatusSnapshot,
 };
 
 use gitaverse_ui_model::analysis::{
@@ -106,6 +107,9 @@ struct Inner {
     /// The files of the working copy, for the diff pane's pictures of a changed image (see
     /// [`RepoBridge::set_worktree_files`]).
     files: Mutex<Option<Arc<dyn FileSystemPort>>>,
+    /// The user's home folder, which a folder tab asks before opening (see
+    /// [`RepoBridge::set_home_dir`]).
+    home: Mutex<Option<String>>,
 }
 
 /// The real-repository [`GitBridge`] over the core's in-process client (TS `electron/main.ts`
@@ -143,6 +147,7 @@ impl RepoBridge {
                 subscriptions: Mutex::default(),
                 initial_limit: AtomicUsize::new(DEFAULT_LIMIT),
                 files: Mutex::new(None),
+                home: Mutex::new(None),
             }),
         }
     }
@@ -159,6 +164,12 @@ impl RepoBridge {
     /// changed on disk); without it only text files are read, through the core (Rust addition).
     pub fn set_worktree_files(&self, files: Arc<dyn FileSystemPort>) {
         *lock(&self.inner.files) = Some(files);
+    }
+
+    /// The user's home folder: [`GitBridge::folder_summary`] reports it as such, so opening
+    /// it as a folder asks first (Rust addition).
+    pub fn set_home_dir(&self, home: impl Into<String>) {
+        *lock(&self.inner.home) = Some(home.into());
     }
 
     /// A bridge over a running core's client.
@@ -418,6 +429,51 @@ impl GitBridge for RepoBridge {
 
     fn pick_folder(&self) -> BoxFuture<'static, Option<String>> {
         self.inner.window.pick_folder()
+    }
+
+    fn init_templates(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<InitTemplates>> {
+        self.with_service(move |s| async move { s.init_templates(&opts).await })
+    }
+
+    fn init_repository(
+        &self,
+        request: InitRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<InitDone, InitError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            match Self::ready(&inner).await {
+                Ok(s) => s.init_repository(&request, &opts).await,
+                Err(e) => Err(InitError::general(e.message)),
+            }
+        })
+    }
+
+    fn folder_summary(
+        &self,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderSummary>> {
+        let files = lock(&self.inner.files).clone();
+        let home = lock(&self.inner.home).clone();
+        Box::pin(async move {
+            let Some(files) = files else {
+                return Err(BridgeError {
+                    code: "Unsupported".to_owned(),
+                    message: "Folders cannot be read here.".to_owned(),
+                });
+            };
+            crate::folders::folder_summary(files.as_ref(), &path, home.as_deref(), &opts).await
+        })
+    }
+
+    fn remember_folder(&self, path: String, opts: CallOptions) -> BoxFuture<'static, ()> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            if let Ok(s) = Self::ready(&inner).await {
+                s.remember_folder(&path, &opts).await;
+            }
+        })
     }
 
     fn recents(

@@ -51,6 +51,7 @@ mod actions;
 mod analysis;
 mod branches;
 mod changes;
+mod folders;
 mod layout;
 mod live;
 mod merged;
@@ -540,7 +541,7 @@ impl AppStore {
     }
 
     /// The clock's time in milliseconds since the Unix epoch (TS `clock.now()`).
-    fn now_ms(&self) -> i64 {
+    pub fn now_ms(&self) -> i64 {
         i64::try_from(self.deps.clock.now().as_millis()).unwrap_or(i64::MAX)
     }
 
@@ -1029,6 +1030,8 @@ mod tests_analysis;
 mod tests_changes;
 #[cfg(test)]
 mod tests_demo;
+#[cfg(test)]
+mod tests_folders;
 #[cfg(test)]
 mod tests_merged;
 #[cfg(test)]
