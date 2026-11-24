@@ -19,6 +19,7 @@
 //! | [`navigation`] | pen-only navigation: hand, zoom and rotate tools, the puck, snapping |
 //! | [`prefs`] | the settings that follow the user: pressure curve, puck, brush presets |
 //! | [`raster`] | stroke rasterization with tiny-skia |
+//! | [`blur`] | box blur of RGBA pictures: the page spread's soft neighbours |
 //! | [`cache`] | the memory-bounded layer cache (below / active / above composites) |
 //! | [`history`] | undo and redo with a memory budget |
 //! | [`transform`] | pan, zoom and rotation of the canvas view |
@@ -31,6 +32,7 @@
 //! | [`viewport`] | composites the canvas into the view's frame |
 //! | [`view`] | the GPUI view: gallery and editor |
 
+pub mod blur;
 pub mod cache;
 pub mod color;
 pub mod demo;

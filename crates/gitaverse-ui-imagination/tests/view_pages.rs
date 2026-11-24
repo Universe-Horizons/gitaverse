@@ -1,7 +1,8 @@
 //! The page overview and the page bar with a pen on GPUI's headless test platform
 //! (rust-coding-standards.md §15.6): the card buttons are pen targets, a typed page name or
-//! number is kept when the pen taps elsewhere, and the overview shows the current page's last
-//! edit.
+//! number is kept when the pen taps elsewhere, the overview shows the current page's last
+//! edit, and the page spread shows the pages beside the current one, turns to them and adds a
+//! page without ever taking the pen from the page.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -14,8 +15,8 @@ use gitaverse_ui_imagination::storage::MemoryImaginationFs;
 use gitaverse_ui_imagination::view::TurnKind;
 use gitaverse_ui_model::ThemeKind;
 use gpui::{
-    Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
-    size,
+    Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollWheelEvent, TestAppContext,
+    TouchPhase, VisualTestContext, point, px, size,
 };
 
 fn sel(selector: &str) -> &'static str {
@@ -211,4 +212,302 @@ fn home_and_end_fade_even_to_the_next_page(cx: &mut TestAppContext) {
         view.read_with(window, |v, _| v.page_turn()),
         Some(TurnKind::Fade)
     );
+}
+
+/// The page's box in the window: the canvas origin plus the view transform's corners.
+fn page_box(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> Bounds<Pixels> {
+    let c = bounds(window, "imagination-canvas").expect("the canvas");
+    let t = view.read_with(window, |v, _| v.editor().unwrap().view);
+    let a = t.to_screen((0.0, 0.0));
+    let b = t.to_screen(t.canvas);
+    Bounds::from_corners(
+        point(c.origin.x + px(a.0), c.origin.y + px(a.1)),
+        point(c.origin.x + px(b.0), c.origin.y + px(b.1)),
+    )
+}
+
+fn page_count(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> usize {
+    view.read_with(window, |v, _| v.editor().unwrap().page_count())
+}
+
+fn strokes(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> usize {
+    view.read_with(window, |v, _| v.editor().unwrap().drawing().stroke_count())
+}
+
+/// Whether any card of the page spread is on screen.
+fn any_spread(window: &mut VisualTestContext) -> bool {
+    bounds(window, "page-spread-add").is_some()
+        || (0..8).any(|i| bounds(window, &format!("page-spread-{i}")).is_some())
+}
+
+/// A new drawing with `pages` pages, showing page `at` after settling.
+fn notebook(
+    cx: &mut TestAppContext,
+    pages: usize,
+    at: usize,
+) -> (Entity<ImaginationView>, &mut VisualTestContext) {
+    let (view, window) = editor(cx);
+    for _ in 1..pages {
+        click(window, "icon-button-page-add");
+        settle(window);
+    }
+    window.simulate_keystrokes("home");
+    settle(window);
+    for _ in 0..at {
+        window.simulate_keystrokes("pagedown");
+        settle(window);
+    }
+    assert_eq!(current_page(&view, window), at);
+    (view, window)
+}
+
+#[gpui::test]
+fn the_spread_shows_the_neighbours_beside_the_page(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 3, 1);
+    let page = page_box(&view, window);
+    let left = bounds(window, "page-spread-0").expect("the page before");
+    let right = bounds(window, "page-spread-2").expect("the page after");
+    assert!(left.right() <= page.left(), "{left:?} {page:?}");
+    assert!(right.left() >= page.right(), "{right:?} {page:?}");
+    for b in [left, right] {
+        assert!(
+            b.size.width >= px(40.0) && b.size.height >= px(40.0),
+            "{b:?}"
+        );
+    }
+    // The current page has no card.
+    assert!(bounds(window, "page-spread-1").is_none());
+}
+
+#[gpui::test]
+fn a_tap_on_a_neighbour_turns_to_it(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 3, 1);
+    click(window, "page-spread-2");
+    assert_eq!(current_page(&view, window), 2);
+    assert_eq!(
+        view.read_with(window, |v, _| v.page_turn()),
+        Some(TurnKind::Forward)
+    );
+    settle(window);
+    click(window, "page-spread-1");
+    assert_eq!(current_page(&view, window), 1);
+    assert_eq!(
+        view.read_with(window, |v, _| v.page_turn()),
+        Some(TurnKind::Backward)
+    );
+}
+
+#[gpui::test]
+fn two_pages_away_is_behind_the_neighbour(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 5, 2);
+    let near = bounds(window, "page-spread-3").expect("the next page");
+    let far = bounds(window, "page-spread-4").expect("two pages on");
+    assert!(far.left() >= near.right(), "{far:?} {near:?}");
+    let near = bounds(window, "page-spread-1").expect("the previous page");
+    let far = bounds(window, "page-spread-0").expect("two pages back");
+    assert!(far.right() <= near.left(), "{far:?} {near:?}");
+    click(window, "page-spread-4");
+    assert_eq!(current_page(&view, window), 4);
+    assert_eq!(
+        view.read_with(window, |v, _| v.page_turn()),
+        Some(TurnKind::Fade)
+    );
+}
+
+#[gpui::test]
+fn the_last_page_has_an_add_card(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx);
+    settle(window);
+    let page = page_box(&view, window);
+    let add = bounds(window, "page-spread-add").expect("the + card");
+    assert!(add.left() >= page.right(), "{add:?} {page:?}");
+    assert!(
+        bounds(window, "page-spread-0").is_none(),
+        "the current page"
+    );
+    click(window, "page-spread-add");
+    assert_eq!(page_count(&view, window), 2);
+    assert_eq!(current_page(&view, window), 1);
+    assert_eq!(
+        view.read_with(window, |v, _| v.page_turn()),
+        Some(TurnKind::Forward)
+    );
+    settle(window);
+    assert!(bounds(window, "page-spread-add").is_some());
+    let before = bounds(window, "page-spread-0").expect("the first page, on the left");
+    assert!(before.right() <= page_box(&view, window).left());
+}
+
+#[gpui::test]
+fn the_pen_draws_on_the_page_not_the_spread(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 2, 0);
+    let page = page_box(&view, window);
+    assert!(bounds(window, "page-spread-1").is_some());
+    let y = page.center().y;
+    let inside = point(page.right() - px(4.0), y);
+    window.simulate_mouse_down(page.center(), MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(inside, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 1);
+    assert_eq!(current_page(&view, window), 0);
+    // Just off the paper, in the gutter: the canvas takes it (a stroke started there reaches
+    // the page), not the next page's card.
+    let gutter = point(page.right() + px(4.0), y);
+    let back = point(page.right() - px(40.0), y);
+    window.simulate_mouse_down(gutter, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(back, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(back, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 2);
+    assert_eq!(current_page(&view, window), 0);
+}
+
+#[gpui::test]
+fn turning_the_spread_on_leaves_it_room(cx: &mut TestAppContext) {
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let fs = Arc::new(MemoryImaginationFs::new());
+    let root = PathBuf::from("/repo");
+    let (view, window) =
+        cx.add_window_view(|window, cx| ImaginationView::new(&root, fs, window, cx));
+    window.simulate_resize(size(px(1440.0), px(900.0)));
+    window.run_until_parked();
+    // The editor opens with the spread off: the page is fitted with no room beside it.
+    view.update(window, ImaginationView::toggle_page_spread);
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    click(window, "icon-button-page-add");
+    settle(window);
+    window.simulate_keystrokes("home");
+    settle(window);
+    assert!(!view.read_with(window, |v, _| v.prefs().page_spread));
+    assert!(!any_spread(window));
+    click(window, "chip-view-menu");
+    click(window, "chip-view-page-spread");
+    assert!(view.read_with(window, |v, _| v.prefs().page_spread));
+    let page = page_box(&view, window);
+    let next = bounds(window, "page-spread-1").expect("the next page, with room");
+    assert!(next.left() >= page.right(), "{next:?} {page:?}");
+}
+
+#[gpui::test]
+fn turning_the_spread_on_keeps_a_zoomed_view(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 2, 0);
+    click(window, "chip-view-menu");
+    click(window, "chip-view-page-spread");
+    assert!(view.read_with(window, |v, _| !v.prefs().page_spread));
+    // The artist zooms in a little, then turns the spread back on.
+    let at = page_box(&view, window).center();
+    window.simulate_mouse_move(at, None, Modifiers::none());
+    window.simulate_event(ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Lines(point(0.0, 1.0)),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+    });
+    window.run_until_parked();
+    let before = view.read_with(window, |v, _| v.editor().unwrap().view);
+    assert!(before.zoom > 0.41, "{before:?}");
+    if view.read_with(window, |v, _| v.popover().is_none()) {
+        click(window, "chip-view-menu");
+    }
+    click(window, "chip-view-page-spread");
+    assert!(view.read_with(window, |v, _| v.prefs().page_spread));
+    assert_eq!(
+        view.read_with(window, |v, _| v.editor().unwrap().view),
+        before
+    );
+}
+
+#[gpui::test]
+fn a_tap_on_a_neighbour_closes_the_popover(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 3, 1);
+    click(window, "chip-view-menu");
+    assert!(view.read_with(window, |v, _| v.popover().is_some()));
+    click(window, "page-spread-2");
+    assert_eq!(current_page(&view, window), 2);
+    assert!(view.read_with(window, |v, _| v.popover().is_none()));
+}
+
+#[gpui::test]
+fn the_spread_hides_under_the_overview_and_when_off(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 3, 1);
+    assert!(any_spread(window));
+    click(window, "icon-button-pages-overview");
+    assert!(!any_spread(window));
+    click(window, "icon-button-pages-overview-close");
+    assert!(any_spread(window));
+    click(window, "chip-view-menu");
+    click(window, "chip-view-page-spread");
+    assert!(!view.read_with(window, |v, _| v.prefs().page_spread));
+    assert!(!any_spread(window));
+    click(window, "chip-view-page-spread");
+    assert!(view.read_with(window, |v, _| v.prefs().page_spread));
+    assert!(any_spread(window));
+}
+
+#[gpui::test]
+fn the_neighbours_pictures_are_blurred_and_follow_edits(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 3, 1);
+    settle(window);
+    assert!(view.read_with(window, |v, _| v.page_spread_picture_is_current(0)));
+    assert!(view.read_with(window, |v, _| v.page_spread_picture_is_current(2)));
+    let page = page_box(&view, window);
+    let (a, b) = (
+        point(page.left() + page.size.width * 0.3, page.center().y),
+        point(page.left() + page.size.width * 0.7, page.center().y),
+    );
+    window.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_move(b, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 1);
+    window.simulate_keystrokes("pagedown");
+    settle(window);
+    assert_eq!(current_page(&view, window), 2);
+    assert!(view.read_with(window, |v, _| v.page_spread_picture_is_current(1)));
+}
+
+#[gpui::test]
+fn the_wheel_over_a_neighbour_still_zooms(cx: &mut TestAppContext) {
+    let (view, window) = notebook(cx, 2, 1);
+    let card = bounds(window, "page-spread-0").expect("the page before");
+    let before = view.read_with(window, |v, _| v.editor().unwrap().view.zoom);
+    window.simulate_mouse_move(card.center(), None, Modifiers::none());
+    window.simulate_event(ScrollWheelEvent {
+        position: card.center(),
+        delta: ScrollDelta::Lines(point(0.0, 1.0)),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+    });
+    window.run_until_parked();
+    let after = view.read_with(window, |v, _| v.editor().unwrap().view.zoom);
+    assert!(after > before * 1.1, "{before} -> {after}");
+    // A press there does not draw.
+    window.simulate_mouse_down(card.center(), MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(card.center(), MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 0);
+}
+
+#[gpui::test]
+fn the_spread_shows_when_the_pane_opens_at_the_default_view_size(cx: &mut TestAppContext) {
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let fs = Arc::new(MemoryImaginationFs::new());
+    let root = PathBuf::from("/repo");
+    let (view, window) =
+        cx.add_window_view(|window, cx| ImaginationView::new(&root, fs, window, cx));
+    // The window that makes the canvas pane exactly the editor's default view (1200 x 800):
+    // the first sizing then changes no size, and the spread must still show.
+    window.simulate_resize(size(px(1520.0), px(888.0)));
+    window.run_until_parked();
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    let c = bounds(window, "imagination-canvas").expect("the canvas");
+    let default_view = view.read_with(window, |v, _| v.editor().unwrap().view.view);
+    assert_eq!(
+        (f32::from(c.size.width), f32::from(c.size.height)),
+        default_view
+    );
+    assert!(bounds(window, "page-spread-add").is_some());
 }

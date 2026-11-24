@@ -107,7 +107,13 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   `export::thumbnail` on the background executor whenever their `Editor::page_revision` moves
   on) and open (tap), add, rename (double tap or pencil; Enter or a tap elsewhere keeps the
   name, Esc cancels), duplicate, move earlier/later (buttons, or drag a card onto another) and
-  delete (confirmed) as 32 px buttons. Home and End always fade, even to the next page. One linear undo history covers every page (`history::Edit`); undoing
+  delete (confirmed) as 32 px buttons. Home and End always fade, even to the next page. The
+  page spread (`view::spread`) draws up to two pages each side of the current one beside it,
+  clipped to the room outside the page's box (never over it, with a 12 px gutter by its edge),
+  dimmed and blurred, plus a + card after the last page; a tap turns there. Its pictures are
+  `blur::box_blur_rgba8` of the page thumbnails on the background executor, kept by thumbnail
+  revision for the pages within ±3 of the current one; Fit leaves side room for it, and
+  `prefs` `"page_spread": false` (View menu) turns it off. One linear undo history covers every page (`history::Edit`); undoing
   an edit of another page shows that page. Each page remembers its active layer.
 - **Layer thumbnails** (`view::layer_thumbs`): each layer and group row of the layers panel
   starts with a 32 × 24 picture (the page's shape, on its paper): a layer's strokes alone, or a
