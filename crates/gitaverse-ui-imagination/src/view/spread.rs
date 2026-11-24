@@ -69,7 +69,7 @@ pub(crate) const MIN_STRIP: f32 = 40.0;
 /// canvas (a stroke started just off the paper).
 pub(crate) const GUTTER: f32 = 12.0;
 /// The scrim's opacity over a card, by depth.
-pub(crate) const DIM: [f32; 2] = [0.35, 0.55];
+pub(crate) const DIM: [f32; 2] = [0.22, 0.40];
 /// The scrim's opacity under the pointer, by depth.
 pub(crate) const HOVER_DIM: [f32; 2] = [0.12, 0.30];
 /// The width of the shadow at a card's page-side edge.
@@ -79,7 +79,7 @@ pub(crate) const SHADOW_ALPHA: [f32; 2] = [0.22, 0.18];
 /// A press that moves farther than this (view pixels) before it is released is not a tap.
 pub(crate) const TAP_SLOP: f32 = 10.0;
 /// The blur's box radius in thumbnail pixels, per pass.
-pub(crate) const BLUR_RADIUS: u32 = 3;
+pub(crate) const BLUR_RADIUS: u32 = 1;
 /// Blurred pictures are kept for the pages this close to the current one.
 pub(crate) const KEEP_BLURS_WITHIN: usize = 3;
 /// The side room Fit leaves: this share of the pane width, clamped to
