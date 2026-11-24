@@ -26,6 +26,7 @@
 //! | [`color`] | HSV colour, recent colours |
 //! | [`editor`] | the canvas editor's state machine (no GPUI) |
 //! | [`pressure`] | pen pressure: the `XInput2` side channel (X11), the `NSEvent` monitor (macOS) and the speed-based fallback |
+//! | [`pen_trace`] | `GITAVERSE_PEN_TRACE`: the pen pipeline's CSV trace, and its reader |
 //! | [`keys`] | the editor's keys (the map is `gitaverse_ui_model::keyboard::imagination`) |
 //! | [`demo`] | the demo repository's drawings |
 //! | [`preview`] | the `preview.png` thumbnail |
@@ -46,6 +47,7 @@ pub mod history;
 pub mod keys;
 pub mod model;
 pub mod navigation;
+pub mod pen_trace;
 pub mod prefs;
 pub mod pressure;
 pub mod preview;

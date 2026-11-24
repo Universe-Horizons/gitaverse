@@ -204,10 +204,28 @@ of the curve and of a stroke from light to full pressure with the current brush.
 - **Pressure drives** size, opacity or both (`model::Dynamics`). Every brush but the airbrush
   keeps, per pixel, the strongest dab of the stroke, so a stroke does not darken where it
   crosses or retraces itself (`raster::DabMode::Strongest` / `OnePath`); the marker stays flat.
-  The airbrush's pressure drives its flow. The pencil (3 px, opacity 1 by default) reaches
-  `0.45 + 0.55·p^0.6` of its colour at pressure `p` and a radius of `(0.75 + 0.25·p)` half its
-  size, with a paper grain fixed to the canvas (`raster::paper_grain`) taking up to
-  `0.4·(1 − p)` of the coverage.
+  The airbrush's pressure drives its flow. The pencil (3 px, opacity 1 by default) follows
+  pressure from a faint, grainy line to a solid black one (`raster::pencil_response`): at
+  pressure `p` (after the curve) a dab reaches `0.10 + 0.90·p^0.88` of its colour and a radius
+  of `(0.5 + 0.5·p)` half its size. Its paper grain (`raster::paper_grain`, fixed to the canvas,
+  so the live and the committed stroke and two strokes over each other share it) is a
+  threshold, not a dimmer: a pixel keeps `smoothstep(t − 0.15, t + 0.15, grain)` of the
+  coverage, with `t = 0.75·(1 − p)^1.3 − 0.15`, so a light touch marks only the paper's ridges
+  (bare paper in the pits) and full pressure is solid. Measured on a straight line at size 3
+  (the `handwriting` example's `pencil_pressure` case draws and measures it):
+
+  | p | diameter | ridge alpha | paper marked | mean darkness | ink per column |
+  |---|---|---|---|---|---|
+  | 0.05 | 1.58 px | 0.16 | 0.42 | 0.07 | 0.11 |
+  | 0.2 | 1.80 px | 0.32 | 0.64 | 0.20 | 0.36 |
+  | 0.5 | 2.25 px | 0.59 | 0.96 | 0.57 | 1.25 |
+  | 1.0 | 3.00 px | 1.00 | 1.00 | 1.00 | 2.97 |
+
+  A writing grip of 0.35 still draws ridges 0.46 dark (0.38 on average). Pressure that drives
+  only the size draws at full darkness without grain. A light touch can be lifted with the
+  pen popover's softer curve; the brush itself bakes in no softening. Pencil strokes saved
+  before this response re-render with it (the drawing format is unchanged), so they look
+  lighter where they were drawn lightly.
 - **Tilt shading** (off by default for every brush; `raster::TILT_FROM`): only a pen leaning
   past 0.75 (0 upright, 1 flat) shades, eased in: the dab broadens up to 1.3 times, lightens up
   to 15 %, and softens its edge only when the pen is nearly flat. A writing grip (a lean of 0.5
@@ -225,7 +243,10 @@ user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated b
 `gitaverse-app-settings`) through the view model's `ImaginationPrefs` contract
 (`BridgeImaginationPrefs` over the window's `GitBridge`, or `MemoryImaginationPrefs` without a
 core), saved 400 ms after the last change and when the view goes away, and restored in every
-drawing and tab. Switching brushes restores each brush's own settings.
+drawing and tab. They carry `"brush_rev": 2` (`prefs::BRUSH_REV`); presets saved without it
+(revision 1) have their pencil brought to the current defaults once, but only where it still
+holds the old ones: opacity exactly 0.9 becomes 1 and tilt shading on becomes off. Other
+brushes, what pressure drives, the pressure curve and any value the user chose stay. Switching brushes restores each brush's own settings.
 
 **Hover outline:** over the canvas the brush's outline shows at its real size for the zoom
 (full pressure while hovering, the stroke's pressure while drawing), with a crosshair when it
@@ -550,6 +571,56 @@ with a real tablet, because none was attached during development. The macOS sour
 type-checked and linted for `aarch64-apple-darwin` from Linux, and its conversion is
 unit-tested, but it has not run on a Mac yet. The tilt direction and whether every Wacom driver
 sends the proximity events are still to be confirmed with the plan below.
+
+### Diagnostics
+
+The **Pen** popover (`view::pen`) shows whether the pressure reaches the brush, so a broken
+pipeline can be told from a brush or a setting:
+
+- **Status and live reading:** the source (`macOS tablet, pen tip`, `XInput2 <device>, range
+  0..65535`, or `Wayland session: pen pressure needs an X11 session`), the newest raw pressure
+  and what it is after the curve (`pressure 0.42 → 0.42 after curve`, or `no pen sample`), and
+  a count of plain mouse events that arrived while the pen was near.
+- **Test strip** (220 × 40 px, `pen-test-strip`): press on it to see two bars (raw and after the
+  curve) and the peak of the press (`pen-test-peak`). It polls every frame while pressed, since a
+  pen held still on macOS sends pressure changes only.
+- **Last stroke** (`pen-last-stroke`, `view::pen::last_stroke_text`): `Last stroke: 142 events:
+  138 pen, 4 filled, 0 simulated; pressure 0.08–0.86 before the curve` (`pressure::diag::
+  StrokeStats`, reset by `PenInput::begin_stroke`), with a sparkline of the stroke's pressures
+  (`pen-last-stroke-sparkline`; dots mark filled and simulated values). With a tablet present, a
+  simulated event or a range narrower than 0.15 shows "Pressure barely changed. Check the Wacom
+  driver and its Tip Feel" (`view::pen::pressure_hint`). That line is the decisive check: it
+  tells a pen that sends no pressure from a brush response or a stale setting.
+- **`GITAVERSE_PEN_TRACE=<file.csv>`** (`pen_trace`): one row per tablet event (the macOS monitor
+  or the X11 channel, source `monitor`) and per pointer event of a stroke (`gpui`), with columns
+  `t,source,type,subtype,x,y,scale,pressure,matched,used` (`matched` is `hit`, `nearest` or
+  `miss`). `cargo run -p gitaverse-ui-imagination --example pen_replay -- <trace.csv> <outdir>`
+  feeds a trace through `PenInput` and the editor and writes the pencil strokes as a PNG with each
+  stroke's counts (`-- --synthetic <outdir>` replays a built-in trace).
+
+Pipeline behaviour these rely on: a press that matched a hovering sample (pressure 0) is unknown
+and the first sample with pressure within `FIRST_CONTACT_EVENTS` (4) events or
+`FIRST_CONTACT_TIME` (40 ms) raises the first points; an event without a sample keeps the held
+pressure (no extrapolation); an event at the same position as the one before takes the newest
+sample (`SampleQueue::take`); pressing harder in place raises the first point; a pen-up at
+pressure 0 keeps the held pressure; on macOS a plain mouse event within `PEN_MOUSE_GRACE`
+(250 ms) of a tablet sample, or during a stroke, is only counted, so the pen is not dropped to
+simulation; the X11 axis atoms are interned without `only_if_exists`, so a tablet plugged in
+after start-up is found.
+
+### Check your Wacom
+
+1. **Driver:** the Wacom driver (on macOS, Wacom Center) is installed and lists the tablet.
+   Without it `NSEvent` pressure is only 0 or 1.
+2. **Tip Feel:** the driver's curve is applied before Gitaverse reads the pen, and Gitaverse's
+   own curve stacks on it. Put Tip Feel at its middle (the default) and the Pen popover's curve
+   at Linear with a minimum width of 0 (Reset). On X11, `xsetwacom get "<stylus>" PressureCurve`
+   should print `0 0 100 100` and `echo $XDG_SESSION_TYPE` should print `x11`.
+3. **Readout:** the status names the tablet; on the test strip a light press reads about
+   0.05–0.15 and a firm one reaches 0.9–1.0 with the pen held still.
+4. **Last stroke:** after writing a word it shows 0 simulated, a few filled at most, and a
+   range wider than 0.3.
+5. **Otherwise:** run with `GITAVERSE_PEN_TRACE=~/pen.csv`, draw three strokes and keep the CSV.
 
 ### Manual pen-only navigation test (macOS or Linux X11, a Wacom pen, no keyboard or mouse)
 

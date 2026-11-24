@@ -11,8 +11,15 @@
 //! ```json
 //! {"pressure": {"firmness": 0.5, "min": 0}, "puck": true, "puck_at": {"x": 1, "y": 1},
 //!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true, "page_spread": true,
+//!  "brush_rev": 2,
 //!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true}, ...}}
 //! ```
+//!
+//! `brush_rev` is the revision of the brush defaults the presets were saved with (missing:
+//! 1). Presets saved before revision 2 may still hold the pencil's old defaults (opacity 0.9,
+//! tilt shading on); on reading, those two values, and only while they are still exactly the
+//! old defaults, become the current ones (opacity 1, tilt shading off). Nothing else is
+//! changed: not the other brushes, not what pressure drives, not the pressure curve.
 //!
 //! Reading is lenient: a missing or malformed field keeps its default, so a settings file
 //! written by another version never stops the editor from opening. `puck_at` is the puck's
@@ -27,6 +34,14 @@ use crate::editor::BrushSettings;
 use crate::feel::PressureCurve;
 use crate::model::{BrushKind, CanvasSize, PressureDrives};
 use crate::navigation::PuckPlace;
+
+/// The revision of the brush defaults that [`Prefs::to_json`] writes as `brush_rev`. 2: the
+/// pencil follows pen pressure (opacity 1, tilt shading off by default); 1 (or no
+/// `brush_rev`): the pencil's opacity was 0.9 and tilt shading was on.
+pub const BRUSH_REV: u64 = 2;
+
+/// The pencil's default opacity before brush revision 2.
+const OLD_PENCIL_OPACITY: f32 = 0.9;
 
 /// The settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -120,6 +135,12 @@ impl Prefs {
         if let Some(spread) = root.get("page_spread").and_then(Value::as_bool) {
             out.page_spread = spread;
         }
+        // A missing or malformed revision is the first one.
+        let rev = root
+            .get("brush_rev")
+            .and_then(Value::as_u64)
+            .filter(|r| *r >= 1)
+            .unwrap_or(1);
         if let Some(Value::Object(brushes)) = root.get("brushes") {
             for brush in BrushKind::ALL {
                 let Some(Value::Object(b)) = brushes.get(brush.as_str()) else {
@@ -150,6 +171,9 @@ impl Prefs {
                 if let Some(t) = b.get("taper").and_then(Value::as_bool) {
                     s.taper = t;
                 }
+                if brush == BrushKind::Pencil && rev < 2 {
+                    migrate_pencil(s);
+                }
             }
         }
         out
@@ -179,9 +203,23 @@ impl Prefs {
             "canvas": {"width": self.canvas.width, "height": self.canvas.height},
             "page_turn": self.page_turn,
             "page_spread": self.page_spread,
+            "brush_rev": BRUSH_REV,
             "brushes": brushes,
         })
         .to_string()
+    }
+}
+
+/// Brings a pencil preset saved before brush revision 2 to the current defaults where it still
+/// holds the old ones: opacity exactly 0.9 becomes 1, tilt shading on becomes off. What
+/// pressure drives, the size, the smoothing and the taper stay as saved.
+fn migrate_pencil(s: &mut BrushSettings) {
+    let current = BrushSettings::default_for(BrushKind::Pencil);
+    if (s.opacity - OLD_PENCIL_OPACITY).abs() < 1e-6 {
+        s.opacity = current.opacity;
+    }
+    if s.dynamics.tilt {
+        s.dynamics.tilt = current.dynamics.tilt;
     }
 }
 
@@ -275,5 +313,75 @@ mod tests {
             p.brushes[BrushKind::Pencil.index()],
             BrushSettings::default_for(BrushKind::Pencil)
         );
+    }
+
+    fn pencil(json: &str) -> BrushSettings {
+        Prefs::from_json(json).brushes[BrushKind::Pencil.index()]
+    }
+
+    #[test]
+    fn old_pencil_defaults_are_migrated_once() {
+        // Saved before brush revision 2 (no `brush_rev`): the old defaults become the new.
+        let old = r#"{"brushes": {"pencil": {"size": 4, "opacity": 0.9, "smoothing": 0.3, "pressure": "both", "tilt": true, "taper": false},
+                      "ink": {"size": 6, "opacity": 0.9, "smoothing": 0.2, "pressure": "size", "tilt": true, "taper": true}}}"#;
+        let p = pencil(old);
+        assert_eq!(p.opacity, 1.0);
+        assert!(!p.dynamics.tilt);
+        // What else was saved stays.
+        assert_eq!(p.size, 4.0);
+        assert_eq!(p.smoothing, 0.3);
+        assert_eq!(p.dynamics.pressure, PressureDrives::Both);
+        assert!(!p.taper);
+        // Only the pencil: the ink keeps its 0.9 and its tilt shading.
+        let ink = Prefs::from_json(old).brushes[BrushKind::Ink.index()];
+        assert_eq!(ink.opacity, 0.9);
+        assert!(ink.dynamics.tilt);
+        // What pressure drives stays as saved, even a non-default value.
+        let opacity = pencil(
+            r#"{"brushes": {"pencil": {"opacity": 0.9, "pressure": "opacity", "tilt": true}}}"#,
+        );
+        assert_eq!(opacity.dynamics.pressure, PressureDrives::Opacity);
+        assert_eq!(opacity.opacity, 1.0);
+        // A malformed revision counts as the first.
+        for rev in ["\"two\"", "0", "-1", "1.5", "null"] {
+            let json = format!(
+                r#"{{"brush_rev": {rev}, "brushes": {{"pencil": {{"opacity": 0.9, "tilt": true}}}}}}"#
+            );
+            let p = pencil(&json);
+            assert_eq!((p.opacity, p.dynamics.tilt), (1.0, false), "{rev}");
+        }
+        // The curve is left alone.
+        let curved = Prefs::from_json(
+            r#"{"pressure": {"firmness": 0.1, "min": 0.2}, "brushes": {"pencil": {"opacity": 0.9}}}"#,
+        );
+        assert_eq!(curved.curve, PressureCurve::new(0.1, 0.2));
+    }
+
+    #[test]
+    fn a_pencil_value_the_user_chose_is_kept() {
+        // An opacity the user changed, before revision 2.
+        let p = pencil(r#"{"brushes": {"pencil": {"opacity": 0.6, "tilt": false}}}"#);
+        assert_eq!(p.opacity, 0.6);
+        assert!(!p.dynamics.tilt);
+        // Saved at revision 2: 0.9 and tilt shading are the user's choice.
+        let p =
+            pencil(r#"{"brush_rev": 2, "brushes": {"pencil": {"opacity": 0.9, "tilt": true}}}"#);
+        assert_eq!(p.opacity, 0.9);
+        assert!(p.dynamics.tilt);
+        // And after a round trip.
+        let mut prefs = Prefs::default();
+        prefs.brushes[BrushKind::Pencil.index()].opacity = 0.9;
+        prefs.brushes[BrushKind::Pencil.index()].dynamics.tilt = true;
+        assert_eq!(Prefs::from_json(&prefs.to_json()), prefs);
+    }
+
+    #[test]
+    fn the_brush_revision_is_always_written() {
+        let json = Prefs::default().to_json();
+        assert!(json.contains("\"brush_rev\":2"), "{json}");
+        let old = Prefs::from_json(r#"{"brushes": {"pencil": {"opacity": 0.9, "tilt": true}}}"#);
+        let json = old.to_json();
+        assert!(json.contains("\"brush_rev\":2"), "{json}");
+        assert_eq!(Prefs::from_json(&json), old);
     }
 }

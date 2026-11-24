@@ -104,7 +104,8 @@ impl fmt::Display for Rgb8 {
 /// rasterized with `destination-out`, so erasing stays vector data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum BrushKind {
-    /// Thin, textured by flow: pressure drives opacity more than width.
+    /// Graphite on paper: pressure darkens it strongly (faint grey to solid black) and widens
+    /// it from half to the full size; a light touch marks only the paper's tooth.
     Pencil,
     /// Solid ink: pressure drives width.
     Ink,
@@ -228,7 +229,8 @@ pub struct Dynamics {
 
 impl Dynamics {
     /// The response every stroke had before dynamics were stored: the pencil's pressure drives
-    /// width and opacity, the airbrush's its flow, the others' their width; no tilt.
+    /// width and darkness (a strong darkening, the width from 50 to 100 %, and paper tooth at
+    /// a light touch), the airbrush's its flow, the others' their width; no tilt.
     pub const fn classic(brush: BrushKind) -> Self {
         Self {
             pressure: match brush {

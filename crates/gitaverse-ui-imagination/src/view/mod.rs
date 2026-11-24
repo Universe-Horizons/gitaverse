@@ -24,6 +24,7 @@ mod spread;
 
 pub use history::{Version, WORKING_COPY, format_time};
 pub use pages::{PAGE_FADE, PAGE_TURN, TurnKind};
+pub use pen::{last_stroke_text, pressure_hint};
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -302,6 +303,10 @@ pub(crate) struct EditorPane {
     pub(crate) zoom_out: bool,
     /// The pen pressure preview (a key of what it shows, and the image).
     pub(crate) pen_preview: Option<(u64, Arc<RenderImage>)>,
+    /// The pen popover's pressure test strip: the press in progress and its peak.
+    pub(crate) pen_strip: pen::PenStrip,
+    /// The sparkline of the last stroke's pressures (a key of what it shows, and the image).
+    pub(crate) pen_spark: Option<(u64, Arc<RenderImage>)>,
     /// The page overview's thumbnails: the page revision each was drawn at, and the image.
     pub(crate) page_thumbs: HashMap<PageId, (u64, Arc<RenderImage>)>,
     /// Draws the current page's thumbnail a moment after the last edit.
@@ -715,6 +720,14 @@ impl ImaginationView {
         self.pen.as_ref().map(crate::pressure::PenInput::status)
     }
 
+    /// The Pen popover's "Last stroke" line: what the last stroke's pointer events got.
+    pub fn pen_last_stroke(&self) -> String {
+        self.pen.as_ref().map_or_else(
+            || last_stroke_text(&crate::pressure::diag::StrokeStats::default()),
+            |pen| last_stroke_text(pen.stroke_stats()),
+        )
+    }
+
     /// Whether a background save is running.
     pub fn is_saving(&self) -> bool {
         self.saving.is_some()
@@ -1059,6 +1072,8 @@ impl ImaginationView {
         cx: &mut Context<'_, Self>,
     ) {
         if self.pen.is_none() {
+            // GITAVERSE_PEN_TRACE=<file.csv> records the pen pipeline (see `pen_trace`).
+            crate::pen_trace::install_from_env();
             self.pen = Some(crate::pressure::PenInput::for_window(window));
         }
         let mut editor = Editor::new(notebook, (1200.0, 800.0));
@@ -1088,6 +1103,8 @@ impl ImaginationView {
             popover: None,
             zoom_out: false,
             pen_preview: None,
+            pen_strip: pen::PenStrip::default(),
+            pen_spark: None,
             page_thumbs: HashMap::new(),
             page_thumb_timer: None,
             page_thumb_task: None,
@@ -1131,6 +1148,9 @@ impl ImaginationView {
                 self.retired.push(img);
             }
             if let Some((_, img)) = pane.pen_preview {
+                self.retired.push(img);
+            }
+            if let Some((_, img)) = pane.pen_spark {
                 self.retired.push(img);
             }
             self.retired

@@ -16,14 +16,24 @@
 //! - **Proximity:** a pen is near between its entering and leaving proximity events. A tablet
 //!   sample while nothing is near (the pen was already near when the editor opened) counts as
 //!   the pen coming near; a plain mouse event means no pen drives the pointer (its leaving
-//!   event can go to another application). Which end is near comes from the proximity event's
-//!   device type ([`pen_end`]).
+//!   event can go to another application), unless a stroke is being drawn or a tablet sample
+//!   came within [`PEN_MOUSE_GRACE`]: then it is only counted
+//!   ([`SourceDiag::mouse_events_during_pen`]), because some drivers mix plain mouse events
+//!   into a pen's stream and the stroke must not drop to simulated pressure. Which end is near
+//!   comes from the proximity event's device type ([`pen_end`]).
+//! - **Diagnostics:** every event is tallied by kind and sent to the pen trace
+//!   ([`super::diag::trace`]).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub use gitaverse_ui_macos_pen::{PointEvent, ProximityEvent, TabletEvent, device_type};
 
+use super::diag::{self, LiveSample, SourceDiag, TraceMatch, TraceRow, TraceSource};
 use super::{EventClock, PenSample, SampleQueue, TabletSample};
+
+/// A plain mouse event this soon after a tablet sample, or during a stroke, does not mean the
+/// pen went away: it is only counted.
+pub const PEN_MOUSE_GRACE: Duration = Duration::from_millis(250);
 
 /// Which device is near the tablet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +117,16 @@ pub fn normalize_tilt(tilt: (f64, f64)) -> (f32, f32) {
     (axis(tilt.0), axis(0.0 - tilt.1))
 }
 
+/// A one-word name of a pen end for the trace (no spaces or commas).
+fn end_name(end: PenEnd) -> &'static str {
+    match end {
+        PenEnd::Tip => "tip",
+        PenEnd::Eraser => "eraser",
+        PenEnd::Puck => "puck",
+        PenEnd::Unknown => "unknown",
+    }
+}
+
 /// The device near the tablet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Near {
@@ -125,6 +145,14 @@ pub struct TabletState {
     samples: SampleQueue,
     clock: EventClock,
     last: Option<PenSample>,
+    /// When the last tablet sample was read.
+    last_point_at: Option<Instant>,
+    /// A stroke is being drawn (from `begin_stroke` to `end_stroke` or a proximity change).
+    stroke: bool,
+    /// Plain mouse events kept out while the pen was near, since it came near.
+    mouse_during_pen: u32,
+    /// Events by kind.
+    tally: Vec<(&'static str, u32)>,
 }
 
 impl TabletState {
@@ -132,6 +160,7 @@ impl TabletState {
     pub fn apply(&mut self, event: TabletEvent, now: Instant) {
         match event {
             TabletEvent::Proximity(p) if p.entering => {
+                diag::tally(&mut self.tally, "proximity");
                 let near = Near {
                     device_id: p.device_id,
                     end: pen_end(p.device_type),
@@ -141,15 +170,65 @@ impl TabletState {
                 self.tilt_seen = false;
                 self.samples.clear();
                 self.last = None;
+                self.last_point_at = None;
+                self.stroke = false;
+                self.mouse_during_pen = 0;
+                Self::trace_other(now, "proximity", || {
+                    format!("enter {} {}", p.device_id, end_name(near.end))
+                });
             }
             TabletEvent::Proximity(p) => {
+                diag::tally(&mut self.tally, "proximity");
                 if self.near.is_none_or(|n| n.device_id == p.device_id) {
                     self.leave();
                 }
+                Self::trace_other(now, "proximity", || {
+                    format!("leave {} {}", p.device_id, end_name(pen_end(p.device_type)))
+                });
             }
-            TabletEvent::Mouse => self.leave(),
-            TabletEvent::Point(p) => self.point(&p, now),
+            TabletEvent::Mouse => {
+                diag::tally(&mut self.tally, "mouse");
+                let kept = self.mouse_keeps_pen(now);
+                if kept {
+                    self.mouse_during_pen = self.mouse_during_pen.saturating_add(1);
+                } else {
+                    self.leave();
+                }
+                Self::trace_other(now, "mouse", || {
+                    if kept { "kept" } else { "left" }.to_owned()
+                });
+            }
+            TabletEvent::Point(p) => {
+                diag::tally(&mut self.tally, "point");
+                self.point(&p, now);
+            }
         }
+    }
+
+    /// Whether a plain mouse event at `now` leaves the pen near: one is near and a stroke is
+    /// being drawn or its last sample is younger than [`PEN_MOUSE_GRACE`].
+    fn mouse_keeps_pen(&self, now: Instant) -> bool {
+        self.near.is_some()
+            && (self.stroke
+                || self
+                    .last_point_at
+                    .is_some_and(|t| now.saturating_duration_since(t) <= PEN_MOUSE_GRACE))
+    }
+
+    /// A trace row for an event without a position (proximity, mouse).
+    fn trace_other(now: Instant, kind: &'static str, subtype: impl FnOnce() -> String) {
+        diag::trace(|| TraceRow {
+            at: now,
+            source: TraceSource::Monitor,
+            kind,
+            subtype: subtype(),
+            x: 0.0,
+            y: 0.0,
+            scale: 0.0,
+            pressure: None,
+            matched: None,
+            used: None,
+        });
     }
 
     fn leave(&mut self) {
@@ -157,6 +236,8 @@ impl TabletState {
         self.tilt_seen = false;
         self.samples.clear();
         self.last = None;
+        self.last_point_at = None;
+        self.stroke = false;
     }
 
     fn point(&mut self, p: &PointEvent, now: Instant) {
@@ -169,7 +250,9 @@ impl TabletState {
                 device_id: p.device_id,
                 end,
             });
+            self.mouse_during_pen = 0;
         }
+        self.last_point_at = Some(now);
         let (x, y) = window_position(p.location, p.content_height, p.backing_scale);
         let tilt = normalize_tilt(p.tilt);
         if tilt != (0.0, 0.0) {
@@ -180,13 +263,26 @@ impl TabletState {
             tilt: self.tilt_seen.then_some(tilt),
         };
         self.last = Some(pen);
-        let time = Some(self.clock.at(p.timestamp, now));
+        let time = self.clock.at(p.timestamp, now);
         self.samples.push(TabletSample {
             x,
             y,
             pen,
             at: now,
-            time,
+            time: Some(time),
+        });
+        let end = self.near.map_or(PenEnd::Unknown, |n| n.end);
+        diag::trace(|| TraceRow {
+            at: time,
+            source: TraceSource::Monitor,
+            kind: "point",
+            subtype: format!("{} {}", p.device_id, end_name(end)),
+            x,
+            y,
+            scale: 0.0,
+            pressure: Some(pen.pressure),
+            matched: None,
+            used: None,
         });
     }
 
@@ -208,6 +304,36 @@ impl TabletState {
     /// A stroke starts: the next pointer event is the press.
     pub fn begin_stroke(&mut self) {
         self.samples.begin_stroke();
+        self.stroke = true;
+    }
+
+    /// The stroke ended: plain mouse events count as the pen leaving again once its samples
+    /// are older than [`PEN_MOUSE_GRACE`].
+    pub fn end_stroke(&mut self) {
+        self.stroke = false;
+    }
+
+    /// The newest tablet sample while a pen is near (the Pen popover's test strip).
+    pub fn live(&self) -> Option<LiveSample> {
+        self.near?;
+        self.samples.latest().map(|s| LiveSample {
+            pressure: s.pen.pressure,
+            at: s.at,
+        })
+    }
+
+    /// What the source knows about itself: stray mouse events and the event tally.
+    pub fn diag(&self) -> SourceDiag {
+        SourceDiag {
+            mouse_events_during_pen: self.mouse_during_pen,
+            pressure_range: None,
+            event_tally: self.tally.clone(),
+        }
+    }
+
+    /// How the last matched pointer event found its sample.
+    pub fn last_match(&self) -> Option<TraceMatch> {
+        self.samples.last_match()
     }
 
     /// The pen state for a GPUI pointer event at `pos` (logical pixels, `scale` GPUI's scale
@@ -350,15 +476,15 @@ mod tests {
         s.apply(point((10.0, 590.0), 0.5, (0.0, 0.0)), now);
         assert_eq!(s.sample((10.0, 10.0), 2.0, now).unwrap().tilt, None);
         assert!(s.label().ends_with("no tilt"));
-        s.apply(point((10.0, 590.0), 0.5, (0.1, 0.0)), now);
-        s.apply(point((10.0, 590.0), 0.5, (0.0, 0.0)), now);
+        s.apply(point((11.0, 590.0), 0.5, (0.1, 0.0)), now);
+        s.apply(point((12.0, 590.0), 0.5, (0.0, 0.0)), now);
         // One pointer event per tablet event, in order.
         assert_eq!(
-            s.sample((10.0, 10.0), 2.0, now).unwrap().tilt,
+            s.sample((11.0, 10.0), 2.0, now).unwrap().tilt,
             Some((0.1, 0.0))
         );
         assert_eq!(
-            s.sample((10.0, 10.0), 2.0, now).unwrap().tilt,
+            s.sample((12.0, 10.0), 2.0, now).unwrap().tilt,
             Some((0.0, 0.0))
         );
         // A new proximity starts over.
@@ -434,8 +560,8 @@ mod tests {
         assert!(s.has_tablet());
         assert_eq!(s.end(), Some(PenEnd::Unknown));
         assert_eq!(s.sample((10.0, 10.0), 2.0, now).unwrap().pressure, 0.3);
-        // A mouse moves the pointer: no pen.
-        s.apply(TabletEvent::Mouse, now);
+        // A mouse moves the pointer a second later: no pen.
+        s.apply(TabletEvent::Mouse, now + Duration::from_secs(1));
         assert!(!s.has_tablet());
         assert_eq!(s.sample((10.0, 10.0), 2.0, now), None);
         // The eraser was named by a proximity event, then a mouse event cleared it; the
@@ -445,5 +571,147 @@ mod tests {
         assert!(!s.eraser_end());
         s.apply(point((10.0, 590.0), 0.3, (0.0, 0.0)), now);
         assert!(s.eraser_end());
+    }
+
+    #[test]
+    fn a_mouse_event_mid_stroke_keeps_the_pen() {
+        let now = Instant::now();
+        let mut s = TabletState::default();
+        s.apply(proximity(true, device_type::PEN), now);
+        s.begin_stroke();
+        s.apply(point((10.0, 590.0), 0.4, (0.0, 0.0)), now);
+        // A plain mouse event 100 ms after the sample: counted, the pen and its samples stay.
+        s.apply(TabletEvent::Mouse, now + Duration::from_millis(100));
+        assert!(s.has_tablet());
+        assert_eq!(s.diag().mouse_events_during_pen, 1);
+        let later = now + Duration::from_millis(110);
+        assert_eq!(s.sample((10.0, 10.0), 2.0, later).unwrap().pressure, 0.4);
+        // During the stroke even long after the last sample (a pen resting still).
+        s.apply(TabletEvent::Mouse, now + Duration::from_secs(2));
+        assert!(s.has_tablet());
+        assert_eq!(s.diag().mouse_events_during_pen, 2);
+        assert_eq!(s.live().unwrap().pressure, 0.4);
+        assert_eq!(
+            s.diag().event_tally,
+            [("mouse", 2), ("point", 1), ("proximity", 1)]
+        );
+        // The pen coming near again starts the count over.
+        s.apply(proximity(true, device_type::PEN), now);
+        assert_eq!(s.diag().mouse_events_during_pen, 0);
+        // A proximity leave still ends it.
+        s.apply(proximity(false, device_type::PEN), now);
+        assert!(!s.has_tablet());
+        assert_eq!(s.live(), None);
+    }
+
+    #[test]
+    fn a_mouse_event_long_after_the_pen_means_no_pen() {
+        let now = Instant::now();
+        let mut s = TabletState::default();
+        s.apply(proximity(true, device_type::PEN), now);
+        s.apply(point((10.0, 590.0), 0.4, (0.0, 0.0)), now);
+        s.apply(TabletEvent::Mouse, now + Duration::from_secs(1));
+        assert!(!s.has_tablet());
+        assert_eq!(s.diag().mouse_events_during_pen, 0);
+        // Also after a stroke that ended.
+        s.apply(proximity(true, device_type::PEN), now);
+        s.begin_stroke();
+        s.apply(point((10.0, 590.0), 0.4, (0.0, 0.0)), now);
+        s.end_stroke();
+        s.apply(TabletEvent::Mouse, now + Duration::from_millis(300));
+        assert!(!s.has_tablet());
+    }
+
+    /// `TabletState` as a pressure source, shared as `macos::AppKitPressure` shares it with
+    /// its monitor.
+    struct State(std::rc::Rc<std::cell::RefCell<TabletState>>);
+    impl super::super::PressureSource for State {
+        fn label(&self) -> String {
+            self.0.borrow().label()
+        }
+        fn is_hardware(&self) -> bool {
+            true
+        }
+        fn has_tablet(&self) -> bool {
+            self.0.borrow().has_tablet()
+        }
+        fn begin_stroke(&mut self, _: (f32, f32), _: Instant) {
+            self.0.borrow_mut().begin_stroke();
+        }
+        fn end_stroke(&mut self) {
+            self.0.borrow_mut().end_stroke();
+        }
+        fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {
+            self.0.borrow_mut().sample(pos, scale, now)
+        }
+    }
+
+    #[test]
+    fn after_a_pen_stroke_mouse_drawing_is_simulated() {
+        use super::super::PenInput;
+        let now = Instant::now();
+        let state = std::rc::Rc::new(std::cell::RefCell::new(TabletState::default()));
+        let mut input = PenInput::with_hardware(Box::new(State(state.clone())));
+        state
+            .borrow_mut()
+            .apply(proximity(true, device_type::PEN), now);
+        state
+            .borrow_mut()
+            .apply(point((10.0, 590.0), 0.3, (0.0, 0.0)), now);
+        input.begin_stroke((10.0, 10.0), now);
+        assert_eq!(input.sample((10.0, 10.0), 2.0, now).pressure, 0.3);
+        input.end_stroke();
+        assert!(input.has_hardware());
+        // The pen is put down (its proximity leave went elsewhere) and the mouse takes over:
+        // its first plain event, a second later, means no pen, and its stroke is simulated.
+        let later = now + Duration::from_secs(1);
+        state.borrow_mut().apply(TabletEvent::Mouse, later);
+        assert!(!input.has_hardware());
+        input.begin_stroke((50.0, 50.0), later);
+        input.sample((50.0, 50.0), 2.0, later);
+        input.sample((60.0, 50.0), 2.0, later + Duration::from_millis(8));
+        let stats = input.stroke_stats();
+        assert_eq!((stats.hardware, stats.simulated), (0, 2));
+        assert!(input.status().contains("no pen near"));
+    }
+
+    #[test]
+    fn a_stroke_the_editor_did_not_draw_does_not_keep_the_pen() {
+        use super::super::{PenInput, PenSample};
+        use crate::editor::{Editor, Tool};
+        use crate::model::{BrushKind, Notebook};
+        let now = Instant::now();
+        let state = std::rc::Rc::new(std::cell::RefCell::new(TabletState::default()));
+        let mut input = PenInput::with_hardware(Box::new(State(state.clone())));
+        let mut editor = Editor::new(Notebook::new(64, 64), (100.0, 100.0));
+        editor.set_tool(Tool::Brush(BrushKind::Pencil));
+        state
+            .borrow_mut()
+            .apply(proximity(true, device_type::PEN), now);
+        // The editor drops the stroke (Escape): the next pointer event outside a stroke ends
+        // the pen's too, so a mouse a second later means no pen again.
+        input.begin_stroke((10.0, 10.0), now);
+        let pen = PenSample {
+            pressure: 0.5,
+            tilt: None,
+        };
+        editor.begin_stroke((10.0, 10.0), pen, now).unwrap();
+        editor.cancel_stroke();
+        input.sync_eraser_end(&mut editor);
+        state
+            .borrow_mut()
+            .apply(TabletEvent::Mouse, now + Duration::from_secs(1));
+        assert!(!input.has_hardware());
+        // While the editor draws, the pen's stroke stays.
+        state
+            .borrow_mut()
+            .apply(proximity(true, device_type::PEN), now);
+        input.begin_stroke((10.0, 10.0), now);
+        editor.begin_stroke((10.0, 10.0), pen, now).unwrap();
+        input.sync_eraser_end(&mut editor);
+        state
+            .borrow_mut()
+            .apply(TabletEvent::Mouse, now + Duration::from_secs(1));
+        assert!(input.has_hardware());
     }
 }
