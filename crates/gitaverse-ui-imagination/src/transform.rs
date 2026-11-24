@@ -46,9 +46,17 @@ impl ViewTransform {
 
     /// Fits the canvas in the view and clears pan and rotation.
     pub fn fit(&mut self) {
+        self.fit_with_side_room(0.0);
+    }
+
+    /// Fits the canvas in the view, leaving `room` view pixels free at the left and the right
+    /// (the page spread's neighbours), and clears pan and rotation. At least half the view's
+    /// width stays for the canvas.
+    pub fn fit_with_side_room(&mut self, room: f32) {
         let (cw, ch) = (self.canvas.0.max(1.0), self.canvas.1.max(1.0));
         let (vw, vh) = (self.view.0.max(1.0), self.view.1.max(1.0));
-        self.zoom = ((vw / cw).min(vh / ch) * FIT_MARGIN).clamp(MIN_ZOOM, MAX_ZOOM);
+        let avail = (vw - 2.0 * room.max(0.0)).max(vw * 0.5);
+        self.zoom = ((avail / cw).min(vh / ch) * FIT_MARGIN).clamp(MIN_ZOOM, MAX_ZOOM);
         self.rotation = 0.0;
         self.pan = (0.0, 0.0);
     }
@@ -174,6 +182,25 @@ mod tests {
         assert!((t.zoom - 0.46).abs() < 1e-4);
         assert!(close(t.to_screen((1000.0, 500.0)), (500.0, 500.0)));
         assert!(close(t.to_screen((0.0, 0.0)), (40.0, 270.0)));
+    }
+
+    #[test]
+    fn fit_leaves_side_room() {
+        let mut t = ViewTransform::fitted((2000.0, 1000.0), (1000.0, 1000.0));
+        t.zoom_about((10.0, 10.0), 3.0);
+        t.rotate_about((10.0, 10.0), 0.5);
+        t.fit_with_side_room(100.0);
+        assert!((t.zoom - 800.0 / 2000.0 * FIT_MARGIN).abs() < 1e-5);
+        assert_eq!(t.rotation, 0.0);
+        assert!(close(t.to_screen((1000.0, 500.0)), (500.0, 500.0)));
+        assert!(t.to_screen((0.0, 0.0)).0 >= 100.0);
+        let mut plain = t;
+        plain.fit();
+        t.fit_with_side_room(0.0);
+        assert_eq!(t, plain);
+        assert_eq!(t, ViewTransform::fitted((2000.0, 1000.0), (1000.0, 1000.0)));
+        t.fit_with_side_room(10_000.0);
+        assert!((t.zoom - 500.0 / 2000.0 * FIT_MARGIN).abs() < 1e-5);
     }
 
     #[test]

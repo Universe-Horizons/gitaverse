@@ -1,7 +1,8 @@
 //! Imagination's settings that follow the user rather than a drawing: the pen pressure curve,
 //! whether the navigation puck shows and where it sits, the brush presets (each brush's size,
 //! opacity, smoothing and dynamics, restored when the brush is chosen again, in every drawing),
-//! the canvas size of the last new drawing and whether changing pages is animated.
+//! the canvas size of the last new drawing, whether changing pages is animated and whether the
+//! pages before and after the current one show beside it (the page spread).
 //!
 //! They are kept in the app settings as one JSON object, the `ui.imagination` setting, read and
 //! written through the view model's
@@ -9,7 +10,7 @@
 //!
 //! ```json
 //! {"pressure": {"firmness": 0.5, "min": 0}, "puck": true, "puck_at": {"x": 1, "y": 1},
-//!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true,
+//!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true, "page_spread": true,
 //!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true}, ...}}
 //! ```
 //!
@@ -43,6 +44,8 @@ pub struct Prefs {
     /// Whether changing pages plays the short page-turn animation (off: the page changes at
     /// once, for those who prefer less motion).
     pub page_turn: bool,
+    /// Whether the pages before and after the current one show beside it (the page spread).
+    pub page_spread: bool,
 }
 
 impl Default for Prefs {
@@ -54,6 +57,7 @@ impl Default for Prefs {
             brushes: BrushSettings::defaults(),
             canvas: CanvasSize::DEFAULT,
             page_turn: true,
+            page_spread: true,
         }
     }
 }
@@ -113,6 +117,9 @@ impl Prefs {
         if let Some(turn) = root.get("page_turn").and_then(Value::as_bool) {
             out.page_turn = turn;
         }
+        if let Some(spread) = root.get("page_spread").and_then(Value::as_bool) {
+            out.page_spread = spread;
+        }
         if let Some(Value::Object(brushes)) = root.get("brushes") {
             for brush in BrushKind::ALL {
                 let Some(Value::Object(b)) = brushes.get(brush.as_str()) else {
@@ -171,6 +178,7 @@ impl Prefs {
             "puck_at": {"x": round(self.puck_at.x), "y": round(self.puck_at.y)},
             "canvas": {"width": self.canvas.width, "height": self.canvas.height},
             "page_turn": self.page_turn,
+            "page_spread": self.page_spread,
             "brushes": brushes,
         })
         .to_string()
@@ -198,6 +206,7 @@ mod tests {
             puck_at: PuckPlace { x: 0.25, y: 0.5 },
             canvas: CanvasSize::new(1920, 1080).unwrap(),
             page_turn: false,
+            page_spread: false,
             ..Prefs::default()
         };
         let pencil = &mut p.brushes[BrushKind::Pencil.index()];
@@ -227,11 +236,14 @@ mod tests {
         assert!(p.puck);
         assert_eq!(p.canvas, CanvasSize::DEFAULT);
         assert!(p.page_turn);
+        assert!(p.page_spread);
+        assert!(Prefs::default().page_spread);
         for bad in [
             r#"{"canvas": {"width": 8, "height": 900}}"#,
             r#"{"canvas": {"width": 9000, "height": 900}}"#,
             r#"{"canvas": {"width": "wide"}}"#,
             r#"{"canvas": [1, 2], "page_turn": "no"}"#,
+            r#"{"page_spread": "no"}"#,
             r#"{"puck_at": {"x": 1.5, "y": 0.5}}"#,
             r#"{"puck_at": {"x": 0.5, "y": -0.2}}"#,
             r#"{"puck_at": {"x": "left", "y": 0.5}}"#,
@@ -241,6 +253,7 @@ mod tests {
             let p = Prefs::from_json(bad);
             assert_eq!(p.canvas, CanvasSize::DEFAULT, "{bad}");
             assert!(p.page_turn, "{bad}");
+            assert!(p.page_spread, "{bad}");
             assert_eq!(p.puck_at, PuckPlace::CORNER, "{bad}");
         }
         // Settings from the page strip's days still load: its `pages` flag is ignored.

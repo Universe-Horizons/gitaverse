@@ -283,7 +283,7 @@ impl ImaginationView {
                 ChipButton::new("view-menu", "View")
                     .icon(IconName::Visibility)
                     .on(popover == Some(super::Popover::View))
-                    .title("View options: the navigation puck, the page-turn animation")
+                    .title("View options: the navigation puck, the page-turn animation, the page spread")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.toggle_popover(super::Popover::View, cx);
                     })),
@@ -580,6 +580,9 @@ impl ImaginationView {
             .puck
             .then(|| Self::puck(self.prefs.puck_at, t, cx));
         let popover = self.canvas_popover(t, window, cx);
+        // The pages beside this one: over the canvas, under the page turn (the old page slides
+        // away over them) and under the puck and the popovers.
+        let spread = self.page_spread(t, cx);
         let Mode::Editor(pane) = &self.mode else {
             return div().into_any_element();
         };
@@ -607,7 +610,23 @@ impl ImaginationView {
                     move |bounds, hitbox, window, cx| {
                         window.set_cursor_style(cursor_style, &hitbox);
                         let scale = window.scale_factor();
-                        let (image, old) = entity.update(cx, |v, _| v.frame(bounds, scale, style));
+                        let (image, old, resized) = entity.update(cx, |v, _| {
+                            let sizing = |v: &Self| match &v.mode {
+                                Mode::Editor(p) => Some((p.sized, p.editor.view.view)),
+                                Mode::Gallery => None,
+                            };
+                            let before = sizing(v);
+                            let (image, old) = v.frame(bounds, scale, style);
+                            (image, old, sizing(v) != before)
+                        });
+                        if resized {
+                            // The page spread was laid out before the first sizing or for the old
+                            // pane size: render again (a notify while painting is dropped), so it
+                            // shows, and no card lands on the page.
+                            let entity = entity.clone();
+                            window
+                                .on_next_frame(move |_, cx| entity.update(cx, |_, cx| cx.notify()));
+                        }
                         if let Some(old) = old
                             && let Err(e) = window.drop_image(old)
                         {
@@ -630,6 +649,7 @@ impl ImaginationView {
                 )
                 .size_full(),
             )
+            .children(spread)
             .children(turn)
             .when_some(outline, |d, (c, size)| {
                 let line = gpui::Rgba { a: 0.7, ..ring };
@@ -688,6 +708,12 @@ impl ImaginationView {
         if pane.drag.is_some_and(|d| d != Drag::Draw) {
             return None;
         }
+        // Hovering over a page of the spread the pen taps, it does not draw; a stroke dragged
+        // over one is still live and keeps its ring.
+        let at = (f32::from(cursor.x), f32::from(cursor.y));
+        if pane.drag.is_none() && self.spread_slots().iter().any(|s| s.hit.contains(at)) {
+            return None;
+        }
         let editor = &pane.editor;
         // While drawing, the stroke's pressure (already through the curve); while hovering,
         // full pressure (`brush_diameter` applies the curve).
@@ -713,6 +739,7 @@ impl ImaginationView {
         scale: f32,
         style: FrameStyle,
     ) -> (Option<Arc<RenderImage>>, Option<Arc<RenderImage>>) {
+        let spread_on = self.prefs.page_spread;
         let Some(pane) = self.pane_mut() else {
             return (None, None);
         };
@@ -720,7 +747,9 @@ impl ImaginationView {
         let view = (f32::from(bounds.size.width), f32::from(bounds.size.height));
         if !pane.sized {
             pane.editor.view.view = view;
-            pane.editor.view.fit();
+            pane.editor
+                .view
+                .fit_with_side_room(super::spread::fit_room(spread_on, view.0));
             pane.sized = true;
             pane.frame_dirty = true;
         } else if pane.editor.view.view != view {
@@ -1200,12 +1229,16 @@ impl ImaginationView {
         cx: &mut Context<'_, Self>,
     ) {
         window.focus(&self.focus, cx);
+        let spread_on = self.prefs.page_spread;
         let Some(pane) = self.pane_mut() else {
             return;
         };
         if tool == Tool::Zoom && ev.click_count >= 2 {
             pane.editor.set_tool(Tool::Zoom);
-            pane.editor.view.fit();
+            let width = pane.editor.view.view.0;
+            pane.editor
+                .view
+                .fit_with_side_room(super::spread::fit_room(spread_on, width));
             pane.spring = None;
             self.changed(cx);
             return;
@@ -1327,7 +1360,8 @@ fn register_pointer(
     let (e, h) = (entity.clone(), hitbox.clone());
     window.on_mouse_event(
         move |ev: &ScrollWheelEvent, phase, window: &mut Window, cx: &mut App| {
-            if phase == DispatchPhase::Bubble && h.is_hovered(window) {
+            // Not `is_hovered`: the page spread's cards block presses but not the wheel.
+            if phase == DispatchPhase::Bubble && h.should_handle_scroll(window) {
                 e.update(cx, |v, cx| v.canvas_scroll(ev, bounds, cx));
             }
         },

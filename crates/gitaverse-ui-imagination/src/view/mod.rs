@@ -2,8 +2,8 @@
 //!
 //! [`ImaginationView::new`] takes the repository root. The gallery lists `.imagination/`;
 //! "New drawing" asks for the canvas size first (the new-drawing dialog); opening a drawing
-//! switches to the editor (tool rail, canvas with its page bar and page overview, brush and
-//! colour panel, layers and groups). Edits are saved in the background a moment after the last change, when leaving
+//! switches to the editor (tool rail, canvas with its page bar, page spread and page overview,
+//! brush and colour panel, layers and groups). Edits are saved in the background a moment after the last change, when leaving
 //! the editor, with Ctrl+S, when the view is released (its tab closes) and when the app quits.
 //!
 //! Every file operation goes through the injected
@@ -20,6 +20,7 @@ mod nav;
 mod pages;
 mod panels;
 mod pen;
+mod spread;
 
 pub use history::{Version, WORKING_COPY, format_time};
 pub use pages::{PAGE_FADE, PAGE_TURN, TurnKind};
@@ -307,6 +308,11 @@ pub(crate) struct EditorPane {
     pub(crate) page_thumb_timer: Option<Task<()>>,
     /// Draws the other pages' thumbnails in the background.
     pub(crate) page_thumb_task: Option<Task<()>>,
+    /// The page spread's blurred pictures of the pages near the current one: the thumbnail
+    /// revision each was made from, and the image.
+    pub(crate) page_blurs: HashMap<PageId, (u64, Arc<RenderImage>)>,
+    /// Blurs the spread's pictures in the background: the jobs in flight and their task.
+    pub(crate) page_blur_task: Option<spread::BlurTask>,
     /// The layers panel's thumbnails of the current page.
     pub(crate) layer_thumbs: layer_thumbs::LayerThumbs,
     /// The page overview is open (Ctrl+Shift+P, the page bar's button).
@@ -525,6 +531,31 @@ impl ImaginationView {
     /// Turns the page-turn animation on or off (the View menu), and saves that.
     pub fn toggle_page_turn(&mut self, cx: &mut Context<'_, Self>) {
         self.prefs.page_turn = !self.prefs.page_turn;
+        self.schedule_prefs_save(cx);
+        cx.notify();
+    }
+
+    /// Shows or hides the page spread, the pages beside the current one (the View menu), and
+    /// saves that. A page still at the fit of the other setting is fitted again, so turning the
+    /// spread on leaves it room beside the page (and turning it off gives the room back); a
+    /// view the artist zoomed, panned or rotated is kept.
+    pub fn toggle_page_spread(&mut self, cx: &mut Context<'_, Self>) {
+        let was = self.prefs.page_spread;
+        self.prefs.page_spread = !was;
+        if let Some(pane) = self.pane_mut()
+            && pane.sized
+        {
+            let view = &mut pane.editor.view;
+            let mut old_fit = *view;
+            old_fit.fit_with_side_room(spread::fit_room(was, view.view.0));
+            let at_old_fit = view.rotation == 0.0
+                && view.pan == (0.0, 0.0)
+                && (view.zoom - old_fit.zoom).abs() <= old_fit.zoom * 1e-4;
+            if at_old_fit {
+                view.fit_with_side_room(spread::fit_room(!was, view.view.0));
+                pane.frame_dirty = true;
+            }
+        }
         self.schedule_prefs_save(cx);
         cx.notify();
     }
@@ -1060,6 +1091,8 @@ impl ImaginationView {
             page_thumbs: HashMap::new(),
             page_thumb_timer: None,
             page_thumb_task: None,
+            page_blurs: HashMap::new(),
+            page_blur_task: None,
             layer_thumbs: layer_thumbs::LayerThumbs::default(),
             overview: false,
             shown_page: None,
@@ -1102,6 +1135,8 @@ impl ImaginationView {
             }
             self.retired
                 .extend(pane.page_thumbs.into_values().map(|(_, img)| img));
+            self.retired
+                .extend(pane.page_blurs.into_values().map(|(_, img)| img));
             self.retired.extend(pane.layer_thumbs.into_images());
             if let Some(h) = pane.history {
                 self.retired.extend(h.thumbs.into_values());
@@ -1639,6 +1674,7 @@ impl ImaginationView {
 
     /// Runs an editor command (keyboard shortcuts and buttons).
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let spread_on = self.prefs.page_spread;
         let Some(pane) = self.pane_mut() else {
             return;
         };
@@ -1687,7 +1723,8 @@ impl ImaginationView {
                 e.view.zoom_about(centre, factor);
             }
             Command::Fit => {
-                e.view.fit();
+                e.view
+                    .fit_with_side_room(spread::fit_room(spread_on, e.view.view.0));
                 pane.popover = None;
             }
             Command::ResetRotation => e.view.reset_rotation(),

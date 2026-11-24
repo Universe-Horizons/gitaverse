@@ -14,10 +14,14 @@
 //!   with every page operation as a button (pen-only use): open (a tap), add, rename (a
 //!   double tap or the pencil), duplicate, move earlier or later (or drag a card onto
 //!   another) and delete (confirmed; Ctrl+Z brings it back).
+//! - **Page spread** (`view::spread`): the pages before and after the current one, drawn
+//!   beside it in the canvas pane, smaller, dimmed and blurred; a tap turns to one (the page
+//!   turn above plays), and a + card after the last page adds one.
 //!
 //! The current page's thumbnail is drawn from the layer cache a moment after the last edit;
 //! the other pages' are drawn without it on GPUI's background executor, again whenever a
-//! page's revision moves on ([`crate::editor::Editor::page_revision`]).
+//! page's revision moves on ([`crate::editor::Editor::page_revision`]). The page spread's
+//! blurred pictures are made from these thumbnails.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -218,6 +222,8 @@ impl ImaginationView {
                             old = p.page_thumbs.insert(id, (rev, image));
                         }
                         view.retired.extend(old.map(|(_, i)| i));
+                        // The spread's blurred picture follows the new thumbnail.
+                        view.sync_page_blurs(cx);
                         cx.notify();
                     });
                     if alive.is_err() {
@@ -229,6 +235,8 @@ impl ImaginationView {
         self.retired.extend(retired);
         // The layers panel's thumbnails follow the same edits.
         self.sync_layer_thumbs(cx);
+        // So do the page spread's blurred pictures.
+        self.sync_page_blurs(cx);
     }
 
     /// Whether page `index`'s thumbnail is drawn and shows the page's last edit.

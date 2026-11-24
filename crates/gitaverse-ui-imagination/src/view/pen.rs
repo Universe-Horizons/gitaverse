@@ -1,6 +1,7 @@
 //! The popovers over the canvas: **Pen** (the pressure curve: soft to firm, a minimum width,
 //! and a live preview of the curve and of a stroke with the current brush), **View** (the
-//! navigation puck) and the **zoom menu** (Fit, 50 %, 100 %, 200 %).
+//! navigation puck, the page-turn animation, the page spread) and the **zoom menu** (Fit, 50 %,
+//! 100 %, 200 %).
 
 #![allow(
     clippy::many_single_char_names,
@@ -337,6 +338,16 @@ impl ImaginationView {
                         .on(self.prefs.page_turn)
                         .title("Slide the page aside when turning to the next or previous page")
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_page_turn(cx))),
+                )
+                .child(
+                    ChipButton::new("view-page-spread", "Page spread")
+                        .on(self.prefs.page_spread)
+                        .title(
+                            "Show the pages before and after this one beside it; tap one to turn \
+                             to it. They hide when zoomed in too far or rotated; Fit (F) brings \
+                             them back",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_page_spread(cx))),
                 )
                 .into_any_element(),
             Popover::Zoom => {
