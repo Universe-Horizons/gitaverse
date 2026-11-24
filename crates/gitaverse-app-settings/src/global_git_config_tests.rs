@@ -269,3 +269,93 @@ fn global_git_config_from_port_reads_the_last_global_value_case_insensitively_an
     );
     assert!(format!("{git:?}").contains("anchor"));
 }
+
+mod read_identity_ {
+    use super::*;
+
+    fn read(git: &FakeGitConfig) -> ProfileIdentity {
+        run(read_identity(git, &o())).unwrap().0
+    }
+
+    fn dropped(git: &FakeGitConfig) -> bool {
+        run(read_identity(git, &o())).unwrap().1
+    }
+
+    #[test]
+    fn reads_and_trims_the_three_keys_without_writing() {
+        let git = FakeGitConfig::with(&[
+            ("user.name", "  Alex Example \t"),
+            ("user.email", " alex@example.com\n"),
+            ("user.signingkey", " ABC123 "),
+        ]);
+        assert_eq!(
+            read(&git),
+            ProfileIdentity {
+                name: Some("Alex Example".into()),
+                email: Some("alex@example.com".into()),
+                signing_key: Some("ABC123".into()),
+            }
+        );
+        assert!(git.log().is_empty());
+        assert!(!dropped(&git));
+    }
+
+    #[test]
+    fn unset_or_blank_keys_are_none() {
+        assert_eq!(read(&FakeGitConfig::default()), ProfileIdentity::default());
+        assert!(!dropped(&FakeGitConfig::default()));
+        let git = FakeGitConfig::with(&[("user.name", "   "), ("user.email", "")]);
+        assert_eq!(read(&git), ProfileIdentity::default());
+        assert!(!dropped(&git), "a blank value is not a dropped one");
+    }
+
+    #[test]
+    fn drops_each_value_that_breaks_the_identity_rules() {
+        let git = FakeGitConfig::with(&[
+            ("user.name", "Alex\u{7}Example"),
+            ("user.email", "alex at example.com"),
+            ("user.signingkey", &"k".repeat(513)),
+        ]);
+        assert_eq!(read(&git), ProfileIdentity::default());
+        assert!(dropped(&git));
+        let git = FakeGitConfig::with(&[
+            ("user.name", &"n".repeat(201)),
+            ("user.email", "alex@example.com"),
+        ]);
+        assert_eq!(
+            read(&git),
+            ProfileIdentity {
+                email: Some("alex@example.com".into()),
+                ..ProfileIdentity::default()
+            }
+        );
+        assert!(dropped(&git));
+        let git = FakeGitConfig::with(&[("user.name", "Alex"), ("user.email", "a @b.c")]);
+        assert_eq!(
+            read(&git),
+            ProfileIdentity {
+                name: Some("Alex".into()),
+                ..ProfileIdentity::default()
+            }
+        );
+        assert!(dropped(&git));
+        let long_key = format!("key::ssh-rsa {}", "A".repeat(600));
+        let git = FakeGitConfig::with(&[
+            ("user.name", "Alex"),
+            ("user.email", "alex@example.com"),
+            ("user.signingkey", &long_key),
+        ]);
+        assert_eq!(read(&git).signing_key, None);
+        assert!(
+            dropped(&git),
+            "a signing key over 512 characters is reported"
+        );
+    }
+
+    #[test]
+    fn propagates_a_read_failure() {
+        let git = FakeGitConfig::with(&[("user.name", "Alex")]);
+        git.fail_on(GitOp::Get, "user.email");
+        assert_eq!(code(run(read_identity(&git, &o()))), ErrorCode::Io);
+    }
+}

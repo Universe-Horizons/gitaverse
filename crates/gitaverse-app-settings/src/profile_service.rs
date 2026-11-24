@@ -20,7 +20,8 @@ use serde_json::Value;
 use crate::doc_slot::{DocumentSlot, Pending, SlotDoc, SlotOptions, lock};
 use crate::errors::{fail, invalid, js_len, js_prefix, js_trim, millis, panic_text, slug};
 use crate::global_git_config::{
-    GlobalGitConfig, IdentityMemento, SyncedIdentity, apply_identity, restore_identity,
+    GlobalGitConfig, IdentityMemento, SyncedIdentity, apply_identity, read_identity,
+    restore_identity,
 };
 use crate::model::{SettingScope, SettingValues, validate_values_strict};
 use crate::profiles::{
@@ -127,6 +128,35 @@ fn empty_doc() -> ProfilesDocument {
         active_id: String::new(),
         profiles: Vec::new(),
     }
+}
+
+/// The name of the profile created on first run when git has no usable `user.name`.
+const SEED_NAME: &str = "Default";
+
+/// The first profile's name and sync for the global git `identity`: the git name (cut to 100
+/// characters) or [`SEED_NAME`], and the sync on when git has both a name and an email, so the
+/// identity commits already use stays in force. The sync stays off when [`read_identity`]
+/// `dropped` a value git holds (a signing key over 512 characters, say): syncing the identity
+/// as read would overwrite or remove that value on the first save.
+fn seed_name_and_sync(identity: &ProfileIdentity, dropped: bool) -> (String, bool) {
+    let name = identity
+        .name
+        .as_deref()
+        .map(|n| js_trim(js_prefix(n, 100)).to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| SEED_NAME.to_owned());
+    (
+        name,
+        identity.name.is_some() && identity.email.is_some() && !dropped,
+    )
+}
+
+/// The first profile exactly as earlier versions created it and nobody changed it since.
+fn is_untouched_seed(p: &Profile) -> bool {
+    p.name == SEED_NAME
+        && p.identity == ProfileIdentity::default()
+        && !p.gitconfig_sync
+        && p.avatar == ProfileAvatar::Initials
 }
 
 fn name_key(name: &str) -> String {
@@ -236,6 +266,14 @@ impl ProfileService {
     /// Loads the profiles, creating the default one when there is none, applies the active
     /// profile's preferences as the settings layer and starts watching the store.
     ///
+    /// The default profile is seeded from the global git config's identity (`user.name`,
+    /// `user.email`, `user.signingkey`; values that break the identity rules are left out): its
+    /// name is the git name (else "Default") and its sync is on when git has a name and an
+    /// email, so commits keep the identity they had. An untouched default profile from an
+    /// earlier version adopts that identity the same way. Nothing is written to git here, and a
+    /// git config that cannot be read never fails loading (the plain "Default" is used). An
+    /// identity only in a file included from the global config is not seen.
+    ///
     /// # Errors
     ///
     /// `Io`, `Cancelled`, or `ParseError` / `Unsupported` for an unusable document (in-memory
@@ -246,7 +284,11 @@ impl ProfileService {
             Err(e) if matches!(e.code(), ErrorCode::ParseError | ErrorCode::Unsupported) => Some(e),
             Err(e) => return Err(e),
         };
+        let mut seeded = false;
         if self.slot.with_value(|d| d.profiles.is_empty()) {
+            seeded = true;
+            let (identity, dropped) = self.global_identity(opts).await;
+            let (name, gitconfig_sync) = seed_name_and_sync(&identity, dropped);
             let now = self.now();
             let created = self
                 .slot
@@ -260,13 +302,13 @@ impl ProfileService {
                             active_id: DEFAULT_PROFILE_ID.to_owned(),
                             profiles: vec![Profile {
                                 id: DEFAULT_PROFILE_ID.to_owned(),
-                                name: "Default".to_owned(),
-                                identity: ProfileIdentity::default(),
+                                name: name.clone(),
+                                identity: identity.clone(),
                                 avatar: ProfileAvatar::Initials,
                                 integrations: Vec::new(),
                                 preferences: SettingValues::new(),
                                 tabs: Vec::new(),
-                                gitconfig_sync: false,
+                                gitconfig_sync,
                                 created_at: now,
                                 updated_at: now,
                             }],
@@ -279,11 +321,81 @@ impl ProfileService {
                 return Err(problem.unwrap_or(e));
             }
         }
+        if !seeded && problem.is_none() {
+            self.adopt_global_identity(opts).await;
+        }
         self.apply_layer();
         if !self.disposed.load(Ordering::SeqCst) {
             self.slot.watch(&self.pending, 0);
         }
         problem.map_or(Ok(()), Err)
+    }
+
+    /// The global git config's identity and whether a value was dropped ([`read_identity`]),
+    /// empty without a git config or when it cannot be read (logged at debug level, without the
+    /// values).
+    async fn global_identity(&self, opts: &CallOptions) -> (ProfileIdentity, bool) {
+        let Some(git) = &self.git else {
+            return (ProfileIdentity::default(), false);
+        };
+        match read_identity(git.as_ref(), opts).await {
+            Ok(read) => read,
+            Err(e) => {
+                tracing::debug!(
+                    module = "profiles",
+                    code = e.code().as_str(),
+                    "global git identity not read"
+                );
+                (ProfileIdentity::default(), false)
+            }
+        }
+    }
+
+    /// Gives the untouched first profile (still named "Default", no identity, no sync, initials:
+    /// what earlier versions created) the global git config's identity, once there is one, as
+    /// a first run does now. Nothing is written to git; a failure only leaves the profile as it
+    /// was.
+    async fn adopt_global_identity(&self, opts: &CallOptions) {
+        if self.git.is_none()
+            || !self.slot.with_value(|d| {
+                d.profiles
+                    .iter()
+                    .any(|p| p.id == DEFAULT_PROFILE_ID && is_untouched_seed(p))
+            })
+        {
+            return;
+        }
+        let (identity, dropped) = self.global_identity(opts).await;
+        if identity.name.is_none() && identity.email.is_none() {
+            return;
+        }
+        let (name, gitconfig_sync) = seed_name_and_sync(&identity, dropped);
+        let now = self.now();
+        let adopted = self
+            .slot
+            .update(
+                |doc| {
+                    let mut next = doc.clone();
+                    for p in &mut next.profiles {
+                        if p.id == DEFAULT_PROFILE_ID && is_untouched_seed(p) {
+                            p.name.clone_from(&name);
+                            p.identity = identity.clone();
+                            p.gitconfig_sync = gitconfig_sync;
+                            p.updated_at = now;
+                        }
+                    }
+                    Ok(next)
+                },
+                opts,
+            )
+            .await;
+        if let Err(e) = adopted {
+            tracing::debug!(
+                module = "profiles",
+                code = e.code().as_str(),
+                "default profile kept without the global git identity"
+            );
+        }
     }
 
     /// Stops watching, ends [`run`](Self::run) and drops listeners. Idempotent.

@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{advance, bounds, click, demo, press, scroll, settle, shown, tab, type_text};
+use common::{advance, bounds, click, demo, press, scroll, settle, shop, shown, tab, type_text};
 use gitaverse_ui_model::demo::lane;
 use gitaverse_ui_model::graph::{LaneVisibility, visible_lanes};
 use gitaverse_ui_model::{AppState, Modal, PullMode, RightPanelMode, Selection, ThemeKind};
@@ -170,10 +170,70 @@ fn tabs_activate_close_and_open(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_profile_button_opens_the_shortcut_sheet(cx: &mut TestAppContext) {
+fn the_profile_button_says_profiles_are_not_in_the_demo(cx: &mut TestAppContext) {
     let (f, _view, window) = demo(cx);
+    assert!(shown(window, "profile-name-Profile"));
     click(window, "profile");
-    assert_eq!(f.state().modal, Some(Modal::Keys));
+    assert_eq!(f.state().modal, None);
+    assert_eq!(f.toasts(), ["Your profile isn't available in the demo."]);
+}
+
+/// A fictional profile (never a real identity).
+fn alex() -> gitaverse_ui_model::ProfileView {
+    let identity = gitaverse_ui_model::GitIdentity {
+        name: Some("Alex Example".to_owned()),
+        email: Some("alex@example.com".to_owned()),
+        signing_key: None,
+    };
+    gitaverse_ui_model::ProfileView {
+        id: "default".to_owned(),
+        display_name: "Alex Example".to_owned(),
+        initials: "AE".to_owned(),
+        color: "#3fb950".to_owned(),
+        identity: identity.clone(),
+        gitconfig_sync: true,
+        global: identity,
+    }
+}
+
+#[gpui::test]
+fn the_profile_button_shows_the_profile_and_opens_the_editor(cx: &mut TestAppContext) {
+    let (f, _view, window) = shop(cx, None);
+    f.store.update(|s| {
+        s.profile.view = Some(alex());
+        true
+    });
+    settle(window, &f);
+    assert!(shown(window, "profile-name-Alex Example"));
+    assert!(!shown(window, "profile-warning"));
+    click(window, "profile");
+    assert_eq!(f.state().modal, Some(Modal::Profile));
+}
+
+#[gpui::test]
+fn the_profile_button_warns_while_the_git_identity_is_incomplete(cx: &mut TestAppContext) {
+    let (f, _view, window) = shop(cx, None);
+    f.store.update(|s| {
+        let mut view = alex();
+        view.identity.email = None;
+        s.profile.view = Some(view);
+        true
+    });
+    settle(window, &f);
+    assert!(shown(window, "profile-warning"));
+}
+
+#[gpui::test]
+fn enter_and_space_open_the_profile_editor(cx: &mut TestAppContext) {
+    for key in ["enter", "space"] {
+        let (f, _view, window) = shop(cx, None);
+        // The title bar's tab stops: the repository tab, its close button, New tab, profile.
+        for _ in 0..4 {
+            tab(window);
+        }
+        press(window, key);
+        assert_eq!(f.state().modal, Some(Modal::Profile), "{key}");
+    }
 }
 
 #[gpui::test]

@@ -29,6 +29,7 @@
 //! | (new) the copy-on-write list of the state's commits and lanes | [`Shared`] |
 //! | (new) the changed-files tree and the composition bar (change map, board A) | [`file_tree`], [`composition`] |
 //! | (new) "Analyse with Claude": boards B, C and D, consent and settings (ADR-0007) | [`analysis`], the store's analysis actions |
+//! | (new) the active profile and its git identity (F-141): the title bar's profile button and the profile editor | [`profile`], [`ProfileState`], [`AppStore::open_profile_editor`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 
 pub mod analysis;
@@ -43,6 +44,7 @@ pub mod graph;
 pub mod imagination;
 pub mod keyboard;
 pub mod merge;
+pub mod profile;
 pub mod rebase;
 pub mod shared;
 pub mod state;
@@ -62,14 +64,18 @@ pub use crate::bridge::{
 };
 pub use crate::fold::Fold;
 pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
+pub use crate::profile::{
+    GitIdentity, ProfileEdit, ProfileField, ProfileSaveError, ProfileView, RepoIdentityOverride,
+    check_profile_edit,
+};
 pub use crate::shared::{Extras, Shared};
 pub use crate::state::{
     AnalysisState, AnalysisStatus, AppState, Board, BottomPane, Callback, CloneForm, Confirm,
     ConflictChoice, ContextMenu, DiffMode, DiffState, DropMenu, FileArea, FileSource, HistoryEntry,
-    HookState, IMAGINATION_TITLE_SUFFIX, MergeChoices, Modal, Operation, PrForm, PullMode,
-    RebaseAction, RebaseState, RepoMeta, Reveal, RightPanelMode, SelectedFile, Selection, SizeBy,
-    Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction, ToastKind, ToastOptions, TodoItem,
-    TreeUiState, WipScope, WipStats, folder_name, imagination_tab_id,
+    HookState, IMAGINATION_TITLE_SUFFIX, MergeChoices, Modal, Operation, PrForm, ProfileState,
+    PullMode, RebaseAction, RebaseState, RepoMeta, Reveal, RightPanelMode, SelectedFile, Selection,
+    SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction, ToastKind, ToastOptions,
+    TodoItem, TreeUiState, WipScope, WipStats, folder_name, imagination_tab_id,
 };
 pub use crate::store::{
     AppStore, CheckoutMode, LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS, PaletteItem, RealRepo,

@@ -7,6 +7,10 @@ use gpui::{Pixels, px};
 pub(crate) const PROFILE_AVATAR: Pixels = px(20.0);
 /// `TitleBar.tsx`: the profile avatar's initials (`fontSize={9}`).
 pub(crate) const PROFILE_AVATAR_FONT: Pixels = px(9.0);
+/// The profile button's warning dot while the git name or email is missing (Rust addition).
+pub(crate) const PROFILE_WARN_DOT: Pixels = px(6.0);
+/// The widest the profile button's name grows before it is truncated (Rust addition).
+pub(crate) const PROFILE_NAME_MAX: Pixels = px(200.0);
 /// `.brand` right padding.
 pub(crate) const BRAND_GAP: Pixels = px(16.0);
 /// `.palette-trigger`: `flex: 0 1 340px`.

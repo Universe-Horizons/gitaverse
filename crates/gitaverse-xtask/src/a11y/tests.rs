@@ -184,6 +184,61 @@ fn dialog(name: &str) -> Value {
     )
 }
 
+/// The profile editor over the dump's fictional profile, with the title bar's profile button;
+/// `error` adds the alert under the email.
+fn profile_dialog(error: bool) -> Value {
+    let field = |label: &str| {
+        node(
+            &json!({ "role": "TextInput", "label": label, "on_action": ["Focus", "SetValue"] }),
+            &[],
+        )
+    };
+    let mut nodes = vec![
+        (
+            "d",
+            node(
+                &json!({ "role": "Dialog", "label": "Profile and git identity" }),
+                &["name", "gname", "email", "key", "sync", "cancel", "save"],
+            ),
+        ),
+        ("name", field("Display name")),
+        ("gname", field("Name (user.name)")),
+        ("email", field("Email (user.email)")),
+        ("key", field("Signing key (user.signingkey)")),
+        (
+            "sync",
+            node(
+                &json!({
+                    "role": "CheckBox",
+                    "label": "Use this identity for git (writes your global git config)",
+                    "on_action": ["Click", "Focus"]
+                }),
+                &[],
+            ),
+        ),
+        ("cancel", button("Cancel")),
+        ("save", button("Save")),
+        ("profile", button("Alex Example, edit profile")),
+    ];
+    if error {
+        nodes.push((
+            "err",
+            node(
+                &json!({
+                    "role": "Alert",
+                    "label": "Enter an email address like name@example.com."
+                }),
+                &[],
+            ),
+        ));
+    }
+    let mut top = vec!["profile", "d"];
+    if error {
+        top.push("err");
+    }
+    tree(&nodes, &top, Some("name"))
+}
+
 fn toast() -> Value {
     tree(
         &[(
@@ -594,6 +649,8 @@ fn passing() -> Value {
             { "name": "repository", "tree": repository() },
             { "name": "palette", "tree": dialog("Command palette") },
             { "name": "dialog-keys", "tree": dialog("Keyboard shortcuts") },
+            { "name": "dialog-profile", "tree": profile_dialog(false) },
+            { "name": "dialog-profile-error", "tree": profile_dialog(true) },
             { "name": "confirm", "tree": dialog("Discard changes to a.rs?") },
             { "name": "toast", "tree": toast() },
             { "name": "opening", "tree": opening() },
@@ -650,7 +707,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 30);
+    assert_eq!(dump.screens.len(), 32);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -904,10 +961,10 @@ fn a_dump_that_stopped_early_fails() {
     let mut dump = passing();
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
-    // opening, palette, dialogs, confirm, toast, the three of merged-work, the five of the
-    // changed-files screens, the seventeen of the analysis screens, the thirty-four of
-    // Imagination's and the two of the diff pane's drawing.
-    assert_eq!(f.len(), 65, "{f:?}");
+    // opening, palette, dialogs, the ten of the profile editor, confirm, toast, the three of
+    // merged-work, the five of the changed-files screens, the seventeen of the analysis
+    // screens, the thirty-four of Imagination's and the two of the diff pane's drawing.
+    assert_eq!(f.len(), 75, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -986,7 +1043,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 30 screens, 146 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 32 screens, 167 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1133,4 +1190,37 @@ fn imagination_screens_need_their_tab_canvas_and_pen_status() {
         found.iter().any(|m| m.contains("Pen pressure")),
         "{found:?}"
     );
+}
+
+#[test]
+fn the_profile_editor_needs_its_fields_buttons_and_error() {
+    // Without the dialog's content: every field, the check box and both buttons are missing.
+    let bare = with_tree(
+        passing(),
+        "dialog-profile",
+        dialog("Profile and git identity"),
+    );
+    let f = messages(&findings(&bare));
+    for name in [
+        "Display name",
+        "Name (user.name)",
+        "Email (user.email)",
+        "Signing key (user.signingkey)",
+        "Use this identity for git (writes your global git config)",
+        "Save",
+        "Cancel",
+        "Alex Example, edit profile",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("dialog-profile:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    // The error screen needs its alert.
+    let quiet = with_tree(passing(), "dialog-profile-error", profile_dialog(false));
+    let f = messages(&findings(&quiet));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].starts_with("dialog-profile-error:"), "{f:?}");
+    assert!(f[0].contains("Alert"), "{f:?}");
 }

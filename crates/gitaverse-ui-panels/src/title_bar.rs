@@ -1,16 +1,24 @@
 //! The title bar (TS `components/TitleBar.tsx`): the brand, one tab per repository (with its
-//! state dot, `Ctrl N` hint and close button), the new-tab button and the profile switcher.
+//! state dot, `Ctrl N` hint and close button), the new-tab button and the profile button.
+//!
+//! The profile button shows the active profile (its display name and avatar, from the store's
+//! `AppState::profile`, which the bridge fills), with a warning dot while the profile's git name
+//! or email is missing, and opens the profile editor (click, Enter or Space).
 
 use gitaverse_ui_model::TabKind;
 use gitaverse_ui_theme::metrics::{control, font, frame, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, IconButton, Tab, key_label, tab_list, tooltip};
 use gitaverse_ui_theme::{Avatar, Icon, IconName, StoreHandle, Theme, fonts, palette, theme};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render, Rgba, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
 };
 
-use crate::chrome::{PROFILE_INITIALS, PROFILE_NAME, close_tab_label, tab_key, tab_title};
+use crate::chrome::{
+    close_tab_label, profile_color, profile_incomplete, profile_initials, profile_label,
+    profile_name, profile_title, tab_key, tab_title,
+};
 use crate::sizes;
 
 /// The title bar view (TS `TitleBar`).
@@ -117,7 +125,8 @@ impl Render for TitleBar {
             .collect();
 
         let new_tab = store.clone();
-        let shortcuts = store;
+        let profile = store;
+        let incomplete = profile_incomplete(&s);
         div()
             .id("titlebar")
             .flex()
@@ -158,7 +167,7 @@ impl Render for TitleBar {
                     .id("profile")
                     .debug_selector(|| "profile".to_owned())
                     .role(Role::Button)
-                    .aria_label(PROFILE_NAME)
+                    .aria_label(profile_label(&s))
                     .flex()
                     .flex_none()
                     .self_center()
@@ -176,14 +185,34 @@ impl Render for TitleBar {
                     .cursor_pointer()
                     .tab_index(0)
                     .focus_ring(&t)
+                    .tooltip(tooltip(profile_title(&s)))
                     .child(
-                        Avatar::new(PROFILE_INITIALS, palette::AUTHOR_COLORS[0])
+                        Avatar::new(profile_initials(&s), profile_color(&s, &t))
                             .size(sizes::PROFILE_AVATAR)
                             .font_size(sizes::PROFILE_AVATAR_FONT),
                     )
-                    .child(PROFILE_NAME)
+                    .child({
+                        let name = profile_name(&s);
+                        let selector = format!("profile-name-{name}");
+                        div()
+                            .debug_selector(move || selector)
+                            .max_w(sizes::PROFILE_NAME_MAX)
+                            .truncate()
+                            .child(name)
+                    })
+                    .when(incomplete, |d| {
+                        d.child(
+                            div()
+                                .debug_selector(|| "profile-warning".to_owned())
+                                .flex_none()
+                                .size(sizes::PROFILE_WARN_DOT)
+                                .rounded_full()
+                                .bg(t.warn),
+                        )
+                    })
                     .child(Icon::new(IconName::ExpandMore).color(t.muted))
-                    .on_click(move |_, _, _| shortcuts.open_shortcuts()),
+                    // GPUI runs a focused tab stop's click handler on Enter and Space as well.
+                    .on_click(move |_, _, _| profile.open_profile_editor()),
             )
     }
 }

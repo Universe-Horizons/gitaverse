@@ -72,6 +72,7 @@ pub fn repo_generations(g: &Generations) -> RepoGenerations {
 
 mod analysis;
 mod history;
+mod profile;
 
 pub use self::analysis::{
     ANALYSIS_ALWAYS_CONFIRM, ANALYSIS_CONFIRM_ABOVE_USD, ANALYSIS_EFFORT, ANALYSIS_ENABLED,

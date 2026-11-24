@@ -65,7 +65,7 @@ pub use editor_detector::{DetectedEditor, EditorDetector, EditorSource};
 pub use external_tools::{ExternalToolsDeps, ExternalToolsService, LaunchResult};
 pub use global_git_config::{
     GlobalGitConfig, IDENTITY_CONFIG_KEYS, IdentityConfigKey, IdentityMemento, PortGlobalGitConfig,
-    SyncedIdentity, apply_identity, global_git_config_from_port, restore_identity,
+    SyncedIdentity, apply_identity, global_git_config_from_port, read_identity, restore_identity,
 };
 pub use jsonc::{MAX_JSONC_LENGTH, parse_jsonc, strip_jsonc};
 pub use keybindings::{

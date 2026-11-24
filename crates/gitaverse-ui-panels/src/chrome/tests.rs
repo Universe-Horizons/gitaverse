@@ -298,3 +298,85 @@ fn every_operation_has_its_texts() {
     }
     assert_eq!(theme_label(ThemeKind::Light), "Light");
 }
+
+// ------------------------------------------------------------------ profile button
+
+/// A fictional profile (never a real identity).
+fn profile_view(name: Option<&str>, email: Option<&str>) -> gitaverse_ui_model::ProfileView {
+    gitaverse_ui_model::ProfileView {
+        id: "default".to_owned(),
+        display_name: "Alex Example".to_owned(),
+        initials: "AE".to_owned(),
+        color: "#3fb950".to_owned(),
+        identity: gitaverse_ui_model::GitIdentity {
+            name: name.map(str::to_owned),
+            email: email.map(str::to_owned),
+            signing_key: None,
+        },
+        gitconfig_sync: true,
+        global: gitaverse_ui_model::GitIdentity::default(),
+    }
+}
+
+fn profile_outputs(s: &AppState) -> Vec<String> {
+    vec![
+        profile_name(s),
+        profile_initials(s),
+        profile_label(s),
+        profile_title(s).to_owned(),
+    ]
+}
+
+#[test]
+fn without_a_profile_the_button_says_profile() {
+    let s = demo();
+    assert_eq!(profile_name(&s), "Profile");
+    assert_eq!(profile_initials(&s), "?");
+    assert_eq!(profile_label(&s), "Profile, edit profile");
+    assert_eq!(profile_title(&s), "Edit profile and git identity");
+    assert!(!profile_incomplete(&s));
+    let t = Theme::DARK;
+    assert_eq!(profile_color(&s, &t), t.muted);
+    for text in profile_outputs(&s) {
+        assert!(!text.contains("Ana"), "{text}");
+    }
+}
+
+#[test]
+fn the_button_shows_the_active_profile() {
+    let mut s = demo();
+    s.profile.view = Some(profile_view(Some("Alex Example"), Some("alex@example.com")));
+    assert_eq!(profile_name(&s), "Alex Example");
+    assert_eq!(profile_initials(&s), "AE");
+    assert_eq!(profile_label(&s), "Alex Example, edit profile");
+    assert_eq!(profile_title(&s), "Edit profile and git identity");
+    let t = Theme::DARK;
+    assert_eq!(profile_color(&s, &t), css_color("#3fb950", &t).unwrap());
+    for text in profile_outputs(&s) {
+        assert!(!text.contains("Ana"), "{text}");
+    }
+}
+
+#[test]
+fn a_missing_git_name_or_email_is_flagged() {
+    let mut s = demo();
+    s.profile.view = Some(profile_view(Some("Alex Example"), None));
+    assert!(profile_incomplete(&s));
+    assert_eq!(
+        profile_label(&s),
+        "Alex Example, git name and email not set, edit profile"
+    );
+    assert_eq!(profile_title(&s), "Set your git name and email");
+    s.profile.view = Some(profile_view(None, Some("alex@example.com")));
+    assert!(profile_incomplete(&s));
+}
+
+#[test]
+fn an_unreadable_profile_colour_falls_back_to_muted() {
+    let mut s = demo();
+    let mut view = profile_view(Some("Alex Example"), Some("alex@example.com"));
+    view.color = "not a colour".to_owned();
+    s.profile.view = Some(view);
+    let t = Theme::LIGHT;
+    assert_eq!(profile_color(&s, &t), t.muted);
+}

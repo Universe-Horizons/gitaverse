@@ -17,6 +17,7 @@ use async_channel::{Receiver, Sender};
 use gitaverse_api::ApiClient;
 use gitaverse_api::events::{RepoChanged, RepoDegraded};
 use gitaverse_api_analysis::events::{AnalysisCacheOffer, AnalysisProgress};
+use gitaverse_api_productivity::events::ProfileChanged;
 use gitaverse_api_remote::NetworkProgressPayload;
 use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
 use gitaverse_domain::{CHANGE_AREAS, ChangeArea};
@@ -25,8 +26,8 @@ use gitaverse_ports::{AskpassKind, FileSystemPort};
 use gitaverse_ui_model::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
     CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileArea, FileDiff, FileStat,
-    FileVersions, GitBridge, OpOutcome, PathCommit, RecentRepository, RepoOp, RepoSnapshot,
-    StatusSnapshot,
+    FileVersions, GitBridge, OpOutcome, PathCommit, ProfileEdit, ProfileSaveError, ProfileView,
+    RecentRepository, RepoIdentityOverride, RepoOp, RepoSnapshot, StatusSnapshot,
 };
 
 use gitaverse_ui_model::analysis::{
@@ -173,7 +174,7 @@ impl RepoBridge {
     }
 
     /// Serves the window with the core behind `client`, and forwards its `repo.changed`,
-    /// `repo.degraded`, `credential.requested` and `network.progress` events as [`BridgeEvent`]s (TS
+    /// `repo.degraded`, `credential.requested`, `profile.changed` and `network.progress` events as [`BridgeEvent`]s (TS
     /// `client.on(...)` in `ensureService`). A second call (or one after [`fail`](Self::fail))
     /// is ignored.
     pub fn attach(&self, client: ApiClient) {
@@ -237,6 +238,10 @@ impl RepoBridge {
                     });
                 })
             };
+            let profile = {
+                let emit = emit.clone();
+                client.on::<ProfileChanged>(move |_| emit(BridgeEvent::ProfileChanged))
+            };
             let progress = client.on::<NetworkProgress>(move |p| {
                 if let Some(e) = progress_event(p) {
                     emit(e);
@@ -248,6 +253,7 @@ impl RepoBridge {
                 credential,
                 analysis,
                 cache_offer,
+                profile,
                 progress,
             ]);
             let limit = self.inner.initial_limit.load(Ordering::Relaxed);
@@ -378,6 +384,36 @@ fn progress_event(p: &NetworkProgressPayload) -> Option<BridgeEvent> {
 impl GitBridge for RepoBridge {
     fn launch_paths(&self) -> BoxFuture<'static, Vec<String>> {
         self.inner.window.launch_paths()
+    }
+
+    fn profile(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<ProfileView>> {
+        self.with_service(|s| async move { s.profile(&opts).await })
+    }
+
+    fn save_profile(
+        &self,
+        id: String,
+        edit: ProfileEdit,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<ProfileView, ProfileSaveError>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            match Self::ready(&inner).await {
+                Ok(s) => s.save_profile(&id, &edit, &opts).await,
+                Err(e) => Err(ProfileSaveError {
+                    field: None,
+                    message: e.message,
+                }),
+            }
+        })
+    }
+
+    fn repo_identity_override(
+        &self,
+        repo_id: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<RepoIdentityOverride>>> {
+        self.with_service(move |s| async move { s.repo_identity_override(&repo_id, &opts).await })
     }
 
     fn pick_folder(&self) -> BoxFuture<'static, Option<String>> {

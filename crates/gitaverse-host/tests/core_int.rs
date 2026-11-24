@@ -692,7 +692,14 @@ fn dispose_cancels_the_request_kills_the_child_and_returns_promptly() {
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let s = script.to_string_lossy().into_owned();
-        let rc = boot(&iso, &spawn, move |o| o.git_path = Some(s)).await;
+        // Every git but `--version` hangs: the profiles' first read of the global identity
+        // must not be the git process this test follows.
+        let rc = boot(&iso, &spawn, move |o| {
+            o.git_path = Some(s);
+            o.overrides.features.global_git_config =
+                Some(Arc::new(support::fake_host::EmptyGlobalGitConfig) as _);
+        })
+        .await;
         let pending = send::<ReposOpen>(
             &rc.core.client,
             json!({ "path": path_of(&repo) }),

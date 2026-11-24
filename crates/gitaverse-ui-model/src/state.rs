@@ -28,6 +28,7 @@ use gitaverse_change_map::LayerMap;
 use crate::composition::Split;
 use crate::file_tree::TreeUi;
 use crate::fold::Fold;
+use crate::profile::{ProfileSaveError, ProfileView, RepoIdentityOverride};
 use crate::shared::{Extras, Shared};
 use crate::types::{
     Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStat, FileStatus, Lane,
@@ -138,6 +139,8 @@ pub enum Modal {
     AnalysisConsent,
     /// "Claude analysis settings" (Rust addition).
     AnalysisSettings,
+    /// "Profile and git identity": the active profile's editor (Rust addition, F-141).
+    Profile,
 }
 
 /// The pull mode of the toolbar (TS `PullMode`).
@@ -997,6 +1000,25 @@ pub struct AppState {
     /// (`.imagination/<drawing>/drawing.json`): "Open in Imagination" in the diff pane sets it
     /// and the window takes it (Rust addition).
     pub imagination_open: Option<String>,
+    /// The active profile, its editor's save state and the active repository's own identity
+    /// (Rust addition, F-141).
+    pub profile: ProfileState,
+}
+
+/// The active profile as the title bar and the profile editor show it (Rust addition, F-141).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProfileState {
+    /// The active profile; `None` without a bridge or until loaded.
+    pub view: Option<ProfileView>,
+    /// Why the profile could not be read.
+    pub load_error: Option<String>,
+    /// A save is running.
+    pub saving: bool,
+    /// Why the last save failed (or the client-side check's finding).
+    pub error: Option<ProfileSaveError>,
+    /// The active real repository's own `user.name`/`user.email` (local or worktree config),
+    /// read when the editor opens.
+    pub repo_override: Option<RepoIdentityOverride>,
 }
 
 impl AppState {
@@ -1120,6 +1142,7 @@ impl AppState {
             authors: Authors::new(),
             analysis: AnalysisState::default(),
             imagination_open: None,
+            profile: ProfileState::default(),
         }
     }
 

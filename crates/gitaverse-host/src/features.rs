@@ -41,17 +41,17 @@ use gitaverse_application::analysis::{
 };
 use gitaverse_application::{
     AppStateService, AuthorIndex, BulkPuller, CommandExecutor, CommandProviderOptions,
-    CommandRegistry, FileProviderOptions, IntegrationServices, IntegrationServicesDeps,
-    ListWorktrees, LocalServices, MaintenanceServices, MaintenanceServicesDeps,
-    NotificationService, OAuthClientSource, ProfileService, ProfileServiceDeps, RefsService,
-    RegistryEvent, RegistryView, RemoteFetcher, RemoteServices, RemoteServicesDeps,
-    RepositoryRegistry, RewriteHandlerDeps, RewritePorts, RewriteServices, RewriteServicesDeps,
-    SearchIndex, SearchIndexOptions, SessionProvider, SettingsService, SettingsServiceDeps,
-    TerminalCloseReason, TerminalService, TerminalServiceDeps, UndoJournal, WorkingFileHandlerDeps,
-    WorkingFileService, WorkingFileServiceDeps, WorkspaceServices, WorkspaceServicesDeps,
-    WorkspaceSessions, branch_provider, command_provider, create_integration_services,
-    create_maintenance_services, create_remote_services, create_rewrite_handlers,
-    create_rewrite_services, create_workspace_services, file_provider,
+    CommandRegistry, FileProviderOptions, GlobalGitConfig, IntegrationServices,
+    IntegrationServicesDeps, ListWorktrees, LocalServices, MaintenanceServices,
+    MaintenanceServicesDeps, NotificationService, OAuthClientSource, ProfileService,
+    ProfileServiceDeps, RefsService, RegistryEvent, RegistryView, RemoteFetcher, RemoteServices,
+    RemoteServicesDeps, RepositoryRegistry, RewriteHandlerDeps, RewritePorts, RewriteServices,
+    RewriteServicesDeps, SearchIndex, SearchIndexOptions, SessionProvider, SettingsService,
+    SettingsServiceDeps, TerminalCloseReason, TerminalService, TerminalServiceDeps, UndoJournal,
+    WorkingFileHandlerDeps, WorkingFileService, WorkingFileServiceDeps, WorkspaceServices,
+    WorkspaceServicesDeps, WorkspaceSessions, branch_provider, command_provider,
+    create_integration_services, create_maintenance_services, create_remote_services,
+    create_rewrite_handlers, create_rewrite_services, create_workspace_services, file_provider,
     register_working_file_handlers, remote_port_ref_fetcher, repo_provider, tag_provider,
 };
 use gitaverse_domain::{RepoPath, RepositoryInfo};
@@ -73,6 +73,7 @@ use gitaverse_ports::{
 };
 
 use crate::config::CoreLimits;
+use crate::global_git_config::HostGlobalGitConfig;
 use crate::random::OsRandom;
 
 /// Every hosting provider the core ships (GitHub, GitLab, Bitbucket Cloud and Data Center,
@@ -146,6 +147,10 @@ pub struct FeatureOverrides {
     /// Where the Anthropic API key is stored (default: `KeyringSecretStore`, the OS keychain,
     /// which probes nothing until used). Rust addition; tests pass an in-memory store.
     pub secret_store: Option<Arc<dyn SecretStorePort>>,
+    /// The user's global git config, which the profiles read their first identity from and
+    /// write it to while their sync is on (default: [`HostGlobalGitConfig`], `git config
+    /// --global` through the core's runner). Rust addition.
+    pub global_git_config: Option<Arc<dyn GlobalGitConfig>>,
 }
 
 impl std::fmt::Debug for FeatureOverrides {
@@ -158,6 +163,7 @@ impl std::fmt::Debug for FeatureOverrides {
             .field("language_model", &self.language_model.is_some())
             .field("claude_code", &self.claude_code.is_some())
             .field("secret_store", &self.secret_store.is_some())
+            .field("global_git_config", &self.global_git_config.is_some())
             .finish()
     }
 }
@@ -652,7 +658,12 @@ async fn build(
         clock: Arc::clone(&d.clock),
         tabs: Arc::clone(&d.app_state) as _,
         settings: Some(Arc::clone(&settings)),
-        git_config: None,
+        git_config: Some(ov.global_git_config.clone().unwrap_or_else(|| {
+            Arc::new(HostGlobalGitConfig::new(
+                d.installation.clone(),
+                Arc::clone(&d.runner),
+            ))
+        })),
     }));
     {
         let profiles = Arc::clone(&profiles);

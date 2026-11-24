@@ -3,6 +3,7 @@
 //!
 //! The dump starts on the start screen (as it is, then while a folder opens) and then drives
 //! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
+//! the profile editor (with a fictional profile, then with an error on its email),
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
 //! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
@@ -26,7 +27,10 @@ use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::types::FileChange;
-use gitaverse_ui_model::{AnalysisStatus, AppStore, Board, FileArea, Modal, ThemeKind};
+use gitaverse_ui_model::{
+    AnalysisStatus, AppStore, Board, FileArea, GitIdentity, Modal, ProfileField, ProfileSaveError,
+    ProfileView, ThemeKind,
+};
 use gpui::{Context, Window};
 
 use crate::window::DesktopWindow;
@@ -45,7 +49,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 38] = [
+pub(crate) const SCREENS: [Screen; 40] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -131,10 +135,38 @@ pub(crate) const SCREENS: [Screen; 38] = [
             }
         },
     },
+    // The profile editor (the title bar's profile button) over a fictional profile: the demo
+    // has no profiles, so the state is set as the bridge would fill it.
+    Screen {
+        name: "dialog-profile",
+        show: |store| {
+            store.close_all_overlays();
+            store.update(|s| {
+                s.profile.view = Some(dump_profile());
+                s.profile.error = None;
+                s.modal = Some(Modal::Profile);
+                true
+            });
+        },
+    },
+    // The same dialog after a save the core refused for its email.
+    Screen {
+        name: "dialog-profile-error",
+        show: |store| {
+            store.update(|s| {
+                s.profile.error = Some(ProfileSaveError {
+                    field: Some(ProfileField::GitEmail),
+                    message: PROFILE_EMAIL_ERROR.to_owned(),
+                });
+                true
+            });
+        },
+    },
     Screen {
         name: "confirm",
         show: |store| {
             store.close_all_overlays();
+            store.update(|s| s.profile.error.take().is_some());
             if let Some(file) = store.state().wip.first() {
                 store.discard(&file.p);
             }
@@ -312,6 +344,27 @@ pub(crate) const SCREENS: [Screen; 38] = [
         show: |_| {},
     },
 ];
+
+/// The error the dump's profile editor shows under its email.
+const PROFILE_EMAIL_ERROR: &str = "Enter an email address like name@example.com.";
+
+/// The dump's fictional profile (never a real identity).
+fn dump_profile() -> ProfileView {
+    let identity = GitIdentity {
+        name: Some("Alex Example".to_owned()),
+        email: Some("alex@example.com".to_owned()),
+        signing_key: None,
+    };
+    ProfileView {
+        id: "default".to_owned(),
+        display_name: "Alex Example".to_owned(),
+        initials: "AE".to_owned(),
+        color: "#56B4E9".to_owned(),
+        identity: identity.clone(),
+        gitconfig_sync: true,
+        global: identity,
+    }
+}
 
 /// Selects the demo's newest commit with "Lanes and stars" as its changed file, and its two
 /// versions (the diff pane draws them).
@@ -542,7 +595,7 @@ mod tests {
     #[test]
     fn the_steps_open_the_palette_every_dialog_a_confirmation_and_a_toast() {
         let store = demo_store();
-        let expected: [(&str, Option<Modal>); 9] = [
+        let expected: [(&str, Option<Modal>); 10] = [
             ("dialog-keys", Some(Modal::Keys)),
             ("dialog-branch", Some(Modal::Branch)),
             ("dialog-clone", Some(Modal::Clone)),
@@ -552,6 +605,7 @@ mod tests {
             ("dialog-reset", Some(Modal::Reset)),
             ("dialog-checkout", Some(Modal::Checkout)),
             ("dialog-ir", Some(Modal::InteractiveRebase)),
+            ("dialog-profile", Some(Modal::Profile)),
         ];
         for screen in &SCREENS {
             (screen.show)(&store);
@@ -565,6 +619,13 @@ mod tests {
                     assert!(s.fold_at("c11").is_some());
                 }
                 "opening" => assert!(s.opening.is_some()),
+                "dialog-profile-error" => {
+                    assert_eq!(s.modal, Some(Modal::Profile));
+                    let e = s.profile.error.as_ref().unwrap();
+                    assert_eq!(e.field, Some(ProfileField::GitEmail));
+                    let view = s.profile.view.as_ref().unwrap();
+                    assert_eq!(view.display_name, "Alex Example");
+                }
                 "changed-files-commit" | "changed-files-commit-hc" => {
                     assert!(matches!(s.sel, gitaverse_ui_model::Selection::Commit(_)));
                     assert_eq!(
@@ -625,6 +686,7 @@ mod tests {
                 "palette" => assert!(s.palette),
                 "confirm" => {
                     assert!(s.modal.is_none() && !s.palette);
+                    assert!(s.profile.error.is_none());
                     assert!(s.confirm.is_some());
                 }
                 "toast" => {

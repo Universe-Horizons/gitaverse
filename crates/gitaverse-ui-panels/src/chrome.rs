@@ -1,11 +1,15 @@
 //! What the window chrome shows, computed from the state without GPUI: the tab titles of the
 //! title bar (`TitleBar.tsx`), the toolbar's tooltips and counts (`Toolbar.tsx`), the status
-//! bar's texts (`StatusBar.tsx`) and the in-progress banner (`RebaseBanner.tsx`).
+//! bar's texts (`StatusBar.tsx`) and the in-progress banner (`RebaseBanner.tsx`), and the
+//! profile button's name, avatar and accessible name (from the active profile).
 //!
 //! The TS components computed these inline; they live here as pure functions so the views
 //! only lay them out (rust-coding-standards.md §15.1). Every string is the TS text.
 
 use gitaverse_ui_model::{AppState, OperationKind, PullMode, Tab, TabKind, ThemeKind};
+use gitaverse_ui_theme::Theme;
+use gitaverse_ui_theme::palette::css_color;
+use gpui::Rgba;
 
 // ------------------------------------------------------------------ title bar
 
@@ -31,10 +35,63 @@ pub fn close_tab_label(tab: &Tab) -> String {
     format!("Close {}", tab.name)
 }
 
-/// The name shown on the profile button (the prototype's single profile).
-pub const PROFILE_NAME: &str = "Ana · Personal";
-/// The initials of the profile avatar.
-pub const PROFILE_INITIALS: &str = "AR";
+/// The name on the profile button when no profile is loaded (no bridge, or not read yet).
+pub const PROFILE_FALLBACK_NAME: &str = "Profile";
+/// The avatar's initials when no profile is loaded.
+pub const PROFILE_FALLBACK_INITIALS: &str = "?";
+
+/// The name shown on the profile button: the active profile's display name.
+pub fn profile_name(s: &AppState) -> String {
+    s.profile.view.as_ref().map_or_else(
+        || PROFILE_FALLBACK_NAME.to_owned(),
+        |v| v.display_name.clone(),
+    )
+}
+
+/// The initials of the profile avatar (computed by the bridge from the display name).
+pub fn profile_initials(s: &AppState) -> String {
+    s.profile.view.as_ref().map_or_else(
+        || PROFILE_FALLBACK_INITIALS.to_owned(),
+        |v| v.initials.clone(),
+    )
+}
+
+/// The colour of the profile avatar: the colour of the user's own commits in the graph, or the
+/// muted colour without a profile (or with a colour the theme cannot read).
+pub fn profile_color(s: &AppState, t: &Theme) -> Rgba {
+    s.profile
+        .view
+        .as_ref()
+        .and_then(|v| css_color(&v.color, t))
+        .unwrap_or(t.muted)
+}
+
+/// The profile's git name or email is missing (only with a loaded profile).
+pub fn profile_incomplete(s: &AppState) -> bool {
+    s.profile
+        .view
+        .as_ref()
+        .is_some_and(|v| !v.identity_complete())
+}
+
+/// The accessible name of the profile button.
+pub fn profile_label(s: &AppState) -> String {
+    let name = profile_name(s);
+    if profile_incomplete(s) {
+        format!("{name}, git name and email not set, edit profile")
+    } else {
+        format!("{name}, edit profile")
+    }
+}
+
+/// The tooltip of the profile button.
+pub fn profile_title(s: &AppState) -> &'static str {
+    if profile_incomplete(s) {
+        "Set your git name and email"
+    } else {
+        "Edit profile and git identity"
+    }
+}
 
 // ------------------------------------------------------------------ toolbar
 

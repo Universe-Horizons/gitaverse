@@ -26,6 +26,10 @@
 //! | `HostMethods`, `HostEvents` | the marker modules [`methods`] and [`events`] |
 //! | `AskpassBridge` runtime `{ executable: process.execPath }` plus the helper script | [`CoreOptions::askpass_helper`] and [`CoreOptions::askpass_helper_args`]; a host executable is its own helper through [`run_askpass_helper_mode`] and [`ASKPASS_HELPER_ARG`] |
 //!
+//! [`HostGlobalGitConfig`] (Rust addition) gives the profile service the user's global git
+//! config, so the first profile is seeded from the identity commits already use and the
+//! profile's identity sync (F-141) can write it.
+//!
 //! Deviations from TypeScript are listed in this crate's `PARITY.md`.
 
 mod askpass;
@@ -33,6 +37,7 @@ mod config;
 mod core;
 mod doctor;
 mod features;
+mod global_git_config;
 mod logging;
 pub mod maintenance_methods;
 mod markers;
@@ -55,6 +60,7 @@ pub use crate::features::{
     CoreFeatures, DisposePools, FeatureDeps, FeatureOptions, FeatureOverrides, FeatureStack,
     ProductivityStack, create_features, default_hosting_providers,
 };
+pub use crate::global_git_config::HostGlobalGitConfig;
 pub use crate::logging::CoreSink;
 pub use crate::maintenance_methods::{
     DiagnosticsApi, MAINTENANCE_METHOD_NAMES, MaintenanceApi, MaintenanceMethodsDeps,

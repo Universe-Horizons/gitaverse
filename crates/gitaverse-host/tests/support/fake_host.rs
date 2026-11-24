@@ -94,6 +94,39 @@ impl FakeHost {
         o.overrides.features.language_model = Some(Arc::new(FakeLanguageModel::new()) as _);
         o.overrides.features.claude_code = Some(Arc::new(FakeLanguageModel::new()) as _);
         o.overrides.features.secret_store = Some(Arc::new(InMemorySecretStore::new()) as _);
+        // The fake spawner answers only what a test scripts: the profiles' first read of the
+        // global identity must not spawn git.
+        o.overrides.features.global_git_config = Some(Arc::new(EmptyGlobalGitConfig) as _);
         o
+    }
+}
+
+/// A global git config with nothing in it that accepts every write (the fake host's profiles).
+pub struct EmptyGlobalGitConfig;
+
+impl gitaverse_application::GlobalGitConfig for EmptyGlobalGitConfig {
+    fn get<'a>(
+        &'a self,
+        _key: &'a str,
+        _opts: &'a gitaverse_kernel::CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, gitaverse_kernel::Result<Option<String>>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    fn set<'a>(
+        &'a self,
+        _key: &'a str,
+        _value: &'a str,
+        _opts: &'a gitaverse_kernel::CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, gitaverse_kernel::Result<()>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+
+    fn unset<'a>(
+        &'a self,
+        _key: &'a str,
+        _opts: &'a gitaverse_kernel::CallOptions,
+    ) -> gitaverse_kernel::BoxFuture<'a, gitaverse_kernel::Result<()>> {
+        Box::pin(std::future::ready(Ok(())))
     }
 }

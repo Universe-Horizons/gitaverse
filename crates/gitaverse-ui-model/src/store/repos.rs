@@ -339,8 +339,8 @@ impl AppStore {
         })
     }
 
-    /// Startup with a bridge: the recent repositories and the "Show merged work" setting, then
-    /// the repositories named on the command line (TS `start`).
+    /// Startup with a bridge: the recent repositories, the "Show merged work" setting and the
+    /// active profile, then the repositories named on the command line (TS `start`).
     pub fn start(&self) -> BoxFuture<'static, ()> {
         let Some(bridge) = self.deps.bridge.clone() else {
             return ready(());
@@ -348,11 +348,13 @@ impl AppStore {
         let recents = self.load_recents();
         let merged = self.load_merged_setting();
         let nested = self.load_tests_nested();
+        let profile = self.load_profile();
         let me = self.me.clone();
         Box::pin(async move {
             recents.await;
             merged.await;
             nested.await;
+            profile.await;
             for path in bridge.launch_paths().await {
                 let Some(open) = me.upgrade().map(|store| store.open_repository(path)) else {
                     return;

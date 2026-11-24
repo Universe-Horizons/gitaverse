@@ -137,3 +137,254 @@ fn the_layers_setting_reads_name_and_patterns_and_skips_other_shapes() {
     );
     assert_eq!(layers_of(&JsonValue::Null), Vec::new());
 }
+
+// --- profiles (F-141) ---------------------------------------------------------------------------
+
+mod profile_helpers {
+    use gitaverse_domain::{ConfigEntry, ConfigScope};
+    use gitaverse_ui_model::{GitIdentity, ProfileEdit, ProfileField, RepoIdentityOverride};
+    use serde_json::{Map, Value, json};
+
+    use super::super::profile::{
+        global_identity, profile_patch, profile_save_error, repo_override,
+    };
+    use super::*;
+
+    fn dto(code: ErrorCode, key: &str, fallback: &str, params: Value, details: Value) -> ErrorDto {
+        let params = match params {
+            Value::Object(m) if !m.is_empty() => Some(m.into_iter().collect()),
+            _ => None,
+        };
+        let details = match details {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        ErrorDto {
+            code,
+            message: MessageDto {
+                key: key.to_owned(),
+                fallback: fallback.to_owned(),
+                params,
+            },
+            retryable: false,
+            details,
+        }
+    }
+
+    fn field_of(e: &ErrorDto) -> Option<ProfileField> {
+        profile_save_error(e).field
+    }
+
+    fn identity_issue(reason: &str) -> ErrorDto {
+        dto(
+            ErrorCode::InvalidArgument,
+            "error.settings.profile-field",
+            "The profile {what} is not valid: {reason}",
+            json!({ "what": "identity", "reason": reason }),
+            json!({}),
+        )
+    }
+
+    fn invalid_params(path: &str, message: &str) -> ErrorDto {
+        dto(
+            ErrorCode::InvalidArgument,
+            "error.api.invalidParams",
+            "Invalid parameters for {method}: {fields}.",
+            json!({ "method": "profiles.update", "fields": path }),
+            json!({ "issues": [{ "path": path, "code": "custom", "message": message }] }),
+        )
+    }
+
+    #[test]
+    fn name_errors_belong_to_the_display_name() {
+        let e = dto(
+            ErrorCode::InvalidArgument,
+            "error.settings.profile-name",
+            "A profile needs a name of 1 to 100 characters.",
+            json!({}),
+            json!({}),
+        );
+        let mapped = profile_save_error(&e);
+        assert_eq!(mapped.field, Some(ProfileField::DisplayName));
+        assert_eq!(
+            mapped.message,
+            "A profile needs a name of 1 to 100 characters."
+        );
+        let dup = dto(
+            ErrorCode::InvalidArgument,
+            "error.settings.duplicate-profile",
+            "A profile named \"{name}\" already exists.",
+            json!({ "name": "Work" }),
+            json!({}),
+        );
+        assert_eq!(field_of(&dup), Some(ProfileField::DisplayName));
+        assert_eq!(
+            profile_save_error(&dup).message,
+            "A profile named \"Work\" already exists."
+        );
+    }
+
+    #[test]
+    fn identity_errors_belong_to_the_field_their_reason_names() {
+        assert_eq!(
+            field_of(&identity_issue("name: control characters are not allowed")),
+            Some(ProfileField::GitName)
+        );
+        let email = identity_issue("email: not an email address");
+        assert_eq!(field_of(&email), Some(ProfileField::GitEmail));
+        assert_eq!(
+            profile_save_error(&email).message,
+            "The profile identity is not valid: email: not an email address"
+        );
+        assert_eq!(
+            field_of(&identity_issue(
+                "signingKey: String must contain at most 512 character(s)"
+            )),
+            Some(ProfileField::SigningKey)
+        );
+        let avatar = dto(
+            ErrorCode::InvalidArgument,
+            "error.settings.profile-field",
+            "The profile {what} is not valid: {reason}",
+            json!({ "what": "avatar", "reason": "url: not an http(s) URL" }),
+            json!({}),
+        );
+        assert_eq!(field_of(&avatar), None);
+    }
+
+    #[test]
+    fn parameter_issues_belong_to_the_field_of_their_path() {
+        assert_eq!(
+            field_of(&invalid_params(
+                "patch.name",
+                "String must contain at most 100 character(s)"
+            )),
+            Some(ProfileField::DisplayName)
+        );
+        let email = profile_save_error(&invalid_params(
+            "patch.identity",
+            "email: not an email address",
+        ));
+        assert_eq!(email.field, Some(ProfileField::GitEmail));
+        assert_eq!(
+            email.message,
+            "The profile identity is not valid: email: not an email address"
+        );
+        assert_eq!(
+            field_of(&invalid_params("patch.identity", "name: x")),
+            Some(ProfileField::GitName)
+        );
+        let other = profile_save_error(&invalid_params("id", "bad id"));
+        assert_eq!(other.field, None);
+        assert_eq!(other.message, "Invalid parameters for profiles.update: id.");
+    }
+
+    #[test]
+    fn sync_errors_belong_to_the_check_box_and_the_rest_to_no_field() {
+        for key in ["error.settings.identity", "error.settings.sync-unavailable"] {
+            let e = dto(ErrorCode::InvalidArgument, key, "x", json!({}), json!({}));
+            assert_eq!(field_of(&e), Some(ProfileField::Sync), "{key}");
+        }
+        let io = dto(
+            ErrorCode::Io,
+            "error.readEngine.config.locked",
+            "The configuration file is locked by another process.",
+            json!({}),
+            json!({}),
+        );
+        assert_eq!(field_of(&io), None);
+        let git = dto(
+            ErrorCode::GitFailed,
+            "error.git.failed",
+            "git failed",
+            json!({}),
+            json!({}),
+        );
+        assert_eq!(field_of(&git), None);
+    }
+
+    fn entry(key: &str, value: &str, scope: ConfigScope) -> ConfigEntry {
+        ConfigEntry {
+            key: key.to_owned(),
+            value: value.to_owned(),
+            scope,
+            origin: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_global_identity_is_the_last_global_entry_of_each_key() {
+        let entries = [
+            entry("user.name", "System Name", ConfigScope::System),
+            entry("user.name", "First", ConfigScope::Global),
+            entry("User.Name", "Alex Example", ConfigScope::Global),
+            entry("user.email", "alex@example.com", ConfigScope::Global),
+            entry("user.email", "alex@repo.example", ConfigScope::Local),
+            entry("user.signingKey", "ABC123", ConfigScope::Global),
+        ];
+        assert_eq!(
+            global_identity(&entries),
+            GitIdentity {
+                name: Some("Alex Example".to_owned()),
+                email: Some("alex@example.com".to_owned()),
+                signing_key: Some("ABC123".to_owned()),
+            }
+        );
+        assert_eq!(global_identity(&[]), GitIdentity::default());
+    }
+
+    #[test]
+    fn a_repository_overrides_with_its_local_or_worktree_entries() {
+        let entries = [
+            entry("user.name", "Alex Example", ConfigScope::Global),
+            entry("user.email", "alex@example.com", ConfigScope::Global),
+            entry("user.email", "alex@repo.example", ConfigScope::Local),
+            entry("user.email", "alex@tree.example", ConfigScope::Worktree),
+        ];
+        assert_eq!(
+            repo_override(&entries),
+            Some(RepoIdentityOverride {
+                name: None,
+                email: Some("alex@tree.example".to_owned()),
+            })
+        );
+        assert_eq!(repo_override(&entries[..2]), None);
+    }
+
+    #[test]
+    fn the_patch_trims_and_unsets_blank_fields_and_keeps_the_avatar() {
+        let patch = profile_patch(&ProfileEdit {
+            display_name: "  Alex Example ".to_owned(),
+            git_name: " Alex ".to_owned(),
+            git_email: "alex@example.com".to_owned(),
+            signing_key: "   ".to_owned(),
+            gitconfig_sync: true,
+        });
+        assert_eq!(patch.name.as_deref(), Some("Alex Example"));
+        let identity = patch.identity.unwrap();
+        assert_eq!(identity.name.as_deref(), Some("Alex"));
+        assert_eq!(identity.email.as_deref(), Some("alex@example.com"));
+        assert_eq!(identity.signing_key, None);
+        assert_eq!(patch.gitconfig_sync, Some(true));
+        assert!(patch.avatar.is_none() && patch.integrations.is_none());
+        assert!(patch.preferences.is_none());
+    }
+
+    #[test]
+    fn the_model_initials_follow_the_bridge_rule() {
+        for name in [
+            "Alex Example",
+            "alex",
+            "alex.q.example",
+            "  ",
+            "x-y_z",
+            "ñandú Ñu",
+        ] {
+            assert_eq!(
+                gitaverse_ui_model::profile::initials_of(name),
+                crate::layout::initials_of(name),
+                "{name}"
+            );
+        }
+    }
+}
