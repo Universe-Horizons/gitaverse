@@ -12,6 +12,8 @@ Imagination opens in its own tab, titled `<repository> · Imagination`, from:
 - **Open Imagination** in the command palette (Ctrl+P);
 - **Ctrl+Shift+D** on a repository tab (Ctrl+Shift+I is taken by GPUI Kit's element inspector).
 
+It also opens from a **folder without git** (a folder tab, see [desktop-ui.md](desktop-ui.md#folders-without-git)): the folder home's **Open sketchbook** card or the toolbar's **Imagination**. Gallery, editor, pages, layers, export and the pen work the same there and save to `<folder>/.imagination/`, exactly as in a repository, so nothing moves when the folder becomes one. Only the history needs git: see [History](#history).
+
 Each repository has one Imagination tab: opening it again switches to the tab that is already open. The tab is tied to the repository's folder, not to its session, so repository actions (commit, undo, staging keys) never act from it. The demo repository's sketchbook is kept in memory, with two sample drawings, and is never written to disk.
 
 ## Keys
@@ -186,6 +188,8 @@ The drawings are committed with the code, so git has their history. **History** 
 
 In the gallery, each card says how many commits changed the drawing ("Changed in 4 commits", or "Not committed yet"), and a drawing with uncommitted changes has an **Uncommitted** badge.
 
+**In a folder without git** there is no history yet: the History panel shows "Version history appears once this folder is a git repository." with an **Initialize git…** button (the "Initialize git repository" dialog), nothing can be compared or restored, and the gallery has no commit counts or badges. Once the folder is initialised, the open tab reads the history from git without being reopened.
+
 The demo repository's sketchbook has a made-up history in memory: "Lanes and stars" was sketched loose, given stars, moved into the "Universe" idea and given brighter stars and a third lane; "Moon base" has two commits and uncommitted changes.
 
 ## Drawings in the diff pane
@@ -209,7 +213,8 @@ Every operation is awaited in a task; nothing blocks the window's thread.
 The history goes through `gitaverse_ui_model::imagination::ImaginationGit`, bound to one repository:
 
 - `BridgeImaginationGit` answers it through the `GitBridge` (`path_history`, `read_at`, `uncommitted_paths`): `gitaverse-ui-repo`'s `RepoBridge` uses the core's `history.file` (`git log --follow`), `blob.read` and `status.get`, in the core's session of the repository's worktree (an Imagination tab has a path but no session, so the bridge asks `repos.open`, which answers the open session);
-- `MemoryImaginationGit` keeps the demo's history and the view tests' in memory.
+- `MemoryImaginationGit` keeps the demo's history and the view tests' in memory;
+- a folder without git gets none: `AppState::imagination_git` says `NoGit` for its tab, `gitaverse-desktop` builds the view with `ImaginationView::without_git` (the History panel's "Initialize git…" opens the init dialog) and attaches a `BridgeImaginationGit` with `attach_git` once the folder is a repository.
 
 The diff pane reads both sides of a pictured file through `GitBridge::file_versions` and draws a drawing with the `DrawingRenderer` that `gitaverse-desktop` injects (Imagination's own renderer; the diff crate does not depend on Imagination's).
 

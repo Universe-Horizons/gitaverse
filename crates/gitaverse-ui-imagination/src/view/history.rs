@@ -12,6 +12,9 @@
 //!
 //! Versions are read through the injected [`ImaginationGit`] and parsed, diffed and drawn on
 //! GPUI's background executor.
+//!
+//! In a folder that is not a git repository ([`ImaginationView::without_git`]) the panel shows
+//! one line, [`NO_GIT_HISTORY`], with an "Initialize git…" button, and nothing can be compared.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -31,7 +34,7 @@ use gpui::{
 };
 
 use gitaverse_ui_model::PathCommit;
-use gitaverse_ui_model::imagination::ImaginationGit;
+use gitaverse_ui_model::imagination::{ImaginationGit, NO_GIT_HISTORY};
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
     Button, IconButton, eyebrow, labelled, scroll_area, static_text,
@@ -237,6 +240,7 @@ impl ImaginationView {
 
     /// Shows or hides the History panel (H).
     pub fn toggle_history(&mut self, cx: &mut Context<'_, Self>) {
+        let no_git = self.no_git.is_some();
         let mut retired = Vec::new();
         let Mode::Editor(pane) = &mut self.mode else {
             return;
@@ -251,7 +255,8 @@ impl ImaginationView {
         pane.history = Some(HistoryPanel {
             path: pane.reference.repo_path(),
             versions: Vec::new(),
-            loading: true,
+            // Without git there is nothing to read.
+            loading: !no_git,
             error: None,
             selected: None,
             base: None,
@@ -259,6 +264,27 @@ impl ImaginationView {
             compare: None,
             task: None,
         });
+        if !no_git {
+            self.load_history(cx);
+        }
+        self.changed(cx);
+    }
+
+    /// Reads the open History panel's list again (git was attached).
+    pub(super) fn reload_history(&mut self, cx: &mut Context<'_, Self>) {
+        let mut retired = Vec::new();
+        let Some(h) = self.history_mut() else {
+            return;
+        };
+        h.versions.clear();
+        h.loading = true;
+        h.error = None;
+        h.selected = None;
+        h.base = None;
+        retired.extend(h.thumbs.drain().map(|(_, image)| image));
+        retired.extend(h.compare.take().and_then(|c| c.image));
+        h.task = None;
+        self.retired.extend(retired);
         self.load_history(cx);
         self.changed(cx);
     }
@@ -634,6 +660,9 @@ impl ImaginationView {
         let Some(h) = pane.history.as_ref() else {
             return div().into_any_element();
         };
+        if let Some(init) = self.no_git.clone() {
+            return Self::no_git_history_panel(t, init, cx);
+        }
         let compare = h.compare.as_ref();
         let in_compare = |i: usize| compare.is_some_and(|c| c.newer == i || c.older == Some(i));
         let mut list = div()
@@ -783,37 +812,7 @@ impl ImaginationView {
             .border_l_1()
             .border_color(t.line)
             .bg(t.panel)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px(space::PX12)
-                    .pt(space::PX12)
-                    .child(
-                        labelled("history-title", "History")
-                            .flex()
-                            .items_center()
-                            .gap(space::PX6)
-                            .child(eyebrow("History", t))
-                            .child(
-                                div()
-                                    .text_size(font::CAPTION)
-                                    .text_color(t.faint)
-                                    .child(format!(
-                                        "{count} commit{}",
-                                        if count == 1 { "" } else { "s" }
-                                    )),
-                            ),
-                    )
-                    .child(
-                        IconButton::new("history-close", IconName::Close, "Close the history")
-                            .title("Close the history (H)")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.run(crate::keys::Command::History, window, cx);
-                            })),
-                    ),
-            )
+            .child(Self::history_head(Some(count), t, cx))
             .child(
                 div()
                     .px(space::PX12)
@@ -870,6 +869,83 @@ impl ImaginationView {
                                 })),
                         )
                     }),
+            )
+            .into_any_element()
+    }
+
+    /// The History panel's head: its title, an optional count and the close button.
+    fn history_head(count: Option<usize>, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(space::PX12)
+            .pt(space::PX12)
+            .child(
+                labelled("history-title", "History")
+                    .flex()
+                    .items_center()
+                    .gap(space::PX6)
+                    .child(eyebrow("History", t))
+                    .children(count.map(|count| {
+                        div()
+                            .text_size(font::CAPTION)
+                            .text_color(t.faint)
+                            .child(format!(
+                                "{count} commit{}",
+                                if count == 1 { "" } else { "s" }
+                            ))
+                    })),
+            )
+            .child(
+                IconButton::new("history-close", IconName::Close, "Close the history")
+                    .title("Close the history (H)")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.run(crate::keys::Command::History, window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// The History panel of a folder without git: why there is no history, and the way to
+    /// start one.
+    fn no_git_history_panel(
+        t: &Theme,
+        init: super::NoGitAction,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(px(PANEL_WIDTH))
+            .min_h_0()
+            .border_l_1()
+            .border_color(t.line)
+            .bg(t.panel)
+            .child(Self::history_head(None, t, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(space::PX10)
+                    .p(space::PX12)
+                    .child(
+                        static_text("history-no-git", NO_GIT_HISTORY)
+                            .debug_selector(|| "history-no-git".to_owned())
+                            .text_size(font::SMALL)
+                            .text_color(t.muted)
+                            .whitespace_normal(),
+                    )
+                    .child(
+                        Button::new("history-init-git", "Initialize git…")
+                            .icon(IconName::AddBox)
+                            .small()
+                            .primary()
+                            .title("Make this folder a git repository")
+                            .on_click(move |_, window, cx| init(window, cx)),
+                    ),
             )
             .into_any_element()
     }

@@ -57,7 +57,13 @@ impl AppStore {
             if s.modal == Some(Modal::Profile) {
                 s.profile.error = None;
             }
-            s.modal = None;
+            if s.modal == Some(Modal::Init) {
+                s.init.error = None;
+            }
+            // The init dialog stays while its repository is being created.
+            if !(s.modal == Some(Modal::Init) && s.init.running) {
+                s.modal = None;
+            }
             s.confirm = None;
         });
     }
@@ -99,8 +105,14 @@ impl AppStore {
             if s.modal == Some(Modal::Profile) {
                 s.profile.error = None;
             }
+            if s.modal == Some(Modal::Init) {
+                s.init.error = None;
+            }
             s.palette = false;
-            s.modal = None;
+            // The init dialog stays while its repository is being created.
+            if !(s.modal == Some(Modal::Init) && s.init.running) {
+                s.modal = None;
+            }
             s.confirm = None;
             s.ctx = None;
             s.drop = None;
@@ -326,6 +338,20 @@ impl AppStore {
                 self.callback(AppStore::toggle_merged_work),
             ),
         ]);
+        // A folder without git, its Imagination, or the start screen ("Init new").
+        let initable = s.active_tab().is_some_and(|t| match t.kind {
+            TabKind::Folder | TabKind::Start => true,
+            TabKind::Imagination => !s.imagination_git(t).has_git(),
+            TabKind::Repo | TabKind::Loading => false,
+        });
+        if initable {
+            items.push(item(
+                "Commands",
+                "Initialize git repository",
+                "",
+                self.callback(AppStore::init_active),
+            ));
+        }
         if real {
             for b in s.repo.iter().flat_map(|r| r.branches.iter()) {
                 let name = b.name.clone();

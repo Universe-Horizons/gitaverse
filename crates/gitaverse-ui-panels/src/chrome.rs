@@ -17,6 +17,7 @@ use gpui::Rgba;
 pub fn tab_title(tab: &Tab) -> String {
     match tab.kind {
         TabKind::Repo => format!("~/code/{}", tab.name),
+        TabKind::Folder => tab.path.clone().unwrap_or_else(|| tab.name.clone()),
         TabKind::Loading | TabKind::Start | TabKind::Imagination => tab.name.clone(),
     }
 }

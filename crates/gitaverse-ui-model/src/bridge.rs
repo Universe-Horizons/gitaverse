@@ -21,6 +21,7 @@ use crate::analysis::{
     CliStatus, KeyStatus, Mark, Phase,
 };
 use crate::fold::Fold;
+use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
 use crate::profile::{ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride};
 use crate::state::FileArea;
 use crate::types::{
@@ -759,6 +760,14 @@ fn profile_unsupported() -> BridgeError {
     }
 }
 
+/// The error of the init and folder methods a backend does not implement (Rust addition).
+fn init_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Initializing repositories needs the desktop app.".to_owned(),
+    }
+}
+
 fn analysis_unsupported() -> AnalysisError {
     AnalysisError {
         message: bridge_unsupported().message,
@@ -1112,6 +1121,45 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<Option<RepoIdentityOverride>>> {
         let _ = (repo_id, opts);
         Box::pin(std::future::ready(Ok(None)))
+    }
+    /// The template catalogue of `init.create` (`init.templates`; Rust addition, F-028). The
+    /// default answers `Unsupported`.
+    fn init_templates(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<InitTemplates>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Err(init_unsupported())))
+    }
+    /// Creates a repository in a folder and writes the chosen templates (`init.create`; Rust
+    /// addition, F-028). Existing files are never overwritten. The error names the dialog field
+    /// it belongs to when it belongs to one (an invalid branch name, an unknown template). The
+    /// default fails.
+    fn init_repository(
+        &self,
+        request: InitRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, Result<InitDone, InitError>> {
+        let _ = (request, opts);
+        Box::pin(std::future::ready(Err(InitError::general(
+            init_unsupported().message,
+        ))))
+    }
+    /// What the folder at `path` holds, for a folder tab's home: its drawings, its files, whether
+    /// it has a `.git` now and whether it is the user's home folder (Rust addition).
+    ///
+    /// Fails with `NotFound` when `path` does not exist and `NotADirectory` when it is not a
+    /// folder. The default answers `Unsupported`.
+    fn folder_summary(
+        &self,
+        path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderSummary>> {
+        let _ = (path, opts);
+        Box::pin(std::future::ready(Err(init_unsupported())))
+    }
+    /// Records `path` in the recent list, as opening a repository does (Rust addition: a folder
+    /// without git is remembered too). The default does nothing.
+    fn remember_folder(&self, path: String, opts: CallOptions) -> BoxFuture<'static, ()> {
+        let _ = (path, opts);
+        Box::pin(std::future::ready(()))
     }
     /// Opens the platform terminal in a folder.
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;

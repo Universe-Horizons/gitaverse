@@ -399,3 +399,57 @@ fn compare_page_chips_and_restoring_one_page(cx: &mut TestAppContext) {
     let nb = view.read_with(window, |v, _| v.editor().unwrap().notebook().clone());
     assert_eq!(nb, working);
 }
+
+#[gpui::test]
+fn a_folder_without_git_offers_to_initialize_it_and_has_no_compare(cx: &mut TestAppContext) {
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let fs = MemoryImaginationFs::new();
+    let lib = Library::new(REPO, Arc::new(fs.clone()));
+    futures_lite::future::block_on(demo::seed(&lib)).unwrap();
+    let files = Arc::new(fs.clone());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = Arc::clone(&asked);
+    let (view, window) = cx.add_window_view(move |window, cx| {
+        ImaginationView::new(REPO, files, window, cx).without_git(move |_, _| {
+            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        })
+    });
+    window.simulate_resize(size(px(1440.0), px(900.0)));
+    window.run_until_parked();
+    assert!(view.read_with(window, |v, _| v.is_without_git()));
+    // No git badges in the gallery.
+    let lanes = DrawingRef::in_idea("Universe", "Lanes and stars");
+    assert!(view.read_with(window, |v, _| v.badge(&lanes)).is_none());
+    assert!(bounds(window, "card-commits-Universe/Lanes and stars").is_none());
+
+    let opened = view.update_in(window, |v, window, cx| {
+        v.open_repo_path(demo::LANES_PATH, window, cx)
+    });
+    assert!(opened);
+    window.run_until_parked();
+    window.simulate_keystrokes("h");
+    window.run_until_parked();
+    assert!(view.read_with(window, |v, _| v.history_open()));
+    assert!(!view.read_with(window, |v, _| v.history_loading()));
+    assert!(bounds(window, "history-no-git").is_some());
+    // Nothing to choose or compare.
+    assert!(bounds(window, "history-list").is_none());
+    assert!(bounds(window, "icon-button-history-base-0").is_none());
+    assert!(bounds(window, "button-history-restore").is_none());
+    assert!(
+        view.read_with(window, |v, _| v.history_versions())
+            .is_empty()
+    );
+    click(window, "button-history-init-git");
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    // The folder became a repository: the open panel reads its history.
+    let git = MemoryImaginationGit::new();
+    demo::seed_history(&git);
+    view.update(window, |v, cx| v.attach_git(Arc::new(git), cx));
+    window.run_until_parked();
+    assert!(!view.read_with(window, |v, _| v.is_without_git()));
+    assert!(bounds(window, "history-no-git").is_none());
+    assert_eq!(view.read_with(window, |v, _| v.history_versions()).len(), 4);
+    assert!(bounds(window, "history-entry-0").is_some());
+}

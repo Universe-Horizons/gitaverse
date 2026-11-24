@@ -794,3 +794,129 @@ fn the_toolbar_opens_the_repository_imagination_tab_once(cx: &mut TestAppContext
         Some(gitaverse_ui_model::TabKind::Imagination)
     );
 }
+
+// ------------------------------------------------------------------ folders without git (F-028)
+
+const ART: &str = "/home/ana/art";
+
+/// A window with [`ART`], a folder without git, open in a folder tab: three drawings, twelve
+/// files and two folders.
+fn art(cx: &mut TestAppContext) -> (common::Fixture, &mut gpui::VisualTestContext) {
+    let bridge = gitaverse_ui_model::test_support::FakeBridge::new();
+    bridge.lock().open_result = Some(Err(gitaverse_ui_model::test_support::bridge_error(
+        "NotARepository",
+        "Not a git repository",
+    )));
+    bridge.lock().init.summaries.insert(
+        ART.to_owned(),
+        Ok(gitaverse_ui_model::FolderSummary {
+            files: 12,
+            folders: 2,
+            drawings: 3,
+            last_edited_ms: Some(gitaverse_ui_model::demo::DEMO_NOW - 60_000),
+            recent: vec![".imagination/Moon/drawing.json".to_owned()],
+            has_git: false,
+            home: false,
+        }),
+    );
+    let f = common::Fixture::new(Some(bridge));
+    f.ex.run(f.store.open_repository(ART));
+    let (_view, window) = common::open(cx, &f);
+    settle(window, &f);
+    (f, window)
+}
+
+#[gpui::test]
+fn a_folder_without_git_shows_its_home_and_hides_the_git_controls(cx: &mut TestAppContext) {
+    let (f, window) = art(cx);
+    assert_eq!(
+        f.state().active_tab().unwrap().kind,
+        gitaverse_ui_model::TabKind::Folder
+    );
+    // The home: its header and three cards.
+    assert!(shown(
+        window,
+        "folder-home-header:/home/ana/art · not a git repository"
+    ));
+    for card in [
+        "folder-card-imagination",
+        "folder-card-init",
+        "folder-card-files",
+    ] {
+        assert!(shown(window, card), "{card}");
+    }
+    assert!(!shown(window, "folder-home-loading"));
+    // The toolbar: Initialize git, Imagination, Terminal and the palette; no git action.
+    for kept in [
+        "tool-init",
+        "tool-imagination",
+        "tool-terminal",
+        "palette-trigger",
+    ] {
+        assert!(shown(window, kept), "{kept}");
+    }
+    for hidden in [
+        "tool-undo",
+        "tool-redo",
+        "tool-fetch",
+        "tool-pull",
+        "tool-push",
+        "tool-branch",
+        "tool-stash",
+        "tool-pop",
+    ] {
+        assert!(!shown(window, hidden), "{hidden}");
+    }
+    // The status bar: the path, "Not a git repository" and Initialize…; no branch.
+    assert!(shown(window, "status-path:/home/ana/art"));
+    assert!(shown(window, "status-no-git"));
+    assert!(shown(window, "link-init"));
+    assert!(!shown(window, "status-branch"));
+}
+
+#[gpui::test]
+fn the_folder_home_opens_the_sketchbook_and_the_init_dialog(cx: &mut TestAppContext) {
+    let (f, window) = art(cx);
+    click(window, "folder-card-init");
+    assert_eq!(f.state().modal, Some(Modal::Init));
+    assert_eq!(f.state().init.folder, ART);
+    f.store.cancel_init();
+    settle(window, &f);
+    click(window, "tool-init");
+    assert_eq!(f.state().modal, Some(Modal::Init));
+    f.store.cancel_init();
+    settle(window, &f);
+    click(window, "link-init");
+    assert_eq!(f.state().modal, Some(Modal::Init));
+    f.store.cancel_init();
+    settle(window, &f);
+    click(window, "folder-card-imagination");
+    let s = f.state();
+    let tab = s.active_tab().unwrap();
+    assert_eq!(tab.kind, gitaverse_ui_model::TabKind::Imagination);
+    assert_eq!(tab.path.as_deref(), Some(ART));
+    assert!(!s.imagination_git(tab).has_git());
+}
+
+#[gpui::test]
+fn the_folder_home_says_while_it_reads_the_folder_and_when_it_cannot(cx: &mut TestAppContext) {
+    let (f, window) = art(cx);
+    f.store.update(|s| s.folder_homes.remove(ART).is_some());
+    settle(window, &f);
+    assert!(shown(window, "folder-home-loading"));
+    f.store.update(|s| {
+        s.folder_homes.insert(
+            ART.to_owned(),
+            gitaverse_ui_model::FolderHome {
+                summary: None,
+                error: Some("Permission denied".to_owned()),
+            },
+        );
+        true
+    });
+    settle(window, &f);
+    assert!(!shown(window, "folder-home-loading"));
+    assert!(shown(window, "folder-home-error"));
+    // The cards stay.
+    assert!(shown(window, "folder-card-init"));
+}

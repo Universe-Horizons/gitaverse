@@ -229,9 +229,13 @@ fn opening_the_same_folder_again_switches_to_its_tab() {
 }
 
 #[test]
-fn a_folder_that_is_not_a_repository_shows_an_error() {
+fn a_path_that_is_not_a_folder_shows_an_error() {
     let r = real();
     r.bridge.lock().open_result = Some(Err(bridge_error("NotARepository", "Not a git repository")));
+    r.bridge.lock().init.summaries.insert(
+        "/tmp/nothing".to_owned(),
+        Err(bridge_error("NotADirectory", "Not a folder")),
+    );
     assert_eq!(
         r.ex.run(r.store.open_repository("/tmp/nothing")),
         Some(false)

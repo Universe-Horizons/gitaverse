@@ -14,6 +14,7 @@
 //! | `electron/repo/service.ts` (`RepoService`, `toHunks`, `addedFileHunk`, `bodyWithoutTrailers`) | [`service`]: [`RepoService`] over the core's in-process `ApiClient` |
 //! | `renderMessage` of `@gitaverse/host-node` | [`render_message`] |
 //! | `electron/main.ts` `ensureService`, the repository handlers, the forwarded events; `preload.ts` | [`bridge`]: [`RepoBridge`] (`GitBridge`), [`WindowHost`], [`NoWindow`] |
+//! | (new) folders without git: a folder's summary for its home | [`folders`]: [`folder_summary`] over `FileSystemPort` |
 //! | (new) Imagination's file access | [`imagination`]: [`PortImaginationFs`] over `FileSystemPort` |
 //!
 //! The service never spawns: work runs in the futures it returns, and the core's own tasks run
@@ -34,11 +35,13 @@
 //! ```
 
 pub mod bridge;
+pub mod folders;
 pub mod imagination;
 pub mod layout;
 pub mod service;
 
 pub use crate::bridge::{NoWindow, RepoBridge, UNAVAILABLE, WindowHost, unavailable};
+pub use crate::folders::folder_summary;
 pub use crate::imagination::PortImaginationFs;
 pub use crate::layout::{
     LANE_COLORS, LayoutInput, MAX_LOCAL_LANES, MAX_MERGED_ROWS, MAX_REMOTE_LANES, author_key,

@@ -1,7 +1,7 @@
 //! The modal layer (TS `components/modals/Modals.tsx`): one dialog at a time, the confirmation
 //! first; then interactive rebase, force push, push to a new upstream, reset, checkout with
 //! local changes, create branch, the keyboard shortcut sheet, clone, create pull request, the
-//! credential prompt, the analysis dialogs and the profile editor.
+//! credential prompt, the analysis dialogs, the profile editor and "Initialize git repository".
 //!
 //! A dialog is announced as a dialog named by its title, takes focus when it opens (its first
 //! field, else the dialog), keeps Tab inside itself, closes on Escape (the window's keyboard
@@ -14,6 +14,7 @@ mod analysis;
 mod clone;
 mod credential;
 mod dialogs;
+mod init;
 mod profile;
 mod pull_request;
 mod rebase;
@@ -38,6 +39,10 @@ pub use self::analysis::{CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_fact
 pub use self::clone::{CLONE_OPTIONS, CLONE_PROVIDERS, clone_progress};
 pub use self::credential::{CredentialFields, credential_answer, credential_fields};
 pub use self::dialogs::KEY_GROUPS;
+pub use self::init::{
+    BRANCH_LABEL, GITIGNORE_LABEL, INIT_RUNNING_TEXT, LICENCE_LABEL, LICENCE_PICKER_LABEL,
+    NO_GITIGNORE, README_LABEL, first_commit_label, gitignore_options, licence_options,
+};
 pub use self::profile::{
     PROFILE_TITLE, SYNC_LABEL, SYNC_ON_TEXT, profile_error_slot, profile_field_label,
     profile_replace_text, profile_repo_text, profile_sync_text,
@@ -88,6 +93,7 @@ impl Dialog {
                 Modal::AnalysisConsent => "analysis-consent",
                 Modal::AnalysisSettings => "analysis-settings",
                 Modal::Profile => "profile",
+                Modal::Init => "init",
             },
         }
     }
@@ -119,6 +125,7 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::AnalysisConsent => CONSENT_TITLE.to_owned(),
             Modal::AnalysisSettings => SETTINGS_TITLE.to_owned(),
             Modal::Profile => PROFILE_TITLE.to_owned(),
+            Modal::Init => gitaverse_ui_model::init::INIT_DIALOG_TITLE.to_owned(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -146,6 +153,8 @@ fn dialog_key(s: &AppState) -> Option<String> {
             "credential:{}",
             s.credential.as_ref().map_or("", |p| p.request_id.as_str())
         ),
+        // A new folder builds a new form.
+        Dialog::Modal(Modal::Init) => format!("init:{}", s.init.folder),
         // The fields are built from the profile, so they are built again when it arrives.
         Dialog::Modal(Modal::Profile) => format!(
             "profile:{}",
@@ -168,6 +177,7 @@ struct Forms {
     reword: HashMap<String, Entity<InputState>>,
     analysis: analysis::AnalysisForm,
     profile: Option<profile::ProfileForm>,
+    init: Option<init::InitInputs>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -190,6 +200,9 @@ impl Forms {
         inputs.extend(self.analysis.threshold.iter());
         if let Some(p) = &self.profile {
             inputs.extend(p.inputs());
+        }
+        if let Some(i) = &self.init {
+            inputs.push(&i.branch);
         }
         let mut handles: Vec<FocusHandle> = inputs
             .into_iter()
@@ -227,7 +240,7 @@ impl Modals {
     /// The open dialog's text field named by `name` (tests type into it): `user`, `secret`,
     /// `branch`, `push-branch`, `clone-url`, `clone-dest`, `pr-title`, `reword:<commit id>`, or
     /// the profile editor's `profile-name`, `profile-git-name`, `profile-git-email` and
-    /// `profile-signing-key`.
+    /// `profile-signing-key`, or the init dialog's `init-branch`.
     pub fn text_field(&self, name: &str) -> Option<Entity<InputState>> {
         let f = &self.forms;
         match name {
@@ -242,6 +255,7 @@ impl Modals {
             "profile-git-name" => f.profile.as_ref().map(|p| p.git_name.clone()),
             "profile-git-email" => f.profile.as_ref().map(|p| p.git_email.clone()),
             "profile-signing-key" => f.profile.as_ref().map(|p| p.signing_key.clone()),
+            "init-branch" => f.init.as_ref().map(|i| i.branch.clone()),
             other => other
                 .strip_prefix("reword:")
                 .and_then(|id| f.reword.get(id).cloned()),
@@ -290,6 +304,7 @@ impl Modals {
                 self.analysis_settings_form(s, window, cx);
             }
             Some(Dialog::Modal(Modal::Profile)) => self.profile_form(s, window, cx),
+            Some(Dialog::Modal(Modal::Init)) => self.init_form(s, window, cx),
             Some(Dialog::Modal(Modal::PullRequest)) => {
                 self.forms.pr_title = Some(
                     self.bound_input(window, cx, None, |s, v| replace(&mut s.pr_form.title, v)),
@@ -363,6 +378,7 @@ impl Modals {
         first
             .map(|i| i.read(cx).focus_handle(cx))
             .or_else(|| self.profile_autofocus(cx))
+            .or_else(|| self.init_autofocus(cx))
             .unwrap_or_else(|| self.focus.clone())
     }
 }
@@ -421,6 +437,7 @@ impl Render for Modals {
                 Modal::AnalysisConsent => self.consent_dialog(&s, &store, cx),
                 Modal::AnalysisSettings => self.analysis_settings_dialog(&s, &store, cx),
                 Modal::Profile => self.profile_dialog(&s, &store, window, cx),
+                Modal::Init => self.init_dialog(&s, &store, window, cx),
             },
         };
         let t = *theme(cx);

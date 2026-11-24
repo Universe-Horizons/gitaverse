@@ -14,6 +14,7 @@
 //! | `src/components/panels/LeftPanel.tsx` | [`LeftPanel`] (branches in folders, remotes, pull requests, tags, stashes, worktrees, submodules; filter, collapse, hide/solo); the tree in [`tree`] |
 //! | `src/components/panels/RightPanel.tsx` | [`RightPanel`] (commit details, working changes and commit form, conflict summary, pull request); [`details`] |
 //! | (new) the changed-files tree and composition bar (change map, board A) | [`changed_files::ChangedFiles`], the composition bar |
+//! | (new) a folder without git: its folder home (F-028) | [`FolderHomeView`]; the toolbar and status bar of a folder tab |
 //!
 //! What the TS components computed inline (labels, counts, the tree, the panel mode) is in the
 //! pure modules [`chrome`], [`tree`] and [`details`], unit-tested without a window
@@ -30,6 +31,7 @@ pub mod chrome;
 mod composition_bar;
 pub mod details;
 mod elements;
+pub mod folder_home;
 pub mod left_panel;
 pub mod rebase_banner;
 pub mod right_panel;
@@ -42,6 +44,7 @@ pub mod toolbar;
 pub mod tree;
 
 pub use crate::changed_files::ChangedFiles;
+pub use crate::folder_home::FolderHomeView;
 pub use crate::left_panel::LeftPanel;
 pub use crate::rebase_banner::RebaseBanner;
 pub use crate::right_panel::{PanelClock, RightPanel};

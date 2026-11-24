@@ -334,6 +334,9 @@ pub(crate) struct EditorPane {
     pub(crate) turns: u64,
 }
 
+/// What the History panel's "Initialize git…" button runs in a folder without git.
+pub(crate) type NoGitAction = std::rc::Rc<dyn Fn(&mut Window, &mut App)>;
+
 pub(crate) enum Mode {
     Gallery,
     Editor(Box<EditorPane>),
@@ -344,6 +347,9 @@ pub struct ImaginationView {
     library: Library,
     /// The repository's history of the drawings, when there is one.
     git: Option<Arc<dyn ImaginationGit>>,
+    /// The folder is not a git repository (Rust addition): the History panel says so and offers
+    /// this "Initialize git…" action instead of the versions, and compare is hidden.
+    no_git: Option<NoGitAction>,
     /// The gallery's git badges, by drawing key.
     badges: HashMap<String, GitBadge>,
     /// The repository root (the export dialog starts there).
@@ -414,6 +420,7 @@ impl ImaginationView {
         let mut view = Self {
             library,
             git: None,
+            no_git: None,
             badges: HashMap::new(),
             repo_root: repo_root.to_path_buf(),
             export_fs: None,
@@ -475,6 +482,31 @@ impl ImaginationView {
         self.git = Some(git);
         self.refresh(cx);
         self
+    }
+
+    /// The view of a folder that is not a git repository: drawings work and save as usual, the
+    /// History panel shows
+    /// [`NO_GIT_HISTORY`](gitaverse_ui_model::imagination::NO_GIT_HISTORY) with an "Initialize
+    /// git…" button that runs `init`, and there is nothing to compare.
+    #[must_use]
+    pub fn without_git(mut self, init: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.git = None;
+        self.no_git = Some(std::rc::Rc::new(init));
+        self
+    }
+
+    /// Whether the view's folder has no git repository ([`without_git`](Self::without_git)).
+    pub fn is_without_git(&self) -> bool {
+        self.no_git.is_some()
+    }
+
+    /// The folder became a git repository: the history of its drawings is read through `git`
+    /// from now on (the gallery's badges, and the History panel if it is open).
+    pub fn attach_git(&mut self, git: Arc<dyn ImaginationGit>, cx: &mut Context<'_, Self>) {
+        self.git = Some(git);
+        self.no_git = None;
+        self.reload_history(cx);
+        self.refresh(cx);
     }
 
     /// The view with the settings that follow the user (the pen pressure curve, the navigation

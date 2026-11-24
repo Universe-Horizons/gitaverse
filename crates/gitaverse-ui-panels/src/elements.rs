@@ -25,6 +25,7 @@ pub(crate) struct ToolButton {
     label: SharedString,
     title: SharedString,
     off: bool,
+    warn: bool,
     count: String,
     split: bool,
     shortcut: Option<SharedString>,
@@ -44,6 +45,7 @@ impl ToolButton {
             label: label.into(),
             title: title.into(),
             off: false,
+            warn: false,
             count: String::new(),
             split: false,
             shortcut: None,
@@ -54,6 +56,12 @@ impl ToolButton {
     /// `.tb-btn.off`.
     pub(crate) fn off(mut self, off: bool) -> Self {
         self.off = off;
+        self
+    }
+
+    /// Drawn in the warning colour on its soft background (a folder tab's "Initialize git").
+    pub(crate) fn warn(mut self) -> Self {
+        self.warn = true;
         self
     }
 
@@ -88,7 +96,14 @@ impl RenderOnce for ToolButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
         let narrow = window.viewport_size().width <= metrics::layout::NARROW_WINDOW;
-        let fg = if self.off { t.faint } else { t.text };
+        let fg = if self.warn {
+            t.warn
+        } else if self.off {
+            t.faint
+        } else {
+            t.text
+        };
+        let warn = self.warn;
         let debug = format!("tool-{}", self.id);
         div()
             .id(ElementId::Name(self.id))
@@ -113,6 +128,7 @@ impl RenderOnce for ToolButton {
                 }
             })
             .text_color(fg)
+            .when(warn, |d| d.bg(t.warn_bg))
             .text_size(font::UI)
             .cursor_pointer()
             .hover(|s| s.bg(t.surface))

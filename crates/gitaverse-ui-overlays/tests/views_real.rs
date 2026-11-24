@@ -255,3 +255,109 @@ fn the_start_screen_shows_the_folder_being_opened(cx: &mut TestAppContext) {
     assert!(w.has("start-screen"));
     assert!(!w.has("opening-screen"));
 }
+
+// ------------------------------------------------------------------ folders without git (F-028)
+
+const ART: &str = "/home/ana/art";
+
+/// A window whose bridge says [`ART`] is a folder without git.
+fn folder_bridge() -> std::sync::Arc<FakeBridge> {
+    let bridge = FakeBridge::new();
+    bridge.lock().open_result = Some(Err(gitaverse_ui_model::test_support::bridge_error(
+        "NotARepository",
+        "Not a git repository",
+    )));
+    bridge
+}
+
+#[gpui::test]
+fn init_new_asks_for_a_folder_and_opens_the_init_dialog(cx: &mut TestAppContext) {
+    let bridge = folder_bridge();
+    bridge.lock().folder = Some(ART.to_owned());
+    let mut w = open(cx, Some(bridge));
+    w.click("start-card-init");
+    assert_eq!(w.st().modal, Some(Modal::Init));
+    assert!(w.has("dialog-init"));
+    assert!(w.has(&format!("init-folder:{ART}")));
+    assert_eq!(
+        dialog_title(&w.st()).as_deref(),
+        Some("Initialize git repository")
+    );
+    // The branch field has the focus and the default branch.
+    let branch = w.field("init-branch");
+    assert!(w.is_focused(&branch));
+    assert_eq!(w.value(&branch), "main");
+    // Escape cancels.
+    w.press("escape");
+    assert_eq!(w.st().modal, None);
+}
+
+#[gpui::test]
+fn the_init_dialog_checks_the_branch_then_initialises_on_enter(cx: &mut TestAppContext) {
+    let mut w = open(cx, Some(folder_bridge()));
+    w.store.spawn(w.store.open_repository(ART));
+    w.settle();
+    assert_eq!(w.st().active_tab().unwrap().kind, TabKind::Folder);
+    w.store.init_active();
+    w.settle();
+    assert!(w.has("dialog-init"));
+    // The template catalogue arrived: the pickers offer it.
+    assert!(w.st().init.templates.is_some());
+    w.click("select-init-gitignore");
+    w.click("select-init-gitignore-Rust");
+    assert_eq!(w.st().init.gitignore, ["Rust"]);
+    w.click("check-init-readme");
+    assert!(!w.st().init.readme);
+    w.click("check-init-licence");
+    assert!(w.st().init.licence);
+
+    // A branch name git refuses: the error is shown under the field, nothing is sent.
+    let branch = w.field("init-branch");
+    w.type_into(&branch, "bad name");
+    assert_eq!(w.st().init.branch, "bad name");
+    w.press("enter");
+    assert!(w.has("init-error-branch"));
+    assert!(w.is_focused(&branch));
+    assert_eq!(w.bridge.as_ref().unwrap().lock().init.inits.len(), 0);
+
+    // Fixed, Enter initialises: the folder tab becomes the repository's tab.
+    w.type_into(&branch, "trunk");
+    assert!(!w.has("init-error-branch"));
+    w.press("enter");
+    let inits = w.bridge.as_ref().unwrap().lock().init.inits.clone();
+    assert_eq!(inits.len(), 1);
+    assert_eq!(inits[0].initial_branch.as_deref(), Some("trunk"));
+    assert_eq!(inits[0].gitignore, ["Rust"]);
+    assert!(!inits[0].readme);
+    assert_eq!(inits[0].licence.as_deref(), Some("MIT"));
+    assert_eq!(w.st().modal, None);
+    let s = w.st();
+    let tab = s.active_tab().unwrap();
+    assert_eq!(tab.kind, TabKind::Repo);
+    assert_eq!(tab.path.as_deref(), Some(ART));
+}
+
+#[gpui::test]
+fn an_init_error_stays_in_the_dialog_and_the_buttons_wait_while_it_runs(cx: &mut TestAppContext) {
+    let bridge = folder_bridge();
+    bridge.lock().init.next_init = Some(Err(gitaverse_ui_model::InitError::general(
+        "git was not found. Install git, then try again.",
+    )));
+    let mut w = open(cx, Some(bridge));
+    w.store.spawn(w.store.open_repository(ART));
+    w.settle();
+    w.store.init_active();
+    w.settle();
+    w.click("button-init-submit");
+    assert_eq!(w.st().modal, Some(Modal::Init));
+    assert!(w.has("init-error-general"));
+    assert_eq!(w.st().active_tab().unwrap().kind, TabKind::Folder);
+    // While it runs, the status shows and Cancel does nothing.
+    w.set(|s| s.init.running = true);
+    assert!(w.has("init-running"));
+    w.click("button-init-cancel");
+    assert_eq!(w.st().modal, Some(Modal::Init));
+    w.set(|s| s.init.running = false);
+    w.click("button-init-cancel");
+    assert_eq!(w.st().modal, None);
+}

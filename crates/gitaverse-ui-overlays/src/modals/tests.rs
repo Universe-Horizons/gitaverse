@@ -691,3 +691,64 @@ mod profile_views {
         assert!(w.has("profile-repo-override"));
     }
 }
+
+#[test]
+fn the_init_dialog_is_named_and_lists_the_templates() {
+    let mut s = initial_state(false);
+    s.modal = Some(Modal::Init);
+    assert_eq!(Dialog::of(&s).map(Dialog::name), Some("init"));
+    assert_eq!(
+        dialog_title(&s).as_deref(),
+        Some("Initialize git repository")
+    );
+    s.init = gitaverse_ui_model::InitForm::for_folder("/home/ana/art");
+    assert_eq!(dialog_key(&s).as_deref(), Some("init:/home/ana/art"));
+
+    // Before the catalogue: no .gitignore, and the default licence.
+    let names = |o: &[SharedString]| o.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let (options, selected) = gitignore_options(&s);
+    assert_eq!((names(&options), selected), (vec!["None".to_owned()], 0));
+    let (options, selected) = licence_options(&s);
+    assert_eq!((names(&options), selected), (vec!["MIT".to_owned()], 0));
+
+    s.init.templates = Some(gitaverse_ui_model::InitTemplates {
+        gitignore: vec!["Node".to_owned(), "Rust".to_owned()],
+        licences: vec!["Apache-2.0".to_owned(), "MIT".to_owned()],
+    });
+    s.init.gitignore = vec!["Rust".to_owned()];
+    let (options, selected) = gitignore_options(&s);
+    assert_eq!(names(&options), ["None", "Node", "Rust"]);
+    assert_eq!(selected, 2);
+    let (options, selected) = licence_options(&s);
+    assert_eq!(names(&options), ["Apache-2.0", "MIT"]);
+    assert_eq!(selected, 1);
+
+    // Before the profile is read: no name.
+    assert_eq!(first_commit_label(&s), "Make a first commit");
+    let identity = gitaverse_ui_model::GitIdentity {
+        name: Some("Alex Example".to_owned()),
+        email: Some("alex@example.com".to_owned()),
+        signing_key: None,
+    };
+    s.profile.view = Some(gitaverse_ui_model::ProfileView {
+        id: "default".to_owned(),
+        display_name: "Alex".to_owned(),
+        initials: "AE".to_owned(),
+        color: "#56B4E9".to_owned(),
+        identity: identity.clone(),
+        gitconfig_sync: true,
+        global: identity,
+    });
+    assert_eq!(
+        first_commit_label(&s),
+        "Make a first commit (as Alex Example)"
+    );
+    // Without a git email the commit would be skipped: the label says what is missing.
+    if let Some(v) = s.profile.view.as_mut() {
+        v.global.email = None;
+    }
+    assert_eq!(
+        first_commit_label(&s),
+        "Make a first commit (needs your git name and email)"
+    );
+}

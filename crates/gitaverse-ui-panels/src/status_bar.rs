@@ -1,6 +1,8 @@
 //! The status bar (TS `components/StatusBar.tsx`): the checked-out branch with ahead/behind,
 //! the operation in progress, a running operation's progress (with Cancel in the demo), a note
 //! when live updates are degraded, the repository path or the demo's notes, the theme switch and the shortcuts link.
+//! A folder tab (a folder without git, Rust addition) shows its path, "● Not a git repository"
+//! in the warning colour and an "Initialize…" link instead of the branch and the operation.
 
 use gitaverse_ui_theme::metrics::{font, frame, space};
 use gitaverse_ui_theme::widgets::{Button, Progress, key_label, labelled, static_text, tooltip};
@@ -10,7 +12,12 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _,
 };
 
-use crate::chrome::{SHORTCUTS_LINK, status_model};
+use std::sync::Arc;
+
+use gitaverse_ui_model::AppStore;
+use gitaverse_ui_model::init::NOT_A_REPOSITORY;
+
+use crate::chrome::{SHORTCUTS_LINK, status_model, theme_label};
 use crate::elements::LinkButton;
 use crate::sizes;
 
@@ -33,6 +40,9 @@ impl Render for StatusBar {
         let s = handle.state();
         let store = handle.store().clone();
         let t = *theme(cx);
+        if let Some(folder) = s.active_folder() {
+            return folder_status(folder, &store, &t).into_any_element();
+        }
         let m = status_model(&s);
 
         // Read as one line: "Branch develop, ↑1 ↓0".
@@ -123,26 +133,8 @@ impl Render for StatusBar {
             (None, None) => div().into_any_element(),
         };
 
-        let theme_store = store.clone();
-        let keys_store = store;
-        div()
-            .id("statusbar")
-            .role(Role::ContentInfo)
-            .aria_label("Status")
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(sizes::STATUS_GAP)
-            .h(frame::STATUSBAR)
-            .px(space::PX12)
-            .bg(t.panel)
-            .border_t_1()
-            .border_color(t.line)
-            .text_size(font::SMALL)
-            .text_color(t.muted)
-            .font_family(fonts::SANS)
-            .whitespace_nowrap()
-            .overflow_hidden()
+        let (theme_link, keys_link) = window_links(&store, m.theme);
+        status_frame(&t)
             .child(branch)
             .child(operation)
             .children(progress)
@@ -152,16 +144,84 @@ impl Render for StatusBar {
             .when_some(m.last_fetch.clone(), |d, last| {
                 d.child(static_text("status-last-fetch", last).flex_none())
             })
-            .child(
-                LinkButton::new("theme", m.theme)
-                    .icon(IconName::Contrast)
-                    .title("Cycle theme")
-                    .on_click(move |_, _, _| theme_store.cycle_theme()),
-            )
-            .child(
-                LinkButton::new("shortcuts", key_label(SHORTCUTS_LINK))
-                    .mono()
-                    .on_click(move |_, _, _| keys_store.open_shortcuts()),
-            )
+            .child(theme_link)
+            .child(keys_link)
+            .into_any_element()
     }
+}
+
+/// The status bar's frame (`.statusbar`), a named content-info region.
+fn status_frame(t: &gitaverse_ui_theme::Theme) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("statusbar")
+        .role(Role::ContentInfo)
+        .aria_label("Status")
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(sizes::STATUS_GAP)
+        .h(frame::STATUSBAR)
+        .px(space::PX12)
+        .bg(t.panel)
+        .border_t_1()
+        .border_color(t.line)
+        .text_size(font::SMALL)
+        .text_color(t.muted)
+        .font_family(fonts::SANS)
+        .whitespace_nowrap()
+        .overflow_hidden()
+}
+
+/// The theme switch and the shortcuts link, at the end of every status bar.
+fn window_links(store: &Arc<AppStore>, theme_label: &'static str) -> (LinkButton, LinkButton) {
+    let theme_store = Arc::clone(store);
+    let keys_store = Arc::clone(store);
+    (
+        LinkButton::new("theme", theme_label)
+            .icon(IconName::Contrast)
+            .title("Cycle theme")
+            .on_click(move |_, _, _| theme_store.cycle_theme()),
+        LinkButton::new("shortcuts", key_label(SHORTCUTS_LINK))
+            .mono()
+            .on_click(move |_, _, _| keys_store.open_shortcuts()),
+    )
+}
+
+/// The status bar of a folder tab: the path, "● Not a git repository" and "Initialize…".
+fn folder_status(
+    folder: &str,
+    store: &Arc<AppStore>,
+    t: &gitaverse_ui_theme::Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let path = folder.to_owned();
+    let init = Arc::clone(store);
+    let (theme_link, keys_link) = window_links(store, theme_label(store.state().theme));
+    status_frame(t)
+        .child(
+            static_text("status-path", path.clone())
+                .debug_selector({
+                    let path = path.clone();
+                    move || format!("status-path:{path}")
+                })
+                .min_w_0()
+                .truncate()
+                .text_color(t.text)
+                .tooltip(tooltip(path)),
+        )
+        .child(
+            labelled("status-no-git", NOT_A_REPOSITORY)
+                .role(Role::Status)
+                .debug_selector(|| "status-no-git".to_owned())
+                .flex_none()
+                .text_color(t.warn)
+                .child(format!("● {NOT_A_REPOSITORY}")),
+        )
+        .child(div().flex_1())
+        .child(
+            LinkButton::new("init", "Initialize…")
+                .title("Make this folder a git repository")
+                .on_click(move |_, _, _| init.init_active()),
+        )
+        .child(theme_link)
+        .child(keys_link)
 }

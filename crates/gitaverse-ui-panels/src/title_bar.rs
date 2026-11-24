@@ -34,12 +34,14 @@ impl TitleBar {
     }
 }
 
-/// The colour of a tab's state dot (TS `TAB_DOT`; an Imagination tab's is the accent).
+/// The colour of a tab's state dot (TS `TAB_DOT`; an Imagination tab's is the accent; a
+/// folder tab shows a folder glyph in this colour instead).
 pub fn tab_dot(kind: TabKind, t: &Theme) -> Rgba {
     match kind {
         TabKind::Repo => palette::TAB_DOT_REPO,
         TabKind::Imagination => t.accent,
         TabKind::Loading => t.warn,
+        TabKind::Folder => t.muted,
         TabKind::Start => t.faint,
     }
 }
@@ -88,11 +90,20 @@ impl Render for TitleBar {
                 let id = SharedString::from(format!("repo-tab-{}", tab.id));
                 let activate = store.clone();
                 let close = store.clone();
-                let dot = div()
-                    .flex_none()
-                    .size(control::TAB_DOT)
-                    .rounded_full()
-                    .bg(tab_dot(tab.kind, &t));
+                // A folder without git: a plain folder glyph instead of the dot.
+                let dot = if tab.kind == TabKind::Folder {
+                    Icon::new(IconName::Folder)
+                        .size(gitaverse_ui_theme::metrics::icon::SMALL)
+                        .color(tab_dot(tab.kind, &t))
+                        .into_any_element()
+                } else {
+                    div()
+                        .flex_none()
+                        .size(control::TAB_DOT)
+                        .rounded_full()
+                        .bg(tab_dot(tab.kind, &t))
+                        .into_any_element()
+                };
                 let key = div()
                     .flex_none()
                     .font_family(fonts::MONO)

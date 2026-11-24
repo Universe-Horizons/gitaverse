@@ -18,7 +18,9 @@ use gitaverse_testing::FakeClock;
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::test_support::{FakeBridge, ManualExecutor};
 use gitaverse_ui_model::{AppState, AppStore, GitBridge, RepoSnapshot, StoreDeps, ThemeKind};
-use gitaverse_ui_panels::{LeftPanel, RebaseBanner, RightPanel, StatusBar, TitleBar, Toolbar};
+use gitaverse_ui_panels::{
+    FolderHomeView, LeftPanel, RebaseBanner, RightPanel, StatusBar, TitleBar, Toolbar,
+};
 use gitaverse_ui_theme::metrics::layout;
 use gitaverse_ui_theme::widgets::SplitPane;
 use gitaverse_ui_theme::{StoreHandle, theme};
@@ -36,6 +38,9 @@ pub struct Panels {
     toolbar: Entity<Toolbar>,
     banner: Entity<RebaseBanner>,
     status: Entity<StatusBar>,
+    /// A folder tab's home (drawn in place of the panels on a folder tab).
+    folder: Entity<FolderHomeView>,
+    store: Entity<StoreHandle>,
 }
 
 impl Panels {
@@ -55,7 +60,9 @@ impl Panels {
             banner: cx.new(|cx| RebaseBanner::new(store.clone(), cx)),
             left: cx.new(|cx| LeftPanel::new(store.clone(), window, cx)),
             right: cx.new(|cx| RightPanel::new(store.clone(), window, cx)),
-            status: cx.new(|cx| StatusBar::new(store, cx)),
+            folder: cx.new(|cx| FolderHomeView::new(store.clone(), cx)),
+            status: cx.new(|cx| StatusBar::new(store.clone(), cx)),
+            store,
         }
     }
 }
@@ -63,6 +70,7 @@ impl Panels {
 impl Render for Panels {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let t = *theme(cx);
+        let folder = self.store.read(cx).state().active_folder().is_some();
         div()
             .size_full()
             .flex()
@@ -72,13 +80,15 @@ impl Render for Panels {
             .child(self.title.clone())
             .child(self.toolbar.clone())
             .child(self.banner.clone())
-            .child(
+            .child(if folder {
+                div().flex_1().min_h_0().child(self.folder.clone())
+            } else {
                 div().flex_1().min_h_0().child(
                     SplitPane::new("workspace", div().size_full())
                         .start(self.left.clone(), layout::LEFT_PANEL)
                         .end(self.right.clone(), layout::RIGHT_PANEL),
-                ),
-            )
+                )
+            })
             .child(self.status.clone())
     }
 }

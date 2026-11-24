@@ -323,6 +323,33 @@ impl ImaginationFs for MemoryImaginationFs {
 
 // ------------------------------------------------------------------ history
 
+/// Whether an Imagination tab's folder has a git history (Rust addition; read it with
+/// [`AppState::imagination_git`](crate::AppState::imagination_git)).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ImaginationGitState {
+    /// A repository (or the demo): the History panel and compare read its history through
+    /// [`ImaginationGit`].
+    Repository,
+    /// A folder without git: drawings work and save as usual, but there is no history. The
+    /// History panel shows [`NO_GIT_HISTORY`] with an "Initialize git…" button
+    /// ([`AppStore::open_init`](crate::AppStore::open_init) with `folder`), and compare is
+    /// hidden.
+    NoGit {
+        /// The folder (the Imagination tab's path).
+        folder: String,
+    },
+}
+
+impl ImaginationGitState {
+    /// The folder has a git history.
+    pub fn has_git(&self) -> bool {
+        matches!(self, Self::Repository)
+    }
+}
+
+/// The History panel's line in a folder without git.
+pub const NO_GIT_HISTORY: &str = "Version history appears once this folder is a git repository.";
+
 /// The most commits of one drawing's history that are listed.
 pub const HISTORY_LIMIT: usize = 500;
 

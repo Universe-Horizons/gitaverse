@@ -72,6 +72,7 @@ pub fn repo_generations(g: &Generations) -> RepoGenerations {
 
 mod analysis;
 mod history;
+mod init;
 mod profile;
 
 pub use self::analysis::{

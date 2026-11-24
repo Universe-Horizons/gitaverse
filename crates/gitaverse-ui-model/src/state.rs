@@ -28,6 +28,7 @@ use gitaverse_change_map::LayerMap;
 use crate::composition::Split;
 use crate::file_tree::TreeUi;
 use crate::fold::Fold;
+use crate::init::{FolderHome, InitForm};
 use crate::profile::{ProfileSaveError, ProfileView, RepoIdentityOverride};
 use crate::shared::{Extras, Shared};
 use crate::types::{
@@ -101,6 +102,10 @@ pub enum TabKind {
     /// Imagination, the sketchbook of a repository (Rust addition): `path` is the repository's
     /// (`None` for the demo) and `repo_id` is `None`, so repository actions never target it.
     Imagination,
+    /// A folder that is not a git repository (Rust addition): its folder home, Imagination and
+    /// "Initialize git". Its id is `folder:<path>`, `path` is the folder's and `repo_id` is
+    /// `None`, so repository actions never target it.
+    Folder,
 }
 
 /// The suffix of an Imagination tab's title (`<repo> · Imagination`).
@@ -141,6 +146,8 @@ pub enum Modal {
     AnalysisSettings,
     /// "Profile and git identity": the active profile's editor (Rust addition, F-141).
     Profile,
+    /// "Initialize git repository": [`AppState::init`] (Rust addition, F-028).
+    Init,
 }
 
 /// The pull mode of the toolbar (TS `PullMode`).
@@ -1003,6 +1010,14 @@ pub struct AppState {
     /// The active profile, its editor's save state and the active repository's own identity
     /// (Rust addition, F-141).
     pub profile: ProfileState,
+    /// The "Initialize git repository" dialog's form (Rust addition, F-028).
+    pub init: InitForm,
+    /// What the folder tabs' homes show, by folder path (Rust addition).
+    pub folder_homes: BTreeMap<String, FolderHome>,
+    /// The folders opened in a folder tab that are not git repositories (yet), by path (Rust
+    /// addition): their Imagination tabs have no history ([`AppState::imagination_git`]). A
+    /// folder leaves it when it is initialised or found to have become a repository.
+    pub no_git: std::collections::BTreeSet<String>,
 }
 
 /// The active profile as the title bar and the profile editor show it (Rust addition, F-141).
@@ -1143,6 +1158,9 @@ impl AppState {
             analysis: AnalysisState::default(),
             imagination_open: None,
             profile: ProfileState::default(),
+            init: InitForm::default(),
+            folder_homes: BTreeMap::new(),
+            no_git: std::collections::BTreeSet::new(),
         }
     }
 
@@ -1160,6 +1178,41 @@ impl AppState {
     /// The active tab.
     pub fn active_tab(&self) -> Option<&Tab> {
         self.tabs.get(self.active)
+    }
+
+    /// The folder of the active tab when it is a folder tab ([`TabKind::Folder`]).
+    pub fn active_folder(&self) -> Option<&str> {
+        self.active_tab()
+            .filter(|t| t.kind == TabKind::Folder)
+            .and_then(|t| t.path.as_deref())
+    }
+
+    /// Whether the Imagination tab `tab` (or any tab of a folder) has a git history: a folder
+    /// opened as a folder tab and not initialised since has none, so Imagination shows its
+    /// "Version history appears once this folder is a git repository." state instead of the
+    /// History panel and the compare entry points (Rust addition).
+    pub fn imagination_git(&self, tab: &Tab) -> crate::imagination::ImaginationGitState {
+        use crate::imagination::ImaginationGitState;
+        match tab.path.as_deref() {
+            Some(path) if tab.kind == TabKind::Folder || self.no_git.contains(path) => {
+                ImaginationGitState::NoGit {
+                    folder: path.to_owned(),
+                }
+            }
+            _ => ImaginationGitState::Repository,
+        }
+    }
+
+    /// Who the init dialog's first commit is by, for its label "Make a first commit (as …)":
+    /// the global git config's name, else the profile's git name, else its display name; `None`
+    /// until the profile has loaded.
+    pub fn init_commit_as(&self) -> Option<String> {
+        let v = self.profile.view.as_ref()?;
+        v.global
+            .name
+            .clone()
+            .or_else(|| v.identity.name.clone())
+            .or_else(|| Some(v.display_name.clone()).filter(|n| !n.trim().is_empty()))
     }
 
     /// The name of lane `i`, empty when there is none (TS `s.lanes[i]?.name ?? ''`).

@@ -342,6 +342,91 @@ pub const RULES: &[Rule] = &[
         why: "a save error is an alert under its field",
     },
     Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Button"], Name::Is("Open sketchbook")),
+        why: "a folder without git opens its sketchbook from a named card",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Button"], Name::Is("Initialize git…")),
+        why: "a folder without git offers to initialise it from a named card",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Button"], Name::Is("Reveal folder")),
+        why: "a folder without git shows itself in the file browser from a named card",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Label"], Name::EndsWith(" · not a git repository")),
+        why: "the folder home says which folder it shows and that it is not a repository",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Status"], Name::Is("Not a git repository")),
+        why: "the status bar says the folder is not a git repository",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Button"], Name::Is("Initialize git")),
+        why: "a folder tab's toolbar initialises git with a named button",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Button"], Name::Is("Initialize…")),
+        why: "the status bar's Initialize link is a named button",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["Dialog"], Name::Is("Initialize git repository")),
+        why: "the init dialog is a dialog named by its title",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["Label"], Name::StartsWith("Folder ")),
+        why: "the init dialog says which folder it initialises",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["TextInput"], Name::Is("Default branch")),
+        why: "the default branch is a named text field",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["ComboBox"], Name::Is(".gitignore")),
+        why: "the .gitignore template is a named picker",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("Add a README.md")),
+        why: "the README is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["CheckBox"], Name::Is("Add a licence")),
+        why: "the licence is a named check box",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["ComboBox"], Name::Is("Licence")),
+        why: "the licence is chosen with a named picker",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["CheckBox"], Name::StartsWith("Make a first commit (as ")),
+        why: "the first commit is a check box that says whose name it uses",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["Button"], Name::Is("Initialize")),
+        why: "the init dialog initialises with a named button",
+    },
+    Rule {
+        screens: Screens::Named("dialog-init"),
+        expect: Expect::Node(&["Button"], Name::Is("Cancel")),
+        why: "the init dialog can be left with a named button",
+    },
+    Rule {
         screens: Screens::Named("confirm"),
         expect: Expect::Dialog,
         why: "a confirmation is a dialog",

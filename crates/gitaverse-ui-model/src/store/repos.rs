@@ -59,16 +59,21 @@ impl AppStore {
                 restored.put(s);
             }
             clear_pointer_state(s);
-            shown = next.repo_id;
+            shown = Some(next);
             true
         });
-        if let Some(repo_id) = shown {
+        let Some(next) = shown else { return };
+        if let Some(repo_id) = next.repo_id {
             self.refresh_pending(&repo_id);
+        } else if next.kind == TabKind::Folder {
+            // A folder that became a repository meanwhile (`git init` in a terminal) turns
+            // into its repository's tab.
+            self.spawn(self.refresh_folder_home());
         }
     }
 
     /// Adds a tab (or replaces the active start tab) and shows it with `slice` (TS `showTab`).
-    fn show_tab(&self, tab: Tab, slice: Slice) {
+    pub(super) fn show_tab(&self, tab: Tab, slice: Slice) {
         self.update_with_inner(|s, inner| {
             let replace = s.active_tab().is_some_and(|t| t.kind == TabKind::Start);
             if !replace && let Some(cur) = s.tabs.get(s.active).map(|t| t.id.clone()) {
@@ -88,6 +93,36 @@ impl AppStore {
         });
     }
 
+    /// Puts `tab` with `slice` in the place of the tab with id `old` and shows it (a folder tab
+    /// turning into its repository's tab); without such a tab it is added as by `show_tab`.
+    pub(super) fn replace_tab(&self, old: &str, tab: Tab, slice: Slice) {
+        let mut pending = Some((tab, slice));
+        self.update_with_inner(|s, inner| {
+            let Some(i) = s.tabs.iter().position(|t| t.id == old) else {
+                return false;
+            };
+            let Some((tab, slice)) = pending.take() else {
+                return false;
+            };
+            inner.slices.remove(old);
+            if i != s.active
+                && let Some(cur) = s.tabs.get(s.active).map(|t| t.id.clone())
+            {
+                inner.slices.insert(cur, Slice::take(s));
+            }
+            if let Some(t) = s.tabs.get_mut(i) {
+                *t = tab;
+            }
+            s.active = i;
+            slice.put(s);
+            clear_pointer_state(s);
+            true
+        });
+        if let Some((tab, slice)) = pending {
+            self.show_tab(tab, slice);
+        }
+    }
+
     /// Shows the demo repository: switches to its tab, or opens it (TS `openDemo`).
     pub fn open_demo(&self) {
         let demo = demo_tab();
@@ -98,10 +133,12 @@ impl AppStore {
         }
     }
 
-    /// Opens the active repository's Imagination tab, or switches to it when it is already
-    /// open (Rust addition). The tab is `<repo> · Imagination`, keyed by the repository's path
-    /// (the demo's by its tab), and carries no session: repository actions never target it. On
-    /// an Imagination tab nothing happens; on a start or loading tab a toast says what to do.
+    /// Opens the active repository's (or folder's) Imagination tab, or switches to it when it is
+    /// already open (Rust addition). The tab is `<repo> · Imagination`, keyed by the folder's
+    /// path (the demo's by its tab), and carries no session: repository actions never target
+    /// it. On an Imagination tab nothing happens; on a start or loading tab a toast says what to
+    /// do. A folder tab's Imagination has no history until the folder is initialised
+    /// ([`AppState::imagination_git`](crate::AppState::imagination_git)).
     pub fn open_imagination(&self) {
         let s = self.state();
         let Some(repo) = s.active_tab().cloned() else {
@@ -116,7 +153,7 @@ impl AppStore {
                 );
                 return;
             }
-            TabKind::Repo => {}
+            TabKind::Repo | TabKind::Folder => {}
         }
         let id = imagination_tab_id(&repo);
         if let Some(i) = s.tabs.iter().position(|t| t.id == id) {
@@ -169,8 +206,10 @@ impl AppStore {
     }
 
     /// Opens a repository folder in a tab, or switches to its tab if it is already open (TS
-    /// `openRepository`). Resolves to whether a repository tab is now shown; failures are
-    /// toasted. While it runs, `opening` names the folder (the start screen shows it); one open
+    /// `openRepository`). Resolves to whether a repository (or folder) tab is now shown;
+    /// failures are toasted. A folder that is not a repository opens in a folder tab
+    /// ([`TabKind::Folder`]); the home folder or a file system root asks first (then this
+    /// resolves to `false`). While it runs, `opening` names the folder (the start screen shows it); one open
     /// runs at a time, so another one asked for meanwhile (a second click, drop or pick) is
     /// refused with a toast.
     pub fn open_repository(&self, path: impl Into<String>) -> BoxFuture<'static, bool> {
@@ -182,11 +221,9 @@ impl AppStore {
             );
             return ready(false);
         };
-        let existing = self
-            .state()
-            .tabs
-            .iter()
-            .position(|t| t.kind == TabKind::Repo && t.path.as_deref() == Some(path.as_str()));
+        let existing = self.state().tabs.iter().position(|t| {
+            matches!(t.kind, TabKind::Repo | TabKind::Folder) && t.path.as_deref() == Some(&path)
+        });
         if let Some(i) = existing {
             self.activate_tab(i);
             return ready(true);
@@ -219,6 +256,7 @@ impl AppStore {
                 s.opening = None;
             });
             match result {
+                Err(e) if e.code == "NotARepository" => store.open_folder(path, e).await,
                 Err(e) => {
                     tracing::debug!(code = %e.code, "ui.store.openFailed");
                     store.error(
@@ -228,7 +266,7 @@ impl AppStore {
                     false
                 }
                 Ok(snap) => {
-                    store.show_snapshot(snap, asked);
+                    store.show_snapshot(snap, asked, None);
                     true
                 }
             }
@@ -237,8 +275,9 @@ impl AppStore {
 
     /// Shows a freshly opened repository (the end of TS `openRepository`), read from a request
     /// made at sequence `asked`; changes reported meanwhile that it does not show are loaded
-    /// next.
-    fn show_snapshot(&self, snap: RepoSnapshot, asked: u64) {
+    /// next. With `replace`, the tab of that id (a folder tab just initialised) becomes the
+    /// repository's tab at the same place and is shown.
+    pub(super) fn show_snapshot(&self, snap: RepoSnapshot, asked: u64, replace: Option<&str>) {
         let again = self
             .state()
             .tabs
@@ -253,16 +292,17 @@ impl AppStore {
         let mut slice = empty_slice();
         slice.apply_snapshot(&snap);
         "not yet".clone_into(&mut slice.last_fetch);
-        self.show_tab(
-            Tab {
-                id: format!("repo:{}", snap.repo_id),
-                name: snap.name.clone(),
-                kind: TabKind::Repo,
-                path: Some(snap.path.clone()),
-                repo_id: Some(snap.repo_id.clone()),
-            },
-            slice,
-        );
+        let tab = Tab {
+            id: format!("repo:{}", snap.repo_id),
+            name: snap.name.clone(),
+            kind: TabKind::Repo,
+            path: Some(snap.path.clone()),
+            repo_id: Some(snap.repo_id.clone()),
+        };
+        match replace {
+            Some(id) => self.replace_tab(id, tab, slice),
+            None => self.show_tab(tab, slice),
+        }
         let remote = snap
             .remotes
             .first()
@@ -1128,6 +1168,12 @@ impl AppStore {
     /// Opens the platform terminal in the repository folder (TS `openTerminal`; the demo only
     /// says it did).
     pub fn open_terminal(&self) {
+        // A folder tab (a folder without git) opens its folder.
+        let folder = self.state().active_folder().map(str::to_owned);
+        if let (Some(path), Some(bridge)) = (folder, self.deps.bridge.clone()) {
+            self.open_terminal_at(path, &bridge);
+            return;
+        }
         let Some((real, bridge)) = self.real_bridge() else {
             self.toast(
                 "Opened ~/code/gitaverse-demo in your terminal",
@@ -1135,7 +1181,12 @@ impl AppStore {
             );
             return;
         };
-        let pending = bridge.open_terminal(real.path.clone());
+        self.open_terminal_at(real.path, &bridge);
+    }
+
+    /// Opens a terminal in `path` and says so.
+    fn open_terminal_at(&self, path: String, bridge: &Arc<dyn crate::bridge::GitBridge>) {
+        let pending = bridge.open_terminal(path.clone());
         let me = self.me.clone();
         self.spawn(async move {
             let result = pending.await;
@@ -1144,7 +1195,7 @@ impl AppStore {
             };
             match result {
                 Ok(()) => store.toast(
-                    format!("Opened {} in your terminal", real.path),
+                    format!("Opened {path} in your terminal"),
                     ToastOptions::with_icon("terminal"),
                 ),
                 Err(e) => store.error(e.message, ToastOptions::default()),
