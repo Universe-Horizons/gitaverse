@@ -152,6 +152,8 @@ fn concurrent_instances_see_each_other_writes_via_watch() {
             alias: None,
             worktree_group: None,
             order: 0,
+            kind: gitaverse_application::OpenTabKind::Repo,
+            view: None,
         };
         assert!(b.service.tabs().set(&[tab], &o()).await.is_ok());
         eventually(|| a.service.tabs().list().len() == 1).await;
@@ -303,6 +305,8 @@ fn quarantines_a_schema_invalid_file_next_to_the_original_and_keeps_working() {
             alias: None,
             worktree_group: None,
             order: 0,
+            kind: gitaverse_application::OpenTabKind::Repo,
+            view: None,
         };
         assert!(i.service.tabs().set(&[tab], &o()).await.is_ok());
         let on_disk = read_json(dir.join("appstate").join("tabs.json"));
@@ -330,5 +334,129 @@ fn reports_a_file_that_is_not_json_as_parse_error() {
         );
         drop(i);
         let _ = std::fs::remove_dir_all(&dir);
+    });
+}
+
+/// Rust addition (F-020): `tabs` version 1 files are upgraded to version 2 on disk, beside a
+/// backup of the version 1 file.
+#[test]
+fn a_v1_tabs_file_is_upgraded_to_v2_with_a_backup() {
+    run(|spawn| async move {
+        let dir = temp_dir("gitaverse app state ");
+        std::fs::create_dir_all(dir.join("appstate")).unwrap();
+        let v1 = json!({ "schemaVersion": 1, "items": [
+            { "repoPath": "/home/ana/shop", "order": 0 },
+            { "repoPath": "/home/ana/notes", "alias": "Notes", "order": 1 }
+        ] });
+        std::fs::write(
+            dir.join("appstate").join("tabs.json"),
+            json!({ "version": 3, "doc": v1 }).to_string(),
+        )
+        .unwrap();
+        let i = open(&dir, &spawn);
+        assert!(i.service.load(&o()).await.is_ok());
+        let paths: Vec<String> = i
+            .service
+            .tabs()
+            .list()
+            .into_iter()
+            .map(|t| t.repo_path)
+            .collect();
+        assert_eq!(paths, ["/home/ana/shop", "/home/ana/notes"]);
+        let on_disk = read_json(dir.join("appstate").join("tabs.json"));
+        assert_eq!(on_disk["doc"]["schemaVersion"], 2);
+        // Repository tabs keep the version 1 shape: no `kind` (it defaults to `repo`).
+        let items = on_disk["doc"]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(items.iter().all(|t| t.get("kind").is_none()));
+        let backup = read_json(dir.join("appstate").join("tabs.v1.bak.json"));
+        assert_eq!(backup["doc"], v1);
+        drop(i);
+        let _ = std::fs::remove_dir_all(&dir);
+    });
+}
+
+fn peek_options(app_data: &Path, spawn: &Spawner) -> gitaverse_host::CoreOptions {
+    let mut options = gitaverse_host::CoreOptions::new(Arc::clone(spawn));
+    options.app_data_dir = Some(app_data.to_path_buf());
+    options
+}
+
+fn listing(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let e = e.unwrap();
+            (
+                e.file_name().to_string_lossy().into_owned(),
+                std::fs::read(e.path()).unwrap(),
+            )
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// Rust addition (F-020): the desktop reads the window document before the core starts.
+#[test]
+fn peek_reads_the_window_document_without_writing() {
+    run(|spawn| async move {
+        let app_data = temp_dir("gitaverse peek ");
+        let docs = app_data.join("state").join("appstate");
+        std::fs::create_dir_all(&docs).unwrap();
+        let window = json!({ "schemaVersion": 1,
+            "geometry": { "x": 20, "y": 30, "width": 1300, "height": 800, "mode": "maximized" },
+            "layout": { "theme": "light", "leftOpen": false } });
+        std::fs::write(
+            docs.join("window.json"),
+            json!({ "version": 4, "doc": window }).to_string(),
+        )
+        .unwrap();
+        // A version 1 tabs file is upgraded in memory only.
+        std::fs::write(
+            docs.join("tabs.json"),
+            json!({ "version": 1, "doc": { "schemaVersion": 1, "items": [{ "repoPath": "/home/ana/a", "order": 0 }] } })
+                .to_string(),
+        )
+        .unwrap();
+        let before = listing(&docs);
+        let options = peek_options(&app_data, &spawn);
+        let doc = gitaverse_host::peek_app_state(&options, AppStateKey::Window)
+            .await
+            .unwrap()
+            .unwrap();
+        let gitaverse_application::AppStateDocument::Window(w) = doc else {
+            panic!("not the window");
+        };
+        let geometry = w.geometry.unwrap();
+        assert_eq!((geometry.x, geometry.width), (20, 1300));
+        assert_eq!(geometry.mode, gitaverse_application::WindowMode::Maximized);
+        assert!(!w.layout.left_open);
+        assert_eq!(w.layout.theme, gitaverse_application::ThemeName::Light);
+        let tabs = gitaverse_host::peek_app_state(&options, AppStateKey::Tabs)
+            .await
+            .unwrap()
+            .unwrap();
+        let gitaverse_application::AppStateDocument::Tabs(t) = tabs else {
+            panic!("not tabs");
+        };
+        assert_eq!(t.schema_version, 2);
+        assert_eq!(listing(&docs), before);
+        let _ = std::fs::remove_dir_all(&app_data);
+    });
+}
+
+/// Rust addition (F-020).
+#[test]
+fn peek_answers_none_without_a_document() {
+    run(|spawn| async move {
+        let app_data = temp_dir("gitaverse peek ");
+        let options = peek_options(&app_data, &spawn);
+        let doc = gitaverse_host::peek_app_state(&options, AppStateKey::Window)
+            .await
+            .unwrap();
+        assert_eq!(doc, None);
+        assert!(!app_data.join("state").join("appstate").exists());
+        let _ = std::fs::remove_dir_all(&app_data);
     });
 }

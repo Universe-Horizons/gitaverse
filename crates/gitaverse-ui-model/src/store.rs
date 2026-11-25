@@ -57,6 +57,7 @@ mod live;
 mod merged;
 mod profile;
 mod repos;
+mod session;
 mod slice;
 
 use std::collections::{HashMap, HashSet};
@@ -182,6 +183,10 @@ struct Interval {
 
 /// The store's private state (TS private fields), behind its own lock.
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the store's timers, polls and session saves"
+)]
 struct Inner {
     op_timer: Option<Interval>,
     clone_timer: Option<Interval>,
@@ -224,6 +229,32 @@ struct Inner {
     /// A safety-net check is running.
     checking: bool,
     disposed: bool,
+    /// Where the saved session stands (Rust addition, F-020).
+    session: session::SessionPhase,
+    /// Whether the session is restored and saved.
+    session_options: crate::session::SessionOptions,
+    /// The session saved last (or restored): a capture equal to it writes nothing.
+    last_saved: Option<crate::session::SessionState>,
+    /// A save timer is armed.
+    save_armed: bool,
+    /// The armed save timer (dropping it cancels it).
+    save_timer: Option<Release>,
+    /// A save is running.
+    saving: bool,
+    /// Something changed while a save ran: save again when it ends.
+    save_again: bool,
+    /// What each Imagination tab shows, by tab id (restored, then as the window reports it).
+    tab_views: HashMap<String, crate::session::ImaginationTabState>,
+    /// The window's bounds as the window reports them.
+    window_geometry: Option<crate::session::WindowGeometry>,
+    /// The desktop applied the saved layout before the window opened.
+    layout_preloaded: bool,
+    /// The restore running.
+    restore: Option<session::RestoreRun>,
+    /// Restored background repository tabs whose diff and line counts load when first shown.
+    restored_unshown: HashSet<String>,
+    /// Saves the session after each published change.
+    session_listener: Option<Release>,
 }
 
 impl Inner {
@@ -468,6 +499,8 @@ impl AppStore {
                     inner.live_poll.take(),
                     std::mem::take(&mut inner.timers),
                     inner.bridge_subscription.take(),
+                    inner.save_timer.take(),
+                    inner.session_listener.take(),
                 ),
                 tokens,
             )
@@ -1038,5 +1071,7 @@ mod tests_merged;
 mod tests_profile;
 #[cfg(test)]
 mod tests_real;
+#[cfg(test)]
+mod tests_session;
 #[cfg(test)]
 mod tests_window;

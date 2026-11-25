@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use crate::model::trim_trailing_separators;
 use crate::{
     AppStateDocs, AppStateDocument, AppStateKey, DEFAULT_GRAPH_COLUMNS,
-    DEFAULT_INITIAL_COMMIT_LIMIT, FavouriteRepo, GraphColumnId, OpenTab, PerRepoUiState,
-    RecentRepo, default_per_repo_ui_state, path_key,
+    DEFAULT_INITIAL_COMMIT_LIMIT, FavouriteRepo, GraphColumnId, OpenTab, OpenTabKind,
+    PerRepoUiState, RecentRepo, default_per_repo_ui_state, path_key,
 };
 
 fn ui(v: Value) -> Result<PerRepoUiState, String> {
@@ -200,7 +200,7 @@ mod rust_only {
             ),
             (
                 AppStateKey::Tabs,
-                json!({ "schemaVersion": 1, "items": [
+                json!({ "schemaVersion": 2, "items": [
                     { "repoPath": "/a", "alias": "A", "worktreeGroup": "/a", "order": 0 },
                     { "repoPath": "/b", "order": 1 }
                 ] }),
@@ -252,6 +252,8 @@ mod rust_only {
             alias: Some(alias),
             worktree_group: None,
             order: 0,
+            kind: OpenTabKind::Repo,
+            view: None,
         };
         assert!(tab.validate().is_err());
         let ok = OpenTab {
@@ -316,5 +318,265 @@ mod rust_only {
             e.details().get("key").and_then(|v| v.as_str()),
             Some("recents")
         );
+    }
+}
+
+/// `tabs` version 2 and the `window` document (Rust additions, F-020).
+mod session_documents {
+    use super::*;
+    use crate::{
+        BoardView, ImaginationTabView, OpenTabKind, RepoTabView, SavedFile, SavedFileArea,
+        SavedFileSource, TabView, TabsDoc, WindowDoc, WindowGeometry, WindowLayout, WindowMode,
+    };
+
+    fn of(kind: OpenTabKind, path: &str) -> OpenTab {
+        OpenTab {
+            kind,
+            ..OpenTab::repo(path, 0)
+        }
+    }
+
+    fn doc(items: Vec<OpenTab>, active: Option<u64>) -> TabsDoc {
+        TabsDoc {
+            schema_version: 2,
+            items,
+            active,
+        }
+    }
+
+    fn imagination(v: ImaginationTabView) -> OpenTab {
+        OpenTab {
+            view: Some(TabView {
+                repo: None,
+                imagination: Some(v),
+            }),
+            ..of(OpenTabKind::Imagination, "/home/ana/shop")
+        }
+    }
+
+    #[test]
+    fn each_kind_has_its_path_rule() {
+        assert!(of(OpenTabKind::Repo, "/home/ana/shop").validate().is_ok());
+        assert!(
+            of(OpenTabKind::Folder, "/home/ana/notes")
+                .validate()
+                .is_ok()
+        );
+        assert!(
+            of(OpenTabKind::Imagination, "/home/ana/shop")
+                .validate()
+                .is_ok()
+        );
+        // The demo's sketchbook.
+        assert!(of(OpenTabKind::Imagination, "").validate().is_ok());
+        assert!(of(OpenTabKind::Start, "").validate().is_ok());
+        assert!(of(OpenTabKind::Demo, "").validate().is_ok());
+        assert!(of(OpenTabKind::Repo, "").validate().is_err());
+        assert!(of(OpenTabKind::Folder, "").validate().is_err());
+        assert!(of(OpenTabKind::Start, "/home/ana/shop").validate().is_err());
+        assert!(of(OpenTabKind::Demo, "/home/ana/shop").validate().is_err());
+    }
+
+    #[test]
+    fn at_most_one_demo_and_the_active_tab_in_range() {
+        let demo = || of(OpenTabKind::Demo, "");
+        assert!(
+            doc(vec![demo(), of(OpenTabKind::Start, "")], Some(1))
+                .validate()
+                .is_ok()
+        );
+        assert!(doc(vec![demo(), demo()], None).validate().is_err());
+        assert!(doc(vec![demo()], Some(1)).validate().is_err());
+        assert!(doc(Vec::new(), Some(0)).validate().is_err());
+        assert!(doc(Vec::new(), None).validate().is_ok());
+    }
+
+    #[test]
+    fn a_view_belongs_to_its_kind() {
+        let repo_view = TabView {
+            repo: Some(RepoTabView::default()),
+            imagination: None,
+        };
+        let on_repo = OpenTab {
+            view: Some(repo_view.clone()),
+            ..of(OpenTabKind::Repo, "/home/ana/shop")
+        };
+        assert!(on_repo.validate().is_ok());
+        let on_folder = OpenTab {
+            view: Some(repo_view),
+            ..of(OpenTabKind::Folder, "/home/ana/shop")
+        };
+        assert!(on_folder.validate().is_err());
+        let wrong = OpenTab {
+            kind: OpenTabKind::Repo,
+            ..imagination(ImaginationTabView::default())
+        };
+        assert!(wrong.validate().is_err());
+        assert!(
+            imagination(ImaginationTabView::default())
+                .validate()
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_repository_view_checks_its_selection_and_lengths() {
+        let with = |v: RepoTabView| OpenTab {
+            view: Some(TabView {
+                repo: Some(v),
+                imagination: None,
+            }),
+            ..of(OpenTabKind::Repo, "/home/ana/shop")
+        };
+        let ok = RepoTabView {
+            selection: Some("a1b2c3d4".into()),
+            ..RepoTabView::default()
+        };
+        assert!(with(ok).validate().is_ok());
+        for bad in ["abc", "not-hex!", &"a".repeat(65)] {
+            let v = RepoTabView {
+                selection: Some(bad.to_owned()),
+                ..RepoTabView::default()
+            };
+            assert!(with(v).validate().is_err(), "{bad}");
+        }
+        let long = RepoTabView {
+            commit_summary: "x".repeat(1025),
+            ..RepoTabView::default()
+        };
+        assert!(with(long).validate().is_err());
+        let empty_file = RepoTabView {
+            file: Some(SavedFile {
+                path: String::new(),
+                source: SavedFileSource::Wip,
+                area: None,
+            }),
+            ..RepoTabView::default()
+        };
+        assert!(with(empty_file).validate().is_err());
+    }
+
+    #[test]
+    fn imagination_views_have_ranges() {
+        let base = ImaginationTabView {
+            drawing: Some(".imagination/idea/sketch/drawing.json".into()),
+            page: 10_000,
+            zoom_milli: Some(32_000),
+            rotation_mdeg: -360_000,
+            pan: [1_000_000, -1_000_000],
+        };
+        assert!(imagination(base.clone()).validate().is_ok());
+        let bad = [
+            ImaginationTabView {
+                zoom_milli: Some(49),
+                ..base.clone()
+            },
+            ImaginationTabView {
+                zoom_milli: Some(32_001),
+                ..base.clone()
+            },
+            ImaginationTabView {
+                page: 10_001,
+                ..base.clone()
+            },
+            ImaginationTabView {
+                rotation_mdeg: 360_001,
+                ..base.clone()
+            },
+            ImaginationTabView {
+                pan: [0, 1_000_001],
+                ..base.clone()
+            },
+            ImaginationTabView {
+                drawing: Some(String::new()),
+                ..base
+            },
+        ];
+        for v in bad {
+            assert!(imagination(v.clone()).validate().is_err(), "{v:?}");
+        }
+    }
+
+    #[test]
+    fn window_geometry_has_ranges() {
+        let g = WindowGeometry {
+            x: -1920,
+            y: 0,
+            width: 200,
+            height: 100_000,
+            mode: WindowMode::Maximized,
+            display: Some("a".repeat(64)),
+        };
+        assert!(g.validate().is_ok());
+        for bad in [
+            WindowGeometry {
+                width: 199,
+                ..g.clone()
+            },
+            WindowGeometry {
+                height: 100_001,
+                ..g.clone()
+            },
+            WindowGeometry {
+                display: Some("a".repeat(65)),
+                ..g.clone()
+            },
+        ] {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+        let zoom = WindowLayout {
+            graph_zoom_milli: 99,
+            ..WindowLayout::default()
+        };
+        assert!(zoom.validate().is_err());
+    }
+
+    #[test]
+    fn layout_defaults_from_an_empty_object() {
+        let layout: WindowLayout = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(layout, WindowLayout::default());
+        assert!(layout.left_open && layout.right_open && layout.list_tree);
+        assert_eq!(layout.graph_zoom_milli, 1000);
+        let doc =
+            AppStateDocument::parse(AppStateKey::Window, &json!({ "schemaVersion": 1 })).unwrap();
+        assert_eq!(doc, AppStateDocs::empty().get(AppStateKey::Window));
+    }
+
+    #[test]
+    fn a_v2_tabs_document_and_a_window_document_round_trip() {
+        let tabs = json!({ "schemaVersion": 2, "active": 2, "items": [
+            { "repoPath": "/home/ana/shop", "order": 0, "view": { "repo": {
+                "selection": "0123abcd", "file": { "path": "src/main.rs", "source": "wip", "area": "staged" },
+                "board": "impact", "commitSummary": "Fix the cart", "commitDescription": "", "amend": true, "search": "cart"
+            } } },
+            { "repoPath": "/home/ana/shop", "order": 1, "kind": "imagination", "view": { "imagination": {
+                "drawing": ".imagination/cart/drawing.json", "page": 2, "zoomMilli": 1500, "rotationMdeg": 90000, "pan": [10, -20]
+            } } },
+            { "repoPath": "/home/ana/notes", "order": 2, "kind": "folder" },
+            { "repoPath": "", "order": 3, "kind": "start" },
+            { "repoPath": "", "order": 4, "kind": "demo" }
+        ] });
+        let parsed = AppStateDocument::parse(AppStateKey::Tabs, &tabs).unwrap();
+        assert_eq!(parsed.to_value().unwrap(), tabs);
+        let AppStateDocument::Tabs(d) = parsed else {
+            panic!("not tabs");
+        };
+        let view = d.items[0].view.as_ref().unwrap().repo.as_ref().unwrap();
+        assert_eq!(view.board, BoardView::Impact);
+        assert_eq!(
+            view.file.as_ref().unwrap().area,
+            Some(SavedFileArea::Staged)
+        );
+        let window = json!({ "schemaVersion": 1,
+            "geometry": { "x": -1200, "y": 40, "width": 1440, "height": 900, "mode": "fullscreen", "display": "uuid-1" },
+            "layout": { "theme": "hc", "leftOpen": false, "rightOpen": true, "diffMode": "split", "whitespace": true,
+                "listTree": false, "graphZoomMilli": 1250, "sizeBy": "uniform",
+                "sections": [{ "name": "Submodules", "collapsed": true }] } });
+        let parsed = AppStateDocument::parse(AppStateKey::Window, &window).unwrap();
+        assert_eq!(parsed.to_value().unwrap(), window);
+        let AppStateDocument::Window(WindowDoc { geometry, .. }) = parsed else {
+            panic!("not a window");
+        };
+        assert_eq!(geometry.unwrap().mode, WindowMode::Fullscreen);
     }
 }

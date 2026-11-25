@@ -6,8 +6,8 @@ use gitaverse_kernel::{AppError, ErrorCode, Message, Result};
 use serde_json::{Map, Value, json};
 
 use crate::model::{
-    AppStateKey, CURRENT_SCHEMA_VERSION, DEFAULT_GRAPH_COLUMNS, DEFAULT_INITIAL_COMMIT_LIMIT,
-    GRAPH_COLUMN_IDS, MAX_INITIAL_COMMIT_LIMIT, MIN_INITIAL_COMMIT_LIMIT,
+    AppStateKey, DEFAULT_GRAPH_COLUMNS, DEFAULT_INITIAL_COMMIT_LIMIT, GRAPH_COLUMN_IDS,
+    MAX_INITIAL_COMMIT_LIMIT, MIN_INITIAL_COMMIT_LIMIT,
 };
 
 /// One upgrade step of one key's document from version `from` to `to` (`from + 1`), TS
@@ -150,6 +150,40 @@ fn v0_to_v1_tabs(doc: &Value) -> Result<Value> {
     })
 }
 
+/// `tabs` version 1 to 2 (Rust addition): every version 1 tab is a repository tab; no tab is
+/// active. Items without a path (invalid in version 1) are dropped, and the others are put in
+/// their `order`.
+fn v1_to_v2_tabs(doc: &Value) -> Result<Value> {
+    let expected = || parse_error(AppStateKey::Tabs, "expected a tabs document");
+    let Value::Object(o) = doc else {
+        return Err(expected());
+    };
+    let Some(Value::Array(items)) = o.get("items") else {
+        return Err(expected());
+    };
+    let mut items: Vec<Value> = items
+        .iter()
+        .filter_map(|item| {
+            let mut item = item.as_object()?.clone();
+            str_of(item.get("repoPath"))?;
+            item.insert("kind".to_owned(), Value::from("repo"));
+            Some(Value::Object(item))
+        })
+        .collect();
+    // Version 1 showed tabs by `order`; version 2 by their place in the list (stable: equal
+    // orders keep their places, a tab without one goes last).
+    items.sort_by_key(|item| {
+        item.get("order")
+            .and_then(Value::as_u64)
+            .unwrap_or(u64::MAX)
+    });
+    let mut next = o.clone();
+    next.insert("schemaVersion".to_owned(), Value::from(2));
+    next.insert("items".to_owned(), Value::Array(items));
+    next.remove("active");
+    Ok(Value::Object(next))
+}
+
 fn non_empty_strings(x: Option<&Value>) -> Vec<Value> {
     x.and_then(Value::as_array)
         .map(|a| {
@@ -218,6 +252,12 @@ pub const MIGRATIONS: &[Migration] = &[
         migrate: v0_to_v1_tabs,
     },
     Migration {
+        key: AppStateKey::Tabs,
+        from: 1,
+        to: 2,
+        migrate: v1_to_v2_tabs,
+    },
+    Migration {
         key: AppStateKey::RepoUi,
         from: 0,
         to: 1,
@@ -237,14 +277,14 @@ pub fn document_version(doc: &Value) -> Option<u64> {
     }
 }
 
-/// Upgrades `doc` of `key` to [`CURRENT_SCHEMA_VERSION`] through [`MIGRATIONS`] (TS
-/// `migrateDocument` with its default arguments).
+/// Upgrades `doc` of `key` to the key's own version ([`AppStateKey::schema_version`]) through
+/// [`MIGRATIONS`] (TS `migrateDocument` with its default arguments).
 ///
 /// # Errors
 ///
 /// As [`migrate_document_with`].
 pub fn migrate_document(key: AppStateKey, doc: Value) -> Result<Migrated> {
-    migrate_document_with(key, doc, MIGRATIONS, CURRENT_SCHEMA_VERSION)
+    migrate_document_with(key, doc, MIGRATIONS, key.schema_version())
 }
 
 /// Upgrades `doc` of `key` to `target` through `chain` (TS `migrateDocument`).

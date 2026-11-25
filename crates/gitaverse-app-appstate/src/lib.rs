@@ -30,8 +30,15 @@
 //!
 //! # Items other crates need beyond the TS barrel
 //!
-//! None: dependants import only the items of the TS barrel (`index.ts`), which this crate
-//! re-exports at its root under their Rust names (rust-coding-standards.md §4).
+//! Dependants import the items of the TS barrel (`index.ts`), which this crate re-exports at
+//! its root under their Rust names (rust-coding-standards.md §4), plus these Rust additions of
+//! the session restore (F-020):
+//!
+//! | Rust addition | Purpose |
+//! |---|---|
+//! | [`TABS_SCHEMA_VERSION`], [`AppStateKey::schema_version`] | one schema version per key; `tabs` is at version 2 (migrated from 1 with a backup) |
+//! | [`OpenTabKind`], [`TabView`], [`RepoTabView`], [`SavedFile`], [`SavedFileSource`], [`SavedFileArea`], [`BoardView`], [`ImaginationTabView`] | every tab kind and what each tab was showing; [`TabsDoc::active`] and [`Tabs::active`] / [`Tabs::set_with_active`] for the active tab |
+//! | [`AppStateKey::Window`], [`WindowDoc`], [`WindowGeometry`], [`WindowMode`], [`WindowLayout`], [`ThemeName`], [`DiffModeName`], [`SizeByName`], [`SectionState`], [`WindowState`] ([`AppStateService::window`]) | the window's bounds and layout (`appstate/window`) |
 
 mod migrations;
 mod model;
@@ -91,4 +98,9 @@ pub use model::{
     REPO_UI_CAP, RecentRepo, RecentsDoc, RepoUiDoc, RepoUiEntry, TABS_CAP, TabsDoc,
     default_graph_columns, default_per_repo_ui_state, path_key,
 };
-pub use service::{AppStateEvent, AppStateService, Favourites, Recents, RepoUi, Tabs};
+pub use model::{
+    BoardView, DiffModeName, ImaginationTabView, OpenTabKind, RepoTabView, SavedFile,
+    SavedFileArea, SavedFileSource, SectionState, SizeByName, TABS_SCHEMA_VERSION, TabView,
+    ThemeName, WindowDoc, WindowGeometry, WindowLayout, WindowMode,
+};
+pub use service::{AppStateEvent, AppStateService, Favourites, Recents, RepoUi, Tabs, WindowState};

@@ -194,6 +194,8 @@ fn profile_reports_the_tab_count_and_no_tabs() {
         alias: None,
         worktree_group: None,
         order,
+        kind: gitaverse_application::OpenTabKind::Repo,
+        view: None,
     };
     let p = Profile {
         id: "p".into(),

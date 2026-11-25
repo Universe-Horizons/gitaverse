@@ -388,3 +388,228 @@ mod profile_helpers {
         }
     }
 }
+
+// --- the saved session (Rust addition, F-020) --------------------------------------------------
+
+mod session {
+    use gitaverse_application::{BoardView, OpenTabKind};
+    use gitaverse_ui_model::{
+        Board, DiffMode, FileArea, FileSource, FileStatus, ImaginationTabState, RepoTabState,
+        SelectedFile, SessionLayout, SessionState, SessionTab, SessionTabKind, SizeBy, ThemeKind,
+        WindowGeometry, WindowMode,
+    };
+
+    use super::super::{
+        geometry_of, imagination_state_of, imagination_view_of, open_tabs_of, session_layout_of,
+        session_tabs_of, window_geometry_of, window_layout_of, writes_for,
+    };
+
+    fn every_kind() -> SessionState {
+        let mut repo = SessionTab::new(SessionTabKind::Repo, Some("/home/ana/shop"));
+        repo.repo = Some(RepoTabState {
+            selection: Some("a1b2c3d4e5".to_owned()),
+            file: Some(SelectedFile {
+                p: "src/cart.rs".to_owned(),
+                s: FileStatus::Modified,
+                src: FileSource::Wip,
+                area: Some(FileArea::Staged),
+            }),
+            board: Board::Tour,
+            summary: "Fix totals".to_owned(),
+            description: "Body".to_owned(),
+            amend: true,
+            search: "cart".to_owned(),
+        });
+        let mut sketch = SessionTab::new(SessionTabKind::Imagination, Some("/home/ana/shop"));
+        sketch.imagination = Some(ImaginationTabState {
+            drawing: Some(".imagination/moon/drawing.json".to_owned()),
+            page: 3,
+            zoom: Some(1.5),
+            rotation: std::f32::consts::FRAC_PI_2,
+            pan: (12.0, -40.0),
+        });
+        SessionState {
+            tabs: vec![
+                repo,
+                sketch,
+                SessionTab::new(SessionTabKind::Folder, Some("/home/ana/notes")),
+                SessionTab::new(SessionTabKind::Start, None),
+                SessionTab::new(SessionTabKind::Demo, None),
+                SessionTab::new(SessionTabKind::Imagination, None),
+            ],
+            active: Some(2),
+            layout: SessionLayout::default(),
+            window: None,
+        }
+    }
+
+    #[test]
+    fn tabs_of_every_kind_round_trip() {
+        let s = every_kind();
+        let (tabs, active) = open_tabs_of(&s);
+        assert_eq!(active, Some(2));
+        let kinds: Vec<OpenTabKind> = tabs.iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                OpenTabKind::Repo,
+                OpenTabKind::Imagination,
+                OpenTabKind::Folder,
+                OpenTabKind::Start,
+                OpenTabKind::Demo,
+                OpenTabKind::Imagination
+            ]
+        );
+        assert_eq!(tabs[3].repo_path, "");
+        assert_eq!(tabs[5].repo_path, "");
+        let orders: Vec<u64> = tabs.iter().map(|t| t.order).collect();
+        assert_eq!(orders, [0, 1, 2, 3, 4, 5]);
+        let view = tabs[0].view.as_ref().unwrap().repo.as_ref().unwrap();
+        assert_eq!(view.board, BoardView::Tour);
+        assert!(tabs.iter().all(|t| t.validate().is_ok()));
+        let (back, active) = session_tabs_of(&tabs, Some(2));
+        assert_eq!(active, Some(2));
+        assert_eq!(back.len(), s.tabs.len());
+        for (a, b) in back.iter().zip(&s.tabs) {
+            assert_eq!((a.kind, &a.path), (b.kind, &b.path));
+        }
+        assert_eq!(back[0].repo, s.tabs[0].repo);
+        let sketch = back[1].imagination.clone().unwrap();
+        assert_eq!(sketch.page, 3);
+        assert_eq!(sketch.zoom, Some(1.5));
+        assert!((sketch.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+        assert_eq!(sketch.pan, (12.0, -40.0));
+        // An index out of range is no active tab.
+        assert_eq!(session_tabs_of(&tabs, Some(9)).1, None);
+    }
+
+    #[test]
+    fn a_second_spelling_of_one_path_is_left_out_and_the_active_index_follows() {
+        let tab = |kind, path| SessionTab::new(kind, Some(path));
+        let s = SessionState {
+            tabs: vec![
+                tab(SessionTabKind::Folder, "C:\\Work\\Notes"),
+                tab(SessionTabKind::Imagination, "C:\\Work\\Notes"),
+                tab(SessionTabKind::Repo, "/home/ana/shop"),
+                tab(SessionTabKind::Folder, "c:/work/notes/"),
+                tab(SessionTabKind::Repo, "/home/ana/shop/"),
+            ],
+            active: Some(3),
+            layout: SessionLayout::default(),
+            window: None,
+        };
+        let (tabs, active) = open_tabs_of(&s);
+        let paths: Vec<&str> = tabs.iter().map(|t| t.repo_path.as_str()).collect();
+        // A repository and its Imagination tab share a path; two folder tabs of one do not.
+        assert_eq!(
+            paths,
+            ["C:\\Work\\Notes", "C:\\Work\\Notes", "/home/ana/shop"]
+        );
+        assert_eq!(active, Some(0));
+        let orders: Vec<u64> = tabs.iter().map(|t| t.order).collect();
+        assert_eq!(orders, [0, 1, 2]);
+        // An active tab after a left-out one keeps pointing at itself.
+        let s = SessionState {
+            active: Some(2),
+            ..s
+        };
+        assert_eq!(open_tabs_of(&s).1, Some(2));
+    }
+
+    #[test]
+    fn values_out_of_range_are_clamped_into_what_the_app_state_takes() {
+        let v = imagination_view_of(&ImaginationTabState {
+            drawing: Some(String::new()),
+            page: 50_000,
+            zoom: Some(100.0),
+            rotation: 7.0 * std::f32::consts::PI,
+            pan: (5.0e7, -5.0e7),
+        });
+        assert_eq!(v.drawing, None);
+        assert_eq!(v.page, 10_000);
+        assert_eq!(v.zoom_milli, Some(32_000));
+        assert!(v.rotation_mdeg.abs() < 360_000);
+        assert_eq!(v.rotation_mdeg, 180_000);
+        assert_eq!(v.pan, [1_000_000, -1_000_000]);
+        let small = imagination_view_of(&ImaginationTabState {
+            zoom: Some(0.001),
+            ..ImaginationTabState::default()
+        });
+        assert_eq!(small.zoom_milli, Some(50));
+        assert_eq!(imagination_state_of(&small).zoom, Some(0.05));
+        // A selection that is not an object id and an over-long draft.
+        let mut s = every_kind();
+        if let Some(r) = s.tabs[0].repo.as_mut() {
+            r.selection = Some("not-hex".to_owned());
+            r.summary = "é".repeat(2000);
+        }
+        let (tabs, _) = open_tabs_of(&s);
+        let view = tabs[0].view.as_ref().unwrap().repo.as_ref().unwrap();
+        assert_eq!(view.selection, None);
+        assert_eq!(view.commit_summary.chars().count(), 1024);
+        assert!(tabs[0].validate().is_ok());
+        let g = geometry_of(&WindowGeometry {
+            x: -1920.4,
+            y: 10.6,
+            width: 50.0,
+            height: 1.0e7,
+            mode: WindowMode::Fullscreen,
+            display: Some("x".repeat(80)),
+        });
+        assert_eq!((g.x, g.y, g.width, g.height), (-1920, 11, 200, 100_000));
+        assert_eq!(g.display, None);
+        assert!(g.validate().is_ok());
+        assert_eq!(window_geometry_of(&g).mode, WindowMode::Fullscreen);
+    }
+
+    #[test]
+    fn the_layout_maps_both_ways() {
+        let mut layout = SessionLayout {
+            theme: ThemeKind::HighContrast,
+            left_open: false,
+            right_open: true,
+            diff_mode: DiffMode::Split,
+            ws: true,
+            list_tree: false,
+            zoom: 1.25,
+            size_by: SizeBy::Uniform,
+            ..SessionLayout::default()
+        };
+        layout.collapsed.insert("Tags".to_owned(), true);
+        let saved = window_layout_of(&layout);
+        assert_eq!(saved.graph_zoom_milli, 1250);
+        assert!(saved.validate().is_ok());
+        assert_eq!(session_layout_of(&saved), layout);
+        let wild = SessionLayout {
+            zoom: 400.0,
+            ..SessionLayout::default()
+        };
+        assert_eq!(window_layout_of(&wild).graph_zoom_milli, 10_000);
+    }
+
+    #[test]
+    fn only_the_documents_that_changed_are_written() {
+        let s = every_kind();
+        assert_eq!(writes_for(&s, None), (true, true));
+        assert_eq!(writes_for(&s, Some(&s)), (false, false));
+        let mut theme = s.clone();
+        theme.layout.theme = ThemeKind::Light;
+        assert_eq!(writes_for(&theme, Some(&s)), (false, true));
+        let mut moved = s.clone();
+        moved.active = Some(0);
+        assert_eq!(writes_for(&moved, Some(&s)), (true, false));
+        let mut window = s.clone();
+        window.window = Some(WindowGeometry {
+            width: 1300.0,
+            height: 800.0,
+            ..WindowGeometry::default()
+        });
+        assert_eq!(writes_for(&window, Some(&s)), (false, true));
+        // A pan below a pixel is the same stored value.
+        let mut jitter = s.clone();
+        if let Some(v) = jitter.tabs[1].imagination.as_mut() {
+            v.pan.0 += 0.2;
+        }
+        assert_eq!(writes_for(&jitter, Some(&s)), (false, false));
+    }
+}

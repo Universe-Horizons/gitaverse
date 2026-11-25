@@ -4,6 +4,7 @@
 
 use gitaverse_application::{
     AppStateKey, FavouriteRepo, GraphColumn, OpenTab, PerRepoUiState, RecentRepo, RefreshCause,
+    WindowGeometry, WindowLayout,
 };
 use gitaverse_domain::{ChangeArea, Generations};
 use serde::{Deserialize, Serialize};
@@ -202,6 +203,9 @@ pub enum AppstateGetResult {
     Tabs {
         /// The list.
         value: Vec<OpenTab>,
+        /// The active tab, an index into `value` (Rust addition).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        active: Option<u64>,
     },
     /// The UI state of one repository.
     RepoUi {
@@ -209,6 +213,14 @@ pub enum AppstateGetResult {
         repo_key: String,
         /// Its state (defaults when nothing is saved).
         value: PerRepoUiStateDto,
+    },
+    /// The window's bounds and layout (Rust addition, F-020).
+    Window {
+        /// Where the window was; `None` until saved once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        geometry: Option<WindowGeometry>,
+        /// The layout (defaults when nothing is saved).
+        layout: WindowLayout,
     },
 }
 

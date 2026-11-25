@@ -32,6 +32,7 @@
 //! | (new) the active profile and its git identity (F-141): the title bar's profile button and the profile editor | [`profile`], [`ProfileState`], [`AppStore::open_profile_editor`] |
 //! | (new) folders without git: the folder tab, its home and "Initialize git repository" (F-028) | [`init`], [`AppStore::open_init`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
+//! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
 
 pub mod analysis;
 pub mod bridge;
@@ -48,6 +49,7 @@ pub mod keyboard;
 pub mod merge;
 pub mod profile;
 pub mod rebase;
+pub mod session;
 pub mod shared;
 pub mod state;
 pub mod store;
@@ -74,6 +76,10 @@ pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
 pub use crate::profile::{
     GitIdentity, ProfileEdit, ProfileField, ProfileSaveError, ProfileView, RepoIdentityOverride,
     check_profile_edit,
+};
+pub use crate::session::{
+    ImaginationTabState, RepoTabState, SESSION_SAVE_DELAY_MS, SESSION_TABS_MAX, SessionLayout,
+    SessionOptions, SessionState, SessionTab, SessionTabKind, WindowGeometry, WindowMode,
 };
 pub use crate::shared::{Extras, Shared};
 pub use crate::state::{

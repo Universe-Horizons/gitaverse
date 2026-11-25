@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::{
     APP_STATE_KEYS, AppStateDocument, AppStateKey, FavouriteRepo, GraphColumnId, MIGRATIONS,
-    Migration, OpenTab, RecentRepo, RepoUiDoc, document_version, migrate_document,
+    Migration, OpenTab, OpenTabKind, RecentRepo, RepoUiDoc, document_version, migrate_document,
     migrate_document_with,
 };
 
@@ -54,6 +54,8 @@ fn tab(path: &str, alias: Option<&str>, group: Option<&str>, order: u64) -> Open
         alias: alias.map(Into::into),
         worktree_group: group.map(Into::into),
         order,
+        kind: OpenTabKind::Repo,
+        view: None,
     }
 }
 
@@ -224,7 +226,7 @@ mod migrations_v0_to_v1 {
     #[test]
     fn is_a_no_op_for_a_current_document() {
         let doc = json!({ "schemaVersion": 1, "items": [] });
-        let r = migrate_document(AppStateKey::Tabs, doc.clone()).unwrap();
+        let r = migrate_document(AppStateKey::Recents, doc.clone()).unwrap();
         assert_eq!(
             r,
             crate::Migrated {
@@ -233,12 +235,22 @@ mod migrations_v0_to_v1 {
                 migrated: false
             }
         );
+        let tabs = json!({ "schemaVersion": 2, "items": [] });
+        let r = migrate_document(AppStateKey::Tabs, tabs.clone()).unwrap();
+        assert_eq!(
+            r,
+            crate::Migrated {
+                doc: tabs,
+                from_version: 2,
+                migrated: false
+            }
+        );
     }
 
     #[test]
     fn reports_unsupported_for_a_document_from_a_newer_build() {
         let e = migrate_document(
-            AppStateKey::Tabs,
+            AppStateKey::Recents,
             json!({ "schemaVersion": 2, "items": [] }),
         )
         .unwrap_err();
@@ -259,14 +271,20 @@ mod migrations_v0_to_v1 {
     }
 
     #[test]
-    fn has_exactly_one_0_to_1_step_per_key() {
+    fn has_exactly_one_0_to_1_step_per_ts_key() {
         for key in APP_STATE_KEYS {
             let steps: Vec<(u64, u64)> = MIGRATIONS
                 .iter()
-                .filter(|m| m.key == key)
+                .filter(|m| m.key == key && m.from == 0)
                 .map(|m| (m.from, m.to))
                 .collect();
-            assert_eq!(steps, [(0, 1)], "{key}");
+            // The Rust additions start at version 1: an absent document reads as empty.
+            let expected: &[(u64, u64)] = if key == AppStateKey::Window {
+                &[]
+            } else {
+                &[(0, 1)]
+            };
+            assert_eq!(steps, expected, "{key}");
         }
     }
 }
@@ -350,5 +368,139 @@ mod migration_chain_mechanics_synthetic_chain {
         );
         assert!(r.is_err());
         assert!(!REACHED.load(Ordering::SeqCst));
+    }
+}
+
+/// `tabs` version 2 (Rust addition, F-020): every tab kind, the active tab, per-tab views.
+mod tabs_v1_to_v2 {
+    use super::*;
+
+    fn tabs_doc(v: &Value) -> crate::TabsDoc {
+        match AppStateDocument::parse(AppStateKey::Tabs, v).unwrap() {
+            AppStateDocument::Tabs(d) => d,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn v1_tabs_become_v2_repo_tabs_without_an_active_tab() {
+        let v1 = json!({ "schemaVersion": 1, "items": [
+            { "repoPath": "/home/ana/shop", "alias": "Shop", "order": 0 },
+            { "repoPath": "/home/ana/notes", "worktreeGroup": "/home/ana/notes", "order": 1 }
+        ] });
+        let m = migrate_document(AppStateKey::Tabs, v1).unwrap();
+        assert!(m.migrated);
+        assert_eq!(m.from_version, 1);
+        let doc = tabs_doc(&m.doc);
+        assert_eq!(doc.schema_version, 2);
+        assert_eq!(doc.active, None);
+        assert_eq!(
+            doc.items,
+            vec![
+                tab("/home/ana/shop", Some("Shop"), None, 0),
+                tab("/home/ana/notes", None, Some("/home/ana/notes"), 1),
+            ]
+        );
+        assert!(doc.items.iter().all(|t| t.kind == OpenTabKind::Repo));
+    }
+
+    #[test]
+    fn a_v0_bare_list_reaches_v2_through_both_steps() {
+        let m = migrate_document(
+            AppStateKey::Tabs,
+            json!(["/home/ana/a", { "path": "/home/ana/b" }]),
+        )
+        .unwrap();
+        assert_eq!(m.from_version, 0);
+        assert_eq!(m.doc["schemaVersion"], json!(2));
+        let doc = tabs_doc(&m.doc);
+        assert_eq!(
+            doc.items,
+            vec![
+                tab("/home/ana/a", None, None, 0),
+                tab("/home/ana/b", None, None, 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn v1_tabs_are_put_in_their_order() {
+        let v1 = json!({ "schemaVersion": 1, "items": [
+            { "repoPath": "/home/ana/notes", "order": 1 },
+            { "repoPath": "/home/ana/later", "order": 7 },
+            { "repoPath": "/home/ana/shop", "order": 0 }
+        ] });
+        let doc = tabs_doc(&migrate_document(AppStateKey::Tabs, v1).unwrap().doc);
+        let paths: Vec<&str> = doc.items.iter().map(|t| t.repo_path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["/home/ana/shop", "/home/ana/notes", "/home/ana/later"]
+        );
+    }
+
+    #[test]
+    fn v1_items_with_an_empty_path_are_dropped() {
+        let v1 = json!({ "schemaVersion": 1, "items": [
+            { "repoPath": "", "order": 0 },
+            { "order": 1 },
+            "not a tab",
+            { "repoPath": "/home/ana/a", "order": 2 }
+        ] });
+        let doc = tabs_doc(&migrate_document(AppStateKey::Tabs, v1).unwrap().doc);
+        assert_eq!(doc.items, vec![tab("/home/ana/a", None, None, 2)]);
+    }
+
+    #[test]
+    fn a_v1_tabs_value_that_is_not_a_document_cannot_be_upgraded() {
+        for bad in [
+            json!({ "schemaVersion": 1 }),
+            json!({ "schemaVersion": 1, "items": "x" }),
+        ] {
+            let e = migrate_document(AppStateKey::Tabs, bad).unwrap_err();
+            assert_eq!(e.code(), ErrorCode::ParseError);
+            assert_eq!(e.message().key, "error.appstate.migration");
+        }
+    }
+
+    #[test]
+    fn every_key_has_a_chain_to_its_own_version() {
+        for key in APP_STATE_KEYS {
+            let start = MIGRATIONS
+                .iter()
+                .filter(|m| m.key == key)
+                .map(|m| m.from)
+                .min()
+                .unwrap_or(key.schema_version());
+            for v in start..key.schema_version() {
+                let steps = MIGRATIONS
+                    .iter()
+                    .filter(|m| m.key == key && m.from == v && m.to == v + 1)
+                    .count();
+                assert_eq!(steps, 1, "{key} from {v}");
+            }
+            assert!(
+                MIGRATIONS
+                    .iter()
+                    .filter(|m| m.key == key)
+                    .all(|m| m.to <= key.schema_version()),
+                "{key}"
+            );
+        }
+        assert_eq!(
+            AppStateKey::Tabs.schema_version(),
+            crate::TABS_SCHEMA_VERSION
+        );
+        assert_eq!(AppStateKey::Window.schema_version(), 1);
+    }
+
+    #[test]
+    fn a_v3_tabs_document_is_newer() {
+        let e = migrate_document(
+            AppStateKey::Tabs,
+            json!({ "schemaVersion": 3, "items": [] }),
+        )
+        .unwrap_err();
+        assert_eq!(e.code(), ErrorCode::Unsupported);
+        assert_eq!(e.message().key, "error.appstate.newer");
     }
 }

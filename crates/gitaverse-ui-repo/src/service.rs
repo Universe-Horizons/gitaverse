@@ -74,10 +74,15 @@ mod analysis;
 mod history;
 mod init;
 mod profile;
+mod session;
 
 pub use self::analysis::{
     ANALYSIS_ALWAYS_CONFIRM, ANALYSIS_CONFIRM_ABOVE_USD, ANALYSIS_EFFORT, ANALYSIS_ENABLED,
     ANALYSIS_MODEL, analysis_error, analysis_of, effort_of, key_status_of, phase_of, plan_of,
+};
+pub use self::session::{
+    geometry_of, imagination_state_of, imagination_view_of, open_tabs_of, peek_session_window,
+    session_layout_of, session_tabs_of, window_geometry_of, window_layout_of, writes_for,
 };
 
 /// The setting of "Show merged work" (`gitaverse-app-settings`).

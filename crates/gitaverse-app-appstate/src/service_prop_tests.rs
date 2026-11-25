@@ -13,8 +13,8 @@ use serde_json::json;
 
 use crate::test_support::{harness, harness_on, o, stored};
 use crate::{
-    AppStateDocument, AppStateKey, GRAPH_COLUMN_IDS, GraphColumn, OpenTab, PerRepoUiState,
-    PerRepoUiStatePatch, RecentRepo,
+    AppStateDocument, AppStateKey, GRAPH_COLUMN_IDS, GraphColumn, OpenTab, OpenTabKind,
+    PerRepoUiState, PerRepoUiStatePatch, RecentRepo,
 };
 
 fn path_arb() -> impl Strategy<Value = String> {
@@ -127,6 +127,8 @@ fn tab_arb() -> impl Strategy<Value = OpenTab> {
             alias,
             worktree_group,
             order,
+            kind: OpenTabKind::Repo,
+            view: None,
         })
 }
 
@@ -160,6 +162,8 @@ proptest! {
                 alias: None,
                 worktree_group: None,
                 order: order as u64,
+                kind: OpenTabKind::Repo,
+                view: None,
             })
             .collect();
         prop_assert!(block_on(a.service.tabs().set(&tabs, &o())).is_ok());
@@ -194,7 +198,7 @@ proptest! {
         let repos: Vec<_> = ui.iter().map(|(key, state)| json!({ "key": key, "state": state })).collect();
         let docs = [
             (AppStateKey::Recents, json!({ "schemaVersion": 1, "items": recents })),
-            (AppStateKey::Tabs, json!({ "schemaVersion": 1, "items": tabs })),
+            (AppStateKey::Tabs, json!({ "schemaVersion": 2, "items": tabs })),
             (AppStateKey::RepoUi, json!({ "schemaVersion": 1, "repos": repos })),
         ];
         for (key, doc) in &docs {
@@ -251,5 +255,102 @@ proptest! {
         let mut sorted = times.clone();
         sorted.sort_by(|x, y| y.cmp(x));
         prop_assert_eq!(sorted, times);
+    }
+}
+
+/// One saved tab of any kind with a view that suits it (Rust addition, F-020). Paths are unique
+/// per kind; start and demo tabs have none.
+fn session_tab_arb() -> impl Strategy<Value = OpenTab> {
+    let repo_view = (
+        prop::option::of("[0-9a-f]{4,64}"),
+        "[ -~]{0,20}",
+        "[ -~]{0,40}",
+        any::<bool>(),
+        "[ -~]{0,20}",
+    )
+        .prop_map(
+            |(selection, commit_summary, commit_description, amend, search)| crate::RepoTabView {
+                selection,
+                file: None,
+                board: crate::BoardView::Ledger,
+                commit_summary,
+                commit_description,
+                amend,
+                search,
+            },
+        );
+    let imagination_view = (
+        prop::option::of("[a-z]{1,8}"),
+        0u32..=10_000,
+        prop::option::of(50u32..=32_000),
+        -360_000i32..=360_000,
+        (-1_000_000i32..=1_000_000, -1_000_000i32..=1_000_000),
+    )
+        .prop_map(|(drawing, page, zoom_milli, rotation_mdeg, (x, y))| {
+            crate::ImaginationTabView {
+                drawing: drawing.map(|d| format!(".imagination/{d}/drawing.json")),
+                page,
+                zoom_milli,
+                rotation_mdeg,
+                pan: [x, y],
+            }
+        });
+    prop_oneof![
+        (path_arb(), prop::option::of(repo_view)).prop_map(|(p, v)| OpenTab {
+            kind: OpenTabKind::Repo,
+            view: v.map(|r| crate::TabView {
+                repo: Some(r),
+                imagination: None
+            }),
+            ..OpenTab::repo(p, 0)
+        }),
+        path_arb().prop_map(|p| OpenTab {
+            kind: OpenTabKind::Folder,
+            ..OpenTab::repo(p, 0)
+        }),
+        (path_arb(), prop::option::of(imagination_view)).prop_map(|(p, v)| OpenTab {
+            kind: OpenTabKind::Imagination,
+            view: v.map(|i| crate::TabView {
+                repo: None,
+                imagination: Some(i)
+            }),
+            ..OpenTab::repo(p, 0)
+        }),
+        Just(OpenTab {
+            kind: OpenTabKind::Start,
+            ..OpenTab::repo("", 0)
+        }),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(40))]
+
+    /// Tabs of every kind with their views survive `set_with_active` and a reload, renumbered
+    /// in the given order.
+    #[test]
+    fn tabs_of_every_kind_with_views_round_trip_after_renumbering(
+        tabs in prop::collection::vec(session_tab_arb(), 0..=12),
+        active_seed in any::<prop::sample::Index>(),
+    ) {
+        // Keep one tab per kind and path (the service refuses duplicates).
+        let mut seen = HashSet::new();
+        let tabs: Vec<OpenTab> = tabs
+            .into_iter()
+            .filter(|t| !t.kind.has_path() || seen.insert((t.kind, crate::path_key(&t.repo_path))))
+            .collect();
+        let active = (!tabs.is_empty()).then(|| active_seed.index(tabs.len()));
+        let h = harness();
+        prop_assert!(block_on(h.service.tabs().set_with_active(&tabs, active, &o())).is_ok());
+        let expected: Vec<OpenTab> = tabs
+            .iter()
+            .enumerate()
+            .map(|(i, t)| OpenTab { order: i as u64, ..t.clone() })
+            .collect();
+        prop_assert_eq!(h.service.tabs().list(), expected.clone());
+        let b = harness_on(Arc::clone(&h.store), Arc::clone(&h.clock));
+        prop_assert!(block_on(b.service.load(&o())).is_ok());
+        prop_assert_eq!(b.service.tabs().list(), expected);
+        prop_assert_eq!(b.service.tabs().active(), active);
     }
 }

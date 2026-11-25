@@ -52,6 +52,7 @@ use crate::preview;
 use crate::stack::{GroupRefused, StackItem};
 use crate::storage::{Catalog, DrawingRef, ImaginationFs, Library, StorageError};
 use crate::viewport::Viewport;
+use gitaverse_ui_model::ImaginationTabState;
 use gitaverse_ui_model::imagination::{ImaginationGit, ImaginationPrefs};
 
 /// Delay between the last edit and the automatic save.
@@ -332,6 +333,9 @@ pub(crate) struct EditorPane {
     pub(crate) turn_task: Option<Task<()>>,
     /// Page turns so far (each turn's animation has its own element id).
     pub(crate) turns: u64,
+    /// A reopened tab's zoom, rotation and pan, used instead of fitting the drawing when the
+    /// canvas is first sized (Rust addition, F-020).
+    pub(crate) restore_view: Option<(f32, f32, (f32, f32))>,
 }
 
 /// What the History panel's "Initialize git…" button runs in a folder without git.
@@ -386,6 +390,8 @@ pub struct ImaginationView {
     open_task: Option<Task<()>>,
     /// The new-drawing dialog, while it is open.
     pub(crate) new_dialog: Option<NewDialog>,
+    /// What a reopened tab showed, while its drawing opens (F-020).
+    pending_restore: Option<ImaginationTabState>,
     _release: [Subscription; 2],
 }
 
@@ -446,6 +452,7 @@ impl ImaginationView {
             prefs_pending: false,
             open_task: None,
             new_dialog: None,
+            pending_restore: None,
             // Unsaved edits are written when the view goes away (its tab closed) and when the
             // app quits; GPUI waits for the quit hook's future.
             _release: [
@@ -689,6 +696,46 @@ impl ImaginationView {
             self.open(&r, window, cx);
         }
         true
+    }
+
+    /// What the view shows, for the saved session (Rust addition, F-020): the open drawing, its
+    /// page and the canvas's zoom, rotation and pan (no zoom before the canvas was first sized:
+    /// it fits then). The gallery is no drawing.
+    pub fn session_state(&self) -> ImaginationTabState {
+        match &self.mode {
+            Mode::Gallery => self.pending_restore.clone().unwrap_or_default(),
+            Mode::Editor(p) => {
+                let v = &p.editor.view;
+                let (zoom, rotation, pan) = match (p.sized, p.restore_view) {
+                    (true, _) => (Some(v.zoom), v.rotation, v.pan),
+                    (false, Some((zoom, rotation, pan))) => (Some(zoom), rotation, pan),
+                    (false, None) => (None, 0.0, (0.0, 0.0)),
+                };
+                ImaginationTabState {
+                    drawing: Some(p.reference.repo_path()),
+                    page: p.editor.page(),
+                    zoom,
+                    rotation,
+                    pan,
+                }
+            }
+        }
+    }
+
+    /// Shows what a reopened tab showed (Rust addition, F-020): its drawing at its page, with
+    /// its zoom, rotation and pan instead of fitting. A drawing that is gone reports the open
+    /// error and the gallery stays.
+    pub fn restore_session(
+        &mut self,
+        st: ImaginationTabState,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(r) = st.drawing.as_deref().and_then(DrawingRef::from_repo_path) else {
+            return;
+        };
+        self.pending_restore = Some(st);
+        self.open(&r, window, cx);
     }
 
     /// Fills around canvas point `p` of the open drawing with `color`, sampling every visible
@@ -1087,6 +1134,7 @@ impl ImaginationView {
                 match loaded {
                     Ok(notebook) => view.show_editor(reference, notebook, window, cx),
                     Err(e) => {
+                        view.pending_restore = None;
                         view.report(Err(e));
                     }
                 }
@@ -1111,6 +1159,23 @@ impl ImaginationView {
         let mut editor = Editor::new(notebook, (1200.0, 800.0));
         editor.set_pressure_curve(self.prefs.curve);
         editor.set_brush_presets(self.prefs.brushes);
+        // A reopened tab's page and view (F-020).
+        let mut restore_view = None;
+        let wanted = Some(reference.repo_path());
+        if let Some(st) = self
+            .pending_restore
+            .take()
+            .filter(|st| st.drawing == wanted)
+        {
+            editor.set_page(st.page.min(editor.page_count().saturating_sub(1)));
+            restore_view = st.zoom.map(|z| {
+                (
+                    z.clamp(crate::transform::MIN_ZOOM, crate::transform::MAX_ZOOM),
+                    st.rotation,
+                    st.pan,
+                )
+            });
+        }
         self.mode = Mode::Editor(Box::new(EditorPane {
             reference,
             editor,
@@ -1149,6 +1214,7 @@ impl ImaginationView {
             turn: None,
             turn_task: None,
             turns: 0,
+            restore_view,
         }));
         self.status = None;
         window.focus(&self.focus, cx);

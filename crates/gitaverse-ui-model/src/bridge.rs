@@ -768,6 +768,14 @@ fn init_unsupported() -> BridgeError {
     }
 }
 
+/// The error of the session methods a backend does not implement (Rust addition).
+fn session_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Reopening where you left off is not available here.".to_owned(),
+    }
+}
+
 fn analysis_unsupported() -> AnalysisError {
     AnalysisError {
         message: bridge_unsupported().message,
@@ -1212,6 +1220,26 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<FileVersions>> {
         let _ = (repo_id, target, path, opts);
         Box::pin(std::future::ready(Err(repo_unsupported())))
+    }
+    /// The saved session (Rust addition, F-020): the tabs, the active tab, the layout and the
+    /// window. `Ok(None)` when nothing was saved. The default answers `Unsupported`.
+    fn load_session(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<crate::session::SessionState>>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Err(session_unsupported())))
+    }
+    /// Saves the session (Rust addition, F-020); only the documents that differ from
+    /// `previous` (the session saved last) are written. The default answers `Unsupported`.
+    fn save_session(
+        &self,
+        session: crate::session::SessionState,
+        previous: Option<crate::session::SessionState>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (session, previous, opts);
+        Box::pin(std::future::ready(Err(session_unsupported())))
     }
     /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an
     /// unsubscribe function per event kind).

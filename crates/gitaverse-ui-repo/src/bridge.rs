@@ -491,6 +491,24 @@ impl GitBridge for RepoBridge {
         self.with_service(move |s| async move { s.open(&path, &opts).await })
     }
 
+    fn load_session(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<gitaverse_ui_model::SessionState>>> {
+        self.with_service(|s| async move { s.load_session(&opts).await })
+    }
+
+    fn save_session(
+        &self,
+        session: gitaverse_ui_model::SessionState,
+        previous: Option<gitaverse_ui_model::SessionState>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move {
+            s.save_session(&session, previous.as_ref(), &opts).await
+        })
+    }
+
     fn close(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, ()> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {

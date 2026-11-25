@@ -202,7 +202,7 @@ impl AppStore {
                 }
             };
             let repo_id = snap.repo_id.clone();
-            store.show_snapshot(snap, asked, Some(&tab_id));
+            store.show_snapshot(&snap, asked, Some(&tab_id));
             let Some(form) = form else { return true };
             store.toast(
                 format!("Initialized a git repository in {}", folder_name(&path)),

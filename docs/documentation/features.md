@@ -34,7 +34,7 @@ Columns: **Commercial tier** = the licence a commercial Git client needed (Free 
 | ID | Feature | Description | Commercial tier | Prio | Target version | Status |
 |---|---|---|---|---|---|---|
 | F-019 | Open repository and CLI launcher | Open a local repo via folder picker, Ctrl/Cmd+O or a `gitaverse <path>` shell command. | Free | P0 | 0.1.0 | Planned |
-| F-020 | Repository tabs | Multiple repos in draggable tabs with aliases, Ctrl+1-9 / Ctrl+Tab switching, persistence and worktree grouping. | Free | P0 | 0.1.0 | Planned |
+| F-020 | Repository tabs | Multiple repos in draggable tabs with aliases, Ctrl+1-9 / Ctrl+Tab switching, persistence and worktree grouping. Wired so far: Ctrl+1-9 / Ctrl+Tab switching and persistence: every tab (repositories, folders without git, Imagination, new tabs, the demo) reopens in the same order with the same active tab and what each showed, with the window's bounds and layout ([desktop-ui.md](desktop-ui.md#reopening-where-you-left-off)). Dragging tabs, aliases and worktree grouping are pending. | Free | P0 | 0.1.0 | In progress |
 | F-021 | New Tab / start screen | Recent and favourite repos with search, plus Open / Clone / Init entry points. | Free | P0 | 0.1.0 | Planned |
 | F-022 | Left panel: local/remote branches | Branch folder trees with ahead/behind counts, filter bar (Ctrl/Cmd+Alt+F), search and context actions. | Free | P0 | 0.1.0 | Planned |
 | F-023 | Left panel: tags | Lightweight and annotated tags, annotation on hover, checkout of a tag's commit, hide/show all. | Free | P0 | 0.1.0 | Planned |

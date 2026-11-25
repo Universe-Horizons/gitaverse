@@ -54,12 +54,21 @@ pub fn real(cx: &mut TestAppContext, bridge: Arc<FakeBridge>) -> Win<'_> {
 
 /// A window `width` pixels wide, over the demo or the fake bridge.
 pub fn open_sized(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>, width: f32) -> Win<'_> {
+    open_with(cx, bridge, width, MemoryImaginationFs::new())
+}
+
+/// [`open_sized`] with Imagination's files for real repositories already holding drawings.
+pub fn open_with(
+    cx: &mut TestAppContext,
+    bridge: Option<Arc<FakeBridge>>,
+    width: f32,
+    imagination_files: MemoryImaginationFs,
+) -> Win<'_> {
     let clock = FakeClock::starting_at(
         Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
         Duration::ZERO,
     );
     let executor = cx.executor();
-    let imagination_files = MemoryImaginationFs::new();
     let store = AppStore::new(StoreDeps {
         clock: Arc::new(clock.clone()),
         bridge: bridge.clone().map(|b| b as Arc<dyn GitBridge>),

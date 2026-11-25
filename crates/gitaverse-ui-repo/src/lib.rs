@@ -16,6 +16,7 @@
 //! | `electron/main.ts` `ensureService`, the repository handlers, the forwarded events; `preload.ts` | [`bridge`]: [`RepoBridge`] (`GitBridge`), [`WindowHost`], [`NoWindow`] |
 //! | (new) folders without git: a folder's summary for its home | [`folders`]: [`folder_summary`] over `FileSystemPort` |
 //! | (new) Imagination's file access | [`imagination`]: [`PortImaginationFs`] over `FileSystemPort` |
+//! | (new) reopening where you left off (F-020): the saved tabs, layout and window in the app state | [`RepoService::load_session`], [`RepoService::save_session`], [`peek_session_window`] |
 //!
 //! The service never spawns: work runs in the futures it returns, and the core's own tasks run
 //! on the spawner the embedder passed to `gitaverse_host::create_core` (the GPUI background
@@ -52,5 +53,5 @@ pub use crate::service::{
     DEFAULT_LIMIT, DIFF_LAYERS, DIFF_TESTS_NESTED, IMAGINATION_SETTINGS, MAX_DIFF_BYTES,
     MAX_UNTRACKED_BYTES, MAX_UNTRACKED_COUNTED, RepoService, UNTRACKED_CACHE_ENTRIES,
     added_file_hunk, body_without_trailers, bridge_error, file_stat, layers_of, line_count,
-    render_message, to_hunks,
+    peek_session_window, render_message, to_hunks,
 };

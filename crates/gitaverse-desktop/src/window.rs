@@ -15,7 +15,9 @@ use gitaverse_ui_model::imagination::{
     BridgeImaginationGit, BridgeImaginationPrefs, ImaginationFs, ImaginationGit, ImaginationPrefs,
     MemoryImaginationFs, MemoryImaginationGit, MemoryImaginationPrefs,
 };
-use gitaverse_ui_model::{AppStore, BottomPane, ImaginationGitState, Tab, TabKind, handle_key};
+use gitaverse_ui_model::{
+    AppStore, BottomPane, ImaginationGitState, Tab, TabKind, WindowGeometry, WindowMode, handle_key,
+};
 use gitaverse_ui_overlays::Overlays;
 use gitaverse_ui_overlays::keys::key_input;
 use gitaverse_ui_panels::{
@@ -25,9 +27,9 @@ use gitaverse_ui_theme::metrics::{font, layout};
 use gitaverse_ui_theme::widgets::{SplitPane, Starfield};
 use gitaverse_ui_theme::{StoreHandle, fonts, set_theme, theme};
 use gpui::{
-    AnyView, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle, Focusable,
+    AnyView, App, AppContext as _, Bounds, Context, Entity, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role,
-    StatefulInteractiveElement, Styled, Subscription, Window, canvas, deferred, div,
+    StatefulInteractiveElement, Styled, Subscription, Window, WindowBounds, canvas, deferred, div,
     prelude::FluentBuilder as _,
 };
 
@@ -87,6 +89,12 @@ pub struct DesktopWindow {
     /// and dropped (saving its edits) when the tab closes; without an Imagination tab this is
     /// empty and costs nothing.
     imagination: HashMap<String, Entity<ImaginationView>>,
+    /// Reports each Imagination view's drawing, page and view to the store for the saved
+    /// session (F-020), by tab id; dropped with the view.
+    imagination_watch: HashMap<String, Subscription>,
+    /// The window's last bounds while it was a normal window: the size it goes back to from
+    /// maximized or full screen (some platforms report the maximized size as that).
+    last_windowed: Option<Bounds<Pixels>>,
     /// The Imagination tabs whose folder had no git repository when their view was made: they
     /// get the repository's history once the folder becomes one.
     no_git_views: HashSet<String>,
@@ -97,6 +105,7 @@ pub struct DesktopWindow {
     demo_seed: Option<gpui::Task<()>>,
     _focus_lost: Subscription,
     _activation: Subscription,
+    _bounds: Subscription,
 }
 
 /// Milliseconds since the Unix epoch on the system clock.
@@ -167,6 +176,11 @@ impl DesktopWindow {
             }
         });
 
+        // The window's bounds go into the saved session (F-020).
+        let bounds = cx.observe_window_bounds(window, |this, window, cx| {
+            this.note_geometry(window, cx);
+        });
+
         let right = cx.new(|cx| RightPanel::new(store.clone(), window, cx));
         let weak = Arc::downgrade(&app_store);
         let offset = local_utc_offset_minutes(wall_clock_ms());
@@ -205,11 +219,14 @@ impl DesktopWindow {
             demo_git: None,
             memory_prefs: MemoryImaginationPrefs::new(),
             imagination: HashMap::new(),
+            imagination_watch: HashMap::new(),
+            last_windowed: None,
             no_git_views: HashSet::new(),
             shown_tab: None,
             demo_seed: None,
             _focus_lost: focus_lost,
             _activation: activation,
+            _bounds: bounds,
         };
 
         // TS `App` effect: collapse the left panel on narrow windows, then start the store.
@@ -219,8 +236,65 @@ impl DesktopWindow {
         app_store.spawn(app_store.start());
         app_store.set_window_active(window.is_window_active());
         let mut view = view;
+        view.note_geometry(window, cx);
         view.sync_imagination(window, cx);
         view
+    }
+
+    /// Tells the store where the window is, for the saved session (F-020): its normal-window
+    /// bounds (the last ones seen while it was a normal window, as some platforms report the
+    /// maximized size instead), whether it is maximized or full screen, and its screen.
+    fn note_geometry(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let store = self.store(cx);
+        let reported = window.window_bounds();
+        let (mode, bounds) = match reported {
+            WindowBounds::Windowed(b) => {
+                self.last_windowed = Some(b);
+                (WindowMode::Windowed, Some(b))
+            }
+            WindowBounds::Maximized(b) => (WindowMode::Maximized, self.last_windowed.or(Some(b))),
+            WindowBounds::Fullscreen(b) => (WindowMode::Fullscreen, self.last_windowed.or(Some(b))),
+        };
+        // Opened maximized from a saved session: keep the saved normal size until the window
+        // is a normal window once.
+        let previous = store.window_geometry();
+        let (x, y, width, height) = match (self.last_windowed, previous, bounds) {
+            (None, Some(p), _) if mode != WindowMode::Windowed => (p.x, p.y, p.width, p.height),
+            (_, _, Some(b)) => (
+                f32::from(b.origin.x),
+                f32::from(b.origin.y),
+                f32::from(b.size.width),
+                f32::from(b.size.height),
+            ),
+            (_, _, None) => return,
+        };
+        let display = window
+            .display(cx)
+            .and_then(|d| d.uuid().ok())
+            .map(|u| u.to_string());
+        store.set_window_geometry(WindowGeometry {
+            x,
+            y,
+            width,
+            height,
+            mode,
+            display,
+        });
+    }
+
+    /// Reports `view`'s drawing, page and view to the store whenever it changes (F-020).
+    fn watch_imagination(
+        &mut self,
+        tab_id: &str,
+        view: &Entity<ImaginationView>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let id = tab_id.to_owned();
+        let watch = cx.observe(view, move |this, view, cx| {
+            let state = view.read(cx).session_state();
+            this.store(cx).note_tab_view(&id, state);
+        });
+        self.imagination_watch.insert(tab_id.to_owned(), watch);
     }
 
     /// Keeps one Imagination view per open Imagination tab: makes the active tab's view when
@@ -229,8 +303,18 @@ impl DesktopWindow {
     fn sync_imagination(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let s = self.store.read(cx).state();
         if !self.imagination.is_empty() {
-            self.imagination
-                .retain(|id, _| s.tabs.iter().any(|t| &t.id == id));
+            let closed: Vec<String> = self
+                .imagination
+                .keys()
+                .filter(|id| !s.tabs.iter().any(|t| &t.id == *id))
+                .cloned()
+                .collect();
+            for id in &closed {
+                self.imagination.remove(id);
+                self.imagination_watch.remove(id);
+                // A closed tab's view is not reopened with it.
+                self.store(cx).forget_tab_view(id);
+            }
             self.no_git_views
                 .retain(|id| self.imagination.contains_key(id));
         }
@@ -261,6 +345,11 @@ impl DesktopWindow {
             view.clone()
         } else {
             let view = self.make_imagination(&tab, window, cx);
+            // A reopened tab shows its drawing, page and view again (F-020).
+            if let Some(saved) = self.store(cx).tab_view(&tab.id) {
+                view.update(cx, |view, cx| view.restore_session(saved, window, cx));
+            }
+            self.watch_imagination(&tab.id, &view, cx);
             self.imagination.insert(tab.id.clone(), view.clone());
             view
         };

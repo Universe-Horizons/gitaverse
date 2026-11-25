@@ -30,6 +30,9 @@
 //! config, so the first profile is seeded from the identity commits already use and the
 //! profile's identity sync (F-141) can write it.
 //!
+//! [`peek_app_state`] (Rust addition, F-020) reads one saved app-state document without starting
+//! the core and without writing, so the desktop can open its window where it was.
+//!
 //! Deviations from TypeScript are listed in this crate's `PARITY.md`.
 
 mod askpass;
@@ -41,6 +44,7 @@ mod global_git_config;
 mod logging;
 pub mod maintenance_methods;
 mod markers;
+mod peek;
 mod random;
 
 #[cfg(feature = "test-support")]
@@ -67,4 +71,5 @@ pub use crate::maintenance_methods::{
     MaintenanceSessions, maintenance_methods,
 };
 pub use crate::markers::{events, methods};
+pub use crate::peek::peek_app_state;
 pub use crate::random::OsRandom;

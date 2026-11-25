@@ -827,3 +827,98 @@ fn a_new_drawing_in_an_idea_gets_the_chosen_size(cx: &mut TestAppContext) {
     let nb = format::from_json(&json).unwrap();
     assert_eq!((nb.width(), nb.height()), (640, 480));
 }
+
+// --- reopening where you left off (Rust addition, F-020) --------------------------------------
+
+/// A drawing `Moon` with three pages in the repository.
+fn moon(fs: &MemoryImaginationFs, dir: &Path) -> DrawingRef {
+    let lib = Library::new(dir, Arc::new(fs.clone()));
+    let mut nb = Notebook::new(400, 300);
+    for _ in 0..2 {
+        let page = nb.blank_page();
+        nb.pages.push(page);
+    }
+    futures_lite::future::block_on(lib.create_drawing(None, "Moon", &nb)).unwrap()
+}
+
+#[gpui::test]
+fn session_state_follows_the_open_drawing_and_page(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let r = moon(&fs, &dir);
+    let (view, window) = open(cx, &fs, &dir);
+    let gallery = view.read_with(window, |v, _| v.session_state());
+    assert_eq!(gallery.drawing, None);
+    click(window, "open-Moon");
+    window.simulate_keystrokes("pagedown");
+    window.run_until_parked();
+    let st = view.read_with(window, |v, _| v.session_state());
+    assert_eq!(st.drawing.as_deref(), Some(r.repo_path().as_str()));
+    assert_eq!(st.page, 1);
+    // The canvas was sized: its fitted view is known.
+    let zoom = view.read_with(window, |v, _| v.editor().unwrap().view.zoom);
+    assert_eq!(st.zoom, Some(zoom));
+}
+
+#[gpui::test]
+fn restore_session_opens_the_drawing_at_its_page_with_its_view(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let r = moon(&fs, &dir);
+    let (view, window) = open(cx, &fs, &dir);
+    let saved = gitaverse_ui_model::ImaginationTabState {
+        drawing: Some(r.repo_path()),
+        page: 2,
+        zoom: Some(2.5),
+        rotation: 0.5,
+        pan: (30.0, -20.0),
+    };
+    view.update_in(window, |v, window, cx| {
+        v.restore_session(saved.clone(), window, cx);
+    });
+    window.run_until_parked();
+    let (open, page, t) = view.read_with(window, |v, _| {
+        let e = v.editor().unwrap();
+        (v.open_drawing().cloned(), e.page(), e.view)
+    });
+    assert_eq!(open, Some(r));
+    assert_eq!(page, 2);
+    // The saved view, not the fitted one.
+    assert_eq!((t.zoom, t.rotation, t.pan), (2.5, 0.5, (30.0, -20.0)));
+    assert_eq!(view.read_with(window, |v, _| v.session_state()), saved);
+    // A page past the end goes to the last page.
+    view.update_in(window, |v, window, cx| {
+        v.leave_editor(cx);
+        v.restore_session(
+            gitaverse_ui_model::ImaginationTabState {
+                page: 40,
+                zoom: None,
+                ..saved.clone()
+            },
+            window,
+            cx,
+        );
+    });
+    window.run_until_parked();
+    assert_eq!(view.read_with(window, |v, _| v.editor().unwrap().page()), 2);
+}
+
+#[gpui::test]
+fn restoring_a_drawing_that_is_gone_stays_in_the_gallery(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    let saved = gitaverse_ui_model::ImaginationTabState {
+        drawing: Some(".imagination/Gone/drawing.json".to_owned()),
+        page: 1,
+        ..Default::default()
+    };
+    view.update_in(window, |v, window, cx| {
+        v.restore_session(saved, window, cx);
+    });
+    window.run_until_parked();
+    assert!(view.read_with(window, |v, _| v.open_drawing().is_none()));
+    let status = view.read_with(window, |v, _| v.status().cloned());
+    assert!(status.is_some_and(|s| s.1), "an open error is reported");
+    assert_eq!(
+        view.read_with(window, |v, _| v.session_state().drawing),
+        None
+    );
+}

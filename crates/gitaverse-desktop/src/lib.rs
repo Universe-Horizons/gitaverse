@@ -34,6 +34,7 @@ pub mod keys;
 mod launch;
 mod memory_script;
 pub mod panic_hook;
+mod session_window;
 mod terminal;
 mod tz;
 mod window;
@@ -43,7 +44,9 @@ pub use crate::host::{
     DesktopHost, HostRequest, NO_TERMINAL, PICK_FOLDER_TITLE, serve_host_requests,
 };
 pub use crate::launch::{
-    HISTORY_LIMIT_ENV, LaunchOptions, MemoryKnobs, MemoryScript, SCRIPT_ENV, SYNC_ENV,
+    HISTORY_LIMIT_ENV, LaunchOptions, MemoryKnobs, MemoryScript, NO_RESTORE_ENV, SCRIPT_ENV,
+    SYNC_ENV,
 };
+pub use crate::session_window::{DisplayInfo, restore_bounds};
 pub use crate::tz::local_utc_offset_minutes;
 pub use crate::window::{DesktopWindow, KEY_CONTEXT};
