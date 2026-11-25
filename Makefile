@@ -136,7 +136,7 @@ app: $(if $(filter mac,$(PLATFORM)),build,not-mac)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp $(addprefix $(RELEASE)/,$(BINS)) $(APP)/Contents/MacOS/
 	@set -e; iconset=$(RELEASE)/Gitaverse.iconset; rm -rf $$iconset; mkdir -p $$iconset; \
-	src=$(PKG)/brand/gitaverse-icon-1024.png; \
+	src=$(PKG)/brand/gitaverse-icon-macos-1024.png; \
 	for s in 16 32 128 256 512; do \
 		sips -z $$s $$s $$src --out $$iconset/icon_$${s}x$${s}.png >/dev/null; \
 		d=$$((s * 2)); sips -z $$d $$d $$src --out $$iconset/icon_$${s}x$${s}@2x.png >/dev/null; \
