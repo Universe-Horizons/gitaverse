@@ -427,6 +427,41 @@ pub const RULES: &[Rule] = &[
         why: "the init dialog can be left with a named button",
     },
     Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(&["Dialog"], Name::Is("What's new in Gitaverse")),
+        why: "the release notes are a dialog named by its title",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(&["Heading"], Name::Is("Added")),
+        why: "each group of changes has a heading",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(&["List"], Name::Is("Added")),
+        why: "each group's changes are a named list",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(&["ListItem"], Name::StartsWith("Folders open without git")),
+        why: "each change is a list item named by its text",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(&["ListItem"], Name::StartsWith("Updated: ")),
+        why: "a changed entry says it was updated",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(&["Button"], Name::Is("Close what's new")),
+        why: "the corner close button is named",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(&["Button"], Name::Is("Close")),
+        why: "the dialog closes with a named button",
+    },
+    Rule {
         screens: Screens::Named("confirm"),
         expect: Expect::Dialog,
         why: "a confirmation is a dialog",

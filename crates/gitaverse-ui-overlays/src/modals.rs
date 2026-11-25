@@ -1,7 +1,8 @@
 //! The modal layer (TS `components/modals/Modals.tsx`): one dialog at a time, the confirmation
 //! first; then interactive rebase, force push, push to a new upstream, reset, checkout with
 //! local changes, create branch, the keyboard shortcut sheet, clone, create pull request, the
-//! credential prompt, the analysis dialogs, the profile editor and "Initialize git repository".
+//! credential prompt, the analysis dialogs, the profile editor, "Initialize git repository" and
+//! "What's new in Gitaverse".
 //!
 //! A dialog is announced as a dialog named by its title, takes focus when it opens (its first
 //! field, else the dialog), keeps Tab inside itself, closes on Escape (the window's keyboard
@@ -19,6 +20,7 @@ mod profile;
 mod pull_request;
 mod rebase;
 mod reset;
+mod whats_new;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,8 +32,8 @@ use gitaverse_ui_theme::metrics::radius;
 use gitaverse_ui_theme::{StoreHandle, fonts, palette as colors, theme};
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, anchored, deferred, div, point, px,
+    KeyDownEvent, ParentElement, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, anchored, deferred, div, point, px,
 };
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 
@@ -50,6 +52,7 @@ pub use self::profile::{
 pub use self::pull_request::{PR_BODY, default_pr_title, pr_targets};
 pub use self::rebase::{TodoDrag, action_color};
 pub use self::reset::reset_modes;
+pub use self::whats_new::{NO_NOTES_TEXT, WHATS_NEW_LIST, whats_new_item_name, whats_new_subtitle};
 
 use crate::focus::{FocusKeeper, cycle_focus};
 use crate::keys::dispatch_key;
@@ -71,6 +74,7 @@ impl Dialog {
         }
         match s.modal? {
             Modal::Credential if s.credential.is_none() => None,
+            Modal::WhatsNew if s.whats_new.view.is_none() => None,
             modal => Some(Self::Modal(modal)),
         }
     }
@@ -94,6 +98,7 @@ impl Dialog {
                 Modal::AnalysisSettings => "analysis-settings",
                 Modal::Profile => "profile",
                 Modal::Init => "init",
+                Modal::WhatsNew => "whats-new",
             },
         }
     }
@@ -126,6 +131,7 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::AnalysisSettings => SETTINGS_TITLE.to_owned(),
             Modal::Profile => PROFILE_TITLE.to_owned(),
             Modal::Init => gitaverse_ui_model::init::INIT_DIALOG_TITLE.to_owned(),
+            Modal::WhatsNew => gitaverse_ui_model::WHATS_NEW_TITLE.to_owned(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -155,6 +161,15 @@ fn dialog_key(s: &AppState) -> Option<String> {
         ),
         // A new folder builds a new form.
         Dialog::Modal(Modal::Init) => format!("init:{}", s.init.folder),
+        // A different list (the palette's after an update's) moves focus in again.
+        Dialog::Modal(Modal::WhatsNew) => {
+            let (mode, count) = s
+                .whats_new
+                .view
+                .as_ref()
+                .map_or((None, 0), |v| (Some(v.mode), v.len()));
+            format!("whats-new:{mode:?}:{count}")
+        }
         // The fields are built from the profile, so they are built again when it arrives.
         Dialog::Modal(Modal::Profile) => format!(
             "profile:{}",
@@ -221,6 +236,8 @@ pub struct Modals {
     forms: Forms,
     forms_key: Option<String>,
     open_select: Option<SharedString>,
+    /// The "What's new" list's scroll position (its keys move it).
+    whats_new_scroll: ScrollHandle,
 }
 
 impl Modals {
@@ -234,6 +251,7 @@ impl Modals {
             forms: Forms::default(),
             forms_key: None,
             open_select: None,
+            whats_new_scroll: ScrollHandle::new(),
         }
     }
 
@@ -414,6 +432,8 @@ impl Render for Modals {
         let key = dialog_key(&s);
         if key != self.forms_key {
             self.open_forms(&s, window, cx);
+            // Each opening of "What's new" starts at the top of its list.
+            self.whats_new_scroll.set_offset(point(px(0.0), px(0.0)));
             self.forms_key.clone_from(&key);
         }
         let target = self.autofocus(cx);
@@ -438,6 +458,7 @@ impl Render for Modals {
                 Modal::AnalysisSettings => self.analysis_settings_dialog(&s, &store, cx),
                 Modal::Profile => self.profile_dialog(&s, &store, window, cx),
                 Modal::Init => self.init_dialog(&s, &store, window, cx),
+                Modal::WhatsNew => self.whats_new_dialog(&s, &store, window, cx),
             },
         };
         let t = *theme(cx);
@@ -447,6 +468,8 @@ impl Render for Modals {
         let focus = self.focus.clone();
         let keys = Arc::clone(&store);
         let backdrop = Arc::clone(&store);
+        let notes_scroll =
+            (dialog == Dialog::Modal(Modal::WhatsNew)).then(|| self.whats_new_scroll.clone());
         deferred(
             anchored().position(point(px(0.0), px(0.0))).child(
                 div()
@@ -501,6 +524,14 @@ impl Render for Modals {
                                         window,
                                         cx,
                                     );
+                                    cx.stop_propagation();
+                                    return;
+                                }
+                                if let Some(scroll) = &notes_scroll
+                                    && whats_new::whats_new_key(
+                                        scroll, &focus, &keys, event, window,
+                                    )
+                                {
                                     cx.stop_propagation();
                                     return;
                                 }

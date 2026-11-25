@@ -752,3 +752,24 @@ fn the_init_dialog_is_named_and_lists_the_templates() {
         "Make a first commit (needs your git name and email)"
     );
 }
+
+#[test]
+fn whats_new_shows_only_with_a_view_and_is_named_by_its_title() {
+    use gitaverse_ui_model::{WhatsNewMode, WhatsNewView};
+    let mut s = initial_state(false);
+    s.modal = Some(Modal::WhatsNew);
+    assert_eq!(Dialog::of(&s), None);
+    assert_eq!(dialog_title(&s), None);
+    s.whats_new.view = Some(Arc::new(WhatsNewView {
+        mode: WhatsNewMode::Latest,
+        groups: Vec::new(),
+    }));
+    assert_eq!(Dialog::of(&s), Some(Dialog::Modal(Modal::WhatsNew)));
+    assert_eq!(dialog_title(&s).as_deref(), Some("What's new in Gitaverse"));
+    assert_eq!(Dialog::Modal(Modal::WhatsNew).name(), "whats-new");
+    assert_eq!(dialog_key(&s).as_deref(), Some("whats-new:Some(Latest):0"));
+    assert_eq!(
+        whats_new_subtitle(WhatsNewMode::New),
+        "Since you last opened Gitaverse"
+    );
+}

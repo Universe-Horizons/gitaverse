@@ -49,6 +49,16 @@ pub(crate) struct Win<'a> {
 /// Opens a desktop-sized window (1440 × 900, as the TS tests) over the demo, or over real
 /// repositories behind `bridge` after the window's start-up (TS `store.start()`).
 pub(crate) fn open(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>) -> Win<'_> {
+    open_with(cx, bridge, |_| {})
+}
+
+/// [`open`], with `prepare` run on the store before its start-up (the desktop's set-up: the
+/// release notes, the session options).
+pub(crate) fn open_with(
+    cx: &mut TestAppContext,
+    bridge: Option<Arc<FakeBridge>>,
+    prepare: impl FnOnce(&AppStore),
+) -> Win<'_> {
     let clock = FakeClock::starting_at(
         Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
         Duration::ZERO,
@@ -59,6 +69,7 @@ pub(crate) fn open(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>) -> 
         bridge: bridge.clone().map(|b| b as Arc<dyn GitBridge>),
         spawn: Arc::new(move |f| ex.spawn(f).detach()),
     });
+    prepare(&store);
     if bridge.is_some() {
         store.spawn(store.start());
     }

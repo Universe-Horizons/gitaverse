@@ -18,8 +18,8 @@ use crate::model::{
     APP_STATE_KEYS, AppStateDocs, AppStateDocument, AppStateKey, FAVOURITES_CAP, FavouriteRepo,
     FavouritesDoc, OpenTab, OpenTabKind, PerRepoUiState, PerRepoUiStatePatch, RECENTS_CAP,
     REPO_UI_CAP, RecentRepo, RecentsDoc, RepoUiDoc, RepoUiEntry, TABS_CAP, TabsDoc, Validate,
-    WindowDoc, WindowGeometry, WindowLayout, default_per_repo_ui_state, invalid, invalid_value,
-    path_key, tabs_issue, trim_trailing_separators,
+    WhatsNewDoc, WhatsNewSeen, WindowDoc, WindowGeometry, WindowLayout, default_per_repo_ui_state,
+    invalid, invalid_value, path_key, tabs_issue, trim_trailing_separators,
 };
 
 const KEYS: usize = APP_STATE_KEYS.len();
@@ -115,6 +115,16 @@ impl DocKind for WindowDoc {
     }
     fn wrap(self) -> AppStateDocument {
         AppStateDocument::Window(self)
+    }
+}
+
+impl DocKind for WhatsNewDoc {
+    const KEY: AppStateKey = AppStateKey::WhatsNew;
+    fn get(docs: &AppStateDocs) -> &Self {
+        &docs.whats_new
+    }
+    fn wrap(self) -> AppStateDocument {
+        AppStateDocument::WhatsNew(self)
     }
 }
 
@@ -389,6 +399,11 @@ impl AppStateService {
     /// The window's bounds and layout (Rust addition, F-020).
     pub fn window(&self) -> WindowState<'_> {
         WindowState { service: self }
+    }
+
+    /// The release notes the user has seen (Rust addition, F-148 "What's new").
+    pub fn whats_new(&self) -> WhatsNew<'_> {
+        WhatsNew { service: self }
     }
 
     /// A copy of every in-memory document (what the lists and `get` read).
@@ -995,6 +1010,50 @@ impl WindowState<'_> {
                         schema_version: doc.schema_version,
                         geometry: geometry.cloned(),
                         layout: layout.clone(),
+                    })
+                },
+                opts,
+            )
+            .await
+    }
+}
+
+/// The "What's new" record of an [`AppStateService`] (Rust addition, F-148).
+#[derive(Debug, Clone, Copy)]
+pub struct WhatsNew<'a> {
+    service: &'a AppStateService,
+}
+
+impl WhatsNew<'_> {
+    /// What was seen; `None` until something was recorded once.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` or `ParseError` while the stored document is blocked (written by a newer
+    /// build, or not readable): "nothing recorded" would then be wrong, and the record could
+    /// not be written either.
+    pub fn get(self) -> Result<Option<WhatsNewSeen>> {
+        let s = lock(&self.service.state);
+        if let Some(blocked) = s.blocked(AppStateKey::WhatsNew) {
+            return Err(blocked.clone());
+        }
+        Ok(s.docs.whats_new.seen.clone())
+    }
+
+    /// Records what was seen (replacing the previous record).
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for a record that breaks a rule (nothing is written); `Cancelled`;
+    /// `ParseError` / `Unsupported` while the stored document is blocked; `Stale` after
+    /// repeated races; the store's write errors.
+    pub async fn record(self, seen: &WhatsNewSeen, opts: &CallOptions) -> Result<()> {
+        self.service
+            .mutate(
+                |doc: &WhatsNewDoc| {
+                    Ok(WhatsNewDoc {
+                        schema_version: doc.schema_version,
+                        seen: Some(seen.clone()),
                     })
                 },
                 opts,

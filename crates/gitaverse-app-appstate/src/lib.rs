@@ -32,13 +32,14 @@
 //!
 //! Dependants import the items of the TS barrel (`index.ts`), which this crate re-exports at
 //! its root under their Rust names (rust-coding-standards.md §4), plus these Rust additions of
-//! the session restore (F-020):
+//! the session restore (F-020) and of "What's new" (F-148):
 //!
 //! | Rust addition | Purpose |
 //! |---|---|
 //! | [`TABS_SCHEMA_VERSION`], [`AppStateKey::schema_version`] | one schema version per key; `tabs` is at version 2 (migrated from 1 with a backup) |
 //! | [`OpenTabKind`], [`TabView`], [`RepoTabView`], [`SavedFile`], [`SavedFileSource`], [`SavedFileArea`], [`BoardView`], [`ImaginationTabView`] | every tab kind and what each tab was showing; [`TabsDoc::active`] and [`Tabs::active`] / [`Tabs::set_with_active`] for the active tab |
 //! | [`AppStateKey::Window`], [`WindowDoc`], [`WindowGeometry`], [`WindowMode`], [`WindowLayout`], [`ThemeName`], [`DiffModeName`], [`SizeByName`], [`SectionState`], [`WindowState`] ([`AppStateService::window`]) | the window's bounds and layout (`appstate/window`) |
+//! | [`AppStateKey::WhatsNew`], [`WhatsNewDoc`], [`WhatsNewSeen`], [`SeenEntry`], [`SEEN_ENTRIES_CAP`], [`WhatsNew`] ([`AppStateService::whats_new`]) | the release notes the user has seen (`appstate/whats-new`, F-148) |
 
 mod migrations;
 mod model;
@@ -103,4 +104,7 @@ pub use model::{
     SavedFileArea, SavedFileSource, SectionState, SizeByName, TABS_SCHEMA_VERSION, TabView,
     ThemeName, WindowDoc, WindowGeometry, WindowLayout, WindowMode,
 };
-pub use service::{AppStateEvent, AppStateService, Favourites, Recents, RepoUi, Tabs, WindowState};
+pub use model::{SEEN_ENTRIES_CAP, SeenEntry, WhatsNewDoc, WhatsNewSeen};
+pub use service::{
+    AppStateEvent, AppStateService, Favourites, Recents, RepoUi, Tabs, WhatsNew, WindowState,
+};

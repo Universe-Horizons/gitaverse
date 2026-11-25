@@ -17,6 +17,7 @@
 //! | (new) folders without git: a folder's summary for its home | [`folders`]: [`folder_summary`] over `FileSystemPort` |
 //! | (new) Imagination's file access | [`imagination`]: [`PortImaginationFs`] over `FileSystemPort` |
 //! | (new) reopening where you left off (F-020): the saved tabs, layout and window in the app state | [`RepoService::load_session`], [`RepoService::save_session`], [`peek_session_window`] |
+//! | (new) "What's new" (F-148): what the user last saw, in the app state | [`RepoService::whats_new_seen`], [`RepoService::record_whats_new`] |
 //!
 //! The service never spawns: work runs in the futures it returns, and the core's own tasks run
 //! on the spawner the embedder passed to `gitaverse_host::create_core` (the GPUI background

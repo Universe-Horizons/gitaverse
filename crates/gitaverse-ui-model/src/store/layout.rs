@@ -46,6 +46,13 @@ impl AppStore {
     /// Closes the dialog and the confirmation (TS `closeModal`); closing the credential
     /// dialog declines the prompt.
     pub fn close_modal(&self) {
+        if self.state().modal == Some(Modal::WhatsNew) {
+            // A confirmation shows over it: only the confirmation closes.
+            if !self.update(|s| s.confirm.take().is_some()) {
+                self.close_whats_new();
+            }
+            return;
+        }
         if self.state().modal == Some(Modal::Credential) {
             self.spawn(self.respond_credential(crate::bridge::CredentialAnswer::Decline));
             return;
@@ -99,6 +106,10 @@ impl AppStore {
         }
         if s.modal == Some(Modal::AnalysisConsent) {
             self.cancel_consent();
+        }
+        if s.modal == Some(Modal::WhatsNew) {
+            // Escape records "What's new" as Close does.
+            self.close_whats_new();
         }
         self.set(|s| {
             // Escape discards the profile editor's error as Cancel does.
@@ -266,6 +277,12 @@ impl AppStore {
                 "Keyboard shortcuts",
                 "Ctrl /",
                 self.callback(AppStore::open_shortcuts),
+            ),
+            item(
+                "Commands",
+                "What's new",
+                "",
+                self.callback(AppStore::open_whats_new),
             ),
             item(
                 "Commands",

@@ -28,16 +28,19 @@ pub enum AppStateKey {
     RepoUi,
     /// `window`: the window's bounds and layout (Rust addition, F-020 session restore).
     Window,
+    /// `whatsNew`: the release notes the user has seen (Rust addition, F-148 "What's new").
+    WhatsNew,
 }
 
 /// Every key, in the TS `appStateKeys` order (the order `load` reads them), then the Rust
 /// additions.
-pub const APP_STATE_KEYS: [AppStateKey; 5] = [
+pub const APP_STATE_KEYS: [AppStateKey; 6] = [
     AppStateKey::Recents,
     AppStateKey::Favourites,
     AppStateKey::Tabs,
     AppStateKey::RepoUi,
     AppStateKey::Window,
+    AppStateKey::WhatsNew,
 ];
 
 impl AppStateKey {
@@ -49,6 +52,7 @@ impl AppStateKey {
             Self::Tabs => "tabs",
             Self::RepoUi => "repoUi",
             Self::Window => "window",
+            Self::WhatsNew => "whatsNew",
         }
     }
 
@@ -60,6 +64,7 @@ impl AppStateKey {
             Self::Tabs => "appstate/tabs",
             Self::RepoUi => "appstate/repo-ui",
             Self::Window => "appstate/window",
+            Self::WhatsNew => "appstate/whats-new",
         }
     }
 
@@ -69,7 +74,7 @@ impl AppStateKey {
     pub const fn schema_version(self) -> u64 {
         match self {
             Self::Tabs => TABS_SCHEMA_VERSION,
-            Self::Recents | Self::Favourites | Self::RepoUi | Self::Window => {
+            Self::Recents | Self::Favourites | Self::RepoUi | Self::Window | Self::WhatsNew => {
                 CURRENT_SCHEMA_VERSION
             }
         }
@@ -82,6 +87,7 @@ impl AppStateKey {
             Self::Tabs => 2,
             Self::RepoUi => 3,
             Self::Window => 4,
+            Self::WhatsNew => 5,
         }
     }
 }
@@ -93,7 +99,7 @@ impl fmt::Display for AppStateKey {
 }
 
 /// Schema version of the documents whose shape never changed (`recents`, `favourites`,
-/// `repoUi`) and of the Rust additions that start at 1 (`window`). Each key has its own
+/// `repoUi`) and of the Rust additions that start at 1 (`window`, `whatsNew`). Each key has its own
 /// version: [`AppStateKey::schema_version`].
 pub const CURRENT_SCHEMA_VERSION: u64 = 1;
 
@@ -140,6 +146,10 @@ const GRAPH_ZOOM_MILLI_MIN: u32 = 100;
 const GRAPH_ZOOM_MILLI_MAX: u32 = 10_000;
 const SECTIONS_MAX: usize = 64;
 const SECTION_NAME_MAX: usize = 256;
+const BUILD_MAX: usize = 256;
+/// Maximum number of release-note entries remembered as seen (and listed as last shown).
+pub const SEEN_ENTRIES_CAP: usize = 5000;
+const HASH_HEX_LEN: usize = 16;
 
 /// A recently opened repository (TS `RecentRepo`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -726,6 +736,45 @@ pub struct WindowDoc {
     pub layout: WindowLayout,
 }
 
+/// The `whatsNew` document (Rust addition, F-148): which release notes the user has seen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsNewDoc {
+    /// Always [`CURRENT_SCHEMA_VERSION`] once validated.
+    pub schema_version: u64,
+    /// What was seen; `None` until something was recorded once (a first launch tells this
+    /// apart from "seen nothing").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<WhatsNewSeen>,
+}
+
+/// The release notes seen at one point (Rust addition, F-148).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WhatsNewSeen {
+    /// The build that recorded it (1 to 256 characters).
+    pub build: String,
+    /// When it was recorded, in milliseconds since the Unix epoch.
+    pub recorded_at: u64,
+    /// Every entry of that build's changelog (at most [`SEEN_ENTRIES_CAP`]).
+    pub entries: Vec<SeenEntry>,
+    /// The entry ids the dialog listed at the last update (at most [`SEEN_ENTRIES_CAP`]), each
+    /// 16 lowercase hex digits.
+    #[serde(default)]
+    pub last_shown: Vec<String>,
+}
+
+/// One seen changelog entry (Rust addition): hashes as 16 lowercase hex digits, since 64-bit
+/// numbers do not survive JavaScript-compatible JSON tools.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenEntry {
+    /// The entry's identity hash.
+    pub id: String,
+    /// The hash of its whole text.
+    pub content: String,
+}
+
 /// The `repoUi` document (TS `RepoUiDoc`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -749,6 +798,8 @@ pub struct AppStateDocs {
     pub repo_ui: RepoUiDoc,
     /// `window` (Rust addition).
     pub window: WindowDoc,
+    /// `whatsNew` (Rust addition).
+    pub whats_new: WhatsNewDoc,
 }
 
 impl AppStateDocs {
@@ -777,6 +828,10 @@ impl AppStateDocs {
                 geometry: None,
                 layout: WindowLayout::default(),
             },
+            whats_new: WhatsNewDoc {
+                schema_version: AppStateKey::WhatsNew.schema_version(),
+                seen: None,
+            },
         }
     }
 
@@ -788,6 +843,7 @@ impl AppStateDocs {
             AppStateKey::Tabs => AppStateDocument::Tabs(self.tabs.clone()),
             AppStateKey::RepoUi => AppStateDocument::RepoUi(self.repo_ui.clone()),
             AppStateKey::Window => AppStateDocument::Window(self.window.clone()),
+            AppStateKey::WhatsNew => AppStateDocument::WhatsNew(self.whats_new.clone()),
         }
     }
 
@@ -799,6 +855,7 @@ impl AppStateDocs {
             AppStateDocument::Tabs(d) => self.tabs = d,
             AppStateDocument::RepoUi(d) => self.repo_ui = d,
             AppStateDocument::Window(d) => self.window = d,
+            AppStateDocument::WhatsNew(d) => self.whats_new = d,
         }
     }
 }
@@ -822,6 +879,8 @@ pub enum AppStateDocument {
     RepoUi(RepoUiDoc),
     /// `window` (Rust addition).
     Window(WindowDoc),
+    /// `whatsNew` (Rust addition).
+    WhatsNew(WhatsNewDoc),
 }
 
 impl AppStateDocument {
@@ -839,6 +898,7 @@ impl AppStateDocument {
             AppStateKey::Tabs => parse_doc(value).map(Self::Tabs),
             AppStateKey::RepoUi => parse_doc(value).map(Self::RepoUi),
             AppStateKey::Window => parse_doc(value).map(Self::Window),
+            AppStateKey::WhatsNew => parse_doc(value).map(Self::WhatsNew),
         };
         parsed.map_err(|reason| invalid_document(key, &reason))
     }
@@ -851,6 +911,7 @@ impl AppStateDocument {
             Self::Tabs(_) => AppStateKey::Tabs,
             Self::RepoUi(_) => AppStateKey::RepoUi,
             Self::Window(_) => AppStateKey::Window,
+            Self::WhatsNew(_) => AppStateKey::WhatsNew,
         }
     }
 
@@ -866,6 +927,7 @@ impl AppStateDocument {
             Self::Tabs(d) => serde_json::to_value(d),
             Self::RepoUi(d) => serde_json::to_value(d),
             Self::Window(d) => serde_json::to_value(d),
+            Self::WhatsNew(d) => serde_json::to_value(d),
         };
         r.map_err(|e| AppError::internal(format!("appstate document not serialisable: {e}")))
     }
@@ -947,6 +1009,8 @@ public_validate!(
     WindowGeometry,
     WindowLayout,
     WindowDoc,
+    WhatsNewSeen,
+    WhatsNewDoc,
 );
 
 /// Length in UTF-16 code units, as JavaScript (and so zod) counts it.
@@ -1128,6 +1192,39 @@ impl Validate for WindowDoc {
         check_version(self.schema_version, AppStateKey::Window.schema_version())
             .or_else(|| self.geometry.as_ref().and_then(Validate::issue))
             .or_else(|| self.layout.issue())
+    }
+}
+
+fn check_hash(field: &str, s: &str) -> Option<String> {
+    let hex = s.len() == HASH_HEX_LEN
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    (!hex).then(|| format!("{field}: must be {HASH_HEX_LEN} lowercase hex digits"))
+}
+
+impl Validate for WhatsNewSeen {
+    fn issue(&self) -> Option<String> {
+        check_string("build", &self.build, 1, BUILD_MAX)
+            .or_else(|| check_len("entries", &self.entries, SEEN_ENTRIES_CAP))
+            .or_else(|| check_len("lastShown", &self.last_shown, SEEN_ENTRIES_CAP))
+            .or_else(|| {
+                self.entries.iter().find_map(|e| {
+                    check_hash("entries.id", &e.id)
+                        .or_else(|| check_hash("entries.content", &e.content))
+                })
+            })
+            .or_else(|| {
+                self.last_shown
+                    .iter()
+                    .find_map(|id| check_hash("lastShown", id))
+            })
+    }
+}
+
+impl Validate for WhatsNewDoc {
+    fn issue(&self) -> Option<String> {
+        check_version(self.schema_version, AppStateKey::WhatsNew.schema_version())
+            .or_else(|| self.seen.as_ref().and_then(Validate::issue))
     }
 }
 

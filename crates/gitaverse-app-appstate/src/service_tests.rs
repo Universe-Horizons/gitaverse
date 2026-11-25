@@ -1321,3 +1321,69 @@ mod session {
         );
     }
 }
+
+mod whats_new_record {
+    use super::*;
+    use crate::{SeenEntry, WhatsNewSeen};
+
+    const WHATS_NEW: &str = "appstate/whats-new";
+
+    fn seen() -> WhatsNewSeen {
+        WhatsNewSeen {
+            build: "0.0.0+0123456789ab".into(),
+            recorded_at: 1_700_000_000_000,
+            entries: vec![SeenEntry {
+                id: "00000000000000ff".into(),
+                content: "0123456789abcdef".into(),
+            }],
+            last_shown: vec!["00000000000000ff".into()],
+        }
+    }
+
+    #[test]
+    fn whats_new_is_none_until_recorded() {
+        let h = harness();
+        block_on(h.service.load(&o())).unwrap();
+        assert_eq!(h.service.whats_new().get().unwrap(), None);
+        assert_eq!(stored(&h.store, WHATS_NEW), None);
+    }
+
+    #[test]
+    fn a_record_round_trips_through_the_store() {
+        let h = harness();
+        block_on(h.service.whats_new().record(&seen(), &o())).unwrap();
+        let on_disk = stored(&h.store, WHATS_NEW).unwrap();
+        assert_eq!(on_disk["schemaVersion"], json!(1));
+        assert_eq!(
+            on_disk["seen"]["entries"][0]["id"],
+            json!("00000000000000ff")
+        );
+        let b = harness_on(Arc::clone(&h.store), Arc::clone(&h.clock));
+        block_on(b.service.load(&o())).unwrap();
+        assert_eq!(b.service.whats_new().get().unwrap(), Some(seen()));
+        let bad = WhatsNewSeen {
+            last_shown: vec!["FF".into()],
+            ..seen()
+        };
+        assert_eq!(
+            code(block_on(h.service.whats_new().record(&bad, &o()))),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn a_newer_whats_new_document_blocks_writes_to_it_only() {
+        let h = harness();
+        let future = json!({ "schemaVersion": 2, "seen": "elsewhere" });
+        ext(&h.store, WHATS_NEW, future.clone());
+        assert_eq!(code(block_on(h.service.load(&o()))), ErrorCode::Unsupported);
+        // Reading it fails too: "nothing recorded" would be wrong.
+        assert_eq!(code(h.service.whats_new().get()), ErrorCode::Unsupported);
+        assert_eq!(
+            code(block_on(h.service.whats_new().record(&seen(), &o()))),
+            ErrorCode::Unsupported
+        );
+        assert_eq!(stored(&h.store, WHATS_NEW), Some(future));
+        assert!(block_on(h.service.tabs().set(&[tab("/home/ana/a", 0)], &o())).is_ok());
+    }
+}

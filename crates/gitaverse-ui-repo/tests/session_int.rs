@@ -153,3 +153,59 @@ fn a_tabs_file_from_a_newer_build_does_not_stop_the_window_from_being_saved() {
         let _ = std::fs::remove_dir_all(&app_data);
     });
 }
+
+/// "What's new" (F-148): the record is absent until written, then reads back through the core
+/// and lies in `appstate/whats-new.json` with its hashes as hex.
+#[test]
+fn the_whats_new_record_is_written_and_read_back() {
+    let iso = IsolatedGitEnv::new();
+    run(|spawn| async move {
+        let b = boot(&iso, &spawn).await;
+        assert_eq!(ok(b.service.whats_new_seen(&o()).await), None);
+        let seen = gitaverse_ui_model::SeenNotes {
+            build: "0.0.0+0123456789ab".to_owned(),
+            recorded_at_ms: 1_700_000_000_000,
+            entries: [(gitaverse_ui_model::EntryId(0xabc), 0x0123_4567_89ab_cdef)]
+                .into_iter()
+                .collect(),
+            last_shown: vec![gitaverse_ui_model::EntryId(0xabc)],
+        };
+        ok(b.service.record_whats_new(&seen, &o()).await);
+        assert_eq!(ok(b.service.whats_new_seen(&o()).await), Some(seen));
+        let file =
+            b.rc.app_data_dir
+                .join("state")
+                .join("appstate")
+                .join("whats-new.json");
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains("\"0000000000000abc\""), "{text}");
+        b.dispose().await;
+    });
+}
+
+/// A "What's new" record written by a newer build is left alone, and reading it fails (so the
+/// dialog shows nothing instead of treating it as a first update).
+#[test]
+fn a_whats_new_record_from_a_newer_build_cannot_be_read() {
+    let iso = IsolatedGitEnv::new();
+    let app_data = temp_dir("ga-whats-new-");
+    let docs = app_data.join("state").join("appstate");
+    std::fs::create_dir_all(&docs).unwrap();
+    let newer = serde_json::json!({ "version": 1, "doc": { "schemaVersion": 7 } }).to_string();
+    std::fs::write(docs.join("whats-new.json"), &newer).unwrap();
+    run(|spawn| async move {
+        let rc = boot_real_core(parts(&iso), Arc::clone(&spawn), |o| {
+            o.app_data_dir = Some(app_data.clone());
+        })
+        .await;
+        let service = RepoService::new(rc.core.client.clone());
+        let e = service.whats_new_seen(&o()).await.unwrap_err();
+        assert_eq!(e.code, "Unsupported");
+        assert_eq!(
+            std::fs::read_to_string(docs.join("whats-new.json")).unwrap(),
+            newer
+        );
+        rc.core.dispose().await;
+        let _ = std::fs::remove_dir_all(&app_data);
+    });
+}

@@ -5,8 +5,8 @@
 //! issue paths (rust-coding-standards.md §14.4).
 
 use gitaverse_application::{
-    GraphColumn, GraphOpenOrder, OpenTab, OpenTabKind, SessionVisibility, WindowGeometry,
-    WindowLayout,
+    GraphColumn, GraphOpenOrder, OpenTab, OpenTabKind, SessionVisibility, WhatsNewSeen,
+    WindowGeometry, WindowLayout,
 };
 use gitaverse_domain::{DiffAlgorithm, IgnoreWhitespace};
 use gitaverse_ports::{CommitTextField, PathspecMagic};
@@ -1141,6 +1141,8 @@ pub enum AppstateGetParams {
     },
     /// The window's bounds and layout (Rust addition, F-020).
     Window {},
+    /// The release notes the user has seen (Rust addition, F-148 "What's new").
+    WhatsNew {},
 }
 
 impl Validate for AppstateGetParams {
@@ -1187,6 +1189,14 @@ pub enum TabsOp {
 pub enum WindowOp {
     /// Replace the bounds and the layout.
     Set,
+}
+
+/// The one operation on the "What's new" record (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WhatsNewOp {
+    /// Replace the record.
+    Record,
 }
 
 /// The one operation on a repository's UI state.
@@ -1324,6 +1334,13 @@ pub enum AppstateSetParams {
         /// The layout.
         layout: WindowLayout,
     },
+    /// `whatsNew`: record the release notes the user has seen (Rust addition, F-148).
+    WhatsNew {
+        /// The operation (`record`).
+        op: WhatsNewOp,
+        /// What was seen.
+        value: WhatsNewSeen,
+    },
     /// `repoUi`: merge a patch into a repository's UI state.
     RepoUi {
         /// The operation (`update`).
@@ -1418,6 +1435,9 @@ impl Validate for AppstateSetParams {
                     });
                 });
             }
+            Self::WhatsNew { value, .. } => {
+                issues.field("value", |i| whats_new_seen(i, value));
+            }
             Self::RepoUi {
                 repo_key, patch, ..
             } => {
@@ -1426,4 +1446,30 @@ impl Validate for AppstateSetParams {
             }
         }
     }
+}
+
+/// 16 lowercase hex digits: a release-note hash.
+fn hash_hex(issues: &mut Issues, s: &str) {
+    check::refine(
+        issues,
+        s.len() == 16
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "Expected 16 lowercase hex digits",
+    );
+}
+
+fn whats_new_seen(issues: &mut Issues, seen: &WhatsNewSeen) {
+    issues.field("build", |i| check::len_between(i, &seen.build, 1, 256));
+    issues.field("entries", |i| {
+        check::max_items(i, seen.entries.len(), 5000);
+        check::each(i, &seen.entries, |i, e| {
+            i.field("id", |i| hash_hex(i, &e.id));
+            i.field("content", |i| hash_hex(i, &e.content));
+        });
+    });
+    issues.field("lastShown", |i| {
+        check::max_items(i, seen.last_shown.len(), 5000);
+        check::each(i, &seen.last_shown, |i, id| hash_hex(i, id));
+    });
 }

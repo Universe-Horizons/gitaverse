@@ -33,6 +33,7 @@
 //! | (new) folders without git: the folder tab, its home and "Initialize git repository" (F-028) | [`init`], [`AppStore::open_init`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 //! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
+//! | (new) "What's new in Gitaverse" after an update (F-148): the built-in changelog, read and compared with what was seen | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`] |
 
 pub mod analysis;
 pub mod bridge;
@@ -54,6 +55,7 @@ pub mod shared;
 pub mod state;
 pub mod store;
 pub mod types;
+pub mod whats_new;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -88,7 +90,7 @@ pub use crate::state::{
     HookState, IMAGINATION_TITLE_SUFFIX, MergeChoices, Modal, Operation, PrForm, ProfileState,
     PullMode, RebaseAction, RebaseState, RepoMeta, Reveal, RightPanelMode, SelectedFile, Selection,
     SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction, ToastKind, ToastOptions,
-    TodoItem, TreeUiState, WipScope, WipStats, folder_name, imagination_tab_id,
+    TodoItem, TreeUiState, WhatsNewState, WipScope, WipStats, folder_name, imagination_tab_id,
 };
 pub use crate::store::{
     AppStore, CheckoutMode, LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS, PaletteItem, RealRepo,
@@ -99,6 +101,11 @@ pub use crate::types::{
     Author, Authors, BranchRef, Check, Churn, Commit, CommitExtra, ConflictId, DiffLine,
     FileChange, FileStat, FileStatus, Hunk, Lane, LaneKind, LineKind, MergeBlock, PrComment,
     PullRequest, Reviewer, Segment, StageState, Stash, WipFile,
+};
+pub use crate::whats_new::{
+    BuildInfo, EntryId, InlineStyle, LATEST_PER_GROUP, NotesDetail, NotesEntry, NotesGroup,
+    Release, ReleaseNotes, SeenNotes, ShownEntry, ShownGroup, WHATS_NEW_TITLE, WhatsNewMode,
+    WhatsNewView, inline_runs, parse_changelog,
 };
 /// The layers of the composition bar (`gitaverse-change-map`), re-exported so the view crates
 /// name it without depending on the change map.

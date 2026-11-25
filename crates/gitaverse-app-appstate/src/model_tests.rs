@@ -580,3 +580,89 @@ mod session_documents {
         assert_eq!(geometry.unwrap().mode, WindowMode::Fullscreen);
     }
 }
+
+mod whats_new_document {
+    use super::*;
+    use crate::{SEEN_ENTRIES_CAP, SeenEntry, WhatsNewDoc, WhatsNewSeen};
+
+    fn entry(id: &str) -> SeenEntry {
+        SeenEntry {
+            id: id.into(),
+            content: "0123456789abcdef".into(),
+        }
+    }
+
+    fn seen() -> WhatsNewSeen {
+        WhatsNewSeen {
+            build: "0.0.0+0123456789ab".into(),
+            recorded_at: 0,
+            entries: vec![entry("fedcba9876543210")],
+            last_shown: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_seen_record_needs_hex_hashes_a_build_and_its_caps() {
+        assert!(seen().validate().is_ok());
+        for bad in [
+            WhatsNewSeen {
+                build: String::new(),
+                ..seen()
+            },
+            WhatsNewSeen {
+                build: "b".repeat(257),
+                ..seen()
+            },
+            WhatsNewSeen {
+                entries: vec![entry("fedcba987654321")],
+                ..seen()
+            },
+            WhatsNewSeen {
+                entries: vec![entry("FEDCBA9876543210")],
+                ..seen()
+            },
+            WhatsNewSeen {
+                entries: vec![entry("fedcba987654321g")],
+                ..seen()
+            },
+            WhatsNewSeen {
+                last_shown: vec!["123".into()],
+                ..seen()
+            },
+            WhatsNewSeen {
+                entries: vec![entry("fedcba9876543210"); SEEN_ENTRIES_CAP + 1],
+                ..seen()
+            },
+        ] {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_document_has_no_record_and_a_full_one_round_trips() {
+        let doc =
+            AppStateDocument::parse(AppStateKey::WhatsNew, &json!({ "schemaVersion": 1 })).unwrap();
+        assert_eq!(doc, AppStateDocs::empty().get(AppStateKey::WhatsNew));
+        assert_eq!(
+            doc,
+            AppStateDocument::WhatsNew(WhatsNewDoc {
+                schema_version: 1,
+                seen: None
+            })
+        );
+        let full = json!({ "schemaVersion": 1, "seen": {
+            "build": "0.0.0+cl0123456789abcdef", "recordedAt": 5,
+            "entries": [{ "id": "fedcba9876543210", "content": "0123456789abcdef" }],
+            "lastShown": ["fedcba9876543210"] } });
+        let parsed = AppStateDocument::parse(AppStateKey::WhatsNew, &full).unwrap();
+        assert_eq!(parsed.to_value().unwrap(), full);
+        let bad = json!({ "schemaVersion": 1, "seen": { "build": "b", "recordedAt": 0,
+            "entries": [{ "id": "1", "content": "2" }] } });
+        assert_eq!(
+            AppStateDocument::parse(AppStateKey::WhatsNew, &bad)
+                .unwrap_err()
+                .code(),
+            ErrorCode::ParseError
+        );
+    }
+}

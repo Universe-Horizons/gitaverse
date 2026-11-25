@@ -386,6 +386,28 @@ fn app_state_session_parameters() {
     assert!(super_ok(json!({ "key": "window" })));
 }
 
+/// Rust addition (F-148): the "What's new" record keeps its hashes as 16 lowercase hex digits.
+#[test]
+fn app_state_whats_new_parameters() {
+    let get_ok = |v| ok::<gitaverse_api::AppstateGetParams>(v);
+    let ok = ok::<AppstateSetParams>;
+    let record = |id: &str| {
+        json!({ "key": "whatsNew", "op": "record", "value": {
+            "build": "0.0.0+0123456789ab", "recordedAt": 1,
+            "entries": [{ "id": id, "content": "0123456789abcdef" }],
+            "lastShown": [id] } })
+    };
+    assert!(ok(record("fedcba9876543210")));
+    // An id of 15 hex digits is refused, and so is upper case.
+    assert!(!ok(record("fedcba987654321")));
+    assert!(!ok(record("FEDCBA9876543210")));
+    assert!(!ok(json!({ "key": "whatsNew", "op": "record", "value": {
+            "build": "", "recordedAt": 1, "entries": [] } })));
+    assert!(!ok(json!({ "key": "whatsNew", "op": "set", "value": {
+            "build": "b", "recordedAt": 1, "entries": [] } })));
+    assert!(get_ok(json!({ "key": "whatsNew" })));
+}
+
 #[test]
 fn every_method_has_params_and_result_types_parameterless_methods_are_strict() {
     // The method table is the set of marker types (compile time); the names are TS's.

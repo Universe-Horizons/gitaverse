@@ -19,12 +19,13 @@ use gitaverse_api::{
     APPSTATE_METHOD_NAMES, ApiCallOptions, ApiClient, ApiClientOptions, ApiLimits, ApiServer,
     ApiServerDeps, AppStateDeps, AppstateChangedPayload, AppstateGetParams, AppstateGetResult,
     AppstateSetParams, ErrorDto, FavouritesOp, GraphFiltersParam, InProcessTransport, Payload,
-    RecentsOp, RepoUiOp, RepoUiPatchParam, TabsOp, Transport, WindowOp, app_state_methods, events,
-    methods,
+    RecentsOp, RepoUiOp, RepoUiPatchParam, TabsOp, Transport, WhatsNewOp, WindowOp,
+    app_state_methods, events, methods,
 };
 use gitaverse_application::{
     AppStateKey, AppStateService, GraphColumn, GraphColumnId, ImaginationTabView, OpenTab,
-    OpenTabKind, TabView, ThemeName, WindowGeometry, WindowLayout, WindowMode,
+    OpenTabKind, SeenEntry, TabView, ThemeName, WhatsNewSeen, WindowGeometry, WindowLayout,
+    WindowMode,
 };
 use gitaverse_kernel::{CallOptions, ErrorCode, Release};
 use gitaverse_testing::{FakeClock, InMemoryDocumentStore};
@@ -343,6 +344,57 @@ fn appstate_changed_lists_window() {
             *got.lock().unwrap(),
             [AppstateChangedPayload {
                 keys: vec![AppStateKey::Window]
+            }]
+        );
+        s.server.dispose().await;
+    });
+}
+
+/// Rust addition (F-148): `appstate.set whatsNew` then `appstate.get whatsNew`.
+#[test]
+fn whats_new_is_recorded_and_read_back() {
+    run(|spawn| async move {
+        let s = setup(&spawn).await;
+        let AppstateGetResult::WhatsNew { value } =
+            get(&s.client, AppstateGetParams::WhatsNew {}).await
+        else {
+            panic!("not the record");
+        };
+        assert_eq!(value, None);
+        let seen = WhatsNewSeen {
+            build: "0.0.0+0123456789ab".into(),
+            recorded_at: 1_700_000_000_000,
+            entries: vec![SeenEntry {
+                id: "fedcba9876543210".into(),
+                content: "0123456789abcdef".into(),
+            }],
+            last_shown: vec!["fedcba9876543210".into()],
+        };
+        let got: Arc<Mutex<Vec<AppstateChangedPayload>>> = Arc::default();
+        let into = Arc::clone(&got);
+        let _sub = s
+            .client
+            .on::<events::AppstateChanged>(move |e| into.lock().unwrap().push(e.clone()));
+        set(
+            &s.client,
+            AppstateSetParams::WhatsNew {
+                op: WhatsNewOp::Record,
+                value: seen.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        let AppstateGetResult::WhatsNew { value } =
+            get(&s.client, AppstateGetParams::WhatsNew {}).await
+        else {
+            panic!("not the record");
+        };
+        assert_eq!(value, Some(seen));
+        flush().await;
+        assert_eq!(
+            *got.lock().unwrap(),
+            [AppstateChangedPayload {
+                keys: vec![AppStateKey::WhatsNew]
             }]
         );
         s.server.dispose().await;

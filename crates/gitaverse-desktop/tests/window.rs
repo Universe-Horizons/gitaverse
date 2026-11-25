@@ -262,3 +262,49 @@ fn ctrl_j_and_ctrl_k_hide_the_side_panels(cx: &mut TestAppContext) {
     let st = w.st();
     assert!(!st.left_open && !st.right_open);
 }
+
+/// "What's new" (F-148) over an Imagination tab: the dialog takes the focus from the canvas and
+/// keeps it (its keys scroll the list instead of reaching the canvas); closing it gives the
+/// focus back to the canvas.
+#[gpui::test]
+fn whats_new_over_an_imagination_tab_keeps_the_focus(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let mut w = demo(cx);
+    w.click("tool-imagination");
+    let sketch = w
+        .view
+        .read_with(w.window, |v, _| {
+            v.imagination_view("imagination:demo").cloned()
+        })
+        .unwrap();
+    let modals = w
+        .view
+        .read_with(w.window, |v, cx| v.overlays().read(cx).modals().clone());
+    let focus = |w: &mut Win<'_>| {
+        let (sketch, modals) = (sketch.clone(), modals.clone());
+        w.window.update(|window, cx| {
+            (
+                sketch.focus_handle(cx).contains_focused(window, cx),
+                modals.focus_handle(cx).contains_focused(window, cx),
+            )
+        })
+    };
+    assert_eq!(focus(&mut w), (true, false));
+    let text = "## [Unreleased]\n### Added\n- Imagination pages turn with the arrow keys.\n";
+    w.store.set_release_notes(
+        std::sync::Arc::new(gitaverse_ui_model::parse_changelog(text)),
+        gitaverse_ui_model::BuildInfo::new("0.0.0", None, text),
+    );
+    w.store.open_whats_new();
+    w.settle();
+    assert!(w.has("dialog-whats-new"));
+    assert_eq!(focus(&mut w), (false, true));
+    // Its keys stay in the dialog, and the focus stays there after them.
+    w.keys("down");
+    w.keys("pagedown");
+    assert_eq!(w.st().modal, Some(Modal::WhatsNew));
+    assert_eq!(focus(&mut w), (false, true));
+    w.keys("escape");
+    assert_eq!(w.st().modal, None);
+    assert_eq!(focus(&mut w), (true, false));
+}

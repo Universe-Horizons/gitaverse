@@ -420,7 +420,8 @@ impl AppStore {
     /// The saved tabs all appear at once (placeholders for the folders still to open); the
     /// active tab's folder opens first, then the command-line folders (in addition, the last
     /// one becoming active), then the other saved tabs one at a time. Saving starts when the
-    /// restore ends.
+    /// restore ends. Then "What's new" (Rust addition, F-148) compares the built-in changelog
+    /// with what was last seen (read in parallel with the other loads).
     pub fn start(&self) -> BoxFuture<'static, ()> {
         let Some(bridge) = self.deps.bridge.clone() else {
             self.set_session_options(crate::session::SessionOptions {
@@ -434,6 +435,7 @@ impl AppStore {
         let nested = self.load_tests_nested();
         let profile = self.load_profile();
         let session = self.begin_session(&bridge);
+        let seen = self.begin_whats_new(&bridge);
         let me = self.me.clone();
         Box::pin(async move {
             recents.await;
@@ -444,6 +446,15 @@ impl AppStore {
                 Some(load) => Some(load.await),
                 None => None,
             };
+            // Recent repositories or saved tabs: Gitaverse was used before (What's new).
+            let had_use = matches!(&loaded, Some(Ok(Some(saved))) if !saved.tabs.is_empty())
+                || me.upgrade().is_some_and(|store| {
+                    store
+                        .state()
+                        .recents
+                        .as_ref()
+                        .is_some_and(|r| !r.is_empty())
+                });
             let Some(plan) = me.upgrade().map(|store| store.begin_restore(loaded)) else {
                 return;
             };
@@ -467,6 +478,12 @@ impl AppStore {
             }
             if let Some(store) = me.upgrade() {
                 store.finish_restore();
+            }
+            if let Some(seen) = seen {
+                let seen = seen.await;
+                if let Some(store) = me.upgrade() {
+                    store.check_whats_new(seen, had_use);
+                }
             }
         })
     }
