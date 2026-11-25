@@ -3,12 +3,51 @@
 //!
 //! GPUI focus moves between frames, so the moves are deferred to after the current one; the
 //! tab order is GPUI's (paint order), which inside one overlay is the TS DOM order.
+//!
+//! Tab and Shift+Tab never reach an overlay's key-down listener: GPUI dispatches key bindings
+//! before key-down listeners, and GPUI Kit's `Root` binds them to its own focus move, which
+//! steps out of the overlay. So an overlay marks itself with [`trap_tab`], whose key context
+//! binds the two keys (deeper than `Root`'s, so they win) to actions that call
+//! [`cycle_focus`]. [`bind_keys`] registers those bindings; run it once at start-up.
 
-use gpui::{App, Context, FocusHandle, Window};
+use gpui::{App, Context, FocusHandle, InteractiveElement, KeyBinding, Window, actions};
 
 /// Steps through the window's tab stops at most this many times looking for one inside an
 /// overlay (a window has far fewer).
 const MAX_STEPS: usize = 4096;
+
+actions!(
+    overlay_focus,
+    [
+        /// Tab inside an overlay: the next tab stop inside it, wrapping at the end.
+        FocusNextInside,
+        /// Shift+Tab inside an overlay: the previous tab stop inside it, wrapping at the start.
+        FocusPrevInside,
+    ]
+);
+
+/// The key context of an overlay that keeps Tab inside itself ([`trap_tab`]).
+pub const TRAP_CONTEXT: &str = "OverlayFocusTrap";
+
+/// Binds Tab and Shift+Tab inside [`TRAP_CONTEXT`]; run once at start-up, after GPUI Kit's
+/// init.
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("tab", FocusNextInside, Some(TRAP_CONTEXT)),
+        KeyBinding::new("shift-tab", FocusPrevInside, Some(TRAP_CONTEXT)),
+    ]);
+}
+
+/// Keeps Tab and Shift+Tab inside `element`, the element that tracks `container`: they cycle
+/// through its tab stops and wrap around (every dialog, menu and the palette).
+pub fn trap_tab<E: InteractiveElement>(element: E, container: &FocusHandle) -> E {
+    let next = container.clone();
+    let prev = container.clone();
+    element
+        .key_context(TRAP_CONTEXT)
+        .on_action(move |_: &FocusNextInside, window, cx| cycle_focus(&next, true, window, cx))
+        .on_action(move |_: &FocusPrevInside, window, cx| cycle_focus(&prev, false, window, cx))
+}
 
 /// Remembers which overlay is open and where focus was before it opened.
 #[derive(Debug, Default)]

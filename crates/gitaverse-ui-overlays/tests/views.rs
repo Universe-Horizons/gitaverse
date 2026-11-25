@@ -285,6 +285,86 @@ fn dialogs_take_focus_trap_tab_and_close_on_escape(cx: &mut TestAppContext) {
     assert!(!w.has("dialog-keys"));
 }
 
+/// Where focus is: (on the window's other tab stop, inside `overlay` but not on it).
+fn focus_place(w: &mut Win<'_>, overlay: &gpui::FocusHandle) -> (bool, bool) {
+    let background = w.root.read_with(w.window, |r, _| r.background.clone());
+    let overlay = overlay.clone();
+    w.window.update(|window, cx| {
+        (
+            background.is_focused(window),
+            overlay.contains_focused(window, cx) && !overlay.is_focused(window),
+        )
+    })
+}
+
+/// Presses Tab, then Shift+Tab, `times` times each and checks after every press that focus is
+/// on a tab stop inside `overlay`, never on the window's other tab stop.
+fn assert_tab_stays_inside(w: &mut Win<'_>, overlay: &gpui::FocusHandle, what: &str, times: usize) {
+    for key in ["tab", "shift-tab"] {
+        for i in 0..times {
+            w.keys(key);
+            assert_eq!(
+                focus_place(w, overlay),
+                (false, true),
+                "{what}: {key} #{} left the overlay",
+                i + 1
+            );
+        }
+    }
+}
+
+/// The window is GPUI Kit's `Root`, as in the app, whose own Tab binding moves focus to the next
+/// tab stop in the whole window (here the stop standing for the title bar's tabs). Without the
+/// overlays' key context Tab left every dialog after its last button (seen in the app: the What's
+/// new dialog's Close button, then the `shop` tab).
+#[gpui::test]
+fn tab_and_shift_tab_never_leave_dialogs_menus_or_the_palette(cx: &mut TestAppContext) {
+    let mut w = open(cx, None);
+    let modals = w.modals();
+    let dialog = modals.read_with(w.window, gpui::Focusable::focus_handle);
+
+    // The shortcut sheet: one Kit button (the close X) and the dialog.
+    w.store.open_shortcuts();
+    w.settle();
+    assert!(w.has("dialog-keys"));
+    assert_tab_stays_inside(&mut w, &dialog, "shortcuts", 4);
+    w.keys("escape");
+
+    // What's new: the close X and the Close button.
+    w.store.open_whats_new();
+    w.settle();
+    assert!(w.has("dialog-whats-new"));
+    assert_tab_stays_inside(&mut w, &dialog, "what's new", 5);
+    w.keys("escape");
+
+    // A form: the branch name field, Cancel and Create.
+    let id = commit_id(&w, "Staging: hunk and line selection");
+    w.store.open_branch_at(&id);
+    w.settle();
+    assert!(w.has("dialog-branch"));
+    assert_tab_stays_inside(&mut w, &dialog, "create branch", 7);
+    w.keys("escape");
+    assert!(w.st().modal.is_none());
+
+    // A right-click menu.
+    right_click_commit(&mut w, "Staging: hunk and line selection");
+    let menu = w.root.read_with(w.window, |r, cx| {
+        gpui::Focusable::focus_handle(r.overlays.read(cx).context_menu().read(cx), cx)
+    });
+    w.keys("down");
+    assert_tab_stays_inside(&mut w, &menu, "context menu", 3);
+    w.keys("escape");
+    assert!(w.st().ctx.is_none());
+
+    // The palette: the query keeps focus.
+    w.press_window(&KeyInput::new("p").ctrl());
+    assert!(w.st().palette);
+    let palette = w.root.read_with(w.window, |r, cx| {
+        r.overlays.read(cx).palette().read(cx).trap_handle()
+    });
+    assert_tab_stays_inside(&mut w, &palette, "palette", 2);
+}
+
 #[gpui::test]
 fn the_backdrop_and_the_close_buttons_close_dialogs(cx: &mut TestAppContext) {
     let mut w = open(cx, None);

@@ -26,7 +26,7 @@ use gpui::{
     Window, anchored, deferred, div, point, px,
 };
 
-use crate::focus::{FocusKeeper, cycle_focus};
+use crate::focus::{FocusKeeper, cycle_focus, trap_tab};
 use crate::keys::dispatch_key;
 use crate::metrics;
 
@@ -679,7 +679,7 @@ impl Render for ContextMenu {
             title.clone(),
             point(pixels(ctx.x), pixels(ctx.y)),
         )
-        .child(
+        .child(trap_tab(
             div()
                 .id("context-menu-items")
                 .track_focus(&self.focus)
@@ -692,7 +692,8 @@ impl Render for ContextMenu {
                 .on_click(|_, _, cx| cx.stop_propagation())
                 .child(menu_title(title, &t))
                 .children(items),
-        )
+            &self.focus,
+        ))
         .into_any_element()
     }
 }
@@ -782,7 +783,7 @@ impl Render for DropMenu {
                     .w(metrics::menu::DROP_WIDTH)
                     .rounded(radius::CARD)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
+                    .child(trap_tab(
                         div()
                             .id("drop-menu-items")
                             .track_focus(&self.focus)
@@ -795,7 +796,8 @@ impl Render for DropMenu {
                             .on_click(|_, _, cx| cx.stop_propagation())
                             .child(menu_title(title, &t).text_size(font::SMALL))
                             .children(items),
-                    ),
+                        &self.focus,
+                    )),
             ),
         )
         .with_priority(1)

@@ -54,7 +54,7 @@ pub use self::rebase::{TodoDrag, action_color};
 pub use self::reset::reset_modes;
 pub use self::whats_new::{NO_NOTES_TEXT, WHATS_NEW_LIST, whats_new_item_name, whats_new_subtitle};
 
-use crate::focus::{FocusKeeper, cycle_focus};
+use crate::focus::{FocusKeeper, trap_tab};
 use crate::keys::dispatch_key;
 
 /// Which dialog shows (TS `Modals`: the confirmation takes precedence over `modal`).
@@ -491,7 +491,7 @@ impl Render for Modals {
                             backdrop.close_modal();
                         }
                     })
-                    .child(
+                    .child(trap_tab(
                         div()
                             .id(SharedString::from(format!("dialog-{name}")))
                             .debug_selector(move || format!("dialog-{name}"))
@@ -513,20 +513,6 @@ impl Render for Modals {
                                 cx.stop_propagation();
                             })
                             .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                                if event.keystroke.key == "tab"
-                                    && !event.keystroke.modifiers.control
-                                    && !event.keystroke.modifiers.alt
-                                    && !event.keystroke.modifiers.platform
-                                {
-                                    cycle_focus(
-                                        &focus,
-                                        !event.keystroke.modifiers.shift,
-                                        window,
-                                        cx,
-                                    );
-                                    cx.stop_propagation();
-                                    return;
-                                }
                                 if let Some(scroll) = &notes_scroll
                                     && whats_new::whats_new_key(
                                         scroll, &focus, &keys, event, window,
@@ -539,7 +525,8 @@ impl Render for Modals {
                                 dispatch_key(&keys, event, typing, window, cx);
                             })
                             .child(content),
-                    ),
+                        &self.focus,
+                    )),
             ),
         )
         .with_priority(1)

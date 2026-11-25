@@ -21,7 +21,7 @@ use gpui::{
 };
 use gpui_component::input::{InputEvent, InputState, MoveDown, MoveUp};
 
-use crate::focus::FocusKeeper;
+use crate::focus::{FocusKeeper, trap_tab};
 use crate::keys::dispatch_key;
 use crate::metrics::palette as m;
 
@@ -80,6 +80,8 @@ pub fn palette_rows(items: Vec<PaletteItem>, p_idx: usize) -> Vec<PaletteRow> {
 pub struct CommandPalette {
     store: Entity<StoreHandle>,
     query: Entity<InputState>,
+    /// The palette's box: Tab stays inside it ([`trap_tab`]).
+    trap: FocusHandle,
     keeper: FocusKeeper,
     _query_changes: Subscription,
 }
@@ -110,9 +112,15 @@ impl CommandPalette {
         Self {
             store,
             query,
+            trap: cx.focus_handle(),
             keeper: FocusKeeper::new(),
             _query_changes: subscription,
         }
+    }
+
+    /// The palette's box, inside which Tab keeps focus (tests check it does).
+    pub fn trap_handle(&self) -> FocusHandle {
+        self.trap.clone()
     }
 
     /// The query field (tests type into it).
@@ -186,10 +194,11 @@ impl Render for CommandPalette {
                             true
                         });
                     })
-                    .child(
+                    .child(trap_tab(
                         div()
                             .id("palette")
                             .debug_selector(|| "palette".to_owned())
+                            .track_focus(&self.trap)
                             .role(Role::Dialog)
                             .aria_label("Command palette")
                             .w(width)
@@ -302,7 +311,8 @@ impl Render for CommandPalette {
                                     .child("↵ run")
                                     .child("Esc close"),
                             ),
-                    ),
+                        &self.trap,
+                    )),
             ),
         )
         .with_priority(1)
