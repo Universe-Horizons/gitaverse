@@ -399,8 +399,10 @@ impl Modals {
                         .items_center()
                         .gap(space::PX10)
                         .text_size(font::UI)
-                        .child(div().flex_1().child(*d))
-                        .child(kbd(*k, &t))
+                        // The description wraps and the keys keep their width, so a long
+                        // row never runs into the next column.
+                        .child(div().flex_1().min_w_0().child(*d))
+                        .child(kbd(*k, &t).flex_none().whitespace_nowrap())
                 }))
         });
         modal_body(dialog::SHORTCUTS)

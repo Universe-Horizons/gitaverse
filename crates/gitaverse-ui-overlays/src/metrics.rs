@@ -23,8 +23,8 @@ pub mod dialog {
     pub const CHECKOUT: Pixels = px(440.0);
     /// `BranchDialog`.
     pub const BRANCH: Pixels = px(420.0);
-    /// `ShortcutsDialog`.
-    pub const SHORTCUTS: Pixels = px(760.0);
+    /// `ShortcutsDialog` (wider than TS's 760 px so three columns fit the longer key chips).
+    pub const SHORTCUTS: Pixels = px(880.0);
     /// `CloneDialog`.
     pub const CLONE: Pixels = px(540.0);
     /// `PullRequestDialog`.
