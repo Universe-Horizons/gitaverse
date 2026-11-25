@@ -9,7 +9,8 @@
 //! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
 //! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
 //! overview and layer groups, then a folder without git in its folder tab and its "Initialize
-//! git repository" dialog, recording GPUI's tree
+//! git repository" dialog, and the release notes dialog ("What's new in Gitaverse") over a
+//! fixed, fictional changelog, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -28,10 +29,11 @@ use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::types::FileChange;
+use gitaverse_ui_model::whats_new::{new_since, record};
 use gitaverse_ui_model::{
-    AnalysisStatus, AppStore, Board, FileArea, FolderHome, FolderSummary, GitIdentity, InitForm,
-    InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileView, Tab, TabKind, ThemeKind,
-    folder_tab_id,
+    AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderSummary, GitIdentity,
+    InitForm, InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileView, Tab, TabKind,
+    ThemeKind, folder_tab_id, parse_changelog,
 };
 use gpui::{Context, Window};
 
@@ -51,7 +53,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 42] = [
+pub(crate) const SCREENS: [Screen; 43] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -372,7 +374,59 @@ pub(crate) const SCREENS: [Screen; 42] = [
             });
         },
     },
+    // "What's new in Gitaverse" over a fixed, fictional changelog: one new and one updated
+    // entry under "Added", one under "Fixed".
+    Screen {
+        name: "dialog-whats-new",
+        show: show_dump_whats_new,
+    },
 ];
+
+/// The dump's changelog (fictional).
+const DUMP_CHANGELOG: &str = "# Changelog
+
+## [Unreleased]
+
+### Added
+
+- **Folders open without git**: a folder tab with its home and `Initialize git repository`.
+  - The home lists the folder's drawings.
+- Imagination pages turn with the arrow keys.
+
+### Fixed
+
+- The diff pane keeps its scroll position.
+";
+
+/// Opens "What's new" with the entries of [`DUMP_CHANGELOG`] that a record of an older build
+/// has not seen: the first and the fix are new, the second was seen with other text (updated).
+fn show_dump_whats_new(store: &AppStore) {
+    store.close_modal();
+    let notes = Arc::new(parse_changelog(DUMP_CHANGELOG));
+    let build = BuildInfo::new("0.0.0", Some("0123456789ab"), DUMP_CHANGELOG);
+    let mut seen = record(&notes, &build, &[], 0);
+    "0.0.0+111111111111".clone_into(&mut seen.build);
+    let entries: Vec<_> = notes
+        .releases
+        .iter()
+        .flat_map(|r| r.groups.iter())
+        .flat_map(|g| g.entries.iter())
+        .map(|e| e.id)
+        .collect();
+    if let [first, second, third, ..] = entries.as_slice() {
+        seen.entries.remove(first);
+        seen.entries.insert(*second, 0);
+        seen.entries.remove(third);
+    }
+    let view = Arc::new(new_since(&notes, &seen));
+    store.set_release_notes(notes, build);
+    store.update(|s| {
+        s.whats_new.view = Some(view);
+        s.whats_new.empty_notes = false;
+        s.modal = Some(Modal::WhatsNew);
+        true
+    });
+}
 
 /// The dump's folder without git (fictional).
 const DUMP_FOLDER: &str = "/home/alex/art/sketches";
@@ -658,7 +712,7 @@ mod tests {
     #[test]
     fn the_steps_open_the_palette_every_dialog_a_confirmation_and_a_toast() {
         let store = demo_store();
-        let expected: [(&str, Option<Modal>); 11] = [
+        let expected: [(&str, Option<Modal>); 12] = [
             ("dialog-keys", Some(Modal::Keys)),
             ("dialog-branch", Some(Modal::Branch)),
             ("dialog-clone", Some(Modal::Clone)),
@@ -670,6 +724,7 @@ mod tests {
             ("dialog-ir", Some(Modal::InteractiveRebase)),
             ("dialog-profile", Some(Modal::Profile)),
             ("dialog-init", Some(Modal::Init)),
+            ("dialog-whats-new", Some(Modal::WhatsNew)),
         ];
         for screen in &SCREENS {
             (screen.show)(&store);

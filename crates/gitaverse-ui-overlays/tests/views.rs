@@ -572,3 +572,155 @@ fn interactive_rebase_rows_reorder_by_keyboard_and_drop_on_a_row(cx: &mut TestAp
     assert_eq!(w.st().ir[0].id, moved);
     assert_eq!(w.st().ir_focus, 0);
 }
+
+/// A changelog of `n` entries under "Added" and one under "Fixed" (fictional text).
+fn changelog(n: usize) -> String {
+    use std::fmt::Write as _;
+    let mut text = String::from("# Changelog\n\n## [Unreleased]\n\n### Added\n\n");
+    for i in 0..n {
+        let _ = writeln!(
+            text,
+            "- **Change {i}** with `code` and a [link](docs/a.md)."
+        );
+    }
+    text.push_str(
+        "  - A nested note.\n\n### Fixed\n\n- The diff pane keeps its scroll position.\n",
+    );
+    text
+}
+
+/// A window over a fake bridge whose record knows `known` of the entries of `text` (with other
+/// text for the first of them), started with those release notes.
+fn whats_new_window<'a>(cx: &'a mut TestAppContext, text: &str, known: usize) -> Win<'a> {
+    use gitaverse_ui_model::whats_new::record;
+    use gitaverse_ui_model::{BuildInfo, parse_changelog};
+    let notes = std::sync::Arc::new(parse_changelog(text));
+    let build = BuildInfo::new("0.0.0", Some("0123456789ab"), text);
+    let mut seen = record(&notes, &build, &[], 0);
+    "0.0.0+111111111111".clone_into(&mut seen.build);
+    let keep: Vec<_> = seen.entries.keys().copied().take(known).collect();
+    seen.entries.retain(|id, _| keep.contains(id));
+    if let Some(first) = keep.first() {
+        seen.entries.insert(*first, 1);
+    }
+    let bridge = gitaverse_ui_model::test_support::FakeBridge::new();
+    bridge.lock().whats_new_seen = Ok(Some(seen));
+    support::open_with(cx, Some(bridge), move |store| {
+        store.set_release_notes(notes, build);
+    })
+}
+
+fn dialog_focused(w: &mut Win<'_>) -> (bool, bool) {
+    let modals = w.modals();
+    w.window.update(|window, cx| {
+        let focus = gpui::Focusable::focus_handle(modals.read(cx), cx);
+        (focus.is_focused(window), focus.contains_focused(window, cx))
+    })
+}
+
+fn records(w: &Win<'_>) -> usize {
+    w.bridge.as_ref().unwrap().lock().whats_new_records.len()
+}
+
+#[gpui::test]
+fn the_whats_new_dialog_lists_groups_and_closes(cx: &mut TestAppContext) {
+    use gitaverse_ui_overlays::modals::{whats_new_item_name, whats_new_subtitle};
+    let mut w = whats_new_window(cx, &changelog(2), 1);
+    assert!(w.has("dialog-whats-new"));
+    assert_eq!(title(&w), "What's new in Gitaverse");
+    assert_eq!(w.st().modal, Some(Modal::WhatsNew));
+    let view = w.st().whats_new.view.clone().unwrap();
+    assert_eq!(
+        whats_new_subtitle(view.mode),
+        "Since you last opened Gitaverse"
+    );
+    let headings: Vec<&str> = view.groups.iter().map(|g| g.heading.as_str()).collect();
+    assert_eq!(headings, ["Added", "Fixed"]);
+    // The first entry was seen with other text: an updated item, named so.
+    let first = &view.groups[0].entries[0];
+    assert!(first.updated);
+    assert_eq!(
+        whats_new_item_name(first),
+        "Updated: Change 0 with code and a link."
+    );
+    assert!(w.has("button-whats-new-close"));
+    assert!(w.has("icon-button-dialog-close"));
+    // The dialog takes the focus, and Tab stays inside it.
+    assert_eq!(dialog_focused(&mut w), (true, true));
+    for _ in 0..3 {
+        w.keys("tab");
+        assert!(dialog_focused(&mut w).1);
+    }
+    // The corner X closes it and records what it showed.
+    w.click("icon-button-dialog-close");
+    assert_eq!(w.st().modal, None);
+    assert!(!w.has("dialog-whats-new"));
+    assert_eq!(records(&w), 1);
+    let shown = w.bridge.as_ref().unwrap().lock().whats_new_records[0]
+        .last_shown
+        .clone();
+    assert_eq!(shown, view.ids());
+
+    // From the palette: the Close button closes it (and records nothing more).
+    w.store.open_whats_new();
+    w.settle();
+    assert!(w.has("dialog-whats-new"));
+    w.click("button-whats-new-close");
+    assert_eq!(w.st().modal, None);
+    // Escape closes it.
+    w.store.open_whats_new();
+    w.settle();
+    w.keys("escape");
+    assert_eq!(w.st().modal, None);
+    // A click on the backdrop closes it.
+    w.store.open_whats_new();
+    w.settle();
+    let dialog = w.bounds("dialog-whats-new");
+    w.window.simulate_click(
+        gpui::point(dialog.center().x, gpui::px(5.0)),
+        gpui::Modifiers::none(),
+    );
+    w.settle();
+    assert_eq!(w.st().modal, None);
+    assert_eq!(records(&w), 1);
+}
+
+#[gpui::test]
+fn enter_on_the_dialog_closes_whats_new_and_records(cx: &mut TestAppContext) {
+    let mut w = whats_new_window(cx, &changelog(1), 0);
+    assert_eq!(w.st().modal, Some(Modal::WhatsNew));
+    assert!(dialog_focused(&mut w).0);
+    w.keys("enter");
+    assert_eq!(w.st().modal, None);
+    assert_eq!(records(&w), 1);
+}
+
+#[gpui::test]
+fn the_whats_new_list_scrolls_with_the_keys(cx: &mut TestAppContext) {
+    let mut w = whats_new_window(cx, &changelog(120), 0);
+    assert!(w.has("whats-new-list"));
+    let scroll = w.modals().read_with(w.window, |m, _| m.whats_new_scroll());
+    let max = scroll.max_offset().y;
+    assert!(max > gpui::px(0.0), "the list overflows");
+    assert_eq!(scroll.offset().y, gpui::px(0.0));
+    w.keys("down");
+    assert_eq!(
+        scroll.offset().y,
+        -gitaverse_ui_overlays::metrics::dialog::WHATS_NEW_LINE_STEP
+    );
+    w.keys("up");
+    assert_eq!(scroll.offset().y, gpui::px(0.0));
+    w.keys("up");
+    assert_eq!(scroll.offset().y, gpui::px(0.0), "not past the top");
+    w.keys("pagedown");
+    let page = scroll.bounds().size.height;
+    assert_eq!(scroll.offset().y, -page.min(max));
+    w.keys("end");
+    assert_eq!(scroll.offset().y, -max);
+    w.keys("down");
+    assert_eq!(scroll.offset().y, -max, "not past the bottom");
+    w.keys("home");
+    assert_eq!(scroll.offset().y, gpui::px(0.0));
+    // The keys did not close it.
+    assert_eq!(w.st().modal, Some(Modal::WhatsNew));
+}

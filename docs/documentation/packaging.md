@@ -22,6 +22,8 @@ Every package takes `target/release/gitaverse`, built with the workspace's `[pro
 cargo build --release -p gitaverse-desktop --bin gitaverse
 ```
 
+The changelog and the commit are built into the binary for the "What's new" dialog ([desktop-ui.md](desktop-ui.md#whats-new)): `build.rs` reads `CHANGELOG.md` and asks git for the commit (only when the source tree is the top of its repository, so a tarball unpacked inside another repository does not take that one's commit). When building from a source tarball without `.git`, set `GITAVERSE_BUILD_COMMIT` to the commit (7 to 64 hex digits); without it the build is told apart by a hash of its changelog.
+
 On the 8-core development machine (shared with other builds) a clean build took 12 min 15 s and peaked at 1.4 GB of memory; a rebuild after changes to workspace crates took 6 min 40 s, most of it the LTO step. The binary is 84 MB stripped and links only libxcb, libxkbcommon(-x11), libgcc_s and glibc; Vulkan, Wayland, fontconfig and freetype are loaded at run time ([rust-coding-standards.md §15.8](rust-coding-standards.md#158-build-environment)). The build machine's glibc sets the oldest glibc the binary runs on (the binary built here needs glibc 2.39); release builds should come from the oldest distribution the project supports.
 
 ## Building the packages

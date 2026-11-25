@@ -613,3 +613,46 @@ mod session {
         assert_eq!(writes_for(&jitter, Some(&s)), (false, false));
     }
 }
+
+// --- What's new (F-148) ---------------------------------------------------------------------
+
+#[test]
+fn seen_notes_map_to_hex_and_back_and_bad_ids_are_dropped() {
+    use gitaverse_application::{SeenEntry, WhatsNewSeen};
+    use gitaverse_ui_model::{EntryId, SeenNotes};
+    let seen = SeenNotes {
+        build: "0.0.0+0123456789ab".to_owned(),
+        recorded_at_ms: 1_700_000_000_000,
+        entries: [
+            (EntryId(0xff), 0x0123_4567_89ab_cdef),
+            (EntryId(u64::MAX), 0),
+        ]
+        .into_iter()
+        .collect(),
+        last_shown: vec![EntryId(0xff)],
+    };
+    let stored = whats_new_seen_of(&seen);
+    assert_eq!(stored.entries[0].id, "00000000000000ff");
+    assert_eq!(stored.entries[0].content, "0123456789abcdef");
+    assert_eq!(stored.entries[1].id, "ffffffffffffffff");
+    assert_eq!(stored.last_shown, ["00000000000000ff"]);
+    assert!(stored.validate().is_ok());
+    assert_eq!(seen_notes_of(&stored), seen);
+    let bad = WhatsNewSeen {
+        entries: vec![
+            SeenEntry {
+                id: "xyz".to_owned(),
+                content: "0123456789abcdef".to_owned(),
+            },
+            SeenEntry {
+                id: "00000000000000aa".to_owned(),
+                content: "short".to_owned(),
+            },
+        ],
+        last_shown: vec!["00000000000000FF".to_owned(), "00000000000000ff".to_owned()],
+        ..stored
+    };
+    let read = seen_notes_of(&bad);
+    assert!(read.entries.is_empty());
+    assert_eq!(read.last_shown, [EntryId(0xff)]);
+}

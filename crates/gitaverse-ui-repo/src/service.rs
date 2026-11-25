@@ -75,6 +75,7 @@ mod history;
 mod init;
 mod profile;
 mod session;
+mod whats_new;
 
 pub use self::analysis::{
     ANALYSIS_ALWAYS_CONFIRM, ANALYSIS_CONFIRM_ABOVE_USD, ANALYSIS_EFFORT, ANALYSIS_ENABLED,
@@ -84,6 +85,7 @@ pub use self::session::{
     geometry_of, imagination_state_of, imagination_view_of, open_tabs_of, peek_session_window,
     session_layout_of, session_tabs_of, window_geometry_of, window_layout_of, writes_for,
 };
+pub use self::whats_new::{seen_notes_of, whats_new_seen_of};
 
 /// The setting of "Show merged work" (`gitaverse-app-settings`).
 pub const SHOW_MERGED_WORK: &str = "ui.showMergedWork";

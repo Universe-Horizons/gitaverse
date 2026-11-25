@@ -509,6 +509,21 @@ impl GitBridge for RepoBridge {
         })
     }
 
+    fn whats_new_seen(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<gitaverse_ui_model::SeenNotes>>> {
+        self.with_service(|s| async move { s.whats_new_seen(&opts).await })
+    }
+
+    fn record_whats_new(
+        &self,
+        seen: gitaverse_ui_model::SeenNotes,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.record_whats_new(&seen, &opts).await })
+    }
+
     fn close(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, ()> {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move {

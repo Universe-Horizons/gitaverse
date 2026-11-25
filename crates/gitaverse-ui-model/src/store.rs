@@ -59,6 +59,7 @@ mod profile;
 mod repos;
 mod session;
 mod slice;
+mod whats_new;
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -255,6 +256,25 @@ struct Inner {
     restored_unshown: HashSet<String>,
     /// Saves the session after each published change.
     session_listener: Option<Release>,
+    /// The changelog built into this binary and the build (Rust addition, F-148).
+    release_notes: Option<(
+        Arc<crate::whats_new::ReleaseNotes>,
+        crate::whats_new::BuildInfo,
+    )>,
+    /// "What's new" is checked and recorded automatically (a bridge, the session not off).
+    whats_new_enabled: bool,
+    /// The dialog of an update waiting for the open overlay to close, with its record.
+    whats_new_pending: Option<(
+        Arc<crate::whats_new::WhatsNewView>,
+        crate::whats_new::SeenNotes,
+    )>,
+    /// The record written when the open dialog closes (none when the palette opened it).
+    whats_new_record: Option<crate::whats_new::SeenNotes>,
+    /// The record last read or written (the palette reopens its last shown entries).
+    whats_new_seen: Option<crate::whats_new::SeenNotes>,
+    /// Watches the store while the dialog is open or waiting: sends a replaced dialog back to
+    /// waiting and opens the waiting one once no overlay is open.
+    whats_new_listener: Option<Release>,
 }
 
 impl Inner {
@@ -501,6 +521,7 @@ impl AppStore {
                     inner.bridge_subscription.take(),
                     inner.save_timer.take(),
                     inner.session_listener.take(),
+                    inner.whats_new_listener.take(),
                 ),
                 tokens,
             )
@@ -1073,5 +1094,7 @@ mod tests_profile;
 mod tests_real;
 #[cfg(test)]
 mod tests_session;
+#[cfg(test)]
+mod tests_whats_new;
 #[cfg(test)]
 mod tests_window;

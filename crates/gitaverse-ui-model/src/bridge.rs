@@ -776,6 +776,13 @@ fn session_unsupported() -> BridgeError {
     }
 }
 
+fn whats_new_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "What's new is not available here.".to_owned(),
+    }
+}
+
 fn analysis_unsupported() -> AnalysisError {
     AnalysisError {
         message: bridge_unsupported().message,
@@ -1240,6 +1247,25 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<()>> {
         let _ = (session, previous, opts);
         Box::pin(std::future::ready(Err(session_unsupported())))
+    }
+    /// What the user last saw in "What's new" (Rust addition, F-148); `Ok(None)` when nothing
+    /// was ever recorded. The default answers `Unsupported`.
+    fn whats_new_seen(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<crate::whats_new::SeenNotes>>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Err(whats_new_unsupported())))
+    }
+    /// Records what the user saw in "What's new" (Rust addition, F-148). The default answers
+    /// `Unsupported`.
+    fn record_whats_new(
+        &self,
+        seen: crate::whats_new::SeenNotes,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let _ = (seen, opts);
+        Box::pin(std::future::ready(Err(whats_new_unsupported())))
     }
     /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an
     /// unsubscribe function per event kind).

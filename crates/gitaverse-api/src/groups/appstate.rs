@@ -1,5 +1,6 @@
 //! The app-state method group (port of `groups/appstate-methods.ts`): `appstate.get` and
-//! `appstate.set` per key (recents, favourites, open tabs, per-repository UI state) and the
+//! `appstate.set` per key (recents, favourites, open tabs, per-repository UI state, and the Rust
+//! additions: the window and the "What's new" record) and the
 //! `appstate.changed` event.
 
 use std::sync::Arc;
@@ -35,8 +36,8 @@ impl std::fmt::Debug for AppStateDeps {
     }
 }
 
-fn get(app_state: &AppStateService, p: &AppstateGetParams) -> AppstateGetResult {
-    match p {
+fn get(app_state: &AppStateService, p: &AppstateGetParams) -> Result<AppstateGetResult> {
+    Ok(match p {
         AppstateGetParams::Recents {} => AppstateGetResult::Recents {
             value: app_state.recents().list(),
         },
@@ -54,11 +55,16 @@ fn get(app_state: &AppStateService, p: &AppstateGetParams) -> AppstateGetResult 
             let (geometry, layout) = app_state.window().get();
             AppstateGetResult::Window { geometry, layout }
         }
+        // Fails while the stored record is blocked (written by a newer build): "nothing
+        // recorded" would be wrong there.
+        AppstateGetParams::WhatsNew {} => AppstateGetResult::WhatsNew {
+            value: app_state.whats_new().get()?,
+        },
         AppstateGetParams::RepoUi { repo_key } => AppstateGetResult::RepoUi {
             repo_key: repo_key.clone(),
             value: PerRepoUiStateDto::from(&app_state.repo_ui().get(repo_key)),
         },
-    }
+    })
 }
 
 async fn set(
@@ -93,6 +99,7 @@ async fn set(
         AppstateSetParams::Window {
             geometry, layout, ..
         } => app_state.window().set(geometry.as_ref(), &layout, o).await,
+        AppstateSetParams::WhatsNew { value, .. } => app_state.whats_new().record(&value, o).await,
         AppstateSetParams::RepoUi {
             repo_key, patch, ..
         } => {
@@ -120,7 +127,7 @@ pub fn app_state_methods(deps: AppStateDeps) -> MethodGroup {
     MethodGroup::builder("appstate")
         .method::<AppstateGet, _, _>(move |_ctx, p| {
             let result = get(&for_get, &p);
-            async move { Ok(result) }
+            async move { result }
         })
         .method::<AppstateSet, _, _>(move |ctx, p| {
             let app_state = Arc::clone(&for_set);

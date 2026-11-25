@@ -61,6 +61,14 @@ pub mod dialog {
     pub const CHIP_RADIUS: Pixels = px(12.0);
     /// The clone dialog's progress bar (`height: 5`).
     pub const CLONE_PROGRESS: Pixels = px(5.0);
+    /// "What's new in Gitaverse" (Rust addition, F-148): its width.
+    pub const WHATS_NEW: Pixels = px(720.0);
+    /// Its greatest height (less on a short window).
+    pub const WHATS_NEW_MAX_HEIGHT: Pixels = px(760.0);
+    /// The indent of each level of an entry's nested bullets.
+    pub const WHATS_NEW_INDENT: Pixels = px(12.0);
+    /// How far Up and Down scroll its list.
+    pub const WHATS_NEW_LINE_STEP: Pixels = px(24.0);
 }
 
 /// The interactive rebase dialog.

@@ -279,11 +279,12 @@ mod migrations_v0_to_v1 {
                 .map(|m| (m.from, m.to))
                 .collect();
             // The Rust additions start at version 1: an absent document reads as empty.
-            let expected: &[(u64, u64)] = if key == AppStateKey::Window {
-                &[]
-            } else {
-                &[(0, 1)]
-            };
+            let expected: &[(u64, u64)] =
+                if matches!(key, AppStateKey::Window | AppStateKey::WhatsNew) {
+                    &[]
+                } else {
+                    &[(0, 1)]
+                };
             assert_eq!(steps, expected, "{key}");
         }
     }
@@ -491,6 +492,7 @@ mod tabs_v1_to_v2 {
             crate::TABS_SCHEMA_VERSION
         );
         assert_eq!(AppStateKey::Window.schema_version(), 1);
+        assert_eq!(AppStateKey::WhatsNew.schema_version(), 1);
     }
 
     #[test]

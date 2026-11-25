@@ -4,7 +4,7 @@
 
 use gitaverse_application::{
     AppStateKey, FavouriteRepo, GraphColumn, OpenTab, PerRepoUiState, RecentRepo, RefreshCause,
-    WindowGeometry, WindowLayout,
+    WhatsNewSeen, WindowGeometry, WindowLayout,
 };
 use gitaverse_domain::{ChangeArea, Generations};
 use serde::{Deserialize, Serialize};
@@ -221,6 +221,12 @@ pub enum AppstateGetResult {
         geometry: Option<WindowGeometry>,
         /// The layout (defaults when nothing is saved).
         layout: WindowLayout,
+    },
+    /// The release notes the user has seen (Rust addition, F-148).
+    WhatsNew {
+        /// What was seen; `None` until something was recorded once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<WhatsNewSeen>,
     },
 }
 

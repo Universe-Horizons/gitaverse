@@ -310,6 +310,10 @@ pub struct FakeState {
     )>,
     /// What `open` answers per path, checked before `open_result`.
     pub open_by_path: BTreeMap<String, BridgeResult<RepoSnapshot>>,
+    /// What `whats_new_seen` answers (Rust addition, F-148; default `Ok(None)`).
+    pub whats_new_seen: BridgeResult<Option<crate::whats_new::SeenNotes>>,
+    /// The records written by `record_whats_new` (each also becomes `whats_new_seen`).
+    pub whats_new_records: Vec<crate::whats_new::SeenNotes>,
 }
 
 /// The folder and init half of a [`FakeBridge`] (F-028): what it answers and the calls it
@@ -630,6 +634,8 @@ impl FakeBridge {
                 session_load_error: None,
                 session_saves: Vec::new(),
                 open_by_path: BTreeMap::new(),
+                whats_new_seen: Ok(None),
+                whats_new_records: Vec::new(),
             }),
             events: EventBus::new(),
         })
@@ -940,6 +946,27 @@ impl GitBridge for FakeBridge {
         s.token("save_session", &opts);
         s.session = Some(session.clone());
         s.session_saves.push((session, previous));
+        ready(Ok(()))
+    }
+
+    fn whats_new_seen(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<crate::whats_new::SeenNotes>>> {
+        let mut s = self.lock();
+        s.token("whats_new_seen", &opts);
+        ready(s.whats_new_seen.clone())
+    }
+
+    fn record_whats_new(
+        &self,
+        seen: crate::whats_new::SeenNotes,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("record_whats_new", &opts);
+        s.whats_new_seen = Ok(Some(seen.clone()));
+        s.whats_new_records.push(seen);
         ready(Ok(()))
     }
 

@@ -326,6 +326,59 @@ fn init_dialog() -> Value {
     )
 }
 
+/// "What's new in Gitaverse": a heading and a list of two changes (one updated), the corner
+/// close button and Close, the focus on the dialog.
+fn whats_new_dialog() -> Value {
+    tree(
+        &[
+            (
+                "d",
+                node(
+                    &json!({ "role": "Dialog", "label": "What's new in Gitaverse" }),
+                    &["x", "h", "list", "close"],
+                ),
+            ),
+            ("x", button("Close what's new")),
+            (
+                "h",
+                node(&json!({ "role": "Heading", "label": "Added" }), &[]),
+            ),
+            (
+                "list",
+                node(
+                    &json!({ "role": "List", "label": "Added", "size_of_set": 2 }),
+                    &["i1", "i2"],
+                ),
+            ),
+            (
+                "i1",
+                node(
+                    &json!({
+                        "role": "ListItem",
+                        "label": "Folders open without git: a folder tab with its home.",
+                        "position_in_set": 1
+                    }),
+                    &[],
+                ),
+            ),
+            (
+                "i2",
+                node(
+                    &json!({
+                        "role": "ListItem",
+                        "label": "Updated: Imagination pages turn with the arrow keys.",
+                        "position_in_set": 2
+                    }),
+                    &[],
+                ),
+            ),
+            ("close", button("Close")),
+        ],
+        &["d"],
+        Some("d"),
+    )
+}
+
 fn toast() -> Value {
     tree(
         &[(
@@ -766,6 +819,7 @@ fn passing() -> Value {
             { "name": "imagination-groups", "tree": imagination_step("imagination-groups") },
             { "name": "folder-home", "tree": folder_home() },
             { "name": "dialog-init", "tree": init_dialog() },
+            { "name": "dialog-whats-new", "tree": whats_new_dialog() },
         ]
     })
 }
@@ -796,7 +850,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 34);
+    assert_eq!(dump.screens.len(), 35);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -1053,8 +1107,8 @@ fn a_dump_that_stopped_early_fails() {
     // opening, palette, dialogs, the ten of the profile editor, confirm, toast, the three of
     // merged-work, the five of the changed-files screens, the seventeen of the analysis
     // screens, the thirty-four of Imagination's, the two of the diff pane's drawing, the seven
-    // of the folder home and the ten of the init dialog.
-    assert_eq!(f.len(), 92, "{f:?}");
+    // of the folder home, the ten of the init dialog and the seven of "What's new".
+    assert_eq!(f.len(), 99, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1133,7 +1187,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 34 screens, 186 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 35 screens, 194 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1370,4 +1424,37 @@ fn the_init_dialog_needs_its_fields_check_boxes_and_buttons() {
     let f = messages(&findings(&other));
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].contains("Initialize git repository"), "{f:?}");
+}
+
+#[test]
+fn the_whats_new_dialog_needs_its_title_groups_items_and_close_buttons() {
+    let bare = with_tree(
+        passing(),
+        "dialog-whats-new",
+        dialog("What's new in Gitaverse"),
+    );
+    let f = messages(&findings(&bare));
+    for name in [
+        "Heading",
+        "List",
+        "Folders open without git",
+        "Updated: ",
+        "Close what's new",
+        "\"Close\"",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("dialog-whats-new:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    // Not named by its title.
+    let other = with_tree(passing(), "dialog-whats-new", {
+        let mut t = whats_new_dialog();
+        t["nodes"]["d"]["aria"]["label"] = json!("Release notes");
+        t
+    });
+    let f = messages(&findings(&other));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("What's new in Gitaverse"), "{f:?}");
 }

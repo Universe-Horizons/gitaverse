@@ -148,6 +148,8 @@ pub enum Modal {
     Profile,
     /// "Initialize git repository": [`AppState::init`] (Rust addition, F-028).
     Init,
+    /// "What's new in Gitaverse": [`AppState::whats_new`] (Rust addition, F-148).
+    WhatsNew,
 }
 
 /// The pull mode of the toolbar (TS `PullMode`).
@@ -1018,6 +1020,17 @@ pub struct AppState {
     /// addition): their Imagination tabs have no history ([`AppState::imagination_git`]). A
     /// folder leaves it when it is initialised or found to have become a repository.
     pub no_git: std::collections::BTreeSet<String>,
+    /// "What's new in Gitaverse": the release notes the dialog lists (Rust addition, F-148).
+    pub whats_new: WhatsNewState,
+}
+
+/// What the "What's new in Gitaverse" dialog lists (Rust addition, F-148).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WhatsNewState {
+    /// The entries shown; the dialog shows only while it is set.
+    pub view: Option<Arc<crate::whats_new::WhatsNewView>>,
+    /// The build has no changelog: the dialog says so.
+    pub empty_notes: bool,
 }
 
 /// The active profile as the title bar and the profile editor show it (Rust addition, F-141).
@@ -1161,6 +1174,7 @@ impl AppState {
             init: InitForm::default(),
             folder_homes: BTreeMap::new(),
             no_git: std::collections::BTreeSet::new(),
+            whats_new: WhatsNewState::default(),
         }
     }
 
