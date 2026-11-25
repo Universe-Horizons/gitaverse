@@ -299,6 +299,17 @@ pub struct FakeState {
     pub profile: FakeProfile,
     /// Folders without git and `init.create`: answers and calls.
     pub init: FakeInit,
+    /// What `load_session` answers (Rust addition, F-020).
+    pub session: Option<crate::session::SessionState>,
+    /// When set, `load_session` fails with it.
+    pub session_load_error: Option<BridgeError>,
+    /// The sessions saved, with the `previous` each save was given.
+    pub session_saves: Vec<(
+        crate::session::SessionState,
+        Option<crate::session::SessionState>,
+    )>,
+    /// What `open` answers per path, checked before `open_result`.
+    pub open_by_path: BTreeMap<String, BridgeResult<RepoSnapshot>>,
 }
 
 /// The folder and init half of a [`FakeBridge`] (F-028): what it answers and the calls it
@@ -615,6 +626,10 @@ impl FakeBridge {
                 versions_calls: Vec::new(),
                 profile: FakeProfile::default(),
                 init: FakeInit::default(),
+                session: None,
+                session_load_error: None,
+                session_saves: Vec::new(),
+                open_by_path: BTreeMap::new(),
             }),
             events: EventBus::new(),
         })
@@ -889,9 +904,10 @@ impl GitBridge for FakeBridge {
         s.opened.push(path.clone());
         let initialised = s.init.initialised.contains(&path);
         let result = s
-            .open_result
-            .clone()
-            .filter(|_| !initialised)
+            .open_by_path
+            .get(&path)
+            .cloned()
+            .or_else(|| s.open_result.clone().filter(|_| !initialised))
             .unwrap_or_else(|| {
                 Ok(RepoSnapshot {
                     path,
@@ -900,6 +916,31 @@ impl GitBridge for FakeBridge {
             });
         let s = &mut *s;
         answer(s.hold, &mut s.held, result)
+    }
+
+    fn load_session(
+        &self,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Option<crate::session::SessionState>>> {
+        let mut s = self.lock();
+        s.token("load_session", &opts);
+        ready(match s.session_load_error.clone() {
+            Some(e) => Err(e),
+            None => Ok(s.session.clone()),
+        })
+    }
+
+    fn save_session(
+        &self,
+        session: crate::session::SessionState,
+        previous: Option<crate::session::SessionState>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("save_session", &opts);
+        s.session = Some(session.clone());
+        s.session_saves.push((session, previous));
+        ready(Ok(()))
     }
 
     fn close(&self, repo_id: String, opts: CallOptions) -> BoxFuture<'static, ()> {

@@ -60,6 +60,15 @@ fn shows_tabs_toolbar_graph_working_changes_and_the_selected_diff(cx: &mut TestA
     assert_eq!(w.window.update(|_, cx| theme(cx).kind), ThemeKind::Dark);
 }
 
+/// Rust addition (F-020): the window tells the store where it is, for the saved session.
+#[gpui::test]
+fn the_store_learns_the_window_geometry(cx: &mut TestAppContext) {
+    let w = demo(cx);
+    let g = w.store.window_geometry().expect("the window's bounds");
+    assert_eq!((g.width, g.height), (1440.0, 900.0));
+    assert_eq!(g.mode, gitaverse_ui_model::WindowMode::Windowed);
+}
+
 // ------------------------------------------------------------------ commit graph
 
 #[gpui::test]

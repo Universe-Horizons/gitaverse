@@ -200,6 +200,8 @@ When a commit or the working copy changes a drawing (`.imagination/**/drawing.js
 
 Edits are saved a moment (1.5 s) after the last change, when going back to the gallery, with Ctrl+S, when the tab closes and when the app quits. Every write goes to a hidden temporary sibling that is then renamed over the file, so a reader never sees a half-written file.
 
+When Gitaverse starts again, an Imagination tab that was open comes back showing the same drawing, at the same page, with the same zoom, rotation and pan (or the gallery, if that is what it showed); see [Reopening where you left off](desktop-ui.md#reopening-where-you-left-off). Closing the tab forgets that: opening it again starts in the gallery.
+
 ## How the files are reached
 
 The view crate does no file I/O of its own. It reads and writes through `gitaverse_ui_model::imagination::ImaginationFs`, a view-model contract like `GitBridge`:

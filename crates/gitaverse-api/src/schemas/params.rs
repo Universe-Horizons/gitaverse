@@ -4,7 +4,10 @@
 //! (`.strict()` is `deny_unknown_fields`) and [`Validate`] for the refinements, with the TS
 //! issue paths (rust-coding-standards.md §14.4).
 
-use gitaverse_application::{GraphColumn, GraphOpenOrder, OpenTab, SessionVisibility};
+use gitaverse_application::{
+    GraphColumn, GraphOpenOrder, OpenTab, OpenTabKind, SessionVisibility, WindowGeometry,
+    WindowLayout,
+};
 use gitaverse_domain::{DiffAlgorithm, IgnoreWhitespace};
 use gitaverse_ports::{CommitTextField, PathspecMagic};
 use serde::de::{self, Deserializer, Visitor};
@@ -1136,6 +1139,8 @@ pub enum AppstateGetParams {
         /// The repository key (its path).
         repo_key: String,
     },
+    /// The window's bounds and layout (Rust addition, F-020).
+    Window {},
 }
 
 impl Validate for AppstateGetParams {
@@ -1173,6 +1178,14 @@ pub enum FavouritesOp {
 #[serde(rename_all = "camelCase")]
 pub enum TabsOp {
     /// Replace the tabs.
+    Set,
+}
+
+/// The one operation on the window state (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowOp {
+    /// Replace the bounds and the layout.
     Set,
 }
 
@@ -1290,8 +1303,26 @@ pub enum AppstateSetParams {
     Tabs {
         /// The operation (`set`).
         op: TabsOp,
-        /// The tabs (at most 100).
+        /// The tabs (at most 100), in display order when `active` is given.
         tabs: Vec<OpenTab>,
+        /// The active tab, an index into `tabs` (Rust addition). Without it the tabs are sorted
+        /// by `order` and no tab is active.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::wire::present"
+        )]
+        active: Option<u64>,
+    },
+    /// `window`: replace the window's bounds and layout (Rust addition, F-020).
+    Window {
+        /// The operation (`set`).
+        op: WindowOp,
+        /// Where the window is; `None` keeps no bounds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        geometry: Option<WindowGeometry>,
+        /// The layout.
+        layout: WindowLayout,
     },
     /// `repoUi`: merge a patch into a repository's UI state.
     RepoUi {
@@ -1324,16 +1355,65 @@ impl Validate for AppstateSetParams {
             Self::Favourites { path, .. } => {
                 issues.field("path", |i| check::path_string(i, path));
             }
-            Self::Tabs { tabs, .. } => {
+            Self::Tabs { tabs, active, .. } => {
                 issues.field("tabs", |i| {
                     check::max_items(i, tabs.len(), 100);
                     check::each(i, tabs, |i, tab| {
-                        i.field("repoPath", |i| check::path_string(i, &tab.repo_path));
+                        i.field("repoPath", |i| match tab.kind {
+                            OpenTabKind::Repo | OpenTabKind::Folder => {
+                                check::path_string(i, &tab.repo_path);
+                            }
+                            // An empty path is the demo's sketchbook.
+                            OpenTabKind::Imagination => {
+                                if !tab.repo_path.is_empty() {
+                                    check::path_string(i, &tab.repo_path);
+                                }
+                            }
+                            OpenTabKind::Start | OpenTabKind::Demo => {
+                                i.check(
+                                    tab.repo_path.is_empty(),
+                                    IssueCode::Custom,
+                                    "A start or demo tab has no path",
+                                );
+                            }
+                        });
                         check::optional(i, "alias", tab.alias.as_ref(), |i, a| {
                             check::len_between(i, a, 1, 256);
                         });
                         check::optional(i, "worktreeGroup", tab.worktree_group.as_ref(), |i, g| {
                             check::path_string(i, g);
+                        });
+                    });
+                });
+                if let Some(active) = active {
+                    let len = u64::try_from(tabs.len()).unwrap_or(u64::MAX);
+                    issues.field("active", |i| {
+                        i.check(
+                            *active < len,
+                            IssueCode::TooBig,
+                            "The active tab must be one of the tabs",
+                        );
+                    });
+                }
+            }
+            Self::Window {
+                geometry, layout, ..
+            } => {
+                check::optional(issues, "geometry", geometry.as_ref(), |i, g| {
+                    i.field("width", |i| check::between(i, g.width, 200, 100_000));
+                    i.field("height", |i| check::between(i, g.height, 200, 100_000));
+                    check::optional(i, "display", g.display.as_ref(), |i, d| {
+                        check::len_between(i, d, 1, 64);
+                    });
+                });
+                issues.field("layout", |i| {
+                    i.field("graphZoomMilli", |i| {
+                        check::between(i, layout.graph_zoom_milli, 100, 10_000);
+                    });
+                    i.field("sections", |i| {
+                        check::max_items(i, layout.sections.len(), 64);
+                        check::each(i, &layout.sections, |i, s| {
+                            i.field("name", |i| check::len_between(i, &s.name, 1, 256));
                         });
                     });
                 });

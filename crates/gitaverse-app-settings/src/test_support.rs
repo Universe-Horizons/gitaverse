@@ -275,6 +275,8 @@ pub(crate) fn tab(repo_path: &str, order: u64) -> OpenTab {
         alias: None,
         worktree_group: None,
         order,
+        kind: gitaverse_app_appstate::OpenTabKind::Repo,
+        view: None,
     }
 }
 

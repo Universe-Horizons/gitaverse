@@ -26,7 +26,9 @@ TS cases count every `it`/`test` and every `it.each` row (rust-port-plan.md §6)
 
 No case is waived. Every assertion of the TS tests is kept (`toMatchObject` checks the same fields one by one).
 
-Rust-only tests (16):
+Rust-only tests (22):
+
+- `src/service/tests.rs` (`session`, 4) and `tests/session_int.rs` (2, real core): the saved session (F-020, Rust addition) maps to the app state and back for every tab kind, values out of range are clamped, only the documents that changed are written, save then load gives the same session, a version 1 tabs file loads as repository tabs, and `peek_session_window` reads what was saved.
 
 - `src/layout/tests.rs` (2): `hash` over UTF-16 code units (FNV-1a values of TS), the `localeCompare` approximation and `base_name`.
 - `src/service/tests.rs` (2): the paragraph split and trailer test behind `body_without_trailers`; `render_message` through this crate's re-export (strings, integers, floats, unknown and unclosed placeholders; every value kind is tested in `gitaverse-api`).

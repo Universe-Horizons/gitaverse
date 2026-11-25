@@ -12,8 +12,8 @@ use std::time::Duration;
 use async_channel::Receiver;
 use gitaverse_api::ErrorDto;
 use gitaverse_host::{Core, CoreOptions, askpass_helper_args, create_core};
-use gitaverse_ui_model::{AppStore, Spawner, StoreDeps, ThemeKind};
-use gitaverse_ui_repo::{PortImaginationFs, RepoBridge, render_message};
+use gitaverse_ui_model::{AppStore, SessionOptions, Spawner, StoreDeps, ThemeKind};
+use gitaverse_ui_repo::{PortImaginationFs, RepoBridge, peek_session_window, render_message};
 use gitaverse_ui_theme::{Assets, StoreHandle};
 use gpui::{
     App, AppContext as _, Bounds, FutureExt as _, SharedString, TitlebarOptions, WindowBounds,
@@ -23,6 +23,7 @@ use gpui::{
 use crate::host::{DesktopHost, serve_host_requests};
 use crate::keys::{Quit, bind_keys};
 use crate::launch::LaunchOptions;
+use crate::session_window::{DisplayInfo, restore_bounds};
 use crate::window::DesktopWindow;
 
 /// The window's size at start-up (TS `createWindow`: 1440 × 900).
@@ -52,6 +53,11 @@ const CORE_START_WAIT: Duration = Duration::from_secs(10);
 /// How long shutting down waits for `Core::dispose` (rust-coding-standards.md §15.4: a bounded
 /// wait; TS waited for `core.dispose()` without a limit).
 const DISPOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long quitting waits for the session to be saved (F-020).
+const SESSION_FLUSH_WAIT: Duration = Duration::from_secs(2);
+/// How long start-up waits to read the saved window bounds and layout before opening the
+/// window without them (F-020).
+const PEEK_WAIT: Duration = Duration::from_millis(400);
 /// How long the smoke test waits for the first frame.
 const SMOKE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -154,17 +160,26 @@ impl Lifecycle {
         life
     }
 
-    /// Shuts down once (TS `before-quit`): stops the store's timers and subscriptions, disposes
-    /// the core with a bounded wait (waiting first for a core that is still starting), then
-    /// quits.
+    /// Shuts down once (TS `before-quit`): saves the session (F-020, a bounded wait), stops the
+    /// store's timers and subscriptions, disposes the core with a bounded wait (waiting first
+    /// for a core that is still starting), then quits. Closing the last window comes here too,
+    /// so its tabs are saved as they were.
     fn shut_down(self: &Rc<Self>, cx: &mut App) {
         if self.shutting_down.replace(true) {
             return;
         }
-        self.store.dispose();
+        let flush = self.store.flush_session();
         let this = Rc::clone(self);
         let executor = cx.background_executor().clone();
         cx.spawn(async move |cx| {
+            if flush
+                .with_timeout(SESSION_FLUSH_WAIT, &executor)
+                .await
+                .is_err()
+            {
+                tracing::warn!("desktop.session.saveTimedOut");
+            }
+            this.store.dispose();
             let _ = this
                 .settled
                 .recv()
@@ -188,18 +203,30 @@ impl Lifecycle {
     }
 
     /// A quit that did not come through [`shut_down`](Self::shut_down) (the platform quit the
-    /// app): the same clean-up, within GPUI's own shutdown wait.
-    fn on_quit(&self) -> impl Future<Output = ()> + use<> {
-        let core = if self.shutting_down.replace(true) {
+    /// app): the same clean-up (the session saved, the store and the core disposed), within
+    /// GPUI's own shutdown wait.
+    fn on_quit(&self, executor: gpui::BackgroundExecutor) -> impl Future<Output = ()> + use<> {
+        let quitting = if self.shutting_down.replace(true) {
             None
         } else {
-            self.store.dispose();
-            match self.core.replace(CoreState::Gone) {
+            let core = match self.core.replace(CoreState::Gone) {
                 CoreState::Ready(core) => Some(core),
                 CoreState::Starting | CoreState::Gone => None,
-            }
+            };
+            Some((self.store.flush_session(), Arc::clone(&self.store), core))
         };
         async move {
+            let Some((flush, store, core)) = quitting else {
+                return;
+            };
+            if flush
+                .with_timeout(SESSION_FLUSH_WAIT, &executor)
+                .await
+                .is_err()
+            {
+                tracing::warn!("desktop.session.saveTimedOut");
+            }
+            store.dispose();
             if let Some(core) = core {
                 core.dispose().await;
             }
@@ -226,6 +253,7 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
     let launch = options.launch_dirs();
     let launched = launch.len();
     let memory = options.memory.clone();
+    let session = options.session_enabled();
     let drawn = Arc::new(AtomicBool::new(false));
     let drawn_in_app = Arc::clone(&drawn);
     let dumped = Arc::new(AtomicBool::new(false));
@@ -253,6 +281,30 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
                 bridge: Some(Arc::new(bridge.clone())),
                 spawn: spawn.clone(),
             });
+            // Reopening where you left off (F-020): off for the smoke test, the accessibility
+            // dump, memory runs and GITAVERSE_NO_RESTORE=1.
+            store.set_session_options(SessionOptions {
+                restore: session,
+                save: session,
+            });
+            // The saved bounds and layout, read before the window opens (it cannot move once
+            // open) so the first frame has the saved theme and panels.
+            let saved = if session {
+                let options = core_options(spawn.clone());
+                cx.foreground_executor()
+                    .block_with_timeout(PEEK_WAIT, peek_session_window(&options))
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
+            let geometry = saved.as_ref().and_then(|(geometry, _)| geometry.clone());
+            if let Some((_, layout)) = &saved {
+                store.preload_layout(layout);
+            }
+            if let Some(g) = &geometry {
+                store.set_window_geometry(g.clone());
+            }
             init(cx, store.state().theme);
             serve_host_requests(requests, cx).detach();
             let life = Lifecycle::start(Arc::clone(&store), bridge, core_options(spawn), cx);
@@ -269,7 +321,8 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
             let quit = Rc::clone(&life);
             cx.on_action(move |_: &Quit, cx| quit.shut_down(cx));
             let quitting = Rc::clone(&life);
-            cx.on_app_quit(move |_| quitting.on_quit()).detach();
+            cx.on_app_quit(move |cx| quitting.on_quit(cx.background_executor().clone()))
+                .detach();
 
             // Imagination's file access: the OS port (atomic writes, retries, long paths).
             let files = Arc::new(PortImaginationFs::new(Arc::new(
@@ -282,10 +335,33 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
             let desktop_in_window = Rc::clone(&desktop);
             let first_frame = Rc::clone(&life);
             let drawn = Arc::clone(&drawn_in_app);
-            let bounds = Bounds::centered(None, size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)), cx);
+            let (window_bounds, display_id) = match &geometry {
+                Some(g) => {
+                    let screens = cx.displays();
+                    let displays: Vec<DisplayInfo> = screens
+                        .iter()
+                        .map(|d| DisplayInfo {
+                            uuid: d.uuid().ok().map(|u| u.to_string()),
+                            bounds: d.bounds(),
+                        })
+                        .collect();
+                    let primary = cx.primary_display().map(|d| d.bounds());
+                    let (bounds, index) = restore_bounds(Some(g), &displays, primary);
+                    (bounds, index.and_then(|i| screens.get(i)).map(|d| d.id()))
+                }
+                None => (
+                    WindowBounds::Windowed(Bounds::centered(
+                        None,
+                        size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+                        cx,
+                    )),
+                    None,
+                ),
+            };
             let opened = cx.open_window(
                 WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_bounds: Some(window_bounds),
+                    display_id,
                     window_min_size: Some(size(px(WINDOW_MIN_SIZE.0), px(WINDOW_MIN_SIZE.1))),
                     titlebar: Some(TitlebarOptions {
                         title: Some(SharedString::from(TITLE)),

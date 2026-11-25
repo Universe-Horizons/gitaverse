@@ -328,7 +328,7 @@ impl Slice {
 /// The selected file once the working-copy files are `wip` and the selection `sel` (TS
 /// `sliceFromSnapshot`): a working-copy file that is gone moves the selection to the first
 /// file, one that changed side follows it, and a commit's file goes with its commit.
-fn reselect(
+pub(super) fn reselect(
     mut sel_file: Option<SelectedFile>,
     sel: &Selection,
     wip: &[WipFile],

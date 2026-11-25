@@ -16,10 +16,13 @@ use serde_json::Value;
 use crate::migrations::migrate_document;
 use crate::model::{
     APP_STATE_KEYS, AppStateDocs, AppStateDocument, AppStateKey, FAVOURITES_CAP, FavouriteRepo,
-    FavouritesDoc, OpenTab, PerRepoUiState, PerRepoUiStatePatch, RECENTS_CAP, REPO_UI_CAP,
-    RecentRepo, RecentsDoc, RepoUiDoc, RepoUiEntry, TABS_CAP, TabsDoc, Validate,
-    default_per_repo_ui_state, invalid, invalid_value, path_key, trim_trailing_separators,
+    FavouritesDoc, OpenTab, OpenTabKind, PerRepoUiState, PerRepoUiStatePatch, RECENTS_CAP,
+    REPO_UI_CAP, RecentRepo, RecentsDoc, RepoUiDoc, RepoUiEntry, TABS_CAP, TabsDoc, Validate,
+    WindowDoc, WindowGeometry, WindowLayout, default_per_repo_ui_state, invalid, invalid_value,
+    path_key, tabs_issue, trim_trailing_separators,
 };
+
+const KEYS: usize = APP_STATE_KEYS.len();
 
 /// Optimistic-concurrency retries before a write gives up with `Stale`.
 const MAX_WRITE_ATTEMPTS: usize = 6;
@@ -68,7 +71,7 @@ fn valid_path(path: &str) -> Result<String> {
     Ok(trim_trailing_separators(path).to_owned())
 }
 
-/// A document kind the service mutates (static dispatch over the four keys).
+/// A document kind the service mutates (static dispatch over the keys).
 trait DocKind: Clone + PartialEq + Validate + Send + Sync + 'static {
     const KEY: AppStateKey;
     fn get(docs: &AppStateDocs) -> &Self;
@@ -105,6 +108,16 @@ impl DocKind for TabsDoc {
     }
 }
 
+impl DocKind for WindowDoc {
+    const KEY: AppStateKey = AppStateKey::Window;
+    fn get(docs: &AppStateDocs) -> &Self {
+        &docs.window
+    }
+    fn wrap(self) -> AppStateDocument {
+        AppStateDocument::Window(self)
+    }
+}
+
 impl DocKind for RepoUiDoc {
     const KEY: AppStateKey = AppStateKey::RepoUi;
     fn get(docs: &AppStateDocs) -> &Self {
@@ -119,11 +132,11 @@ impl DocKind for RepoUiDoc {
 struct State {
     docs: AppStateDocs,
     /// The stored version each in-memory document corresponds to (`None`: not stored).
-    versions: [Option<u64>; 4],
+    versions: [Option<u64>; KEYS],
     /// The next read must not trust `versions` (TS stored `-1` for this after a `Stale`).
-    forced: [bool; 4],
+    forced: [bool; KEYS],
     /// Keys whose stored document must not be overwritten, with the reason.
-    blocked: [Option<AppError>; 4],
+    blocked: [Option<AppError>; KEYS],
 }
 
 impl State {
@@ -214,9 +227,9 @@ impl AppStateService {
             clock,
             state: Mutex::new(State {
                 docs: AppStateDocs::empty(),
-                versions: [None; 4],
-                forced: [false; 4],
-                blocked: [None, None, None, None],
+                versions: [None; KEYS],
+                forced: [false; KEYS],
+                blocked: std::array::from_fn(|_| None),
             }),
             queue: async_lock::Mutex::new(()),
             pending: Arc::default(),
@@ -371,6 +384,11 @@ impl AppStateService {
     /// Per-repository UI state keyed by repository id or path (F-003/5/6/7).
     pub fn repo_ui(&self) -> RepoUi<'_> {
         RepoUi { service: self }
+    }
+
+    /// The window's bounds and layout (Rust addition, F-020).
+    pub fn window(&self) -> WindowState<'_> {
+        WindowState { service: self }
     }
 
     /// A copy of every in-memory document (what the lists and `get` read).
@@ -830,49 +848,63 @@ pub struct Tabs<'a> {
 }
 
 impl Tabs<'_> {
-    /// Open repository tabs in display order.
+    /// Open tabs in display order.
     pub fn list(self) -> Vec<OpenTab> {
         lock(&self.service.state).docs.tabs.items.clone()
     }
 
-    /// Replaces all tabs. They are sorted by `order` (stable) and renumbered `0..n-1`.
+    /// The active tab, an index into [`list`](Self::list) (Rust addition).
+    pub fn active(self) -> Option<usize> {
+        lock(&self.service.state)
+            .docs
+            .tabs
+            .active
+            .and_then(|a| usize::try_from(a).ok())
+    }
+
+    /// Replaces all tabs. They are sorted by `order` (stable) and renumbered `0..n-1`; no tab
+    /// is active afterwards (the profile switch path).
     ///
     /// # Errors
     ///
-    /// `InvalidArgument` for two tabs of the same path (any spelling), a blank path, an
-    /// invalid alias or group, or more than [`TABS_CAP`] tabs (nothing is written);
-    /// `Cancelled`; `ParseError` / `Unsupported` while the stored document is blocked; `Stale`
-    /// after repeated races; the store's write errors.
+    /// `InvalidArgument` for two tabs of the same kind and path (any spelling), a blank path
+    /// on a repository or folder tab, a path on a start or demo tab, an invalid alias, group or
+    /// view, or more than [`TABS_CAP`] tabs (nothing is written); `Cancelled`; `ParseError` /
+    /// `Unsupported` while the stored document is blocked; `Stale` after repeated races; the
+    /// store's write errors.
     pub async fn set(self, tabs: &[OpenTab], opts: &CallOptions) -> Result<()> {
-        if tabs.len() > TABS_CAP {
-            return Err(invalid(
-                Message::new(
-                    "error.appstate.invalid",
-                    "At most {max} tabs are supported.",
-                )
-                .with_param("max", TABS_CAP),
-            ));
-        }
-        let mut seen = std::collections::HashSet::new();
-        let mut normalised = Vec::with_capacity(tabs.len());
-        for t in tabs {
-            let path = valid_path(&t.repo_path)?;
-            if !seen.insert(path_key(&path)) {
-                return Err(invalid(
-                    Message::new(
-                        "error.appstate.invalid",
-                        "The tab for {path} appears twice.",
-                    )
-                    .with_param("path", path),
-                ));
-            }
-            normalised.push(OpenTab {
-                repo_path: path,
-                ..t.clone()
-            });
-        }
+        let mut normalised = normalise_tabs(tabs)?;
         normalised.sort_by_key(|t| t.order);
-        for (order, t) in normalised.iter_mut().enumerate() {
+        self.write(normalised, None, opts).await
+    }
+
+    /// Replaces all tabs, given in display order, and the active one (an index into `tabs`),
+    /// Rust addition. The tabs are renumbered `0..n-1` in the given order.
+    ///
+    /// # Errors
+    ///
+    /// As [`set`](Self::set), and `InvalidArgument` when `active` is not an index into `tabs`.
+    pub async fn set_with_active(
+        self,
+        tabs: &[OpenTab],
+        active: Option<usize>,
+        opts: &CallOptions,
+    ) -> Result<()> {
+        let normalised = normalise_tabs(tabs)?;
+        let active = active.map(|a| u64::try_from(a).unwrap_or(u64::MAX));
+        if let Some(reason) = tabs_issue(&normalised, active) {
+            return Err(invalid_value(&reason));
+        }
+        self.write(normalised, active, opts).await
+    }
+
+    async fn write(
+        self,
+        mut items: Vec<OpenTab>,
+        active: Option<u64>,
+        opts: &CallOptions,
+    ) -> Result<()> {
+        for (order, t) in items.iter_mut().enumerate() {
             t.order = u64::try_from(order).unwrap_or(u64::MAX);
         }
         self.service
@@ -880,7 +912,89 @@ impl Tabs<'_> {
                 |doc: &TabsDoc| {
                     Ok(TabsDoc {
                         schema_version: doc.schema_version,
-                        items: normalised.clone(),
+                        items: items.clone(),
+                        active,
+                    })
+                },
+                opts,
+            )
+            .await
+    }
+}
+
+/// Checks the tabs' count and paths and trims their trailing separators.
+fn normalise_tabs(tabs: &[OpenTab]) -> Result<Vec<OpenTab>> {
+    if tabs.len() > TABS_CAP {
+        return Err(invalid(
+            Message::new(
+                "error.appstate.invalid",
+                "At most {max} tabs are supported.",
+            )
+            .with_param("max", TABS_CAP),
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut normalised = Vec::with_capacity(tabs.len());
+    for t in tabs {
+        // The demo's sketchbook is an Imagination tab without a path; start and demo tabs
+        // have none (validation refuses one).
+        let path = match t.kind {
+            OpenTabKind::Repo | OpenTabKind::Folder => valid_path(&t.repo_path)?,
+            OpenTabKind::Imagination if !t.repo_path.is_empty() => valid_path(&t.repo_path)?,
+            OpenTabKind::Imagination | OpenTabKind::Start | OpenTabKind::Demo => {
+                t.repo_path.clone()
+            }
+        };
+        if t.kind.has_path() && !seen.insert((t.kind, path_key(&path))) {
+            return Err(invalid(
+                Message::new(
+                    "error.appstate.invalid",
+                    "The tab for {path} appears twice.",
+                )
+                .with_param("path", path),
+            ));
+        }
+        normalised.push(OpenTab {
+            repo_path: path,
+            ..t.clone()
+        });
+    }
+    Ok(normalised)
+}
+
+/// The window state of an [`AppStateService`] (Rust addition, F-020).
+#[derive(Debug, Clone, Copy)]
+pub struct WindowState<'a> {
+    service: &'a AppStateService,
+}
+
+impl WindowState<'_> {
+    /// The saved bounds (`None` until saved once) and layout.
+    pub fn get(self) -> (Option<WindowGeometry>, WindowLayout) {
+        let s = lock(&self.service.state);
+        (s.docs.window.geometry.clone(), s.docs.window.layout.clone())
+    }
+
+    /// Replaces the bounds and the layout.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidArgument` for values out of range (nothing is written); `Cancelled`;
+    /// `ParseError` / `Unsupported` while the stored document is blocked; `Stale` after
+    /// repeated races; the store's write errors.
+    pub async fn set(
+        self,
+        geometry: Option<&WindowGeometry>,
+        layout: &WindowLayout,
+        opts: &CallOptions,
+    ) -> Result<()> {
+        self.service
+            .mutate(
+                |doc: &WindowDoc| {
+                    Ok(WindowDoc {
+                        schema_version: doc.schema_version,
+                        geometry: geometry.cloned(),
+                        layout: layout.clone(),
                     })
                 },
                 opts,

@@ -26,14 +26,18 @@ pub enum AppStateKey {
     Tabs,
     /// `repoUi`: per-repository UI state.
     RepoUi,
+    /// `window`: the window's bounds and layout (Rust addition, F-020 session restore).
+    Window,
 }
 
-/// Every key, in the TS `appStateKeys` order (the order `load` reads them).
-pub const APP_STATE_KEYS: [AppStateKey; 4] = [
+/// Every key, in the TS `appStateKeys` order (the order `load` reads them), then the Rust
+/// additions.
+pub const APP_STATE_KEYS: [AppStateKey; 5] = [
     AppStateKey::Recents,
     AppStateKey::Favourites,
     AppStateKey::Tabs,
     AppStateKey::RepoUi,
+    AppStateKey::Window,
 ];
 
 impl AppStateKey {
@@ -44,6 +48,7 @@ impl AppStateKey {
             Self::Favourites => "favourites",
             Self::Tabs => "tabs",
             Self::RepoUi => "repoUi",
+            Self::Window => "window",
         }
     }
 
@@ -54,6 +59,19 @@ impl AppStateKey {
             Self::Favourites => "appstate/favourites",
             Self::Tabs => "appstate/tabs",
             Self::RepoUi => "appstate/repo-ui",
+            Self::Window => "appstate/window",
+        }
+    }
+
+    /// The schema version this build writes for the key's document (Rust addition): the keys
+    /// whose shape never changed are at [`CURRENT_SCHEMA_VERSION`], `tabs` is at
+    /// [`TABS_SCHEMA_VERSION`].
+    pub const fn schema_version(self) -> u64 {
+        match self {
+            Self::Tabs => TABS_SCHEMA_VERSION,
+            Self::Recents | Self::Favourites | Self::RepoUi | Self::Window => {
+                CURRENT_SCHEMA_VERSION
+            }
         }
     }
 
@@ -63,6 +81,7 @@ impl AppStateKey {
             Self::Favourites => 1,
             Self::Tabs => 2,
             Self::RepoUi => 3,
+            Self::Window => 4,
         }
     }
 }
@@ -73,8 +92,14 @@ impl fmt::Display for AppStateKey {
     }
 }
 
-/// Schema version written by this build for every document.
+/// Schema version of the documents whose shape never changed (`recents`, `favourites`,
+/// `repoUi`) and of the Rust additions that start at 1 (`window`). Each key has its own
+/// version: [`AppStateKey::schema_version`].
 pub const CURRENT_SCHEMA_VERSION: u64 = 1;
+
+/// Schema version of the `tabs` document (Rust addition): version 2 saves every tab kind, the
+/// active tab and a small per-tab view (F-020 session restore).
+pub const TABS_SCHEMA_VERSION: u64 = 2;
 
 /// Maximum number of recent repositories kept (oldest dropped).
 pub const RECENTS_CAP: usize = 50;
@@ -100,6 +125,21 @@ const AUTHORS_MAX: usize = 1000;
 const AUTHOR_MAX: usize = 512;
 const COLUMN_WIDTH_MIN: u32 = 16;
 const COLUMN_WIDTH_MAX: u32 = 4000;
+const SUMMARY_MAX: usize = 1024;
+const DESCRIPTION_MAX: usize = 65_536;
+const SEARCH_MAX: usize = 1024;
+const PAGE_MAX: u32 = 10_000;
+const ZOOM_MILLI_MIN: u32 = 50;
+const ZOOM_MILLI_MAX: u32 = 32_000;
+const ROTATION_MDEG_MAX: i32 = 360_000;
+const PAN_MAX: i32 = 1_000_000;
+const WINDOW_SIDE_MIN: u32 = 200;
+const WINDOW_SIDE_MAX: u32 = 100_000;
+const DISPLAY_MAX: usize = 64;
+const GRAPH_ZOOM_MILLI_MIN: u32 = 100;
+const GRAPH_ZOOM_MILLI_MAX: u32 = 10_000;
+const SECTIONS_MAX: usize = 64;
+const SECTION_NAME_MAX: usize = 256;
 
 /// A recently opened repository (TS `RecentRepo`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,12 +166,14 @@ pub struct FavouriteRepo {
     pub added_at: u64,
 }
 
-/// An open repository tab (F-020). Worktrees of one repository share a `worktree_group`
-/// (TS `OpenTab`).
+/// An open tab (F-020). Worktrees of one repository share a `worktree_group` (TS `OpenTab`;
+/// `kind` and `view` are Rust additions of `tabs` version 2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenTab {
-    /// Repository path (1 to 4096 characters).
+    /// The folder the tab shows (1 to 4096 characters): the repository of a `Repo` tab, the
+    /// folder of a `Folder` or `Imagination` tab. Empty for `Start` and `Demo` tabs and for
+    /// the demo's Imagination tab.
     pub repo_path: String,
     /// Display alias (1 to 256 characters).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,6 +183,309 @@ pub struct OpenTab {
     pub worktree_group: Option<String>,
     /// Display position.
     pub order: u64,
+    /// What the tab shows (Rust addition; version 1 tabs are all repositories). Not written
+    /// for a repository tab, so those keep the version 1 shape (also inside profiles).
+    #[serde(default, skip_serializing_if = "OpenTabKind::is_repo")]
+    pub kind: OpenTabKind,
+    /// What the tab was showing (Rust addition): `repo` only on a `Repo` tab, `imagination`
+    /// only on an `Imagination` tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<TabView>,
+}
+
+impl OpenTab {
+    /// A repository tab without a saved view (the version 1 shape).
+    pub fn repo(repo_path: impl Into<String>, order: u64) -> Self {
+        Self {
+            repo_path: repo_path.into(),
+            alias: None,
+            worktree_group: None,
+            order,
+            kind: OpenTabKind::Repo,
+            view: None,
+        }
+    }
+}
+
+/// What a saved tab shows (Rust addition; version 1 tabs are all `Repo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenTabKind {
+    /// `repo`: a repository.
+    #[default]
+    Repo,
+    /// `folder`: a folder that is not a git repository.
+    Folder,
+    /// `imagination`: the sketchbook of a folder (an empty path is the demo's).
+    Imagination,
+    /// `start`: a new tab (the start screen).
+    Start,
+    /// `demo`: the demo repository.
+    Demo,
+}
+
+impl OpenTabKind {
+    /// Whether this is [`OpenTabKind::Repo`] (the default, not written).
+    pub const fn is_repo(&self) -> bool {
+        matches!(self, Self::Repo)
+    }
+
+    /// Whether tabs of this kind name a folder (`Repo`, `Folder`, `Imagination`).
+    pub const fn has_path(self) -> bool {
+        matches!(self, Self::Repo | Self::Folder | Self::Imagination)
+    }
+}
+
+/// What a saved tab was showing (Rust addition, F-020).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabView {
+    /// A repository tab's view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<RepoTabView>,
+    /// An Imagination tab's view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imagination: Option<ImaginationTabView>,
+}
+
+/// What a repository tab was showing (Rust addition, F-020).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoTabView {
+    /// The selected commit's object id (4 to 64 hex digits); `None` for the working changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<String>,
+    /// The diff pane's selected file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<SavedFile>,
+    /// What the bottom pane showed.
+    #[serde(default)]
+    pub board: BoardView,
+    /// The commit form's unsent summary (at most 1024 characters).
+    #[serde(default)]
+    pub commit_summary: String,
+    /// The commit form's unsent description (at most 65 536 characters).
+    #[serde(default)]
+    pub commit_description: String,
+    /// "Amend" was ticked.
+    #[serde(default)]
+    pub amend: bool,
+    /// The graph search (at most 1024 characters).
+    #[serde(default)]
+    pub search: String,
+}
+
+/// A saved selected file (Rust addition, F-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFile {
+    /// Its path in the repository (1 to 4096 characters).
+    pub path: String,
+    /// Where it came from.
+    pub source: SavedFileSource,
+    /// For a working-copy file: which side was shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<SavedFileArea>,
+}
+
+/// Where a saved file came from (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SavedFileSource {
+    /// `wip`: the working copy.
+    Wip,
+    /// `commit`: the selected commit.
+    Commit,
+}
+
+/// Which side of a working-copy file was shown (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SavedFileArea {
+    /// `staged`.
+    Staged,
+    /// `unstaged`.
+    Unstaged,
+}
+
+/// What the bottom pane showed (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BoardView {
+    /// `diff`.
+    #[default]
+    Diff,
+    /// `impact`.
+    Impact,
+    /// `ledger`: gained and lost.
+    Ledger,
+    /// `tour`: the review tour.
+    Tour,
+}
+
+/// What an Imagination tab was showing (Rust addition, F-020). Integers, so the documents keep
+/// `Eq`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImaginationTabView {
+    /// The open drawing, `.imagination/[<idea>/]<name>/drawing.json` (1 to 4096 characters);
+    /// `None` for the gallery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<String>,
+    /// The page, 0-based (at most 10 000).
+    #[serde(default)]
+    pub page: u32,
+    /// Zoom in thousandths (1000 = 100 %, 50 to 32 000); `None` fits the drawing on open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom_milli: Option<u32>,
+    /// Rotation in millidegrees (-360 000 to 360 000).
+    #[serde(default)]
+    pub rotation_mdeg: i32,
+    /// Pan in view pixels (each at most 1 000 000 either way).
+    #[serde(default)]
+    pub pan: [i32; 2],
+}
+
+/// The window's bounds (Rust addition, F-020), in logical pixels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowGeometry {
+    /// Left edge (negative on a screen left of the primary one).
+    pub x: i32,
+    /// Top edge.
+    pub y: i32,
+    /// The windowed ("restore") width, 200 to 100 000.
+    pub width: u32,
+    /// The windowed ("restore") height, 200 to 100 000.
+    pub height: u32,
+    /// Windowed, maximized or full screen.
+    pub mode: WindowMode,
+    /// The screen's id (at most 64 characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+}
+
+/// How the window was shown (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowMode {
+    /// `windowed`.
+    #[default]
+    Windowed,
+    /// `maximized`.
+    Maximized,
+    /// `fullscreen`.
+    Fullscreen,
+}
+
+/// The colour theme's name (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeName {
+    /// `dark`.
+    #[default]
+    Dark,
+    /// `light`.
+    Light,
+    /// `hc`: high contrast.
+    #[serde(rename = "hc")]
+    HighContrast,
+}
+
+/// Unified or split diff (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DiffModeName {
+    /// `unified`.
+    #[default]
+    Unified,
+    /// `split`.
+    Split,
+}
+
+/// What the graph's star sizes follow (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SizeByName {
+    /// `lines`.
+    #[default]
+    Lines,
+    /// `files`.
+    Files,
+    /// `uniform`.
+    Uniform,
+}
+
+/// Whether a section of the left panel is collapsed (Rust addition).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionState {
+    /// The section's name (1 to 256 characters).
+    pub name: String,
+    /// Collapsed.
+    pub collapsed: bool,
+}
+
+const fn yes() -> bool {
+    true
+}
+
+const fn default_graph_zoom_milli() -> u32 {
+    1000
+}
+
+/// The window's layout (Rust addition, F-020). Every field defaults to the start-up value, so
+/// `{}` reads as the layout of a fresh window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent layout flags, each its own setting"
+)]
+pub struct WindowLayout {
+    /// The colour theme.
+    #[serde(default)]
+    pub theme: ThemeName,
+    /// The left panel is open.
+    #[serde(default = "yes")]
+    pub left_open: bool,
+    /// The right panel is open.
+    #[serde(default = "yes")]
+    pub right_open: bool,
+    /// Unified or split diff.
+    #[serde(default)]
+    pub diff_mode: DiffModeName,
+    /// The diff ignores whitespace.
+    #[serde(default)]
+    pub whitespace: bool,
+    /// Changed files show as a tree.
+    #[serde(default = "yes")]
+    pub list_tree: bool,
+    /// The graph's zoom in thousandths (100 to 10 000).
+    #[serde(default = "default_graph_zoom_milli")]
+    pub graph_zoom_milli: u32,
+    /// What the star sizes follow.
+    #[serde(default)]
+    pub size_by: SizeByName,
+    /// The left panel's sections (at most 64).
+    #[serde(default)]
+    pub sections: Vec<SectionState>,
+}
+
+impl Default for WindowLayout {
+    fn default() -> Self {
+        Self {
+            theme: ThemeName::Dark,
+            left_open: true,
+            right_open: true,
+            diff_mode: DiffModeName::Unified,
+            whitespace: false,
+            list_tree: true,
+            graph_zoom_milli: default_graph_zoom_milli(),
+            size_by: SizeByName::Lines,
+            sections: Vec::new(),
+        }
+    }
 }
 
 /// A configurable graph column (F-003), TS `graphColumnIds`.
@@ -353,14 +698,32 @@ pub struct FavouritesDoc {
     pub items: Vec<FavouriteRepo>,
 }
 
-/// The `tabs` document (TS `TabsDoc`).
+/// The `tabs` document (TS `TabsDoc`; `active` is a Rust addition of version 2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TabsDoc {
-    /// Always [`CURRENT_SCHEMA_VERSION`] once validated.
+    /// Always [`TABS_SCHEMA_VERSION`] once validated.
     pub schema_version: u64,
     /// In display order, at most [`TABS_CAP`].
     pub items: Vec<OpenTab>,
+    /// The active tab, an index into `items`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<u64>,
+}
+
+/// The `window` document (Rust addition, F-020): the window's bounds and layout, per machine
+/// (a profile switch does not change it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowDoc {
+    /// Always [`CURRENT_SCHEMA_VERSION`] once validated.
+    pub schema_version: u64,
+    /// Where the window was; `None` until it was saved once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<WindowGeometry>,
+    /// The layout.
+    #[serde(default)]
+    pub layout: WindowLayout,
 }
 
 /// The `repoUi` document (TS `RepoUiDoc`).
@@ -384,28 +747,35 @@ pub struct AppStateDocs {
     pub tabs: TabsDoc,
     /// `repoUi`.
     pub repo_ui: RepoUiDoc,
+    /// `window` (Rust addition).
+    pub window: WindowDoc,
 }
 
 impl AppStateDocs {
     /// Empty documents: what a missing document reads as (TS `emptyDocs`).
     pub fn empty() -> Self {
-        let v = CURRENT_SCHEMA_VERSION;
         Self {
             recents: RecentsDoc {
-                schema_version: v,
+                schema_version: AppStateKey::Recents.schema_version(),
                 items: Vec::new(),
             },
             favourites: FavouritesDoc {
-                schema_version: v,
+                schema_version: AppStateKey::Favourites.schema_version(),
                 items: Vec::new(),
             },
             tabs: TabsDoc {
-                schema_version: v,
+                schema_version: AppStateKey::Tabs.schema_version(),
                 items: Vec::new(),
+                active: None,
             },
             repo_ui: RepoUiDoc {
-                schema_version: v,
+                schema_version: AppStateKey::RepoUi.schema_version(),
                 repos: Vec::new(),
+            },
+            window: WindowDoc {
+                schema_version: AppStateKey::Window.schema_version(),
+                geometry: None,
+                layout: WindowLayout::default(),
             },
         }
     }
@@ -417,6 +787,7 @@ impl AppStateDocs {
             AppStateKey::Favourites => AppStateDocument::Favourites(self.favourites.clone()),
             AppStateKey::Tabs => AppStateDocument::Tabs(self.tabs.clone()),
             AppStateKey::RepoUi => AppStateDocument::RepoUi(self.repo_ui.clone()),
+            AppStateKey::Window => AppStateDocument::Window(self.window.clone()),
         }
     }
 
@@ -427,6 +798,7 @@ impl AppStateDocs {
             AppStateDocument::Favourites(d) => self.favourites = d,
             AppStateDocument::Tabs(d) => self.tabs = d,
             AppStateDocument::RepoUi(d) => self.repo_ui = d,
+            AppStateDocument::Window(d) => self.window = d,
         }
     }
 }
@@ -448,6 +820,8 @@ pub enum AppStateDocument {
     Tabs(TabsDoc),
     /// `repoUi`.
     RepoUi(RepoUiDoc),
+    /// `window` (Rust addition).
+    Window(WindowDoc),
 }
 
 impl AppStateDocument {
@@ -464,6 +838,7 @@ impl AppStateDocument {
             AppStateKey::Favourites => parse_doc(value).map(Self::Favourites),
             AppStateKey::Tabs => parse_doc(value).map(Self::Tabs),
             AppStateKey::RepoUi => parse_doc(value).map(Self::RepoUi),
+            AppStateKey::Window => parse_doc(value).map(Self::Window),
         };
         parsed.map_err(|reason| invalid_document(key, &reason))
     }
@@ -475,6 +850,7 @@ impl AppStateDocument {
             Self::Favourites(_) => AppStateKey::Favourites,
             Self::Tabs(_) => AppStateKey::Tabs,
             Self::RepoUi(_) => AppStateKey::RepoUi,
+            Self::Window(_) => AppStateKey::Window,
         }
     }
 
@@ -489,6 +865,7 @@ impl AppStateDocument {
             Self::Favourites(d) => serde_json::to_value(d),
             Self::Tabs(d) => serde_json::to_value(d),
             Self::RepoUi(d) => serde_json::to_value(d),
+            Self::Window(d) => serde_json::to_value(d),
         };
         r.map_err(|e| AppError::internal(format!("appstate document not serialisable: {e}")))
     }
@@ -567,6 +944,9 @@ public_validate!(
     FavouritesDoc,
     TabsDoc,
     RepoUiDoc,
+    WindowGeometry,
+    WindowLayout,
+    WindowDoc,
 );
 
 /// Length in UTF-16 code units, as JavaScript (and so zod) counts it.
@@ -597,9 +977,27 @@ fn check_len<T>(field: &str, items: &[T], max: usize) -> Option<String> {
     (items.len() > max).then(|| format!("{field}: Array must contain at most {max} element(s)"))
 }
 
-fn check_version(v: u64) -> Option<String> {
-    (v != CURRENT_SCHEMA_VERSION)
-        .then(|| format!("schemaVersion: Invalid literal value, expected {CURRENT_SCHEMA_VERSION}"))
+fn check_version(v: u64, expected: u64) -> Option<String> {
+    (v != expected).then(|| format!("schemaVersion: Invalid literal value, expected {expected}"))
+}
+
+fn check_max<T: PartialOrd + fmt::Display + Copy>(field: &str, v: T, max: T) -> Option<String> {
+    (v > max).then(|| format!("{field}: Number must be less than or equal to {max}"))
+}
+
+fn check_range<T: PartialOrd + fmt::Display + Copy>(
+    field: &str,
+    v: T,
+    min: T,
+    max: T,
+) -> Option<String> {
+    if v < min {
+        Some(format!(
+            "{field}: Number must be greater than or equal to {min}"
+        ))
+    } else {
+        check_max(field, v, max)
+    }
 }
 
 fn first_issue<'a, T: Validate + 'a>(items: impl IntoIterator<Item = &'a T>) -> Option<String> {
@@ -621,9 +1019,115 @@ impl Validate for FavouriteRepo {
 
 impl Validate for OpenTab {
     fn issue(&self) -> Option<String> {
-        check_string("repoPath", &self.repo_path, 1, PATH_MAX)
-            .or_else(|| check_optional("alias", self.alias.as_ref(), ALIAS_MAX))
+        let path = match self.kind {
+            OpenTabKind::Repo | OpenTabKind::Folder => {
+                check_string("repoPath", &self.repo_path, 1, PATH_MAX)
+            }
+            // An empty path is the demo's sketchbook.
+            OpenTabKind::Imagination => check_string("repoPath", &self.repo_path, 0, PATH_MAX),
+            OpenTabKind::Start | OpenTabKind::Demo => (!self.repo_path.is_empty())
+                .then(|| "repoPath: must be empty for a start or demo tab".to_owned()),
+        };
+        path.or_else(|| check_optional("alias", self.alias.as_ref(), ALIAS_MAX))
             .or_else(|| check_optional("worktreeGroup", self.worktree_group.as_ref(), PATH_MAX))
+            .or_else(|| self.view.as_ref().and_then(|v| view_issue(self.kind, v)))
+    }
+}
+
+fn view_issue(kind: OpenTabKind, view: &TabView) -> Option<String> {
+    if view.repo.is_some() && kind != OpenTabKind::Repo {
+        return Some("view.repo: only a repository tab has one".to_owned());
+    }
+    if view.imagination.is_some() && kind != OpenTabKind::Imagination {
+        return Some("view.imagination: only an Imagination tab has one".to_owned());
+    }
+    view.repo
+        .as_ref()
+        .and_then(repo_view_issue)
+        .or_else(|| view.imagination.as_ref().and_then(imagination_view_issue))
+}
+
+fn repo_view_issue(v: &RepoTabView) -> Option<String> {
+    let selection = v.selection.as_ref().and_then(|id| {
+        let hex = (4..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit());
+        (!hex).then(|| "view.repo.selection: expected 4 to 64 hex digits".to_owned())
+    });
+    selection
+        .or_else(|| {
+            v.file
+                .as_ref()
+                .and_then(|f| check_string("view.repo.file.path", &f.path, 1, PATH_MAX))
+        })
+        .or_else(|| check_string("view.repo.commitSummary", &v.commit_summary, 0, SUMMARY_MAX))
+        .or_else(|| {
+            check_string(
+                "view.repo.commitDescription",
+                &v.commit_description,
+                0,
+                DESCRIPTION_MAX,
+            )
+        })
+        .or_else(|| check_string("view.repo.search", &v.search, 0, SEARCH_MAX))
+}
+
+fn imagination_view_issue(v: &ImaginationTabView) -> Option<String> {
+    check_optional("view.imagination.drawing", v.drawing.as_ref(), PATH_MAX)
+        .or_else(|| check_max("view.imagination.page", v.page, PAGE_MAX))
+        .or_else(|| {
+            v.zoom_milli.and_then(|z| {
+                check_range(
+                    "view.imagination.zoomMilli",
+                    z,
+                    ZOOM_MILLI_MIN,
+                    ZOOM_MILLI_MAX,
+                )
+            })
+        })
+        .or_else(|| {
+            check_range(
+                "view.imagination.rotationMdeg",
+                v.rotation_mdeg,
+                -ROTATION_MDEG_MAX,
+                ROTATION_MDEG_MAX,
+            )
+        })
+        .or_else(|| {
+            v.pan
+                .iter()
+                .find_map(|p| check_range("view.imagination.pan", *p, -PAN_MAX, PAN_MAX))
+        })
+}
+
+impl Validate for WindowGeometry {
+    fn issue(&self) -> Option<String> {
+        check_range("width", self.width, WINDOW_SIDE_MIN, WINDOW_SIDE_MAX)
+            .or_else(|| check_range("height", self.height, WINDOW_SIDE_MIN, WINDOW_SIDE_MAX))
+            .or_else(|| check_optional("display", self.display.as_ref(), DISPLAY_MAX))
+    }
+}
+
+impl Validate for WindowLayout {
+    fn issue(&self) -> Option<String> {
+        check_range(
+            "graphZoomMilli",
+            self.graph_zoom_milli,
+            GRAPH_ZOOM_MILLI_MIN,
+            GRAPH_ZOOM_MILLI_MAX,
+        )
+        .or_else(|| check_len("sections", &self.sections, SECTIONS_MAX))
+        .or_else(|| {
+            self.sections
+                .iter()
+                .find_map(|s| check_string("sections.name", &s.name, 1, SECTION_NAME_MAX))
+        })
+    }
+}
+
+impl Validate for WindowDoc {
+    fn issue(&self) -> Option<String> {
+        check_version(self.schema_version, AppStateKey::Window.schema_version())
+            .or_else(|| self.geometry.as_ref().and_then(Validate::issue))
+            .or_else(|| self.layout.issue())
     }
 }
 
@@ -697,7 +1201,7 @@ impl Validate for RepoUiEntry {
 
 impl Validate for RecentsDoc {
     fn issue(&self) -> Option<String> {
-        check_version(self.schema_version)
+        check_version(self.schema_version, AppStateKey::Recents.schema_version())
             .or_else(|| check_len("items", &self.items, RECENTS_CAP))
             .or_else(|| first_issue(&self.items))
     }
@@ -705,23 +1209,39 @@ impl Validate for RecentsDoc {
 
 impl Validate for FavouritesDoc {
     fn issue(&self) -> Option<String> {
-        check_version(self.schema_version)
-            .or_else(|| check_len("items", &self.items, FAVOURITES_CAP))
-            .or_else(|| first_issue(&self.items))
+        check_version(
+            self.schema_version,
+            AppStateKey::Favourites.schema_version(),
+        )
+        .or_else(|| check_len("items", &self.items, FAVOURITES_CAP))
+        .or_else(|| first_issue(&self.items))
     }
 }
 
 impl Validate for TabsDoc {
     fn issue(&self) -> Option<String> {
-        check_version(self.schema_version)
+        check_version(self.schema_version, AppStateKey::Tabs.schema_version())
             .or_else(|| check_len("items", &self.items, TABS_CAP))
             .or_else(|| first_issue(&self.items))
+            .or_else(|| tabs_issue(&self.items, self.active))
     }
+}
+
+/// The rules over a whole tab list (Rust addition): at most one demo tab, `active` in range.
+pub(crate) fn tabs_issue(items: &[OpenTab], active: Option<u64>) -> Option<String> {
+    let demos = items.iter().filter(|t| t.kind == OpenTabKind::Demo).count();
+    if demos > 1 {
+        return Some("items: at most one demo tab".to_owned());
+    }
+    let len = u64::try_from(items.len()).unwrap_or(u64::MAX);
+    active
+        .filter(|a| *a >= len)
+        .map(|_| "active: must point at one of the tabs".to_owned())
 }
 
 impl Validate for RepoUiDoc {
     fn issue(&self) -> Option<String> {
-        check_version(self.schema_version)
+        check_version(self.schema_version, AppStateKey::RepoUi.schema_version())
             .or_else(|| check_len("repos", &self.repos, REPO_UI_CAP))
             .or_else(|| first_issue(&self.repos))
     }

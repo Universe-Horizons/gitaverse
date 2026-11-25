@@ -335,6 +335,57 @@ fn app_state_set_operations() {
     ));
 }
 
+/// Rust addition (F-020): tab kinds, the active tab and the window document.
+#[test]
+fn app_state_session_parameters() {
+    let super_ok = |v| ok::<gitaverse_api::AppstateGetParams>(v);
+    let ok = ok::<AppstateSetParams>;
+    assert!(ok(
+        json!({ "key": "tabs", "op": "set", "active": 1, "tabs": [
+        { "repoPath": "/a", "order": 0, "kind": "repo" },
+        { "repoPath": "", "order": 1, "kind": "start" },
+        { "repoPath": "", "order": 2, "kind": "imagination" }
+    ] })
+    ));
+    // A start tab with a path.
+    assert!(!ok(json!({ "key": "tabs", "op": "set", "tabs": [
+        { "repoPath": "/a", "order": 0, "kind": "start" }
+    ] })));
+    // A folder tab without one.
+    assert!(!ok(json!({ "key": "tabs", "op": "set", "tabs": [
+        { "repoPath": "", "order": 0, "kind": "folder" }
+    ] })));
+    // The active tab out of range.
+    assert!(!ok(
+        json!({ "key": "tabs", "op": "set", "active": 1, "tabs": [
+        { "repoPath": "/a", "order": 0 }
+    ] })
+    ));
+    assert!(!ok(
+        json!({ "key": "tabs", "op": "set", "active": null, "tabs": [] })
+    ));
+    assert!(!ok(json!({ "key": "tabs", "op": "set", "tabs": [
+        { "repoPath": "/a", "order": 0, "kind": "sketch" }
+    ] })));
+    let window = |geometry: Value| json!({ "key": "window", "op": "set", "geometry": geometry, "layout": {} });
+    assert!(ok(window(
+        json!({ "x": -10, "y": 0, "width": 1440, "height": 900, "mode": "windowed" })
+    )));
+    assert!(!ok(window(
+        json!({ "x": 0, "y": 0, "width": 0, "height": 900, "mode": "windowed" })
+    )));
+    assert!(!ok(window(
+        json!({ "x": 0, "y": 0, "width": 900, "height": 900, "mode": "tiled" })
+    )));
+    assert!(ok(
+        json!({ "key": "window", "op": "set", "layout": { "theme": "hc" } })
+    ));
+    assert!(!ok(
+        json!({ "key": "window", "op": "set", "layout": { "graphZoomMilli": 20000 } })
+    ));
+    assert!(super_ok(json!({ "key": "window" })));
+}
+
 #[test]
 fn every_method_has_params_and_result_types_parameterless_methods_are_strict() {
     // The method table is the set of marker types (compile time); the names are TS's.

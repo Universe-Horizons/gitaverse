@@ -11,7 +11,7 @@ use gitaverse_ui_imagination::model::BrushKind;
 use gitaverse_ui_model::TabKind;
 use gpui::{Focusable as _, TestAppContext};
 
-use support::{Win, demo};
+use support::{Win, demo, open_with};
 
 const DEMO_TAB: &str = "imagination:demo";
 
@@ -179,4 +179,98 @@ fn page_keys_switch_pages_while_the_tab_has_focus(cx: &mut TestAppContext) {
     assert_eq!(page(&mut w), Some((0, 2)));
     w.keys("pagedown");
     assert_eq!(page(&mut w), Some((1, 2)));
+}
+
+/// Rust addition (F-020): a reopened Imagination tab shows its drawing at its page with its
+/// zoom, rotation and pan.
+#[gpui::test]
+fn a_restored_imagination_tab_reopens_its_drawing_at_its_page(cx: &mut TestAppContext) {
+    use std::sync::Arc;
+
+    use gitaverse_ui_imagination::model::Notebook;
+    use gitaverse_ui_imagination::storage::{DrawingRef, Library};
+    use gitaverse_ui_model::imagination::MemoryImaginationFs;
+    use gitaverse_ui_model::test_support::FakeBridge;
+    use gitaverse_ui_model::{
+        ImaginationTabState, SessionLayout, SessionState, SessionTab, SessionTabKind,
+    };
+
+    const ART: &str = "/home/ana/art";
+    let files = MemoryImaginationFs::new();
+    let library = Library::new(ART, Arc::new(files.clone()));
+    let mut notebook = Notebook::new(320, 240);
+    let page = notebook.blank_page();
+    notebook.pages.push(page);
+    // The files are in memory: the future is ready at once.
+    let create = std::pin::pin!(library.create_drawing(None, "Moon", &notebook));
+    let std::task::Poll::Ready(moon) = Future::poll(
+        create,
+        &mut std::task::Context::from_waker(std::task::Waker::noop()),
+    ) else {
+        panic!("the in-memory files answer at once");
+    };
+    let moon = moon.unwrap();
+    let saved = ImaginationTabState {
+        drawing: Some(moon.repo_path()),
+        page: 1,
+        zoom: Some(2.0),
+        rotation: 0.25,
+        pan: (15.0, -5.0),
+    };
+    let mut sketch = SessionTab::new(SessionTabKind::Imagination, Some(ART));
+    sketch.imagination = Some(saved.clone());
+    let bridge = FakeBridge::new();
+    bridge.lock().session = Some(SessionState {
+        tabs: vec![sketch],
+        active: Some(0),
+        layout: SessionLayout::default(),
+        window: None,
+    });
+    let mut w = open_with(cx, Some(bridge), support::WIDTH, files);
+    w.settle();
+    assert_eq!(active_kind(&w), Some(TabKind::Imagination));
+    let id = format!("imagination:{ART}");
+    let view = w
+        .view
+        .read_with(w.window, |v, _| v.imagination_view(&id).cloned())
+        .expect("the restored tab's view");
+    let (open, page, zoom, rotation, pan) = view.read_with(w.window, |v, _| {
+        let e = v.editor().expect("the drawing is open");
+        (
+            v.open_drawing().cloned(),
+            e.page(),
+            e.view.zoom,
+            e.view.rotation,
+            e.view.pan,
+        )
+    });
+    assert_eq!(open, Some(DrawingRef::loose("Moon")));
+    assert_eq!((page, zoom, rotation, pan), (1, 2.0, 0.25, (15.0, -5.0)));
+    assert_eq!(w.store.tab_view(&id), Some(saved));
+}
+
+/// Rust addition (F-020): what an Imagination tab shows reaches the store for the saved
+/// session.
+#[gpui::test]
+fn imagination_view_changes_reach_the_store(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.keys("ctrl-shift-d");
+    assert_eq!(w.store.tab_view(DEMO_TAB).and_then(|v| v.drawing), None);
+    w.click("open-Moon base");
+    w.settle();
+    let state = w.store.tab_view(DEMO_TAB).expect("the view was reported");
+    assert!(
+        state
+            .drawing
+            .as_deref()
+            .is_some_and(|d| d.contains("Moon base")),
+        "{state:?}"
+    );
+    assert_eq!(state.page, 0);
+    assert!(state.zoom.is_some());
+    // Closing the tab forgets it: reopening starts in the gallery.
+    let i = w.st().active;
+    w.store.close_tab(i);
+    w.settle();
+    assert_eq!(w.store.tab_view(DEMO_TAB), None);
 }

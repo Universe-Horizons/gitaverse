@@ -19,9 +19,13 @@ use gitaverse_api::{
     APPSTATE_METHOD_NAMES, ApiCallOptions, ApiClient, ApiClientOptions, ApiLimits, ApiServer,
     ApiServerDeps, AppStateDeps, AppstateChangedPayload, AppstateGetParams, AppstateGetResult,
     AppstateSetParams, ErrorDto, FavouritesOp, GraphFiltersParam, InProcessTransport, Payload,
-    RecentsOp, RepoUiOp, RepoUiPatchParam, TabsOp, Transport, app_state_methods, events, methods,
+    RecentsOp, RepoUiOp, RepoUiPatchParam, TabsOp, Transport, WindowOp, app_state_methods, events,
+    methods,
 };
-use gitaverse_application::{AppStateKey, AppStateService, GraphColumn, GraphColumnId, OpenTab};
+use gitaverse_application::{
+    AppStateKey, AppStateService, GraphColumn, GraphColumnId, ImaginationTabView, OpenTab,
+    OpenTabKind, TabView, ThemeName, WindowGeometry, WindowLayout, WindowMode,
+};
 use gitaverse_kernel::{CallOptions, ErrorCode, Release};
 use gitaverse_testing::{FakeClock, InMemoryDocumentStore};
 use serde_json::json;
@@ -185,6 +189,8 @@ fn tabs_set_and_get() {
             alias: alias.map(str::to_owned),
             worktree_group: group.map(str::to_owned),
             order,
+            kind: OpenTabKind::Repo,
+            view: None,
         };
         set(
             &s.client,
@@ -194,11 +200,13 @@ fn tabs_set_and_get() {
                     tab("/b", None, 1, None),
                     tab("/a", Some("A"), 0, Some("/a")),
                 ],
+                active: None,
             },
         )
         .await
         .unwrap();
-        let AppstateGetResult::Tabs { value } = get(&s.client, AppstateGetParams::Tabs {}).await
+        let AppstateGetResult::Tabs { value, active } =
+            get(&s.client, AppstateGetParams::Tabs {}).await
         else {
             panic!("not tabs");
         };
@@ -208,6 +216,134 @@ fn tabs_set_and_get() {
                 .map(|t| t.repo_path.as_str())
                 .collect::<Vec<_>>(),
             ["/a", "/b"]
+        );
+        assert_eq!(active, None);
+        s.server.dispose().await;
+    });
+}
+
+/// Rust addition (F-020): tabs of every kind with the active tab, and the window document.
+#[test]
+fn tabs_with_kinds_and_an_active_tab_and_the_window_round_trip() {
+    run(|spawn| async move {
+        let s = setup(&spawn).await;
+        let of = |kind: OpenTabKind, path: &str| OpenTab {
+            kind,
+            ..OpenTab::repo(path, 0)
+        };
+        let sketch = OpenTab {
+            view: Some(TabView {
+                repo: None,
+                imagination: Some(ImaginationTabView {
+                    drawing: Some(".imagination/cart/drawing.json".into()),
+                    page: 1,
+                    zoom_milli: Some(1500),
+                    rotation_mdeg: 0,
+                    pan: [3, 4],
+                }),
+            }),
+            ..of(OpenTabKind::Imagination, "/home/ana/shop")
+        };
+        let tabs = vec![
+            of(OpenTabKind::Repo, "/home/ana/shop"),
+            sketch,
+            of(OpenTabKind::Folder, "/home/ana/notes"),
+            of(OpenTabKind::Start, ""),
+            of(OpenTabKind::Demo, ""),
+        ];
+        set(
+            &s.client,
+            AppstateSetParams::Tabs {
+                op: TabsOp::Set,
+                tabs: tabs.clone(),
+                active: Some(2),
+            },
+        )
+        .await
+        .unwrap();
+        let AppstateGetResult::Tabs { value, active } =
+            get(&s.client, AppstateGetParams::Tabs {}).await
+        else {
+            panic!("not tabs");
+        };
+        let expected: Vec<OpenTab> = tabs
+            .into_iter()
+            .enumerate()
+            .map(|(i, t)| OpenTab {
+                order: i as u64,
+                ..t
+            })
+            .collect();
+        assert_eq!(value, expected);
+        assert_eq!(active, Some(2));
+
+        let AppstateGetResult::Window { geometry, layout } =
+            get(&s.client, AppstateGetParams::Window {}).await
+        else {
+            panic!("not the window");
+        };
+        assert_eq!((geometry, layout), (None, WindowLayout::default()));
+        let g = WindowGeometry {
+            x: -100,
+            y: 50,
+            width: 1300,
+            height: 850,
+            mode: WindowMode::Maximized,
+            display: None,
+        };
+        let l = WindowLayout {
+            theme: ThemeName::Light,
+            ..WindowLayout::default()
+        };
+        set(
+            &s.client,
+            AppstateSetParams::Window {
+                op: WindowOp::Set,
+                geometry: Some(g.clone()),
+                layout: l.clone(),
+            },
+        )
+        .await
+        .unwrap();
+        let AppstateGetResult::Window { geometry, layout } =
+            get(&s.client, AppstateGetParams::Window {}).await
+        else {
+            panic!("not the window");
+        };
+        assert_eq!((geometry, layout), (Some(g), l));
+        s.server.dispose().await;
+    });
+}
+
+/// Rust addition (F-020): `appstate.changed` names the window document.
+#[test]
+fn appstate_changed_lists_window() {
+    run(|spawn| async move {
+        let s = setup(&spawn).await;
+        let got: Arc<Mutex<Vec<AppstateChangedPayload>>> = Arc::default();
+        let into = Arc::clone(&got);
+        let _sub = s
+            .client
+            .on::<events::AppstateChanged>(move |e| into.lock().unwrap().push(e.clone()));
+        set(
+            &s.client,
+            AppstateSetParams::Window {
+                op: WindowOp::Set,
+                geometry: None,
+                layout: WindowLayout {
+                    left_open: false,
+                    ..WindowLayout::default()
+                },
+            },
+        )
+        .await
+        .unwrap();
+        flush().await;
+        assert_eq!(
+            *got.lock().unwrap(),
+            [AppstateChangedPayload {
+                keys: vec![AppStateKey::Window]
+            }]
         );
         s.server.dispose().await;
     });

@@ -45,7 +45,15 @@ fn get(app_state: &AppStateService, p: &AppstateGetParams) -> AppstateGetResult 
         },
         AppstateGetParams::Tabs {} => AppstateGetResult::Tabs {
             value: app_state.tabs().list(),
+            active: app_state
+                .tabs()
+                .active()
+                .map(|a| u64::try_from(a).unwrap_or(u64::MAX)),
         },
+        AppstateGetParams::Window {} => {
+            let (geometry, layout) = app_state.window().get();
+            AppstateGetResult::Window { geometry, layout }
+        }
         AppstateGetParams::RepoUi { repo_key } => AppstateGetResult::RepoUi {
             repo_key: repo_key.clone(),
             value: PerRepoUiStateDto::from(&app_state.repo_ui().get(repo_key)),
@@ -68,7 +76,23 @@ async fn set(
             FavouritesOp::Add => app_state.favourites().add(&path, o).await,
             FavouritesOp::Remove => app_state.favourites().remove(&path, o).await,
         },
-        AppstateSetParams::Tabs { tabs, .. } => app_state.tabs().set(&tabs, o).await,
+        AppstateSetParams::Tabs {
+            tabs, active: None, ..
+        } => app_state.tabs().set(&tabs, o).await,
+        AppstateSetParams::Tabs {
+            tabs,
+            active: Some(active),
+            ..
+        } => {
+            let active = usize::try_from(active).unwrap_or(usize::MAX);
+            app_state
+                .tabs()
+                .set_with_active(&tabs, Some(active), o)
+                .await
+        }
+        AppstateSetParams::Window {
+            geometry, layout, ..
+        } => app_state.window().set(geometry.as_ref(), &layout, o).await,
         AppstateSetParams::RepoUi {
             repo_key, patch, ..
         } => {

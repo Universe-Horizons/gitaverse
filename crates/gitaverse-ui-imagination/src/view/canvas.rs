@@ -747,9 +747,18 @@ impl ImaginationView {
         let view = (f32::from(bounds.size.width), f32::from(bounds.size.height));
         if !pane.sized {
             pane.editor.view.view = view;
-            pane.editor
-                .view
-                .fit_with_side_room(super::spread::fit_room(spread_on, view.0));
+            match pane.restore_view.take() {
+                // A reopened tab keeps its view (F-020).
+                Some((zoom, rotation, pan)) => {
+                    pane.editor.view.zoom = zoom;
+                    pane.editor.view.rotation = rotation;
+                    pane.editor.view.pan = pan;
+                }
+                None => pane
+                    .editor
+                    .view
+                    .fit_with_side_room(super::spread::fit_room(spread_on, view.0)),
+            }
             pane.sized = true;
             pane.frame_dirty = true;
         } else if pane.editor.view.view != view {

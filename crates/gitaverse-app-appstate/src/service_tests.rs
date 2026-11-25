@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::test_support::{cancelled, harness, harness_on, o, settle, stored, track};
 use crate::{
     AppStateKey, DEFAULT_INITIAL_COMMIT_LIMIT, FAVOURITES_CAP, GraphColumn, GraphColumnId, OpenTab,
-    PerRepoUiStatePatch, RECENTS_CAP, REPO_UI_CAP, TABS_CAP,
+    OpenTabKind, PerRepoUiStatePatch, RECENTS_CAP, REPO_UI_CAP, TABS_CAP,
 };
 
 const RECENTS: &str = "appstate/recents";
@@ -28,6 +28,8 @@ fn tab(repo_path: &str, order: u64) -> OpenTab {
         alias: None,
         worktree_group: None,
         order,
+        kind: OpenTabKind::Repo,
+        view: None,
     }
 }
 
@@ -1035,7 +1037,7 @@ mod store_contract {
         block_on(h.service.tabs().set(&[tab("/a", 0)], &o())).unwrap();
         assert_eq!(
             stored(&h.store, TABS),
-            Some(json!({ "schemaVersion": 1, "items": [{ "repoPath": "/a", "order": 0 }] }))
+            Some(json!({ "schemaVersion": 2, "items": [{ "repoPath": "/a", "order": 0 }] }))
         );
     }
 }
@@ -1138,6 +1140,184 @@ mod rust_only {
         assert_eq!(
             code(block_on(h.service.recents().remove("/a", &o()))),
             ErrorCode::ParseError
+        );
+    }
+}
+
+/// Rust additions of the session restore (F-020): every tab kind, the active tab and the
+/// window document.
+mod session {
+    use super::*;
+    use crate::{ImaginationTabView, TabView, WindowGeometry, WindowLayout, WindowMode};
+
+    const WINDOW: &str = "appstate/window";
+
+    fn of(kind: OpenTabKind, path: &str) -> OpenTab {
+        OpenTab {
+            kind,
+            ..tab(path, 0)
+        }
+    }
+
+    fn geometry() -> WindowGeometry {
+        WindowGeometry {
+            x: 10,
+            y: 20,
+            width: 1200,
+            height: 800,
+            mode: WindowMode::Windowed,
+            display: Some("display-1".into()),
+        }
+    }
+
+    #[test]
+    fn set_with_active_keeps_order_and_the_active_index() {
+        let h = harness();
+        let tabs = [
+            OpenTab {
+                order: 9,
+                ..of(OpenTabKind::Folder, "/home/ana/notes/")
+            },
+            OpenTab {
+                order: 3,
+                ..of(OpenTabKind::Start, "")
+            },
+            of(OpenTabKind::Repo, "/home/ana/shop"),
+        ];
+        block_on(h.service.tabs().set_with_active(&tabs, Some(1), &o())).unwrap();
+        let list = h.service.tabs().list();
+        let kinds: Vec<_> = list.iter().map(|t| t.kind).collect();
+        assert_eq!(
+            kinds,
+            [OpenTabKind::Folder, OpenTabKind::Start, OpenTabKind::Repo]
+        );
+        let orders: Vec<u64> = list.iter().map(|t| t.order).collect();
+        assert_eq!(orders, [0, 1, 2]);
+        assert_eq!(list[0].repo_path, "/home/ana/notes");
+        assert_eq!(h.service.tabs().active(), Some(1));
+        let b = harness_on(Arc::clone(&h.store), Arc::clone(&h.clock));
+        block_on(b.service.load(&o())).unwrap();
+        assert_eq!(b.service.tabs().list(), list);
+        assert_eq!(b.service.tabs().active(), Some(1));
+        assert_eq!(
+            code(block_on(h.service.tabs().set_with_active(
+                &tabs,
+                Some(3),
+                &o()
+            ))),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn a_repository_and_its_imagination_tab_may_share_a_path() {
+        let h = harness();
+        let sketch = OpenTab {
+            view: Some(TabView {
+                repo: None,
+                imagination: Some(ImaginationTabView {
+                    page: 1,
+                    ..ImaginationTabView::default()
+                }),
+            }),
+            ..of(OpenTabKind::Imagination, "/home/ana/shop")
+        };
+        let tabs = [of(OpenTabKind::Repo, "/home/ana/shop"), sketch];
+        block_on(h.service.tabs().set_with_active(&tabs, Some(0), &o())).unwrap();
+        assert_eq!(h.service.tabs().list().len(), 2);
+    }
+
+    #[test]
+    fn two_repo_tabs_of_one_path_are_refused() {
+        let h = harness();
+        let tabs = [
+            of(OpenTabKind::Repo, "/home/ana/shop"),
+            of(OpenTabKind::Repo, "/home/ana/shop/"),
+        ];
+        let e = block_on(h.service.tabs().set_with_active(&tabs, None, &o())).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::InvalidArgument);
+        assert_eq!(e.message().fallback, "The tab for {path} appears twice.");
+        // Start tabs have no path, so several are fine; a start tab with a path is not.
+        let starts = [of(OpenTabKind::Start, ""), of(OpenTabKind::Start, "")];
+        assert!(block_on(h.service.tabs().set_with_active(&starts, None, &o())).is_ok());
+        let bad = [of(OpenTabKind::Start, "/home/ana/shop")];
+        assert_eq!(
+            code(block_on(h.service.tabs().set_with_active(&bad, None, &o()))),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn set_clears_the_active_tab() {
+        let h = harness();
+        let tabs = [tab("/home/ana/a", 0), tab("/home/ana/b", 1)];
+        block_on(h.service.tabs().set_with_active(&tabs, Some(1), &o())).unwrap();
+        assert_eq!(h.service.tabs().active(), Some(1));
+        block_on(h.service.tabs().set(&tabs, &o())).unwrap();
+        assert_eq!(h.service.tabs().active(), None);
+        assert!(stored(&h.store, TABS).unwrap().get("active").is_none());
+    }
+
+    #[test]
+    fn the_window_document_round_trips() {
+        let h = harness();
+        assert_eq!(h.service.window().get(), (None, WindowLayout::default()));
+        let layout = WindowLayout {
+            left_open: false,
+            graph_zoom_milli: 1500,
+            ..WindowLayout::default()
+        };
+        block_on(h.service.window().set(Some(&geometry()), &layout, &o())).unwrap();
+        assert_eq!(stored(&h.store, WINDOW).unwrap()["schemaVersion"], json!(1));
+        let b = harness_on(Arc::clone(&h.store), Arc::clone(&h.clock));
+        block_on(b.service.load(&o())).unwrap();
+        assert_eq!(b.service.window().get(), (Some(geometry()), layout));
+        let bad = WindowGeometry {
+            width: 0,
+            ..geometry()
+        };
+        assert_eq!(
+            code(block_on(h.service.window().set(
+                Some(&bad),
+                &WindowLayout::default(),
+                &o()
+            ))),
+            ErrorCode::InvalidArgument
+        );
+    }
+
+    #[test]
+    fn a_newer_window_document_blocks_writes_to_it_only() {
+        let h = harness();
+        let future = json!({ "schemaVersion": 2, "layout": {} });
+        ext(&h.store, WINDOW, future.clone());
+        assert_eq!(code(block_on(h.service.load(&o()))), ErrorCode::Unsupported);
+        assert_eq!(
+            code(block_on(h.service.window().set(
+                Some(&geometry()),
+                &WindowLayout::default(),
+                &o()
+            ))),
+            ErrorCode::Unsupported
+        );
+        assert_eq!(stored(&h.store, WINDOW), Some(future));
+        assert!(block_on(h.service.tabs().set(&[tab("/home/ana/a", 0)], &o())).is_ok());
+    }
+
+    #[test]
+    fn a_v1_tabs_document_is_upgraded_with_a_backup() {
+        let h = harness();
+        let v1 =
+            json!({ "schemaVersion": 1, "items": [{ "repoPath": "/home/ana/a", "order": 0 }] });
+        ext(&h.store, TABS, v1.clone());
+        block_on(h.service.load(&o())).unwrap();
+        assert_eq!(h.service.tabs().list(), [tab("/home/ana/a", 0)]);
+        assert_eq!(stored(&h.store, &format!("{TABS}.v1.bak")), Some(v1));
+        assert_eq!(
+            stored(&h.store, TABS),
+            Some(
+                json!({ "schemaVersion": 2, "items": [{ "repoPath": "/home/ana/a", "order": 0 }] })
+            )
         );
     }
 }

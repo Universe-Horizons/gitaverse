@@ -187,6 +187,8 @@ mod global_git_config_sync_through_real_git {
             alias: None,
             worktree_group: None,
             order: 0,
+            kind: gitaverse_app_appstate::OpenTabKind::Repo,
+            view: None,
         }];
         let profiles = ProfileService::new(ProfileServiceDeps {
             store: store as Arc<dyn DocumentStorePort>,

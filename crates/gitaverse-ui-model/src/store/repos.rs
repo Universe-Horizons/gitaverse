@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
+use super::session::RESTORE_REPO;
 use super::slice::{Slice, demo_slice, demo_tab, empty_slice, start_tab};
 use super::{
-    AppStore, CHURN_BUDGET, CHURN_CHUNK, ChurnLoad, LOAD_STEP, Load, PendingChange, RepoRefresh,
-    TOTAL_COMMITS, ready,
+    AppStore, CHURN_BUDGET, CHURN_CHUNK, ChurnLoad, Inner, LOAD_STEP, Load, PendingChange,
+    RepoRefresh, TOTAL_COMMITS, ready,
 };
 use crate::bridge::{
     BridgeResult, ChangedAreas, CredentialAnswer, DiffTarget, RepoGenerations, RepoSnapshot,
@@ -30,6 +31,14 @@ fn clear_pointer_state(s: &mut AppState) {
     s.drop = None;
     s.hover_node = None;
     s.hover_lane = None;
+}
+
+/// Forgets what the store kept for the closed tab `id`: a restored repository tab's pending
+/// first loads, and an Imagination tab's view (reopening it starts in the gallery, also when it
+/// was restored and closed without being shown).
+fn forget_closed(inner: &mut Inner, id: &str) {
+    inner.restored_unshown.remove(id);
+    inner.tab_views.remove(id);
 }
 
 impl AppStore {
@@ -63,6 +72,7 @@ impl AppStore {
             true
         });
         let Some(next) = shown else { return };
+        self.first_show(&next.id);
         if let Some(repo_id) = next.repo_id {
             self.refresh_pending(&repo_id);
         } else if next.kind == TabKind::Folder {
@@ -221,8 +231,11 @@ impl AppStore {
             );
             return ready(false);
         };
+        // A tab being restored for that folder counts as open.
         let existing = self.state().tabs.iter().position(|t| {
-            matches!(t.kind, TabKind::Repo | TabKind::Folder) && t.path.as_deref() == Some(&path)
+            let restoring = t.kind == TabKind::Loading && t.id.starts_with(RESTORE_REPO);
+            (matches!(t.kind, TabKind::Repo | TabKind::Folder) || restoring)
+                && t.path.as_deref() == Some(&path)
         });
         if let Some(i) = existing {
             self.activate_tab(i);
@@ -266,7 +279,7 @@ impl AppStore {
                     false
                 }
                 Ok(snap) => {
-                    store.show_snapshot(snap, asked, None);
+                    store.show_snapshot(&snap, asked, None);
                     true
                 }
             }
@@ -277,7 +290,7 @@ impl AppStore {
     /// made at sequence `asked`; changes reported meanwhile that it does not show are loaded
     /// next. With `replace`, the tab of that id (a folder tab just initialised) becomes the
     /// repository's tab at the same place and is shown.
-    pub(super) fn show_snapshot(&self, snap: RepoSnapshot, asked: u64, replace: Option<&str>) {
+    pub(super) fn show_snapshot(&self, snap: &RepoSnapshot, asked: u64, replace: Option<&str>) {
         let again = self
             .state()
             .tabs
@@ -290,7 +303,7 @@ impl AppStore {
         let authors = snap.authors.clone();
         self.set(|s| s.authors.extend(authors));
         let mut slice = empty_slice();
-        slice.apply_snapshot(&snap);
+        slice.apply_snapshot(snap);
         "not yet".clone_into(&mut slice.last_fetch);
         let tab = Tab {
             id: format!("repo:{}", snap.repo_id),
@@ -308,19 +321,40 @@ impl AppStore {
             .first()
             .map_or_else(|| "origin".to_owned(), |r| r.remote.clone());
         self.set(|s| s.push_remote = remote);
+        self.after_repo_shown(&snap.repo_id, asked, snap.generations, true, true);
+    }
+
+    /// The bookkeeping after a repository's tab is filled from a snapshot read from a request
+    /// made at sequence `asked`: changes it does not show are loaded next, and its layers and
+    /// commit sizes load. The active tab also loads its diff and line counts and scrolls to
+    /// HEAD; `recents` reloads the recent list.
+    pub(super) fn after_repo_shown(
+        &self,
+        repo_id: &str,
+        asked: u64,
+        generations: Option<RepoGenerations>,
+        active: bool,
+        recents: bool,
+    ) {
         {
             let mut inner = self.inner();
-            let entry = inner.refreshes.entry(snap.repo_id.clone()).or_default();
-            entry.mark_applied(asked, asked, snap.generations, ChangedAreas::ALL);
+            let entry = inner.refreshes.entry(repo_id.to_owned()).or_default();
+            entry.mark_applied(asked, asked, generations, ChangedAreas::ALL);
         }
-        self.refresh_pending(&snap.repo_id);
-        self.spawn(self.load_recents());
-        self.spawn(self.load_diff());
-        self.spawn(self.load_wip_stats());
-        self.spawn(self.load_layers(snap.repo_id.clone()));
-        self.spawn(self.load_churn(snap.repo_id));
-        let s = self.state();
-        self.scroll_to(next_col(&s.commits), s.head);
+        self.refresh_pending(repo_id);
+        if recents {
+            self.spawn(self.load_recents());
+        }
+        if active {
+            self.spawn(self.load_diff());
+            self.spawn(self.load_wip_stats());
+        }
+        self.spawn(self.load_layers(repo_id.to_owned()));
+        self.spawn(self.load_churn(repo_id.to_owned()));
+        if active {
+            let s = self.state();
+            self.scroll_to(next_col(&s.commits), s.head);
+        }
     }
 
     /// Asks for a folder and opens it (TS `pickRepository`).
@@ -379,27 +413,60 @@ impl AppStore {
         })
     }
 
-    /// Startup with a bridge: the recent repositories, the "Show merged work" setting and the
-    /// active profile, then the repositories named on the command line (TS `start`).
+    /// Startup with a bridge: the recent repositories, the "Show merged work" setting, the
+    /// active profile and the saved session (Rust addition, F-020), then the repositories named
+    /// on the command line (TS `start`).
+    ///
+    /// The saved tabs all appear at once (placeholders for the folders still to open); the
+    /// active tab's folder opens first, then the command-line folders (in addition, the last
+    /// one becoming active), then the other saved tabs one at a time. Saving starts when the
+    /// restore ends.
     pub fn start(&self) -> BoxFuture<'static, ()> {
         let Some(bridge) = self.deps.bridge.clone() else {
+            self.set_session_options(crate::session::SessionOptions {
+                restore: false,
+                save: false,
+            });
             return ready(());
         };
         let recents = self.load_recents();
         let merged = self.load_merged_setting();
         let nested = self.load_tests_nested();
         let profile = self.load_profile();
+        let session = self.begin_session(&bridge);
         let me = self.me.clone();
         Box::pin(async move {
             recents.await;
             merged.await;
             nested.await;
             profile.await;
+            let loaded = match session {
+                Some(load) => Some(load.await),
+                None => None,
+            };
+            let Some(plan) = me.upgrade().map(|store| store.begin_restore(loaded)) else {
+                return;
+            };
+            if let Some(job) = plan.first {
+                let Some(resolve) = me.upgrade().map(|store| store.resolve_restored(job)) else {
+                    return;
+                };
+                resolve.await;
+            }
             for path in bridge.launch_paths().await {
                 let Some(open) = me.upgrade().map(|store| store.open_repository(path)) else {
                     return;
                 };
                 open.await;
+            }
+            for job in plan.rest {
+                let Some(resolve) = me.upgrade().map(|store| store.resolve_restored(job)) else {
+                    return;
+                };
+                resolve.await;
+            }
+            if let Some(store) = me.upgrade() {
+                store.finish_restore();
             }
         })
     }
@@ -1044,13 +1111,31 @@ impl AppStore {
                 });
             });
             let first = d.files.first().cloned();
+            let files = d.files.clone();
             let changed = store.update(|s| {
-                if !s.sel.is_commit(&id)
-                    || s.sel_file
-                        .as_ref()
-                        .is_some_and(|f| f.src == FileSource::Commit)
-                {
+                if !s.sel.is_commit(&id) {
                     return false;
+                }
+                // A commit file already selected (a reopened tab's) keeps its place with the
+                // status the details give; one the commit does not have gives way to the first.
+                if let Some(f) = s.sel_file.as_mut().filter(|f| f.src == FileSource::Commit) {
+                    return match files.iter().find(|c| c.p == f.p) {
+                        Some(c) if c.s == f.s => false,
+                        Some(c) => {
+                            f.s = c.s;
+                            true
+                        }
+                        None if files.is_empty() => false,
+                        None => {
+                            s.sel_file = first.map(|f| SelectedFile {
+                                p: f.p,
+                                s: f.s,
+                                src: FileSource::Commit,
+                                area: None,
+                            });
+                            true
+                        }
+                    };
                 }
                 s.sel_file = first.map(|f| SelectedFile {
                     p: f.p,
@@ -1111,10 +1196,12 @@ impl AppStore {
                 self.close_session(&bridge, repo_id);
             }
             let id = format!("start:{}", self.next_seq());
-            self.set(|s| {
+            self.update_with_inner(|s, inner| {
+                forget_closed(inner, &tab.id);
                 s.tabs = vec![start_tab(id)];
                 s.active = 0;
                 empty_slice().put(s);
+                true
             });
             self.prune_authors();
             return;
@@ -1122,14 +1209,17 @@ impl AppStore {
         if let (Some(repo_id), Some(bridge)) = (tab.repo_id.clone(), self.deps.bridge.clone()) {
             self.close_session(&bridge, repo_id);
         }
+        let mut shown = None;
         self.update_with_inner(|s, inner| {
             inner.slices.remove(&tab.id);
+            forget_closed(inner, &tab.id);
             if i >= s.tabs.len() {
                 return false;
             }
             if i == s.active {
                 let next = if i + 1 < s.tabs.len() { i + 1 } else { i - 1 };
                 let restored = s.tabs.get(next).and_then(|t| inner.slices.remove(&t.id));
+                shown = s.tabs.get(next).map(|t| t.id.clone());
                 s.tabs.remove(i);
                 s.active = if next > i { i } else { next };
                 if let Some(restored) = restored {
@@ -1143,6 +1233,10 @@ impl AppStore {
             }
             true
         });
+        // A restored repository tab that becomes active loads its diff and line counts.
+        if let Some(shown) = shown {
+            self.first_show(&shown);
+        }
         self.prune_authors();
     }
 

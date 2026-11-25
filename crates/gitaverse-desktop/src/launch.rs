@@ -26,7 +26,14 @@ pub struct LaunchOptions {
     /// The test-only knobs of `cargo xtask measure-memory`, read from the environment
     /// ([`with_memory_env`](Self::with_memory_env)); all off in normal use.
     pub memory: MemoryKnobs,
+    /// [`NO_RESTORE_ENV`] is set: start without the saved session and save none
+    /// ([`with_session_env`](Self::with_session_env)).
+    pub no_restore: bool,
 }
+
+/// `GITAVERSE_NO_RESTORE=1`: start without reopening the saved tabs, window and layout, and
+/// save none (F-020).
+pub const NO_RESTORE_ENV: &str = "GITAVERSE_NO_RESTORE";
 
 /// `GITAVERSE_MEMORY_HISTORY_LIMIT`: commits loaded when a repository opens.
 pub const HISTORY_LIMIT_ENV: &str = "GITAVERSE_MEMORY_HISTORY_LIMIT";
@@ -98,6 +105,23 @@ impl LaunchOptions {
             sync: env(SYNC_ENV).filter(|v| !v.is_empty()).map(PathBuf::from),
         };
         self
+    }
+
+    /// Reads [`NO_RESTORE_ENV`] from `env` (`1`, or any value but `0` and empty).
+    #[must_use]
+    pub fn with_session_env(mut self, env: &dyn Fn(&str) -> Option<String>) -> Self {
+        self.no_restore = env(NO_RESTORE_ENV).is_some_and(|v| !v.is_empty() && v != "0");
+        self
+    }
+
+    /// Whether the window reopens the saved session and saves it (F-020): not for the smoke
+    /// test, the accessibility dump and memory runs (a session saved by one run would change the
+    /// next run's screens), nor with [`NO_RESTORE_ENV`].
+    pub fn session_enabled(&self) -> bool {
+        !(self.smoke_test
+            || self.dump_a11y.is_some()
+            || self.memory.script.is_some()
+            || self.no_restore)
     }
 
     /// Reads the arguments after the program name. Other options (anything starting with `-`)
@@ -265,6 +289,29 @@ mod tests {
         ] {
             assert_eq!(MemoryScript::parse(text), script, "{text}");
         }
+    }
+
+    #[test]
+    fn the_session_is_off_for_the_smoke_test_the_dump_memory_runs_and_no_restore() {
+        assert!(LaunchOptions::parse(args(&["/repo"])).session_enabled());
+        assert!(!LaunchOptions::parse(args(&["--smoke-test"])).session_enabled());
+        assert!(!LaunchOptions::parse(args(&["--dump-a11y", "/tmp/t.json"])).session_enabled());
+        let memory = |key: &str| (key == SCRIPT_ENV).then(|| "ready".to_owned());
+        assert!(
+            !LaunchOptions::default()
+                .with_memory_env(&memory)
+                .session_enabled()
+        );
+        let no_restore = |key: &str| (key == NO_RESTORE_ENV).then(|| "1".to_owned());
+        let off = LaunchOptions::default().with_session_env(&no_restore);
+        assert!(off.no_restore);
+        assert!(!off.session_enabled());
+        let zero = |key: &str| (key == NO_RESTORE_ENV).then(|| "0".to_owned());
+        assert!(
+            LaunchOptions::default()
+                .with_session_env(&zero)
+                .session_enabled()
+        );
     }
 
     #[test]
