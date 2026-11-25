@@ -54,6 +54,11 @@ impl Overlays {
         &self.palette
     }
 
+    /// The right-click menu.
+    pub fn context_menu(&self) -> &Entity<ContextMenu> {
+        &self.context_menu
+    }
+
     /// The modal layer.
     pub fn modals(&self) -> &Entity<Modals> {
         &self.modals

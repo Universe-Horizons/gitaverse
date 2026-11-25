@@ -26,4 +26,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("secondary-q", Quit, None),
         KeyBinding::new("secondary-alt-f", FocusFilter, Some(KEY_CONTEXT)),
     ]);
+    // Tab and Shift+Tab stay inside dialogs, menus and the palette.
+    gitaverse_ui_overlays::focus::bind_keys(cx);
 }

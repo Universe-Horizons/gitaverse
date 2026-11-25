@@ -20,21 +20,34 @@ use gitaverse_ui_model::{
 use gitaverse_ui_overlays::{Modals, Overlays};
 use gitaverse_ui_theme::StoreHandle;
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
-    size,
+    AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
+    KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ParentElement as _, Render, Styled as _,
+    TestAppContext, VisualTestContext, Window, div, px, size,
 };
 use gpui_component::input::InputState;
 
-/// The window's root: a relative, full-window element with the overlays on top, as
-/// `gitaverse-desktop` composes them.
+/// The window's content: a tab stop standing for the rest of the window (the title bar's tab
+/// strip, which comes first in the real window's tab order) and the overlays on top, as
+/// `gitaverse-desktop` composes them. The window itself is GPUI Kit's `Root`, as in the app:
+/// its Tab binding is what moves focus between tab stops.
 pub(crate) struct Root {
     pub(crate) overlays: Entity<Overlays>,
+    pub(crate) background: FocusHandle,
 }
 
 impl Render for Root {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
-        div().relative().size_full().child(self.overlays.clone())
+        div()
+            .relative()
+            .size_full()
+            .child(
+                div()
+                    .id("background-tab")
+                    .track_focus(&self.background)
+                    .w(px(40.0))
+                    .h(px(20.0)),
+            )
+            .child(self.overlays.clone())
     }
 }
 
@@ -73,11 +86,21 @@ pub(crate) fn open_with(
     if bridge.is_some() {
         store.spawn(store.start());
     }
-    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
-    let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
-    let (root, window) = cx.add_window_view(move |window, cx| Root {
-        overlays: cx.new(|cx| Overlays::new(&handle, window, cx)),
+    cx.update(|cx| {
+        gitaverse_ui_theme::init(cx, ThemeKind::Dark);
+        gitaverse_ui_overlays::focus::bind_keys(cx);
     });
+    let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
+    let mut content = None;
+    let (_, window) = cx.add_window_view(|window, cx| {
+        let root = cx.new(|cx| Root {
+            overlays: cx.new(|cx| Overlays::new(&handle, window, cx)),
+            background: cx.focus_handle().tab_stop(true),
+        });
+        content = Some(root.clone());
+        gpui_component::Root::new(root, window, cx)
+    });
+    let root = content.expect("the window's content");
     window.simulate_resize(size(px(1440.0), px(900.0)));
     window.run_until_parked();
     let mut win = Win {
