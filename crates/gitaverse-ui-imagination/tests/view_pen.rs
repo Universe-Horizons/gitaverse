@@ -295,6 +295,29 @@ fn the_puck_pans_zooms_twists_fits_and_shows_100_percent(cx: &mut TestAppContext
     assert!(window.debug_bounds("nav-puck").is_none());
 }
 
+#[gpui::test]
+fn the_puck_undoes_and_redoes_the_last_change(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    // Under Fit and 100%: Undo, then Redo.
+    let (fit, undo, redo) = (
+        bounds(window, "puck-fit"),
+        bounds(window, "puck-undo"),
+        bounds(window, "puck-redo"),
+    );
+    assert!(undo.top() > fit.top() && redo.top() > fit.top());
+    assert!(undo.left() < redo.left());
+    // With nothing to undo, a click does nothing.
+    click(window, "puck-undo");
+    assert_eq!(strokes(&view, window), 0);
+    let (a, b) = (at(window, (0.3, 0.3)), at(window, (0.5, 0.4)));
+    drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+    assert_eq!(strokes(&view, window), 1);
+    click(window, "puck-undo");
+    assert_eq!(strokes(&view, window), 0);
+    click(window, "puck-redo");
+    assert_eq!(strokes(&view, window), 1);
+}
+
 /// Whether `inner` lies within `outer`, `margin` pixels in from every edge.
 fn inside(inner: Bounds<Pixels>, outer: Bounds<Pixels>, margin: f32) -> bool {
     let m = px(margin - 0.5);

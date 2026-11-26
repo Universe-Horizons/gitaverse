@@ -102,7 +102,7 @@ Everything works with a pen alone (a Wacom or another tablet), with no keyboard 
 | **Rotate** + tap, or "0°" in the top bar | Back to 0° |
 | Press a navigation tool and drag onto the canvas | Use it until the pen lifts, then the previous tool is back |
 | Tap the navigation tool again, or "Back to …" | The tool you drew with |
-| **Puck** (bottom-right corner until moved) | Centre: pan · top or bottom of the ring: zoom · left or right: twist to rotate · Fit, 100% |
+| **Puck** (bottom-right corner until moved) | Centre: pan · top or bottom of the ring: zoom · left or right: twist to rotate · Fit, 100% · Undo, Redo (under them, so a pen alone can take back a slip) |
 | The puck's grip (above the right of its ring) + drag | Move the puck anywhere over the canvas · double-tap the grip: back to the corner |
 | Lower barrel button + drag (hovering or touching) | Pan |
 | Upper barrel button + drag | Zoom around where you pressed |
