@@ -256,7 +256,7 @@ struct Inner {
     restored_unshown: HashSet<String>,
     /// Saves the session after each published change.
     session_listener: Option<Release>,
-    /// The changelog built into this binary and the build (Rust addition, F-148).
+    /// The release notes built into this binary and the build (Rust addition, F-148).
     release_notes: Option<(
         Arc<crate::whats_new::ReleaseNotes>,
         crate::whats_new::BuildInfo,

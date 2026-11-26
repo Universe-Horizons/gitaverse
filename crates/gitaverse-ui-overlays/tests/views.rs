@@ -653,32 +653,34 @@ fn interactive_rebase_rows_reorder_by_keyboard_and_drop_on_a_row(cx: &mut TestAp
     assert_eq!(w.st().ir_focus, 0);
 }
 
-/// A changelog of `n` entries under "Added" and one under "Fixed" (fictional text).
-fn changelog(n: usize) -> String {
+/// Release notes with `n` New notes ("Change 0" ... ) and one Fixed note whose "Show me" opens
+/// the shortcut sheet (fictional text).
+fn notes(n: usize) -> String {
     use std::fmt::Write as _;
-    let mut text = String::from("# Changelog\n\n## [Unreleased]\n\n### Added\n\n");
+    let mut text = String::from("# What's new in Gitaverse\n\n## November 2026\n\n");
     for i in 0..n {
-        let _ = writeln!(
+        let _ = write!(
             text,
-            "- **Change {i}** with `code` and a [link](docs/a.md)."
+            "### New: Change {i}\n<!-- id: change-{i} -->\nChange {i} works.\n\n"
         );
     }
     text.push_str(
-        "  - A nested note.\n\n### Fixed\n\n- The diff pane keeps its scroll position.\n",
+        "### Fixed: The diff keeps its place\n<!-- id: diff-scroll; show: shortcuts -->\n\
+         The diff pane keeps its scroll position. Press **Ctrl+/** for the keys.\n",
     );
     text
 }
 
-/// A window over a fake bridge whose record knows `known` of the entries of `text` (with other
-/// text for the first of them), started with those release notes.
+/// A window over a fake bridge whose record knows the first `known` notes of `text` (the first
+/// of them at another revision), started with those release notes.
 fn whats_new_window<'a>(cx: &'a mut TestAppContext, text: &str, known: usize) -> Win<'a> {
     use gitaverse_ui_model::whats_new::record;
-    use gitaverse_ui_model::{BuildInfo, parse_changelog};
-    let notes = std::sync::Arc::new(parse_changelog(text));
+    use gitaverse_ui_model::{BuildInfo, parse_release_notes};
+    let notes = std::sync::Arc::new(parse_release_notes(text));
     let build = BuildInfo::new("0.0.0", Some("0123456789ab"), text);
     let mut seen = record(&notes, &build, &[], 0);
     "0.0.0+111111111111".clone_into(&mut seen.build);
-    let keep: Vec<_> = seen.entries.keys().copied().take(known).collect();
+    let keep: Vec<_> = notes.notes().take(known).map(|n| n.id).collect();
     seen.entries.retain(|id, _| keep.contains(id));
     if let Some(first) = keep.first() {
         seen.entries.insert(*first, 1);
@@ -705,7 +707,7 @@ fn records(w: &Win<'_>) -> usize {
 #[gpui::test]
 fn the_whats_new_dialog_lists_groups_and_closes(cx: &mut TestAppContext) {
     use gitaverse_ui_overlays::modals::{whats_new_item_name, whats_new_subtitle};
-    let mut w = whats_new_window(cx, &changelog(2), 1);
+    let mut w = whats_new_window(cx, &notes(2), 1);
     assert!(w.has("dialog-whats-new"));
     assert_eq!(title(&w), "What's new in Gitaverse");
     assert_eq!(w.st().modal, Some(Modal::WhatsNew));
@@ -714,15 +716,18 @@ fn the_whats_new_dialog_lists_groups_and_closes(cx: &mut TestAppContext) {
         whats_new_subtitle(view.mode),
         "Since you last opened Gitaverse"
     );
-    let headings: Vec<&str> = view.groups.iter().map(|g| g.heading.as_str()).collect();
-    assert_eq!(headings, ["Added", "Fixed"]);
-    // The first entry was seen with other text: an updated item, named so.
+    let headings: Vec<&str> = view.groups.iter().map(|g| g.heading).collect();
+    assert_eq!(headings, ["New", "Fixed"]);
+    // The first note was seen at another revision: an updated item, named so.
     let first = &view.groups[0].entries[0];
     assert!(first.updated);
     assert_eq!(
         whats_new_item_name(first),
-        "Updated: Change 0 with code and a link."
+        "Updated: Change 0. Change 0 works."
     );
+    // The Fixed note's "Show me" shows (the shortcut sheet can always open).
+    assert!(w.has("button-whats-new-show-1-0"));
+    assert!(!w.has("button-whats-new-show-0-0"));
     assert!(w.has("button-whats-new-close"));
     assert!(w.has("icon-button-dialog-close"));
     // The dialog takes the focus, and Tab stays inside it.
@@ -767,7 +772,7 @@ fn the_whats_new_dialog_lists_groups_and_closes(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn enter_on_the_dialog_closes_whats_new_and_records(cx: &mut TestAppContext) {
-    let mut w = whats_new_window(cx, &changelog(1), 0);
+    let mut w = whats_new_window(cx, &notes(1), 0);
     assert_eq!(w.st().modal, Some(Modal::WhatsNew));
     assert!(dialog_focused(&mut w).0);
     w.keys("enter");
@@ -777,7 +782,7 @@ fn enter_on_the_dialog_closes_whats_new_and_records(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_whats_new_list_scrolls_with_the_keys(cx: &mut TestAppContext) {
-    let mut w = whats_new_window(cx, &changelog(120), 0);
+    let mut w = whats_new_window(cx, &notes(120), 0);
     assert!(w.has("whats-new-list"));
     let scroll = w.modals().read_with(w.window, |m, _| m.whats_new_scroll());
     let max = scroll.max_offset().y;
@@ -803,4 +808,82 @@ fn the_whats_new_list_scrolls_with_the_keys(cx: &mut TestAppContext) {
     assert_eq!(scroll.offset().y, gpui::px(0.0));
     // The keys did not close it.
     assert_eq!(w.st().modal, Some(Modal::WhatsNew));
+}
+
+#[gpui::test]
+fn show_me_opens_the_feature_and_records(cx: &mut TestAppContext) {
+    let mut w = whats_new_window(cx, &notes(2), 0);
+    assert_eq!(w.st().modal, Some(Modal::WhatsNew));
+    w.click("button-whats-new-show-1-0");
+    assert_eq!(w.st().modal, Some(Modal::Keys));
+    assert!(w.has("dialog-keys"));
+    assert!(!w.has("dialog-whats-new"));
+    assert_eq!(records(&w), 1);
+    // Closing the sheet does not bring What's new back.
+    w.keys("escape");
+    assert_eq!(w.st().modal, None);
+    assert!(!w.has("dialog-whats-new"));
+    assert_eq!(records(&w), 1);
+}
+
+#[gpui::test]
+fn show_me_is_hidden_where_it_cannot_act(cx: &mut TestAppContext) {
+    use gitaverse_ui_model::{Tab, TabKind};
+    let text = "## November 2026
+### New: Start a repository
+<!-- id: initialize-git; show: init-git -->
+In a folder tab, click **Initialize git**.
+";
+    let mut w = whats_new_window(cx, text, 0);
+    assert_eq!(w.st().modal, Some(Modal::WhatsNew));
+    let tab = |kind: TabKind, path: &str| Tab {
+        id: format!("{kind:?}:{path}"),
+        name: "shop".to_owned(),
+        kind,
+        path: Some(path.to_owned()),
+        repo_id: None,
+    };
+    w.set(|s| {
+        s.tabs = vec![tab(TabKind::Repo, "/home/ana/code/shop")];
+        s.active = 0;
+    });
+    assert!(w.has("dialog-whats-new"));
+    assert!(
+        !w.has("button-whats-new-show-0-0"),
+        "not on a repository tab"
+    );
+    w.set(|s| {
+        s.tabs = vec![tab(TabKind::Folder, "/home/ana/art")];
+        s.active = 0;
+    });
+    assert!(w.has("button-whats-new-show-0-0"), "on a folder tab");
+    w.click("button-whats-new-show-0-0");
+    assert_eq!(w.st().modal, Some(Modal::Init));
+    assert_eq!(w.st().init.folder, "/home/ana/art");
+    assert_eq!(records(&w), 1);
+}
+
+#[gpui::test]
+fn tab_reaches_show_me_and_reveals_it(cx: &mut TestAppContext) {
+    let mut w = whats_new_window(cx, &notes(120), 0);
+    let scroll = w.modals().read_with(w.window, |m, _| m.whats_new_scroll());
+    assert!(scroll.max_offset().y > gpui::px(0.0), "the list overflows");
+    assert_eq!(scroll.offset().y, gpui::px(0.0));
+    // From the dialog: the corner X, then the only "Show me", at the very bottom of the list.
+    w.keys("tab");
+    w.keys("tab");
+    w.settle();
+    let list = w.bounds("whats-new-list");
+    let item = w.bounds("whats-new-item-1-0");
+    assert!(scroll.offset().y < gpui::px(0.0), "the list scrolled");
+    assert!(
+        item.top() >= list.top() && item.bottom() <= list.bottom() + gpui::px(1.0),
+        "the note shows whole: {item:?} in {list:?}"
+    );
+    let button = w.bounds("button-whats-new-show-1-0");
+    assert!(button.bottom() <= list.bottom() + gpui::px(1.0));
+    // Enter runs it (GPUI clicks the focused button when the key is released).
+    w.press("enter");
+    assert_eq!(w.st().modal, Some(Modal::Keys));
+    assert_eq!(records(&w), 1);
 }

@@ -73,3 +73,21 @@ fn chart_colours_have_three_to_one_contrast_against_the_surface() {
         assert_eq!(t.chart_color(7), t.chart[1]);
     }
 }
+
+/// Link-style buttons ("Show me" in "What's new") are accent text on a dialog's `raised`
+/// background, and the dialog's icon glyphs use `accent`, `add` and `muted` there: each reads
+/// at 4.5:1 or more in every theme (WCAG 1.4.3).
+#[test]
+fn link_buttons_are_readable_on_dialogs() {
+    for t in [Theme::DARK, Theme::LIGHT, Theme::HIGH_CONTRAST] {
+        let raised = over(t.raised, t.bg);
+        for (name, c) in [("accent", t.accent), ("add", t.add), ("muted", t.muted)] {
+            let ratio = contrast(c, raised);
+            assert!(
+                ratio >= 4.5,
+                "{:?} {name} on raised is {ratio:.2}:1",
+                t.kind
+            );
+        }
+    }
+}

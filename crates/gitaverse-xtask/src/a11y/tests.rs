@@ -326,51 +326,61 @@ fn init_dialog() -> Value {
     )
 }
 
-/// "What's new in Gitaverse": a heading and a list of two changes (one updated), the corner
-/// close button and Close, the focus on the dialog.
+/// "What's new in Gitaverse": the New group (one note), the Improved group (one updated note)
+/// and the Fixed group (one note with its button), the corner close button and Close, the
+/// focus on the dialog.
 fn whats_new_dialog() -> Value {
+    let item = |label: &str, kids: &[&str]| {
+        node(
+            &json!({ "role": "ListItem", "label": label, "position_in_set": 1 }),
+            kids,
+        )
+    };
+    let list = |label: &str, kids: &[&str]| node(&json!({ "role": "List", "label": label }), kids);
+    let heading = |label: &str| node(&json!({ "role": "Heading", "label": label }), &[]);
     tree(
         &[
             (
                 "d",
                 node(
                     &json!({ "role": "Dialog", "label": "What's new in Gitaverse" }),
-                    &["x", "h", "list", "close"],
+                    &["x", "hn", "ln", "hi", "li", "hf", "lf", "close"],
                 ),
             ),
             ("x", button("Close what's new")),
-            (
-                "h",
-                node(&json!({ "role": "Heading", "label": "Added" }), &[]),
-            ),
-            (
-                "list",
-                node(
-                    &json!({ "role": "List", "label": "Added", "size_of_set": 2 }),
-                    &["i1", "i2"],
-                ),
-            ),
+            ("hn", heading("New")),
+            ("ln", list("New", &["i1"])),
             (
                 "i1",
-                node(
-                    &json!({
-                        "role": "ListItem",
-                        "label": "Folders open without git: a folder tab with its home.",
-                        "position_in_set": 1
-                    }),
+                item(
+                    "Open any folder, even without git. A folder that is not a git repository \
+                     opens in its own tab.",
                     &[],
                 ),
             ),
+            ("hi", heading("Improved")),
+            ("li", list("Improved", &["i2"])),
             (
                 "i2",
-                node(
-                    &json!({
-                        "role": "ListItem",
-                        "label": "Updated: Imagination pages turn with the arrow keys.",
-                        "position_in_set": 2
-                    }),
+                item(
+                    "Updated: Pages turn with the arrow keys. In Imagination, the arrow keys \
+                     turn the pages.",
                     &[],
                 ),
+            ),
+            ("hf", heading("Fixed")),
+            ("lf", list("Fixed", &["i3"])),
+            (
+                "i3",
+                item(
+                    "The shortcuts sheet is readable. Long descriptions wrap instead of \
+                     running into the next column.",
+                    &["show"],
+                ),
+            ),
+            (
+                "show",
+                button("See all shortcuts: The shortcuts sheet is readable"),
             ),
             ("close", button("Close")),
         ],
@@ -1107,8 +1117,8 @@ fn a_dump_that_stopped_early_fails() {
     // opening, palette, dialogs, the ten of the profile editor, confirm, toast, the three of
     // merged-work, the five of the changed-files screens, the seventeen of the analysis
     // screens, the thirty-four of Imagination's, the two of the diff pane's drawing, the seven
-    // of the folder home, the ten of the init dialog and the seven of "What's new".
-    assert_eq!(f.len(), 99, "{f:?}");
+    // of the folder home, the ten of the init dialog and the nine of "What's new".
+    assert_eq!(f.len(), 101, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1187,7 +1197,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 35 screens, 194 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 35 screens, 200 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1437,8 +1447,11 @@ fn the_whats_new_dialog_needs_its_title_groups_items_and_close_buttons() {
     for name in [
         "Heading",
         "List",
-        "Folders open without git",
+        "\"New\"",
+        "\"Fixed\"",
+        "Open any folder, even without git. ",
         "Updated: ",
+        "See all shortcuts: The shortcuts sheet is readable",
         "Close what's new",
         "\"Close\"",
     ] {
@@ -1448,6 +1461,15 @@ fn the_whats_new_dialog_needs_its_title_groups_items_and_close_buttons() {
             "{name}: {f:?}"
         );
     }
+    // A group still headed by a changelog heading fails.
+    let old = with_tree(passing(), "dialog-whats-new", {
+        let mut t = whats_new_dialog();
+        t["nodes"]["hn"]["aria"]["label"] = json!("Added");
+        t
+    });
+    let f = messages(&findings(&old));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("\"New\""), "{f:?}");
     // Not named by its title.
     let other = with_tree(passing(), "dialog-whats-new", {
         let mut t = whats_new_dialog();

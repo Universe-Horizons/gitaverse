@@ -33,7 +33,7 @@
 //! | (new) folders without git: the folder tab, its home and "Initialize git repository" (F-028) | [`init`], [`AppStore::open_init`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 //! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
-//! | (new) "What's new in Gitaverse" after an update (F-148): the built-in changelog, read and compared with what was seen | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`] |
+//! | (new) "What's new in Gitaverse" after an update (F-148): the release notes built in, in plain language, read and compared with what was seen, with "Show me" | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`], [`AppStore::whats_new_show_me`] |
 
 pub mod analysis;
 pub mod bridge;
@@ -103,9 +103,10 @@ pub use crate::types::{
     PullRequest, Reviewer, Segment, StageState, Stash, WipFile,
 };
 pub use crate::whats_new::{
-    BuildInfo, EntryId, InlineStyle, LATEST_PER_GROUP, NotesDetail, NotesEntry, NotesGroup,
-    Release, ReleaseNotes, SeenNotes, ShownEntry, ShownGroup, WHATS_NEW_TITLE, WhatsNewMode,
-    WhatsNewView, inline_runs, parse_changelog,
+    BuildInfo, EntryId, InlineStyle, LATEST_PER_GROUP, NoteKind, NotePlatform, NotesProblem,
+    NotesUpdate, ReleaseNote, ReleaseNotes, SeenNotes, ShowMe, ShownEntry, ShownGroup,
+    WHATS_NEW_TITLE, WhatsNewMode, WhatsNewView, inline_runs, lint_release_notes, note_content,
+    note_id, parse_release_notes,
 };
 /// The layers of the composition bar (`gitaverse-change-map`), re-exported so the view crates
 /// name it without depending on the change map.

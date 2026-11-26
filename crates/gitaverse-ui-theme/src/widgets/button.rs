@@ -4,9 +4,9 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Pixels, RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement, Styled, Toggled,
-    Window, div, prelude::FluentBuilder as _,
+    AnyElement, App, ClickEvent, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
+    ParentElement, Pixels, RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement,
+    Styled, Toggled, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::icon::{Icon, IconName};
@@ -20,7 +20,7 @@ use crate::widgets::tooltip::tooltip;
 pub type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The look of a [`Button`] (`.btn`, `.btn.ghost`, `.btn.primary`, `.btn.danger`, `.btn.warn`,
-/// `.btn.disabled`).
+/// `.btn.disabled`, and the Rust addition [`ButtonVariant::Link`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ButtonVariant {
     /// Outlined on the surface colour.
@@ -34,6 +34,11 @@ pub enum ButtonVariant {
     Danger,
     /// Amber fill, dark text.
     Warn,
+    /// Accent text with no fill or border, semibold, the soft accent on hover; its small side
+    /// padding ([`control::LINK_PADDING`]) is cancelled by a negative margin, so its text lines
+    /// up with the text around it (a link-style action inside text, such as a note's button in
+    /// "What's new").
+    Link,
 }
 
 /// The size of a [`Button`] (`.btn.sm`, `.btn`, `.btn.md`).
@@ -90,6 +95,7 @@ pub(crate) fn button_colors(
         ButtonVariant::Primary => (t.accent, t.ink, None),
         ButtonVariant::Danger => (t.del, palette::WHITE, None),
         ButtonVariant::Warn => (t.warn, palette::INK_DARK, None),
+        ButtonVariant::Link => (palette::TRANSPARENT, t.accent, None),
     }
 }
 
@@ -107,6 +113,7 @@ pub struct Button {
     title: Option<SharedString>,
     aria_label: Option<SharedString>,
     shortcut: Option<SharedString>,
+    focus: Option<FocusHandle>,
     on_click: Option<ClickHandler>,
 }
 
@@ -123,6 +130,7 @@ impl Button {
             title: None,
             aria_label: None,
             shortcut: None,
+            focus: None,
             on_click: None,
         }
     }
@@ -144,6 +152,12 @@ impl Button {
     #[must_use]
     pub fn ghost(self) -> Self {
         self.variant(ButtonVariant::Ghost)
+    }
+
+    /// A link-style button ([`ButtonVariant::Link`]).
+    #[must_use]
+    pub fn link(self) -> Self {
+        self.variant(ButtonVariant::Link)
     }
 
     /// `.btn.danger`.
@@ -213,6 +227,16 @@ impl Button {
         self
     }
 
+    /// Uses `handle` as its focus handle instead of an anonymous tab stop, so the owner can tell
+    /// when it is focused (and focus it). The handle should be a tab stop (`tab_index(0)`,
+    /// `tab_stop(true)`) to stay in the Tab order. Role, name and Enter, Space or click are
+    /// unchanged.
+    #[must_use]
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
+        self
+    }
+
     /// The click handler (also run by Enter and Space while focused).
     #[must_use]
     pub fn on_click(
@@ -232,8 +256,13 @@ impl RenderOnce for Button {
         let strong = !self.disabled
             && matches!(
                 self.variant,
-                ButtonVariant::Primary | ButtonVariant::Danger | ButtonVariant::Warn
+                ButtonVariant::Primary
+                    | ButtonVariant::Danger
+                    | ButtonVariant::Warn
+                    | ButtonVariant::Link
             );
+        let link = self.variant == ButtonVariant::Link && !self.disabled;
+        let padding = if link { control::LINK_PADDING } else { padding };
         let name = self.aria_label.unwrap_or_else(|| self.label.clone());
         let debug = format!("button-{}", self.id);
         div()
@@ -249,6 +278,7 @@ impl RenderOnce for Button {
             .gap(control::BUTTON_GAP)
             .h(height)
             .px(padding)
+            .when(link, |d| d.mx(-control::LINK_PADDING))
             .rounded(corner)
             .bg(bg)
             .text_color(fg)
@@ -260,13 +290,17 @@ impl RenderOnce for Button {
                     .border_color(border)
                     .when(!self.disabled, |d| d.hover(|s| s.border_color(t.muted)))
             })
+            .when(link, |d| d.hover(|s| s.bg(t.accent_soft)))
             .when_some(self.icon, |d, icon| {
                 d.child(Icon::new(icon).size(metrics::icon::BUTTON).color(fg))
             })
             .child(self.label)
             .when(!self.disabled, |d| {
-                d.tab_index(0)
-                    .focus_ring(&t)
+                let d = match &self.focus {
+                    Some(handle) => d.track_focus(handle),
+                    None => d.tab_index(0),
+                };
+                d.focus_ring(&t)
                     .cursor_pointer()
                     .when_some(self.on_click, |d, handler| {
                         d.on_click(move |event, window, cx| handler(event, window, cx))

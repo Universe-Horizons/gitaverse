@@ -290,9 +290,10 @@ fn whats_new_over_an_imagination_tab_keeps_the_focus(cx: &mut TestAppContext) {
         })
     };
     assert_eq!(focus(&mut w), (true, false));
-    let text = "## [Unreleased]\n### Added\n- Imagination pages turn with the arrow keys.\n";
+    let text = "## November 2026\n### Improved: Pages turn with the arrow keys\n\
+                <!-- id: page-keys -->\nIn Imagination, the arrow keys turn the pages.\n";
     w.store.set_release_notes(
-        std::sync::Arc::new(gitaverse_ui_model::parse_changelog(text)),
+        std::sync::Arc::new(gitaverse_ui_model::parse_release_notes(text)),
         gitaverse_ui_model::BuildInfo::new("0.0.0", None, text),
     );
     w.store.open_whats_new();
@@ -307,4 +308,29 @@ fn whats_new_over_an_imagination_tab_keeps_the_focus(cx: &mut TestAppContext) {
     w.keys("escape");
     assert_eq!(w.st().modal, None);
     assert_eq!(focus(&mut w), (true, false));
+}
+
+/// A dialog opened from the command palette (the palette's input had the focus and is gone
+/// when the dialog closes) gives the focus back to the window, so the keys keep working after
+/// Escape without a click.
+#[gpui::test]
+fn keys_work_after_closing_a_dialog_opened_from_the_palette(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.keys("ctrl-p");
+    assert!(w.st().palette);
+    w.type_text("Keyboard shortcuts");
+    w.keys("enter");
+    assert!(!w.st().palette);
+    assert_eq!(w.st().modal, Some(Modal::Keys));
+    w.keys("escape");
+    assert_eq!(w.st().modal, None);
+    w.keys("ctrl-p");
+    assert!(
+        w.st().palette,
+        "Ctrl+P after closing the dialog opens the palette"
+    );
+    w.keys("escape");
+    assert!(!w.st().palette);
+    w.keys("ctrl-/");
+    assert_eq!(w.st().modal, Some(Modal::Keys));
 }

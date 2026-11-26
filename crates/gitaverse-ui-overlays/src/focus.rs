@@ -10,7 +10,11 @@
 //! binds the two keys (deeper than `Root`'s, so they win) to actions that call
 //! [`cycle_focus`]. [`bind_keys`] registers those bindings; run it once at start-up.
 
-use gpui::{App, Context, FocusHandle, InteractiveElement, KeyBinding, Window, actions};
+use std::cell::RefCell;
+
+use gpui::{
+    App, Context, FocusHandle, InteractiveElement, KeyBinding, WeakFocusHandle, Window, actions,
+};
 
 /// Steps through the window's tab stops at most this many times looking for one inside an
 /// overlay (a window has far fewer).
@@ -49,11 +53,35 @@ pub fn trap_tab<E: InteractiveElement>(element: E, container: &FocusHandle) -> E
         .on_action(move |_: &FocusPrevInside, window, cx| cycle_focus(&prev, false, window, cx))
 }
 
+thread_local! {
+    /// The focus targets of overlays that are closed now. A keeper does not give the focus back
+    /// to one of them: a dialog opened from the command palette remembers the palette's input,
+    /// which is gone when the dialog closes, and focusing it would leave the keys going nowhere.
+    static CLOSED_TARGETS: RefCell<Vec<WeakFocusHandle>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Notes that the overlay whose focus target is `target` opened (`open`) or closed.
+fn note_target(target: &FocusHandle, open: bool) {
+    CLOSED_TARGETS.with_borrow_mut(|closed| {
+        closed.retain(|w| w != target && w.upgrade().is_some());
+        if !open {
+            closed.push(target.downgrade());
+        }
+    });
+}
+
+/// `handle` is the focus target of an overlay that is closed now.
+fn is_closed_target(handle: &FocusHandle) -> bool {
+    CLOSED_TARGETS.with_borrow(|closed| closed.iter().any(|w| w == handle))
+}
+
 /// Remembers which overlay is open and where focus was before it opened.
 #[derive(Debug, Default)]
 pub struct FocusKeeper {
     open: Option<String>,
     restore: Option<FocusHandle>,
+    /// The focus target of what is open.
+    target: Option<FocusHandle>,
 }
 
 impl FocusKeeper {
@@ -65,7 +93,9 @@ impl FocusKeeper {
     /// Call once per render with the key of what is open (a dialog name, a menu's target) and
     /// the handle to focus: when something opens (or another thing replaces it), focus moves to
     /// `target` after this frame and the previous focus is remembered; when it closes, the
-    /// remembered focus comes back. Returns true when something just opened.
+    /// remembered focus comes back, unless it was the target of another overlay that has closed
+    /// since (then the window's focus-lost fallback takes the focus). Returns true when
+    /// something just opened.
     pub fn sync<V: 'static>(
         &mut self,
         open: Option<&str>,
@@ -82,11 +112,16 @@ impl FocusKeeper {
             if !was_open {
                 self.restore = window.focused(cx).filter(|f| f != target);
             }
+            note_target(target, true);
+            self.target = Some(target.clone());
             let target = target.clone();
             window.defer(cx, move |window, cx| window.focus(&target, cx));
             true
         } else {
-            if let Some(previous) = self.restore.take() {
+            if let Some(closed) = self.target.take() {
+                note_target(&closed, false);
+            }
+            if let Some(previous) = self.restore.take().filter(|p| !is_closed_target(p)) {
                 window.defer(cx, move |window, cx| window.focus(&previous, cx));
             }
             false

@@ -20,21 +20,24 @@ use crate::state::{AppState, Modal, TabKind};
 use crate::store::{AppStore, StoreDeps};
 use crate::test_support::{FakeBridge, FakeState, ManualExecutor, bridge_error, snapshot};
 use crate::whats_new::{
-    BuildInfo, EntryId, ReleaseNotes, SeenNotes, WhatsNewMode, parse_changelog, record,
+    BuildInfo, EntryId, ReleaseNotes, SeenNotes, ShowMe, WhatsNewMode, parse_release_notes, record,
 };
 
-const NOTES: &str = "# Changelog
+const NOTES: &str = "# What's new in Gitaverse
 
-## [Unreleased]
+## November 2026
 
-### Added
+### New: Open any folder, even without git
+<!-- id: folders-without-git -->
+A folder that is not a git repository opens in its own tab.
 
-- Folders open without git.
-- Imagination pages turn with the arrow keys.
+### New: Pages turn with the arrow keys
+<!-- id: page-keys; show: imagination -->
+In Imagination, the arrow keys turn the pages.
 
-### Fixed
-
-- The diff pane keeps its scroll position.
+### Fixed: The diff keeps its place
+<!-- id: diff-scroll; show: shortcuts -->
+The diff pane keeps its scroll position.
 ";
 
 const SHOP: &str = "/home/ana/code/shop";
@@ -46,7 +49,7 @@ struct World {
 }
 
 fn notes() -> Arc<ReleaseNotes> {
-    Arc::new(parse_changelog(NOTES))
+    Arc::new(parse_release_notes(NOTES))
 }
 
 fn build() -> BuildInfo {
@@ -54,12 +57,7 @@ fn build() -> BuildInfo {
 }
 
 fn ids() -> Vec<EntryId> {
-    notes()
-        .releases
-        .iter()
-        .flat_map(|r| r.groups.iter())
-        .flat_map(|g| g.entries.iter().map(|e| e.id))
-        .collect()
+    notes().notes().map(|n| n.id).collect()
 }
 
 /// The record of having seen every entry of [`NOTES`] in an older build.
@@ -218,7 +216,7 @@ fn updated_entries_are_marked() {
     assert_eq!(view.groups.len(), 1);
     assert_eq!(view.groups[0].heading, "Fixed");
     assert!(view.groups[0].entries[0].updated);
-    assert_eq!(view.groups[0].entries[0].entry.id, changed);
+    assert_eq!(view.groups[0].entries[0].note.id, changed);
 }
 
 #[test]
@@ -398,7 +396,7 @@ fn the_demo_window_never_opens_it_by_itself() {
 }
 
 #[test]
-fn a_build_without_a_changelog_says_so_in_the_palette() {
+fn a_build_without_release_notes_says_so_in_the_palette() {
     let w = world(|b| b.recent_list.clear());
     w.store
         .set_release_notes(Arc::new(ReleaseNotes::default()), build());
@@ -479,4 +477,105 @@ fn a_dialog_opened_over_the_palette_one_drops_it() {
     w.ex.settle();
     assert_eq!(w.st().modal, None);
     assert!(w.records().is_empty());
+}
+
+#[test]
+fn show_me_closes_records_and_opens_the_shortcuts() {
+    let w = world(|b| b.recent_list = vec![recent()]);
+    assert_eq!(w.showing(), Some(WhatsNewMode::Latest));
+    w.store.whats_new_show_me(ShowMe::Shortcuts);
+    w.ex.settle();
+    assert_eq!(w.st().modal, Some(Modal::Keys));
+    assert_eq!(w.st().whats_new.view, None);
+    let records = w.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].last_shown, ids());
+    // Closing the sheet does not bring What's new back.
+    w.store.close_modal();
+    w.ex.settle();
+    assert_eq!(w.st().modal, None);
+    assert_eq!(w.records().len(), 1);
+}
+
+#[test]
+fn show_me_from_the_palette_records_nothing() {
+    let w = world(|b| b.whats_new_seen = Err(bridge_error("Internal", "unreadable")));
+    w.store.open_whats_new();
+    assert_eq!(w.showing(), Some(WhatsNewMode::Latest));
+    w.store.whats_new_show_me(ShowMe::Shortcuts);
+    w.ex.settle();
+    assert_eq!(w.st().modal, Some(Modal::Keys));
+    assert!(w.records().is_empty());
+    w.store.close_modal();
+    w.ex.settle();
+    assert_eq!(w.st().modal, None);
+}
+
+#[test]
+fn show_me_imagination_opens_the_tab() {
+    let w = world(|b| {
+        b.recent_list = vec![recent()];
+        b.session = Some(SessionState {
+            tabs: vec![SessionTab::new(SessionTabKind::Repo, Some(SHOP))],
+            active: Some(0),
+            layout: SessionLayout::default(),
+            window: None,
+        });
+        b.open_by_path.insert(
+            SHOP.to_owned(),
+            Ok(crate::bridge::RepoSnapshot {
+                path: SHOP.to_owned(),
+                ..snapshot()
+            }),
+        );
+    });
+    assert_eq!(w.showing(), Some(WhatsNewMode::Latest));
+    assert_eq!(w.st().active_tab().map(|t| t.kind), Some(TabKind::Repo));
+    assert!(ShowMe::Imagination.available(&w.st()));
+    assert!(!ShowMe::InitGit.available(&w.st()));
+    w.store.whats_new_show_me(ShowMe::Imagination);
+    w.ex.settle();
+    assert_eq!(w.st().modal, None);
+    assert_eq!(
+        w.st().active_tab().map(|t| t.kind),
+        Some(TabKind::Imagination)
+    );
+    assert_eq!(w.records().len(), 1);
+}
+
+#[test]
+fn an_old_changelog_record_shows_every_note_once() {
+    // A record written by a build that showed the changelog: its hashes name no note.
+    let old = SeenNotes {
+        build: "0.0.0+111111111111".to_owned(),
+        recorded_at_ms: 1,
+        entries: [(EntryId(7), 1), (EntryId(8), 2)].into_iter().collect(),
+        last_shown: vec![EntryId(7)],
+    };
+    let w = world(|b| b.whats_new_seen = Ok(Some(old)));
+    assert_eq!(w.showing(), Some(WhatsNewMode::New));
+    assert_eq!(w.shown_ids(), ids());
+    let s = w.st();
+    let view = s.whats_new.view.as_ref().expect("a view");
+    assert!(
+        view.groups
+            .iter()
+            .flat_map(|g| g.entries.iter())
+            .all(|e| !e.updated)
+    );
+    w.store.close_modal();
+    w.ex.settle();
+    let records = w.records();
+    assert_eq!(records.len(), 1);
+    let mut expected = ids();
+    expected.sort();
+    assert_eq!(
+        records[0].entries.keys().copied().collect::<Vec<_>>(),
+        expected,
+        "only note ids remain"
+    );
+    // The next launch shows nothing.
+    let next = records[0].clone();
+    let w = world(|b| b.whats_new_seen = Ok(Some(next)));
+    assert_eq!(w.st().modal, None);
 }

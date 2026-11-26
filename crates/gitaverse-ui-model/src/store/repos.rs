@@ -420,8 +420,8 @@ impl AppStore {
     /// The saved tabs all appear at once (placeholders for the folders still to open); the
     /// active tab's folder opens first, then the command-line folders (in addition, the last
     /// one becoming active), then the other saved tabs one at a time. Saving starts when the
-    /// restore ends. Then "What's new" (Rust addition, F-148) compares the built-in changelog
-    /// with what was last seen (read in parallel with the other loads).
+    /// restore ends. Then "What's new" (Rust addition, F-148) compares the built-in release
+    /// notes with what was last seen (read in parallel with the other loads).
     pub fn start(&self) -> BoxFuture<'static, ()> {
         let Some(bridge) = self.deps.bridge.clone() else {
             self.set_session_options(crate::session::SessionOptions {

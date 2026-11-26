@@ -1,18 +1,16 @@
-//! Build script of `gitaverse-desktop` (Rust addition, F-148 "What's new"): builds the
-//! changelog and the commit into the binary.
+//! Build script of `gitaverse-desktop` (Rust addition, F-148 "What's new"): builds the commit
+//! into the binary. (The release notes, `whats-new.md` next to this script, are built in by
+//! `src/build_info.rs` with a plain `include_str!`, which Cargo tracks by itself.)
 //!
-//! - `GITAVERSE_CHANGELOG`: the path of the repository's `CHANGELOG.md` (an empty file in
-//!   `OUT_DIR` when the source has none), read with `include_str!`.
 //! - `GITAVERSE_BUILD_COMMIT`: the commit, 12 hex digits. A packager building from a source
 //!   tarball sets the environment variable of that name (7 to 64 hex digits); otherwise
 //!   `git rev-parse` answers; without git it is empty.
 //!
-//! The script runs again when the changelog changes and when a commit, pull or checkout moves
-//! `HEAD` (its file, its reflog, the branch it points to and `packed-refs`; the reflog also
-//! catches a commit after `git gc` packed the branch's ref), so `make update` embeds the new
-//! notes. git is asked only when the source tree is the top of its repository, so a tarball
-//! unpacked inside some other repository does not embed that one's commit. Only the standard
-//! library is used.
+//! The script runs again when a commit, pull or checkout moves `HEAD` (its file, its reflog,
+//! the branch it points to and `packed-refs`; the reflog also catches a commit after `git gc`
+//! packed the branch's ref), so `make update` embeds the new commit. git is asked only when the
+//! source tree is the top of its repository, so a tarball unpacked inside some other repository
+//! does not embed that one's commit. Only the standard library is used.
 
 #![allow(
     clippy::print_stdout,
@@ -71,19 +69,6 @@ fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default());
     let root = manifest.join("..").join("..");
 
-    let changelog = root.join("CHANGELOG.md");
-    let changelog = if changelog.is_file() {
-        let changelog = changelog.canonicalize().unwrap_or(changelog);
-        println!("cargo:rerun-if-changed={}", changelog.display());
-        changelog
-    } else {
-        let empty = PathBuf::from(env::var_os("OUT_DIR").unwrap_or_default()).join("CHANGELOG.md");
-        if let Err(e) = std::fs::write(&empty, "") {
-            println!("cargo:warning=could not write an empty changelog: {e}");
-        }
-        empty
-    };
-
     let packaged = env::var("GITAVERSE_BUILD_COMMIT")
         .ok()
         .map(|c| c.trim().to_ascii_lowercase())
@@ -112,8 +97,4 @@ fn main() {
     };
 
     println!("cargo:rustc-env=GITAVERSE_BUILD_COMMIT={commit}");
-    println!(
-        "cargo:rustc-env=GITAVERSE_CHANGELOG={}",
-        changelog.display()
-    );
 }

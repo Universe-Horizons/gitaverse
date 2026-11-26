@@ -15,7 +15,7 @@
 //! | `src/App.tsx` | [`DesktopWindow`] |
 //! | `src/state/keyboard.ts` dispatch (`window.addEventListener('keydown')`) | [`DesktopWindow`]'s key handler calling `gitaverse_ui_model::handle_key`; the window actions in [`keys`] |
 //! | the browser's local time zone (TS `Date`) | [`local_utc_offset_minutes`] |
-//! | (new) the changelog and commit built in for "What's new" (F-148), by `build.rs` | [`build_info`] |
+//! | (new) the release notes (`whats-new.md`, `include_str!`) and the commit (`build.rs`) built in for "What's new" (F-148) | [`build_info`] |
 //! | `electron/preload.ts`, `electron/build.mjs`, `shared/bridge.ts` channels, `index.html`, `vite.config.ts` | dropped (no renderer process, no IPC, no bundler) |
 //!
 //! **The executor.** GPUI owns the executors. The core (`gitaverse_host::create_core`) and the

@@ -236,6 +236,9 @@ pub mod control {
     pub const BUTTON_SM_HEIGHT: Pixels = px(22.0);
     /// `.btn.sm` side padding.
     pub const BUTTON_SM_PADDING: Pixels = px(8.0);
+    /// A link-style button's side padding (Rust addition), cancelled by a negative margin so its
+    /// text lines up with the text around it while the focus ring and hover keep off the letters.
+    pub const LINK_PADDING: Pixels = px(4.0);
     /// `.btn.md`: 32 px high.
     pub const BUTTON_MD_HEIGHT: Pixels = px(32.0);
     /// `.btn.md` side padding.

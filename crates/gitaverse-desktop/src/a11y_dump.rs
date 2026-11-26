@@ -10,7 +10,7 @@
 //! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
 //! overview and layer groups, then a folder without git in its folder tab and its "Initialize
 //! git repository" dialog, and the release notes dialog ("What's new in Gitaverse") over a
-//! fixed, fictional changelog, recording GPUI's tree
+//! fixed, fictional release notes, recording GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -29,11 +29,11 @@ use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
 use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::types::FileChange;
-use gitaverse_ui_model::whats_new::{new_since, record};
+use gitaverse_ui_model::whats_new::{new_since, note_content, note_id, record};
 use gitaverse_ui_model::{
     AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderSummary, GitIdentity,
     InitForm, InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileView, Tab, TabKind,
-    ThemeKind, folder_tab_id, parse_changelog,
+    ThemeKind, folder_tab_id, parse_release_notes,
 };
 use gpui::{Context, Window};
 
@@ -374,50 +374,44 @@ pub(crate) const SCREENS: [Screen; 43] = [
             });
         },
     },
-    // "What's new in Gitaverse" over a fixed, fictional changelog: one new and one updated
-    // entry under "Added", one under "Fixed".
+    // "What's new in Gitaverse" over fixed, fictional release notes: a new note under "New",
+    // an updated one under "Improved" and a fix with its "See all shortcuts" under "Fixed".
     Screen {
         name: "dialog-whats-new",
         show: show_dump_whats_new,
     },
 ];
 
-/// The dump's changelog (fictional).
-const DUMP_CHANGELOG: &str = "# Changelog
+/// The dump's release notes (fictional).
+const DUMP_NOTES: &str = "# What's new in Gitaverse
 
-## [Unreleased]
+## November 2026
 
-### Added
+### New: Open any folder, even without git
+<!-- id: folders-without-git; icon: folder_open -->
+A folder that is not a git repository opens in its own tab.
 
-- **Folders open without git**: a folder tab with its home and `Initialize git repository`.
-  - The home lists the folder's drawings.
-- Imagination pages turn with the arrow keys.
+### Improved: Pages turn with the arrow keys
+<!-- id: page-keys; rev: 2 -->
+In Imagination, the arrow keys turn the pages.
 
-### Fixed
-
-- The diff pane keeps its scroll position.
+### Fixed: The shortcuts sheet is readable
+<!-- id: shortcuts-sheet-columns; show: shortcuts -->
+Long descriptions wrap instead of running into the next column.
 ";
 
-/// Opens "What's new" with the entries of [`DUMP_CHANGELOG`] that a record of an older build
-/// has not seen: the first and the fix are new, the second was seen with other text (updated).
+/// Opens "What's new" with the notes of [`DUMP_NOTES`] that a record of an older build has not
+/// seen: the first and the fix are new, the second was seen at revision 1 (updated).
 fn show_dump_whats_new(store: &AppStore) {
     store.close_modal();
-    let notes = Arc::new(parse_changelog(DUMP_CHANGELOG));
-    let build = BuildInfo::new("0.0.0", Some("0123456789ab"), DUMP_CHANGELOG);
+    let notes = Arc::new(parse_release_notes(DUMP_NOTES));
+    let build = BuildInfo::new("0.0.0", Some("0123456789ab"), DUMP_NOTES);
     let mut seen = record(&notes, &build, &[], 0);
     "0.0.0+111111111111".clone_into(&mut seen.build);
-    let entries: Vec<_> = notes
-        .releases
-        .iter()
-        .flat_map(|r| r.groups.iter())
-        .flat_map(|g| g.entries.iter())
-        .map(|e| e.id)
-        .collect();
-    if let [first, second, third, ..] = entries.as_slice() {
-        seen.entries.remove(first);
-        seen.entries.insert(*second, 0);
-        seen.entries.remove(third);
-    }
+    seen.entries.remove(&note_id("folders-without-git"));
+    seen.entries
+        .insert(note_id("page-keys"), note_content("page-keys", 1));
+    seen.entries.remove(&note_id("shortcuts-sheet-columns"));
     let view = Arc::new(new_since(&notes, &seen));
     store.set_release_notes(notes, build);
     store.update(|s| {
