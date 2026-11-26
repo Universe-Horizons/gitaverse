@@ -110,6 +110,8 @@ Everything works with a pen alone (a Wacom or another tablet), with no keyboard 
 | Trackpad pinch · two fingers · Ctrl/⌘ + scroll · wheel | Zoom · pan · zoom · zoom (Shift: rotate) |
 | Tap with a brush | A round dot |
 
+**While the pen tip is down.** Undo, Redo and the Back and Forward buttons wait until you lift the pen. A key that turns the page, adds a layer or a page, groups, merges, or opens the page overview or History first finishes the stroke. A button pressed by mistake never takes away the line under the pen. Escape still cancels the stroke you are drawing.
+
 The puck can be hidden from **View** in the top bar, which also puts a moved puck back in the
 corner. A moved puck keeps its place as a share of the canvas, so it stays inside the canvas
 when the window or the panels change its size. The page bar is under the canvas, so the puck never covers it. The zoom percentage in the top bar opens
@@ -198,7 +200,7 @@ When a commit or the working copy changes a drawing (`.imagination/**/drawing.js
 
 ## Saving
 
-Edits are saved a moment (1.5 s) after the last change, when going back to the gallery, with Ctrl+S, when the tab closes and when the app quits. Every write goes to a hidden temporary sibling that is then renamed over the file, so a reader never sees a half-written file.
+Edits are saved a moment (1.5 s) after the last change, when going back to the gallery, with Ctrl+S, when the tab closes and when the app quits. A save never interrupts a stroke: while the pen is down it waits, and it runs once you lift the pen. Going back to the gallery, closing the tab or quitting in the middle of a stroke keeps what you drew, and going back to the gallery while a save is still running saves your latest changes after it. Every write goes to a hidden temporary sibling that is then renamed over the file, so a reader never sees a half-written file.
 
 When Gitaverse starts again, an Imagination tab that was open comes back showing the same drawing, at the same page, with the same zoom, rotation and pan (or the gallery, if that is what it showed); see [Reopening where you left off](desktop-ui.md#reopening-where-you-left-off). Closing the tab forgets that: opening it again starts in the gallery.
 

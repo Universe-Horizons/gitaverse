@@ -263,6 +263,8 @@ its control panel says (often right click and middle click, or a modifier). A bu
 maps to a key or a modifier never reaches the canvas as a button. On macOS a Ctrl+click
 arrives as a right button (GPUI), so it zooms too.
 
+**A stroke is never dropped by the view.** `ImaginationView::save` (the autosave, Ctrl+S, the save queued behind a running one) returns while `Editor::is_drawing` and re-arms the autosave; `leave_editor` and `flush` (tab closed, app quit) end a stroke in progress instead of cancelling it, and `leave_editor` writes the edits made after a save that is still running once that save ends (the drawing is gone from the view by then). While the tip is down, `ImaginationView::run` ignores Undo and Redo and finishes the stroke before page, layer, group, merge, page-overview and History commands; the canvas ignores Back and Forward, ends an unfinished stroke before a new tip press, and ends a `Drag::Draw` whose stroke the editor no longer has. Escape is the one way to cancel a stroke.
+
 **Latency** (`examples/latency.rs`): see "Rendering and memory".
 
 ## Storage format

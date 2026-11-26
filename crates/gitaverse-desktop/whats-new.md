@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## November 2026
 
+### Fixed: The line you are drawing no longer disappears
+<!-- id: imagination-stroke-kept; icon: brush_ink -->
+Saving, a second press of the pen or a side button no longer wipes out the stroke under your pen. Imagination now saves after you lift the pen.
+
 ### New: Move between branches from anywhere
 <!-- id: go-to-branch; show: shortcuts; icon: fork_right -->
 Press **Ctrl+G** to jump to any branch, tag or merged work, or use **J** and **K** to move between branches and **Home** and **End** for a branch's first and newest commit. The mouse wheel over the graph scrolls the branches when they do not all fit, and **Shift** with the wheel moves through time.

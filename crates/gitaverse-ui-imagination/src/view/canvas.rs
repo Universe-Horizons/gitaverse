@@ -844,15 +844,26 @@ impl ImaginationView {
         pane.popover = None;
         let mut status = None;
         let mut edited = false;
-        // A barrel button pressed while the tip draws: the stroke so far is kept, and the
-        // button's navigation takes over.
-        if matches!(ev.button, MouseButton::Middle | MouseButton::Right)
-            && pane.drag == Some(Drag::Draw)
+        // A barrel button pressed while the tip draws, or a second tip press whose release was
+        // lost: the stroke so far is kept (never dropped by the next stroke), and the press
+        // takes over.
+        if matches!(
+            ev.button,
+            MouseButton::Middle | MouseButton::Right | MouseButton::Left
+        ) && pane.drag == Some(Drag::Draw)
         {
+            if ev.button == MouseButton::Left && pane.editor.is_drawing() {
+                tracing::info!(
+                    reason = "second press",
+                    "ui.imagination.strokeFinishedEarly"
+                );
+            }
             pane.editor.end_stroke();
             if let Some(pen) = pen.as_mut() {
                 pen.end_stroke();
             }
+            pane.drag = None;
+            pane.drag_button = None;
             edited = true;
         }
         let tool = pane.editor.tool();
@@ -867,6 +878,9 @@ impl ImaginationView {
                     last: ev.position,
                 });
             }
+            // Back and Forward (a mouse's side buttons, or a swipe AppKit reports as one, such
+            // as a palm on a touch tablet) do nothing while the tip draws.
+            MouseButton::Navigate(_) if pane.drag == Some(Drag::Draw) => {}
             MouseButton::Navigate(NavigationDirection::Back) => {
                 edited |= pane.editor.undo();
             }
@@ -1002,6 +1016,15 @@ impl ImaginationView {
                 .is_some_and(|pen| pen.sync_eraser_end(&mut pane.editor));
         let steps = pane.shift || ev.modifiers.shift;
         match drag {
+            Some(Drag::Draw) if !pane.editor.is_drawing() => {
+                // The editor no longer has the stroke (Escape): the drag is over.
+                pane.drag = None;
+                pane.drag_button = None;
+                if let Some(pen) = pen.as_mut() {
+                    pen.end_stroke();
+                }
+                frame = true;
+            }
             Some(Drag::Draw) => {
                 if ev.pressed_button == Some(MouseButton::Left) {
                     let pen = pen.get_or_insert_with(crate::pressure::PenInput::simulated);
