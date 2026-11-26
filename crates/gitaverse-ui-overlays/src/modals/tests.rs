@@ -773,3 +773,98 @@ fn whats_new_shows_only_with_a_view_and_is_named_by_its_title() {
         "Since you last opened Gitaverse"
     );
 }
+
+#[test]
+fn whats_new_names_its_notes_and_their_show_me() {
+    use gitaverse_ui_model::whats_new::{latest, parse_release_notes};
+    use gitaverse_ui_model::{NoteKind, ShowMe};
+    let notes = parse_release_notes(
+        "## November 2026
+### Fixed: The shortcuts sheet is readable
+<!-- id: sheet; show: shortcuts -->
+Long descriptions wrap. Press **Ctrl+/** to see them.
+### New: Ready?
+<!-- id: ready -->
+Yes.
+### Improved: Quicker
+<!-- id: quicker -->
+It opens in a **moment**.
+",
+    );
+    let view = latest(&notes, 5);
+    // Grouped by kind, New first, whatever the file order.
+    let shape: Vec<(NoteKind, &str, usize)> = view
+        .groups
+        .iter()
+        .map(|g| (g.kind, g.heading, g.entries.len()))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (NoteKind::New, "New", 1),
+            (NoteKind::Improved, "Improved", 1),
+            (NoteKind::Fixed, "Fixed", 1)
+        ]
+    );
+    let ready = &view.groups[0].entries[0];
+    assert_eq!(whats_new_item_name(ready), "Ready? Yes.");
+    let mut quicker = view.groups[1].entries[0].clone();
+    assert_eq!(
+        whats_new_item_name(&quicker),
+        "Quicker. It opens in a moment."
+    );
+    quicker.updated = true;
+    assert_eq!(
+        whats_new_item_name(&quicker),
+        "Updated: Quicker. It opens in a moment."
+    );
+    let sheet = &view.groups[2].entries[0].note;
+    assert_eq!(sheet.show, Some(ShowMe::Shortcuts));
+    // The button says where it goes, and its name adds the note it belongs to.
+    assert_eq!(
+        show_me_name(ShowMe::Shortcuts, sheet),
+        "See all shortcuts: The shortcuts sheet is readable"
+    );
+}
+
+/// On a Mac a bold shortcut in a note reads as Command keys, in the text and in its styled
+/// run; other bold words and other platforms keep the text as written.
+#[test]
+fn whats_new_writes_shortcuts_for_the_platform() {
+    use gitaverse_ui_model::{InlineStyle, inline_runs};
+    let text = "Press **Ctrl+Shift+D** or **Ctrl+/**, then **Export PNG** and **Tab**.";
+    let (plain, runs) = note_runs_for(text, false);
+    assert_eq!(
+        plain,
+        "Press Ctrl+Shift+D or Ctrl+/, then Export PNG and Tab."
+    );
+    assert_eq!((plain, runs), inline_runs(text));
+    let (mac, runs) = note_runs_for(text, true);
+    assert_eq!(mac, "Press ⇧⌘D or ⌘/, then Export PNG and Tab.");
+    let bold: Vec<&str> = runs
+        .iter()
+        .map(|(r, style)| {
+            assert_eq!(*style, InlineStyle::Strong);
+            mac.get(r.clone()).unwrap_or_default()
+        })
+        .collect();
+    assert_eq!(bold, ["⇧⌘D", "⌘/", "Export PNG", "Tab"]);
+}
+
+#[test]
+fn whats_new_icon_tiles_follow_the_kind() {
+    use gitaverse_ui_model::NoteKind;
+    let t = Theme::DARK;
+    assert_eq!(
+        whats_new::kind_tone(NoteKind::New, &t),
+        (t.accent, t.accent_soft)
+    );
+    assert_eq!(
+        whats_new::kind_tone(NoteKind::Improved, &t),
+        (t.add, t.add_bg)
+    );
+    assert_eq!(
+        whats_new::kind_tone(NoteKind::Fixed, &t),
+        (t.muted, t.surface)
+    );
+}

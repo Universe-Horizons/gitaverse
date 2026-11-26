@@ -52,7 +52,10 @@ pub use self::profile::{
 pub use self::pull_request::{PR_BODY, default_pr_title, pr_targets};
 pub use self::rebase::{TodoDrag, action_color};
 pub use self::reset::reset_modes;
-pub use self::whats_new::{NO_NOTES_TEXT, WHATS_NEW_LIST, whats_new_item_name, whats_new_subtitle};
+pub use self::whats_new::{
+    NO_NOTES_TEXT, WHATS_NEW_LIST, note_runs_for, show_me_name, whats_new_item_name,
+    whats_new_subtitle,
+};
 
 use crate::focus::{FocusKeeper, trap_tab};
 use crate::keys::dispatch_key;
@@ -238,6 +241,12 @@ pub struct Modals {
     open_select: Option<SharedString>,
     /// The "What's new" list's scroll position (its keys move it).
     whats_new_scroll: ScrollHandle,
+    /// The focus handles of its "Show me" buttons, in list order (grown as needed).
+    whats_new_show_focus: Vec<FocusHandle>,
+    /// Which of them had the focus at the last frame (a new one scrolls into view).
+    whats_new_focused: Option<usize>,
+    /// Its rows' bounds per group, from the last frame.
+    whats_new_entry_bounds: whats_new::EntryBounds,
 }
 
 impl Modals {
@@ -252,6 +261,9 @@ impl Modals {
             forms_key: None,
             open_select: None,
             whats_new_scroll: ScrollHandle::new(),
+            whats_new_show_focus: Vec::new(),
+            whats_new_focused: None,
+            whats_new_entry_bounds: std::rc::Rc::default(),
         }
     }
 
@@ -434,6 +446,9 @@ impl Render for Modals {
             self.open_forms(&s, window, cx);
             // Each opening of "What's new" starts at the top of its list.
             self.whats_new_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.whats_new_show_focus.clear();
+            self.whats_new_focused = None;
+            self.whats_new_entry_bounds.borrow_mut().clear();
             self.forms_key.clone_from(&key);
         }
         let target = self.autofocus(cx);

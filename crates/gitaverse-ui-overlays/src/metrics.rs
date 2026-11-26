@@ -65,8 +65,10 @@ pub mod dialog {
     pub const WHATS_NEW: Pixels = px(720.0);
     /// Its greatest height (less on a short window).
     pub const WHATS_NEW_MAX_HEIGHT: Pixels = px(760.0);
-    /// The indent of each level of an entry's nested bullets.
-    pub const WHATS_NEW_INDENT: Pixels = px(12.0);
+    /// The tile behind each note's icon.
+    pub const WHATS_NEW_ICON_TILE: Pixels = px(28.0);
+    /// Each note's icon.
+    pub const WHATS_NEW_ICON: Pixels = px(16.0);
     /// How far Up and Down scroll its list.
     pub const WHATS_NEW_LINE_STEP: Pixels = px(24.0);
 }

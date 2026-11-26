@@ -2,13 +2,15 @@
 //!
 //! [`AppStore::start`] reads what the user last saw at the same time as the other loads, and
 //! once the restored tabs and the command-line folders are open it compares that record with
-//! the changelog built into this binary ([`AppStore::set_release_notes`]):
+//! the release notes built into this binary ([`AppStore::set_release_notes`]):
 //!
-//! - nothing recorded and no sign of earlier use: the very first launch; the entries are
+//! - nothing recorded and no sign of earlier use: the very first launch; the notes are
 //!   recorded silently;
 //! - nothing recorded but recent repositories or saved tabs: the first update that has this
-//!   feature; the latest entries show;
-//! - entries never seen or seen with other text: those show, marked "Updated" when changed;
+//!   feature; the latest notes show;
+//! - notes never seen or seen at another revision: those show, marked "Updated" when changed (a
+//!   record written by a build that still showed the changelog names none of the notes' ids,
+//!   so every note shows once);
 //! - otherwise nothing shows, and the record is rewritten only when it changed.
 //!
 //! The dialog never covers one the user already has open: it waits until no dialog,
@@ -16,7 +18,8 @@
 //! over it (a shortcut, a sign-in) sends it back to waiting, so it opens again once that one
 //! closes. Closing it records what was shown;
 //! quitting while it is open does not, so it shows again on the next launch. "What's new" in
-//! the palette opens it any time and records nothing.
+//! the palette opens it any time and records nothing. A note's "Show me"
+//! ([`AppStore::whats_new_show_me`]) closes it as Close does and opens the feature.
 
 use std::sync::Arc;
 
@@ -26,7 +29,7 @@ use super::AppStore;
 use crate::bridge::{BridgeResult, GitBridge};
 use crate::state::{AppState, Modal};
 use crate::whats_new::{
-    BuildInfo, LATEST_PER_GROUP, ReleaseNotes, SeenNotes, WhatsNewView, last_shown, latest,
+    BuildInfo, LATEST_PER_GROUP, ReleaseNotes, SeenNotes, ShowMe, WhatsNewView, last_shown, latest,
     new_since, record,
 };
 
@@ -41,14 +44,11 @@ fn replaced(s: &AppState) -> bool {
 }
 
 fn has_entries(notes: &ReleaseNotes) -> bool {
-    notes
-        .releases
-        .iter()
-        .any(|r| r.groups.iter().any(|g| !g.entries.is_empty()))
+    !notes.is_empty()
 }
 
 impl AppStore {
-    /// The changelog and the build of this binary (the desktop, right after creating the
+    /// The release notes and the build of this binary (the desktop, right after creating the
     /// store). Without them nothing is checked and the palette's "What's new" says the build
     /// has no release notes.
     pub fn set_release_notes(&self, notes: Arc<ReleaseNotes>, build: BuildInfo) {
@@ -75,7 +75,7 @@ impl AppStore {
         Some(bridge.whats_new_seen(self.call_options()))
     }
 
-    /// Compares the record with the built-in changelog once the tabs are open (see the module
+    /// Compares the record with the built-in release notes once the tabs are open (see the module
     /// documentation). `had_use`: there were recent repositories or saved tabs.
     pub(super) fn check_whats_new(&self, seen: BridgeResult<Option<SeenNotes>>, had_use: bool) {
         let (notes, build) = {
@@ -192,8 +192,8 @@ impl AppStore {
         }
     }
 
-    /// "What's new" in the palette: the entries shown at the last update if they are still in
-    /// the changelog, else the latest entries. It records nothing (unless the dialog of an
+    /// "What's new" in the palette: the notes shown at the last update if they are still in
+    /// the release notes, else the latest entries. It records nothing (unless the dialog of an
     /// update was waiting or is open: that one shows instead).
     pub fn open_whats_new(&self) {
         let (release, seen) = {
@@ -253,6 +253,20 @@ impl AppStore {
         drop(listener);
         if let Some(shown) = shown {
             self.write_whats_new(shown);
+        }
+    }
+
+    /// A note's "Show me": closes the dialog and records it exactly as Close does (which also
+    /// stops watching, so it does not come back when the feature's dialog closes), then opens
+    /// the feature. The palette's "What's new" brings the list back.
+    pub fn whats_new_show_me(&self, action: ShowMe) {
+        self.close_whats_new();
+        match action {
+            ShowMe::Shortcuts => self.open_shortcuts(),
+            ShowMe::Profile => self.open_profile_editor(),
+            ShowMe::Imagination => self.open_imagination(),
+            ShowMe::InitGit => self.init_active(),
+            ShowMe::AnalysisSettings => self.open_analysis_settings(),
         }
     }
 

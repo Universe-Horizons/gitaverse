@@ -442,6 +442,7 @@ ADR-0004 decision 9 gates every release on a screen-reader checklist (NVDA and N
 - [Conventional Commits](https://www.conventionalcommits.org/) with the crate short name (without `gitaverse-`) as the scope: `feat(git-parsers): status v2 parser`, `fix(app-session): buffer events during writes`, `test(git-exec): kill semantics on Windows`, `docs(adr): 0006 GPUI spike`, `chore(xtask): ...`. Breaking boundary changes use `!` and reference the ADR.
 - One crate per pull request where possible; a pull request contains the crate's code **and** its tests and golden files. The description lists the features covered (`F-xxx`) and the test layers added (U/P/G/C/I/E/B).
 - User-visible changes add an entry under `[Unreleased]` in `CHANGELOG.md`.
+- A change that people using the app can see or feel also adds a plain-words entry to [`crates/gitaverse-desktop/whats-new.md`](../../crates/gitaverse-desktop/whats-new.md) (rules at its top; the workspace tests lint it).
 - Commit messages and pull request bodies end with the attribution lines required by the session that produced them.
 
 ## 17. Definition of done (per crate)

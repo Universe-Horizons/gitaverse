@@ -100,4 +100,5 @@ Before handing work over, run the whole gate: `cargo xtask check` (or its steps 
 - Branches: `main` (stable) plus `feat/<module-id>-<topic>`, `fix/<topic>`, `test/<topic>`, `docs/<topic>`, `chore/<topic>`.
 - Commits: [Conventional Commits](https://www.conventionalcommits.org/) with the crate short name as scope ([rust-coding-standards.md §16](rust-coding-standards.md#16-commits-branches-and-pull-requests)).
 - Every user-facing change adds an entry under `[Unreleased]` in `CHANGELOG.md`.
+- A change that people using the app can see or feel also adds a plain-words entry to [`crates/gitaverse-desktop/whats-new.md`](../../crates/gitaverse-desktop/whats-new.md), which the "What's new" dialog shows (rules at its top; the workspace tests lint it).
 - The `docs/` folder contains Markdown only.

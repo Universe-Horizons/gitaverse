@@ -1,0 +1,139 @@
+# What's new in Gitaverse
+
+<!--
+Release notes for people who use Gitaverse. The "What's new" dialog shows them after an update.
+
+- Every change a user can see or feel gets an entry here, as well as its line in CHANGELOG.md.
+- Newest first: add entries at the top of the newest "## " section; start a new section, named
+  by month, when the month changes.
+- Each entry: "### New: Title", "### Improved: Title" or "### Fixed: Title" (title up to 60
+  characters), then a comment line with its settings, then one or two plain sentences (up to
+  300 characters) on what you can now do and how: where to click, which key.
+- Settings: "id: some-words" (required, unique, lowercase letters, digits and hyphens, never
+  changed once published), "show: ..." (optional button that opens the feature: shortcuts, profile,
+  imagination, init-git, analysis-settings; only where the button opens what the entry is
+  about), "icon: ..." (optional icon name), "rev: 2" (optional; raise it only when the entry
+  should show again as "Updated"), "platform: macos" (optional; the entry shows only on that
+  system: linux, macos or windows).
+- Write for people, not developers: no crate, type, file or command names, no backticks.
+  **Bold** is for buttons, menus and keys. Write keys as on Linux and Windows (**Ctrl+P**);
+  a Mac shows them as Command keys.
+-->
+
+## November 2026
+
+### New: Pick up where you left off
+<!-- id: reopen-where-you-left-off; icon: restart_alt -->
+When you quit, update or restart, Gitaverse opens again with the same tabs, the same selected commit, your unsent commit message and the same window size and theme.
+
+### New: Open any folder, even without git
+<!-- id: folders-without-git; icon: folder_open -->
+A folder that is not a git repository now opens in its own tab, with its drawings and a count of its files instead of an error.
+
+### New: Start a repository in a few clicks
+<!-- id: initialize-git; show: init-git; icon: add_box -->
+In a folder tab, click **Initialize git** to choose the branch name, a .gitignore, a README and a licence. Gitaverse can make the first commit for you.
+
+### New: Set the name and email on your commits
+<!-- id: profile-editor; show: profile; icon: person -->
+Click your profile in the top-right corner to change the name, email and signing key your commits use. A warning dot tells you when git does not know who you are yet.
+
+### New: Imagination, a sketchbook in every repository
+<!-- id: imagination; show: imagination; icon: edit -->
+Draw with a pen or the mouse and keep your sketches next to your code. Open it with **Imagination** in the toolbar or **Ctrl+Shift+D**.
+
+### New: See how a drawing changed
+<!-- id: imagination-history; icon: history -->
+In Imagination, press **H** to see every saved version of a drawing, compare any two of them and bring an older one back.
+
+### New: Fill areas and export pictures
+<!-- id: imagination-fill-export; icon: paint_bucket -->
+The paint bucket (**G**) fills an area with colour, and **Export PNG** in the top bar saves your drawing as a picture.
+
+### New: Draw with only a pen
+<!-- id: pen-navigation; icon: nav_pan -->
+Pan, zoom and rotate the page with the hand, zoom and rotate tools (**V**, **Z**, **R**) or the round control in the corner. Your pen's side buttons pan and zoom too.
+
+### New: Make the pen feel right
+<!-- id: pen-feel; icon: brush_ink -->
+**Pen** in the Imagination top bar sets how hard you need to press and shows whether your tablet sends pressure. Each brush can also smooth your lines.
+
+### New: Pages side by side
+<!-- id: page-spread; icon: restore_page -->
+The pages before and after the one you draw on show beside it: tap one to turn to it, or tap **+** to add a page. Turn off **Page spread** under **View** to hide them.
+
+### New: Pen pressure on a Mac
+<!-- id: mac-pen; icon: brush_pencil; platform: macos -->
+On macOS, your tablet's pressure and tilt now reach Imagination, and turning the pen around switches to the eraser.
+
+### New: Ask Claude to explain a change
+<!-- id: analyse-with-claude; icon: auto_awesome -->
+Select a commit or your changes and click **Analyse with Claude** under the graph to see what the change affects, what it adds and removes, and a guided review. Nothing is sent until you confirm.
+
+### New: Changed files as a tree
+<!-- id: changed-files-tree; icon: account_tree -->
+A commit's files, and your own changes, show as a folder tree with line counts, a filter and a bar that shows where the changes are.
+
+### New: A summary after every update
+<!-- id: whats-new; icon: info -->
+After each update Gitaverse shows what is new here, once. Open it again any time from the command palette (**Ctrl+P**) with **What's new**.
+
+### Improved: A tidier commit graph
+<!-- id: merged-branches-fold; icon: call_merge -->
+Merged branches fold into their merge commit, which shows the branch name: click it to see its commits. Choose **Show merged work** in the command palette to unfold them.
+
+### Improved: An easier graph to read
+<!-- id: graph-readability; icon: star -->
+Big commits no longer crowd out their neighbours, each commit shows the lines it added and removed, and the tooltip waits a moment and is never cut off.
+
+### Improved: Faster and lighter
+<!-- id: faster-lighter; icon: bolt -->
+Repositories open in a moment, very long histories load in seconds, and Gitaverse uses about a third less memory. Huge diffs stop early with a **Show full diff** button.
+
+### Improved: Changes show up on their own
+<!-- id: live-updates; icon: sync -->
+Edits, commits and branch changes made outside Gitaverse appear sooner, and the diff stays on screen while it reloads. The status bar tells you when live updates are limited.
+
+### Improved: More things can be undone
+<!-- id: more-undo; icon: undo -->
+Fetch, pull, merge, rebase, cherry-pick and saving a file can be undone with **Ctrl+Z**, and your uncommitted work stays as it was.
+
+### Improved: Handwriting looks right
+<!-- id: handwriting; icon: brush_marker -->
+The pencil follows how hard you press, from a faint grey line to solid black, and writing keeps its size instead of shrinking at every turn.
+
+### Improved: Screen readers hear more
+<!-- id: screen-reader-graph; icon: visibility -->
+A screen reader now tells you how many commits the graph has and where the selected one sits in the history, and it reads notifications out loud as they appear.
+
+### Fixed: The shortcuts sheet is readable
+<!-- id: shortcuts-sheet-columns; show: shortcuts; icon: reorder -->
+Long descriptions wrap instead of running into the next column. Press **Ctrl+/** to see every shortcut.
+
+### Fixed: Tab stays inside dialogs
+<!-- id: tab-stays-in-dialogs; icon: filter_center_focus -->
+Pressing **Tab** in a dialog, a menu or the command palette moves through its controls instead of jumping to the window behind it.
+
+### Fixed: The profile button shows your profile
+<!-- id: profile-button; show: profile; icon: person -->
+The button in the top-right corner shows your profile's name instead of a sample one, and opens the profile editor.
+
+### Fixed: A proper app icon on the Mac
+<!-- id: mac-icon; icon: desktop_windows; platform: macos -->
+The Dock icon has a black background instead of letting the desktop show through.
+
+### Fixed: Pen pressure arrives reliably
+<!-- id: pen-pressure-reliable; icon: my_location -->
+The first touch of a stroke picks up your pen's pressure, and a tablet plugged in after Gitaverse started is found.
+
+### Fixed: Undo after a pull, a fetch or a new branch
+<!-- id: undo-fixes; icon: redo -->
+Undo now works after a pull that stopped on conflicts, after a fetch with recent git versions and after starting a feature, release or hotfix branch.
+
+### Fixed: Lists that stayed out of date
+<!-- id: refresh-fixes; icon: inventory_2 -->
+Dropping an older stash updates the stash list right away, and a build writing into an ignored folder no longer keeps Gitaverse busy.
+
+### Fixed: Remotes with a custom SSH port
+<!-- id: ssh-port-remotes; icon: cloud -->
+Remote addresses that name an SSH port, such as ssh://git@example.com:2222/team/app.git, are accepted.

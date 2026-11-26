@@ -217,6 +217,75 @@ fn buttons_are_tab_stops_that_enter_and_space_activate(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+fn link_buttons_line_up_with_text_and_activate_like_buttons(cx: &mut TestAppContext) {
+    let clicks = log();
+    let l = Rc::clone(&clicks);
+    let window = open(cx, move |_, _| {
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(Button::new("plain", "Show me").small())
+            .child(
+                Button::new("link", "Show me")
+                    .link()
+                    .small()
+                    .on_click(record(&l, "link")),
+            )
+            .into_any_element()
+    });
+    let plain = bounds(window, "button-plain");
+    let link = bounds(window, "button-link");
+    assert_eq!(link.size.height, control::BUTTON_SM_HEIGHT);
+    // The same label, with a smaller side padding and no 1 px border; a negative margin pulls
+    // the link's text back to the left edge the plain button starts at.
+    assert_eq!(
+        plain.size.width - link.size.width,
+        (control::BUTTON_SM_PADDING - control::LINK_PADDING) * 2.0 + px(2.0)
+    );
+    assert_eq!(link.left(), plain.left() - control::LINK_PADDING);
+    // The first tab stop is the plain button.
+    tab(window);
+    tab(window);
+    press(window, "enter");
+    click(window, "button-link");
+    assert_eq!(*clicks.borrow(), ["link", "link"]);
+}
+
+#[gpui::test]
+fn a_button_can_use_the_focus_handle_it_is_given(cx: &mut TestAppContext) {
+    let clicks = log();
+    let l = Rc::clone(&clicks);
+    let handle = cx.update(|cx| cx.focus_handle().tab_index(0).tab_stop(true));
+    let h = handle.clone();
+    let window = open(cx, move |_, _| {
+        div()
+            .child(Button::new("first", "First").on_click(record(&l, "first")))
+            .child(
+                Button::new("tracked", "Tracked")
+                    .track_focus(&h)
+                    .on_click(record(&l, "tracked")),
+            )
+            .into_any_element()
+    });
+    tab(window);
+    assert!(!window.update(|window, _| handle.is_focused(window)));
+    tab(window);
+    assert!(window.update(|window, _| handle.is_focused(window)));
+    press(window, "space");
+    assert_eq!(*clicks.borrow(), ["tracked"]);
+    // Focusing the handle from outside focuses the button.
+    tab(window);
+    window.update(|window, cx| {
+        window.focus(&handle, cx);
+        window.draw(cx).clear(cx);
+    });
+    window.run_until_parked();
+    press(window, "enter");
+    assert_eq!(*clicks.borrow(), ["tracked", "tracked"]);
+}
+
+#[gpui::test]
 fn tooltips_show_after_the_delay(cx: &mut TestAppContext) {
     let window = open(cx, |_, _| {
         div()

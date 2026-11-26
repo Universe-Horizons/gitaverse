@@ -287,15 +287,11 @@ pub fn run(options: &LaunchOptions) -> RunOutcome {
                 restore: session,
                 save: session,
             });
-            // "What's new" after an update (F-148): the changelog built into this binary; the
-            // session options above also turn its automatic check off.
+            // "What's new" after an update (F-148): the release notes built into this binary,
+            // without the notes for other systems; the session options above also turn its
+            // automatic check off.
             let build = crate::build_info::current();
-            store.set_release_notes(
-                Arc::new(gitaverse_ui_model::parse_changelog(
-                    crate::build_info::CHANGELOG,
-                )),
-                build,
-            );
+            store.set_release_notes(Arc::new(crate::build_info::release_notes()), build);
             // The saved bounds and layout, read before the window opens (it cannot move once
             // open) so the first frame has the saved theme and panels.
             let saved = if session {

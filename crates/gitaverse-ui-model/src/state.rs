@@ -1029,7 +1029,7 @@ pub struct AppState {
 pub struct WhatsNewState {
     /// The entries shown; the dialog shows only while it is set.
     pub view: Option<Arc<crate::whats_new::WhatsNewView>>,
-    /// The build has no changelog: the dialog says so.
+    /// The build has no release notes: the dialog says so.
     pub empty_notes: bool,
 }
 

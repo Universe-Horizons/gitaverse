@@ -433,23 +433,39 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Named("dialog-whats-new"),
-        expect: Expect::Node(&["Heading"], Name::Is("Added")),
-        why: "each group of changes has a heading",
+        expect: Expect::Node(&["Heading"], Name::Is("New")),
+        why: "each kind of change (New, Improved, Fixed) has a heading",
     },
     Rule {
         screens: Screens::Named("dialog-whats-new"),
-        expect: Expect::Node(&["List"], Name::Is("Added")),
-        why: "each group's changes are a named list",
+        expect: Expect::Node(&["List"], Name::Is("New")),
+        why: "each kind's notes are a list named by it",
     },
     Rule {
         screens: Screens::Named("dialog-whats-new"),
-        expect: Expect::Node(&["ListItem"], Name::StartsWith("Folders open without git")),
-        why: "each change is a list item named by its text",
+        expect: Expect::Node(&["Heading"], Name::Is("Fixed")),
+        why: "the fixes have their own heading",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(
+            &["ListItem"],
+            Name::StartsWith("Open any folder, even without git. "),
+        ),
+        why: "each note is a list item named by its title, then its text",
     },
     Rule {
         screens: Screens::Named("dialog-whats-new"),
         expect: Expect::Node(&["ListItem"], Name::StartsWith("Updated: ")),
-        why: "a changed entry says it was updated",
+        why: "a changed note says it was updated",
+    },
+    Rule {
+        screens: Screens::Named("dialog-whats-new"),
+        expect: Expect::Node(
+            &["Button"],
+            Name::Is("See all shortcuts: The shortcuts sheet is readable"),
+        ),
+        why: "a note's button says where it goes, then names its note",
     },
     Rule {
         screens: Screens::Named("dialog-whats-new"),
