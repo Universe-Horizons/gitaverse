@@ -242,6 +242,8 @@ pub struct Modals {
     open_select: Option<SharedString>,
     /// The "What's new" list's scroll position (its keys move it).
     whats_new_scroll: ScrollHandle,
+    /// The keyboard shortcut sheet's list (its title and close button stay put).
+    shortcuts_scroll: ScrollHandle,
     /// The profile editor's fields' scroll position.
     profile_scroll: ScrollHandle,
     /// The focus handles of its "Show me" buttons, in list order (grown as needed).
@@ -264,6 +266,7 @@ impl Modals {
             forms_key: None,
             open_select: None,
             whats_new_scroll: ScrollHandle::new(),
+            shortcuts_scroll: ScrollHandle::new(),
             profile_scroll: ScrollHandle::new(),
             whats_new_show_focus: Vec::new(),
             whats_new_focused: None,
@@ -453,6 +456,7 @@ impl Render for Modals {
             self.open_forms(&s, window, cx);
             // Each opening of "What's new" starts at the top of its list.
             self.whats_new_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.shortcuts_scroll.set_offset(point(px(0.0), px(0.0)));
             self.profile_scroll.set_offset(point(px(0.0), px(0.0)));
             self.whats_new_show_focus.clear();
             self.whats_new_focused = None;
@@ -473,7 +477,7 @@ impl Render for Modals {
                 Modal::Reset => Self::reset_dialog(&s, &store, cx),
                 Modal::Checkout => Self::checkout_dialog(&s, &store, cx),
                 Modal::Branch => self.branch_dialog(&s, &store, window, cx),
-                Modal::Keys => Self::shortcuts_dialog(&store, cx),
+                Modal::Keys => self.shortcuts_dialog(&store, window, cx),
                 Modal::Clone => self.clone_dialog(&s, &store, window, cx),
                 Modal::PullRequest => self.pull_request_dialog(&s, &store, window, cx),
                 Modal::Credential => self.credential_dialog(&s, &store, cx),
@@ -491,8 +495,12 @@ impl Render for Modals {
         let focus = self.focus.clone();
         let keys = Arc::clone(&store);
         let backdrop = Arc::clone(&store);
-        let notes_scroll =
-            (dialog == Dialog::Modal(Modal::WhatsNew)).then(|| self.whats_new_scroll.clone());
+        // The dialogs whose list scrolls with the arrow, page, Home and End keys.
+        let notes_scroll = match dialog {
+            Dialog::Modal(Modal::WhatsNew) => Some(self.whats_new_scroll.clone()),
+            Dialog::Modal(Modal::Keys) => Some(self.shortcuts_scroll.clone()),
+            _ => None,
+        };
         deferred(
             anchored().position(point(px(0.0), px(0.0))).child(
                 div()

@@ -13,10 +13,13 @@ use gitaverse_ui_theme::widgets::{
 use gitaverse_ui_theme::{Icon, IconName, fonts, theme};
 use gpui::{
     AnyElement, App, Context, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement,
-    Pixels, SharedString, Styled, Window, div, relative,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled, Window, div, linear_color_stop,
+    linear_gradient, px, relative,
 };
 
 use super::{Modals, sync_input};
+use gpui_component::scroll::ScrollableElement as _;
+
 use crate::metrics::dialog;
 use crate::widgets::{Select, SelectMsg, modal_actions, modal_text, modal_title, undo_hint};
 
@@ -385,9 +388,17 @@ impl Modals {
             .into_any_element()
     }
 
-    /// TS `ShortcutsDialog`.
-    pub(super) fn shortcuts_dialog(store: &Arc<AppStore>, cx: &App) -> AnyElement {
+    /// TS `ShortcutsDialog`. The title and its close button stay put while the groups scroll,
+    /// with a scrollbar, when they do not fit the window.
+    pub(super) fn shortcuts_dialog(
+        &self,
+        store: &Arc<AppStore>,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
         let t = *theme(cx);
+        let height = window.viewport_size().height
+            - gitaverse_ui_theme::metrics::overlay::MODAL_MARGIN * 2.0;
         let groups = KEY_GROUPS.iter().enumerate().map(|(g, (title, rows))| {
             div()
                 .id(sub_id("keys-group", g))
@@ -410,16 +421,13 @@ impl Modals {
                         .child(kbd(*k, &t).flex_none().whitespace_nowrap())
                 }))
         });
-        modal_body(dialog::SHORTCUTS)
-            .px(dialog::SHORTCUTS_PADDING_X)
-            .gap(dialog::SHORTCUTS_GAP)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(modal_title("Keyboard shortcuts").flex_1())
-                    .child(close_x(store, "keyboard shortcuts", t.muted)),
-            )
+        let list = div()
+            .id("keys-list")
+            .debug_selector(|| "keys-list".to_owned())
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.shortcuts_scroll)
+            .pr(space::PX12)
             .child(
                 div()
                     .flex()
@@ -427,7 +435,49 @@ impl Modals {
                     .gap_x(space::PX24)
                     .gap_y(dialog::SHORTCUTS_ROW_GAP)
                     .children(groups),
+            );
+        // While more of the list is below, its bottom edge fades out, so a long sheet does not
+        // look cut off before it is scrolled (the scrollbar only shows while scrolling).
+        let more_below = {
+            let scroll = &self.shortcuts_scroll;
+            scroll.offset().y > -scroll.max_offset().y + px(1.0)
+        };
+        let fade = more_below.then(|| {
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(dialog::SHORTCUTS_FADE)
+                .bg(linear_gradient(
+                    180.0,
+                    // The dialog's own colour, clear: fading from clear black would grey the band.
+                    linear_color_stop(gpui::Rgba { a: 0.0, ..t.raised }, 0.0),
+                    linear_color_stop(t.raised, 1.0),
+                ))
+        });
+        // The scrollbar is drawn over the list's right edge, from its scroll handle.
+        let list = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(list)
+            .children(fade)
+            .vertical_scrollbar(&self.shortcuts_scroll);
+        modal_body(dialog::SHORTCUTS)
+            .max_h(height)
+            .px(dialog::SHORTCUTS_PADDING_X)
+            .gap(dialog::SHORTCUTS_GAP)
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .child(modal_title("Keyboard shortcuts").flex_1())
+                    .child(close_x(store, "keyboard shortcuts", t.muted)),
             )
+            .child(list)
             .into_any_element()
     }
 }

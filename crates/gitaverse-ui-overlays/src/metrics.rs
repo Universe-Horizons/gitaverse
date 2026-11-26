@@ -41,6 +41,8 @@ pub mod dialog {
     pub const SHORTCUTS_GAP: Pixels = px(16.0);
     /// The shortcut sheet's column gap (`gap: 18px 24px`): between rows of groups.
     pub const SHORTCUTS_ROW_GAP: Pixels = px(18.0);
+    /// The height of the fade at the bottom of the shortcut sheet while more is below.
+    pub const SHORTCUTS_FADE: Pixels = px(36.0);
     /// The shortcut sheet's minimum group width (`minmax(220px, 1fr)`).
     pub const SHORTCUTS_GROUP_MIN: Pixels = px(220.0);
     /// The close button glyph of dialog headers (`fontSize: 18`).
