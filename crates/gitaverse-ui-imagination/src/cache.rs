@@ -21,6 +21,15 @@
 //!
 //! Layer groups add no buffer: a group's visibility and opacity multiply into its layers'
 //! ([`Drawing::layer_effect`]), which are composited one by one in stacking order.
+//!
+//! While a stroke is drawn the cache also holds the strokes lifting the pen would commit at
+//! that moment ([`LayerCache::set_live_strokes`]): the screen-resolution view
+//! ([`crate::detail`]) draws them from the vectors, so the live stroke there is the committed
+//! one. They are worked out only while the last frame drew from them
+//! ([`LayerCache::wants_live_strokes`]), since finishing a copy of the stroke costs time
+//! that grows with its length. [`LayerCache::layer_epoch`] changes whenever `layer` is rebuilt
+//! (not when strokes are added to it), so the view knows when its own copy of the active layer
+//! is out of date.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -48,7 +57,7 @@ pub struct LayerCache {
     above: Option<Pixmap>,
     display: Option<Pixmap>,
     live: Option<Pixmap>,
-    live_style: Option<(f32, bool)>,
+    live_style: Option<raster::LiveStyle>,
     live_dirty: Option<PixelRect>,
     live_tail: Option<LiveTail>,
     revision: u64,
@@ -59,6 +68,15 @@ pub struct LayerCache {
     below_revision: u64,
     above_revision: u64,
     rebuilds: u64,
+    /// Bumped whenever `layer` is rebuilt from the drawing.
+    layer_epoch: u64,
+    /// What lifting the pen would commit now (only while drawing).
+    live_strokes: Vec<Stroke>,
+    /// Whether the last frame drew the stroke being drawn from `live_strokes` (set by the
+    /// viewport, read by the editor).
+    wants_live_strokes: std::sync::atomic::AtomicBool,
+    /// Tells caches apart (a view's tiles belong to one cache).
+    id: u64,
 }
 
 fn new_pixmap(w: u32, h: u32) -> Option<Pixmap> {
@@ -103,7 +121,19 @@ impl LayerCache {
             below_revision: 1,
             above_revision: 1,
             rebuilds: 0,
+            layer_epoch: 1,
+            live_strokes: Vec::new(),
+            wants_live_strokes: std::sync::atomic::AtomicBool::new(true),
+            id: {
+                static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            },
         }
+    }
+
+    /// This cache's identity (unique in the process).
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// The canvas size.
@@ -234,6 +264,7 @@ impl LayerCache {
                 }
                 self.layer = Some(p);
             }
+            self.layer_epoch += 1;
             self.rebuilds += 1;
         }
         if self.above.is_none() {
@@ -262,7 +293,7 @@ impl LayerCache {
 
     /// Starts a live stroke: allocates the scratch and display buffers (once) and fills the
     /// display with the active layer.
-    pub fn begin_live(&mut self, opacity: f32, eraser: bool) {
+    pub fn begin_live(&mut self, style: raster::LiveStyle) {
         if self.live.is_none() {
             self.live = new_pixmap(self.width, self.height);
         }
@@ -275,8 +306,39 @@ impl LayerCache {
                 None => self.display = Some(layer.clone()),
             }
         }
-        self.live_style = Some((opacity, eraser));
+        self.live_style = Some(style);
         self.live_tail = None;
+        self.live_strokes.clear();
+    }
+
+    /// Replaces the strokes lifting the pen would commit now (with the mirror image), while a
+    /// stroke is drawn. The display changes through [`LayerCache::live_touched`] and
+    /// [`LayerCache::set_live_tail`], whose rectangles bound the change.
+    pub fn set_live_strokes(&mut self, strokes: Vec<Stroke>) {
+        if self.live_style.is_some() {
+            self.live_strokes = strokes;
+        }
+    }
+
+    /// The strokes lifting the pen would commit now (empty when not drawing, and while no
+    /// frame draws from them, see [`LayerCache::wants_live_strokes`]).
+    pub fn live_strokes(&self) -> &[Stroke] {
+        &self.live_strokes
+    }
+
+    /// Whether the last frame drew the stroke being drawn from [`LayerCache::live_strokes`]
+    /// (the screen-resolution view): only then does the editor work them out. Yes until a
+    /// frame says otherwise.
+    pub fn wants_live_strokes(&self) -> bool {
+        self.wants_live_strokes
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Records whether a frame draws the stroke being drawn from [`LayerCache::live_strokes`]
+    /// (the viewport, after each frame).
+    pub fn set_wants_live_strokes(&self, on: bool) {
+        self.wants_live_strokes
+            .store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The live scratch buffer, while a stroke is drawn.
@@ -321,7 +383,7 @@ impl LayerCache {
     /// Recomposites `rect` of the display: the active layer, then the live stroke (with its
     /// tail) at the stroke opacity.
     fn refresh_display(&mut self, rect: PixelRect) {
-        let Some((opacity, eraser)) = self.live_style else {
+        let Some(style) = self.live_style else {
             return;
         };
         let Some(rect) = rect.clamp(self.width, self.height) else {
@@ -333,14 +395,7 @@ impl LayerCache {
             self.live.as_ref(),
         ) {
             raster::copy_rect(display, layer, rect);
-            raster::composite_live(
-                display,
-                live,
-                self.live_tail.as_ref(),
-                rect,
-                opacity,
-                eraser,
-            );
+            raster::composite_live(display, live, self.live_tail.as_ref(), rect, style);
         }
         self.revision += 1;
         self.damage.push((self.revision, rect));
@@ -354,6 +409,7 @@ impl LayerCache {
         }
         self.live_style = None;
         self.live_tail = None;
+        self.live_strokes.clear();
         self.bump();
     }
 
@@ -398,6 +454,12 @@ impl LayerCache {
     /// Changes when `below` or `above` is rebuilt.
     pub fn outer_revision(&self) -> (u64, u64) {
         (self.below_revision, self.above_revision)
+    }
+
+    /// Changes when the active layer's buffer is rebuilt from the drawing (not when strokes
+    /// are added to it with [`LayerCache::add_strokes`]).
+    pub fn layer_epoch(&self) -> u64 {
+        self.layer_epoch
     }
 
     /// How many buffers were rebuilt since the cache was made.
@@ -491,6 +553,13 @@ mod tests {
     use super::*;
     use crate::model::StrokePoint;
 
+    const STYLE: raster::LiveStyle = raster::LiveStyle {
+        opacity: 1.0,
+        eraser: false,
+        color: Rgb8::new(255, 0, 0),
+        strongest: true,
+    };
+
     fn stroke(brush: BrushKind, color: Rgb8, y: f32) -> Stroke {
         Stroke {
             brush,
@@ -530,7 +599,7 @@ mod tests {
         many.ensure(&drawing(40));
         assert_eq!(few.memory_bytes(), many.memory_bytes());
         assert_eq!(many.memory_bytes(), 3 * 100 * 60 * 4);
-        many.begin_live(1.0, false);
+        many.begin_live(STYLE);
         many.end_live();
         assert_eq!(many.memory_bytes(), 5 * 100 * 60 * 4);
         many.trim();
@@ -634,12 +703,52 @@ mod tests {
     }
 
     #[test]
+    fn the_layer_epoch_moves_on_a_rebuild_not_on_added_strokes() {
+        let d = drawing(2);
+        let mut c = LayerCache::new(100, 60);
+        c.ensure(&d);
+        let epoch = c.layer_epoch();
+        c.add_strokes(&[stroke(BrushKind::Ink, Rgb8::BLACK, 20.0)]);
+        c.ensure(&d);
+        assert_eq!(c.layer_epoch(), epoch, "adding strokes keeps the epoch");
+        c.invalidate(Touched::Layer(1));
+        c.ensure(&d);
+        assert_eq!(c.layer_epoch(), epoch, "another layer keeps it");
+        c.invalidate(Touched::Layer(0));
+        c.ensure(&d);
+        assert_eq!(c.layer_epoch(), epoch + 1, "a rebuild moves it on");
+        c.set_active(1);
+        c.ensure(&d);
+        assert_eq!(c.layer_epoch(), epoch + 2);
+        assert_ne!(LayerCache::new(1, 1).id(), c.id());
+    }
+
+    #[test]
+    fn the_live_strokes_last_while_drawing() {
+        let d = drawing(1);
+        let mut c = LayerCache::new(100, 60);
+        c.ensure(&d);
+        let s = stroke(BrushKind::Ink, Rgb8::BLACK, 20.0);
+        c.set_live_strokes(vec![s.clone()]);
+        assert!(c.live_strokes().is_empty(), "none without a live stroke");
+        c.begin_live(STYLE);
+        c.set_live_strokes(vec![s.clone()]);
+        assert_eq!(c.live_strokes(), std::slice::from_ref(&s));
+        c.end_live();
+        assert!(c.live_strokes().is_empty());
+        c.begin_live(STYLE);
+        c.set_live_strokes(vec![s]);
+        c.begin_live(STYLE);
+        assert!(c.live_strokes().is_empty(), "a new stroke starts with none");
+    }
+
+    #[test]
     fn live_strokes_show_in_the_display_until_committed() {
         let d = drawing(1);
         let mut c = LayerCache::new(100, 60);
         c.ensure(&d);
         let red = Rgb8::new(255, 0, 0);
-        c.begin_live(1.0, false);
+        c.begin_live(STYLE);
         let s = stroke(BrushKind::Ink, red, 50.0);
         let mut w = raster::Walker::new();
         let rect = raster::draw_segment(
@@ -657,7 +766,7 @@ mod tests {
         c.end_live();
         assert_eq!(c.sample(50, 50, &d), Some(red));
         // A cancelled live stroke leaves nothing.
-        c.begin_live(1.0, false);
+        c.begin_live(STYLE);
         let s2 = stroke(BrushKind::Ink, red, 10.0);
         let mut w = raster::Walker::new();
         let rect = raster::draw_segment(

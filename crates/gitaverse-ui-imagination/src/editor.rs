@@ -15,8 +15,8 @@ use crate::feel::{PressureCurve, Smoother};
 use crate::history::{Applied, Edit, History, PageEdit, Touched};
 use crate::keys;
 use crate::model::{
-    BrushKind, Drawing, Dynamics, GroupId, Layer, MAX_BRUSH_SIZE, MAX_PAGE_NAME_CHARS, MAX_PAGES,
-    MIN_BRUSH_SIZE, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
+    BrushKind, Drawing, Dynamics, Engine, GroupId, Layer, MAX_BRUSH_SIZE, MAX_PAGE_NAME_CHARS,
+    MAX_PAGES, MIN_BRUSH_SIZE, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
 };
 use crate::pressure::PenSample;
 use crate::raster::{self, BRUSH_DEFAULTS, Walker};
@@ -471,7 +471,10 @@ impl Editor {
         let b = self.current_brush();
         let s = self.brushes[b.index()];
         raster::BrushParams::new(b, s.size)
-            .with_dynamics(s.dynamics)
+            .with_dynamics(Dynamics {
+                engine: Engine::CURRENT,
+                ..s.dynamics
+            })
             .radius(self.curve.apply(pressure))
             * 2.0
     }
@@ -672,13 +675,21 @@ impl Editor {
             opacity: settings.opacity,
             points: Vec::with_capacity(256),
             fill: None,
-            dynamics: Some(settings.dynamics),
+            // New strokes always get the current engine, whatever a preset carried.
+            dynamics: Some(Dynamics {
+                engine: Engine::CURRENT,
+                ..settings.dynamics
+            }),
         };
         // The size and opacity as they will be stored, so the live stroke is the committed one.
         stroke.quantize();
         let mirror = self.symmetry.then(|| (stroke.clone(), Walker::new()));
-        self.cache
-            .begin_live(stroke.opacity, brush == BrushKind::Eraser);
+        self.cache.begin_live(raster::LiveStyle {
+            opacity: stroke.opacity,
+            eraser: brush == BrushKind::Eraser,
+            color: stroke.color,
+            strongest: raster::BrushParams::of(&stroke).strongest(),
+        });
         let mut smoother = Smoother::new(settings.smoothing, self.view.zoom);
         smoother.push(p, 0.0);
         let raw_pressure = pen.pressure;
@@ -854,33 +865,8 @@ impl Editor {
 
     fn push_point(&mut self, p: (f32, f32), pen: PenSample) {
         let axis = self.drawing().symmetry_axis();
-        let Some(live) = self.live.as_mut() else {
-            return;
-        };
-        let step = live
-            .stroke
-            .points
-            .last()
-            .map(|last| (last.x - p.0).hypot(last.y - p.1));
-        // `extend_stroke` chooses which samples to keep; this only refuses repeats.
-        if step.is_some_and(|d| d < MIN_POINT_FLOOR) {
-            return;
-        }
-        live.length += step.unwrap_or(0.0);
-        // The pressure before the taper: `refresh_live` gives each point its share once the
-        // stroke's length is known well enough, and `end_stroke` for good.
-        let point = StrokePoint {
-            x: p.0,
-            y: p.1,
-            pressure: pen.pressure,
-            tilt: pen.tilt,
-        }
-        .quantized();
-        live.stroke.points.push(point);
-        live.raw.push(pen.pressure);
-        live.arc.push(live.length);
-        if let Some((m, _)) = live.mirror.as_mut() {
-            m.points.push(mirrored(point, axis));
+        if let Some(live) = self.live.as_mut() {
+            push_point_to(live, p, pen, axis);
         }
     }
 
@@ -932,7 +918,16 @@ impl Editor {
             live.drawn += 1;
         }
         let tail = Self::live_tail(live, tap, axis, width, height);
+        // What lifting the pen now would commit, for the screen-resolution view: the same
+        // finishing as `end_stroke`, on a copy (only while a frame draws from it: the copy
+        // costs time that grows with the stroke).
+        let committed = if self.cache.wants_live_strokes() {
+            finish(&mut live.clone(), zoom, axis)
+        } else {
+            Vec::new()
+        };
         self.cache.set_live_tail(tail);
+        self.cache.set_live_strokes(committed);
     }
 
     /// The provisional tail of the stroke being drawn (see [`Editor::refresh_live`]).
@@ -1054,59 +1049,18 @@ impl Editor {
     /// finished to the pen's last point (the stabilizer trails behind it), a tap becomes a
     /// round dot ([`DOT_DISTANCE`]), and a tapering brush thins its end.
     pub fn end_stroke(&mut self) {
-        // The pen's last raw point, where the stabilizer was heading. A pen that lifted (its
-        // last sample had no pressure) ends at the last pressure it had.
-        if let Some(live) = self.live.as_ref()
-            && let Some(raw) = live.smoother.last_raw()
-        {
-            let pen = end_pen(live);
-            let n = live.stroke.points.len();
-            self.push_point(raw, pen);
-            let axis = self.drawing().symmetry_axis();
-            if let Some(live) = self.live.as_mut()
-                && live.stroke.points.len() == n
-                && let Some(held) = n.checked_sub(1).and_then(|k| lift_fix(live, k))
-            {
-                set_point_pressure(live, n - 1, held, None, axis);
-            }
-        }
         let zoom = self.view.zoom.max(1e-3);
         let axis = self.drawing().symmetry_axis();
         let Some(mut live) = self.live.take() else {
             return;
         };
-        let tap = live.reach * zoom < DOT_DISTANCE;
-        if tap && !live.stroke.points.is_empty() {
-            // A dot at the touch point, at the strongest pressure of the tap (no taper).
-            let dot = tap_dot(&live);
-            live.stroke.points = vec![dot];
-            if let Some((m, _)) = live.mirror.as_mut() {
-                m.points = vec![mirrored(dot, axis)];
-            }
-        } else if live.taper {
-            // Both tapered ends, now that the stroke's length is known.
-            let (total, size) = (live.length, live.stroke.size);
-            for (k, (raw, arc)) in live.raw.iter().zip(&live.arc).enumerate() {
-                let pressure = tapered(*raw, *arc, total, size);
-                live.stroke.points[k].pressure = pressure;
-                if let Some((m, _)) = live.mirror.as_mut() {
-                    m.points[k].pressure = pressure;
-                }
-            }
-        }
-        let mut strokes = vec![live.stroke];
-        if let Some((m, _)) = live.mirror {
-            strokes.push(m);
-        }
-        for s in &mut strokes {
-            s.quantize();
-        }
-        if strokes[0].points.is_empty() {
+        let strokes = finish(&mut live, zoom, axis);
+        let Some(first) = strokes.first() else {
             self.cache.end_live();
             return;
-        }
-        if strokes[0].brush != BrushKind::Eraser {
-            self.recent.push(strokes[0].color);
+        };
+        if first.brush != BrushKind::Eraser {
+            self.recent.push(first.color);
         }
         self.commit_strokes(&strokes);
         self.cache.end_live();
@@ -1859,6 +1813,84 @@ impl Editor {
     }
 }
 
+/// Finishes the stroke being drawn as [`Editor::end_stroke`] records it (with its mirror image):
+/// finished to the pen's last point (the stabilizer trails behind it), a tap as a round dot
+/// ([`DOT_DISTANCE`]), a tapering brush with both ends thinned, every value quantized. Empty
+/// when the stroke has no point.
+fn finish(live: &mut LiveStroke, zoom: f32, axis: f32) -> Vec<Stroke> {
+    // The pen's last raw point, where the stabilizer was heading. A pen that lifted (its last
+    // sample had no pressure) ends at the last pressure it had.
+    if let Some(raw) = live.smoother.last_raw() {
+        let pen = end_pen(live);
+        let n = live.stroke.points.len();
+        push_point_to(live, raw, pen, axis);
+        if live.stroke.points.len() == n
+            && let Some(held) = n.checked_sub(1).and_then(|k| lift_fix(live, k))
+        {
+            set_point_pressure(live, n - 1, held, None, axis);
+        }
+    }
+    let tap = live.reach * zoom < DOT_DISTANCE;
+    if tap && !live.stroke.points.is_empty() {
+        // A dot at the touch point, at the strongest pressure of the tap (no taper).
+        let dot = tap_dot(live);
+        live.stroke.points = vec![dot];
+        if let Some((m, _)) = live.mirror.as_mut() {
+            m.points = vec![mirrored(dot, axis)];
+        }
+    } else if live.taper {
+        // Both tapered ends, now that the stroke's length is known.
+        let (total, size) = (live.length, live.stroke.size);
+        for (k, (raw, arc)) in live.raw.iter().zip(&live.arc).enumerate() {
+            let pressure = tapered(*raw, *arc, total, size);
+            live.stroke.points[k].pressure = pressure;
+            if let Some((m, _)) = live.mirror.as_mut() {
+                m.points[k].pressure = pressure;
+            }
+        }
+    }
+    if live.stroke.points.is_empty() {
+        return Vec::new();
+    }
+    let mut strokes = vec![live.stroke.clone()];
+    if let Some((m, _)) = &live.mirror {
+        strokes.push(m.clone());
+    }
+    for s in &mut strokes {
+        s.quantize();
+    }
+    strokes
+}
+
+/// Stores a point on the stroke being drawn (and its mirror image): see [`Editor::push_point`].
+fn push_point_to(live: &mut LiveStroke, p: (f32, f32), pen: PenSample, axis: f32) {
+    let step = live
+        .stroke
+        .points
+        .last()
+        .map(|last| (last.x - p.0).hypot(last.y - p.1));
+    // `extend_stroke` chooses which samples to keep; this only refuses repeats.
+    if step.is_some_and(|d| d < MIN_POINT_FLOOR) {
+        return;
+    }
+    live.length += step.unwrap_or(0.0);
+    // The pressure before the taper: `refresh_live` gives each point its share once the
+    // stroke's length is known well enough, and `end_stroke` for good.
+    let point = StrokePoint {
+        x: p.0,
+        y: p.1,
+        pressure: pen.pressure,
+        tilt: pen.tilt,
+    }
+    .quantized();
+    live.stroke.points.push(point);
+    live.raw.push(pen.pressure);
+    live.arc.push(live.length);
+    if let Some((m, _)) = live.mirror.as_mut() {
+        m.points.push(mirrored(point, axis));
+    }
+}
+
 /// The distance between two points.
 fn dist(a: (f32, f32), b: (f32, f32)) -> f32 {
     (b.0 - a.0).hypot(b.1 - a.1)
@@ -2293,6 +2325,117 @@ mod tests {
     }
 
     #[test]
+    fn new_strokes_get_the_current_engine() {
+        let mut e = editor();
+        for brush in BrushKind::ALL {
+            e.set_tool(Tool::Brush(brush));
+            // Even a preset that somehow carries the classic engine draws with the current one.
+            let mut presets = e.brush_presets();
+            presets[brush.index()].dynamics.engine = Engine::Classic;
+            e.set_brush_presets(presets);
+            draw(&mut e, (20.0, 20.0), (80.0, 40.0));
+            let s = e.drawing().layers[0].strokes.last().unwrap();
+            assert_eq!(s.dynamics().engine, Engine::CURRENT, "{brush:?}");
+        }
+    }
+
+    #[test]
+    fn old_presets_migrate_to_the_defaults() {
+        use crate::prefs::{MIGRATED_AIRBRUSH_DRIVES, MIGRATED_MARKER_OPACITY};
+        // The defaults (table T1 of the plan) and what the settings migration moves old
+        // presets to agree.
+        let want = [
+            (BrushKind::Pencil, 3.0, 1.0, PressureDrives::Both, false),
+            (BrushKind::Ink, 6.0, 1.0, PressureDrives::Size, true),
+            (BrushKind::Marker, 24.0, 0.8, PressureDrives::Size, false),
+            (BrushKind::Airbrush, 80.0, 0.6, PressureDrives::Both, false),
+            (BrushKind::Eraser, 30.0, 1.0, PressureDrives::Size, false),
+        ];
+        for (brush, size, opacity, drives, taper) in want {
+            let s = BrushSettings::default_for(brush);
+            assert_eq!(
+                (
+                    s.size,
+                    s.opacity,
+                    s.dynamics.pressure,
+                    s.dynamics.tilt,
+                    s.taper
+                ),
+                (size, opacity, drives, false, taper),
+                "{brush:?}"
+            );
+            assert_eq!(s.dynamics.engine, Engine::V2);
+        }
+        let marker = BrushSettings::default_for(BrushKind::Marker);
+        assert_eq!(marker.dynamics.pressure, PressureDrives::Size);
+        assert_eq!(marker.opacity, MIGRATED_MARKER_OPACITY);
+        assert_eq!(
+            BrushSettings::default_for(BrushKind::Airbrush)
+                .dynamics
+                .pressure,
+            MIGRATED_AIRBRUSH_DRIVES
+        );
+    }
+
+    /// Draws the first `k` samples of `path` (canvas pixels, 6 ms apart, pressure rising and
+    /// falling) and returns the cache's live strokes just before the pen lifts and the strokes
+    /// lifting it committed.
+    fn live_then_committed(
+        e: &mut Editor,
+        path: &[(f32, f32)],
+        k: usize,
+    ) -> (Vec<Stroke>, Vec<Stroke>) {
+        let t0 = Instant::now();
+        let pen = |i: usize| PenSample {
+            pressure: 0.2 + 0.6 * (i as f32 * 0.3).sin().abs(),
+            tilt: Some((0.2, -0.1)),
+        };
+        e.begin_stroke(path[0], pen(0), t0).unwrap();
+        for (i, p) in path.iter().enumerate().take(k).skip(1) {
+            e.extend_stroke(*p, pen(i), t0 + Duration::from_millis(6 * i as u64));
+        }
+        let live = e.cache().live_strokes().to_vec();
+        let before = e.drawing().layers[e.active()].strokes.len();
+        e.end_stroke();
+        assert!(e.cache().live_strokes().is_empty());
+        let committed = e.drawing().layers[e.active()].strokes[before..].to_vec();
+        (live, committed)
+    }
+
+    #[test]
+    fn the_live_strokes_are_what_end_stroke_commits() {
+        let path: Vec<(f32, f32)> = (0..50)
+            .map(|i| (10.0 + i as f32 * 1.4, 40.0 + (i as f32 * 0.25).sin() * 15.0))
+            .collect();
+        for brush in BrushKind::ALL {
+            for symmetry in [false, true] {
+                let mut e = editor();
+                e.set_tool(Tool::Brush(brush));
+                // The ink pen tapers by default; the others are tried with the taper too.
+                if brush != BrushKind::Ink {
+                    e.set_taper(brush == BrushKind::Marker);
+                }
+                if symmetry {
+                    e.toggle_symmetry();
+                }
+                for k in [1, 2, 3, 7, 20, 50] {
+                    let (live, committed) = live_then_committed(&mut e, &path, k);
+                    assert_eq!(
+                        live, committed,
+                        "{brush:?} symmetry {symmetry}, {k} samples"
+                    );
+                    assert_eq!(committed.len(), if symmetry { 2 } else { 1 });
+                }
+                // A tap: a dot, shown as it will be committed.
+                let tap = [(150.0, 30.0), (150.3, 30.2), (150.1, 30.4)];
+                let (live, committed) = live_then_committed(&mut e, &tap, 3);
+                assert_eq!(live, committed, "{brush:?} tap");
+                assert_eq!(committed[0].points.len(), 1);
+            }
+        }
+    }
+
+    #[test]
     fn a_tap_leaves_a_dot_and_cancel_leaves_nothing() {
         let mut e = editor();
         e.begin_stroke((50.0, 50.0), PEN, Instant::now()).unwrap();
@@ -2347,8 +2490,8 @@ mod tests {
             "{:?}",
             s.points
         );
-        // The pencil's default is its classic response (no tilt shading), which is not stored.
-        assert_eq!(s.dynamics, None);
+        // The pencil's default drives (both, no tilt shading) with engine 2, which is stored.
+        assert_eq!(s.dynamics, Some(Dynamics::default_for(BrushKind::Pencil)));
         assert_eq!(
             e.brush_diameter(1.0),
             e.brush_settings(BrushKind::Pencil).size
@@ -2396,6 +2539,7 @@ mod tests {
         let live = e.cache().active_pixels().unwrap().clone();
         e.end_stroke();
         let committed = e.cache().active_pixels().unwrap();
+
         live.data()
             .chunks(4)
             .zip(committed.data().chunks(4))

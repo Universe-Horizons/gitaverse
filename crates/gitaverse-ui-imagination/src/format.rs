@@ -89,13 +89,23 @@
 //! read and render as they did. Dynamics did not change the format version either: a build
 //! without them ignores the key (an unknown key of the same version) and draws such a stroke
 //! with the classic response, and if it saves, the key is gone; the points are kept.
+//!
+//! A stroke may also have an `engine` key, after `dynamics` (or after `opacity` when there is
+//! no `dynamics`): the pressure response it was drawn with. Strokes drawn since engine 2 carry
+//! `"engine": 2` (every brush follows pressure clearly: see `raster`); a stroke without the
+//! key has the classic response of the strokes saved before it, so older files read and render
+//! as they did. A number this build does not know refuses the file
+//! ([`FormatError::Invalid`]), so it is never opened or saved over. The key did not change the
+//! format version: a build that predates it ignores it and draws such a stroke with the classic
+//! response, and if it saves, the key is gone; the points are kept (the same policy as
+//! `dynamics`).
 
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 
 use crate::model::{
-    BrushKind, COORD_DECIMALS, Drawing, Dynamics, FillRegion, Group, GroupId, Layer,
+    BrushKind, COORD_DECIMALS, Drawing, Dynamics, Engine, FillRegion, Group, GroupId, Layer,
     MAX_GROUP_DEPTH, MAX_PAGES, MAX_SIDE, MIN_BRUSH_SIZE, Notebook, Page, PageId, Rgb8, Stroke,
     StrokePoint, UNIT_DECIMALS, quantize,
 };
@@ -207,8 +217,13 @@ fn write_stroke(out: &mut String, s: &Stroke) {
     out.push_str(", \"opacity\": ");
     out.push_str(&format_number(s.opacity, UNIT_DECIMALS));
     if let Some(d) = s.dynamics {
-        out.push_str(", \"dynamics\": ");
-        out.push_str(&json_string(&d.to_name()));
+        if !d.classic_drives(s.brush) {
+            out.push_str(", \"dynamics\": ");
+            out.push_str(&json_string(&d.to_name()));
+        }
+        if d.engine != Engine::Classic {
+            let _ = write!(out, ", \"engine\": {}", d.engine.number());
+        }
     }
     out.push_str(", \"points\": [");
     for (i, p) in s.points.iter().enumerate() {
@@ -416,6 +431,7 @@ struct StrokeV1 {
     opacity: f32,
     points: Option<Vec<Vec<f32>>>,
     dynamics: Option<String>,
+    engine: Option<u32>,
     fill: Option<String>,
     seed: Option<(u32, u32)>,
     tolerance: Option<f32>,
@@ -489,12 +505,21 @@ fn parse_stroke(s: StrokeV1, width: u32, height: u32) -> Result<Stroke, FormatEr
             }
         });
     }
+    let engine = match s.engine {
+        None => Engine::Classic,
+        Some(n) => Engine::from_number(n)
+            .ok_or_else(|| FormatError::Invalid(format!("unknown engine {n}")))?,
+    };
     let dynamics = match s.dynamics.as_deref() {
-        None => None,
-        Some(name) => Some(
-            Dynamics::from_name(name)
-                .ok_or_else(|| FormatError::Invalid(format!("unknown dynamics {name}")))?,
-        ),
+        None => (engine != Engine::Classic).then(|| Dynamics {
+            engine,
+            ..Dynamics::classic(brush)
+        }),
+        Some(name) => Some(Dynamics {
+            engine,
+            ..Dynamics::from_name(name)
+                .ok_or_else(|| FormatError::Invalid(format!("unknown dynamics {name}")))?
+        }),
     };
     let mut stroke = Stroke {
         brush,
@@ -1249,6 +1274,63 @@ mod tests {
             assert_eq!(s.dynamics().to_name(), name);
         }
         assert!(from_json(json.replace("both+tilt", "loud").as_bytes()).is_err());
+    }
+
+    #[test]
+    fn the_engine_is_written_only_for_engine_2_and_read_back() {
+        let mut d = sample_drawing();
+        let base = d.layers[0].strokes[0].clone();
+        // An ink stroke with the classic drives and engine 2: `engine` after `opacity`.
+        let mut ink = base.clone();
+        ink.dynamics = Some(Dynamics::default_for(BrushKind::Ink));
+        ink.quantize();
+        // A marker whose pressure drives both, engine 2: `engine` after `dynamics`.
+        let mut marker = base.clone();
+        marker.brush = BrushKind::Marker;
+        marker.dynamics = Some(Dynamics {
+            pressure: crate::model::PressureDrives::Both,
+            ..Dynamics::default_for(BrushKind::Marker)
+        });
+        marker.quantize();
+        d.layers[0].strokes.push(ink.clone());
+        d.layers[0].strokes.push(marker.clone());
+        let nb = Notebook::from_drawing(d);
+        let json = to_json(&nb);
+        assert!(
+            json.contains("\"opacity\": 1, \"engine\": 2, \"points\""),
+            "{json}"
+        );
+        assert!(json.contains("\"dynamics\": \"both\", \"engine\": 2, \"points\""));
+        assert_eq!(
+            json.matches("\"engine\"").count(),
+            2,
+            "classic strokes have none"
+        );
+        let back = from_json(json.as_bytes()).unwrap();
+        assert_eq!(back, nb);
+        assert_eq!(to_json(&back), json, "byte-stable");
+        let strokes = &back.pages[0].drawing.layers[0].strokes;
+        assert_eq!(strokes[0].dynamics(), Dynamics::classic(BrushKind::Ink));
+        assert_eq!(strokes[1].dynamics(), Dynamics::default_for(BrushKind::Ink));
+        assert_eq!(
+            strokes[2].dynamics(),
+            Dynamics {
+                pressure: crate::model::PressureDrives::Both,
+                ..Dynamics::default_for(BrushKind::Marker)
+            }
+        );
+        // `"engine": 1` is the classic response, written without the key.
+        let one = from_json(
+            json.replacen("\"engine\": 2", "\"engine\": 1", 1)
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(one.pages[0].drawing.layers[0].strokes[1].dynamics, None);
+        // An engine this build does not know refuses the file, so it is never saved over.
+        let three = json.replacen("\"engine\": 2", "\"engine\": 3", 1);
+        assert!(
+            matches!(from_json(three.as_bytes()), Err(FormatError::Invalid(why)) if why == "unknown engine 3")
+        );
     }
 
     #[test]

@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## November 2026
 
+### Improved: Sharper, smoother strokes in Imagination
+<!-- id: imagination-smooth-strokes; show: imagination; icon: brush_pencil -->
+Lines stay crisp when you zoom in, round brushes keep smooth edges on curves, and the pencil's grain looks like paper instead of grey speckles. Drawings you made before get the same cleaner edges and keep their shape and tone.
+
 ### Improved: Every brush follows your pen's pressure
 <!-- id: imagination-pressure-brushes; show: imagination; icon: brush_marker -->
 A light press now draws a thinner pencil, marker or airbrush line, and a fainter pencil or airbrush one. **Pen** in the top bar shows how many pen events reach each stroke and tells you when your tablet sends no pressure.

@@ -1,6 +1,7 @@
 //! Peak memory of a large drawing: 2560 × 1600, 10 layers, 2,000 strokes. Builds the layer
-//! cache, draws a live stroke, composites a 1600 × 1000 view frame, renders the thumbnail and
-//! serializes the drawing, then reads the process's peak resident set (`VmHWM`, Linux only).
+//! cache, draws a live stroke, composites a 1600 × 1000 view frame and a Retina frame at 180 %
+//! from screen-resolution tiles, renders the thumbnail and serializes the drawing, then reads
+//! the process's peak resident set (`VmHWM`, Linux only).
 //!
 //! Alone in its own test binary so no other test shares the process.
 
@@ -18,6 +19,7 @@
 
 use std::time::{Duration, Instant};
 
+use gitaverse_ui_imagination::detail::DetailConfig;
 use gitaverse_ui_imagination::editor::Editor;
 use gitaverse_ui_imagination::format;
 use gitaverse_ui_imagination::model::{
@@ -165,6 +167,33 @@ fn peak_memory_of_a_2560_by_1600_drawing_with_10_layers_and_2000_strokes() {
     let image = gitaverse_ui_imagination::viewport::to_render_image(frame).unwrap();
     let frame_time = t2.elapsed();
 
+    // A Retina window at 180 % (1512 x 982 logical pixels, scale 2): the view drawn from the
+    // vectors in screen-resolution tiles, from a fresh viewport (every visible tile rendered).
+    let retina = (3024, 1964);
+    editor.view.set_view((1512.0, 982.0));
+    editor.view.zoom = 1.8;
+    editor.view.pan = ((1280.0 - 900.0) * 1.8, (800.0 - 600.0) * 1.8);
+    let mut detail_view = Viewport::with_detail(DetailConfig {
+        enabled: true,
+        ..DetailConfig::default()
+    });
+    let t3 = Instant::now();
+    detail_view
+        .render(
+            editor.cache(),
+            editor.drawing(),
+            editor.active(),
+            &editor.view,
+            2.0,
+            retina,
+            style,
+            false,
+        )
+        .unwrap();
+    let detail_time = t3.elapsed();
+    let tiles = detail_view.detail().memory_bytes();
+    let detail_bytes = detail_view.memory_bytes();
+
     let thumb = preview::render(editor.cache(), editor.drawing()).unwrap();
     let png = preview::encode_png(&thumb).unwrap();
     let json = format::to_json(editor.notebook());
@@ -176,14 +205,20 @@ fn peak_memory_of_a_2560_by_1600_drawing_with_10_layers_and_2000_strokes() {
     eprintln!(
         "imagination memory: {} strokes, {points} points; cache {:.1} MiB, viewport {:.1} MiB, frame image {:.1} MiB; \
          drawing.json {:.2} MiB, preview.png {} KiB; RSS before {base_rss:?} KiB, after {rss:?} KiB, peak (VmHWM) {peak:?} KiB; \
-         cache build {build:?}, frame {frame_time:?}",
+         cache build {build:?}, frame {frame_time:?}; Retina 180 % detail frame {detail_time:?} \
+         ({:.2} x the cache build), tiles {:.1} MiB, viewport with tiles {:.1} MiB",
         editor.drawing().stroke_count(),
         cache_bytes as f64 / 1_048_576.0,
         view_bytes as f64 / 1_048_576.0,
         image.as_bytes(0).unwrap().len() as f64 / 1_048_576.0,
         json.len() as f64 / 1_048_576.0,
         png.len() / 1024,
+        detail_time.as_secs_f64() / build.as_secs_f64().max(1e-9),
+        tiles as f64 / 1_048_576.0,
+        detail_bytes as f64 / 1_048_576.0,
     );
+    // The tiles stay within their budget.
+    assert!(tiles > 0 && tiles <= gitaverse_ui_imagination::detail::BUDGET);
     // Five canvas buffers at most (below, layer, above, display, live).
     assert!(cache_bytes <= 5 * 2560 * 1600 * 4);
     if let Some(peak) = peak {

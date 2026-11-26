@@ -2,7 +2,8 @@
 //! sample, the editor's work (smoothing, the dabs of the new segment into the live buffer, the
 //! changed rectangle composited onto the active layer's display buffer), the viewport's frame
 //! (the layers under and over the active one are kept at view resolution) and the frame turned
-//! into the image GPUI paints. GPUI's texture upload and the platform's presentation come on
+//! into the image GPUI paints. Two views: 1600 × 1000 with the canvas fitted, and a Retina
+//! window at 180 % (1512 × 982 logical pixels at scale 2). GPUI's texture upload and the platform's presentation come on
 //! top and are not measured here.
 //!
 //! ```text
@@ -44,12 +45,49 @@ fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
 }
 
+/// One case: a view of `view` logical pixels at the window's `scale`, zoomed to `zoom` around
+/// canvas point `centre` (`None`: the canvas fitted), with a wavy stroke from `from` across
+/// `span` canvas pixels.
+struct Case {
+    name: &'static str,
+    view: (f32, f32),
+    scale: f32,
+    zoom: Option<(f32, (f32, f32))>,
+    from: (f32, f32),
+    span: (f32, f32),
+}
+
 fn main() {
-    let view = (1600.0, 1000.0);
-    let scale = 1.0;
     let mut d = Drawing::new(2560, 1600);
     d.layers.push(Layer::new("Layer 2"));
     d.layers.push(Layer::new("Layer 3"));
+    for case in [
+        Case {
+            name: "1600 x 1000, fitted",
+            view: (1600.0, 1000.0),
+            scale: 1.0,
+            zoom: None,
+            from: (300.0, 800.0),
+            span: (1900.0, 300.0),
+        },
+        // A 14-inch laptop's window at 180 %: a 3024 x 1964 frame, every layer drawn from
+        // the vectors at screen resolution.
+        Case {
+            name: "Retina 180 %, 1512 x 982",
+            view: (1512.0, 982.0),
+            scale: 2.0,
+            zoom: Some((1.8, (800.0, 700.0))),
+            from: (450.0, 700.0),
+            span: (700.0, 180.0),
+        },
+    ] {
+        println!("{}", case.name);
+        run(&d, &case);
+    }
+}
+
+fn run(d: &Drawing, case: &Case) {
+    let (view, scale) = (case.view, case.scale);
     for (brush, label) in [
         (BrushKind::Ink, "ink pen"),
         (BrushKind::Pencil, "pencil"),
@@ -57,11 +95,15 @@ fn main() {
         (BrushKind::Airbrush, "airbrush"),
     ] {
         let mut e = Editor::new(Notebook::from_drawing(d.clone()), view);
+        if let Some((zoom, centre)) = case.zoom {
+            e.view.zoom = zoom;
+            e.view.pan = ((1280.0 - centre.0) * zoom, (800.0 - centre.1) * zoom);
+        }
         e.set_active(1);
         e.set_tool(Tool::Brush(brush));
         e.ensure_cache();
         let mut vp = Viewport::default();
-        let size = (view.0 as u32, view.1 as u32);
+        let size = ((view.0 * scale) as u32, (view.1 * scale) as u32);
         // The first frame builds the view-resolution buffers.
         vp.render(
             e.cache(),
@@ -78,12 +120,15 @@ fn main() {
             tilt: Some((0.3, -0.1)),
         };
         let t0 = Instant::now();
-        e.begin_stroke((300.0, 800.0), pen, t0).unwrap();
+        e.begin_stroke(case.from, pen, t0).unwrap();
         let (mut input, mut frame, mut image, mut total) = (vec![], vec![], vec![], vec![]);
-        // A wavy stroke across the canvas at 200 Hz, as a tablet reports it.
+        // A wavy stroke at 200 Hz, as a tablet reports it.
         for i in 1..=400u32 {
             let t = i as f32 / 400.0;
-            let p = (300.0 + t * 1900.0, 800.0 + (t * 12.0).sin() * 300.0);
+            let p = (
+                case.from.0 + t * case.span.0,
+                case.from.1 + (t * 12.0).sin() * case.span.1,
+            );
             let now = t0 + Duration::from_millis(u64::from(i) * 5);
             let a = Instant::now();
             e.extend_stroke(p, pen, now);
@@ -106,11 +151,11 @@ fn main() {
             total.push(c - a);
             image.push(Duration::ZERO);
         }
-        // A frame drawn from a fresh viewport (its view-resolution buffers built too), and a
-        // whole image conversion.
+        // A frame drawn from a fresh viewport (its view-resolution buffers built too, and on
+        // a Retina screen zoomed in, every visible tile), and a whole image conversion.
         image.clear();
         let mut composite = vec![];
-        for _ in 0..50 {
+        for _ in 0..10 {
             let a = Instant::now();
             let mut whole = Viewport::default();
             let px = whole
