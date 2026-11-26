@@ -61,11 +61,21 @@ const ZOOM_IN_TITLE: &str = if cfg!(target_os = "macos") {
 } else {
     "Zoom in (Ctrl+wheel)"
 };
-const PAN_ZOOM_HINT: &str = if cfg!(target_os = "macos") {
-    "time flows → · drag to pan · ⌘ scroll to zoom"
+const ZOOM_HINT: &str = if cfg!(target_os = "macos") {
+    "⌘ scroll to zoom"
 } else {
-    "time flows → · drag to pan · Ctrl+wheel to zoom"
+    "Ctrl+wheel to zoom"
 };
+
+/// The header's hint: what the wheel does (through the branches while they do not all fit,
+/// else through time), dragging and zooming.
+pub(crate) fn pan_zoom_hint(wheel_moves_lanes: bool) -> String {
+    if wheel_moves_lanes {
+        format!("wheel: branches · Shift+wheel: time · drag to pan · {ZOOM_HINT}")
+    } else {
+        format!("wheel: time · drag to pan · {ZOOM_HINT}")
+    }
+}
 
 /// A `.zoom-btn`: a 22 px square glyph button.
 fn zoom_button(
@@ -262,7 +272,7 @@ pub(crate) fn header(
                 div()
                     .text_size(font::CODE)
                     .text_color(t.faint)
-                    .child(PAN_ZOOM_HINT),
+                    .child(pan_zoom_hint(view.wheel_moves_lanes)),
             )
         })
         .child(search_box)

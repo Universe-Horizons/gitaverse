@@ -196,6 +196,7 @@ fn folded_shop() -> RepoSnapshot {
         folds: vec![Fold {
             merge: oid(5),
             name: "topic".to_owned(),
+            named: true,
             commits: vec![folded],
         }],
         ..base

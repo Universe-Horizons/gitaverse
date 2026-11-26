@@ -237,8 +237,10 @@ pub enum LaneKind {
     Remote,
     /// `detached`: detached HEAD.
     Detached,
-    /// `merged`: history of merged and deleted branches.
+    /// `merged`: merged branches and history no branch reaches.
     Merged,
+    /// `overflow`: branches beyond the lane budget sharing a row.
+    Overflow,
 }
 
 /// A horizontal lane of the graph: one branch (TS `Lane`).
@@ -267,6 +269,19 @@ pub struct Lane {
     pub ref_name: Option<String>,
     /// Real repositories: what the lane is.
     pub kind: Option<LaneKind>,
+    /// Every name on a shared row (merged or overflow), oldest first; empty for a lane of one
+    /// branch. The tooltip, the accessible description and Go to branch read it.
+    pub names: Vec<String>,
+    /// A row of merged history: the newest commit of each name in [`names`](Self::names), in
+    /// the same order (Go to branch goes there); empty for any other lane.
+    pub tips: Vec<String>,
+    /// A row of merged history with several names: each commit's index into
+    /// [`names`](Self::names), so a commit is named after its own chain (the details header,
+    /// the star's accessible name); empty otherwise.
+    pub chain_of: BTreeMap<String, usize>,
+    /// What the row's second line says in place of ahead/behind (`merged`, `not on a
+    /// branch`, `3 more remote branches`).
+    pub note: Option<String>,
 }
 
 /// A stash, shown as a marker on its base commit (TS `Stash`).

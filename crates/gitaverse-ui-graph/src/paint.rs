@@ -78,6 +78,14 @@ pub(crate) fn paint_frame(
         origin: point(bounds.origin.x - pxf(vp.x), bounds.origin.y - pxf(vp.y)),
     };
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        // The selected lane's band, under everything else, across the visible width.
+        if let Some(band) = &plan.lane_band {
+            let top = map.at(vp.x, band.top);
+            window.paint_quad(fill(
+                Bounds::new(top, size(bounds.size.width, pxf(band.height))),
+                with_alpha(band.color, crate::plan::LANE_BAND_ALPHA),
+            ));
+        }
         // The month axis band (TS: the 34 px `.abs` strip with a bottom border).
         let band_top = map.at(vp.x, 0.0);
         window.paint_quad(quad(

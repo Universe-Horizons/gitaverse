@@ -247,7 +247,7 @@ pub struct RepoSnapshot {
     pub name: String,
     /// Commits of the loaded history.
     pub commits: Vec<Commit>,
-    /// The work of merged and deleted branches folded into its merge commits (Rust addition,
+    /// The work of merged branches folded into its merge commits (Rust addition,
     /// [`crate::fold`]): not in `commits`.
     pub folds: Vec<Fold>,
     /// Lanes.

@@ -236,6 +236,35 @@ fn a_click_on_the_palette_backdrop_closes_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn ctrl_g_shows_go_to_branch_and_enter_goes_there(cx: &mut TestAppContext) {
+    let mut w = open(cx, None);
+    w.press_window(&KeyInput::new("g").ctrl());
+    assert!(w.has("palette"));
+    assert_eq!(
+        w.st().palette_mode,
+        gitaverse_ui_model::PaletteMode::Branches
+    );
+    // Branches, tags and merged work are listed; typing filters them.
+    assert!(w.has("palette-row-feature/graph-minimap"));
+    assert!(w.has("palette-row-feature/word-diff"));
+    w.type_text("minimap");
+    let first = gitaverse_ui_model::palette_results(&w.store)
+        .first()
+        .map(|i| i.label.clone());
+    assert_eq!(first.as_deref(), Some("feature/graph-minimap"));
+    w.keys("enter");
+    assert!(!w.st().palette);
+    let st = w.st();
+    let tip = gitaverse_ui_model::graph::head_of(&st.commits, lane::MINIMAP)
+        .map(|c| c.id.clone())
+        .unwrap();
+    assert_eq!(st.sel, gitaverse_ui_model::Selection::Commit(tip));
+    // Opening the palette again shows the commands.
+    w.press_window(&KeyInput::new("p").ctrl());
+    assert!(w.has("palette-row-Go to branch…"));
+}
+
+#[gpui::test]
 fn a_palette_entry_runs_on_click(cx: &mut TestAppContext) {
     let mut w = open(cx, None);
     w.press_window(&KeyInput::new("p").ctrl());

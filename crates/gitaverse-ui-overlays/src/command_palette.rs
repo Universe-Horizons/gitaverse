@@ -1,5 +1,6 @@
 //! Ctrl+P: fuzzy search over commands, settings, branches, files and repositories (TS
-//! `components/overlays/CommandPalette.tsx`).
+//! `components/overlays/CommandPalette.tsx`). Rust addition: Ctrl+G opens it as **Go to
+//! branch…** ([`PaletteMode::Branches`]): branches, remote branches, tags and merged work.
 //!
 //! The entries and their order come from the view model (`palette_results`, the fuzzy finder
 //! of `model/fuzzy.ts`); [`palette_rows`] adds the section headers. The query field keeps focus
@@ -9,7 +10,7 @@
 
 use std::sync::Arc;
 
-use gitaverse_ui_model::{AppStore, PaletteItem, palette_results};
+use gitaverse_ui_model::{AppStore, PaletteItem, PaletteMode, palette_results};
 use gitaverse_ui_theme::metrics::{font, overlay, radius, row, space};
 use gitaverse_ui_theme::widgets::{bare_input, kbd, static_text};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, fonts, palette as colors, theme};
@@ -28,11 +29,25 @@ use crate::metrics::palette as m;
 /// The query field's accessible name and placeholder.
 pub const PALETTE_QUERY: &str = "Type a command, branch, file or setting";
 
+/// The query field's accessible name and placeholder in Go to branch.
+pub const BRANCH_QUERY: &str = "Go to a branch, tag or merged work";
+
+/// The query's name and placeholder and the dialog's name for a palette mode.
+pub fn palette_names(mode: PaletteMode) -> (&'static str, &'static str) {
+    match mode {
+        PaletteMode::Commands => (PALETTE_QUERY, "Command palette"),
+        PaletteMode::Branches => (BRANCH_QUERY, "Go to branch"),
+    }
+}
+
 /// The icon of a palette section (TS `SECTION_ICONS`; `bolt` for any other section).
 pub fn section_icon(section: &str) -> IconName {
     match section {
         "Settings" => IconName::Tune,
         "Branches" => IconName::ForkRight,
+        "Remote branches" => IconName::Cloud,
+        "Tags" => IconName::Sell,
+        "Merged work" => IconName::CallMerge,
         "Files" => IconName::Description,
         "Repositories" => IconName::FolderOpen,
         "Worktrees" => IconName::AccountTree,
@@ -83,6 +98,8 @@ pub struct CommandPalette {
     /// The palette's box: Tab stays inside it ([`trap_tab`]).
     trap: FocusHandle,
     keeper: FocusKeeper,
+    /// The mode the query's placeholder was last set for.
+    mode: PaletteMode,
     _query_changes: Subscription,
 }
 
@@ -114,6 +131,7 @@ impl CommandPalette {
             query,
             trap: cx.focus_handle(),
             keeper: FocusKeeper::new(),
+            mode: PaletteMode::Commands,
             _query_changes: subscription,
         }
     }
@@ -163,6 +181,13 @@ impl Render for CommandPalette {
             self.query
                 .update(cx, |input, cx| input.set_value(pq, window, cx));
         }
+        let (query_name, dialog_name) = palette_names(s.palette_mode);
+        if self.mode != s.palette_mode {
+            self.mode = s.palette_mode;
+            self.query.update(cx, |input, cx| {
+                input.set_placeholder(query_name, window, cx);
+            });
+        }
         let t = *theme(cx);
         let viewport = window.viewport_size();
         let items = palette_results(&store);
@@ -191,6 +216,7 @@ impl Render for CommandPalette {
                         cx.stop_propagation();
                         close.update(|s| {
                             s.palette = false;
+                            s.palette_mode = PaletteMode::Commands;
                             true
                         });
                     })
@@ -200,7 +226,7 @@ impl Render for CommandPalette {
                             .debug_selector(|| "palette".to_owned())
                             .track_focus(&self.trap)
                             .role(Role::Dialog)
-                            .aria_label("Command palette")
+                            .aria_label(dialog_name)
                             .w(width)
                             .max_h(viewport.height * overlay::PALETTE_MAX_HEIGHT)
                             .flex()
@@ -249,19 +275,13 @@ impl Render for CommandPalette {
                                             .id("palette-query")
                                             .debug_selector(|| "palette-query".to_owned())
                                             .role(Role::ComboBox)
-                                            .aria_label(PALETTE_QUERY)
+                                            .aria_label(query_name)
                                             .aria_expanded(true)
                                             .flex_1()
                                             .min_w_0()
                                             .child(
-                                                bare_input(
-                                                    &self.query,
-                                                    PALETTE_QUERY,
-                                                    &t,
-                                                    window,
-                                                    cx,
-                                                )
-                                                .text_size(m::QUERY_FONT),
+                                                bare_input(&self.query, query_name, &t, window, cx)
+                                                    .text_size(m::QUERY_FONT),
                                             ),
                                     )
                                     .child(
@@ -439,5 +459,20 @@ mod tests {
         assert_eq!(section_icon("Worktrees"), IconName::AccountTree);
         assert_eq!(section_icon("Profiles"), IconName::Person);
         assert_eq!(section_icon("Scenarios"), IconName::Bolt);
+        assert_eq!(section_icon("Remote branches"), IconName::Cloud);
+        assert_eq!(section_icon("Tags"), IconName::Sell);
+        assert_eq!(section_icon("Merged work"), IconName::CallMerge);
+    }
+
+    #[test]
+    fn each_mode_names_its_query_and_dialog() {
+        assert_eq!(
+            palette_names(PaletteMode::Commands),
+            (PALETTE_QUERY, "Command palette")
+        );
+        assert_eq!(
+            palette_names(PaletteMode::Branches),
+            (BRANCH_QUERY, "Go to branch")
+        );
     }
 }

@@ -251,6 +251,43 @@ fn refs_gitaverse_is_never_returned_nor_walked() {
 }
 
 #[test]
+fn all_refs_leave_out_notes_and_prefetch_refs() {
+    let env = IsolatedGitEnv::new();
+    let repo = scenario(&env, ScenarioName::Basic);
+    repo.git(&["notes", "add", "-m", "a note", repo.oid("c")])
+        .unwrap();
+    let tree = repo.git(&["write-tree"]).unwrap().stdout_text();
+    let prefetched = repo
+        .git(&[
+            "commit-tree",
+            "-m",
+            "prefetched work",
+            "-p",
+            repo.oid("c"),
+            tree.trim(),
+        ])
+        .unwrap()
+        .stdout_text();
+    repo.git(&[
+        "update-ref",
+        "refs/prefetch/remotes/origin/x",
+        prefetched.trim(),
+    ])
+    .unwrap();
+    let (engine, info) = engine_for(&env, &repo, IntEngineOptions::default());
+    let all = CommitQuery {
+        refs: Some(CommitRefs::All),
+        ..CommitQuery::default()
+    };
+    let (found, _) = smol::block_on(collect(engine.log.search(&info, &all, &o())));
+    assert!(found.iter().any(|c| c.oid.as_str() == repo.oid("c")));
+    assert!(!found.iter().any(|c| c.subject == "prefetched work"));
+    // `git notes add` writes a commit "Notes added by 'git notes add'" on refs/notes/commits.
+    assert!(!found.iter().any(|c| c.subject.starts_with("Notes added")));
+    smol::block_on(engine.dispose());
+}
+
+#[test]
 fn stash_entries_and_their_diffs() {
     let env = IsolatedGitEnv::new();
     let repo = build(&env, |b| {

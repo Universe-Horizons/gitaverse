@@ -16,9 +16,8 @@ use std::collections::BTreeMap;
 use gitaverse_ui_model::demo::{DEMO_NOW, churn, lane as demo_lane, relative_date, short_sha};
 use gitaverse_ui_model::fold::{chip_label, commits_label, fold_a11y, fold_churn};
 use gitaverse_ui_model::graph::{
-    Density, GraphGeometry, LaneVisibility, PathCommand, Point, STAR_GRADIENT, StarStopColor,
-    churn_known, col_x, edge_path, geometry, is_merge, kfmt, matches_search, node_size,
-    remote_markers, visible_lanes,
+    Density, GraphGeometry, PathCommand, Point, STAR_GRADIENT, StarStopColor, churn_known, col_x,
+    edge_path, geometry, is_merge, kfmt, matches_search, node_size, remote_markers,
 };
 use gitaverse_ui_model::{AppState, Commit, Fold, Selection, StageState};
 use gitaverse_ui_theme::{IconName, Theme, css_color};
@@ -95,15 +94,7 @@ impl GraphMetrics {
     )]
     pub fn new(s: &AppState, index: &GraphIndex) -> Self {
         let g = geometry(s.zoom, Density::Comfortable);
-        let vis = visible_lanes(
-            s.lanes.len(),
-            LaneVisibility {
-                hidden: &s.hidden,
-                solo: s.solo,
-                smart: s.smart,
-                head: s.head,
-            },
-        );
+        let vis = s.visible_lanes();
         let lane_y = vis
             .iter()
             .enumerate()
@@ -262,6 +253,9 @@ pub enum PillKind {
     Remote,
     /// A branch whose tip another lane owns: `fork_right`, accent tint and border.
     Branch,
+    /// The name of a chain of merged work at its newest commit, on a row of merged history
+    /// shared by several (Rust addition): `call_merge`, transparent, muted.
+    Merged,
 }
 
 impl PillKind {
@@ -271,6 +265,7 @@ impl PillKind {
             Self::Tag => IconName::Sell,
             Self::Remote => IconName::Cloud,
             Self::Branch => IconName::ForkRight,
+            Self::Merged => IconName::CallMerge,
         }
     }
 
@@ -280,6 +275,7 @@ impl PillKind {
             Self::Tag => (t.raised, t.text, t.line2),
             Self::Remote => (gitaverse_ui_theme::palette::TRANSPARENT, t.muted, t.line),
             Self::Branch => (t.accent_soft, t.text, t.accent),
+            Self::Merged => (gitaverse_ui_theme::palette::TRANSPARENT, t.muted, t.line2),
         }
     }
 }
@@ -322,6 +318,20 @@ pub struct Glow {
     pub spread: f64,
     /// Opacity of the lane colour.
     pub alpha: f32,
+}
+
+/// On a row of merged history shared by several chains, the name of the chain whose newest
+/// commit `c` is, so each chain is labelled in the graph (none when a tag already names it).
+fn merged_chain_pill(s: &AppState, c: &Commit) -> Option<Pill> {
+    let lane = s.lanes.get(c.lane)?;
+    if lane.names.len() < 2 || !c.tags.is_empty() {
+        return None;
+    }
+    let k = lane.tips.iter().position(|t| *t == c.id)?;
+    Some(Pill {
+        text: lane.names.get(k)?.clone(),
+        kind: PillKind::Merged,
+    })
 }
 
 /// A star: one commit (TS: the `.star` button with its label and pills).
@@ -475,6 +485,37 @@ pub struct FramePlan {
     pub ticks: Vec<TickPlan>,
     /// The working-changes node.
     pub wip: Option<WipPlan>,
+    /// The selected lane's band across the graph (Rust addition).
+    pub lane_band: Option<LaneBand>,
+}
+
+/// A faint band across the graph in the selected lane's colour, so the lane stays marked
+/// whatever the mouse does (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LaneBand {
+    /// The lane index.
+    pub lane: usize,
+    /// Top of the lane's row, in content pixels.
+    pub top: f64,
+    /// The row's height.
+    pub height: f64,
+    /// The lane's colour; painted at [`LANE_BAND_ALPHA`].
+    pub color: Rgba,
+}
+
+/// The opacity of the selected lane's band (`0x10` of 255).
+pub const LANE_BAND_ALPHA: f32 = 16.0 / 255.0;
+
+/// The selected lane's band ([`graph::selected_lane`]), when that lane is shown.
+fn lane_band(s: &AppState, m: &GraphMetrics, tokens: &Theme) -> Option<LaneBand> {
+    let lane = gitaverse_ui_model::graph::selected_lane(s)?;
+    let k = m.vis.iter().position(|&li| li == lane)?;
+    Some(LaneBand {
+        lane,
+        top: m.row_top(k),
+        height: m.g.lh,
+        color: lane_color(s, lane, tokens),
+    })
 }
 
 /// The commit search of the render (TS `q` and `match`): the trimmed, lower-cased query.
@@ -841,11 +882,16 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             ChipPlan {
                 merge: c.id.clone(),
                 label,
-                title: format!(
-                    "Show {} merged from {}",
-                    commits_label(f.commits.len()),
-                    f.name
-                ),
+                title: if f.named {
+                    format!(
+                        "Show {} merged from {}",
+                        commits_label(f.commits.len()),
+                        f.name
+                    )
+                } else {
+                    // `merged into main`: the message named nothing.
+                    format!("Show {} {}", commits_label(f.commits.len()), f.name)
+                },
                 cx,
                 top,
                 width,
@@ -885,6 +931,7 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             text: r.name.clone(),
             kind: PillKind::Branch,
         }));
+        pills.extend(merged_chain_pill(s, c));
         let refs: Vec<&str> = pills.iter().map(|p| p.text.as_str()).collect();
         let merged = fold.map(fold_a11y);
         let name = star_name(
@@ -893,7 +940,7 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
             &relative_date(c.ts, now),
             &refs,
             merged.as_deref(),
-            s.lane_name(c.lane),
+            s.lane_name_at(c),
         );
         stars.push(StarPlan {
             pos,
@@ -990,7 +1037,9 @@ pub fn plan_frame(input: PlanInput<'_>, vp: Viewport) -> FramePlan {
         }
     });
 
+    let lane_band = lane_band(s, &m, tokens);
     FramePlan {
+        lane_band,
         metrics: m,
         viewport: vp,
         edges,

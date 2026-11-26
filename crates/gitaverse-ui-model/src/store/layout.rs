@@ -1,11 +1,16 @@
 //! Dialogs, menus, panels, the command palette and keyboard navigation (TS store sections
-//! "layout and misc", "command palette" and "keyboard navigation").
+//! "layout and misc", "command palette" and "keyboard navigation"). Rust additions: Go to
+//! branch (the palette's branches mode), going to a lane or a commit that a hidden lane holds,
+//! and the branch's or the graph's first and newest commit (Home/End, Ctrl+Home/End).
 
 use super::AppStore;
 use crate::bridge::CheckoutPolicy;
 use crate::demo::lane;
-use crate::graph::{LaneVisibility, lane_commits, next_col, visible_lanes};
-use crate::state::{BottomPane, Callback, Confirm, Modal, PullMode, Selection, TabKind, ThemeKind};
+use crate::graph::{head_of, lane_commits, next_col};
+use crate::state::{
+    BottomPane, Callback, Confirm, Modal, PaletteMode, PullMode, Selection, TabKind, ThemeKind,
+};
+use crate::types::LaneKind;
 
 /// An entry of the command palette (TS `PaletteItem`).
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +125,7 @@ impl AppStore {
                 s.init.error = None;
             }
             s.palette = false;
+            s.palette_mode = PaletteMode::Commands;
             // The init dialog stays while its repository is being created.
             if !(s.modal == Some(Modal::Init) && s.init.running) {
                 s.modal = None;
@@ -193,6 +199,12 @@ impl AppStore {
                 "Open repository…",
                 "Ctrl O",
                 self.callback(|store| store.spawn(store.pick_repository())),
+            ),
+            item(
+                "Commands",
+                "Go to branch…",
+                "Ctrl G",
+                self.callback(AppStore::open_go_to_branch),
             ),
             item(
                 "Commands",
@@ -452,6 +464,18 @@ impl AppStore {
     pub fn open_palette(&self) {
         self.set(|s| {
             s.palette = true;
+            s.palette_mode = PaletteMode::Commands;
+            s.pq.clear();
+            s.p_idx = 0;
+        });
+    }
+
+    /// Opens **Go to branch…** (Ctrl+G): the palette listing branches, remote branches, tags
+    /// and merged work ([`branch_items`](Self::branch_items)), with an empty query.
+    pub fn open_go_to_branch(&self) {
+        self.set(|s| {
+            s.palette = true;
+            s.palette_mode = PaletteMode::Branches;
             s.pq.clear();
             s.p_idx = 0;
         });
@@ -461,10 +485,166 @@ impl AppStore {
     pub fn run_palette_item(&self, it: &PaletteItem) {
         self.set(|s| {
             s.palette = false;
+            s.palette_mode = PaletteMode::Commands;
             s.pq.clear();
             s.p_idx = 0;
         });
         it.run.run();
+    }
+
+    /// What Go to branch lists: "Branches" (local, the current one first and marked `HEAD`),
+    /// "Remote branches", "Tags" and "Merged work" (each fold by name, an unnamed one with its
+    /// merge's short SHA, and each name of a merged row while "Show merged work" is on, going
+    /// to that chain's newest commit). A branch with a lane of its own goes to that lane
+    /// ([`go_to_lane`](Self::go_to_lane)); one without (a pill, or a row of branches without
+    /// a lane) goes to the commit it points at ([`go_to_commit`](Self::go_to_commit)); a fold
+    /// selects its merge and lists its commits.
+    pub fn branch_items(&self) -> Vec<PaletteItem> {
+        let s = self.state();
+        let item = |section: &str, label: &str, keys: &str, run: Callback| PaletteItem {
+            section: section.to_owned(),
+            label: label.to_owned(),
+            keys: keys.to_owned(),
+            run,
+        };
+        let own_lane = |name: &str| {
+            s.lanes.iter().position(|l| {
+                l.name == name && !matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow))
+            })
+        };
+        // A branch by name: its own lane, else the commit it points at (its pill).
+        let go = |name: &str, at: &str| -> Callback {
+            if let Some(li) = own_lane(name) {
+                return self.callback(move |store| store.go_to_lane(li));
+            }
+            let at = at.to_owned();
+            self.callback(move |store| store.go_to_commit(&at))
+        };
+        let mut items = Vec::new();
+        if let Some(repo) = &s.repo {
+            // The current branch first, so Enter right after Ctrl+G goes back to it.
+            let current = repo.branches.iter().filter(|b| b.current);
+            for b in current.chain(repo.branches.iter().filter(|b| !b.current)) {
+                let keys = if b.current { "HEAD" } else { "" };
+                items.push(item("Branches", &b.name, keys, go(&b.name, &b.at)));
+            }
+            for r in repo.remotes.iter().flat_map(|g| g.branches.iter()) {
+                items.push(item("Remote branches", &r.name, "", go(&r.name, &r.at)));
+            }
+        } else {
+            let order = std::iter::once(s.head).chain((0..s.lanes.len()).filter(|&i| i != s.head));
+            for i in order {
+                let Some(l) = s.lanes.get(i).filter(|l| l.kind.is_none()) else {
+                    continue;
+                };
+                let keys = if i == s.head { "HEAD" } else { "" };
+                items.push(item(
+                    "Branches",
+                    &l.name,
+                    keys,
+                    self.callback(move |store| store.go_to_lane(i)),
+                ));
+            }
+        }
+        // Tags: the repository's, or the demo's from its commits.
+        let tags: Vec<(String, String)> = match &s.repo {
+            Some(repo) => repo
+                .tags
+                .iter()
+                .map(|t| (t.name.clone(), t.at.clone()))
+                .collect(),
+            None => s
+                .commits
+                .iter()
+                .flat_map(|c| c.tags.iter().map(|t| (t.clone(), c.id.clone())))
+                .collect(),
+        };
+        for (name, at) in tags {
+            items.push(item(
+                "Tags",
+                &name,
+                "",
+                self.callback(move |store| store.go_to_commit(&at)),
+            ));
+        }
+        for f in &*s.folds {
+            let merge = f.merge.clone();
+            // An unnamed fold (`merged into main`) by its merge's short SHA, so several can be
+            // told apart.
+            let label = if f.named {
+                f.name.clone()
+            } else {
+                format!("{} · {}", f.name, crate::demo::short_sha(&f.merge))
+            };
+            items.push(item(
+                "Merged work",
+                &label,
+                "",
+                self.callback(move |store| {
+                    store.go_to_commit(&merge);
+                    store.open_fold(&merge);
+                }),
+            ));
+        }
+        // Each name of a merged row goes to its own chain's newest commit, not the row's.
+        for (i, l) in s.lanes.iter().enumerate() {
+            if l.kind != Some(LaneKind::Merged) {
+                continue;
+            }
+            if l.names.is_empty() {
+                items.push(item(
+                    "Merged work",
+                    &l.name,
+                    "",
+                    self.callback(move |store| store.go_to_lane(i)),
+                ));
+                continue;
+            }
+            for (k, n) in l.names.iter().enumerate() {
+                let run = match l.tips.get(k) {
+                    Some(tip) => {
+                        let tip = tip.clone();
+                        self.callback(move |store| store.go_to_commit(&tip))
+                    }
+                    None => self.callback(move |store| store.go_to_lane(i)),
+                };
+                items.push(item("Merged work", n, "", run));
+            }
+        }
+        items
+    }
+
+    /// Makes lane `li` visible: Focus HEAD and Solo turned off when they hide it, and the lane
+    /// shown again when it is hidden.
+    fn reveal_lane(&self, li: usize) {
+        if self.state().visible_lanes().contains(&li) {
+            return;
+        }
+        self.set(|s| {
+            s.smart = false;
+            s.solo = None;
+            s.hidden.remove(&li);
+        });
+    }
+
+    /// Goes to lane `li`: shows it again if Hide, Solo or Focus HEAD hides it, then selects
+    /// its newest commit (and scrolls to it). A click on a lane row, and Go to branch.
+    pub fn go_to_lane(&self, li: usize) {
+        self.reveal_lane(li);
+        let s = self.state();
+        if let Some(c) = head_of(&s.commits, li) {
+            let id = c.id.clone();
+            self.select(&id);
+        }
+    }
+
+    /// Selects commit `id` after making its lane visible (a folded commit: its merge's).
+    pub fn go_to_commit(&self, id: &str) {
+        let Some(li) = self.state().commit(id).map(|c| c.lane) else {
+            return;
+        };
+        self.reveal_lane(li);
+        self.select(id);
     }
 
     // ------------------------------------------------------------------ keyboard navigation
@@ -496,21 +676,16 @@ impl AppStore {
         let Some((cur_lane, cur_col)) = self.cursor() else {
             return;
         };
-        let vis = visible_lanes(
-            s.lanes.len(),
-            LaneVisibility {
-                hidden: &s.hidden,
-                solo: s.solo,
-                smart: false,
-                head: s.head,
-            },
-        );
-        let index = vis
-            .iter()
-            .position(|l| *l == cur_lane)
-            .map_or(-1, |i| i64::try_from(i).unwrap_or(i64::MAX));
-        let target = index + if down { 1 } else { -1 };
-        let Some(li) = usize::try_from(target).ok().and_then(|t| vis.get(t)) else {
+        // Only the lanes the graph shows (Hide, Solo and Focus HEAD).
+        let vis = s.visible_lanes();
+        let li = match vis.iter().position(|l| *l == cur_lane) {
+            Some(i) if down => vis.get(i + 1),
+            Some(i) => i.checked_sub(1).and_then(|j| vis.get(j)),
+            // From a lane the graph does not show: the first shown lane (down) or the last.
+            None if down => vis.first(),
+            None => vis.last(),
+        };
+        let Some(li) = li else {
             return;
         };
         let list = lane_commits(&s.commits, *li);
@@ -526,6 +701,41 @@ impl AppStore {
             }
         });
         self.select(&best.id);
+    }
+
+    /// Goes to the newest (`End`, Shift+L) or oldest loaded (`Home`, Shift+H) commit of the
+    /// selected branch. On the working changes, newest does nothing and oldest goes to the
+    /// oldest commit of HEAD's lane.
+    pub fn step_branch_end(&self, newest: bool) {
+        let s = self.state();
+        if s.sel == Selection::Wip && newest {
+            return;
+        }
+        let Some((lane, _)) = self.cursor() else {
+            return;
+        };
+        let list = lane_commits(&s.commits, lane);
+        let target = if newest { list.last() } else { list.first() };
+        if let Some(c) = target {
+            let id = c.id.clone();
+            self.select(&id);
+        }
+    }
+
+    /// Goes to the newest (Ctrl+End) or oldest loaded (Ctrl+Home) commit the graph shows.
+    pub fn step_graph_end(&self, newest: bool) {
+        let s = self.state();
+        let vis = s.visible_lanes();
+        let shown = s.commits.iter().filter(|c| vis.contains(&c.lane));
+        let target = if newest {
+            shown.max_by_key(|c| c.col)
+        } else {
+            shown.min_by_key(|c| c.col)
+        };
+        if let Some(c) = target {
+            let id = c.id.clone();
+            self.select(&id);
+        }
     }
 
     /// The lane and column of the selection (TS `cursor`): the working changes sit after the

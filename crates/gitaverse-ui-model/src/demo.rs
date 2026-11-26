@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use gitaverse_change_map::LayerMap;
 
-use crate::fold::{Fold, merged_label};
+use crate::fold::{Fold, merged_branch_name};
 use crate::types::{
     Author, Authors, Check, Churn, Commit, ConflictId, DiffLine, FileChange, FileStat, FileStatus,
     Hunk, Lane, LineKind, MergeBlock, PrComment, PullRequest, Reviewer, Segment, StageState, Stash,
@@ -463,14 +463,15 @@ const WORD_DIFF: [(&str, &[&str], &str, &str, i64); 3] = [
     ("w1", &["c8"], "Word diff: tokenise lines", "OH", 17),
 ];
 
-/// The demo's merged and deleted branch folded into its merge commit c11 (Rust addition,
+/// The demo's merged branch folded into its merge commit c11 (Rust addition,
 /// [`crate::fold`]): its commits are not drawn while "Show merged work" is off.
 pub fn folds() -> Vec<Fold> {
     let t0 = utc_millis(2026, 4, 6, 10, 0);
     let merge = &RAW[11];
     vec![Fold {
         merge: merge.0.to_owned(),
-        name: merged_label(merge.3),
+        name: merged_branch_name(merge.3).map_or_else(String::new, |m| m.label()),
+        named: true,
         commits: WORD_DIFF
             .iter()
             .map(|(id, parents, msg, au, half)| Commit {

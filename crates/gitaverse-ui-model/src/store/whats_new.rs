@@ -208,6 +208,7 @@ impl AppStore {
             .unwrap_or_else(|| latest(&notes, LATEST_PER_GROUP));
         self.update_with_inner(|s, inner| {
             s.palette = false;
+            s.palette_mode = crate::state::PaletteMode::Commands;
             if s.modal == Some(Modal::WhatsNew) && inner.whats_new_record.is_some() {
                 // The dialog of an update is already open: it stays, with its record.
                 return true;

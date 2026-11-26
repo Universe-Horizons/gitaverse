@@ -32,7 +32,7 @@ use gitaverse_ui_model::graph::clamp_zoom;
 use gitaverse_ui_model::{
     AppState, AppStore, ContextMenu, Selection, Shared, ToastAction, ToastOptions, ViewHooks,
 };
-use gitaverse_ui_theme::metrics::{font, line_height, radius, space};
+use gitaverse_ui_theme::metrics::{font, line_height, radius, scrollbar, space};
 use gitaverse_ui_theme::widgets::{
     DelayedShow, FocusRing as _, GRAPH_TIP_DELAY, title_label, tooltip,
 };
@@ -89,12 +89,24 @@ struct ZoomAnchor {
     zoom: f64,
 }
 
-/// A pointer drag on the canvas (TS `drag` in the wheel/pan effect).
+/// A pointer drag on the canvas (TS `drag` in the wheel/pan effect; Rust addition: it pans
+/// the lanes too, like a map).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Pan {
     start: Pixels,
     scroll: f64,
+    start_y: Pixels,
+    scroll_y: f64,
     moved: bool,
+}
+
+/// A drag of the vertical scrollbar's thumb (Rust addition): the pointer's start, the scroll
+/// then, and the content pixels one pixel of the track stands for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ThumbDrag {
+    start_y: Pixels,
+    scroll_y: f64,
+    ratio: f64,
 }
 
 /// What the view keeps between renders that only depends on the history: the index, the
@@ -168,8 +180,12 @@ pub struct Universe {
     /// The canvas bounds of the last frame, in window pixels.
     canvas_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     pan: Option<Pan>,
+    thumb: Option<ThumbDrag>,
     suppress_click: bool,
     zoom_anchor: Option<ZoomAnchor>,
+    /// The last frame's lanes did not all fit: the plain wheel moves through the branches
+    /// (the header's hint says so).
+    wheel_moves_lanes: bool,
     /// The height of the column the view sits in (TS `.main`), when the window measured it:
     /// the graph area takes at most 62 % of it, the header not counted (TS `.graph-area`).
     column_height: Option<Pixels>,
@@ -292,8 +308,10 @@ impl Universe {
             scroll_y: 0.0,
             canvas_bounds: Rc::new(Cell::new(None)),
             pan: None,
+            thumb: None,
             suppress_click: false,
             zoom_anchor: None,
+            wheel_moves_lanes: false,
             column_height: None,
             mailbox,
             _registration: registration,
@@ -426,7 +444,7 @@ impl Universe {
                     self.scroll_x = Some(m.x(f64::from(col)) - width / 2.0);
                     if let Some(k) = m.vis.iter().position(|&li| li == lane) {
                         let y = m.row_top(k) + m.g.lh / 2.0;
-                        self.scroll_y = y - height / 2.0;
+                        self.scroll_y = keep_in_view(self.scroll_y, y, m.g.lh, height);
                     }
                     cx.notify();
                 }
@@ -456,12 +474,29 @@ impl Universe {
                 self.zoom_by(factor, Some(ev.position.x), window, cx);
             }
         } else {
-            let delta = if dy.abs() > dx.abs() { dy } else { dx };
-            let base = self.resolved_scroll_x(window, cx);
-            self.scroll_x = Some(base - delta);
+            // The vertical wheel moves through the branches while they do not all fit, else
+            // through time; Shift+wheel and a sideways scroll always move through time (macOS
+            // sends Shift+wheel as a sideways delta).
+            let sideways = dx.abs() > dy.abs();
+            if !sideways && !ev.modifiers.shift && self.lanes_overflow(window, cx) {
+                self.scroll_y -= dy;
+            } else {
+                let delta = if sideways { dx } else { dy };
+                let base = self.resolved_scroll_x(window, cx);
+                self.scroll_x = Some(base - delta);
+            }
         }
         cx.stop_propagation();
         cx.notify();
+    }
+
+    /// Whether the lanes are taller than the graph area (some branches are off screen).
+    fn lanes_overflow(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> bool {
+        let s = self.store.read(cx).state();
+        self.cache.refresh(&s);
+        let m = GraphMetrics::new(&s, &self.cache.index);
+        let (_, height) = self.viewport_size(window, &m);
+        lanes_taller_than(m.height, height)
     }
 
     /// The horizontal scroll offset, resolving "at the newest end" against the content width.
@@ -483,6 +518,8 @@ impl Universe {
         self.pan = Some(Pan {
             start: ev.position.x,
             scroll,
+            start_y: ev.position.y,
+            scroll_y: self.scroll_y,
             moved: false,
         });
         self.suppress_click = false;
@@ -497,12 +534,14 @@ impl Universe {
             return;
         }
         let dx = ev.position.x - pan.start;
-        if f32::from(dx).abs() > PAN_THRESHOLD {
+        let dy = ev.position.y - pan.start_y;
+        if f32::from(dx).abs() > PAN_THRESHOLD || f32::from(dy).abs() > PAN_THRESHOLD {
             pan.moved = true;
         }
         if pan.moved {
             self.tip.hide();
             self.scroll_x = Some(pan.scroll - f64::from(f32::from(dx)));
+            self.scroll_y = pan.scroll_y - f64::from(f32::from(dy));
         }
         self.pan = Some(pan);
         cx.notify();
@@ -511,6 +550,24 @@ impl Universe {
     fn on_pan_end(&mut self, cx: &mut Context<'_, Self>) {
         if let Some(pan) = self.pan.take() {
             self.suppress_click = pan.moved;
+            cx.notify();
+        }
+    }
+
+    fn on_thumb_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<'_, Self>) {
+        let Some(drag) = self.thumb else {
+            return;
+        };
+        if ev.pressed_button != Some(MouseButton::Left) {
+            return;
+        }
+        let dy = f64::from(f32::from(ev.position.y - drag.start_y));
+        self.scroll_y = drag.scroll_y + dy * drag.ratio;
+        cx.notify();
+    }
+
+    fn on_thumb_end(&mut self, cx: &mut Context<'_, Self>) {
+        if self.thumb.take().is_some() {
             cx.notify();
         }
     }
@@ -648,6 +705,7 @@ impl Render for Universe {
         let content_h = m.height + SCROLLBAR_BAND;
         let max_y = (content_h - height).max(0.0);
         self.scroll_y = self.scroll_y.clamp(0.0, max_y);
+        self.wheel_moves_lanes = lanes_taller_than(m.height, height);
 
         let related = self.cache.related(&s);
         let count = self.cache.count_label(&s);
@@ -979,9 +1037,46 @@ impl Universe {
                 })
             },
         };
+        // The vertical scrollbar's thumb can be dragged (a pointer convenience: J/K and Ctrl+G
+        // are the keyboard path, so it takes no focus).
+        if let Some((start, len)) = thumbs.y {
+            let track = vp.height - f64::from(f32::from(scrollbar::THUMB_INSET)) * 2.0;
+            let content = metrics.height + SCROLLBAR_BAND;
+            let ratio = if track > 0.0 { content / track } else { 1.0 };
+            let top = f64::from(f32::from(scrollbar::THUMB_INSET)) + track * f64::from(start);
+            kids.push(
+                div()
+                    .id("lane-scrollbar")
+                    .debug_selector(|| "lane-scrollbar".to_owned())
+                    .role(Role::ScrollBar)
+                    .aria_label("Branches scrollbar")
+                    .absolute()
+                    .right_0()
+                    .top(pxf(top))
+                    .w(scrollbar::WIDTH)
+                    .h(pxf(track * f64::from(len)))
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _window, cx| {
+                            cx.stop_propagation();
+                            this.hide_tip(cx);
+                            this.thumb = Some(ThumbDrag {
+                                start_y: ev.position.y,
+                                scroll_y: this.scroll_y,
+                                ratio,
+                            });
+                            cx.notify();
+                        }),
+                    )
+                    .into_any_element(),
+            );
+        }
+
         let bounds_cell = Rc::clone(&self.canvas_bounds);
         let view: WeakEntity<Self> = cx.weak_entity();
         let panning = self.pan.is_some();
+        let dragging_thumb = self.thumb.is_some();
         let painted = *tokens;
         let measured = view.clone();
         let painter = canvas(
@@ -999,6 +1094,20 @@ impl Universe {
             },
             move |bounds, (), window, cx| {
                 paint_frame(&plan, bounds, thumbs, &painted, window, cx);
+                if dragging_thumb {
+                    let moves = view.clone();
+                    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _window, cx| {
+                        if phase == gpui::DispatchPhase::Bubble {
+                            let _ = moves.update(cx, |this, cx| this.on_thumb_move(ev, cx));
+                        }
+                    });
+                    let ups = view.clone();
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _window, cx| {
+                        if phase == gpui::DispatchPhase::Bubble {
+                            let _ = ups.update(cx, Self::on_thumb_end);
+                        }
+                    });
+                }
                 if panning {
                     let moves = view.clone();
                     window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _window, cx| {
@@ -1033,7 +1142,7 @@ impl Universe {
             .aria_label("Commit graph")
             .aria_size_of_set(commit_count)
             .aria_description(
-                "Time flows to the right. Arrow keys move between commits and lanes, Shift+F10 opens the commit menu.",
+                "Time flows to the right. Arrow keys move between commits and lanes, Home and End go to the branch's first and newest commit, Ctrl+G goes to a branch, Shift+F10 opens the commit menu.",
             )
             .relative()
             .flex_1()
@@ -1337,6 +1446,23 @@ fn pill_row(star: &StarPlan, vp: Viewport, t: &Theme) -> AnyElement {
                 .child(p.text.clone())
         }))
         .into_any_element()
+}
+
+/// Whether lanes `lanes_height` tall do not fit a canvas `height` tall (the horizontal
+/// scrollbar's band and a pixel of rounding left out), so the wheel moves through them.
+pub(crate) fn lanes_taller_than(lanes_height: f64, height: f64) -> bool {
+    lanes_height - height > 0.5
+}
+
+/// The vertical scroll that keeps a lane's row centre `y` in view: unchanged while the row
+/// sits inside the viewport with half a lane of margin, else the row centred.
+pub(crate) fn keep_in_view(scroll_y: f64, y: f64, lh: f64, height: f64) -> f64 {
+    let (top, bottom) = (scroll_y + lh / 2.0, scroll_y + height - lh / 2.0);
+    if top <= bottom && (top..=bottom).contains(&y) {
+        scroll_y
+    } else {
+        y - height / 2.0
+    }
 }
 
 /// The colour of lane `lane` (the drag preview and the lane bar).

@@ -281,6 +281,57 @@ fn keys_typed_into_a_field_are_text_until_escape(cx: &mut TestAppContext) {
     assert_ne!(w.st().sel, sel, "J selected the next lane's head");
 }
 
+/// Rust addition: Go to branch works from anywhere, even with the focus in a text field.
+#[gpui::test]
+fn ctrl_g_from_a_field_goes_to_a_branch(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.keys("secondary-alt-f");
+    assert!(filter_focused(&mut w));
+    let before = w.st().sel.clone();
+    w.keys("ctrl-g");
+    assert!(w.st().palette);
+    assert!(w.has("palette"));
+    w.type_text("oauth");
+    w.keys("enter");
+    let st = w.st();
+    assert!(!st.palette);
+    assert_ne!(st.sel, before);
+    let lane = st
+        .sel
+        .commit_id()
+        .and_then(|id| st.commit(id))
+        .map(|c| c.lane);
+    assert_eq!(lane, Some(gitaverse_ui_model::demo::lane::OAUTH));
+}
+
+/// Rust addition: a focused lane row takes Enter itself (it goes to the lane's newest commit);
+/// the window's Enter does not commit the working changes too.
+#[gpui::test]
+fn enter_on_a_focused_lane_row_does_not_commit(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    let head = w.st().head;
+    let k = w
+        .st()
+        .visible_lanes()
+        .iter()
+        .position(|&l| l == head)
+        .unwrap();
+    // A click focuses the row (and selects the lane's newest commit).
+    w.click(&format!("lane-row-{k}"));
+    let tip = w.st().sel.clone();
+    assert_ne!(tip, Selection::Wip);
+    w.store.update(|s| {
+        s.sel = Selection::Wip;
+        true
+    });
+    let toasts = w.toasts();
+    w.press("enter");
+    let st = w.st();
+    assert!(st.hook.is_none(), "no commit started");
+    assert_eq!(w.toasts(), toasts, "no commit message either");
+    assert_eq!(st.sel, tip, "the row went to its newest commit");
+}
+
 #[gpui::test]
 fn ctrl_alt_f_shows_and_focuses_the_branch_filter(cx: &mut TestAppContext) {
     let mut w = demo(cx);

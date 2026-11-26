@@ -88,6 +88,8 @@ pub mod lane {
     pub const PREVIEW_HEIGHT: Pixels = px(24.0);
     /// The colour bar inside the drag preview.
     pub const PREVIEW_BAR_HEIGHT: Pixels = px(14.0);
+    /// The kind icon before a lane's name (Rust addition).
+    pub const KIND_ICON: Pixels = px(12.0);
 }
 
 /// The floating tooltip card (`.tooltip`).

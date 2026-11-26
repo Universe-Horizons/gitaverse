@@ -94,6 +94,9 @@ pub enum MenuAction {
     DeleteBranch(String),
     /// Turn "Show merged work" on or off (Rust addition).
     ToggleMergedWork,
+    /// Go to a commit, showing its lane if it is hidden (Rust addition: a branch on a row of
+    /// branches without a lane of their own).
+    GoToCommit(String),
     /// A demo entry that only says what it would do (a toast).
     Toast {
         /// The message.
@@ -257,11 +260,24 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
     let Some(l) = s.lanes.get(li) else {
         return Vec::new();
     };
+    if l.kind == Some(LaneKind::Overflow) {
+        return overflow_menu(s, li);
+    }
     let head = s.repo.as_ref().map_or("", |r| r.head_name.as_str());
     let is_head = li == s.head;
     let merged = l.kind == Some(LaneKind::Merged);
     let branch = (l.kind == Some(LaneKind::Local)).then(|| l.name.clone());
     let mut entries = Vec::new();
+    // A row of merged history holding several chains: "Go to" each one's newest commit.
+    if merged && l.names.len() > 1 {
+        for (name, tip) in l.names.iter().zip(&l.tips).take(OVERFLOW_MENU_BRANCHES) {
+            entries.push(MenuEntry::item(
+                format!("Go to {name}"),
+                "",
+                MenuAction::GoToCommit(tip.clone()),
+            ));
+        }
+    }
     if !is_head && !merged {
         entries.push(MenuEntry::item(
             format!("Checkout {}", l.name),
@@ -297,10 +313,16 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
         MenuAction::ToggleHidden(li),
     ));
     entries.push(MenuEntry::item("Solo", "", MenuAction::Solo(li)));
+    // A shared row of merged history copies every name on it.
+    let copied = if l.names.is_empty() {
+        l.name.clone()
+    } else {
+        l.names.join(", ")
+    };
     entries.push(MenuEntry::item(
         "Copy branch name",
         "",
-        MenuAction::CopyText(l.name.clone()),
+        MenuAction::CopyText(copied),
     ));
     if let Some(branch) = branch.filter(|_| !is_head) {
         entries.push(MenuEntry::Separator);
@@ -318,6 +340,42 @@ pub fn real_branch_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
             MenuAction::ToggleMergedWork,
         ));
     }
+    entries
+}
+
+/// Most "Go to" entries of a row of branches without a lane of their own (or of merged
+/// history).
+const OVERFLOW_MENU_BRANCHES: usize = 8;
+
+/// The menu of a row of branches without a lane of their own (Rust addition): "Go to" each
+/// branch (its tip), then Hide, Solo and "Copy branch names". It has no checkout, merge,
+/// rebase or delete: the row is not one branch.
+fn overflow_menu(s: &AppState, li: usize) -> Vec<MenuEntry> {
+    let Some(l) = s.lanes.get(li) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    for name in l.names.iter().take(OVERFLOW_MENU_BRANCHES) {
+        if let Some(r) = s.refs.iter().find(|r| &r.name == name) {
+            entries.push(MenuEntry::item(
+                format!("Go to {name}"),
+                "",
+                MenuAction::GoToCommit(r.at.clone()),
+            ));
+        }
+    }
+    entries.push(MenuEntry::Separator);
+    entries.push(MenuEntry::item(
+        if hidden(s, li) { "Show" } else { "Hide" },
+        "",
+        MenuAction::ToggleHidden(li),
+    ));
+    entries.push(MenuEntry::item("Solo", "", MenuAction::Solo(li)));
+    entries.push(MenuEntry::item(
+        "Copy branch names",
+        "",
+        MenuAction::CopyText(l.names.join(", ")),
+    ));
     entries
 }
 
@@ -416,11 +474,12 @@ pub fn context_entries(s: &AppState) -> Vec<MenuEntry> {
     }
 }
 
-/// Whether lane `li` holds merged history (the demo's too: it has no checkout or merge).
+/// Whether lane `li` holds merged history or branches without a lane of their own (the
+/// demo's too: it has no checkout or merge).
 fn merged_lane(s: &AppState, li: usize) -> bool {
     s.lanes
         .get(li)
-        .is_some_and(|l| l.kind == Some(LaneKind::Merged))
+        .is_some_and(|l| matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)))
 }
 
 /// The title (and accessible name) of the open context menu: `abc1234 · message` for a commit,
@@ -486,6 +545,7 @@ pub fn run_menu_action(store: &Arc<AppStore>, action: &MenuAction) {
         }
         MenuAction::DeleteBranch(name) => store.delete_branch(name),
         MenuAction::ToggleMergedWork => store.toggle_merged_work(),
+        MenuAction::GoToCommit(id) => store.go_to_commit(id),
         MenuAction::Toast { msg, icon, undo } => store.toast(
             msg.clone(),
             ToastOptions {

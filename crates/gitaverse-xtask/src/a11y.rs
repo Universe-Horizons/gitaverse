@@ -147,6 +147,8 @@ pub enum Expect {
     /// A text input with this name exists, and no node with this name exposes a value (a
     /// masked secret field, ADR-0007).
     NoValue(&'static str),
+    /// No node has a matching name (a label that must never be shown).
+    NoNode(Name),
 }
 
 /// A rule: where it applies, what it expects, and why (printed with a failure).
@@ -219,6 +221,21 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Named("repository"),
+        expect: Expect::VirtualList("Branch lanes"),
+        why: "the lane column is a list that reports its size, positions and the selected lane",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
+        expect: Expect::Node(&["ListItem"], Name::Is("develop")),
+        why: "a lane row is named after its branch",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
+        expect: Expect::NoNode(Name::Contains("deleted branch")),
+        why: "no lane is called \"deleted branch\": history is named after where it came from",
+    },
+    Rule {
+        screens: Screens::Named("repository"),
         expect: Expect::Node(&["Heading"], Name::StartsWith("Unstaged")),
         why: "the working changes have their Unstaged heading",
     },
@@ -279,9 +296,42 @@ pub const RULES: &[Rule] = &[
         why: "the details panel lists the folded commits as buttons",
     },
     Rule {
+        screens: Screens::Named("merged-lanes"),
+        expect: Expect::Node(&["ListItem"], Name::Is("feature/word-diff")),
+        why: "with merged work shown, its lane row is named after the merged branch",
+    },
+    Rule {
+        screens: Screens::Named("merged-lanes"),
+        expect: Expect::NoNode(Name::Contains("deleted branch")),
+        why: "no lane of merged work is called \"deleted branch\"",
+    },
+    Rule {
         screens: Screens::Named("palette"),
         expect: Expect::Dialog,
         why: "the command palette is a dialog",
+    },
+    Rule {
+        screens: Screens::Named("palette-branches"),
+        expect: Expect::Dialog,
+        why: "Go to branch is a dialog",
+    },
+    Rule {
+        screens: Screens::Named("palette-branches"),
+        expect: Expect::Node(&["Dialog"], Name::Is("Go to branch")),
+        why: "Go to branch is named for what it does",
+    },
+    Rule {
+        screens: Screens::Named("palette-branches"),
+        expect: Expect::Node(
+            &["ComboBox"],
+            Name::Is("Go to a branch, tag or merged work"),
+        ),
+        why: "Go to branch's query names what it searches",
+    },
+    Rule {
+        screens: Screens::Named("palette-branches"),
+        expect: Expect::Node(&["ListBoxOption"], Name::Is("main")),
+        why: "Go to branch lists the branches by name",
     },
     Rule {
         screens: Screens::Prefix("dialog-"),
@@ -1011,6 +1061,14 @@ fn check_tree(tree: &Tree, expect: Expect, gaps: &mut Vec<String>) -> Vec<String
         Expect::VirtualList(name) => check_list(tree, name, &mut problems),
         Expect::VirtualTree(name) => check_virtual_tree(tree, name, &mut problems),
         Expect::NoValue(name) => check_no_value(tree, name, &mut problems),
+        Expect::NoNode(name) => {
+            for id in ids {
+                let node = &tree.nodes[id];
+                if name.matches(&node.label) {
+                    problems.push(format!("{} is named {name:?}", describe(id, node)));
+                }
+            }
+        }
     }
     problems
 }

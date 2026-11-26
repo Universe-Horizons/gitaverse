@@ -311,6 +311,8 @@ fn a_regex_grep_is_passed_as_is_g_for_a_regex_pickaxe_all_excludes_internal_refs
             "-G",
             "a+b",
             "--exclude=refs/gitaverse/*",
+            "--exclude=refs/notes/*",
+            "--exclude=refs/prefetch/*",
             "--all",
             "--",
         ])

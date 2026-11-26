@@ -1,13 +1,20 @@
 //! The "Universe" view of a repository, built from the core's DTOs: one horizontal lane per
 //! branch, commits placed in time order, working-copy files and stashes. Pure, no I/O. Port of
 //! `apps/desktop/electron/repo/layout.ts`.
+//!
+//! Rust additions: branches past the lane budget share up to [`MAX_OVERFLOW_ROWS`] rows named
+//! after them (never folded); merged branches and history no branch reaches are folded into
+//! their merge commits or, with "Show merged work" on, packed into rows named after where the
+//! history came from ([`gitaverse_ui_model::fold`]).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gitaverse_api::{CommitSummaryDto, OperationStateDto, RefDto, RefsViewDto, StatusDto};
 use gitaverse_domain::{HeadKind, StatusCode};
-use gitaverse_ui_model::fold::{MERGED_LANE_COLOR, fold_merged, name_merged_lanes};
+use gitaverse_ui_model::fold::{
+    ChainHints, MERGED_LANE_COLOR, fold_merged, name_merged_lanes, stash_branch,
+};
 use gitaverse_ui_model::{
     Author, BranchRef, Commit, FileStatus, HeadState, JournalEntry, Lane, LaneKind, LocalBranch,
     OperationKind, RemoteBranches, RepoOperation, RepoSnapshot, StageState, Stash, WipFile,
@@ -26,9 +33,12 @@ const AUTHOR_COLORS: [&str; 7] = [
 pub const MAX_LOCAL_LANES: usize = 16;
 /// Most lanes remote-only branches may take.
 pub const MAX_REMOTE_LANES: usize = 8;
-/// Most rows of merged history (merged and deleted branches) while "Show merged work" is on;
+/// Most rows of merged branches and history no branch reaches while "Show merged work" is on;
 /// otherwise only what no merge commit reaches (a tag or a stash keeps it) takes them.
 pub const MAX_MERGED_ROWS: usize = 4;
+/// Most rows the branches beyond the lane budget share ("more branches" rows, named after
+/// them). They are live branches: never folded, merged or not.
+pub const MAX_OVERFLOW_ROWS: usize = 4;
 
 const PRIMARY: [&str; 5] = ["main", "master", "trunk", "develop", "dev"];
 
@@ -49,8 +59,8 @@ pub struct LayoutInput<'a> {
     pub status: &'a StatusDto,
     /// The undo journal, newest last.
     pub journal: Vec<JournalEntry>,
-    /// "Show merged work": merged and deleted branches keep lanes of their own (named after
-    /// them) instead of being folded into their merge commits (Rust addition,
+    /// "Show merged work": merged branches keep lanes of their own (named after them) instead
+    /// of being folded into their merge commits (Rust addition,
     /// [`gitaverse_ui_model::fold`]).
     pub show_merged: bool,
 }
@@ -407,6 +417,8 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
     let mut lane_of: HashMap<&str, i64> = HashMap::new();
     let mut lanes: Vec<Lane> = Vec::new();
     let mut pills: Vec<BranchRef> = Vec::new();
+    // Branches beyond the budget whose tip no lane claims: name, kind, tip.
+    let mut overflow: Vec<(String, LaneKind, &str)> = Vec::new();
     let mut local_count = 0;
     let mut remote_count = 0;
     for seed in seeds {
@@ -420,6 +432,11 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         let owns_tip = by_id.contains_key(seed.tip) && !lane_of.contains_key(seed.tip);
         if !is_head_lane && (!budget_left || !owns_tip) {
             if by_id.contains_key(seed.tip) {
+                // Past the budget, its history goes to a shared row below (its tip keeps the
+                // pill).
+                if !budget_left && owns_tip {
+                    overflow.push((seed.name.clone(), seed.kind, seed.tip));
+                }
                 pills.push(BranchRef {
                     name: seed.name,
                     at: seed.tip.to_owned(),
@@ -478,8 +495,6 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         lanes.len() - 1
     });
 
-    // ---- commits no branch reaches by first parents (merged and deleted branches): packed rows,
-    // folded into their merge commits below unless "Show merged work" is on
     let mut children: HashMap<&str, i64> = HashMap::new();
     for c in &ordered {
         let at = to_i64(col(&c.oid));
@@ -488,6 +503,63 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
             *e = (*e).max(at);
         }
     }
+
+    // ---- branches beyond the budget: their first-parent chains share "more branches" rows,
+    // named after them; claimed before merged history so they are never folded
+    let mut over_chains: Vec<OverflowChain<'_>> = Vec::new();
+    let mut over_of: HashMap<&str, usize> = HashMap::new();
+    for (name, kind, tip) in overflow {
+        if let Some(&k) = over_of.get(tip) {
+            // An earlier branch of the budget's overflow took this tip: they share its chain.
+            over_chains[k].names.push((name, kind));
+            continue;
+        }
+        if lane_of.contains_key(tip) {
+            continue;
+        }
+        let k = over_chains.len();
+        let mut members: Vec<&str> = Vec::new();
+        let mut start = to_i64(col(tip));
+        let mut cur = by_id.get_key_value(tip).map(|(key, _)| *key);
+        while let Some(oid) = cur {
+            if lane_of.contains_key(oid) {
+                break;
+            }
+            lane_of.insert(oid, -2);
+            over_of.insert(oid, k);
+            members.push(oid);
+            start = start.min(to_i64(col(oid)));
+            cur = first_parent(oid).and_then(|p| by_id.get_key_value(p).map(|(key, _)| *key));
+        }
+        let end = to_i64(col(tip)).max(children.get(tip).copied().unwrap_or(-1));
+        over_chains.push(OverflowChain {
+            members,
+            start,
+            end,
+            names: vec![(name, kind)],
+        });
+    }
+    if !over_chains.is_empty() {
+        over_chains.sort_by_key(|ch| ch.start);
+        let extents: Vec<(i64, i64)> = over_chains.iter().map(|ch| (ch.start, ch.end)).collect();
+        let (rows, row_count) = pack_rows(&extents, MAX_OVERFLOW_ROWS);
+        let first_lane = lanes.len();
+        let mut row_names: Vec<Vec<(String, LaneKind)>> = vec![Vec::new(); row_count];
+        for (ch, &row) in over_chains.iter().zip(&rows) {
+            row_names[row].extend(ch.names.iter().cloned());
+            let target = to_i64(first_lane + row);
+            for m in &ch.members {
+                lane_of.insert(m, target);
+            }
+        }
+        for names in row_names {
+            lanes.push(overflow_lane(&names));
+        }
+    }
+
+    // ---- commits no branch reaches by first parents (merged branches and history no branch
+    // reaches): packed rows, folded into their merge commits below unless "Show merged work"
+    // is on
     let mut chains: Vec<Chain<'_>> = Vec::new();
     for c in &summaries {
         if lane_of.contains_key(c.oid.as_str()) {
@@ -520,33 +592,22 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
     }
     if !chains.is_empty() {
         chains.sort_by_key(|ch| ch.start);
-        let mut row_ends: Vec<i64> = Vec::new();
-        let mut row_lane: Vec<usize> = Vec::new();
-        for ch in &chains {
-            let row = if let Some(row) = row_ends.iter().position(|end| *end < ch.start) {
-                row
-            } else if row_ends.len() < MAX_MERGED_ROWS {
-                row_ends.push(-1);
-                row_lane.push(lanes.len());
-                // Named after its branches once the commits are placed (`name_merged_lanes`).
-                lanes.push(lane(
-                    String::new(),
-                    MERGED_LANE_COLOR,
-                    LaneKind::Merged,
-                    None,
-                ));
-                row_ends.len() - 1
-            } else {
-                // All rows busy: the row that frees up first takes it (overlap is drawn,
-                // nothing is lost).
-                let min = row_ends.iter().copied().min().unwrap_or(-1);
-                row_ends.iter().position(|e| *e == min).unwrap_or(0)
-            };
-            if let Some(end) = row_ends.get_mut(row) {
-                *end = (*end).max(ch.end);
-            }
+        let extents: Vec<(i64, i64)> = chains.iter().map(|ch| (ch.start, ch.end)).collect();
+        let (rows, row_count) = pack_rows(&extents, MAX_MERGED_ROWS);
+        let first_lane = lanes.len();
+        for _ in 0..row_count {
+            // Named after where its history came from once the commits are placed
+            // (`name_merged_lanes`).
+            lanes.push(lane(
+                String::new(),
+                MERGED_LANE_COLOR,
+                LaneKind::Merged,
+                None,
+            ));
+        }
+        for (ch, &row) in chains.iter().zip(&rows) {
             // Claim for real now: reset the provisional marks of this chain.
-            let target = to_i64(row_lane.get(row).copied().unwrap_or(0));
+            let target = to_i64(first_lane + row);
             let mut cur = Some(ch.tip);
             while let Some(oid) = cur {
                 match lane_of.get_mut(oid) {
@@ -558,9 +619,11 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         }
     }
 
-    // ---- display order: primary branches first, HEAD next, then the rest; merged rows last
+    // ---- display order: primary branches first, HEAD next, then the rest, remote-only
+    // branches, rows of branches without a lane; merged rows last
     let class = |l: &Lane| match l.kind {
-        Some(LaneKind::Merged) => 3,
+        Some(LaneKind::Merged) => 4,
+        Some(LaneKind::Overflow) => 3,
         Some(LaneKind::Remote) => 2,
         _ => 1,
     };
@@ -659,7 +722,14 @@ pub fn build_snapshot(input: LayoutInput<'_>) -> RepoSnapshot {
         }
         folded.folds
     };
-    name_merged_lanes(&commits, &mut sorted_lanes);
+    let hints = ChainHints {
+        stash_branches: refs
+            .stashes
+            .iter()
+            .filter_map(|s| stash_branch(&s.message).map(|b| (s.base_oid.as_str(), b)))
+            .collect(),
+    };
+    name_merged_lanes(&commits, &mut sorted_lanes, &hints);
 
     let mut branches: Vec<LocalBranch> = refs
         .local
@@ -724,6 +794,93 @@ struct Chain<'a> {
     tip: &'a str,
     start: i64,
     end: i64,
+}
+
+/// The first-parent history of branches beyond the lane budget: its commits, its column
+/// extent, and the branches whose tip it is (name, local or remote).
+struct OverflowChain<'a> {
+    members: Vec<&'a str>,
+    start: i64,
+    end: i64,
+    names: Vec<(String, LaneKind)>,
+}
+
+/// Packs column extents (`start`, `end`; sorted by start) into at most `max_rows` rows: a
+/// chain takes the first row free before its start, a new row while fewer than `max_rows`
+/// exist, else the row that frees up first (overlap is drawn, nothing is lost). The row of
+/// each chain, and how many rows there are.
+fn pack_rows(extents: &[(i64, i64)], max_rows: usize) -> (Vec<usize>, usize) {
+    let mut row_ends: Vec<i64> = Vec::new();
+    let mut rows = Vec::with_capacity(extents.len());
+    for &(start, end) in extents {
+        let row = if let Some(row) = row_ends.iter().position(|e| *e < start) {
+            row
+        } else if row_ends.len() < max_rows.max(1) {
+            row_ends.push(-1);
+            row_ends.len() - 1
+        } else {
+            let min = row_ends.iter().copied().min().unwrap_or(-1);
+            row_ends.iter().position(|e| *e == min).unwrap_or(0)
+        };
+        if let Some(e) = row_ends.get_mut(row) {
+            *e = (*e).max(end);
+        }
+        rows.push(row);
+    }
+    (rows, row_ends.len())
+}
+
+/// The folder every name in `names` starts with, up to and with its last shared `/`
+/// (`origin/dependabot/npm/`); `""` for fewer than two names or none shared.
+fn shared_folder(names: &[String]) -> &str {
+    let [first, rest @ ..] = names else {
+        return "";
+    };
+    if rest.is_empty() {
+        return "";
+    }
+    let mut end = first.rfind('/').map_or(0, |i| i + 1);
+    while end > 0 && !rest.iter().all(|n| n.starts_with(&first[..end])) {
+        end = first[..end - 1].rfind('/').map_or(0, |i| i + 1);
+    }
+    &first[..end]
+}
+
+/// A row shared by branches beyond the lane budget, in the colour of the first. Its name lists
+/// the branches without the folder they share (`pkg-1, pkg-2, pkg-3` for
+/// `origin/dependabot/npm/pkg-1`, ...; past three `a, b, c +2`), so the bar shows what tells
+/// them apart; every full name is in [`Lane::names`] (the tooltip and the accessible
+/// description). The second line counts them: `3 more remote branches`.
+fn overflow_lane(names: &[(String, LaneKind)]) -> Lane {
+    let list: Vec<String> = names.iter().map(|(n, _)| n.clone()).collect();
+    let n = list.len();
+    let remote = names.iter().filter(|(_, k)| *k == LaneKind::Remote).count();
+    let what = if remote == n {
+        "remote "
+    } else if remote == 0 {
+        "local "
+    } else {
+        ""
+    };
+    let note = if n == 1 {
+        format!("1 more {what}branch")
+    } else {
+        format!("{n} more {what}branches")
+    };
+    let folder = shared_folder(&list).len();
+    let short: Vec<&str> = list.iter().map(|x| &x[folder..]).collect();
+    let name = if short.len() > 3 {
+        format!("{} +{}", short[..3].join(", "), short.len() - 3)
+    } else {
+        short.join(", ")
+    };
+    let first = list.first().map_or("", String::as_str);
+    Lane {
+        name,
+        names: list.clone(),
+        note: Some(note),
+        ..lane(String::new(), lane_color(first), LaneKind::Overflow, None)
+    }
 }
 
 /// The first `n` characters (TS `slice(0, n)` on ASCII object ids).
