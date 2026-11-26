@@ -575,10 +575,14 @@ impl ImaginationView {
         };
         let ring = t.text;
         let outline = self.hover_outline();
+        let history = match &self.mode {
+            Mode::Editor(pane) => (pane.editor.can_undo(), pane.editor.can_redo()),
+            Mode::Gallery => (false, false),
+        };
         let puck = self
             .prefs
             .puck
-            .then(|| Self::puck(self.prefs.puck_at, t, cx));
+            .then(|| Self::puck(self.prefs.puck_at, history, t, cx));
         let popover = self.canvas_popover(t, window, cx);
         // The pages beside this one: over the canvas, under the page turn (the old page slides
         // away over them) and under the puck and the popovers.

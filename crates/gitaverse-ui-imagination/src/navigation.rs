@@ -41,8 +41,8 @@ pub const PUCK_RADIUS: f32 = 46.0;
 pub const PUCK_CENTRE: f32 = 0.42;
 /// The puck's distance from the canvas's bottom-right corner (logical pixels).
 pub const PUCK_MARGIN: f32 = 16.0;
-/// The height of the row of Fit and 100% buttons under the puck.
-pub const PUCK_BUTTONS: f32 = 30.0;
+/// The height of the two rows of buttons under the puck: Fit and 100%, then Undo and Redo.
+pub const PUCK_BUTTONS: f32 = 62.0;
 /// The height of the row above the puck that holds its grip (the handle that moves it): tall
 /// enough for a pen tip.
 pub const PUCK_GRIP: f32 = 28.0;
@@ -115,7 +115,8 @@ pub enum PuckPart {
     Grip,
 }
 
-/// The size of the whole puck (grip row, ring and the Fit and 100% buttons), in logical pixels.
+/// The size of the whole puck (grip row, ring and the Fit, 100%, Undo and Redo buttons), in
+/// logical pixels.
 pub const fn puck_size() -> (f32, f32) {
     (
         2.0 * PUCK_RADIUS,
@@ -324,7 +325,10 @@ mod tests {
     #[test]
     fn the_puck_sits_in_the_corner_and_tells_its_parts_apart() {
         let p = Puck::in_view((1000.0, 700.0));
-        assert_eq!(p.centre, (1000.0 - 16.0 - 46.0, 700.0 - 16.0 - 30.0 - 46.0));
+        assert_eq!(
+            p.centre,
+            (1000.0 - 16.0 - 46.0, 700.0 - 16.0 - PUCK_BUTTONS - 46.0)
+        );
         let (cx, cy) = p.centre;
         assert_eq!(p.hit((cx, cy)), Some(PuckPart::Centre));
         assert_eq!(p.hit((cx, cy - 40.0)), Some(PuckPart::ZoomRing));

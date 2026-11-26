@@ -3,7 +3,8 @@
 //!
 //! The puck ([`crate::navigation::Puck`]) is one round control: its centre pans, the top and
 //! bottom of its ring zoom with a vertical drag, its left and right sides rotate with a twist,
-//! and the Fit and 100% buttons under it reset the zoom. The grip above the right of its ring
+//! the Fit and 100% buttons under it reset the zoom, and the Undo and Redo buttons below those
+//! take back or redo the last change, so a pen alone can fix a slip. The grip above the right of its ring
 //! moves it anywhere over the canvas; a double tap on the grip, or the View menu, puts it back
 //! in the corner. It is semi-transparent and can be hidden from the View menu; whether it shows
 //! and where it sits are kept in the settings.
@@ -86,14 +87,61 @@ impl ImaginationView {
             .into_any_element()
     }
 
-    /// The navigation puck with its grip and its Fit and 100% buttons, at `place` over the
-    /// canvas.
+    /// An icon button of the puck (Undo, Redo): as tall as the pills, faint while it has
+    /// nothing to do (it stays clickable, like the top bar's, and then does nothing).
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one call per button, each naming its own icon, words and command"
+    )]
+    fn nav_icon_pill(
+        id: &'static str,
+        icon: IconName,
+        title: &'static str,
+        command: Command,
+        enabled: bool,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .debug_selector(move || id.to_owned())
+            .role(Role::Button)
+            .aria_label(title)
+            .tab_index(0)
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .h(px(28.0))
+            .rounded(radius::CONTROL)
+            .border_1()
+            .border_color(t.line2)
+            .bg(t.raised)
+            .cursor_pointer()
+            .hover(|s| s.bg(t.surface))
+            .child(
+                Icon::new(icon)
+                    .size(px(16.0))
+                    .color(if enabled { t.text } else { t.faint }),
+            )
+            .tooltip(tooltip(title))
+            .on_click(cx.listener(move |this, _, window, cx| this.run(command, window, cx)))
+            .into_any_element()
+    }
+
+    /// The navigation puck with its grip, its Fit and 100% buttons and its Undo and Redo
+    /// buttons, at `place` over the canvas.
     ///
     /// The place is laid out rather than computed from the canvas's last size: spacers that
     /// share the room left around the puck in the place's fractions keep it inside the canvas
     /// on the very frame the window or a panel changes its size, exactly where
     /// [`PuckPlace::origin`] (which the pointer handlers use) puts it.
-    pub(super) fn puck(place: PuckPlace, t: &Theme, cx: &mut Context<'_, Self>) -> AnyElement {
+    pub(super) fn puck(
+        place: PuckPlace,
+        (can_undo, can_redo): (bool, bool),
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let r = PUCK_RADIUS;
         let centre = r * PUCK_CENTRE;
         let veil = |c: gpui::Rgba, a: f32| gpui::Rgba { a, ..c };
@@ -219,7 +267,6 @@ impl ImaginationView {
                     .flex()
                     .items_end()
                     .gap(space::PX4)
-                    .h(px(PUCK_BUTTONS))
                     .child(Self::nav_pill(
                         "puck-fit",
                         "Fit",
@@ -233,6 +280,34 @@ impl ImaginationView {
                         "100%",
                         "Zoom to 100% (1)",
                         Command::ActualSize,
+                        t,
+                        cx,
+                    ))
+                    .h(px(PUCK_BUTTONS / 2.0 - 1.0)),
+            )
+            .child(
+                div()
+                    .id("nav-puck-history")
+                    .occlude()
+                    .flex()
+                    .items_end()
+                    .gap(space::PX4)
+                    .h(px(PUCK_BUTTONS / 2.0 + 1.0))
+                    .child(Self::nav_icon_pill(
+                        "puck-undo",
+                        IconName::Undo,
+                        "Undo (Ctrl+Z)",
+                        Command::Undo,
+                        can_undo,
+                        t,
+                        cx,
+                    ))
+                    .child(Self::nav_icon_pill(
+                        "puck-redo",
+                        IconName::Redo,
+                        "Redo (Ctrl+Shift+Z)",
+                        Command::Redo,
+                        can_redo,
                         t,
                         cx,
                     )),

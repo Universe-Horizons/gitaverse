@@ -64,7 +64,7 @@ The paint bucket (**G**) fills an area with colour, and **Export PNG** in the to
 
 ### New: Draw with only a pen
 <!-- id: pen-navigation; icon: nav_pan -->
-Pan, zoom and rotate the page with the hand, zoom and rotate tools (**V**, **Z**, **R**) or the round control in the corner. Your pen's side buttons pan and zoom too.
+Pan, zoom and rotate the page with the hand, zoom and rotate tools (**V**, **Z**, **R**) or the round control in the corner, which also has **Undo** and **Redo** buttons. Your pen's side buttons pan and zoom too.
 
 ### New: Make the pen feel right
 <!-- id: pen-feel; icon: brush_ink -->
