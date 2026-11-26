@@ -215,16 +215,53 @@ impl PressureDrives {
     }
 }
 
-/// How a stroke responds to the pen: what pressure drives, and whether the pen's tilt broadens
-/// and softens it (pencil shading). Stored per stroke, so a stroke renders the same whatever
-/// the brush settings became; strokes of the first format version have the brush's
-/// [`Dynamics::classic`] response, which is not written.
+/// Which pressure response a stroke was drawn with (see `raster`): stored per stroke, so a
+/// stroke keeps its look when the responses change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Engine {
+    /// The response of every stroke saved before engine 2 (no `engine` key in
+    /// `drawing.json`).
+    Classic,
+    /// Engine 2: every brush follows pressure clearly (the pencil darkens faster at a writing
+    /// grip and narrows to 35 %, the marker's width spans 55 to 100 %, the airbrush reaches its
+    /// flow in one pass). Written as `"engine": 2`.
+    V2,
+}
+
+impl Engine {
+    /// The engine new strokes get.
+    pub const CURRENT: Self = Self::V2;
+
+    /// The number stored in `drawing.json`.
+    pub const fn number(self) -> u32 {
+        match self {
+            Self::Classic => 1,
+            Self::V2 => 2,
+        }
+    }
+
+    /// The engine stored as `n`, `None` for a number this build does not know.
+    pub const fn from_number(n: u32) -> Option<Self> {
+        match n {
+            1 => Some(Self::Classic),
+            2 => Some(Self::V2),
+            _ => None,
+        }
+    }
+}
+
+/// How a stroke responds to the pen: what pressure drives, whether the pen's tilt broadens
+/// and softens it (pencil shading), and the response's engine. Stored per stroke, so a stroke
+/// renders the same whatever the brush settings became; strokes of the first format version
+/// have the brush's [`Dynamics::classic`] response, which is not written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Dynamics {
     /// What pressure drives.
     pub pressure: PressureDrives,
     /// Tilt broadens and softens the stroke (when the points carry tilt).
     pub tilt: bool,
+    /// The pressure response's engine.
+    pub engine: Engine,
 }
 
 impl Dynamics {
@@ -239,14 +276,32 @@ impl Dynamics {
                 BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => PressureDrives::Size,
             },
             tilt: false,
+            engine: Engine::Classic,
         }
     }
 
-    /// The response a new stroke of `brush` gets by default: the classic one. Tilt shading is
-    /// off for every brush (it is a choice for shading with the pencil's side; strokes saved
-    /// with it keep it).
+    /// The response a new stroke of `brush` gets by default, with engine 2: pressure drives
+    /// both width and opacity on the pencil and the airbrush, and the width on the ink pen, the
+    /// marker and the eraser (a wide marker whose tone followed pressure would show its dabs
+    /// where it turns or crosses itself; its width follows pressure from 40 % instead). Tilt
+    /// shading is off for every brush (it is a choice for shading with the pencil's side;
+    /// strokes saved with it keep it).
     pub const fn default_for(brush: BrushKind) -> Self {
-        Self::classic(brush)
+        Self {
+            pressure: match brush {
+                BrushKind::Pencil | BrushKind::Airbrush => PressureDrives::Both,
+                BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => PressureDrives::Size,
+            },
+            tilt: false,
+            engine: Engine::CURRENT,
+        }
+    }
+
+    /// Whether what pressure drives and the tilt shading are the brush's classic ones (the
+    /// engine aside): `drawing.json` then has no `dynamics` key.
+    pub fn classic_drives(self, brush: BrushKind) -> bool {
+        let c = Self::classic(brush);
+        self.pressure == c.pressure && self.tilt == c.tilt
     }
 
     /// The `dynamics` value of `drawing.json`: `size`, `opacity` or `both`, with `+tilt` when
@@ -259,7 +314,8 @@ impl Dynamics {
         }
     }
 
-    /// Parses a `dynamics` value ([`Dynamics::to_name`]).
+    /// Parses a `dynamics` value ([`Dynamics::to_name`]), with the classic engine (the engine
+    /// is a key of its own).
     pub fn from_name(name: &str) -> Option<Self> {
         let (pressure, tilt) = match name.strip_suffix("+tilt") {
             Some(p) => (p, true),
@@ -268,6 +324,7 @@ impl Dynamics {
         Some(Self {
             pressure: PressureDrives::from_name(pressure)?,
             tilt,
+            engine: Engine::Classic,
         })
     }
 }
@@ -1287,6 +1344,57 @@ mod tests {
         // Idempotent: re-quantizing a quantized value changes nothing.
         let q = quantize(1_234.567_8, 2);
         assert_eq!(quantize(q, 2), q);
+    }
+
+    #[test]
+    fn new_strokes_default_to_engine_2_with_pressure_everywhere() {
+        use PressureDrives::{Both, Size};
+        for (brush, drives) in [
+            (BrushKind::Pencil, Both),
+            (BrushKind::Ink, Size),
+            (BrushKind::Marker, Size),
+            (BrushKind::Airbrush, Both),
+            (BrushKind::Eraser, Size),
+        ] {
+            let d = Dynamics::default_for(brush);
+            assert_eq!((d.pressure, d.tilt, d.engine), (drives, false, Engine::V2));
+            assert_eq!(Dynamics::classic(brush).engine, Engine::Classic);
+        }
+        assert_eq!(Engine::CURRENT, Engine::V2);
+        for e in [Engine::Classic, Engine::V2] {
+            assert_eq!(Engine::from_number(e.number()), Some(e));
+        }
+        assert_eq!(Engine::from_number(3), None);
+        assert_eq!(
+            Dynamics::from_name("both+tilt").map(|d| d.engine),
+            Some(Engine::Classic)
+        );
+    }
+
+    #[test]
+    fn quantize_keeps_engine_2_dynamics_and_drops_classic_ones() {
+        let mut s = Stroke {
+            brush: BrushKind::Ink,
+            color: Rgb8::BLACK,
+            size: 4.0,
+            opacity: 1.0,
+            points: vec![StrokePoint::new(1.0, 2.0, 0.5)],
+            fill: None,
+            dynamics: Some(Dynamics::classic(BrushKind::Ink)),
+        };
+        s.quantize();
+        assert_eq!(s.dynamics, None);
+        // The same drives with engine 2 is not the classic response.
+        let v2 = Dynamics {
+            engine: Engine::V2,
+            ..Dynamics::classic(BrushKind::Ink)
+        };
+        s.dynamics = Some(v2);
+        s.quantize();
+        assert_eq!(s.dynamics, Some(v2));
+        assert!(v2.classic_drives(BrushKind::Ink));
+        assert!(Dynamics::default_for(BrushKind::Marker).classic_drives(BrushKind::Marker));
+        assert!(!Dynamics::default_for(BrushKind::Airbrush).classic_drives(BrushKind::Airbrush));
     }
 
     #[test]

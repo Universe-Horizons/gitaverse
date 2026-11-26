@@ -31,18 +31,21 @@
 //! | [`demo`] | the demo repository's drawings |
 //! | [`preview`] | the `preview.png` thumbnail |
 //! | [`viewport`] | composites the canvas into the view's frame |
+//! | [`detail`] | a zoomed-in view drawn from the vectors at screen resolution, in tiles |
 //! | [`view`] | the GPUI view: gallery and editor |
 
 pub mod blur;
 pub mod cache;
 pub mod color;
 pub mod demo;
+pub mod detail;
 pub mod diff;
 pub mod editor;
 pub mod export;
 pub mod feel;
 pub mod fill;
 pub mod format;
+mod grain;
 pub mod history;
 pub mod keys;
 pub mod model;
@@ -61,8 +64,8 @@ pub mod viewport;
 
 pub use crate::editor::Editor;
 pub use crate::model::{
-    BrushKind, CanvasPreset, CanvasSize, Drawing, Dynamics, FillRegion, Group, GroupId, Layer,
-    LayerEffect, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
+    BrushKind, CanvasPreset, CanvasSize, Drawing, Dynamics, Engine, FillRegion, Group, GroupId,
+    Layer, LayerEffect, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
 };
 pub use crate::storage::{Catalog, DrawingRef, Library};
 pub use crate::view::ImaginationView;

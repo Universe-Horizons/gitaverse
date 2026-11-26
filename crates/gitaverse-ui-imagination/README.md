@@ -201,31 +201,53 @@ of the curve and of a stroke from light to full pressure with the current brush.
   shrinks a shape. Distances are in view pixels whatever the zoom, and samples dispatched in a
   burst (0 s apart) are filtered as at least 4 ms apart. When the pen lifts, the stroke is
   finished to the pen's last point.
-- **Pressure drives** size, opacity or both (`model::Dynamics`). Every brush but the airbrush
-  keeps, per pixel, the strongest dab of the stroke, so a stroke does not darken where it
-  crosses or retraces itself (`raster::DabMode::Strongest` / `OnePath`); the marker stays flat.
-  The airbrush's pressure drives its flow. The pencil (3 px, opacity 1 by default) follows
-  pressure from a faint, grainy line to a solid black one (`raster::pencil_response`): at
-  pressure `p` (after the curve) a dab reaches `0.10 + 0.90·p^0.88` of its colour and a radius
-  of `(0.5 + 0.5·p)` half its size. Its paper grain (`raster::paper_grain`, fixed to the canvas,
-  so the live and the committed stroke and two strokes over each other share it) is a
-  threshold, not a dimmer: a pixel keeps `smoothstep(t − 0.15, t + 0.15, grain)` of the
-  coverage, with `t = 0.75·(1 − p)^1.3 − 0.15`, so a light touch marks only the paper's ridges
-  (bare paper in the pits) and full pressure is solid. Measured on a straight line at size 3
-  (the `handwriting` example's `pencil_pressure` case draws and measures it):
+- **Pressure drives** size, opacity or both (`model::Dynamics`), and every stroke records the
+  response it was drawn with (`model::Engine`). By default pressure drives both width and
+  opacity on the pencil and the airbrush, and the width on the ink pen, the marker and the
+  eraser (`Dynamics::default_for`). The marker's tone stays even: a wide brush whose opacity
+  followed pressure showed its dabs as rings and wedges where it turned or crossed itself, so
+  its pressure moves its width further instead (40 % to 100 %). New strokes use engine 2, which gives every brush a
+  response you can see; strokes saved before it keep the classic response
+  (`raster::BrushParams::radius` and `dab_alpha`). `p` is the pressure after the curve; a
+  factor applies only when pressure drives that property:
 
-  | p | diameter | ridge alpha | paper marked | mean darkness | ink per column |
-  |---|---|---|---|---|---|
-  | 0.05 | 1.58 px | 0.16 | 0.42 | 0.07 | 0.11 |
-  | 0.2 | 1.80 px | 0.32 | 0.64 | 0.20 | 0.36 |
-  | 0.5 | 2.25 px | 0.59 | 0.96 | 0.57 | 1.25 |
-  | 1.0 | 3.00 px | 1.00 | 1.00 | 1.00 | 2.97 |
+  | Brush | Engine | Radius (share of half the size) | Coverage before the stroke opacity |
+  |---|---|---|---|
+  | Pencil | classic | 0.5 + 0.5p | 0.10 + 0.90·p^0.88 |
+  | Pencil | 2 | 0.35 + 0.65p | through (0, 0.08), (0.1, 0.24), (0.35, 0.64), (0.6, 0.88), (1, 1) |
+  | Ink pen | both | 0.15 + 0.85p | 0.08 + 0.92p |
+  | Marker | classic | 0.8 + 0.2p | 0.08 + 0.92p |
+  | Marker | 2 | 0.4 + 0.6p | 0.25 + 0.75p (when the user sets pressure to drive it) |
+  | Airbrush | classic | 0.3 + 0.7p | 0.04 + 0.36p, spread over all overlapping dabs |
+  | Airbrush | 2 | 0.6 + 0.4p | 0.08 + 0.32p, reached in one pass at the centre |
+  | Eraser | both | 0.4 + 0.6p | 0.08 + 0.92p |
 
-  A writing grip of 0.35 still draws ridges 0.46 dark (0.38 on average). Pressure that drives
-  only the size draws at full darkness without grain. A light touch can be lifted with the
-  pen popover's softer curve; the brush itself bakes in no softening. Pencil strokes saved
-  before this response re-render with it (the drawing format is unchanged), so they look
-  lighter where they were drawn lightly.
+  Every brush but the airbrush keeps, per pixel, the strongest capsule of the stroke (see
+  "Rendering and memory"), so a stroke does not darken where it crosses or retraces itself. The
+  airbrush builds up. The ink pen and the eraser follow pressure in width only (the ink pen's
+  tone is full from a light touch). Measured by the `handwriting` example's `brushes` case (straight lines at constant
+  pressure, each brush at its defaults; width is ink per column over peak alpha; alpha includes
+  the stroke opacity):
+
+  | p | Pencil 3 px: width / centre darkness / ink per column | Marker 24 px, 80 %: width / alpha | Airbrush 80 px, 60 %: width / centre alpha |
+  |---|---|---|---|
+  | 0.1 | 1.5 px / 0.11 / 0.16 | 11.1 px / 0.80 | 20.2 px / 0.07 |
+  | 0.2 | 1.6 px / 0.25 / 0.39 | 12.5 px / 0.80 | 21.4 px / 0.09 |
+  | 0.35 | 1.8 px / 0.56 / 0.99 | 14.7 px / 0.80 | 23.7 px / 0.11 |
+  | 0.6 | 2.2 px / 0.83 / 1.85 | 18.3 px / 0.80 | 27.3 px / 0.16 |
+  | 1.0 | 3.0 px / 1.00 / 3.01 | 24.1 px / 0.80 | 33.2 px / 0.23 |
+
+  The pencil's paper grain is a texture fixed to the canvas (`grain`, the same at every scale):
+  a pixel keeps `0.3 + 0.7·smoothstep(t − 0.4, t + 0.4, grain)` of the coverage
+  (`grain::FLOOR`, `grain::SOFTNESS`), the threshold `t` chosen so the share of the paper
+  marked follows the engine's table. A pit only lightens the line: it never cuts a hole through
+  a thin one, which zoomed in read as white beads. Engine 2 marks 45 % of the paper at the
+  lightest touch, 88 % at a writing grip of 0.35, 94 % at 0.6 (some tooth stays at a firm
+  press) and all of it at full pressure; the classic table is the share the first pencil's
+  per-pixel grain marked (baked), so old pencil strokes keep their tone: their ink per column
+  is within 5 % of what it was at every pressure. Pressure that drives only the size draws at
+  full darkness without grain. A light touch can be lifted with the pen popover's softer curve;
+  the brush itself bakes in no softening.
 - **Tilt shading** (off by default for every brush; `raster::TILT_FROM`): only a pen leaning
   past 0.75 (0 upright, 1 flat) shades, eased in: the dab broadens up to 1.3 times, lightens up
   to 15 %, and softens its edge only when the pen is nearly flat. A writing grip (a lean of 0.5
@@ -352,6 +374,13 @@ arrives as a right button (GPUI), so it zooms too.
   ignores the key (an unknown key of the same version) and draws such a stroke with the classic
   response, and drops the key if it saves the file; the points are kept. An unknown value is
   refused.
+- **Engine:** a stroke drawn since engine 2 has `"engine": 2` after `dynamics` (or after
+  `opacity` when it has none), for example `"dynamics": "both", "engine": 2`: the pressure
+  response it was drawn with (see "Pressure drives"). A stroke without the key has the classic
+  response, so files written before it read and render as before, with the cleaner edges and
+  grain. It did not bump `version`: an older build ignores the key and draws such a stroke with
+  the classic response, and drops the key if it saves the file; the points are kept. An engine
+  this build does not know refuses the file (`FormatError::Invalid`), so it is never saved over.
 - **Determinism:** the writer is hand-written, not serde's pretty printer. Keys come in a fixed
   order with two-space indentation, and there is **one stroke per line**. Coordinates and sizes
   are rounded to 2 decimals; pressure, tilt and opacity to 3. Numbers have no trailing zeros, and
@@ -408,14 +437,63 @@ linearly between samples and clamped, so they never overshoot. The dab's radius 
 from the pressure. A stroke's dabs go into a scratch buffer the size of its bounds, composited
 with the stroke opacity (`destination-out` for the eraser), in one of two ways:
 
-- **Strongest** (pencil, ink, marker, eraser): each pixel keeps the strongest coverage any dab
-  gave it. Overlaps within a stroke do not darken, a single dab reaches the full coverage of its
-  pressure (dots and taps are as dark as lines), and the stroke opacity applies to the whole
-  stroke. Separate strokes build up over each other.
-- **Built up** (airbrush): dabs are blended one at a time, so slow or repeated passes deepen.
+- **Capsules, strongest wins** (pencil, ink, marker, eraser): every dab after the first is swept
+  from the one before it, a capsule whose radius, alpha, edge softness and grain threshold go
+  linearly from one end to the other, so curves keep a smooth outline instead of a chain of
+  scallops (a marker of radius 30 on a ring of radius 80: the outer edge varies by 0.30 canvas
+  px, 0.70 before). Each pixel keeps the strongest alpha any capsule gave it (the scratch holds
+  alpha only until `raster::colorize`). Overlaps within a stroke do not darken, a single dab
+  reaches the full coverage of its pressure (dots and taps are as dark as lines), and the
+  stroke opacity applies to the whole stroke. Separate strokes build up over each other.
+  (Keeping the capsule a pixel lies deepest in instead was tried: where opacity followed
+  pressure it left hard seams at crossings and wedges in tight turns.)
+- **Built up** (airbrush): soft round dabs are blended one at a time, so slow or repeated
+  passes deepen. Each blend rounds to 8 bits with a dithered offset from an integer hash of the
+  pixel and the dab (`raster::dither`): rounding a faint dab's edge the same way everywhere
+  stacked into a visible pattern along the stroke.
 
-Both combine dabs in an order-independent way per batch, so the live stroke, drawn a segment
-at a time, has the pixels of the committed one.
+Both combine dabs in an order-independent way, and the walker carries the previous dab across
+segments (`raster::Walker`), so the live stroke, drawn a segment at a time, has the pixels of
+the committed one.
+
+**Paper grain** (`grain`). The pencil's grain is a 256 × 256 texture, one texel per canvas
+pixel, repeating over the canvas: an integer hash per texel (0.3) mixed with value noise on a
+lattice of 2 texels (0.7), rank-normalized so its values spread evenly over 0 to 1. Every render
+samples it bilinearly at canvas coordinates: the canvas, the live stroke, 2× exports (whose
+grain used to be twice as fine), thumbnails and the screen-resolution tiles all show the same
+paper. Thresholds per pressure are found at start-up by bisection so the share of paper marked
+follows each engine's table; between texels (any scale but 1) a second table keeps that share.
+Below half scale (thumbnails) the grain is drawn as its mean.
+
+**Detail view** (`detail`, used by `viewport`). Zoomed in past one device pixel per canvas
+pixel (above 50 % on a Retina screen, above 100 % elsewhere), the canvas is drawn from the vectors at screen
+resolution instead of magnifying the layer cache. The view keeps three sets of 256 × 256 tiles
+(the paper and the layers below the active one, the active layer, the layers above) at a scale
+`s`, the smallest √2^k (√2 to 64) at or above the device zoom, each with a 2-pixel apron. A
+tile is drawn into the frame as its own rectangle through a bilinear pattern without
+anti-aliasing, so every device pixel belongs to one tile and no seam shows at any rotation.
+Tiles follow the layer cache's signals (`LayerCache::outer_revision` for below and above,
+`LayerCache::layer_epoch` for the active layer; strokes added to the active layer are drawn
+into its tiles), and tiles more than one tile away from the view are dropped. A stroke's dabs
+are placed once at the tiles' scale, and each tile draws only the runs of them whose capsules
+reach it (`raster::render_dab_runs`), so a long stroke costs its own pixels, not its length
+times the tiles. While a stroke is drawn, the cache holds what lifting the pen would commit
+(`LayerCache::live_strokes`, built by the same code as `Editor::end_stroke`, and only while the
+last frame drew from it, `LayerCache::wants_live_strokes`; a frame that finds none yet shows
+the layer cache's display instead); the tiles it touches are shown with it composited in,
+each keeping the dabs that stopped changing in a scratch of its own, so a frame draws only the
+newest ones. Its dabs are walked again each frame only from two segments before the first point
+that changed. When the pen lifts, those scratches become the stroke's marks in the active
+tiles, so the commit draws only the last dabs and lifting the pen changes no pixel. The tiles
+of a frame are capped at 160 MiB, the scratches of the stroke being drawn included (a tile
+with no room left for one draws the stroke's dabs again each frame); past that a lower step is
+used, and below √2 the layer cache is shown. Below one device pixel
+per canvas pixel, or with `GITAVERSE_IMAGINATION_DETAIL=0`, the layer cache's buffers are
+drawn with bilinear filtering, nearest-neighbour only from 8 device pixels per canvas pixel.
+On screen at 180 % on a Retina display (`handwriting` example, `edges` case), a size-16 ink
+line's edge goes from 10 % to 90 % in 1.60 device pixels (3.43 before; 1.33 for the same line
+rendered straight at device resolution) and wobbles by 0.26 device pixels (3.85 before), and
+the marker ring's outer edge by 0.54 device pixels (1.50 before).
 
 Input is smoothed with a one-euro filter and, at higher smoothing, a lag (see "Pen-only
 navigation and the pen's feel").
@@ -475,10 +553,25 @@ A frame drawn whole (the view moved) still costs about 28 ms, 60–70 ms with a 
 whose view-resolution buffers are built too, plus 2.5–4 ms for a whole image. GPUI's texture
 upload of the 6 MiB frame and the display's refresh come on top and are not measured.
 
+With capsules, the grain texture and the live strokes for the detail view, the same run
+measured per-sample totals p95 of 0.38, 0.40, 0.44 and 1.18 ms (ink pen, pencil, marker,
+airbrush; 0.45, 0.46, 0.53 and 1.40 ms before on the same day). The example also draws on a
+Retina window at 180 % (1512 × 982 logical pixels at scale 2, a 3024 × 1964 frame, every layer
+from detail tiles): frame and image p95 4.39, 4.16, 6.34 and 10.89 ms (7.28, 4.60, 7.66 and
+11.25 ms before, magnifying the layer cache); a fresh viewport there renders every visible tile
+(195 to 525 ms, the airbrush's large soft dabs the slowest). A 30 s hatching stroke at 200 Hz
+(about 24,000 canvas pixels) at Retina 180 % keeps its frames at 3–4.5 ms (pencil, ink pen,
+marker) and 10 ms (airbrush) from its first second to its last, and the frame after the pen
+lifts takes 0.17–0.21 s; a fresh frame with that stroke in view takes 0.5–0.6 s (pencil, ink
+pen), 1.3 s (marker) and 9.5 s (airbrush, whose soft dabs at 4 pixels per canvas pixel cover
+16 times the pixels they cover at canvas resolution). Rendering the memory test's
+drawing (below) at canvas resolution takes 1.18 times as long as with the dabs and per-pixel
+grain of before (1.73 s against 1.47 s, opt-level 3).
+
 **Measured** with `cargo test -p gitaverse-ui-imagination --test memory -- --nocapture`. The
 drawing is 2560×1600 with 10 layers, 2,000 strokes (about 109,000 points) and a mix of all
-brushes. The test builds the cache, draws a live stroke, composites a 1600×1000 frame and
-renders the thumbnail.
+brushes. The test builds the cache, draws a live stroke, composites a 1600×1000 frame and a
+Retina frame at 180 % (3024 × 1964) from detail tiles, and renders the thumbnail.
 
 | What | Size |
 |---|---|
@@ -487,7 +580,11 @@ renders the thumbnail.
 | Frame image handed to GPUI | 6 MiB |
 | `drawing.json` | 2.8 MiB |
 | `preview.png` | 356 KiB |
-| **Peak RSS of the test process (VmHWM)** | **≈106 MB**, from a 3.4 MB baseline |
+| Detail tiles of the Retina frame | 85 MiB (at most 160 MiB) |
+| **Peak RSS of the test process (VmHWM)** | **≈277 MiB**, from a 3.7 MiB baseline (≈106 MB without the Retina frame) |
+
+The Retina frame's tiles take 1.3 times as long as the cache's build in the same (unoptimized)
+test build.
 
 The test fails if the peak goes above 400 MiB.
 

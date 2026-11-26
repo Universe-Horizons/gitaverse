@@ -1,8 +1,15 @@
 //! Composites the canvas into the frame the view paints: the workspace colour, the paper, the
-//! layer cache's three buffers through the view transform (pan, zoom, rotation), and the
-//! symmetry ruler. The parts that do not change while a stroke is drawn (everything under and
-//! over the active layer) are kept at view resolution, so a frame during a stroke costs one
-//! transformed draw of the active layer and one blend of the layers above.
+//! layers through the view transform (pan, zoom, rotation), and the symmetry ruler. The parts
+//! that do not change while a stroke is drawn (everything under and over the active layer) are
+//! kept at view resolution, so a frame during a stroke costs one transformed draw of the active
+//! layer and one blend of the layers above.
+//!
+//! Zoomed in past one device pixel per canvas pixel (above 50 % on a Retina screen, above 100 %
+//! elsewhere), the layers come from [`crate::detail`]: tiles drawn from the vectors at screen
+//! resolution, the stroke being drawn included. Otherwise (zoomed out, the detail view off with
+//! `GITAVERSE_IMAGINATION_DETAIL=0`, or its tiles over their budget) the layer cache's three
+//! canvas-resolution buffers are drawn with bilinear filtering, nearest-neighbour only from 8
+//! device pixels per canvas pixel, where single canvas pixels are meant to show.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -19,6 +26,7 @@ use tiny_skia::{
 };
 
 use crate::cache::LayerCache;
+use crate::detail::{Detail, DetailConfig, Plan};
 use crate::editor::dim;
 use crate::model::{Drawing, Rgb8};
 use crate::transform::ViewTransform;
@@ -50,6 +58,8 @@ struct FrameKey {
     active: usize,
     layer: (bool, u32),
     symmetry: bool,
+    /// Whether the active layer comes from the detail view's tiles.
+    tiles: bool,
 }
 
 /// The view's compositor and its buffers.
@@ -64,10 +74,14 @@ pub struct Viewport {
     last_damage: Option<(u32, u32, u32, u32)>,
     /// The frame in GPUI's byte order (BGRA), updated where the frame changed.
     bgra: Vec<u8>,
+    /// The screen-resolution tiles of a zoomed-in view.
+    detail: Detail,
 }
 
+/// The filtering of the canvas-resolution buffers at `zoom` device pixels per canvas pixel:
+/// bilinear, nearest-neighbour from 8 (to inspect single pixels).
 fn quality(zoom: f32) -> FilterQuality {
-    if zoom >= 2.0 {
+    if zoom >= 8.0 {
         FilterQuality::Nearest
     } else {
         FilterQuality::Bilinear
@@ -106,6 +120,13 @@ impl Viewport {
     ) -> Option<&Pixmap> {
         let t = view.to_skia(scale);
         let zoom = view.zoom * scale;
+        let plan = self
+            .detail
+            .plan(&t, zoom, size, (drawing.width, drawing.height));
+        match &plan {
+            Some(plan) => self.detail.sync(plan, cache, drawing, active),
+            None => self.detail.clear(),
+        }
         let key = BaseKey {
             size,
             matrix: view.matrix().map(f32::to_bits),
@@ -119,7 +140,7 @@ impl Viewport {
                 style.outline[2],
                 style.outline[3],
                 (scale * 16.0) as u8,
-                0,
+                plan.as_ref().map_or(0, |p| p.step as u8),
                 0,
                 0,
             ],
@@ -144,16 +165,28 @@ impl Viewport {
                 t,
                 None,
             );
-            if let Some(p) = cache.below() {
-                below.draw_pixmap(0, 0, p.as_ref(), &pixmap_paint(1.0, zoom), t, None);
-            }
             let mut above = Pixmap::new(size.0, size.1)?;
-            if let Some(p) = cache.above() {
-                above.draw_pixmap(0, 0, p.as_ref(), &pixmap_paint(1.0, zoom), t, None);
+            if let Some(plan) = &plan {
+                self.detail.draw_below(plan, &mut below, t, drawing);
+                self.detail.draw_above(plan, &mut above, t, drawing);
+            } else {
+                if let Some(p) = cache.below() {
+                    below.draw_pixmap(0, 0, p.as_ref(), &pixmap_paint(1.0, zoom), t, None);
+                }
+                if let Some(p) = cache.above() {
+                    above.draw_pixmap(0, 0, p.as_ref(), &pixmap_paint(1.0, zoom), t, None);
+                }
             }
             self.base = Some((key, below, above));
         }
+        // The active layer from the tiles, unless a stroke is being drawn whose committed shape
+        // the editor has not worked out yet (the detail view just came on): that frame shows
+        // the cache's display, which has it.
+        let live_ready = !cache.is_live() || !cache.live_strokes().is_empty();
+        cache.set_wants_live_strokes(plan.is_some());
+        let tiles = plan.is_some() && live_ready;
         let frame_key = FrameKey {
+            tiles,
             base: key,
             active,
             layer: {
@@ -185,6 +218,31 @@ impl Viewport {
         } else {
             None
         };
+        if let Some(plan) = plan.as_ref().filter(|_| tiles) {
+            self.detail.update_live(plan, cache.live_strokes());
+        }
+        let detail = &self.detail;
+        // The active layer through `t` into `dst`: its tiles, or the cache's buffer.
+        let draw_active = |dst: &mut Pixmap, t: Transform| {
+            let Some(layer) = layer else {
+                return;
+            };
+            match plan.as_ref().filter(|_| tiles) {
+                Some(plan) => detail.draw_active(plan, dst, t, layer.opacity, drawing),
+                None => {
+                    if let Some(px) = cache.active_pixels() {
+                        dst.draw_pixmap(
+                            0,
+                            0,
+                            px.as_ref(),
+                            &pixmap_paint(layer.opacity, zoom),
+                            t,
+                            None,
+                        );
+                    }
+                }
+            }
+        };
         let damage = damage.map(|d| d.and_then(|rect| device_rect(rect, &t, size)));
         match damage {
             Some(None) => {
@@ -196,16 +254,7 @@ impl Viewport {
                 let mut part = Pixmap::new(r.width(), r.height())?;
                 let shift = t.post_translate(-(r.x() as f32), -(r.y() as f32));
                 copy_area(&mut part, below, r);
-                if let (Some(layer), Some(px)) = (layer, cache.active_pixels()) {
-                    part.draw_pixmap(
-                        0,
-                        0,
-                        px.as_ref(),
-                        &pixmap_paint(layer.opacity, zoom),
-                        shift,
-                        None,
-                    );
-                }
+                draw_active(&mut part, shift);
                 part.draw_pixmap(
                     -r.x(),
                     -r.y(),
@@ -222,16 +271,7 @@ impl Viewport {
             None => {
                 self.last_damage = None;
                 frame.data_mut().copy_from_slice(below.data());
-                if let (Some(layer), Some(px)) = (layer, cache.active_pixels()) {
-                    frame.draw_pixmap(
-                        0,
-                        0,
-                        px.as_ref(),
-                        &pixmap_paint(layer.opacity, zoom),
-                        t,
-                        None,
-                    );
-                }
+                draw_active(frame, t);
                 frame.draw_pixmap(
                     0,
                     0,
@@ -245,7 +285,37 @@ impl Viewport {
                 }
             }
         }
+        if let Some(plan) = &plan {
+            self.detail.trim(plan);
+        }
         self.frame.as_ref()
+    }
+
+    /// A viewport whose detail view is set up by `config` (tests and measurements; the default
+    /// reads `GITAVERSE_IMAGINATION_DETAIL`).
+    pub fn with_detail(config: DetailConfig) -> Self {
+        Self {
+            detail: Detail::new(config),
+            ..Self::default()
+        }
+    }
+
+    /// What the detail view would draw a frame of `view` with (its step and visible tiles),
+    /// `None` when the layer cache would be shown.
+    pub fn detail_plan(
+        &self,
+        view: &ViewTransform,
+        scale: f32,
+        size: (u32, u32),
+        canvas: (u32, u32),
+    ) -> Option<Plan> {
+        self.detail
+            .plan(&view.to_skia(scale), view.zoom * scale, size, canvas)
+    }
+
+    /// The detail view's tiles.
+    pub fn detail(&self) -> &Detail {
+        &self.detail
     }
 
     /// The device rectangle the last [`Viewport::render`] composited again: `None` when it
@@ -289,9 +359,10 @@ impl Viewport {
         )])))
     }
 
-    /// The bytes of the view's buffers.
+    /// The bytes of the view's buffers (the detail view's tiles included).
     pub fn memory_bytes(&self) -> usize {
-        self.frame.as_ref().map_or(0, |f| f.data().len())
+        self.detail.memory_bytes()
+            + self.frame.as_ref().map_or(0, |f| f.data().len())
             + self.bgra.len()
             + self
                 .base
@@ -305,6 +376,7 @@ impl Viewport {
         self.base = None;
         self.drawn = None;
         self.bgra = Vec::new();
+        self.detail.clear();
     }
 }
 
@@ -412,6 +484,7 @@ pub fn to_render_image(frame: &Pixmap) -> Option<Arc<gpui::RenderImage>> {
 )]
 mod tests {
     use super::*;
+    use crate::detail::BUDGET;
     use crate::model::{BrushKind, Stroke as Line, StrokePoint};
 
     const STYLE: FrameStyle = FrameStyle {
@@ -451,7 +524,11 @@ mod tests {
         assert_eq!(px(100, 160), [255, 255, 255]);
         // The ruler runs down the middle.
         assert_ne!(px(200, 130), [255, 255, 255]);
-        assert_eq!(vp.memory_bytes(), 3 * 400 * 400 * 4);
+        // Zoomed in to 2 device pixels per canvas pixel: the frame, the two base buffers and
+        // the detail view's tiles (the paper's edge and the stroke; nothing above).
+        let tiles = vp.detail().memory_bytes();
+        assert_eq!(tiles, 4 * 260 * 260 * 4);
+        assert_eq!(vp.memory_bytes(), 3 * 400 * 400 * 4 + tiles);
         let img = to_render_image(vp.frame.as_ref().unwrap()).unwrap();
         assert_eq!(img.as_bytes(0).unwrap().len(), 400 * 400 * 4);
     }
@@ -513,5 +590,454 @@ mod tests {
         assert!(close(partial.data(), whole.data()));
         let full = to_render_image(&whole).unwrap();
         assert!(close(image.as_bytes(0).unwrap(), full.as_bytes(0).unwrap()));
+    }
+
+    // ---------------------------------------------------------------- the detail view
+
+    fn config(tile: u32, budget: usize) -> DetailConfig {
+        DetailConfig {
+            enabled: true,
+            tile,
+            budget,
+        }
+    }
+
+    fn strokes() -> Vec<Line> {
+        use crate::model::Dynamics;
+        let mut out = Vec::new();
+        for (i, brush) in [
+            BrushKind::Ink,
+            BrushKind::Pencil,
+            BrushKind::Marker,
+            BrushKind::Eraser,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut s = Line {
+                brush,
+                color: Rgb8::new(30, 40, 200),
+                size: [9.0, 4.0, 24.0, 10.0][i],
+                opacity: [1.0, 1.0, 0.8, 1.0][i],
+                points: (0..=30)
+                    .map(|k| {
+                        let t = k as f32 / 30.0;
+                        StrokePoint::new(
+                            20.0 + 260.0 * t,
+                            40.0 + i as f32 * 40.0 + (t * 9.0).sin() * 15.0,
+                            0.2 + 0.7 * t,
+                        )
+                    })
+                    .collect(),
+                fill: None,
+                dynamics: Some(Dynamics::default_for(brush)),
+            };
+            s.quantize();
+            out.push(s);
+        }
+        out
+    }
+
+    fn frame_of(
+        vp: &mut Viewport,
+        e: &crate::editor::Editor,
+        scale: f32,
+        size: (u32, u32),
+    ) -> Pixmap {
+        vp.render(
+            e.cache(),
+            e.drawing(),
+            e.active(),
+            &e.view,
+            scale,
+            size,
+            STYLE,
+            false,
+        )
+        .cloned()
+        .unwrap()
+    }
+
+    fn worst(a: &Pixmap, b: &Pixmap) -> u8 {
+        a.data()
+            .iter()
+            .zip(b.data())
+            .map(|(x, y)| x.abs_diff(*y))
+            .max()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_detail_frame_is_the_vector_render_of_the_view() {
+        // A 300 x 200 canvas at zoom 2 in a 700 x 500 view: drawn at 2 pixels per canvas pixel,
+        // one tile or many, it is the strokes rendered at that scale.
+        let mut d = Drawing::new(300, 200);
+        d.layers[0].strokes = strokes();
+        let mut cache = LayerCache::new(300, 200);
+        cache.ensure(&d);
+        let mut view = ViewTransform::fitted((300.0, 200.0), (700.0, 500.0));
+        view.zoom = 2.0;
+        let mut layer = Pixmap::new(600, 400).unwrap();
+        crate::raster::render_layer_scaled(&mut layer, &d.layers[0], 2.0);
+        let mut direct = Pixmap::new(600, 400).unwrap();
+        direct.fill(Color::WHITE);
+        direct.draw_pixmap(
+            0,
+            0,
+            layer.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        for tile in [4096, 256, 64] {
+            let mut vp = Viewport::with_detail(config(tile, usize::MAX / 4));
+            let frame = vp
+                .render(&cache, &d, 0, &view, 1.0, (700, 500), STYLE, false)
+                .unwrap();
+            let mut far = 0;
+            for y in 1..399 {
+                for x in 1..599 {
+                    let a = frame.pixel(50 + x, 50 + y).unwrap();
+                    let b = direct.pixel(x, y).unwrap();
+                    let diff = [
+                        a.red().abs_diff(b.red()),
+                        a.green().abs_diff(b.green()),
+                        a.blue().abs_diff(b.blue()),
+                    ];
+                    far = far.max(*diff.iter().max().unwrap());
+                }
+            }
+            assert!(far <= 1, "tile {tile}: {far}");
+        }
+    }
+
+    #[test]
+    fn tiles_show_no_seam_at_any_rotation() {
+        // A diagonal stroke across tile corners, the view turned by 0.3: the same frame as with
+        // one tile for the whole canvas.
+        let mut d = Drawing::new(300, 200);
+        d.layers[0].strokes = strokes();
+        d.layers[0].strokes.push(Line {
+            points: vec![
+                StrokePoint::new(10.0, 10.0, 1.0),
+                StrokePoint::new(250.0, 190.0, 1.0),
+            ],
+            ..strokes()[0].clone()
+        });
+        let mut cache = LayerCache::new(300, 200);
+        cache.ensure(&d);
+        let mut view = ViewTransform::fitted((300.0, 200.0), (500.0, 400.0));
+        view.zoom = 1.8;
+        view.rotate_about((250.0, 200.0), 0.3);
+        let render = |tile: u32| {
+            let mut vp = Viewport::with_detail(config(tile, usize::MAX / 4));
+            let f = vp
+                .render(&cache, &d, 0, &view, 2.0, (1000, 800), STYLE, false)
+                .cloned()
+                .unwrap();
+            assert_eq!(
+                vp.detail_plan(&view, 2.0, (1000, 800), (300, 200))
+                    .map(|p| p.step),
+                Some(4)
+            );
+            f
+        };
+        let (tiled, whole) = (render(256), render(2048));
+        // Every pixel on the canvas (the canvas's own border, where the outline meets the
+        // paper, aside).
+        let mut far = 0;
+        for (i, (a, b)) in tiled
+            .data()
+            .chunks(4)
+            .zip(whole.data().chunks(4))
+            .enumerate()
+        {
+            let (x, y) = ((i % 1000) as f32 + 0.5, (i / 1000) as f32 + 0.5);
+            let (cx, cy) = view.to_canvas((x / 2.0, y / 2.0));
+            if cx < 1.0 || cy < 1.0 || cx > 299.0 || cy > 199.0 {
+                continue;
+            }
+            far = far.max(a.iter().zip(b).map(|(p, q)| p.abs_diff(*q)).max().unwrap());
+        }
+        assert!(far <= 1, "{far}");
+    }
+
+    #[test]
+    fn the_live_stroke_on_tiles_is_the_committed_one() {
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        for brush in BrushKind::ALL {
+            let mut d = Drawing::new(400, 300);
+            d.layers[0].strokes = strokes();
+            let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
+            e.view.zoom = 1.8;
+            e.set_tool(Tool::Brush(brush));
+            e.ensure_cache();
+            let size = (1000, 800);
+            let mut vp = Viewport::with_detail(config(256, BUDGET));
+            frame_of(&mut vp, &e, 2.0, size);
+            let t0 = std::time::Instant::now();
+            let pen = |p: f32| PenSample {
+                pressure: p,
+                tilt: None,
+            };
+            e.begin_stroke((120.0, 150.0), pen(0.2), t0).unwrap();
+            for i in 1..=40u64 {
+                let f = i as f32;
+                e.extend_stroke(
+                    (120.0 + f * 4.0, 150.0 + (f * 0.3).sin() * 30.0),
+                    pen(0.2 + f / 60.0),
+                    t0 + std::time::Duration::from_millis(6 * i),
+                );
+                frame_of(&mut vp, &e, 2.0, size);
+            }
+            let partial = frame_of(&mut vp, &e, 2.0, size);
+            let mut fresh = Viewport::with_detail(config(256, BUDGET));
+            let live = frame_of(&mut fresh, &e, 2.0, size);
+            e.end_stroke();
+            let committed = frame_of(&mut vp, &e, 2.0, size);
+            assert!(
+                live.data() == committed.data(),
+                "{brush:?}: lifting the pen changed pixels"
+            );
+            // The commit reused the scratches the stroke was drawn into: the pixels of rendering
+            // the drawing afresh (a channel may round one level apart where the stroke's
+            // scratch was composited whole rather than by its marks' bounds).
+            let mut again = Viewport::with_detail(config(256, BUDGET));
+            let again = frame_of(&mut again, &e, 2.0, size);
+            assert!(
+                worst(&again, &committed) <= 1,
+                "{brush:?}: the commit differs from a fresh render"
+            );
+            // Frames built from changed rectangles round a channel by one level at most.
+            assert!(worst(&partial, &committed) <= 1, "{brush:?}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_begun_before_the_tiles_wanted_it_still_shows() {
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        let d = Drawing::new(400, 300);
+        let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
+        e.view.zoom = 1.8;
+        e.set_tool(Tool::Brush(BrushKind::Ink));
+        e.ensure_cache();
+        let size = (1000, 800);
+        let mut vp = Viewport::with_detail(config(256, BUDGET));
+        // The last frame was zoomed out: the editor works out no committed shape.
+        e.cache().set_wants_live_strokes(false);
+        let blank = frame_of(&mut vp, &e, 2.0, size);
+        e.cache().set_wants_live_strokes(false);
+        let t0 = std::time::Instant::now();
+        let pen = PenSample {
+            pressure: 0.8,
+            tilt: None,
+        };
+        e.begin_stroke((150.0, 150.0), pen, t0).unwrap();
+        for i in 1..=10u64 {
+            e.extend_stroke(
+                (150.0 + i as f32 * 8.0, 150.0),
+                pen,
+                t0 + std::time::Duration::from_millis(8 * i),
+            );
+        }
+        assert!(e.cache().live_strokes().is_empty());
+        // This frame shows the stroke from the layer cache, and asks for the shape.
+        let first = frame_of(&mut vp, &e, 2.0, size);
+        assert!(worst(&first, &blank) > 100, "the stroke shows");
+        assert!(e.cache().wants_live_strokes());
+        e.extend_stroke(
+            (240.0, 150.0),
+            pen,
+            t0 + std::time::Duration::from_millis(90),
+        );
+        assert!(!e.cache().live_strokes().is_empty());
+        let tiles = frame_of(&mut vp, &e, 2.0, size);
+        assert!(worst(&tiles, &blank) > 100, "the stroke shows on the tiles");
+        e.end_stroke();
+        let committed = frame_of(&mut vp, &e, 2.0, size);
+        let mut fresh = Viewport::with_detail(config(256, BUDGET));
+        assert!(worst(&frame_of(&mut fresh, &e, 2.0, size), &committed) <= 1);
+    }
+
+    #[test]
+    fn the_scratches_of_the_stroke_being_drawn_stay_within_the_budget() {
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        let mut d = Drawing::new(400, 300);
+        d.layers[0].strokes = strokes();
+        let size = (1000, 800);
+        let mut view = ViewTransform::fitted((400.0, 300.0), (500.0, 400.0));
+        view.zoom = 1.8;
+        let one = (256 + 2 * crate::detail::APRON as usize).pow(2) * 4;
+        let tiles = Viewport::with_detail(config(256, BUDGET))
+            .detail
+            .plan(&view.to_skia(2.0), 3.6, size, (400, 300))
+            .unwrap()
+            .visible();
+        // Room for the three sets and two scratches, not one per tile the stroke crosses.
+        let budget = (3 * tiles + 2) * one;
+        let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
+        e.view = view;
+        e.set_tool(Tool::Brush(BrushKind::Marker));
+        e.ensure_cache();
+        let mut vp = Viewport::with_detail(config(256, budget));
+        frame_of(&mut vp, &e, 2.0, size);
+        let t0 = std::time::Instant::now();
+        let pen = PenSample {
+            pressure: 0.6,
+            tilt: None,
+        };
+        e.begin_stroke((20.0, 20.0), pen, t0).unwrap();
+        for i in 1..=60u64 {
+            let f = i as f32;
+            e.extend_stroke(
+                (20.0 + f * 6.0, 20.0 + f * 4.5),
+                pen,
+                t0 + std::time::Duration::from_millis(6 * i),
+            );
+            frame_of(&mut vp, &e, 2.0, size);
+            assert!(vp.detail().memory_bytes() <= budget, "at {i}");
+        }
+        let live = frame_of(&mut vp, &e, 2.0, size);
+        e.end_stroke();
+        let committed = frame_of(&mut vp, &e, 2.0, size);
+        assert!(worst(&live, &committed) <= 1);
+        let mut fresh = Viewport::with_detail(config(256, budget));
+        assert!(worst(&frame_of(&mut fresh, &e, 2.0, size), &committed) <= 1);
+    }
+
+    #[test]
+    fn tiles_follow_every_edit_like_a_fresh_view() {
+        use crate::editor::Editor;
+        let mut d = Drawing::new(300, 200);
+        d.layers[0].strokes = strokes();
+        d.layers.push(crate::model::Layer::new("Middle"));
+        d.layers[1].strokes = strokes()
+            .into_iter()
+            .rev()
+            .map(|mut s| {
+                for p in &mut s.points {
+                    p.y = 200.0 - p.y;
+                }
+                s
+            })
+            .collect();
+        d.layers.push(crate::model::Layer::new("Top"));
+        d.layers[2].opacity = 0.6;
+        d.layers[2].strokes = vec![strokes()[2].clone()];
+        let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
+        e.view.zoom = 1.8;
+        e.set_active(1);
+        let size = (1000, 800);
+        let mut vp = Viewport::with_detail(config(128, BUDGET));
+        let check = |vp: &mut Viewport, e: &mut Editor, what: &str| {
+            e.ensure_cache();
+            let kept = frame_of(vp, e, 2.0, size);
+            let mut fresh = Viewport::with_detail(config(128, BUDGET));
+            let new = frame_of(&mut fresh, e, 2.0, size);
+            assert!(kept.data() == new.data(), "{what}");
+        };
+        check(&mut vp, &mut e, "first");
+        let pen = crate::pressure::PenSample {
+            pressure: 0.8,
+            tilt: None,
+        };
+        let t0 = std::time::Instant::now();
+        e.begin_stroke((40.0, 60.0), pen, t0).unwrap();
+        e.extend_stroke(
+            (200.0, 90.0),
+            pen,
+            t0 + std::time::Duration::from_millis(30),
+        );
+        e.end_stroke();
+        check(&mut vp, &mut e, "a stroke added");
+        e.undo();
+        check(&mut vp, &mut e, "undo");
+        e.set_visible(0, false);
+        check(&mut vp, &mut e, "a lower layer hidden");
+        e.set_active(2);
+        check(&mut vp, &mut e, "another active layer");
+        let page = e.add_page();
+        e.set_page(page);
+        check(&mut vp, &mut e, "another page");
+        e.set_page(0);
+        check(&mut vp, &mut e, "back to the first page");
+    }
+
+    #[test]
+    fn nothing_shows_past_the_canvas_edge() {
+        let mut d = Drawing::new(300, 200);
+        let mut s = strokes()[0].clone();
+        s.points = vec![
+            StrokePoint::new(150.0, 100.0, 1.0),
+            StrokePoint::new(340.0, 100.0, 1.0),
+        ];
+        d.layers[0].strokes = vec![s];
+        let mut cache = LayerCache::new(300, 200);
+        cache.ensure(&d);
+        let mut view = ViewTransform::fitted((300.0, 200.0), (700.0, 500.0));
+        view.zoom = 2.0;
+        let mut vp = Viewport::with_detail(config(256, BUDGET));
+        let frame = vp
+            .render(&cache, &d, 0, &view, 1.0, (700, 500), STYLE, false)
+            .unwrap();
+        // The canvas spans device x 50 to 650: the stroke inside, the workspace beyond.
+        let px = |x, y| {
+            let c = frame.pixel(x, y).unwrap();
+            [c.red(), c.green(), c.blue()]
+        };
+        assert_eq!(px(640, 250), [30, 40, 200]);
+        assert_eq!(px(660, 250), [10, 10, 20]);
+        assert_eq!(px(690, 250), [10, 10, 20]);
+    }
+
+    #[test]
+    fn over_budget_the_tiles_step_down_then_give_way_to_the_cache() {
+        let mut d = Drawing::new(300, 200);
+        d.layers[0].strokes = strokes();
+        let mut cache = LayerCache::new(300, 200);
+        cache.ensure(&d);
+        let mut view = ViewTransform::fitted((300.0, 200.0), (500.0, 400.0));
+        view.zoom = 1.8;
+        let size = (1000, 800);
+        let tile = 256 + 2 * crate::detail::APRON as usize;
+        let one = tile * tile * 4;
+        let plan = |budget: usize| {
+            Viewport::with_detail(config(256, budget))
+                .detail_plan(&view, 2.0, size, (300, 200))
+                .map(|p| p.step)
+        };
+        assert_eq!(plan(BUDGET), Some(4));
+        // At step 4 the view needs 5 x 4 tiles per set; at step 3, 4 x 3.
+        assert_eq!(plan(3 * 20 * one - 1), Some(3));
+        assert_eq!(plan(3 * 12 * one - 1), Some(2));
+        assert_eq!(plan(one), None);
+        // With no room at all, the cache's buffers are shown.
+        let mut vp = Viewport::with_detail(config(256, one));
+        let frame = vp
+            .render(&cache, &d, 0, &view, 2.0, size, STYLE, false)
+            .cloned()
+            .unwrap();
+        assert_eq!(vp.detail().memory_bytes(), 0);
+        let mut off = Viewport::with_detail(DetailConfig {
+            enabled: false,
+            ..config(256, BUDGET)
+        });
+        let cached = off
+            .render(&cache, &d, 0, &view, 2.0, size, STYLE, false)
+            .cloned()
+            .unwrap();
+        assert!(frame.data() == cached.data(), "no room: the cache");
+        assert_eq!(off.detail().memory_bytes(), 0);
+        // On, the same view comes from the tiles, within the budget.
+        let mut on = Viewport::with_detail(config(256, BUDGET));
+        on.render(&cache, &d, 0, &view, 2.0, size, STYLE, false);
+        assert!(on.detail().memory_bytes() > 0 && on.detail().memory_bytes() <= BUDGET);
+        // Zoomed out to one device pixel per canvas pixel or less, no tiles.
+        view.zoom = 0.5;
+        on.render(&cache, &d, 0, &view, 2.0, size, STYLE, false);
+        assert_eq!(on.detail().memory_bytes(), 0);
     }
 }

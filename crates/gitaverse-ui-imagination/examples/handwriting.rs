@@ -19,6 +19,16 @@
 //! and through the fake `XInput2` channel (`pencil_pressure_xi2*.png`). Each line's rows
 //! touched, peak alpha, mean darkness and ink per column go to `metrics.txt`.
 //!
+//! The stroke quality cases (also alone with `-- <out> quality`): `brushes` draws every brush
+//! at its classic response with the old defaults, at its current defaults and at size 16, as
+//! constant-pressure lines and a ramp (`brushes_<variant>_<brush>.png`, `brushes.png` and the
+//! same page on a Retina screen at 180 %, `brushes_retina180.png`), with each line's width,
+//! peak alpha, ink per column, core alpha, its variation and lag-1 autocorrelation; `edges`
+//! measures a marker ring's outer-edge ripple and a size-16 ink line's edge transition and
+//! wobble on screen, and draws the marker of photo 2 on a zigzag and on loops; `retina` draws
+//! the photos' look-alikes (`retina_pencil.png`, `retina_marker.png`) and compares the frame
+//! just before the pen lifts with the frame after it, for every brush.
+//!
 //! The pen model: the path is a Catmull-Rom curve through hand-placed control points (a
 //! repeated point is a sharp corner); the pen's speed follows the two-thirds power law (slow
 //! in the turns, near zero at corners, accelerating from the touch-down); pressure ramps in
@@ -1172,6 +1182,14 @@ fn main() {
         .nth(1)
         .map_or_else(|| PathBuf::from("handwriting-out"), PathBuf::from);
     std::fs::create_dir_all(&out).unwrap();
+    // `-- <out> quality`: only the stroke quality cases (brushes, edges, retina).
+    if std::env::args().nth(2).as_deref() == Some("quality") {
+        let mut report = String::new();
+        quality(&out, &mut report);
+        print!("{report}");
+        std::fs::write(out.join("metrics.txt"), report).unwrap();
+        return;
+    }
     let page = page();
     let mut cases = Vec::new();
     for b in BrushKind::ALL {
@@ -1468,6 +1486,7 @@ fn main() {
         render_metrics(&mut render_report, &case.name, &page, &r, &img);
     }
     pencil_pressure(&out, &mut report);
+    quality(&out, &mut report);
     print!("{report}");
     print!("{render_report}");
     std::fs::write(out.join("render_metrics.txt"), &render_report).unwrap();
@@ -2107,4 +2126,791 @@ fn render_metrics(report: &mut String, name: &str, page: &Page, r: &Rendered, im
         stem_ink / line_ink.max(1e-3),
         100.0 * diff8 as f32 / inked as f32,
     );
+}
+
+// ------------------------------------------------------------------ stroke quality: brushes, edges, retina
+
+/// The ink of the quality cases (a near-black, as in the photos).
+const Q_INK: Rgb8 = Rgb8::new(0x1d, 0x1d, 0x1f);
+/// The frame colours of the on-screen renders.
+const Q_STYLE: gitaverse_ui_imagination::viewport::FrameStyle =
+    gitaverse_ui_imagination::viewport::FrameStyle {
+        workspace: Rgb8::new(20, 20, 28),
+        outline: [255, 255, 255, 40],
+        ruler: [140, 120, 255, 255],
+    };
+/// A Retina screen's scale factor, the zoom of the photos and the view (logical pixels) of a
+/// 14-inch laptop's window.
+const Q_RETINA: f32 = 2.0;
+const Q_ZOOM: f32 = 1.8;
+const Q_VIEW: (f32, f32) = (1512.0, 982.0);
+/// The pressures of the constant lines.
+const Q_PRESSURES: [f32; 8] = [0.1, 0.2, 0.25, 0.35, 0.4, 0.6, 0.8, 1.0];
+/// Each brush's size and opacity before this round (the classic defaults).
+const Q_OLD_DEFAULTS: [(f32, f32); 5] = [
+    (3.0, 1.0),
+    (6.0, 1.0),
+    (24.0, 0.5),
+    (80.0, 0.6),
+    (30.0, 1.0),
+];
+
+fn q_stroke(
+    brush: BrushKind,
+    size: f32,
+    opacity: f32,
+    dynamics: Option<gitaverse_ui_imagination::model::Dynamics>,
+    points: Vec<gitaverse_ui_imagination::model::StrokePoint>,
+) -> gitaverse_ui_imagination::model::Stroke {
+    let mut s = gitaverse_ui_imagination::model::Stroke {
+        brush,
+        color: Q_INK,
+        size,
+        opacity,
+        points,
+        fill: None,
+        dynamics,
+    };
+    s.quantize();
+    s
+}
+
+/// A drawing of `w` × `h` with `strokes` on its one layer.
+fn q_drawing(w: u32, h: u32, strokes: Vec<gitaverse_ui_imagination::model::Stroke>) -> Drawing {
+    let mut d = Drawing::new(w, h);
+    d.layers[0].strokes = strokes;
+    d
+}
+
+/// A view of `Q_VIEW` at `zoom` with canvas point `centre` in its middle.
+fn q_view(
+    d: &Drawing,
+    centre: Pt,
+    zoom: f32,
+    rotation: f32,
+) -> gitaverse_ui_imagination::transform::ViewTransform {
+    let mut v = gitaverse_ui_imagination::transform::ViewTransform::fitted(
+        (d.width as f32, d.height as f32),
+        Q_VIEW,
+    );
+    v.zoom = zoom;
+    v.rotation = rotation;
+    v.pan = (
+        (d.width as f32 * 0.5 - centre.0) * zoom,
+        (d.height as f32 * 0.5 - centre.1) * zoom,
+    );
+    v
+}
+
+/// What the canvas shows of `d` on a Retina screen at `zoom`, `centre` in the middle (device
+/// pixels, through the app's viewport).
+fn q_screen(d: &Drawing, centre: Pt, zoom: f32) -> Pixmap {
+    let mut cache = gitaverse_ui_imagination::cache::LayerCache::new(d.width, d.height);
+    cache.ensure(d);
+    let view = q_view(d, centre, zoom, 0.0);
+    let mut vp = gitaverse_ui_imagination::viewport::Viewport::default();
+    let size = ((Q_VIEW.0 * Q_RETINA) as u32, (Q_VIEW.1 * Q_RETINA) as u32);
+    vp.render(&cache, d, 0, &view, Q_RETINA, size, Q_STYLE, false)
+        .unwrap()
+        .clone()
+}
+
+fn q_save(p: &Pixmap, path: &Path) {
+    Img::from_pixmap(p).save(path);
+}
+
+/// A crop of `p` (device pixels).
+fn q_crop(p: &Pixmap, x: u32, y: u32, w: u32, h: u32) -> Pixmap {
+    let w = w.min(p.width() - x);
+    let h = h.min(p.height() - y);
+    p.clone_rect(tiny_skia::IntRect::from_xywh(x as i32, y as i32, w, h).unwrap())
+        .unwrap()
+}
+
+/// Alpha at a pixel, 0 outside.
+fn q_alpha(p: &Pixmap, x: i64, y: i64) -> f32 {
+    if x < 0 || y < 0 {
+        return 0.0;
+    }
+    p.pixel(x as u32, y as u32)
+        .map_or(0.0, |c| f32::from(c.alpha()) / 255.0)
+}
+
+/// Bilinear sample of `f` at a continuous position (pixel centres at `i + 0.5`).
+fn q_bilinear(f: &dyn Fn(i64, i64) -> f32, x: f32, y: f32) -> f32 {
+    let (u, v) = (x - 0.5, y - 0.5);
+    let (x0, y0) = (u.floor(), v.floor());
+    let (fx, fy) = (u - x0, v - y0);
+    let (x0, y0) = (x0 as i64, y0 as i64);
+    let top = f(x0, y0) + (f(x0 + 1, y0) - f(x0, y0)) * fx;
+    let bottom = f(x0, y0 + 1) + (f(x0 + 1, y0 + 1) - f(x0, y0 + 1)) * fx;
+    top + (bottom - top) * fy
+}
+
+/// Darkness of a frame pixel on white paper: 0 for paper, 1 for the ink colour.
+fn q_dark(p: &Pixmap, x: i64, y: i64) -> f32 {
+    if x < 0 || y < 0 || x >= i64::from(p.width()) || y >= i64::from(p.height()) {
+        return 0.0;
+    }
+    let c = p.pixel(x as u32, y as u32).unwrap();
+    (255.0 - f32::from(c.green())) / (255.0 - f32::from(Q_INK.g))
+}
+
+fn q_mean(v: &[f32]) -> f32 {
+    v.iter().sum::<f32>() / v.len().max(1) as f32
+}
+
+fn q_sd(v: &[f32]) -> f32 {
+    let m = q_mean(v);
+    (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len().max(1) as f32).sqrt()
+}
+
+fn q_lag1(v: &[f32]) -> f32 {
+    let m = q_mean(v);
+    let d: f32 = v.iter().map(|x| (x - m).powi(2)).sum();
+    if d <= 1e-12 {
+        return 0.0;
+    }
+    v.windows(2).map(|w| (w[0] - m) * (w[1] - m)).sum::<f32>() / d
+}
+
+/// The residual of `v` after a straight-line fit: (sd, peak-to-peak).
+fn q_ripple(v: &[f32]) -> (f32, f32) {
+    let n = v.len() as f32;
+    let xm = (n - 1.0) / 2.0;
+    let ym = q_mean(v);
+    let sxy: f32 = v
+        .iter()
+        .enumerate()
+        .map(|(i, y)| (i as f32 - xm) * (y - ym))
+        .sum();
+    let sxx: f32 = (0..v.len()).map(|i| (i as f32 - xm).powi(2)).sum();
+    let b = sxy / sxx.max(1e-9);
+    let r: Vec<f32> = v
+        .iter()
+        .enumerate()
+        .map(|(i, y)| y - (ym + b * (i as f32 - xm)))
+        .collect();
+    let (lo, hi) = r
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(a, c), &x| (a.min(x), c.max(x)));
+    (q_sd(&r), hi - lo)
+}
+
+/// One line's measurements: width (ink per column / peak), peak alpha, ink per column, mean
+/// core alpha, core CV, core lag-1 autocorrelation, width ripple sd.
+struct QLine {
+    width: f32,
+    peak: f32,
+    ink: f32,
+    core: f32,
+    core_cv: f32,
+    lag1: f32,
+    ripple: f32,
+}
+
+const Q_SLOPE: f32 = 0.07;
+
+/// Measures the line drawn from `x0` at height `y` (slope [`Q_SLOPE`]) in layer `l`, over
+/// columns `xa..xb`, rows within `band` of the centre line.
+fn q_measure(l: &Pixmap, x0: f32, y: f32, xa: u32, xb: u32, band: f32) -> QLine {
+    let centre = |x: f32| y + Q_SLOPE * (x - x0);
+    let mut widths = Vec::new();
+    let mut peaks = Vec::new();
+    let mut sums = Vec::new();
+    let mut core = Vec::new();
+    for x in xa..xb {
+        let c = centre(x as f32 + 0.5);
+        let (ya, yb) = ((c - band).max(0.0) as i64, (c + band) as i64);
+        let mut s = 0.0;
+        let mut m: f32 = 0.0;
+        for yy in ya..yb {
+            let a = q_alpha(l, i64::from(x), yy);
+            s += a;
+            m = m.max(a);
+        }
+        widths.push(if m > 0.0 { s / m } else { 0.0 });
+        peaks.push(m);
+        sums.push(s);
+        core.push(q_alpha(l, i64::from(x), c.floor() as i64));
+    }
+    QLine {
+        width: q_mean(&widths),
+        peak: q_mean(&peaks),
+        ink: q_mean(&sums),
+        core: q_mean(&core),
+        core_cv: q_sd(&core) / q_mean(&core).max(1e-6),
+        lag1: q_lag1(&core),
+        ripple: q_ripple(&sums).0,
+    }
+}
+
+/// The layer of `strokes` on a `w` × `h` canvas; for the eraser, the paint it removed from a
+/// solid layer, as alpha.
+fn q_layer(
+    w: u32,
+    h: u32,
+    strokes: &[gitaverse_ui_imagination::model::Stroke],
+    eraser: bool,
+) -> Pixmap {
+    use gitaverse_ui_imagination::raster::render_stroke;
+    let mut p = Pixmap::new(w, h).unwrap();
+    if !eraser {
+        for s in strokes {
+            render_stroke(&mut p, s);
+        }
+        return p;
+    }
+    p.fill(tiny_skia::Color::from_rgba8(0x1d, 0x1d, 0x1f, 255));
+    for s in strokes {
+        render_stroke(&mut p, s);
+    }
+    let mut q = Pixmap::new(w, h).unwrap();
+    for (a, b) in q.pixels_mut().iter_mut().zip(p.pixels()) {
+        *a = tiny_skia::ColorU8::from_rgba(0, 0, 0, 255 - b.alpha()).premultiply();
+    }
+    q
+}
+
+/// `brushes`: each brush's response to pressure, as constant lines and a ramp.
+fn quality_brushes(out: &Path, report: &mut String) {
+    use gitaverse_ui_imagination::editor::BrushSettings;
+    use gitaverse_ui_imagination::model::StrokePoint;
+    let _ = writeln!(
+        report,
+        "\n== brushes: constant lines (slope {Q_SLOPE}), canvas resolution; width = ink per column / peak alpha\n\
+         variant  brush      size  p     | width  peak   ink    core   coreCV lag1   ripple-sd"
+    );
+    for b in BrushKind::ALL {
+        let settings = BrushSettings::default_for(b);
+        let (old_size, old_opacity) = Q_OLD_DEFAULTS[b.index()];
+        for (variant, size, opacity, dynamics) in [
+            ("classic", old_size, old_opacity, None),
+            (
+                "default",
+                settings.size,
+                settings.opacity,
+                Some(settings.dynamics),
+            ),
+            ("s16", 16.0, settings.opacity, Some(settings.dynamics)),
+        ] {
+            let (x0, x1) = (30.0f32, 490.0f32);
+            let gap = (size * 1.6).max(14.0);
+            let ys: Vec<f32> = (0..=Q_PRESSURES.len())
+                .map(|i| 20.5 + size + i as f32 * gap)
+                .collect();
+            let w = 520;
+            let h = (ys[Q_PRESSURES.len()] + size + 30.0) as u32;
+            let line = |y: f32, f: &dyn Fn(f32) -> f32| -> Vec<StrokePoint> {
+                (0..=230)
+                    .map(|i| {
+                        let u = i as f32 / 230.0;
+                        let x = x0 + (x1 - x0) * u;
+                        StrokePoint::new(x, y + Q_SLOPE * (x - x0), f(u))
+                    })
+                    .collect()
+            };
+            let mut strokes = vec![q_stroke(b, size, opacity, dynamics, line(ys[0], &|u| u))];
+            for (k, p) in Q_PRESSURES.iter().enumerate() {
+                let p = *p;
+                strokes.push(q_stroke(
+                    b,
+                    size,
+                    opacity,
+                    dynamics,
+                    line(ys[k + 1], &move |_| p),
+                ));
+            }
+            let l = q_layer(w, h, &strokes, b == BrushKind::Eraser);
+            q_save(
+                &l,
+                &out.join(format!("brushes_{variant}_{}.png", b.as_str())),
+            );
+            for (k, p) in Q_PRESSURES.iter().enumerate() {
+                let m = q_measure(&l, x0, ys[k + 1], 70, 450, gap * 0.5);
+                let _ = writeln!(
+                    report,
+                    "{variant:8} {:10} {size:5.1} {p:4.2}  | {:6.2} {:6.3} {:6.3} {:6.3} {:6.3} {:6.3} {:6.3}",
+                    b.as_str(),
+                    m.width,
+                    m.peak,
+                    m.ink,
+                    m.core,
+                    m.core_cv,
+                    m.lag1,
+                    m.ripple,
+                );
+            }
+        }
+    }
+    // One page of every brush at its defaults: a ramp and short constant lines.
+    let mut strokes = Vec::new();
+    let mut y = 20.0f32;
+    let mut erase_band = None;
+    for b in BrushKind::ALL {
+        let s = BrushSettings::default_for(b);
+        let r = s.size * 0.5;
+        y += r + 8.0;
+        let ramp_y = y;
+        y += s.size + 10.0;
+        if b == BrushKind::Eraser {
+            erase_band = Some((ramp_y - r - 6.0, y + r + 6.0));
+        }
+        strokes.push(q_stroke(
+            b,
+            s.size,
+            s.opacity,
+            Some(s.dynamics),
+            (0..=200)
+                .map(|i| {
+                    let u = i as f32 / 200.0;
+                    StrokePoint::new(30.0 + 900.0 * u, ramp_y, u)
+                })
+                .collect(),
+        ));
+        for (k, p) in [0.1f32, 0.25, 0.4, 0.6, 0.8, 1.0].iter().enumerate() {
+            let x = 30.0 + k as f32 * 155.0;
+            strokes.push(q_stroke(
+                b,
+                s.size,
+                s.opacity,
+                Some(s.dynamics),
+                (0..=30)
+                    .map(|i| StrokePoint::new(x + i as f32 * 4.0, y + i as f32 * 0.2, *p))
+                    .collect(),
+            ));
+        }
+        y += r + 12.0;
+    }
+    let (w, h) = (960, (y + 10.0) as u32);
+    let mut d = q_drawing(w, h, Vec::new());
+    if let Some((top, bottom)) = erase_band {
+        // Paint under the eraser: a dark band to erase from.
+        let (by, bh) = (top as u32, (bottom - top) as u32);
+        let region = gitaverse_ui_imagination::model::FillRegion::from_mask(
+            (0, by),
+            (w, bh),
+            std::iter::repeat_n(true, (w * bh) as usize),
+        );
+        d.layers[0]
+            .strokes
+            .push(gitaverse_ui_imagination::model::Stroke::fill(
+                region,
+                Rgb8::new(0x3a, 0x5a, 0x8c),
+                1.0,
+            ));
+    }
+    d.layers[0].strokes.extend(strokes);
+    let mut flat = Pixmap::new(w, h).unwrap();
+    flat.fill(tiny_skia::Color::WHITE);
+    gitaverse_ui_imagination::raster::render_layer(&mut flat, &d.layers[0]);
+    q_save(&flat, &out.join("brushes.png"));
+    let screen = q_screen(&d, (420.0, 150.0), Q_ZOOM);
+    q_save(&screen, &out.join("brushes_retina180.png"));
+}
+
+/// The outer edge's radius along rays over angles `from..to` of a ring centred at `c`
+/// (radius `ring`, brush radius `r`), in the pixels of `f` (alpha 0..1 at a pixel), `k`
+/// pixels per canvas pixel: the ink integrated outward from the ring's centre line.
+fn q_ring_edge(
+    f: &dyn Fn(i64, i64) -> f32,
+    c: Pt,
+    ring: f32,
+    r: f32,
+    k: f32,
+    from: f32,
+    to: f32,
+) -> Vec<f32> {
+    let step = 0.125;
+    (0..1500)
+        .map(|i| {
+            let a = from + (to - from) * i as f32 / 1500.0;
+            let (ca, sa) = (a.cos(), a.sin());
+            let mut edge = 0.0;
+            let mut t = ring * k;
+            while t < (ring + r + 4.0) * k {
+                edge += q_bilinear(f, c.0 + t * ca, c.1 + t * sa) * step;
+                t += step;
+            }
+            ring * k + edge
+        })
+        .collect()
+}
+
+/// The top edge of a dark line on white whose centre crosses `(cx, cy)` (device pixels) with
+/// slope [`Q_SLOPE`], `k` device pixels per canvas pixel, over 1000 columns: the mean
+/// transition from darkness 0.1 to 0.9 down a column, the peak-to-peak of the 0.5 crossing
+/// after a straight-line fit, and the columns measured.
+fn q_edge(p: &Pixmap, cx: f32, cy: f32, k: f32) -> (f32, f32, usize) {
+    let (mut transitions, mut crossings) = (Vec::new(), Vec::new());
+    for x in (cx - 500.0) as i64..(cx + 500.0) as i64 {
+        // The line's centre at this column, then up to above its top edge.
+        let yc = cy + Q_SLOPE * (x as f32 + 0.5 - cx);
+        let from = (yc - 8.0 * k - 6.0) as i64;
+        let mut at = [None; 3];
+        let mut prev = q_dark(p, x, from);
+        for y in from + 1..yc as i64 {
+            let v = q_dark(p, x, y);
+            for (j, level) in [0.1f32, 0.5, 0.9].iter().enumerate() {
+                if at[j].is_none() && prev < *level && v >= *level {
+                    at[j] = Some(y as f32 - 1.0 + (level - prev) / (v - prev));
+                }
+            }
+            prev = v;
+        }
+        if let [Some(a), Some(m), Some(c)] = at {
+            transitions.push(c - a);
+            crossings.push(m);
+        }
+    }
+    (
+        q_mean(&transitions),
+        q_ripple(&crossings).1,
+        transitions.len(),
+    )
+}
+
+/// `edges`: the outline of round brushes, at canvas resolution and on screen.
+fn quality_edges(out: &Path, report: &mut String) {
+    use gitaverse_ui_imagination::editor::BrushSettings;
+    use gitaverse_ui_imagination::model::StrokePoint;
+    let _ = writeln!(report, "\n== edges");
+    // A marker of radius 30 along a ring of radius 80.
+    let marker = BrushSettings::default_for(BrushKind::Marker);
+    let centre = (160.0f32, 160.0f32);
+    let ring: Vec<StrokePoint> = (0..=110)
+        .map(|i| {
+            let a = i as f32 / 96.0 * std::f32::consts::TAU;
+            StrokePoint::new(centre.0 + 80.0 * a.cos(), centre.1 + 80.0 * a.sin(), 1.0)
+        })
+        .collect();
+    let s = q_stroke(
+        BrushKind::Marker,
+        60.0,
+        marker.opacity,
+        Some(marker.dynamics),
+        ring,
+    );
+    let l = q_layer(320, 320, std::slice::from_ref(&s), false);
+    let peak = (0..320 * 320)
+        .map(|i| q_alpha(&l, i % 320, i / 320))
+        .fold(0.0, f32::max);
+    let canvas = q_ring_edge(
+        &|x, y| q_alpha(&l, x, y) / peak,
+        centre,
+        80.0,
+        30.0,
+        1.0,
+        1.0,
+        5.0,
+    );
+    let d = q_drawing(320, 320, vec![s]);
+    let screen = q_screen(&d, centre, Q_ZOOM);
+    let k = Q_ZOOM * Q_RETINA;
+    let dc = (screen.width() as f32 * 0.5, screen.height() as f32 * 0.5);
+    let dpeak = (0..i64::from(screen.width()))
+        .map(|x| q_dark(&screen, x, i64::from(screen.height() / 2)))
+        .fold(0.0, f32::max);
+    // On screen only the part of the ring in the frame: the left and right arcs.
+    let device = q_ring_edge(
+        &|x, y| q_dark(&screen, x, y) / dpeak,
+        dc,
+        80.0,
+        30.0,
+        k,
+        -0.35,
+        0.35,
+    );
+    let _ = writeln!(
+        report,
+        "ring (marker r 30 on radius 80): outer-edge ripple p-p {:.3} canvas px; on screen at Retina 180 % {:.3} device px",
+        q_ripple(&canvas).1,
+        q_ripple(&device).1,
+    );
+    q_save(&screen, &out.join("edges_ring.png"));
+    // An ink line of size 16 at slope 0.07 on screen.
+    let ink = BrushSettings::default_for(BrushKind::Ink);
+    let pts: Vec<StrokePoint> = (0..=100)
+        .map(|i| {
+            let x = 40.0 + i as f32 * 4.0;
+            StrokePoint::new(x, 100.0 + Q_SLOPE * (x - 40.0), 1.0)
+        })
+        .collect();
+    let s = q_stroke(BrushKind::Ink, 16.0, 1.0, Some(ink.dynamics), pts);
+    let d = q_drawing(480, 200, vec![s]);
+    let mid = (240.0f32, 100.0 + Q_SLOPE * 200.0);
+    let screen = q_screen(&d, mid, Q_ZOOM);
+    q_save(
+        &q_crop(
+            &screen,
+            screen.width() / 2 - 300,
+            screen.height() / 2 - 120,
+            600,
+            240,
+        ),
+        &out.join("edges_ink16.png"),
+    );
+    let (transition, wobble, columns) = q_edge(
+        &screen,
+        screen.width() as f32 * 0.5,
+        screen.height() as f32 * 0.5,
+        k,
+    );
+    let _ = writeln!(
+        report,
+        "ink 16 at slope 0.07, Retina 180 %: edge transition (alpha 0.1 to 0.9) {transition:.3} device px; edge wobble p-p {wobble:.3} device px ({columns} columns)",
+    );
+    // For reference, the same line rendered straight at the device resolution (no tiles, no
+    // resampling): the least this measure gives for an anti-aliased edge.
+    let (w, h) = ((480.0 * k) as u32, (200.0 * k) as u32);
+    let mut ideal = Pixmap::new(w, h).unwrap();
+    ideal.fill(tiny_skia::Color::WHITE);
+    gitaverse_ui_imagination::raster::render_stroke_scaled(&mut ideal, &d.layers[0].strokes[0], k);
+    let (transition, wobble, _) = q_edge(&ideal, mid.0 * k, mid.1 * k, k);
+    let _ = writeln!(
+        report,
+        "  reference, rendered at 3.6 device px per canvas px directly: transition {transition:.3}, wobble {wobble:.3} device px",
+    );
+    // The marker of photo 2 on a zigzag and on loops, through the editor.
+    let loops = |t: f32| -> Pt {
+        let ph = t * 4.0 * std::f32::consts::TAU;
+        (
+            40.0 + 300.0 * t - 35.0 * ph.sin(),
+            130.0 - 25.0 * (1.0 - ph.cos()),
+        )
+    };
+    let zig = |t: f32| -> Pt {
+        let ph = (t * 5.0).fract();
+        let tri = if ph < 0.5 { ph * 2.0 } else { 2.0 - ph * 2.0 };
+        (40.0 + 300.0 * t, 80.0 + 50.0 * tri)
+    };
+    let pr = |t: f32| 0.45 + 0.25 * (t * 30.0).sin();
+    for (name, path) in [("loops", &loops as &dyn Fn(f32) -> Pt), ("zigzag", &zig)] {
+        let smp = q_samples(path, &pr, 1500.0, 200.0, true);
+        let s = q_through_editor(BrushKind::Marker, 60.0, Q_ZOOM, &smp, 400, 220);
+        let d = q_drawing(400, 220, vec![s]);
+        q_save(
+            &q_screen(&d, (190.0, 110.0), Q_ZOOM),
+            &out.join(format!("edges_marker60_{name}.png")),
+        );
+    }
+}
+
+/// Pen samples along `path(t)` at `hz`, moving `speed` canvas pixels a second with an eased
+/// start and end, pressure `pr(t)`; with `coalesce`, only the newest sample of each 60 Hz frame
+/// (with the frame's time).
+fn q_samples(
+    path: &dyn Fn(f32) -> Pt,
+    pr: &dyn Fn(f32) -> f32,
+    speed: f32,
+    hz: f32,
+    coalesce: bool,
+) -> Vec<(Pt, f32, f32)> {
+    let n = 4000;
+    let mut len = vec![0.0f32; n + 1];
+    let mut prev = path(0.0);
+    for i in 1..=n {
+        let p = path(i as f32 / n as f32);
+        len[i] = len[i - 1] + (p.0 - prev.0).hypot(p.1 - prev.1);
+        prev = p;
+    }
+    let total = len[n];
+    let dur = total / speed;
+    let count = (dur * hz).ceil() as usize;
+    let mut out: Vec<(Pt, f32, f32)> = Vec::new();
+    let mut frame = -1i64;
+    for k in 0..=count {
+        let time = (k as f32 / hz).min(dur);
+        let u = time / dur;
+        let s = u * u * (3.0 - 2.0 * u) * total;
+        let i = len.partition_point(|&l| l < s).min(n);
+        let t = i as f32 / n as f32;
+        let item = (path(t), pr(t), time);
+        if coalesce {
+            let f = (time * 60.0) as i64;
+            let at = (f as f32 + 1.0) / 60.0;
+            if f == frame {
+                *out.last_mut().unwrap() = (item.0, item.1, at);
+                continue;
+            }
+            frame = f;
+            out.push((item.0, item.1, at));
+        } else {
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// A stroke drawn through the editor (its defaults for `brush`, at `size`) at `zoom`.
+fn q_through_editor(
+    brush: BrushKind,
+    size: f32,
+    zoom: f32,
+    smp: &[(Pt, f32, f32)],
+    w: u32,
+    h: u32,
+) -> gitaverse_ui_imagination::model::Stroke {
+    let mut e = Editor::new(Notebook::new(w, h), Q_VIEW);
+    e.view.zoom = zoom;
+    e.set_tool(Tool::Brush(brush));
+    e.set_size(size);
+    e.set_rgb(Q_INK);
+    let t0 = Instant::now();
+    let at = |t: f32| t0 + Duration::from_secs_f32(t);
+    let pen = |p: f32| PenSample {
+        pressure: p,
+        tilt: None,
+    };
+    let (p, pr, t) = smp[0];
+    e.begin_stroke(p, pen(pr), at(t)).unwrap();
+    for &(p, pr, t) in &smp[1..] {
+        e.extend_stroke(p, pen(pr), at(t));
+    }
+    e.end_stroke();
+    e.drawing().layers[e.active()]
+        .strokes
+        .last()
+        .unwrap()
+        .clone()
+}
+
+/// The pen path of photo 1: a long down-stroke, then a run of arches.
+fn q_photo1(t: f32) -> Pt {
+    if t < 0.15 {
+        let u = t / 0.15;
+        (95.0 - 55.0 * u, 30.0 + 120.0 * u.powf(0.9))
+    } else if t < 0.3 {
+        let u = (t - 0.15) / 0.15;
+        (40.0 + 70.0 * u, 150.0 - 70.0 * u)
+    } else {
+        let u = (t - 0.3) / 0.7;
+        let x = 110.0 + 260.0 * u;
+        let ph = u * 6.5 * std::f32::consts::TAU;
+        (
+            x + 10.0 * ph.sin(),
+            115.0 - 32.0 * ph.cos().abs().powf(0.8) + 22.0 * u,
+        )
+    }
+}
+
+/// `retina`: the photos' look-alikes on a Retina screen at 180 %, and the live stroke against
+/// the committed one there.
+fn quality_retina(out: &Path, report: &mut String) {
+    let _ = writeln!(report, "\n== retina (scale 2, zoom 1.8, view 1512 x 982)");
+    let pr1 = |t: f32| {
+        if t < 0.15 {
+            0.75 - t
+        } else {
+            0.32 + 0.06 * (t * 40.0).sin()
+        }
+    };
+    let smp = q_samples(&q_photo1, &pr1, 700.0, 200.0, true);
+    let s = q_through_editor(BrushKind::Pencil, 3.0, Q_ZOOM, &smp, 420, 200);
+    let d = q_drawing(420, 200, vec![s]);
+    q_save(
+        &q_screen(&d, (210.0, 100.0), Q_ZOOM),
+        &out.join("retina_pencil.png"),
+    );
+    let scribble = |t: f32| -> Pt {
+        let ph = t * 3.0 * std::f32::consts::TAU;
+        (
+            60.0 + 280.0 * t + 30.0 * ph.cos(),
+            110.0 - 45.0 * ph.sin() + 20.0 * t,
+        )
+    };
+    let pr2 = |t: f32| 0.3 + 0.6 * (t * 9.0).sin().abs();
+    let smp = q_samples(&scribble, &pr2, 900.0, 200.0, true);
+    let s = q_through_editor(BrushKind::Marker, 24.0, Q_ZOOM, &smp, 420, 220);
+    let d = q_drawing(420, 220, vec![s]);
+    q_save(
+        &q_screen(&d, (210.0, 110.0), Q_ZOOM),
+        &out.join("retina_marker.png"),
+    );
+    // Live against committed: frames while drawing (only the changed rectangles), the frame
+    // just before the pen lifts, and the frame after.
+    for b in BrushKind::ALL {
+        let mut d = Drawing::new(600, 400);
+        if b == BrushKind::Eraser {
+            let region = gitaverse_ui_imagination::model::FillRegion::from_mask(
+                (0, 0),
+                (600, 400),
+                std::iter::repeat_n(true, 600 * 400),
+            );
+            d.layers[0]
+                .strokes
+                .push(gitaverse_ui_imagination::model::Stroke::fill(
+                    region,
+                    Rgb8::new(0x3a, 0x5a, 0x8c),
+                    1.0,
+                ));
+        }
+        let mut e = Editor::new(Notebook::from_drawing(d), Q_VIEW);
+        e.view = q_view(e.drawing(), (300.0, 200.0), Q_ZOOM, 0.0);
+        e.set_tool(Tool::Brush(b));
+        e.set_rgb(Q_INK);
+        e.ensure_cache();
+        let mut vp = gitaverse_ui_imagination::viewport::Viewport::default();
+        let size = ((Q_VIEW.0 * Q_RETINA) as u32, (Q_VIEW.1 * Q_RETINA) as u32);
+        let frame = |vp: &mut gitaverse_ui_imagination::viewport::Viewport, e: &Editor| {
+            vp.render(
+                e.cache(),
+                e.drawing(),
+                e.active(),
+                &e.view,
+                Q_RETINA,
+                size,
+                Q_STYLE,
+                false,
+            )
+            .unwrap()
+            .clone()
+        };
+        frame(&mut vp, &e);
+        let path = |t: f32| -> Pt {
+            let ph = t * 2.0 * std::f32::consts::TAU;
+            (130.0 + 340.0 * t, 200.0 + 70.0 * ph.sin())
+        };
+        let smp = q_samples(&path, &|t| 0.2 + 0.7 * t, 600.0, 200.0, true);
+        let t0 = Instant::now();
+        let at = |t: f32| t0 + Duration::from_secs_f32(t);
+        let pen = |p: f32| PenSample {
+            pressure: p,
+            tilt: None,
+        };
+        let (p, pr, t) = smp[0];
+        e.begin_stroke(p, pen(pr), at(t)).unwrap();
+        for &(p, pr, t) in &smp[1..] {
+            e.extend_stroke(p, pen(pr), at(t));
+            frame(&mut vp, &e);
+        }
+        let before = frame(&mut vp, &e);
+        e.end_stroke();
+        let after = frame(&mut vp, &e);
+        let worst = before
+            .data()
+            .iter()
+            .zip(after.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        let differing = before
+            .data()
+            .chunks(4)
+            .zip(after.data().chunks(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        let _ = writeln!(
+            report,
+            "live_vs_commit_retina {:9}: largest channel difference {worst}, pixels differing {differing}",
+            b.as_str()
+        );
+    }
+}
+
+/// The quality cases (`brushes`, `edges`, `retina`).
+fn quality(out: &Path, report: &mut String) {
+    quality_brushes(out, report);
+    quality_edges(out, report);
+    quality_retina(out, report);
 }
