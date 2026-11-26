@@ -9,9 +9,10 @@ use gitaverse_ui_theme::metrics::{control, font, line_height, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, labelled};
 use gitaverse_ui_theme::{Icon, IconName, Theme, fonts, palette, theme};
 use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement, Pixels, RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement,
-    Styled, Toggled, Window, anchored, deferred, div, prelude::FluentBuilder as _, relative,
+    AnyElement, App, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement, Pixels, RenderOnce, Rgba, Role, SharedString,
+    StatefulInteractiveElement, Styled, Toggled, Window, anchored, deferred, div,
+    prelude::FluentBuilder as _, relative,
 };
 
 use crate::metrics::dialog;
@@ -73,6 +74,7 @@ pub struct CheckBox {
     checked: bool,
     boxed: bool,
     muted: bool,
+    focus: Option<FocusHandle>,
     on_toggle: Option<Handler>,
 }
 
@@ -86,8 +88,18 @@ impl CheckBox {
             checked,
             boxed: false,
             muted: false,
+            focus: None,
             on_toggle: None,
         }
+    }
+
+    /// Uses `handle` as its focus handle instead of an anonymous tab stop, so the owner can tell
+    /// when it is focused (a scrolling dialog brings it into view). The handle should be a tab
+    /// stop (`tab_index(0)`, `tab_stop(true)`).
+    #[must_use]
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
+        self
     }
 
     /// A second, muted line (the clone options).
@@ -175,7 +187,10 @@ impl RenderOnce for CheckBox {
             .when(!self.boxed, |d| d.gap(space::PX6))
             .text_color(if self.muted { t.muted } else { t.text })
             .cursor_pointer()
-            .tab_index(0)
+            .map(|d| match &self.focus {
+                Some(handle) => d.track_focus(handle),
+                None => d.tab_index(0),
+            })
             .focus_ring(&t)
             .child(mark)
             .child(text)
@@ -329,6 +344,7 @@ pub struct Select {
     height: Pixels,
     color: Option<Rgba>,
     field: bool,
+    focus: Option<FocusHandle>,
     on_msg: Option<SelectHandler>,
 }
 
@@ -351,8 +367,18 @@ impl Select {
             height: control::SELECT_HEIGHT,
             color: None,
             field: false,
+            focus: None,
             on_msg: None,
         }
+    }
+
+    /// Uses `handle` as its focus handle instead of an anonymous tab stop, so the owner can tell
+    /// when it is focused and focus it. The handle should be a tab stop (`tab_index(0)`,
+    /// `tab_stop(true)`).
+    #[must_use]
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
+        self
     }
 
     /// A fixed width.
@@ -440,7 +466,10 @@ impl RenderOnce for Select {
             })
             .when(self.field, |d| d.text_size(font::UI))
             .cursor_pointer()
-            .tab_index(0)
+            .map(|d| match &self.focus {
+                Some(handle) => d.track_focus(handle),
+                None => d.tab_index(0),
+            })
             .focus_ring(&t)
             .child(div().flex_1().min_w_0().truncate().child(value))
             .child(

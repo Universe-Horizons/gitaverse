@@ -310,8 +310,33 @@ pub const RULES: &[Rule] = &[
     },
     Rule {
         screens: Screens::Prefix("dialog-profile"),
-        expect: Expect::Node(&["TextInput"], Name::Is("Signing key (user.signingkey)")),
-        why: "the signing key field says which git setting it is",
+        expect: Expect::Node(&["ComboBox"], Name::Is("SSH key in ~/.ssh")),
+        why: "the keys found in ~/.ssh are a named list that fills both halves of the key",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["TextInput"], Name::Is("SSH private key")),
+        why: "the SSH key's private half is its own named field",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["Button"], Name::Is("Browse for the SSH private key")),
+        why: "the private key's file picker button says which half it chooses",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["TextInput"], Name::Is("SSH public key (.pub)")),
+        why: "the SSH key's public half is its own named field",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["Button"], Name::Is("Browse for the SSH public key")),
+        why: "the public key's file picker button says which half it chooses",
+    },
+    Rule {
+        screens: Screens::Prefix("dialog-profile"),
+        expect: Expect::Node(&["ComboBox"], Name::Is("Signing key")),
+        why: "the key commits are signed with is a named choice",
     },
     Rule {
         screens: Screens::Prefix("dialog-profile"),
@@ -340,6 +365,19 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("dialog-profile-error"),
         expect: Expect::Node(&["Alert"], Name::StartsWith("Enter an email address")),
         why: "a save error is an alert under its field",
+    },
+    Rule {
+        screens: Screens::Named("dialog-profile-ssh-error"),
+        expect: Expect::Node(
+            &["Alert"],
+            Name::StartsWith("This public key does not belong"),
+        ),
+        why: "an SSH key problem found on save is an alert under its field",
+    },
+    Rule {
+        screens: Screens::Named("dialog-profile-gpg"),
+        expect: Expect::Node(&["TextInput"], Name::Is("GPG key id (user.signingkey)")),
+        why: "signing with GPG shows the key id field, which says which git setting it is",
     },
     Rule {
         screens: Screens::Named("folder-home"),

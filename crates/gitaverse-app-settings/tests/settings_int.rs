@@ -163,6 +163,7 @@ mod global_git_config_sync_through_real_git {
             name: Some(name.to_owned()),
             email: Some(email.to_owned()),
             signing_key: key.map(str::to_owned),
+            ..ProfileIdentity::default()
         }
     }
 

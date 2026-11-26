@@ -178,6 +178,70 @@ pub struct SshPublicKey {
     /// `type key [comment]`, as accepted by `allowed_signers().add` and `user.signingkey`
     /// (`key::`).
     pub public_key: String,
+    /// Absolute path of the private key next to the `.pub` file (the same name without
+    /// `.pub`), when that file exists. Rust addition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
+}
+
+/// What a file given as one half of an SSH key pair turned out to be (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SshKeyFileKind {
+    /// Nothing at that path.
+    Missing,
+    /// A relative path (after `~/` expansion).
+    NotAbsolute,
+    /// A directory or another non-file.
+    NotAFile,
+    /// An SSH private key (any PEM or OpenSSH format).
+    PrivateKey,
+    /// An SSH public key file.
+    PublicKey,
+    /// A public key line given instead of a path (no file was read).
+    PublicKeyLine,
+    /// A file that is not an SSH key.
+    NotAKey,
+    /// The file could not be read.
+    Unreadable,
+}
+
+/// One checked half of an SSH key pair (Rust addition). Never holds file content.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyFileCheck {
+    /// The resolved path (`~/` expanded), or the key line as given.
+    pub path: String,
+    /// What it is.
+    pub kind: SshKeyFileKind,
+    /// The key type of a public key (`ssh-ed25519`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_type: Option<String>,
+    /// The comment of a public key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
+/// The two halves of an SSH key pair, checked (Rust addition, `signing.inspectSshKeyFiles`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyFiles {
+    /// The private key, when one was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<SshKeyFileCheck>,
+    /// The public key, when one was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<SshKeyFileCheck>,
+    /// The file next to the public key without `.pub`, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sibling_private: Option<String>,
+    /// The file next to the private key with `.pub`, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sibling_public: Option<String>,
+    /// Whether the two halves are the same key; known only for an OpenSSH-format private key
+    /// and a parseable public key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_key: Option<bool>,
 }
 
 /// One principal line of an allowed signers file (TS `AllowedSigner`).
@@ -294,7 +358,26 @@ mod tests {
             key: "AAAA".into(),
             comment: String::new(),
             public_key: "ssh-ed25519 AAAA".into(),
+            private_key: None,
         };
+        assert!(
+            serde_json::to_value(&key)
+                .unwrap()
+                .get("privateKey")
+                .is_none()
+        );
+        let with_private = SshPublicKey {
+            private_key: Some("/p/id".into()),
+            ..key.clone()
+        };
+        assert_eq!(
+            serde_json::to_value(&with_private).unwrap()["privateKey"],
+            json!("/p/id")
+        );
+        assert_eq!(
+            serde_json::to_value(SshKeyFileKind::PublicKeyLine).unwrap(),
+            json!("publicKeyLine")
+        );
         assert_eq!(
             serde_json::to_value(&key).unwrap()["type"],
             json!("ssh-ed25519")

@@ -193,6 +193,7 @@ fn alex() -> gitaverse_ui_model::ProfileView {
         identity: identity.clone(),
         gitconfig_sync: true,
         global: identity,
+        ..gitaverse_ui_model::ProfileView::default()
     }
 }
 

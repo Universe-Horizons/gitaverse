@@ -15,10 +15,12 @@ Every TS case is ported (one row of an `it.each` is one case; each `fc.assert` p
 | `ssh-keys.test.ts`             | 9             | 9                                                                                 | `src/ssh_keys_tests.rs` (9)                                        | 9          | Ported               |
 | **Total**                      | **106**       | **154**                                                                           | **105**                                                            | **153**    |                      |
 
-Rust-only tests (no TS counterpart), 12:
+Rust-only tests (no TS counterpart), 24:
 
 - `src/allowed_signers_tests.rs` (2): the hand-written matcher of the TS regexes against their whitespace corner cases; `split_lines` keeps a lone `\r` like `split(/\r\n|\n/)`.
-- `src/ssh_keys_tests.rs` (1): a `Timeout` while reading stops the walk; a failing `stat` skips the file.
+- `src/ssh_keys_tests.rs` (2): a `Timeout` while reading stops the walk; a failing `stat` skips the file; each key names the private key next to its `.pub` (Rust addition, F-141).
+- `src/ssh_key_files_tests.rs` (10): `inspect_ssh_key_files` (Rust addition, F-141, `signing.inspectSshKeyFiles`): every kind of file, the files next to each half, the same-key check on OpenSSH containers (none for PEM keys), `~/` expansion on Unix and Windows, read failures and cancellation, no content in the result, and the base64 and container readers.
+- `tests/signing_int.rs` (1): a real `ssh-keygen` pair through `inspect_ssh_key_files` and the key list's private key.
 - `src/types.rs` (3): `SigningConfig`, `SigningConfigureOutcome`, `SigningStatus` and `SshPublicKey` serialise as the TS JSON (unknown fields dropped, `null` previous values, the outcome read back from TS key order).
 - `src/text.rs` (1): JavaScript `\s`, `trim`, UTF-16 length and sort order.
 - `src/service.rs` (1): the hand-written forms of the service's regexes (`isHex`, `isTrue`, e-mail, `keyMatches`, spec checks).
@@ -27,7 +29,7 @@ Rust-only tests (no TS counterpart), 12:
 
 Some ported tests also check a little more than TS, marked "Not in TS" in place: the warning of an uncreatable default file names the path and a failed write warns too; `parse_signing_config` accepts a valid config and applies the text rules; with an executor, a session that is not a `RepositorySession` answers `Unsupported`.
 
-Crate totals: 117 tests (43 unit, 74 integration, of which 8 real-git). Line coverage with the real-git tests: 98.4% (gate 90%, rust-coding-standards.md §13.1).
+Crate totals: 129 tests (54 unit, 75 integration, of which 9 real-git). Line coverage with the real-git tests: 98.4% (gate 90%, rust-coding-standards.md §13.1).
 
 ## Waived parts of cases
 

@@ -187,24 +187,51 @@ fn dialog(name: &str) -> Value {
 /// The profile editor over the dump's fictional profile, with the title bar's profile button;
 /// `error` adds the alert under the email.
 fn profile_dialog(error: bool) -> Value {
+    profile_dialog_with(
+        error.then_some("Enter an email address like name@example.com."),
+        false,
+    )
+}
+
+/// The profile editor with the alert `error`, and with the GPG key id field when `gpg`.
+fn profile_dialog_with(error: Option<&str>, gpg: bool) -> Value {
     let field = |label: &str| {
         node(
             &json!({ "role": "TextInput", "label": label, "on_action": ["Focus", "SetValue"] }),
             &[],
         )
     };
+    let combo = |label: &str| {
+        node(
+            &json!({ "role": "ComboBox", "label": label, "on_action": ["Click", "Focus"] }),
+            &[],
+        )
+    };
+    let mut children = vec![
+        "name", "gname", "email", "keys", "private", "bprivate", "public", "bpublic", "signing",
+    ];
+    if gpg {
+        children.push("gpg");
+    }
+    children.extend(["sync", "cancel", "save"]);
     let mut nodes = vec![
         (
             "d",
             node(
                 &json!({ "role": "Dialog", "label": "Profile and git identity" }),
-                &["name", "gname", "email", "key", "sync", "cancel", "save"],
+                &children,
             ),
         ),
         ("name", field("Display name")),
         ("gname", field("Name (user.name)")),
         ("email", field("Email (user.email)")),
-        ("key", field("Signing key (user.signingkey)")),
+        ("keys", combo("SSH key in ~/.ssh")),
+        ("private", field("SSH private key")),
+        ("bprivate", button("Browse for the SSH private key")),
+        ("public", field("SSH public key (.pub)")),
+        ("bpublic", button("Browse for the SSH public key")),
+        ("signing", combo("Signing key")),
+        ("gpg", field("GPG key id (user.signingkey)")),
         (
             "sync",
             node(
@@ -220,20 +247,17 @@ fn profile_dialog(error: bool) -> Value {
         ("save", button("Save")),
         ("profile", button("Alex Example, edit profile")),
     ];
-    if error {
+    if let Some(message) = error {
         nodes.push((
             "err",
-            node(
-                &json!({
-                    "role": "Alert",
-                    "label": "Enter an email address like name@example.com."
-                }),
-                &[],
-            ),
+            node(&json!({ "role": "Alert", "label": message }), &[]),
         ));
     }
+    if !gpg {
+        nodes.retain(|(id, _)| *id != "gpg");
+    }
     let mut top = vec!["profile", "d"];
-    if error {
+    if error.is_some() {
         top.push("err");
     }
     tree(&nodes, &top, Some("name"))
@@ -801,6 +825,14 @@ fn passing() -> Value {
             { "name": "dialog-keys", "tree": dialog("Keyboard shortcuts") },
             { "name": "dialog-profile", "tree": profile_dialog(false) },
             { "name": "dialog-profile-error", "tree": profile_dialog(true) },
+            {
+                "name": "dialog-profile-ssh-error",
+                "tree": profile_dialog_with(
+                    Some("This public key does not belong to the private key above."),
+                    false,
+                ),
+            },
+            { "name": "dialog-profile-gpg", "tree": profile_dialog_with(None, true) },
             { "name": "confirm", "tree": dialog("Discard changes to a.rs?") },
             { "name": "toast", "tree": toast() },
             { "name": "opening", "tree": opening() },
@@ -860,7 +892,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 35);
+    assert_eq!(dump.screens.len(), 37);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -1114,11 +1146,11 @@ fn a_dump_that_stopped_early_fails() {
     let mut dump = passing();
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
-    // opening, palette, dialogs, the ten of the profile editor, confirm, toast, the three of
-    // merged-work, the five of the changed-files screens, the seventeen of the analysis
+    // opening, palette, dialogs, the seventeen of the profile editor, confirm, toast, the three
+    // of merged-work, the five of the changed-files screens, the seventeen of the analysis
     // screens, the thirty-four of Imagination's, the two of the diff pane's drawing, the seven
     // of the folder home, the ten of the init dialog and the nine of "What's new".
-    assert_eq!(f.len(), 101, "{f:?}");
+    assert_eq!(f.len(), 108, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1197,7 +1229,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 35 screens, 200 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 37 screens, 242 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1359,7 +1391,12 @@ fn the_profile_editor_needs_its_fields_buttons_and_error() {
         "Display name",
         "Name (user.name)",
         "Email (user.email)",
-        "Signing key (user.signingkey)",
+        "SSH key in ~/.ssh",
+        "SSH private key",
+        "Browse for the SSH private key",
+        "SSH public key (.pub)",
+        "Browse for the SSH public key",
+        "Signing key",
         "Use this identity for git (writes your global git config)",
         "Save",
         "Cancel",
@@ -1377,6 +1414,35 @@ fn the_profile_editor_needs_its_fields_buttons_and_error() {
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].starts_with("dialog-profile-error:"), "{f:?}");
     assert!(f[0].contains("Alert"), "{f:?}");
+    // The old single signing key field is gone from every profile screen.
+    let f = messages(&findings(&passing()));
+    assert!(f.is_empty(), "{f:?}");
+}
+
+#[test]
+fn the_ssh_error_screen_needs_its_alert() {
+    let quiet = with_tree(
+        passing(),
+        "dialog-profile-ssh-error",
+        profile_dialog_with(None, false),
+    );
+    let f = messages(&findings(&quiet));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].starts_with("dialog-profile-ssh-error:"), "{f:?}");
+    assert!(f[0].contains("This public key does not belong"), "{f:?}");
+}
+
+#[test]
+fn the_gpg_screen_needs_its_field() {
+    let without = with_tree(
+        passing(),
+        "dialog-profile-gpg",
+        profile_dialog_with(None, false),
+    );
+    let f = messages(&findings(&without));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].starts_with("dialog-profile-gpg:"), "{f:?}");
+    assert!(f[0].contains("GPG key id (user.signingkey)"), "{f:?}");
 }
 
 #[test]

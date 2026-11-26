@@ -29,7 +29,7 @@ use crate::composition::Split;
 use crate::file_tree::TreeUi;
 use crate::fold::Fold;
 use crate::init::{FolderHome, InitForm};
-use crate::profile::{ProfileSaveError, ProfileView, RepoIdentityOverride};
+use crate::profile::{ProfileSaveError, ProfileSshState, ProfileView, RepoIdentityOverride};
 use crate::shared::{Extras, Shared};
 use crate::types::{
     Author, Authors, BranchRef, Churn, Commit, ConflictId, FileChange, FileStat, FileStatus, Lane,
@@ -1047,6 +1047,8 @@ pub struct ProfileState {
     /// The active real repository's own `user.name`/`user.email` (local or worktree config),
     /// read when the editor opens.
     pub repo_override: Option<RepoIdentityOverride>,
+    /// The editor's SSH key part: its draft, the keys of `~/.ssh` and the file checks.
+    pub ssh: ProfileSshState,
 }
 
 impl AppState {

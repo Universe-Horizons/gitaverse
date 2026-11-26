@@ -26,8 +26,8 @@ use gitaverse_api_productivity::{
     ThemesActiveParams, ThemesGetParams,
 };
 use gitaverse_application::{
-    NotificationSeverity, ProfileAvatar, ProfileIdentity, ProfileIntegration, SETTING_KEYS,
-    SettingOrigin, SuppressionReason, SystemColourScheme,
+    NotificationSeverity, ProfileAvatar, ProfileIdentity, ProfileIntegration, ProfileSigningFormat,
+    SETTING_KEYS, SettingOrigin, SuppressionReason, SystemColourScheme,
 };
 use gitaverse_kernel::ErrorCode;
 use serde_json::{Value, json};
@@ -523,6 +523,7 @@ fn lists_the_default_profile_and_creates_updates_switches_and_removes() {
             name: Some("Ada Lovelace".into()),
             email: Some("ada@work.example.test".into()),
             signing_key: None,
+            ..ProfileIdentity::default()
         });
         create.integrations = Some(vec![ProfileIntegration::new("github", "acct-1")]);
         create.preferences = Some(
@@ -555,6 +556,14 @@ fn lists_the_default_profile_and_creates_updates_switches_and_removes() {
                     id: created.id.clone(),
                     patch: ProfilesUpdatePatch {
                         name: Some("Work 2".into()),
+                        identity: Some(ProfileIdentity {
+                            name: Some("Ada Lovelace".into()),
+                            email: Some("ada@work.example.test".into()),
+                            signing_format: Some(ProfileSigningFormat::Ssh),
+                            ssh_private_key: Some("/home/ada/.ssh/id_ed25519".into()),
+                            ssh_public_key: Some("/home/ada/.ssh/id_ed25519.pub".into()),
+                            ..ProfileIdentity::default()
+                        }),
                         ..ProfilesUpdatePatch::default()
                     },
                 },
@@ -563,6 +572,20 @@ fn lists_the_default_profile_and_creates_updates_switches_and_removes() {
             .await,
         );
         assert_eq!(updated.name, "Work 2");
+        assert_eq!(
+            updated.identity.signing_format,
+            Some(ProfileSigningFormat::Ssh)
+        );
+        assert_eq!(
+            updated.identity.ssh_public_key.as_deref(),
+            Some("/home/ada/.ssh/id_ed25519.pub")
+        );
+        let wire = serde_json::to_value(&updated).unwrap();
+        assert_eq!(wire["identity"]["signingFormat"], json!("ssh"));
+        assert_eq!(
+            wire["identity"]["sshPrivateKey"],
+            json!("/home/ada/.ssh/id_ed25519")
+        );
         assert!(updated.updated_at >= created.updated_at);
 
         let switched = must(

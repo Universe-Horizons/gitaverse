@@ -39,7 +39,7 @@ use gitaverse_app_commands::{
 use gitaverse_app_session::RepositorySession;
 use gitaverse_app_signing::{
     SigningConfig, SigningFormat, SigningProblemCode, SigningScope, SigningService,
-    SigningServiceDeps, SigningStatusFormat, signing_handlers,
+    SigningServiceDeps, SigningStatusFormat, SshKeyFileKind, signing_handlers,
 };
 use gitaverse_application_testing::commands::{
     FakeSession, file_document_store, open_real_session,
@@ -778,5 +778,50 @@ fn keeps_hand_written_lines_of_an_existing_allowed_signers_file() {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# team keys\r\nother@example.com"));
         assert_eq!(text.split("\r\n").count(), 4);
+    });
+}
+
+/// Not in TS (Rust addition): the key list names the private key next to the `.pub`, and
+/// `inspect_ssh_key_files` reads a real ssh-keygen pair end to end.
+#[test]
+fn inspects_a_real_ssh_keygen_pair() {
+    if !has_ssh_keygen() {
+        return;
+    }
+    smol::block_on(async {
+        let rig = open().await;
+        let file = rig.ssh_key();
+        let private = file.to_string_lossy().into_owned();
+        let public = format!("{private}.pub");
+        let keys = must(rig.service.list_ssh_keys(&o()).await);
+        assert_eq!(keys[0].private_key.as_deref(), Some(private.as_str()));
+
+        let files = must(
+            rig.service
+                .inspect_ssh_key_files(Some(&private), Some(&public), &o())
+                .await,
+        );
+        let checked = files.private_key.as_ref().expect("private checked");
+        assert_eq!(checked.kind, SshKeyFileKind::PrivateKey);
+        assert_eq!(
+            files.public_key.as_ref().map(|c| c.kind),
+            Some(SshKeyFileKind::PublicKey)
+        );
+        assert_eq!(files.same_key, Some(true));
+        assert_eq!(files.sibling_public.as_deref(), Some(public.as_str()));
+
+        let swapped = must(
+            rig.service
+                .inspect_ssh_key_files(Some(&public), Some(&private), &o())
+                .await,
+        );
+        assert_eq!(
+            swapped.private_key.map(|c| c.kind),
+            Some(SshKeyFileKind::PublicKey)
+        );
+        assert_eq!(
+            swapped.public_key.map(|c| c.kind),
+            Some(SshKeyFileKind::PrivateKey)
+        );
     });
 }

@@ -175,6 +175,68 @@ pub struct SshKeyDto {
     pub comment: String,
     /// The whole public key line.
     pub public_key: String,
+    /// The private key next to the `.pub` file, when it exists (Rust addition).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<String>,
+}
+
+/// What one half of an SSH key pair is (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SshKeyFileKindDto {
+    /// `missing`: nothing at that path.
+    Missing,
+    /// `notAbsolute`: a relative path.
+    NotAbsolute,
+    /// `notAFile`: a folder or another non-file.
+    NotAFile,
+    /// `privateKey`.
+    PrivateKey,
+    /// `publicKey`: a `.pub` file.
+    PublicKey,
+    /// `publicKeyLine`: a public key line given instead of a path.
+    PublicKeyLine,
+    /// `notAKey`: a file that is not an SSH key.
+    NotAKey,
+    /// `unreadable`.
+    Unreadable,
+}
+
+/// One checked half of an SSH key pair (Rust addition). Never holds file content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyFileCheckDto {
+    /// The resolved path, or the key line as given.
+    pub path: String,
+    /// What it is.
+    pub kind: SshKeyFileKindDto,
+    /// The key type of a public key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_type: Option<String>,
+    /// The comment of a public key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+}
+
+/// `signing.inspectSshKeyFiles` result (Rust addition).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshKeyFilesDto {
+    /// The private key, when one was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key: Option<SshKeyFileCheckDto>,
+    /// The public key, when one was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<SshKeyFileCheckDto>,
+    /// The file next to the public key without `.pub`, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sibling_private: Option<String>,
+    /// The file next to the private key with `.pub`, when it exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sibling_public: Option<String>,
+    /// Whether the two halves are the same key, when that can be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_key: Option<bool>,
 }
 
 /// An entry of the allowed signers file (TS `AllowedSignerDto`).

@@ -192,12 +192,31 @@ fn the_profile_fields_have_their_names() {
     assert_eq!(profile_field_label(F::GitEmail), "Email (user.email)");
     assert_eq!(
         profile_field_label(F::SigningKey),
-        "Signing key (user.signingkey)"
+        "GPG key id (user.signingkey)"
     );
     assert_eq!(
         profile_field_label(F::Sync),
         "Use this identity for git (writes your global git config)"
     );
+    // The SSH key fields: a short label under the "SSH key" heading, a name that stands alone.
+    for (f, label, name) in [
+        (F::SshKey, "Key in ~/.ssh", "SSH key in ~/.ssh"),
+        (F::SshPrivateKey, "Private key", "SSH private key"),
+        (
+            F::SshPublicKey,
+            "Public key (.pub)",
+            "SSH public key (.pub)",
+        ),
+        (F::Signing, "Signing key", "Signing key"),
+        (
+            F::SigningKey,
+            "GPG key id (user.signingkey)",
+            "GPG key id (user.signingkey)",
+        ),
+    ] {
+        assert_eq!(profile_field_label(f), label);
+        assert_eq!(profile_field_name(f), name);
+    }
 }
 
 #[test]
@@ -219,8 +238,10 @@ fn the_sync_explanation_says_what_git_uses() {
     };
     let on = profile_sync_text(true, &global);
     assert_eq!(on, SYNC_ON_TEXT);
-    assert!(on.starts_with("Gitaverse writes user.name, user.email and user.signingkey"));
-    assert!(on.ends_with("Leaving the signing key empty removes user.signingkey."));
+    assert!(on.starts_with(
+        "Gitaverse writes user.name, user.email, user.signingkey and, for an SSH key, gpg.format"
+    ));
+    assert!(on.ends_with("A signing key of None removes user.signingkey."));
     assert_eq!(
         profile_sync_text(false, &global),
         "Your global git config is left as it is. Commits use: Alex Example <alex@example.com>"
@@ -335,8 +356,8 @@ mod profile_views {
     use gitaverse_ui_model::demo::DEMO_NOW;
     use gitaverse_ui_model::test_support::FakeBridge;
     use gitaverse_ui_model::{
-        AppStore, GitBridge, Modal, ProfileEdit, ProfileField, ProfileSaveError, StoreDeps,
-        ThemeKind,
+        AppStore, GitBridge, Modal, ProfileEdit, ProfileField, ProfileSaveError, SigningChoice,
+        SshKeyRole, StoreDeps, ThemeKind,
     };
     use gitaverse_ui_theme::StoreHandle;
     use gpui::{
@@ -496,13 +517,17 @@ mod profile_views {
         let mut w = open(cx);
         w.editor();
         w.type_into("profile-name", "Alex Q. Example");
+        w.store.set_signing(SigningChoice::GpgKey);
+        w.settle();
         w.type_into("profile-signing-key", "ABCDEF12");
         let want = ProfileEdit {
             display_name: "Alex Q. Example".to_owned(),
             git_name: "Alex Example".to_owned(),
             git_email: "alex@example.com".to_owned(),
             signing_key: "ABCDEF12".to_owned(),
+            signing: SigningChoice::GpgKey,
             gitconfig_sync: true,
+            ..ProfileEdit::default()
         };
         assert_eq!(w.draft(), Some(want.clone()));
         w.click("button-profile-save");
@@ -676,6 +701,227 @@ mod profile_views {
     }
 
     #[gpui::test]
+    fn the_ssh_key_section_has_its_named_controls(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        for selector in [
+            "select-profile-ssh-key",
+            "button-profile-browse-private",
+            "button-profile-browse-public",
+            "select-profile-signing",
+            "profile-signing-preview",
+            "profile-field-display-name",
+        ] {
+            assert!(w.has(selector), "{selector}");
+        }
+        assert_eq!(
+            super::super::profile_field_name(ProfileField::SshPrivateKey),
+            "SSH private key"
+        );
+        assert_eq!(
+            super::super::profile_field_label(ProfileField::SshPublicKey),
+            "Public key (.pub)"
+        );
+        assert_eq!(
+            super::super::browse_name(SshKeyRole::Public),
+            "Browse for the SSH public key"
+        );
+        // The key list was loaded: no status line once keys are listed.
+        assert!(!w.has("profile-ssh-keys-status"));
+    }
+
+    #[gpui::test]
+    fn the_ssh_fields_show_the_stores_draft_and_typing_reaches_it(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        assert_eq!(w.value("profile-ssh-private"), "");
+        w.store.choose_ssh_key(Some(0));
+        w.settle();
+        assert_eq!(w.value("profile-ssh-private"), "/home/alex/.ssh/id_ed25519");
+        assert_eq!(
+            w.value("profile-ssh-public"),
+            "/home/alex/.ssh/id_ed25519.pub"
+        );
+        assert!(w.has("profile-note-ssh-public-key"));
+        w.type_into("profile-ssh-public", "/home/alex/.ssh/other.pub");
+        assert_eq!(
+            w.store.state().profile.ssh.draft.public_key,
+            "/home/alex/.ssh/other.pub"
+        );
+        assert_eq!(
+            w.draft().map(|d| d.ssh_public_key),
+            Some("/home/alex/.ssh/other.pub".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn browse_opens_the_file_picker_and_fills_both_halves(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        w.bridge
+            .lock()
+            .profile
+            .picked_file
+            .push_back(Ok(Some("/home/alex/.ssh/id_ed25519".to_owned())));
+        w.click("button-profile-browse-private");
+        let calls = w.bridge.lock().profile.pick_file_calls.clone();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].title, "Choose your SSH private key");
+        assert_eq!(calls[0].near, None);
+        assert_eq!(w.value("profile-ssh-private"), "/home/alex/.ssh/id_ed25519");
+        assert_eq!(
+            w.value("profile-ssh-public"),
+            "/home/alex/.ssh/id_ed25519.pub"
+        );
+        // The public half's Browse starts near the files already chosen.
+        w.click("button-profile-browse-public");
+        let calls = w.bridge.lock().profile.pick_file_calls.clone();
+        assert_eq!(calls[1].title, "Choose your SSH public key (.pub)");
+        assert_eq!(
+            calls[1].near.as_deref(),
+            Some("/home/alex/.ssh/id_ed25519.pub")
+        );
+    }
+
+    #[gpui::test]
+    fn the_gpg_field_shows_only_for_a_gpg_key(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        assert!(!w.has("profile-field-signing-key"));
+        w.store.set_signing(SigningChoice::GpgKey);
+        w.settle();
+        assert!(w.has("profile-field-signing-key"));
+        w.store.set_signing(SigningChoice::SshKey);
+        w.settle();
+        assert!(!w.has("profile-field-signing-key"));
+        assert!(w.has("profile-signing-preview"));
+    }
+
+    #[gpui::test]
+    fn an_ssh_key_error_is_an_alert_under_its_field_with_the_focus(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        w.store.update(|s| {
+            s.profile.error = Some(ProfileSaveError::at(
+                ProfileField::SshPublicKey,
+                "This public key does not belong to the private key above.",
+            ));
+            true
+        });
+        w.settle();
+        assert!(w.has("profile-error-ssh-public-key"));
+        assert!(w.is_focused("profile-ssh-public"));
+        // A save with a .pub in the private field never reaches the bridge.
+        w.type_into("profile-ssh-private", "/home/alex/.ssh/id_ed25519.pub");
+        w.click("button-profile-save");
+        assert!(w.has("profile-error-ssh-private-key"));
+        assert!(w.is_focused("profile-ssh-private"));
+        assert_eq!(w.bridge.lock().profile.saves.len(), 0);
+    }
+
+    #[gpui::test]
+    fn tab_goes_through_the_ssh_fields_in_document_order(cx: &mut TestAppContext) {
+        cx.update(crate::focus::bind_keys);
+        let mut w = open(cx);
+        w.editor();
+        let email = w.field("profile-git-email");
+        w.window.update(|window, cx| {
+            email.update(cx, |state, cx| state.focus(window, cx));
+        });
+        w.settle();
+        // Email, the key list, the private key.
+        w.press("tab");
+        w.press("tab");
+        assert!(w.is_focused("profile-ssh-private"));
+        // Its Browse… button, then the public key.
+        w.press("tab");
+        w.press("tab");
+        assert!(w.is_focused("profile-ssh-public"));
+    }
+
+    #[gpui::test]
+    fn in_a_short_window_the_fields_scroll_and_the_buttons_stay(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.window.simulate_resize(size(px(1000.0), px(600.0)));
+        w.editor();
+        let save = w
+            .window
+            .debug_bounds("button-profile-save")
+            .expect("the Save button");
+        assert!(save.bottom() <= px(600.0), "{save:?}");
+        let body = w.window.debug_bounds("profile-body").expect("the body");
+        assert!(body.bottom() <= save.top(), "{body:?} {save:?}");
+        // The error of a field further down scrolls it into view.
+        w.store.update(|s| {
+            s.profile.error = Some(ProfileSaveError::at(ProfileField::Sync, "Failed."));
+            true
+        });
+        w.settle();
+        let offset = w
+            .modals
+            .read_with(w.window, |m, _| m.profile_scroll().offset());
+        assert!(offset.y < px(0.0), "{offset:?}");
+    }
+
+    /// The bounds of `selector` lie inside the scrolling body.
+    fn inside_the_body(w: &mut Win<'_>, selector: &str) {
+        let body = w.window.debug_bounds("profile-body").expect("the body");
+        let it = w.window.debug_bounds(leak(selector)).expect(selector);
+        assert!(
+            it.top() >= body.top() && it.bottom() <= body.bottom(),
+            "{selector}: {it:?} outside {body:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn tab_to_the_check_box_scrolls_it_into_view(cx: &mut TestAppContext) {
+        cx.update(crate::focus::bind_keys);
+        let mut w = open(cx);
+        w.window.simulate_resize(size(px(1000.0), px(600.0)));
+        w.editor();
+        let email = w.field("profile-git-email");
+        w.window.update(|window, cx| {
+            email.update(cx, |state, cx| state.focus(window, cx));
+        });
+        w.settle();
+        // The key list, the private key and its Browse…, the public key and its Browse…,
+        // "Signing key", the check box.
+        for _ in 0..7 {
+            w.press("tab");
+        }
+        inside_the_body(&mut w, "check-profile-sync");
+        // Shift+Tab back to "Signing key" keeps it in view too.
+        w.press("shift-tab");
+        inside_the_body(&mut w, "select-profile-signing");
+    }
+
+    #[gpui::test]
+    fn choosing_a_gpg_key_scrolls_its_field_into_view(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.window.simulate_resize(size(px(1000.0), px(600.0)));
+        w.editor();
+        w.store.set_signing(SigningChoice::GpgKey);
+        w.settle();
+        w.settle();
+        inside_the_body(&mut w, "profile-field-signing-key");
+    }
+
+    #[gpui::test]
+    fn the_signing_note_names_commit_gpgsign_or_an_unused_key(cx: &mut TestAppContext) {
+        let mut w = open(cx);
+        w.editor();
+        assert!(!w.has("profile-gpgsign") && !w.has("profile-ssh-unused"));
+        w.store.choose_ssh_key(Some(0));
+        w.settle();
+        // Signing is None: the chosen key is saved but used for nothing, and the dialog says so.
+        assert!(w.has("profile-ssh-unused"));
+        w.store.set_signing(SigningChoice::SshKey);
+        w.settle();
+        assert!(w.has("profile-gpgsign"));
+        assert!(!w.has("profile-ssh-unused"));
+    }
+
+    #[gpui::test]
     fn a_repository_identity_is_shown(cx: &mut TestAppContext) {
         let mut w = open(cx);
         w.editor();
@@ -738,6 +984,7 @@ fn the_init_dialog_is_named_and_lists_the_templates() {
         identity: identity.clone(),
         gitconfig_sync: true,
         global: identity,
+        ..gitaverse_ui_model::ProfileView::default()
     });
     assert_eq!(
         first_commit_label(&s),

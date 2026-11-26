@@ -22,13 +22,14 @@ use std::future::Future;
 
 use gitaverse_api::{ApiCallOptions, NoParams, RepoIdParams, Spawner};
 use gitaverse_api_local::methods::{
-    CommitCreate, SigningConfigure, SigningListSshKeys, SigningSignersAdd, SigningSignersList,
-    SigningSignersRemove, SigningStatus, StagingDiscard, StagingStage, UndoEntries, UndoRedo,
-    UndoUndo,
+    CommitCreate, SigningConfigure, SigningInspectSshKeyFiles, SigningListSshKeys,
+    SigningSignersAdd, SigningSignersList, SigningSignersRemove, SigningStatus, StagingDiscard,
+    StagingStage, UndoEntries, UndoRedo, UndoUndo,
 };
 use gitaverse_api_local::{
     CoAuthorParam, CommitCreateParams, DiscardTargetParam, SigningConfigureParams,
-    SigningSignersAddParams, SigningSignersRemoveParams, StagingDiscardParams, StagingStageParams,
+    SigningInspectSshKeyFilesParams, SigningSignersAddParams, SigningSignersRemoveParams,
+    SshKeyFileKindDto, StagingDiscardParams, StagingStageParams,
 };
 use gitaverse_application::{EntryStatus, LocalPathList, SigningFormat, SigningScope};
 use gitaverse_git_fixtures::{CommitOptions, RepoFixtureBuilder};
@@ -375,6 +376,62 @@ fn signing_list_ssh_keys_lists_the_public_keys_of_the_home_directory() {
                 .unwrap()
                 .contains("PRIVATE KEY")
         );
+        // Rust addition: the private key next to the `.pub`.
+        let private = ssh.join("id_ed25519").to_string_lossy().into_owned();
+        assert_eq!(keys[0].private_key.as_deref(), Some(private.as_str()));
+        rig.dispose().await;
+    });
+}
+
+/// Rust addition: `signing.inspectSshKeyFiles` checks the two halves through the API.
+#[test]
+fn signing_inspect_ssh_key_files_checks_both_halves() {
+    each_transport(|spawn, kind| async move {
+        let rig = boot(&spawn, kind, |b| b).await;
+        let c = &rig.client;
+        let ssh = rig.home_dir.join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        let key = "AAAAC3NzaC1lZDI1NTE5AAAAIGxqRQ4m2yoXy2x6ZkHfZlmBqEv3dVXx8gkGQ7v0hP2u";
+        std::fs::write(
+            ssh.join("id_ed25519.pub"),
+            format!("ssh-ed25519 {key} ada@example.com\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            ssh.join("id_ed25519"),
+            "-----BEGIN RSA PRIVATE KEY-----\nfiller\n-----END RSA PRIVATE KEY-----\n",
+        )
+        .unwrap();
+        let public = ssh.join("id_ed25519.pub").to_string_lossy().into_owned();
+        let files = must(
+            c.call::<SigningInspectSshKeyFiles>(
+                SigningInspectSshKeyFilesParams {
+                    private_key: Some(public.clone()),
+                    public_key: Some(public.clone()),
+                },
+                &o(),
+            )
+            .await,
+        );
+        assert_eq!(
+            files.private_key.map(|c| c.kind),
+            Some(SshKeyFileKindDto::PublicKey)
+        );
+        let checked = files.public_key.unwrap();
+        assert_eq!(checked.kind, SshKeyFileKindDto::PublicKey);
+        assert_eq!(checked.comment.as_deref(), Some("ada@example.com"));
+        let private = ssh.join("id_ed25519").to_string_lossy().into_owned();
+        assert_eq!(files.sibling_private.as_deref(), Some(private.as_str()));
+        let refused = c
+            .call::<SigningInspectSshKeyFiles>(
+                SigningInspectSshKeyFilesParams {
+                    private_key: Some("a\0b".to_owned()),
+                    public_key: None,
+                },
+                &o(),
+            )
+            .await;
+        assert!(refused.is_err());
         rig.dispose().await;
     });
 }

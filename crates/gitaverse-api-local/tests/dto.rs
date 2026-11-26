@@ -18,7 +18,8 @@ use gitaverse_api_local::{UndoEntriesResult, dto};
 use gitaverse_application::{
     AllowedSigner, CommandResult, EntryStatus, GpgAvailability, HooksView, JournalEntry,
     RecordedHead, RecordedMessage, RecordedState, SigningProblem, SigningProblemCode,
-    SigningStatus, SigningStatusFormat, SshPublicKey, Warning,
+    SigningStatus, SigningStatusFormat, SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey,
+    Warning,
 };
 use gitaverse_domain::{
     ChangeArea, HeadKind, Oid, RepoPath, SignatureState, SignatureStatus, Worktree, WorktreeFlag,
@@ -344,11 +345,75 @@ fn allowed_signer_and_ssh_key() {
         key: "K".to_owned(),
         comment: "c".to_owned(),
         public_key: "t K c".to_owned(),
+        private_key: None,
     });
     assert_eq!(
         serde_json::to_value(key).unwrap(),
         json!({ "path": "/p.pub", "name": "p", "type": "t", "key": "K", "comment": "c", "publicKey": "t K c" })
     );
+}
+
+#[test]
+fn ssh_key_files_carry_kinds_as_camel_case_and_the_private_key_next_to_a_pub() {
+    // Rust addition: `privateKey` on the key list and `signing.inspectSshKeyFiles`.
+    let key = dto::ssh_key(&SshPublicKey {
+        path: "/h/.ssh/id.pub".to_owned(),
+        name: "id".to_owned(),
+        key_type: "ssh-ed25519".to_owned(),
+        key: "K".to_owned(),
+        comment: String::new(),
+        public_key: "ssh-ed25519 K".to_owned(),
+        private_key: Some("/h/.ssh/id".to_owned()),
+    });
+    assert_eq!(
+        serde_json::to_value(key).unwrap()["privateKey"],
+        json!("/h/.ssh/id")
+    );
+    let files = dto::ssh_key_files(&SshKeyFiles {
+        private_key: Some(SshKeyFileCheck {
+            path: "/h/.ssh/id".to_owned(),
+            kind: SshKeyFileKind::PrivateKey,
+            key_type: None,
+            comment: None,
+        }),
+        public_key: Some(SshKeyFileCheck {
+            path: "/h/.ssh/id.pub".to_owned(),
+            kind: SshKeyFileKind::PublicKey,
+            key_type: Some("ssh-ed25519".to_owned()),
+            comment: Some("fixture@example.com".to_owned()),
+        }),
+        sibling_private: Some("/h/.ssh/id".to_owned()),
+        sibling_public: None,
+        same_key: Some(true),
+    });
+    assert_eq!(
+        serde_json::to_value(files).unwrap(),
+        json!({
+            "privateKey": { "path": "/h/.ssh/id", "kind": "privateKey" },
+            "publicKey": {
+                "path": "/h/.ssh/id.pub", "kind": "publicKey",
+                "keyType": "ssh-ed25519", "comment": "fixture@example.com"
+            },
+            "siblingPrivate": "/h/.ssh/id",
+            "sameKey": true
+        })
+    );
+    for (kind, text) in [
+        (SshKeyFileKind::Missing, "missing"),
+        (SshKeyFileKind::NotAbsolute, "notAbsolute"),
+        (SshKeyFileKind::NotAFile, "notAFile"),
+        (SshKeyFileKind::PublicKeyLine, "publicKeyLine"),
+        (SshKeyFileKind::NotAKey, "notAKey"),
+        (SshKeyFileKind::Unreadable, "unreadable"),
+    ] {
+        let c = dto::ssh_key_file_check(&SshKeyFileCheck {
+            path: "p".to_owned(),
+            kind,
+            key_type: None,
+            comment: None,
+        });
+        assert_eq!(serde_json::to_value(c).unwrap()["kind"], json!(text));
+    }
 }
 
 #[test]

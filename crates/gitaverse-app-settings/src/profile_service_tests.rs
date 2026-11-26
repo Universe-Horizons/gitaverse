@@ -9,7 +9,7 @@ use serde_json::json;
 use super::*;
 use crate::model::SettingOrigin;
 use crate::model::setting;
-use crate::profiles::ProfileBuilder;
+use crate::profiles::{ProfileBuilder, ProfileSigningFormat};
 use crate::settings_service::{ResolvedSetting, SettingsReadOptions};
 use crate::test_support::{
     FakeGitConfig, FakeTabs, GitOp, HarnessOptions, SettingsHarness, cancelled, code, harness,
@@ -122,6 +122,7 @@ fn identity(name: Option<&str>, email: Option<&str>, key: Option<&str>) -> Profi
         name: name.map(str::to_owned),
         email: email.map(str::to_owned),
         signing_key: key.map(str::to_owned),
+        ..ProfileIdentity::default()
     }
 }
 
@@ -330,11 +331,14 @@ mod seed {
         assert_eq!(p.name, "Alex Example");
         assert_eq!(
             p.identity,
-            identity(
-                Some("Alex Example"),
-                Some("alex@example.com"),
-                Some("ABC123")
-            )
+            ProfileIdentity {
+                signing_format: Some(ProfileSigningFormat::Openpgp),
+                ..identity(
+                    Some("Alex Example"),
+                    Some("alex@example.com"),
+                    Some("ABC123")
+                )
+            }
         );
         assert!(p.gitconfig_sync);
         assert_eq!(p.avatar, ProfileAvatar::Initials);
@@ -412,11 +416,14 @@ mod seed {
         assert_eq!(active.name, "Alex Example");
         assert_eq!(
             active.identity,
-            identity(
-                Some("Alex Example"),
-                Some("alex@example.com"),
-                Some("ABC123")
-            )
+            ProfileIdentity {
+                signing_format: Some(ProfileSigningFormat::Openpgp),
+                ..identity(
+                    Some("Alex Example"),
+                    Some("alex@example.com"),
+                    Some("ABC123")
+                )
+            }
         );
         assert!(active.gitconfig_sync);
         assert_eq!(active.created_at, 1);
@@ -470,12 +477,44 @@ mod seed {
         assert!(!active.gitconfig_sync);
     }
 
-    /// A literal SSH RSA key (`key::ssh-rsa …`) is valid for git but over the 512-character
-    /// profile limit: it is left out of the identity, and the sync stays off so a later save
-    /// cannot remove it from the global config.
+    /// A literal SSH RSA key (`key::ssh-rsa …`, about 740 characters) is kept as the public
+    /// key, signing with SSH, and the sync stays on: a save writes it back unchanged.
+    #[test]
+    fn a_long_literal_ssh_key_is_kept_and_a_save_writes_it_back() {
+        let long_key = format!("key::ssh-rsa {}", "A".repeat(728));
+        let t = make_with(MakeOpts {
+            git: Some(git_with(&[
+                ("user.name", "Alex Example"),
+                ("user.email", "alex@example.com"),
+                ("user.signingkey", &long_key),
+                ("gpg.format", "ssh"),
+            ])),
+            ..MakeOpts::default()
+        });
+        let p = t.profiles.active().unwrap();
+        assert_eq!(
+            p.identity.ssh_public_key.as_deref(),
+            Some(long_key.as_str())
+        );
+        assert_eq!(p.identity.signing_format, Some(ProfileSigningFormat::Ssh));
+        assert!(p.gitconfig_sync);
+        t.update(
+            DEFAULT_PROFILE_ID,
+            &ProfilePatch {
+                name: Some("Alex".to_owned()),
+                ..ProfilePatch::default()
+            },
+        )
+        .unwrap();
+        assert!(t.git.log().is_empty(), "{:?}", t.git.log());
+    }
+
+    /// A signing key git accepts but the profile cannot hold (over 8192 characters) is left out
+    /// of the identity, and the sync stays off so a later save cannot remove it from the global
+    /// config.
     #[test]
     fn a_dropped_signing_key_keeps_the_sync_off_and_a_later_save_keeps_it() {
-        let long_key = format!("key::ssh-rsa {}", "A".repeat(600));
+        let long_key = format!("key::ssh-rsa {}", "A".repeat(9000));
         let git = || {
             git_with(&[
                 ("user.name", "Alex Example"),
@@ -545,6 +584,239 @@ mod seed {
             t.git.value("user.email").as_deref(),
             Some("alex@example.com")
         );
+    }
+}
+
+/// The SSH key pair and signing format (Rust addition): the one-time split of the single
+/// signing key, and what the sync writes. Fictional paths and keys only.
+mod signing_keys {
+    use super::*;
+
+    fn v1_doc(store: &InMemoryDocumentStore, identity: &Value, sync: bool) {
+        let doc = json!({
+            "schemaVersion": 1,
+            "activeId": "default",
+            "profiles": [{
+                "id": "default",
+                "name": "Alex",
+                "identity": identity,
+                "avatar": { "kind": "initials" },
+                "integrations": [],
+                "preferences": {},
+                "tabs": [],
+                "gitconfigSync": sync,
+                "createdAt": 1,
+                "updatedAt": 1
+            }]
+        });
+        store.seed_raw(NAME, &doc.to_string(), 1);
+    }
+
+    fn loaded(
+        store: &Arc<InMemoryDocumentStore>,
+        git: &Arc<FakeGitConfig>,
+    ) -> (
+        ProfileService,
+        Arc<StdMutex<Vec<ProfileChangeKind>>>,
+        Release,
+    ) {
+        let p = ProfileService::new(ProfileServiceDeps {
+            store: Arc::clone(store) as Arc<dyn DocumentStorePort>,
+            clock: Arc::new(gitaverse_testing::FakeClock::new()),
+            tabs: Arc::new(FakeTabs::default()),
+            settings: None,
+            git_config: Some(Arc::clone(git) as Arc<dyn GlobalGitConfig>),
+        });
+        let events = Arc::new(StdMutex::new(Vec::new()));
+        let sink = Arc::clone(&events);
+        let sub = p.events().on(move |e| {
+            let ProfileEvent::Changed { kind, .. } = e;
+            sink.lock().unwrap().push(*kind);
+        });
+        run(p.load(&o())).unwrap();
+        (p, events, sub)
+    }
+
+    fn writes(store: &InMemoryDocumentStore) -> usize {
+        store.writes().iter().filter(|w| w.name == NAME).count()
+    }
+
+    fn ssh(private: Option<&str>, public: Option<&str>) -> ProfileIdentity {
+        ProfileIdentity {
+            signing_format: Some(ProfileSigningFormat::Ssh),
+            ssh_private_key: private.map(str::to_owned),
+            ssh_public_key: public.map(str::to_owned),
+            ..identity(Some("Alex Example"), Some("alex@example.com"), None)
+        }
+    }
+
+    fn gpg(key: &str) -> ProfileIdentity {
+        ProfileIdentity {
+            signing_format: Some(ProfileSigningFormat::Openpgp),
+            ..identity(Some("Alex Example"), Some("alex@example.com"), Some(key))
+        }
+    }
+
+    fn synced_git(extra: &[(&str, &str)]) -> Arc<FakeGitConfig> {
+        let mut pairs = vec![
+            ("user.name", "Alex Example"),
+            ("user.email", "alex@example.com"),
+        ];
+        pairs.extend_from_slice(extra);
+        Arc::new(git_with(&pairs))
+    }
+
+    fn save(p: &ProfileService, identity: ProfileIdentity) -> Result<Profile> {
+        run(p.update(
+            DEFAULT_PROFILE_ID,
+            &ProfilePatch {
+                identity: Some(identity),
+                gitconfig_sync: Some(true),
+                ..ProfilePatch::default()
+            },
+            &o(),
+        ))
+    }
+
+    #[test]
+    fn load_splits_a_version_1_signing_key_once_without_touching_git() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        v1_doc(
+            &store,
+            &json!({"name": "Alex Example", "email": "alex@example.com",
+                    "signingKey": "/home/alex/.ssh/id_ed25519.pub"}),
+            true,
+        );
+        let git = synced_git(&[]);
+        let (p, events, _sub) = loaded(&store, &git);
+        let identity = p.active().unwrap().identity;
+        assert_eq!(identity, ssh(None, Some("/home/alex/.ssh/id_ed25519.pub")));
+        assert_eq!(writes(&store), 1);
+        let doc = stored(&store, NAME).unwrap();
+        assert_eq!(doc["schemaVersion"], json!(2));
+        assert_eq!(
+            doc["profiles"][0]["identity"]["signingFormat"],
+            json!("ssh")
+        );
+        assert_eq!(*events.lock().unwrap(), [ProfileChangeKind::Updated]);
+        assert!(git.log().is_empty(), "{:?}", git.log());
+        // The next launch finds nothing to split.
+        let (_again, events, _sub2) = loaded(&store, &git);
+        assert_eq!(writes(&store), 1);
+        assert!(events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_gpg_key_id_is_kept_and_marked_as_gpg() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        v1_doc(&store, &json!({"signingKey": "3AA5C34371567BD2"}), false);
+        let (p, _events, _sub) = loaded(&store, &synced_git(&[]));
+        let identity = p.active().unwrap().identity;
+        assert_eq!(identity.signing_key.as_deref(), Some("3AA5C34371567BD2"));
+        assert_eq!(identity.signing_format, Some(ProfileSigningFormat::Openpgp));
+    }
+
+    #[test]
+    fn a_version_1_document_without_a_signing_key_is_not_rewritten() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        v1_doc(&store, &json!({"name": "Alex Example"}), false);
+        let (_p, events, _sub) = loaded(&store, &synced_git(&[]));
+        assert_eq!(writes(&store), 0);
+        assert!(events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_failed_migration_write_is_logged_and_loading_goes_on() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        v1_doc(&store, &json!({"signingKey": "/k/id.pub"}), false);
+        store.fail_next(DocumentStoreOp::Write, ErrorCode::Io);
+        let (p, events, _sub) = loaded(&store, &synced_git(&[]));
+        assert_eq!(
+            p.active().unwrap().identity.signing_key.as_deref(),
+            Some("/k/id.pub")
+        );
+        assert!(events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_synced_ssh_save_writes_the_pub_path_and_gpg_format() {
+        let store = Arc::new(InMemoryDocumentStore::new());
+        let git = synced_git(&[]);
+        let (p, _events, _sub) = loaded(&store, &git);
+        save(&p, ssh(Some("/k/id_ed25519"), Some("/k/id_ed25519.pub"))).unwrap();
+        assert_eq!(
+            git.value("user.signingkey").as_deref(),
+            Some("/k/id_ed25519.pub")
+        );
+        assert_eq!(git.value("gpg.format").as_deref(), Some("ssh"));
+        assert_eq!(stored(&store, NAME).unwrap()["schemaVersion"], json!(2));
+        // The private key elsewhere: git gets the private key path.
+        save(&p, ssh(Some("/k/id_ed25519"), Some("/other/id.pub"))).unwrap();
+        assert_eq!(
+            git.value("user.signingkey").as_deref(),
+            Some("/k/id_ed25519")
+        );
+    }
+
+    #[test]
+    fn switching_to_gpg_clears_only_an_ssh_gpg_format() {
+        let git = synced_git(&[("gpg.format", "ssh")]);
+        let (p, _events, _sub) = loaded(&Arc::new(InMemoryDocumentStore::new()), &git);
+        save(&p, gpg("3AA5C34371567BD2")).unwrap();
+        assert_eq!(git.value("gpg.format"), None);
+        assert_eq!(
+            git.value("user.signingkey").as_deref(),
+            Some("3AA5C34371567BD2")
+        );
+
+        let git = synced_git(&[("gpg.format", "x509")]);
+        let (p, _events, _sub) = loaded(&Arc::new(InMemoryDocumentStore::new()), &git);
+        save(&p, gpg("3AA5C34371567BD2")).unwrap();
+        assert_eq!(git.value("gpg.format").as_deref(), Some("x509"));
+    }
+
+    #[test]
+    fn signing_with_nothing_removes_the_key_and_leaves_gpg_format() {
+        let git = synced_git(&[("gpg.format", "ssh"), ("user.signingkey", "/k/id.pub")]);
+        let (p, _events, _sub) = loaded(&Arc::new(InMemoryDocumentStore::new()), &git);
+        save(
+            &p,
+            identity(Some("Alex Example"), Some("alex@example.com"), None),
+        )
+        .unwrap();
+        assert_eq!(git.value("user.signingkey"), None);
+        assert_eq!(git.value("gpg.format").as_deref(), Some("ssh"));
+    }
+
+    #[test]
+    fn a_failed_save_restores_all_four_keys() {
+        let git = synced_git(&[("gpg.format", "x509"), ("user.signingkey", "OLD")]);
+        let store = Arc::new(InMemoryDocumentStore::new());
+        let (p, _events, _sub) = loaded(&store, &git);
+        let before = entries(&git);
+        store.fail_next(DocumentStoreOp::Write, ErrorCode::Io);
+        let mut changed = ssh(Some("/k/id"), Some("/k/id.pub"));
+        changed.name = Some("Someone Else".into());
+        assert_eq!(code(save(&p, changed)), ErrorCode::Io);
+        assert_eq!(entries(&git), before);
+    }
+
+    #[test]
+    fn invalid_ssh_fields_are_refused_before_git_is_touched() {
+        let git = synced_git(&[]);
+        let (p, _events, _sub) = loaded(&Arc::new(InMemoryDocumentStore::new()), &git);
+        for bad in [
+            ssh(Some("/k/id.pub"), None),
+            ssh(None, Some("/k/id")),
+            ssh(None, None),
+        ] {
+            assert_eq!(
+                code(save(&p, bad.clone())),
+                ErrorCode::InvalidArgument,
+                "{bad:?}"
+            );
+        }
+        assert!(git.log().is_empty(), "{:?}", git.log());
     }
 }
 
@@ -1253,7 +1525,7 @@ mod rust_only {
         assert_eq!(
             doc,
             json!({
-                "schemaVersion": 1,
+                "schemaVersion": 2,
                 "activeId": "default",
                 "profiles": [{
                     "id": "default",

@@ -24,14 +24,15 @@ use crate::analysis::{
 
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
-    CredentialAnswer, CredentialPrompt, DiffTarget, FileDiff, GitBridge, HeadState, LocalBranch,
-    OpOutcome, OperationKind, RecentRepository, RemoteBranches, RepoGenerations, RepoOp,
-    RepoOperation, RepoSnapshot, StatusSnapshot,
+    CredentialAnswer, CredentialPrompt, DiffTarget, FileDiff, FilePickRequest, GitBridge,
+    HeadState, LocalBranch, OpOutcome, OperationKind, RecentRepository, RemoteBranches,
+    RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, StatusSnapshot,
 };
 use crate::demo::utc_millis;
 use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
 use crate::profile::{
-    GitIdentity, ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, initials_of,
+    GitIdentity, ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, SshKeyChoice,
+    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, initials_of,
 };
 use crate::state::FileArea;
 use crate::store::Spawner;
@@ -384,6 +385,161 @@ pub struct FakeProfile {
     pub repo_override: Option<RepoIdentityOverride>,
     /// `repo_identity_override` calls: repository.
     pub override_calls: Vec<String>,
+    /// The next `pick_file` answers, in order (then `Ok(None)`, a cancel).
+    pub picked_file: VecDeque<BridgeResult<Option<String>>>,
+    /// `pick_file` calls.
+    pub pick_file_calls: Vec<FilePickRequest>,
+    /// What `ssh_keys` answers (default: [`fake_ssh_keys`]).
+    pub ssh_keys: BridgeResult<Vec<SshKeyChoice>>,
+    /// The files `inspect_ssh_key_files` knows, by absolute path (`~/` is `/home/alex/`);
+    /// any other path is `Missing` (default: [`fake_ssh_files`]).
+    pub ssh_files: BTreeMap<String, SshKeyFileCheck>,
+    /// The file next to each file (`id_ed25519` and `id_ed25519.pub`, both ways).
+    pub siblings: BTreeMap<String, String>,
+    /// Private and public key paths that are not the same key (`same_key` false); other pairs
+    /// of a private and a public key are the same key.
+    pub mismatched: Vec<(String, String)>,
+    /// While set, `inspect_ssh_key_files` fails with it.
+    pub inspect_error: Option<BridgeError>,
+    /// `inspect_ssh_key_files` calls: private and public values as passed.
+    pub inspect_calls: Vec<(Option<String>, Option<String>)>,
+}
+
+/// The fictional home folder of the fake SSH keys.
+pub const FAKE_HOME: &str = "/home/alex";
+
+/// The two fictional keys a [`FakeBridge`] lists: `id_ed25519` (with its private key) and
+/// `work` (a public key only).
+pub fn fake_ssh_keys() -> Vec<SshKeyChoice> {
+    vec![
+        SshKeyChoice {
+            name: "id_ed25519".to_owned(),
+            key_type: "ssh-ed25519".to_owned(),
+            comment: "alex@example.com".to_owned(),
+            public_key: format!("{FAKE_HOME}/.ssh/id_ed25519.pub"),
+            private_key: Some(format!("{FAKE_HOME}/.ssh/id_ed25519")),
+        },
+        SshKeyChoice {
+            name: "work".to_owned(),
+            key_type: "ssh-ed25519".to_owned(),
+            comment: "work laptop".to_owned(),
+            public_key: format!("{FAKE_HOME}/.ssh/work.pub"),
+            private_key: None,
+        },
+    ]
+}
+
+/// The files of the fake `~/.ssh`: the two keys of [`fake_ssh_keys`], and the siblings map.
+pub fn fake_ssh_files() -> (BTreeMap<String, SshKeyFileCheck>, BTreeMap<String, String>) {
+    let public = |path: String, comment: &str| SshKeyFileCheck {
+        path,
+        kind: SshKeyFileKind::PublicKey,
+        key_type: Some("ssh-ed25519".to_owned()),
+        comment: Some(comment.to_owned()),
+    };
+    let private = format!("{FAKE_HOME}/.ssh/id_ed25519");
+    let pub_path = format!("{private}.pub");
+    let work = format!("{FAKE_HOME}/.ssh/work.pub");
+    let files = BTreeMap::from([
+        (
+            private.clone(),
+            SshKeyFileCheck {
+                path: private.clone(),
+                kind: SshKeyFileKind::PrivateKey,
+                key_type: None,
+                comment: None,
+            },
+        ),
+        (
+            pub_path.clone(),
+            public(pub_path.clone(), "alex@example.com"),
+        ),
+        (work.clone(), public(work, "work laptop")),
+    ]);
+    let siblings = BTreeMap::from([(private.clone(), pub_path.clone()), (pub_path, private)]);
+    (files, siblings)
+}
+
+impl FakeProfile {
+    /// Adds a file to the fake `~/.ssh` world.
+    pub fn add_ssh_file(&mut self, path: &str, kind: SshKeyFileKind) {
+        self.ssh_files.insert(
+            path.to_owned(),
+            SshKeyFileCheck {
+                path: path.to_owned(),
+                kind,
+                key_type: (kind == SshKeyFileKind::PublicKey).then(|| "ssh-ed25519".to_owned()),
+                comment: None,
+            },
+        );
+    }
+
+    /// Makes `a` and `b` the files next to each other.
+    pub fn add_siblings(&mut self, a: &str, b: &str) {
+        self.siblings.insert(a.to_owned(), b.to_owned());
+        self.siblings.insert(b.to_owned(), a.to_owned());
+    }
+
+    /// What `inspect_ssh_key_files` answers for these values.
+    fn inspect(&self, private: Option<&str>, public: Option<&str>) -> SshKeyFiles {
+        let resolve = |v: &str| {
+            let v = v.trim();
+            v.strip_prefix("~/")
+                .map_or_else(|| v.to_owned(), |rest| format!("{FAKE_HOME}/{rest}"))
+        };
+        let check = |v: &str, line_ok: bool| {
+            let path = resolve(v);
+            if line_ok && crate::profile::looks_like_public_key_line(&path) {
+                return SshKeyFileCheck {
+                    path,
+                    kind: SshKeyFileKind::PublicKeyLine,
+                    key_type: None,
+                    comment: None,
+                };
+            }
+            if !path.starts_with('/') {
+                return SshKeyFileCheck {
+                    path,
+                    kind: SshKeyFileKind::NotAbsolute,
+                    key_type: None,
+                    comment: None,
+                };
+            }
+            self.ssh_files
+                .get(&path)
+                .cloned()
+                .unwrap_or(SshKeyFileCheck {
+                    path,
+                    kind: SshKeyFileKind::Missing,
+                    key_type: None,
+                    comment: None,
+                })
+        };
+        let private = private
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| check(v, false));
+        let public = public
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| check(v, true));
+        let sibling = |c: &Option<SshKeyFileCheck>| {
+            c.as_ref().and_then(|c| self.siblings.get(&c.path).cloned())
+        };
+        let same_key = match (&private, &public) {
+            (Some(k), Some(p))
+                if k.kind == SshKeyFileKind::PrivateKey && p.kind == SshKeyFileKind::PublicKey =>
+            {
+                Some(!self.mismatched.contains(&(k.path.clone(), p.path.clone())))
+            }
+            _ => None,
+        };
+        SshKeyFiles {
+            sibling_public: sibling(&private),
+            sibling_private: sibling(&public),
+            private_key: private,
+            public_key: public,
+            same_key,
+        }
+    }
 }
 
 impl Default for FakeProfile {
@@ -397,6 +553,14 @@ impl Default for FakeProfile {
             saves: Vec::new(),
             repo_override: None,
             override_calls: Vec::new(),
+            picked_file: VecDeque::new(),
+            pick_file_calls: Vec::new(),
+            ssh_keys: Ok(fake_ssh_keys()),
+            ssh_files: fake_ssh_files().0,
+            siblings: fake_ssh_files().1,
+            mismatched: Vec::new(),
+            inspect_error: None,
+            inspect_calls: Vec::new(),
         }
     }
 }
@@ -417,6 +581,9 @@ pub fn fake_profile() -> ProfileView {
         identity: identity.clone(),
         gitconfig_sync: true,
         global: identity,
+        ssh_private_key: None,
+        ssh_public_key: None,
+        signing: crate::profile::SigningChoice::None,
     }
 }
 
@@ -445,6 +612,9 @@ pub fn apply_profile_edit(view: &ProfileView, edit: &ProfileEdit) -> ProfileView
         },
         identity,
         gitconfig_sync: edit.gitconfig_sync,
+        ssh_private_key: opt(&edit.ssh_private_key),
+        ssh_public_key: opt(&edit.ssh_public_key),
+        signing: edit.signing,
     }
 }
 
@@ -1470,6 +1640,40 @@ impl GitBridge for FakeBridge {
         s.token("repoIdentityOverride", &opts);
         s.profile.override_calls.push(repo_id);
         ready(Ok(s.profile.repo_override.clone()))
+    }
+
+    fn pick_file(
+        &self,
+        request: FilePickRequest,
+    ) -> BoxFuture<'static, BridgeResult<Option<String>>> {
+        let mut s = self.lock();
+        s.profile.pick_file_calls.push(request);
+        ready(s.profile.picked_file.pop_front().unwrap_or(Ok(None)))
+    }
+
+    fn ssh_keys(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<Vec<SshKeyChoice>>> {
+        let mut s = self.lock();
+        s.token("sshKeys", &opts);
+        ready(s.profile.ssh_keys.clone())
+    }
+
+    fn inspect_ssh_key_files(
+        &self,
+        private_key: Option<String>,
+        public_key: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<SshKeyFiles>> {
+        let mut s = self.lock();
+        s.token("inspectSshKeyFiles", &opts);
+        s.profile
+            .inspect_calls
+            .push((private_key.clone(), public_key.clone()));
+        if let Some(e) = s.profile.inspect_error.clone() {
+            return ready(Err(e));
+        }
+        ready(Ok(s
+            .profile
+            .inspect(private_key.as_deref(), public_key.as_deref())))
     }
 
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {

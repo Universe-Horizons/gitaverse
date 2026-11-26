@@ -48,6 +48,12 @@ image.workspace = true
 async-channel.workspace = true
 tracing.workspace = true
 
+# The file chooser portal, asked directly so the SSH key picker opens in ~/.ssh: GPUI's
+# `PathPromptOptions` has no start folder. The same version and a subset of the features
+# gpui-pre's Linux platform already builds, so nothing new is compiled.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd.workspace = true
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gitaverse-ui-model = { workspace = true, features = ["test-support"] }

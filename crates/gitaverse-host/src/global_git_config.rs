@@ -2,8 +2,9 @@
 //! (F-141), `git config --global` through the core's git runner. It is what makes the profile
 //! identity sync work and what seeds the first profile from the identity commits already use.
 //!
-//! Only the identity keys (`user.name`, `user.email`, `user.signingkey`) can be written. Reads
-//! do not follow `include`/`includeIf`, so what is read (and saved for a rollback) is exactly
+//! Only the identity keys (`user.name`, `user.email`, `user.signingkey`, `gpg.format`) can be
+//! written; `gpg.format` names a signing format, it does not run a program. Reads do not
+//! follow `include`/`includeIf`, so what is read (and saved for a rollback) is exactly
 //! the file that is written. The commands go through the same decorated executor as every other
 //! git call, with the same environment allowlist; values are never logged.
 
@@ -173,7 +174,7 @@ mod tests {
 
     #[test]
     fn only_identity_keys_are_written() {
-        for key in ["user.name", "user.email", "user.signingkey"] {
+        for key in ["user.name", "user.email", "user.signingkey", "gpg.format"] {
             assert!(check_key(key, true).is_ok(), "{key}");
         }
         for key in ["core.editor", "credential.helper", "", "-x", "user"] {

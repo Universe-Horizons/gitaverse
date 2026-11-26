@@ -10,7 +10,7 @@ use gitaverse_ports::{ConfigPort, ConfigScope};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::{invalid, js_trim};
-use crate::profiles::ProfileIdentity;
+use crate::profiles::{GpgFormatChange, ProfileIdentity};
 
 /// Reads and writes `--global` git config values; keys are `section.name` (TS
 /// `GlobalGitConfig`).
@@ -114,6 +114,9 @@ pub enum IdentityConfigKey {
     /// `user.signingkey`.
     #[serde(rename = "user.signingkey")]
     UserSigningKey,
+    /// `gpg.format` (Rust addition): `ssh` when the profile signs with its SSH key.
+    #[serde(rename = "gpg.format")]
+    GpgFormat,
 }
 
 impl IdentityConfigKey {
@@ -123,15 +126,17 @@ impl IdentityConfigKey {
             Self::UserName => "user.name",
             Self::UserEmail => "user.email",
             Self::UserSigningKey => "user.signingkey",
+            Self::GpgFormat => "gpg.format",
         }
     }
 }
 
 /// The git keys written by the identity sync, in write order (TS `identityConfigKeys`).
-pub const IDENTITY_CONFIG_KEYS: [IdentityConfigKey; 3] = [
+pub const IDENTITY_CONFIG_KEYS: [IdentityConfigKey; 4] = [
     IdentityConfigKey::UserName,
     IdentityConfigKey::UserEmail,
     IdentityConfigKey::UserSigningKey,
+    IdentityConfigKey::GpgFormat,
 ];
 
 /// Previous values of the identity keys (Memento): `None` means the key was unset (TS
@@ -147,6 +152,9 @@ pub struct IdentityMemento {
     /// `user.signingkey`.
     #[serde(rename = "user.signingkey")]
     pub user_signing_key: Option<String>,
+    /// `gpg.format` (Rust addition; absent in older mementos).
+    #[serde(rename = "gpg.format", default)]
+    pub gpg_format: Option<String>,
 }
 
 impl IdentityMemento {
@@ -156,6 +164,7 @@ impl IdentityMemento {
             IdentityConfigKey::UserName => self.user_name.as_deref(),
             IdentityConfigKey::UserEmail => self.user_email.as_deref(),
             IdentityConfigKey::UserSigningKey => self.user_signing_key.as_deref(),
+            IdentityConfigKey::GpgFormat => self.gpg_format.as_deref(),
         }
     }
 
@@ -164,6 +173,7 @@ impl IdentityMemento {
             IdentityConfigKey::UserName => self.user_name = value,
             IdentityConfigKey::UserEmail => self.user_email = value,
             IdentityConfigKey::UserSigningKey => self.user_signing_key = value,
+            IdentityConfigKey::GpgFormat => self.gpg_format = value,
         }
     }
 }
@@ -179,10 +189,19 @@ pub struct SyncedIdentity {
     /// `user.signingkey`; removed when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing_key: Option<String>,
+    /// What happens to `gpg.format` (Rust addition; `keep` by default).
+    #[serde(default)]
+    pub gpg_format: GpgFormatChange,
+}
+
+/// Whether a `gpg.format` value is `ssh` (git compares it without case).
+fn is_ssh_format(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim().eq_ignore_ascii_case("ssh"))
 }
 
 /// Writes `identity` to the global config: `user.name` and `user.email` are set,
-/// `user.signingkey` is set or removed. All three previous values are captured first so a
+/// `user.signingkey` is set or removed, and `gpg.format` is set to `ssh`, cleared when it is
+/// `ssh`, or left alone ([`GpgFormatChange`]). All previous values are captured first so a
 /// failure part-way (or a later step of the caller) can be undone with [`restore_identity`].
 /// Values that are already right are not written.
 ///
@@ -206,6 +225,13 @@ pub async fn apply_identity(
             "A synced identity needs a name and an email.",
         )));
     }
+    let gpg_format = match identity.gpg_format {
+        GpgFormatChange::Keep => None,
+        GpgFormatChange::SetSsh => Some(Some("ssh")),
+        GpgFormatChange::ClearSsh => {
+            is_ssh_format(previous.get(IdentityConfigKey::GpgFormat)).then_some(None)
+        }
+    };
     let wanted = [
         (IdentityConfigKey::UserName, Some(identity.name.as_str())),
         (IdentityConfigKey::UserEmail, Some(identity.email.as_str())),
@@ -213,7 +239,9 @@ pub async fn apply_identity(
             IdentityConfigKey::UserSigningKey,
             identity.signing_key.as_deref(),
         ),
-    ];
+    ]
+    .into_iter()
+    .chain(gpg_format.map(|v| (IdentityConfigKey::GpgFormat, v)));
     for (key, value) in wanted {
         if previous.get(key) == value {
             continue;
@@ -232,13 +260,15 @@ pub async fn apply_identity(
 }
 
 /// Reads the identity the global config holds now: `user.name`, `user.email` and
-/// `user.signingkey`, each trimmed. A value that is empty or breaks the profile identity rules
-/// (name 1 to 200 characters without control characters; email 3 to 320 characters with an
-/// `@` and no white space; signing key 1 to 512 characters) is left out, so the identity is
-/// always a valid [`ProfileIdentity`]. The flag is `true` when a non-blank value was left out
-/// that way: git still holds it, so syncing the identity as read would overwrite or remove it
-/// (a long literal SSH signing key, say). Used to seed the first profile; the values are never
-/// logged.
+/// `user.signingkey`, each trimmed. The signing key goes to the SSH key fields (signing with
+/// SSH) when `gpg.format` is `ssh` or the value looks like an SSH key (a key line, a `.pub` or
+/// another path), else it is the GPG key id. A value that is empty or breaks the profile
+/// identity rules (name 1 to 200 characters without control characters; email 3 to 320
+/// characters with an `@` and no white space; a GPG key id 1 to 512 characters, an SSH public
+/// key up to 8192) is left out, so the identity is always a valid [`ProfileIdentity`]. The flag
+/// is `true` when a non-blank value was left out that way: git still holds it, so syncing the
+/// identity as read would overwrite or remove it. Used to seed the first profile; the values
+/// are never logged.
 ///
 /// # Errors
 ///
@@ -247,7 +277,7 @@ pub async fn read_identity(
     git: &dyn GlobalGitConfig,
     opts: &CallOptions,
 ) -> Result<(ProfileIdentity, bool)> {
-    let mut read = [None, None, None];
+    let mut read = [None, None, None, None];
     for (slot, key) in read.iter_mut().zip(IDENTITY_CONFIG_KEYS) {
         *slot = git
             .get(key.as_str(), opts)
@@ -255,7 +285,7 @@ pub async fn read_identity(
             .map(|v| js_trim(&v).to_owned())
             .filter(|v| !v.is_empty());
     }
-    let [name, email, signing_key] = read;
+    let [name, email, signing_key, gpg_format] = read;
     let mut dropped = false;
     let mut keep = |value: Option<String>, field: fn(String) -> ProfileIdentity| {
         let value = value?;
@@ -275,10 +305,21 @@ pub async fn read_identity(
             email: Some(v),
             ..ProfileIdentity::default()
         }),
-        signing_key: keep(signing_key, |v| ProfileIdentity {
-            signing_key: Some(v),
-            ..ProfileIdentity::default()
-        }),
+        ..ProfileIdentity::default()
+    };
+    let identity = match signing_key {
+        None => identity,
+        Some(value) => {
+            let with_key = identity
+                .clone()
+                .with_git_signing_key(value, gpg_format.as_deref());
+            if with_key.issue().is_none() {
+                with_key
+            } else {
+                dropped = true;
+                identity
+            }
+        }
     };
     Ok((identity, dropped))
 }

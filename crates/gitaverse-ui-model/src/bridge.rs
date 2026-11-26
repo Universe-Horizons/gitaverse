@@ -22,7 +22,9 @@ use crate::analysis::{
 };
 use crate::fold::Fold;
 use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
-use crate::profile::{ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride};
+use crate::profile::{
+    ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, SshKeyChoice, SshKeyFiles,
+};
 use crate::state::FileArea;
 use crate::types::{
     Author, BranchRef, Churn, Commit, FileChange, FileStat, Hunk, Lane, Stash, WipFile,
@@ -760,6 +762,36 @@ fn profile_unsupported() -> BridgeError {
     }
 }
 
+/// What the file picker shows (Rust addition, F-141).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilePickRequest {
+    /// The dialog's title ("Choose your SSH private key").
+    pub title: String,
+    /// The accept button ("Choose").
+    pub accept: String,
+    /// A path whose folder to start in; the host falls back to `~/.ssh`, then the home folder.
+    pub near: Option<String>,
+    /// The file types to offer, the first one chosen; empty shows every file.
+    pub filters: Vec<FilePickFilter>,
+}
+
+/// A file type of the file picker ("SSH public keys (.pub)", `*.pub`; Rust addition, F-141).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilePickFilter {
+    /// The name the picker shows.
+    pub name: String,
+    /// Glob patterns of the file names (`*.pub`).
+    pub patterns: Vec<String>,
+}
+
+/// The error of the SSH key methods a backend does not implement (Rust addition).
+fn ssh_keys_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "SSH keys can only be checked in the desktop app.".to_owned(),
+    }
+}
+
 /// The error of the init and folder methods a backend does not implement (Rust addition).
 fn init_unsupported() -> BridgeError {
     BridgeError {
@@ -1136,6 +1168,32 @@ pub trait GitBridge: Send + Sync {
     ) -> BoxFuture<'static, BridgeResult<Option<RepoIdentityOverride>>> {
         let _ = (repo_id, opts);
         Box::pin(std::future::ready(Ok(None)))
+    }
+    /// Asks the user for one file (Rust addition, F-141): `Ok(None)` when cancelled, `Err` when
+    /// no picker can open (no file chooser portal). The default answers `Ok(None)`.
+    fn pick_file(
+        &self,
+        request: FilePickRequest,
+    ) -> BoxFuture<'static, BridgeResult<Option<String>>> {
+        let _ = request;
+        Box::pin(std::future::ready(Ok(None)))
+    }
+    /// The SSH keys of `~/.ssh` (`signing.listSshKeys`; Rust addition, F-141). The default
+    /// answers `Unsupported`.
+    fn ssh_keys(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<Vec<SshKeyChoice>>> {
+        let _ = opts;
+        Box::pin(std::future::ready(Err(ssh_keys_unsupported())))
+    }
+    /// What the two halves of an SSH key pair are (`signing.inspectSshKeyFiles`; Rust addition,
+    /// F-141). The default answers `Unsupported`.
+    fn inspect_ssh_key_files(
+        &self,
+        private_key: Option<String>,
+        public_key: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<SshKeyFiles>> {
+        let _ = (private_key, public_key, opts);
+        Box::pin(std::future::ready(Err(ssh_keys_unsupported())))
     }
     /// The template catalogue of `init.create` (`init.templates`; Rust addition, F-028). The
     /// default answers `Unsupported`.

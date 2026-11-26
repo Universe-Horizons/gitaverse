@@ -122,6 +122,15 @@ impl SlotDoc for ProfilesDocument {
     }
 }
 
+/// A copy of `doc` marked with the current schema version: every write stores the current
+/// version, since the profiles it holds may use fields an older version does not know.
+fn current_version(doc: &ProfilesDocument) -> ProfilesDocument {
+    ProfilesDocument {
+        schema_version: PROFILES_SCHEMA_VERSION,
+        ..doc.clone()
+    }
+}
+
 fn empty_doc() -> ProfilesDocument {
     ProfilesDocument {
         schema_version: PROFILES_SCHEMA_VERSION,
@@ -298,7 +307,7 @@ impl ProfileService {
                             return Ok(doc.clone());
                         }
                         Ok(ProfilesDocument {
-                            schema_version: doc.schema_version,
+                            schema_version: PROFILES_SCHEMA_VERSION,
                             active_id: DEFAULT_PROFILE_ID.to_owned(),
                             profiles: vec![Profile {
                                 id: DEFAULT_PROFILE_ID.to_owned(),
@@ -323,6 +332,7 @@ impl ProfileService {
         }
         if !seeded && problem.is_none() {
             self.adopt_global_identity(opts).await;
+            self.migrate_signing_keys(opts).await;
         }
         self.apply_layer();
         if !self.disposed.load(Ordering::SeqCst) {
@@ -375,7 +385,7 @@ impl ProfileService {
             .slot
             .update(
                 |doc| {
-                    let mut next = doc.clone();
+                    let mut next = current_version(doc);
                     for p in &mut next.profiles {
                         if p.id == DEFAULT_PROFILE_ID && is_untouched_seed(p) {
                             p.name.clone_from(&name);
@@ -395,6 +405,48 @@ impl ProfileService {
                 code = e.code().as_str(),
                 "default profile kept without the global git identity"
             );
+        }
+    }
+
+    /// Splits the single signing key of profiles saved before the signing format existed into
+    /// the SSH key fields or the GPG key id, once
+    /// ([`ProfileIdentity::with_legacy_signing_key_split`]). Nothing is written to git: the next
+    /// synced save writes `gpg.format` too. Fires one `updated` event for the active profile. A
+    /// failed write is logged and loading goes on with the stored values.
+    async fn migrate_signing_keys(&self, opts: &CallOptions) {
+        let needs = self.slot.with_value(|d| {
+            d.profiles
+                .iter()
+                .any(|p| p.identity.with_legacy_signing_key_split().is_some())
+        });
+        if !needs {
+            return;
+        }
+        let migrated = self
+            .slot
+            .update(
+                |doc| {
+                    let mut next = current_version(doc);
+                    for p in &mut next.profiles {
+                        if let Some(identity) = p.identity.with_legacy_signing_key_split() {
+                            p.identity = identity;
+                        }
+                    }
+                    Ok(next)
+                },
+                opts,
+            )
+            .await;
+        match migrated {
+            Ok(_) => {
+                let id = self.slot.with_value(|d| d.active_id.clone());
+                self.emit(ProfileChangeKind::Updated, id);
+            }
+            Err(e) => tracing::warn!(
+                module = "profiles",
+                code = e.code().as_str(),
+                "profile signing keys not migrated"
+            ),
         }
     }
 
@@ -503,7 +555,7 @@ impl ProfileService {
                         updated_at: now,
                     };
                     checked.apply_to(&mut profile);
-                    let mut next = doc.clone();
+                    let mut next = current_version(doc);
                     if next.active_id.is_empty() {
                         next.active_id.clone_from(&profile.id);
                     }
@@ -607,7 +659,7 @@ impl ProfileService {
                     let mut next = existing.clone();
                     checked.apply_to(&mut next);
                     next.updated_at = self.now();
-                    let mut doc = doc.clone();
+                    let mut doc = current_version(doc);
                     for p in &mut doc.profiles {
                         if p.id == id {
                             *p = next.clone();
@@ -668,7 +720,7 @@ impl ProfileService {
                     if !doc.profiles.iter().any(|p| p.id == id) {
                         return Err(not_found(id));
                     }
-                    let mut next = doc.clone();
+                    let mut next = current_version(doc);
                     for p in &mut next.profiles {
                         if p.id == doc.active_id {
                             p.tabs.clone_from(&saved_tabs);
@@ -725,7 +777,7 @@ impl ProfileService {
             self.slot
                 .update(
                     |doc| {
-                        let mut next = doc.clone();
+                        let mut next = current_version(doc);
                         next.profiles.retain(|p| p.id != id);
                         Ok(next)
                     },
@@ -826,6 +878,9 @@ impl ProfileService {
         })
     }
 
+    /// Writes the identity to the global git config: `user.name`, `user.email`,
+    /// `user.signingkey` ([`ProfileIdentity::git_signing_key`]) and `gpg.format`
+    /// ([`ProfileIdentity::gpg_format_change`]).
     async fn sync(
         &self,
         identity: &ProfileIdentity,
@@ -838,7 +893,8 @@ impl ProfileService {
         let synced = SyncedIdentity {
             name: name.clone(),
             email: email.clone(),
-            signing_key: identity.signing_key.clone(),
+            signing_key: identity.git_signing_key(),
+            gpg_format: identity.gpg_format_change(),
         };
         apply_identity(git.as_ref(), &synced, opts).await.map(Some)
     }

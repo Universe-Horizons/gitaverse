@@ -315,6 +315,7 @@ fn profile_view(name: Option<&str>, email: Option<&str>) -> gitaverse_ui_model::
         },
         gitconfig_sync: true,
         global: gitaverse_ui_model::GitIdentity::default(),
+        ..gitaverse_ui_model::ProfileView::default()
     }
 }
 

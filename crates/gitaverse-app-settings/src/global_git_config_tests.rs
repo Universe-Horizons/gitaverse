@@ -21,6 +21,7 @@ fn identity(name: &str, email: &str, key: Option<&str>) -> SyncedIdentity {
         name: name.into(),
         email: email.into(),
         signing_key: key.map(Into::into),
+        gpg_format: GpgFormatChange::Keep,
     }
 }
 
@@ -46,6 +47,7 @@ mod apply_identity_ {
                 user_name: Some("Old".into()),
                 user_email: Some("old@example.com".into()),
                 user_signing_key: Some("OLDKEY".into()),
+                gpg_format: None,
             }
         );
         assert_eq!(
@@ -120,6 +122,121 @@ mod apply_identity_ {
     }
 }
 
+mod gpg_format_ {
+    use super::*;
+
+    fn with_format(key: Option<&str>, change: GpgFormatChange) -> SyncedIdentity {
+        SyncedIdentity {
+            gpg_format: change,
+            ..identity("N", "e@x.org", key)
+        }
+    }
+
+    #[test]
+    fn captures_all_four_keys() {
+        let git = FakeGitConfig::with(&[("gpg.format", "x509")]);
+        let m = run(apply_identity(
+            &git,
+            &with_format(None, GpgFormatChange::Keep),
+            &o(),
+        ))
+        .unwrap();
+        assert_eq!(m.gpg_format.as_deref(), Some("x509"));
+        assert_eq!(IDENTITY_CONFIG_KEYS.len(), 4);
+        assert_eq!(IdentityConfigKey::GpgFormat.as_str(), "gpg.format");
+    }
+
+    #[test]
+    fn keep_never_writes_gpg_format() {
+        let git = FakeGitConfig::with(&[("user.name", "N"), ("user.email", "e@x.org")]);
+        run(apply_identity(
+            &git,
+            &with_format(None, GpgFormatChange::Keep),
+            &o(),
+        ))
+        .unwrap();
+        assert!(git.log().is_empty());
+        assert_eq!(git.value("gpg.format"), None);
+    }
+
+    #[test]
+    fn set_ssh_writes_ssh_with_the_key_and_is_undone_by_restore() {
+        let git = FakeGitConfig::default();
+        let m = run(apply_identity(
+            &git,
+            &with_format(Some("/k/id.pub"), GpgFormatChange::SetSsh),
+            &o(),
+        ))
+        .unwrap();
+        assert_eq!(git.value("gpg.format").as_deref(), Some("ssh"));
+        assert_eq!(git.value("user.signingkey").as_deref(), Some("/k/id.pub"));
+        run(restore_identity(&git, &m)).unwrap();
+        assert_eq!(git.entries(), kv(&[]));
+    }
+
+    #[test]
+    fn clear_ssh_unsets_only_an_ssh_value() {
+        for (before, after) in [("ssh", None), ("SSH", None), ("x509", Some("x509"))] {
+            let git = FakeGitConfig::with(&[("gpg.format", before)]);
+            run(apply_identity(
+                &git,
+                &with_format(Some("KEYID"), GpgFormatChange::ClearSsh),
+                &o(),
+            ))
+            .unwrap();
+            assert_eq!(git.value("gpg.format").as_deref(), after, "{before}");
+        }
+    }
+
+    #[test]
+    fn a_failure_on_gpg_format_restores_the_other_keys() {
+        let git = FakeGitConfig::with(&[("user.name", "Old"), ("user.email", "old@x.org")]);
+        git.fail_on(GitOp::Set, "gpg.format");
+        let r = run(apply_identity(
+            &git,
+            &with_format(Some("/k/id.pub"), GpgFormatChange::SetSsh),
+            &o(),
+        ));
+        assert_eq!(code(r), ErrorCode::Io);
+        git.clear_failure();
+        assert_eq!(
+            git.entries(),
+            kv(&[("user.name", "Old"), ("user.email", "old@x.org")])
+        );
+    }
+
+    #[test]
+    fn an_older_memento_or_synced_identity_without_gpg_format_deserialises() {
+        let m: IdentityMemento = serde_json::from_value(json!({
+            "user.name": "A", "user.email": null, "user.signingkey": null
+        }))
+        .unwrap();
+        assert_eq!(m.gpg_format, None);
+        let s: SyncedIdentity =
+            serde_json::from_value(json!({"name": "A", "email": "a@x.org"})).unwrap();
+        assert_eq!(s.gpg_format, GpgFormatChange::Keep);
+    }
+
+    #[test]
+    fn reading_classifies_the_signing_key() {
+        use crate::profiles::ProfileSigningFormat;
+        let read = |pairs: &[(&str, &str)]| {
+            run(read_identity(&FakeGitConfig::with(pairs), &o()))
+                .unwrap()
+                .0
+        };
+        let i = read(&[("user.signingkey", "/k/id.pub")]);
+        assert_eq!(i.signing_format, Some(ProfileSigningFormat::Ssh));
+        assert_eq!(i.ssh_public_key.as_deref(), Some("/k/id.pub"));
+        let i = read(&[("user.signingkey", "/k/id"), ("gpg.format", "ssh")]);
+        assert_eq!(i.ssh_private_key.as_deref(), Some("/k/id"));
+        let i = read(&[("user.signingkey", "3AA5C34371567BD2")]);
+        assert_eq!(i.signing_format, Some(ProfileSigningFormat::Openpgp));
+        assert_eq!(i.signing_key.as_deref(), Some("3AA5C34371567BD2"));
+        assert_eq!(read(&[("gpg.format", "ssh")]).signing_format, None);
+    }
+}
+
 mod restore_identity_ {
     use super::*;
 
@@ -136,6 +253,7 @@ mod restore_identity_ {
                 user_name: Some("A".into()),
                 user_email: None,
                 user_signing_key: None,
+                gpg_format: None,
             },
         ))
         .unwrap();
@@ -156,6 +274,7 @@ mod restore_identity_ {
                 user_name: Some("A".into()),
                 user_email: Some("a@a".into()),
                 user_signing_key: None,
+                gpg_format: None,
             },
         ));
         assert_eq!(code(r), ErrorCode::Io);
@@ -294,6 +413,8 @@ mod read_identity_ {
                 name: Some("Alex Example".into()),
                 email: Some("alex@example.com".into()),
                 signing_key: Some("ABC123".into()),
+                signing_format: Some(crate::profiles::ProfileSigningFormat::Openpgp),
+                ..ProfileIdentity::default()
             }
         );
         assert!(git.log().is_empty());
@@ -339,7 +460,7 @@ mod read_identity_ {
             }
         );
         assert!(dropped(&git));
-        let long_key = format!("key::ssh-rsa {}", "A".repeat(600));
+        let long_key = "K".repeat(600);
         let git = FakeGitConfig::with(&[
             ("user.name", "Alex"),
             ("user.email", "alex@example.com"),
@@ -348,8 +469,19 @@ mod read_identity_ {
         assert_eq!(read(&git).signing_key, None);
         assert!(
             dropped(&git),
-            "a signing key over 512 characters is reported"
+            "a GPG key id over 512 characters is reported"
         );
+        let long_line = format!("key::ssh-rsa {}", "A".repeat(740));
+        let git = FakeGitConfig::with(&[("user.signingkey", &long_line)]);
+        assert_eq!(
+            read(&git).ssh_public_key.as_deref(),
+            Some(long_line.as_str())
+        );
+        assert!(!dropped(&git), "a long literal SSH key is kept");
+        let huge_line = format!("key::ssh-rsa {}", "A".repeat(9000));
+        let git = FakeGitConfig::with(&[("user.signingkey", &huge_line)]);
+        assert_eq!(read(&git).ssh_public_key, None);
+        assert!(dropped(&git), "an SSH key over 8192 characters is reported");
     }
 
     #[test]
