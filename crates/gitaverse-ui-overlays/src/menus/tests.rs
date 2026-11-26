@@ -219,6 +219,80 @@ fn the_real_branch_menu_depends_on_head_and_kind() {
 }
 
 #[test]
+fn the_branch_menu_of_a_shared_row_offers_go_to_each_branch() {
+    let mut s = real(demo());
+    let tips: Vec<String> = ["c20", "c21"].iter().map(|c| (*c).to_owned()).collect();
+    s.lanes[lane::RELEASE].kind = Some(LaneKind::Overflow);
+    s.lanes[lane::RELEASE].names = vec!["origin/pkg-1".to_owned(), "origin/pkg-2".to_owned()];
+    s.refs = vec![
+        gitaverse_ui_model::BranchRef {
+            name: "origin/pkg-1".to_owned(),
+            at: tips[0].clone(),
+        },
+        gitaverse_ui_model::BranchRef {
+            name: "origin/pkg-2".to_owned(),
+            at: tips[1].clone(),
+        },
+    ];
+    let menu = real_branch_menu(&s, lane::RELEASE);
+    assert_eq!(
+        labels(&menu),
+        [
+            "Go to origin/pkg-1",
+            "Go to origin/pkg-2",
+            "—",
+            "Hide",
+            "Solo",
+            "Copy branch names",
+        ]
+    );
+    let MenuEntry::Item { action, .. } = &menu[1] else {
+        panic!("an item");
+    };
+    assert_eq!(action, &MenuAction::GoToCommit(tips[1].clone()));
+    let MenuEntry::Item { action, .. } = &menu[5] else {
+        panic!("an item");
+    };
+    assert_eq!(
+        action,
+        &MenuAction::CopyText("origin/pkg-1, origin/pkg-2".to_owned())
+    );
+    // The demo picks this menu too: the row is not one branch.
+    let mut demo_state = demo();
+    demo_state.lanes[lane::RELEASE].kind = Some(LaneKind::Overflow);
+    demo_state.ctx = Some(Ctx {
+        x: 0.0,
+        y: 0.0,
+        id: None,
+        lane: Some(lane::RELEASE),
+    });
+    assert!(labels(&context_entries(&demo_state)).contains(&"Copy branch names"));
+}
+
+#[test]
+fn a_shared_merged_row_copies_every_name() {
+    let mut s = real(demo());
+    s.lanes[lane::RELEASE].kind = Some(LaneKind::Merged);
+    s.lanes[lane::RELEASE].names = vec!["a".to_owned(), "b".to_owned()];
+    s.lanes[lane::RELEASE].tips = vec!["c1".to_owned(), "c4".to_owned()];
+    let menu = real_branch_menu(&s, lane::RELEASE);
+    // Each chain first, by its own newest commit.
+    assert_eq!(labels(&menu)[..4], ["Go to a", "Go to b", "—", "Hide"]);
+    let MenuEntry::Item { action, .. } = &menu[1] else {
+        panic!("an item");
+    };
+    assert_eq!(action, &MenuAction::GoToCommit("c4".to_owned()));
+    let copy = menu
+        .iter()
+        .find(|e| e.label() == Some("Copy branch name"))
+        .unwrap();
+    let MenuEntry::Item { action, .. } = copy else {
+        panic!("an item");
+    };
+    assert_eq!(action, &MenuAction::CopyText("a, b".to_owned()));
+}
+
+#[test]
 fn the_open_menu_and_its_title() {
     let mut s = demo();
     assert_eq!(context_entries(&s), []);

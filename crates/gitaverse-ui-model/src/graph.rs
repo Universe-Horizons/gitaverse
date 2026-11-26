@@ -222,26 +222,70 @@ pub const STAR_GRADIENT: [(f32, StarStopColor); 5] = [
 /// The settings that decide which lanes the graph shows (TS `visibleLanes` options).
 #[derive(Debug, Clone, Copy)]
 pub struct LaneVisibility<'a> {
+    /// The lanes.
+    pub lanes: &'a [Lane],
     /// Hidden lanes.
     pub hidden: &'a BTreeMap<usize, bool>,
     /// The solo lane.
     pub solo: Option<usize>,
-    /// Focus HEAD: only the checked-out lane and `main` (lane 1).
+    /// Focus HEAD: HEAD's lane and the trunk lane ([`trunk_lane`]).
     pub smart: bool,
     /// The checked-out lane.
     pub head: usize,
 }
 
-/// The lanes shown in the graph, in order (TS `visibleLanes`).
-pub fn visible_lanes(lane_count: usize, opts: LaneVisibility<'_>) -> Vec<usize> {
-    let all = 0..lane_count;
+/// The names of a project's main line, tried in this order by [`trunk_lane`].
+const PRIMARY_BRANCHES: [&str; 5] = ["main", "master", "trunk", "develop", "dev"];
+
+/// Whether lane `l` is a main-line branch: its name is one of [`PRIMARY_BRANCHES`], or for a
+/// remote-only lane, after the remote's name (`origin/main`). A local `feature/main` is not.
+fn is_primary(l: &Lane) -> bool {
+    let name = match (l.kind, l.name.split_once('/')) {
+        (Some(LaneKind::Remote), Some((_, branch))) => branch,
+        _ => l.name.as_str(),
+    };
+    PRIMARY_BRANCHES.contains(&name)
+}
+
+/// The trunk lane Focus HEAD keeps beside HEAD's: the first lane other than `head` named
+/// `main`, `master`, `trunk`, `develop` or `dev` (a remote-only lane after `<remote>/`); in the demo
+/// (lanes without a kind) lane 1, its `main`; else none.
+pub fn trunk_lane(lanes: &[Lane], head: usize) -> Option<usize> {
+    let found = lanes.iter().enumerate().find(|(i, l)| {
+        *i != head
+            && !matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow))
+            && is_primary(l)
+    });
+    if let Some((i, _)) = found {
+        return Some(i);
+    }
+    let demo = !lanes.is_empty() && lanes.iter().all(|l| l.kind.is_none());
+    (demo && head != 1 && lanes.len() > 1).then_some(1)
+}
+
+/// The lanes shown in the graph, in order (TS `visibleLanes`; Focus HEAD keeps HEAD's lane and
+/// [`trunk_lane`] instead of TS's lane 1).
+pub fn visible_lanes(opts: LaneVisibility<'_>) -> Vec<usize> {
+    let all = 0..opts.lanes.len();
     if opts.smart {
-        return all.filter(|i| *i == opts.head || *i == 1).collect();
+        let trunk = trunk_lane(opts.lanes, opts.head);
+        return all
+            .filter(|i| *i == opts.head || Some(*i) == trunk)
+            .collect();
     }
     if let Some(solo) = opts.solo {
         return all.filter(|i| *i == solo).collect();
     }
     all.filter(|i| opts.hidden.get(i) != Some(&true)).collect()
+}
+
+/// The selected lane: the lane of the selected commit (a folded commit takes its merge's),
+/// HEAD's lane for the working changes; `None` when the selected commit is not loaded.
+pub fn selected_lane(s: &crate::AppState) -> Option<usize> {
+    match &s.sel {
+        crate::state::Selection::Wip => Some(s.head),
+        crate::state::Selection::Commit(id) => s.commit(id).map(|c| c.lane),
+    }
 }
 
 /// The ancestors and descendants of a commit, itself included (TS `lineage`).
@@ -408,15 +452,63 @@ pub fn remote_markers(lanes: &[Lane]) -> BTreeMap<String, Vec<String>> {
     at
 }
 
-/// The ahead/behind summary under a lane name (TS `aheadBehindLabel`).
+/// The second line under a lane name (TS `aheadBehindLabel`): the lane's note when it has one
+/// (merged rows, branches without a lane of their own), else ahead/behind or what it is.
 pub fn ahead_behind_label(l: &Lane) -> String {
+    if let Some(note) = &l.note {
+        return note.clone();
+    }
     match l.kind {
-        Some(LaneKind::Merged) => "merged, branch deleted".to_owned(),
+        Some(LaneKind::Merged) => "merged".to_owned(),
+        Some(LaneKind::Overflow) => "branches without a lane".to_owned(),
         Some(LaneKind::Remote) => "remote only".to_owned(),
         Some(LaneKind::Detached) => "detached HEAD".to_owned(),
         _ if l.up.is_some() => format!("↑{} ↓{}", l.ahead, l.behind),
         _ => format!("local only · ↑{}", l.ahead),
     }
+}
+
+/// The names a shared row shows in full (every branch), else the lane's own name.
+fn full_names(l: &Lane) -> Vec<&str> {
+    if l.names.is_empty() {
+        vec![l.name.as_str()]
+    } else {
+        l.names.iter().map(String::as_str).collect()
+    }
+}
+
+/// A lane row's tooltip: the full names one per line, the second line, then what a click does
+/// (merged rows and rows of branches without a lane only go to their newest commit; the menu
+/// of a shared row goes to each of its branches).
+pub fn lane_tooltip(l: &Lane) -> String {
+    let mut out = full_names(l).join("\n");
+    let _ = write!(out, "\n{}", ahead_behind_label(l));
+    let hint = if matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) && l.names.len() > 1
+    {
+        // The menu of a shared row goes to each of its branches.
+        "Click: go to the newest commit on the row · Shift+F10 or right-click: go to one of them"
+    } else if matches!(l.kind, Some(LaneKind::Merged | LaneKind::Overflow)) {
+        "Click: go to its newest commit"
+    } else {
+        "Click: go to its newest commit · Double-click: checkout · Drag onto another lane: \
+         merge or rebase"
+    };
+    let _ = write!(out, "\n{hint}");
+    out
+}
+
+/// A lane row's accessible description: `HEAD · ` for the checked-out lane, the second line,
+/// and the other names of a shared row.
+pub fn lane_description(l: &Lane, is_head: bool) -> String {
+    let mut out = String::new();
+    if is_head {
+        out.push_str("HEAD · ");
+    }
+    out.push_str(&ahead_behind_label(l));
+    if l.names.len() > 1 {
+        let _ = write!(out, ", {}", l.names.join(", "));
+    }
+    out
 }
 
 /// Commit search: a message substring, a SHA prefix or an author-name substring, ignoring

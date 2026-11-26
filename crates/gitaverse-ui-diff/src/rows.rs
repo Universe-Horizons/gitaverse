@@ -101,7 +101,7 @@ pub fn history_toast(path: &str) -> String {
 pub const MELD_TOAST: &str = "Opened in Meld";
 
 /// The hint under the empty state.
-pub const EMPTY_HINT: &str = "J / K moves between lanes · H / L through time";
+pub const EMPTY_HINT: &str = "J / K lanes · H / L time · Ctrl+G go to branch";
 
 /// The empty state's message.
 pub const EMPTY_TEXT: &str = "Select a file to see its changes";

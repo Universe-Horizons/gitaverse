@@ -88,10 +88,11 @@ pub use crate::shared::{Extras, Shared};
 pub use crate::state::{
     AnalysisState, AnalysisStatus, AppState, Board, BottomPane, Callback, CloneForm, Confirm,
     ConflictChoice, ContextMenu, DiffMode, DiffState, DropMenu, FileArea, FileSource, HistoryEntry,
-    HookState, IMAGINATION_TITLE_SUFFIX, MergeChoices, Modal, Operation, PrForm, ProfileState,
-    PullMode, RebaseAction, RebaseState, RepoMeta, Reveal, RightPanelMode, SelectedFile, Selection,
-    SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction, ToastKind, ToastOptions,
-    TodoItem, TreeUiState, WhatsNewState, WipScope, WipStats, folder_name, imagination_tab_id,
+    HookState, IMAGINATION_TITLE_SUFFIX, MergeChoices, Modal, Operation, PaletteMode, PrForm,
+    ProfileState, PullMode, RebaseAction, RebaseState, RepoMeta, Reveal, RightPanelMode,
+    SelectedFile, Selection, SizeBy, Snapshot, Tab, TabKind, ThemeKind, Toast, ToastAction,
+    ToastKind, ToastOptions, TodoItem, TreeUiState, WhatsNewState, WipScope, WipStats, folder_name,
+    imagination_tab_id,
 };
 pub use crate::store::{
     AppStore, CheckoutMode, LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS, PaletteItem, RealRepo,

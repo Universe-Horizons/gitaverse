@@ -172,16 +172,57 @@ In the demo (no core) **Init new** only says what it would do.
 
 ### How a repository becomes the "Universe"
 
-`gitaverse-ui-repo` (`layout.rs`, the port of `electron/repo/layout.ts`) turns the core's commits (`commits.search` over all refs, newest 600 first, then 1,000 more per "Load older"), refs and status into the view model:
+`gitaverse-ui-repo` (`layout.rs`, the port of `electron/repo/layout.ts`) turns the core's commits (`commits.search` over all refs except Gitaverse's own, notes and `git maintenance` prefetch refs, newest 600 first, then 1,000 more per "Load older"), refs and status into the view model:
 
-- **Lanes.** Each branch claims its first-parent chain from its tip. Primary branches (`main`, `master`, `trunk`, `develop`, `dev`) claim first, so the trunk keeps its history whatever is checked out. Then come the checked-out branch, other local branches by recency (up to 16) and remote-only branches (up to 8).
+- **Lanes.** Each branch claims its first-parent chain from its tip. Primary branches (`main`, `master`, `trunk`, `develop`, `dev`) claim first, so the trunk keeps its history whatever is checked out. Then come the checked-out branch, other local branches by recency (up to 16) and remote-only branches (up to 8). Branches past the budget share up to four rows of their own ("more branches" rows, after the remote-only lanes), named after their branches without the folder they share (`pkg-1, pkg-2, pkg-3` for `origin/dependabot/pkg-1`, ...; past three `a, b, c +2`), in the colour of the first, second line "3 more remote branches", with a pill on each tip; they are never folded, merged or not.
 - **Pills.** A branch whose tip another lane already owns appears as a pill on that commit.
 - **The checked-out branch always has a lane,** because it carries the working-changes node. Detached HEAD gets its own lane too.
-- **Merged work.** Commits that no branch reaches by first parents belong to branches that were merged and then deleted. They are folded into the merge commit that brought them in (`gitaverse_ui_model::fold`, once per snapshot in the layout): they leave the graph and the columns close up, so no gap remains. The merge shows a chip with the branch name recovered from its message, the number of commits and, once known, the lines the merge changed, for example `feature/x · 3 commits · +120 −14`. The name is read from the messages git and the hosting services write: `Merge branch 'X'` (with ` into Y`, ` of <url>` or GitLab's ` into 'Y'`), `Merge remote-tracking branch 'origin/X'`, GitHub's `Merge pull request #N from owner/X` (shown `#N X`) and Bitbucket's `Merged in X (pull request #N)`; other messages show "merged branch". A branch merged into another deleted branch goes with it into the outer merge. Only deleted branches fold: live branches keep their lanes, and a squash merge has no merge commit to fold into. History no merge commit reaches (kept by a tag or a stash) stays on a lane named "deleted branch".
-- **Show merged work** (command palette, saved as the `ui.showMergedWork` setting, off by default) brings the rows back: up to four, each named after the branches on it (`feature/a, fix/b +2`). Their lane menu offers to fold them again.
+- **Merged work.** Commits that no branch reaches by first parents belong to branches that were merged (and whose branch is gone), or to history that only a tag or a stash keeps. Merged work is folded into the merge commit that brought it in (`gitaverse_ui_model::fold`, once per snapshot in the layout): it leaves the graph and the columns close up, so no gap remains. The merge shows a chip with the branch name recovered from its message, the number of commits and, once known, the lines the merge changed, for example `feature/x · 3 commits · +120 −14`. The name is read from the messages git and the hosting services write (first line only):
+
+  | Merge message | Name shown |
+  |---|---|
+  | `Merge branch 'X'` (with ` into Y`, ` into 'Y'`, ` of <url>`) | `X` |
+  | `Merge branches 'a', 'b' and 'c'` (an octopus merge) | each merged parent takes its own name |
+  | `Merge remote-tracking branch 'origin/X'`, `Merge remote branch 'origin/X'` | `X` |
+  | `Merge tag 'v1.2'` | `tag v1.2` |
+  | `Merge pull request #N from owner/X` (GitHub; also `owner:X`) | `#N X` |
+  | `Merge pull request #N in PROJ/repo from X to Y` (Bitbucket Server) | `#N X` |
+  | `Merge pull request 'Title' (#N) from X into Y` (Gitea, Forgejo) | `#N X` |
+  | `Merged in X (pull request #N)` (Bitbucket Cloud) | `#N X` |
+  | `Merged PR N: Title` (Azure DevOps) | `#N Title` |
+  | `Merge "Title"` (Gerrit) | `"Title"` |
+  | `Merge X into Y`, `Merge X` (a single word, written by hand) | `X` |
+  | any other message ending in ` (#N)` (a squash-style title) | `#N Title` |
+
+  When the message names nothing, the chip says where the work was merged: `merged into main · 2 commits` (the merge's lane). A branch merged into another merged branch goes with it into the outer merge. Live branches keep their lanes, and a squash merge has no merge commit to fold into. History no merge commit reaches stays on a row named after what keeps it: the branch a stash message names (`WIP on feature/x:` gives `feature/x`, second line "kept by a stash"), a tag (`tag v0-spike`, "tagged, not on a branch"), or, when nothing in the snapshot names it (a `refs/pull/*` or `refs/original/*` ref), `not on a branch · a10148a` (the tip's short SHA).
+- **Show merged work** (command palette, saved as the `ui.showMergedWork` setting, off by default) brings the rows back: up to four, each named after the work on it (`feature/a, fix/b +2`; a merge whose message names nothing reads `merged into main · 2e0d204`, its lane and short SHA), second line "merged" (`merged · 3 branches`) or "not on a branch". Their lane menu offers to fold them again and copies every name on the row.
 - **Colours** are stable per branch name. Trunk branches have fixed colours.
 - **A ref or HEAD change reloads the whole snapshot** (refs, status, undo journal and the loaded commits); it is not loaded incrementally. Measured on 2026-10-30 (release build, a commit, two checkouts, a branch, an amend and a reset per run): 10 to 12 git processes per change; the history's `git log --date-order` took 5 to 29 ms at 1,000 commits, about 95 ms at 100,000 and 1.17 s at 1,000,000 (about 95% of that refresh's git time). An incremental `git log --date-order <new tips> ^<old tips>` costs the same (60 ms against 60 ms at 100k, 1.19 s against 1.17 s at 1M): git's ordered walk first explores down to the oldest tip, an old tag included, whatever is excluded. Only an unordered walk (under 10 ms) with the commits ordered and spliced in the app would save time, and only at the 1M scale, so it was not built.
-- **Excluded commits.** Stash commits (`refs/stash` and its index and untracked commits) are not history; stashes appear as markers on their base commit.
+- **Excluded commits.** Stash commits (`refs/stash` and its index and untracked commits) are not history; stashes appear as markers on their base commit. Neither are `git notes` (`refs/notes/*`) nor the prefetch refs `git maintenance` writes (`refs/prefetch/*`).
+
+### The branch bar
+
+The column left of the graph lists the lanes the graph shows, under the heading "Branches". Each row has the lane's colour bar (the colour of its stars and edges), a kind icon (a local branch, a remote-only branch, merged work, a tag, "more branches", detached HEAD), replaced by the HEAD pill on the checked-out lane, the name (its folder prefix faint, cut with an ellipsis when long; a shared row's list of names is drawn plain), and a second line (ahead and behind, "remote only", or what a shared row holds: "merged · 3 branches", "3 more remote branches"). On a row of merged history shared by several chains, each chain's name also shows as a pill above its newest commit in the graph, and the details header names the selected commit's own chain. Hovering a row shows the full name (every branch of a shared row, one per line), the second line and what a click, a double-click and a drag do. The selected lane (the selected commit's lane, or HEAD's for the working changes) keeps a highlighted row with a coloured edge, and a faint band in its colour across the graph, whatever the mouse does. For screen readers the bar is a list, "Branch lanes", whose rows are named after their branch, report their place, describe the second line and the other names, and mark the selected lane. Rows of merged work and of branches without a lane cannot be dragged nor take a drop; the menu of a "more branches" row, and of a merged row with several chains, goes to each of its branches.
+
+### Moving around the graph
+
+From anywhere in the window (not while typing in a field, nor with a dialog, a menu or the palette open):
+
+| Keys | Does |
+|---|---|
+| J / K, ↓ / ↑ | Lane below / above, only through the lanes the graph shows |
+| H / L, ← / → | Back / forward in time along the lane |
+| End, Shift+L | The selected branch's newest commit |
+| Home, Shift+H | The selected branch's oldest loaded commit |
+| Ctrl+End / Ctrl+Home | The newest / oldest loaded commit of the graph |
+| Ctrl+G | **Go to branch…** (also while typing in a field) |
+| Enter on a lane row | Its newest commit, as a click (it never commits the working changes) |
+
+With the mouse: while the branches do not all fit, the wheel over the graph scrolls them (the bar follows) and Shift+wheel or a sideways scroll moves through time; when they all fit the wheel moves through time. The graph header's hint says which. Dragging the graph pans both ways like a map, the vertical scrollbar at the graph's right edge can be dragged, and a click on a lane row selects its newest commit and scrolls to it. Selecting a commit moves the graph vertically only when its lane is off screen (then it is centred); horizontally it still centres the commit.
+
+**Go to branch…** (Ctrl+G, the palette entry "Go to branch…", or the hint in the empty diff pane) opens the palette listing "Branches" (local, the checked-out one first and marked `HEAD`, so Enter right away goes back to it), "Remote branches", "Tags" and "Merged work" (each fold by name, one whose merge message named nothing with its merge's short SHA, "merged into main · 2e0d204"; and while "Show merged work" is on each name of a merged row, which goes to that chain's own newest commit). Typing filters the list. Enter or a click goes there: a lane hidden by Hide, Solo or Focus HEAD is shown again (Solo and Focus HEAD turned off, the lane un-hidden), then its newest commit is selected and scrolled to. A branch without a lane of its own selects the commit it points at; merged work selects its merge and lists its folded commits. Ctrl+P switches the palette back to the commands; Escape closes it.
+
+**Focus HEAD** shows HEAD's lane and the trunk lane: the first lane named `main`, `master`, `trunk`, `develop` or `dev` (for a remote-only lane, after its remote: `origin/main`) that is not HEAD's. A local `feature/main` is not the trunk.
 - **Star sizes** (lines changed) load in the background for the newest 400 commits. Until then, stars have a neutral size.
 
 ### Connected
@@ -253,7 +294,7 @@ Feature by feature the Rust app does what the tables above say, on the demo and 
 - **Cancellation.** Superseded diff, details and churn loads are cancelled, and closing a tab cancels its work (TS let them finish and dropped the result).
 - **Graph.** Painted by one custom GPUI element that draws only what is on screen (TS rendered every commit as DOM), so long histories stay smooth. Lane nebulae are not drawn, which matches what the prototype actually showed (its SVG filter region was empty). A star's glow is a soft disc where CSS drew a faint ring.
 - **Accessibility.** AccessKit instead of ARIA: interactive elements have roles and names, and static text (commit details, the status bar, section headings, dialog bodies) is exposed through the theme's text helpers. The graph is a list with one item per visible commit; commits outside the viewport have no node.
-- **Keyboard.** Keys reach the window wherever focus is, as in TS. Ctrl+Alt+F focuses the left panel's filter. While a dialog, a menu or the command palette is open, Tab and Shift+Tab move only between its own controls and wrap around at its ends; they never reach the title bar or the panels behind it. While the start or loading screen is shown, nothing behind it takes focus, so Tab goes straight from the title bar into the screen.
+- **Keyboard.** Keys reach the window wherever focus is, as in TS. Ctrl+Alt+F focuses the left panel's filter. Home/End, Ctrl+Home/End and Ctrl+G (Go to branch) are additions, see "Moving around the graph"; J/K skip the lanes the graph hides. While a dialog, a menu or the command palette is open, Tab and Shift+Tab move only between its own controls and wrap around at its ends; they never reach the title bar or the panels behind it. While the start or loading screen is shown, nothing behind it takes focus, so Tab goes straight from the title bar into the screen.
 - **Drops.** Folders can be dropped anywhere, including on the start screen and over dialogs.
 - **Icons and fonts.** The about 70 Material Symbols glyphs the app uses are embedded as SVGs (no 5.4 MB icon font); Geist and Geist Mono are embedded in the binary.
 - **Dates.** Real repositories use the local time zone from `TZ` or `/etc/localtime`; Windows shows UTC until a Windows time-zone source is added.

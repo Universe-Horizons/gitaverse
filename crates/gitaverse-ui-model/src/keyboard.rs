@@ -7,6 +7,12 @@
 //! a field; the caller says so with [`KeyInput::typing`] instead, and TS `target.blur()` is
 //! [`KeyOutcome::blur`].
 //!
+//! Rust additions for moving around the graph from anywhere in the window (not while typing,
+//! nor with a dialog or the palette open): J/K and the arrows only visit the lanes the graph
+//! shows; End or Shift+L and Home or Shift+H go to the selected branch's newest and oldest
+//! loaded commit; Ctrl+End and Ctrl+Home to the graph's; Ctrl+G opens Go to branch (also while
+//! typing, like Ctrl+P), and Ctrl+P while it is open switches the palette to commands.
+//!
 //! Rust addition: on an Imagination tab only the window-wide shortcuts act (the palette, the
 //! sheet, tabs, opening and cloning); the repository's keys would act on a repository the tab
 //! does not show. A folder tab (a folder without git) is the same: it has no repository. The canvas keys are [`imagination`], handled by the Imagination view while
@@ -16,7 +22,7 @@ pub mod imagination;
 
 use crate::fuzzy::{FUZZY_LIMIT, fuzzy_filter};
 use crate::rebase::{action_for_key, move_item};
-use crate::state::{Modal, Selection, TabKind};
+use crate::state::{Modal, PaletteMode, Selection, TabKind};
 use crate::store::{AppStore, PaletteItem};
 use crate::types::StageState;
 
@@ -39,7 +45,15 @@ pub struct KeyInput {
     pub alt_key: bool,
     /// Focus is in a text field, text area or select (TS `isTyping(target)`).
     pub typing: bool,
+    /// Focus is on a control that acts on Enter itself (a lane row of the branch bar, marked
+    /// with the [`ACTIVATES_ON_ENTER`] key context): Enter is left to it, so it neither
+    /// commits nor opens folded work (Rust addition).
+    pub on_control: bool,
 }
+
+/// The GPUI key context of a focusable control that acts on Enter itself (a lane row): the
+/// window sets [`KeyInput::on_control`] while focus is inside one.
+pub const ACTIVATES_ON_ENTER: &str = "ActivatesOnEnter";
 
 impl KeyInput {
     /// A plain press of `key`.
@@ -84,6 +98,13 @@ impl KeyInput {
         self.typing = true;
         self
     }
+
+    /// While focus is on a control that acts on Enter itself.
+    #[must_use]
+    pub fn on_control(mut self) -> Self {
+        self.on_control = true;
+        self
+    }
 }
 
 /// What the caller does with the key event after [`handle_key`].
@@ -106,11 +127,17 @@ impl KeyOutcome {
     };
 }
 
-/// The palette's entries for its query, best first (TS `paletteResults`).
+/// The palette's entries for its query, best first (TS `paletteResults`): commands, or Go to
+/// branch's branches, tags and merged work ([`PaletteMode`]).
 pub fn palette_results(store: &AppStore) -> Vec<PaletteItem> {
-    let query = store.state().pq.clone();
+    let s = store.state();
+    let query = s.pq.clone();
+    let items = match s.palette_mode {
+        PaletteMode::Commands => store.palette_items(),
+        PaletteMode::Branches => store.branch_items(),
+    };
     fuzzy_filter(
-        &store.palette_items(),
+        &items,
         &query,
         |it: &PaletteItem| it.label.as_str(),
         FUZZY_LIMIT,
@@ -130,9 +157,17 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         .active_tab()
         .is_some_and(|t| matches!(t.kind, TabKind::Imagination | TabKind::Folder));
 
+    // Go to branch. On an Imagination tab Ctrl+G stays the canvas's "group layers".
+    if mods && kl == "g" && !e.shift_key && !sketch {
+        store.open_go_to_branch();
+        return KeyOutcome::HANDLED;
+    }
     if mods && kl == "p" && !e.shift_key {
         store.update(|s| {
-            s.palette = !s.palette;
+            // Ctrl+P while Go to branch is open switches it to the commands.
+            let to_commands = s.palette && s.palette_mode == PaletteMode::Branches;
+            s.palette = to_commands || !s.palette;
+            s.palette_mode = PaletteMode::Commands;
             s.pq.clear();
             s.p_idx = 0;
             true
@@ -299,6 +334,19 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         return KeyOutcome::IGNORED;
     }
 
+    // The graph's ends first: Ctrl+Home/End, then the branch's (Home/End, Shift+H/L).
+    if mods && (k == "Home" || k == "End") {
+        store.step_graph_end(k == "End");
+        return KeyOutcome::HANDLED;
+    }
+    if !mods && (k == "End" || (kl == "l" && e.shift_key)) {
+        store.step_branch_end(true);
+        return KeyOutcome::HANDLED;
+    }
+    if !mods && (k == "Home" || (kl == "h" && e.shift_key)) {
+        store.step_branch_end(false);
+        return KeyOutcome::HANDLED;
+    }
     if kl == "l" || k == "ArrowRight" || kl == "h" || k == "ArrowLeft" {
         store.step_time(kl == "l" || k == "ArrowRight");
         return KeyOutcome::HANDLED;
@@ -322,6 +370,10 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
             },
         );
         return KeyOutcome::HANDLED;
+    }
+    // A focused lane row acts on Enter itself (it goes to the lane's newest commit).
+    if k == "Enter" && e.on_control {
+        return KeyOutcome::IGNORED;
     }
     if k == "Enter" && s.sel == Selection::Wip {
         store.commit(false);

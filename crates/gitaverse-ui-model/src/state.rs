@@ -152,6 +152,16 @@ pub enum Modal {
     WhatsNew,
 }
 
+/// What the command palette lists (Rust addition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PaletteMode {
+    /// Commands, settings, branches to check out, files and repositories (Ctrl+P).
+    #[default]
+    Commands,
+    /// Go to branch: branches, remote branches, tags and merged work (Ctrl+G).
+    Branches,
+}
+
 /// The pull mode of the toolbar (TS `PullMode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PullMode {
@@ -828,7 +838,7 @@ pub struct AppState {
     // Snapshot fields.
     /// Commits (copy-on-write, [`Shared`]: copying the state does not copy the history).
     pub commits: Shared<Commit>,
-    /// The work of merged and deleted branches folded into its merge commits, by merge column
+    /// The work of merged branches folded into its merge commits, by merge column
     /// (Rust addition, [`crate::fold`]); empty while "Show merged work" is on.
     pub folds: Shared<Fold>,
     /// Lanes.
@@ -909,6 +919,8 @@ pub struct AppState {
     pub pq: String,
     /// Palette highlighted index.
     pub p_idx: usize,
+    /// What the palette lists (Rust addition); back to commands when it closes.
+    pub palette_mode: PaletteMode,
     /// Context menu.
     pub ctx: Option<ContextMenu>,
     /// Toasts (at most four).
@@ -1107,6 +1119,7 @@ impl AppState {
             palette: false,
             pq: String::new(),
             p_idx: 0,
+            palette_mode: PaletteMode::Commands,
             ctx: None,
             toasts: Vec::new(),
             hist: Vec::new(),
@@ -1231,9 +1244,34 @@ impl AppState {
             .or_else(|| Some(v.display_name.clone()).filter(|n| !n.trim().is_empty()))
     }
 
+    /// The lanes the graph shows, in order: Hide, Solo and Focus HEAD applied
+    /// ([`crate::graph::visible_lanes`]). The graph and the keyboard both read it.
+    pub fn visible_lanes(&self) -> Vec<usize> {
+        crate::graph::visible_lanes(crate::graph::LaneVisibility {
+            lanes: &self.lanes,
+            hidden: &self.hidden,
+            solo: self.solo,
+            smart: self.smart,
+            head: self.head,
+        })
+    }
+
     /// The name of lane `i`, empty when there is none (TS `s.lanes[i]?.name ?? ''`).
     pub fn lane_name(&self, i: usize) -> &str {
         self.lanes.get(i).map_or("", |l| l.name.as_str())
+    }
+
+    /// The name of the lane commit `c` is drawn on, for that commit: on a row of merged
+    /// history shared by several chains, the name of the commit's own chain
+    /// ([`Lane::chain_of`](crate::Lane::chain_of)), else [`lane_name`](Self::lane_name).
+    pub fn lane_name_at(&self, c: &Commit) -> &str {
+        let Some(lane) = self.lanes.get(c.lane) else {
+            return "";
+        };
+        lane.chain_of
+            .get(&c.id)
+            .and_then(|&k| lane.names.get(k))
+            .map_or(lane.name.as_str(), String::as_str)
     }
 
     /// The commit with id `id`, drawn or folded into a merge ([`fold_of`](Self::fold_of)).

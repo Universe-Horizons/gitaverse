@@ -1,7 +1,7 @@
 //! `apps/desktop/src/model/model.test.ts`, `describe('graph')`.
 
 use super::*;
-use crate::demo::{files_for, make_commits, short_sha};
+use crate::demo::{self, files_for, make_commits, short_sha};
 
 fn commits() -> Vec<Commit> {
     make_commits()
@@ -115,47 +115,168 @@ fn formats_thousands() {
     assert_eq!(fmt_thousands(1_234_567), "1,234,567");
 }
 
+fn named(name: &str, kind: Option<LaneKind>) -> Lane {
+    Lane {
+        name: name.to_owned(),
+        kind,
+        ..Lane::default()
+    }
+}
+
+fn local(names: &[&str]) -> Vec<Lane> {
+    names
+        .iter()
+        .map(|n| named(n, Some(LaneKind::Local)))
+        .collect()
+}
+
 #[test]
 fn chooses_visible_lanes() {
     let none = BTreeMap::new();
+    let lanes = local(&["main", "a", "b", "c", "d", "e"]);
     let base = LaneVisibility {
+        lanes: &lanes,
         hidden: &none,
         solo: None,
         smart: false,
         head: 2,
     };
-    assert_eq!(visible_lanes(6, base), [0, 1, 2, 3, 4, 5]);
+    assert_eq!(visible_lanes(base), [0, 1, 2, 3, 4, 5]);
     let hidden: BTreeMap<usize, bool> = [(3, true)].into();
     assert_eq!(
-        visible_lanes(
-            6,
-            LaneVisibility {
-                hidden: &hidden,
-                ..base
-            }
-        ),
+        visible_lanes(LaneVisibility {
+            hidden: &hidden,
+            ..base
+        }),
         [0, 1, 2, 4, 5]
     );
     assert_eq!(
-        visible_lanes(
-            6,
-            LaneVisibility {
-                solo: Some(4),
-                ..base
-            }
-        ),
+        visible_lanes(LaneVisibility {
+            solo: Some(4),
+            ..base
+        }),
         [4]
     );
+    // Focus HEAD: HEAD's lane and the trunk lane (main, lane 0 in a real repository).
     assert_eq!(
-        visible_lanes(
-            6,
-            LaneVisibility {
-                smart: true,
-                solo: Some(4),
-                ..base
-            }
-        ),
-        [1, 2]
+        visible_lanes(LaneVisibility {
+            smart: true,
+            solo: Some(4),
+            ..base
+        }),
+        [0, 2]
+    );
+    // The demo keeps its lane 1.
+    let demo_lanes = demo::lanes();
+    assert_eq!(
+        visible_lanes(LaneVisibility {
+            lanes: &demo_lanes,
+            smart: true,
+            head: 0,
+            ..base
+        }),
+        [0, 1]
+    );
+}
+
+#[test]
+fn the_trunk_lane_is_the_first_main_line_branch_beside_head() {
+    assert_eq!(trunk_lane(&local(&["main", "a", "b"]), 2), Some(0));
+    assert_eq!(trunk_lane(&local(&["main", "develop", "b"]), 0), Some(1));
+    assert_eq!(trunk_lane(&local(&["main", "a", "b"]), 0), None);
+    let lanes = vec![
+        named("topic", Some(LaneKind::Local)),
+        named("origin/main", Some(LaneKind::Remote)),
+    ];
+    assert_eq!(trunk_lane(&lanes, 0), Some(1));
+    // A merged row is never the trunk, whatever its name.
+    let lanes = vec![
+        named("topic", Some(LaneKind::Local)),
+        named("main", Some(LaneKind::Merged)),
+    ];
+    assert_eq!(trunk_lane(&lanes, 0), None);
+    assert_eq!(trunk_lane(&demo::lanes(), 0), Some(1));
+    // A local branch ending in `/main` or `/dev` is not the trunk; a remote's `main` is.
+    let lanes = vec![
+        named("topic", Some(LaneKind::Local)),
+        named("feature/main", Some(LaneKind::Local)),
+        named("x/dev", Some(LaneKind::Local)),
+        named("upstream/master", Some(LaneKind::Remote)),
+    ];
+    assert_eq!(trunk_lane(&lanes, 0), Some(3));
+}
+
+#[test]
+fn the_selected_lane_follows_the_selection() {
+    let mut s = crate::initial_state(false);
+    s.sel = crate::state::Selection::Commit("c9".to_owned());
+    let lane = s.commit("c9").map(|c| c.lane);
+    assert_eq!(selected_lane(&s), lane);
+    // A folded commit takes its merge's lane.
+    let merge_lane = s.commit("c11").map(|c| c.lane);
+    s.sel = crate::state::Selection::Commit("w1".to_owned());
+    assert_eq!(selected_lane(&s), merge_lane);
+    s.sel = crate::state::Selection::Wip;
+    assert_eq!(selected_lane(&s), Some(s.head));
+    s.sel = crate::state::Selection::Commit("nope".to_owned());
+    assert_eq!(selected_lane(&s), None);
+}
+
+#[test]
+fn the_second_line_says_what_a_lane_is() {
+    let mut l = named("x", Some(LaneKind::Local));
+    assert_eq!(ahead_behind_label(&l), "local only · ↑0");
+    l.up = Some("u".to_owned());
+    l.ahead = 2;
+    l.behind = 1;
+    assert_eq!(ahead_behind_label(&l), "↑2 ↓1");
+    for (kind, label) in [
+        (LaneKind::Remote, "remote only"),
+        (LaneKind::Detached, "detached HEAD"),
+        (LaneKind::Merged, "merged"),
+        (LaneKind::Overflow, "branches without a lane"),
+    ] {
+        assert_eq!(ahead_behind_label(&named("x", Some(kind))), label);
+    }
+    l.note = Some("kept by a stash".to_owned());
+    assert_eq!(ahead_behind_label(&l), "kept by a stash");
+}
+
+#[test]
+fn lane_tooltips_and_descriptions_name_every_branch() {
+    let mut local = named("feature/x", Some(LaneKind::Local));
+    local.up = Some("u".to_owned());
+    assert_eq!(
+        lane_tooltip(&local),
+        "feature/x\n↑0 ↓0\nClick: go to its newest commit · Double-click: checkout · \
+         Drag onto another lane: merge or rebase"
+    );
+    assert_eq!(lane_description(&local, true), "HEAD · ↑0 ↓0");
+    let merged = Lane {
+        name: "a, b".to_owned(),
+        names: vec!["a".to_owned(), "b".to_owned()],
+        note: Some("merged · 2 branches".to_owned()),
+        ..named("", Some(LaneKind::Merged))
+    };
+    assert_eq!(
+        lane_tooltip(&merged),
+        "a\nb\nmerged · 2 branches\nClick: go to the newest commit on the row · Shift+F10 or \
+         right-click: go to one of them"
+    );
+    assert_eq!(
+        lane_description(&merged, false),
+        "merged · 2 branches, a, b"
+    );
+    let overflow = Lane {
+        name: "p1, p2, p3".to_owned(),
+        names: vec!["origin/p1".into(), "origin/p2".into(), "origin/p3".into()],
+        note: Some("3 more remote branches".to_owned()),
+        ..named("", Some(LaneKind::Overflow))
+    };
+    assert!(lane_tooltip(&overflow).starts_with("origin/p1\norigin/p2\norigin/p3\n3 more remote"));
+    assert_eq!(
+        lane_description(&overflow, false),
+        "3 more remote branches, origin/p1, origin/p2, origin/p3"
     );
 }
 
@@ -222,10 +343,7 @@ fn marks_remote_tracking_commits() {
         kind: Some(kind),
         ..lanes[1].clone()
     };
-    assert_eq!(
-        ahead_behind_label(&with(LaneKind::Merged)),
-        "merged, branch deleted"
-    );
+    assert_eq!(ahead_behind_label(&with(LaneKind::Merged)), "merged");
     assert_eq!(ahead_behind_label(&with(LaneKind::Remote)), "remote only");
     assert_eq!(
         ahead_behind_label(&with(LaneKind::Detached)),

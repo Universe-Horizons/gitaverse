@@ -61,12 +61,12 @@ impl ResetMode {
 impl AppStore {
     /// What `git checkout` gets for a lane (TS `checkoutTarget`): the branch name, the local
     /// name of a remote-only branch (which creates the tracking branch), or `None` when the
-    /// lane is not a branch (merged history, detached HEAD).
+    /// lane is not one branch (merged history, branches without a lane, detached HEAD).
     pub fn checkout_target(&self, li: usize) -> Option<String> {
         let s = self.state();
         let l = s.lanes.get(li)?;
         match l.kind {
-            Some(LaneKind::Merged | LaneKind::Detached) => None,
+            Some(LaneKind::Merged | LaneKind::Overflow | LaneKind::Detached) => None,
             Some(LaneKind::Remote) => Some(
                 l.name
                     .split_once('/')

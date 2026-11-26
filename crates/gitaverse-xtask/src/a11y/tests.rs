@@ -117,6 +117,15 @@ fn repository() -> Value {
             ("c2", item("Add tests, Ana, 1 day ago, lane main", 39, true)),
             ("wip", button("Working changes")),
             (
+                "lanes",
+                node(
+                    &json!({ "role": "List", "label": "Branch lanes", "size_of_set": 2 }),
+                    &["l0", "l1"],
+                ),
+            ),
+            ("l0", item("main", 0, false)),
+            ("l1", item("develop", 1, true)),
+            (
                 "u",
                 node(&json!({ "role": "Heading", "label": "Unstaged 5" }), &[]),
             ),
@@ -132,8 +141,62 @@ fn repository() -> Value {
                 ),
             ),
         ],
-        &["graph", "u", "s"],
+        &["graph", "lanes", "u", "s"],
         Some("graph"),
+    )
+}
+
+/// "Show merged work": the branch bar with the merged branch's row.
+fn merged_lanes() -> Value {
+    tree(
+        &[
+            (
+                "lanes",
+                node(
+                    &json!({ "role": "List", "label": "Branch lanes", "size_of_set": 2 }),
+                    &["l0", "l1"],
+                ),
+            ),
+            ("l0", item("develop", 0, true)),
+            ("l1", item("feature/word-diff", 1, false)),
+        ],
+        &["lanes"],
+        Some("l0"),
+    )
+}
+
+/// Go to branch: the palette's dialog, its query and the branches.
+fn palette_branches() -> Value {
+    tree(
+        &[
+            (
+                "d",
+                node(
+                    &json!({ "role": "Dialog", "label": "Go to branch" }),
+                    &["q", "list"],
+                ),
+            ),
+            (
+                "q",
+                node(
+                    &json!({ "role": "ComboBox", "label": "Go to a branch, tag or merged work", "on_action": ["Focus"] }),
+                    &[],
+                ),
+            ),
+            (
+                "list",
+                node(&json!({ "role": "ListBox", "label": "Results" }), &["o"]),
+            ),
+            (
+                "o",
+                node(
+                    &json!({ "role": "ListBoxOption", "label": "main", "on_action": ["Click"] }),
+                    &[],
+                ),
+            ),
+        ],
+        &["d"],
+        Some("q"),
     )
 }
 
@@ -822,6 +885,8 @@ fn passing() -> Value {
             { "name": "start", "tree": start() },
             { "name": "repository", "tree": repository() },
             { "name": "palette", "tree": dialog("Command palette") },
+            { "name": "merged-lanes", "tree": merged_lanes() },
+            { "name": "palette-branches", "tree": palette_branches() },
             { "name": "dialog-keys", "tree": dialog("Keyboard shortcuts") },
             { "name": "dialog-profile", "tree": profile_dialog(false) },
             { "name": "dialog-profile-error", "tree": profile_dialog(true) },
@@ -892,7 +957,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 37);
+    assert_eq!(dump.screens.len(), 39);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -901,6 +966,8 @@ fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     assert_eq!(graph.role, "List");
     assert_eq!(graph.size_of_set, Some(40));
     assert_eq!(graph.children, ["c1", "c2", "wip"]);
+    let lanes = &tree.nodes["lanes"];
+    assert_eq!(lanes.size_of_set, Some(2));
     let c2 = &tree.nodes["c2"];
     assert_eq!(c2.position_in_set, Some(39));
     assert_eq!(c2.selected, Some(true));
@@ -1147,10 +1214,11 @@ fn a_dump_that_stopped_early_fails() {
     dump["screens"].as_array_mut().unwrap().truncate(2);
     let f = messages(&findings(&dump));
     // opening, palette, dialogs, the seventeen of the profile editor, confirm, toast, the three
-    // of merged-work, the five of the changed-files screens, the seventeen of the analysis
-    // screens, the thirty-four of Imagination's, the two of the diff pane's drawing, the seven
-    // of the folder home, the ten of the init dialog and the nine of "What's new".
-    assert_eq!(f.len(), 108, "{f:?}");
+    // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
+    // changed-files screens, the seventeen of the analysis screens, the thirty-four of
+    // Imagination's, the two of the diff pane's drawing, the seven of the folder home, the ten
+    // of the init dialog and the nine of "What's new".
+    assert_eq!(f.len(), 114, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1229,7 +1297,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 37 screens, 242 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 39 screens, 254 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1545,4 +1613,75 @@ fn the_whats_new_dialog_needs_its_title_groups_items_and_close_buttons() {
     let f = messages(&findings(&other));
     assert_eq!(f.len(), 1, "{f:?}");
     assert!(f[0].contains("What's new in Gitaverse"), "{f:?}");
+}
+
+#[test]
+fn the_branch_bar_is_a_list_of_rows_named_after_their_branches() {
+    let mut t = repository();
+    t["nodes"]["lanes"]["aria"]["label"] = json!("Lanes");
+    let f = messages(&findings(&with_tree(passing(), "repository", t)));
+    assert!(
+        f.iter()
+            .any(|m| m.contains("no List named \"Branch lanes\"")),
+        "{f:?}"
+    );
+    let mut t = repository();
+    t["nodes"]["l1"]["aria"]["label"] = json!("lane 2");
+    let f = messages(&findings(&with_tree(passing(), "repository", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(f[0].contains("no ListItem named Is(\"develop\")"), "{f:?}");
+    let mut t = merged_lanes();
+    t["nodes"]["l1"]["aria"]["label"] = json!("merged");
+    let f = messages(&findings(&with_tree(passing(), "merged-lanes", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+}
+
+#[test]
+fn no_node_may_be_called_deleted_branch() {
+    let mut t = merged_lanes();
+    t["nodes"]["l1"]["aria"]["label"] = json!("deleted branch");
+    let f = messages(&findings(&with_tree(passing(), "merged-lanes", t)));
+    assert!(
+        f.iter().any(
+            |m| m.starts_with("merged-lanes: ListItem \"deleted branch\" (node l1)")
+                && m.contains("is named Contains(\"deleted branch\")")
+        ),
+        "{f:?}"
+    );
+    let mut t = repository();
+    t["nodes"]["b"]["aria"]["label"] = json!("Branch deleted branch");
+    let f = messages(&findings(&with_tree(passing(), "repository", t)));
+    assert!(f.iter().any(|m| m.contains("is named")), "{f:?}");
+    // The rule itself: a tree without such a name passes, one with it fails.
+    let clean = parse_dump(&passing().to_string()).unwrap();
+    let (_, tree) = &clean.screens[1];
+    let mut gaps = Vec::new();
+    let clean_problems = check_tree(
+        tree,
+        Expect::NoNode(Name::Contains("deleted branch")),
+        &mut gaps,
+    );
+    assert_eq!(clean_problems, Vec::<String>::new());
+    let named_main = check_tree(tree, Expect::NoNode(Name::Is("main")), &mut gaps);
+    assert_eq!(named_main.len(), 1, "{named_main:?}");
+}
+
+#[test]
+fn go_to_branch_is_a_named_dialog_with_its_query_and_branches() {
+    let mut t = palette_branches();
+    t["nodes"]["d"]["aria"]["label"] = json!("Command palette");
+    let f = messages(&findings(&with_tree(passing(), "palette-branches", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert!(
+        f[0].contains("no Dialog named Is(\"Go to branch\")"),
+        "{f:?}"
+    );
+    let mut t = palette_branches();
+    t["nodes"]["q"]["aria"]["label"] = json!("Type a command, branch, file or setting");
+    let f = messages(&findings(&with_tree(passing(), "palette-branches", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
+    let mut t = palette_branches();
+    t["nodes"]["o"]["aria"]["label"] = json!("develop");
+    let f = messages(&findings(&with_tree(passing(), "palette-branches", t)));
+    assert_eq!(f.len(), 1, "{f:?}");
 }

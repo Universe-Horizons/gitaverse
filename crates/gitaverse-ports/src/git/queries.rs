@@ -155,7 +155,7 @@ pub struct Pickaxe {
 pub enum CommitRefs {
     /// These revisions.
     Revs(Vec<Revspec>),
-    /// Every ref (`--all`).
+    /// Every ref (`--all`) but Gitaverse's own, notes and `git maintenance` prefetch refs.
     All,
 }
 

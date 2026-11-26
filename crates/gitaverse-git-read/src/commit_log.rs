@@ -41,6 +41,16 @@ pub(crate) fn peeled(rev: &Revspec) -> Result<Revspec> {
     Revspec::parse(&format!("{rev}^{{commit}}"))
 }
 
+/// The ref namespaces `--all` leaves out of history: Gitaverse's own refs, `git notes` (a
+/// notes commit is not project history) and the prefetch refs `git maintenance` writes.
+fn history_excluded_refs() -> [String; 3] {
+    [
+        format!("{INTERNAL_REF_PREFIX}*"),
+        "refs/notes/*".to_owned(),
+        "refs/prefetch/*".to_owned(),
+    ]
+}
+
 fn head_rev() -> Result<Revspec> {
     Revspec::parse("HEAD")
 }
@@ -187,11 +197,13 @@ impl SearchPlan {
             }
         }
         match &q.refs {
-            // `--exclude` applies to the next `--all`: internal refs never seed a search.
+            // `--exclude` applies to the next `--all`: Gitaverse's own refs, notes and
+            // `git maintenance` prefetch refs never seed a search.
             Some(CommitRefs::All) => {
-                b = b
-                    .opt("--exclude", &format!("{INTERNAL_REF_PREFIX}*"))
-                    .flag("--all");
+                for ns in history_excluded_refs() {
+                    b = b.opt("--exclude", &ns);
+                }
+                b = b.flag("--all");
             }
             Some(CommitRefs::Revs(revs)) if !revs.is_empty() => {
                 for r in revs {
@@ -210,7 +222,8 @@ impl SearchPlan {
 ///   length limit); missing ids are identified through the object pool (`NotFound` names the
 ///   first one, as does a non-commit id).
 /// - `search`: `git log --date-order` with `--grep`/`--author`/`-S`/`-G`/dates/paths, see
-///   `plan_search`; an unborn HEAD searched by default is an empty result.
+///   `plan_search`; an unborn HEAD searched by default is an empty result. `CommitRefs::All`
+///   walks all refs but Gitaverse's own, notes and `git maintenance` prefetch refs.
 /// - `rev_parse`: `rev-parse --verify -q <rev>^{commit}` (`UnknownRevision` on exit 1).
 /// - `merge_base` / `is_ancestor`: `merge-base [--is-ancestor]` (exit 1 is `None` / false).
 /// - `containing_refs`: `for-each-ref --contains` (full names; symbolic refs and

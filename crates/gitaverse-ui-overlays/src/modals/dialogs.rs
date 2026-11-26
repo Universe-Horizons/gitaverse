@@ -29,6 +29,10 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
         &[
             ("H / L", "Back / forward in time"),
             ("J / K", "Lane below / above"),
+            ("Home / End, Shift H / L", "Branch's first / newest commit"),
+            ("Ctrl Home / End", "Oldest / newest commit"),
+            ("Ctrl G", "Go to branch"),
+            ("Wheel / Shift wheel", "Branches / time"),
             ("Ctrl F", "Search commits"),
             ("Ctrl P", "Command palette"),
             ("Ctrl 1–9", "Switch tab"),
@@ -48,6 +52,7 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
         "Branches",
         &[
             ("Ctrl B", "Create branch"),
+            ("Click lane", "Go to its newest commit"),
             ("Dbl-click lane", "Checkout"),
             ("Drag lane → lane", "Merge / rebase / PR"),
             ("Right-click", "Commit & branch menu"),

@@ -15,6 +15,7 @@ use gitaverse_ui_model::imagination::{
     BridgeImaginationGit, BridgeImaginationPrefs, ImaginationFs, ImaginationGit, ImaginationPrefs,
     MemoryImaginationFs, MemoryImaginationGit, MemoryImaginationPrefs,
 };
+use gitaverse_ui_model::keyboard::ACTIVATES_ON_ENTER;
 use gitaverse_ui_model::{
     AppStore, BottomPane, ImaginationGitState, Tab, TabKind, WindowGeometry, WindowMode, handle_key,
 };
@@ -550,11 +551,11 @@ impl DesktopWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let typing = window
-            .context_stack()
-            .iter()
-            .any(|c| c.contains(INPUT_CONTEXT));
-        let input = key_input(&event.keystroke, typing);
+        let contexts = window.context_stack();
+        let typing = contexts.iter().any(|c| c.contains(INPUT_CONTEXT));
+        let mut input = key_input(&event.keystroke, typing);
+        // A focused lane row acts on Enter itself: the window's Enter does not commit then.
+        input.on_control = contexts.iter().any(|c| c.contains(ACTIVATES_ON_ENTER));
         let store = self.store(cx);
         let outcome = handle_key(&store, &input);
         if outcome.blur {

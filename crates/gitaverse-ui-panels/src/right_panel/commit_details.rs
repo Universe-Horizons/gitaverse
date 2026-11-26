@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::demo::short_sha;
 use gitaverse_ui_model::file_tree::TreeSide;
-use gitaverse_ui_model::fold::{commits_label, merged_into_label};
+use gitaverse_ui_model::fold::merged_into_label;
 use gitaverse_ui_model::graph::size_class;
 use gitaverse_ui_model::{AppState, AppStore, ContextMenu};
 use gitaverse_ui_theme::metrics::{control, font, icon, line_height, radius, row, space};
@@ -54,11 +54,12 @@ pub enum CommitItem {
         /// Parents.
         parents: Vec<String>,
     },
-    /// The head of the work folded into a merge: `Merged from feature/x · 3 commits`.
+    /// The head of the work folded into a merge: `Merged from feature/x · 3 commits`
+    /// (`Merged into main · 3 commits` when the message named nothing).
     FoldBar {
         /// The merge commit.
         merge: String,
-        /// The recovered branch name.
+        /// The heading ([`gitaverse_ui_model::fold::fold_heading`]).
         name: String,
         /// How many commits are folded.
         count: usize,
@@ -82,7 +83,7 @@ pub(crate) fn items(s: &AppState, id: &str) -> Vec<CommitItem> {
     if let Some(f) = s.fold_at(id).or_else(|| s.fold_of(id)) {
         out.push(CommitItem::FoldBar {
             merge: f.merge.clone(),
-            name: f.name.clone(),
+            name: gitaverse_ui_model::fold::fold_heading(f),
             count: f.commits.len(),
         });
         out.extend(f.commits.iter().map(|x| CommitItem::Folded(x.id.clone())));
@@ -123,7 +124,7 @@ pub(super) fn render(
     };
     let top = items.iter().enumerate().map(|(ix, item)| match item {
         CommitItem::Header { .. } => header(s, &c, store, more_bounds, clock, t),
-        CommitItem::FoldBar { merge, name, count } => fold_bar(&c, merge, name, *count, store, t),
+        CommitItem::FoldBar { merge, name, .. } => fold_bar(&c, merge, name, store, t),
         CommitItem::Folded(fid) => {
             let handle = focus.get(ix).and_then(Option::as_ref);
             folded_row(s, fid, handle, store, t)
@@ -550,16 +551,17 @@ fn files_bar(
         .into_any_element()
 }
 
-/// The accessible name and the text of the header's lane tag: `Lane main` and `main`; for a
-/// folded commit, whose lane is its merge's, `Merged into main · 1a2b3c4` for both.
+/// The accessible name and the text of the header's lane tag: `Lane main` and `main`; on a
+/// row of merged history shared by several chains, the commit's own chain (`Lane
+/// feature/login`, not the row's summary); for a folded commit, whose lane is its merge's,
+/// `Merged into main · 1a2b3c4` for both.
 fn lane_tag_text(s: &AppState, c: &gitaverse_ui_model::Commit) -> (String, String) {
-    let lane = s.lane_name(c.lane);
-    match s.fold_of(&c.id) {
-        Some(fold) => {
-            let text = merged_into_label(&fold.merge, lane);
-            (text.clone(), text)
-        }
-        None => (format!("Lane {lane}"), lane.to_owned()),
+    if let Some(fold) = s.fold_of(&c.id) {
+        let text = merged_into_label(&fold.merge, s.lane_name(c.lane));
+        (text.clone(), text)
+    } else {
+        let lane = s.lane_name_at(c);
+        (format!("Lane {lane}"), lane.to_owned())
     }
 }
 
@@ -569,11 +571,10 @@ fn fold_bar(
     c: &gitaverse_ui_model::Commit,
     merge: &str,
     name: &str,
-    count: usize,
     store: &Arc<AppStore>,
     t: &Theme,
 ) -> AnyElement {
-    let text = format!("Merged from {name} · {}", commits_label(count));
+    let text = name.to_owned();
     let debug = text.clone();
     let back = (c.id != merge).then(|| {
         let select = Arc::clone(store);
@@ -716,7 +717,7 @@ mod tests {
             merge[1],
             CommitItem::FoldBar {
                 merge: "c11".to_owned(),
-                name: "feature/word-diff".to_owned(),
+                name: "Merged from feature/word-diff · 3 commits".to_owned(),
                 count: 3,
             }
         );
@@ -743,5 +744,21 @@ mod tests {
         let folded = s.commit("w2").unwrap();
         let text = format!("Merged into {lane} · {}", short_sha("c11"));
         assert_eq!(lane_tag_text(&s, folded), (text.clone(), text));
+    }
+
+    #[test]
+    fn a_commit_on_a_shared_merged_row_is_tagged_with_its_own_chain() {
+        let mut s = initial_state(false);
+        let c = s.commits[3].clone();
+        let mut lanes = s.lanes.to_vec();
+        let row = &mut lanes[c.lane];
+        row.name = "feature/login, #12 fix/crash".to_owned();
+        row.names = vec!["feature/login".to_owned(), "#12 fix/crash".to_owned()];
+        row.chain_of = [(c.id.clone(), 1)].into_iter().collect();
+        s.lanes = lanes.into();
+        assert_eq!(
+            lane_tag_text(&s, &c),
+            ("Lane #12 fix/crash".to_owned(), "#12 fix/crash".to_owned())
+        );
     }
 }

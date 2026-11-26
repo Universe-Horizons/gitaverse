@@ -2,7 +2,9 @@
 //! it writes (`cargo xtask check-a11y` reads it; docs/documentation/accessibility.md).
 //!
 //! The dump starts on the start screen (as it is, then while a folder opens) and then drives
-//! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
+//! the store through the demo repository, a merge's folded commits, the same work shown on a
+//! row of the branch bar ("Show merged work"), the command palette, Go to branch, every dialog
+//! the demo can open,
 //! the profile editor (with a fictional profile and SSH key, then with an error on its email,
 //! an error on its SSH public key, and signing with a GPG key),
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
@@ -55,7 +57,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 45] = [
+pub(crate) const SCREENS: [Screen; 47] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -84,9 +86,25 @@ pub(crate) const SCREENS: [Screen; 45] = [
         name: "merged-work",
         show: |store| store.open_fold("c11"),
     },
+    // "Show merged work": the fold comes back on a row of the branch bar named after its
+    // branch (folded again at the next step).
+    Screen {
+        name: "merged-lanes",
+        show: AppStore::toggle_merged_work,
+    },
     Screen {
         name: "palette",
-        show: AppStore::open_palette,
+        show: |store| {
+            if store.state().show_merged {
+                store.toggle_merged_work();
+            }
+            store.open_palette();
+        },
+    },
+    // Go to branch (Ctrl+G): the palette listing branches, tags and merged work.
+    Screen {
+        name: "palette-branches",
+        show: AppStore::open_go_to_branch,
     },
     Screen {
         name: "dialog-keys",
@@ -856,7 +874,22 @@ mod tests {
                     assert!(s.modal.is_none());
                     assert!(matches!(s.analysis.status, AnalysisStatus::Running { .. }));
                 }
-                "palette" => assert!(s.palette),
+                "merged-lanes" => {
+                    assert!(s.show_merged);
+                    let merged = s
+                        .lanes
+                        .iter()
+                        .find(|l| l.kind == Some(gitaverse_ui_model::LaneKind::Merged));
+                    assert_eq!(merged.map(|l| l.name.as_str()), Some("feature/word-diff"));
+                }
+                "palette" => {
+                    assert!(s.palette && !s.show_merged);
+                    assert_eq!(s.palette_mode, gitaverse_ui_model::PaletteMode::Commands);
+                }
+                "palette-branches" => {
+                    assert!(s.palette);
+                    assert_eq!(s.palette_mode, gitaverse_ui_model::PaletteMode::Branches);
+                }
                 "folder-home" => {
                     assert!(s.modal.is_none() && !s.palette);
                     assert_eq!(s.active_folder(), Some(DUMP_FOLDER));

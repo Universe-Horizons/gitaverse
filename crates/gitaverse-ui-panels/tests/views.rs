@@ -8,7 +8,6 @@ mod common;
 
 use common::{advance, bounds, click, demo, press, scroll, settle, shop, shown, tab, type_text};
 use gitaverse_ui_model::demo::lane;
-use gitaverse_ui_model::graph::{LaneVisibility, visible_lanes};
 use gitaverse_ui_model::{AppState, Modal, PullMode, RightPanelMode, Selection, ThemeKind};
 use gitaverse_ui_panels::left_panel::tree_row_id;
 use gitaverse_ui_panels::tree::TreeItem;
@@ -17,16 +16,7 @@ use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext}
 
 /// The lanes the graph shows (what `.lane-row` counted in TS).
 fn lane_rows(s: &AppState) -> usize {
-    visible_lanes(
-        s.lanes.len(),
-        LaneVisibility {
-            hidden: &s.hidden,
-            solo: s.solo,
-            smart: s.smart,
-            head: s.head,
-        },
-    )
-    .len()
+    s.visible_lanes().len()
 }
 
 // ------------------------------------------------------------------ App.test.tsx

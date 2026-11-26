@@ -32,6 +32,7 @@ use gpui::{
 
 const WIDTH: f32 = 1440.0;
 const HEIGHT: f32 = 1600.0;
+const SHORT_HEIGHT: f32 = 640.0;
 
 struct Ui<'a> {
     store: Arc<AppStore>,
@@ -57,6 +58,15 @@ fn store_over(cx: &TestAppContext, state: AppState) -> Arc<AppStore> {
 /// The demo window (TS `renderApp`): a desktop-sized window showing the Universe.
 fn open(cx: &mut TestAppContext) -> Ui<'_> {
     open_with(cx, initial_state(false))
+}
+
+/// The demo window at a laptop height: the graph area shows about three lanes, so the lanes
+/// scroll.
+fn open_short(cx: &mut TestAppContext) -> Ui<'_> {
+    let ui = open(cx);
+    ui.window.simulate_resize(size(px(WIDTH), px(SHORT_HEIGHT)));
+    ui.window.run_until_parked();
+    ui
 }
 
 fn open_with(cx: &mut TestAppContext, state: AppState) -> Ui<'_> {
@@ -125,6 +135,10 @@ impl Ui<'_> {
 
     fn scroll_x(&mut self) -> Option<f64> {
         self.view.read_with(self.window, |v, _| v.scroll_x())
+    }
+
+    fn scroll_y(&mut self) -> f64 {
+        self.view.read_with(self.window, |v, _| v.scroll_y())
     }
 
     fn wheel(&mut self, at: gpui::Point<Pixels>, dy: f32, modifiers: Modifiers) {
@@ -359,38 +373,175 @@ fn double_clicking_a_lane_checks_it_out(cx: &mut TestAppContext) {
     assert!(st.head == target || st.co_target == Some(target) || st.modal.is_some());
 }
 
+/// Rust addition: the drag pans the lanes too, like a map (still no selection).
 #[gpui::test]
-fn dragging_the_canvas_pans_through_time_without_selecting(cx: &mut TestAppContext) {
-    let mut ui = open(cx);
+fn dragging_the_canvas_pans_through_time_and_lanes(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
     let centre = ui.must("graph-canvas").center();
-    ui.wheel(centre, 600.0, Modifiers::none());
+    ui.wheel(centre, 600.0, Modifiers::shift());
     let start = ui.scroll_x().unwrap();
+    assert_eq!(ui.scroll_y(), 0.0);
     let from = ui.canvas_spot();
     let sel = ui.st().sel.clone();
     ui.window
         .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
     ui.window.simulate_mouse_move(
-        point(from.x + px(100.0), from.y),
+        point(from.x + px(100.0), from.y - px(60.0)),
         MouseButton::Left,
         Modifiers::none(),
     );
     ui.window.simulate_mouse_up(
-        point(from.x + px(100.0), from.y),
+        point(from.x + px(100.0), from.y - px(60.0)),
         MouseButton::Left,
         Modifiers::none(),
     );
     ui.settle();
     assert!((ui.scroll_x().unwrap() - (start - 100.0)).abs() < 0.5);
+    assert!((ui.scroll_y() - 60.0).abs() < 0.5, "{}", ui.scroll_y());
     assert_eq!(ui.st().sel, sel);
+}
+
+/// Rust addition: while the lanes do not all fit, the wheel over the graph scrolls them (the
+/// branch bar follows) and Shift+wheel moves through time.
+#[gpui::test]
+fn the_wheel_over_the_graph_scrolls_the_lanes_when_they_do_not_fit(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let centre = ui.must("graph-canvas").center();
+    let row_before = ui.must("lane-row-1").origin.y;
+    let x_before = ui.scroll_x();
+    ui.wheel(centre, -50.0, Modifiers::none());
+    assert!((ui.scroll_y() - 50.0).abs() < 0.5, "{}", ui.scroll_y());
+    assert_eq!(ui.scroll_x(), x_before, "time stays put");
+    let row_after = ui.must("lane-row-1").origin.y;
+    assert!((f32::from(row_before - row_after) - 50.0).abs() < 0.5);
+    // Back up; never above the top.
+    ui.wheel(centre, 500.0, Modifiers::none());
+    assert_eq!(ui.scroll_y(), 0.0);
+    // Shift+wheel: through time, the lanes stay put.
+    ui.wheel(centre, 200.0, Modifiers::shift());
+    assert_eq!(ui.scroll_y(), 0.0);
+    assert!(ui.scroll_x().is_some());
+}
+
+/// Rust addition: the vertical scrollbar's thumb drags the lanes.
+#[gpui::test]
+fn the_vertical_scrollbar_drags_the_lanes(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let thumb = ui.must("lane-scrollbar");
+    let sel = ui.st().sel.clone();
+    let from = thumb.center();
+    ui.window
+        .simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    ui.window.simulate_mouse_move(
+        point(from.x, from.y + px(30.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    ui.window.simulate_mouse_up(
+        point(from.x, from.y + px(30.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    ui.settle();
+    // One pixel of the track is more than one pixel of the lanes.
+    assert!(ui.scroll_y() > 30.0, "{}", ui.scroll_y());
+    // The drag did not pan through time nor select.
+    assert_eq!(ui.scroll_x(), None);
+    assert_eq!(ui.st().sel, sel);
+}
+
+/// Rust addition: selecting a commit on a lane already on screen leaves the rows still; one off
+/// screen is centred.
+#[gpui::test]
+fn selecting_a_commit_on_a_visible_lane_keeps_the_rows_still(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let main = gitaverse_ui_model::demo::lane::MAIN;
+    let tip = head_of(&ui.st().commits, main).unwrap().id.clone();
+    ui.store.select(&tip);
+    ui.settle();
+    assert_eq!(ui.scroll_y(), 0.0);
+}
+
+#[gpui::test]
+fn selecting_a_commit_off_screen_centres_its_lane(cx: &mut TestAppContext) {
+    let mut ui = open_short(cx);
+    let crlf = gitaverse_ui_model::demo::lane::CRLF;
+    let tip = head_of(&ui.st().commits, crlf).unwrap().id.clone();
+    ui.store.select(&tip);
+    ui.settle();
+    assert!(ui.scroll_y() > 0.0);
+    let row = ui.must(&format!("lane-row-{crlf}"));
+    let canvas = ui.must("graph-canvas");
+    assert!(row.center().y > canvas.origin.y && row.center().y < canvas.bottom());
+    // The next lane up is on screen too: K leaves the rows where they are.
+    let y = ui.scroll_y();
+    handle_key(&ui.store, &KeyInput::new("k"));
+    ui.settle();
+    assert_eq!(ui.scroll_y(), y);
+}
+
+/// Rust addition: the selected lane keeps its row marked and a band across the graph.
+#[gpui::test]
+fn the_selected_lane_is_marked_in_the_bar_and_the_graph(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.click("lane-row-3");
+    let st = ui.st();
+    assert_eq!(gitaverse_ui_model::graph::selected_lane(&st), Some(3));
+    let band = gitaverse_ui_graph::plan::plan_frame(
+        gitaverse_ui_graph::plan::PlanInput {
+            s: &st,
+            index: &GraphIndex::with_folds(&st.commits, &st.folds),
+            related: None,
+            theme: &gitaverse_ui_theme::Theme::DARK,
+            now_ms: 0,
+        },
+        gitaverse_ui_graph::plan::Viewport {
+            x: 0.0,
+            y: 0.0,
+            width: 2000.0,
+            height: 2000.0,
+        },
+    )
+    .lane_band
+    .map(|b| b.lane);
+    assert_eq!(band, Some(3));
+    assert!(ui.bounds("lane-col").is_some());
+    // Selecting a commit elsewhere moves the mark with it.
+    ui.store.select("c0");
+    ui.settle();
+    let lane = ui.st().commit("c0").map(|c| c.lane);
+    assert_eq!(gitaverse_ui_model::graph::selected_lane(&ui.st()), lane);
+}
+
+/// Rust addition: a click on a hidden lane's row is impossible, but Go to branch reaches it:
+/// the row comes back and its newest commit is selected and scrolled to.
+#[gpui::test]
+fn going_to_a_hidden_lane_shows_its_row_again(cx: &mut TestAppContext) {
+    let mut ui = open(cx);
+    ui.store.update(|s| {
+        s.smart = true;
+        true
+    });
+    ui.settle();
+    let minimap = gitaverse_ui_model::demo::lane::MINIMAP;
+    assert!(ui.bounds(&format!("lane-row-{minimap}")).is_none());
+    ui.store.go_to_lane(minimap);
+    ui.settle();
+    assert!(!ui.st().smart);
+    assert!(ui.bounds(&format!("lane-row-{minimap}")).is_some());
 }
 
 #[gpui::test]
 fn the_wheel_scrolls_through_time_and_ctrl_wheel_zooms_on_the_pointer(cx: &mut TestAppContext) {
-    let mut ui = open(cx);
+    // Focus HEAD: the two lanes shown fit, so the plain wheel moves through time.
+    let mut state = initial_state(false);
+    state.smart = true;
+    let mut ui = open_with(cx, state);
     // Starts scrolled to the newest commits.
     assert_eq!(ui.scroll_x(), None);
     let canvas = ui.must("graph-canvas");
     ui.wheel(canvas.center(), 200.0, Modifiers::none());
+    assert_eq!(ui.scroll_y(), 0.0);
     let after = ui.scroll_x().unwrap();
     let st = ui.st();
     let m = GraphMetrics::new(&st, &GraphIndex::new(&st.commits));

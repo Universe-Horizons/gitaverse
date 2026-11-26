@@ -384,3 +384,318 @@ fn the_palette_opens_imagination() {
     k.store.run_palette_item(open);
     assert_eq!(k.st().active_tab().unwrap().kind, TabKind::Imagination);
 }
+
+// ---------------------------------------------------------------- moving between branches
+
+#[test]
+fn j_and_k_only_visit_lanes_the_graph_shows() {
+    let k = keys();
+    // Focus HEAD: develop (HEAD) and main (the trunk).
+    k.set(|s| s.smart = true);
+    k.store.select("c17");
+    k.press("k");
+    assert_eq!(k.sel_lane(), Some(lane::MAIN));
+    k.press("k");
+    assert_eq!(
+        k.sel_lane(),
+        Some(lane::MAIN),
+        "main is the first shown lane"
+    );
+    k.press("j");
+    assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
+    k.press("j");
+    assert_eq!(
+        k.sel_lane(),
+        Some(lane::DEVELOP),
+        "nothing shown below develop"
+    );
+    // Solo: J does nothing.
+    k.set(|s| {
+        s.smart = false;
+        s.solo = Some(lane::DEVELOP);
+    });
+    k.press("j");
+    assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
+    // A hidden lane is skipped.
+    k.set(|s| {
+        s.solo = None;
+        s.hidden.insert(lane::MINIMAP, true);
+    });
+    k.press("j");
+    assert_eq!(k.sel_lane(), Some(lane::OAUTH));
+}
+
+#[test]
+fn j_from_a_hidden_lane_goes_to_the_first_shown() {
+    let k = keys();
+    k.store.select("c23");
+    assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
+    k.set(|s| s.smart = true);
+    k.press("j");
+    assert_eq!(k.sel_lane(), Some(lane::MAIN));
+    k.store.select("c23");
+    k.press("k");
+    assert_eq!(k.sel_lane(), Some(lane::DEVELOP));
+}
+
+#[test]
+fn end_and_home_go_to_the_branch_tip_and_first_commit() {
+    let k = keys();
+    let s = k.st();
+    let list = crate::graph::lane_commits(&s.commits, lane::DEVELOP);
+    let (first, last) = (list[0].id.clone(), list[list.len() - 1].id.clone());
+    k.store.select("c17");
+    assert!(k.press("End").prevent_default);
+    assert_eq!(k.st().sel, Selection::Commit(last.clone()));
+    k.press("Home");
+    assert_eq!(k.st().sel, Selection::Commit(first.clone()));
+    k.key(&KeyInput::new("L").shift());
+    assert_eq!(k.st().sel, Selection::Commit(last));
+    k.key(&KeyInput::new("H").shift());
+    assert_eq!(k.st().sel, Selection::Commit(first.clone()));
+    // On the working changes: End stays, Home goes to the oldest commit of HEAD's lane.
+    k.store.select_wip();
+    k.press("End");
+    assert_eq!(k.st().sel, Selection::Wip);
+    k.press("Home");
+    assert_eq!(k.st().sel, Selection::Commit(first));
+    // Not while typing.
+    k.store.select("c17");
+    k.key(&KeyInput::new("End").typing());
+    assert_eq!(k.st().sel, Selection::Commit("c17".to_owned()));
+}
+
+#[test]
+fn ctrl_end_and_ctrl_home_go_to_the_newest_and_oldest_commit() {
+    let k = keys();
+    k.store.select("c17");
+    let s = k.st();
+    let newest = s.commits.iter().max_by_key(|c| c.col).unwrap().id.clone();
+    let oldest = s.commits.iter().min_by_key(|c| c.col).unwrap().id.clone();
+    k.key(&KeyInput::new("End").ctrl());
+    assert_eq!(k.st().sel, Selection::Commit(newest));
+    k.key(&KeyInput::new("Home").ctrl());
+    assert_eq!(k.st().sel, Selection::Commit(oldest));
+    // Only through the lanes the graph shows.
+    k.set(|s| s.solo = Some(lane::MINIMAP));
+    k.key(&KeyInput::new("Home").ctrl());
+    assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
+}
+
+#[test]
+fn ctrl_g_opens_the_palette_on_branches() {
+    let k = keys();
+    assert!(k.key(&KeyInput::new("g").ctrl()).prevent_default);
+    assert!(k.st().palette);
+    assert_eq!(k.st().palette_mode, PaletteMode::Branches);
+    // Ctrl+P switches it to the commands (still open).
+    k.key(&KeyInput::new("p").ctrl());
+    assert!(k.st().palette);
+    assert_eq!(k.st().palette_mode, PaletteMode::Commands);
+    k.press("Escape");
+    assert!(!k.st().palette);
+    // Also while typing in a field, as Ctrl+P.
+    k.key(&KeyInput::new("g").ctrl().typing());
+    assert_eq!(k.st().palette_mode, PaletteMode::Branches);
+    k.press("Escape");
+    assert_eq!(k.st().palette_mode, PaletteMode::Commands);
+    // Not on an Imagination tab (the canvas groups layers with it).
+    k.store.open_imagination();
+    assert!(!k.key(&KeyInput::new("g").ctrl()).prevent_default);
+    assert!(!k.st().palette);
+}
+
+#[test]
+fn going_to_a_hidden_branch_shows_it_and_selects_its_tip() {
+    let k = keys();
+    let tip = |li: usize| {
+        crate::graph::head_of(&k.st().commits, li)
+            .map(|c| c.id.clone())
+            .unwrap()
+    };
+    k.set(|s| {
+        s.hidden.insert(lane::OAUTH, true);
+    });
+    k.store.go_to_lane(lane::OAUTH);
+    assert!(!k.st().hidden.contains_key(&lane::OAUTH));
+    assert_eq!(k.st().sel, Selection::Commit(tip(lane::OAUTH)));
+    k.set(|s| s.solo = Some(lane::MAIN));
+    k.store.go_to_lane(lane::MINIMAP);
+    assert_eq!(k.st().solo, None);
+    assert_eq!(k.st().sel, Selection::Commit(tip(lane::MINIMAP)));
+    k.set(|s| s.smart = true);
+    k.store.go_to_lane(lane::RELEASE);
+    assert!(!k.st().smart);
+    assert_eq!(k.sel_lane(), Some(lane::RELEASE));
+    // A lane already shown leaves the settings alone.
+    k.set(|s| s.smart = true);
+    k.store.go_to_lane(lane::MAIN);
+    assert!(k.st().smart);
+}
+
+#[test]
+fn going_to_a_pill_selects_the_commit_it_points_at() {
+    let k = keys();
+    k.set(|s| s.smart = true);
+    k.store.go_to_commit("c23");
+    assert_eq!(k.st().sel, Selection::Commit("c23".to_owned()));
+    assert!(!k.st().smart);
+    k.store.go_to_commit("missing");
+    assert_eq!(k.st().sel, Selection::Commit("c23".to_owned()));
+}
+
+#[test]
+fn going_to_merged_work_selects_the_merge_and_opens_its_commits() {
+    let k = keys();
+    k.store.open_go_to_branch();
+    let items = palette_results(&k.store);
+    let merged = items.iter().find(|i| i.section == "Merged work").unwrap();
+    assert_eq!(merged.label, "feature/word-diff");
+    k.store.run_palette_item(merged);
+    let s = k.st();
+    assert_eq!(s.sel, Selection::Commit("c11".to_owned()));
+    assert!(!s.palette);
+    assert_eq!(s.palette_mode, PaletteMode::Commands);
+}
+
+#[test]
+fn branch_items_list_branches_remotes_tags_and_merged_work() {
+    let k = keys();
+    let items = k.store.branch_items();
+    let section = |name: &str| -> Vec<&str> {
+        items
+            .iter()
+            .filter(|i| i.section == name)
+            .map(|i| i.label.as_str())
+            .collect()
+    };
+    assert!(section("Branches").contains(&"main"));
+    assert!(section("Branches").contains(&"feature/graph-minimap"));
+    let head = items.iter().find(|i| i.label == "develop").unwrap();
+    assert_eq!(head.keys, "HEAD");
+    assert!(section("Tags").contains(&"v0.2.0"));
+    assert_eq!(section("Merged work"), ["feature/word-diff"]);
+    // Picking a branch goes to its tip.
+    let main = items.iter().find(|i| i.label == "main").unwrap();
+    k.store.run_palette_item(main);
+    assert_eq!(k.sel_lane(), Some(lane::MAIN));
+    // With merged work shown, the merged row is listed by name.
+    k.store.toggle_merged_work();
+    let items = k.store.branch_items();
+    assert!(
+        items
+            .iter()
+            .any(|i| i.section == "Merged work" && i.label == "feature/word-diff")
+    );
+}
+
+#[test]
+fn the_palette_closes_back_to_commands() {
+    let k = keys();
+    k.key(&KeyInput::new("g").ctrl());
+    k.press("Escape");
+    assert_eq!(k.st().palette_mode, PaletteMode::Commands);
+    k.key(&KeyInput::new("g").ctrl());
+    k.press("Enter");
+    assert!(!k.st().palette);
+    assert_eq!(k.st().palette_mode, PaletteMode::Commands);
+    // The palette lists Go to branch.
+    let go = k
+        .store
+        .palette_items()
+        .into_iter()
+        .find(|i| i.label == "Go to branch…")
+        .unwrap();
+    assert_eq!(go.keys, "Ctrl G");
+    k.store.open_palette();
+    k.store.run_palette_item(&go);
+    assert!(k.st().palette);
+    assert_eq!(k.st().palette_mode, PaletteMode::Branches);
+}
+
+#[test]
+fn each_name_of_a_shared_merged_row_goes_to_its_own_chain() {
+    let k = keys();
+    // The release lane turned into a row of merged history holding two chains.
+    let list: Vec<String> = crate::graph::lane_commits(&k.st().commits, lane::RELEASE)
+        .iter()
+        .map(|c| c.id.clone())
+        .collect();
+    assert!(list.len() >= 2);
+    let (older, newer) = (list[0].clone(), list[list.len() - 1].clone());
+    let tips = vec![older.clone(), newer.clone()];
+    k.set(|s| {
+        let mut lanes = s.lanes.to_vec();
+        lanes[lane::RELEASE] = crate::types::Lane {
+            name: "feature/login, #12 fix/crash".to_owned(),
+            kind: Some(crate::types::LaneKind::Merged),
+            names: vec!["feature/login".to_owned(), "#12 fix/crash".to_owned()],
+            tips,
+            ..lanes[lane::RELEASE].clone()
+        };
+        s.lanes = lanes.into();
+    });
+    let items = k.store.branch_items();
+    let pick = |label: &str| {
+        items
+            .iter()
+            .find(|i| i.section == "Merged work" && i.label == label)
+            .unwrap_or_else(|| panic!("no {label}"))
+            .clone()
+    };
+    k.store.run_palette_item(&pick("feature/login"));
+    assert_eq!(k.st().sel, Selection::Commit(older));
+    k.store.run_palette_item(&pick("#12 fix/crash"));
+    assert_eq!(k.st().sel, Selection::Commit(newer));
+}
+
+#[test]
+fn go_to_branch_lists_the_current_branch_first_and_unnamed_merges_by_sha() {
+    let k = keys();
+    let items = k.store.branch_items();
+    let first = items.iter().find(|i| i.section == "Branches").unwrap();
+    assert_eq!(
+        (first.label.as_str(), first.keys.as_str()),
+        ("develop", "HEAD")
+    );
+    // Folds whose merge message named nothing are told apart by their merge's SHA.
+    k.set(|s| {
+        let mut folds = s.folds.to_vec();
+        let mut other = folds[0].clone();
+        for f in [&mut folds[0], &mut other] {
+            f.name = "merged into main".to_owned();
+            f.named = false;
+        }
+        other.merge = "c13".to_owned();
+        folds.push(other);
+        s.folds = folds.into();
+    });
+    let merged: Vec<String> = k
+        .store
+        .branch_items()
+        .into_iter()
+        .filter(|i| i.section == "Merged work")
+        .map(|i| i.label)
+        .collect();
+    assert_eq!(
+        merged,
+        [
+            format!("merged into main · {}", crate::demo::short_sha("c11")),
+            format!("merged into main · {}", crate::demo::short_sha("c13")),
+        ]
+    );
+}
+
+#[test]
+fn enter_on_a_control_is_left_to_it() {
+    let k = keys();
+    k.set(|s| s.sel = Selection::Wip);
+    let toasts = k.st().toasts.len();
+    let out = k.key(&KeyInput::new("Enter").on_control());
+    assert!(!out.prevent_default);
+    assert!(k.st().hook.is_none());
+    assert_eq!(k.st().toasts.len(), toasts, "no commit, not even a message");
+    // Without a focused control, Enter on the working changes commits (here: says why not).
+    k.press("Enter");
+    assert!(k.st().hook.is_some() || k.st().toasts.len() > toasts);
+}

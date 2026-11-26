@@ -52,6 +52,7 @@ pub fn key_input(keystroke: &Keystroke, typing: bool) -> KeyInput {
         shift_key: keystroke.modifiers.shift,
         alt_key: keystroke.modifiers.alt,
         typing,
+        on_control: false,
     }
 }
 

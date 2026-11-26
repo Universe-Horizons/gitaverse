@@ -454,6 +454,41 @@ fn pills_show_tags_remote_markers_and_branches_owned_by_other_lanes() {
 }
 
 #[test]
+fn each_chain_of_a_shared_merged_row_is_named_at_its_newest_commit() {
+    let mut s = demo();
+    // The lane with the most untagged commits as a row of merged history holding two chains.
+    let untagged = |li: usize| -> Vec<String> {
+        s.commits
+            .iter()
+            .filter(|c| c.lane == li && c.tags.is_empty())
+            .map(|c| c.id.clone())
+            .collect()
+    };
+    let li = (0..s.lanes.len())
+        .max_by_key(|&li| untagged(li).len())
+        .unwrap();
+    let ids = untagged(li);
+    assert!(ids.len() >= 2);
+    let mut lanes = s.lanes.to_vec();
+    lanes[li].kind = Some(gitaverse_ui_model::LaneKind::Merged);
+    lanes[li].names = vec!["feature/login".to_owned(), "#12 fix/crash".to_owned()];
+    lanes[li].tips = vec![ids[0].clone(), ids[1].clone()];
+    s.lanes = lanes.into();
+    let p = plan(&s, None, None);
+    let merged = |id: &str| -> Vec<String> {
+        star(&p, id)
+            .pills
+            .iter()
+            .filter(|x| x.kind == PillKind::Merged)
+            .map(|x| x.text.clone())
+            .collect()
+    };
+    assert_eq!(merged(&ids[0]), ["feature/login"]);
+    assert_eq!(merged(&ids[1]), ["#12 fix/crash"]);
+    assert_eq!(PillKind::Merged.icon(), IconName::CallMerge);
+}
+
+#[test]
 fn hidden_and_solo_lanes_leave_the_plan() {
     let mut s = demo();
     s.solo = Some(2);
@@ -584,6 +619,7 @@ fn chips_of_neighbouring_merges_take_turns_on_two_lines() {
         folds.push(Fold {
             merge: id.to_owned(),
             name: "feature/a-rather-long-branch-name".to_owned(),
+            named: true,
             commits: vec![Commit {
                 id: format!("{id}-side"),
                 ..Commit::default()
@@ -597,4 +633,38 @@ fn chips_of_neighbouring_merges_take_turns_on_two_lines() {
     let top = |id: &str| star(&p, id).chip.as_ref().unwrap().top;
     assert!(top("c12") > top("c11"));
     assert_eq!(top("c13"), top("c11"));
+}
+
+#[test]
+fn an_unnamed_fold_says_where_it_was_merged() {
+    let mut s = demo();
+    let mut folds = s.folds.to_vec();
+    folds[0].name = "merged into develop".to_owned();
+    folds[0].named = false;
+    s.folds = folds.into();
+    let p = plan(&s, None, None);
+    let chip = star(&p, "c11").chip.as_ref().expect("a chip");
+    assert_eq!(chip.title, "Show 3 commits merged into develop");
+    assert!(chip.label.starts_with("merged into develop · 3 commits"));
+}
+
+#[test]
+fn the_selected_lane_has_a_band_across_the_graph() {
+    let mut s = demo();
+    s.sel = Selection::Commit("c23".to_owned());
+    let lane = s.commit("c23").map(|c| c.lane).unwrap();
+    let p = plan(&s, None, None);
+    let band = p.lane_band.expect("a band");
+    assert_eq!(band.lane, lane);
+    let k = p.metrics.vis.iter().position(|&li| li == lane).unwrap();
+    assert_eq!(band.top, p.metrics.row_top(k));
+    assert_eq!(band.height, p.metrics.g.lh);
+    assert_eq!(band.color, lane_color(&s, lane, &Theme::DARK));
+    // The working changes mark HEAD's lane.
+    s.sel = Selection::Wip;
+    assert_eq!(plan(&s, None, None).lane_band.map(|b| b.lane), Some(s.head));
+    // A hidden lane has no band.
+    s.sel = Selection::Commit("c23".to_owned());
+    s.hidden.insert(lane, true);
+    assert_eq!(plan(&s, None, None).lane_band, None);
 }

@@ -1,15 +1,26 @@
-//! The lane column of the Universe (TS `.lane-col` of `Universe.tsx`): one row per visible
-//! lane with its colour bar, HEAD pill, name, ahead/behind, PR and conflict pills. Rows are
-//! drag sources and drop targets: dropping one lane on another opens the drop menu (merge,
-//! rebase, interactive rebase, pull request), which `gitaverse-ui-overlays` shows from
-//! `AppState::drop`.
+//! The lane column of the Universe (TS `.lane-col` of `Universe.tsx`), the "Branches" bar: one
+//! row per visible lane with its colour bar, a kind icon (or the HEAD pill), the name, the
+//! second line, PR and conflict pills. Rows of branches are drag sources and drop targets
+//! (rows of merged history or of branches without a lane are neither): dropping one lane on
+//! another opens the drop menu (merge, rebase, interactive rebase, pull request), which
+//! `gitaverse-ui-overlays` shows from `AppState::drop`.
+//!
+//! Rust additions: the bar is a list for screen readers ("Branch lanes", each row a list item
+//! with its place, the selected lane marked selected); the selected lane keeps a highlighted
+//! row; the tooltip shows the full name (every branch of a shared row); a click or Enter goes
+//! to the lane's newest commit, showing the lane again if it was hidden.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::demo::lane as demo_lane;
-use gitaverse_ui_model::graph::{ahead_behind_label, head_of};
-use gitaverse_ui_model::{AppState, AppStore, ContextMenu, DropMenu, RightPanelMode};
+use gitaverse_ui_model::graph::{
+    ahead_behind_label, lane_description, lane_tooltip, selected_lane,
+};
+use gitaverse_ui_model::keyboard::ACTIVATES_ON_ENTER;
+use gitaverse_ui_model::{
+    AppState, AppStore, ContextMenu, DropMenu, Lane, LaneKind, RightPanelMode,
+};
 use gitaverse_ui_theme::metrics::{control, font, frame, layout, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, tooltip};
 use gitaverse_ui_theme::{Icon, IconName, Theme, fonts, palette, theme};
@@ -70,9 +81,15 @@ impl Render for LaneDragPreview {
     }
 }
 
-/// The name of a lane with its folder prefix in `--faint` (TS: the two spans of the row).
-fn lane_name(name: &str, t: &Theme) -> StyledText {
-    let split = name.rfind('/').map_or(0, |i| i + 1);
+/// The name of a lane with its folder prefix in `--faint` (TS: the two spans of the row). A
+/// shared row's summary (`a, b +2`) is not one branch, so it is drawn plain.
+fn lane_name(lane: &Lane, t: &Theme) -> StyledText {
+    let name = lane.name.as_str();
+    let split = if lane.names.len() > 1 {
+        0
+    } else {
+        name.rfind('/').map_or(0, |i| i + 1)
+    };
     let mut highlights = Vec::new();
     if split > 0 {
         highlights.push((
@@ -85,6 +102,32 @@ fn lane_name(name: &str, t: &Theme) -> StyledText {
         ));
     }
     StyledText::new(name.to_owned()).with_highlights(highlights)
+}
+
+/// The icon of a lane row's kind: a local branch, a remote-only branch, merged history (a tag
+/// keeps it: a tag), branches without a lane of their own, or detached HEAD.
+pub(crate) fn lane_icon(lane: &Lane) -> IconName {
+    match lane.kind {
+        Some(LaneKind::Remote) => IconName::Cloud,
+        Some(LaneKind::Detached) => IconName::MyLocation,
+        Some(LaneKind::Overflow) => IconName::MoreHoriz,
+        Some(LaneKind::Merged)
+            if lane
+                .note
+                .as_deref()
+                .is_some_and(|n| n.starts_with("tagged")) =>
+        {
+            IconName::Sell
+        }
+        Some(LaneKind::Merged) => IconName::CallMerge,
+        Some(LaneKind::Local) | None => IconName::ForkRight,
+    }
+}
+
+/// Whether a lane row can be dragged onto another (a branch; not merged history nor a row
+/// of branches without a lane).
+fn draggable(lane: &Lane) -> bool {
+    !matches!(lane.kind, Some(LaneKind::Merged | LaneKind::Overflow))
 }
 
 /// The lane under a moving lane drag (TS `onDragOver`/`onDragLeave`).
@@ -141,14 +184,16 @@ pub(crate) fn lane_column(
         .border_color(t.line)
         .whitespace_nowrap()
         .overflow_hidden()
-        .when(!narrow, |d| {
-            d.child("Branch lanes · drag onto another to merge or rebase")
-        });
+        .when(!narrow, |d| d.child("Branches"));
 
+    let selected = selected_lane(s);
+    let count = m.vis.len();
     let rows = m.vis.iter().enumerate().filter_map(|(k, &li)| {
         let lane = s.lanes.get(li)?;
         let color = lane_rgba(s, li, t);
         let is_head = li == head_lane;
+        let is_selected = selected == Some(li);
+        let can_drag = draggable(lane);
         let drop_target = s.drag_over == Some(li);
         let selector = super::lane_row_selector(k);
         let drag = LaneDrag {
@@ -167,11 +212,7 @@ pub(crate) fn lane_column(
         let bounds = Rc::clone(&view.canvas_bounds);
         let row_top = pxf(m.row_top(k)) - scroll_y;
         let lh = m.g.lh;
-        let mut description = ahead_behind_label(lane);
-        if is_head {
-            description.insert_str(0, "HEAD · ");
-        }
-        description.push_str(" · Double-click to checkout · drag to merge/rebase");
+        let description = lane_description(lane, is_head);
 
         let pr_pill = lane.pr.map(|pr| {
             let set = Arc::clone(&app);
@@ -255,10 +296,15 @@ pub(crate) fn lane_column(
         let row = div()
             .id(ElementId::Name(format!("lane-{}", lane.name).into()))
             .debug_selector(move || selector)
-            .role(Role::Button)
+            .role(Role::ListItem)
+            // The row acts on Enter itself: the window's Enter must not commit too.
+            .key_context(ACTIVATES_ON_ENTER)
             .aria_label(lane.name.clone())
             .aria_description(description)
-            .tooltip(tooltip("Double-click to checkout · drag to merge/rebase"))
+            .aria_position_in_set(k)
+            .aria_size_of_set(count)
+            .aria_selected(is_selected)
+            .tooltip(tooltip(lane_tooltip(lane)))
             .absolute()
             .left_0()
             .right_0()
@@ -268,7 +314,8 @@ pub(crate) fn lane_column(
             .items_center()
             .gap(space::PX9)
             .pr(space::PX10)
-            .cursor_grab()
+            .when(can_drag, gpui::Styled::cursor_grab)
+            .when(!can_drag, gpui::Styled::cursor_pointer)
             .tab_index(0)
             .focus_ring(t)
             .when(drop_target, |d| {
@@ -277,7 +324,12 @@ pub(crate) fn lane_column(
                     .border_dashed()
                     .border_color(t.accent)
             })
-            .when(!drop_target && hl == Some(li), |d| d.bg(t.surface))
+            .when(!drop_target && is_selected, |d| {
+                d.bg(t.surface).border_l_2().border_color(color)
+            })
+            .when(!drop_target && !is_selected && hl == Some(li), |d| {
+                d.bg(t.surface)
+            })
             .child(
                 div()
                     .w(lane::BAR_WIDTH)
@@ -301,6 +353,15 @@ pub(crate) fn lane_column(
                             .items_center()
                             .gap(space::PX6)
                             .min_w_0()
+                            .when(!is_head, |d| {
+                                d.child(
+                                    div().flex_none().child(
+                                        Icon::new(lane_icon(lane))
+                                            .size(lane::KIND_ICON)
+                                            .color(t.muted),
+                                    ),
+                                )
+                            })
                             .when(is_head, |d| {
                                 d.child(
                                     div()
@@ -323,7 +384,7 @@ pub(crate) fn lane_column(
                                     .text_size(font::UI)
                                     .font_weight(font::SEMIBOLD)
                                     .text_color(t.text)
-                                    .child(lane_name(&lane.name, t)),
+                                    .child(lane_name(lane, t)),
                             ),
                     )
                     .child(
@@ -336,23 +397,29 @@ pub(crate) fn lane_column(
                             .text_size(font::CAPTION)
                             .text_color(t.muted)
                             .whitespace_nowrap()
-                            .child(ahead_behind_label(lane))
+                            .min_w_0()
+                            // A long note is cut with an ellipsis; the tooltip has it whole.
+                            .child(div().min_w_0().truncate().child(ahead_behind_label(lane)))
                             .children(pr_pill),
                     ),
             )
             .children(conflict_pill)
-            .on_drag(drag, |drag: &LaneDrag, _offset, _window, cx| {
-                let (name, color) = (drag.name.clone(), drag.color);
-                cx.new(|_| LaneDragPreview { name, color })
+            .when(can_drag, |d| {
+                d.on_drag(drag, |drag: &LaneDrag, _offset, _window, cx| {
+                    let (name, color) = (drag.name.clone(), drag.color);
+                    cx.new(|_| LaneDragPreview { name, color })
+                })
             })
             .on_drag_move::<LaneDrag>(move |ev, _window, cx| {
                 let src = ev.drag(cx).lane;
                 drag_over(&move_app, li, ev, src);
             })
             .can_drop(move |value, _window, _cx| {
-                value
-                    .downcast_ref::<LaneDrag>()
-                    .is_some_and(|d| d.lane != li)
+                // Only a branch takes a merge or a rebase.
+                can_drag
+                    && value
+                        .downcast_ref::<LaneDrag>()
+                        .is_some_and(|d| d.lane != li)
             })
             .on_drop(move |drag: &LaneDrag, window, _cx| {
                 let at = window.mouse_position();
@@ -385,12 +452,11 @@ pub(crate) fn lane_column(
                 }
             })
             .on_click(move |ev, _window, _cx| {
-                let s = click_app.state();
-                if let Some(head) = head_of(&s.commits, li) {
-                    let id = head.id.clone();
-                    click_app.select(&id);
-                }
-                if ev.click_count() >= 2 {
+                // A click, Enter or Space: the newest commit (the lane shown again if hidden).
+                click_app.go_to_lane(li);
+                // A double-click checks the branch out (mouse only; the keyboard has the
+                // branch menu, Shift+F10).
+                if !ev.is_keyboard() && ev.click_count() >= 2 {
                     click_app.checkout(li);
                 }
             })
@@ -429,6 +495,10 @@ pub(crate) fn lane_column(
 
     div()
         .id("lane-col")
+        .debug_selector(|| "lane-col".to_owned())
+        .role(Role::List)
+        .aria_label("Branch lanes")
+        .aria_size_of_set(count)
         .relative()
         .flex_none()
         .w(width)
@@ -445,4 +515,58 @@ pub(crate) fn lane_column(
         .child(axis)
         .children(rows)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(kind: Option<LaneKind>, note: Option<&str>) -> Lane {
+        Lane {
+            kind,
+            note: note.map(str::to_owned),
+            ..Lane::default()
+        }
+    }
+
+    #[test]
+    fn each_kind_of_lane_has_its_icon() {
+        assert_eq!(
+            lane_icon(&kind(Some(LaneKind::Local), None)),
+            IconName::ForkRight
+        );
+        assert_eq!(lane_icon(&kind(None, None)), IconName::ForkRight);
+        assert_eq!(
+            lane_icon(&kind(Some(LaneKind::Remote), None)),
+            IconName::Cloud
+        );
+        assert_eq!(
+            lane_icon(&kind(Some(LaneKind::Detached), None)),
+            IconName::MyLocation
+        );
+        assert_eq!(
+            lane_icon(&kind(Some(LaneKind::Overflow), None)),
+            IconName::MoreHoriz
+        );
+        assert_eq!(
+            lane_icon(&kind(Some(LaneKind::Merged), Some("merged"))),
+            IconName::CallMerge
+        );
+        assert_eq!(
+            lane_icon(&kind(
+                Some(LaneKind::Merged),
+                Some("tagged, not on a branch")
+            )),
+            IconName::Sell
+        );
+    }
+
+    #[test]
+    fn only_branch_rows_can_be_dragged() {
+        assert!(draggable(&kind(Some(LaneKind::Local), None)));
+        assert!(draggable(&kind(Some(LaneKind::Remote), None)));
+        assert!(draggable(&kind(None, None)));
+        assert!(!draggable(&kind(Some(LaneKind::Merged), None)));
+        assert!(!draggable(&kind(Some(LaneKind::Overflow), None)));
+    }
 }

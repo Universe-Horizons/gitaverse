@@ -22,6 +22,14 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## November 2026
 
+### New: Move between branches from anywhere
+<!-- id: go-to-branch; show: shortcuts; icon: fork_right -->
+Press **Ctrl+G** to jump to any branch, tag or merged work, or use **J** and **K** to move between branches and **Home** and **End** for a branch's first and newest commit. The mouse wheel over the graph scrolls the branches when they do not all fit, and **Shift** with the wheel moves through time.
+
+### Fixed: Real names in the branch bar
+<!-- id: branch-bar-names; icon: call_merge -->
+The bar of branch names no longer says "deleted branch". Merged work is named after its branch or pull request, extra branches share rows that list them, and the selected branch stays highlighted.
+
 ### Improved: Choose your SSH private and public keys separately
 <!-- id: ssh-key-files; show: profile; icon: key -->
 In your profile, pick the private key and the public key (.pub) each with its own **Browse…** button, or choose a key found on your computer from the list. Gitaverse fills in the other half and says if they do not match.
