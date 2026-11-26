@@ -4,9 +4,11 @@
 //! 100 %, 200 %).
 //!
 //! The Pen popover also tells whether the pen's pressure arrives: the live reading (raw and
-//! after the curve), a test strip to press on, a sparkline and a line about the last stroke,
-//! and a hint when the pressure barely moved. That is what tells a broken pen pipeline (simulated
-//! or frozen pressure) from a brush or a setting.
+//! after the curve), a test strip to press on, a sparkline and a line about the last stroke
+//! (its events, how long it took and its events per second), and a hint when no pressure
+//! arrived, the pressure barely moved, too few pen events arrived or the minimum width holds
+//! the pressure up. That is what tells a broken pen pipeline (simulated or frozen pressure, a
+//! slow event stream) from a brush or a setting.
 
 #![allow(
     clippy::many_single_char_names,
@@ -51,6 +53,14 @@ const SPARK: (f32, f32) = (276.0, 36.0);
 const LIVE_FRESH: Duration = Duration::from_secs(2);
 /// A pressure range narrower than this makes the hint show.
 const NARROW: f32 = 0.15;
+/// A pen stroke with fewer events a second than this makes the "few pen events" hint show.
+const FEW_EVENTS_RATE: f32 = 100.0;
+/// The "few pen events" hint needs at least this many events...
+const FEW_EVENTS_MIN_EVENTS: u32 = 20;
+/// ...over at least this long.
+const FEW_EVENTS_MIN_TIME: Duration = Duration::from_millis(250);
+/// A minimum width from this up makes the "minimum width" hint show.
+const HIGH_MIN: f32 = 0.25;
 
 /// The pressure test strip: a press in progress, its peak, and the last press's peak.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -83,29 +93,85 @@ impl PenStrip {
     }
 }
 
-/// The "Last stroke" line: what the last stroke's pointer events got. The pressures are the
-/// ones before the pressure curve.
+/// The "Last stroke" line: what the last stroke's pointer events got, and, for a stroke long
+/// enough to time ([`StrokeStats::rate`]), how long it took and its events per second. The
+/// pressures are the ones before the pressure curve.
 #[must_use]
 pub fn last_stroke_text(stats: &StrokeStats) -> String {
-    match (stats.events, stats.pressure_min, stats.pressure_max) {
-        (0, ..) | (_, None, _) | (_, _, None) => "Last stroke: none yet".to_owned(),
-        (events, Some(lo), Some(hi)) => format!(
-            "Last stroke: {events} events: {} pen, {} filled, {} simulated; pressure \
-             {lo:.2}\u{2013}{hi:.2} before the curve",
-            stats.hardware, stats.filled, stats.simulated
+    let (events, Some(lo), Some(hi)) = (stats.events, stats.pressure_min, stats.pressure_max)
+    else {
+        return "Last stroke: none yet".to_owned();
+    };
+    if events == 0 {
+        return "Last stroke: none yet".to_owned();
+    }
+    let counts = format!(
+        "{} pen, {} filled, {} simulated; pressure {lo:.2}\u{2013}{hi:.2} before the curve",
+        stats.hardware, stats.filled, stats.simulated
+    );
+    match (stats.duration(), stats.rate()) {
+        (Some(d), Some(rate)) => format!(
+            "Last stroke: {events} events in {:.2} s ({rate:.0} a second): {counts}",
+            d.as_secs_f32()
         ),
+        _ => format!("Last stroke: {events} events: {counts}"),
     }
 }
 
-/// The hint under the last-stroke line: shown when a tablet is there and its last stroke had
-/// simulated pressure or hardly any pressure range. Never for a plain mouse.
+/// The hint under the last-stroke line, the first that applies:
+///
+/// 1. a tablet was seen, a pen was near when the stroke began, and no event of the stroke got
+///    pen pressure (all simulated);
+/// 2. the same, and the stroke had simulated events, or a pressure range under 0.15;
+/// 3. the same, and the stroke got pen samples at under 100 events a second while the pen
+///    moved (over at least 20 events and 0.25 s);
+/// 4. with any pointer, the curve's minimum width is 25 % or more.
+///
+/// `tablet_seen` is [`crate::pressure::PenInput::tablet_seen`]: a pen was seen in this session,
+/// even if none is near now (the popover opened with a mouse). A stroke drawn with a mouse or a
+/// trackpad ([`StrokeStats::pen_near`] false) gets no pen hint.
 #[must_use]
-pub fn pressure_hint(stats: &StrokeStats, has_hardware: bool) -> Option<&'static str> {
-    let (Some(lo), Some(hi)) = (stats.pressure_min, stats.pressure_max) else {
-        return None;
-    };
-    (has_hardware && stats.events > 0 && (stats.simulated > 0 || hi - lo < NARROW))
-        .then_some("Pressure barely changed. Check the Wacom driver and its Tip Feel")
+pub fn pressure_hint(
+    stats: &StrokeStats,
+    tablet_seen: bool,
+    curve: PressureCurve,
+) -> Option<String> {
+    if tablet_seen
+        && stats.pen_near
+        && stats.events > 0
+        && let (Some(lo), Some(hi)) = (stats.pressure_min, stats.pressure_max)
+    {
+        if stats.hardware == 0 && stats.filled == 0 {
+            return Some(
+                "No pen pressure reached the last stroke: the pen moved the pointer like a \
+                 mouse. Check that the Wacom driver is installed and running."
+                    .to_owned(),
+            );
+        }
+        if stats.simulated > 0 || hi - lo < NARROW {
+            return Some(
+                "Pressure barely changed. Check the Wacom driver and its Tip Feel".to_owned(),
+            );
+        }
+        if stats.hardware > 0
+            && stats.events >= FEW_EVENTS_MIN_EVENTS
+            && stats.duration().is_some_and(|d| d >= FEW_EVENTS_MIN_TIME)
+            && let Some(rate) = stats.rate()
+            && rate < FEW_EVENTS_RATE
+        {
+            return Some(format!(
+                "Few pen events reached the last stroke ({rate:.0} a second). Check the \
+                 tablet's connection and driver."
+            ));
+        }
+    }
+    (curve.min >= HIGH_MIN).then(|| {
+        format!(
+            "Minimum width is {:.0}%: every touch draws at least that wide and dark. Lower it \
+             or press Reset.",
+            curve.min * 100.0
+        )
+    })
 }
 
 /// The live readout: the raw pressure and what it is after the curve.
@@ -291,13 +357,15 @@ pub(crate) fn pressure_preview(
     let mut fill = Paint::default();
     fill.set_color(Color::from_rgba8(paper.r, paper.g, paper.b, 255));
     out.fill_rect(paper_rect, &fill, Transform::identity(), None);
-    let size = settings.size.clamp(2.0, 28.0) * s;
+    // Built in logical pixels and drawn at `scale` as the canvas draws a stroke at a zoom, so
+    // the preview's paper grain is the canvas's.
+    let size = settings.size.clamp(2.0, 28.0);
     let n = 64;
     let points = (0..=n)
         .map(|i| {
             let t = i as f32 / n as f32;
-            let x = (sx + 12.0 + t * (sw - 24.0)) * s;
-            let y = (PREVIEW.1 * 0.5 + (t * std::f32::consts::TAU).sin() * 18.0) * s;
+            let x = sx + 12.0 + t * (sw - 24.0);
+            let y = PREVIEW.1 * 0.5 + (t * std::f32::consts::TAU).sin() * 18.0;
             let raw = (t * std::f32::consts::PI).sin();
             StrokePoint {
                 x,
@@ -320,7 +388,7 @@ pub(crate) fn pressure_preview(
         fill: None,
         dynamics: Some(settings.dynamics),
     };
-    crate::raster::render_stroke(&mut out, &stroke);
+    crate::raster::render_stroke_scaled(&mut out, &stroke, scale);
     Some(out)
 }
 
@@ -537,9 +605,9 @@ impl ImaginationView {
                     .and_then(|pen| pen.live(now))
                     .filter(|l| now.saturating_duration_since(l.at) <= LIVE_FRESH)
                     .map(|l| l.pressure);
-                let (stats, has_hardware) = self.pen.as_ref().map_or_else(
+                let (stats, tablet_seen) = self.pen.as_ref().map_or_else(
                     || (StrokeStats::default(), false),
-                    |pen| (pen.stroke_stats().clone(), pen.has_hardware()),
+                    |pen| (pen.stroke_stats().clone(), pen.tablet_seen()),
                 );
                 let Mode::Editor(p) = &mut self.mode else {
                     return None;
@@ -553,7 +621,7 @@ impl ImaginationView {
                 }
                 let strip = p.pen_strip;
                 let live_line = live_text(live, curve);
-                let hint = pressure_hint(&stats, has_hardware);
+                let hint = pressure_hint(&stats, tablet_seen, curve);
                 let firmness = match curve.firmness {
                     f if (f - 0.5).abs() < 0.03 => "Linear".to_owned(),
                     f if f < 0.5 => format!("Soft {:.0}%", (0.5 - f) * 200.0),
@@ -787,6 +855,152 @@ mod tests {
             }
         }
         n
+    }
+
+    fn timed(events: &[(f32, SampleKind)], step_ms: u64) -> StrokeStats {
+        let t0 = Instant::now();
+        let mut s = StrokeStats {
+            pen_near: true,
+            ..StrokeStats::default()
+        };
+        for (i, (p, kind)) in (0u64..).zip(events) {
+            s.record_at(*p, *kind, t0 + Duration::from_millis(step_ms * i));
+        }
+        s
+    }
+
+    fn pen(n: usize, lo: f32, hi: f32) -> Vec<(f32, SampleKind)> {
+        (0..n)
+            .map(|i| {
+                let t = i as f32 / (n.max(2) - 1) as f32;
+                (lo + (hi - lo) * t, SampleKind::Hardware)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_last_stroke_line_gives_the_rate_once_the_stroke_is_timed() {
+        // 142 events 5 ms apart: 0.705 s, 200 a second.
+        let mut events = pen(138, 0.08, 0.86);
+        events.extend([(0.5, SampleKind::Filled); 4]);
+        let s = timed(&events, 5);
+        assert_eq!(
+            last_stroke_text(&s),
+            "Last stroke: 142 events in 0.70 s (200 a second): 138 pen, 4 filled, 0 simulated; \
+             pressure 0.08\u{2013}0.86 before the curve"
+        );
+        // Without times, or too short to time: the counts only.
+        let mut untimed = StrokeStats::default();
+        for (p, kind) in &events {
+            untimed.record(*p, *kind);
+        }
+        assert_eq!(
+            last_stroke_text(&untimed),
+            "Last stroke: 142 events: 138 pen, 4 filled, 0 simulated; pressure \
+             0.08\u{2013}0.86 before the curve"
+        );
+        let tap = timed(&pen(4, 0.3, 0.6), 5);
+        assert!(last_stroke_text(&tap).starts_with("Last stroke: 4 events: 4 pen"));
+        assert_eq!(
+            last_stroke_text(&StrokeStats::default()),
+            "Last stroke: none yet"
+        );
+    }
+
+    #[test]
+    fn each_pen_hint_shows_when_it_applies_in_order() {
+        let linear = PressureCurve::default();
+        let high_min = PressureCurve::new(0.5, 0.4);
+        let good = timed(&pen(100, 0.1, 0.8), 5);
+        assert_eq!(pressure_hint(&good, true, linear), None);
+        // 1. No pressure at all after a pen was seen.
+        let mouse_like = timed(&[(0.6, SampleKind::Simulated); 30], 5);
+        assert!(
+            pressure_hint(&mouse_like, true, linear)
+                .is_some_and(|h| h.starts_with("No pen pressure reached the last stroke"))
+        );
+        // 2. Some simulated events, or a narrow range.
+        let mut partly = pen(30, 0.1, 0.8);
+        partly.push((0.6, SampleKind::Simulated));
+        let partly = timed(&partly, 5);
+        let flat = timed(&pen(30, 0.97, 0.99), 5);
+        for s in [&partly, &flat] {
+            assert_eq!(
+                pressure_hint(s, true, linear).as_deref(),
+                Some("Pressure barely changed. Check the Wacom driver and its Tip Feel")
+            );
+        }
+        // Filled events alone are pen pressure held through misses: not "no pressure".
+        let filled = timed(&[(0.5, SampleKind::Filled); 30], 5);
+        assert!(
+            pressure_hint(&filled, true, linear).is_some_and(|h| h.starts_with("Pressure barely"))
+        );
+        // 3. Under 100 events a second over at least 20 events and 0.25 s.
+        let slow = timed(&pen(30, 0.1, 0.8), 16);
+        assert_eq!(
+            pressure_hint(&slow, true, linear).as_deref(),
+            Some(
+                "Few pen events reached the last stroke (62 a second). Check the tablet's \
+                 connection and driver."
+            )
+        );
+        // Too few events, or too short, to tell.
+        assert_eq!(
+            pressure_hint(&timed(&pen(19, 0.1, 0.8), 20), true, linear),
+            None
+        );
+        assert_eq!(
+            pressure_hint(&timed(&pen(20, 0.1, 0.8), 12), true, linear),
+            None
+        );
+        // 4. A high minimum width, with any pointer.
+        let min_hint = concat!(
+            "Minimum width is 40%: every touch draws at least that wide and dark. ",
+            "Lower it or press Reset."
+        );
+        assert_eq!(
+            pressure_hint(&good, true, high_min).as_deref(),
+            Some(min_hint)
+        );
+        assert_eq!(
+            pressure_hint(&StrokeStats::default(), false, high_min).as_deref(),
+            Some(min_hint)
+        );
+        assert_eq!(
+            pressure_hint(&good, true, PressureCurve::new(0.5, 0.24)),
+            None
+        );
+        // The earlier rules win over the later ones.
+        assert!(
+            pressure_hint(&mouse_like, true, high_min)
+                .is_some_and(|h| h.starts_with("No pen pressure"))
+        );
+        let slow_flat = timed(&pen(30, 0.5, 0.55), 16);
+        assert!(
+            pressure_hint(&slow_flat, true, high_min)
+                .is_some_and(|h| h.starts_with("Pressure barely"))
+        );
+        assert!(
+            pressure_hint(&slow, true, high_min).is_some_and(|h| h.starts_with("Few pen events"))
+        );
+        // Without a tablet seen, only the minimum width.
+        for s in [&mouse_like, &partly, &flat, &slow] {
+            assert_eq!(pressure_hint(s, false, linear), None);
+        }
+        // A stroke drawn with a mouse or a trackpad (no pen near when it began) gets no pen
+        // hint, even once a pen was seen.
+        for s in [&mouse_like, &partly, &flat, &slow] {
+            let mouse = StrokeStats {
+                pen_near: false,
+                ..s.clone()
+            };
+            assert_eq!(pressure_hint(&mouse, true, linear), None);
+            assert_eq!(
+                pressure_hint(&mouse, true, high_min).as_deref(),
+                Some(min_hint)
+            );
+        }
+        assert_eq!(pressure_hint(&StrokeStats::default(), true, linear), None);
     }
 
     #[test]

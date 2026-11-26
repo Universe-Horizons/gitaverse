@@ -243,10 +243,7 @@ user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated b
 `gitaverse-app-settings`) through the view model's `ImaginationPrefs` contract
 (`BridgeImaginationPrefs` over the window's `GitBridge`, or `MemoryImaginationPrefs` without a
 core), saved 400 ms after the last change and when the view goes away, and restored in every
-drawing and tab. They carry `"brush_rev": 2` (`prefs::BRUSH_REV`); presets saved without it
-(revision 1) have their pencil brought to the current defaults once, but only where it still
-holds the old ones: opacity exactly 0.9 becomes 1 and tilt shading on becomes off. Other
-brushes, what pressure drives, the pressure curve and any value the user chose stay. Switching brushes restores each brush's own settings.
+drawing and tab. They carry `"brush_rev": 3` (`prefs::BRUSH_REV`). Presets saved before revision 2 have their pencil brought to the current defaults once (opacity exactly 0.9 becomes 1, tilt shading on becomes off); presets saved before revision 3 have the marker's opacity exactly 0.5 become 0.8 while its `"pressure"` is still `"size"`, and the airbrush's `"pressure": "opacity"` become `"both"` (`prefs::migrate_rev3`). Any other value, and any value the user chose, stays; the pressure curve is never migrated. Switching brushes restores each brush's own settings.
 
 **Hover outline:** over the canvas the brush's outline shows at its real size for the zoom
 (full pressure while hovering, the stroke's pressure while drawing), with a crosshair when it
@@ -586,13 +583,7 @@ pipeline can be told from a brush or a setting:
 - **Test strip** (220 × 40 px, `pen-test-strip`): press on it to see two bars (raw and after the
   curve) and the peak of the press (`pen-test-peak`). It polls every frame while pressed, since a
   pen held still on macOS sends pressure changes only.
-- **Last stroke** (`pen-last-stroke`, `view::pen::last_stroke_text`): `Last stroke: 142 events:
-  138 pen, 4 filled, 0 simulated; pressure 0.08–0.86 before the curve` (`pressure::diag::
-  StrokeStats`, reset by `PenInput::begin_stroke`), with a sparkline of the stroke's pressures
-  (`pen-last-stroke-sparkline`; dots mark filled and simulated values). With a tablet present, a
-  simulated event or a range narrower than 0.15 shows "Pressure barely changed. Check the Wacom
-  driver and its Tip Feel" (`view::pen::pressure_hint`). That line is the decisive check: it
-  tells a pen that sends no pressure from a brush response or a stale setting.
+- **Last stroke** (`pen-last-stroke`, `view::pen::last_stroke_text`): `Last stroke: 142 events in 0.71 s (200 a second): 138 pen, 4 filled, 0 simulated; pressure 0.08–0.86 before the curve` (`pressure::diag::StrokeStats`, reset by `PenInput::begin_stroke`, timed by the events' own clock: `StrokeStats::duration`, and `rate` while the pen moved, pauses over 50 ms left out), with a sparkline of the stroke's pressures (`pen-last-stroke-sparkline`; dots mark filled and simulated values). The status line ends with the source's event tally (`SourceDiag::event_tally`, for example `events seen: 1520 pen, 3 mouse, 2 proximity`; on macOS `for other windows` counts tablet samples whose window number is not the view's, `TabletEvent::OtherWindow`). `view::pen::pressure_hint(stats, tablet_seen, curve)` shows the first hint that applies, the first three only for a stroke begun with a pen near (`StrokeStats::pen_near`; on X11, with a tablet plugged in): no pressure (every event of the stroke simulated after a pen was seen in this session, `PressureSource::tablet_seen`); "Pressure barely changed. Check the Wacom driver and its Tip Feel" (a simulated event or a range under 0.15); few events (under 100 a second over at least 0.25 s and 20 events); a minimum width of 25 % or more. That line is the decisive check: it tells a pen that sends no pressure, or too few events, from a brush response or a stale setting.
 - **`GITAVERSE_PEN_TRACE=<file.csv>`** (`pen_trace`): one row per tablet event (the macOS monitor
   or the X11 channel, source `monitor`) and per pointer event of a stroke (`gpui`), with columns
   `t,source,type,subtype,x,y,scale,pressure,matched,used` (`matched` is `hit`, `nearest` or
@@ -620,8 +611,7 @@ after start-up is found.
    should print `0 0 100 100` and `echo $XDG_SESSION_TYPE` should print `x11`.
 3. **Readout:** the status names the tablet; on the test strip a light press reads about
    0.05–0.15 and a firm one reaches 0.9–1.0 with the pen held still.
-4. **Last stroke:** after writing a word it shows 0 simulated, a few filled at most, and a
-   range wider than 0.3.
+4. **Last stroke:** after writing a word it shows 0 simulated, a few filled at most, a range wider than 0.3 and at least 120 events a second.
 5. **Otherwise:** run with `GITAVERSE_PEN_TRACE=~/pen.csv`, draw three strokes and keep the CSV.
 
 ### Manual pen-only navigation test (macOS or Linux X11, a Wacom pen, no keyboard or mouse)

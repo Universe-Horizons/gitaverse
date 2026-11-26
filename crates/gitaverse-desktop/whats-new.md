@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## November 2026
 
+### Improved: Every brush follows your pen's pressure
+<!-- id: imagination-pressure-brushes; show: imagination; icon: brush_marker -->
+A light press now draws a thinner pencil, marker or airbrush line, and a fainter pencil or airbrush one. **Pen** in the top bar shows how many pen events reach each stroke and tells you when your tablet sends no pressure.
+
 ### Fixed: The line you are drawing no longer disappears
 <!-- id: imagination-stroke-kept; icon: brush_ink -->
 Saving, a second press of the pen or a side button no longer wipes out the stroke under your pen. Imagination now saves after you lift the pen.

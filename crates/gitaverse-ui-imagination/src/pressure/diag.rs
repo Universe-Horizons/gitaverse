@@ -2,7 +2,7 @@
 //! the last-stroke line and the `GITAVERSE_PEN_TRACE` writer read.
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Where the pressure handed to the editor for one pointer event came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -17,6 +17,14 @@ pub enum SampleKind {
 
 /// At most this many per-event pressures are kept per stroke (for the sparkline).
 pub const STROKE_SAMPLES_CAP: usize = 1024;
+
+/// A stroke shorter than this has no [`StrokeStats::duration`] or [`StrokeStats::rate`]: a
+/// tap's few events say nothing about the pen's event rate.
+pub const MIN_TIMED: Duration = Duration::from_millis(50);
+
+/// A gap between two events longer than this is a pause (a pen resting mid-stroke sends no
+/// motion), left out of [`StrokeStats::rate`].
+pub const MAX_GAP: Duration = Duration::from_millis(50);
 
 /// What one stroke's pointer events got. `PenInput::begin_stroke` resets it, every
 /// `PenInput::sample` updates it, and it is kept after the stroke until the next one begins.
@@ -38,6 +46,22 @@ pub struct StrokeStats {
     pub samples: Vec<(f32, SampleKind)>,
     /// The pressure the first-contact correction gave the first point, if it ran.
     pub first_corrected: Option<f32>,
+    /// The earliest time of an event recorded with [`Self::record_at`] (its event time, else
+    /// when it was handled).
+    pub first_at: Option<Instant>,
+    /// The latest time of an event recorded with [`Self::record_at`].
+    pub last_at: Option<Instant>,
+    /// The time of the event recorded last with [`Self::record_at`].
+    pub prev_at: Option<Instant>,
+    /// The gaps between consecutive events, in the order they came, that were at most
+    /// [`MAX_GAP`] long: how many, and their total.
+    pub gaps: u32,
+    /// See [`Self::gaps`].
+    pub active: Duration,
+    /// Whether a pen was near the tablet when the stroke began (`PenInput::begin_stroke`; on
+    /// X11, whether a tablet is plugged in): a stroke drawn with a mouse or a trackpad gets no
+    /// pen hints.
+    pub pen_near: bool,
 }
 
 impl StrokeStats {
@@ -55,6 +79,43 @@ impl StrokeStats {
         if self.samples.len() < STROKE_SAMPLES_CAP {
             self.samples.push((pressure, kind));
         }
+    }
+
+    /// Counts one pointer event that got `pressure` from `kind` and happened `at`.
+    pub fn record_at(&mut self, pressure: f32, kind: SampleKind, at: Instant) {
+        self.record(pressure, kind);
+        self.first_at = Some(self.first_at.map_or(at, |t| t.min(at)));
+        self.last_at = Some(self.last_at.map_or(at, |t| t.max(at)));
+        // An event out of order (an earlier time than the one before) adds no gap.
+        if let Some(gap) = self.prev_at.and_then(|p| at.checked_duration_since(p))
+            && gap <= MAX_GAP
+        {
+            self.gaps = self.gaps.saturating_add(1);
+            self.active += gap;
+        }
+        self.prev_at = Some(at);
+    }
+
+    /// The time from the first event to the last: `None` with fewer than 2 events, without
+    /// times, or under [`MIN_TIMED`].
+    pub fn duration(&self) -> Option<Duration> {
+        if self.events < 2 {
+            return None;
+        }
+        let d = self.last_at?.saturating_duration_since(self.first_at?);
+        (d >= MIN_TIMED).then_some(d)
+    }
+
+    /// Pointer events per second while the pen moved: the gaps between consecutive events
+    /// over their total, pauses longer than [`MAX_GAP`] left out (`None` when
+    /// [`Self::duration`] is, or when the pen moved for less than [`MIN_TIMED`] in all).
+    #[expect(clippy::cast_possible_truncation, reason = "a rate fits an f32")]
+    pub fn rate(&self) -> Option<f32> {
+        self.duration()?;
+        if self.active < MIN_TIMED {
+            return None;
+        }
+        Some((f64::from(self.gaps) / self.active.as_secs_f64()) as f32)
     }
 }
 
@@ -199,5 +260,85 @@ pub fn trace(row: impl FnOnce() -> TraceRow) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(sink) = slot.as_mut() {
         sink.row(&row());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::float_cmp, reason = "test data")]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stroke_is_timed_by_its_events() {
+        let t0 = Instant::now();
+        let mut s = StrokeStats::default();
+        assert_eq!((s.duration(), s.rate()), (None, None));
+        // 100 events 5 ms apart: 495 ms, about 202 a second.
+        for i in 0..100u64 {
+            s.record_at(
+                0.5,
+                SampleKind::Hardware,
+                t0 + Duration::from_millis(5 + 5 * i),
+            );
+        }
+        assert_eq!(s.duration(), Some(Duration::from_millis(495)));
+        let rate = s.rate().unwrap();
+        assert!((rate - 200.0).abs() < 0.01, "{rate}");
+        // Events out of order still span from the earliest to the latest, and add no gap.
+        s.record_at(0.5, SampleKind::Filled, t0);
+        assert_eq!(s.duration(), Some(Duration::from_millis(500)));
+        assert!((s.rate().unwrap() - 200.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_pause_mid_stroke_does_not_lower_the_rate() {
+        let t0 = Instant::now();
+        let mut s = StrokeStats::default();
+        // 50 events 5 ms apart, the pen rests 400 ms, then 50 more.
+        for i in 0..100u64 {
+            let rest = if i >= 50 { 400 } else { 0 };
+            s.record_at(
+                0.5,
+                SampleKind::Hardware,
+                t0 + Duration::from_millis(5 * i + rest),
+            );
+        }
+        assert_eq!(s.duration(), Some(Duration::from_millis(895)));
+        assert!((s.rate().unwrap() - 200.0).abs() < 0.01, "{:?}", s.rate());
+        // Only pauses: no rate.
+        let mut slow = StrokeStats::default();
+        for i in 0..10u64 {
+            slow.record_at(
+                0.5,
+                SampleKind::Hardware,
+                t0 + Duration::from_millis(100 * i),
+            );
+        }
+        assert!(slow.duration().is_some());
+        assert_eq!(slow.rate(), None);
+    }
+
+    #[test]
+    fn short_untimed_or_single_event_strokes_have_no_rate() {
+        let t0 = Instant::now();
+        // Under 50 ms.
+        let mut s = StrokeStats::default();
+        s.record_at(0.5, SampleKind::Hardware, t0);
+        s.record_at(0.5, SampleKind::Hardware, t0 + Duration::from_millis(49));
+        assert_eq!((s.duration(), s.rate()), (None, None));
+        s.record_at(0.5, SampleKind::Hardware, t0 + Duration::from_millis(50));
+        assert_eq!(s.duration(), Some(MIN_TIMED));
+        assert_eq!(s.rate(), Some(40.0));
+        // One event.
+        let mut one = StrokeStats::default();
+        one.record_at(0.5, SampleKind::Hardware, t0);
+        assert_eq!(one.duration(), None);
+        // `record` stores no time.
+        let mut untimed = StrokeStats::default();
+        for _ in 0..10 {
+            untimed.record(0.5, SampleKind::Simulated);
+        }
+        assert_eq!((untimed.first_at, untimed.last_at), (None, None));
+        assert_eq!((untimed.duration(), untimed.rate()), (None, None));
     }
 }

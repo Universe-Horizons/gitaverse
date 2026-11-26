@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use gitaverse_ui_imagination::ImaginationView;
 use gitaverse_ui_imagination::editor::Tool;
+use gitaverse_ui_imagination::feel::PressureCurve;
 use gitaverse_ui_imagination::model::{BrushKind, PressureDrives};
 use gitaverse_ui_imagination::navigation::{PUCK_MARGIN, PUCK_RADIUS, PuckPlace, TAP_ZOOM};
 use gitaverse_ui_imagination::prefs::Prefs;
@@ -758,8 +759,12 @@ fn the_hover_outline_has_the_brush_size_at_the_zoom(cx: &mut TestAppContext) {
     assert_eq!(outline(&view, window), None);
 }
 
+/// A stroke's stats with a pen near when it began.
 fn stats(samples: &[(f32, SampleKind)]) -> StrokeStats {
-    let mut s = StrokeStats::default();
+    let mut s = StrokeStats {
+        pen_near: true,
+        ..StrokeStats::default()
+    };
     for (p, kind) in samples {
         s.record(*p, *kind);
     }
@@ -786,15 +791,27 @@ fn the_last_stroke_line_counts_what_the_events_got() {
 
 #[test]
 fn the_pressure_hint_shows_only_for_a_tablet_whose_pressure_did_not_move() {
+    let linear = PressureCurve::default();
     let flat = stats(&[(0.99, SampleKind::Hardware), (0.97, SampleKind::Hardware)]);
     let wide = stats(&[(0.1, SampleKind::Hardware), (0.9, SampleKind::Hardware)]);
     let simulated = stats(&[(0.1, SampleKind::Simulated), (0.9, SampleKind::Hardware)]);
-    assert!(pressure_hint(&flat, true).is_some_and(|h| h.contains("Wacom driver")));
-    assert!(pressure_hint(&simulated, true).is_some());
-    assert_eq!(pressure_hint(&wide, true), None);
-    // A plain mouse has no tablet: no hint, however flat its pressure.
-    assert_eq!(pressure_hint(&flat, false), None);
-    assert_eq!(pressure_hint(&StrokeStats::default(), true), None);
+    assert!(pressure_hint(&flat, true, linear).is_some_and(|h| h.contains("Wacom driver")));
+    assert!(pressure_hint(&simulated, true, linear).is_some());
+    assert_eq!(pressure_hint(&wide, true, linear), None);
+    // No tablet seen in this session: no pen hint, however flat its pressure.
+    assert_eq!(pressure_hint(&flat, false, linear), None);
+    // Nor for a stroke begun with no pen near (a mouse or a trackpad).
+    let mouse = StrokeStats {
+        pen_near: false,
+        ..simulated.clone()
+    };
+    assert_eq!(pressure_hint(&mouse, true, linear), None);
+    assert_eq!(pressure_hint(&StrokeStats::default(), true, linear), None);
+    // A high minimum width is named whatever the pointer.
+    assert!(
+        pressure_hint(&wide, false, PressureCurve::new(0.5, 0.3))
+            .is_some_and(|h| h.starts_with("Minimum width is 30%"))
+    );
 }
 
 #[gpui::test]
@@ -833,12 +850,21 @@ fn the_pen_popover_shows_the_live_reading_the_test_strip_and_the_last_stroke(
     drag_with(window, MouseButton::Left, a, b, Modifiers::none());
     assert_eq!(strokes(&view, window), 1);
     let line = view.read_with(window, |v, _| v.pen_last_stroke());
+    // The stroke's events were handled within a few milliseconds, or, on a slow machine, over
+    // a time long enough to give a rate; either way none got pen pressure.
     assert!(
-        line.starts_with("Last stroke: ") && line.contains(" events: 0 pen, 0 filled, "),
+        line.starts_with("Last stroke: ") && line.contains(" 0 pen, 0 filled, "),
         "{line}"
     );
-    assert!(!line.contains("0 simulated"), "{line}");
+    assert!(!line.contains(" 0 simulated"), "{line}");
     click(window, "chip-pen-settings");
     assert!(window.debug_bounds("pen-last-stroke").is_some());
     assert!(window.debug_bounds("pen-pressure-hint").is_none());
+    // A high minimum width is named, with any pointer.
+    view.update(window, |v, cx| {
+        v.set_slider_fraction(Slider::MinPressure, 1.0);
+        cx.notify();
+    });
+    window.run_until_parked();
+    assert!(window.debug_bounds("pen-pressure-hint").is_some());
 }
