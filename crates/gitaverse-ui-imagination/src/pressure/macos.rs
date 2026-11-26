@@ -72,6 +72,10 @@ impl PressureSource for AppKitPressure {
         self.state.try_borrow().is_ok_and(|s| s.has_tablet())
     }
 
+    fn tablet_seen(&self) -> bool {
+        self.state.try_borrow().is_ok_and(|s| s.tablet_seen())
+    }
+
     fn eraser_end(&self) -> bool {
         self.state.try_borrow().is_ok_and(|s| s.eraser_end())
     }

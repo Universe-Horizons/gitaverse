@@ -1,7 +1,8 @@
 //! Reproduces a pen trace here: feeds a `GITAVERSE_PEN_TRACE` CSV through the pressure
 //! pipeline and the editor as the view does (a GPUI `press` row starts a stroke, `move` rows
 //! extend it, monitor rows are the tablet's samples), writes the Pencil strokes as a PNG and
-//! prints each stroke's counts (events = pen + filled + simulated) and pressure range.
+//! prints each stroke's counts (events = pen + filled + simulated), its events per second and
+//! its pressure range.
 //!
 //! ```text
 //! cargo run -p gitaverse-ui-imagination --example pen_replay -- <trace.csv> <outdir>
@@ -87,8 +88,12 @@ fn main() {
             (Some(lo), Some(hi)) => format!("{lo:.2}-{hi:.2}"),
             _ => "none".to_owned(),
         };
+        let rate = match (s.duration(), s.rate()) {
+            (Some(d), Some(r)) => format!("{r:.0} a second over {:.3} s", d.as_secs_f64()),
+            _ => "too short to time".to_owned(),
+        };
         println!(
-            "stroke {}: {} events = {} pen + {} filled + {} simulated; pressure {range} before the curve; first point corrected to {}",
+            "stroke {}: {} events = {} pen + {} filled + {} simulated ({rate}); pressure {range} before the curve; first point corrected to {}",
             i + 1,
             s.events,
             s.hardware,

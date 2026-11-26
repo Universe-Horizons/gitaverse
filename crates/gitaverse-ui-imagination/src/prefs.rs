@@ -11,15 +11,21 @@
 //! ```json
 //! {"pressure": {"firmness": 0.5, "min": 0}, "puck": true, "puck_at": {"x": 1, "y": 1},
 //!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true, "page_spread": true,
-//!  "brush_rev": 2,
+//!  "brush_rev": 3,
 //!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true}, ...}}
 //! ```
 //!
 //! `brush_rev` is the revision of the brush defaults the presets were saved with (missing:
-//! 1). Presets saved before revision 2 may still hold the pencil's old defaults (opacity 0.9,
-//! tilt shading on); on reading, those two values, and only while they are still exactly the
-//! old defaults, become the current ones (opacity 1, tilt shading off). Nothing else is
-//! changed: not the other brushes, not what pressure drives, not the pressure curve.
+//! 1). On reading, a value that still holds an old default, and only while it is still exactly
+//! that default, becomes the current one, once:
+//!
+//! - before revision 2, the pencil's opacity 0.9 becomes 1 and its tilt shading on becomes off;
+//! - before revision 3 ([`migrate_rev3`]), the marker's opacity 0.5 becomes 0.8 while its
+//!   pressure still drives only the size (as it did by default), and the airbrush's
+//!   `"pressure": "opacity"` becomes `"both"`.
+//!
+//! Nothing else is changed: not the size, smoothing, tilt or taper of the marker and the
+//! airbrush, not the ink pen or the eraser, not the pressure curve.
 //!
 //! Reading is lenient: a missing or malformed field keeps its default, so a settings file
 //! written by another version never stops the editor from opening. `puck_at` is the puck's
@@ -35,13 +41,22 @@ use crate::feel::PressureCurve;
 use crate::model::{BrushKind, CanvasSize, PressureDrives};
 use crate::navigation::PuckPlace;
 
-/// The revision of the brush defaults that [`Prefs::to_json`] writes as `brush_rev`. 2: the
+/// The revision of the brush defaults that [`Prefs::to_json`] writes as `brush_rev`. 3: the
+/// airbrush's pressure drives both width and opacity, and the marker's opacity is 0.8; 2: the
 /// pencil follows pen pressure (opacity 1, tilt shading off by default); 1 (or no
 /// `brush_rev`): the pencil's opacity was 0.9 and tilt shading was on.
-pub const BRUSH_REV: u64 = 2;
+pub const BRUSH_REV: u64 = 3;
 
 /// The pencil's default opacity before brush revision 2.
 const OLD_PENCIL_OPACITY: f32 = 0.9;
+/// The marker's default opacity before brush revision 3.
+const OLD_MARKER_OPACITY: f32 = 0.5;
+
+/// The marker's opacity from brush revision 3 (the brush defaults hold the same).
+pub(crate) const MIGRATED_MARKER_OPACITY: f32 = 0.8;
+/// What the airbrush's pressure drives from brush revision 3 (the brush defaults hold the
+/// same).
+pub(crate) const MIGRATED_AIRBRUSH_DRIVES: PressureDrives = PressureDrives::Both;
 
 /// The settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -174,6 +189,9 @@ impl Prefs {
                 if brush == BrushKind::Pencil && rev < 2 {
                     migrate_pencil(s);
                 }
+                if rev < 3 {
+                    migrate_rev3(brush, s);
+                }
             }
         }
         out
@@ -220,6 +238,29 @@ fn migrate_pencil(s: &mut BrushSettings) {
     }
     if s.dynamics.tilt {
         s.dynamics.tilt = current.dynamics.tilt;
+    }
+}
+
+/// Brings a marker or airbrush preset saved before brush revision 3 to the current defaults
+/// where it still holds the old ones: the marker's opacity exactly 0.5 becomes 0.8 while its
+/// pressure drives the size alone (a marker whose pressure the user set to drive its opacity
+/// chose that opacity too), and the airbrush's pressure driving the opacity becomes both. The
+/// size, smoothing, tilt and taper stay as saved, and the other brushes are left alone.
+pub(crate) fn migrate_rev3(brush: BrushKind, s: &mut BrushSettings) {
+    match brush {
+        BrushKind::Marker => {
+            if s.dynamics.pressure == PressureDrives::Size
+                && (s.opacity - OLD_MARKER_OPACITY).abs() < 1e-6
+            {
+                s.opacity = MIGRATED_MARKER_OPACITY;
+            }
+        }
+        BrushKind::Airbrush => {
+            if s.dynamics.pressure == PressureDrives::Opacity {
+                s.dynamics.pressure = MIGRATED_AIRBRUSH_DRIVES;
+            }
+        }
+        BrushKind::Pencil | BrushKind::Ink | BrushKind::Eraser => {}
     }
 }
 
@@ -378,10 +419,124 @@ mod tests {
     #[test]
     fn the_brush_revision_is_always_written() {
         let json = Prefs::default().to_json();
-        assert!(json.contains("\"brush_rev\":2"), "{json}");
+        assert!(json.contains("\"brush_rev\":3"), "{json}");
         let old = Prefs::from_json(r#"{"brushes": {"pencil": {"opacity": 0.9, "tilt": true}}}"#);
         let json = old.to_json();
-        assert!(json.contains("\"brush_rev\":2"), "{json}");
+        assert!(json.contains("\"brush_rev\":3"), "{json}");
         assert_eq!(Prefs::from_json(&json), old);
+        // A migrated marker is written back as it now is, and read back unchanged.
+        let old = Prefs::from_json(
+            r#"{"brush_rev": 2, "brushes": {"marker": {"pressure": "size", "opacity": 0.5}}}"#,
+        );
+        assert_eq!(Prefs::from_json(&old.to_json()), old);
+    }
+
+    fn brush(json: &str, kind: BrushKind) -> BrushSettings {
+        Prefs::from_json(json).brushes[kind.index()]
+    }
+
+    #[test]
+    fn old_marker_and_airbrush_defaults_are_migrated_once() {
+        let old = r#"{"brush_rev": 2, "brushes": {
+            "marker": {"size": 24, "opacity": 0.5, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": false},
+            "airbrush": {"pressure": "opacity", "opacity": 0.6}}}"#;
+        let marker = brush(old, BrushKind::Marker);
+        assert_eq!(marker.dynamics.pressure, PressureDrives::Size);
+        assert_eq!(marker.opacity, MIGRATED_MARKER_OPACITY);
+        assert_eq!(marker.opacity, 0.8);
+        // What else was saved stays.
+        assert_eq!(marker.size, 24.0);
+        assert_eq!(marker.smoothing, 0.2);
+        assert!(!marker.dynamics.tilt);
+        assert!(!marker.taper);
+        let airbrush = brush(old, BrushKind::Airbrush);
+        assert_eq!(airbrush.dynamics.pressure, MIGRATED_AIRBRUSH_DRIVES);
+        assert_eq!(airbrush.dynamics.pressure, PressureDrives::Both);
+        assert_eq!(airbrush.opacity, 0.6);
+        // Once: written as revision 3, a later read keeps whatever the user sets after.
+        let mut prefs = Prefs::from_json(old);
+        prefs.brushes[BrushKind::Marker.index()].dynamics.pressure = PressureDrives::Size;
+        prefs.brushes[BrushKind::Marker.index()].opacity = 0.5;
+        assert_eq!(Prefs::from_json(&prefs.to_json()), prefs);
+        // The curve is left alone.
+        let curved = Prefs::from_json(
+            r#"{"brush_rev": 2, "pressure": {"firmness": 0.3, "min": 0.1},
+                "brushes": {"marker": {"pressure": "size"}}}"#,
+        );
+        assert_eq!(curved.curve, PressureCurve::new(0.3, 0.1));
+    }
+
+    #[test]
+    fn a_marker_or_airbrush_value_the_user_chose_is_kept() {
+        let marker = brush(
+            r#"{"brush_rev": 2, "brushes": {"marker": {"pressure": "opacity", "opacity": 0.3}}}"#,
+            BrushKind::Marker,
+        );
+        assert_eq!(marker.dynamics.pressure, PressureDrives::Opacity);
+        assert_eq!(marker.opacity, 0.3);
+        // A marker whose pressure was set to drive its opacity keeps its 50 %: the user chose
+        // the pair.
+        for drives in ["opacity", "both"] {
+            let marker = brush(
+                &format!(
+                    r#"{{"brush_rev": 2, "brushes": {{"marker": {{"pressure": "{drives}", "opacity": 0.5}}}}}}"#
+                ),
+                BrushKind::Marker,
+            );
+            assert_eq!(marker.opacity, 0.5, "{drives}");
+            assert_eq!(marker.dynamics.pressure.as_str(), drives);
+        }
+        let airbrush = brush(
+            r#"{"brush_rev": 2, "brushes": {"airbrush": {"pressure": "size"}}}"#,
+            BrushKind::Airbrush,
+        );
+        assert_eq!(airbrush.dynamics.pressure, PressureDrives::Size);
+        // Saved at revision 3: Size and 0.5 are the user's choice.
+        let marker = brush(
+            r#"{"brush_rev": 3, "brushes": {"marker": {"pressure": "size", "opacity": 0.5}}}"#,
+            BrushKind::Marker,
+        );
+        assert_eq!(marker.dynamics.pressure, PressureDrives::Size);
+        assert_eq!(marker.opacity, 0.5);
+        let airbrush = brush(
+            r#"{"brush_rev": 3, "brushes": {"airbrush": {"pressure": "opacity"}}}"#,
+            BrushKind::Airbrush,
+        );
+        assert_eq!(airbrush.dynamics.pressure, PressureDrives::Opacity);
+    }
+
+    #[test]
+    fn settings_without_a_revision_get_both_migrations() {
+        let old = r#"{"brushes": {
+            "pencil": {"opacity": 0.9, "tilt": true},
+            "marker": {"size": 30, "opacity": 0.5, "pressure": "size"},
+            "airbrush": {"pressure": "opacity"}}}"#;
+        let pencil = brush(old, BrushKind::Pencil);
+        assert_eq!((pencil.opacity, pencil.dynamics.tilt), (1.0, false));
+        let marker = brush(old, BrushKind::Marker);
+        assert_eq!(
+            (marker.dynamics.pressure, marker.opacity, marker.size),
+            (PressureDrives::Size, 0.8, 30.0)
+        );
+        assert_eq!(
+            brush(old, BrushKind::Airbrush).dynamics.pressure,
+            PressureDrives::Both
+        );
+    }
+
+    #[test]
+    fn the_pencil_ink_and_eraser_keep_what_pressure_drives() {
+        for kind in [BrushKind::Pencil, BrushKind::Ink, BrushKind::Eraser] {
+            for expected in PressureDrives::ALL {
+                let json = format!(
+                    r#"{{"brush_rev": 2, "brushes": {{"{}": {{"pressure": "{}", "opacity": 0.5}}}}}}"#,
+                    kind.as_str(),
+                    expected.as_str()
+                );
+                let s = brush(&json, kind);
+                assert_eq!(s.dynamics.pressure, expected, "{json}");
+                assert_eq!(s.opacity, 0.5, "{json}");
+            }
+        }
     }
 }

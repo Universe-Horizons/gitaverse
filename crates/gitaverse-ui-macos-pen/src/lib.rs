@@ -43,6 +43,8 @@ pub enum TabletEvent {
     /// A mouse event that did not come from a tablet (a mouse or a trackpad moves the pointer,
     /// so no pen is driving it).
     Mouse,
+    /// A tablet sample addressed to another window, or to none: counted, not used.
+    OtherWindow,
 }
 
 /// A tablet sample.

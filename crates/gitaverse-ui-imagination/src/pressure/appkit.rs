@@ -22,7 +22,10 @@
 //!   into a pen's stream and the stroke must not drop to simulated pressure. Which end is near
 //!   comes from the proximity event's device type ([`pen_end`]).
 //! - **Diagnostics:** every event is tallied by kind and sent to the pen trace
-//!   ([`super::diag::trace`]).
+//!   ([`super::diag::trace`]). A tablet sample addressed to another window
+//!   ([`TabletEvent::OtherWindow`]) is only tallied, as `"other window"`. Once any tablet
+//!   sample or proximity event has arrived, [`TabletState::tablet_seen`] stays true, so the
+//!   Pen popover's hints do not disappear when the popover is opened with a mouse.
 
 use std::time::{Duration, Instant};
 
@@ -153,6 +156,8 @@ pub struct TabletState {
     mouse_during_pen: u32,
     /// Events by kind.
     tally: Vec<(&'static str, u32)>,
+    /// A tablet sample or proximity event has arrived since the source started.
+    seen: bool,
 }
 
 impl TabletState {
@@ -161,6 +166,7 @@ impl TabletState {
         match event {
             TabletEvent::Proximity(p) if p.entering => {
                 diag::tally(&mut self.tally, "proximity");
+                self.seen = true;
                 let near = Near {
                     device_id: p.device_id,
                     end: pen_end(p.device_type),
@@ -179,6 +185,7 @@ impl TabletState {
             }
             TabletEvent::Proximity(p) => {
                 diag::tally(&mut self.tally, "proximity");
+                self.seen = true;
                 if self.near.is_none_or(|n| n.device_id == p.device_id) {
                     self.leave();
                 }
@@ -200,8 +207,10 @@ impl TabletState {
             }
             TabletEvent::Point(p) => {
                 diag::tally(&mut self.tally, "point");
+                self.seen = true;
                 self.point(&p, now);
             }
+            TabletEvent::OtherWindow => diag::tally(&mut self.tally, "other window"),
         }
     }
 
@@ -289,6 +298,12 @@ impl TabletState {
     /// Whether a pen (or puck) is near the tablet.
     pub fn has_tablet(&self) -> bool {
         self.near.is_some()
+    }
+
+    /// Whether a tablet sample or proximity event has arrived since the source started, even
+    /// if the pen has left since.
+    pub fn tablet_seen(&self) -> bool {
+        self.seen
     }
 
     /// The end near the tablet.
@@ -620,6 +635,56 @@ mod tests {
         s.end_stroke();
         s.apply(TabletEvent::Mouse, now + Duration::from_millis(300));
         assert!(!s.has_tablet());
+    }
+
+    #[test]
+    fn samples_for_other_windows_are_only_counted() {
+        let now = Instant::now();
+        let mut s = TabletState::default();
+        s.apply(TabletEvent::OtherWindow, now);
+        // Neither near nor seen, and nothing to match.
+        assert!(!s.has_tablet());
+        assert!(!s.tablet_seen());
+        assert_eq!(s.diag().event_tally, [("other window", 1)]);
+        s.apply(proximity(true, device_type::PEN), now);
+        s.apply(point((100.0, 550.0), 0.6, (0.0, 0.0)), now);
+        s.apply(TabletEvent::OtherWindow, now);
+        s.apply(TabletEvent::OtherWindow, now);
+        // The pen stays near, its sample is still there and the live reading is unchanged.
+        assert!(s.has_tablet());
+        assert_eq!(s.live().unwrap().pressure, 0.6);
+        assert_eq!(s.sample((100.0, 50.0), 2.0, now).unwrap().pressure, 0.6);
+        assert_eq!(s.sample((100.0, 50.0), 2.0, now), None);
+        assert_eq!(
+            s.diag().event_tally,
+            [("other window", 3), ("point", 1), ("proximity", 1)]
+        );
+        assert_eq!(s.diag().mouse_events_during_pen, 0);
+    }
+
+    #[test]
+    fn a_tablet_once_seen_stays_seen() {
+        let now = Instant::now();
+        // Through a sample.
+        let mut s = TabletState::default();
+        assert!(!s.tablet_seen());
+        s.apply(TabletEvent::Mouse, now);
+        assert!(!s.tablet_seen());
+        s.apply(point((10.0, 590.0), 0.3, (0.0, 0.0)), now);
+        assert!(s.tablet_seen());
+        // A mouse taking over (the pen leaves) keeps it.
+        s.apply(TabletEvent::Mouse, now + Duration::from_secs(1));
+        assert!(!s.has_tablet());
+        assert!(s.tablet_seen());
+        // Through a proximity event, entering or leaving.
+        let mut s = TabletState::default();
+        s.apply(proximity(false, device_type::PEN), now);
+        assert!(s.tablet_seen());
+        let mut s = TabletState::default();
+        s.apply(proximity(true, device_type::PEN), now);
+        s.apply(proximity(false, device_type::PEN), now);
+        assert!(!s.has_tablet());
+        assert!(s.tablet_seen());
     }
 
     /// `TabletState` as a pressure source, shared as `macos::AppKitPressure` shares it with

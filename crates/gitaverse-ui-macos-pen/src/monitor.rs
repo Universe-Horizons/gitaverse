@@ -103,7 +103,8 @@ impl LocalMonitor {
     /// Installs a monitor that reports the tablet events of the window whose content holds
     /// `ns_view` (raw-window-handle's `AppKitWindowHandle::ns_view`, GPUI's view) to
     /// `on_event`. Proximity events are reported whatever window they name, because `AppKit`
-    /// sends them to the application rather than to a window.
+    /// sends them to the application rather than to a window. A tablet sample for another
+    /// window, or for none, is reported as [`TabletEvent::OtherWindow`], without its data.
     ///
     /// # Errors
     ///
@@ -211,9 +212,11 @@ fn read(event: &NSEvent, window_number: isize, mtm: MainThreadMarker) -> Option<
         Kind::Mouse => (event.windowNumber() == window_number).then_some(TabletEvent::Mouse),
         Kind::Point => {
             if event.windowNumber() != window_number {
-                return None;
+                return Some(TabletEvent::OtherWindow);
             }
-            let window = event.window(mtm)?;
+            let Some(window) = event.window(mtm) else {
+                return Some(TabletEvent::OtherWindow);
+            };
             // GPUI flips y with the content view's height (`content_size`), so the same is
             // recorded here.
             let content_height = window.contentView()?.frame().size.height;

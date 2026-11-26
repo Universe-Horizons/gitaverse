@@ -72,6 +72,12 @@ pub trait PressureSource {
     fn has_tablet(&self) -> bool {
         true
     }
+    /// Whether a tablet has been seen since this source started, even if no pen is near now
+    /// (the Pen popover's hints stay when it is opened with a mouse). By default
+    /// [`Self::has_tablet`].
+    fn tablet_seen(&self) -> bool {
+        self.has_tablet()
+    }
     /// Whether the pen's eraser end is the one near the tablet.
     fn eraser_end(&self) -> bool {
         false
@@ -631,7 +637,10 @@ impl PenInput {
             press_at: Some(now),
             ..StrokeInput::default()
         };
-        self.stats = diag::StrokeStats::default();
+        self.stats = diag::StrokeStats {
+            pen_near: self.has_hardware(),
+            ..diag::StrokeStats::default()
+        };
         self.in_stroke = true;
         self.simulated.begin_stroke(pos, now);
         if let Some(h) = self.hardware.as_mut() {
@@ -709,7 +718,7 @@ impl PenInput {
             });
             (s, diag::SampleKind::Simulated)
         };
-        self.stats.record(pen.pressure, kind);
+        self.stats.record_at(pen.pressure, kind, when);
         diag::trace(|| diag::TraceRow {
             at: now,
             source: diag::TraceSource::Gpui,
@@ -768,14 +777,19 @@ impl PenInput {
         self.stroke.press
     }
 
-    /// What the status line says about pressure.
+    /// What the status line says about pressure. It always starts with `Pen pressure: `, and
+    /// ends with the source's event tally when it has one (`; events seen: 1520 pen, 3 mouse`).
     pub fn status(&self) -> String {
         let status = self.base_status();
-        let stray = self.source_diag().mouse_events_during_pen;
-        match stray {
+        let diag = self.source_diag();
+        let status = match diag.mouse_events_during_pen {
             0 => status,
             1 => format!("{status}; 1 plain mouse event during pen"),
             n => format!("{status}; {n} plain mouse events during pen"),
+        };
+        match tally_text(&diag.event_tally) {
+            Some(tally) => format!("{status}; events seen: {tally}"),
+            None => status,
         }
     }
 
@@ -824,6 +838,43 @@ impl PenInput {
     pub fn has_hardware(&self) -> bool {
         self.hardware.as_ref().is_some_and(|h| h.has_tablet())
     }
+
+    /// Whether a hardware source exists and has seen a tablet since it started, even if no pen
+    /// is near now ([`PressureSource::tablet_seen`]).
+    pub fn tablet_seen(&self) -> bool {
+        self.hardware.as_ref().is_some_and(|h| h.tablet_seen())
+    }
+}
+
+/// The status line's name for a kind of tablet event in [`diag::SourceDiag::event_tally`].
+fn tally_label(kind: &'static str) -> &'static str {
+    match kind {
+        "point" | "motion" => "pen",
+        "other window" => "for other windows",
+        other => other,
+    }
+}
+
+/// The event tally as the status line shows it (`1520 pen, 3 mouse, 2 proximity`): pen events
+/// first, then the other kinds in the tally's order, kinds with the same label added up.
+/// `None` when it is empty.
+fn tally_text(tally: &[(&'static str, u32)]) -> Option<String> {
+    let mut merged: Vec<(&'static str, u32)> = Vec::new();
+    for (kind, n) in tally {
+        let label = tally_label(kind);
+        match merged.iter_mut().find(|(l, _)| *l == label) {
+            Some((_, total)) => *total = total.saturating_add(*n),
+            None => merged.push((label, *n)),
+        }
+    }
+    merged.sort_by_key(|(label, _)| *label != "pen");
+    (!merged.is_empty()).then(|| {
+        merged
+            .iter()
+            .map(|(label, n)| format!("{n} {label}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
 }
 
 #[cfg(test)]
@@ -1445,6 +1496,79 @@ mod tests {
         );
         assert!(!PenInput::simulated().has_hardware());
         assert_eq!(PenInput::simulated().live(Instant::now()), None);
+    }
+
+    #[test]
+    fn the_status_line_counts_the_tablet_events() {
+        struct Tallied(Vec<(&'static str, u32)>);
+        impl PressureSource for Tallied {
+            fn label(&self) -> String {
+                "macOS tablet, pen tip".to_owned()
+            }
+            fn is_hardware(&self) -> bool {
+                true
+            }
+            fn begin_stroke(&mut self, _: (f32, f32), _: Instant) {}
+            fn sample(&mut self, _: (f32, f32), _: f32, _: Instant) -> Option<PenSample> {
+                None
+            }
+            fn diag(&self) -> diag::SourceDiag {
+                diag::SourceDiag {
+                    mouse_events_during_pen: 1,
+                    event_tally: self.0.clone(),
+                    ..diag::SourceDiag::default()
+                }
+            }
+        }
+        let input = PenInput::with_hardware(Box::new(Tallied(vec![
+            ("mouse", 3),
+            ("other window", 4),
+            ("point", 1520),
+            ("proximity", 2),
+        ])));
+        assert_eq!(
+            input.status(),
+            "Pen pressure: macOS tablet, pen tip (no pen sample yet, simulating); 1 plain mouse \
+             event during pen; events seen: 1520 pen, 3 mouse, 4 for other windows, 2 proximity"
+        );
+        // X11's "motion" and "point" are both pen events; other kinds keep their names.
+        let input = PenInput::with_hardware(Box::new(Tallied(vec![
+            ("motion", 10),
+            ("point", 5),
+            ("press", 1),
+        ])));
+        assert!(input.status().starts_with("Pen pressure: "));
+        assert!(
+            input.status().ends_with("; events seen: 15 pen, 1 press"),
+            "{}",
+            input.status()
+        );
+        // An empty tally adds nothing.
+        let input = PenInput::with_hardware(Box::new(Tallied(Vec::new())));
+        assert!(!input.status().contains("events seen"));
+        // The default `tablet_seen` is `has_tablet`; without hardware, none.
+        assert!(input.tablet_seen());
+        assert!(!PenInput::simulated().tablet_seen());
+    }
+
+    #[test]
+    fn stroke_stats_are_timed_by_the_events_clock() {
+        let t0 = Instant::now();
+        let script: VecDeque<Option<f32>> = (0..40).map(|_| Some(0.5)).collect();
+        let mut input = PenInput::with_hardware(Box::new(Script(script)));
+        input.begin_stroke((0.0, 0.0), t0);
+        for i in 0..40u64 {
+            input.sample((i as f32, 0.0), 1.0, t0 + Duration::from_millis(5 * i));
+        }
+        let s = input.stroke_stats();
+        assert_eq!(s.duration(), Some(Duration::from_millis(195)));
+        // 39 gaps of 5 ms: 200 a second.
+        assert!((s.rate().unwrap() - 200.0).abs() < 0.01);
+        // A pen was near (the source has a tablet) when the stroke began.
+        assert!(s.pen_near);
+        let mut mouse = PenInput::simulated();
+        mouse.begin_stroke((0.0, 0.0), t0);
+        assert!(!mouse.stroke_stats().pen_near);
     }
 
     #[test]
