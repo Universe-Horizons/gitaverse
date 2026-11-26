@@ -1227,7 +1227,28 @@ impl ImaginationView {
             return;
         }
         self.autosave = None;
-        self.save(cx);
+        // A stroke still being drawn is kept: it ends here, then everything is saved.
+        self.finish_stroke_now("leave");
+        if self.saving.is_some() {
+            // A save is still running, from a snapshot taken before the last edits, and the
+            // drawing is gone from the view when it ends: those edits are written after it
+            // (one after the other, so the older write never lands last).
+            self.save_again = false;
+            let running = self.saving.take();
+            if let Some(rest) = self.flush() {
+                cx.spawn(async move |_, _| {
+                    if let Some(running) = running {
+                        running.await;
+                    }
+                    rest.await;
+                })
+                .detach();
+            } else if let Some(running) = running {
+                running.detach();
+            }
+        } else {
+            self.save(cx);
+        }
         if let Mode::Editor(pane) = std::mem::replace(&mut self.mode, Mode::Gallery) {
             let pane = *pane;
             // A page turn's picture, unless it is still the canvas's frame (freed just below).
@@ -1275,6 +1296,13 @@ impl ImaginationView {
         if !pane.editor.is_dirty() {
             return;
         }
+        // Never while a stroke is being drawn: the stroke is not in the notebook until the pen
+        // lifts, and dropping it made the line vanish under the pen. Tried again later; the pen
+        // lifting schedules the next save anyway.
+        if pane.editor.is_drawing() {
+            self.schedule_autosave(cx);
+            return;
+        }
         if self.saving.is_some() {
             self.save_again = true;
             return;
@@ -1282,7 +1310,6 @@ impl ImaginationView {
         let Some(pane) = self.pane_mut() else {
             return;
         };
-        pane.editor.cancel_stroke();
         pane.editor.ensure_cache();
         let revision = pane.editor.revision();
         let notebook = pane.editor.notebook().clone();
@@ -1332,11 +1359,12 @@ impl ImaginationView {
     /// here on; a failure is logged.
     pub fn flush(&mut self) -> Option<impl Future<Output = ()> + Send + use<>> {
         let library = self.library.clone();
+        // A stroke still being drawn is kept (the tab closes or the app quits mid-stroke).
+        self.finish_stroke_now("flush");
         let pane = self.pane_mut()?;
         if !pane.editor.is_dirty() {
             return None;
         }
-        pane.editor.cancel_stroke();
         pane.editor.ensure_cache();
         let json = format::to_json(pane.editor.notebook());
         let thumb = first_page_preview(&pane.editor);
@@ -1349,6 +1377,26 @@ impl ImaginationView {
                 tracing::warn!(error = %e, "ui.imagination.saveOnCloseFailed");
             }
         })
+    }
+
+    /// Ends the stroke being drawn and keeps it, as the pen lifting would, and ends the drag.
+    /// `true` when there was one (the caller then calls `edited`).
+    fn finish_stroke_now(&mut self, reason: &'static str) -> bool {
+        let Self { mode, pen, .. } = self;
+        let Mode::Editor(pane) = mode else {
+            return false;
+        };
+        if !pane.editor.is_drawing() {
+            return false;
+        }
+        pane.editor.end_stroke();
+        pane.drag = None;
+        pane.drag_button = None;
+        if let Some(pen) = pen.as_mut() {
+            pen.end_stroke();
+        }
+        tracing::info!(reason, "ui.imagination.strokeFinishedEarly");
+        true
     }
 
     pub(crate) fn schedule_autosave(&mut self, cx: &mut Context<'_, Self>) {
@@ -1792,6 +1840,32 @@ impl ImaginationView {
 
     /// Runs an editor command (keyboard shortcuts and buttons).
     pub fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // While the tip is down, a key (or a tablet button mapped to one) never takes away the
+        // line under the pen: Undo and Redo wait for the pen to lift, and commands that leave
+        // the page or the layer, or cover the canvas, finish the stroke first. Escape still
+        // cancels it.
+        if self.editor().is_some_and(Editor::is_drawing) {
+            if matches!(command, Command::Undo | Command::Redo) {
+                return;
+            }
+            if matches!(
+                command,
+                Command::NewLayer
+                    | Command::NewPage
+                    | Command::PreviousPage
+                    | Command::NextPage
+                    | Command::FirstPage
+                    | Command::LastPage
+                    | Command::Group
+                    | Command::Ungroup
+                    | Command::MergeDown
+                    | Command::TogglePages
+                    | Command::History
+            ) && self.finish_stroke_now("command")
+            {
+                self.edited(cx);
+            }
+        }
         let spread_on = self.prefs.page_spread;
         let Some(pane) = self.pane_mut() else {
             return;

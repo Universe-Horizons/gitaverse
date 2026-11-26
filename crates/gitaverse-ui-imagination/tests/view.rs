@@ -17,18 +17,21 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gitaverse_ui_imagination::ImaginationView;
 use gitaverse_ui_imagination::editor::Tool;
 use gitaverse_ui_imagination::format;
+use gitaverse_ui_imagination::keys::Command;
 use gitaverse_ui_imagination::model::{BrushKind, Notebook};
 use gitaverse_ui_imagination::storage::{
     DRAWING_FILE, DrawingRef, Library, MemoryImaginationFs, PREVIEW_FILE,
 };
+use gitaverse_ui_imagination::view::AUTOSAVE_DELAY;
 use gitaverse_ui_model::ThemeKind;
 use gpui::{
-    Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
-    size,
+    Bounds, Entity, Modifiers, MouseButton, NavigationDirection, Pixels, Point, TestAppContext,
+    VisualTestContext, point, px, size,
 };
 
 fn sel(selector: &str) -> &'static str {
@@ -921,4 +924,305 @@ fn restoring_a_drawing_that_is_gone_stays_in_the_gallery(cx: &mut TestAppContext
         view.read_with(window, |v, _| v.session_state().drawing),
         None
     );
+}
+
+// ------------------------------------------------------------ the stroke being drawn is kept
+
+/// A new drawing open in the editor.
+fn new_drawing<'a>(
+    cx: &'a mut TestAppContext,
+    fs: &MemoryImaginationFs,
+    dir: &Path,
+) -> (Entity<ImaginationView>, &'a mut VisualTestContext) {
+    let (view, window) = open(cx, fs, dir);
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    assert!(view.read_with(window, |v, _| v.editor().is_some()));
+    (view, window)
+}
+
+/// The window point at fractions `f` of the canvas.
+fn canvas_at(window: &mut VisualTestContext, f: (f32, f32)) -> Point<Pixels> {
+    let c = bounds(window, "imagination-canvas").expect("the canvas");
+    point(
+        c.origin.x + c.size.width * f.0,
+        c.origin.y + c.size.height * f.1,
+    )
+}
+
+/// Moves the pressed pen in `n` steps from `from` to `to`, `step` apart in time.
+fn pen_moves(
+    window: &mut VisualTestContext,
+    from: Point<Pixels>,
+    to: Point<Pixels>,
+    n: usize,
+    step: Duration,
+) {
+    for i in 1..=n {
+        let t = i as f32 / n as f32;
+        let p = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        window.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+        if !step.is_zero() {
+            window.executor().advance_clock(step);
+            window.run_until_parked();
+        }
+    }
+}
+
+/// Presses the pen at `a` and moves it to `b`, leaving it down; returns `b`.
+fn pen_down_to(window: &mut VisualTestContext, a: (f32, f32), b: (f32, f32)) -> Point<Pixels> {
+    let (a, b) = (canvas_at(window, a), canvas_at(window, b));
+    window.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+    pen_moves(window, a, b, 6, Duration::ZERO);
+    window.run_until_parked();
+    b
+}
+
+fn pen_up(window: &mut VisualTestContext, at: Point<Pixels>) {
+    window.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+}
+
+fn is_drawing(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> bool {
+    view.read_with(window, |v, _| v.editor().unwrap().is_drawing())
+}
+
+fn page_strokes(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> Vec<usize> {
+    view.read_with(window, |v, _| {
+        v.editor()
+            .unwrap()
+            .notebook()
+            .pages
+            .iter()
+            .map(|p| p.drawing.stroke_count())
+            .collect()
+    })
+}
+
+/// Handwriting: a word, a pause of one second, then a stroke that lasts across the autosave
+/// deadline of the word's last stroke (1.5 s after it ended). The save used to drop it.
+#[gpui::test]
+fn an_autosave_never_drops_the_stroke_being_drawn(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    assert_eq!(strokes(&view, window), 1);
+    window.executor().advance_clock(Duration::from_millis(1000));
+    window.run_until_parked();
+    let (a, b) = (
+        canvas_at(window, (0.35, 0.3)),
+        canvas_at(window, (0.6, 0.4)),
+    );
+    window.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    // 40 samples 20 ms apart: the autosave deadline passes 500 ms into the stroke.
+    pen_moves(window, a, b, 40, Duration::from_millis(20));
+    assert!(
+        is_drawing(&view, window),
+        "the autosave dropped the stroke being drawn"
+    );
+    pen_up(window, b);
+    assert_eq!(strokes(&view, window), 2);
+}
+
+/// Control: the same stroke after a short pause ends before the deadline.
+#[gpui::test]
+fn a_stroke_that_ends_before_the_autosave_is_kept(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    window.executor().advance_clock(Duration::from_millis(200));
+    window.run_until_parked();
+    let (a, b) = (
+        canvas_at(window, (0.35, 0.3)),
+        canvas_at(window, (0.6, 0.4)),
+    );
+    window.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+    pen_moves(window, a, b, 40, Duration::from_millis(20));
+    assert!(is_drawing(&view, window));
+    pen_up(window, b);
+    assert_eq!(strokes(&view, window), 2);
+}
+
+#[gpui::test]
+fn saving_with_the_keyboard_waits_for_the_pen(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    let b = pen_down_to(window, (0.35, 0.3), (0.6, 0.4));
+    window.simulate_keystrokes("ctrl-s");
+    window.run_until_parked();
+    assert!(is_drawing(&view, window), "the save dropped the stroke");
+    pen_up(window, b);
+    assert_eq!(strokes(&view, window), 2);
+    window.executor().advance_clock(AUTOSAVE_DELAY * 2);
+    window.run_until_parked();
+    assert!(!view.read_with(window, |v, _| v.has_unsaved_changes()));
+    let file = dir.join(".imagination/Untitled sketch").join(DRAWING_FILE);
+    let saved = format::from_json(&fs.file(&file).unwrap()).unwrap();
+    assert_eq!(saved.stroke_count(), 2);
+}
+
+/// The autosave put off by a stroke still runs once the pen lifts.
+#[gpui::test]
+fn the_put_off_autosave_runs_after_the_stroke(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    let (a, b) = (
+        canvas_at(window, (0.35, 0.3)),
+        canvas_at(window, (0.6, 0.4)),
+    );
+    window.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+    // The pen rests 3 s mid-stroke: two autosave deadlines pass.
+    pen_moves(window, a, b, 30, Duration::from_millis(100));
+    assert!(is_drawing(&view, window));
+    assert!(view.read_with(window, |v, _| v.has_unsaved_changes()));
+    pen_up(window, b);
+    window.executor().advance_clock(AUTOSAVE_DELAY * 2);
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 2);
+    assert!(!view.read_with(window, |v, _| v.has_unsaved_changes()));
+}
+
+/// A second tip press with no release in between (a lost mouse-up) keeps the first stroke.
+#[gpui::test]
+fn a_second_press_keeps_the_first_stroke(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    pen_down_to(window, (0.2, 0.3), (0.4, 0.35));
+    let d = pen_down_to(window, (0.5, 0.3), (0.7, 0.35));
+    assert!(is_drawing(&view, window));
+    pen_up(window, d);
+    assert_eq!(
+        strokes(&view, window),
+        2,
+        "the second press dropped the first"
+    );
+}
+
+/// Back and Forward (side buttons, or a swipe the Mac reports as one) mid-stroke.
+#[gpui::test]
+fn back_and_forward_do_nothing_while_drawing(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    let b = pen_down_to(window, (0.35, 0.3), (0.6, 0.4));
+    for nav in [NavigationDirection::Back, NavigationDirection::Forward] {
+        window.simulate_mouse_down(b, MouseButton::Navigate(nav), Modifiers::none());
+        window.simulate_mouse_up(b, MouseButton::Navigate(nav), Modifiers::none());
+        window.run_until_parked();
+        assert!(is_drawing(&view, window), "{nav:?} dropped the stroke");
+        assert_eq!(strokes(&view, window), 1, "{nav:?} undid or redid");
+    }
+    pen_up(window, b);
+    assert_eq!(strokes(&view, window), 2);
+}
+
+#[gpui::test]
+fn undo_waits_for_the_pen(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    let b = pen_down_to(window, (0.35, 0.3), (0.6, 0.4));
+    window.simulate_keystrokes("ctrl-z");
+    window.run_until_parked();
+    assert!(is_drawing(&view, window), "Undo dropped the stroke");
+    assert_eq!(strokes(&view, window), 1);
+    window.simulate_keystrokes("ctrl-shift-z");
+    window.run_until_parked();
+    assert!(is_drawing(&view, window), "Redo dropped the stroke");
+    pen_up(window, b);
+    assert_eq!(strokes(&view, window), 2);
+    window.simulate_keystrokes("ctrl-z");
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 1);
+}
+
+/// A page key mid-stroke (a tablet key mapped to it) finishes the stroke on its page first.
+#[gpui::test]
+fn a_page_key_while_drawing_keeps_the_stroke(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    click(window, "icon-button-page-add");
+    window.simulate_keystrokes("pageup");
+    window.run_until_parked();
+    assert_eq!(view.read_with(window, |v, _| v.editor().unwrap().page()), 0);
+    let b = pen_down_to(window, (0.35, 0.3), (0.6, 0.4));
+    window.simulate_keystrokes("pagedown");
+    window.run_until_parked();
+    assert_eq!(view.read_with(window, |v, _| v.editor().unwrap().page()), 1);
+    assert!(!is_drawing(&view, window));
+    assert_eq!(page_strokes(&view, window), vec![1, 0]);
+    // The button is still held: the rest of the motion draws nothing on the new page.
+    let c = canvas_at(window, (0.7, 0.6));
+    pen_moves(window, b, c, 6, Duration::ZERO);
+    window.run_until_parked();
+    assert!(!is_drawing(&view, window));
+    pen_up(window, c);
+    assert_eq!(page_strokes(&view, window), vec![1, 0]);
+}
+
+/// The tab closed (the view released) mid-stroke: the stroke so far is saved.
+#[gpui::test]
+fn closing_while_drawing_saves_the_stroke(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    pen_down_to(window, (0.3, 0.3), (0.6, 0.6));
+    assert!(is_drawing(&view, window));
+    let file = dir.join(".imagination/Untitled sketch").join(DRAWING_FILE);
+    window.update(|window, _| window.remove_window());
+    drop(view);
+    window.run_until_parked();
+    cx.update(|_| {});
+    cx.run_until_parked();
+    let after = format::from_json(&fs.file(&file).unwrap()).unwrap();
+    assert_eq!(after.stroke_count(), 1);
+}
+
+/// Escape is the one way to drop the stroke being drawn.
+#[gpui::test]
+fn escape_still_cancels_the_stroke(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    let b = pen_down_to(window, (0.35, 0.3), (0.6, 0.4));
+    window.simulate_keystrokes("escape");
+    window.run_until_parked();
+    assert!(!is_drawing(&view, window));
+    assert!(
+        view.read_with(window, |v, _| v.editor().is_some()),
+        "still open"
+    );
+    let c = canvas_at(window, (0.7, 0.6));
+    pen_moves(window, b, c, 6, Duration::ZERO);
+    window.run_until_parked();
+    assert!(!is_drawing(&view, window), "the drag ended");
+    pen_up(window, c);
+    assert_eq!(strokes(&view, window), 1);
+}
+
+/// Going back to the gallery while a save is still running: the edits made after that save's
+/// snapshot are written after it, not lost with the editor.
+#[gpui::test]
+fn leaving_while_a_save_runs_keeps_the_later_edits(cx: &mut TestAppContext) {
+    let (fs, dir) = repo();
+    let (view, window) = new_drawing(cx, &fs, &dir);
+    drag(window, (0.2, 0.3), (0.3, 0.35));
+    view.update_in(window, |v, window, cx| {
+        // The save takes its snapshot (one layer) and runs in the background; a layer is added
+        // before it ends, then the editor is left.
+        v.save(cx);
+        v.run(Command::NewLayer, window, cx);
+        v.leave_editor(cx);
+    });
+    window.run_until_parked();
+    let file = dir.join(".imagination/Untitled sketch").join(DRAWING_FILE);
+    let saved = format::from_json(&fs.file(&file).unwrap()).unwrap();
+    assert_eq!(
+        saved.pages[0].drawing.layers.len(),
+        2,
+        "the new layer was saved"
+    );
+    assert_eq!(saved.stroke_count(), 1);
 }
