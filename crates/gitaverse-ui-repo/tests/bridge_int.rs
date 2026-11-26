@@ -29,8 +29,9 @@ use gitaverse_kernel::{
 use gitaverse_ports::{FileWatcherPort, WatchCallback, WatchWorktreeOptions, WatcherBackend};
 use gitaverse_ui_model::{
     AppStore, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
-    CredentialAnswer, DiffTarget, FileDiff, GitBridge, HeadState, OpOutcome, RecentRepository,
-    RepoOp, RepoSnapshot, Shared, StageState, StatusSnapshot, StoreDeps, TabKind,
+    CredentialAnswer, DiffTarget, FileDiff, FilePickRequest, GitBridge, HeadState, OpOutcome,
+    RecentRepository, RepoOp, RepoSnapshot, Shared, SshKeyChoice, SshKeyFiles, StageState,
+    StatusSnapshot, StoreDeps, TabKind,
 };
 use gitaverse_ui_repo::{NoWindow, RepoBridge};
 use support::{eventually, ok, parts, path_of, run, scenario, sleep, write};
@@ -303,9 +304,43 @@ impl GitBridge for Counting {
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {
         self.inner.open_terminal(path)
     }
+    fn pick_file(
+        &self,
+        request: FilePickRequest,
+    ) -> BoxFuture<'static, BridgeResult<Option<String>>> {
+        self.inner.pick_file(request)
+    }
+    fn ssh_keys(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<Vec<SshKeyChoice>>> {
+        self.inner.ssh_keys(opts)
+    }
+    fn inspect_ssh_key_files(
+        &self,
+        private_key: Option<String>,
+        public_key: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<SshKeyFiles>> {
+        self.inner
+            .inspect_ssh_key_files(private_key, public_key, opts)
+    }
     fn subscribe(&self, listener: BridgeListener) -> Release {
         self.inner.subscribe(listener)
     }
+}
+
+#[test]
+fn without_a_window_the_file_picker_is_cancelled() {
+    run(|_spawn| async move {
+        let bridge = RepoBridge::new(Arc::new(NoWindow));
+        let picked = bridge
+            .pick_file(FilePickRequest {
+                title: "Choose your SSH private key".to_owned(),
+                accept: "Choose".to_owned(),
+                near: None,
+                filters: Vec::new(),
+            })
+            .await;
+        assert_eq!(picked, Ok(None));
+    });
 }
 
 #[test]

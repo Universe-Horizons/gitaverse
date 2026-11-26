@@ -34,18 +34,34 @@ pub(crate) fn parse_pub_file(path: &str, name: &str, text: &str) -> Option<SshPu
             key: k.key,
             comment: k.comment,
             public_key,
+            private_key: None,
         });
     }
     None
 }
 
-fn stops(code: ErrorCode) -> bool {
+pub(crate) fn stops(code: ErrorCode) -> bool {
     matches!(code, ErrorCode::Cancelled | ErrorCode::Timeout)
+}
+
+/// `Some(path)` when `path` is a file (a link to a file counts); `None` when it is missing,
+/// something else or cannot be checked. Cancellation and timeouts are errors.
+pub(crate) async fn existing_file(
+    fs: &dyn FileSystemPort,
+    path: &str,
+    opts: &CallOptions,
+) -> Result<Option<String>> {
+    match fs.stat(Path::new(path), opts).await {
+        Ok(Some(st)) if st.kind == FileKind::File => Ok(Some(path.to_owned())),
+        Err(e) if stops(e.code()) => Err(e),
+        Ok(_) | Err(_) => Ok(None),
+    }
 }
 
 /// Lists the usable public keys of `<home>/.ssh`, sorted by name (TS `listSshPublicKeys`). A
 /// missing directory is an empty list; unreadable, oversized or malformed `.pub` files are
-/// skipped; cancellation and timeouts stop the walk.
+/// skipped; cancellation and timeouts stop the walk. Each key names the private key next to it
+/// when that file exists (Rust addition).
 #[expect(
     clippy::case_sensitive_file_extension_comparisons,
     reason = "as TS `endsWith('.pub')`: `id.PUB` is not a key file"
@@ -89,7 +105,8 @@ pub(crate) async fn list_ssh_public_keys(
             Err(_) => continue,
         };
         let name = &file[..file.len() - ".pub".len()];
-        if let Some(key) = parse_pub_file(&path, name, &text) {
+        if let Some(mut key) = parse_pub_file(&path, name, &text) {
+            key.private_key = existing_file(fs, &path[..path.len() - ".pub".len()], opts).await?;
             keys.push(key);
         }
     }

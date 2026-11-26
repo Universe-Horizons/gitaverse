@@ -9,12 +9,12 @@ use gitaverse_api::methods::ConfigList;
 use gitaverse_api::{ConfigListParams, ErrorDto, NoParams};
 use gitaverse_api_productivity::methods::{ProfilesList, ProfilesUpdate};
 use gitaverse_api_productivity::{ProfileDto, ProfilesUpdateParams, ProfilesUpdatePatch};
-use gitaverse_application::ProfileIdentity;
+use gitaverse_application::{ProfileIdentity, ProfileSigningFormat};
 use gitaverse_domain::{ConfigEntry, ConfigScope};
 use gitaverse_kernel::CallOptions;
 use gitaverse_ui_model::{
     BridgeError, BridgeResult, GitIdentity, ProfileEdit, ProfileField, ProfileSaveError,
-    ProfileView, RepoIdentityOverride,
+    ProfileView, RepoIdentityOverride, SigningChoice,
 };
 
 use super::{RepoService, bridge_error, render_message};
@@ -75,11 +75,19 @@ pub(crate) fn profile_view(p: &ProfileDto, global: GitIdentity) -> ProfileView {
         },
         gitconfig_sync: p.gitconfig_sync,
         global,
+        ssh_private_key: p.identity.ssh_private_key.clone(),
+        ssh_public_key: p.identity.ssh_public_key.clone(),
+        signing: match (p.identity.signing_format, &p.identity.signing_key) {
+            (Some(ProfileSigningFormat::Ssh), _) => SigningChoice::SshKey,
+            (Some(ProfileSigningFormat::Openpgp), _) | (None, Some(_)) => SigningChoice::GpgKey,
+            (None, None) => SigningChoice::None,
+        },
     }
 }
 
 /// The `profiles.update` patch of an editor draft: trimmed, blank fields unset; the avatar,
-/// accounts and preferences are kept.
+/// accounts and preferences are kept. The SSH key paths are kept whatever the signing choice;
+/// the GPG key id only when signing with GPG.
 pub(crate) fn profile_patch(edit: &ProfileEdit) -> ProfilesUpdatePatch {
     let opt = |s: &str| {
         let t = s.trim();
@@ -90,7 +98,17 @@ pub(crate) fn profile_patch(edit: &ProfileEdit) -> ProfilesUpdatePatch {
         identity: Some(ProfileIdentity {
             name: opt(&edit.git_name),
             email: opt(&edit.git_email),
-            signing_key: opt(&edit.signing_key),
+            signing_key: match edit.signing {
+                SigningChoice::GpgKey => opt(&edit.signing_key),
+                SigningChoice::None | SigningChoice::SshKey => None,
+            },
+            signing_format: match edit.signing {
+                SigningChoice::None => None,
+                SigningChoice::SshKey => Some(ProfileSigningFormat::Ssh),
+                SigningChoice::GpgKey => Some(ProfileSigningFormat::Openpgp),
+            },
+            ssh_private_key: opt(&edit.ssh_private_key),
+            ssh_public_key: opt(&edit.ssh_public_key),
         }),
         avatar: None,
         integrations: None,
@@ -100,17 +118,19 @@ pub(crate) fn profile_patch(edit: &ProfileEdit) -> ProfilesUpdatePatch {
 }
 
 /// The identity field a reason of the profile's identity check names (`name: ...`,
-/// `email: ...`, `signingKey: ...`).
+/// `email: ...`, `signingKey: ...`, `sshPrivateKey: ...`, `sshPublicKey: ...`,
+/// `signingFormat: ...`).
 fn identity_field(reason: &str) -> Option<ProfileField> {
-    if reason.starts_with("name:") {
-        Some(ProfileField::GitName)
-    } else if reason.starts_with("email:") {
-        Some(ProfileField::GitEmail)
-    } else if reason.starts_with("signingKey:") {
-        Some(ProfileField::SigningKey)
-    } else {
-        None
-    }
+    [
+        ("name:", ProfileField::GitName),
+        ("email:", ProfileField::GitEmail),
+        ("signingKey:", ProfileField::SigningKey),
+        ("sshPrivateKey:", ProfileField::SshPrivateKey),
+        ("sshPublicKey:", ProfileField::SshPublicKey),
+        ("signingFormat:", ProfileField::Signing),
+    ]
+    .into_iter()
+    .find_map(|(prefix, field)| reason.starts_with(prefix).then_some(field))
 }
 
 /// The field and a sentence of the first `details.issues` entry of an

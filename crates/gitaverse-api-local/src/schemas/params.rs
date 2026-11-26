@@ -337,6 +337,39 @@ impl RepoScoped for SigningSignersAddParams {
     }
 }
 
+/// `signing.inspectSshKeyFiles` parameters (Rust addition): the two halves of an SSH key pair,
+/// each a path (`~/` allowed) or, for the public half, a public key line. Blank or absent
+/// halves are not checked.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub struct SigningInspectSshKeyFilesParams {
+    /// The private key path (up to 8192 characters, no NUL).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub private_key: Option<String>,
+    /// The public key path or line (up to 8192 characters, no NUL).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub public_key: Option<String>,
+}
+
+impl Validate for SigningInspectSshKeyFilesParams {
+    fn validate(&self, issues: &mut Issues) {
+        let half = |i: &mut Issues, s: &String| {
+            check::max_len(i, s, 8192);
+            check::refine(i, !s.contains('\0'), "must not contain NUL");
+        };
+        check::optional(issues, "privateKey", self.private_key.as_ref(), half);
+        check::optional(issues, "publicKey", self.public_key.as_ref(), half);
+    }
+}
+
 /// `signing.signers.remove` parameters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
@@ -396,4 +429,5 @@ gitaverse_api::object_only!(
     SigningSignersAddParams,
     SigningSignersRemoveParams,
     SigningVerifyParams,
+    SigningInspectSshKeyFilesParams,
 );

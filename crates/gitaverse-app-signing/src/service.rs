@@ -21,11 +21,13 @@ use crate::allowed_signers::{
 use crate::configure::{apply_preset, invalid_config, signing_keys, validate_signing_config};
 use crate::errors::{check_cancelled, fail, signing_error};
 use crate::paths::{join_native, parent_dir, resolve_configured};
+use crate::ssh_key_files::inspect_ssh_key_files;
 use crate::ssh_keys::list_ssh_public_keys;
 use crate::text::{is_control, is_js_space, js_trim};
 use crate::types::{
     AllowedSigner, GpgAvailability, SigningConfig, SigningFormat, SigningProblem,
-    SigningProblemCode, SigningScope, SigningStatus, SigningStatusFormat, SshPublicKey,
+    SigningProblemCode, SigningScope, SigningStatus, SigningStatusFormat, SshKeyFiles,
+    SshPublicKey,
 };
 
 /// What the service uses of a session (TS `SigningSession = Pick<RepositorySession, 'info' |
@@ -332,6 +334,29 @@ impl SigningService {
     /// `Cancelled`, `Timeout`; directory errors other than `NotFound`.
     pub async fn list_ssh_keys(&self, opts: &CallOptions) -> Result<Vec<SshPublicKey>> {
         list_ssh_public_keys(&*self.deps.fs, &*self.deps.env, opts).await
+    }
+
+    /// Checks the two halves of an SSH key pair: what each file is, the file next to each and
+    /// whether they are the same key (Rust addition, `signing.inspectSshKeyFiles`). Never
+    /// returns file content.
+    ///
+    /// # Errors
+    ///
+    /// `Cancelled`, `Timeout`.
+    pub async fn inspect_ssh_key_files(
+        &self,
+        private_key: Option<&str>,
+        public_key: Option<&str>,
+        opts: &CallOptions,
+    ) -> Result<SshKeyFiles> {
+        inspect_ssh_key_files(
+            &*self.deps.fs,
+            &*self.deps.env,
+            private_key,
+            public_key,
+            opts,
+        )
+        .await
     }
 
     /// Writes the signing preset (`gpg.format`, `user.signingkey`, the program key, for SSH

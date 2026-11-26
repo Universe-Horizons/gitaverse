@@ -483,7 +483,7 @@ fn accepts_every_valid_sample_through_the_spec() {
 fn every_method_has_parameter_and_result_schemas_repository_methods_need_a_repo_id() {
     // Every method has its marker with typed parameters and result (the compiler checks the
     // TS `safeParse` functions); the run-time checks are the ones on the wire.
-    assert_eq!(LOCAL_METHOD_NAMES.len(), 65);
+    assert_eq!(LOCAL_METHOD_NAMES.len(), 66);
     for name in ["undo.entries", "stash.list", "hooks.list", "signing.status"] {
         assert!(
             decode_params::<gitaverse_api::RepoIdParams>(Payload::Json(json!({}))).is_err(),

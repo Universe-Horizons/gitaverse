@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use gitaverse_api::{JsonValue, MessageDto, TypedArray};
 use gitaverse_application::{
     AllowedSigner, CommandResult, HooksView, JournalEntry, RecordedMessage, SigningStatus,
-    SshPublicKey, Warning,
+    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey, Warning,
 };
 use gitaverse_domain::{SignatureStatus, StashRef, Submodule, Worktree, WorktreeFlag};
 use gitaverse_kernel::{DetailValue, Message, MessageParam, REDACTED, redact, redact_value};
@@ -19,7 +19,8 @@ use serde_json::Value;
 use crate::schemas::{
     AllowedSignerDto, CommandResultDto, GpgAvailabilityDto, GpgKeyDto, HookInfoDto, HooksViewDto,
     JournalEntryDto, SignatureStatusDto, SigningProblemDto, SigningStatusDto, SshKeyDto,
-    StashEntryDto, SubmoduleDto, WarningDto, WorktreeDto, WorktreeFlagDto,
+    SshKeyFileCheckDto, SshKeyFileKindDto, SshKeyFilesDto, StashEntryDto, SubmoduleDto, WarningDto,
+    WorktreeDto, WorktreeFlagDto,
 };
 
 /// Deepest nesting [`to_json`] keeps; deeper containers become `"[Truncated]"` (TS
@@ -300,6 +301,37 @@ pub fn ssh_key(k: &SshPublicKey) -> SshKeyDto {
         key: k.key.clone(),
         comment: k.comment.clone(),
         public_key: k.public_key.clone(),
+        private_key: k.private_key.clone(),
+    }
+}
+
+/// One checked half of an SSH key pair (Rust addition).
+pub fn ssh_key_file_check(c: &SshKeyFileCheck) -> SshKeyFileCheckDto {
+    SshKeyFileCheckDto {
+        path: c.path.clone(),
+        kind: match c.kind {
+            SshKeyFileKind::Missing => SshKeyFileKindDto::Missing,
+            SshKeyFileKind::NotAbsolute => SshKeyFileKindDto::NotAbsolute,
+            SshKeyFileKind::NotAFile => SshKeyFileKindDto::NotAFile,
+            SshKeyFileKind::PrivateKey => SshKeyFileKindDto::PrivateKey,
+            SshKeyFileKind::PublicKey => SshKeyFileKindDto::PublicKey,
+            SshKeyFileKind::PublicKeyLine => SshKeyFileKindDto::PublicKeyLine,
+            SshKeyFileKind::NotAKey => SshKeyFileKindDto::NotAKey,
+            SshKeyFileKind::Unreadable => SshKeyFileKindDto::Unreadable,
+        },
+        key_type: c.key_type.clone(),
+        comment: c.comment.clone(),
+    }
+}
+
+/// The two checked halves of an SSH key pair (Rust addition).
+pub fn ssh_key_files(f: &SshKeyFiles) -> SshKeyFilesDto {
+    SshKeyFilesDto {
+        private_key: f.private_key.as_ref().map(ssh_key_file_check),
+        public_key: f.public_key.as_ref().map(ssh_key_file_check),
+        sibling_private: f.sibling_private.clone(),
+        sibling_public: f.sibling_public.clone(),
+        same_key: f.same_key,
     }
 }
 

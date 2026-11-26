@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## November 2026
 
+### Improved: Choose your SSH private and public keys separately
+<!-- id: ssh-key-files; show: profile; icon: key -->
+In your profile, pick the private key and the public key (.pub) each with its own **Browse…** button, or choose a key found on your computer from the list. Gitaverse fills in the other half and says if they do not match.
+
 ### New: Pick up where you left off
 <!-- id: reopen-where-you-left-off; icon: restart_alt -->
 When you quit, update or restart, Gitaverse opens again with the same tabs, the same selected commit, your unsent commit message and the same window size and theme.

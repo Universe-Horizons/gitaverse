@@ -95,8 +95,9 @@ pub use profile_service::{
     ProfileChangeKind, ProfileEvent, ProfileService, ProfileServiceDeps, TabsStore,
 };
 pub use profiles::{
-    DEFAULT_PROFILE_ID, MAX_PROFILES, NewProfile, PROFILES_SCHEMA_VERSION, Profile, ProfileAvatar,
-    ProfileBuilder, ProfileIdentity, ProfileIntegration, ProfilePatch, ProfilesDocument,
+    DEFAULT_PROFILE_ID, GpgFormatChange, MAX_PROFILES, NewProfile, PROFILES_SCHEMA_VERSION,
+    Profile, ProfileAvatar, ProfileBuilder, ProfileIdentity, ProfileIntegration, ProfilePatch,
+    ProfileSigningFormat, ProfilesDocument, is_public_key_line,
 };
 pub use settings_service::{
     KnownCommands, REPO_SETTINGS_CAP, ResolvedSetting, SETTINGS_DOCUMENT_NAMES,

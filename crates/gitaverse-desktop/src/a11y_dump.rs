@@ -3,7 +3,8 @@
 //!
 //! The dump starts on the start screen (as it is, then while a folder opens) and then drives
 //! the store through the demo repository, a merge's folded commits, the command palette, every dialog the demo can open,
-//! the profile editor (with a fictional profile, then with an error on its email),
+//! the profile editor (with a fictional profile and SSH key, then with an error on its email,
+//! an error on its SSH public key, and signing with a GPG key),
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
 //! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
@@ -32,8 +33,9 @@ use gitaverse_ui_model::types::FileChange;
 use gitaverse_ui_model::whats_new::{new_since, note_content, note_id, record};
 use gitaverse_ui_model::{
     AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderSummary, GitIdentity,
-    InitForm, InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileView, Tab, TabKind,
-    ThemeKind, folder_tab_id, parse_release_notes,
+    InitForm, InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
+    SigningChoice, SshKeyChoice, SshKeyDraft, Tab, TabKind, ThemeKind, folder_tab_id,
+    parse_release_notes,
 };
 use gpui::{Context, Window};
 
@@ -53,7 +55,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 43] = [
+pub(crate) const SCREENS: [Screen; 45] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -146,7 +148,13 @@ pub(crate) const SCREENS: [Screen; 43] = [
         show: |store| {
             store.close_all_overlays();
             store.update(|s| {
-                s.profile.view = Some(dump_profile());
+                let view = dump_profile();
+                s.profile.ssh = ProfileSshState {
+                    draft: SshKeyDraft::from_view(&view),
+                    keys: Some(dump_ssh_keys()),
+                    ..ProfileSshState::default()
+                };
+                s.profile.view = Some(view);
                 s.profile.error = None;
                 s.modal = Some(Modal::Profile);
                 true
@@ -162,6 +170,30 @@ pub(crate) const SCREENS: [Screen; 43] = [
                     field: Some(ProfileField::GitEmail),
                     message: PROFILE_EMAIL_ERROR.to_owned(),
                 });
+                true
+            });
+        },
+    },
+    // The same dialog after Save found two halves of different SSH keys.
+    Screen {
+        name: "dialog-profile-ssh-error",
+        show: |store| {
+            store.update(|s| {
+                s.profile.error = Some(ProfileSaveError::at(
+                    ProfileField::SshPublicKey,
+                    PROFILE_SSH_ERROR,
+                ));
+                true
+            });
+        },
+    },
+    // The same dialog signing with a GPG key: the GPG key id field shows.
+    Screen {
+        name: "dialog-profile-gpg",
+        show: |store| {
+            store.update(|s| {
+                s.profile.error = None;
+                s.profile.ssh.draft.signing = SigningChoice::GpgKey;
                 true
             });
         },
@@ -459,6 +491,29 @@ fn show_dump_folder(store: &AppStore) {
 /// The error the dump's profile editor shows under its email.
 const PROFILE_EMAIL_ERROR: &str = "Enter an email address like name@example.com.";
 
+/// The error the dump's profile editor shows under its SSH public key.
+const PROFILE_SSH_ERROR: &str = "This public key does not belong to the private key above.";
+
+/// The keys the dump's profile editor lists (fictional paths and comments).
+fn dump_ssh_keys() -> Vec<SshKeyChoice> {
+    vec![
+        SshKeyChoice {
+            name: "id_ed25519".to_owned(),
+            key_type: "ssh-ed25519".to_owned(),
+            comment: "alex@example.com".to_owned(),
+            public_key: "/home/alex/.ssh/id_ed25519.pub".to_owned(),
+            private_key: Some("/home/alex/.ssh/id_ed25519".to_owned()),
+        },
+        SshKeyChoice {
+            name: "work".to_owned(),
+            key_type: "ssh-ed25519".to_owned(),
+            comment: "work laptop".to_owned(),
+            public_key: "/home/alex/.ssh/work.pub".to_owned(),
+            private_key: None,
+        },
+    ]
+}
+
 /// The dump's fictional profile (never a real identity).
 fn dump_profile() -> ProfileView {
     let identity = GitIdentity {
@@ -474,6 +529,9 @@ fn dump_profile() -> ProfileView {
         identity: identity.clone(),
         gitconfig_sync: true,
         global: identity,
+        ssh_private_key: Some("/home/alex/.ssh/id_ed25519".to_owned()),
+        ssh_public_key: Some("/home/alex/.ssh/id_ed25519.pub".to_owned()),
+        signing: SigningChoice::SshKey,
     }
 }
 
@@ -706,7 +764,7 @@ mod tests {
     #[test]
     fn the_steps_open_the_palette_every_dialog_a_confirmation_and_a_toast() {
         let store = demo_store();
-        let expected: [(&str, Option<Modal>); 12] = [
+        let expected: [(&str, Option<Modal>); 14] = [
             ("dialog-keys", Some(Modal::Keys)),
             ("dialog-branch", Some(Modal::Branch)),
             ("dialog-clone", Some(Modal::Clone)),
@@ -717,6 +775,8 @@ mod tests {
             ("dialog-checkout", Some(Modal::Checkout)),
             ("dialog-ir", Some(Modal::InteractiveRebase)),
             ("dialog-profile", Some(Modal::Profile)),
+            ("dialog-profile-ssh-error", Some(Modal::Profile)),
+            ("dialog-profile-gpg", Some(Modal::Profile)),
             ("dialog-init", Some(Modal::Init)),
             ("dialog-whats-new", Some(Modal::WhatsNew)),
         ];

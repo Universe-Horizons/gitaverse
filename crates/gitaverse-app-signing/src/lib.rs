@@ -41,6 +41,7 @@ mod configure;
 mod errors;
 mod paths;
 mod service;
+mod ssh_key_files;
 mod ssh_keys;
 mod text;
 mod types;
@@ -53,5 +54,5 @@ pub use service::{AllowedSignersApi, SigningService, SigningServiceDeps, Signing
 pub use types::{
     AllowedSigner, GpgAvailability, SigningConfig, SigningConfigureOutcome, SigningFormat,
     SigningProblem, SigningProblemCode, SigningScope, SigningStatus, SigningStatusFormat,
-    SshPublicKey,
+    SshKeyFileCheck, SshKeyFileKind, SshKeyFiles, SshPublicKey,
 };

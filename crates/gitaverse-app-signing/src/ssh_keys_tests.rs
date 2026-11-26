@@ -61,6 +61,7 @@ fn takes_the_first_key_line_skipping_comments_and_blanks() {
             key: BLOB.into(),
             comment: "me@host".into(),
             public_key: format!("ssh-ed25519 {BLOB} me@host"),
+            private_key: None,
         })
     );
 }
@@ -188,4 +189,33 @@ fn stops_when_a_read_times_out_and_skips_a_failing_stat() {
     assert_eq!(names(&list(&fs, &env)), ["b"]);
     fs.fail_next(FileSystemOp::ReadText, ErrorCode::Timeout);
     assert_eq!(list(&fs, &env).unwrap_err().code(), ErrorCode::Timeout);
+}
+
+#[test]
+fn names_the_private_key_next_to_each_pub_file() {
+    // Not in TS: the private key next to the `.pub` (Rust addition).
+    let Setup { env, fs, dir } = setup();
+    write(&fs, &format!("{dir}/id_ed25519.pub"), &pub_key("a"));
+    write(
+        &fs,
+        &format!("{dir}/id_ed25519"),
+        "-----BEGIN OPENSSH PRIVATE KEY-----\n",
+    );
+    write(&fs, &format!("{dir}/lonely.pub"), &pub_key("b"));
+    write(&fs, &format!("{dir}/folder.pub"), &pub_key("c"));
+    fs.seed_dir(&format!("{dir}/folder"));
+    let r = list(&fs, &env).unwrap();
+    let got: Vec<(&str, Option<&str>)> = r
+        .iter()
+        .map(|k| (k.name.as_str(), k.private_key.as_deref()))
+        .collect();
+    let private = format!("{dir}/id_ed25519");
+    assert_eq!(
+        got,
+        [
+            ("folder", None),
+            ("id_ed25519", Some(private.as_str())),
+            ("lonely", None)
+        ]
+    );
 }

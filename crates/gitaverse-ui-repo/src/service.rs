@@ -75,6 +75,7 @@ mod history;
 mod init;
 mod profile;
 mod session;
+mod ssh_keys;
 mod whats_new;
 
 pub use self::analysis::{

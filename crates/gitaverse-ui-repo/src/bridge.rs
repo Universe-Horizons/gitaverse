@@ -25,10 +25,11 @@ use gitaverse_kernel::{BoxFuture, CallOptions, EventBus, Release, Secret};
 use gitaverse_ports::{AskpassKind, FileSystemPort};
 use gitaverse_ui_model::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
-    CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileArea, FileDiff, FileStat,
-    FileVersions, FolderSummary, GitBridge, InitDone, InitError, InitRequest, InitTemplates,
-    OpOutcome, PathCommit, ProfileEdit, ProfileSaveError, ProfileView, RecentRepository,
-    RepoIdentityOverride, RepoOp, RepoSnapshot, StatusSnapshot,
+    CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileArea, FileDiff,
+    FilePickRequest, FileStat, FileVersions, FolderSummary, GitBridge, InitDone, InitError,
+    InitRequest, InitTemplates, OpOutcome, PathCommit, ProfileEdit, ProfileSaveError, ProfileView,
+    RecentRepository, RepoIdentityOverride, RepoOp, RepoSnapshot, SshKeyChoice, SshKeyFiles,
+    StatusSnapshot,
 };
 
 use gitaverse_ui_model::analysis::{
@@ -62,6 +63,15 @@ pub trait WindowHost: Send + Sync {
     fn pick_folder(&self) -> BoxFuture<'static, Option<String>>;
     /// Opens the platform terminal in a folder.
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;
+    /// Asks the user for one file (Rust addition, F-141): `Ok(None)` when cancelled, `Err`
+    /// when no picker can open. The default answers `Ok(None)` (no window).
+    fn pick_file(
+        &self,
+        request: FilePickRequest,
+    ) -> BoxFuture<'static, BridgeResult<Option<String>>> {
+        let _ = request;
+        Box::pin(async { Ok(None) })
+    }
 }
 
 /// A [`WindowHost`] without a window (tests, headless runs): no launch paths, the picker is
@@ -429,6 +439,29 @@ impl GitBridge for RepoBridge {
 
     fn pick_folder(&self) -> BoxFuture<'static, Option<String>> {
         self.inner.window.pick_folder()
+    }
+
+    fn pick_file(
+        &self,
+        request: FilePickRequest,
+    ) -> BoxFuture<'static, BridgeResult<Option<String>>> {
+        self.inner.window.pick_file(request)
+    }
+
+    fn ssh_keys(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<Vec<SshKeyChoice>>> {
+        self.with_service(|s| async move { s.ssh_keys(&opts).await })
+    }
+
+    fn inspect_ssh_key_files(
+        &self,
+        private_key: Option<String>,
+        public_key: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<SshKeyFiles>> {
+        self.with_service(move |s| async move {
+            s.inspect_ssh_key_files(private_key, public_key, &opts)
+                .await
+        })
     }
 
     fn init_templates(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<InitTemplates>> {

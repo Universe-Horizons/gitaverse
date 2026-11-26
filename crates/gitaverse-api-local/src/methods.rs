@@ -12,16 +12,17 @@ use crate::schemas::{
     HistoryRevertParams, HooksSetEnabledParams, HooksSetPathParams, HooksViewDto, IgnoreAddParams,
     IgnoreStopTrackingParams, InitCreateParams, InitCreateResult, InitTemplatesResult,
     SignatureStatusDto, SigningConfigureParams, SigningGenerateGpgKeyParams,
-    SigningListGpgKeysResult, SigningListSshKeysResult, SigningSignersAddParams,
-    SigningSignersListResult, SigningSignersRemoveParams, SigningStatusDto, SigningVerifyParams,
-    StagingApplyPatchParams, StagingCleanParams, StagingDiscardParams, StagingRestoreParams,
-    StagingRevertHunkParams, StagingStageHunksParams, StagingStageParams,
-    StagingUnstageHunksParams, StagingUnstageParams, StashApplyParams, StashApplyPathsParams,
-    StashDropParams, StashListResult, StashPopParams, StashPushParams, StashRenameParams,
-    SubmoduleAddParams, SubmoduleInitParams, SubmoduleListResult, SubmoduleRemoveParams,
-    SubmoduleUpdateParams, TagCreateParams, TagDeleteParams, TagMoveParams, TagRenameParams,
-    UndoEntriesResult, UndoPruneParams, WorktreeAddParams, WorktreeListResult, WorktreeLockParams,
-    WorktreePruneParams, WorktreeRemoveParams, WorktreeUnlockParams,
+    SigningInspectSshKeyFilesParams, SigningListGpgKeysResult, SigningListSshKeysResult,
+    SigningSignersAddParams, SigningSignersListResult, SigningSignersRemoveParams,
+    SigningStatusDto, SigningVerifyParams, SshKeyFilesDto, StagingApplyPatchParams,
+    StagingCleanParams, StagingDiscardParams, StagingRestoreParams, StagingRevertHunkParams,
+    StagingStageHunksParams, StagingStageParams, StagingUnstageHunksParams, StagingUnstageParams,
+    StashApplyParams, StashApplyPathsParams, StashDropParams, StashListResult, StashPopParams,
+    StashPushParams, StashRenameParams, SubmoduleAddParams, SubmoduleInitParams,
+    SubmoduleListResult, SubmoduleRemoveParams, SubmoduleUpdateParams, TagCreateParams,
+    TagDeleteParams, TagMoveParams, TagRenameParams, UndoEntriesResult, UndoPruneParams,
+    WorktreeAddParams, WorktreeListResult, WorktreeLockParams, WorktreePruneParams,
+    WorktreeRemoveParams, WorktreeUnlockParams,
 };
 
 gitaverse_api::api_method! {
@@ -158,6 +159,8 @@ gitaverse_api::api_method! {
     pub SigningGenerateGpgKey = "signing.generateGpgKey" (SigningGenerateGpgKeyParams) -> GpgKeyDto;
     /// `signing.listSshKeys`: the SSH public keys of the home directory.
     pub SigningListSshKeys = "signing.listSshKeys" (NoParams) -> SigningListSshKeysResult;
+    /// `signing.inspectSshKeyFiles`: what the two halves of an SSH key pair are (Rust addition).
+    pub SigningInspectSshKeyFiles = "signing.inspectSshKeyFiles" (SigningInspectSshKeyFilesParams) -> SshKeyFilesDto;
     /// `signing.configure`: writes a signing preset (journaled).
     pub SigningConfigure = "signing.configure" (SigningConfigureParams) -> CommandResultDto;
     /// `signing.signers.list`: the allowed signers file.

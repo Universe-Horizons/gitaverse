@@ -15,7 +15,9 @@ mod support;
 use std::sync::Arc;
 
 use gitaverse_api::Spawner;
-use gitaverse_application::{DEFAULT_PROFILE_ID, GlobalGitConfig, ProfileIdentity, ProfilePatch};
+use gitaverse_application::{
+    DEFAULT_PROFILE_ID, GlobalGitConfig, ProfileIdentity, ProfilePatch, ProfileSigningFormat,
+};
 use gitaverse_host::HostGlobalGitConfig;
 use gitaverse_host::test_support::{RealCore, boot_real_core};
 use gitaverse_kernel::{CallOptions, ErrorCode};
@@ -150,6 +152,7 @@ fn a_booted_core_seeds_the_default_profile_from_the_global_identity() {
                 name: Some(FIXTURE_NAME.to_owned()),
                 email: Some(FIXTURE_EMAIL.to_owned()),
                 signing_key: None,
+                ..ProfileIdentity::default()
             }
         );
         assert!(p.gitconfig_sync);
@@ -165,6 +168,7 @@ fn a_booted_core_seeds_the_default_profile_from_the_global_identity() {
                         name: Some("Alex Example".to_owned()),
                         email: Some("alex@example.com".to_owned()),
                         signing_key: None,
+                        ..ProfileIdentity::default()
                     }),
                     ..ProfilePatch::default()
                 },
@@ -176,6 +180,44 @@ fn a_booted_core_seeds_the_default_profile_from_the_global_identity() {
         assert_eq!(
             global(&iso, "user.email").as_deref(),
             Some("alex@example.com")
+        );
+
+        // Signing with an SSH key also writes gpg.format; switching to GPG clears it.
+        let ssh = ProfileIdentity {
+            name: Some("Alex Example".to_owned()),
+            email: Some("alex@example.com".to_owned()),
+            signing_format: Some(ProfileSigningFormat::Ssh),
+            ssh_private_key: Some("/home/alex/.ssh/id_ed25519".to_owned()),
+            ssh_public_key: Some("/home/alex/.ssh/id_ed25519.pub".to_owned()),
+            ..ProfileIdentity::default()
+        };
+        let o = CallOptions::default();
+        let patch = |identity: ProfileIdentity| ProfilePatch {
+            identity: Some(identity),
+            ..ProfilePatch::default()
+        };
+        profiles
+            .update(DEFAULT_PROFILE_ID, &patch(ssh.clone()), &o)
+            .await
+            .unwrap();
+        assert_eq!(
+            global(&iso, "user.signingkey").as_deref(),
+            Some("/home/alex/.ssh/id_ed25519.pub")
+        );
+        assert_eq!(global(&iso, "gpg.format").as_deref(), Some("ssh"));
+        let gpg = ProfileIdentity {
+            signing_format: Some(ProfileSigningFormat::Openpgp),
+            signing_key: Some("3AA5C34371567BD2".to_owned()),
+            ..ssh
+        };
+        profiles
+            .update(DEFAULT_PROFILE_ID, &patch(gpg), &o)
+            .await
+            .unwrap();
+        assert_eq!(global(&iso, "gpg.format"), None);
+        assert_eq!(
+            global(&iso, "user.signingkey").as_deref(),
+            Some("3AA5C34371567BD2")
         );
         dispose(rc).await;
     });

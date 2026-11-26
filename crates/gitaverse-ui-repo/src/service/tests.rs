@@ -141,12 +141,16 @@ fn the_layers_setting_reads_name_and_patterns_and_skips_other_shapes() {
 // --- profiles (F-141) ---------------------------------------------------------------------------
 
 mod profile_helpers {
+    use gitaverse_api_productivity::ProfileDto;
+    use gitaverse_application::{ProfileIdentity, ProfileSigningFormat};
     use gitaverse_domain::{ConfigEntry, ConfigScope};
-    use gitaverse_ui_model::{GitIdentity, ProfileEdit, ProfileField, RepoIdentityOverride};
+    use gitaverse_ui_model::{
+        GitIdentity, ProfileEdit, ProfileField, RepoIdentityOverride, SigningChoice,
+    };
     use serde_json::{Map, Value, json};
 
     use super::super::profile::{
-        global_identity, profile_patch, profile_save_error, repo_override,
+        global_identity, profile_patch, profile_save_error, profile_view, repo_override,
     };
     use super::*;
 
@@ -242,6 +246,22 @@ mod profile_helpers {
             )),
             Some(ProfileField::SigningKey)
         );
+        for (reason, field) in [
+            (
+                "sshPrivateKey: a .pub file is a public key",
+                ProfileField::SshPrivateKey,
+            ),
+            (
+                "sshPublicKey: not a .pub file or a public key line",
+                ProfileField::SshPublicKey,
+            ),
+            (
+                "signingFormat: signing with SSH needs an SSH key",
+                ProfileField::Signing,
+            ),
+        ] {
+            assert_eq!(field_of(&identity_issue(reason)), Some(field), "{reason}");
+        }
         let avatar = dto(
             ErrorCode::InvalidArgument,
             "error.settings.profile-field",
@@ -359,6 +379,7 @@ mod profile_helpers {
             git_email: "alex@example.com".to_owned(),
             signing_key: "   ".to_owned(),
             gitconfig_sync: true,
+            ..ProfileEdit::default()
         });
         assert_eq!(patch.name.as_deref(), Some("Alex Example"));
         let identity = patch.identity.unwrap();
@@ -368,6 +389,132 @@ mod profile_helpers {
         assert_eq!(patch.gitconfig_sync, Some(true));
         assert!(patch.avatar.is_none() && patch.integrations.is_none());
         assert!(patch.preferences.is_none());
+    }
+
+    fn ssh_edit(signing: SigningChoice) -> ProfileEdit {
+        ProfileEdit {
+            display_name: "Alex".to_owned(),
+            signing_key: " 3AA5C34371567BD2 ".to_owned(),
+            ssh_private_key: " /home/alex/.ssh/id_ed25519 ".to_owned(),
+            ssh_public_key: "/home/alex/.ssh/id_ed25519.pub".to_owned(),
+            signing,
+            ..ProfileEdit::default()
+        }
+    }
+
+    #[test]
+    fn the_patch_stores_the_signing_choice_and_keeps_the_ssh_paths() {
+        let identity = |c| profile_patch(&ssh_edit(c)).identity.unwrap();
+        let none = identity(SigningChoice::None);
+        assert_eq!((none.signing_format, none.signing_key), (None, None));
+        assert_eq!(
+            none.ssh_private_key.as_deref(),
+            Some("/home/alex/.ssh/id_ed25519")
+        );
+        let ssh = identity(SigningChoice::SshKey);
+        assert_eq!(ssh.signing_format, Some(ProfileSigningFormat::Ssh));
+        assert_eq!(ssh.signing_key, None);
+        assert_eq!(
+            ssh.ssh_public_key.as_deref(),
+            Some("/home/alex/.ssh/id_ed25519.pub")
+        );
+        let gpg = identity(SigningChoice::GpgKey);
+        assert_eq!(gpg.signing_format, Some(ProfileSigningFormat::Openpgp));
+        assert_eq!(gpg.signing_key.as_deref(), Some("3AA5C34371567BD2"));
+        let blank = profile_patch(&ProfileEdit {
+            ssh_private_key: "  ".to_owned(),
+            ..ssh_edit(SigningChoice::None)
+        });
+        assert_eq!(blank.identity.unwrap().ssh_private_key, None);
+    }
+
+    fn dto_with(identity: ProfileIdentity) -> ProfileDto {
+        ProfileDto {
+            id: "default".to_owned(),
+            name: "Alex Example".to_owned(),
+            identity,
+            avatar: gitaverse_application::ProfileAvatar::Initials,
+            integrations: Vec::new(),
+            preferences: BTreeMap::new(),
+            tab_count: 0,
+            gitconfig_sync: true,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn the_view_reads_the_signing_choice_and_the_ssh_paths() {
+        let view = |identity| profile_view(&dto_with(identity), GitIdentity::default());
+        let ssh = view(ProfileIdentity {
+            signing_format: Some(ProfileSigningFormat::Ssh),
+            ssh_private_key: Some("/k/id".to_owned()),
+            ssh_public_key: Some("/k/id.pub".to_owned()),
+            ..ProfileIdentity::default()
+        });
+        assert_eq!(ssh.signing, SigningChoice::SshKey);
+        assert_eq!(ssh.ssh_private_key.as_deref(), Some("/k/id"));
+        assert_eq!(ssh.ssh_public_key.as_deref(), Some("/k/id.pub"));
+        let gpg = view(ProfileIdentity {
+            signing_format: Some(ProfileSigningFormat::Openpgp),
+            signing_key: Some("K".to_owned()),
+            ..ProfileIdentity::default()
+        });
+        assert_eq!(gpg.signing, SigningChoice::GpgKey);
+        assert_eq!(gpg.identity.signing_key.as_deref(), Some("K"));
+        // A profile saved before the signing format: its key is shown as the GPG key id.
+        let legacy = view(ProfileIdentity {
+            signing_key: Some("K".to_owned()),
+            ..ProfileIdentity::default()
+        });
+        assert_eq!(legacy.signing, SigningChoice::GpgKey);
+        assert_eq!(
+            view(ProfileIdentity::default()).signing,
+            SigningChoice::None
+        );
+    }
+
+    #[test]
+    fn the_ssh_key_dtos_map_to_the_editor_types() {
+        use gitaverse_api_local::{
+            SshKeyDto, SshKeyFileCheckDto, SshKeyFileKindDto, SshKeyFilesDto,
+        };
+        use gitaverse_ui_model::SshKeyFileKind;
+
+        use super::super::ssh_keys::{ssh_key_choice, ssh_key_files};
+        let choice = ssh_key_choice(&SshKeyDto {
+            path: "/h/.ssh/id.pub".to_owned(),
+            name: "id".to_owned(),
+            key_type: "ssh-ed25519".to_owned(),
+            key: "AAAA".to_owned(),
+            comment: "alex@example.com".to_owned(),
+            public_key: "ssh-ed25519 AAAA alex@example.com".to_owned(),
+            private_key: Some("/h/.ssh/id".to_owned()),
+        });
+        assert_eq!(choice.public_key, "/h/.ssh/id.pub");
+        assert_eq!(choice.private_key.as_deref(), Some("/h/.ssh/id"));
+        assert_eq!(choice.key_type, "ssh-ed25519");
+        let files = ssh_key_files(&SshKeyFilesDto {
+            private_key: Some(SshKeyFileCheckDto {
+                path: "/h/.ssh/id".to_owned(),
+                kind: SshKeyFileKindDto::PrivateKey,
+                key_type: None,
+                comment: None,
+            }),
+            public_key: Some(SshKeyFileCheckDto {
+                path: "/h/.ssh/other.pub".to_owned(),
+                kind: SshKeyFileKindDto::NotAKey,
+                key_type: None,
+                comment: None,
+            }),
+            sibling_private: None,
+            sibling_public: Some("/h/.ssh/id.pub".to_owned()),
+            same_key: Some(false),
+        });
+        assert_eq!(files.private_key.unwrap().kind, SshKeyFileKind::PrivateKey);
+        assert_eq!(files.public_key.unwrap().kind, SshKeyFileKind::NotAKey);
+        assert_eq!(files.sibling_public.as_deref(), Some("/h/.ssh/id.pub"));
+        assert_eq!(files.same_key, Some(false));
     }
 
     #[test]

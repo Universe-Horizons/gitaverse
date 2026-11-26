@@ -46,8 +46,9 @@ pub use self::init::{
     NO_GITIGNORE, README_LABEL, first_commit_label, gitignore_options, licence_options,
 };
 pub use self::profile::{
-    PROFILE_TITLE, SYNC_LABEL, SYNC_ON_TEXT, profile_error_slot, profile_field_label,
-    profile_replace_text, profile_repo_text, profile_sync_text,
+    PROFILE_TITLE, SSH_HELP_TEXT, SYNC_LABEL, SYNC_ON_TEXT, browse_name, profile_error_slot,
+    profile_field_label, profile_field_name, profile_replace_text, profile_repo_text,
+    profile_sync_text,
 };
 pub use self::pull_request::{PR_BODY, default_pr_title, pr_targets};
 pub use self::rebase::{TodoDrag, action_color};
@@ -241,6 +242,8 @@ pub struct Modals {
     open_select: Option<SharedString>,
     /// The "What's new" list's scroll position (its keys move it).
     whats_new_scroll: ScrollHandle,
+    /// The profile editor's fields' scroll position.
+    profile_scroll: ScrollHandle,
     /// The focus handles of its "Show me" buttons, in list order (grown as needed).
     whats_new_show_focus: Vec<FocusHandle>,
     /// Which of them had the focus at the last frame (a new one scrolls into view).
@@ -261,6 +264,7 @@ impl Modals {
             forms_key: None,
             open_select: None,
             whats_new_scroll: ScrollHandle::new(),
+            profile_scroll: ScrollHandle::new(),
             whats_new_show_focus: Vec::new(),
             whats_new_focused: None,
             whats_new_entry_bounds: std::rc::Rc::default(),
@@ -269,8 +273,9 @@ impl Modals {
 
     /// The open dialog's text field named by `name` (tests type into it): `user`, `secret`,
     /// `branch`, `push-branch`, `clone-url`, `clone-dest`, `pr-title`, `reword:<commit id>`, or
-    /// the profile editor's `profile-name`, `profile-git-name`, `profile-git-email` and
-    /// `profile-signing-key`, or the init dialog's `init-branch`.
+    /// the profile editor's `profile-name`, `profile-git-name`, `profile-git-email`,
+    /// `profile-signing-key` (the GPG key id), `profile-ssh-private` and `profile-ssh-public`,
+    /// or the init dialog's `init-branch`.
     pub fn text_field(&self, name: &str) -> Option<Entity<InputState>> {
         let f = &self.forms;
         match name {
@@ -285,6 +290,8 @@ impl Modals {
             "profile-git-name" => f.profile.as_ref().map(|p| p.git_name.clone()),
             "profile-git-email" => f.profile.as_ref().map(|p| p.git_email.clone()),
             "profile-signing-key" => f.profile.as_ref().map(|p| p.signing_key.clone()),
+            "profile-ssh-private" => f.profile.as_ref().map(|p| p.ssh_private.clone()),
+            "profile-ssh-public" => f.profile.as_ref().map(|p| p.ssh_public.clone()),
             "init-branch" => f.init.as_ref().map(|i| i.branch.clone()),
             other => other
                 .strip_prefix("reword:")
@@ -446,6 +453,7 @@ impl Render for Modals {
             self.open_forms(&s, window, cx);
             // Each opening of "What's new" starts at the top of its list.
             self.whats_new_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.profile_scroll.set_offset(point(px(0.0), px(0.0)));
             self.whats_new_show_focus.clear();
             self.whats_new_focused = None;
             self.whats_new_entry_bounds.borrow_mut().clear();

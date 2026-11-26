@@ -63,10 +63,10 @@ pub mod test_support;
 pub use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CheckoutPolicy,
     CommitDetail, CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileDiff,
-    FileVersions, GitBridge, HeadState, HunkSelection, JournalEntry, LayerSpec, LocalBranch,
-    OpOutcome, OperationKind, PathCommit, PathSet, PullStrategy, RecentRepository, Remember,
-    RemoteBranches, RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, ResetMode, SetUpstream,
-    StatusSnapshot,
+    FilePickFilter, FilePickRequest, FileVersions, GitBridge, HeadState, HunkSelection,
+    JournalEntry, LayerSpec, LocalBranch, OpOutcome, OperationKind, PathCommit, PathSet,
+    PullStrategy, RecentRepository, Remember, RemoteBranches, RepoGenerations, RepoOp,
+    RepoOperation, RepoSnapshot, ResetMode, SetUpstream, StatusSnapshot,
 };
 pub use crate::fold::Fold;
 pub use crate::imagination::ImaginationGitState;
@@ -76,8 +76,9 @@ pub use crate::init::{
 };
 pub use crate::keyboard::{KeyInput, KeyOutcome, handle_key, palette_results};
 pub use crate::profile::{
-    GitIdentity, ProfileEdit, ProfileField, ProfileSaveError, ProfileView, RepoIdentityOverride,
-    check_profile_edit,
+    GitIdentity, ProfileEdit, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
+    RepoIdentityOverride, SigningChoice, SshFieldNote, SshKeyChoice, SshKeyDraft, SshKeyFileCheck,
+    SshKeyFileKind, SshKeyFiles, SshKeyRole, check_profile_edit,
 };
 pub use crate::session::{
     ImaginationTabState, RepoTabState, SESSION_SAVE_DELAY_MS, SESSION_TABS_MAX, SessionLayout,

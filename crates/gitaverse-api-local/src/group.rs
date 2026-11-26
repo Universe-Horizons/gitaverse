@@ -39,14 +39,14 @@ use crate::methods::{
     CommandsList, CommandsRun, CommitAmendMessage, CommitCreate, CommitPreviewTrailers,
     CommitTemplate, HistoryReset, HistoryRevert, HooksList, HooksSetEnabled, HooksSetPath,
     IgnoreAdd, IgnoreStopTracking, InitCreate, InitTemplates, SigningConfigure,
-    SigningGenerateGpgKey, SigningListGpgKeys, SigningListSshKeys, SigningSignersAdd,
-    SigningSignersList, SigningSignersRemove, SigningStatus, SigningVerify, StagingApplyPatch,
-    StagingClean, StagingDiscard, StagingRestore, StagingRevertHunk, StagingStage,
-    StagingStageHunks, StagingUnstage, StagingUnstageHunks, StashApply, StashApplyPaths, StashDrop,
-    StashList, StashPop, StashPush, StashRename, SubmoduleAdd, SubmoduleInit, SubmoduleList,
-    SubmoduleRemove, SubmoduleUpdate, TagCreate, TagDelete, TagMove, TagRename, UndoEntries,
-    UndoPrune, UndoRedo, UndoUndo, WorktreeAdd, WorktreeList, WorktreeLock, WorktreePrune,
-    WorktreeRemove, WorktreeUnlock,
+    SigningGenerateGpgKey, SigningInspectSshKeyFiles, SigningListGpgKeys, SigningListSshKeys,
+    SigningSignersAdd, SigningSignersList, SigningSignersRemove, SigningStatus, SigningVerify,
+    StagingApplyPatch, StagingClean, StagingDiscard, StagingRestore, StagingRevertHunk,
+    StagingStage, StagingStageHunks, StagingUnstage, StagingUnstageHunks, StashApply,
+    StashApplyPaths, StashDrop, StashList, StashPop, StashPush, StashRename, SubmoduleAdd,
+    SubmoduleInit, SubmoduleList, SubmoduleRemove, SubmoduleUpdate, TagCreate, TagDelete, TagMove,
+    TagRename, UndoEntries, UndoPrune, UndoRedo, UndoUndo, WorktreeAdd, WorktreeList, WorktreeLock,
+    WorktreePrune, WorktreeRemove, WorktreeUnlock,
 };
 use crate::schemas::{
     CoAuthorParam, CommandDescriptorDto, CommandResultDto, CommandsListResult,
@@ -119,6 +119,7 @@ pub const LOCAL_METHOD_NAMES: &[&str] = &[
     "signing.listGpgKeys",
     "signing.generateGpgKey",
     "signing.listSshKeys",
+    "signing.inspectSshKeyFiles",
     "signing.configure",
     "signing.signers.list",
     "signing.signers.add",
@@ -818,6 +819,21 @@ pub fn local_methods(deps: LocalDeps) -> MethodGroup {
             Ok(SigningListSshKeysResult {
                 keys: keys.iter().map(dto::ssh_key).collect(),
             })
+        }
+    });
+    let st = Arc::clone(&state);
+    b = b.method::<SigningInspectSshKeyFiles, _, _>(move |ctx, p| {
+        let st = Arc::clone(&st);
+        async move {
+            let files = st
+                .signing
+                .inspect_ssh_key_files(
+                    p.private_key.as_deref(),
+                    p.public_key.as_deref(),
+                    ctx.options(),
+                )
+                .await?;
+            Ok(dto::ssh_key_files(&files))
         }
     });
     b = mutation::<SigningConfigure, _, _, _>(b, &state, |st, s, p, o| async move {
