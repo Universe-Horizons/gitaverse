@@ -3274,6 +3274,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitaverse-imagination-mcp"
+version = "0.0.0"
+dependencies = [
+ "futures-lite",
+ "gitaverse-ui-imagination",
+ "image",
+ "serde_json",
+ "tempfile",
+ "tiny-skia",
+]
+
+[[package]]
 name = "gitaverse-kernel"
 version = "0.0.0"
 dependencies = [

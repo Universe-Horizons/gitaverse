@@ -5,7 +5,7 @@
 | [`ui-prototype-brief.md`](ui-prototype-brief.md) | Feature list and brief for the UI prototype (Claude Design) |
 | [`brand-brief.md`](brand-brief.md) | Product description and brief for the logo, app icon and brand |
 | [`desktop-ui.md`](desktop-ui.md) | The desktop app (`gitaverse`, GPUI): the "Gitaverse v2" design in Rust, how to run and package it, what works on real repositories, tests, next steps, and the history of the Electron prototype |
-| [`imagination.md`](imagination.md) | Imagination, the sketchbook tab of a repository: how to open it, its keys, the committed `.imagination/` folder format, saving, file access and pen pressure |
+| [`imagination.md`](imagination.md) | Imagination, the sketchbook tab of a repository: how to open it, its keys, the committed `.imagination/` folder format, saving, file access, pen pressure, and drawing with an AI agent through the [`gitaverse-imagination-mcp`](../../crates/gitaverse-imagination-mcp/README.md) MCP server |
 | [`accessibility.md`](accessibility.md) | What the desktop app exposes to screen readers, `cargo xtask check-a11y`, `--dump-a11y`, known gaps and the screen-reader checklist run before a release |
 | [`packaging.md`](packaging.md) | The Linux packages (deb, AppImage, pacman, rpm, Flatpak): how to build them, what they contain, the app icon pipeline, sandbox permissions and signing |
 | [`third-party-licences.md`](third-party-licences.md) | Third-party licences in the packages: the Rust crates, GPUI and GPUI Kit, Lucide icons, fonts, git in the Flatpak, and the logo's rights |

@@ -227,6 +227,17 @@ The history goes through `gitaverse_ui_model::imagination::ImaginationGit`, boun
 
 The diff pane reads both sides of a pictured file through `GitBridge::file_versions` and draws a drawing with the `DrawingRenderer` that `gitaverse-desktop` injects (Imagination's own renderer; the diff crate does not depend on Imagination's).
 
+## Drawing with an AI agent (MCP)
+
+`gitaverse-imagination-mcp` is an MCP server that lets an AI agent such as Claude Code draw with Imagination's brushes. The agent sends pen strokes (points with pressure, or SVG paths sampled like a moving pen), looks at the result as a picture, and saves the drawing into a repository's `.imagination/` folder, where it shows up in the gallery like any other drawing. The strokes go through the same editor as a pen on the canvas (pressure curve, stabilizer, taper, brush settings) and the pictures through the same canvas viewport, so the drawing looks the same in the app. It runs without a window.
+
+```text
+cargo build --release -p gitaverse-imagination-mcp
+claude mcp add gitaverse-imagination -- /path/to/git-averse/target/release/gitaverse-imagination-mcp
+```
+
+The tools, the coordinate system, the client script `call.py` for use without an MCP host, and an example session are in [the crate README](../../crates/gitaverse-imagination-mcp/README.md).
+
 ## Pen pressure
 
 On X11, pressure and tilt come from an XInput2 side channel on the app's own window (a second X connection that only reads tablet valuators).
