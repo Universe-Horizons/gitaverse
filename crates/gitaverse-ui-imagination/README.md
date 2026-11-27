@@ -205,27 +205,33 @@ of the curve and of a stroke from light to full pressure with the current brush.
   response it was drawn with (`model::Engine`). By default pressure drives both width and
   opacity on the pencil and the airbrush, and the width on the ink pen, the marker and the
   eraser (`Dynamics::default_for`). The marker's tone stays even: a wide brush whose opacity
-  followed pressure showed its dabs as rings and wedges where it turned or crossed itself, so
-  its pressure moves its width further instead (40 % to 100 %). New strokes use engine 2, which gives every brush a
-  response you can see; strokes saved before it keep the classic response
-  (`raster::BrushParams::radius` and `dab_alpha`). `p` is the pressure after the curve; a
-  factor applies only when pressure drives that property:
+  followed pressure showed rings and wedges where it turned or crossed itself under the old
+  dab renderer, so its pressure moves its width further instead (40 % to 100 %). New strokes
+  use engine 3; strokes saved before keep the response they were drawn with (engine 2 or the
+  classic one), drawn with the current outlines. The laws are in `law` (`BrushParams::radius`
+  and `tone`), `pencil` and `airbrush`. `p` is the pressure after the curve; a factor applies
+  only when pressure drives that property:
 
-  | Brush | Engine | Radius (share of half the size) | Coverage before the stroke opacity |
+  | Brush | Engine | Radius (share of half the size) | Tone before the stroke opacity |
   |---|---|---|---|
   | Pencil | classic | 0.5 + 0.5p | 0.10 + 0.90·p^0.88 |
   | Pencil | 2 | 0.35 + 0.65p | through (0, 0.08), (0.1, 0.24), (0.35, 0.64), (0.6, 0.88), (1, 1) |
-  | Ink pen | both | 0.15 + 0.85p | 0.08 + 0.92p |
+  | Pencil | 3 | 0.40 + 0.60p | a paper ridge's darkness through (0, 0.12), (0.1, 0.28), (0.35, 0.46), (0.6, 0.53), (1, 0.555) |
+  | Ink pen | all | 0.15 + 0.85p | 0.08 + 0.92p |
   | Marker | classic | 0.8 + 0.2p | 0.08 + 0.92p |
-  | Marker | 2 | 0.4 + 0.6p | 0.25 + 0.75p (when the user sets pressure to drive it) |
-  | Airbrush | classic | 0.3 + 0.7p | 0.04 + 0.36p, spread over all overlapping dabs |
-  | Airbrush | 2 | 0.6 + 0.4p | 0.08 + 0.32p, reached in one pass at the centre |
-  | Eraser | both | 0.4 + 0.6p | 0.08 + 0.92p |
+  | Marker | 2, 3 | 0.4 + 0.6p | 0.25 + 0.75p (when the user sets pressure to drive it) |
+  | Airbrush | classic | 0.3 + 0.7p | centre coverage of one pass 1 − (0.96 − 0.36p)^(1/3) |
+  | Airbrush | 2 | 0.6 + 0.4p | centre coverage of one pass 0.08 + 0.32p |
+  | Airbrush | 3 | 0.6 + 0.4p | centre coverage of one pass 0.15 + 0.75p |
+  | Eraser | all | 0.4 + 0.6p | 0.08 + 0.92p |
 
-  Every brush but the airbrush keeps, per pixel, the strongest capsule of the stroke (see
-  "Rendering and memory"), so a stroke does not darken where it crosses or retraces itself. The
-  airbrush builds up. The ink pen and the eraser follow pressure in width only (the ink pen's
-  tone is full from a light touch). Measured by the `handwriting` example's `brushes` case (straight lines at constant
+  Engine 3 changes only the pencil, the airbrush and the taper (drawn, see "Tapered ends"); the
+  ink pen, marker and eraser keep engine 2's widths and tones exactly (their ink per column at
+  pressures 0.2, 0.5 and 1 is unchanged). Every brush but the airbrush keeps, per pixel, the
+  strongest coverage of the stroke (see "Rendering and memory"), so a stroke does not darken
+  where it crosses or retraces itself. The airbrush builds up. The ink pen and the eraser
+  follow pressure in width only (the ink pen's tone is full from a light touch). Measured by
+  the `handwriting` example's `brushes` case under engine 2 (straight lines at constant
   pressure, each brush at its defaults; width is ink per column over peak alpha; alpha includes
   the stroke opacity):
 
@@ -237,27 +243,47 @@ of the curve and of a stroke from light to full pressure with the current brush.
   | 0.6 | 2.2 px / 0.83 / 1.85 | 18.3 px / 0.80 | 27.3 px / 0.16 |
   | 1.0 | 3.0 px / 1.00 / 3.01 | 24.1 px / 0.80 | 33.2 px / 0.23 |
 
-  The pencil's paper grain is a texture fixed to the canvas (`grain`, the same at every scale):
-  a pixel keeps `0.3 + 0.7·smoothstep(t − 0.4, t + 0.4, grain)` of the coverage
-  (`grain::FLOOR`, `grain::SOFTNESS`), the threshold `t` chosen so the share of the paper
-  marked follows the engine's table. A pit only lightens the line: it never cuts a hole through
-  a thin one, which zoomed in read as white beads. Engine 2 marks 45 % of the paper at the
-  lightest touch, 88 % at a writing grip of 0.35, 94 % at 0.6 (some tooth stays at a firm
-  press) and all of it at full pressure; the classic table is the share the first pencil's
-  per-pixel grain marked (baked), so old pencil strokes keep their tone: their ink per column
-  is within 5 % of what it was at every pressure. Pressure that drives only the size draws at
-  full darkness without grain. A light touch can be lifted with the pen popover's softer curve;
-  the brush itself bakes in no softening.
-- **Tilt shading** (off by default for every brush; `raster::TILT_FROM`): only a pen leaning
-  past 0.75 (0 upright, 1 flat) shades, eased in: the dab broadens up to 1.3 times, lightens up
-  to 15 %, and softens its edge only when the pen is nearly flat. A writing grip (a lean of 0.5
-  to 0.7) renders exactly as without tilt. This is decided when a stroke is drawn, not stored,
-  so pencil strokes saved with `+tilt` under the older, much stronger response (2.5 times
-  broader, 60 % lighter, soft) render with the new one.
-- **Tapered ends** (the ink pen's default, `feel::taper`): each end thins over about one
-  diameter (at least 3 px), at most 30 % of the stroke's length, down to 35 % of the pressure at
-  the tip; where the two ends meet the thinner wins, so a short stroke keeps its body. The
-  shares are applied once the stroke's length is known: the stored pressure includes them.
+  Under engine 3 (rendered through the MCP server, 1×): an 8 px pencil has a peak alpha of 0.36,
+  0.53 and 0.60 at pressures 0.2, 0.5 and 1 (engine 2: 0.40, 0.78 and 1.0), and an 80 px
+  airbrush at 60 % a centre alpha of 0.18, 0.31 and 0.54 (engine 2: 0.09, 0.15 and 0.24); the
+  marker's numbers are unchanged.
+
+  The pencil's paper is a height field fixed to the canvas (`grain`, the same paper at every
+  scale). Engine 3 is graphite on paper (`pencil`): a pass never reaches black (two
+  full-pressure passes of a 3 px pencil: 99th percentile 0.84, mean about 0.75), the paper's
+  ridges take graphite and its pits stay nearly bare (a pit keeps 30 % of the tone at the
+  line's centre, none from 85 % of the radius out), firmer pressure marks more of the paper
+  (40 % at no pressure, 74 % at 0.35, 85 % at 0.6, 90 % at full pressure), and toward the edge
+  the threshold rises so only the ridges take any: a light line has a broken, toothy edge and
+  a firm one a clean silhouette. The tooth is a threshold with a transition about one render
+  pixel wide, so it stays sharp at every zoom: the screen-resolution view shows finer tooth
+  (two finer octaves of the paper), not magnified blobs. Engines 1 and 2 keep their laws: a
+  pixel keeps `0.3 + 0.7·smoothstep(t − 0.4, t + 0.4, height)` of the coverage (`grain::FLOOR`,
+  `grain::SOFTNESS`), the threshold `t` chosen so the share of the paper marked follows the
+  engine's table, and a pit only lightens the line. Engine 2 marks 45 % of the paper at the
+  lightest touch, 88 % at a writing grip of 0.35, 94 % at 0.6 and all of it at full pressure;
+  the classic table is the share the first pencil's per-pixel grain marked (baked), so old
+  pencil strokes keep their tone. Pressure that drives only the size draws at full darkness
+  without grain. A light touch can be lifted with the pen popover's softer curve; the brush
+  itself bakes in no softening.
+- **Tilt shading** (off by default for every brush; `law::TILT_FROM`): only a pen leaning
+  past 0.75 (0 upright, 1 flat) shades, eased in: the stroke broadens up to 1.3 times, lightens
+  up to 15 %, and softens its edge only when the pen is nearly flat. A writing grip (a lean of
+  0.5 to 0.7) renders exactly as without tilt. This is decided when a stroke is drawn, not
+  stored, so pencil strokes saved with `+tilt` under the older, much stronger response (2.5
+  times broader, 60 % lighter, soft) render with the new one.
+- **Tapered ends** (the ink pen's default, a chip for every brush; `feel::Tapers`): each end
+  narrows to a point over 2.5 brush sizes (`feel::TAPER_SIZES`, at least 3 canvas pixels), at
+  most 30 % of the stroke's length each, following `1 − (1 − u)²` (steepest at the tip, flat
+  where it meets the body); where the two ends meet the thinner wins, so a short stroke keeps
+  its body. The taper is drawn, not stored: it scales the radius from the arc length when the
+  stroke is rendered, so the stored pressures are the pen's, and the stroke records it as
+  `+taper` in `dynamics`. The engine-3 pencil also lifts off to a point over 2.5 sizes and
+  touches down crisp, without the chip (`pencil::tapers`). Strokes of engines 1 and 2 had their
+  taper multiplied into their stored pressures (down to 35 % at the tip) and are drawn as
+  stored. While the pen rests on a stroke's first point, that point follows the press, so the
+  stroke leaves with the pressure the pen has when it moves off (a slow start does not begin
+  with a blob); a tap's dot keeps the strongest pressure.
 
 These, with the pressure curve, whether the puck shows and where it sits (`puck_at`: `x` and
 `y` from 0 to 1; missing or out of range, the corner), are the settings that follow the
@@ -374,13 +400,22 @@ arrives as a right button (GPUI), so it zooms too.
   ignores the key (an unknown key of the same version) and draws such a stroke with the classic
   response, and drops the key if it saves the file; the points are kept. An unknown value is
   refused.
-- **Engine:** a stroke drawn since engine 2 has `"engine": 2` after `dynamics` (or after
-  `opacity` when it has none), for example `"dynamics": "both", "engine": 2`: the pressure
-  response it was drawn with (see "Pressure drives"). A stroke without the key has the classic
-  response, so files written before it read and render as before, with the cleaner edges and
-  grain. It did not bump `version`: an older build ignores the key and draws such a stroke with
-  the classic response, and drops the key if it saves the file; the points are kept. An engine
-  this build does not know refuses the file (`FormatError::Invalid`), so it is never saved over.
+- **Engine:** a stroke drawn since engine 2 has `"engine": 2` or `"engine": 3` after
+  `dynamics` (or after `opacity` when it has none), for example `"dynamics": "both", "engine":
+  3`: the pressure response it was drawn with (see "Pressure drives"). New strokes get engine 3.
+  A stroke without the key has the classic response. Every engine is drawn by the same vector
+  renderer (see "Rendering and memory"), so files written before read as before and look as
+  good or better; only a stroke's laws depend on its engine, and those of engines 1 and 2 are
+  kept. Engine 3 is a new number rather than a change to engine 2 because its pencil and
+  airbrush laws differ: drawing old strokes with them would change their width and tone. The
+  key did not bump `version`: a build before engine 2 ignores the key and draws such a stroke
+  with the classic response, and drops the key if it saves the file; the points are kept. An
+  engine this build does not know refuses the file (`FormatError::Invalid`), so it is never
+  saved over (a build that knows only engine 2 refuses a file with engine-3 strokes).
+- **Taper:** `dynamics` ends with `+taper` when the stroke's ends are drawn tapered, after
+  `+tilt` when both are on (`"size+taper"`, `"both+tilt+taper"`; only that order is read). A
+  tapered stroke always has a `dynamics` key. This build never writes it on strokes of engines 1
+  and 2 (their taper is in their pressures), so their lines are byte-identical after a load and save.
 - **Determinism:** the writer is hand-written, not serde's pretty printer. Keys come in a fixed
   order with two-space indentation, and there is **one stroke per line**. Coordinates and sizes
   are rounded to 2 decimals; pressure, tilt and opacity to 3. Numbers have no trailing zeros, and
@@ -429,71 +464,121 @@ closes) and when the app quits.
 
 ## Rendering and memory
 
-Strokes are rasterized with tiny-skia pixmaps. Each stroke's position is a centripetal
-Catmull-Rom curve through its samples (`smoothing::catmull_rom_centripetal`, which neither
-bulges nor loops where samples are unevenly spaced, as a fast stroke at 60 Hz), walked in steps
-proportional to the brush radius, with a dab at each step. Pressure and tilt are interpolated
-linearly between samples and clamped, so they never overshoot. The dab's radius and alpha come
-from the pressure. A stroke's dabs go into a scratch buffer the size of its bounds, composited
-with the stroke opacity (`destination-out` for the eraser), in one of two ways:
+Strokes are drawn as vector outlines into tiny-skia pixmaps (premultiplied RGBA), not as dabs
+(engine-independent: every stroke of every file is drawn this way; only the laws differ per
+engine). Three steps:
 
-- **Capsules, strongest wins** (pencil, ink, marker, eraser): every dab after the first is swept
-  from the one before it, a capsule whose radius, alpha, edge softness and grain threshold go
-  linearly from one end to the other, so curves keep a smooth outline instead of a chain of
-  scallops (a marker of radius 30 on a ring of radius 80: the outer edge varies by 0.30 canvas
-  px, 0.70 before). Each pixel keeps the strongest alpha any capsule gave it (the scratch holds
-  alpha only until `raster::colorize`). Overlaps within a stroke do not darken, a single dab
-  reaches the full coverage of its pressure (dots and taps are as dark as lines), and the
-  stroke opacity applies to the whole stroke. Separate strokes build up over each other.
-  (Keeping the capsule a pixel lies deepest in instead was tried: where opacity followed
-  pressure it left hard seams at crossings and wedges in tight turns.)
-- **Built up** (airbrush): soft round dabs are blended one at a time, so slow or repeated
-  passes deepen. Each blend rounds to 8 bits with a dithered offset from an integer hash of the
-  pixel and the dab (`raster::dither`): rounding a faint dab's edge the same way everywhere
-  stacked into a visible pattern along the stroke.
+1. **The curve** (`smoothing::segment_curve`): one cubic Hermite segment between consecutive
+   stored points, read from at most two points behind and three ahead (`smoothing::REACH`).
+   It keeps corners: a C1 spline through a corner that fell between two samples (a fast
+   stroke) bulges before it and wobbles after it. A turn of at least 100° at one point, or of
+   at least 15° and twice the neighbouring turns plus 10°, with chords of at least 3 canvas
+   pixels (0.5 when both sides run straight), splits the tangent there, so both sides run
+   straight into the corner and the round join draws it; a turn spread over several points
+   gets one direction weighted as Akima's, so a straight side stays straight; and each
+   tangent is shortened by the cosine to its chord (tension), so a cut corner is rounded
+   inside its triangle. On the judge's corner strokes (ink 4 px, smoothing 0, 3000 px/s) the
+   overshoot went from 0.22–0.37 px to none. Pressure and tilt follow a monotone cubic
+   (Fritsch–Carlson) over the arc length, so they change smoothly and never overshoot.
+2. **The spine** (`outline`): each segment is flattened at the render scale into *spans*, each
+   the round cone between two discs (their convex hull), as many as keep the chord within
+   tolerance of the curve and the radius changing gently. A knot's radius is the brush law's
+   at the render scale (at least 0.35 render pixels, so thin lines stay visible in thumbnails)
+   times tilt shading times the taper's share (`feel::Tapers::factor`, from the arc length).
+   The union of the spans is the outline: variable width, round joins, tips that reach a
+   point. A stroke that ends on its start (`smoothing::closes`) has no end taper and joins its
+   start. Airbrush spans run on across several stored points while the path is straight, or
+   circles within a sixth of the radius.
+3. **Coverage** (`coverage`): every pixel's coverage computed exactly from the spans that
+   reach it, the box-filtered signed distance to the round cone (`min(2r, clamp(0.5 − sd))`),
+   so a line thinner than a pixel keeps exactly its width as ink and a tip fades to nothing.
+   Pixels more than 0.55 px inside are set without the distance math. It goes into a
+   per-stroke state the size of the stroke's bounds, combined per pixel in one of three modes
+   (`law::Mode`), then turned into colour once (`coverage::resolve`, dithered) and composited
+   with the stroke opacity (`destination-out` for the eraser):
 
-Both combine dabs in an order-independent way, and the walker carries the previous dab across
-segments (`raster::Walker`), so the live stroke, drawn a segment at a time, has the pixels of
-the committed one.
+   - **Solid** (ink pen, marker and eraser while pressure drives only their size, without tilt
+     shading): the maximum over spans. A stroke does not darken where it crosses or retraces itself, a dot
+     is as dark as a line and the stroke opacity applies once.
+   - **Shaded** (the pencil, and the others when pressure drives their opacity or tilt shades):
+     also the maximum,
+     but a pixel's tone comes from the stroke's own cross-section through it (the span whose
+     axis it projects into, a joint's wedge, or the end caps), never from a neighbouring disc,
+     so a pressure ramp has no steps ("stacked coins" under the dab renderer). The pencil's
+     paper tooth shades there (`pencil::shade`).
+   - **Deposit** (airbrush): optical depth, the exact line integral of the kernel along the
+     spans (the limit of infinitely dense dabs, so no dab stripes), summed in fixed point
+     (1/65536) and turned into coverage once, `1 − exp(−D)`, so flow builds up where a stroke
+     passes over itself. Engine 3's kernel is `e^(−3ρ²)` less the line meeting it at the
+     radius with the same slope (no rim); engines 1 and 2 keep their `(1 − ρ)²` falloff. From
+     a radius of 48 render pixels the depth is worked out on a coarser lattice (up to a 24th of
+     the radius, at most 8 pixels) and interpolated bicubically. It composites in fixed point
+     with a per-pixel, per-channel rounding offset (`coverage::composite_deposit`), so stacked
+     passes leave no contour rings or streaks (8 parallel passes: 0.03 levels of row spread,
+     0.23 with a plain blend; parallel passes a quarter of the size apart: 1.7 % stripe
+     contrast, 8.6 % under the dab renderer).
 
-**Paper grain** (`grain`). The pencil's grain is a 256 × 256 texture, one texel per canvas
+Both combines are commutative and associative, and a segment's spans are a pure function of
+the points it reads, their arc lengths, the stroke's length (only through the taper), the
+scale and whether it closes, all in `f32` in a fixed order in global render coordinates. So
+the pixels do not depend on how the spans are batched: the live stroke, drawn a segment at a
+time with a provisional tail, has the pixels of the committed one, and renders are
+deterministic. The same walker (`raster::SpineWalker`) drives the full render, the live
+stroke (`raster::draw_segment`, `raster::draw_tail`), the screen-resolution tiles
+(`raster::render_span_runs`) and exports at any scale (`raster::render_stroke_scaled`).
+
+Measured against the dab renderer (5e0ae40) on the same engine-2 drawings and probes: tips
+narrow to 5–6 % of the body's width half a pixel before their last inked column (21–26 %
+before, a round knob) and to 1–2 % at the path's end (45–61 %); a pressure ramp's largest
+step between neighbouring columns is 0.5–0.8 levels over its slope (1.5–2.5 before); edges
+are as sharp (10 % to 90 % in 0.8 device pixels at 200 % on a Retina screen); a solid
+brush's figure-eight crossing at 50 % opacity stays exactly as dark as its body.
+
+**Paper grain** (`grain`). The pencil's paper is a 256 × 256 texture, one texel per canvas
 pixel, repeating over the canvas: an integer hash per texel (0.3) mixed with value noise on a
-lattice of 2 texels (0.7), rank-normalized so its values spread evenly over 0 to 1. Every render
-samples it bilinearly at canvas coordinates: the canvas, the live stroke, 2× exports (whose
-grain used to be twice as fine), thumbnails and the screen-resolution tiles all show the same
-paper. Thresholds per pressure are found at start-up by bisection so the share of paper marked
-follows each engine's table; between texels (any scale but 1) a second table keeps that share.
-Below half scale (thumbnails) the grain is drawn as its mean.
+lattice of 2 texels (0.7), rank-normalized so its values spread evenly over 0 to 1, with two
+finer octaves (0.5 and 0.25 canvas pixels) for the tooth seen when zoomed in. Each render
+scale of the detail tiles gets its own view of it (`grain::Paper`): octaves narrower than
+about a render pixel widen the step instead, and the heights are equalized so a threshold
+marks the same share of the paper at every scale. The canvas, the live stroke, exports,
+thumbnails and the screen-resolution tiles all show the same paper. Below half scale
+(thumbnails) the tooth is drawn as its mean.
 
 **Detail view** (`detail`, used by `viewport`). Zoomed in past one device pixel per canvas
 pixel (above 50 % on a Retina screen, above 100 % elsewhere), the canvas is drawn from the vectors at screen
 resolution instead of magnifying the layer cache. The view keeps three sets of 256 × 256 tiles
 (the paper and the layers below the active one, the active layer, the layers above) at a scale
-`s`, the smallest √2^k (√2 to 64) at or above the device zoom, each with a 2-pixel apron. A
+`s`, the smallest √2^k (√2 to 64) at or above the device zoom, each with a 2-pixel apron.
+Once the zoom has stayed put for 300 ms (the canvas view calls `Viewport::settle`), the tiles
+are drawn again at the device zoom itself and copied pixel for pixel, so edges are as sharp at
+180 % on a Retina screen as at 200 % (10 % to 90 % in 0.8 device pixels at 30°, against 1.17
+for tiles at 4 scaled to 3.6); while the zoom moves from there those tiles serve as long as
+they are at most √2 finer than it. While a stroke is drawn, a frame composites only where its
+spans changed, in the tiles whose resolved pixels it could not keep (the inside of a wide
+brush, behind its end, keeps them). A
 tile is drawn into the frame as its own rectangle through a bilinear pattern without
 anti-aliasing, so every device pixel belongs to one tile and no seam shows at any rotation.
 Tiles follow the layer cache's signals (`LayerCache::outer_revision` for below and above,
 `LayerCache::layer_epoch` for the active layer; strokes added to the active layer are drawn
-into its tiles), and tiles more than one tile away from the view are dropped. A stroke's dabs
-are placed once at the tiles' scale, and each tile draws only the runs of them whose capsules
-reach it (`raster::render_dab_runs`), so a long stroke costs its own pixels, not its length
-times the tiles. While a stroke is drawn, the cache holds what lifting the pen would commit
+into its tiles), and tiles more than one tile away from the view are dropped. A stroke's spans
+are made once at the tiles' scale, and each tile draws only the runs of them that reach it
+(`raster::render_span_runs`), so a long stroke costs its own pixels, not its length times the
+tiles. While a stroke is drawn, the cache holds what lifting the pen would commit
 (`LayerCache::live_strokes`, built by the same code as `Editor::end_stroke`, and only while the
 last frame drew from it, `LayerCache::wants_live_strokes`; a frame that finds none yet shows
 the layer cache's display instead); the tiles it touches are shown with it composited in,
-each keeping the dabs that stopped changing in a scratch of its own, so a frame draws only the
-newest ones. Its dabs are walked again each frame only from two segments before the first point
-that changed. When the pen lifts, those scratches become the stroke's marks in the active
-tiles, so the commit draws only the last dabs and lifting the pen changes no pixel. The tiles
-of a frame are capped at 160 MiB, the scratches of the stroke being drawn included (a tile
-with no room left for one draws the stroke's dabs again each frame); past that a lower step is
+each keeping the spans that stopped changing in a state of its own, so a frame draws only the
+newest ones. Its spine is walked again each frame only from the first segment that is not yet
+final. When the pen lifts, those states become the stroke's marks in the active tiles, so the
+commit draws only the last spans and lifting the pen changes no pixel. The tiles of a frame
+are capped at 160 MiB, the states of the stroke being drawn included (a tile with no room left
+for one draws the stroke's spans again each frame); past that a lower step is
 used, and below √2 the layer cache is shown. Below one device pixel
 per canvas pixel, or with `GITAVERSE_IMAGINATION_DETAIL=0`, the layer cache's buffers are
 drawn with bilinear filtering, nearest-neighbour only from 8 device pixels per canvas pixel.
-On screen at 180 % on a Retina display (`handwriting` example, `edges` case), a size-16 ink
-line's edge goes from 10 % to 90 % in 1.60 device pixels (3.43 before; 1.33 for the same line
-rendered straight at device resolution) and wobbles by 0.26 device pixels (3.85 before), and
-the marker ring's outer edge by 0.54 device pixels (1.50 before).
+On screen at 180 % on a Retina display, with the settled tiles, a 30° edge goes from 10 % to
+90 % in 0.80 device pixels (1.17 for tiles at 4 scaled to 3.6), and a horizontal edge crosses
+one pixel per column (`detail` test `edges_are_sharp_on_a_retina_screen`).
 
 Input is smoothed with a one-euro filter and, at higher smoothing, a lag (see "Pen-only
 navigation and the pen's feel").
@@ -503,7 +588,7 @@ navigation and the pen's feel").
 - `below`: the paper and every layer under the active one, composited;
 - `layer`: the active layer alone;
 - `above`: every layer over the active one;
-- while drawing, a `display` buffer and a `live` scratch buffer (the stroke's final segments).
+- while drawing, a `display` buffer and a `live` state buffer (the stroke's final segments).
   The newest part of the stroke, whose curve and end taper the next sample can still change,
   is a small provisional tail (`raster::LiveTail`, the size of its own bounds) merged over
   `live` into `display` and replaced at every sample. It is drawn as the stroke would be
@@ -525,7 +610,7 @@ the layers under and over the active one at view resolution, so a frame during a
 one transformed draw of the active layer.
 
 **Live stroke latency.** The live stroke is drawn incrementally end to end: the editor draws
-the new segment's dabs into the `live` buffer and recomposites only that rectangle of
+the newly final segment's spans into the `live` buffer and recomposites only that rectangle of
 `display`; the layer cache records the rectangles (`LayerCache::damage_since`); the viewport
 then composites only their device rectangle into the frame (`Viewport::render` keeps what the
 frame shows and redraws it whole only when the view, the outer layers or the active layer's
@@ -544,8 +629,8 @@ GPUI paints:
 | Marker | 28.3 / 30.0 ms | 0.26 / 0.35 ms | 0.41 / 2.19 ms |
 | Airbrush | 30.6 / 39.0 ms | 0.49 / 0.54 ms | 1.41 / 1.79 ms |
 
-The last column redraws the stroke's provisional tail at every sample (the editor's part is
-0.03 to 0.08 ms, 0.8 ms for the airbrush's large soft dabs). On the same machine and day the
+The last column redraws the stroke's provisional tail at every sample (the editor's part was
+0.03 to 0.08 ms, 0.8 ms for the airbrush's large soft dabs, under the dab renderer). On the same machine and day the
 code before the tail measured 0.43 / 0.68, 0.42 / 1.93, 0.35 / 0.62 and 0.71 / 1.51 ms, so the
 middle column's numbers are from a faster run.
 
@@ -553,7 +638,7 @@ A frame drawn whole (the view moved) still costs about 28 ms, 60–70 ms with a 
 whose view-resolution buffers are built too, plus 2.5–4 ms for a whole image. GPUI's texture
 upload of the 6 MiB frame and the display's refresh come on top and are not measured.
 
-With capsules, the grain texture and the live strokes for the detail view, the same run
+Under the dab renderer, with capsules, the grain texture and the live strokes for the detail view, the same run
 measured per-sample totals p95 of 0.38, 0.40, 0.44 and 1.18 ms (ink pen, pencil, marker,
 airbrush; 0.45, 0.46, 0.53 and 1.40 ms before on the same day). The example also draws on a
 Retina window at 180 % (1512 × 982 logical pixels at scale 2, a 3024 × 1964 frame, every layer
@@ -565,8 +650,19 @@ marker) and 10 ms (airbrush) from its first second to its last, and the frame af
 lifts takes 0.17–0.21 s; a fresh frame with that stroke in view takes 0.5–0.6 s (pencil, ink
 pen), 1.3 s (marker) and 9.5 s (airbrush, whose soft dabs at 4 pixels per canvas pixel cover
 16 times the pixels they cover at canvas resolution). Rendering the memory test's
-drawing (below) at canvas resolution takes 1.18 times as long as with the dabs and per-pixel
+drawing (below) at canvas resolution took 1.18 times as long as with the dabs and per-pixel
 grain of before (1.73 s against 1.47 s, opt-level 3).
+
+With the vector renderer (same example and settings; the machine was noisy, the ink pen
+measured 4.2 ms at Retina against about 3.0 in a quieter run), per-sample totals p50 / p95 at
+1600 × 1000: ink pen 0.37 / 0.70 ms, pencil 0.43 / 0.68, marker 0.85 / 1.34, airbrush
+1.52 / 2.10, a 300 px airbrush 4.87 / 7.82 and a 500 px eraser 4.82 / 5.94 ms. At Retina 180 %:
+ink pen 4.18 / 6.69, pencil 3.72 / 5.83, marker 4.05 / 5.48, airbrush 9.44 / 13.31 (9.0 /
+11.7 with the dabs), 300 px airbrush 56 / 78 and 500 px eraser 34 / 43 ms (2 / 144 with the
+dabs). A frame keeps only what the new spans change: the canvas view recomposites only the
+changed pixels in 16-row bands, a tile the unfinished end cannot change keeps its pixels,
+and the unfinished end starts as a copy of the drawn state so pixels already at full are
+skipped. Wide brushes at Retina are still the slowest case.
 
 **Measured** with `cargo test -p gitaverse-ui-imagination --test memory -- --nocapture`. The
 drawing is 2560×1600 with 10 layers, 2,000 strokes (about 109,000 points) and a mix of all

@@ -29,6 +29,7 @@ use crate::cache::LayerCache;
 use crate::detail::{Detail, DetailConfig, Plan};
 use crate::editor::dim;
 use crate::model::{Drawing, Rgb8};
+use crate::raster::PixelRect;
 use crate::transform::ViewTransform;
 
 /// The colours of the frame around the canvas (from the theme).
@@ -76,6 +77,12 @@ pub struct Viewport {
     bgra: Vec<u8>,
     /// The screen-resolution tiles of a zoomed-in view.
     detail: Detail,
+    /// The device zoom of the last frame (its bits), and the zoom the view said had settled
+    /// (see [`Viewport::settle`]): there the tiles are drawn at the zoom itself.
+    zoom: u32,
+    settled: Option<u32>,
+    /// The scale of the last frame's tiles (`None`: no tiles).
+    plan_scale: Option<f32>,
 }
 
 /// The filtering of the canvas-resolution buffers at `zoom` device pixels per canvas pixel:
@@ -93,6 +100,50 @@ fn pixmap_paint(opacity: f32, zoom: f32) -> PixmapPaint {
         opacity: opacity.clamp(0.0, 1.0),
         blend_mode: BlendMode::SourceOver,
         quality: quality(zoom),
+    }
+}
+
+/// `t` with its translation rounded to whole pixels, when it maps one source pixel onto exactly
+/// one destination pixel (a scale of 1, the view not rotated or rotated by a multiple of 90°):
+/// the source is then copied pixel for pixel (drawn with `Nearest`), so its edges stay as
+/// sharp as they were rendered. The image moves by less than half a pixel. `None` otherwise.
+pub(crate) fn exact(t: Transform) -> Option<Transform> {
+    let unit = |v: f32| (v.abs() - 1.0).abs() < 1e-4;
+    let zero = |v: f32| v.abs() < 1e-4;
+    let snap = |v: f32| {
+        if zero(v) { 0.0 } else { v.signum() }
+    };
+    let aligned = (unit(t.sx) && unit(t.sy) && zero(t.kx) && zero(t.ky))
+        || (zero(t.sx) && zero(t.sy) && unit(t.kx) && unit(t.ky));
+    aligned.then(|| {
+        Transform::from_row(
+            snap(t.sx),
+            snap(t.ky),
+            snap(t.kx),
+            snap(t.sy),
+            (t.tx + 0.5).floor(),
+            (t.ty + 0.5).floor(),
+        )
+    })
+}
+
+/// Draws a canvas-resolution buffer through `t` at `zoom` device pixels per canvas pixel:
+/// pixel for pixel when `t` allows it ([`exact`]), else filtered ([`quality`]).
+fn draw_cache(dst: &mut Pixmap, src: &Pixmap, opacity: f32, zoom: f32, t: Transform) {
+    match exact(t) {
+        Some(e) => dst.draw_pixmap(
+            0,
+            0,
+            src.as_ref(),
+            &PixmapPaint {
+                opacity: opacity.clamp(0.0, 1.0),
+                blend_mode: BlendMode::SourceOver,
+                quality: FilterQuality::Nearest,
+            },
+            e,
+            None,
+        ),
+        None => dst.draw_pixmap(0, 0, src.as_ref(), &pixmap_paint(opacity, zoom), t, None),
     }
 }
 
@@ -120,9 +171,15 @@ impl Viewport {
     ) -> Option<&Pixmap> {
         let t = view.to_skia(scale);
         let zoom = view.zoom * scale;
-        let plan = self
-            .detail
-            .plan(&t, zoom, size, (drawing.width, drawing.height));
+        self.zoom = zoom.to_bits();
+        let plan = self.detail.plan(
+            &t,
+            zoom,
+            size,
+            (drawing.width, drawing.height),
+            self.settled == Some(self.zoom),
+        );
+        self.plan_scale = plan.as_ref().map(|p| p.scale);
         match &plan {
             Some(plan) => self.detail.sync(plan, cache, drawing, active),
             None => self.detail.clear(),
@@ -171,10 +228,10 @@ impl Viewport {
                 self.detail.draw_above(plan, &mut above, t, drawing);
             } else {
                 if let Some(p) = cache.below() {
-                    below.draw_pixmap(0, 0, p.as_ref(), &pixmap_paint(1.0, zoom), t, None);
+                    draw_cache(&mut below, p, 1.0, zoom, t);
                 }
                 if let Some(p) = cache.above() {
-                    above.draw_pixmap(0, 0, p.as_ref(), &pixmap_paint(1.0, zoom), t, None);
+                    draw_cache(&mut above, p, 1.0, zoom, t);
                 }
             }
             self.base = Some((key, below, above));
@@ -205,7 +262,7 @@ impl Viewport {
         }
         // Only a live stroke drew since the last frame: composite just its rectangles.
         let damage = match self.drawn {
-            Some((k, rev)) if k == frame_key => cache.damage_since(rev),
+            Some((k, rev)) if k == frame_key => cache.damage_rects_since(rev),
             _ => None,
         };
         self.drawn = Some((frame_key, cache.revision()));
@@ -218,8 +275,29 @@ impl Viewport {
         } else {
             None
         };
+        self.detail.end_frame();
+        let mut damage = damage;
         if let Some(plan) = plan.as_ref().filter(|_| tiles) {
             self.detail.update_live(plan, cache.live_strokes());
+            // While a stroke is drawn on the tiles, they know which of them changed: the
+            // canvas-resolution change misses what only shows at screen resolution, and the
+            // inside of a wide brush, behind its end, stays as it was.
+            if cache.is_live()
+                && let Some(d) = damage.as_mut()
+            {
+                let s = plan.scale;
+                *d = self
+                    .detail
+                    .live_damage()
+                    .into_iter()
+                    .map(|r| PixelRect {
+                        x0: (r.x0 as f32 / s).floor() as i32,
+                        y0: (r.y0 as f32 / s).floor() as i32,
+                        x1: (r.x1 as f32 / s).ceil() as i32,
+                        y1: (r.y1 as f32 / s).ceil() as i32,
+                    })
+                    .collect();
+            }
         }
         let detail = &self.detail;
         // The active layer through `t` into `dst`: its tiles, or the cache's buffer.
@@ -231,42 +309,60 @@ impl Viewport {
                 Some(plan) => detail.draw_active(plan, dst, t, layer.opacity, drawing),
                 None => {
                     if let Some(px) = cache.active_pixels() {
-                        dst.draw_pixmap(
-                            0,
-                            0,
-                            px.as_ref(),
-                            &pixmap_paint(layer.opacity, zoom),
-                            t,
-                            None,
-                        );
+                        draw_cache(dst, px, layer.opacity, zoom, t);
                     }
                 }
             }
         };
-        let damage = damage.map(|d| d.and_then(|rect| device_rect(rect, &t, size)));
+        // The damaged device rectangles (where two overlap, the overlap is composited twice,
+        // to the same pixels); many become their box.
+        let damage = damage.map(|rects| {
+            let mut out: Vec<tiny_skia::IntRect> = rects
+                .into_iter()
+                .filter_map(|rect| device_rect(rect, &t, size))
+                .collect();
+            if out.len() > 64 {
+                let all = out.iter().copied().reduce(|o, r| {
+                    tiny_skia::IntRect::from_ltrb(
+                        o.x().min(r.x()),
+                        o.y().min(r.y()),
+                        o.right().max(r.right()),
+                        o.bottom().max(r.bottom()),
+                    )
+                    .unwrap_or(o)
+                });
+                out = all.into_iter().collect();
+            }
+            out
+        });
         match damage {
-            Some(None) => {
+            Some(rects) if rects.is_empty() => {
                 self.last_damage = Some((0, 0, 0, 0));
             }
-            Some(Some(r)) => {
-                self.last_damage = Some((r.x() as u32, r.y() as u32, r.width(), r.height()));
-                // The rectangle alone, in a buffer of its size, then copied into the frame.
-                let mut part = Pixmap::new(r.width(), r.height())?;
-                let shift = t.post_translate(-(r.x() as f32), -(r.y() as f32));
-                copy_area(&mut part, below, r);
-                draw_active(&mut part, shift);
-                part.draw_pixmap(
-                    -r.x(),
-                    -r.y(),
-                    above.as_ref(),
-                    &PixmapPaint::default(),
-                    Transform::identity(),
-                    None,
-                );
-                if let Some((path, paint, stroke)) = &ruler {
-                    part.stroke_path(path, paint, stroke, shift, None);
+            Some(rects) => {
+                let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+                for r in rects {
+                    (x0, y0) = (x0.min(r.x()), y0.min(r.y()));
+                    (x1, y1) = (x1.max(r.right()), y1.max(r.bottom()));
+                    // The rectangle alone, in a buffer of its size, then copied into the frame.
+                    let mut part = Pixmap::new(r.width(), r.height())?;
+                    let shift = t.post_translate(-(r.x() as f32), -(r.y() as f32));
+                    copy_area(&mut part, below, r);
+                    draw_active(&mut part, shift);
+                    part.draw_pixmap(
+                        -r.x(),
+                        -r.y(),
+                        above.as_ref(),
+                        &PixmapPaint::default(),
+                        Transform::identity(),
+                        None,
+                    );
+                    if let Some((path, paint, stroke)) = &ruler {
+                        part.stroke_path(path, paint, stroke, shift, None);
+                    }
+                    paste_area(frame, &part, r);
                 }
-                paste_area(frame, &part, r);
+                self.last_damage = Some((x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32));
             }
             None => {
                 self.last_damage = None;
@@ -285,6 +381,7 @@ impl Viewport {
                 }
             }
         }
+        self.detail.end_frame();
         if let Some(plan) = &plan {
             self.detail.trim(plan);
         }
@@ -300,6 +397,31 @@ impl Viewport {
         }
     }
 
+    /// Whether the last frame's tiles are scaled to the zoom rather than drawn at it (a power
+    /// of √2 near it): the view then calls [`Viewport::settle`] once the zoom has stayed put a
+    /// moment, and draws again.
+    pub fn wants_settle(&self) -> bool {
+        self.settled != Some(self.zoom)
+            && self
+                .plan_scale
+                .is_some_and(|s| (s - f32::from_bits(self.zoom)).abs() > 1e-4)
+    }
+
+    /// The device zoom of the last frame, as bits (to tell [`Viewport::settle`] which zoom
+    /// settled).
+    pub fn zoom_bits(&self) -> u32 {
+        self.zoom
+    }
+
+    /// Says the zoom `bits` (see [`Viewport::zoom_bits`]) has settled: while it stays, the
+    /// tiles are drawn at the device zoom itself, pixel for pixel. Nothing when the zoom has
+    /// changed since.
+    pub fn settle(&mut self, bits: u32) {
+        if bits == self.zoom {
+            self.settled = Some(bits);
+        }
+    }
+
     /// What the detail view would draw a frame of `view` with (its step and visible tiles),
     /// `None` when the layer cache would be shown.
     pub fn detail_plan(
@@ -309,8 +431,14 @@ impl Viewport {
         size: (u32, u32),
         canvas: (u32, u32),
     ) -> Option<Plan> {
-        self.detail
-            .plan(&view.to_skia(scale), view.zoom * scale, size, canvas)
+        let zoom = view.zoom * scale;
+        self.detail.plan(
+            &view.to_skia(scale),
+            zoom,
+            size,
+            canvas,
+            self.settled == Some(zoom.to_bits()),
+        )
     }
 
     /// The detail view's tiles.
@@ -405,11 +533,7 @@ fn ruler(
 
 /// The device pixels a canvas rectangle covers through `t`, grown by two pixels for the
 /// filtering and clamped to the frame; `None` when it is off the frame.
-fn device_rect(
-    rect: crate::raster::PixelRect,
-    t: &Transform,
-    size: (u32, u32),
-) -> Option<tiny_skia::IntRect> {
+fn device_rect(rect: PixelRect, t: &Transform, size: (u32, u32)) -> Option<tiny_skia::IntRect> {
     let corners = [
         (rect.x0, rect.y0),
         (rect.x1, rect.y0),
@@ -762,6 +886,97 @@ mod tests {
         assert!(far <= 1, "{far}");
     }
 
+    /// The 10 %–90 % width, device pixels, of the top edge of an ink line of size 16 drawn
+    /// through the canvas centre at `angle` degrees, framed at `zoom` on a Retina screen with
+    /// the canvas shifted by a fraction of a device pixel.
+    fn edge_at(zoom: f32, angle: f32, settled: bool) -> f32 {
+        let mut d = Drawing::new(400, 300);
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let points = (-30..=30)
+            .map(|k| {
+                let t = k as f32 * 4.0;
+                StrokePoint::new(200.0 + t * cos, 150.0 + t * sin, 1.0)
+            })
+            .collect();
+        d.layers[0].strokes = vec![Line {
+            brush: BrushKind::Ink,
+            color: Rgb8::BLACK,
+            size: 16.0,
+            opacity: 1.0,
+            points,
+            fill: None,
+            dynamics: Some(crate::model::Dynamics::default_for(BrushKind::Ink)),
+        }];
+        let mut e =
+            crate::editor::Editor::new(crate::model::Notebook::from_drawing(d), (600.0, 400.0));
+        e.view.zoom = zoom;
+        e.view.pan = (e.view.pan.0 + 0.37 / 2.0, e.view.pan.1 + 0.61 / 2.0);
+        e.ensure_cache();
+        let size = (1200, 800);
+        let mut vp = Viewport::with_detail(config(256, BUDGET));
+        let mut frame = frame_of(&mut vp, &e, 2.0, size);
+        if settled {
+            // The view says the zoom has stayed put: the tiles are drawn at it.
+            assert_eq!(vp.wants_settle(), zoom != 2.0);
+            vp.settle(vp.zoom_bits());
+            frame = frame_of(&mut vp, &e, 2.0, size);
+            assert!(!vp.wants_settle());
+        }
+        // Ink as alpha: how far each pixel is from the white paper.
+        let mut ink = Pixmap::new(size.0, size.1).unwrap();
+        for (o, i) in ink.data_mut().chunks_mut(4).zip(frame.data().chunks(4)) {
+            o[3] = 255 - i[0];
+        }
+        // The edge's midpoint, 8 canvas pixels from the axis along the normal.
+        let normal = (sin, -cos);
+        let (x, y) = e
+            .view
+            .to_screen((200.0 + normal.0 * 8.0, 150.0 + normal.1 * 8.0));
+        if angle == 0.0 && settled {
+            // Drawn pixel for pixel: the edge crosses at most one pixel of each column (a width
+            // measured by interpolating between pixel centres depends on where the edge falls
+            // in its pixel, from 0.8 to 1.4).
+            let (px, py) = ((x * 2.0) as i32, (y * 2.0) as i32);
+            (px - 20..px + 20)
+                .map(|col| {
+                    (py - 8..py + 8)
+                        .filter(|row| {
+                            let ink = crate::probe::alpha(&ink, col, *row);
+                            ink > 0.02 && ink < 0.98
+                        })
+                        .count()
+                })
+                .max()
+                .unwrap_or(0) as f32
+        } else if angle == 0.0 {
+            crate::probe::edge_width(&ink, (x * 2.0, y * 2.0), normal, 4.0)
+        } else {
+            // An oblique edge: its profile from every pixel along it (interpolating between
+            // pixel centres would widen any edge to about 1.3 pixels at 30°).
+            crate::probe::edge_profile_width(&ink, (x * 2.0, y * 2.0), normal, 4.0, 40.0)
+        }
+    }
+
+    #[test]
+    #[allow(clippy::float_cmp, reason = "exact angles")]
+    fn edges_are_sharp_on_a_retina_screen() {
+        // 200 %: tiles at the device zoom, copied pixel for pixel. 180 %: tiles at 4,
+        // resampled to 3.6, while the zoom moves; at 3.6 itself once it has settled (at 0°, the
+        // number is the most pixels of a column the edge crosses).
+        for (zoom, settled, most) in [
+            (2.0, false, 1.2),
+            (1.8, false, 1.7),
+            (1.8, true, 1.2),
+            (1.37, true, 1.2),
+        ] {
+            for angle in [0.0, 30.0] {
+                let w = edge_at(zoom, angle, settled);
+                eprintln!("edge at {zoom} (settled {settled}), {angle}°: {w}");
+                assert!(w <= most, "{zoom} at {angle}°: {w}");
+            }
+        }
+    }
+
     #[test]
     fn the_live_stroke_on_tiles_is_the_committed_one() {
         use crate::editor::{Editor, Tool};
@@ -873,7 +1088,7 @@ mod tests {
         let one = (256 + 2 * crate::detail::APRON as usize).pow(2) * 4;
         let tiles = Viewport::with_detail(config(256, BUDGET))
             .detail
-            .plan(&view.to_skia(2.0), 3.6, size, (400, 300))
+            .plan(&view.to_skia(2.0), 3.6, size, (400, 300), false)
             .unwrap()
             .visible();
         // Room for the three sets and two scratches, not one per tile the stroke crosses.

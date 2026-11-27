@@ -9,7 +9,7 @@
 )]
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -37,6 +37,8 @@ use crate::viewport::FrameStyle;
 
 /// The width of the tool rail.
 const RAIL_WIDTH: f32 = 52.0;
+/// How long the zoom stays put before the zoomed-in tiles are drawn at it.
+const ZOOM_SETTLE: Duration = Duration::from_millis(300);
 /// The size of a tool icon in the rail (logical pixels).
 const TOOL_ICON: f32 = 22.0;
 /// Below this diameter (view pixels) the hover outline gets a crosshair.
@@ -614,13 +616,14 @@ impl ImaginationView {
                     move |bounds, hitbox, window, cx| {
                         window.set_cursor_style(cursor_style, &hitbox);
                         let scale = window.scale_factor();
-                        let (image, old, resized) = entity.update(cx, |v, _| {
+                        let (image, old, resized) = entity.update(cx, |v, cx| {
                             let sizing = |v: &Self| match &v.mode {
                                 Mode::Editor(p) => Some((p.sized, p.editor.view.view)),
                                 Mode::Gallery => None,
                             };
                             let before = sizing(v);
                             let (image, old) = v.frame(bounds, scale, style);
+                            v.schedule_settle(cx);
                             (image, old, sizing(v) != before)
                         });
                         if resized {
@@ -733,6 +736,37 @@ impl ImaginationView {
             None => editor.brush_diameter(1.0),
         };
         Some((cursor, diameter * editor.view.zoom))
+    }
+
+    /// Once the zoom has stayed put for [`ZOOM_SETTLE`], tells the viewport and draws again, so
+    /// the zoomed-in tiles are drawn at the zoom itself, pixel for pixel, rather than scaled
+    /// from the nearest power of √2 (see `Viewport::settle`). A zoom that moves again before
+    /// then starts the wait over.
+    fn schedule_settle(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(pane) = self.pane_mut() else {
+            return;
+        };
+        if !pane.viewport.wants_settle() {
+            pane.settle_task = None;
+            return;
+        }
+        let bits = pane.viewport.zoom_bits();
+        if pane.settle_task.as_ref().is_some_and(|(b, _)| *b == bits) {
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(ZOOM_SETTLE).await;
+            this.update(cx, |view, cx| {
+                if let Some(pane) = view.pane_mut() {
+                    pane.viewport.settle(bits);
+                    pane.settle_task = None;
+                    pane.frame_dirty = true;
+                    cx.notify();
+                }
+            })
+            .ok();
+        });
+        pane.settle_task = Some((bits, task));
     }
 
     /// The frame to paint, re-composited only when something changed; also returns the

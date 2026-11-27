@@ -1,23 +1,28 @@
-//! The pencil's paper grain: a tileable texture fixed to the canvas, and the thresholds that
-//! turn pressure into the share of the paper the graphite marks.
+//! The pencil's paper: a height field fixed to the canvas, and the thresholds that turn
+//! pressure into the share of the paper the graphite marks.
 //!
-//! The texture is 256 × 256 texels, one texel per canvas pixel, repeating. It mixes an integer
-//! hash per texel (weight 0.3) with value noise on a periodic lattice of 2 texels (0.7,
-//! interpolated bilinearly within its cells), then is rank-normalized so its
-//! values are spread evenly over 0 to 1 (ties broken by position, so it is the same on every
-//! machine): tooth about a pixel wide, without the blotches of a coarser lattice, which a
-//! zoomed-in thin line showed as holes. It is sampled bilinearly at canvas coordinates
-//! ([`grain_at`]), whatever the render's scale: the canvas, the live stroke, 2× exports,
-//! thumbnails and the screen-resolution tiles all show the same paper. At scale 1 a pixel
-//! centre is a texel centre, so a sample is one read.
+//! The base is a tileable texture of 256 × 256 texels, one texel per canvas pixel, repeating.
+//! It mixes an integer hash per texel (weight 0.3) with value noise on a periodic lattice of 2
+//! texels (0.7), then is rank-normalized so its values are spread evenly over 0 to 1 (ties
+//! broken by position, so it is the same on every machine). Two finer octaves of smooth value
+//! noise (periods 0.5 and 0.25 canvas pixels, from an integer hash) carry the tooth seen when
+//! zoomed in; the texture, at a smaller weight, varies the tooth's density from place to place.
 //!
-//! A pencil dab keeps [`FLOOR`] + (1 − [`FLOOR`]) · `smoothstep(t − w, t + w, grain)` of its
-//! coverage at each pixel, `t` the threshold of its pressure ([`threshold`]) and `w` =
-//! [`SOFTNESS`]: a light touch marks mostly the paper's ridges, firmer pressure fills the pits,
-//! and a pit only lightens the line, it never cuts a hole through it. The thresholds are found
-//! once, by bisection, so that the mean share kept ([`mean_kept`]) follows each engine's table:
-//! the classic one is the mean share the paper kept before this texture (baked), so old strokes
-//! keep their tone; engine 2's fills in faster (see [`ENGINE2_KEPT`]).
+//! [`Paper`] is the field as one render scale sees it, prepared once for each scale of the
+//! detail tiles (√2 steps from 0.5 to 64, scale 1 among them; [`paper`]): only the octaves at
+//! least about a render pixel wide are drawn, the others widen the step instead (a pixel sees
+//! their mean), and the heights are equalized over that scale's pixel centres so a threshold
+//! marks the same share of the paper at every scale. A pixel keeps
+//! `smoothstep(t − w, t + w, height)` of the tone: `w` is about one render pixel's change of
+//! height ([`Edge::Sharp`]), so the tooth stays sharp however far the view zooms in, instead
+//! of blurring into blobs. Engines 1 and 2 keep their soft step ([`SOFTNESS`]) up to canvas
+//! resolution ([`Edge::Classic`]).
+//!
+//! Engines 1 and 2 keep [`FLOOR`] + (1 − [`FLOOR`]) of the step: a light touch marks mostly
+//! the paper's ridges, firmer pressure fills the pits, and a pit only lightens the line. Their
+//! mean share kept follows each engine's table (the classic one is the mean share the first
+//! pencil's paper kept, baked so old strokes keep their tone; engine 2's fills in faster, see
+//! [`ENGINE2_KEPT`]). Engine 3's laws are in `pencil`.
 
 #![allow(
     clippy::many_single_char_names,
@@ -65,7 +70,7 @@ pub(crate) const ENGINE2_KEPT: [(f32, f32); 7] = [
 ];
 
 /// A share this close to 1 marks every pixel: no threshold.
-const SOLID: f32 = 0.9995;
+pub(crate) const SOLID: f32 = 0.9995;
 
 /// The threshold's soft half-width (paper grain units): wide enough that a pit only lightens
 /// the line instead of cutting a hole in it, at every scale.
@@ -161,7 +166,7 @@ pub(crate) fn mean_kept(t: f32, w: f32) -> f32 {
 }
 
 /// The integral of the eased step of [`kept`] over 0 to 1.
-fn mean_step(t: f32, w: f32) -> f32 {
+pub(crate) fn mean_step(t: f32, w: f32) -> f32 {
     // The antiderivative of the clamped smoothstep in its own unit.
     let phi = |u: f32| {
         if u <= 0.0 {
@@ -187,7 +192,7 @@ pub(crate) fn kept_share(engine: Engine, p: f32) -> f32 {
             let f = x - i as f32;
             CLASSIC_KEPT[i] + (CLASSIC_KEPT[i + 1] - CLASSIC_KEPT[i]) * f
         }
-        Engine::V2 => piecewise(&ENGINE2_KEPT, p),
+        Engine::V2 | Engine::V3 => piecewise(&ENGINE2_KEPT, p),
     }
 }
 
@@ -249,7 +254,7 @@ fn tables() -> &'static [[f32; LEVELS]; 2] {
 /// it keep the dab's coverage, those below stay bare paper. `None` where the paper is marked
 /// solid (full pressure; from 0.6 with engine 2).
 pub(crate) fn threshold(engine: Engine, p: f32) -> Option<f32> {
-    let table = &tables()[usize::from(engine == Engine::V2)];
+    let table = &tables()[usize::from(engine != Engine::Classic)];
     let x = p.clamp(0.0, 1.0) * (LEVELS - 1) as f32;
     let i = (x.floor() as usize).min(LEVELS - 2);
     let f = x - i as f32;
@@ -266,81 +271,300 @@ pub(crate) fn threshold(engine: Engine, p: f32) -> Option<f32> {
     Some(a + (b - a) * f)
 }
 
-/// Bins of the histogram of the grain between texel centres.
-const FINE_BINS: usize = 1024;
+// ---------------------------------------------------------------------------------------------
+// The paper at every render scale.
+// ---------------------------------------------------------------------------------------------
 
-/// The share of the grain sampled between texel centres (a render at another scale than 1)
-/// that falls in each of [`FINE_BINS`] bins of 0 to 1: interpolation draws values towards the
-/// middle, so the same threshold keeps a little more there than at the texels themselves.
-fn fine_histogram() -> &'static [f32; FINE_BINS] {
-    static HIST: OnceLock<Box<[f32; FINE_BINS]>> = OnceLock::new();
-    HIST.get_or_init(|| {
-        let mut counts = Box::new([0.0f32; FINE_BINS]);
-        let sub = 4;
-        let mut n = 0u32;
-        for y in 0..SIDE * sub {
-            for x in 0..SIDE * sub {
-                let g = grain_at(
-                    (x as f32 + 0.5) / sub as f32 + 0.125,
-                    (y as f32 + 0.5) / sub as f32 + 0.125,
-                );
-                counts[((g * FINE_BINS as f32) as usize).min(FINE_BINS - 1)] += 1.0;
-                n += 1;
-            }
-        }
-        for c in &mut *counts {
-            *c /= n as f32;
-        }
-        counts
+/// The paper's finer octaves: `(period in canvas pixels, weight, seed)`. Smooth value noise on a
+/// lattice of that period, from an integer hash; each repeats every [`NODES`] periods. The
+/// half-pixel octave carries the tooth seen when zoomed in (grains a few to a pencil line's
+/// width); the texture ([`BASE_WEIGHT`]) varies the tooth's density from pixel to pixel.
+const OCTAVES: [(f32, f32, u32); 2] = [(0.5, 1.0, 21), (0.25, 0.4, 22)];
+
+/// The texture's weight in the paper's height.
+const BASE_WEIGHT: f32 = 0.3;
+
+/// How much of the octaves too fine for a scale's pixels widens the tooth's transition there
+/// (1: as wide as their spread; less keeps a little more contrast at the canvas's resolution).
+const UNRESOLVED: f32 = 0.7;
+
+/// The side of each octave's table of lattice nodes.
+const NODES: usize = 256;
+const NODE_MASK: i32 = NODES as i32 - 1;
+
+/// The render scales the paper is prepared for: √2^k for k = −2 ..= 12 (0.5 to 64), the scales
+/// of the detail tiles; scale 1 (k = 0) is the canvas, where every pixel centre is a texel's.
+pub(crate) const CLASSES: usize = 15;
+const FIRST_CLASS: i32 = -2;
+
+/// Bins of the table that equalizes the paper's heights.
+const CDF_BINS: usize = 2048;
+/// Steps of the table from the share of the paper marked to its threshold.
+const SHARES: usize = 256;
+
+/// The least and the largest half-width of the tooth's transition (height units).
+const SHARP_MIN: f32 = 0.02;
+const SHARP_MAX: f32 = 0.6;
+
+/// How a pencil's tooth turns into a step: the sharp one (a transition about one render pixel
+/// wide, engine 3 at every scale and engines 1 and 2 when zoomed in), or the soft one of
+/// engines 1 and 2 at canvas resolution and below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Edge {
+    /// Engine 3.
+    Sharp,
+    /// Engines 1 and 2: [`SOFTNESS`] up to scale 1, then sharpening to [`Edge::Sharp`].
+    Classic,
+}
+
+/// `x` as its integer part (toward −∞) and its fraction, with casts (no library call).
+#[inline]
+fn split(x: f32) -> (i32, f32) {
+    let i = x as i32;
+    let i = if (i as f32) > x { i - 1 } else { i };
+    (i, x - i as f32)
+}
+
+/// The smooth weight of fraction `f` (0 to 1).
+#[inline]
+fn ease(f: f32) -> f32 {
+    f * f * (3.0 - 2.0 * f)
+}
+
+/// A table of `side` × `side` values (`side` a power of two), nodes at integer `(u, v)`,
+/// interpolated with smooth weights (no creases between nodes), repeating.
+#[inline]
+fn sample(t: &[f32], side: usize, u: f32, v: f32) -> f32 {
+    let mask = side as i32 - 1;
+    let ((x, fx), (y, fy)) = (split(u), split(v));
+    let (sx, sy) = (ease(fx), ease(fy));
+    let (x0, x1) = ((x & mask) as usize, ((x + 1) & mask) as usize);
+    let (r0, r1) = ((y & mask) as usize * side, ((y + 1) & mask) as usize * side);
+    let top = t[r0 + x0] + (t[r0 + x1] - t[r0 + x0]) * sx;
+    let bottom = t[r1 + x0] + (t[r1 + x1] - t[r1 + x0]) * sx;
+    top + (bottom - top) * sy
+}
+
+/// Octave `i`'s lattice nodes, built once.
+fn octave(i: usize) -> &'static [f32] {
+    static TABLES: [OnceLock<Box<[f32]>>; 2] = [OnceLock::new(), OnceLock::new()];
+    TABLES[i].get_or_init(|| {
+        (0..NODES * NODES)
+            .map(|n| {
+                hash(
+                    (n % NODES) as i32 & NODE_MASK,
+                    (n / NODES) as i32,
+                    OCTAVES[i].2,
+                )
+            })
+            .collect()
     })
 }
 
-/// The mean of [`kept`] over the grain sampled between texel centres.
-fn mean_kept_fine(t: f32, w: f32) -> f32 {
-    fine_histogram()
-        .iter()
-        .enumerate()
-        .map(|(b, share)| share * kept(t, w, (b as f32 + 0.5) / FINE_BINS as f32))
-        .sum()
+/// The scale of class `c`: √2^(c − 2), as the detail tiles compute it.
+pub(crate) fn class_scale(c: usize) -> f32 {
+    let k = c as i32 + FIRST_CLASS;
+    let whole = 2f32.powi(k.div_euclid(2));
+    if k.rem_euclid(2) == 1 {
+        whole * std::f32::consts::SQRT_2
+    } else {
+        whole
+    }
 }
 
-/// The thresholds between texel centres that keep the share threshold `t` keeps at the texels,
-/// for `t` from −[`SOFTNESS`] to 1 + [`SOFTNESS`] in [`FINE_STEPS`] steps.
-const FINE_STEPS: usize = 256;
+/// The class nearest render scale `scale` (in octaves; bit arithmetic, no logarithm).
+#[inline]
+pub(crate) fn class_of(scale: f32) -> usize {
+    let b = scale.to_bits();
+    let e = ((b >> 23) & 0xff) as i32 - 127;
+    let m = f32::from_bits((b & 0x007f_ffff) | 0x3f80_0000);
+    // 2^0.25 and 2^0.75: the geometric midpoints between √2 steps.
+    let half = if m < 1.189_207_1 {
+        0
+    } else if m < 1.681_792_8 {
+        1
+    } else {
+        2
+    };
+    ((2 * e + half).clamp(FIRST_CLASS, FIRST_CLASS + CLASSES as i32 - 1) - FIRST_CLASS) as usize
+}
 
-fn fine_table() -> &'static [f32; FINE_STEPS + 1] {
-    static TABLE: OnceLock<Box<[f32; FINE_STEPS + 1]>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let w = SOFTNESS;
-        let mut out = Box::new([0.0f32; FINE_STEPS + 1]);
-        for (i, slot) in out.iter_mut().enumerate() {
-            let t = -w + (1.0 + 2.0 * w) * i as f32 / FINE_STEPS as f32;
-            let share = mean_kept(t, w);
-            let (mut lo, mut hi) = (-2.0 * w, 1.0 + 2.0 * w);
-            for _ in 0..32 {
-                let mid = f32::midpoint(lo, hi);
-                if mean_kept_fine(mid, w) > share {
-                    lo = mid;
-                } else {
-                    hi = mid;
+/// The paper as one render scale sees it: the texture with the octaves a pixel there resolves,
+/// its heights equalized over that scale's pixel centres (so a threshold marks the same share
+/// of the paper at every scale), and the tooth's transition about one render pixel wide.
+pub(crate) struct Paper {
+    base: &'static [f32],
+    octaves: [&'static [f32]; 2],
+    /// Each octave's weight here: its full weight once a period spans two render pixels, none
+    /// below one (finer than the pixel, it would only alias).
+    weights: [f32; 2],
+    /// One over the largest raw height.
+    inv_max: f32,
+    /// The share of this scale's pixel centres below each raw height (0 to 1 in [`CDF_BINS`]).
+    cdf: Box<[f32]>,
+    /// The tooth's half-widths: [`Edge::Sharp`], [`Edge::Classic`].
+    widths: [f32; 2],
+    /// The thresholds marking each share of the paper, per edge.
+    thresholds: [Box<[f32]>; 2],
+}
+
+impl Paper {
+    fn build(c: usize) -> Self {
+        let s = class_scale(c);
+        let resolved = OCTAVES.map(|(period, _, _)| smoothstep(0.5, 1.0, period * s));
+        let weights = [OCTAVES[0].1 * resolved[0], OCTAVES[1].1 * resolved[1]];
+        let mut paper = Self {
+            base: texture(),
+            octaves: [octave(0), octave(1)],
+            weights,
+            inv_max: 1.0 / (BASE_WEIGHT + weights[0] + weights[1]),
+            cdf: vec![0.0; CDF_BINS + 1].into_boxed_slice(),
+            widths: [SHARP_MAX, SOFTNESS],
+            thresholds: [Box::new([]), Box::new([])],
+        };
+        // This scale's pixel centres, a sparse lattice of them: every g-th pixel, g past one
+        // canvas pixel, so the samples cover the texture and every phase of the lattice.
+        let g = s as usize + 1;
+        let side = 256;
+        let at = |n: usize| ((n * g) as f32 + 0.5) / s;
+        let mut counts = vec![0u32; CDF_BINS];
+        // The spread of the resolved height and of the octaves left out.
+        let (mut sr, mut srr, mut su, mut suu) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+        for j in 0..side {
+            for i in 0..side {
+                let (x, y) = (at(i), at(j));
+                let raw = paper.raw(x, y);
+                let r = raw * paper.inv_max;
+                counts[((r * CDF_BINS as f32) as usize).min(CDF_BINS - 1)] += 1;
+                let mut left = 0.0;
+                for (k, (period, w, _)) in OCTAVES.iter().enumerate() {
+                    if resolved[k] < 1.0 {
+                        let f = 1.0 / period;
+                        left +=
+                            w * (1.0 - resolved[k]) * sample(paper.octaves[k], NODES, x * f, y * f);
+                    }
                 }
+                sr += f64::from(raw);
+                srr += f64::from(raw) * f64::from(raw);
+                su += f64::from(left);
+                suu += f64::from(left) * f64::from(left);
             }
-            *slot = f32::midpoint(lo, hi);
         }
-        out
-    })
+        let n = (side * side) as f32;
+        let mut sum = 0u32;
+        for (b, count) in counts.iter().enumerate() {
+            paper.cdf[b] = sum as f32 / n;
+            sum += count;
+        }
+        paper.cdf[CDF_BINS] = 1.0;
+        // The mean change of height from a pixel to the next: the transition spans about one.
+        let mut change = 0.0f64;
+        for j in 0..side {
+            for i in 0..side {
+                let (x, y) = (at(i), at(j));
+                let d = paper.height(x + 1.0 / s, y) - paper.height(x, y);
+                change += f64::from(d.abs());
+            }
+        }
+        let pixel = 0.5 * (change / f64::from(n)) as f32;
+        // The octaves too fine for these pixels: a pixel sees their mean, so the step is spread
+        // by their share of the paper's spread (a smoothstep of half-width w spreads 0.447 w;
+        // the equalized height spreads 0.289).
+        let nf = f64::from(n);
+        let spread = |s: f64, ss: f64| ((ss / nf - (s / nf) * (s / nf)).max(0.0)).sqrt();
+        let ratio = (spread(su, suu) / spread(sr, srr).max(1e-9)) as f32;
+        let fine = UNRESOLVED * 0.289 * ratio / 0.447;
+        let sharp = (pixel * pixel + fine * fine)
+            .sqrt()
+            .clamp(SHARP_MIN, SHARP_MAX);
+        // Engines 1 and 2 keep their soft tooth up to the canvas's resolution and sharpen as
+        // the zoom resolves the paper.
+        let classic = if s <= 1.0 {
+            SOFTNESS
+        } else {
+            sharp.max(SOFTNESS / (s * s)).min(SOFTNESS)
+        };
+        paper.widths = [sharp, classic];
+        paper.thresholds = paper.widths.map(|w| {
+            (0..=SHARES)
+                .map(|i| {
+                    let share = i as f32 / SHARES as f32;
+                    let (mut lo, mut hi) = (-w, 1.0 + w);
+                    for _ in 0..40 {
+                        let mid = f32::midpoint(lo, hi);
+                        if mean_step(mid, w) > share {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    f32::midpoint(lo, hi)
+                })
+                .collect()
+        });
+        paper
+    }
+
+    /// The raw height at canvas point `(cx, cy)`: the texture (texel centres at `i + 0.5`) plus
+    /// the octaves resolved here.
+    #[inline]
+    fn raw(&self, cx: f32, cy: f32) -> f32 {
+        let mut r = BASE_WEIGHT * sample(self.base, SIDE, cx - 0.5, cy - 0.5);
+        for (k, (period, _, _)) in OCTAVES.iter().enumerate() {
+            let w = self.weights[k];
+            if w > 0.0 {
+                let f = 1.0 / period;
+                r += w * sample(self.octaves[k], NODES, cx * f, cy * f);
+            }
+        }
+        r
+    }
+
+    /// The paper's height at canvas point `(cx, cy)`, 0 (a pit) to 1 (a ridge), spread evenly
+    /// over this scale's pixels.
+    #[inline]
+    pub(crate) fn height(&self, cx: f32, cy: f32) -> f32 {
+        let x = (self.raw(cx, cy) * self.inv_max).clamp(0.0, 1.0) * CDF_BINS as f32;
+        let i = (x as usize).min(CDF_BINS - 1);
+        let f = x - i as f32;
+        self.cdf[i] + (self.cdf[i + 1] - self.cdf[i]) * f
+    }
+
+    /// The half-width of the tooth's transition with `edge`.
+    #[inline]
+    pub(crate) fn width(&self, edge: Edge) -> f32 {
+        self.widths[edge as usize]
+    }
+
+    /// The threshold that marks `share` of the paper (0 to 1) with `edge`.
+    #[inline]
+    pub(crate) fn threshold(&self, share: f32, edge: Edge) -> f32 {
+        let t = &self.thresholds[edge as usize];
+        let x = share.clamp(0.0, 1.0) * SHARES as f32;
+        let i = (x as usize).min(SHARES - 1);
+        let f = x - i as f32;
+        t[i] + (t[i + 1] - t[i]) * f
+    }
+
+    /// The share of a pixel a threshold `t` marks at canvas point `(cx, cy)` with `edge`.
+    #[inline]
+    pub(crate) fn marked(&self, t: f32, edge: Edge, cx: f32, cy: f32) -> f32 {
+        let w = self.width(edge);
+        smoothstep(t - w, t + w, self.height(cx, cy))
+    }
+
+    /// The mean of [`Paper::marked`] over the paper.
+    pub(crate) fn mean_marked(&self, t: f32, edge: Edge) -> f32 {
+        mean_step(t, self.width(edge))
+    }
 }
 
-/// The threshold to use where the grain is sampled between texel centres (any render scale
-/// but 1) so that a pencil dab keeps the share of the paper threshold `t` keeps at canvas
-/// resolution: the tone of a line is the same at every scale.
-pub(crate) fn fine_threshold(t: f32) -> f32 {
-    let w = SOFTNESS;
-    let x = ((t + w) / (1.0 + 2.0 * w)).clamp(0.0, 1.0) * FINE_STEPS as f32;
-    let i = (x.floor() as usize).min(FINE_STEPS - 1);
-    let f = x - i as f32;
-    let table = fine_table();
-    table[i] + (table[i + 1] - table[i]) * f
+/// The paper as render scale `scale` sees it (prepared once per class).
+#[inline]
+pub(crate) fn paper(scale: f32) -> &'static Paper {
+    static PAPERS: [OnceLock<Paper>; CLASSES] = [const { OnceLock::new() }; CLASSES];
+    let c = class_of(scale);
+    PAPERS[c].get_or_init(|| Paper::build(c))
 }
 
 #[cfg(test)]
@@ -431,17 +655,6 @@ mod tests {
     }
 
     #[test]
-    fn between_texels_the_same_share_of_the_paper_is_kept() {
-        for t in [-0.2, 0.0, 0.2, 0.5, 0.8, 1.1] {
-            let (texels, fine) = (
-                mean_kept(t, SOFTNESS),
-                mean_kept_fine(fine_threshold(t), SOFTNESS),
-            );
-            assert!((texels - fine).abs() < 0.005, "{t}: {texels} vs {fine}");
-        }
-    }
-
-    #[test]
     fn the_thresholds_fall_as_pressure_rises() {
         for engine in [Engine::Classic, Engine::V2] {
             let mut last = f32::MAX;
@@ -452,4 +665,97 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn the_paper_classes_are_the_detail_tiles_scales() {
+        for step in 1..=12 {
+            let s = crate::detail::scale_of(step);
+            let c = class_of(s);
+            assert_eq!(class_scale(c).to_bits(), s.to_bits(), "{step}");
+            // A little off a class's scale is still that class.
+            assert_eq!(class_of(s * 1.05), c);
+            assert_eq!(class_of(s * 0.95), c);
+        }
+        assert_eq!(class_scale(class_of(1.0)), 1.0);
+        assert_eq!(class_scale(class_of(0.5)), 0.5);
+        assert_eq!(class_of(0.1), 0);
+        assert_eq!(class_of(1000.0), CLASSES - 1);
+    }
+
+    /// Canvas points at render pixel centres of `scale`, a sparse lattice.
+    fn centres(scale: f32) -> Vec<(f32, f32)> {
+        let g = scale as usize + 1;
+        let at = |n: usize| ((n * g + 7) as f32 + 0.5) / scale;
+        (0..96)
+            .flat_map(|j| (0..96).map(move |i| (at(i), at(j))))
+            .collect()
+    }
+
+    #[test]
+    fn the_paper_is_evenly_spread_at_every_scale() {
+        for c in 0..CLASSES {
+            let s = class_scale(c);
+            let paper = paper(s);
+            let mut deciles = [0usize; 10];
+            let pts = centres(s);
+            for (x, y) in &pts {
+                deciles[((paper.height(*x, *y) * 10.0) as usize).min(9)] += 1;
+            }
+            let even = pts.len() as f32 / 10.0;
+            for d in deciles {
+                assert!((d as f32 - even).abs() <= even * 0.15, "{s}: {deciles:?}");
+            }
+            for edge in [Edge::Sharp, Edge::Classic] {
+                for share in [0.1f32, 0.35, 0.7, 0.9] {
+                    let t = paper.threshold(share, edge);
+                    assert!((paper.mean_marked(t, edge) - share).abs() < 0.002);
+                    let got = pts
+                        .iter()
+                        .map(|(x, y)| paper.marked(t, edge, *x, *y))
+                        .sum::<f32>()
+                        / pts.len() as f32;
+                    assert!((got - share).abs() <= 0.02, "{s} {edge:?} {share}: {got}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_tooth_sharpens_as_the_zoom_resolves_the_paper() {
+        let widths: Vec<(f32, f32, f32)> = (0..CLASSES)
+            .map(|c| {
+                let p = paper(class_scale(c));
+                (class_scale(c), p.width(Edge::Sharp), p.width(Edge::Classic))
+            })
+            .collect();
+        for w in widths.windows(2) {
+            if w[0].0 >= 2.0 {
+                assert!(w[1].1 <= w[0].1 + 1e-6, "{widths:?}");
+            }
+            assert!(w[1].2 <= w[0].2 + 1e-6, "{widths:?}");
+        }
+        // About a render pixel once the paper is resolved; engines 1 and 2 keep their soft
+        // tooth at canvas resolution.
+        let at = |s: f32| widths.iter().find(|w| w.0 == s).unwrap();
+        assert!(at(8.0).1 <= 0.1 && at(16.0).1 <= 0.06, "{widths:?}");
+        assert_eq!(at(1.0).2, SOFTNESS);
+        assert!(at(8.0).2 <= 0.1, "{widths:?}");
+    }
+
+    #[test]
+    fn the_paper_is_the_same_on_every_machine() {
+        // Integer hashes, casts and plain arithmetic only.
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for s in [0.5f32, 1.0, 2.0, 4.0, 8.0, 64.0] {
+            let paper = paper(s);
+            for (x, y) in centres(s).into_iter().take(2000) {
+                for b in paper.height(x - 300.0, y + 77.0).to_bits().to_le_bytes() {
+                    h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+        assert_eq!(h, PAPER_HASH, "0x{h:016x}");
+    }
+
+    const PAPER_HASH: u64 = 0x8941_42c6_1c7e_3c6b;
 }

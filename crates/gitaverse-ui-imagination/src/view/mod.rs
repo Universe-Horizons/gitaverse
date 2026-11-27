@@ -331,6 +331,9 @@ pub(crate) struct EditorPane {
     pub(crate) turn: Option<pages::PageTurn>,
     /// Ends the page turn.
     pub(crate) turn_task: Option<Task<()>>,
+    /// Tells the viewport the zoom (its bits) has settled, a moment after it stopped moving,
+    /// so the tiles are drawn at it (see `Viewport::settle`).
+    pub(crate) settle_task: Option<(u32, Task<()>)>,
     /// Page turns so far (each turn's animation has its own element id).
     pub(crate) turns: u64,
     /// A reopened tab's zoom, rotation and pan, used instead of fitting the drawing when the
@@ -1213,6 +1216,7 @@ impl ImaginationView {
             far_jump: false,
             turn: None,
             turn_task: None,
+            settle_task: None,
             turns: 0,
             restore_view,
         }));
