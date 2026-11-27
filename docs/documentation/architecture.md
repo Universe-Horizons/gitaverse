@@ -85,7 +85,7 @@ One Cargo workspace at the repository root; members are `crates/*`, each named `
 | L5 boundary | `api`, `api-local`, `api-remote`, `api-rewrite`, `api-hosting`, `api-productivity`, `api-analysis` |
 | L6 hosts | `host` (`create_core`, features, doctor, maintenance and diagnostics methods, graceful shutdown), `cli` (`gitaverse-core`) |
 | UI | `change-map` (pure: path layers, packages and test pairing of the changed-files tree), `ui-model`, `ui-repo`, `ui-theme`, `ui-graph`, `ui-panels`, `ui-diff`, `ui-overlays`, `ui-imagination` (the sketchbook tab; files through the view model's `ImaginationFs`, which `ui-repo` implements over `FileSystemPort`), `ui-macos-pen` (the AppKit pen monitor under `ui-imagination`, the one crate with unsafe code, ADR-0008), `desktop` (`gitaverse`) |
-| Test and tools | `test-support`, `testing`, `git-fixtures`, `application-testing`, `xtask` |
+| Test and tools | `test-support`, `testing`, `git-fixtures`, `application-testing`, `xtask`, `imagination-mcp` (the MCP server through which an AI agent draws in Imagination; headless) |
 
 Rules, enforced by `cargo xtask check-crate-graph --strict` in the gate (`cargo xtask check`; from `cargo metadata`, dev-dependencies and the resolved graph included), by Cargo itself (no cycles) and by clippy (see [rust-coding-standards.md §3](rust-coding-standards.md#3-crates-and-boundaries)):
 

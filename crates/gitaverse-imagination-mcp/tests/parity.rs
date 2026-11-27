@@ -1,0 +1,615 @@
+//! The server draws exactly what the app's editor draws from the same pen input, and the same
+//! calls always give the same picture.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::needless_pass_by_value,
+    clippy::cast_precision_loss,
+    missing_docs
+)]
+
+use std::time::{Duration, Instant};
+
+use gitaverse_imagination_mcp::Server;
+use gitaverse_imagination_mcp::pen::{self, PenPoint, TimedSample};
+use gitaverse_imagination_mcp::svg;
+use gitaverse_ui_imagination::editor::{BrushSettings, Editor, Tool};
+use gitaverse_ui_imagination::model::{BrushKind, Drawing, Notebook, Rgb8};
+use gitaverse_ui_imagination::pressure::PenSample;
+use gitaverse_ui_imagination::storage::{Library, MemoryImaginationFs};
+use gitaverse_ui_imagination::transform::ViewTransform;
+use gitaverse_ui_imagination::viewport::{FrameStyle, Viewport};
+use gitaverse_ui_imagination::{DrawingRef, export};
+use serde_json::{Value, json};
+
+fn call(server: &mut Server, name: &str, args: Value) -> Value {
+    let reply = server
+        .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}))
+        .unwrap();
+    let result = reply["result"].clone();
+    assert_eq!(result["isError"], false, "{name}: {result}");
+    result
+}
+
+/// The same input straight into the app's editor, set up as the canvas view would be at
+/// 100 % zoom (no server code involved).
+fn direct_editor(w: u32, h: u32) -> Editor {
+    let mut d = Drawing::new(w, h);
+    d.background = Rgb8::WHITE;
+    let mut e = Editor::new(Notebook::from_drawing(d), (w as f32, h as f32));
+    e.view = ViewTransform {
+        zoom: 1.0,
+        rotation: 0.0,
+        pan: (0.0, 0.0),
+        canvas: (w as f32, h as f32),
+        view: (w as f32, h as f32),
+    };
+    e
+}
+
+fn feed(e: &mut Editor, samples: &[TimedSample]) {
+    let t0 = Instant::now();
+    let at = |ms: f64| t0 + Duration::from_secs_f64(ms / 1000.0);
+    let pen = |s: &TimedSample| PenSample {
+        pressure: s.pressure,
+        tilt: s.tilt,
+    };
+    e.begin_stroke(
+        (samples[0].x, samples[0].y),
+        pen(&samples[0]),
+        at(samples[0].t_ms),
+    )
+    .unwrap();
+    for s in &samples[1..] {
+        e.extend_stroke((s.x, s.y), pen(s), at(s.t_ms));
+    }
+    e.end_stroke();
+}
+
+/// A hand-made pen trace: a loop with varying pressure and tilt, 200 Hz.
+fn trace() -> Vec<TimedSample> {
+    (0..240)
+        .map(|i| {
+            let t = i as f32 / 239.0;
+            let a = t * std::f32::consts::TAU * 1.3;
+            TimedSample {
+                x: 300.0 + 180.0 * t + 70.0 * a.cos(),
+                y: 220.0 + 60.0 * a.sin() + 20.0 * (a * 3.0).sin(),
+                pressure: 0.15 + 0.7 * (t * std::f32::consts::PI).sin(),
+                t_ms: f64::from(i) * 5.0 + if i % 7 == 0 { 1.5 } else { 0.0 },
+                tilt: Some((0.2 * a.cos(), -0.3 + 0.1 * a.sin())),
+            }
+        })
+        .collect()
+}
+
+fn points_json(samples: &[TimedSample]) -> Value {
+    json!(
+        samples
+            .iter()
+            .map(|s| {
+                let (tx, ty) = s.tilt.unwrap_or((0.0, 0.0));
+                json!([s.x, s.y, s.pressure, s.t_ms, tx, ty])
+            })
+            .collect::<Vec<_>>()
+    )
+}
+
+#[test]
+fn a_stroke_through_the_server_equals_the_same_input_through_the_editor() {
+    for brush in BrushKind::ALL {
+        let samples = trace();
+        let mut server = Server::new(std::env::temp_dir());
+        call(
+            &mut server,
+            "new_canvas",
+            json!({"width": 800, "height": 500}),
+        );
+        // The eraser needs paint to remove: a marker stroke first, on both sides.
+        let base: Vec<TimedSample> = (0..100)
+            .map(|i| TimedSample {
+                x: 200.0 + 4.0 * i as f32,
+                y: 230.0,
+                pressure: 0.8,
+                t_ms: f64::from(i) * 5.0,
+                tilt: None,
+            })
+            .collect();
+        call(
+            &mut server,
+            "stroke",
+            json!({"points": points_json(&base).as_array().unwrap().iter().map(|p| json!([p[0], p[1], p[2], p[3]])).collect::<Vec<_>>(), "brush": {"brush": "marker", "size": 60}}),
+        );
+        call(
+            &mut server,
+            "stroke",
+            json!({"points": points_json(&samples), "brush": {"brush": brush.as_str(), "colour": "#3366cc"}}),
+        );
+
+        let mut e = direct_editor(800, 500);
+        e.set_tool(Tool::Brush(BrushKind::Marker));
+        e.set_size(60.0);
+        feed(&mut e, &base);
+        // The server's per-stroke brush lasts one stroke.
+        e.set_brush_presets(BrushSettings::defaults());
+        e.set_tool(Tool::Brush(brush));
+        e.set_rgb(Rgb8::new(0x33, 0x66, 0xcc));
+        feed(&mut e, &samples);
+
+        let served = server.drawer().session.editor().unwrap();
+        assert_eq!(
+            served.drawing().layers[0].strokes,
+            e.drawing().layers[0].strokes,
+            "{brush:?}: the stored strokes differ"
+        );
+        let a = export::render_flat(served.drawing(), 1.0, true).unwrap();
+        let b = export::render_flat(e.drawing(), 1.0, true).unwrap();
+        assert!(a.data() == b.data(), "{brush:?}: the pixels differ");
+    }
+}
+
+#[test]
+fn an_untimed_path_is_the_paced_samples_through_the_editor() {
+    let d = "M 100 300 C 200 100 400 500 500 300 S 700 100 700 300";
+    let mut server = Server::new(std::env::temp_dir());
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 800, "height": 600}),
+    );
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": d, "pressure": [0.2, 0.9], "brush": {"brush": "pencil"}}),
+    );
+
+    let sub = &svg::parse(d).unwrap()[0];
+    let pts: Vec<PenPoint> = sub
+        .points
+        .iter()
+        .map(|p| PenPoint::new(p.0, p.1, 0.6))
+        .collect();
+    let mut samples = pen::pace(&pts, pen::DEFAULT_SPEED).unwrap();
+    pen::set_pressure_along(&mut samples, |t| 0.2 + 0.7 * t);
+    let mut e = direct_editor(800, 600);
+    e.set_tool(Tool::Brush(BrushKind::Pencil));
+    feed(&mut e, &samples);
+
+    let served = server.drawer().session.editor().unwrap();
+    assert_eq!(
+        served.drawing().layers[0].strokes,
+        e.drawing().layers[0].strokes
+    );
+}
+
+#[test]
+fn the_same_calls_give_the_same_png() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |sub: &str| {
+        let mut server = Server::new(dir.path().join(sub));
+        call(
+            &mut server,
+            "new_canvas",
+            json!({"width": 600, "height": 400}),
+        );
+        call(
+            &mut server,
+            "strokes",
+            json!({"strokes": [
+                {"svg_path": "M 50 200 Q 300 0 550 200", "pressure": [[0, 0.1], [0.5, 0.9], [1, 0.1]], "brush": {"brush": "ink"}},
+                {"points": [[60, 300, 0.4], [300, 360, 0.7], [540, 300, 0.4]], "brush": {"brush": "airbrush", "colour": "#cc4422"}},
+                {"svg_path": "M 300 200 m -60 0 a 60 60 0 1 0 120 0 a 60 60 0 1 0 -120 0", "brush": {"brush": "marker", "colour": "#2288aa"}}
+            ]}),
+        );
+        call(&mut server, "add_layer", json!({"name": "Top"}));
+        call(
+            &mut server,
+            "stroke",
+            json!({"points": [[100, 100, 0.5], [500, 120, 0.5]], "brush": {"brush": "pencil"}}),
+        );
+        let full = call(&mut server, "render", json!({"retina": true}));
+        let zoomed = call(
+            &mut server,
+            "render",
+            json!({"zoom": 3, "region": [250, 150, 100, 100]}),
+        );
+        let path = |r: &Value| -> std::path::PathBuf {
+            let info: Value =
+                serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+            info["path"].as_str().unwrap().into()
+        };
+        (
+            full["content"][1]["data"].as_str().unwrap().to_owned(),
+            std::fs::read(path(&full)).unwrap(),
+            std::fs::read(path(&zoomed)).unwrap(),
+        )
+    };
+    let a = run("a");
+    let b = run("b");
+    assert!(a.0 == b.0, "the returned images differ");
+    assert!(a.1 == b.1, "the full-size renders differ");
+    assert!(a.2 == b.2, "the zoomed renders differ");
+}
+
+#[test]
+fn the_render_is_the_app_viewport_frame() {
+    let mut server = Server::new(std::env::temp_dir());
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 300, "height": 200}),
+    );
+    call(
+        &mut server,
+        "stroke",
+        json!({"points": points_json(&trace()).as_array().unwrap().iter().map(|p| json!([p[0].as_f64().unwrap() - 250.0, p[1].as_f64().unwrap() - 120.0, p[2], p[3]])).collect::<Vec<_>>()}),
+    );
+    let r = call(
+        &mut server,
+        "render",
+        json!({"zoom": 2, "retina": true, "region": [50, 50, 100, 80]}),
+    );
+    let info: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(info["width"], 400);
+    assert_eq!(info["height"], 320);
+    assert_eq!(info["detail_view"], true);
+    let png = std::fs::read(info["path"].as_str().unwrap()).unwrap();
+
+    // The same frame straight from the app's viewport.
+    let mut e = gitaverse_imagination_mcp::session::editor_for(
+        server.drawer().session.editor().unwrap().notebook().clone(),
+    );
+    let (frame, detail) =
+        gitaverse_imagination_mcp::session::frame(&mut e, 2.0, 2.0, [50.0, 50.0, 100.0, 80.0])
+            .unwrap();
+    assert!(detail);
+    let view = ViewTransform {
+        zoom: 2.0,
+        rotation: 0.0,
+        pan: ((150.0 - 100.0) * 2.0, (100.0 - 90.0) * 2.0),
+        canvas: (300.0, 200.0),
+        view: (200.0, 160.0),
+    };
+    e.ensure_cache();
+    let mut vp = Viewport::default();
+    let style = FrameStyle {
+        workspace: Rgb8::new(20, 20, 28),
+        outline: [255, 255, 255, 40],
+        ruler: [140, 120, 255, 255],
+    };
+    let direct = vp
+        .render(
+            e.cache(),
+            e.drawing(),
+            e.active(),
+            &view,
+            2.0,
+            (400, 320),
+            style,
+            false,
+        )
+        .unwrap()
+        .clone();
+    assert!(
+        frame.data() == direct.data(),
+        "the frame differs from the viewport's"
+    );
+    let encoded = gitaverse_imagination_mcp::png::encode_frame(&direct).unwrap();
+    assert!(encoded.full == png, "the saved PNG differs");
+}
+
+#[test]
+fn a_saved_drawing_loads_in_imagination() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::new(dir.path().join("out"));
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 500, "height": 400, "background": "#fff8e7"}),
+    );
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": "M 50 50 L 450 350"}),
+    );
+    call(&mut server, "add_layer", json!({"name": "Colour"}));
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": "M 50 350 L 450 50", "brush": {"brush": "marker", "colour": "#ff8800"}}),
+    );
+    call(&mut server, "set_layer_opacity", json!({"opacity": 0.5}));
+    call(
+        &mut server,
+        "save",
+        json!({"folder": dir.path(), "name": "Cross", "idea": "Tests"}),
+    );
+    // Saving again replaces this session's drawing; another session gets a new name.
+    call(
+        &mut server,
+        "save",
+        json!({"folder": dir.path(), "name": "Cross", "idea": "Tests"}),
+    );
+    let mut other = Server::new(dir.path().join("out"));
+    call(
+        &mut other,
+        "stroke_path",
+        json!({"svg_path": "M 5 5 L 50 50"}),
+    );
+    call(
+        &mut other,
+        "save",
+        json!({"folder": dir.path(), "name": "Cross", "idea": "Tests"}),
+    );
+    // That session asking for "Cross" again replaces its "Cross 2" (no "Cross 3").
+    call(
+        &mut other,
+        "stroke_path",
+        json!({"svg_path": "M 50 5 L 5 50"}),
+    );
+    call(
+        &mut other,
+        "save",
+        json!({"folder": dir.path(), "name": "Cross", "idea": "Tests"}),
+    );
+
+    let ideas = dir.path().join(".imagination/Tests");
+    assert!(ideas.join("idea.json").is_file());
+    assert!(ideas.join("Cross/preview.png").is_file());
+    assert!(ideas.join("Cross 2/drawing.json").is_file());
+    assert!(!ideas.join("Cross 3").exists());
+
+    // Read back through the app's storage, from a copy in memory.
+    let fs = MemoryImaginationFs::default();
+    let json = std::fs::read(ideas.join("Cross/drawing.json")).unwrap();
+    let lib = Library::new("/repo", std::sync::Arc::new(fs.clone()));
+    let reference = DrawingRef::in_idea("Tests", "Cross");
+    futures_lite::future::block_on(lib.save(&reference, json, None)).unwrap();
+    let nb = futures_lite::future::block_on(lib.load(&reference)).unwrap();
+    let served = server.drawer().session.editor().unwrap();
+    assert_eq!(&nb, served.notebook());
+    let page = &nb.pages[0].drawing;
+    assert_eq!(page.background, Rgb8::new(0xff, 0xf8, 0xe7));
+    assert_eq!(page.layers.len(), 2);
+    assert_eq!(page.layers[1].name, "Colour");
+    assert!((page.layers[1].opacity - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn undo_clear_and_layers() {
+    let mut server = Server::new(std::env::temp_dir());
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": "M 10 10 L 100 100"}),
+    );
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": "M 10 100 L 100 10"}),
+    );
+    let strokes = |s: &Server| {
+        s.drawer()
+            .session
+            .editor()
+            .unwrap()
+            .drawing()
+            .stroke_count()
+    };
+    assert_eq!(strokes(&server), 2);
+    call(&mut server, "undo", json!({}));
+    assert_eq!(strokes(&server), 1);
+    call(&mut server, "redo", json!({}));
+    assert_eq!(strokes(&server), 2);
+    call(&mut server, "add_layer", json!({}));
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": "M 50 10 L 50 100"}),
+    );
+    call(&mut server, "clear", json!({"layer_only": true}));
+    assert_eq!(strokes(&server), 2);
+    call(&mut server, "select_layer", json!({"index": 0}));
+    assert_eq!(server.drawer().session.editor().unwrap().active(), 0);
+    call(&mut server, "clear", json!({}));
+    assert_eq!(strokes(&server), 0);
+    assert_eq!(
+        server
+            .drawer()
+            .session
+            .editor()
+            .unwrap()
+            .drawing()
+            .layers
+            .len(),
+        1
+    );
+    call(&mut server, "undo", json!({}));
+    assert_eq!(strokes(&server), 2);
+    // The default canvas.
+    let d = server.drawer().session.editor().unwrap().drawing();
+    assert_eq!((d.width, d.height), (1600, 1200));
+}
+
+/// A tool call that must fail; returns its message.
+fn call_err(server: &mut Server, name: &str, args: Value) -> String {
+    let reply = server
+        .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}))
+        .unwrap();
+    assert_eq!(reply["result"]["isError"], true, "{name}: {reply}");
+    reply["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn text_json(result: &Value) -> Value {
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn layers_can_be_renamed_hidden_moved_selected_by_name_and_deleted() {
+    let mut server = Server::new(std::env::temp_dir());
+    let layers = |s: &Server| {
+        s.drawer()
+            .session
+            .editor()
+            .unwrap()
+            .drawing()
+            .layers
+            .iter()
+            .map(|l| (l.name.clone(), l.visible))
+            .collect::<Vec<_>>()
+    };
+    call(&mut server, "set_layer", json!({"name": "Sketch"}));
+    call(&mut server, "add_layer", json!({"name": "Ink"}));
+    call(&mut server, "add_layer", json!({"name": "Colour"}));
+    call(
+        &mut server,
+        "set_layer",
+        json!({"layer": "Colour", "move_to": 0, "visible": false}),
+    );
+    assert_eq!(
+        layers(&server),
+        vec![
+            ("Colour".to_owned(), false),
+            ("Sketch".to_owned(), true),
+            ("Ink".to_owned(), true)
+        ]
+    );
+    // A hidden layer cannot be drawn on, and says so.
+    call(&mut server, "select_layer", json!({"name": "Colour"}));
+    assert!(
+        call_err(
+            &mut server,
+            "stroke_path",
+            json!({"svg_path": "M 0 0 L 9 9"})
+        )
+        .contains("hidden")
+    );
+    call(&mut server, "set_layer", json!({"visible": true}));
+    call(&mut server, "delete_layer", json!({"name": "Sketch"}));
+    assert_eq!(layers(&server).len(), 2);
+    assert!(call_err(&mut server, "select_layer", json!({"name": "Sketch"})).contains("no layer"));
+    call(&mut server, "delete_layer", json!({"index": 1}));
+    assert!(call_err(&mut server, "delete_layer", json!({"index": 0})).contains("only layer"));
+    // Each change is one undo step.
+    call(&mut server, "undo", json!({"steps": 2}));
+    assert_eq!(layers(&server).len(), 3);
+    assert!(call_err(&mut server, "set_layer", json!({})).contains("at least one"));
+}
+
+#[test]
+fn fill_paints_the_closed_area_on_the_active_layer() {
+    let mut server = Server::new(std::env::temp_dir());
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 200, "height": 200}),
+    );
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": "M 50 50 L 150 50 L 150 150 L 50 150 Z", "pressure": 0.9}),
+    );
+    call(&mut server, "add_layer", json!({"name": "Colour"}));
+    call(&mut server, "set_layer", json!({"move_to": 0}));
+    let r = call(
+        &mut server,
+        "fill",
+        json!({"x": 100, "y": 100, "colour": "#ff0000"}),
+    );
+    assert_eq!(text_json(&r)["filled"], true);
+    let e = server.drawer().session.editor().unwrap();
+    assert_eq!(e.drawing().layers[0].strokes.len(), 1);
+    // The colour applied to the fill only.
+    assert_ne!(e.color().to_rgb(), Rgb8::new(255, 0, 0));
+    // Inside is red, outside is still paper.
+    let r = call(&mut server, "render", json!({"retina": false}));
+    let bytes = std::fs::read(text_json(&r)["path"].as_str().unwrap()).unwrap();
+    let img = image::load_from_memory(&bytes).unwrap().to_rgb8();
+    assert_eq!(img.get_pixel(100, 100).0, [255, 0, 0]);
+    assert_eq!(img.get_pixel(20, 20).0, [255, 255, 255]);
+    let r = call(&mut server, "fill", json!({"x": 500, "y": 5}));
+    assert_eq!(text_json(&r)["filled"], false);
+}
+
+#[test]
+fn a_saved_drawing_opens_again_and_saves_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::new(dir.path().join("out"));
+    call(
+        &mut server,
+        "stroke_path",
+        json!({"svg_path": "M 10 10 L 300 200"}),
+    );
+    call(
+        &mut server,
+        "save",
+        json!({"folder": dir.path(), "name": "Again"}),
+    );
+    let saved = server.drawer().session.editor().unwrap().notebook().clone();
+
+    let mut later = Server::new(dir.path().join("out"));
+    call(
+        &mut later,
+        "open",
+        json!({"folder": dir.path(), "name": "Again"}),
+    );
+    assert_eq!(later.drawer().session.editor().unwrap().notebook(), &saved);
+    call(
+        &mut later,
+        "stroke_path",
+        json!({"svg_path": "M 10 200 L 300 10"}),
+    );
+    call(
+        &mut later,
+        "save",
+        json!({"folder": dir.path(), "name": "Again"}),
+    );
+    assert!(!dir.path().join(".imagination/Again 2").exists());
+    let mut check = Server::new(dir.path().join("out"));
+    call(
+        &mut check,
+        "open",
+        json!({"folder": dir.path(), "name": "Again"}),
+    );
+    assert_eq!(
+        check
+            .drawer()
+            .session
+            .editor()
+            .unwrap()
+            .drawing()
+            .stroke_count(),
+        2
+    );
+    assert!(
+        call_err(
+            &mut check,
+            "open",
+            json!({"folder": dir.path(), "name": "Missing"})
+        )
+        .contains("Missing")
+    );
+}
+
+#[test]
+fn render_returns_an_image_up_to_max_side() {
+    let mut server = Server::new(std::env::temp_dir());
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 1000, "height": 500}),
+    );
+    let r = call(&mut server, "render", json!({}));
+    let info = text_json(&r);
+    assert_eq!(
+        (info["width"].clone(), info["returned_width"].clone()),
+        (json!(2000), json!(1024))
+    );
+    let r = call(&mut server, "render", json!({"max_side": 2000}));
+    assert_eq!(text_json(&r)["returned_width"], 2000);
+    call_err(&mut server, "render", json!({"max_side": 10}));
+}

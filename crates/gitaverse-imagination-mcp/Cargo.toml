@@ -1,0 +1,36 @@
+[package]
+name = "gitaverse-imagination-mcp"
+description = "Gitaverse tool: an MCP server (JSON-RPC 2.0 over stdio) that draws in Imagination's format through the app's own editor, brushes and viewport, so an AI agent can sketch, look at the result and save it into a repository's .imagination folder. Headless: no window and no display."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "gitaverse_imagination_mcp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gitaverse-imagination-mcp"
+path = "src/main.rs"
+
+[dependencies]
+# The editor's input path (pressure curve, stabilizer, taper, brush presets), the rasterizer,
+# the viewport and the drawing.json format: everything is drawn through the app's own code.
+gitaverse-ui-imagination.workspace = true
+# The frames and the canvas are tiny-skia pixmaps.
+tiny-skia.workspace = true
+# Scales the image returned to the client down, and encodes it.
+image.workspace = true
+# The protocol: newline-delimited JSON-RPC 2.0.
+serde_json.workspace = true
+# Runs the storage futures (they are ready at once over the std::fs file access).
+futures-lite.workspace = true
+
+[dev-dependencies]
+# Temporary repository folders for the save tests.
+tempfile.workspace = true
