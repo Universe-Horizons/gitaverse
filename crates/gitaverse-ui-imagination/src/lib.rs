@@ -14,11 +14,14 @@
 //! | [`diff`] | comparing two versions of a drawing (the history's visual compare) |
 //! | [`export`] | flattening without the layer cache: PNG export, history thumbnails |
 //! | [`storage`] | the `.imagination/` folder through the injected `ImaginationFs`: catalog, create, rename, move, delete, save |
-//! | [`smoothing`] | one-euro input filter, Catmull-Rom interpolation |
-//! | [`feel`] | the pen pressure curve, the stabilizer, the ink pen's taper |
+//! | [`smoothing`] | one-euro input filter, the curve through a stroke's points |
+//! | [`feel`] | the pen pressure curve, the stabilizer, the tapers |
 //! | [`navigation`] | pen-only navigation: hand, zoom and rotate tools, the puck, snapping |
 //! | [`prefs`] | the settings that follow the user: pressure curve, puck, brush presets |
-//! | [`raster`] | stroke rasterization with tiny-skia |
+//! | [`raster`] | stroke rasterization: the renders, the live stroke, fills |
+//! | [`law`] | brush laws: width and tone over pressure, tilt and taper, per engine |
+//! | [`outline`] | a stroke's spine: the curve flattened into round-cone spans |
+//! | [`coverage`] | the exact per-pixel coverage of spans, and its resolve into colour |
 //! | [`blur`] | box blur of RGBA pictures: the page spread's soft neighbours |
 //! | [`cache`] | the memory-bounded layer cache (below / active / above composites) |
 //! | [`history`] | undo and redo with a memory budget |
@@ -34,9 +37,11 @@
 //! | [`detail`] | a zoomed-in view drawn from the vectors at screen resolution, in tiles |
 //! | [`view`] | the GPUI view: gallery and editor |
 
+mod airbrush;
 pub mod blur;
 pub mod cache;
 pub mod color;
+pub mod coverage;
 pub mod demo;
 pub mod detail;
 pub mod diff;
@@ -48,12 +53,17 @@ pub mod format;
 mod grain;
 pub mod history;
 pub mod keys;
+pub mod law;
 pub mod model;
 pub mod navigation;
+pub mod outline;
 pub mod pen_trace;
+mod pencil;
 pub mod prefs;
 pub mod pressure;
 pub mod preview;
+#[cfg(test)]
+mod probe;
 pub mod raster;
 pub mod smoothing;
 pub mod stack;

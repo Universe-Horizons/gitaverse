@@ -112,8 +112,9 @@ minimum point distance.
 `render` uses the app's canvas viewport. With `retina` (scale 2) the frame has two device pixels
 per view pixel, so even `zoom: 1` uses the screen-resolution detail view (it applies whenever
 zoom × scale is above 1, unless `GITAVERSE_IMAGINATION_DETAIL=0` turns it off, as in the app).
-To inspect a detail, render a `region` at a higher `zoom`. A frame may be at most 8192 pixels a
-side and 48 million pixels in all.
+To inspect a detail, render a `region` at a higher `zoom`. A render shows the view as the app
+does once the zoom has settled: the tiles drawn at the zoom itself (at 180 %, not tiles at 200 %
+scaled down). A frame may be at most 8192 pixels a side and 48 million pixels in all.
 
 ## Driving it without an MCP host
 

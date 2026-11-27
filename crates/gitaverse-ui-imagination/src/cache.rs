@@ -184,6 +184,24 @@ impl LayerCache {
         )
     }
 
+    /// [`LayerCache::damage_since`] as the rectangles themselves (overlapping ones merged), so
+    /// a frame composites only them rather than the box around them all.
+    pub fn damage_rects_since(&self, since: u64) -> Option<Vec<PixelRect>> {
+        if since < self.full_revision || since > self.revision {
+            return None;
+        }
+        let mut out: Vec<PixelRect> = Vec::new();
+        for (_, r) in self.damage.iter().filter(|(r, _)| *r > since) {
+            let mut r = *r;
+            // Merge with every rectangle it overlaps until none is left.
+            while let Some(k) = out.iter().position(|o| o.intersect(r).is_some()) {
+                r = r.union(out.swap_remove(k));
+            }
+            out.push(r);
+        }
+        Some(out)
+    }
+
     /// Forgets what `touched` changed.
     pub fn invalidate(&mut self, touched: Touched) {
         match touched {
@@ -350,13 +368,30 @@ impl LayerCache {
         }
     }
 
+    /// The live scratch buffer (read only), while a stroke is drawn.
+    pub fn live_scratch(&self) -> Option<&Pixmap> {
+        if self.live_style.is_some() {
+            self.live.as_ref()
+        } else {
+            None
+        }
+    }
+
     /// Updates the display in `rect` after the live stroke drew there.
     pub fn live_touched(&mut self, rect: PixelRect) {
         let Some(rect) = rect.clamp(self.width, self.height) else {
             return;
         };
         self.live_dirty = Some(self.live_dirty.map_or(rect, |d| d.union(rect)));
-        self.refresh_display(rect);
+        // Only where the display changes (the screen-resolution view works out its own, see
+        // `Detail::live_damage`).
+        let changed = match self.live.as_ref() {
+            Some(live) => raster::live_change(live, self.live_tail.as_ref(), rect),
+            None => vec![rect],
+        };
+        for r in changed {
+            self.refresh_display(r);
+        }
     }
 
     /// Replaces the provisional tail of the live stroke (`None` removes it) and updates the
@@ -365,18 +400,18 @@ impl LayerCache {
         if self.live_style.is_none() {
             return;
         }
-        let old = self.live_tail.as_ref().map(|t| t.rect);
-        let new = tail.as_ref().map(|t| t.rect);
+        // Only where the merged state changes (see `raster::tail_change`).
+        let changed = match self.live.as_ref() {
+            Some(live) => raster::tail_change(live, self.live_tail.as_ref(), tail.as_ref()),
+            None => [self.live_tail.as_ref(), tail.as_ref()]
+                .into_iter()
+                .flatten()
+                .map(|t| t.rect)
+                .collect(),
+        };
         self.live_tail = tail;
-        match (old, new) {
-            (Some(a), Some(b)) if a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1 => {
-                self.refresh_display(a.union(b));
-            }
-            (a, b) => {
-                for r in [a, b].into_iter().flatten() {
-                    self.refresh_display(r);
-                }
-            }
+        for r in changed {
+            self.refresh_display(r);
         }
     }
 
@@ -557,8 +592,26 @@ mod tests {
         opacity: 1.0,
         eraser: false,
         color: Rgb8::new(255, 0, 0),
-        strongest: true,
+        mode: crate::law::Mode::Solid,
     };
+
+    /// Draws every segment of `s` into the live state, as the editor does while drawing it.
+    fn draw_whole(live: &mut Pixmap, s: &Stroke) -> PixelRect {
+        let arc = crate::outline::arc_prefix(&s.points);
+        let ctx = crate::outline::StrokeCtx {
+            points: &s.points,
+            arc: &arc,
+            total: *arc.last().unwrap(),
+            scale: 1.0,
+            closes: false,
+        };
+        let mut w = crate::outline::SpineWalker::new();
+        let law = raster::BrushParams::of(s);
+        (0..s.points.len() - 1)
+            .filter_map(|i| raster::draw_segment(live, &mut w, law, &ctx, i))
+            .reduce(PixelRect::union)
+            .unwrap()
+    }
 
     fn stroke(brush: BrushKind, color: Rgb8, y: f32) -> Stroke {
         Stroke {
@@ -750,16 +803,7 @@ mod tests {
         let red = Rgb8::new(255, 0, 0);
         c.begin_live(STYLE);
         let s = stroke(BrushKind::Ink, red, 50.0);
-        let mut w = raster::Walker::new();
-        let rect = raster::draw_segment(
-            c.live_mut().unwrap(),
-            &mut w,
-            raster::BrushParams::of(&s),
-            red,
-            &s.points,
-            0,
-        )
-        .unwrap();
+        let rect = draw_whole(c.live_mut().unwrap(), &s);
         c.live_touched(rect);
         assert_eq!(c.sample(50, 50, &d), Some(red));
         c.add_strokes(std::slice::from_ref(&s));
@@ -768,16 +812,7 @@ mod tests {
         // A cancelled live stroke leaves nothing.
         c.begin_live(STYLE);
         let s2 = stroke(BrushKind::Ink, red, 10.0);
-        let mut w = raster::Walker::new();
-        let rect = raster::draw_segment(
-            c.live_mut().unwrap(),
-            &mut w,
-            raster::BrushParams::of(&s2),
-            red,
-            &s2.points,
-            0,
-        )
-        .unwrap();
+        let rect = draw_whole(c.live_mut().unwrap(), &s2);
         c.live_touched(rect);
         c.end_live();
         assert_eq!(c.sample(50, 10, &d), Some(Rgb8::WHITE));

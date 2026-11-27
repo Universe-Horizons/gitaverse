@@ -1,6 +1,7 @@
 //! How the pen feels: the global pressure curve, the per-brush stabilizer (smoothing) and the
-//! tapered ends of the ink pen. Applied to the input before a point is stored, so what is in
-//! `drawing.json` is what was drawn and the file format does not change.
+//! tapered ends of a stroke. The curve and the stabilizer apply to the input before a point is
+//! stored, so what is in `drawing.json` is what was drawn; the taper is drawn from the stored
+//! stroke's length (`"dynamics": "...+taper"`).
 //!
 //! - [`PressureCurve`]: a soft…firm response (a gamma: soft gives more ink for a light touch,
 //!   firm needs a harder press) and a minimum, both applied to the pen's pressure before the
@@ -11,10 +12,9 @@
 //!   corners); above it the stroke also follows the pen on a pulled string of up to
 //!   [`MAX_STRING`] view pixels. When the pen lifts, the stroke is finished to the pen's last
 //!   point ([`Smoother::last_raw`]).
-//! - [`taper`]: the ink pen's tapered start and end, as a pressure factor by the distance from
-//!   the stroke's start and end: about one diameter long, never more than
-//!   [`TAPER_MAX_SHARE`] of the stroke, and never thinner than [`TAPER_FLOOR`] (a short stem
-//!   keeps its body).
+//! - [`Tapers`]: the tapered start and end of a stroke, drawn as a share of the radius by the
+//!   distance from the stroke's start and end: [`TAPER_SIZES`] sizes long, never more than
+//!   [`TAPER_MAX_SHARE`] of the stroke, down to a point at the tip (see `outline`).
 
 use crate::smoothing::PointFilter;
 
@@ -372,41 +372,89 @@ fn toward(from: (f32, f32), to: (f32, f32), limit: f32) -> (f32, f32) {
     (from.0 + dx * k, from.1 + dy * k)
 }
 
-/// The share of the pressure a tapered end keeps at its very tip.
-pub const TAPER_FLOOR: f32 = 0.35;
+/// How many brush sizes a pen taper is long.
+pub const TAPER_SIZES: f32 = 2.5;
+/// The least length of a pen taper, canvas pixels.
+pub const TAPER_MIN: f32 = 3.0;
 /// The largest share of a stroke's length each tapered end may take.
 pub const TAPER_MAX_SHARE: f32 = 0.3;
 
-/// The ink pen's taper: the share of the pressure kept by a point `from_start` canvas pixels
-/// along a stroke of length `total` (and so `total - from_start` from its end), for a brush of
-/// diameter `size`. Each end thins over [`taper_length`], or [`TAPER_MAX_SHARE`] of the stroke
-/// if that is shorter; where the two ends meet the thinner one wins. A stroke of no length is
-/// not tapered.
-pub fn taper(from_start: f32, total: f32, size: f32) -> f32 {
-    let length = taper_length(size).min(TAPER_MAX_SHARE * total);
-    if length <= 1e-4 {
-        return 1.0;
-    }
-    let end = |d: f32| {
-        let t = (d / length).clamp(0.0, 1.0);
-        TAPER_FLOOR + (1.0 - TAPER_FLOOR) * t * t * (3.0 - 2.0 * t)
+/// The lengths of a stroke's tapered start and end, canvas pixels, before the limit by the
+/// stroke's length (0: that end is not tapered). The taper is drawn: it scales the radius,
+/// from 0 at the tip (a point) to the full width, so the stored pressures stay the pen's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tapers {
+    /// The start's taper length.
+    pub start: f32,
+    /// The end's taper length.
+    pub end: f32,
+}
+
+impl Tapers {
+    /// No taper.
+    pub const NONE: Self = Self {
+        start: 0.0,
+        end: 0.0,
     };
-    end(from_start).min(end(total - from_start))
+
+    /// The pen taper of a brush of diameter `size`: both ends over
+    /// max([`TAPER_MIN`], [`TAPER_SIZES`] × size).
+    pub fn pen(size: f32) -> Self {
+        let l = (TAPER_SIZES * size).max(TAPER_MIN);
+        Self { start: l, end: l }
+    }
+
+    /// The longer of the two at each end (the thinner wins everywhere).
+    #[must_use]
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            start: self.start.max(other.start),
+            end: self.end.max(other.end),
+        }
+    }
+
+    /// Each end's length on a stroke of length `total`: at most [`TAPER_MAX_SHARE`] of it.
+    pub fn lengths(self, total: f32) -> (f32, f32) {
+        let cap = TAPER_MAX_SHARE * total.max(0.0);
+        (self.start.min(cap), self.end.min(cap))
+    }
+
+    /// The share of the radius kept `s` canvas pixels along a stroke of length `total`: the
+    /// thinner of the two ends' [`ease`], 1 for an end without taper and for a stroke of no
+    /// length (a dot is not tapered). `end: false` leaves the end untapered (a closed stroke).
+    pub fn factor(self, s: f32, total: f32, end: bool) -> f32 {
+        if total <= 0.0 {
+            return 1.0;
+        }
+        let (ls, le) = self.lengths(total);
+        let mut f: f32 = 1.0;
+        if ls > 1e-6 {
+            f = f.min(ease(s / ls));
+        }
+        if end && le > 1e-6 {
+            f = f.min(ease((total - s) / le));
+        }
+        f
+    }
+
+    /// The arc lengths at the start and at the end within which the factor can still change
+    /// as the stroke grows: at the start the whole taper until [`TAPER_MAX_SHARE`] of the
+    /// stroke reaches it (0 from then on), at the end the whole end taper.
+    pub fn unsettled(self, total: f32) -> (f32, f32) {
+        let start = if TAPER_MAX_SHARE * total >= self.start {
+            0.0
+        } else {
+            self.start
+        };
+        (start, self.end)
+    }
 }
 
-/// How long the ink pen's tapered ends are, canvas pixels, before the limit by the stroke's
-/// length: about one diameter.
-pub fn taper_length(size: f32) -> f32 {
-    size.max(3.0)
-}
-
-/// Whether a point `from_start` canvas pixels along a stroke whose length so far is `total`
-/// already has the taper share it will keep however the stroke goes on (see [`taper`]): it is
-/// out of reach of the end taper, and its start taper can no longer lengthen.
-pub fn taper_settled(from_start: f32, total: f32, size: f32) -> bool {
-    let full = taper_length(size);
-    let start = from_start >= full || TAPER_MAX_SHARE * total >= full;
-    start && total - from_start >= full
+/// The taper's shape at `u` (0 at the tip, 1 where it meets the body; clamped): 1 − (1 − u)²,
+/// steepest at the tip (slope 2) and flat where it joins the body.
+pub fn ease(u: f32) -> f32 {
+    let v = 1.0 - u.clamp(0.0, 1.0);
+    1.0 - v * v
 }
 
 #[cfg(test)]
@@ -677,48 +725,83 @@ mod tests {
     }
 
     #[test]
-    fn the_taper_grows_from_a_point_to_full_pressure() {
-        // A long stroke: each end thins over one diameter.
-        assert!((taper(0.0, 200.0, 10.0) - TAPER_FLOOR).abs() < 1e-6);
-        assert!((taper(200.0, 200.0, 10.0) - TAPER_FLOOR).abs() < 1e-6);
-        assert_eq!(taper(10.0, 200.0, 10.0), 1.0);
-        assert_eq!(taper(100.0, 200.0, 10.0), 1.0);
-        assert!(taper(3.0, 200.0, 10.0) < taper(6.0, 200.0, 10.0));
-        // Thin pens still get a visible taper.
-        assert_eq!(taper_length(1.0), 3.0);
-        // A stroke of no length (a dot) is not tapered.
-        assert_eq!(taper(0.0, 0.0, 10.0), 1.0);
+    fn the_taper_eases_from_a_point_to_the_body() {
+        assert_eq!(ease(0.0), 0.0);
+        assert_eq!(ease(1.0), 1.0);
+        assert_eq!(ease(2.0), 1.0);
+        let h = 1e-3;
+        assert!((ease(h) / h - 2.0).abs() < 0.01, "slope 2 at the tip");
+        assert!((ease(1.0) - ease(1.0 - h)) / h < 0.01, "flat at the body");
+        // A long stroke: each end thins over 2.5 sizes, to a point.
+        let t = Tapers::pen(10.0);
+        assert_eq!(
+            t,
+            Tapers {
+                start: 25.0,
+                end: 25.0
+            }
+        );
+        assert_eq!(t.factor(0.0, 200.0, true), 0.0);
+        assert_eq!(t.factor(200.0, 200.0, true), 0.0);
+        assert_eq!(t.factor(25.0, 200.0, true), 1.0);
+        assert_eq!(t.factor(100.0, 200.0, true), 1.0);
+        assert!(t.factor(3.0, 200.0, true) < t.factor(6.0, 200.0, true));
+        // Closed: the end is not tapered.
+        assert_eq!(t.factor(200.0, 200.0, false), 1.0);
+        // Thin pens still get a visible taper; a dot is not tapered.
+        assert_eq!(Tapers::pen(1.0).start, TAPER_MIN);
+        assert_eq!(t.factor(0.0, 0.0, true), 1.0);
+        assert_eq!(Tapers::NONE.factor(0.0, 50.0, true), 1.0);
+        assert_eq!(
+            Tapers {
+                start: 0.0,
+                end: 9.0
+            }
+            .union(Tapers {
+                start: 4.0,
+                end: 2.0
+            }),
+            Tapers {
+                start: 4.0,
+                end: 9.0
+            }
+        );
     }
 
     #[test]
-    fn a_short_stroke_keeps_its_body() {
-        // A 10 px stem of a 6 px pen: each end takes at most 30 %, the middle stays full, and
-        // the ends combine by the thinner (not multiplied).
-        let (total, size) = (10.0, 6.0);
-        assert_eq!(taper(5.0, total, size), 1.0);
-        assert_eq!(taper(3.0, total, size), 1.0);
-        assert!(taper(1.5, total, size) > 0.6);
+    fn a_short_stroke_keeps_its_body_and_its_taper_is_symmetric() {
+        // A 10 px stem of a 6 px pen: each end takes at most 30 %, the middle stays full.
+        let (total, t) = (10.0, Tapers::pen(6.0));
+        assert_eq!(t.lengths(total), (3.0, 3.0));
+        assert_eq!(t.factor(5.0, total, true), 1.0);
+        assert_eq!(t.factor(3.0, total, true), 1.0);
         for i in 0..=100 {
             let d = i as f32 / 10.0;
-            let share = taper(d, total, size);
-            assert!(share >= TAPER_FLOOR - 1e-6, "{d}: {share}");
-            // Symmetric.
-            assert!((share - taper(total - d, total, size)).abs() < 1e-5);
+            let share = t.factor(d, total, true);
+            assert!(
+                (share - t.factor(total - d, total, true)).abs() < 1e-5,
+                "{d}"
+            );
         }
     }
 
     #[test]
-    fn a_settled_point_keeps_its_share() {
-        let size = 6.0;
-        for total in [4.0f32, 12.0, 25.0, 60.0] {
-            for i in 0..=60 {
+    fn a_settled_point_keeps_its_factor() {
+        let t = Tapers::pen(6.0);
+        for total in [4.0f32, 12.0, 25.0, 60.0, 120.0] {
+            let (start, end) = t.unsettled(total);
+            for i in 0..=120 {
                 let d = i as f32;
-                if d > total || !taper_settled(d, total, size) {
+                if d > total || d < start || total - d < end {
                     continue;
                 }
-                let now = taper(d, total, size);
+                let now = t.factor(d, total, true);
                 for more in [0.0f32, 1.0, 7.5, 40.0, 500.0] {
-                    assert_eq!(now, taper(d, total + more, size), "{d} of {total} + {more}");
+                    assert_eq!(
+                        now,
+                        t.factor(d, total + more, true),
+                        "{d} of {total} + {more}"
+                    );
                 }
             }
         }

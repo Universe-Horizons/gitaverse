@@ -292,10 +292,18 @@ pub fn frame(
     };
     let mut vp = Viewport::default();
     let detail = vp.detail().config().enabled && zoom * scale > 1.0;
-    let pixmap = vp
+    let mut pixmap = vp
         .render(e.cache(), d, e.active(), &view, scale, size, STYLE, false)
         .ok_or_else(|| "the frame could not be allocated".to_owned())?
         .clone();
+    // A still view, as the app shows it once the zoom has settled: the tiles at the zoom itself.
+    if vp.wants_settle() {
+        vp.settle(vp.zoom_bits());
+        pixmap = vp
+            .render(e.cache(), d, e.active(), &view, scale, size, STYLE, false)
+            .ok_or_else(|| "the frame could not be allocated".to_owned())?
+            .clone();
+    }
     Ok((pixmap, detail && vp.detail().rendered() > 0))
 }
 

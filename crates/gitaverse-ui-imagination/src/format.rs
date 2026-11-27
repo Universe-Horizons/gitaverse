@@ -1277,7 +1277,7 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_is_written_only_for_engine_2_and_read_back() {
+    fn the_engine_is_written_only_for_engines_after_the_classic_one_and_read_back() {
         let mut d = sample_drawing();
         let base = d.layers[0].strokes[0].clone();
         // An ink stroke with the classic drives and engine 2: `engine` after `opacity`.
@@ -1297,10 +1297,10 @@ mod tests {
         let nb = Notebook::from_drawing(d);
         let json = to_json(&nb);
         assert!(
-            json.contains("\"opacity\": 1, \"engine\": 2, \"points\""),
+            json.contains("\"opacity\": 1, \"engine\": 3, \"points\""),
             "{json}"
         );
-        assert!(json.contains("\"dynamics\": \"both\", \"engine\": 2, \"points\""));
+        assert!(json.contains("\"dynamics\": \"both\", \"engine\": 3, \"points\""));
         assert_eq!(
             json.matches("\"engine\"").count(),
             2,
@@ -1321,16 +1321,81 @@ mod tests {
         );
         // `"engine": 1` is the classic response, written without the key.
         let one = from_json(
-            json.replacen("\"engine\": 2", "\"engine\": 1", 1)
+            json.replacen("\"engine\": 3", "\"engine\": 1", 1)
                 .as_bytes(),
         )
         .unwrap();
         assert_eq!(one.pages[0].drawing.layers[0].strokes[1].dynamics, None);
         // An engine this build does not know refuses the file, so it is never saved over.
-        let three = json.replacen("\"engine\": 2", "\"engine\": 3", 1);
+        let four = json.replacen("\"engine\": 3", "\"engine\": 4", 1);
         assert!(
-            matches!(from_json(three.as_bytes()), Err(FormatError::Invalid(why)) if why == "unknown engine 3")
+            matches!(from_json(four.as_bytes()), Err(FormatError::Invalid(why)) if why == "unknown engine 4")
         );
+    }
+
+    #[test]
+    fn the_taper_is_written_in_the_dynamics_and_read_back() {
+        let mut d = sample_drawing();
+        let base = d.layers[0].strokes[0].clone();
+        for (brush, dynamics) in [
+            (
+                BrushKind::Ink,
+                Dynamics {
+                    taper: true,
+                    ..Dynamics::default_for(BrushKind::Ink)
+                },
+            ),
+            (
+                BrushKind::Pencil,
+                Dynamics {
+                    tilt: true,
+                    taper: true,
+                    ..Dynamics::default_for(BrushKind::Pencil)
+                },
+            ),
+        ] {
+            let mut s = base.clone();
+            s.brush = brush;
+            s.dynamics = Some(dynamics);
+            s.quantize();
+            assert_eq!(s.dynamics, Some(dynamics), "kept by quantize");
+            d.layers[0].strokes.push(s);
+        }
+        let nb = Notebook::from_drawing(d);
+        let json = to_json(&nb);
+        assert!(json.contains("\"dynamics\": \"size+taper\", \"engine\": 3, \"points\""));
+        assert!(json.contains("\"dynamics\": \"both+tilt+taper\", \"engine\": 3, \"points\""));
+        let back = from_json(json.as_bytes()).unwrap();
+        assert_eq!(back, nb);
+        assert_eq!(to_json(&back), json, "byte-stable");
+        // Only that order is read.
+        let swapped = json.replacen("both+tilt+taper", "both+taper+tilt", 1);
+        assert!(from_json(swapped.as_bytes()).is_err());
+        // An engine-2 stroke with the taper (never written by this build) is read with it.
+        let two = json.replacen(
+            "\"size+taper\", \"engine\": 3",
+            "\"size+taper\", \"engine\": 2",
+            1,
+        );
+        let back = from_json(two.as_bytes()).unwrap();
+        let s = &back.pages[0].drawing.layers[0].strokes[1];
+        assert!(s.dynamics().taper && s.dynamics().engine == Engine::V2);
+    }
+
+    #[test]
+    fn an_engine_2_file_with_baked_tapers_reads_and_writes_byte_identical() {
+        // An ink stroke as engine 2 saved it: the taper baked into the stored pressures.
+        let old = r##"{"format": "gitaverse-imagination-drawing", "version": 1, "width": 200, "height": 80, "background": "#ffffff", "layers": [{"name": "Layer 1", "visible": true, "opacity": 1, "strokes": [{"brush": "ink", "color": "#1d1d1f", "size": 6, "opacity": 1, "engine": 2, "points": [[10, 40, 0.35], [14, 40, 0.71], [20, 40, 1], [60, 40, 1], [66, 40, 0.71], [70, 40, 0.35]]}]}]}"##;
+        let nb = from_json(old.as_bytes()).unwrap();
+        let s = &nb.pages[0].drawing.layers[0].strokes[0];
+        assert_eq!(s.dynamics().engine, Engine::V2);
+        assert!(!s.dynamics().taper, "its taper is in its pressures");
+        let again = to_json(&nb);
+        assert_eq!(from_json(again.as_bytes()).unwrap(), nb);
+        assert_eq!(to_json(&from_json(again.as_bytes()).unwrap()), again);
+        assert!(again.contains(
+            "\"opacity\": 1, \"engine\": 2, \"points\": [[10, 40, 0.35], [14, 40, 0.71]"
+        ));
     }
 
     #[test]

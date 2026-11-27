@@ -88,11 +88,14 @@ fn main() {
 
 fn run(d: &Drawing, case: &Case) {
     let (view, scale) = (case.view, case.scale);
-    for (brush, label) in [
-        (BrushKind::Ink, "ink pen"),
-        (BrushKind::Pencil, "pencil"),
-        (BrushKind::Marker, "marker"),
-        (BrushKind::Airbrush, "airbrush"),
+    for (brush, label, size) in [
+        (BrushKind::Ink, "ink pen", None),
+        (BrushKind::Pencil, "pencil", None),
+        (BrushKind::Marker, "marker", None),
+        (BrushKind::Airbrush, "airbrush", None),
+        // Wide brushes: their unfinished end is a wide disc drawn again at every input.
+        (BrushKind::Airbrush, "airbrush 300", Some(300.0)),
+        (BrushKind::Eraser, "eraser 500", Some(500.0)),
     ] {
         let mut e = Editor::new(Notebook::from_drawing(d.clone()), view);
         if let Some((zoom, centre)) = case.zoom {
@@ -101,6 +104,9 @@ fn run(d: &Drawing, case: &Case) {
         }
         e.set_active(1);
         e.set_tool(Tool::Brush(brush));
+        if let Some(size) = size {
+            e.set_size(size);
+        }
         e.ensure_cache();
         let mut vp = Viewport::default();
         let size = ((view.0 * scale) as u32, (view.1 * scale) as u32);
@@ -178,7 +184,7 @@ fn run(d: &Drawing, case: &Case) {
         }
         e.end_stroke();
         println!(
-            "{label:9} input p50 {:6.2} ms p95 {:6.2} | frame+image p50 {:6.2} p95 {:6.2} | \
+            "{label:12} input p50 {:6.2} ms p95 {:6.2} | frame+image p50 {:6.2} p95 {:6.2} | \
              fresh frame p50 {:6.2} | whole image p50 {:6.2} | total p50 {:6.2} p95 {:6.2} ms",
             ms(percentile(&mut input, 0.5)),
             ms(percentile(&mut input, 0.95)),

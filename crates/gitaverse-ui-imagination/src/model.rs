@@ -226,17 +226,22 @@ pub enum Engine {
     /// grip and narrows to 35 %, the marker's width spans 55 to 100 %, the airbrush reaches its
     /// flow in one pass). Written as `"engine": 2`.
     V2,
+    /// Engine 3: the drawn taper that ends in a point ([`Dynamics::taper`]), and the pencil's
+    /// and airbrush's own laws (see `law`). Ink, marker and eraser keep engine 2's widths and
+    /// tones. Written as `"engine": 3`.
+    V3,
 }
 
 impl Engine {
     /// The engine new strokes get.
-    pub const CURRENT: Self = Self::V2;
+    pub const CURRENT: Self = Self::V3;
 
     /// The number stored in `drawing.json`.
     pub const fn number(self) -> u32 {
         match self {
             Self::Classic => 1,
             Self::V2 => 2,
+            Self::V3 => 3,
         }
     }
 
@@ -245,6 +250,7 @@ impl Engine {
         match n {
             1 => Some(Self::Classic),
             2 => Some(Self::V2),
+            3 => Some(Self::V3),
             _ => None,
         }
     }
@@ -262,6 +268,10 @@ pub struct Dynamics {
     pub tilt: bool,
     /// The pressure response's engine.
     pub engine: Engine,
+    /// The stroke's ends taper to a point, drawn from its length (engine 3; strokes of
+    /// engines 1 and 2 had their tapers baked into their stored pressures). Written as
+    /// `+taper`.
+    pub taper: bool,
 }
 
 impl Dynamics {
@@ -277,6 +287,7 @@ impl Dynamics {
             },
             tilt: false,
             engine: Engine::Classic,
+            taper: false,
         }
     }
 
@@ -294,37 +305,46 @@ impl Dynamics {
             },
             tilt: false,
             engine: Engine::CURRENT,
+            taper: false,
         }
     }
 
-    /// Whether what pressure drives and the tilt shading are the brush's classic ones (the
-    /// engine aside): `drawing.json` then has no `dynamics` key.
+    /// Whether what pressure drives, the tilt shading and the taper are the brush's classic
+    /// ones (the engine aside): `drawing.json` then has no `dynamics` key.
     pub fn classic_drives(self, brush: BrushKind) -> bool {
         let c = Self::classic(brush);
-        self.pressure == c.pressure && self.tilt == c.tilt
+        self.pressure == c.pressure && self.tilt == c.tilt && !self.taper
     }
 
-    /// The `dynamics` value of `drawing.json`: `size`, `opacity` or `both`, with `+tilt` when
-    /// tilt shades.
+    /// The `dynamics` value of `drawing.json`: `size`, `opacity` or `both`, then `+tilt` when
+    /// tilt shades and `+taper` when the ends taper (in that order).
     pub fn to_name(self) -> String {
+        let mut name = self.pressure.as_str().to_owned();
         if self.tilt {
-            format!("{}+tilt", self.pressure.as_str())
-        } else {
-            self.pressure.as_str().to_owned()
+            name.push_str("+tilt");
         }
+        if self.taper {
+            name.push_str("+taper");
+        }
+        name
     }
 
-    /// Parses a `dynamics` value ([`Dynamics::to_name`]), with the classic engine (the engine
-    /// is a key of its own).
+    /// Parses a `dynamics` value ([`Dynamics::to_name`], in exactly that order), with the
+    /// classic engine (the engine is a key of its own).
     pub fn from_name(name: &str) -> Option<Self> {
-        let (pressure, tilt) = match name.strip_suffix("+tilt") {
+        let (rest, taper) = match name.strip_suffix("+taper") {
             Some(p) => (p, true),
             None => (name, false),
+        };
+        let (pressure, tilt) = match rest.strip_suffix("+tilt") {
+            Some(p) => (p, true),
+            None => (rest, false),
         };
         Some(Self {
             pressure: PressureDrives::from_name(pressure)?,
             tilt,
             engine: Engine::Classic,
+            taper,
         })
     }
 }
@@ -1347,7 +1367,7 @@ mod tests {
     }
 
     #[test]
-    fn new_strokes_default_to_engine_2_with_pressure_everywhere() {
+    fn new_strokes_default_to_engine_3_with_pressure_everywhere() {
         use PressureDrives::{Both, Size};
         for (brush, drives) in [
             (BrushKind::Pencil, Both),
@@ -1357,14 +1377,31 @@ mod tests {
             (BrushKind::Eraser, Size),
         ] {
             let d = Dynamics::default_for(brush);
-            assert_eq!((d.pressure, d.tilt, d.engine), (drives, false, Engine::V2));
+            assert_eq!(
+                (d.pressure, d.tilt, d.engine, d.taper),
+                (drives, false, Engine::V3, false)
+            );
             assert_eq!(Dynamics::classic(brush).engine, Engine::Classic);
         }
-        assert_eq!(Engine::CURRENT, Engine::V2);
-        for e in [Engine::Classic, Engine::V2] {
+        assert_eq!(Engine::CURRENT, Engine::V3);
+        for e in [Engine::Classic, Engine::V2, Engine::V3] {
             assert_eq!(Engine::from_number(e.number()), Some(e));
         }
-        assert_eq!(Engine::from_number(3), None);
+        assert_eq!(Engine::from_number(4), None);
+        for name in ["size+taper", "both+tilt+taper", "opacity+tilt", "both"] {
+            assert_eq!(
+                Dynamics::from_name(name).map(Dynamics::to_name).as_deref(),
+                Some(name)
+            );
+        }
+        assert_eq!(Dynamics::from_name("size+taper+tilt"), None);
+        assert!(
+            !Dynamics {
+                taper: true,
+                ..Dynamics::classic(BrushKind::Ink)
+            }
+            .classic_drives(BrushKind::Ink)
+        );
         assert_eq!(
             Dynamics::from_name("both+tilt").map(|d| d.engine),
             Some(Engine::Classic)

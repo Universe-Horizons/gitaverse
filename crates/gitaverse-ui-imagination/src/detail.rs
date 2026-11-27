@@ -11,10 +11,10 @@
 //! - A tile is [`TILE`] × [`TILE`] pixels at `s` on a grid fixed to the canvas, rendered with an
 //!   [`APRON`] of 2 pixels on each side, so bilinear sampling at its edges reads real
 //!   neighbours. Layers are composited as the layer cache does them ([`Drawing::layer_effect`],
-//!   a temporary tile for a translucent layer or one holding eraser strokes); a stroke's dabs
-//!   are placed once at the tiles' scale (its points and size scaled, the pencil's grain
-//!   sampled at canvas coordinates), and each tile draws only the runs of dabs whose marks
-//!   reach it ([`raster::render_dab_runs`]); fills go through [`raster::render_fill_view`].
+//!   a temporary tile for a translucent layer or one holding eraser strokes); a stroke's spine
+//!   is flattened once at the tiles' scale ([`crate::outline::spans`]; the pencil's grain
+//!   sampled at canvas coordinates), and each tile draws only the runs of spans that reach it
+//!   ([`raster::render_span_runs`]); fills go through [`raster::render_fill_view`].
 //!   Pixels
 //!   outside the canvas stay transparent. A tile nothing touches stores no pixels (transparent,
 //!   or the paper for *below*).
@@ -29,14 +29,15 @@
 //!   away from the view are dropped.
 //! - While a stroke is drawn, the active tiles it touches are shown as copies with the strokes
 //!   lifting the pen would commit ([`LayerCache::live_strokes`]) composited in, with the same
-//!   marks and blend as the commit, so lifting the pen changes no pixel. Its dabs are walked
-//!   again each frame only from a little before the first point that changed, and the dabs
-//!   that stayed the same are kept, per tile, in a scratch; when the pen lifts, those scratches
-//!   become the stroke's marks in the active tiles, so the commit draws only the last dabs.
+//!   spans and blend as the commit, so lifting the pen changes no pixel. Its spine is walked
+//!   again each frame only from the first segment that may have changed (a point it reads
+//!   changed, or the taper or the airbrush's dwell can still change it), and the spans that
+//!   stayed the same are kept, per tile, in a scratch; when the pen lifts, those scratches
+//!   become the stroke's state in the active tiles, so the commit stamps only the last spans.
 //! - The tiles of a frame are capped at [`BUDGET`] bytes: when the visible tiles of all three
 //!   sets would exceed it, a lower step is used, and below √2 the view falls back to the layer
 //!   cache. The scratches of the stroke being drawn count towards it: a tile that has no room
-//!   left for one draws the stroke's dabs again each frame instead.
+//!   left for one draws the stroke's spans again each frame instead.
 //!   `GITAVERSE_IMAGINATION_DETAIL=0` turns it off.
 
 #![allow(
@@ -59,8 +60,12 @@ use tiny_skia::{
 };
 
 use crate::cache::LayerCache;
+use crate::coverage::{self, StampCtx};
+use crate::law::{BrushParams, Mode};
 use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke};
-use crate::raster::{self, Dab, Grid, PixelRect};
+use crate::outline::{self, Span, SpineWalker, StrokeCtx};
+use crate::raster::{self, Grid, PixelRect};
+use crate::smoothing::REACH;
 
 /// A tile's side, in pixels at its scale.
 pub const TILE: u32 = 256;
@@ -110,6 +115,10 @@ impl Default for DetailConfig {
         }
     }
 }
+
+/// The step of a plan whose tiles are at the device zoom itself (see [`Detail::plan`]) rather
+/// than at a power of √2.
+pub const EXACT_STEP: i32 = 0;
 
 /// The scale of step `k`: √2^k.
 pub fn scale_of(step: i32) -> f32 {
@@ -190,6 +199,8 @@ impl Plan {
 struct Key {
     cache: u64,
     step: i32,
+    /// The scale's bits (an exact plan's scale is not its step's).
+    scale: u32,
     size: (u32, u32),
     tile: u32,
 }
@@ -208,21 +219,71 @@ pub struct Detail {
     live: Vec<LiveMarks>,
     /// Tiles rendered since the detail view was made (for tests).
     rendered: u64,
+    /// This frame's copies of the active tiles with the strokes being drawn composited, kept
+    /// while the frame composites its damaged rectangles (several may cross one tile), dropped
+    /// by [`Detail::end_frame`].
+    frame_tiles: std::cell::RefCell<BTreeMap<TileId, Pixmap>>,
+    /// The active tiles the strokes being drawn reached at the last [`Detail::update_live`],
+    /// and those of them whose pixels may have changed since the one before (see
+    /// [`Detail::live_damage`]).
+    live_reached: std::collections::BTreeSet<TileId>,
+    live_damage: Vec<PixelRect>,
 }
 
-/// A stroke being drawn at the tiles' scale: its dabs, their bounds, and per active tile a
-/// scratch holding the first dabs (those that did not change from one frame to the next), so
-/// a frame draws only the newer ones.
+/// A stroke being drawn at the tiles' scale: its spans, their bounds, and per active tile a
+/// scratch holding the state of the first spans (those that did not change from one frame to
+/// the next), so a frame stamps only the newer ones.
 #[derive(Debug)]
 struct LiveMarks {
     stroke: Stroke,
-    dabs: Vec<Dab>,
-    /// After each segment walked: the walker, how many dabs there were and their bounds, so the
-    /// next frame walks again only from where the stroke changed.
-    walked: Vec<(raster::Walker, usize, Option<PixelRect>)>,
+    /// The stroke's length when last walked.
+    total: f32,
+    spans: Vec<Span>,
+    /// After each segment walked: the walker, how many spans there were and their bounds, so
+    /// the next frame walks again only from where the stroke changed.
+    walked: Vec<(SpineWalker, usize, Option<PixelRect>)>,
     bounds: Option<PixelRect>,
-    /// Per tile: the scratch (tile-sized, full opacity) and how many dabs it holds.
-    baked: BTreeMap<TileId, (Pixmap, usize)>,
+    /// Per tile: the scratch of the spans it holds.
+    baked: BTreeMap<TileId, Baked>,
+    /// Where the spans that changed at the last walk (the old ones dropped and the new ones
+    /// added) reach: the only pixels the walk may have changed.
+    changed: Option<PixelRect>,
+}
+
+/// One tile's scratch of a stroke being drawn.
+#[derive(Debug)]
+struct Baked {
+    /// The tile-sized state.
+    state: Pixmap,
+    /// How many spans it holds.
+    n: usize,
+    /// Once no span after them can change the tile: the state resolved over the tile as it
+    /// is, ready to composite, so a frame does not resolve it again.
+    shown: Option<Shown>,
+    /// Whether every pixel of `state` is at full coverage (Solid and Shaded): no span can
+    /// change it (the inside of a wide brush).
+    full: bool,
+}
+
+/// A resolved scratch (see [`Baked::shown`]): dropped when a span stamped into the scratch
+/// reaches the tile.
+#[derive(Debug)]
+struct Shown {
+    /// [`Detail::rendered`] when it was resolved (a tile rendered since may hold other pixels).
+    rendered: u64,
+    /// Where it lies in the tile.
+    rect: PixelRect,
+    /// Its pixels, premultiplied, at full opacity; or, with `copy` (the airbrush, which blends
+    /// with its own rounding), the tile's pixels with the stroke composited.
+    pixels: Pixmap,
+    /// Whether `pixels` replace the tile's (rather than go over them).
+    copy: bool,
+}
+
+impl Baked {
+    fn bytes(&self) -> usize {
+        self.state.data().len() + self.shown.as_ref().map_or(0, |s| s.pixels.data().len())
+    }
 }
 
 impl LiveMarks {
@@ -233,16 +294,20 @@ impl LiveMarks {
                 points: Vec::new(),
                 ..stroke.clone()
             },
-            dabs: Vec::new(),
+            total: 0.0,
+            spans: Vec::new(),
             walked: Vec::new(),
             bounds: None,
             baked: BTreeMap::new(),
+            changed: None,
         }
     }
 
-    /// Brings the dabs up to `stroke` (the same brush, colour, size and dynamics) at scale `s`:
-    /// the segments before the first point that changed are kept, the rest walked again. The
-    /// dabs are those of [`raster::view_dabs`]. Returns how many dabs did not change.
+    /// Brings the spans up to `stroke` (the same brush, colour, size and dynamics) at scale
+    /// `s`: the segments before the first one that may have changed are kept, the rest walked
+    /// again. The spans are those of [`outline::spans`]. Returns how many spans are settled:
+    /// they did not change, and the law says their pixels do not depend on the stroke's length
+    /// yet to come.
     fn rewalk(&mut self, stroke: &Stroke, s: f32) -> usize {
         let same = self
             .stroke
@@ -251,57 +316,100 @@ impl LiveMarks {
             .zip(&stroke.points)
             .take_while(|(a, b)| a == b)
             .count();
-        // Segment i reads points i - 1 to i + 2.
-        let from = same.saturating_sub(2).min(self.walked.len());
+        let law = BrushParams::of(stroke);
+        let mode = law.mode();
+        let arc = outline::arc_prefix(&stroke.points);
+        let total = arc.last().copied().unwrap_or(0.0);
+        let n = stroke.points.len();
+        // The first segment whose pixels depend on the stroke's length (the tapers, the
+        // airbrush's dwell), between the last frame's length and this one's.
+        let (start, end) = law.unsettled(total.min(self.total));
+        let dwelling = start > 0.0;
+        let open = if n < 2 || start > 0.0 {
+            0
+        } else {
+            (0..n - 1)
+                .rev()
+                .take_while(|i| total.min(self.total) - arc[i + 1] < end)
+                .last()
+                .unwrap_or(n - 1)
+        };
+        // Segment i reads points i - 2 to i + 3.
+        let from = same
+            .saturating_sub(REACH.1)
+            .min(open)
+            .min(self.walked.len());
         let (mut walker, kept, mut bounds) = match from.checked_sub(1) {
             Some(i) => self.walked[i],
-            None => (raster::Walker::new(), 0, None),
+            None => (SpineWalker::new(), 0, None),
         };
         self.walked.truncate(from);
-        let old = self.dabs.split_off(kept);
-        let scaled = raster::scaled_stroke(stroke, s);
-        let params = raster::BrushParams::of(&scaled);
-        let segments = scaled.points.len().saturating_sub(1).max(1);
+        let old = self.spans.split_off(kept);
+        let ctx = StrokeCtx {
+            points: &stroke.points,
+            arc: &arc,
+            total,
+            scale: s,
+            closes: outline::closes(&stroke.points, stroke.size),
+        };
+        let segments = if n == 0 {
+            0
+        } else {
+            n.saturating_sub(1).max(1)
+        };
+        let grow = |bounds: &mut Option<PixelRect>, spans: &[Span]| {
+            if let Some(r) = raster::spans_bounds(spans, mode) {
+                *bounds = Some(bounds.map_or(r, |b| b.union(r)));
+            }
+        };
         for i in from..segments {
-            let start = self.dabs.len();
-            walker.segment(params, &scaled.points, i, &mut |d| self.dabs.push(d));
-            bounds = self.dabs[start..]
-                .iter()
-                .map(PixelRect::of_dab)
-                .fold(bounds, |b, r| Some(b.map_or(r, |b| b.union(r))));
-            self.walked.push((walker, self.dabs.len(), bounds));
+            let start = self.spans.len();
+            walker.segment(law, &ctx, i, &mut |sp| self.spans.push(sp));
+            grow(&mut bounds, &self.spans[start..]);
+            self.walked.push((walker, self.spans.len(), bounds));
         }
+        let start = self.spans.len();
+        walker.close(law, &ctx, &mut |sp| self.spans.push(sp));
+        grow(&mut bounds, &self.spans[start..]);
         self.bounds = bounds;
         self.stroke.clone_from(stroke);
-        kept + old
+        self.total = total;
+        let unchanged = kept
+            + old
+                .iter()
+                .zip(&self.spans[kept..])
+                .take_while(|(a, b)| a == b)
+                .count();
+        // The spray dwelt at the start depends on the stroke's length while it is short,
+        // though the first span stays the same.
+        let dwell = (mode == Mode::Deposit && dwelling)
+            .then(|| self.spans.first())
+            .flatten();
+        self.changed = old[unchanged - kept..]
             .iter()
-            .zip(&self.dabs[kept..])
-            .take_while(|(a, b)| a == b)
-            .count()
+            .chain(&self.spans[unchanged..])
+            .chain(dwell)
+            .map(|sp| sp.rect(mode))
+            .reduce(PixelRect::union);
+        let limit = open
+            .checked_sub(1)
+            .and_then(|i| self.walked.get(i))
+            .map_or(0, |w| w.1);
+        unchanged.min(limit)
     }
 }
 
-/// A stroke's dabs at the tiles' scale and the pixels each one's mark may reach: the capsule
-/// swept from the dab before it (the strongest-coverage brushes) or the dab alone (the
-/// airbrush).
+/// A stroke's spans at the tiles' scale and the pixels each one may reach.
 struct Marks {
-    dabs: Vec<Dab>,
+    spans: Vec<Span>,
     reach: Vec<PixelRect>,
 }
 
 impl Marks {
-    fn new(dabs: Vec<Dab>, stroke: &Stroke) -> Self {
-        let swept = raster::BrushParams::of(stroke).strongest();
-        let reach = (0..dabs.len())
-            .map(|i| {
-                let r = PixelRect::of_dab(&dabs[i]);
-                match i.checked_sub(1) {
-                    Some(j) if swept => r.union(PixelRect::of_dab(&dabs[j])),
-                    _ => r,
-                }
-            })
-            .collect();
-        Self { dabs, reach }
+    fn new(spans: Vec<Span>, stroke: &Stroke) -> Self {
+        let mode = BrushParams::of(stroke).mode();
+        let reach = spans.iter().map(|s| s.rect(mode)).collect();
+        Self { spans, reach }
     }
 }
 
@@ -422,15 +530,43 @@ impl Detail {
     /// `canvas` pixels through `t` (canvas to device): `None` when the detail view is off, the
     /// device zoom `zoom` is at most 1, or even the lowest step's tiles would not fit the
     /// budget.
+    ///
+    /// With `exact` (the zoom has settled), the tiles are at the device zoom itself, so they
+    /// show pixel for pixel and their edges are as sharp as they were drawn (at 180 %, tiles at
+    /// a power of √2 would be at 4 and scaled down). While the zoom moves from there, those
+    /// tiles serve as long as they are at most √2 finer than the zoom, as a step's would.
     pub fn plan(
         &self,
         t: &Transform,
         zoom: f32,
         size: (u32, u32),
         canvas: (u32, u32),
+        exact: bool,
     ) -> Option<Plan> {
         if !self.config.enabled {
             return None;
+        }
+        step_for(zoom)?;
+        let fits = |scale: f32| {
+            let (tiles, range) = self.visible(t, scale, size, canvas)?;
+            (tiles.len() * 3 * self.tile_bytes() <= self.config.budget).then_some(Plan {
+                step: EXACT_STEP,
+                scale,
+                tiles,
+                range,
+            })
+        };
+        if exact && let Some(plan) = fits(zoom) {
+            return Some(plan);
+        }
+        if let Some(k) = self.key.filter(|k| k.step == EXACT_STEP) {
+            let s = f32::from_bits(k.scale);
+            if s >= zoom - 1e-4
+                && s < zoom * std::f32::consts::SQRT_2
+                && let Some(plan) = fits(s)
+            {
+                return Some(plan);
+            }
         }
         let mut step = step_for(zoom)?;
         while step >= 1 {
@@ -510,6 +646,7 @@ impl Detail {
         let key = Key {
             cache: cache.id(),
             step: plan.step,
+            scale: plan.scale.to_bits(),
             size: (d.width, d.height),
             tile: self.side(),
         };
@@ -554,7 +691,7 @@ impl Detail {
     }
 
     /// Draws strokes added to the active layer into the active tiles they touch. A stroke that
-    /// was being drawn reuses its live scratches (see [`Detail::update_live`]): only the dabs
+    /// was being drawn reuses its live scratches (see [`Detail::update_live`]): only the spans
     /// they do not hold yet are drawn, with the same marks and blend.
     fn append(&mut self, strokes: &[Stroke], s: f32, d: &Drawing) {
         let side = self.side() + 2 * APRON;
@@ -585,19 +722,19 @@ impl Detail {
                 }
                 continue;
             }
-            // The stroke as it was drawn: its dabs, and the scratches of the tiles in view.
-            let (dabs, mut baked) = match self.live.iter().position(|m| m.stroke == *stroke) {
+            // The stroke as it was drawn: its spans, and the scratches of the tiles in view.
+            let (spans, mut baked) = match self.live.iter().position(|m| m.stroke == *stroke) {
                 Some(k) => {
                     let m = self.live.remove(k);
-                    (m.dabs, m.baked)
+                    (m.spans, m.baked)
                 }
-                None => (raster::view_dabs(stroke, s), BTreeMap::new()),
+                None => (outline::spans(stroke, s), BTreeMap::new()),
             };
-            let marks = Marks::new(dabs, stroke);
+            let marks = Marks::new(spans, stroke);
             let runs = self.runs(&marks, &index);
             for id in &ids {
-                let scratch = baked.remove(id);
-                // A tile no dab reaches stays as it is (its scratch, if any, is empty).
+                let scratch = baked.remove(id).map(|b| (b.state, b.n));
+                // A tile no span reaches stays as it is (its scratch, if any, is empty).
                 let Some(k) = index.get(*id).filter(|k| !runs[*k].is_empty()) else {
                     continue;
                 };
@@ -611,9 +748,9 @@ impl Detail {
                 };
                 match scratch {
                     Some((scratch, n)) => {
-                        composite_scratch(px, scratch, n, &marks.dabs, stroke, grid);
+                        composite_scratch(px, scratch, n, &marks.spans, stroke, grid);
                     }
-                    None => raster::render_dab_runs(px, stroke, &marks.dabs, &runs[k], grid),
+                    None => raster::render_span_runs(px, stroke, &marks.spans, &runs[k], grid),
                 }
                 clip_canvas(px, origin, canvas, s);
             }
@@ -631,8 +768,8 @@ impl Detail {
         }
     }
 
-    /// For each tile of `index`, the runs of consecutive dabs of `marks` whose marks reach it
-    /// (apron included), ascending.
+    /// For each tile of `index`, the runs of consecutive spans of `marks` that reach it (apron
+    /// included), ascending.
     fn runs(&self, marks: &Marks, index: &TileIndex) -> Vec<Vec<Range<usize>>> {
         let t = self.side() as i32;
         let a = APRON as i32;
@@ -714,12 +851,12 @@ impl Detail {
                 if all.intersect(bounds).is_none() {
                     continue;
                 }
-                // A fill is drawn into every tile its box reaches; a stroke's dabs are placed
-                // once, and each tile gets the runs of them that reach it.
+                // A fill is drawn into every tile its box reaches; a stroke's spine is
+                // flattened once, and each tile gets the runs of spans that reach it.
                 let marks = stroke
                     .fill
                     .is_none()
-                    .then(|| Marks::new(raster::view_dabs(stroke, s), stroke));
+                    .then(|| Marks::new(outline::spans(stroke, s), stroke));
                 let runs = marks.as_ref().map(|m| self.runs(m, &index));
                 for (k, job) in jobs.iter_mut().enumerate() {
                     let reached = match &runs {
@@ -749,7 +886,7 @@ impl Detail {
                     };
                     match (&marks, &runs) {
                         (Some(m), Some(runs)) => {
-                            raster::render_dab_runs(target, stroke, &m.dabs, &runs[k], grid);
+                            raster::render_span_runs(target, stroke, &m.spans, &runs[k], grid);
                         }
                         _ => raster::render_stroke_view(target, stroke, grid),
                     }
@@ -803,8 +940,8 @@ impl Detail {
     }
 
     /// Brings the strokes being drawn (`strokes`, what lifting the pen would commit) up to
-    /// date at the plan's scale: the dabs that stayed the same since the last frame go into the
-    /// scratch of each visible active tile they touch, once, while the budget has room for it.
+    /// date at the plan's scale: the spans that stayed the same since the last frame go into
+    /// the scratch of each visible active tile they touch, once, while the budget has room.
     pub fn update_live(&mut self, plan: &Plan, strokes: &[Stroke]) {
         let strokes: Vec<&Stroke> = strokes.iter().filter(|s| s.fill.is_none()).collect();
         let count = strokes.len();
@@ -830,23 +967,33 @@ impl Detail {
                 (*id, o, self.job_rect(o))
             })
             .collect();
+        // The bounds of the strokes composited before the one being brought up to date.
+        let mut earlier: Vec<PixelRect> = Vec::new();
+        let mut reached = std::collections::BTreeSet::new();
+        let mut dirty = std::collections::BTreeSet::new();
         for (k, stroke) in strokes.into_iter().enumerate() {
             if k >= self.live.len() {
                 self.live.push(LiveMarks::new(stroke));
             }
             let m = &mut self.live[k];
             let settled = m.rewalk(stroke, plan.scale);
-            m.baked.retain(|_, (_, n)| *n <= settled);
+            m.baked.retain(|_, b| b.n <= settled);
             let Some(bounds) = m.bounds else {
                 room += m.baked.len() * scratch_bytes;
                 m.baked.clear();
                 continue;
             };
-            let params = raster::BrushParams::of(stroke);
+            let law = BrushParams::of(stroke);
+            let mode = law.mode();
+            let ctx = StampCtx { total: m.total };
+            let mut reached_k = std::collections::BTreeSet::new();
+            let mut kept = std::collections::BTreeSet::new();
             for (id, origin, rect) in &origins {
                 if rect.intersect(bounds).is_none() {
                     continue;
                 }
+                // Changed unless its resolved pixels are kept from the last frame (below).
+                reached_k.insert(*id);
                 if !m.baked.contains_key(id) {
                     if room < scratch_bytes {
                         continue;
@@ -855,34 +1002,124 @@ impl Detail {
                         continue;
                     };
                     room -= scratch_bytes;
-                    m.baked.insert(*id, (p, 0));
-                }
-                let Some((scratch, n)) = m.baked.get_mut(id) else {
-                    continue;
-                };
-                if *n < settled {
-                    let prev = n.checked_sub(1).map(|i| m.dabs[i]);
-                    raster::blit_dabs(
-                        scratch,
-                        &m.dabs[*n..settled],
-                        prev.as_ref(),
-                        params,
-                        stroke.color,
-                        Grid {
-                            offset: *origin,
-                            scale: plan.scale,
+                    m.baked.insert(
+                        *id,
+                        Baked {
+                            state: p,
+                            n: 0,
+                            shown: None,
+                            full: false,
                         },
                     );
-                    *n = settled;
                 }
+                let Some(b) = m.baked.get_mut(id) else {
+                    continue;
+                };
+                let grid = Grid {
+                    offset: *origin,
+                    scale: plan.scale,
+                };
+                if b.n < settled {
+                    let touched =
+                        coverage::stamp(&mut b.state, &m.spans[b.n..settled], law, &ctx, grid);
+                    b.n = settled;
+                    if touched.is_some() {
+                        if let Some(old) = b.shown.take() {
+                            room += old.pixels.data().len();
+                        }
+                        b.full =
+                            mode != Mode::Deposit && coverage::full(&b.state, rect.minus(*origin));
+                    }
+                }
+                // Resolved once the spans still changing cannot change its tile (out of their
+                // reach, or every pixel they reach already at its final value), and out of
+                // reach of the strokes composited before this one (whose pixels the airbrush's
+                // dither would read).
+                let rest = &m.spans[b.n..];
+                let still = earlier.iter().any(|e| e.intersect(*rect).is_some())
+                    || (!b.full
+                        && coverage::could_change(&b.state, rest, law, grid, rect.minus(*origin)));
+                if still {
+                    if let Some(old) = b.shown.take() {
+                        room += old.pixels.data().len();
+                    }
+                    continue;
+                }
+                if b.shown
+                    .as_ref()
+                    .is_some_and(|sh| sh.rendered == self.rendered)
+                {
+                    kept.insert(*id);
+                    continue;
+                }
+                if let Some(old) = b.shown.take() {
+                    room += old.pixels.data().len();
+                }
+                let empty;
+                let dst = if let Some(Tile::Pixels(px)) = self.sets[ACTIVE].get(id) {
+                    px
+                } else {
+                    let Some(p) = Pixmap::new(side, side) else {
+                        continue;
+                    };
+                    empty = p;
+                    &empty
+                };
+                if let Some((r, pixels, copy)) =
+                    resolved_part(b.state.clone(), &m.spans, stroke, grid, dst)
+                {
+                    let bytes = pixels.data().len();
+                    if room >= bytes {
+                        room -= bytes;
+                        b.shown = Some(Shown {
+                            rendered: self.rendered,
+                            rect: r,
+                            pixels,
+                            copy,
+                        });
+                    }
+                }
+            }
+            dirty.extend(reached_k.difference(&kept).copied());
+            reached.extend(reached_k);
+            if let Some(b) = m.bounds {
+                earlier.push(b);
             }
         }
         self.live.truncate(count);
+        // In a changed tile, only where the changed spans reach; a tile no stroke reaches any
+        // more shows what it held before the stroke.
+        let t = self.side() as i32;
+        let whole = |(x, y): TileId| PixelRect {
+            x0: x * t,
+            y0: y * t,
+            x1: (x + 1) * t,
+            y1: (y + 1) * t,
+        };
+        let changed = self
+            .live
+            .iter()
+            .filter_map(|m| m.changed)
+            .reduce(PixelRect::union);
+        let mut damage: Vec<PixelRect> = dirty
+            .iter()
+            .filter_map(|id| changed.and_then(|c| whole(*id).intersect(c)))
+            .collect();
+        damage.extend(self.live_reached.difference(&reached).map(|id| whole(*id)));
+        self.live_reached = reached;
+        self.live_damage = damage;
+    }
+
+    /// Where the strokes being drawn may have changed the active tiles at the last
+    /// [`Detail::update_live`], render pixels (see [`Plan::scale`]): in the tiles whose resolved
+    /// pixels it did not keep from the frame before, where the spans that changed reach.
+    pub fn live_damage(&self) -> Vec<PixelRect> {
+        self.live_damage.clone()
     }
 
     /// Composites the strokes being drawn into `copy`, a copy of active tile `id`: each one's
-    /// settled dabs from its scratch, the newer ones drawn on top, at the stroke's opacity and
-    /// blend (`destination-out` for the eraser), as the commit draws it.
+    /// settled spans from its scratch, the newer ones stamped into it, at the stroke's opacity
+    /// and blend (`destination-out` for the eraser), as the commit draws it.
     fn composite_live(&self, id: TileId, copy: &mut Pixmap, scale: f32) {
         let origin = self.origin(id);
         let side = self.side() + 2 * APRON;
@@ -891,24 +1128,26 @@ impl Detail {
             if m.bounds.is_none_or(|b| b.intersect(job).is_none()) || m.stroke.opacity <= 0.0 {
                 continue;
             }
+            let grid = Grid {
+                offset: origin,
+                scale,
+            };
+            // Resolved already: no span still changing reaches this tile.
+            if let Some(b) = m.baked.get(&id)
+                && let Some(sh) = &b.shown
+                && sh.rendered == self.rendered
+            {
+                draw_part(copy, sh.rect, &sh.pixels, sh.copy, &m.stroke);
+                continue;
+            }
             let (scratch, n) = match m.baked.get(&id) {
-                Some((p, n)) => (p.clone(), *n),
+                Some(b) => (b.state.clone(), b.n),
                 None => match Pixmap::new(side, side) {
                     Some(p) => (p, 0),
                     None => continue,
                 },
             };
-            composite_scratch(
-                copy,
-                scratch,
-                n,
-                &m.dabs,
-                &m.stroke,
-                Grid {
-                    offset: origin,
-                    scale,
-                },
-            );
+            composite_scratch(copy, scratch, n, &m.spans, &m.stroke, grid);
         }
     }
 
@@ -927,7 +1166,15 @@ impl Detail {
         let (paper, canvas) = (d.background, (d.width, d.height));
         let side = self.side();
         let s = plan.scale;
-        let to_dst = t.pre_scale(1.0 / s, 1.0 / s);
+        // Pixel for pixel when the tiles' scale is the device zoom and the view is not rotated
+        // (or by a multiple of 90°): their edges stay exactly as sharp as they were rendered.
+        let (to_dst, filter) = {
+            let to = t.pre_scale(1.0 / s, 1.0 / s);
+            match crate::viewport::exact(to) {
+                Some(e) => (e, FilterQuality::Nearest),
+                None => (to, FilterQuality::Bilinear),
+            }
+        };
         let (w, h) = (dst.width() as f32, dst.height() as f32);
         for id in &plan.tiles {
             let Some(tile) = self.sets[set].get(id) else {
@@ -965,21 +1212,27 @@ impl Detail {
                     .live
                     .iter()
                     .any(|m| m.bounds.is_some_and(|b| b.intersect(job).is_some()));
-            let copy;
+            let frame_tiles;
             let pixels = if touched {
-                let mut c = match tile {
-                    Tile::Pixels(px) => px.clone(),
-                    Tile::Empty | Tile::Paper => {
-                        let Some(p) = Pixmap::new(side + 2 * APRON, side + 2 * APRON) else {
-                            continue;
-                        };
-                        p
-                    }
+                if !self.frame_tiles.borrow().contains_key(id) {
+                    let mut c = match tile {
+                        Tile::Pixels(px) => px.clone(),
+                        Tile::Empty | Tile::Paper => {
+                            let Some(p) = Pixmap::new(side + 2 * APRON, side + 2 * APRON) else {
+                                continue;
+                            };
+                            p
+                        }
+                    };
+                    self.composite_live(*id, &mut c, s);
+                    clip_canvas(&mut c, origin, canvas, s);
+                    self.frame_tiles.borrow_mut().insert(*id, c);
+                }
+                frame_tiles = self.frame_tiles.borrow();
+                let Some(c) = frame_tiles.get(id) else {
+                    continue;
                 };
-                self.composite_live(*id, &mut c, s);
-                clip_canvas(&mut c, origin, canvas, s);
-                copy = c;
-                &copy
+                c
             } else {
                 match tile {
                     Tile::Empty => continue,
@@ -996,7 +1249,7 @@ impl Detail {
             let pattern = Pattern::new(
                 pixels.as_ref(),
                 SpreadMode::Pad,
-                FilterQuality::Bilinear,
+                filter,
                 opacity.clamp(0.0, 1.0),
                 Transform::from_translate(origin.0 as f32, origin.1 as f32),
             );
@@ -1032,6 +1285,11 @@ impl Detail {
         self.draw_set(ACTIVE, plan, dst, t, opacity, d);
     }
 
+    /// Drops this frame's copies of the active tiles (see [`Detail::frame_tiles`]).
+    pub fn end_frame(&self) {
+        self.frame_tiles.borrow_mut().clear();
+    }
+
     /// Drops the tiles more than one tile away from the plan's visible ones, and every tile
     /// but the visible ones when they would exceed the budget.
     pub fn trim(&mut self, plan: &Plan) {
@@ -1057,7 +1315,7 @@ impl Detail {
                 .live
                 .iter()
                 .flat_map(|m| m.baked.values())
-                .map(|(p, _)| p.data().len())
+                .map(Baked::bytes)
                 .sum::<usize>()
     }
 
@@ -1089,32 +1347,115 @@ fn pixels_of(tile: Option<&mut Tile>, side: u32) -> Option<&mut Pixmap> {
 }
 
 /// Composites a stroke into `target` (pixel `(0, 0)` at render pixel `grid.offset`) from
-/// `scratch`, a target-sized scratch that holds its first `n` dabs: the others are drawn into
-/// it, then it goes onto `target` at the stroke's opacity and blend, as
-/// [`raster::render_dabs`] would draw the whole stroke.
+/// `scratch`, a target-sized state that holds its first `n` spans: the others are stamped into
+/// it, then it is resolved and goes onto `target` at the stroke's opacity and blend, as
+/// [`raster::render_span_runs`] would draw the whole stroke.
 fn composite_scratch(
     target: &mut Pixmap,
     mut scratch: Pixmap,
     n: usize,
-    dabs: &[Dab],
+    spans: &[Span],
     stroke: &Stroke,
     grid: Grid,
 ) {
     if stroke.opacity <= 0.0 {
         return;
     }
-    let params = raster::BrushParams::of(stroke);
-    let prev = n.checked_sub(1).and_then(|i| dabs.get(i));
-    if let Some(rest) = dabs.get(n..) {
-        raster::blit_dabs(&mut scratch, rest, prev, params, stroke.color, grid);
+    let law = BrushParams::of(stroke);
+    let ctx = StampCtx {
+        total: if law.mode() == Mode::Deposit {
+            outline::length(&stroke.points)
+        } else {
+            0.0
+        },
+    };
+    if let Some(rest) = spans.get(n..) {
+        coverage::stamp(&mut scratch, rest, law, &ctx, grid);
     }
-    if params.strongest() {
-        raster::colorize(&mut scratch, stroke.color);
+    if law.mode() == Mode::Deposit {
+        let area = raster::spans_bounds(spans, Mode::Deposit);
+        coverage::composite_deposit(
+            target,
+            grid,
+            &scratch,
+            grid,
+            stroke.color,
+            stroke.opacity,
+            area,
+        );
+        return;
+    }
+    if let Some((r, part, copy)) = resolved_part(scratch, spans, stroke, grid, target) {
+        draw_part(target, r, &part, copy, stroke);
+    }
+}
+
+/// A target-sized state of `stroke` (its spans `spans`) resolved where the stroke reaches
+/// (elsewhere the state is empty and changes nothing), over `dst` (the pixels it will be
+/// composited onto): that rectangle of the target, its premultiplied pixels, and whether they
+/// are `dst`'s pixels with the stroke composited (the airbrush) rather than the stroke's own.
+fn resolved_part(
+    state: Pixmap,
+    spans: &[Span],
+    stroke: &Stroke,
+    grid: Grid,
+    dst: &Pixmap,
+) -> Option<(PixelRect, Pixmap, bool)> {
+    let mode = BrushParams::of(stroke).mode();
+    let r = raster::spans_bounds(spans, mode)?
+        .minus(grid.offset)
+        .clamp(state.width(), state.height())?
+        .clamp(dst.width(), dst.height())?;
+    if mode == Mode::Deposit {
+        let mut part = dst.clone_rect(tiny_skia::IntRect::from_xywh(
+            r.x0,
+            r.y0,
+            r.width(),
+            r.height(),
+        )?)?;
+        let at = grid.at((grid.offset.0 + r.x0, grid.offset.1 + r.y0));
+        coverage::composite_deposit(
+            &mut part,
+            at,
+            &state,
+            grid,
+            stroke.color,
+            stroke.opacity,
+            None,
+        );
+        return Some((r, part, true));
+    }
+    let mut part = if (r.width(), r.height()) == (state.width(), state.height()) {
+        state
+    } else {
+        state.clone_rect(tiny_skia::IntRect::from_xywh(
+            r.x0,
+            r.y0,
+            r.width(),
+            r.height(),
+        )?)?
+    };
+    let at = grid.at((grid.offset.0 + r.x0, grid.offset.1 + r.y0));
+    coverage::resolve(&mut part, mode, stroke.color, at, dst, grid);
+    Some((r, part, false))
+}
+
+/// Draws a resolved part of `stroke` at `r` of `target`, at the stroke's opacity and blend; with
+/// `copy`, the part replaces those pixels (see [`resolved_part`]).
+fn draw_part(target: &mut Pixmap, r: PixelRect, part: &Pixmap, copy: bool, stroke: &Stroke) {
+    if copy {
+        let (tw, pw) = (target.width() as usize * 4, part.width() as usize * 4);
+        let (src, dst) = (part.data(), target.data_mut());
+        for y in 0..r.height() as usize {
+            let o = (r.y0 as usize + y) * tw + r.x0 as usize * 4;
+            dst[o..o + pw].copy_from_slice(&src[y * pw..(y + 1) * pw]);
+        }
+        return;
     }
     target.draw_pixmap(
-        0,
-        0,
-        scratch.as_ref(),
+        r.x0,
+        r.y0,
+        part.as_ref(),
         &PixmapPaint {
             opacity: stroke.opacity.clamp(0.0, 1.0),
             blend_mode: if stroke.brush == BrushKind::Eraser {
@@ -1199,7 +1540,12 @@ mod tests {
                 )
             })
             .collect();
-        for brush in [BrushKind::Pencil, BrushKind::Marker, BrushKind::Airbrush] {
+        for (brush, taper) in [
+            (BrushKind::Pencil, false),
+            (BrushKind::Marker, false),
+            (BrushKind::Ink, true),
+            (BrushKind::Airbrush, false),
+        ] {
             let mut stroke = Stroke {
                 brush,
                 color: Rgb8::BLACK,
@@ -1207,7 +1553,10 @@ mod tests {
                 opacity: 1.0,
                 points: Vec::new(),
                 fill: None,
-                dynamics: Some(Dynamics::default_for(brush)),
+                dynamics: Some(Dynamics {
+                    taper,
+                    ..Dynamics::default_for(brush)
+                }),
             };
             let mut m = LiveMarks::new(&stroke);
             for n in 1..=full.len() {
@@ -1216,12 +1565,13 @@ mod tests {
                 for p in stroke.points.iter_mut().rev().take(3) {
                     p.pressure *= 0.5;
                 }
-                let before = m.dabs.clone();
+                let before = m.spans.clone();
                 let kept = m.rewalk(&stroke, 3.0);
-                let whole = raster::view_dabs(&stroke, 3.0);
-                assert!(m.dabs == whole, "{brush:?} at {n} points");
+                let whole = outline::spans(&stroke, 3.0);
+                assert!(m.spans == whole, "{brush:?} at {n} points");
                 assert!(before[..kept] == whole[..kept], "{brush:?} at {n} points");
-                assert_eq!(m.bounds, raster::dabs_bounds(&whole, None));
+                let mode = BrushParams::of(&stroke).mode();
+                assert_eq!(m.bounds, raster::spans_bounds(&whole, mode));
             }
         }
     }
