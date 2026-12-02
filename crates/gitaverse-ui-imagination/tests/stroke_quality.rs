@@ -123,7 +123,7 @@ const RULE_TOLERANCE: (f64, f64) = (0.02, 0.004);
 
 /// The least the ink pen's line weight (its body width's p90 / p10: how much heavier the heavy
 /// passages are than the light ones) must be when the sheet is drawn again with the pressure
-/// curve fitted to it. With the linear curve it is 1.35, with the fitted one 1.76.
+/// curve fitted to it. With the linear curve it is 1.36, with the fitted one 1.78.
 const FITTED_INK_WEIGHT: f64 = 1.70;
 /// The least the pencil's ridge tone range (p90 − p10 over its bodies) must be when the sheet
 /// is drawn again with the fitted curve. With the linear curve it is 0.039 (every line the same
@@ -1496,7 +1496,7 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
         Scorecard::of_notebook(&fitted, &lines),
     );
 
-    // The ink pen's line weight: 1.35 with the linear curve, 1.76 with the fitted one.
+    // The ink pen's line weight: 1.36 with the linear curve, 1.78 with the fitted one.
     let weight = |card: &Scorecard| card.ink_width.expect("ink strokes").ratio();
     assert!(weight(&before) < 1.40, "{}", weight(&before));
     assert!(
@@ -1515,7 +1515,7 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
         tones(&after)
     );
     // Where the two ends of each went (the README's numbers): the ink pen's light passages
-    // thin out from 4.08 to 2.90 px while its heavy ones stay near full width (5.52 to
+    // thin out from 4.05 to 2.86 px while its heavy ones stay near full width (5.52 to
     // 5.09 px), and the pencil's light lines go from 0.506 to 0.400 of a ridge's darkness
     // while its firm ones stay at 0.536.
     let (width, tone) = (
@@ -1523,7 +1523,7 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
         after.pencil_tone.expect("pencil strokes"),
     );
     assert!(
-        (width.p10 - 2.90).abs() < 0.05 && (width.p90 - 5.09).abs() < 0.05,
+        (width.p10 - 2.86).abs() < 0.02 && (width.p90 - 5.09).abs() < 0.05,
         "{width:?}"
     );
     assert!(

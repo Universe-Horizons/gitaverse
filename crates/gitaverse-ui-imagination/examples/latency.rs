@@ -12,6 +12,12 @@
 //! per sample once the stroke is longer than the part still settling, with the averaging
 //! stabilizer and with classic smoothing, at the default smoothing (20) and at 100.
 //!
+//! Then tapered ends: a line of 1,200 samples 3 canvas pixels apart (a 3,600 px arc on the
+//! canvas, smoothing 20, 1600 × 1000 fitted) with the ends not tapered and tapered over 1, 2.5
+//! and 8 brush sizes: the editor's part per sample over its samples 600 to 1,200. Until 30 %
+//! of the stroke reaches the start taper's full length, that taper still changes with the
+//! stroke's length, so no segment is final and the whole stroke is redrawn at every sample.
+//!
 //! ```text
 //! cargo run -p gitaverse-ui-imagination --example latency \
 //!   --config 'profile.dev.package.gitaverse-ui-imagination.opt-level=3' \
@@ -31,7 +37,7 @@
 use std::time::{Duration, Instant};
 
 use gitaverse_ui_imagination::editor::{Editor, Tool};
-use gitaverse_ui_imagination::model::{BrushKind, Drawing, Layer, Notebook, Rgb8};
+use gitaverse_ui_imagination::model::{BrushKind, Drawing, Layer, Notebook, Rgb8, TaperLength};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::viewport::{FrameStyle, Viewport, to_render_image};
 
@@ -122,6 +128,74 @@ fn main() {
         );
     }
     slow_lines(&d);
+    tapered_lines(&d);
+}
+
+/// The tapered line's samples, canvas pixels apart.
+const TAPER_STEP: f32 = 3.0;
+/// The tapered line's samples.
+const TAPER_SAMPLES: u32 = 1200;
+/// The samples left out of the tapered line's figures.
+const TAPER_WARMUP: u32 = 600;
+
+/// The editor's part per sample on a long arc, with and without tapered ends, 1600 × 1000
+/// fitted, smoothing 20.
+fn tapered_lines(d: &Drawing) {
+    println!(
+        "tapered ends, 1600 x 1000 fitted, smoothing 20, a sample every {TAPER_STEP} canvas px: \
+         editor's part p50 / p95 over samples {TAPER_WARMUP} to {TAPER_SAMPLES}, \
+         not tapered | 1 | 2.5 | 8 sizes"
+    );
+    for (brush, label, size) in [
+        (BrushKind::Ink, "ink pen", None),
+        (BrushKind::Marker, "marker", None),
+        (BrushKind::Marker, "marker 120", Some(120.0)),
+        (BrushKind::Airbrush, "airbrush 300", Some(300.0)),
+    ] {
+        let mut cells = Vec::new();
+        for length in [None, Some(1.0), Some(2.5), Some(8.0)] {
+            let mut e = Editor::new(Notebook::from_drawing(d.clone()), (1600.0, 1000.0));
+            e.set_active(1);
+            e.set_tool(Tool::Brush(brush));
+            if let Some(size) = size {
+                e.set_size(size);
+            }
+            e.set_smoothing(0.2);
+            e.set_taper(length.is_some());
+            if let Some(sizes) = length {
+                e.set_taper_length(TaperLength::from_sizes(sizes).unwrap());
+            }
+            e.ensure_cache();
+            let pen = PenSample {
+                pressure: 0.7,
+                tilt: None,
+            };
+            // Most of a circle of radius 600 around the canvas's centre.
+            let at = |s: f32| {
+                let a = s / 600.0;
+                (1280.0 + 600.0 * a.cos(), 800.0 + 600.0 * a.sin())
+            };
+            let t0 = Instant::now();
+            e.begin_stroke(at(0.0), pen, t0).unwrap();
+            let mut input = vec![];
+            for i in 1..=TAPER_SAMPLES {
+                let p = at(i as f32 * TAPER_STEP);
+                let now = t0 + Duration::from_millis(u64::from(i) * 5);
+                let a = Instant::now();
+                e.extend_stroke(p, pen, now);
+                if i > TAPER_WARMUP {
+                    input.push(a.elapsed());
+                }
+            }
+            e.end_stroke();
+            cells.push(format!(
+                "{:6.3} / {:6.3} ms",
+                ms(percentile(&mut input, 0.5)),
+                ms(percentile(&mut input, 0.95)),
+            ));
+        }
+        println!("{label:12} {}", cells.join(" | "));
+    }
 }
 
 /// The slow line's samples, view pixels apart.

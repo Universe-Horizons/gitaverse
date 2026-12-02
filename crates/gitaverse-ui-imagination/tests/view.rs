@@ -365,6 +365,67 @@ fn releasing_the_view_saves_unsaved_edits(cx: &mut TestAppContext) {
     assert_eq!(after.stroke_count(), 1);
 }
 
+/// A drawing with a stroke on page 1 and another on page 2, page 2 open, both unsaved (the
+/// autosave's delay has not passed), and its `preview.png` replaced by a marker; the drawing's
+/// folder.
+fn unsaved_on_page_two(
+    view: &Entity<ImaginationView>,
+    window: &mut VisualTestContext,
+    fs: &MemoryImaginationFs,
+    dir: &Path,
+) -> PathBuf {
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    drag(window, (0.3, 0.3), (0.6, 0.6));
+    click(window, "icon-button-page-add");
+    drag(window, (0.2, 0.7), (0.8, 0.7));
+    assert_eq!(view.read_with(window, |v, _| v.editor().unwrap().page()), 1);
+    assert!(view.read_with(window, |v, _| v.has_unsaved_changes()));
+    let folder = dir.join(".imagination/Untitled sketch");
+    fs.put(&folder.join(PREVIEW_FILE), b"kept");
+    folder
+}
+
+/// Closing the tab with another page than the first open: the drawing is written, then the
+/// thumbnail of its first page, drawn at full size.
+#[gpui::test]
+fn closing_on_another_page_saves_the_drawing_then_its_thumbnail(cx: &mut TestAppContext) {
+    use gitaverse_ui_imagination::preview;
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    let folder = unsaved_on_page_two(&view, window, &fs, &dir);
+    let first = view.read_with(window, |v, _| {
+        v.editor().unwrap().notebook().pages[0].drawing.clone()
+    });
+    window.update(|window, _| window.remove_window());
+    drop(view);
+    window.run_until_parked();
+    cx.update(|_| {});
+    cx.run_until_parked();
+    let saved = format::from_json(&fs.file(&folder.join(DRAWING_FILE)).unwrap()).unwrap();
+    assert_eq!(saved.stroke_count(), 2);
+    assert_eq!(
+        fs.file(&folder.join(PREVIEW_FILE)).unwrap(),
+        preview::encode_png(&preview::render_page(&first).unwrap()).unwrap()
+    );
+}
+
+/// Quitting with another page than the first open: GPUI drops the quit hooks after 200 ms, so
+/// the hook writes the drawing and does not draw the first page at full size for its thumbnail
+/// (up to a second on a heavy page): `preview.png` stays as it was.
+#[gpui::test]
+fn quitting_on_another_page_saves_the_drawing_without_drawing_the_first_page(
+    cx: &mut TestAppContext,
+) {
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    let folder = unsaved_on_page_two(&view, window, &fs, &dir);
+    cx.quit();
+    let saved = format::from_json(&fs.file(&folder.join(DRAWING_FILE)).unwrap()).unwrap();
+    assert_eq!(saved.stroke_count(), 2);
+    assert_eq!(fs.file(&folder.join(PREVIEW_FILE)).unwrap(), b"kept");
+}
+
 #[gpui::test]
 fn the_new_drawing_dialog_creates_the_chosen_size_and_remembers_it(cx: &mut TestAppContext) {
     use gitaverse_ui_imagination::model::{CanvasPreset, CanvasSize};

@@ -478,6 +478,24 @@ impl Library {
         Ok(())
     }
 
+    /// Writes a drawing's `preview.png` alone, atomically: the thumbnail made after its
+    /// `drawing.json` was written ([`Library::save`]), so that file never waits on it.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::Io`].
+    pub async fn save_preview(
+        &self,
+        drawing: &DrawingRef,
+        preview_png: Vec<u8>,
+    ) -> Result<(), StorageError> {
+        let path = self.preview_path(drawing);
+        self.fs
+            .write_atomic(path.clone(), preview_png)
+            .await
+            .map_err(|e| StorageError::io("Could not save", &path, &e))
+    }
+
     /// The thumbnail bytes, `None` when there is none yet.
     pub async fn preview(&self, drawing: &DrawingRef) -> Option<Vec<u8>> {
         self.fs.read(self.preview_path(drawing)).await.ok()
@@ -684,6 +702,10 @@ mod tests {
         block_on(lib.save(&r, format::to_json(&again).into_bytes(), None)).unwrap();
         assert_eq!(fs.file(&path).unwrap(), first);
         assert_eq!(block_on(lib.preview(&r)).as_deref(), Some(&b"png"[..]));
+        // The thumbnail alone, written after the drawing.
+        block_on(lib.save_preview(&r, b"png 2".to_vec())).unwrap();
+        assert_eq!(block_on(lib.preview(&r)).as_deref(), Some(&b"png 2"[..]));
+        assert_eq!(fs.file(&path).unwrap(), first);
         assert_eq!(
             fs.files(),
             [

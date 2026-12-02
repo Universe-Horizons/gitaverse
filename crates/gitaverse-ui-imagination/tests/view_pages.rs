@@ -190,6 +190,30 @@ fn the_overview_shows_the_current_pages_last_stroke(cx: &mut TestAppContext) {
     assert!(view.read_with(window, |v, _| v.page_thumbnail_is_current(0)));
 }
 
+/// The current page's card costs a full-canvas average on the foreground: with the overview
+/// closed nothing shows it, so an edit does not draw it again; the overview opening does, and
+/// while it is open an edit draws it after the delay.
+#[gpui::test]
+fn the_current_pages_card_is_drawn_only_for_the_overview(cx: &mut TestAppContext) {
+    let (view, window) = editor(cx);
+    settle(window);
+    assert!(view.read_with(window, |v, _| v.page_thumbnail_is_current(0)));
+    drag(window, (0.3, 0.4), (0.7, 0.6));
+    settle(window);
+    assert!(!view.read_with(window, |v, _| v.page_thumbnail_is_current(0)));
+    window.simulate_keystrokes("ctrl-shift-p");
+    window.run_until_parked();
+    assert!(view.read_with(window, |v, _| v.page_overview_open()));
+    assert!(view.read_with(window, |v, _| v.page_thumbnail_is_current(0)));
+    // Undo, the overview still open: drawn again once the edits settle.
+    window.simulate_keystrokes("ctrl-z");
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 0);
+    assert!(!view.read_with(window, |v, _| v.page_thumbnail_is_current(0)));
+    settle(window);
+    assert!(view.read_with(window, |v, _| v.page_thumbnail_is_current(0)));
+}
+
 #[gpui::test]
 fn home_and_end_fade_even_to_the_next_page(cx: &mut TestAppContext) {
     let (view, window) = editor(cx);

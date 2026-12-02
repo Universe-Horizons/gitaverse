@@ -105,8 +105,10 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   GPUI's `reduce_motion`. The page overview (the bar's button, Ctrl+Shift+P) is a grid of
   cards over the canvas with a thumbnail per page (the current page from the layer cache,
   area-averaged as `preview.png` is (4 to 8 ms on the foreground for a 2560 × 1600 or A4
-  page, under 1 ms when it was drawn through a bilinear filter, and dotted), 500 ms after the
-  last edit, or at once when the overview opens, the others with `export::thumbnail` on the background executor whenever their
+  page, under 1 ms when it was drawn through a bilinear filter, and dotted), at once when the
+  overview opens and, while it is open, 500 ms after the last edit; with the overview closed
+  nothing shows that card (the spread shows the other pages), so an edit does not draw it, and
+  after a page turn it is drawn with the other pages; the others with `export::thumbnail` on the background executor whenever their
   `Editor::page_revision` moves on; drawn from the vectors, their lines thinner than 0.7 card
   pixels are drawn that wide, so a page's thin lines look darker on its card than on the
   current page's) and open (tap), add, rename (double tap or pencil; Enter or a tap elsewhere keeps the
@@ -497,7 +499,9 @@ between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
     of the stroke, so the letter keeps its body, and its ends are shorter than the setting).
     The steepest taper (1 size) is a little fuller than the profile, the envelope of the
     circles swept along it; from 2.5 sizes the outline follows the profile to within 3 % of
-    the width.
+    the width. A long taper costs a wide brush time while the stroke is drawn: the stroke is
+    redrawn whole at every sample until it is 3⅓ tapers long (see "Live stroke latency":
+    4.5 / 5.9 ms per sample for a 120 px marker at 8 sizes).
   - **Each stroke records the length it was drawn with** (`Dynamics::taper_length`, written as
     `taper_length`, see "Storage format"), so moving the setting later changes only the strokes
     drawn after, never the ones in the drawing. The length is the default whenever the ends are
@@ -675,7 +679,11 @@ arrives as a right button (GPUI), so it zooms too.
   5 to 68 ms for the sketches measured, 0.96 s for 5,000 strokes, three canvas buffers while
   it runs), so the bytes are those of the page open; and while the first page has not changed
   since the tab last saved its thumbnail (its id and `Editor::page_revision`), the file is
-  left as it is. The bytes depend on the layer the cache is split at only where translucent
+  left as it is. The unsaved edits written when the tab closes (`ImaginationView::flush`) go
+  to `drawing.json` first and that render comes after it (`Library::save_preview`); when the
+  app quits it is left out and `preview.png` stays as it was until the drawing's next save,
+  because GPUI gives the quit hooks 200 ms (`SHUTDOWN_TIMEOUT`) and then drops them, and a
+  render that used that time up would lose the drawing's own write. The bytes depend on the layer the cache is split at only where translucent
   layers overlap (none of the sketches measured; a level or two in a fifth of the pixels of a
   synthetic page of 5,000 strokes on two translucent layers). Before, each thumbnail pixel
   blended the four canvas pixels nearest its centre (a bilinear filter): on the default canvas
@@ -734,7 +742,8 @@ The git history comes the same way, through `gitaverse_ui_model::imagination::Im
 view model's `BridgeImaginationGit` over its `GitBridge` (`gitaverse-ui-repo` answers with the
 core's `history.file`, `blob.read` and `status.get`), the demo and the tests a
 `MemoryImaginationGit`. Versions are parsed, diffed and drawn on the background executor. Unsaved edits are written when the view is released (its tab
-closes) and when the app quits.
+closes) and when the app quits (without the first page's full-size thumbnail render, see
+"`preview.png`" in "Storage format").
 
 ## Rendering and memory
 
@@ -1092,6 +1101,34 @@ a slow line with a raw point every 0.4 px (the densest the minimum point distanc
 100 %), took 0.02 ms a sample at the default smoothing before the narrowed windows were
 kept (and 0.12 ms at 100 while the window still grew to 40 px).
 
+**Tapered ends cost a wide brush more, the longer they are.** The start taper's length is at
+most 30 % of the stroke, so until the stroke is 3⅓ times the taper long (8.3 brush sizes at
+2.5, 26.7 at 8) the factors of its first segments still change as it grows. `refresh_live`
+makes segments final strictly in order, so until then no segment is final: the whole stroke
+is the provisional tail, drawn again at every sample, and the tiles keep no span of it. The
+example's last part draws most of a circle, 1,200 samples 3 canvas pixels apart (smoothing
+20, 1600 × 1000 fitted), and measures the editor's part per sample over samples 600 to 1,200
+(1,800 to 3,600 px into the stroke), p50 / p95, in a release build (the first of three runs;
+the other two agreed within 5 %):
+
+| Brush | Not tapered | 1 size | 2.5 sizes | 8 sizes |
+|---|---|---|---|---|
+| Ink pen (default size) | 0.023 / 0.026 ms | 0.025 / 0.028 | 0.025 / 0.028 | 0.032 / 0.035 |
+| Marker (24 px) | 0.035 / 0.037 | 0.054 / 0.057 | 0.060 / 0.064 | 0.120 / 0.128 |
+| Marker 120 px | 0.127 / 0.138 | 0.329 / 0.340 | 0.513 / 0.544 | 4.51 / 5.94 |
+| Airbrush 300 px | 0.77 / 1.47 | 3.52 / 3.77 | 4.96 / 12.9 | 13.1 / 16.0 |
+
+The pens at their default sizes stay well inside their budget at every length. A tapered
+brush made very wide does not keep up with a 200 Hz pen: the 120 px marker at 8 sizes passes
+the 5 ms between samples at its 95th percentile (5.9 to 6.2 ms in the three runs), and the 300 px airbrush misses it from
+2.5 sizes on (measured through the MCP server, a tapered 500 px eraser averaged 9.8 ms a
+sample over 2,400 samples at 2.5 sizes and 22 ms at 8). The cost grows with the stroke until
+its start settles; from then on the end taper, its whole length, stays in the tail. Letting
+the middle settle would bound this: a point at least the taper's full length from both ends
+has a factor of 1 whatever the stroke's length, so only the start taper's segments need
+drawing again; but the walk (`raster::SpineWalker`) and the tiles' kept spans
+(`LayerCache::live_fixed`) are a prefix of the stroke today, so that is a change of its own.
+
 **Measured** with `cargo test -p gitaverse-ui-imagination --test memory -- --nocapture`. The
 drawing is 2560×1600 with 10 layers, 2,000 strokes (about 109,000 points) and a mix of all
 brushes. The test builds the cache, draws a live stroke, composites a 1600×1000 frame and a
@@ -1274,8 +1311,8 @@ two stabilizers as it is stated.
     same less the 13 points of the 4 hooks cut at 60 (5,597) and the one of the hook cut
     at 100 (4,105).
 - With the curve fitted to the sheet (`--fit`: a top of 1 and a firmness of 0.813, a gamma of
-  1.99) the ink pen's line weight, its body width's p90 / p10, is 1.76 where the linear curve
-  gives 1.35 (the 10th percentile goes from 4.08 to 2.90 px, the 90th from 5.52 to 5.09 px),
+  1.99) the ink pen's line weight, its body width's p90 / p10, is 1.78 where the linear curve
+  gives 1.36 (the 10th percentile goes from 4.05 to 2.86 px, the 90th from 5.52 to 5.09 px),
   the pencil's ridge tone range is 0.137 where the linear curve gives 0.039 (0.400 to 0.536
   where it was 0.506 to 0.545), and the median body pressure is stored as 0.50 where it was
   0.70. The curve changes the stored pressures and nothing else: the same 6,423 points at

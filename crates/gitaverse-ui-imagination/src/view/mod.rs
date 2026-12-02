@@ -473,8 +473,10 @@ impl ImaginationView {
                         cx.background_spawn(save).detach();
                     }
                 }),
+                // GPUI gives the quit hooks 200 ms and then drops them: the first page's
+                // full-size render (up to a second) is left out, so it cannot use that time.
                 cx.on_app_quit(|this, _| {
-                    let save = this.flush();
+                    let save = this.flush_with(FirstPage::Leave);
                     let prefs = this.flush_prefs();
                     async move {
                         if let Some(save) = save {
@@ -1382,9 +1384,24 @@ impl ImaginationView {
     }
 
     /// The save of the open drawing's unsaved edits, to run on any executor (the view goes
-    /// away or the app quits); `None` when everything is saved. The edits count as saved from
-    /// here on; a failure is logged.
+    /// away); `None` when everything is saved. The edits count as saved from here on; a
+    /// failure is logged.
+    ///
+    /// `drawing.json` is written first. A thumbnail that needs the first page drawn at full
+    /// size (another page is open, [`preview::Source::Page`]) is made and written after it.
+    /// When the app quits the view's hook leaves that render out: GPUI waits 200 ms for the
+    /// quit hooks, and the render alone may take longer.
     pub fn flush(&mut self) -> Option<impl Future<Output = ()> + Send + use<>> {
+        self.flush_with(FirstPage::Render)
+    }
+
+    /// [`ImaginationView::flush`]; with [`FirstPage::Leave`] a thumbnail that needs the first
+    /// page drawn is not made, and `preview.png` stays as it is (the next save of the drawing
+    /// draws it).
+    fn flush_with(
+        &mut self,
+        first_page: FirstPage,
+    ) -> Option<impl Future<Output = ()> + Send + use<>> {
         let library = self.library.clone();
         // A stroke still being drawn is kept (the tab closes or the app quits mid-stroke).
         self.finish_stroke_now("flush");
@@ -1394,16 +1411,31 @@ impl ImaginationView {
         }
         pane.editor.ensure_cache();
         let json = format::to_json(pane.editor.notebook());
-        let thumb = preview_to_save(pane).map(|(source, _)| source);
+        let (pixels, page) = match preview_to_save(pane).map(|(source, _)| source) {
+            Some(preview::Source::Pixels(p)) => (Some(p), None),
+            Some(preview::Source::Page(d)) => (None, Some(d)),
+            None => (None, None),
+        };
+        let page = page.filter(|_| first_page == FirstPage::Render);
         let reference = pane.reference.clone();
         let revision = pane.editor.revision();
         pane.editor.mark_saved(revision);
         Some(async move {
-            let png = thumb
-                .and_then(preview::Source::render)
-                .as_ref()
-                .and_then(preview::encode_png);
+            let png = pixels.as_ref().and_then(preview::encode_png);
             if let Err(e) = library.save(&reference, json.into_bytes(), png).await {
+                tracing::warn!(error = %e, "ui.imagination.saveOnCloseFailed");
+                return;
+            }
+            // The drawing is written; only now the first page's full-size render.
+            let Some(png) = page
+                .as_ref()
+                .and_then(preview::render_page)
+                .as_ref()
+                .and_then(preview::encode_png)
+            else {
+                return;
+            };
+            if let Err(e) = library.save_preview(&reference, png).await {
                 tracing::warn!(error = %e, "ui.imagination.saveOnCloseFailed");
             }
         })
@@ -2048,6 +2080,16 @@ impl ImaginationView {
             }
         }
     }
+}
+
+/// What [`ImaginationView::flush_with`] does with a thumbnail that needs the first page drawn
+/// at full size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstPage {
+    /// Drawn, and written after `drawing.json` (the tab closes).
+    Render,
+    /// Not drawn: `preview.png` stays as it is (the app quits, within GPUI's time limit).
+    Leave,
 }
 
 /// The gallery thumbnail (`preview.png`) to save with the open drawing ([`preview::source`]:
