@@ -11,15 +11,16 @@
 //!
 //! ```text
 //! cargo run --release -p gitaverse-ui-imagination --example stroke_score -- \
-//!   [<drawing.json>] [--smoothing <0-100>] [--pulled-string] [--firmness <0-1>] \
+//!   [<drawing.json>] [--smoothing <0-100>] [--classic-smoothing] [--firmness <0-1>] \
 //!   [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]
 //! ```
 //!
 //! - `--smoothing`: every brush's Smoothing as the side panel shows it (20 by default; 0
 //!   stores the pen's samples raw).
-//! - `--pulled-string`: every brush's "Pulled string" on: the stabilizer as it was before the
-//!   averaging one (the jitter filter, and above a smoothing of 20 the pulled string; no
-//!   pressure steadying). Without it the strokes are drawn with the averaging stabilizer.
+//! - `--classic-smoothing`: every brush's "Classic smoothing" on: the stabilizer as it was
+//!   before the averaging one (the jitter filter, and above a smoothing of 20 the pulled
+//!   string; no steadying behind the pen). Without it the strokes are drawn with the
+//!   averaging stabilizer (the same jitter filter and string, then the averaging).
 //! - `--firmness`, `--min-pressure`, `--top`: the Pen popover's pressure curve as the settings
 //!   keep it (0.5, 0 and 1 by default: the linear curve without a minimum over the pen's whole
 //!   range; a firmness of 0 is soft, 1 firm; the top is the pen pressure that counts as full
@@ -73,7 +74,7 @@ use scorecard::{
 };
 
 const USAGE: &str = "usage: stroke_score [<drawing.json>] [--smoothing <0-100>] \
-                     [--pulled-string] [--firmness <0-1>] [--min-pressure <0-0.9>] \
+                     [--classic-smoothing] [--firmness <0-1>] [--min-pressure <0-0.9>] \
                      [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]";
 
 /// What the command line asks for.
@@ -111,7 +112,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--smoothing" => replay.smoothing = number(&arg, args.next(), 0.0..=100.0)? / 100.0,
-            "--pulled-string" => replay.pulled_string = true,
+            "--classic-smoothing" => replay.classic_smoothing = true,
             "--firmness" => firmness = Some(number(&arg, args.next(), 0.0..=1.0)?),
             "--min-pressure" => min = number(&arg, args.next(), 0.0..=MAX_MIN_PRESSURE)?,
             "--top" => top = Some(number(&arg, args.next(), MIN_TOP_PRESSURE..=1.0)?),

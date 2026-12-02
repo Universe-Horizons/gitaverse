@@ -70,9 +70,10 @@ pub struct BrushOptions {
     pub pressure_drives: Option<PressureDrives>,
     /// The stabilizer, 0 (raw) to 1.
     pub smoothing: Option<f32>,
-    /// The stabilizer as it was before the averaging one: the stroke trails the pen on a
-    /// pulled string, and nothing is steadied along the stroke.
-    pub pulled_string: Option<bool>,
+    /// Classic smoothing: the stabilizer as it was before the averaging one (the jitter
+    /// filter, and above a smoothing of 0.2 the pulled string), with nothing steadied along
+    /// the stroke behind the pen.
+    pub classic_smoothing: Option<bool>,
     /// Tapered start and end.
     pub taper: Option<bool>,
     /// Pen tilt shades the stroke (a tilted pencil draws broader and lighter).
@@ -233,8 +234,8 @@ pub fn apply_brush(e: &mut Editor, opts: &BrushOptions) {
     if let Some(s) = opts.smoothing {
         e.set_smoothing(s);
     }
-    if let Some(p) = opts.pulled_string {
-        e.set_pulled_string(p);
+    if let Some(c) = opts.classic_smoothing {
+        e.set_classic_smoothing(c);
     }
     if let Some(d) = opts.pressure_drives {
         e.set_pressure_drives(d);

@@ -1031,6 +1031,68 @@ mod tests {
     }
 
     #[test]
+    fn the_tiles_keep_what_they_hold_of_a_stroke_the_stabilizer_steadies() {
+        // A slow, shaky marker stroke with the averaging stabilizer: the points behind the pen
+        // move until they settle. A tile's scratch holds spans of settled points only (the
+        // count the editor passes, `LayerCache::live_fixed`), so it never has to give spans
+        // back and stamp them again: what each tile holds only grows, frame after frame.
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        let d = Drawing::new(400, 300);
+        let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
+        e.view.zoom = 1.8;
+        e.set_tool(Tool::Brush(BrushKind::Marker));
+        e.ensure_cache();
+        let size = (1000, 800);
+        let mut vp = Viewport::with_detail(config(256, BUDGET));
+        frame_of(&mut vp, &e, 2.0, size);
+        let t0 = std::time::Instant::now();
+        let at = |i: u64| {
+            let f = i as f32 * 0.5;
+            let tremor = 0.4 * (f * 1.3).sin() + 0.3 * (f * 0.83 + 1.0).sin();
+            (
+                (60.0 + f, 150.0 + 40.0 * (f / 50.0).sin() + tremor),
+                PenSample {
+                    pressure: 0.6 + 0.04 * (f * 1.7).sin(),
+                    tilt: None,
+                },
+            )
+        };
+        let (p, pen) = at(0);
+        e.begin_stroke(p, pen, t0).unwrap();
+        let mut held: Vec<std::collections::BTreeMap<(i32, i32), usize>> = Vec::new();
+        let (mut fixed, mut most) = (0, 0);
+        for i in 1..=500u64 {
+            let (p, pen) = at(i);
+            e.extend_stroke(p, pen, t0 + std::time::Duration::from_millis(5 * i));
+            frame_of(&mut vp, &e, 2.0, size);
+            fixed = e.cache().live_fixed();
+            assert!(fixed < usize::MAX, "the averaging stabilizer");
+            let now = vp.detail().live_spans_kept();
+            for (k, before) in held.iter().enumerate() {
+                for (id, n) in before {
+                    let kept = now.get(k).and_then(|m| m.get(id)).copied();
+                    assert!(
+                        kept.is_some_and(|m| m >= *n),
+                        "sample {i}: tile {id:?} held {n} spans, now {kept:?}"
+                    );
+                }
+            }
+            most = most.max(now.iter().flat_map(|m| m.values()).sum::<usize>());
+            held = now;
+        }
+        // The stroke was long enough to settle, and the tiles held its spans.
+        assert!(
+            fixed > 100 && most > 100,
+            "{fixed} fixed, {most} spans held"
+        );
+        let live = frame_of(&mut vp, &e, 2.0, size);
+        e.end_stroke();
+        let committed = frame_of(&mut vp, &e, 2.0, size);
+        assert!(worst(&live, &committed) <= 1);
+    }
+
+    #[test]
     fn a_stroke_begun_before_the_tiles_wanted_it_still_shows() {
         use crate::editor::{Editor, Tool};
         use crate::pressure::PenSample;

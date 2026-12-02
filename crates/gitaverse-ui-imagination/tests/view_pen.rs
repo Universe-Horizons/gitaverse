@@ -1,7 +1,7 @@
 //! Pen-only use of the editor on GPUI's headless test platform (rust-coding-standards.md
 //! §15.6): the hand, zoom and rotate tools, the navigation puck, the pen's barrel buttons, a
-//! trackpad pinch, taps that leave dots, the pressure curve, smoothing and its "Pulled string"
-//! chip, brush presets kept in the settings, the hover outline, "Fit to my hand" (the curve set from how a scripted pen
+//! trackpad pinch, taps that leave dots, the pressure curve, smoothing and its "Classic
+//! smoothing" chip, brush presets kept in the settings, the hover outline, "Fit to my hand" (the curve set from how a scripted pen
 //! pressed in the session; which strokes measure the hand), and the Pen popover in the
 //! smallest window (its foot in sight, its body scrolling).
 
@@ -710,11 +710,11 @@ fn the_pressure_curve_and_smoothing_shape_the_stored_points(cx: &mut TestAppCont
     let (raw, _) = spread(&view, window);
     let zoom = view_of(&view, window).zoom;
     assert!(close(raw, 12.0 / zoom, 0.05), "{raw} vs {}", 12.0 / zoom);
-    // At 100 the averaging stabilizer keeps a zigzag the hand meant: its corners are cusps,
-    // which stay in place (the jitter filter before it holds each within its leash of the
-    // pen), and the stroke ends at the pen's last point.
+    // At the default of 20 the averaging stabilizer keeps a zigzag the hand meant: its
+    // corners are cusps, which stay in place (the jitter filter before it holds each within
+    // its leash of the pen), and the stroke ends at the pen's last point.
     view.update(window, |v, _| {
-        v.set_slider_fraction(Slider::Smoothing, 1.0);
+        v.set_slider_fraction(Slider::Smoothing, 0.2);
     });
     let last = zigzag(window);
     let (steadied, end) = spread(&view, window);
@@ -723,32 +723,43 @@ fn the_pressure_curve_and_smoothing_shape_the_stored_points(cx: &mut TestAppCont
         "{steadied} vs {raw}"
     );
     ends_at_the_pen(&view, window, last, end);
-    // With "Pulled string" on, the stroke trails the pen on its string and is smoother, as
-    // it was before the averaging stabilizer, and still ends at the pen's last point.
-    assert!(!view.read_with(window, |v, _| {
-        v.editor()
-            .unwrap()
-            .brush_settings(BrushKind::Pencil)
-            .pulled_string
-    }));
-    click(window, "chip-brush-string");
-    let pencil = view.read_with(window, |v, _| {
-        v.editor().unwrap().brush_settings(BrushKind::Pencil)
+    // At 100 the stroke trails the pen on a string and is smoother (the averaging steadies
+    // what the string gives), and still ends at the pen's last point.
+    view.update(window, |v, _| {
+        v.set_slider_fraction(Slider::Smoothing, 1.0);
     });
-    assert!(pencil.pulled_string);
-    assert_eq!(pencil.smoothing, 1.0);
     let last = zigzag(window);
     let (smooth, end) = spread(&view, window);
     assert!(smooth < raw * 0.8, "{smooth} vs {raw}");
     ends_at_the_pen(&view, window, last, end);
+    // With "Classic smoothing" on the stroke is what it was before the averaging stabilizer:
+    // at 100 it trails the pen on the same string, as smooth, and ends at the pen.
+    assert!(!view.read_with(window, |v, _| {
+        v.editor()
+            .unwrap()
+            .brush_settings(BrushKind::Pencil)
+            .classic_smoothing
+    }));
+    click(window, "chip-brush-classic");
+    let pencil = view.read_with(window, |v, _| {
+        v.editor().unwrap().brush_settings(BrushKind::Pencil)
+    });
+    assert!(pencil.classic_smoothing);
+    assert_eq!(pencil.smoothing, 1.0);
+    let last = zigzag(window);
+    let (classic, end) = spread(&view, window);
+    assert!(classic < raw * 0.8, "{classic} vs {raw}");
+    ends_at_the_pen(&view, window, last, end);
 }
 
 #[gpui::test]
-fn the_pulled_string_chip_is_each_brushs_own_and_is_kept_in_the_settings(cx: &mut TestAppContext) {
+fn the_classic_smoothing_chip_is_each_brushs_own_and_is_kept_in_the_settings(
+    cx: &mut TestAppContext,
+) {
     let prefs = MemoryImaginationPrefs::new();
-    let pulled = |view: &Entity<ImaginationView>, window: &mut VisualTestContext, brush| {
+    let classic = |view: &Entity<ImaginationView>, window: &mut VisualTestContext, brush| {
         view.read_with(window, |v, _| {
-            v.editor().unwrap().brush_settings(brush).pulled_string
+            v.editor().unwrap().brush_settings(brush).classic_smoothing
         })
     };
     {
@@ -756,32 +767,32 @@ fn the_pulled_string_chip_is_each_brushs_own_and_is_kept_in_the_settings(cx: &mu
         // The chip sits under the Smoothing slider, above what pressure drives.
         let (slider, chip, drives) = (
             bounds(window, "slider-smoothing"),
-            bounds(window, "chip-brush-string"),
+            bounds(window, "chip-brush-classic"),
             bounds(window, "chip-pressure-drives-size"),
         );
         assert!(slider.bottom() <= chip.top() && chip.bottom() <= drives.top());
         assert!(chip.left() >= slider.left() && chip.right() <= slider.right());
         // Off for every brush: the averaging stabilizer is the default.
         for brush in BrushKind::ALL {
-            assert!(!pulled(&view, window, brush), "{brush:?}");
+            assert!(!classic(&view, window, brush), "{brush:?}");
         }
         // Turned on for the ink pen (the brush in hand), it is the ink pen's alone.
         assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Ink));
-        click(window, "chip-brush-string");
-        assert!(pulled(&view, window, BrushKind::Ink));
+        click(window, "chip-brush-classic");
+        assert!(classic(&view, window, BrushKind::Ink));
         window.simulate_keystrokes("p");
-        assert!(!pulled(&view, window, BrushKind::Pencil));
+        assert!(!classic(&view, window, BrushKind::Pencil));
         // A second click turns it off again.
-        click(window, "chip-brush-string");
-        assert!(pulled(&view, window, BrushKind::Pencil));
-        click(window, "chip-brush-string");
-        assert!(!pulled(&view, window, BrushKind::Pencil));
+        click(window, "chip-brush-classic");
+        assert!(classic(&view, window, BrushKind::Pencil));
+        click(window, "chip-brush-classic");
+        assert!(!classic(&view, window, BrushKind::Pencil));
         // The paint bucket and the navigation tools have no stabilizer to choose.
         for other in [Tool::Fill, Tool::Hand] {
             view.update(window, |v, cx| v.choose_tool(other, cx));
             window.run_until_parked();
             assert!(
-                window.debug_bounds("chip-brush-string").is_none(),
+                window.debug_bounds("chip-brush-classic").is_none(),
                 "{other:?}"
             );
         }
@@ -789,20 +800,20 @@ fn the_pulled_string_chip_is_each_brushs_own_and_is_kept_in_the_settings(cx: &mu
             v.choose_tool(Tool::Brush(BrushKind::Ink), cx);
         });
         window.run_until_parked();
-        assert!(window.debug_bounds("chip-brush-string").is_some());
+        assert!(window.debug_bounds("chip-brush-classic").is_some());
         // It is saved with the brush's other settings.
         window.executor().advance_clock(Duration::from_secs(1));
         window.run_until_parked();
         let saved = prefs.value().expect("saved");
-        assert!(saved.contains(r#""pulled_string":true"#), "{saved}");
+        assert!(saved.contains(r#""classic_smoothing":true"#), "{saved}");
         let saved = Prefs::from_json(&saved);
-        assert!(saved.brushes[BrushKind::Ink.index()].pulled_string);
-        assert!(!saved.brushes[BrushKind::Pencil.index()].pulled_string);
+        assert!(saved.brushes[BrushKind::Ink.index()].classic_smoothing);
+        assert!(!saved.brushes[BrushKind::Pencil.index()].classic_smoothing);
     }
     // A new view (another tab, the next start) restores it.
     let (view, window) = editor(cx, &prefs);
-    assert!(pulled(&view, window, BrushKind::Ink));
-    assert!(!pulled(&view, window, BrushKind::Marker));
+    assert!(classic(&view, window, BrushKind::Ink));
+    assert!(!classic(&view, window, BrushKind::Marker));
     // Settings saved before the chip existed: every brush draws with the averaging stabilizer.
     let old = MemoryImaginationPrefs::new();
     let saved = r#"{"brush_rev": 3, "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.6, "pressure": "size", "tilt": false, "taper": true}}}"#;
@@ -811,7 +822,7 @@ fn the_pulled_string_chip_is_each_brushs_own_and_is_kept_in_the_settings(cx: &mu
     let ink = view.read_with(window, |v, _| {
         v.editor().unwrap().brush_settings(BrushKind::Ink)
     });
-    assert!(!ink.pulled_string);
+    assert!(!ink.classic_smoothing);
     assert_eq!(ink.smoothing, 0.6);
 }
 

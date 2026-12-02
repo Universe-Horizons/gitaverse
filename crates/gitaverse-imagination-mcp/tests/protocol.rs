@@ -117,9 +117,9 @@ fn initialize_list_stroke_render_and_save_over_stdio() {
         let tool = tools.iter().find(|t| t["name"] == name).unwrap();
         tool["inputSchema"]["properties"].clone()
     };
-    assert_eq!(schema("set_brush")["pulled_string"]["type"], "boolean");
+    assert_eq!(schema("set_brush")["classic_smoothing"]["type"], "boolean");
     assert_eq!(
-        schema("stroke")["brush"]["properties"]["pulled_string"]["type"],
+        schema("stroke")["brush"]["properties"]["classic_smoothing"]["type"],
         "boolean"
     );
 

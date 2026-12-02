@@ -1129,6 +1129,17 @@ impl Detail {
         self.live_damage.clone()
     }
 
+    /// For each stroke being drawn, how many of its spans each active tile's scratch holds
+    /// (tests: a scratch only ever grows while the stroke is drawn, when the points its spans
+    /// read are the ones that no longer move).
+    #[cfg(test)]
+    pub(crate) fn live_spans_kept(&self) -> Vec<BTreeMap<TileId, usize>> {
+        self.live
+            .iter()
+            .map(|m| m.baked.iter().map(|(id, b)| (*id, b.n)).collect())
+            .collect()
+    }
+
     /// Composites the strokes being drawn into `copy`, a copy of active tile `id`: each one's
     /// settled spans from its scratch, the newer ones stamped into it, at the stroke's opacity
     /// and blend (`destination-out` for the eraser), as the commit draws it.

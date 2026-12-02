@@ -527,7 +527,7 @@ fn the_pressure_curve_tool_sets_the_editors_curve_for_the_session() {
 }
 
 #[test]
-fn the_pulled_string_is_a_brush_setting_as_in_the_app() {
+fn classic_smoothing_is_a_brush_setting_as_in_the_app() {
     // A slow, shaky line with a pressure that shivers: what the averaging stabilizer is for.
     let samples: Vec<TimedSample> = (0..260)
         .map(|i| {
@@ -549,7 +549,7 @@ fn the_pulled_string_is_a_brush_setting_as_in_the_app() {
     );
     // Off by default for every brush, and reported with the brush.
     let info = answer(&call(&mut server, "canvas_info", json!({})));
-    assert_eq!(info["brush"]["pulled_string"], false);
+    assert_eq!(info["brush"]["classic_smoothing"], false);
     assert_eq!(info["brush"]["smoothing"], 0.2);
     // The averaging stabilizer: the same input through the editor at its defaults.
     call(
@@ -557,36 +557,36 @@ fn the_pulled_string_is_a_brush_setting_as_in_the_app() {
         "stroke",
         json!({"points": points_json(&samples), "brush": {"brush": "ink", "smoothing": 0.6}}),
     );
-    // The pulled string, set for the ink pen: reported, and kept for the strokes that follow.
+    // Classic smoothing, set for the ink pen: reported, and kept for the strokes that follow.
     let set = answer(&call(
         &mut server,
         "set_brush",
-        json!({"brush": "ink", "smoothing": 0.6, "pulled_string": true}),
+        json!({"brush": "ink", "smoothing": 0.6, "classic_smoothing": true}),
     ));
-    assert_eq!(set["brush"]["pulled_string"], true);
+    assert_eq!(set["brush"]["classic_smoothing"], true);
     call(
         &mut server,
         "stroke",
         json!({"points": points_json(&samples)}),
     );
     let info = answer(&call(&mut server, "canvas_info", json!({})));
-    assert_eq!(info["brush"]["pulled_string"], true);
+    assert_eq!(info["brush"]["classic_smoothing"], true);
     // It is the ink pen's alone, and `reset` turns it off with the brush's other defaults.
     let pencil = answer(&call(&mut server, "set_brush", json!({"brush": "pencil"})));
-    assert_eq!(pencil["brush"]["pulled_string"], false);
+    assert_eq!(pencil["brush"]["classic_smoothing"], false);
     let reset = answer(&call(
         &mut server,
         "set_brush",
         json!({"brush": "ink", "reset": true}),
     ));
-    assert_eq!(reset["brush"]["pulled_string"], false);
+    assert_eq!(reset["brush"]["classic_smoothing"], false);
     assert_eq!(reset["brush"]["smoothing"], 0.2);
 
-    let direct = |pulled_string: bool| {
+    let direct = |classic: bool| {
         let mut e = direct_editor(800, 500);
         e.set_tool(Tool::Brush(BrushKind::Ink));
         e.set_smoothing(0.6);
-        e.set_pulled_string(pulled_string);
+        e.set_classic_smoothing(classic);
         feed(&mut e, &samples);
         e.drawing().layers[0].strokes[0].clone()
     };
@@ -596,7 +596,7 @@ fn the_pulled_string_is_a_brush_setting_as_in_the_app() {
     assert_eq!(strokes[0], direct(false));
     assert_eq!(strokes[1], direct(true));
     // The two stabilizers store different strokes of the same input: the averaging one evens
-    // out the pressure's shiver, the string stores the pressures as they came.
+    // out the pressure's shiver, classic smoothing stores the pressures as they came.
     let rough = |points: &[gitaverse_ui_imagination::StrokePoint]| {
         points
             .windows(3)
@@ -617,13 +617,13 @@ fn the_pulled_string_is_a_brush_setting_as_in_the_app() {
 
     // Anything but true or false is a tool error that names the field and changes nothing.
     let reply = server
-        .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "set_brush", "arguments": {"pulled_string": "yes"}}}))
+        .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "set_brush", "arguments": {"classic_smoothing": "yes"}}}))
         .unwrap();
     assert_eq!(reply["result"]["isError"], true, "{reply}");
     let why = reply["result"]["content"][0]["text"].as_str().unwrap();
-    assert!(why.contains("pulled_string"), "{why}");
+    assert!(why.contains("classic_smoothing"), "{why}");
     assert_eq!(
-        answer(&call(&mut server, "canvas_info", json!({})))["brush"]["pulled_string"],
+        answer(&call(&mut server, "canvas_info", json!({})))["brush"]["classic_smoothing"],
         false
     );
 }

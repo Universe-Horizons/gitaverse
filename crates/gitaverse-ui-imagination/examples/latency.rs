@@ -8,7 +8,7 @@
 //!
 //! Last, a slow line (a sample every 0.45 view pixels, 1600 × 1000 fitted): the editor's part
 //! per sample once the stroke is longer than the part still settling, with the averaging
-//! stabilizer and with the pulled string, at the default smoothing (20) and at 100.
+//! stabilizer and with classic smoothing, at the default smoothing (20) and at 100.
 //!
 //! ```text
 //! cargo run -p gitaverse-ui-imagination --example latency \
@@ -95,15 +95,15 @@ fn main() {
 const SLOW_STEP: f32 = 0.45;
 /// The slow line's samples.
 const SLOW_SAMPLES: u32 = 1000;
-/// The samples left out of the slow line's figures: by then the stroke is longer than the
-/// part still settling at a smoothing of 100 (86.5 view pixels).
+/// The samples left out of the slow line's figures: by then (112 view pixels) the stroke is
+/// well past the part still settling (30.5 view pixels from a smoothing of 20 on).
 const SLOW_WARMUP: u32 = 250;
 
 /// The editor's part per sample on a slow line with a slight tremor, 1600 × 1000 fitted.
 fn slow_lines(d: &Drawing) {
     println!(
         "slow line, 1600 x 1000 fitted, a sample every {SLOW_STEP} view px: editor's part \
-         p50 / p95, averaging | pulled string"
+         p50 / p95, averaging | classic smoothing"
     );
     for smoothing in [0.2, 1.0] {
         for (brush, label, size) in [
@@ -116,7 +116,7 @@ fn slow_lines(d: &Drawing) {
             (BrushKind::Eraser, "eraser 500", Some(500.0)),
         ] {
             let mut cells = Vec::new();
-            for pulled_string in [false, true] {
+            for classic in [false, true] {
                 let mut e = Editor::new(Notebook::from_drawing(d.clone()), (1600.0, 1000.0));
                 e.set_active(1);
                 e.set_tool(Tool::Brush(brush));
@@ -124,7 +124,7 @@ fn slow_lines(d: &Drawing) {
                     e.set_size(size);
                 }
                 e.set_smoothing(smoothing);
-                e.set_pulled_string(pulled_string);
+                e.set_classic_smoothing(classic);
                 e.ensure_cache();
                 let step = SLOW_STEP / e.view.zoom;
                 let pen = PenSample {
