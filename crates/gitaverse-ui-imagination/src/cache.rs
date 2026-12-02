@@ -44,6 +44,7 @@ use std::ops::Range;
 use tiny_skia::{BlendMode, Color, Pixmap, PixmapPaint, Transform};
 
 use crate::history::Touched;
+use crate::minify;
 use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke};
 use crate::raster::{self, LiveTail, PixelRect};
 
@@ -564,8 +565,36 @@ impl LayerCache {
     }
 
     /// Renders the whole drawing into a pixmap of `width` × `height` (scaled to fit), for the
-    /// thumbnail. Uses the cached buffers (call [`LayerCache::ensure`] first).
+    /// thumbnails (`preview.png`, the page overview's card of the current page). Uses the
+    /// cached buffers (call [`LayerCache::ensure`] first).
+    ///
+    /// Shrinking, each pixel is the area average of the composite over the canvas area it
+    /// covers ([`crate::minify`]): the three buffers are composited a band of rows at a time,
+    /// as [`LayerCache::flatten_full`] composites them, and averaged, so no canvas-sized
+    /// buffer is made and every line keeps its ink. At the canvas size or larger the buffers
+    /// are drawn with bilinear filtering.
     pub fn flatten_scaled(&self, d: &Drawing, width: u32, height: u32) -> Option<Pixmap> {
+        if width < self.width || height < self.height {
+            let mut out = Pixmap::new(width, height)?;
+            let effect = d.layer_effect(self.active);
+            let layer = self.layer.as_ref()?;
+            let mut rows = FlatRows {
+                below: self.below.as_ref()?,
+                layer: effect.visible.then_some((layer, effect.opacity)),
+                above: self.above.as_ref()?,
+                band: Vec::new(),
+            };
+            minify::average_over(
+                &mut out,
+                (0, 0),
+                tiny_skia::IntRect::from_xywh(0, 0, width, height)?,
+                &mut rows,
+                minify::Axis::fit(self.width, width),
+                minify::Axis::fit(self.height, height),
+                1.0,
+            );
+            return Some(out);
+        }
         let mut out = Pixmap::new(width, height)?;
         let sx = width as f32 / self.width as f32;
         let sy = height as f32 / self.height as f32;
@@ -589,6 +618,41 @@ impl LayerCache {
         }
         out.draw_pixmap(0, 0, self.above.as_ref()?.as_ref(), &scaled(1.0), t, None);
         Some(out)
+    }
+}
+
+/// The composite of the cache's three buffers read a band of rows at a time: the paper and the
+/// layers below, the active layer at its opacity, then the layers above, each over the one
+/// before in premultiplied source-over ([`minify::over`]).
+struct FlatRows<'a> {
+    below: &'a Pixmap,
+    layer: Option<(&'a Pixmap, f32)>,
+    above: &'a Pixmap,
+    band: Vec<u8>,
+}
+
+impl minify::Rows for FlatRows<'_> {
+    fn size(&self) -> (u32, u32) {
+        (self.below.width(), self.below.height())
+    }
+
+    fn rows(&mut self, y: u32, n: u32) -> &[u8] {
+        let stride = self.below.width() as usize * 4;
+        let range = y as usize * stride..(y as usize + n as usize) * stride;
+        let Some(rows) = self.below.data().get(range.clone()) else {
+            return &[];
+        };
+        self.band.clear();
+        self.band.extend_from_slice(rows);
+        if let Some((layer, opacity)) = self.layer
+            && let Some(src) = layer.data().get(range.clone())
+        {
+            minify::over(&mut self.band, src, opacity);
+        }
+        if let Some(src) = self.above.data().get(range) {
+            minify::over(&mut self.band, src, 1.0);
+        }
+        &self.band
     }
 }
 

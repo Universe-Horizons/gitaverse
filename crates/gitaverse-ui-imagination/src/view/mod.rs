@@ -342,6 +342,9 @@ pub(crate) struct EditorPane {
     /// A reopened tab's zoom, rotation and pan, used instead of fitting the drawing when the
     /// canvas is first sized (Rust addition, F-020).
     pub(crate) restore_view: Option<(f32, f32, (f32, f32))>,
+    /// The first page (its id and revision) whose thumbnail this tab last saved: while
+    /// another page is open, `preview.png` is drawn again only when the first page changed.
+    pub(crate) preview_saved: Option<(PageId, u64)>,
 }
 
 /// What the History panel's "Initialize git…" button runs in a folder without git.
@@ -1231,6 +1234,7 @@ impl ImaginationView {
             settle_task: None,
             turns: 0,
             restore_view,
+            preview_saved: None,
         }));
         self.status = None;
         window.focus(&self.focus, cx);
@@ -1329,7 +1333,7 @@ impl ImaginationView {
         pane.editor.ensure_cache();
         let revision = pane.editor.revision();
         let notebook = pane.editor.notebook().clone();
-        let thumb = first_page_preview(&pane.editor);
+        let (thumb, first) = preview_to_save(pane).unzip();
         let reference = pane.reference.clone();
         let library = self.library.clone();
         self.saving = Some(cx.spawn(async move |this, cx| {
@@ -1337,18 +1341,25 @@ impl ImaginationView {
             let result = cx
                 .background_spawn(async move {
                     let json = format::to_json(&notebook);
-                    let png = thumb.as_ref().and_then(preview::encode_png);
+                    let png = thumb
+                        .and_then(preview::Source::render)
+                        .as_ref()
+                        .and_then(preview::encode_png);
+                    let wrote = png.is_some();
                     let decoded = png.as_deref().and_then(decode_thumbnail);
                     library.save(&reference, json.into_bytes(), png).await?;
-                    Ok::<_, StorageError>(decoded)
+                    Ok::<_, StorageError>((decoded, wrote))
                 })
                 .await;
             this.update(cx, |view, cx| {
                 view.saving = None;
                 match result {
-                    Ok(thumb) => {
+                    Ok((thumb, wrote)) => {
                         if let Some(pane) = view.pane_mut().filter(|p| p.reference.key() == key) {
                             pane.editor.mark_saved(revision);
+                            if wrote {
+                                pane.preview_saved = first;
+                            }
                         }
                         if let Some(img) = thumb
                             && let Some(old) = view.thumbs.insert(key, img)
@@ -1383,12 +1394,15 @@ impl ImaginationView {
         }
         pane.editor.ensure_cache();
         let json = format::to_json(pane.editor.notebook());
-        let thumb = first_page_preview(&pane.editor);
+        let thumb = preview_to_save(pane).map(|(source, _)| source);
         let reference = pane.reference.clone();
         let revision = pane.editor.revision();
         pane.editor.mark_saved(revision);
         Some(async move {
-            let png = thumb.as_ref().and_then(preview::encode_png);
+            let png = thumb
+                .and_then(preview::Source::render)
+                .as_ref()
+                .and_then(preview::encode_png);
             if let Err(e) = library.save(&reference, json.into_bytes(), png).await {
                 tracing::warn!(error = %e, "ui.imagination.saveOnCloseFailed");
             }
@@ -2036,14 +2050,18 @@ impl ImaginationView {
     }
 }
 
-/// The gallery thumbnail (`preview.png`): the first page, from the layer cache when it is the
-/// current page (call `ensure_cache` first), else drawn without it.
-fn first_page_preview(editor: &Editor) -> Option<tiny_skia::Pixmap> {
-    if editor.page() == 0 {
-        return preview::render(editor.cache(), editor.drawing());
+/// The gallery thumbnail (`preview.png`) to save with the open drawing ([`preview::source`]:
+/// the first page, from the layer cache when it is the open page, call `ensure_cache` first),
+/// with the first page's id and revision. `None` when another page is open and the first page
+/// has not changed since this tab last saved its thumbnail: the file already shows it, and
+/// drawing the page again at full size would cost a render for nothing.
+fn preview_to_save(pane: &EditorPane) -> Option<(preview::Source, (PageId, u64))> {
+    let e = &pane.editor;
+    let first = (e.notebook().pages.first()?.id, e.page_revision(0));
+    if e.page() != 0 && pane.preview_saved == Some(first) {
+        return None;
     }
-    let first = &editor.notebook().pages.first()?.drawing;
-    crate::export::thumbnail(first, preview::PREVIEW_LONG_SIDE)
+    Some((preview::source(e)?, first))
 }
 
 /// Decodes a `preview.png` into a gallery thumbnail image ([`THUMB_WIDTH`] wide, BGRA).

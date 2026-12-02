@@ -6,10 +6,12 @@
 //!
 //! Zoomed in past one device pixel per canvas pixel (above 50 % on a Retina screen, above 100 %
 //! elsewhere), the layers come from [`crate::detail`]: tiles drawn from the vectors at screen
-//! resolution, the stroke being drawn included. Otherwise (zoomed out, the detail view off with
-//! `GITAVERSE_IMAGINATION_DETAIL=0`, or its tiles over their budget) the layer cache's three
-//! canvas-resolution buffers are drawn with bilinear filtering, nearest-neighbour only from 8
-//! device pixels per canvas pixel, where single canvas pixels are meant to show.
+//! resolution, the stroke being drawn included. Otherwise the layer cache's three
+//! canvas-resolution buffers are drawn: zoomed out, each device pixel the area average of the
+//! canvas it covers ([`minify::draw_area`]), so thin lines keep their ink at any zoom; zoomed
+//! in with the detail view off (`GITAVERSE_IMAGINATION_DETAIL=0`) or its tiles over their
+//! budget, with bilinear filtering, nearest-neighbour only from 8 device pixels per canvas
+//! pixel, where single canvas pixels are meant to show.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -28,6 +30,7 @@ use tiny_skia::{
 use crate::cache::LayerCache;
 use crate::detail::{Detail, DetailConfig, Plan};
 use crate::editor::dim;
+use crate::minify;
 use crate::model::{Drawing, Rgb8};
 use crate::raster::PixelRect;
 use crate::transform::ViewTransform;
@@ -85,8 +88,9 @@ pub struct Viewport {
     plan_scale: Option<f32>,
 }
 
-/// The filtering of the canvas-resolution buffers at `zoom` device pixels per canvas pixel:
-/// bilinear, nearest-neighbour from 8 (to inspect single pixels).
+/// The filtering of the canvas-resolution buffers at `zoom` device pixels per canvas pixel, from
+/// 1 on (below, they are area-averaged): bilinear, nearest-neighbour from 8 (to inspect single
+/// pixels).
 fn quality(zoom: f32) -> FilterQuality {
     if zoom >= 8.0 {
         FilterQuality::Nearest
@@ -127,9 +131,26 @@ pub(crate) fn exact(t: Transform) -> Option<Transform> {
     })
 }
 
-/// Draws a canvas-resolution buffer through `t` at `zoom` device pixels per canvas pixel:
-/// pixel for pixel when `t` allows it ([`exact`]), else filtered ([`quality`]).
-fn draw_cache(dst: &mut Pixmap, src: &Pixmap, opacity: f32, zoom: f32, t: Transform) {
+/// Draws a canvas-resolution buffer through `t` at `zoom` device pixels per canvas pixel into
+/// `dst`, whose pixel `(0, 0)` is device pixel `origin`. Below one device pixel per canvas
+/// pixel each device pixel is the area average of the canvas it covers ([`minify::draw_area`]),
+/// so thin lines keep their ink at any zoom; from there pixel for pixel when `t` allows it
+/// ([`exact`]), else filtered ([`quality`]).
+fn draw_cache(
+    dst: &mut Pixmap,
+    origin: (i32, i32),
+    src: &Pixmap,
+    opacity: f32,
+    zoom: f32,
+    t: Transform,
+) {
+    if zoom < 1.0 {
+        if let Some(all) = tiny_skia::IntRect::from_xywh(0, 0, dst.width(), dst.height()) {
+            minify::draw_area(dst, origin, all, src, 1.0, t, opacity);
+        }
+        return;
+    }
+    let t = t.post_translate(-origin.0 as f32, -origin.1 as f32);
     match exact(t) {
         Some(e) => dst.draw_pixmap(
             0,
@@ -228,10 +249,10 @@ impl Viewport {
                 self.detail.draw_above(plan, &mut above, t, drawing);
             } else {
                 if let Some(p) = cache.below() {
-                    draw_cache(&mut below, p, 1.0, zoom, t);
+                    draw_cache(&mut below, (0, 0), p, 1.0, zoom, t);
                 }
                 if let Some(p) = cache.above() {
-                    draw_cache(&mut above, p, 1.0, zoom, t);
+                    draw_cache(&mut above, (0, 0), p, 1.0, zoom, t);
                 }
             }
             self.base = Some((key, below, above));
@@ -301,16 +322,20 @@ impl Viewport {
             }
         }
         let detail = &self.detail;
-        // The active layer through `t` into `dst`: its tiles, or the cache's buffer.
-        let draw_active = |dst: &mut Pixmap, t: Transform| {
+        // The active layer through `t` into `dst`, whose pixel `(0, 0)` is device pixel
+        // `origin`: its tiles, or the cache's buffer.
+        let draw_active = |dst: &mut Pixmap, origin: (i32, i32)| {
             let Some(layer) = layer else {
                 return;
             };
             match plan.as_ref().filter(|_| tiles) {
-                Some(plan) => detail.draw_active(plan, dst, t, layer.opacity, drawing),
+                Some(plan) => {
+                    let shift = t.post_translate(-origin.0 as f32, -origin.1 as f32);
+                    detail.draw_active(plan, dst, shift, layer.opacity, drawing);
+                }
                 None => {
                     if let Some(px) = cache.active_pixels() {
-                        draw_cache(dst, px, layer.opacity, zoom, t);
+                        draw_cache(dst, origin, px, layer.opacity, zoom, t);
                     }
                 }
             }
@@ -349,7 +374,7 @@ impl Viewport {
                     let mut part = Pixmap::new(r.width(), r.height())?;
                     let shift = t.post_translate(-(r.x() as f32), -(r.y() as f32));
                     copy_area(&mut part, below, r);
-                    draw_active(&mut part, shift);
+                    draw_active(&mut part, (r.x(), r.y()));
                     part.draw_pixmap(
                         -r.x(),
                         -r.y(),
@@ -368,7 +393,7 @@ impl Viewport {
             None => {
                 self.last_damage = None;
                 frame.data_mut().copy_from_slice(below.data());
-                draw_active(frame, t);
+                draw_active(frame, (0, 0));
                 frame.draw_pixmap(
                     0,
                     0,
@@ -1317,5 +1342,277 @@ mod tests {
         view.zoom = 0.5;
         on.render(&cache, &d, 0, &view, 2.0, size, STYLE, false);
         assert_eq!(on.detail().memory_bytes(), 0);
+    }
+
+    // ---------------------------------------------------------------- the zoomed-out view
+
+    /// Black horizontal ink lines 1.4 canvas pixels thick across a white 900 × 1200 canvas,
+    /// `count` of them `apart` pixels apart (so they fall at every sub-pixel height), and their
+    /// canvas heights.
+    fn thin_lines(count: usize, apart: f32) -> (Drawing, Vec<f32>) {
+        let mut d = Drawing::new(900, 1200);
+        let ys: Vec<f32> = (0..count).map(|k| 60.0 + k as f32 * apart).collect();
+        for &y in &ys {
+            let mut s = Line {
+                brush: BrushKind::Ink,
+                color: Rgb8::BLACK,
+                size: 1.4,
+                opacity: 1.0,
+                points: (0..=40)
+                    .map(|k| StrokePoint::new(60.0 + k as f32 * 19.5, y, 1.0))
+                    .collect(),
+                fill: None,
+                dynamics: None,
+            };
+            s.quantize();
+            d.layers[0].strokes.push(s);
+        }
+        (d, ys)
+    }
+
+    /// A view of a `canvas` at `zoom` turned by `angle` radians, whose canvas centre lands at
+    /// device pixel `centre` of a `size` frame on a scale-1 screen.
+    fn view_at(
+        canvas: (u32, u32),
+        zoom: f32,
+        angle: f32,
+        size: (u32, u32),
+        centre: (f32, f32),
+    ) -> ViewTransform {
+        let mut v = ViewTransform::fitted(
+            (canvas.0 as f32, canvas.1 as f32),
+            (size.0 as f32, size.1 as f32),
+        );
+        v.zoom = zoom;
+        v.rotation = angle;
+        v.pan = (
+            centre.0 - size.0 as f32 * 0.5,
+            centre.1 - size.1 as f32 * 0.5,
+        );
+        v
+    }
+
+    /// How dark a pixel of black ink on white paper is, 0 to 1.
+    fn dark(p: &Pixmap, x: u32, y: u32) -> f32 {
+        1.0 - f32::from(
+            p.pixel(x, y)
+                .map_or(255, tiny_skia::PremultipliedColorU8::red),
+        ) / 255.0
+    }
+
+    #[test]
+    fn a_thin_line_keeps_its_ink_zoomed_out_at_every_height() {
+        let (d, ys) = thin_lines(30, 37.3);
+        let mut cache = LayerCache::new(900, 1200);
+        cache.ensure(&d);
+        let canvas = cache.flatten_full(&d).unwrap();
+        // Each line's ink per canvas column (its width), from the canvas itself.
+        let ink: Vec<f32> = ys
+            .iter()
+            .map(|&y| {
+                let rows = (y - 12.0) as u32..(y + 13.0) as u32;
+                (300..600)
+                    .map(|x| rows.clone().map(|r| dark(&canvas, x, r)).sum::<f32>())
+                    .sum::<f32>()
+                    / 300.0
+            })
+            .collect();
+        assert!(ink.iter().all(|&w| (1.2..1.6).contains(&w)), "{ink:?}");
+        let size = (1000, 1000);
+        for zoom in [0.8_f32, 0.6, 0.43, 0.3, 0.25, 0.17] {
+            // The canvas's corner at a fractional device pixel.
+            let centre = (500.3 + (450.0 * zoom) % 1.0, 500.6);
+            let view = view_at((900, 1200), zoom, 0.0, size, centre);
+            let mut vp = Viewport::default();
+            let frame = vp
+                .render(&cache, &d, 0, &view, 1.0, size, STYLE, false)
+                .cloned()
+                .unwrap();
+            let to = |p: (f32, f32)| view.to_screen(p);
+            let (mut worst, mut gone) = (0.0_f32, 0);
+            for (k, &y) in ys.iter().enumerate() {
+                // Every device row that holds some of the canvas within 12 pixels of the line.
+                let (top, bottom) = (to((0.0, y - 12.0)).1, to((0.0, y + 12.0)).1);
+                let (left, right) = (to((300.0, y)).0, to((600.0, y)).0);
+                let rows = top.floor() as u32..bottom.ceil() as u32;
+                let cols = left.ceil() as u32..right.floor() as u32;
+                assert!(
+                    rows.end < size.1 && cols.end < size.0,
+                    "the line is in the frame"
+                );
+                let n = cols.len() as f32;
+                let got = cols
+                    .map(|x| rows.clone().map(|r| dark(&frame, x, r)).sum::<f32>())
+                    .sum::<f32>()
+                    / n;
+                let want = ink[k] * zoom;
+                worst = worst.max((got / want - 1.0).abs());
+                gone += usize::from(got < 0.5 * want);
+            }
+            assert_eq!(gone, 0, "zoom {zoom}: lines lost");
+            assert!(worst <= 0.03, "zoom {zoom}: a line's ink is off by {worst}");
+        }
+    }
+
+    #[test]
+    fn a_turned_view_zoomed_out_keeps_each_lines_ink() {
+        let (d, ys) = thin_lines(80, 13.173);
+        let mut cache = LayerCache::new(900, 1200);
+        cache.ensure(&d);
+        let canvas = cache.flatten_full(&d).unwrap();
+        let width = |y: f32| {
+            let rows = (y - 6.0) as u32..(y + 7.0) as u32;
+            (300..600)
+                .map(|x| rows.clone().map(|r| dark(&canvas, x, r)).sum::<f32>())
+                .sum::<f32>()
+                / 300.0
+        };
+        let size = (800, 800);
+        for (zoom, angle) in [(0.43_f32, 0.3_f32), (0.25, 1.1), (0.6, -0.7)] {
+            let view = view_at((900, 1200), zoom, angle, size, (400.2, 400.7));
+            let mut vp = Viewport::default();
+            let frame = vp
+                .render(&cache, &d, 0, &view, 1.0, size, STYLE, false)
+                .cloned()
+                .unwrap();
+            // Every device pixel whose centre falls in a line's band (±6 canvas pixels) and
+            // over its middle (canvas x 300 to 600) counts towards that line.
+            let mut got = vec![0.0_f32; ys.len()];
+            for y in 0..size.1 {
+                for x in 0..size.0 {
+                    let (cx, cy) = view.to_canvas((x as f32 + 0.5, y as f32 + 0.5));
+                    if !(300.0..600.0).contains(&cx) {
+                        continue;
+                    }
+                    let k = ((cy - 60.0) / 13.173).round();
+                    let Some(&ly) = ys.get(k as usize).filter(|_| k >= 0.0) else {
+                        continue;
+                    };
+                    if (cy - ly).abs() <= 6.0 {
+                        got[k as usize] += dark(&frame, x, y);
+                    }
+                }
+            }
+            for (k, &y) in ys.iter().enumerate() {
+                // The band covers 300 canvas pixels of the line: 300 × zoom device pixels of
+                // length, each holding the line's width × zoom.
+                let want = width(y) * 300.0 * zoom * zoom;
+                let off = (got[k] / want - 1.0).abs();
+                assert!(
+                    off <= 0.05,
+                    "zoom {zoom}, angle {angle}, line {k}: off by {off}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn zoomed_out_frames_are_deterministic_and_their_rectangles_match_the_whole() {
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        for angle in [0.0, 0.3] {
+            let mut drawing = Drawing::new(400, 300);
+            drawing.layers[0].strokes = strokes();
+            drawing.layers.push(crate::model::Layer::new("Top"));
+            let notebook = crate::model::Notebook::from_drawing(drawing);
+            let mut editor = Editor::new(notebook, (300.0, 200.0));
+            editor.view.zoom = 0.43;
+            editor.view.rotation = angle;
+            editor.view.pan = (0.37, -0.21);
+            editor.set_active(1);
+            editor.set_tool(Tool::Brush(BrushKind::Ink));
+            editor.ensure_cache();
+            let size = (300, 200);
+            let mut vp = Viewport::default();
+            let first = frame_of(&mut vp, &editor, 1.0, size);
+            let mut other = Viewport::default();
+            let second = frame_of(&mut other, &editor, 1.0, size);
+            assert!(first.data() == second.data(), "two fresh frames differ");
+            let pen = PenSample {
+                pressure: 0.8,
+                tilt: None,
+            };
+            let t0 = std::time::Instant::now();
+            editor.begin_stroke((80.0, 90.0), pen, t0).unwrap();
+            for i in 1..=30u64 {
+                let along = i as f32;
+                editor.extend_stroke(
+                    (80.0 + along * 7.0, 90.0 + (along * 0.4).sin() * 40.0),
+                    pen,
+                    t0 + std::time::Duration::from_millis(6 * i),
+                );
+                frame_of(&mut vp, &editor, 1.0, size);
+                let (_, _, width, height) = vp.last_damage().expect("a rectangle");
+                assert!(
+                    width < size.0 && height < size.1,
+                    "only the stroke's rectangle"
+                );
+            }
+            let partial = frame_of(&mut vp, &editor, 1.0, size);
+            let mut fresh = Viewport::default();
+            let whole = frame_of(&mut fresh, &editor, 1.0, size);
+            if angle == 0.0 {
+                // Unturned, a device pixel is averaged from its own footprint whatever
+                // rectangle it is drawn in.
+                assert!(
+                    partial.data() == whole.data(),
+                    "a rectangle differs from the whole"
+                );
+            } else {
+                // Turned, the rectangle goes through a translated copy of the transform.
+                assert!(worst(&partial, &whole) <= 1);
+            }
+        }
+    }
+
+    #[test]
+    fn the_live_stroke_zoomed_out_is_the_committed_one() {
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        for (zoom, angle) in [(0.43, 0.0), (0.3, 0.5)] {
+            for brush in BrushKind::ALL {
+                let mut d = Drawing::new(400, 300);
+                d.layers[0].strokes = strokes();
+                let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (250.0, 200.0));
+                e.view.zoom = zoom;
+                e.view.rotation = angle;
+                e.set_tool(Tool::Brush(brush));
+                e.ensure_cache();
+                let size = (250, 200);
+                let mut vp = Viewport::default();
+                frame_of(&mut vp, &e, 1.0, size);
+                let t0 = std::time::Instant::now();
+                let pen = |p: f32| PenSample {
+                    pressure: p,
+                    tilt: None,
+                };
+                e.begin_stroke((120.0, 150.0), pen(0.2), t0).unwrap();
+                for i in 1..=40u64 {
+                    let f = i as f32;
+                    e.extend_stroke(
+                        (120.0 + f * 4.0, 150.0 + (f * 0.3).sin() * 30.0),
+                        pen(0.2 + f / 60.0),
+                        t0 + std::time::Duration::from_millis(6 * i),
+                    );
+                    frame_of(&mut vp, &e, 1.0, size);
+                }
+                let partial = frame_of(&mut vp, &e, 1.0, size);
+                let mut fresh = Viewport::default();
+                let live = frame_of(&mut fresh, &e, 1.0, size);
+                e.end_stroke();
+                let committed = frame_of(&mut vp, &e, 1.0, size);
+                assert!(
+                    live.data() == committed.data(),
+                    "{brush:?} at {zoom}, {angle}: lifting the pen changed pixels"
+                );
+                // The frames built from the stroke's rectangles: the same pixels unturned, a
+                // channel one level apart at most turned (see the test above).
+                let most = u8::from(angle != 0.0);
+                assert!(
+                    worst(&partial, &committed) <= most,
+                    "{brush:?} at {zoom}, {angle}"
+                );
+            }
+        }
     }
 }

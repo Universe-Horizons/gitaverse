@@ -802,7 +802,10 @@ impl Session {
         let e = self.editor_mut();
         e.ensure_cache();
         let json = format::to_json(e.notebook()).into_bytes();
-        let png = preview::render(e.cache(), e.drawing()).and_then(|p| preview::encode_png(&p));
+        // The app's thumbnail: the first page, whichever page is open.
+        let png = preview::source(e)
+            .and_then(preview::Source::render)
+            .and_then(|p| preview::encode_png(&p));
         futures_lite::future::block_on(library.save(&reference, json, png))
             .map_err(|e| e.to_string())?;
         let revision = e.revision();

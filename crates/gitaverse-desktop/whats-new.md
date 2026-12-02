@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Improved: Thin lines stay whole in thumbnails and zoomed out
+<!-- id: imagination-even-thin-lines; show: imagination; icon: brush_pencil -->
+Thin pencil and ink lines no longer break into dots or vanish in the gallery's thumbnails, or when you zoom out to see a whole page: each pixel now shows the average of the part of the page it covers, so a line thinner than a pixel looks lighter instead of broken.
+
 ### New: Choose how long a stroke's tapered ends are
 <!-- id: imagination-taper-length; show: imagination; icon: brush_ink -->
 With **Tapered ends** on, a new slider **Taper length** in Imagination's side panel sets how far each end narrows to its point, from 1 to 8 brush sizes. Each brush keeps its own, and strokes you already drew keep theirs.

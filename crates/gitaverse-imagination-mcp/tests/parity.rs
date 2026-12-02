@@ -21,7 +21,7 @@ use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::storage::{Library, MemoryImaginationFs};
 use gitaverse_ui_imagination::transform::ViewTransform;
 use gitaverse_ui_imagination::viewport::{FrameStyle, Viewport};
-use gitaverse_ui_imagination::{DrawingRef, export};
+use gitaverse_ui_imagination::{DrawingRef, export, preview};
 use serde_json::{Value, json};
 
 fn call(server: &mut Server, name: &str, args: Value) -> Value {
@@ -370,6 +370,10 @@ fn a_saved_drawing_loads_in_imagination() {
     let nb = futures_lite::future::block_on(lib.load(&reference)).unwrap();
     let served = server.drawer().session.editor().unwrap();
     assert_eq!(&nb, served.notebook());
+    // Its thumbnail is the app's: the first page, area-averaged as the editor saves it.
+    let png = std::fs::read(ideas.join("Cross/preview.png")).unwrap();
+    let first = preview::render_page(&nb.pages[0].drawing).unwrap();
+    assert_eq!(png, preview::encode_png(&first).unwrap());
     let page = &nb.pages[0].drawing;
     assert_eq!(page.background, Rgb8::new(0xff, 0xf8, 0xe7));
     assert_eq!(page.layers.len(), 2);
