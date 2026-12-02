@@ -872,6 +872,46 @@ mod tests {
     }
 
     #[test]
+    fn a_pens_stroke_measures_the_hand_and_a_mouses_does_not() {
+        use super::super::PenInput;
+        let now = Instant::now();
+        let state = std::rc::Rc::new(std::cell::RefCell::new(TabletState::default()));
+        let mut input = PenInput::with_hardware(Box::new(State(state.clone())));
+        state
+            .borrow_mut()
+            .apply(proximity(true, device_type::PEN), now);
+        // 40 samples pressing from 0.2 to 0.8, read from the tablet point's own 16 bits.
+        input.begin_stroke((100.0, 50.0), now);
+        for i in 0..40u16 {
+            let x = 100.0 + f64::from(i);
+            state
+                .borrow_mut()
+                .apply(fine_point(x, 13_107 + i * 1009), now);
+            input.sample((x as f32, 50.0), 2.0, now);
+        }
+        input.end_stroke();
+        assert_eq!(input.stroke_stats().hardware, 40);
+        // The stroke's body is how the hand pressed: the 28 samples strictly between 15 % and
+        // 85 % of the way through it (the 7th to the 34th), at the three decimals a hand's
+        // pressures are counted in.
+        assert_eq!(input.hand().len(), 28);
+        assert_eq!(input.hand().quantile(0.0), Some(0.292));
+        assert_eq!(input.hand().quantile(1.0), Some(0.708));
+        // The pen is put down and a mouse draws as much: pressures simulated from its speed
+        // are not a hand's.
+        let later = now + Duration::from_secs(1);
+        state.borrow_mut().apply(TabletEvent::Mouse, later);
+        input.begin_stroke((50.0, 50.0), later);
+        for i in 0..40u16 {
+            let at = later + Duration::from_millis(8 * u64::from(i));
+            input.sample((50.0 + f32::from(i), 50.0), 2.0, at);
+        }
+        input.end_stroke();
+        assert_eq!(input.stroke_stats().simulated, 40);
+        assert_eq!(input.hand().len(), 28);
+    }
+
+    #[test]
     fn a_stroke_the_editor_did_not_draw_does_not_keep_the_pen() {
         use super::super::{PenInput, PenSample};
         use crate::editor::{Editor, Tool};

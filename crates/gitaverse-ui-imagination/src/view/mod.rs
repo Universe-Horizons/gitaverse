@@ -24,7 +24,7 @@ mod spread;
 
 pub use history::{Version, WORKING_COPY, format_time};
 pub use pages::{PAGE_FADE, PAGE_TURN, TurnKind};
-pub use pen::{last_stroke_text, pressure_hint, steps_text};
+pub use pen::{fit_text, last_stroke_text, pressure_hint, steps_text, top_text};
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -547,6 +547,15 @@ impl ImaginationView {
             .ok();
         })
         .detach();
+        self
+    }
+
+    /// The view reading the pen through `pen` instead of the window's own source (a test's
+    /// scripted pen, or a host that brings its own): every stroke's pressure comes from it,
+    /// and it measures the hand for "Fit to my hand".
+    #[must_use]
+    pub fn with_pen_input(mut self, pen: crate::pressure::PenInput) -> Self {
+        self.pen = Some(pen);
         self
     }
 

@@ -184,9 +184,52 @@ percentage (a menu: Fit, 50 %, 100 %, 200 %), the rotation and its "0°" reset a
 targets with tooltips.
 
 **Pen pressure** (the top bar's **Pen** popover, `feel::PressureCurve`): a soft…firm slider (a
-gamma from 1/3 to 3; linear in the middle) and a minimum width (0 to 90 % of full pressure),
-applied to every pen sample before the brush maps it to width or opacity, with a live preview
-of the curve and of a stroke from light to full pressure with the current brush.
+gamma from 1/3 to 3; linear in the middle), a minimum width (0 to 90 % of full pressure) and a
+top, the pen pressure that counts as full pressure (30 % to 100 % of the pen's range; 100 %
+unless a fit lowered it). A pen sample's pressure `p` becomes
+`min + (1 − min) · min(p / top, 1)^gamma` before the brush maps it to width or opacity. With a
+top of 1 that is the curve as it was before it had a top, to the bit (a unit test compares
+every level of a 16-bit pen), and the linear curve gives every pressure back as it came. The
+popover shows a live preview of the curve and of a stroke from light to full pressure with the
+current brush.
+
+**Fit to my hand** (the popover's button; `feel::PressureCurve::fitted` over
+`feel::HandPressures`) sets the curve from how the hand pressed in this session.
+
+- **What is measured.** While strokes are drawn, `pressure::PenInput` keeps each stroke's pen
+  pressures before the curve: only what a tablet sample gave with pressure, never a value
+  simulated from speed (a mouse, a trackpad), held through a missed sample or without pressure
+  (a hovering press, the pen-up). When the stroke ends, its body is counted: the samples
+  strictly between 15 % and 85 % of the way from the first to the last (`HAND_BODY_MARGIN`; a
+  pen sends its samples at an even rate, so that is the middle 70 % of the stroke's time), for
+  strokes of at least 20 such samples (`HAND_STROKE_MIN`; a stroke counts its first 120,000,
+  `pressure::HAND_STROKE_CAP`). The counts are a histogram of 1,001 levels, steps of 0.001
+  (`HandPressures`). It lasts as long as the view's pen input, so over every drawing opened in
+  the tab; it lives in memory only and is never saved (`PenInput::hand`).
+- **The button** sits beside Reset at the popover's foot. It is greyed until 300 pressures
+  are counted (`FIT_MIN_SAMPLES`: about two seconds of pen-down drawing at 200 samples a
+  second), and the line above it, which is also the greyed button's tooltip, says where it
+  stands (`view::fit_text`): `Draw a few words with the pen first.`, `Draw a few words more:
+  120 of 300 pen samples so far.`, `Ready: 328 pen samples of this session.`, and `Fitted to
+  328 pen samples of this session.` while the curve in use is the one they fit.
+- **The fit.** The top is the 99.5th percentile of the counted pressures (`FIT_TOP_QUANTILE`:
+  the firmest half percent, a slip or a blob, does not count) plus 0.03 (`FIT_TOP_HEADROOM`),
+  kept within 0.3 to 1 and rounded to three decimals; from 0.97 up it is 1 (`FIT_TOP_SNAP`), so
+  a hand that reaches the top of the pen's range keeps the whole range. The gamma is
+  `ln ½ / ln(median / top)`, which draws the hand's median pressure at half, kept within the
+  slider's 1/3 to 3 (a hand that presses at one pressure gets the firm end). The minimum
+  width stays what it was. Firmness and top are rounded to the three decimals the settings
+  keep, so the curve fitted is the curve that comes back after a restart. The quantiles are
+  linear between ranks, as the scorecard's.
+- **Afterwards** the sliders and the preview show the curve. Each slider moves its own part
+  and leaves the top where the fit put it. While the top is below 1 a line under the sliders
+  names it (`view::top_text`: `Full pressure at 63% of the pen's range`). **Reset** restores
+  the linear curve over the pen's whole range. The histogram is not reset by a fit: fitting
+  twice in a row gives the same curve.
+
+On the sheet of "Stroke scorecard" (4,347 body pressures, median 0.706, reaching full
+pressure) the fit is a top of 1 and a firmness of 0.813, a gamma of 1.99; a hand that draws
+between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
 
 **Per brush** (side panel; `editor::BrushSettings`):
 
@@ -291,7 +334,7 @@ user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated b
 `gitaverse-app-settings`) through the view model's `ImaginationPrefs` contract
 (`BridgeImaginationPrefs` over the window's `GitBridge`, or `MemoryImaginationPrefs` without a
 core), saved 400 ms after the last change and when the view goes away, and restored in every
-drawing and tab. They carry `"brush_rev": 3` (`prefs::BRUSH_REV`). Presets saved before revision 2 have their pencil brought to the current defaults once (opacity exactly 0.9 becomes 1, tilt shading on becomes off); presets saved before revision 3 have the marker's opacity exactly 0.5 become 0.8 while its `"pressure"` is still `"size"`, and the airbrush's `"pressure": "opacity"` become `"both"` (`prefs::migrate_rev3`). Any other value, and any value the user chose, stays; the pressure curve is never migrated. Switching brushes restores each brush's own settings.
+drawing and tab. The curve is `"pressure": {"firmness": …, "min": …, "top": …}`; settings saved before the curve had a top have none, which reads as 1 (the curve they were saved with), and stay valid. They carry `"brush_rev": 3` (`prefs::BRUSH_REV`). Presets saved before revision 2 have their pencil brought to the current defaults once (opacity exactly 0.9 becomes 1, tilt shading on becomes off); presets saved before revision 3 have the marker's opacity exactly 0.5 become 0.8 while its `"pressure"` is still `"size"`, and the airbrush's `"pressure": "opacity"` become `"both"` (`prefs::migrate_rev3`). Any other value, and any value the user chose, stays; the pressure curve is never migrated. Switching brushes restores each brush's own settings.
 
 **Hover outline:** over the canvas the brush's outline shows at its real size for the zoom
 (full pressure while hovering, the stroke's pressure while drawing), with a crosshair when it
@@ -713,7 +756,7 @@ are stored points: steadied once already at the default smoothing, without times
 ```text
 cargo run --release -p gitaverse-ui-imagination --example stroke_score -- \
   [<drawing.json>] [--smoothing <0-100>] [--firmness <0-1>] [--min-pressure <0-0.9>] \
-  [--zoom <0.05-32>] [--out <folder>]
+  [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]
 ```
 
 The example reads the sheet, or the `drawing.json` given (a `groups.json` beside it names each
@@ -722,7 +765,12 @@ stroke's points to the editor again as pen input (`Editor::begin_stroke`, `exten
 `end_stroke`; a sample every 5 ms; each stroke with its own brush, size, opacity, colour and
 dynamics, always with the current engine; unrotated at 100 %, or at `--zoom`) with the
 smoothing and the pressure curve of the flags (without them the app's defaults: smoothing 20
-and the linear curve, firmness 0.5 and no minimum). It prints every measure twice, for the
+and the linear curve, firmness 0.5, no minimum and a top of 1). `--fit` sets the firmness and
+the top as "Fit to my hand" would for the hand that drew the drawing, in place of `--firmness`
+and `--top` (`--min-pressure` still applies), and prints what it found in a `fit` line: how
+many body pressures, their median and their 99.5th percentile, and the top, gamma and
+firmness they give. It reads the drawing's stored pressures as the pen's own, which they are
+when the drawing was drawn with the linear curve, as the sheet was. It prints every measure twice, for the
 **input** and for what the engine **stored**, then how far the stored strokes are from the
 input's. `--out` also writes the page as the input draws it and as the stored strokes draw it
 (`input.png`, `stored.png`) and the stored strokes as a sheet of their own (`drawing.json`
@@ -744,6 +792,7 @@ and count points, so slow passages, which have more points per pixel, weigh more
 | Ink pen width shiver | the width less its own average along the line (a Gaussian of sigma 4 px), more than 8 px from both ends of ink strokes of more than 40 points and 20 px: its standard deviation and its largest value | 0.066 px and 0.66 px |
 | Backward hooks | strokes whose tip first runs the wrong way: within max(1.2 × size, 5) px of a tip, the stroke goes more than 0.3 px behind (at the end: ahead of) the tip's own point, along the heading it settles into. Strokes of at least 8 points and 4 times that reach are judged | 62 strokes judged: 19 start with a hook, 7 end with one |
 | Shape, stored against input | the largest and the rms distance of the stored points from the input's path and of the input's points from the stored path; the stored bounding box's width and height over the input's (boxes of at least 8 px); how far each end moved | |
+| Hand (`--fit`) | the pressures of every stroke's body, counted as the app counts a session's for "Fit to my hand" (`measures::hand`), and the curve `PressureCurve::fitted` gives for them. The app takes a body by samples, the scorecard by length (stored points have no times); on the sheet both give the same curve | 4,347 pressures, median 0.706, 99.5th percentile 1: a top of 1, a gamma of 1.99 (firmness 0.813) |
 
 **What the engine does with the sheet today** (`tests/stroke_quality.rs` asserts each of
 these):
@@ -767,6 +816,13 @@ these):
   (stroke 27: 368° to 295° per 100 px; the squiggle, stroke 26, keeps 91 % of its turning).
   It leaves the width shiver (0.066 px) and the hooks: 17 strokes start with one and 6 end
   with one.
+- With the curve fitted to the sheet (`--fit`: a top of 1 and a firmness of 0.813, a gamma of
+  1.99) the ink pen's line weight, its body width's p90 / p10, is 1.76 where the linear curve
+  gives 1.35 (the 10th percentile goes from 4.08 to 2.89 px, the 90th from 5.52 to 5.09 px),
+  the pencil's ridge tone range is 0.137 where the linear curve gives 0.039 (0.400 to 0.536
+  where it was 0.506 to 0.545), and the median body pressure is stored as 0.50 where it was
+  0.70. The curve changes each stored pressure and nothing else: the same 6,493 points at
+  the same places, each with the curve applied to the pressure the linear curve stores.
 
 The tests keep two kinds of numbers apart. The reference values of the recorded points
 (`reference-metrics.json`, from an independent numpy implementation) describe the sheet: the
@@ -774,7 +830,9 @@ Rust measures agree with them to 1e-9 of each value, and to 1e-6 where a brush l
 evaluated (in `f32`, as the renderer does). What the engine stores is the engine's, and a
 change to the engine may move it on purpose: `TREMOR_KEPT_AT_DEFAULTS`,
 `BOX_CHANGE_AT_DEFAULTS`, the two `SHIVER_…_KEPT_AT_DEFAULTS` and the hook counts in
-`tests/stroke_quality.rs` are the bounds such a change tightens.
+`tests/stroke_quality.rs` are the bounds such a change tightens. `FITTED_INK_WEIGHT` and
+`FITTED_PENCIL_TONE_RANGE` are the least line weight and pencil tone range the fitted curve
+must give the sheet.
 
 **What it cannot tell.** The sheet is one hand with the pencil and the ink pen. It has no
 timing: the samples are replayed 5 ms apart whatever the pen's speed was. Its points were
@@ -783,7 +841,10 @@ second pass. Its pressures reached the app in 256 steps (98.7 % of them are mult
 1/255 at their three decimals), so it does not show what the finer reading of "The pen's full
 pressure" changes. And the percentiles count points, so dropping points moves them without any
 change to the line: the ink width's 10th percentile reads 3.97 px for the input and 4.10 px
-for the same strokes at smoothing 0 and 100 %.
+for the same strokes at smoothing 0 and 100 %. And the fitted curve's numbers are what the
+recorded pen data draws with that curve, not what the hand would then draw: the sheet was
+drawn while the hand saw the linear response, and with a firmer curve it will press
+differently.
 
 ## Pen pressure
 
@@ -937,8 +998,9 @@ after start-up is found.
 1. **Driver:** the Wacom driver (on macOS, Wacom Center) is installed and lists the tablet.
    Without it `NSEvent` pressure is only 0 or 1.
 2. **Tip Feel:** the driver's curve is applied before Gitaverse reads the pen, and Gitaverse's
-   own curve stacks on it. Put Tip Feel at its middle (the default) and the Pen popover's curve
-   at Linear with a minimum width of 0 (Reset). On X11, `xsetwacom get "<stylus>" PressureCurve`
+   own curve stacks on it. Put Tip Feel at its middle (the default) and press the Pen
+   popover's Reset (the linear curve over the pen's whole range, no minimum width; moving Soft
+   … firm to Linear by hand leaves a fitted top in place). On X11, `xsetwacom get "<stylus>" PressureCurve`
    should print `0 0 100 100` and `echo $XDG_SESSION_TYPE` should print `x11`.
 3. **Readout:** the status names the tablet; on the test strip a light press reads about
    0.05–0.15 and a firm one reaches 0.9–1.0 with the pen held still.
@@ -975,6 +1037,14 @@ Open a drawing, put the keyboard and mouse away.
 8. **Pressure curve.** Top bar → Pen. Move Soft … firm to soft: the preview stroke gets wider at
    light pressure; light strokes on the tablet are wider and darker. Set a minimum width: the
    thinnest parts of a stroke stay at that width. Restart: the curve is kept.
+   **Fit to my hand:** press Reset, restart the app and open Pen before drawing: the button
+   (beside Reset) is greyed and the line above it says to draw a few words with the pen first. Write a few
+   words and open Pen again: it says Ready. Press the button: Soft … firm moves (toward firm
+   for a hand that presses hard), the preview's curve changes and the line says Fitted; if
+   you never press as hard as the pen can sense, a line says where full pressure now lies.
+   Write the same words again: heavy and light passages differ more than before. Draw a
+   stroke with the mouse: the count in the line does not grow. Restart: the curve is kept and
+   the button is greyed again. Reset: Linear, and the line about full pressure goes.
 9. **Smoothing and dynamics.** Smoothing 0: a quick wobbly line keeps its wobble. 80: the line
    trails behind the pen and is steady, and still ends under the pen when you lift. Pencil
    with Tilt shading: lean the pen: the stroke broadens and softens. Ink pen: strokes start and

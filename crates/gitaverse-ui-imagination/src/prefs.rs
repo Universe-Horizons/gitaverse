@@ -9,7 +9,8 @@
 //! [`ImaginationPrefs`](gitaverse_ui_model::imagination::ImaginationPrefs) contract:
 //!
 //! ```json
-//! {"pressure": {"firmness": 0.5, "min": 0}, "puck": true, "puck_at": {"x": 1, "y": 1},
+//! {"pressure": {"firmness": 0.5, "min": 0, "top": 1},
+//!  "puck": true, "puck_at": {"x": 1, "y": 1},
 //!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true, "page_spread": true,
 //!  "brush_rev": 3,
 //!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true}, ...}}
@@ -26,6 +27,11 @@
 //!
 //! Nothing else is changed: not the size, smoothing, tilt or taper of the marker and the
 //! airbrush, not the ink pen or the eraser, not the pressure curve.
+//!
+//! `pressure` is the pen pressure curve ([`PressureCurve`]): `firmness` (0 soft, 0.5 linear, 1
+//! firm), `min` (the minimum width, 0 to 0.9) and `top` (the pen pressure that counts as full
+//! pressure, 0.3 to 1; "Fit to my hand" sets it). Settings saved before the curve had a top
+//! have none: it reads as 1, the pen's whole range, which is the curve they were saved with.
 //!
 //! Reading is lenient: a missing or malformed field keeps its default, so a settings file
 //! written by another version never stops the editor from opening. `puck_at` is the puck's
@@ -121,7 +127,9 @@ impl Prefs {
             out.curve = PressureCurve::new(
                 number(p.get("firmness")).unwrap_or(out.curve.firmness),
                 number(p.get("min")).unwrap_or(out.curve.min),
-            );
+            )
+            // Without a top (settings from before it existed): the pen's whole range.
+            .with_top(number(p.get("top")).unwrap_or(out.curve.top));
         }
         if let Some(puck) = root.get("puck").and_then(Value::as_bool) {
             out.puck = puck;
@@ -215,7 +223,11 @@ impl Prefs {
             );
         }
         json!({
-            "pressure": {"firmness": round(self.curve.firmness), "min": round(self.curve.min)},
+            "pressure": {
+                "firmness": round(self.curve.firmness),
+                "min": round(self.curve.min),
+                "top": round(self.curve.top),
+            },
             "puck": self.puck,
             "puck_at": {"x": round(self.puck_at.x), "y": round(self.puck_at.y)},
             "canvas": {"width": self.canvas.width, "height": self.canvas.height},
@@ -280,7 +292,7 @@ mod tests {
     #[test]
     fn settings_round_trip_through_json() {
         let mut p = Prefs {
-            curve: PressureCurve::new(0.8, 0.15),
+            curve: PressureCurve::new(0.8, 0.15).with_top(0.628),
             puck: false,
             puck_at: PuckPlace { x: 0.25, y: 0.5 },
             canvas: CanvasSize::new(1920, 1080).unwrap(),
@@ -354,6 +366,52 @@ mod tests {
             p.brushes[BrushKind::Pencil.index()],
             BrushSettings::default_for(BrushKind::Pencil)
         );
+    }
+
+    #[test]
+    fn the_curves_top_is_kept_and_settings_without_one_read_as_the_whole_range() {
+        // Settings saved before the curve had a top: the curve they were saved with.
+        let old = Prefs::from_json(r#"{"pressure": {"firmness": 0.75, "min": 0.1}}"#);
+        assert_eq!(old.curve, PressureCurve::new(0.75, 0.1));
+        assert_eq!(old.curve.top, 1.0);
+        assert_eq!(Prefs::from_json("{}").curve.top, 1.0);
+        // It is written with the curve, and read back.
+        let json = Prefs::default().to_json();
+        assert!(
+            json.contains(r#""pressure":{"firmness":0.5,"min":0.0,"top":1.0}"#),
+            "{json}"
+        );
+        let fitted = Prefs {
+            curve: PressureCurve::new(0.813, 0.0).with_top(0.628),
+            ..Prefs::default()
+        };
+        let json = fitted.to_json();
+        assert!(json.contains(r#""top":0.628"#), "{json}");
+        assert_eq!(Prefs::from_json(&json), fitted);
+        // A top on its own keeps the rest of the curve at its default.
+        let only = Prefs::from_json(r#"{"pressure": {"top": 0.5}}"#);
+        assert_eq!(only.curve, PressureCurve::default().with_top(0.5));
+        // Out of range is clamped, anything else than a number is the whole range.
+        let top = |json: &str| Prefs::from_json(json).curve.top;
+        assert_eq!(
+            top(r#"{"pressure": {"top": 0.05}}"#),
+            crate::feel::MIN_TOP_PRESSURE
+        );
+        assert_eq!(top(r#"{"pressure": {"top": 4}}"#), 1.0);
+        assert_eq!(top(r#"{"pressure": {"top": "high"}}"#), 1.0);
+        assert_eq!(top(r#"{"pressure": {"top": null}}"#), 1.0);
+        // A curve fitted to a hand is on the grid the settings keep: it comes back as it was.
+        let mut hand = crate::feel::HandPressures::new();
+        for i in 0..400u16 {
+            hand.add(0.15 + 0.4 * f32::from(i) / 399.0);
+        }
+        let curve = PressureCurve::fitted(&hand, 0.05).unwrap();
+        assert!(curve.top < 1.0 && curve.firmness > 0.5, "{curve:?}");
+        let saved = Prefs {
+            curve,
+            ..Prefs::default()
+        };
+        assert_eq!(Prefs::from_json(&saved.to_json()).curve, curve);
     }
 
     fn pencil(json: &str) -> BrushSettings {

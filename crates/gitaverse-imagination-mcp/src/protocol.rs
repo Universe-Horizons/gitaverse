@@ -33,7 +33,8 @@ and fix what is off with undo or more strokes), and save into a repository folde
 drawing opens in the app. Use fill for flat areas inside closed outlines (outlines on one \
 layer, colour on a layer below), set_layer to name, hide or reorder layers, and open to go on \
 with a saved drawing instead of redrawing it. Coordinates are canvas pixels from the top-left \
-corner, y down. Pressure is 0 to 1 (0.4 to 0.7 for normal lines).";
+corner, y down. Pressure is 0 to 1 (0.4 to 0.7 for normal lines); it is stored as given unless \
+set_pressure_curve changed the pen pressure curve (linear by default; canvas_info reports it).";
 
 fn log(message: &str) {
     use std::io::Write as _;

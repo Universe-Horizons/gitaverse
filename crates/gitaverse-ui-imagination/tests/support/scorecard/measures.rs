@@ -15,6 +15,7 @@
 //! | Width shiver | the width less the width smoothed along the arc by a Gaussian of sigma 4 px (for the ink pen's law, linear in the pressure, that is 0.85 × size × the same difference of the pressure), at the points more than 8 px from both ends of ink strokes of more than 40 points and 20 px; its standard deviation and its largest size ([`shiver`]) |
 //! | Backward hook | within `reach = max(1.2 × size, 5)` px of a tip, the stroke's farthest point back (at the start) or forward (at the end) along the settled heading (the chord between the points at arc `reach` and `2 × reach` from that tip) lies more than 0.3 px behind (ahead of) the tip's own point; strokes need 8 points and a length of `4 × reach` to be judged ([`hook`]) |
 //! | Shape | how far a replayed stroke's stored points lie from the input's path and the input's points from the stored path, the ratio of their bounding boxes and how far each end moved ([`StrokeShape`]) |
+//! | Hand | the pressures of the strokes' bodies, counted as the app counts those of a session's strokes for "Fit to my hand" ([`hand`]); the pressure curve fitted to them is the crate's `PressureCurve::fitted` |
 
 #![expect(
     clippy::cast_precision_loss,
@@ -25,6 +26,7 @@
 
 use std::f64::consts::{PI, TAU};
 
+use gitaverse_ui_imagination::feel::HandPressures;
 use gitaverse_ui_imagination::law::BrushParams;
 use gitaverse_ui_imagination::model::{BrushKind, COORD_DECIMALS, Stroke, UNIT_DECIMALS};
 
@@ -159,6 +161,23 @@ impl Track {
         };
         (side(0), side(1))
     }
+}
+
+/// How the hand that drew `tracks` presses: the stored pressures of every stroke's body
+/// ([`Track::body`]), counted as the app counts the pen pressures of a session's strokes. They
+/// are the pen's own pressures when the strokes were drawn with the linear curve, as the
+/// recorded sheet's were (a stroke stores its pressures after the curve).
+///
+/// The app takes a stroke's body by its pen samples, which come at an even rate; stored points
+/// have no times, so here it is the body by length, as every other measure of the scorecard.
+pub(crate) fn hand(tracks: &[Track]) -> HandPressures {
+    let mut hand = HandPressures::new();
+    for track in tracks {
+        for i in track.body() {
+            hand.add(track.pressure[i] as f32);
+        }
+    }
+    hand
 }
 
 /// The distance between two points.

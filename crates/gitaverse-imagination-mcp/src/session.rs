@@ -5,7 +5,9 @@
 //! stabilizer, the minimum point distance, the taper and the brush presets with their pressure
 //! dynamics all apply), and pictures come from the app's [`Viewport`] (its screen-resolution
 //! detail tiles when zoomed in past one device pixel per canvas pixel). Nothing here draws a
-//! brush itself.
+//! brush itself. The pressure curve is the session's ([`Session::set_pressure_curve`]), linear
+//! until it is set: firmness, minimum and top, as the app's Pen popover and "Fit to my hand"
+//! set them.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -21,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use gitaverse_ui_imagination::color::Hsv;
 use gitaverse_ui_imagination::editor::{BrushSettings, Editor, FillSettings, StrokeRefused, Tool};
+use gitaverse_ui_imagination::feel::PressureCurve;
 use gitaverse_ui_imagination::model::{BrushKind, Drawing, Notebook, PressureDrives, Rgb8};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::storage::{self, DrawingRef, Library};
@@ -86,6 +89,20 @@ pub struct LayerChange {
     pub move_to: Option<usize>,
 }
 
+/// Parts of the pen pressure curve to change; `None` keeps the current value.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CurveOptions {
+    /// Go back to the linear curve over the pen's whole range before applying the other
+    /// fields.
+    pub reset: bool,
+    /// 0 is soft, 0.5 linear, 1 firm.
+    pub firmness: Option<f32>,
+    /// The pressure a touch never goes below, 0 to 0.9.
+    pub minimum: Option<f32>,
+    /// The pen pressure that counts as full pressure, 0.3 to 1.
+    pub top: Option<f32>,
+}
+
 /// The brush state a new canvas inherits.
 #[derive(Debug, Clone, Copy)]
 struct BrushState {
@@ -146,6 +163,9 @@ pub struct Session {
     t0: Instant,
     clock: Duration,
     carry: Option<BrushState>,
+    /// The pen pressure curve: the session's, given to every canvas it makes or opens (in the
+    /// app it is a setting that follows the user, not part of a drawing).
+    curve: PressureCurve,
     saved: Vec<SavedAs>,
 }
 
@@ -316,6 +336,7 @@ impl Session {
             t0: Instant::now(),
             clock: Duration::ZERO,
             carry: None,
+            curve: PressureCurve::default(),
             saved: Vec::new(),
         }
     }
@@ -323,6 +344,33 @@ impl Session {
     /// The editor, if a canvas exists.
     pub fn editor(&self) -> Option<&Editor> {
         self.editor.as_ref()
+    }
+
+    /// The pen pressure curve the strokes that follow are drawn with (the Pen popover's in
+    /// the app): linear over the pen's whole range until [`Self::set_pressure_curve`] changes
+    /// it.
+    pub fn pressure_curve(&self) -> PressureCurve {
+        self.curve
+    }
+
+    /// Changes the pen pressure curve for the strokes that follow, on this canvas and on every
+    /// canvas made or opened after it; strokes already drawn keep their stored pressures. It
+    /// needs no canvas and makes none. Returns the curve as it is now.
+    pub fn set_pressure_curve(&mut self, opts: &CurveOptions) -> PressureCurve {
+        let from = if opts.reset {
+            PressureCurve::default()
+        } else {
+            self.curve
+        };
+        self.curve = PressureCurve::new(
+            opts.firmness.unwrap_or(from.firmness),
+            opts.minimum.unwrap_or(from.min),
+        )
+        .with_top(opts.top.unwrap_or(from.top));
+        if let Some(e) = self.editor.as_mut() {
+            e.set_pressure_curve(self.curve);
+        }
+        self.curve
     }
 
     /// The canvas's name, if `new_canvas` gave one.
@@ -339,7 +387,7 @@ impl Session {
             .get_or_insert_with(|| editor_for(Notebook::new(1, 1)))
     }
 
-    /// Starts a new drawing (the brushes and the colour carry over).
+    /// Starts a new drawing (the brushes, the colour and the pressure curve carry over).
     pub fn new_canvas(&mut self, width: u32, height: u32, background: Rgb8, name: Option<String>) {
         if let Some(e) = &self.editor {
             self.carry = Some(BrushState::of(e));
@@ -350,6 +398,7 @@ impl Session {
         if let Some(state) = self.carry {
             state.restore(&mut e);
         }
+        e.set_pressure_curve(self.curve);
         self.editor = Some(e);
         self.name = name;
         self.saved.clear();
@@ -579,8 +628,8 @@ impl Session {
     }
 
     /// Opens a saved drawing from `<folder>/.imagination/[<idea>/]<name>/` in place of the
-    /// current one (the brushes and the colour carry over). Saving it again from this session
-    /// under the same folder, name and idea replaces it.
+    /// current one (the brushes, the colour and the pressure curve carry over). Saving it
+    /// again from this session under the same folder, name and idea replaces it.
     ///
     /// # Errors
     ///
@@ -607,6 +656,7 @@ impl Session {
         if let Some(state) = self.carry {
             state.restore(&mut e);
         }
+        e.set_pressure_curve(self.curve);
         self.editor = Some(e);
         self.name = Some(name.clone());
         self.saved.clear();

@@ -806,7 +806,9 @@ impl SettingDefinition {
 pub(crate) const IMAGINATION_BRUSHES: [&str; 5] = ["pencil", "ink", "marker", "airbrush", "eraser"];
 
 /// Checks `ui.imagination` (Rust addition): an object with an optional `pressure`
-/// (`firmness` 0 to 1, `min` 0 to 0.9), `puck` (a boolean), `puck_at` (where the puck sits:
+/// (`firmness` 0 to 1, `min` 0 to 0.9, `top` 0.3 to 1: the pen pressure that counts as full
+/// pressure, missing in settings saved before it existed, which read as 1), `puck` (a
+/// boolean), `puck_at` (where the puck sits:
 /// `x` and `y` fractions 0 to 1 of the room it has over the canvas) and `brushes` (by brush name:
 /// `size` 0.5 to 500, `opacity` and `smoothing` 0 to 1, `pressure` `size`, `opacity` or
 /// `both`, `tilt` and `taper` booleans). Keys it does not know are kept, so a newer Gitaverse's
@@ -815,9 +817,9 @@ fn imagination(v: &Value) -> Check<()> {
     let map = zod::object(v)?;
     if let Some(p) = map.get("pressure") {
         let p = zod::object(p).map_err(|e| e.at("pressure"))?;
-        for (field, max) in [("firmness", 1.0), ("min", 0.9)] {
+        for (field, min, max) in [("firmness", 0.0, 1.0), ("min", 0.0, 0.9), ("top", 0.3, 1.0)] {
             if let Some(n) = p.get(field) {
-                zod::number(n, 0.0, max).map_err(|e| e.at(field).at("pressure"))?;
+                zod::number(n, min, max).map_err(|e| e.at(field).at("pressure"))?;
             }
         }
     }

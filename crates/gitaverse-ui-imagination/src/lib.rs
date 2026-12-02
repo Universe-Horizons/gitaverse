@@ -15,7 +15,7 @@
 //! | [`export`] | flattening without the layer cache: PNG export, history thumbnails |
 //! | [`storage`] | the `.imagination/` folder through the injected `ImaginationFs`: catalog, create, rename, move, delete, save |
 //! | [`smoothing`] | one-euro input filter, the curve through a stroke's points |
-//! | [`feel`] | the pen pressure curve, the stabilizer, the tapers |
+//! | [`feel`] | the pen pressure curve and its fit to a hand, the stabilizer, the tapers |
 //! | [`navigation`] | pen-only navigation: hand, zoom and rotate tools, the puck, snapping |
 //! | [`prefs`] | the settings that follow the user: pressure curve, puck, brush presets |
 //! | [`raster`] | stroke rasterization: the renders, the live stroke, fills |

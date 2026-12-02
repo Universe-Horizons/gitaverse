@@ -120,7 +120,18 @@ default on Linux the lower one is the middle button and the upper one the right 
 macOS the Wacom control panel decides.
 
 **Pen** in the top bar sets the pen pressure for every brush: from soft (a light touch already
-draws wide and dark) to firm, and a minimum width, with a preview. It also tells you whether the pen's pressure arrives (see "Pen pressure" below). Each brush has, in the side
+draws wide and dark) to firm, and a minimum width, with a preview. It also tells you whether the pen's pressure arrives (see "Pen pressure" below).
+
+**Fit to my hand**, at the foot of the same popover beside **Reset**, sets that curve for you. Everyone presses differently: a hand that always presses hard gets lines of nearly one width, and a light hand never reaches the full width. Write or draw a few words with the pen, open **Pen** and press **Fit to my hand**:
+
+- It measures how hard you pressed in the strokes of this session: the middle of each stroke (the first and last 15 % are left out, where the pen lands and lifts), in strokes long enough to count. Strokes drawn with a mouse or a trackpad are not measured, since their pressure is made up from the pointer's speed.
+- It then moves **Soft … firm** so that your usual pressure draws at half, between the thinnest and the widest line. If your firmest strokes stay below what the pen can sense, it also lowers the pressure that counts as full, a little above your firmest, and a line under the sliders says where it is ("Full pressure at 63% of the pen's range"). **Minimum width** stays as you set it.
+- The button is greyed until enough was drawn, two to three seconds with the pen down. The line above it says how far it is ("Draw a few words more: 120 of 300 pen samples so far."), then "Ready", and "Fitted" once the curve is the one that fits you.
+- The sliders stay yours to move afterwards, and **Reset** goes back to the linear curve over the pen's whole range. The curve is kept with your settings. The measurement is not: it is kept in memory, never written anywhere, and starts again when the Imagination tab is closed or Gitaverse restarts.
+
+A fit is made from strokes drawn with the curve you had before. With the new curve you may press a little differently, so draw for a while and fit again if the lines still do not feel right.
+
+Each brush has, in the side
 panel, its size and opacity, **Smoothing** (0 draws exactly what the pen did; the default of 20
 only takes out the pen's jitter and keeps handwriting at its size and its sharp tips, such as the top of a small u; higher values follow the pen
 on a short string for steadier lines, rounding corners a little, and the line still ends under
@@ -144,7 +155,7 @@ back each brush's own. Over the canvas a circle shows the brush's size at the cu
 - The **airbrush** (80 px, opacity 60 %) sprays a continuous mist with no stripes or rings, even where passes lie side by side. It narrows to 60 % of its size at a light touch, one pass at full pressure is about 55 % opaque at its centre, and going over an area again builds it up.
 - The **eraser**'s pressure sets its width.
 
-A tap, an i dot or a period is as dark as the line around it. If a light touch looks too faint for your handwriting, choose a softer curve in **Pen**: the brushes bake in no softening.
+A tap, an i dot or a period is as dark as the line around it. If a light touch looks too faint for your handwriting, choose a softer curve in **Pen**, or let **Fit to my hand** choose it: the brushes bake in no softening.
 
 The pencil's grain is a paper texture fixed to the page: the live stroke and the saved one match, two strokes over each other share it, and it looks the same in a 2× export and in the thumbnails. Zoomed in it shows finer tooth instead of larger blobs. Only the pencil has it.
 
@@ -240,7 +251,7 @@ The diff pane reads both sides of a pictured file through `GitBridge::file_versi
 
 ## Drawing with an AI agent (MCP)
 
-`gitaverse-imagination-mcp` is an MCP server that lets an AI agent such as Claude Code draw with Imagination's brushes. The agent sends pen strokes (points with pressure, or SVG paths sampled like a moving pen), looks at the result as a picture, and saves the drawing into a repository's `.imagination/` folder, where it shows up in the gallery like any other drawing. The strokes go through the same editor as a pen on the canvas (pressure curve, stabilizer, taper, brush settings) and the pictures through the same canvas viewport, so the drawing looks the same in the app. It runs without a window.
+`gitaverse-imagination-mcp` is an MCP server that lets an AI agent such as Claude Code draw with Imagination's brushes. The agent sends pen strokes (points with pressure, or SVG paths sampled like a moving pen), looks at the result as a picture, and saves the drawing into a repository's `.imagination/` folder, where it shows up in the gallery like any other drawing. The strokes go through the same editor as a pen on the canvas (pressure curve, stabilizer, taper, brush settings) and the pictures through the same canvas viewport, so the drawing looks the same in the app. Its `set_pressure_curve` tool sets the pen pressure curve (firmness, minimum and top), so a curve can be tried without the app. It runs without a window.
 
 ```text
 cargo build --release -p gitaverse-imagination-mcp
@@ -276,7 +287,7 @@ The **Pen** popover shows what the pen sends, so you can tell a pen that sends n
 ### Check your Wacom
 
 1. **Driver.** Install the Wacom driver and check that the tablet is listed (on macOS, Wacom Center). Without the driver the system reports a pressure that is 0 or 1 only, and the pencil cannot show a gradient.
-2. **Tip Feel.** The driver applies its own pressure curve before Gitaverse reads the pen. In Wacom Center's Pen settings, put Tip Feel at the middle (its default). A soft Tip Feel reaches full pressure early, and Gitaverse's curve then adds to it. In the Pen popover, put the curve at Linear with a minimum width of 0 (or use Reset). On Linux, `xsetwacom get "<stylus>" PressureCurve` should print `0 0 100 100`, and `echo $XDG_SESSION_TYPE` should print `x11`.
+2. **Tip Feel.** The driver applies its own pressure curve before Gitaverse reads the pen. In Wacom Center's Pen settings, put Tip Feel at the middle (its default). A soft Tip Feel reaches full pressure early, and Gitaverse's curve then adds to it. In the Pen popover, press **Reset**: the linear curve over the pen's whole range, with a minimum width of 0 (moving the sliders there by hand leaves the full-pressure point of an earlier **Fit to my hand** where it was). On Linux, `xsetwacom get "<stylus>" PressureCurve` should print `0 0 100 100`, and `echo $XDG_SESSION_TYPE` should print `x11`.
 3. **The readout.** Open **Pen** and press on the test strip with the pen. The status names the tablet. A light press should read about 0.05 to 0.15 and a firm press should reach about 0.9 to 1.0, with the pen held still. Write a word and read "Last stroke": it should show 0 simulated, at most a few filled, a pressure range wider than 0.3 and at least 120 events a second, and end with "in fine steps".
 4. **The line.** Draw lines from light to firm with the pencil: the light ones are thin, faint and grainy, the firm ones wide and dark grey. With the ink pen the firm lines are wide and the light ones thin.
 5. **If it is wrong.** A readout that stays at 0 or 1, or a narrow range, points at the driver or its Tip Feel. A line of "simulated" events means the pen did not reach Gitaverse: check that the status shows a tablet, then record a trace and send it with a note of the system and driver version. "In 256 steps only" on a Mac means the driver sends the pen's pressure in the mouse event alone: the lines still follow your pressure, in coarser steps; a trace of one stroke shows it in its last two columns.

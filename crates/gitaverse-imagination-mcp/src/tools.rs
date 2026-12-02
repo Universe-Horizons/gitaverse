@@ -12,6 +12,7 @@
 use std::path::PathBuf;
 
 use gitaverse_ui_imagination::editor::{BrushSettings, FillSettings};
+use gitaverse_ui_imagination::feel::PressureCurve;
 use gitaverse_ui_imagination::model::{
     BrushKind, CanvasSize, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, PressureDrives, Rgb8,
 };
@@ -19,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::pen::{self, DEFAULT_SPEED, MAX_SAMPLES, MAX_SPEED, MIN_SPEED, PenPoint, TimedSample};
 use crate::png::{MAX_MAX_SIDE, MAX_RETURNED_SIDE, MIN_MAX_SIDE};
-use crate::session::{BrushOptions, DEFAULT_CANVAS, LayerChange, Session};
+use crate::session::{BrushOptions, CurveOptions, DEFAULT_CANVAS, LayerChange, Session};
 use crate::svg;
 
 /// The pressure `stroke` and `stroke_path` use when a point or the call gives none.
@@ -28,6 +29,12 @@ pub const DEFAULT_PRESSURE: f32 = 0.6;
 pub const MAX_STROKES_PER_CALL: usize = 500;
 /// Below this many samples per second a timed stroke gets a warning (it will look angular).
 const SPARSE_RATE_HZ: f64 = 30.0;
+/// The largest `minimum` `set_pressure_curve` takes: the editor's `feel::MAX_MIN_PRESSURE`, as
+/// the decimal a client sends (the `f32` constant widened to `f64` is a little under 0.9).
+const MAX_CURVE_MINIMUM: f64 = 0.9;
+/// The lowest `top` `set_pressure_curve` takes: the editor's `feel::MIN_TOP_PRESSURE`, as the
+/// decimal a client sends.
+const MIN_CURVE_TOP: f64 = 0.3;
 
 /// A tool's result: MCP content items, and whether it failed.
 #[derive(Debug, Clone, PartialEq)]
@@ -203,6 +210,20 @@ pub fn list() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "set_pressure_curve",
+            "title": "Set the pen pressure curve",
+            "description": "Sets the pen pressure curve for the strokes that follow, as the app's Pen popover does (and its \"Fit to my hand\"): every pen pressure goes through it before the brush turns it into width or opacity, so the pressure a stroke stores is the pressure after the curve. after = minimum + (1 - minimum) * min(pressure / top, 1) ^ gamma, where gamma = 3 ^ (2 * firmness - 1). The default is linear (firmness 0.5, minimum 0, top 1: pressures are stored as given). Fields you leave out keep their current value; the curve lasts for the session, over new_canvas and open; strokes already drawn do not change. canvas_info reports it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "firmness": {"type": "number", "minimum": 0, "maximum": 1, "description": "0 is soft (gamma 1/3: a light touch already draws wide and dark), 0.5 linear, 1 firm (gamma 3: it takes a hard press). For a hand whose usual pressure is m, firmness 0.5 + ln(ln 0.5 / ln(m / top)) / (2 ln 3) draws that pressure at half."},
+                    "minimum": {"type": "number", "minimum": 0, "maximum": MAX_CURVE_MINIMUM, "description": "The pressure a touch never goes below after the curve (a minimum width or opacity), 0 to 0.9."},
+                    "top": {"type": "number", "minimum": MIN_CURVE_TOP, "maximum": 1, "description": "The pen pressure that counts as full pressure, 0.3 to 1 (1 is the pen's whole range). With 0.6, a hand that never presses past 0.6 still reaches full width."},
+                    "reset": {"type": "boolean", "description": "Go back to the linear curve (firmness 0.5, minimum 0, top 1) before applying the other fields."}
+                }
+            }
+        }),
+        json!({
             "name": "stroke",
             "title": "Draw a stroke",
             "description": format!("Draws one pen stroke (pen down at the first point, up at the last) through Imagination's real pen pipeline: pressure curve, stabilizer, minimum point distance, tapering and the brush's pressure dynamics, exactly as the same pen input in the app. {COORDS} Returns how many points were stored and the stroke's bounds; call render to look at the result. For smooth curves prefer stroke_path."),
@@ -363,7 +384,7 @@ pub fn list() -> Vec<Value> {
         json!({
             "name": "canvas_info",
             "title": "Canvas info",
-            "description": "Returns the canvas size, the layers (index, name, stroke count, opacity, which is active) and the current brush settings.",
+            "description": "Returns the canvas size, the layers (index, name, stroke count, opacity, which is active), the current brush settings and the pen pressure curve (firmness, minimum, top and its gamma).",
             "inputSchema": empty
         }),
     ]
@@ -488,6 +509,15 @@ fn brush_options(args: &Args) -> Result<BrushOptions, String> {
         smoothing: ranged(args, "smoothing", 0.0, 1.0)?,
         taper: boolean(args, "taper")?,
         tilt_shading: boolean(args, "tilt_shading")?,
+    })
+}
+
+fn curve_options(args: &Args) -> Result<CurveOptions, String> {
+    Ok(CurveOptions {
+        reset: boolean(args, "reset")?.unwrap_or(false),
+        firmness: ranged(args, "firmness", 0.0, 1.0)?,
+        minimum: ranged(args, "minimum", 0.0, MAX_CURVE_MINIMUM)?,
+        top: ranged(args, "top", MIN_CURVE_TOP, 1.0)?,
     })
 }
 
@@ -792,6 +822,16 @@ fn brush_json(s: &BrushSettings, brush: BrushKind) -> Value {
     })
 }
 
+/// The pen pressure curve, for results: its three settings and the exponent they give.
+fn curve_json(curve: PressureCurve) -> Value {
+    json!({
+        "firmness": round(curve.firmness, 3),
+        "minimum": round(curve.min, 3),
+        "top": round(curve.top, 3),
+        "gamma": round(curve.gamma(), 3),
+    })
+}
+
 impl Drawer {
     /// A drawer that saves renders without a `path` into `out_dir`.
     pub fn new(out_dir: PathBuf) -> Self {
@@ -802,10 +842,15 @@ impl Drawer {
         }
     }
 
-    /// The canvas, the layers and the brush, for results.
+    /// The canvas, the layers, the brush and the pressure curve, for results.
     fn state(&self) -> Value {
+        let pressure_curve = curve_json(self.session.pressure_curve());
         let Some(e) = self.session.editor() else {
-            return json!({"canvas": null, "note": "no canvas yet: drawing tools create a 1600 x 1200 white one"});
+            return json!({
+                "canvas": null,
+                "note": "no canvas yet: drawing tools create a 1600 x 1200 white one",
+                "pressure_curve": pressure_curve,
+            });
         };
         let d = e.drawing();
         let brush = e.current_brush();
@@ -829,6 +874,7 @@ impl Drawer {
                 "active": i == e.active(),
             })).collect::<Vec<_>>(),
             "brush": b,
+            "pressure_curve": pressure_curve,
             "can_undo": e.can_undo(),
             "can_redo": e.can_redo(),
         })
@@ -884,6 +930,10 @@ impl Drawer {
         let result = match name {
             "new_canvas" => self.new_canvas(args),
             "set_brush" => self.set_brush(args),
+            "set_pressure_curve" => curve_options(args).map(|opts| {
+                self.session.set_pressure_curve(&opts);
+                ToolResult::json(&self.state())
+            }),
             "stroke" => plan_stroke(args)
                 .and_then(|p| self.draw(vec![p]))
                 .map(|v| ToolResult::json(&v)),
@@ -1215,6 +1265,50 @@ mod tests {
         assert_eq!(o.brush, Some(BrushKind::Marker));
         assert_eq!(o.colour, Some(Rgb8::new(255, 0, 0)));
         assert_eq!(o.pressure_drives, Some(PressureDrives::Both));
+    }
+
+    #[test]
+    fn curve_options_are_validated() {
+        // The ranges are the editor's own.
+        assert_eq!(
+            (MAX_CURVE_MINIMUM as f32, MIN_CURVE_TOP as f32),
+            (
+                gitaverse_ui_imagination::feel::MAX_MIN_PRESSURE,
+                gitaverse_ui_imagination::feel::MIN_TOP_PRESSURE
+            )
+        );
+        assert_eq!(
+            curve_options(&args(&json!({}))).unwrap(),
+            CurveOptions::default()
+        );
+        let o = curve_options(&args(
+            &json!({"firmness": 0.813, "minimum": 0.1, "top": 0.6, "reset": true}),
+        ))
+        .unwrap();
+        assert_eq!(
+            o,
+            CurveOptions {
+                reset: true,
+                firmness: Some(0.813),
+                minimum: Some(0.1),
+                top: Some(0.6),
+            }
+        );
+        // The ends of each range are accepted, anything past them refused with its name.
+        assert!(curve_options(&args(&json!({"firmness": 0, "minimum": 0.9, "top": 0.3}))).is_ok());
+        assert!(curve_options(&args(&json!({"firmness": 1, "minimum": 0, "top": 1}))).is_ok());
+        for (bad, name) in [
+            (json!({"firmness": 1.5}), "firmness"),
+            (json!({"firmness": -0.1}), "firmness"),
+            (json!({"minimum": 0.95}), "minimum"),
+            (json!({"top": 0.2}), "top"),
+            (json!({"top": 1.1}), "top"),
+            (json!({"top": "high"}), "top"),
+            (json!({"reset": "yes"}), "reset"),
+        ] {
+            let why = curve_options(&args(&bad)).unwrap_err();
+            assert!(why.contains(name), "{bad}: {why}");
+        }
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Pen-only use of the editor on GPUI's headless test platform (rust-coding-standards.md
 //! §15.6): the hand, zoom and rotate tools, the navigation puck, the pen's barrel buttons, a
 //! trackpad pinch, taps that leave dots, the pressure curve, smoothing, brush presets kept in
-//! the settings, and the hover outline.
+//! the settings, the hover outline, and "Fit to my hand" (the curve set from how a scripted
+//! pen pressed in the session).
 
 #![allow(
     clippy::unwrap_used,
@@ -17,19 +18,20 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gitaverse_ui_imagination::ImaginationView;
 use gitaverse_ui_imagination::editor::Tool;
-use gitaverse_ui_imagination::feel::PressureCurve;
+use gitaverse_ui_imagination::feel::{FIT_MIN_SAMPLES, HandPressures, PressureCurve};
 use gitaverse_ui_imagination::model::{BrushKind, PressureDrives};
 use gitaverse_ui_imagination::navigation::{PUCK_MARGIN, PUCK_RADIUS, PuckPlace, TAP_ZOOM};
 use gitaverse_ui_imagination::prefs::Prefs;
 use gitaverse_ui_imagination::pressure::diag::{PressureSteps, SampleKind, StrokeStats};
+use gitaverse_ui_imagination::pressure::{PenInput, PenSample, PressureSource};
 use gitaverse_ui_imagination::storage::MemoryImaginationFs;
 use gitaverse_ui_imagination::transform::ViewTransform;
 use gitaverse_ui_imagination::view::{
-    Popover, Slider, last_stroke_text, pressure_hint, steps_text,
+    Popover, Slider, fit_text, last_stroke_text, pressure_hint, steps_text, top_text,
 };
 use gitaverse_ui_model::ThemeKind;
 use gitaverse_ui_model::imagination::{ImaginationPrefs, MemoryImaginationPrefs};
@@ -59,11 +61,26 @@ fn editor<'a>(
     cx: &'a mut TestAppContext,
     prefs: &MemoryImaginationPrefs,
 ) -> (Entity<ImaginationView>, &'a mut VisualTestContext) {
+    editor_with(cx, prefs, None)
+}
+
+/// A new drawing open in the editor, with the settings kept in `prefs` and, when given, the
+/// pen read through `pen` instead of the window's own source (the test platform has none).
+fn editor_with<'a>(
+    cx: &'a mut TestAppContext,
+    prefs: &MemoryImaginationPrefs,
+    pen: Option<PenInput>,
+) -> (Entity<ImaginationView>, &'a mut VisualTestContext) {
     cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
     let fs = Arc::new(MemoryImaginationFs::new());
     let prefs: Arc<dyn ImaginationPrefs> = Arc::new(prefs.clone());
     let (view, window) = cx.add_window_view(|window, cx| {
-        ImaginationView::new(PathBuf::from("/repo"), fs, window, cx).with_prefs(prefs, cx)
+        let view =
+            ImaginationView::new(PathBuf::from("/repo"), fs, window, cx).with_prefs(prefs, cx);
+        match pen {
+            Some(pen) => view.with_pen_input(pen),
+            None => view,
+        }
     });
     window.simulate_resize(size(px(1440.0), px(900.0)));
     window.run_until_parked();
@@ -922,4 +939,270 @@ fn the_pen_popover_shows_the_live_reading_the_test_strip_and_the_last_stroke(
     });
     window.run_until_parked();
     assert!(window.debug_bounds("pen-pressure-hint").is_some());
+}
+
+/// The pointer events of one stroke of the light hand's pen: the press and 60 moves.
+const STROKE_EVENTS: usize = 61;
+
+/// The pressure the light hand's pen reports for event `i` of a stroke: it lands at next to
+/// nothing, draws between 0.3 and 0.5 and lifts again. Its body (events 10 to 50) never
+/// passes 0.5.
+fn light_pressure(i: usize) -> f32 {
+    let t = i as f32 / (STROKE_EVENTS - 1) as f32;
+    let landed = (t.min(1.0 - t) / 0.15).min(1.0);
+    let drawing = 0.4 + 0.1 * (i as f32).sin();
+    0.05 + (drawing - 0.05) * landed
+}
+
+/// A tablet that never misses a sample, under a light hand ([`light_pressure`]).
+#[derive(Default)]
+struct LightPen {
+    /// The pointer events of the stroke so far.
+    events: usize,
+}
+
+impl PressureSource for LightPen {
+    fn label(&self) -> String {
+        "test tablet".to_owned()
+    }
+
+    fn is_hardware(&self) -> bool {
+        true
+    }
+
+    fn begin_stroke(&mut self, _: (f32, f32), _: Instant) {
+        self.events = 0;
+    }
+
+    fn sample(&mut self, _: (f32, f32), _: f32, _: Instant) -> Option<PenSample> {
+        let pressure = light_pressure(self.events);
+        self.events += 1;
+        Some(PenSample {
+            pressure,
+            tilt: None,
+        })
+    }
+}
+
+/// Draws one stroke of [`STROKE_EVENTS`] pointer events across the canvas, on line `line`:
+/// the press, the moves, and the pen lifting where its last move was.
+fn pen_stroke(window: &mut VisualTestContext, line: usize) {
+    let from = at(window, (0.2, 0.2 + 0.05 * line as f32));
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    let mut last = from;
+    for i in 1..STROKE_EVENTS {
+        last = point(from.x + px(4.0 * i as f32), from.y);
+        window.simulate_mouse_move(last, MouseButton::Left, Modifiers::none());
+    }
+    window.simulate_mouse_up(last, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+}
+
+fn curve(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> PressureCurve {
+    view.read_with(window, |v, _| v.editor().unwrap().pressure_curve())
+}
+
+fn fit_status(view: &Entity<ImaginationView>, window: &mut VisualTestContext) -> String {
+    view.read_with(window, |v, _| v.pen_fit_status())
+}
+
+#[test]
+fn the_fit_line_says_how_much_of_the_hand_was_measured() {
+    assert_eq!(fit_text(0, false), "Draw a few words with the pen first.");
+    assert_eq!(
+        fit_text(120, false),
+        "Draw a few words more: 120 of 300 pen samples so far."
+    );
+    assert_eq!(
+        fit_text(FIT_MIN_SAMPLES - 1, false),
+        "Draw a few words more: 299 of 300 pen samples so far."
+    );
+    assert_eq!(
+        fit_text(FIT_MIN_SAMPLES, false),
+        "Ready: 300 pen samples of this session."
+    );
+    assert_eq!(
+        fit_text(1240, true),
+        "Fitted to 1240 pen samples of this session."
+    );
+    // The top is named only while it is below the pen's whole range.
+    assert_eq!(top_text(PressureCurve::default()), None);
+    assert_eq!(top_text(PressureCurve::new(0.9, 0.2)), None);
+    assert_eq!(
+        top_text(PressureCurve::default().with_top(0.628)).as_deref(),
+        Some("Full pressure at 63% of the pen's range")
+    );
+    assert_eq!(
+        top_text(PressureCurve::new(1.0, 0.0).with_top(0.1)).as_deref(),
+        Some("Full pressure at 30% of the pen's range")
+    );
+}
+
+#[gpui::test]
+fn fit_to_my_hand_sets_the_curve_from_the_sessions_pen_strokes(cx: &mut TestAppContext) {
+    // What the fit gives for eight strokes of the light hand: the body of each is its events
+    // 10 to 50, between 0.3 and 0.5.
+    let stroke: Vec<f32> = (0..STROKE_EVENTS).map(light_pressure).collect();
+    let mut hand = HandPressures::new();
+    for _ in 0..8 {
+        assert_eq!(hand.add_stroke(&stroke), 41);
+    }
+    let fit = PressureCurve::fitted(&hand, 0.0).expect("328 body samples are enough");
+    // The top sits just above the hand's firmest usual press, and its usual press (the
+    // median of those bodies, about 0.4, which the linear curve draws at two fifths) lands at
+    // half.
+    let usual = hand.quantile(0.5).expect("a hand with pressures");
+    assert!((0.35..0.45).contains(&usual), "{usual}");
+    assert!(fit.top > 0.5 && fit.top < 0.56, "{fit:?}");
+    assert!(fit.firmness > 0.8, "{fit:?}");
+    assert!(
+        (fit.apply(usual) - 0.5).abs() < 0.005,
+        "{}",
+        fit.apply(usual)
+    );
+
+    let prefs = MemoryImaginationPrefs::new();
+    {
+        let pen = PenInput::with_hardware(Box::new(LightPen::default()));
+        let (view, window) = editor_with(cx, &prefs, Some(pen));
+        // Nothing drawn yet: the action is there, greyed, and its line says what it needs.
+        click(window, "chip-pen-settings");
+        assert!(window.debug_bounds("button-pen-fit").is_some());
+        assert!(window.debug_bounds("pen-fit-status").is_some());
+        assert!(window.debug_bounds("pen-curve-top").is_none());
+        assert_eq!(
+            fit_status(&view, window),
+            "Draw a few words with the pen first."
+        );
+        click(window, "button-pen-fit");
+        assert_eq!(curve(&view, window), PressureCurve::default());
+        assert!(!view.update(window, ImaginationView::fit_curve_to_hand));
+        // Seven strokes are 287 of the 300 body samples: still greyed.
+        window.simulate_keystrokes("escape");
+        for line in 0..7 {
+            pen_stroke(window, line);
+        }
+        assert_eq!(strokes(&view, window), 7);
+        let last = view.read_with(window, |v, _| v.pen_last_stroke());
+        assert!(
+            last.starts_with("Last stroke: 61 events") && last.contains(" 61 pen, 0 filled, 0 "),
+            "{last}"
+        );
+        click(window, "chip-pen-settings");
+        assert_eq!(
+            fit_status(&view, window),
+            "Draw a few words more: 287 of 300 pen samples so far."
+        );
+        click(window, "button-pen-fit");
+        assert_eq!(curve(&view, window), PressureCurve::default());
+        // The eighth makes it enough.
+        window.simulate_keystrokes("escape");
+        pen_stroke(window, 7);
+        click(window, "chip-pen-settings");
+        assert_eq!(
+            fit_status(&view, window),
+            "Ready: 328 pen samples of this session."
+        );
+        let drawn = |view: &Entity<ImaginationView>, window: &mut VisualTestContext| {
+            view.read_with(window, |v, _| {
+                v.editor().unwrap().drawing().layers[0].strokes.clone()
+            })
+        };
+        let before = drawn(&view, window);
+        click(window, "button-pen-fit");
+        assert_eq!(curve(&view, window), fit);
+        // The top is named under the sliders, and the line says the curve is the fit.
+        assert!(window.debug_bounds("pen-curve-top").is_some());
+        assert_eq!(
+            fit_status(&view, window),
+            "Fitted to 328 pen samples of this session."
+        );
+        // The popover stays open, and the curve acts on what is drawn from now on: the eight
+        // strokes drawn with the linear curve keep the pressures they stored.
+        assert_eq!(
+            view.read_with(window, |v, _| v.popover()),
+            Some(Popover::Pen)
+        );
+        assert_eq!(before.len(), 8);
+        assert_eq!(drawn(&view, window), before);
+        // The sliders move their own part of the curve and leave the top where the fit put
+        // it; fitting again keeps the minimum width.
+        view.update(window, |v, cx| {
+            v.set_slider_fraction(Slider::Firmness, 0.25);
+            v.set_slider_fraction(Slider::MinPressure, 0.5);
+            cx.notify();
+        });
+        window.run_until_parked();
+        assert_eq!(
+            curve(&view, window),
+            PressureCurve::new(0.25, 0.45).with_top(fit.top)
+        );
+        assert_eq!(
+            fit_status(&view, window),
+            "Ready: 328 pen samples of this session."
+        );
+        click(window, "button-pen-fit");
+        let kept_min = PressureCurve::new(fit.firmness, 0.45).with_top(fit.top);
+        assert_eq!(curve(&view, window), kept_min);
+        // A stroke drawn now is stored through the fitted curve: no stored pressure is under
+        // the minimum, and the hand's firmest press is nearly full.
+        window.simulate_keystrokes("escape");
+        pen_stroke(window, 8);
+        let stored: Vec<f32> = view.read_with(window, |v, _| {
+            let layer = &v.editor().unwrap().drawing().layers[0];
+            layer.strokes[8].points.iter().map(|p| p.pressure).collect()
+        });
+        let firmest = stored.iter().copied().fold(0.0, f32::max);
+        assert!(stored.iter().all(|p| *p >= 0.45), "{stored:?}");
+        assert!(firmest > 0.9, "{firmest}");
+        // The curve is saved with the settings, top included.
+        window.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+        let saved = Prefs::from_json(&prefs.value().expect("saved"));
+        assert_eq!(saved.curve, kept_min);
+    }
+    // A new view (another tab, the next start) restores the curve with its top, and starts
+    // measuring the hand again: the measure is the session's, never saved.
+    let (view, window) = editor(cx, &prefs);
+    let restored = curve(&view, window);
+    assert_eq!(
+        restored,
+        PressureCurve::new(fit.firmness, 0.45).with_top(fit.top)
+    );
+    click(window, "chip-pen-settings");
+    assert!(window.debug_bounds("pen-curve-top").is_some());
+    assert_eq!(
+        fit_status(&view, window),
+        "Draw a few words with the pen first."
+    );
+    // Reset is the linear curve over the pen's whole range, and the top's line goes.
+    click(window, "button-pen-reset");
+    assert_eq!(curve(&view, window), PressureCurve::default());
+    assert!(window.debug_bounds("pen-curve-top").is_none());
+    window.executor().advance_clock(Duration::from_secs(1));
+    window.run_until_parked();
+    let saved = Prefs::from_json(&prefs.value().expect("saved"));
+    assert_eq!(saved.curve, PressureCurve::default());
+}
+
+#[gpui::test]
+fn a_mouse_never_measures_the_hand(cx: &mut TestAppContext) {
+    // Without a tablet the pressure is simulated from the pointer's speed: that is not how a
+    // hand presses, so however much is drawn, "Fit to my hand" stays greyed.
+    let (view, window) = editor(cx, &MemoryImaginationPrefs::new());
+    for line in 0..8 {
+        pen_stroke(window, line);
+    }
+    assert_eq!(strokes(&view, window), 8);
+    let last = view.read_with(window, |v, _| v.pen_last_stroke());
+    assert!(last.contains(" 0 pen, 0 filled, 61 simulated"), "{last}");
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Draw a few words with the pen first."
+    );
+    click(window, "button-pen-fit");
+    assert_eq!(curve(&view, window), PressureCurve::default());
+    assert!(!view.update(window, ImaginationView::fit_curve_to_hand));
+    assert!(window.debug_bounds("pen-curve-top").is_none());
 }
