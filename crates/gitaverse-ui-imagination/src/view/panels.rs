@@ -41,6 +41,10 @@ const PUCK_MAX: f32 = 56.0;
 const TRACK_HEIGHT: f32 = 14.0;
 /// A recent-colour swatch's side.
 const SWATCH: f32 = 18.0;
+/// The tooltip of the "Pulled string" chip: what Smoothing does with it on, and with it off.
+const PULLED_STRING_TITLE: &str = "On: Smoothing as before, above 20 the line trails the pen on \
+                                  a string. Off: the line keeps up with the pen and is steadied \
+                                  just behind it";
 
 /// The size slider's position for a brush diameter (logarithmic).
 pub(super) fn size_to_fraction(size: f32) -> f32 {
@@ -485,7 +489,33 @@ impl ImaginationView {
                 t,
                 cx,
             ))
+            .child(Self::stabilizer_control(b, cx))
             .child(Self::dynamics_controls(b, t, cx))
+            .into_any_element()
+    }
+
+    /// Which stabilizer the Smoothing slider sets the strength of: the averaging one, or,
+    /// with the chip on, the pulled string.
+    fn stabilizer_control(
+        b: crate::editor::BrushSettings,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let pulled = b.pulled_string;
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(space::PX6)
+            .child(
+                ChipButton::new("brush-string", "Pulled string")
+                    .on(pulled)
+                    .title(PULLED_STRING_TITLE)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(p) = this.pane_mut() {
+                            p.editor.set_pulled_string(!pulled);
+                        }
+                        this.changed(cx);
+                    })),
+            )
             .into_any_element()
     }
 

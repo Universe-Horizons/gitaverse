@@ -22,6 +22,7 @@ use crate::outline::{self, SpineWalker, StrokeCtx};
 use crate::pressure::PenSample;
 use crate::raster::{self, BRUSH_DEFAULTS};
 use crate::stack::{self, GroupRefused, MergeRefused, StackItem, StackRow};
+use crate::steady::{Averaging, Steadier};
 use crate::transform::ViewTransform;
 
 /// The tool in the hand.
@@ -77,12 +78,16 @@ pub struct BrushSettings {
     pub size: f32,
     /// Opacity, 0..=1.
     pub opacity: f32,
-    /// Smoothing (the stabilizer), 0..=1: 0 is raw, higher trails behind the pen.
+    /// Smoothing (the stabilizer), 0..=1: 0 is raw, higher steadies more.
     pub smoothing: f32,
     /// What pressure drives, and whether tilt shades.
     pub dynamics: Dynamics,
     /// Tapered start and end (the ink pen's default).
     pub taper: bool,
+    /// The stabilizer as it was before the averaging one (off by default): above a smoothing
+    /// of 20 the stroke trails the pen on a pulled string ([`Smoother::new`]), and neither
+    /// the positions nor the pressures are steadied along the stroke ([`crate::steady`]).
+    pub pulled_string: bool,
 }
 
 impl BrushSettings {
@@ -95,6 +100,7 @@ impl BrushSettings {
             smoothing: crate::feel::ONE_EURO_SHARE,
             dynamics: Dynamics::default_for(brush),
             taper: brush == BrushKind::Ink,
+            pulled_string: false,
         }
     }
 
@@ -139,8 +145,11 @@ struct LiveStroke {
     /// Each stored point's pressure (after the curve), as the pen gave it.
     raw: Vec<f32>,
     /// Each stored point's arc length ([`outline::arc_prefix`] of the stored points, kept as
-    /// they come).
+    /// they come and as they are steadied).
     arc: Vec<f32>,
+    /// The averaging stabilizer's side of the stroke; `None` at a smoothing of 0 and with the
+    /// pulled string, where the stored points are the pen's own.
+    averaged: Option<Averaged>,
     /// The last sample too close to the previous point to be stored: it is stored after all
     /// when the stroke turns sharply there.
     pending: Option<((f32, f32), PenSample)>,
@@ -153,6 +162,23 @@ struct LiveStroke {
     /// Whether the last sample had no pressure (before the curve): the pen is lifting.
     lifted: bool,
 }
+
+/// The averaging stabilizer's side of the stroke being drawn (see [`crate::steady`]).
+#[derive(Debug, Clone)]
+struct Averaged {
+    /// The stroke's points as the pen gave them, at the stored precision: after the pressure
+    /// curve, the jitter filter and the minimum point distance (what the pulled string
+    /// stores). `LiveStroke::stroke` holds their steadied values, point for point.
+    pen: Vec<StrokePoint>,
+    steadier: Steadier,
+    /// The end the stored points were last steadied for, while the pen's points have not
+    /// changed since: steadying them for that end again would change nothing.
+    fresh: Option<End>,
+}
+
+/// What the rounding of the stored points and of the arc lengths may take off a length the
+/// stroke is known to have (canvas pixels, and a share of the length; see [`least_lengths`]).
+const LENGTH_SLACK: (f32, f32) = (0.05, 2e-5);
 
 /// How long after the press the first segment stays provisional (in the live tail), so that a
 /// late first-contact pressure (`PenInput::take_first_pressure`, within
@@ -427,6 +453,13 @@ impl Editor {
         self.brushes[b.index()].taper = on;
     }
 
+    /// Chooses the current brush's stabilizer: the pulled string (the stroke trails the pen,
+    /// as before the averaging stabilizer), or, off, the averaging one.
+    pub fn set_pulled_string(&mut self, on: bool) {
+        let b = self.current_brush();
+        self.brushes[b.index()].pulled_string = on;
+    }
+
     /// Every brush's settings, in [`BrushKind::ALL`] order (the brush presets).
     pub fn brush_presets(&self) -> [BrushSettings; 5] {
         self.brushes
@@ -694,7 +727,19 @@ impl Editor {
             color: stroke.color,
             mode: raster::BrushParams::of(&stroke).mode(),
         });
-        let mut smoother = Smoother::new(settings.smoothing, self.view.zoom);
+        // The averaging stabilizer takes the jitter filter alone and steadies the stored
+        // points; the pulled string follows the pen itself. At a smoothing of 0 (or too
+        // little for any point to move) the pen's points are stored as they come.
+        let averaging = if settings.pulled_string {
+            None
+        } else {
+            Averaging::for_smoothing(settings.smoothing)
+        };
+        let mut smoother = if settings.pulled_string {
+            Smoother::new(settings.smoothing, self.view.zoom)
+        } else {
+            Smoother::jitter_only(settings.smoothing, self.view.zoom)
+        };
         smoother.push(p, 0.0);
         let raw_pressure = pen.pressure;
         let pen = self.curved(pen);
@@ -712,6 +757,11 @@ impl Editor {
             length: 0.0,
             raw: Vec::with_capacity(256),
             arc: Vec::with_capacity(256),
+            averaged: averaging.map(|rule| Averaged {
+                pen: Vec::with_capacity(256),
+                steadier: Steadier::new(rule, self.view.zoom),
+                fresh: None,
+            }),
             pending: None,
             started: now,
             extends: 0,
@@ -774,7 +824,9 @@ impl Editor {
         }
         live.peak = live.peak.max(pen.pressure);
         live.pen = pen;
-        let points = &live.stroke.points;
+        // Which samples are kept is decided on the pen's own points, so it does not depend
+        // on what the stabilizer makes of them.
+        let points = pen_points(live);
         let at = |i: usize| points.get(i).map(|q| (q.x, q.y));
         let last = points.len().checked_sub(1).and_then(at);
         let before = points.len().checked_sub(2).and_then(at);
@@ -873,15 +925,19 @@ impl Editor {
 
     /// Brings the display of the stroke being drawn up to date after new input.
     ///
+    /// With the averaging stabilizer the points that are not settled first get the values
+    /// they have for a stroke that ends where the pen is now ([`resteady`]).
+    ///
     /// Segment `i` (points `i` to `i + 1`) is final, and drawn into the live state for good,
     /// once none of the points its curve reads ([`crate::smoothing::REACH`]) is the last stored
-    /// one (whose pressure lifting the pen may still change), the brush's law says its pixels
-    /// can no longer change as the stroke grows ([`raster::BrushParams::settled`]: out of reach
-    /// of the tapers and the airbrush's dwell), the stroke is no longer a tap and the press's
-    /// pressure can no longer be corrected. Everything after the last final segment is drawn
-    /// each time into a provisional tail, as the stroke would be committed if the pen lifted
-    /// now (finished to the pen's raw position, with its end taper, or as the tap's dot), so
-    /// the stroke shows up to the pen and lifting it changes nothing.
+    /// one (whose pressure lifting the pen may still change) or one the stabilizer may still
+    /// move (all of them are settled), the brush's law says its pixels can no longer change
+    /// as the stroke grows ([`raster::BrushParams::settled`]: out of reach of the tapers and
+    /// the airbrush's dwell), the stroke is no longer a tap and the press's pressure can no
+    /// longer be corrected. Everything after the last final segment is drawn each time into a
+    /// provisional tail, as the stroke would be committed if the pen lifted now (finished to
+    /// the pen's raw position, with its end taper, or as the tap's dot), so the stroke shows
+    /// up to the pen and lifting it changes nothing.
     fn refresh_live(&mut self) {
         let zoom = self.view.zoom.max(1e-3);
         let axis = self.drawing().symmetry_axis();
@@ -894,28 +950,43 @@ impl Editor {
             return;
         }
         let tap = live.reach * zoom < DOT_DISTANCE;
+        // While the press's pressure can still be corrected, the first segment waits, and no
+        // point is settled.
+        let held = n < 4
+            || live.extends <= crate::pressure::FIRST_CONTACT_EVENTS
+            || live.last.saturating_duration_since(live.started) <= FIRST_SEGMENT_HOLD;
+        let end = live_end(live);
+        resteady(live, end, axis, !(live.drawn == 0 && held));
         let law = raster::BrushParams::of(&live.stroke);
-        let total = live.arc.last().copied().unwrap_or(0.0);
+        let (fixed, total, mirror_total) = least_lengths(live);
         loop {
             let i = live.drawn;
-            let first_open = i == 0
-                && (n < 4
-                    || live.extends <= crate::pressure::FIRST_CONTACT_EVENTS
-                    || live.last.saturating_duration_since(live.started) <= FIRST_SEGMENT_HOLD);
-            if tap || first_open || i + crate::smoothing::REACH.1 + 1 >= n {
+            let first_open = i == 0 && held;
+            // The points the segment's curve reads end before this one.
+            let reads = i + crate::smoothing::REACH.1 + 1;
+            if tap || first_open || reads >= n || reads > fixed {
                 break;
             }
             let settled = law.settled(live.arc[i], live.arc[i + 1], total)
-                && live.mirror.as_ref().is_none_or(|(_, _, arc)| {
-                    law.settled(arc[i], arc[i + 1], arc.last().copied().unwrap_or(0.0))
-                });
+                && live
+                    .mirror
+                    .as_ref()
+                    .is_none_or(|(_, _, arc)| law.settled(arc[i], arc[i + 1], mirror_total));
             if !settled {
                 break;
             }
             Self::draw_live_segment(&mut self.cache, live, i);
             live.drawn += 1;
         }
-        let tail = Self::live_tail(live, self.cache.live_scratch(), tap, axis, width, height);
+        let tail = Self::live_tail(
+            live,
+            self.cache.live_scratch(),
+            tap,
+            end,
+            axis,
+            width,
+            height,
+        );
         // What lifting the pen now would commit, for the screen-resolution view: the same
         // finishing as `end_stroke`, on a copy (only while a frame draws from it: the copy
         // costs time that grows with the stroke).
@@ -924,8 +995,14 @@ impl Editor {
         } else {
             Vec::new()
         };
+        // With the averaging stabilizer the points that are not settled still move.
+        let fixed = if live.averaged.is_some() {
+            fixed
+        } else {
+            usize::MAX
+        };
         self.cache.set_live_tail(tail);
-        self.cache.set_live_strokes(committed);
+        self.cache.set_live_strokes(committed, fixed);
     }
 
     /// The provisional tail of the stroke being drawn (see [`Editor::refresh_live`]).
@@ -933,6 +1010,7 @@ impl Editor {
         live: &LiveStroke,
         scratch: Option<&tiny_skia::Pixmap>,
         tap: bool,
+        end: End,
         axis: f32,
         width: u32,
         height: u32,
@@ -959,27 +1037,7 @@ impl Editor {
             }
             return raster::draw_tail(&parts, scratch, width, height);
         }
-        // Finished to the pen's raw position, as `end_stroke` does.
-        let n = live.stroke.points.len();
-        let pen = end_pen(live);
-        let mut end = End::None;
-        if let (Some(raw), Some(last)) = (live.smoother.last_raw(), live.stroke.points.last()) {
-            let step = (last.x - raw.0).hypot(last.y - raw.1);
-            if step >= MIN_POINT_FLOOR {
-                end = End::Append(
-                    StrokePoint {
-                        x: raw.0,
-                        y: raw.1,
-                        pressure: pen.pressure,
-                        tilt: pen.tilt,
-                    }
-                    .quantized(),
-                );
-            } else if let Some(held) = lift_fix(live, n - 1) {
-                // The pen lifted at the last point: it keeps the held pressure.
-                end = End::Pressure(held);
-            }
-        }
+        // Finished to the pen's raw position, as `end_stroke` does (`end`).
         let (points, arc) = finished(&live.stroke.points, &live.arc, end);
         let mirror = live.mirror.as_ref().map(|(m, w, marc)| {
             let mend = match end {
@@ -1809,8 +1867,8 @@ impl Editor {
 
 /// Finishes the stroke being drawn as [`Editor::end_stroke`] records it (with its mirror image):
 /// finished to the pen's last point (the stabilizer trails behind it), a tap as a round dot
-/// ([`DOT_DISTANCE`]), every value quantized (a taper is drawn from the stored stroke, its
-/// pressures are the pen's). Empty when the stroke has no point.
+/// ([`DOT_DISTANCE`]), every value quantized (a taper is drawn from the stored stroke, it is
+/// not in its pressures). Empty when the stroke has no point.
 fn finish(live: &mut LiveStroke, zoom: f32, axis: f32) -> Vec<Stroke> {
     // The pen's last raw point, where the stabilizer was heading. A pen that lifted (its last
     // sample had no pressure) ends at the last pressure it had.
@@ -1824,6 +1882,8 @@ fn finish(live: &mut LiveStroke, zoom: f32, axis: f32) -> Vec<Stroke> {
             set_point_pressure(live, n - 1, held, None, axis);
         }
     }
+    // The pen's last point is the stroke's end now: the averaging stabilizer's last word.
+    resteady(live, End::None, axis, false);
     let tap = live.reach * zoom < DOT_DISTANCE;
     if tap && !live.stroke.points.is_empty() {
         // A dot at the touch point, at the strongest pressure of the tap (no taper).
@@ -1848,9 +1908,7 @@ fn finish(live: &mut LiveStroke, zoom: f32, axis: f32) -> Vec<Stroke> {
 
 /// Stores a point on the stroke being drawn (and its mirror image): see [`Editor::push_point`].
 fn push_point_to(live: &mut LiveStroke, p: (f32, f32), pen: PenSample, axis: f32) {
-    let step = live
-        .stroke
-        .points
+    let step = pen_points(live)
         .last()
         .map(|last| (last.x - p.0).hypot(last.y - p.1));
     // `extend_stroke` chooses which samples to keep; this only refuses repeats.
@@ -1864,6 +1922,17 @@ fn push_point_to(live: &mut LiveStroke, p: (f32, f32), pen: PenSample, axis: f32
         tilt: pen.tilt,
     }
     .quantized();
+    if let Some(averaged) = live.averaged.as_mut() {
+        // Steadied as if the stroke ended at this very point, the stored points are still
+        // what the stroke gives now that it does (the pen lifting where it was).
+        averaged.fresh = match averaged.fresh {
+            Some(End::Append(end)) if end == point => Some(End::None),
+            _ => None,
+        };
+        averaged.pen.push(point);
+    }
+    // With the averaging stabilizer the point comes in as the pen gave it: the next
+    // `resteady` gives it, and the points before it that are not settled, their values.
     // The arcs as the renderer adds them up (`outline::arc_prefix` of the stored points).
     push_arc(&mut live.arc, live.stroke.points.last(), &point);
     live.length = live.arc.last().copied().unwrap_or(0.0);
@@ -1935,11 +2004,180 @@ fn push_arc(arc: &mut Vec<f32>, last: Option<&StrokePoint>, point: &StrokePoint)
 
 /// How the live tail finishes the stored points: as they are, with the pen's raw end point
 /// appended, or with the last point's pressure raised to the held one (the pen lifted there).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum End {
     None,
     Append(StrokePoint),
     Pressure(f32),
+}
+
+/// `point` with the pressure `held` (after the curve), at the stored precision.
+fn at_pressure(point: StrokePoint, held: f32) -> StrokePoint {
+    StrokePoint {
+        pressure: held,
+        ..point
+    }
+    .quantized()
+}
+
+/// How the stroke being drawn would end if the pen lifted now, as [`finish`] ends it: with
+/// the pen's raw position as a point of its own (the stabilizer holds the last stored point
+/// a little behind it), or, the pen having lifted at the last point, with that point at the
+/// pressure held.
+fn live_end(live: &LiveStroke) -> End {
+    let points = pen_points(live);
+    let (Some(raw), Some(last)) = (live.smoother.last_raw(), points.last()) else {
+        return End::None;
+    };
+    let step = (last.x - raw.0).hypot(last.y - raw.1);
+    if step >= MIN_POINT_FLOOR {
+        let pen = end_pen(live);
+        End::Append(
+            StrokePoint {
+                x: raw.0,
+                y: raw.1,
+                pressure: pen.pressure,
+                tilt: pen.tilt,
+            }
+            .quantized(),
+        )
+    } else if let Some(held) = lift_fix(live, points.len() - 1) {
+        // The pen lifted at the last point: it keeps the held pressure.
+        End::Pressure(held)
+    } else {
+        End::None
+    }
+}
+
+/// The points of the stroke being drawn as the pen gave them (after the pressure curve, the
+/// jitter filter and the minimum point distance): the stored points, or, with the averaging
+/// stabilizer, the points those are the steadied values of.
+fn pen_points(live: &LiveStroke) -> &[StrokePoint] {
+    live.averaged
+        .as_ref()
+        .map_or(live.stroke.points.as_slice(), |averaged| {
+            averaged.pen.as_slice()
+        })
+}
+
+/// With the averaging stabilizer: gives the stored points that are not settled the values
+/// they have for a stroke that ends as `end` says ([`crate::steady`]), with the arc lengths
+/// and the mirror image that follow. With `settle`, the points the stroke has grown far
+/// enough past are settled afterwards: they have their final values. Nothing to do when the
+/// points were last steadied for the same end and no point of the pen changed since, or
+/// without the averaging stabilizer.
+fn resteady(live: &mut LiveStroke, end: End, axis: f32, settle: bool) {
+    let Some(averaged) = live.averaged.as_mut() else {
+        return;
+    };
+    if averaged.fresh == Some(end) {
+        return;
+    }
+    let steadied = match end {
+        End::None => averaged.steadier.steady(&averaged.pen, false, settle),
+        End::Append(point) => {
+            // The pen's position is the stroke's end for now, not one of its points yet.
+            averaged.pen.push(point);
+            let steadied = averaged.steadier.steady(&averaged.pen, true, settle);
+            averaged.pen.pop();
+            steadied
+        }
+        End::Pressure(held) => {
+            let Some(last) = averaged.pen.last_mut() else {
+                return;
+            };
+            let was = std::mem::replace(last, at_pressure(*last, held));
+            let steadied = averaged.steadier.steady(&averaged.pen, false, settle);
+            if let Some(last) = averaged.pen.last_mut() {
+                *last = was;
+            }
+            steadied
+        }
+    };
+    averaged.fresh = Some(end);
+    // The first stored point that changed: the arc lengths change from there on.
+    let mut changed = None;
+    for (k, point) in (steadied.from..).zip(steadied.points) {
+        if let Some(stored) = live.stroke.points.get_mut(k)
+            && *stored != point
+        {
+            *stored = point;
+            changed.get_or_insert(k);
+        }
+    }
+    let Some(first) = changed else {
+        return;
+    };
+    rearc(&mut live.arc, &live.stroke.points, first);
+    live.length = live.arc.last().copied().unwrap_or(0.0);
+    if let Some((mirror, _, arc)) = live.mirror.as_mut() {
+        for (image, point) in mirror
+            .points
+            .iter_mut()
+            .zip(&live.stroke.points)
+            .skip(first)
+        {
+            *image = mirrored(*point, axis);
+        }
+        rearc(arc, &mirror.points, first);
+    }
+}
+
+/// Works the arc lengths of `points` out again from point `first` on, as [`push_arc`] adds
+/// them up.
+fn rearc(arc: &mut [f32], points: &[StrokePoint], first: usize) {
+    for k in first..arc.len().min(points.len()) {
+        arc[k] = match k.checked_sub(1) {
+            Some(before) => arc[before] + outline::step(&points[before], &points[k]),
+            None => 0.0,
+        };
+    }
+}
+
+/// How many of the live stroke's points the stabilizer will not move any more, and a length
+/// the stroke and its mirror image will never fall short of however the stroke goes on
+/// (canvas pixels): what [`raster::BrushParams::settled`] is asked with, so that a segment
+/// drawn for good keeps its pixels.
+///
+/// With the pulled string, and without a stabilizer, no stored point moves: every point
+/// counts, and the lengths are the lengths so far. With the averaging stabilizer the points
+/// that are not settled still move, and the stroke's length with them, a little either way.
+/// What is certain is the arc length at the last settled point, and that the stroke goes on
+/// from there to within the stabilizer's limit of every point the pen gave since: the
+/// farthest of those, less the limit and the rounding, is how much longer it is at least.
+fn least_lengths(live: &LiveStroke) -> (usize, f32, f32) {
+    let total = |arc: &[f32]| arc.last().copied().unwrap_or(0.0);
+    let mirror_arc = live.mirror.as_ref().map(|(_, _, arc)| arc.as_slice());
+    let Some(averaged) = &live.averaged else {
+        return (
+            live.stroke.points.len(),
+            total(&live.arc),
+            mirror_arc.map_or(0.0, total),
+        );
+    };
+    let settled = averaged
+        .steadier
+        .settled()
+        .min(live.stroke.points.len())
+        .min(live.arc.len());
+    let Some(last) = settled.checked_sub(1) else {
+        return (0, 0.0, 0.0);
+    };
+    let at = live.stroke.points[last];
+    let farthest = averaged
+        .pen
+        .iter()
+        .skip(settled)
+        .map(|p| dist((at.x, at.y), (p.x, p.y)))
+        .fold(0.0, f32::max);
+    let certain = live.arc[last];
+    let more =
+        (farthest - averaged.steadier.limit() - LENGTH_SLACK.0 - LENGTH_SLACK.1 * certain).max(0.0);
+    (
+        settled,
+        certain + more,
+        mirror_arc.map_or(0.0, |arc| arc.get(last).copied().unwrap_or(0.0) + more),
+    )
 }
 
 /// The stored `points` and their `arc`s, finished by `end` (as [`finish`] finishes them).
@@ -1954,11 +2192,7 @@ fn finished(points: &[StrokePoint], arc: &[f32], end: End) -> (Vec<StrokePoint>,
         }
         End::Pressure(held) => {
             if let Some(last) = p.last_mut() {
-                *last = StrokePoint {
-                    pressure: held,
-                    ..*last
-                }
-                .quantized();
+                *last = at_pressure(*last, held);
             }
         }
     }
@@ -1976,6 +2210,31 @@ fn set_point_pressure(
 ) {
     if let Some(r) = live.raw.get_mut(k) {
         *r = pressure;
+    }
+    if let Some(averaged) = live.averaged.as_mut()
+        && let Some(point) = averaged.pen.get_mut(k)
+    {
+        // The pen's own point changes; the stored point is set below as in the other modes,
+        // and the next `resteady` gives it and its neighbours the steadied pressures.
+        let was = *point;
+        point.pressure = pressure;
+        if point.tilt.is_none() {
+            point.tilt = tilt;
+        }
+        *point = point.quantized();
+        if *point != was {
+            let (now, last) = (*point, k + 1 == averaged.pen.len());
+            averaged.fresh = match averaged.fresh {
+                // Steadied as if the stroke ended at this pressure, as it now does.
+                Some(End::Pressure(held)) if last && now == at_pressure(was, held) => {
+                    Some(End::None)
+                }
+                _ => None,
+            };
+            if k < averaged.steadier.settled() {
+                averaged.steadier.unsettle();
+            }
+        }
     }
     let Some(point) = live.stroke.points.get_mut(k) else {
         return;
@@ -2553,7 +2812,7 @@ mod tests {
         e.set_size(12.0);
         draw(&mut e, (20.0, 50.0), (180.0, 50.0));
         let s = &e.drawing().layers[0].strokes[0];
-        // The taper is drawn: the stroke carries it, its pressures are the pen's.
+        // The taper is drawn: the stroke carries it, and it is not in its pressures.
         assert!(s.dynamics().taper);
         assert!(s.points.iter().all(|p| p.pressure == 1.0));
         // Its ends are points: a column a pixel in holds a sliver of the body's ink.
@@ -2821,30 +3080,47 @@ mod tests {
         let input = handwriting();
         let zoom = editor().view.zoom;
         for amount in [0.35, 0.5, 0.65, 1.0] {
-            let bound = Smoother::new(amount, zoom);
-            // The most the stroke can be off the pen, canvas pixels.
-            let reach = (bound.leash() + bound.string()) / zoom;
-            for burst in [false, true] {
-                let mut e = editor();
-                e.set_smoothing(amount);
-                let (_, strayed, area) = trace(&mut e, &input, |i| {
-                    if burst {
-                        16 * (i / 4) as u64
-                    } else {
-                        5 * i as u64
-                    }
-                });
-                // A stabilizer rounds corners by at most its reach and ends at the pen
-                // (checked in `trace`); light settings keep the writing's size.
-                assert!(
-                    strayed <= reach + 0.05,
-                    "smoothing {amount} (burst {burst}) strays {strayed} > {reach}"
-                );
-                if amount <= 0.5 {
-                    assert!(
-                        area > 0.9,
-                        "smoothing {amount} (burst {burst}) shrinks to {area}"
+            for pulled_string in [false, true] {
+                // The most the stroke can be off the pen, canvas pixels: the jitter filter's
+                // leash, and then the pulled string's length, or the farthest the averaging
+                // stabilizer moves a point.
+                let reach = if pulled_string {
+                    let bound = Smoother::new(amount, zoom);
+                    (bound.leash() + bound.string()) / zoom
+                } else {
+                    let bound = Smoother::jitter_only(amount, zoom);
+                    let limit = Averaging::for_smoothing(amount).unwrap().limit;
+                    assert_eq!(bound.string(), 0.0);
+                    (bound.leash() + limit) / zoom
+                };
+                for burst in [false, true] {
+                    let mut e = editor();
+                    e.set_smoothing(amount);
+                    e.set_pulled_string(pulled_string);
+                    let (missed, strayed, area) = trace(&mut e, &input, |i| {
+                        if burst {
+                            16 * (i / 4) as u64
+                        } else {
+                            5 * i as u64
+                        }
+                    });
+                    let what = format!(
+                        "smoothing {amount} (pulled string {pulled_string}, burst {burst})"
                     );
+                    // A stabilizer rounds corners by at most its reach and ends at the pen
+                    // (checked in `trace`); light settings keep the writing's size.
+                    assert!(strayed <= reach + 0.05, "{what} strays {strayed} > {reach}");
+                    if amount <= 0.5 {
+                        assert!(area > 0.9, "{what} shrinks to {area}");
+                    }
+                    if !pulled_string {
+                        // The averaging stabilizer does not trail the pen: at any strength
+                        // the writing keeps its size and its corners, and the stroke passes
+                        // within a pixel of where the pen was.
+                        assert!(area > 0.95, "{what} shrinks to {area}");
+                        assert!(missed < 1.0, "{what} misses the pen by {missed} px");
+                        assert!(strayed < 1.0, "{what} strays {strayed} px");
+                    }
                 }
             }
         }
@@ -3067,29 +3343,43 @@ mod tests {
 
     #[test]
     fn the_late_first_contact_raises_only_the_leading_points_below_it() {
-        let mut e = editor();
-        e.set_tool(Tool::Brush(BrushKind::Marker));
-        let t0 = Instant::now();
-        e.begin_stroke((20.0, 20.0), pen(0.0), t0).unwrap();
-        let script = [0.1, 0.6, 0.2, 0.2, 0.2, 0.2];
-        for (i, p) in script.iter().enumerate() {
-            let x = 20.0 + 3.0 * (i + 1) as f32;
-            e.extend_stroke(
-                (x, 20.0),
-                pen(*p),
-                t0 + Duration::from_millis(5 * (i as u64 + 1)),
+        let drawn = |pulled_string: bool| {
+            let mut e = editor();
+            e.set_tool(Tool::Brush(BrushKind::Marker));
+            e.set_pulled_string(pulled_string);
+            let t0 = Instant::now();
+            e.begin_stroke((20.0, 20.0), pen(0.0), t0).unwrap();
+            let script = [0.1, 0.6, 0.2, 0.2, 0.2, 0.2];
+            for (i, p) in script.iter().enumerate() {
+                let x = 20.0 + 3.0 * (i + 1) as f32;
+                e.extend_stroke(
+                    (x, 20.0),
+                    pen(*p),
+                    t0 + Duration::from_millis(5 * (i as u64 + 1)),
+                );
+            }
+            e.correct_first_pressure(pen(0.4));
+            let live = e.cache().active_pixels().unwrap().clone();
+            e.end_stroke();
+            let committed = e.cache().active_pixels().unwrap();
+            let diff = live
+                .data()
+                .chunks(4)
+                .zip(committed.data().chunks(4))
+                .map(|(a, b)| a[3].abs_diff(b[3]))
+                .max()
+                .unwrap();
+            assert!(
+                diff <= 2,
+                "pulled string {pulled_string}: live and committed differ by {diff}"
             );
-        }
-        e.correct_first_pressure(pen(0.4));
-        let live = e.cache().active_pixels().unwrap().clone();
-        e.end_stroke();
-        let pressures: Vec<f32> = e.drawing().layers[0].strokes[0]
-            .points
-            .iter()
-            .map(|p| p.pressure)
-            .collect();
-        // The press and the 0.1 point are raised; the 0.6 point ends the run, and the later
-        // 0.2 points (and the end at the pen) keep theirs.
+            (e.drawing().layers[0].strokes[0].points.clone(), e.view.zoom)
+        };
+        // The pen's own points, which the pulled string stores as they are: the press and the
+        // 0.1 point are raised; the 0.6 point ends the run, and the later 0.2 points (and the
+        // end at the pen) keep theirs.
+        let (pens, zoom) = drawn(true);
+        let pressures: Vec<f32> = pens.iter().map(|p| p.pressure).collect();
         assert!(pressures.len() >= 7, "{pressures:?}");
         let want = |k: usize| match k {
             0 | 1 => 0.4,
@@ -3099,35 +3389,580 @@ mod tests {
         for (k, got) in pressures.iter().enumerate() {
             assert!((got - want(k)).abs() < 0.01, "{pressures:?}");
         }
-        let committed = e.cache().active_pixels().unwrap();
-        let diff = live
-            .data()
-            .chunks(4)
-            .zip(committed.data().chunks(4))
-            .map(|(a, b)| a[3].abs_diff(b[3]))
-            .max()
-            .unwrap();
-        assert!(diff <= 2, "live and committed differ by {diff}");
+        // The averaging stabilizer (the marker's default) steadies those corrected pressures:
+        // it stores its rule's values for the same points, and the first point, an end of
+        // the stroke, has the corrected pressure itself.
+        let (steadied, _) = drawn(false);
+        let rule = Averaging::for_smoothing(crate::feel::ONE_EURO_SHARE).unwrap();
+        assert_eq!(steadied, crate::steady::steady(&pens, zoom, rule));
+        assert_eq!(steadied[0].pressure, 0.4);
+        assert_ne!(steadied, pens);
     }
 
     #[test]
     fn smoothing_finishes_the_stroke_at_the_pen() {
-        let mut e = editor();
-        e.set_smoothing(1.0);
+        for pulled_string in [true, false] {
+            let mut e = editor();
+            e.set_smoothing(1.0);
+            e.set_pulled_string(pulled_string);
+            let t0 = Instant::now();
+            e.begin_stroke((20.0, 50.0), PEN, t0).unwrap();
+            for i in 1..=10u64 {
+                e.extend_stroke(
+                    (20.0 + i as f32 * 10.0, 50.0),
+                    PEN,
+                    t0 + Duration::from_millis(8 * i),
+                );
+            }
+            let last = e.live.as_ref().unwrap().stroke.points.last().unwrap().x;
+            if pulled_string {
+                // The string holds the stroke behind the pen.
+                assert!(last < 115.0, "the stroke trails: {last}");
+            } else {
+                // The averaging stabilizer keeps up: the last point is the jitter filter's,
+                // on its leash.
+                let leash = Smoother::jitter_only(1.0, e.view.zoom).leash() / e.view.zoom;
+                assert!(120.0 - last <= leash + 0.01, "the stroke keeps up: {last}");
+            }
+            e.end_stroke();
+            let s = &e.drawing().layers[0].strokes[0];
+            assert_eq!(s.points.last().unwrap().x, 120.0);
+        }
+    }
+
+    // ------------------------------------------------------------ the averaging stabilizer
+
+    /// A slow, shaky stroke on the left half of the canvas: three bends down the page, a
+    /// sample every 0.9 canvas pixels or so, with a tremor a few pixels long and a pressure
+    /// that swells and shivers.
+    fn shaky(count: usize) -> Vec<((f32, f32), PenSample)> {
+        let wave =
+            |at: f32, length: f32, phase: f32| (std::f32::consts::TAU * at / length + phase).sin();
+        (0..count)
+            .map(|i| {
+                let t = i as f32 / (count - 1) as f32;
+                // About how far along the stroke the sample is, canvas pixels.
+                let along = 215.0 * t;
+                let tremor = 0.35 * wave(along, 5.3, 0.0) + 0.25 * wave(along, 8.1, 1.0);
+                let x = 48.0 + 34.0 * wave(t, 1.0 / 1.5, 0.0) + tremor;
+                let y = 12.0 + 76.0 * t + 0.3 * wave(along, 6.7, 2.0);
+                let shiver = if i % 2 == 0 { 0.03 } else { -0.03 };
+                let pen = PenSample {
+                    pressure: 0.55 + 0.25 * wave(t, 0.9, 0.5) + shiver,
+                    tilt: Some((0.3, -0.2)),
+                };
+                ((x, y), pen)
+            })
+            .collect()
+    }
+
+    /// Begins a stroke with the first of `samples` and extends it with the rest, 5 ms apart.
+    fn feed(e: &mut Editor, samples: &[((f32, f32), PenSample)]) {
         let t0 = Instant::now();
-        e.begin_stroke((20.0, 50.0), PEN, t0).unwrap();
-        for i in 1..=10u64 {
-            e.extend_stroke(
-                (20.0 + i as f32 * 10.0, 50.0),
-                PEN,
-                t0 + Duration::from_millis(8 * i),
+        e.begin_stroke(samples[0].0, samples[0].1, t0).unwrap();
+        for (i, (p, pen)) in samples.iter().enumerate().skip(1) {
+            e.extend_stroke(*p, *pen, t0 + Duration::from_millis(5 * i as u64));
+        }
+    }
+
+    /// What lifting the pen now would commit, and the pen's own points it is made of (with
+    /// the averaging stabilizer).
+    fn lifted(e: &Editor) -> (Vec<Stroke>, Vec<StrokePoint>) {
+        let mut live = e.live.clone().unwrap();
+        let strokes = finish(&mut live, e.view.zoom, e.drawing().symmetry_axis());
+        (strokes, live.averaged.map(|a| a.pen).unwrap_or_default())
+    }
+
+    #[test]
+    fn the_averaging_stabilizer_is_each_brushs_default_and_the_pulled_string_its_option() {
+        let mut e = editor();
+        for brush in BrushKind::ALL {
+            assert!(
+                !BrushSettings::default_for(brush).pulled_string,
+                "{brush:?}"
+            );
+            assert!(!e.brush_settings(brush).pulled_string);
+        }
+        // The switch is the current brush's alone, and comes back with its presets.
+        e.set_tool(Tool::Brush(BrushKind::Pencil));
+        e.set_pulled_string(true);
+        assert!(e.brush_settings(BrushKind::Pencil).pulled_string);
+        assert!(!e.brush_settings(BrushKind::Ink).pulled_string);
+        let presets = e.brush_presets();
+        let mut other = editor();
+        other.set_brush_presets(presets);
+        assert!(other.brush_settings(BrushKind::Pencil).pulled_string);
+        e.set_pulled_string(false);
+        assert_eq!(e.brush_presets(), BrushSettings::defaults());
+        // A stroke takes the averaging side only where it has something to do.
+        let side = |e: &mut Editor| {
+            e.begin_stroke((20.0, 20.0), PEN, Instant::now()).unwrap();
+            let averaged = e.live.as_ref().unwrap().averaged.is_some();
+            e.cancel_stroke();
+            averaged
+        };
+        assert!(side(&mut e));
+        e.set_smoothing(0.0);
+        assert!(!side(&mut e), "smoothing 0 stores the pen's points raw");
+        e.set_smoothing(0.6);
+        assert!(side(&mut e));
+        e.set_pulled_string(true);
+        assert!(
+            !side(&mut e),
+            "the pulled string steadies nothing along the stroke"
+        );
+    }
+
+    #[test]
+    fn the_averaging_stabilizer_stores_its_rule_of_the_pens_points() {
+        // Fed sample by sample, with points settling behind the pen and segments drawn for
+        // good on the way, the stroke committed is the rule over the whole stroke of the
+        // pen's points, to the bit, and so is what lifting the pen would commit at any time.
+        let samples = shaky(240);
+        for (zoom, amount) in [
+            (None, 0.2),
+            (Some(0.6), 0.2),
+            (None, 0.05),
+            (None, 0.6),
+            (Some(1.0), 1.0),
+        ] {
+            for symmetry in [false, true] {
+                let mut e = editor();
+                e.set_tool(Tool::Brush(BrushKind::Marker));
+                e.set_smoothing(amount);
+                if let Some(zoom) = zoom {
+                    e.view.zoom = zoom;
+                }
+                if symmetry {
+                    e.toggle_symmetry();
+                }
+                let what = format!(
+                    "zoom {}, smoothing {amount}, symmetry {symmetry}",
+                    e.view.zoom
+                );
+                let rule = Averaging::for_smoothing(amount).unwrap();
+                let (zoom, axis) = (e.view.zoom, e.drawing().symmetry_axis());
+                feed(&mut e, &samples[..60]);
+                let (strokes, pen) = lifted(&e);
+                assert_eq!(
+                    strokes[0].points,
+                    crate::steady::steady(&pen, zoom, rule),
+                    "{what}"
+                );
+                feed_more(&mut e, &samples, 60);
+                let live = e.live.as_ref().unwrap();
+                let settled = live.averaged.as_ref().unwrap().steadier.settled();
+                assert!(
+                    settled > 30 && live.drawn > 20,
+                    "{what}: {settled}, {}",
+                    live.drawn
+                );
+                // A segment drawn for good reads settled points only (up to three ahead).
+                assert!(live.drawn + crate::smoothing::REACH.1 <= settled, "{what}");
+                let (strokes, pen) = lifted(&e);
+                let whole = crate::steady::steady(&pen, zoom, rule);
+                assert_eq!(strokes[0].points, whole, "{what}");
+                // The pen's points are not what is stored: they are steadied.
+                assert_eq!(pen.len(), whole.len());
+                let moved = pen.iter().zip(&whole).filter(|(a, b)| a != b).count();
+                assert!(moved > pen.len() / 4, "{what}: {moved} of {}", pen.len());
+                e.end_stroke();
+                assert_eq!(e.drawing().layers[0].strokes, strokes, "{what}");
+                // The mirror image is the exact mirror of the steadied stroke.
+                assert_eq!(strokes.len(), if symmetry { 2 } else { 1 });
+                if let [main, image] = strokes.as_slice() {
+                    assert_eq!(main.points.len(), image.points.len());
+                    for (a, b) in main.points.iter().zip(&image.points) {
+                        assert_eq!(*b, mirrored(*a, axis), "{what}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Extends the stroke being drawn with `samples[from..]`, as [`feed`] would have.
+    fn feed_more(e: &mut Editor, samples: &[((f32, f32), PenSample)], from: usize) {
+        let t0 = e.live.as_ref().unwrap().started;
+        for (i, (p, pen)) in samples.iter().enumerate().skip(from) {
+            e.extend_stroke(*p, *pen, t0 + Duration::from_millis(5 * i as u64));
+        }
+    }
+
+    #[test]
+    fn up_to_the_default_smoothing_the_pens_points_are_what_the_pulled_string_stores() {
+        // The two stabilizers share the jitter filter and the choice of the points to keep:
+        // up to a smoothing of 20, where the string has no length, the averaging one steadies
+        // exactly the points the other stores.
+        let samples = shaky(200);
+        for amount in [0.1, crate::feel::ONE_EURO_SHARE] {
+            let stored = |pulled_string: bool| {
+                let mut e = editor();
+                e.set_smoothing(amount);
+                e.set_pulled_string(pulled_string);
+                feed(&mut e, &samples);
+                e.end_stroke();
+                (e.drawing().layers[0].strokes[0].clone(), e.view.zoom)
+            };
+            let (string, zoom) = stored(true);
+            let (averaged, _) = stored(false);
+            let rule = Averaging::for_smoothing(amount).unwrap();
+            assert_eq!(
+                averaged.points,
+                crate::steady::steady(&string.points, zoom, rule),
+                "smoothing {amount}"
+            );
+            assert_ne!(averaged.points, string.points);
+            // The line is steadier: the shiver of its pressure is evened out.
+            let rough = |points: &[StrokePoint]| {
+                points
+                    .windows(3)
+                    .map(|w| (w[1].pressure - f32::midpoint(w[0].pressure, w[2].pressure)).abs())
+                    .sum::<f32>()
+            };
+            assert!(
+                rough(&averaged.points) < 0.5 * rough(&string.points),
+                "smoothing {amount}: {} from {}",
+                rough(&averaged.points),
+                rough(&string.points)
             );
         }
-        let lagging = e.live.as_ref().unwrap().stroke.points.last().unwrap().x;
-        assert!(lagging < 115.0, "the stroke trails: {lagging}");
+        // At a smoothing of 0 both store the pen's samples as they came.
+        let raw = |pulled_string: bool| {
+            let mut e = editor();
+            e.set_smoothing(0.0);
+            e.set_pulled_string(pulled_string);
+            feed(&mut e, &samples);
+            e.end_stroke();
+            e.drawing().layers[0].strokes[0].clone()
+        };
+        assert_eq!(raw(false), raw(true));
+        let first = StrokePoint {
+            x: samples[0].0.0,
+            y: samples[0].0.1,
+            pressure: samples[0].1.pressure,
+            tilt: samples[0].1.tilt,
+        }
+        .quantized();
+        assert_eq!(raw(false).points[0], first);
+    }
+
+    /// The largest difference of any byte of two pixmaps of one size.
+    fn worst_byte(a: &tiny_skia::Pixmap, b: &tiny_skia::Pixmap) -> u8 {
+        a.data()
+            .iter()
+            .zip(b.data())
+            .map(|(x, y)| x.abs_diff(*y))
+            .max()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn what_is_drawn_for_good_is_the_committed_stroke_whatever_the_pen_does_next() {
+        // While the stroke is drawn, the live state holds the segments drawn for good. Each
+        // of them must already be the committed stroke's, though the points behind the pen
+        // were still moving when it was drawn: the state at any moment is the committed
+        // stroke's first segments, to the byte, and the last frame is the committed stroke.
+        let samples = shaky(240);
+        for brush in [
+            BrushKind::Ink,
+            BrushKind::Pencil,
+            BrushKind::Marker,
+            BrushKind::Airbrush,
+        ] {
+            for (zoom, amount, symmetry) in [
+                (None, 0.2, false),
+                (None, 0.2, true),
+                (Some(0.7), 1.0, false),
+                (Some(3.0), 0.5, true),
+            ] {
+                let mut e = editor();
+                e.set_tool(Tool::Brush(brush));
+                e.set_smoothing(amount);
+                if brush == BrushKind::Airbrush {
+                    // Narrow enough to stay clear of the mirror image.
+                    e.set_size(16.0);
+                }
+                if brush == BrushKind::Marker {
+                    e.set_size(10.0);
+                    e.set_taper(true);
+                }
+                if let Some(zoom) = zoom {
+                    e.view.zoom = zoom;
+                }
+                if symmetry {
+                    e.toggle_symmetry();
+                }
+                let what = format!(
+                    "{brush:?}, zoom {}, smoothing {amount}, symmetry {symmetry}",
+                    e.view.zoom
+                );
+                feed(&mut e, &samples[..1]);
+                let mut moments = Vec::new();
+                for at in (20..samples.len()).step_by(20) {
+                    feed_more(&mut e, &samples[..at], at - 20);
+                    let drawn = e.live.as_ref().unwrap().drawn;
+                    moments.push((drawn, e.cache().live_scratch().unwrap().clone()));
+                }
+                feed_more(&mut e, &samples, samples.len() - 20);
+                let frame = e.cache().active_pixels().unwrap().clone();
+                e.end_stroke();
+                assert_eq!(
+                    worst_byte(&frame, e.cache().active_pixels().unwrap()),
+                    0,
+                    "{what}: lifting the pen changes the picture"
+                );
+                let strokes = &e.drawing().layers[0].strokes;
+                let most = moments.iter().map(|(drawn, _)| *drawn).max().unwrap();
+                assert!(most > 40, "{what}: {most} segments drawn for good");
+                for (drawn, state) in &moments {
+                    let mut want = tiny_skia::Pixmap::new(200, 100).unwrap();
+                    for stroke in strokes {
+                        let arc = outline::arc_prefix(&stroke.points);
+                        let mut walker = SpineWalker::new();
+                        for i in 0..*drawn {
+                            raster::draw_segment(
+                                &mut want,
+                                &mut walker,
+                                raster::BrushParams::of(stroke),
+                                &live_ctx(&stroke.points, &arc, false),
+                                i,
+                            );
+                        }
+                    }
+                    assert_eq!(
+                        worst_byte(&want, state),
+                        0,
+                        "{what}: the first {drawn} segments changed after they were drawn"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lifting_the_pen_at_any_moment_changes_no_pixel() {
+        // The same shaky stroke, lifted after more and more of it: what shows before the pen
+        // lifts is what it commits, with either stabilizer.
+        let path: Vec<(f32, f32)> = shaky(240).iter().map(|(p, _)| *p).collect();
+        for (brush, amount, pulled_string) in [
+            (BrushKind::Ink, 0.2, false),
+            (BrushKind::Pencil, 0.2, false),
+            (BrushKind::Ink, 0.7, false),
+            (BrushKind::Ink, 0.7, true),
+            (BrushKind::Marker, 1.0, false),
+        ] {
+            for k in [5, 9, 23, 40, 77, 131, 180, 240] {
+                let mut e = editor();
+                e.set_tool(Tool::Brush(brush));
+                e.set_smoothing(amount);
+                e.set_pulled_string(pulled_string);
+                let worst = live_against_commit(&mut e, &path[..k]);
+                assert_eq!(
+                    worst, 0,
+                    "{brush:?}, smoothing {amount}, pulled string {pulled_string}, {k} samples"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_taper_settles_on_a_length_the_stroke_cannot_lose() {
+        // A tapered stroke's segments are drawn for good once the tapers can no longer reach
+        // them, which is a matter of the stroke's length. With the averaging stabilizer the
+        // length of the part behind the pen still changes a little either way while its
+        // points settle, and the pen may step back before it lifts. Strokes of every length
+        // around those thresholds (a 6 px pen's start taper is whole from 50 px on, a 12 px
+        // pen's end taper is 30 px long), each lifted after a step forward and most of a
+        // step back: the last frame is always the committed stroke.
+        let shaky_line = |length: f32| -> Vec<(f32, f32)> {
+            let n = (length / 0.8) as usize;
+            let mut path: Vec<(f32, f32)> = (0..=n)
+                .map(|i| {
+                    let x = 0.8 * i as f32;
+                    let tremor = 0.4 * (x * 1.3).sin() + 0.3 * (x * 0.83 + 1.0).sin();
+                    (12.0 + x, 50.0 + tremor)
+                })
+                .collect();
+            let last = path[path.len() - 1];
+            path.push((last.0 + 1.1, last.1 + 0.2));
+            path.push((last.0 + 0.2, last.1 - 0.1));
+            path
+        };
+        for (size, lengths) in [(6.0, 440..560), (12.0, 420..520)] {
+            for tenths in lengths.step_by(3) {
+                let mut e = editor();
+                e.set_size(size);
+                assert!(e.brush_settings(BrushKind::Ink).taper);
+                let length = tenths as f32 / 10.0;
+                let worst = live_against_commit(&mut e, &shaky_line(length));
+                assert_eq!(worst, 0, "a {size} px pen, {length} px");
+            }
+        }
+    }
+
+    #[test]
+    fn a_late_first_contact_is_followed_by_points_that_had_settled() {
+        // A tapered pen's first segment waits until the stroke is long enough for its start
+        // taper, so the press's pressure can still be corrected when the stabilizer has
+        // settled the first points: they are worked out again with the corrected pressure.
+        let samples = shaky(240);
+        let mut e = editor();
+        e.set_tool(Tool::Brush(BrushKind::Ink));
+        assert!(e.brush_settings(BrushKind::Ink).taper);
+        let mut hovering = samples[..48].to_vec();
+        hovering[0].1.pressure = 0.0;
+        feed(&mut e, &hovering);
+        let live = e.live.as_ref().unwrap();
+        let settled = live.averaged.as_ref().unwrap().steadier.settled();
+        assert!(
+            settled > 4 && live.drawn == 0,
+            "{settled} settled, {} drawn",
+            live.drawn
+        );
+        let before = live.stroke.points[1].pressure;
+        e.correct_first_pressure(pen(0.95));
+        let live = e.live.as_ref().unwrap();
+        // The press and the points after it that were lighter are raised, and the steadied
+        // pressures follow: the stored stroke is the rule of the corrected points.
+        assert_eq!(live.stroke.points[0].pressure, 0.95);
+        assert!(live.stroke.points[1].pressure > before + 0.05);
+        let (strokes, pen_points) = lifted(&e);
+        assert!(
+            pen_points[..3].iter().all(|p| p.pressure == 0.95),
+            "{:?}",
+            &pen_points[..3]
+        );
+        let rule = Averaging::for_smoothing(crate::feel::ONE_EURO_SHARE).unwrap();
+        assert_eq!(
+            strokes[0].points,
+            crate::steady::steady(&pen_points, e.view.zoom, rule)
+        );
+        let frame = e.cache().active_pixels().unwrap().clone();
         e.end_stroke();
-        let s = &e.drawing().layers[0].strokes[0];
-        assert_eq!(s.points.last().unwrap().x, 120.0);
+        assert_eq!(worst_byte(&frame, e.cache().active_pixels().unwrap()), 0);
+        assert_eq!(e.drawing().layers[0].strokes, strokes);
+    }
+
+    #[test]
+    fn strokes_of_every_kind_store_the_rule_and_show_what_they_commit() {
+        // Thirty strokes drawn as no script would: any brush, smoothing, zoom and stabilizer,
+        // with or without symmetry and tapers, wandering with tremor, sharp turns, pauses,
+        // samples that share a time, a press known late and corrected at any moment, a pen-up
+        // without pressure. Each time, what lifting the pen would commit is what it commits,
+        // the averaging stabilizer's stroke is its rule over the pen's points, and the last
+        // frame is the committed stroke.
+        let mut state = 0x243f_6a88_85a3_08d3_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        let (mut settled, mut drawn, mut corrected, mut averaged) = (0, 0, 0, 0);
+        for round in 0..30 {
+            let brush = BrushKind::ALL[(next() * 5.0) as usize % 5];
+            let amount = [0.2, 0.2, 0.05, 0.1, 0.35, 0.6, 1.0][(next() * 7.0) as usize % 7];
+            let zoom = [1.84, 1.0, 0.5, 3.0, 0.25][(next() * 5.0) as usize % 5];
+            let (symmetry, pulled_string) = (next() < 0.3, next() < 0.25);
+            let mut e = editor();
+            e.view.zoom = zoom;
+            if brush == BrushKind::Eraser {
+                // Something to erase.
+                e.set_tool(Tool::Brush(BrushKind::Marker));
+                draw(&mut e, (5.0, 50.0), (95.0, 50.0));
+            }
+            e.set_tool(Tool::Brush(brush));
+            e.set_smoothing(amount);
+            e.set_pulled_string(pulled_string);
+            if brush != BrushKind::Ink && brush != BrushKind::Pencil {
+                e.set_size(4.0 + 14.0 * next());
+            }
+            if next() < 0.5 {
+                e.set_taper(next() < 0.5);
+            }
+            if symmetry {
+                e.toggle_symmetry();
+            }
+            let samples = 20 + (next() * 260.0) as usize;
+            let stride = 0.15 + 1.6 * next() * next();
+            let tremor = 0.5 * next();
+            let what = format!(
+                "stroke {round}: {brush:?}, smoothing {amount}, zoom {zoom}, symmetry \
+                 {symmetry}, pulled string {pulled_string}, {samples} samples"
+            );
+            let (mut x, mut y) = (20.0 + 50.0 * next(), 20.0 + 60.0 * next());
+            let (mut heading, mut pressure) = (next() * std::f32::consts::TAU, 0.2 + 0.6 * next());
+            let (t0, mut ms) = (Instant::now(), 0);
+            // A third of the presses arrive without pressure, and two in five are corrected
+            // somewhere in the first samples; three in ten strokes end with a pen-up at 0.
+            let pressed = if next() < 0.3 { 0.0 } else { pressure };
+            e.begin_stroke((x, y), pen(pressed), t0).unwrap();
+            let correct_at = (next() < 0.4).then(|| 1 + (next() * 40.0) as usize);
+            let lifts_at_zero = next() < 0.3;
+            for i in 1..samples {
+                heading += 0.3 * (next() - 0.5);
+                if next() < 0.04 {
+                    heading += 2.0 + 2.0 * next();
+                }
+                let step = if next() < 0.1 {
+                    0.0
+                } else {
+                    stride * (0.3 + 1.4 * next())
+                };
+                x = (x + heading.cos() * step + tremor * (next() - 0.5)).clamp(4.0, 96.0);
+                y = (y + heading.sin() * step + tremor * (next() - 0.5)).clamp(4.0, 96.0);
+                pressure = (pressure + 0.08 * (next() - 0.5)).clamp(0.03, 1.0);
+                ms += if next() < 0.2 { 0 } else { 5 };
+                let sample = PenSample {
+                    pressure: if lifts_at_zero && i + 1 == samples {
+                        0.0
+                    } else {
+                        pressure
+                    },
+                    tilt: (next() < 0.5).then_some((0.25, -0.5)),
+                };
+                e.extend_stroke((x, y), sample, t0 + Duration::from_millis(ms));
+                if correct_at == Some(i) {
+                    e.correct_first_pressure(pen(0.2 + 0.7 * next()));
+                    corrected += 1;
+                }
+            }
+            let live = e.live.as_ref().unwrap();
+            settled += live.averaged.as_ref().map_or(0, |a| a.steadier.settled());
+            drawn += live.drawn;
+            let (strokes, pen_points) = lifted(&e);
+            if live.averaged.is_some() && strokes[0].points.len() > 1 {
+                let rule = Averaging::for_smoothing(amount).unwrap();
+                assert_eq!(
+                    strokes[0].points,
+                    crate::steady::steady(&pen_points, zoom, rule),
+                    "{what}"
+                );
+                averaged += 1;
+            }
+            let frame = e.cache().active_pixels().unwrap().clone();
+            let before = e.drawing().layers[0].strokes.len();
+            e.end_stroke();
+            assert_eq!(
+                &e.drawing().layers[0].strokes[before..],
+                strokes.as_slice(),
+                "{what}"
+            );
+            // (Where a stroke and its mirror image overlap, the live state keeps the stronger
+            // of the two and the commit draws one over the other.)
+            if !symmetry {
+                assert_eq!(
+                    worst_byte(&frame, e.cache().active_pixels().unwrap()),
+                    0,
+                    "{what}"
+                );
+            }
+        }
+        // The strokes were of the kinds meant: steadied, settling, drawn for good, corrected.
+        assert!(
+            averaged >= 15 && settled > 300 && drawn > 500 && corrected >= 5,
+            "{averaged} averaged, {settled} settled, {drawn} drawn, {corrected} corrected"
+        );
     }
 
     // ------------------------------------------------------------ pages, groups (step B)

@@ -1,7 +1,7 @@
 //! Pen-only use of the editor on GPUI's headless test platform (rust-coding-standards.md
 //! §15.6): the hand, zoom and rotate tools, the navigation puck, the pen's barrel buttons, a
-//! trackpad pinch, taps that leave dots, the pressure curve, smoothing, brush presets kept in
-//! the settings, the hover outline, "Fit to my hand" (the curve set from how a scripted pen
+//! trackpad pinch, taps that leave dots, the pressure curve, smoothing and its "Pulled string"
+//! chip, brush presets kept in the settings, the hover outline, "Fit to my hand" (the curve set from how a scripted pen
 //! pressed in the session; which strokes measure the hand), and the Pen popover in the
 //! smallest window (its foot in sight, its body scrolling).
 
@@ -661,8 +661,7 @@ fn the_pressure_curve_and_smoothing_shape_the_stored_points(cx: &mut TestAppCont
             .collect()
     });
     assert!(pressures.iter().all(|p| *p >= 0.9), "{pressures:?}");
-    // Smoothing 0 stores the pen's path as it came (a zigzag keeps its corners); at 100 the
-    // stroke trails and is smoother, and still ends at the pen's last point.
+    // Smoothing 0 stores the pen's path as it came (a zigzag keeps its corners).
     let zigzag = |window: &mut VisualTestContext| {
         let c = bounds(window, "imagination-canvas");
         let o = point(c.origin.x + px(300.0), c.origin.y + px(500.0));
@@ -688,29 +687,132 @@ fn the_pressure_curve_and_smoothing_shape_the_stored_points(cx: &mut TestAppCont
             (hi - lo, *s.points.last().unwrap())
         })
     };
+    let ends_at_the_pen =
+        |view: &Entity<ImaginationView>,
+         window: &mut VisualTestContext,
+         last: Point<Pixels>,
+         end: gitaverse_ui_imagination::model::StrokePoint| {
+            let c = bounds(window, "imagination-canvas");
+            let local = (
+                f32::from(last.x - c.origin.x),
+                f32::from(last.y - c.origin.y),
+            );
+            let pen = view_of(view, window).to_canvas(local);
+            assert!(
+                close(end.x, pen.0, 0.02) && close(end.y, pen.1, 0.02),
+                "{end:?} {pen:?}"
+            );
+        };
     view.update(window, |v, _| {
         v.set_slider_fraction(Slider::Smoothing, 0.0);
     });
     zigzag(window);
     let (raw, _) = spread(&view, window);
+    let zoom = view_of(&view, window).zoom;
+    assert!(close(raw, 12.0 / zoom, 0.05), "{raw} vs {}", 12.0 / zoom);
+    // At 100 the averaging stabilizer keeps a zigzag the hand meant: its corners are cusps,
+    // which stay in place (the jitter filter before it holds each within its leash of the
+    // pen), and the stroke ends at the pen's last point.
     view.update(window, |v, _| {
         v.set_slider_fraction(Slider::Smoothing, 1.0);
     });
     let last = zigzag(window);
-    let (smooth, end) = spread(&view, window);
-    let zoom = view_of(&view, window).zoom;
-    assert!(close(raw, 12.0 / zoom, 0.05), "{raw} vs {}", 12.0 / zoom);
-    assert!(smooth < raw * 0.8, "{smooth} vs {raw}");
-    let c = bounds(window, "imagination-canvas");
-    let local = (
-        f32::from(last.x - c.origin.x),
-        f32::from(last.y - c.origin.y),
-    );
-    let pen = view_of(&view, window).to_canvas(local);
+    let (steadied, end) = spread(&view, window);
     assert!(
-        close(end.x, pen.0, 0.02) && close(end.y, pen.1, 0.02),
-        "{end:?} {pen:?}"
+        steadied > raw - 2.0 * 0.75 / zoom - 0.05,
+        "{steadied} vs {raw}"
     );
+    ends_at_the_pen(&view, window, last, end);
+    // With "Pulled string" on, the stroke trails the pen on its string and is smoother, as
+    // it was before the averaging stabilizer, and still ends at the pen's last point.
+    assert!(!view.read_with(window, |v, _| {
+        v.editor()
+            .unwrap()
+            .brush_settings(BrushKind::Pencil)
+            .pulled_string
+    }));
+    click(window, "chip-brush-string");
+    let pencil = view.read_with(window, |v, _| {
+        v.editor().unwrap().brush_settings(BrushKind::Pencil)
+    });
+    assert!(pencil.pulled_string);
+    assert_eq!(pencil.smoothing, 1.0);
+    let last = zigzag(window);
+    let (smooth, end) = spread(&view, window);
+    assert!(smooth < raw * 0.8, "{smooth} vs {raw}");
+    ends_at_the_pen(&view, window, last, end);
+}
+
+#[gpui::test]
+fn the_pulled_string_chip_is_each_brushs_own_and_is_kept_in_the_settings(cx: &mut TestAppContext) {
+    let prefs = MemoryImaginationPrefs::new();
+    let pulled = |view: &Entity<ImaginationView>, window: &mut VisualTestContext, brush| {
+        view.read_with(window, |v, _| {
+            v.editor().unwrap().brush_settings(brush).pulled_string
+        })
+    };
+    {
+        let (view, window) = editor(cx, &prefs);
+        // The chip sits under the Smoothing slider, above what pressure drives.
+        let (slider, chip, drives) = (
+            bounds(window, "slider-smoothing"),
+            bounds(window, "chip-brush-string"),
+            bounds(window, "chip-pressure-drives-size"),
+        );
+        assert!(slider.bottom() <= chip.top() && chip.bottom() <= drives.top());
+        assert!(chip.left() >= slider.left() && chip.right() <= slider.right());
+        // Off for every brush: the averaging stabilizer is the default.
+        for brush in BrushKind::ALL {
+            assert!(!pulled(&view, window, brush), "{brush:?}");
+        }
+        // Turned on for the ink pen (the brush in hand), it is the ink pen's alone.
+        assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Ink));
+        click(window, "chip-brush-string");
+        assert!(pulled(&view, window, BrushKind::Ink));
+        window.simulate_keystrokes("p");
+        assert!(!pulled(&view, window, BrushKind::Pencil));
+        // A second click turns it off again.
+        click(window, "chip-brush-string");
+        assert!(pulled(&view, window, BrushKind::Pencil));
+        click(window, "chip-brush-string");
+        assert!(!pulled(&view, window, BrushKind::Pencil));
+        // The paint bucket and the navigation tools have no stabilizer to choose.
+        for other in [Tool::Fill, Tool::Hand] {
+            view.update(window, |v, cx| v.choose_tool(other, cx));
+            window.run_until_parked();
+            assert!(
+                window.debug_bounds("chip-brush-string").is_none(),
+                "{other:?}"
+            );
+        }
+        view.update(window, |v, cx| {
+            v.choose_tool(Tool::Brush(BrushKind::Ink), cx);
+        });
+        window.run_until_parked();
+        assert!(window.debug_bounds("chip-brush-string").is_some());
+        // It is saved with the brush's other settings.
+        window.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+        let saved = prefs.value().expect("saved");
+        assert!(saved.contains(r#""pulled_string":true"#), "{saved}");
+        let saved = Prefs::from_json(&saved);
+        assert!(saved.brushes[BrushKind::Ink.index()].pulled_string);
+        assert!(!saved.brushes[BrushKind::Pencil.index()].pulled_string);
+    }
+    // A new view (another tab, the next start) restores it.
+    let (view, window) = editor(cx, &prefs);
+    assert!(pulled(&view, window, BrushKind::Ink));
+    assert!(!pulled(&view, window, BrushKind::Marker));
+    // Settings saved before the chip existed: every brush draws with the averaging stabilizer.
+    let old = MemoryImaginationPrefs::new();
+    let saved = r#"{"brush_rev": 3, "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.6, "pressure": "size", "tilt": false, "taper": true}}}"#;
+    drop(old.save(saved.to_owned()));
+    let (view, window) = editor(cx, &old);
+    let ink = view.read_with(window, |v, _| {
+        v.editor().unwrap().brush_settings(BrushKind::Ink)
+    });
+    assert!(!ink.pulled_string);
+    assert_eq!(ink.smoothing, 0.6);
 }
 
 #[gpui::test]

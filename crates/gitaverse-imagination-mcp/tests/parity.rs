@@ -527,6 +527,108 @@ fn the_pressure_curve_tool_sets_the_editors_curve_for_the_session() {
 }
 
 #[test]
+fn the_pulled_string_is_a_brush_setting_as_in_the_app() {
+    // A slow, shaky line with a pressure that shivers: what the averaging stabilizer is for.
+    let samples: Vec<TimedSample> = (0..260)
+        .map(|i| {
+            let x = 120.0 + 1.5 * i as f32;
+            TimedSample {
+                x,
+                y: 240.0 + 0.5 * (x * 0.9).sin() + 0.4 * (x * 0.53).sin(),
+                pressure: 0.6 + if i % 2 == 0 { 0.03 } else { -0.03 },
+                t_ms: f64::from(i) * 5.0,
+                tilt: Some((0.25, -0.125)),
+            }
+        })
+        .collect();
+    let mut server = Server::new(std::env::temp_dir());
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 800, "height": 500}),
+    );
+    // Off by default for every brush, and reported with the brush.
+    let info = answer(&call(&mut server, "canvas_info", json!({})));
+    assert_eq!(info["brush"]["pulled_string"], false);
+    assert_eq!(info["brush"]["smoothing"], 0.2);
+    // The averaging stabilizer: the same input through the editor at its defaults.
+    call(
+        &mut server,
+        "stroke",
+        json!({"points": points_json(&samples), "brush": {"brush": "ink", "smoothing": 0.6}}),
+    );
+    // The pulled string, set for the ink pen: reported, and kept for the strokes that follow.
+    let set = answer(&call(
+        &mut server,
+        "set_brush",
+        json!({"brush": "ink", "smoothing": 0.6, "pulled_string": true}),
+    ));
+    assert_eq!(set["brush"]["pulled_string"], true);
+    call(
+        &mut server,
+        "stroke",
+        json!({"points": points_json(&samples)}),
+    );
+    let info = answer(&call(&mut server, "canvas_info", json!({})));
+    assert_eq!(info["brush"]["pulled_string"], true);
+    // It is the ink pen's alone, and `reset` turns it off with the brush's other defaults.
+    let pencil = answer(&call(&mut server, "set_brush", json!({"brush": "pencil"})));
+    assert_eq!(pencil["brush"]["pulled_string"], false);
+    let reset = answer(&call(
+        &mut server,
+        "set_brush",
+        json!({"brush": "ink", "reset": true}),
+    ));
+    assert_eq!(reset["brush"]["pulled_string"], false);
+    assert_eq!(reset["brush"]["smoothing"], 0.2);
+
+    let direct = |pulled_string: bool| {
+        let mut e = direct_editor(800, 500);
+        e.set_tool(Tool::Brush(BrushKind::Ink));
+        e.set_smoothing(0.6);
+        e.set_pulled_string(pulled_string);
+        feed(&mut e, &samples);
+        e.drawing().layers[0].strokes[0].clone()
+    };
+    let served = server.drawer().session.editor().unwrap();
+    let strokes = &served.drawing().layers[0].strokes;
+    assert_eq!(strokes.len(), 2);
+    assert_eq!(strokes[0], direct(false));
+    assert_eq!(strokes[1], direct(true));
+    // The two stabilizers store different strokes of the same input: the averaging one evens
+    // out the pressure's shiver, the string stores the pressures as they came.
+    let rough = |points: &[gitaverse_ui_imagination::StrokePoint]| {
+        points
+            .windows(3)
+            .map(|w| (w[1].pressure - f32::midpoint(w[0].pressure, w[2].pressure)).abs())
+            .sum::<f32>()
+            / points.len() as f32
+    };
+    assert!(
+        rough(&strokes[1].points) > 0.02,
+        "{}",
+        rough(&strokes[1].points)
+    );
+    assert!(
+        rough(&strokes[0].points) < 0.005,
+        "{}",
+        rough(&strokes[0].points)
+    );
+
+    // Anything but true or false is a tool error that names the field and changes nothing.
+    let reply = server
+        .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "set_brush", "arguments": {"pulled_string": "yes"}}}))
+        .unwrap();
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    let why = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(why.contains("pulled_string"), "{why}");
+    assert_eq!(
+        answer(&call(&mut server, "canvas_info", json!({})))["brush"]["pulled_string"],
+        false
+    );
+}
+
+#[test]
 fn undo_clear_and_layers() {
     let mut server = Server::new(std::env::temp_dir());
     call(

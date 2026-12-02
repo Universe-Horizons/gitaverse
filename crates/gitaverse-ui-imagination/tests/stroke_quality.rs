@@ -5,10 +5,15 @@
 //! example, which prints the same numbers).
 //!
 //! The stored points depend on the pressure curve, the stabilizer, the minimum point distance
-//! and the quantization. The tests state what holds today. The places where a planned change
-//! must tighten them are marked `STEP 4` (the averaging stabilizer takes the tremor and the
-//! width shiver out of the default mode) and `STEP 5` (backward hooks are removed there).
+//! and the quantization. The tests state what holds today. The place where a planned change
+//! must tighten them is marked `STEP 5` (backward hooks are removed in the default mode).
 //! Smoothing 0 is the raw mode: a change that leaves it alone leaves its two tests alone.
+//!
+//! The default stabilizer is the averaging one (`steady`): the sheet is what its rule was
+//! tuned on, so the rule is held to the prototype's output on every recorded stroke
+//! (`steady-reference.json`), and the engine to the rule (what it stores is the rule of the
+//! points the pulled string stores). The pulled string, a brush's option, is the engine as it
+//! was before: it is held to that engine's output at four smoothings (`pulled-string-*.json`).
 //!
 //! The sheet is also the test vector of "Fit to my hand": the pressure curve fitted to the hand
 //! that drew it (`PressureCurve::fitted`), and what drawing the sheet again with that curve
@@ -35,6 +40,7 @@ use gitaverse_ui_imagination::model::{
     BrushKind, COORD_DECIMALS, Drawing, Dynamics, Engine, FillRegion, Layer, Notebook, Page,
     PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
 };
+use gitaverse_ui_imagination::steady::{self, Averaging};
 use serde_json::Value;
 
 use support::scorecard::measures::{self, Offsets, StrokeShape, Track};
@@ -53,37 +59,44 @@ const MIN_POINT_FLOOR: f32 = 0.05;
 const FLOOR_ZOOM: f32 = MIN_POINT_DISTANCE / MIN_POINT_FLOOR;
 
 /// The most of its recorded tremor each line sample may keep when the sheet is drawn again at
-/// the defaults, by stroke. Today the default stabilizer (the one-euro filter on its leash,
-/// here for a second time) leaves 0.91 of the squiggle's (26), 0.80 of the slow outline's (27)
-/// and 0.74 of the light arc's (28).
-///
-/// STEP 4 (averaging stabilizer): the tremor of the slow outline and of the light arc must
-/// fall. Lower their bounds to what the new stabilizer reaches. The squiggle is a zigzag the
-/// hand meant: what it must keep is [`SQUIGGLE_TURNING_KEPT`].
-const TREMOR_KEPT_AT_DEFAULTS: [(usize, f64); 3] = [(26, 0.95), (27, 0.85), (28, 0.80)];
+/// the defaults, by stroke. The averaging stabilizer leaves 0.57 of the slow outline's (27:
+/// 368° per 100 px come back as 209°) and 0.42 of the light arc's (28: 112° as 46°); the
+/// jitter filter alone, which the pulled string still is at this smoothing, left 0.80 and
+/// 0.74. The squiggle (26) is a zigzag the hand meant: it keeps 0.87 of what the measure
+/// calls its tremor, and what it must keep is [`SQUIGGLE_TURNING_KEPT`].
+const TREMOR_KEPT_AT_DEFAULTS: [(usize, f64); 3] = [(26, 0.95), (27, 0.72), (28, 0.60)];
 /// The least of its recorded turning the squiggle (stroke 26) keeps at the defaults: its
-/// zigzag is drawn, not tremor, and a stabilizer must leave it. Today it keeps 0.91.
+/// zigzag is drawn, not tremor, and a stabilizer must leave it. It keeps 0.885.
 const SQUIGGLE_TURNING_KEPT: f64 = 0.85;
 /// How far a side of a stroke's bounding box (of at least 8 px) may change when the sheet is
-/// drawn again at the defaults, as a share of the recorded side. Today the worst is the width
-/// of stroke 63, a fast and sparse letter stroke: 30.3 px comes back as 29.1 px (0.960), since
-/// the jitter filter trails the pen by up to its leash at each turn. 6 of the 118 sides lose
-/// more than 2 %.
-///
-/// STEP 4 (averaging stabilizer): letters must keep their size. Lower this as far as the new
-/// stabilizer allows.
+/// drawn again at the defaults, as a share of the recorded side. The worst is the width of
+/// stroke 63, a fast and sparse letter stroke: 30.3 px comes back as 29.1 px (0.960), since
+/// the jitter filter trails the pen by up to its leash at each turn, and the sheet's points
+/// went through that filter once already. 6 of the 118 sides lose more than 2 %. That is the
+/// jitter filter's doing, which both stabilizers share: what the averaging adds to it is
+/// bounded by [`BOX_SHRUNK_BY_AVERAGING`].
 const BOX_CHANGE_AT_DEFAULTS: f64 = 0.05;
+/// The most a side of a stroke's bounding box (of at least 8 px) may lose or gain to the
+/// averaging itself: against the same strokes drawn with the pulled string, which at the
+/// default smoothing stores the points the averaging stabilizer steadies. Letters keep their
+/// size: of the sheet's box sides the one that loses most keeps 0.9989 of its length, and the
+/// one that gains most has 1.0041 of it.
+const BOX_SHRUNK_BY_AVERAGING: f64 = 0.01;
 /// The most of the ink pen's recorded width shiver that may be left when the sheet is drawn
-/// again at the defaults: of its rms, and of its largest value. Today nothing steadies the
-/// pressure, so all of it stays: the rms goes from 0.0658 to 0.0655 px and the largest value
-/// from 0.661 to 0.670 px (where a neighbouring point is dropped, the local mean it is
-/// measured against moves a little).
-///
-/// STEP 4 (pressure smoothing): the shiver must fall. Lower both to what the smoothing
-/// reaches.
-const SHIVER_RMS_KEPT_AT_DEFAULTS: f64 = 1.05;
+/// again at the defaults: of its rms, and of its largest value. The averaging stabilizer
+/// steadies the pressure along the stroke: the rms goes from 0.0658 to 0.0444 px (0.67) and
+/// the largest value from 0.661 to 0.385 px (0.58). With the pulled string nothing steadies
+/// it and all of it stays (0.0655 and 0.670 px).
+const SHIVER_RMS_KEPT_AT_DEFAULTS: f64 = 0.75;
 /// See [`SHIVER_RMS_KEPT_AT_DEFAULTS`].
-const SHIVER_LARGEST_KEPT_AT_DEFAULTS: f64 = 1.05;
+const SHIVER_LARGEST_KEPT_AT_DEFAULTS: f64 = 0.70;
+
+/// What the Rust rule may differ by from the prototype's output on the recorded sheet
+/// (`steady-reference.json`), at every point: canvas pixels (the rule works in `f64` on the
+/// `f32` the sheet's decimals are read into, the prototype on the decimals themselves, and
+/// both round to the 0.01 px grid: they are one grid step apart where a value falls beside a
+/// rounding boundary), and pressure.
+const RULE_TOLERANCE: (f64, f64) = (0.02, 0.004);
 
 /// The least the ink pen's line weight (its body width's p90 / p10: how much heavier the heavy
 /// passages are than the light ones) must be when the sheet is drawn again with the pressure
@@ -143,6 +156,22 @@ fn raw(zoom: f32) -> Replay {
     }
 }
 
+/// The app's defaults with every brush's "Pulled string" on, at `smoothing`: the stabilizer
+/// as it was before the averaging one.
+fn pulled_string(smoothing: f32) -> Replay {
+    Replay {
+        smoothing,
+        pulled_string: true,
+        ..Replay::default()
+    }
+}
+
+/// A JSON file of the recorded sheet's folder.
+fn fixture_json(name: &str) -> Value {
+    let path = fixture_dir().join(name);
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
 /// The bytes of the recorded sheet's drawing.
 fn recorded_json() -> String {
     std::fs::read_to_string(fixture_dir().join(DRAWING)).unwrap()
@@ -150,8 +179,7 @@ fn recorded_json() -> String {
 
 /// The reference values of the recorded sheet.
 fn reference() -> Value {
-    let path = fixture_dir().join("reference-metrics.json");
-    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+    fixture_json("reference-metrics.json")
 }
 
 /// Asserts that `actual` is the reference's `expected` within the share `tolerance` of it.
@@ -475,18 +503,20 @@ fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_on
     let (input_tracks, stored_tracks) = (tracks(&sheet.notebook), tracks(&stored));
     let shape = Shape::of(&input_tracks, &stored_tracks);
 
-    // The farthest the stabilizer holds the stroke from the pen (`feel::Smoother`: the jitter
-    // leash, and above smoothing 20 the string), canvas pixels, and half a diagonal of the
-    // grid the stored points are rounded to.
-    //
-    // STEP 4 (averaging stabilizer): a stage that moves the stroke by its own bounded amount
-    // adds that amount here (and to the README's account of the stabilizer); the assertions
-    // below stay.
-    let stabilizer = Smoother::new(replay.smoothing, replay.zoom);
-    let bound = f64::from((stabilizer.leash() + stabilizer.string()) / replay.zoom);
+    // The farthest the stabilizer holds the stroke from the pen, canvas pixels: the jitter
+    // filter's leash (`feel::Smoother`), and then the farthest the averaging moves a point
+    // (`steady::Averaging::limit`); and half a diagonal of the grid the stored points are
+    // rounded to.
+    assert!(!replay.pulled_string);
+    let jitter = Smoother::jitter_only(replay.smoothing, replay.zoom);
+    let averaging = Averaging::for_smoothing(replay.smoothing).expect("the default smoothing");
+    assert_eq!(
+        (jitter.leash(), jitter.string(), averaging.limit),
+        (0.75, 0.0, 1.2)
+    );
+    let bound = f64::from((jitter.leash() + averaging.limit) / replay.zoom);
     let grid = 10f64.powi(-i32::try_from(COORD_DECIMALS).unwrap());
     let rounding = 0.5 * grid * SQRT_2 + 1e-6;
-    assert_eq!(bound, 0.75);
     // Every stored point is a steadied sample (or the pen's last position).
     let strayed = shape.farthest_stored();
     assert!(strayed.px <= bound + rounding, "{strayed:?}");
@@ -524,8 +554,7 @@ fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_on
     let points = |of: fn(&StrokeShape) -> usize| shape.strokes.iter().map(of).sum::<usize>();
     assert!(points(|s| s.stored_points) < points(|s| s.input_points));
 
-    // STEP 4 (averaging stabilizer): letters must keep their size; see
-    // `BOX_CHANGE_AT_DEFAULTS`.
+    // Letters keep their size; see `BOX_CHANGE_AT_DEFAULTS`.
     for (side, ratios) in [
         ("width", shape.width_ratios()),
         ("height", shape.height_ratios()),
@@ -539,8 +568,9 @@ fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_on
 }
 
 /// What drawing the sheet again at the defaults does to the faults the scorecard exists for:
-/// a slow line's tremor, the ink pen's width shiver and the backward hooks at the tips. Today
-/// the engine takes a little of the tremor out and leaves the rest as the hand made it.
+/// a slow line's tremor, the ink pen's width shiver and the backward hooks at the tips. The
+/// averaging stabilizer takes four tenths of a slow line's tremor and a third of the width
+/// shiver out, keeps the zigzag the hand meant, and leaves the hooks.
 #[test]
 fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
     let sheet = sheet();
@@ -548,7 +578,7 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
     let input = Scorecard::of_notebook(&sheet.notebook, &lines);
     let stored = Scorecard::of_notebook(&drawn_again(&Replay::default()), &lines);
 
-    // STEP 4 (averaging stabilizer): the tremor must fall; see `TREMOR_KEPT_AT_DEFAULTS`.
+    // The tremor falls; see `TREMOR_KEPT_AT_DEFAULTS`.
     assert_eq!(
         TREMOR_KEPT_AT_DEFAULTS.map(|(stroke, _)| stroke),
         [26, 27, 28],
@@ -579,7 +609,7 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
         }
     }
 
-    // STEP 4 (pressure smoothing): the shiver must fall; see `SHIVER_RMS_KEPT_AT_DEFAULTS`.
+    // The shiver falls; see `SHIVER_RMS_KEPT_AT_DEFAULTS`.
     let (before, after) = (
         input.shiver.expect("ink strokes long enough"),
         stored.shiver.expect("the ink strokes drawn again"),
@@ -602,6 +632,229 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
     assert_eq!(stored.hooks.judged, input.hooks.judged);
     assert!(stored.start_hooks().len() <= input.start_hooks().len());
     assert!(stored.end_hooks().len() <= input.end_hooks().len());
+}
+
+// ------------------------------------------------------------------ the two stabilizers
+
+/// The `[x, y, pressure, ...]` rows of one stroke of a fixture file.
+fn rows(stroke: &Value) -> Vec<[f64; 3]> {
+    stroke["points"]
+        .as_array()
+        .expect("a stroke's points")
+        .iter()
+        .map(|p| {
+            let at = |k: usize| p[k].as_f64().expect("a number");
+            [at(0), at(1), at(2)]
+        })
+        .collect()
+}
+
+/// The averaging stabilizer's rule was written and tuned as a prototype on this sheet
+/// (`steady.py` beside it). The Rust rule gives the prototype's output for every recorded
+/// stroke, taken as the raw points, at the default smoothing and 100 %: every point within a
+/// grid step, with the tilt as it was.
+#[test]
+fn the_averaging_rule_gives_the_prototypes_output_on_the_recorded_strokes() {
+    let reference = fixture_json("steady-reference.json");
+    let params = &reference["params"];
+    let rule = Averaging::for_smoothing(Replay::default().smoothing).expect("the default");
+    // The prototype ran with the lengths of the default smoothing.
+    for (key, value) in [
+        ("W", rule.window),
+        ("eps", rule.limit),
+        ("c_r", rule.curve_share),
+        ("WP", rule.pressure_window),
+        ("h_min", steady::MIN_WINDOW),
+        ("cusp_base", steady::CUSP_BASE),
+    ] {
+        assert_within(1e-6, f64::from(value), &params[key], key);
+    }
+    assert_count(steady::NARROWINGS, &params["iters"], "iters");
+    assert_eq!(params["cusp_turn"].as_f64(), Some(60.0));
+
+    let strokes = pen_strokes(&sheet().notebook);
+    let expected = reference["strokes"].as_array().expect("the strokes");
+    assert_eq!(expected.len(), strokes.len());
+    let (mut moved, mut pressed, mut changed, mut off_grid) = (0.0f64, 0.0f64, 0, 0);
+    let (mut least_box, mut sides) = (f64::INFINITY, 0);
+    for (number, (raw, want)) in strokes.iter().zip(expected).enumerate() {
+        assert_count(
+            number,
+            &want["index"],
+            "the strokes are in the sheet's order",
+        );
+        let got = steady::steady(&raw.points, 1.0, rule);
+        let want = rows(want);
+        assert_eq!(got.len(), want.len(), "stroke {number}");
+        for (k, ((g, w), r)) in got.iter().zip(&want).zip(&raw.points).enumerate() {
+            let position = (f64::from(g.x) - w[0])
+                .abs()
+                .max((f64::from(g.y) - w[1]).abs());
+            let pressure = (f64::from(g.pressure) - w[2]).abs();
+            assert!(
+                position <= RULE_TOLERANCE.0 && pressure <= RULE_TOLERANCE.1,
+                "stroke {number}, point {k}: {g:?} here, {w:?} in the prototype's output"
+            );
+            assert_eq!(g.tilt, r.tilt, "stroke {number}, point {k}");
+            off_grid += usize::from(position > 0.0005 || pressure > 0.0005);
+            moved = moved.max(f64::from(g.x - r.x).hypot(f64::from(g.y - r.y)));
+            pressed = pressed.max(f64::from((g.pressure - r.pressure).abs()));
+            changed += usize::from((g.x, g.y) != (r.x, r.y));
+        }
+        // The two ends of every stroke stay exactly in place.
+        assert_eq!(got.first(), raw.points.first(), "stroke {number}");
+        assert_eq!(got.last(), raw.points.last(), "stroke {number}");
+        // How much of its size each stroke keeps (its sides of more than 6 px).
+        let side = |points: &[StrokePoint], of: fn(&StrokePoint) -> f32| {
+            let (lo, hi) = points.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
+                (lo.min(of(p)), hi.max(of(p)))
+            });
+            f64::from(hi - lo)
+        };
+        for of in [|p: &StrokePoint| p.x, |p: &StrokePoint| p.y] {
+            let (before, after) = (side(&raw.points, of), side(&got, of));
+            if before > 6.0 {
+                least_box = least_box.min(after / before);
+                sides += 1;
+            }
+        }
+    }
+    // Nearly every point agrees to the last stored digit: 13 of the 6,631 are one grid step
+    // off.
+    assert!(off_grid <= 20, "{off_grid} points beside the grid");
+    // What the prototype reported of its own output: no point moves more than 0.63 px, no
+    // pressure changes by more than 0.114, and no stroke loses more than half a percent of
+    // its width or height.
+    let summary = &reference["summary"];
+    assert!(changed > 4000, "{changed} points moved");
+    assert!(
+        (moved - summary["largest_move_px"].as_f64().unwrap()).abs() < 0.01,
+        "{moved}"
+    );
+    assert!(
+        (pressed - summary["largest_pressure_change"].as_f64().unwrap()).abs() < 0.001,
+        "{pressed}"
+    );
+    assert!(moved < f64::from(rule.limit));
+    assert!(
+        sides > 100 && least_box > 0.994,
+        "{least_box} of {sides} sides"
+    );
+    assert!(
+        (least_box - summary["smallest_bbox_ratio"].as_f64().unwrap()).abs() < 0.002,
+        "{least_box}"
+    );
+}
+
+/// With "Pulled string" a brush draws as the engine drew before the averaging stabilizer, bit
+/// for bit: the sheet drawn again at a smoothing of 0, 20, 60 and 100 is what that engine
+/// stored for the same input (`pulled-string-*.json`: the positions and the pressures; the
+/// files give strokes 24 and 25, which have no tilt, a tilt of 0).
+#[test]
+fn the_pulled_string_stores_what_the_engine_stored_before_the_averaging_stabilizer() {
+    let recorded = pen_strokes(&sheet().notebook);
+    for (file, smoothing, points) in [
+        ("pulled-string-000.json", 0.0, 6517),
+        ("pulled-string-020.json", 0.2, 6493),
+        ("pulled-string-060.json", 0.6, 5610),
+        ("pulled-string-100.json", 1.0, 4106),
+    ] {
+        let golden = fixture_json(file);
+        assert_within(1e-6, f64::from(smoothing), &golden["smoothing"], file);
+        let golden = golden["strokes"].as_array().expect("the strokes");
+        let drawn = drawn_again(&pulled_string(smoothing));
+        let stored = pen_strokes(&drawn);
+        assert_eq!((stored.len(), golden.len()), (65, 65), "{file}");
+        let mut total = 0;
+        for (number, (stroke, want)) in stored.iter().zip(golden).enumerate() {
+            let what = format!("{file}, stroke {number}");
+            assert_eq!(
+                Some(stroke.brush.as_str()),
+                want["brush"].as_str(),
+                "{what}"
+            );
+            assert_within(1e-9, f64::from(stroke.size), &want["size"], &what);
+            assert_within(1e-9, f64::from(stroke.opacity), &want["opacity"], &what);
+            assert_eq!(stroke.dynamics, recorded[number].dynamics, "{what}");
+            let want = rows(want);
+            assert_eq!(stroke.points.len(), want.len(), "{what}");
+            for (k, (p, w)) in stroke.points.iter().zip(&want).enumerate() {
+                // A stored value is the `f32` of its decimals, as the file's reader gives it.
+                #[expect(clippy::cast_possible_truncation, reason = "stored decimals")]
+                let w = [w[0] as f32, w[1] as f32, w[2] as f32];
+                assert_eq!([p.x, p.y, p.pressure], w, "{what}, point {k}");
+            }
+            total += stroke.points.len();
+        }
+        assert_eq!(total, points, "{file}");
+    }
+    // At a smoothing of 0 the switch changes nothing: both store the pen's samples raw.
+    assert_eq!(drawn_again(&pulled_string(0.0)), drawn_again(&raw(1.0)));
+}
+
+/// The averaging stabilizer in the engine is its rule and nothing else: fed sample by sample,
+/// with points settling behind the pen, it stores for every stroke of the sheet exactly the
+/// rule of the points the pulled string stores (up to the default smoothing the two share
+/// the jitter filter, and the string has no length). And the averaging leaves every stroke
+/// its size.
+#[test]
+fn the_engine_stores_the_averaging_rule_of_what_the_pulled_string_stores() {
+    for smoothing in [0.1, Replay::default().smoothing] {
+        let replay = Replay {
+            smoothing,
+            ..Replay::default()
+        };
+        let rule = Averaging::for_smoothing(smoothing).expect("a smoothing with a window");
+        let (pens, steadied) = (drawn_again(&pulled_string(smoothing)), drawn_again(&replay));
+        let mut moved = 0;
+        for (number, (pen, stored)) in pen_strokes(&pens)
+            .iter()
+            .zip(pen_strokes(&steadied))
+            .enumerate()
+        {
+            assert_eq!(
+                steady::steady(&pen.points, replay.zoom, rule),
+                stored.points,
+                "smoothing {smoothing}, stroke {number}"
+            );
+            moved += usize::from(pen.points != stored.points);
+        }
+        // And that is not what the pulled string stores: every stroke is steadied.
+        assert_eq!(moved, 65, "smoothing {smoothing}");
+    }
+
+    // The size of every stroke: against the pulled string's, no side of a bounding box of at
+    // least 8 px loses or gains a hundredth (the one that loses most keeps 0.9989 of its
+    // length, the one that gains most has 1.0041 of it: a fit rounds the top of an arc a
+    // little higher than its points).
+    let (pens, steadied) = (
+        drawn_again(&pulled_string(Replay::default().smoothing)),
+        drawn_again(&Replay::default()),
+    );
+    let shape = Shape::of_notebooks(&pens, &steadied);
+    for (side, ratios) in [
+        ("width", shape.width_ratios()),
+        ("height", shape.height_ratios()),
+    ] {
+        let (least, most) = ratios.expect("boxes of at least 8 px");
+        assert!(
+            least >= 1.0 - BOX_SHRUNK_BY_AVERAGING && most <= 1.0 + BOX_SHRUNK_BY_AVERAGING,
+            "the averaging made a box's {side} {least} to {most} of the pulled string's"
+        );
+    }
+    // Both ends of every stroke stay where the pen put them, and no point moves further than
+    // the averaging's limit.
+    assert_eq!((shape.start_moved().px, shape.end_moved().px), (0.0, 0.0));
+    let limit = f64::from(
+        Averaging::for_smoothing(Replay::default().smoothing)
+            .unwrap()
+            .limit,
+    );
+    assert!(
+        shape.farthest_stored().px < limit,
+        "{:?}",
+        shape.farthest_stored()
+    );
 }
 
 // ------------------------------------------------------------------ the curve fitted to the sheet
@@ -673,8 +926,9 @@ fn the_curve_fitted_to_the_sheet_draws_its_usual_pressure_at_half() {
 
 /// Drawn again with the curve fitted to it, the sheet gets the line weight its hand could not
 /// reach with the linear curve: the ink pen's heavy passages are clearly heavier than its
-/// light ones, and the pencil's lines are no longer all one grey. The curve changes each
-/// stored pressure and nothing else.
+/// light ones, and the pencil's lines are no longer all one grey. The curve changes the
+/// stored pressures and nothing else: it comes first, and the stabilizer steadies what it
+/// gives.
 #[test]
 fn the_fitted_curve_gives_the_sheet_its_line_weight() {
     let sheet = sheet();
@@ -709,7 +963,7 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
         tones(&after)
     );
     // Where the two ends of each went (the README's numbers): the ink pen's light passages
-    // thin out from 4.08 to 2.89 px while its heavy ones stay near full width (5.52 to
+    // thin out from 4.08 to 2.90 px while its heavy ones stay near full width (5.52 to
     // 5.09 px), and the pencil's light lines go from 0.506 to 0.400 of a ridge's darkness
     // while its firm ones stay at 0.536.
     let (width, tone) = (
@@ -717,7 +971,7 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
         after.pencil_tone.expect("pencil strokes"),
     );
     assert!(
-        (width.p10 - 2.89).abs() < 0.05 && (width.p90 - 5.09).abs() < 0.05,
+        (width.p10 - 2.90).abs() < 0.05 && (width.p90 - 5.09).abs() < 0.05,
         "{width:?}"
     );
     assert!(
@@ -728,25 +982,53 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
     let median = after.pressure.expect("bodies").median;
     assert!((median - 0.5).abs() < 0.01, "{median}");
 
-    // Nothing but the pressures: the same points at the same places, and each stored pressure
-    // is the curve applied to the pen's own (what the linear curve stores), at the three
-    // decimals a stroke keeps.
-    //
-    // STEP 4 (pressure smoothing): this holds point for point because nothing lies between
-    // the curve and the stored pressure today. Once the pressure is steadied, what the linear
-    // curve stores is no longer the pen's own sample, so the last assertion of this loop has
-    // to become what the new order of curve and smoothing gives (the positions and the two
-    // dials above stay).
+    // Nothing but the pressures: the same points at the same places.
     let (linear, fitted) = (pen_strokes(&linear), pen_strokes(&fitted));
     assert_eq!(linear.len(), fitted.len());
     for (number, (a, b)) in linear.iter().zip(&fitted).enumerate() {
         assert_eq!(a.points.len(), b.points.len(), "stroke {number}");
         for (p, q) in a.points.iter().zip(&b.points) {
             assert_eq!((p.x, p.y, p.tilt), (q.x, q.y, q.tilt), "stroke {number}");
-            let curved = StrokePoint::new(p.x, p.y, fit.apply(p.pressure)).quantized();
-            assert_eq!(q.pressure, curved.pressure, "stroke {number}: {p:?}");
         }
     }
+    // The curve comes first: with the pulled string, where nothing lies between the curve and
+    // the stored pressure, each stored pressure is the curve applied to the pen's own (what
+    // the linear curve stores), at the three decimals a stroke keeps.
+    let pulled = |curve: PressureCurve| {
+        drawn_again(&Replay {
+            curve,
+            ..pulled_string(Replay::default().smoothing)
+        })
+    };
+    let (pens, curved) = (pulled(PressureCurve::default()), pulled(fit));
+    let (pens, curved) = (pen_strokes(&pens), pen_strokes(&curved));
+    for (number, (a, b)) in pens.iter().zip(&curved).enumerate() {
+        assert_eq!(a.points.len(), b.points.len(), "stroke {number}");
+        for (p, q) in a.points.iter().zip(&b.points) {
+            assert_eq!((p.x, p.y, p.tilt), (q.x, q.y, q.tilt), "stroke {number}");
+            let after = StrokePoint::new(p.x, p.y, fit.apply(p.pressure)).quantized();
+            assert_eq!(q.pressure, after.pressure, "stroke {number}: {p:?}");
+        }
+    }
+    // Then the stabilizer: the averaging one stores its rule of those curved points, so a
+    // stored pressure is the curved pressures of its neighbourhood, steadied (the curve of a
+    // steadied pressure would be another number: the curve is not a straight line).
+    let rule = Averaging::for_smoothing(Replay::default().smoothing).expect("the default");
+    let mut steadied = 0;
+    for (number, (curved, stored)) in curved.iter().zip(&fitted).enumerate() {
+        assert_eq!(
+            steady::steady(&curved.points, Replay::default().zoom, rule),
+            stored.points,
+            "stroke {number}"
+        );
+        steadied += curved
+            .points
+            .iter()
+            .zip(&stored.points)
+            .filter(|(p, q)| p.pressure != q.pressure)
+            .count();
+    }
+    assert!(steadied > 3000, "{steadied} pressures steadied");
     // The stabilizer's work is the same with either curve: it reads positions only.
     assert_eq!(
         (after.points, after.hooks.judged, after.start_hooks()),
@@ -909,6 +1191,12 @@ fn the_scorecard_prints_the_input_beside_what_the_engine_stored() {
         firm.describe(),
         "smoothing 35, pressure curve gamma 3 (firmness 1, minimum 0.1), zoom 2, 5 ms between \
          samples"
+    );
+    // The pulled string is named: the default stabilizer is not.
+    assert_eq!(
+        pulled_string(0.6).describe(),
+        "smoothing 60 with the pulled string, pressure curve linear (firmness 0.5, minimum 0), \
+         zoom 1, 5 ms between samples"
     );
     // A top below the pen's whole range is named; a curve that only has that is not linear.
     let light = Replay {

@@ -23,7 +23,8 @@
 //! ([`Drawing::layer_effect`]), which are composited one by one in stacking order.
 //!
 //! While a stroke is drawn the cache also holds the strokes lifting the pen would commit at
-//! that moment ([`LayerCache::set_live_strokes`]): the screen-resolution view
+//! that moment ([`LayerCache::set_live_strokes`]), and how many of their first points the
+//! stabilizer will not move any more ([`LayerCache::live_fixed`]): the screen-resolution view
 //! ([`crate::detail`]) draws them from the vectors, so the live stroke there is the committed
 //! one. They are worked out only while the last frame drew from them
 //! ([`LayerCache::wants_live_strokes`]), since finishing a copy of the stroke costs time
@@ -72,6 +73,9 @@ pub struct LayerCache {
     layer_epoch: u64,
     /// What lifting the pen would commit now (only while drawing).
     live_strokes: Vec<Stroke>,
+    /// How many of the first points of each of `live_strokes` stay as they are however the
+    /// stroke goes on.
+    live_fixed: usize,
     /// Whether the last frame drew the stroke being drawn from `live_strokes` (set by the
     /// viewport, read by the editor).
     wants_live_strokes: std::sync::atomic::AtomicBool,
@@ -123,6 +127,7 @@ impl LayerCache {
             rebuilds: 0,
             layer_epoch: 1,
             live_strokes: Vec::new(),
+            live_fixed: usize::MAX,
             wants_live_strokes: std::sync::atomic::AtomicBool::new(true),
             id: {
                 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -327,15 +332,27 @@ impl LayerCache {
         self.live_style = Some(style);
         self.live_tail = None;
         self.live_strokes.clear();
+        self.live_fixed = usize::MAX;
     }
 
     /// Replaces the strokes lifting the pen would commit now (with the mirror image), while a
-    /// stroke is drawn. The display changes through [`LayerCache::live_touched`] and
-    /// [`LayerCache::set_live_tail`], whose rectangles bound the change.
-    pub fn set_live_strokes(&mut self, strokes: Vec<Stroke>) {
+    /// stroke is drawn. `fixed` is how many of the first points of each of them stay as they
+    /// are however the stroke goes on (`usize::MAX` when the stabilizer moves no stored point:
+    /// only the stroke's end can still change). The display changes through
+    /// [`LayerCache::live_touched`] and [`LayerCache::set_live_tail`], whose rectangles bound
+    /// the change.
+    pub fn set_live_strokes(&mut self, strokes: Vec<Stroke>, fixed: usize) {
         if self.live_style.is_some() {
             self.live_strokes = strokes;
+            self.live_fixed = fixed;
         }
+    }
+
+    /// How many of the first points of each of [`LayerCache::live_strokes`] stay as they are
+    /// however the stroke goes on: the averaging stabilizer still moves the points after
+    /// them. `usize::MAX` when no stored point moves.
+    pub fn live_fixed(&self) -> usize {
+        self.live_fixed
     }
 
     /// The strokes lifting the pen would commit now (empty when not drawing, and while no
@@ -445,6 +462,7 @@ impl LayerCache {
         self.live_style = None;
         self.live_tail = None;
         self.live_strokes.clear();
+        self.live_fixed = usize::MAX;
         self.bump();
     }
 
@@ -782,17 +800,21 @@ mod tests {
         let mut c = LayerCache::new(100, 60);
         c.ensure(&d);
         let s = stroke(BrushKind::Ink, Rgb8::BLACK, 20.0);
-        c.set_live_strokes(vec![s.clone()]);
+        c.set_live_strokes(vec![s.clone()], 3);
         assert!(c.live_strokes().is_empty(), "none without a live stroke");
+        assert_eq!(c.live_fixed(), usize::MAX);
         c.begin_live(STYLE);
-        c.set_live_strokes(vec![s.clone()]);
+        c.set_live_strokes(vec![s.clone()], 3);
         assert_eq!(c.live_strokes(), std::slice::from_ref(&s));
+        assert_eq!(c.live_fixed(), 3);
         c.end_live();
         assert!(c.live_strokes().is_empty());
+        assert_eq!(c.live_fixed(), usize::MAX);
         c.begin_live(STYLE);
-        c.set_live_strokes(vec![s]);
+        c.set_live_strokes(vec![s], 3);
         c.begin_live(STYLE);
         assert!(c.live_strokes().is_empty(), "a new stroke starts with none");
+        assert_eq!(c.live_fixed(), usize::MAX);
     }
 
     #[test]

@@ -32,8 +32,10 @@
 //!   spans and blend as the commit, so lifting the pen changes no pixel. Its spine is walked
 //!   again each frame only from the first segment that may have changed (a point it reads
 //!   changed, or the taper or the airbrush's dwell can still change it), and the spans that
-//!   stayed the same are kept, per tile, in a scratch; when the pen lifts, those scratches
-//!   become the stroke's state in the active tiles, so the commit stamps only the last spans.
+//!   stayed the same and read only points the stabilizer will not move any more
+//!   ([`LayerCache::live_fixed`]) are kept, per tile, in a scratch; when the pen lifts, those
+//!   scratches become the stroke's state in the active tiles, so the commit stamps only the
+//!   last spans.
 //! - The tiles of a frame are capped at [`BUDGET`] bytes: when the visible tiles of all three
 //!   sets would exceed it, a lower step is used, and below √2 the view falls back to the layer
 //!   cache. The scratches of the stroke being drawn count towards it: a tile that has no room
@@ -306,9 +308,11 @@ impl LiveMarks {
     /// Brings the spans up to `stroke` (the same brush, colour, size and dynamics) at scale
     /// `s`: the segments before the first one that may have changed are kept, the rest walked
     /// again. The spans are those of [`outline::spans`]. Returns how many spans are settled:
-    /// they did not change, and the law says their pixels do not depend on the stroke's length
-    /// yet to come.
-    fn rewalk(&mut self, stroke: &Stroke, s: f32) -> usize {
+    /// they did not change, the law says their pixels do not depend on the stroke's length
+    /// yet to come, and they read only the first `fixed` points, which the stabilizer will not
+    /// move any more (a span that happened to stay the same for a frame while its points were
+    /// still settling would be taken back at the next).
+    fn rewalk(&mut self, stroke: &Stroke, s: f32, fixed: usize) -> usize {
         let same = self
             .stroke
             .points
@@ -391,11 +395,17 @@ impl LiveMarks {
             .chain(dwell)
             .map(|sp| sp.rect(mode))
             .reduce(PixelRect::union);
-        let limit = open
-            .checked_sub(1)
-            .and_then(|i| self.walked.get(i))
-            .map_or(0, |w| w.1);
-        unchanged.min(limit)
+        // The spans of the segments before `segment`.
+        let before = |segment: usize| {
+            segment
+                .checked_sub(1)
+                .and_then(|i| self.walked.get(i))
+                .map_or(0, |w| w.1)
+        };
+        // Segment i reads points i - 2 to i + 3: the last one that reads only fixed points is
+        // `fixed - REACH.1 - 1`.
+        let steady = fixed.saturating_sub(REACH.1).min(self.walked.len());
+        unchanged.min(before(open)).min(before(steady))
     }
 }
 
@@ -940,9 +950,11 @@ impl Detail {
     }
 
     /// Brings the strokes being drawn (`strokes`, what lifting the pen would commit) up to
-    /// date at the plan's scale: the spans that stayed the same since the last frame go into
-    /// the scratch of each visible active tile they touch, once, while the budget has room.
-    pub fn update_live(&mut self, plan: &Plan, strokes: &[Stroke]) {
+    /// date at the plan's scale: the spans that stayed the same since the last frame, and read
+    /// only the first `fixed` points of their stroke (the ones the stabilizer will not move
+    /// any more, [`LayerCache::live_fixed`]), go into the scratch of each visible active tile
+    /// they touch, once, while the budget has room.
+    pub fn update_live(&mut self, plan: &Plan, strokes: &[Stroke], fixed: usize) {
         let strokes: Vec<&Stroke> = strokes.iter().filter(|s| s.fill.is_none()).collect();
         let count = strokes.len();
         let same_kind = self.live.len() == strokes.len()
@@ -976,7 +988,7 @@ impl Detail {
                 self.live.push(LiveMarks::new(stroke));
             }
             let m = &mut self.live[k];
-            let settled = m.rewalk(stroke, plan.scale);
+            let settled = m.rewalk(stroke, plan.scale, fixed);
             m.baked.retain(|_, b| b.n <= settled);
             let Some(bounds) = m.bounds else {
                 room += m.baked.len() * scratch_bytes;
@@ -1566,7 +1578,7 @@ mod tests {
                     p.pressure *= 0.5;
                 }
                 let before = m.spans.clone();
-                let kept = m.rewalk(&stroke, 3.0);
+                let kept = m.rewalk(&stroke, 3.0, usize::MAX);
                 let whole = outline::spans(&stroke, 3.0);
                 assert!(m.spans == whole, "{brush:?} at {n} points");
                 assert!(before[..kept] == whole[..kept], "{brush:?} at {n} points");
@@ -1574,6 +1586,53 @@ mod tests {
                 assert_eq!(m.bounds, raster::spans_bounds(&whole, mode));
             }
         }
+    }
+
+    #[test]
+    fn spans_that_read_points_still_settling_are_not_kept() {
+        use crate::model::{Dynamics, StrokePoint};
+        // A marker stroke (no taper: only its last points can change) walked twice without a
+        // change. When every point stays as it is, all its spans count as settled the second
+        // time. With the first 20 points fixed (the averaging stabilizer still moves the
+        // others), only the spans of the segments that read those alone do: segment 16 reads
+        // up to point 19, so the first 17 segments.
+        let stroke = Stroke {
+            brush: BrushKind::Marker,
+            color: Rgb8::BLACK,
+            size: 12.0,
+            opacity: 1.0,
+            points: (0..40u8)
+                .map(|k| {
+                    let t = f32::from(k) / 39.0;
+                    StrokePoint::new(10.0 + 160.0 * t, 50.0 + (t * 9.0).sin() * 20.0, 0.6)
+                })
+                .collect(),
+            fill: None,
+            dynamics: Some(Dynamics::default_for(BrushKind::Marker)),
+        };
+        let whole = outline::spans(&stroke, 2.0);
+        let mut free = LiveMarks::new(&stroke);
+        assert_eq!(free.rewalk(&stroke, 2.0, usize::MAX), 0, "all of it is new");
+        assert_eq!(free.rewalk(&stroke, 2.0, usize::MAX), whole.len());
+        let mut settling = LiveMarks::new(&stroke);
+        assert_eq!(settling.rewalk(&stroke, 2.0, 20), 0);
+        let kept = settling.rewalk(&stroke, 2.0, 20);
+        assert_eq!(settling.spans, whole);
+        let segments = 20 - REACH.1;
+        assert_eq!(kept, settling.walked[segments - 1].1);
+        assert!(kept > 0 && kept < whole.len(), "{kept} of {}", whole.len());
+        // The spans kept end where segment 16 ends: at point 17.
+        let last = whole[kept - 1].b;
+        let at = stroke.points[segments];
+        assert!(
+            (last.x - at.x * 2.0).abs() < 1e-3 && (last.y - at.y * 2.0).abs() < 1e-3,
+            "{last:?} for {at:?}"
+        );
+        // Fewer fixed points than a segment reads: nothing is kept; more than the stroke has:
+        // all of it.
+        assert_eq!(settling.rewalk(&stroke, 2.0, REACH.1), 0);
+        assert_eq!(settling.rewalk(&stroke, 2.0, 0), 0);
+        assert_eq!(settling.rewalk(&stroke, 2.0, 400), whole.len());
     }
 
     #[test]

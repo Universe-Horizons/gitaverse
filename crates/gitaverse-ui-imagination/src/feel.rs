@@ -10,12 +10,14 @@
 //! - [`HandPressures`]: how a hand presses, measured while it draws (the pen's pressures from
 //!   the bodies of a session's strokes), and [`PressureCurve::fitted`], the curve that puts
 //!   that hand's usual pressure at half and its firmest at full.
-//! - [`Smoother`]: steadier lines that keep the shape the pen drew. At 0 the samples are raw.
-//!   Up to [`ONE_EURO_SHARE`] (the default of 20) it is the one-euro filter alone, held within
-//!   [`JITTER_LEASH`] view pixels of the pen (jitter goes, handwriting keeps its size and
-//!   corners); above it the stroke also follows the pen on a pulled string of up to
-//!   [`MAX_STRING`] view pixels. When the pen lifts, the stroke is finished to the pen's last
-//!   point ([`Smoother::last_raw`]).
+//! - [`Smoother`]: the stabilizer's part that follows the pen sample by sample. At 0 the
+//!   samples are raw. Otherwise the one-euro filter takes out the pen's jitter, held within
+//!   [`JITTER_LEASH`] view pixels of the pen (handwriting keeps its size and corners). That
+//!   is all of it for the averaging stabilizer ([`Smoother::jitter_only`]), which then
+//!   steadies the stored points along the stroke ([`crate::steady`]). With the pulled string
+//!   ([`Smoother::new`], a brush's option) the stroke also follows the pen on a string of up
+//!   to [`MAX_STRING`] view pixels above [`ONE_EURO_SHARE`] (a smoothing of 20). When the pen
+//!   lifts, the stroke is finished to the pen's last point ([`Smoother::last_raw`]).
 //! - [`Tapers`]: the tapered start and end of a stroke, drawn as a share of the radius by the
 //!   distance from the stroke's start and end: [`TAPER_SIZES`] sizes long, never more than
 //!   [`TAPER_MAX_SHARE`] of the stroke, down to a point at the tip (see `outline`).
@@ -357,9 +359,12 @@ pub const MAX_STRING: f32 = 16.0;
 /// arrive 0 s apart; filtered with that interval they barely moved the stroke at all.
 pub const MIN_SAMPLE_INTERVAL: f32 = 0.004;
 
-/// The stabilizer of one stroke.
+/// The stabilizer of one stroke, as far as it follows the pen sample by sample.
 ///
-/// Two stages, both bounded in distance so the stroke keeps the shape the pen drew:
+/// Two stages, both bounded in distance so the stroke keeps the shape the pen drew (the
+/// second only with the pulled string, [`Smoother::new`]; the averaging stabilizer takes the
+/// first alone, [`Smoother::jitter_only`], and steadies the stored points itself, see
+/// [`crate::steady`]):
 ///
 /// 1. The one-euro filter (smoothing above 0) against jitter, held within [`JITTER_LEASH`]
 ///    view pixels of the pen. Where the pen turns back (the tip of a u, the hairpin where two
@@ -378,6 +383,8 @@ pub const MIN_SAMPLE_INTERVAL: f32 = 0.004;
 #[derive(Debug, Clone, Copy)]
 pub struct Smoother {
     amount: f32,
+    /// Whether the pulled string follows the jitter filter (stage 2).
+    pulled: bool,
     /// View pixels per canvas pixel.
     zoom: f32,
     filter: PointFilter,
@@ -403,7 +410,8 @@ pub struct Smoother {
 }
 
 impl Smoother {
-    /// A stabilizer for smoothing `amount` (0 to 1) at `zoom` (view pixels per canvas pixel).
+    /// The stabilizer with the pulled string, for smoothing `amount` (0 to 1) at `zoom` (view
+    /// pixels per canvas pixel): both stages.
     pub fn new(amount: f32, zoom: f32) -> Self {
         let amount = if amount.is_finite() {
             amount.clamp(0.0, 1.0)
@@ -420,6 +428,7 @@ impl Smoother {
         let cutoff = (1.5 * ONE_EURO_SHARE / amount.max(0.01)).clamp(0.3, 8.0);
         Self {
             amount,
+            pulled: true,
             zoom,
             filter: PointFilter::new(cutoff, 0.02),
             held: None,
@@ -433,6 +442,15 @@ impl Smoother {
         }
     }
 
+    /// The jitter filter alone (stage 1) for smoothing `amount` at `zoom`, without the pulled
+    /// string at any smoothing: what the averaging stabilizer puts before its own work.
+    pub fn jitter_only(amount: f32, zoom: f32) -> Self {
+        Self {
+            pulled: false,
+            ..Self::new(amount, zoom)
+        }
+    }
+
     /// The smoothing amount.
     pub fn amount(&self) -> f32 {
         self.amount
@@ -443,8 +461,12 @@ impl Smoother {
         JITTER_LEASH * (self.amount / ONE_EURO_SHARE).min(1.0)
     }
 
-    /// The length of the pulled string, view pixels (0 up to [`ONE_EURO_SHARE`]).
+    /// The length of the pulled string, view pixels (0 up to [`ONE_EURO_SHARE`], and always
+    /// for [`Self::jitter_only`]).
     pub fn string(&self) -> f32 {
+        if !self.pulled {
+            return 0.0;
+        }
         let over = ((self.amount - ONE_EURO_SHARE) / (1.0 - ONE_EURO_SHARE)).max(0.0);
         MAX_STRING * over.powf(1.5)
     }
@@ -629,7 +651,7 @@ pub const TAPER_MAX_SHARE: f32 = 0.3;
 
 /// The lengths of a stroke's tapered start and end, canvas pixels, before the limit by the
 /// stroke's length (0: that end is not tapered). The taper is drawn: it scales the radius,
-/// from 0 at the tip (a point) to the full width, so the stored pressures stay the pen's.
+/// from 0 at the tip (a point) to the full width, so it is not in the stored pressures.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tapers {
     /// The start's taper length.
@@ -1187,6 +1209,46 @@ mod tests {
             }
         }
         assert!(radius > 99.0, "{radius}");
+    }
+
+    #[test]
+    fn the_jitter_filter_alone_pulls_no_string_at_any_smoothing() {
+        let path = zigzag();
+        for amount in [0.0, 0.1, ONE_EURO_SHARE, 0.6, 1.0] {
+            let (mut both, mut alone) = (
+                Smoother::new(amount, 1.5),
+                Smoother::jitter_only(amount, 1.5),
+            );
+            assert_eq!(alone.string(), 0.0, "{amount}");
+            assert_eq!(
+                (alone.amount(), alone.leash()),
+                (both.amount(), both.leash())
+            );
+            let mut worst: f32 = 0.0;
+            for p in &path {
+                let (pulled, steadied) = (both.push(*p, 0.005), alone.push(*p, 0.005));
+                if amount <= ONE_EURO_SHARE {
+                    // Up to the default the string has no length: the two are one stabilizer.
+                    assert_eq!(pulled, steadied, "{amount}");
+                }
+                worst = worst.max((steadied.0 - p.0).hypot(steadied.1 - p.1) * 1.5);
+            }
+            // The filter alone stays on its leash, however strong the smoothing.
+            assert!(worst <= alone.leash() + 1e-3, "{amount}: {worst}");
+            assert_eq!(alone.last_raw(), both.last_raw());
+            assert_eq!(alone.last_raw(), path.last().copied());
+        }
+        // At full strength the string holds the stroke 16 px behind a fast pen; the filter
+        // alone, three quarters of a pixel.
+        let lag = |mut s: Smoother| {
+            let mut out = (0.0, 0.0);
+            for i in 0..40 {
+                out = s.push((i as f32 * 8.0, 0.0), 0.008);
+            }
+            39.0 * 8.0 - out.0
+        };
+        assert!(lag(Smoother::new(1.0, 1.0)) > 15.0);
+        assert!(lag(Smoother::jitter_only(1.0, 1.0)) <= JITTER_LEASH + 1e-3);
     }
 
     #[test]

@@ -2,7 +2,8 @@
 //! `Editor::begin_stroke`, `extend_stroke` and `end_stroke` again, one sample every
 //! [`Replay::interval`], with the stroke's own brush, size, opacity, colour and dynamics. What
 //! the editor commits is what the engine stores for that input today: after the pressure
-//! curve, the stabilizer, the minimum point distance and the quantization.
+//! curve, the stabilizer (the averaging one, or the pulled string with
+//! [`Replay::pulled_string`]), the minimum point distance and the quantization.
 //!
 //! The view is the one the MCP server draws at (`gitaverse-imagination-mcp`'s `editor_for`):
 //! unrotated, a canvas pixel [`Replay::zoom`] view pixels wide. The stabilizer and the minimum
@@ -27,6 +28,8 @@ const STROKE_GAP: Duration = Duration::from_millis(400);
 pub(crate) struct Replay {
     /// The smoothing of every brush, 0 to 1 (the side panel shows it as 0 to 100).
     pub(crate) smoothing: f32,
+    /// Every brush's "Pulled string": the stabilizer as it was before the averaging one.
+    pub(crate) pulled_string: bool,
     /// The pen pressure curve.
     pub(crate) curve: PressureCurve,
     /// View pixels per canvas pixel.
@@ -36,11 +39,12 @@ pub(crate) struct Replay {
 }
 
 impl Default for Replay {
-    /// The app's defaults: smoothing 20, the linear curve, 100 %, a pen at 200 samples a
-    /// second.
+    /// The app's defaults: smoothing 20 with the averaging stabilizer, the linear curve,
+    /// 100 %, a pen at 200 samples a second.
     fn default() -> Self {
         Self {
             smoothing: ONE_EURO_SHARE,
+            pulled_string: false,
             curve: PressureCurve::default(),
             zoom: 1.0,
             interval: Duration::from_millis(5),
@@ -100,6 +104,7 @@ impl Replay {
             smoothing: self.smoothing,
             dynamics,
             taper: dynamics.taper,
+            pulled_string: self.pulled_string,
         };
         editor.set_brush_presets(presets);
         editor.set_rgb(stroke.color);
@@ -147,9 +152,15 @@ impl Replay {
         } else {
             String::new()
         };
+        // The stabilizer is named only when it is not the default one.
+        let string = if self.pulled_string {
+            " with the pulled string"
+        } else {
+            ""
+        };
         format!(
-            "smoothing {}, pressure curve {curve} (firmness {}, minimum {}{top}), zoom {}, {} \
-             ms between samples",
+            "smoothing {}{string}, pressure curve {curve} (firmness {}, minimum {}{top}), zoom \
+             {}, {} ms between samples",
             format_number(self.smoothing * 100.0, 2),
             format_number(self.curve.firmness, 3),
             format_number(self.curve.min, 3),
