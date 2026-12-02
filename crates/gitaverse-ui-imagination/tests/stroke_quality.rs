@@ -12,8 +12,10 @@
 //! The default stabilizer is the averaging one (`steady`): the sheet is what its rule was
 //! tuned on, so the rule is held to the prototype's output on every recorded stroke
 //! (`steady-reference.json`), and the engine to the rule (what it stores is the rule of the
-//! points the pulled string stores). The pulled string, a brush's option, is the engine as it
-//! was before: it is held to that engine's output at four smoothings (`pulled-string-*.json`).
+//! points classic smoothing stores, at every smoothing). Classic smoothing, a brush's option,
+//! is the engine as it was before: it is held to that engine's output at four smoothings
+//! (`classic-smoothing-*.json`), and the default is judged against it at 60 and 100, where
+//! both trail the pen on the pulled string.
 //!
 //! The sheet is also the test vector of "Fit to my hand": the pressure curve fitted to the hand
 //! that drew it (`PressureCurve::fitted`), and what drawing the sheet again with that curve
@@ -61,8 +63,7 @@ const FLOOR_ZOOM: f32 = MIN_POINT_DISTANCE / MIN_POINT_FLOOR;
 /// The most of its recorded tremor each line sample may keep when the sheet is drawn again at
 /// the defaults, by stroke. The averaging stabilizer leaves 0.57 of the slow outline's (27:
 /// 368° per 100 px come back as 209°) and 0.42 of the light arc's (28: 112° as 46°); the
-/// jitter filter alone, which the pulled string still is at this smoothing, left 0.80 and
-/// 0.74. The squiggle (26) is a zigzag the hand meant: it keeps 0.87 of what the measure
+/// jitter filter alone, which classic smoothing is at this smoothing, left 0.80 and 0.74. The squiggle (26) is a zigzag the hand meant: it keeps 0.87 of what the measure
 /// calls its tremor, and what it must keep is [`SQUIGGLE_TURNING_KEPT`].
 const TREMOR_KEPT_AT_DEFAULTS: [(usize, f64); 3] = [(26, 0.95), (27, 0.72), (28, 0.60)];
 /// The least of its recorded turning the squiggle (stroke 26) keeps at the defaults: its
@@ -76,16 +77,24 @@ const SQUIGGLE_TURNING_KEPT: f64 = 0.85;
 /// jitter filter's doing, which both stabilizers share: what the averaging adds to it is
 /// bounded by [`BOX_SHRUNK_BY_AVERAGING`].
 const BOX_CHANGE_AT_DEFAULTS: f64 = 0.05;
+/// The least of the turning classic smoothing leaves the squiggle (stroke 26) that it keeps
+/// at a smoothing of 60 and 100, where the averaging steadies what the pulled string gives.
+/// The string rounds the zigzag's small turns off, so they are no longer corners the
+/// averaging must keep: it evens out what is left of them and keeps 0.77 of the turning at
+/// 60 (350° of 456° per 100 px) and 0.79 at 100 (266° of 338°), while the large turns, the
+/// zigzag's size and its ends stay as the string leaves them. (At the default, with no string,
+/// it keeps 0.97 of classic smoothing's.)
+const SQUIGGLE_TURNING_KEPT_ABOVE_DEFAULT: f64 = 0.75;
 /// The most a side of a stroke's bounding box (of at least 8 px) may lose or gain to the
-/// averaging itself: against the same strokes drawn with the pulled string, which at the
-/// default smoothing stores the points the averaging stabilizer steadies. Letters keep their
+/// averaging itself: against the same strokes drawn with classic smoothing, which stores the
+/// points the averaging stabilizer steadies. Letters keep their
 /// size: of the sheet's box sides the one that loses most keeps 0.9989 of its length, and the
 /// one that gains most has 1.0041 of it.
 const BOX_SHRUNK_BY_AVERAGING: f64 = 0.01;
 /// The most of the ink pen's recorded width shiver that may be left when the sheet is drawn
 /// again at the defaults: of its rms, and of its largest value. The averaging stabilizer
 /// steadies the pressure along the stroke: the rms goes from 0.0658 to 0.0444 px (0.67) and
-/// the largest value from 0.661 to 0.385 px (0.58). With the pulled string nothing steadies
+/// the largest value from 0.661 to 0.385 px (0.58). With classic smoothing nothing steadies
 /// it and all of it stays (0.0655 and 0.670 px).
 const SHIVER_RMS_KEPT_AT_DEFAULTS: f64 = 0.75;
 /// See [`SHIVER_RMS_KEPT_AT_DEFAULTS`].
@@ -156,12 +165,12 @@ fn raw(zoom: f32) -> Replay {
     }
 }
 
-/// The app's defaults with every brush's "Pulled string" on, at `smoothing`: the stabilizer
-/// as it was before the averaging one.
-fn pulled_string(smoothing: f32) -> Replay {
+/// The app's defaults with every brush's "Classic smoothing" on, at `smoothing`: the
+/// stabilizer as it was before the averaging one.
+fn classic(smoothing: f32) -> Replay {
     Replay {
         smoothing,
-        pulled_string: true,
+        classic_smoothing: true,
         ..Replay::default()
     }
 }
@@ -507,14 +516,14 @@ fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_on
     // filter's leash (`feel::Smoother`), and then the farthest the averaging moves a point
     // (`steady::Averaging::limit`); and half a diagonal of the grid the stored points are
     // rounded to.
-    assert!(!replay.pulled_string);
-    let jitter = Smoother::jitter_only(replay.smoothing, replay.zoom);
+    assert!(!replay.classic_smoothing);
+    let jitter = Smoother::new(replay.smoothing, replay.zoom);
     let averaging = Averaging::for_smoothing(replay.smoothing).expect("the default smoothing");
     assert_eq!(
-        (jitter.leash(), jitter.string(), averaging.limit),
+        (jitter.leash(), jitter.string(), averaging.limit()),
         (0.75, 0.0, 1.2)
     );
-    let bound = f64::from((jitter.leash() + averaging.limit) / replay.zoom);
+    let bound = f64::from((jitter.leash() + averaging.limit()) / replay.zoom);
     let grid = 10f64.powi(-i32::try_from(COORD_DECIMALS).unwrap());
     let rounding = 0.5 * grid * SQRT_2 + 1e-6;
     // Every stored point is a steadied sample (or the pen's last position).
@@ -577,6 +586,8 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
     let lines = sheet.lines();
     let input = Scorecard::of_notebook(&sheet.notebook, &lines);
     let stored = Scorecard::of_notebook(&drawn_again(&Replay::default()), &lines);
+    let jitter =
+        Scorecard::of_notebook(&drawn_again(&classic(Replay::default().smoothing)), &lines);
 
     // The tremor falls; see `TREMOR_KEPT_AT_DEFAULTS`.
     assert_eq!(
@@ -596,6 +607,14 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
             after.tremor() <= kept * before.tremor(),
             "stroke {stroke}: a tremor of {} became {}",
             before.tremor(),
+            after.tremor()
+        );
+        // The jitter filter alone (classic smoothing at this smoothing) leaves more: 730°,
+        // 295° and 83°.
+        assert!(
+            turning(&jitter).tremor() > after.tremor(),
+            "stroke {stroke}: {} with the jitter filter alone, {} with the averaging",
+            turning(&jitter).tremor(),
             after.tremor()
         );
         if stroke == 26 {
@@ -618,6 +637,13 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
         after.rms <= SHIVER_RMS_KEPT_AT_DEFAULTS * before.rms
             && after.max <= SHIVER_LARGEST_KEPT_AT_DEFAULTS * before.max,
         "a shiver of {before:?} became {after:?}"
+    );
+    // Classic smoothing steadies no pressure: all of it stays (0.0655 px rms, 0.670 px at
+    // most).
+    let kept = jitter.shiver.expect("the ink strokes drawn again");
+    assert!(
+        kept.rms > 0.95 * before.rms && kept.max > 0.95 * before.max,
+        "a shiver of {before:?} became {kept:?} with classic smoothing"
     );
 
     // STEP 5 (hook removal): the hooks must go. Today the engine leaves them about where the
@@ -660,10 +686,10 @@ fn the_averaging_rule_gives_the_prototypes_output_on_the_recorded_strokes() {
     let rule = Averaging::for_smoothing(Replay::default().smoothing).expect("the default");
     // The prototype ran with the lengths of the default smoothing.
     for (key, value) in [
-        ("W", rule.window),
-        ("eps", rule.limit),
-        ("c_r", rule.curve_share),
-        ("WP", rule.pressure_window),
+        ("W", rule.window()),
+        ("eps", rule.limit()),
+        ("c_r", rule.curve_share()),
+        ("WP", rule.pressure_window()),
         ("h_min", steady::MIN_WINDOW),
         ("cusp_base", steady::CUSP_BASE),
     ] {
@@ -735,7 +761,7 @@ fn the_averaging_rule_gives_the_prototypes_output_on_the_recorded_strokes() {
         (pressed - summary["largest_pressure_change"].as_f64().unwrap()).abs() < 0.001,
         "{pressed}"
     );
-    assert!(moved < f64::from(rule.limit));
+    assert!(moved < f64::from(rule.limit()));
     assert!(
         sides > 100 && least_box > 0.994,
         "{least_box} of {sides} sides"
@@ -746,23 +772,30 @@ fn the_averaging_rule_gives_the_prototypes_output_on_the_recorded_strokes() {
     );
 }
 
-/// With "Pulled string" a brush draws as the engine drew before the averaging stabilizer, bit
-/// for bit: the sheet drawn again at a smoothing of 0, 20, 60 and 100 is what that engine
-/// stored for the same input (`pulled-string-*.json`: the positions and the pressures; the
-/// files give strokes 24 and 25, which have no tilt, a tilt of 0).
+/// With "Classic smoothing" a brush draws as the engine drew before the averaging stabilizer,
+/// bit for bit: the sheet drawn again at a smoothing of 0, 20, 60 and 100 is what that engine
+/// stored for the same input (`classic-smoothing-*.json`: the positions, the pressures and the
+/// tilt; the files give strokes 24 and 25, which have no tilt, a tilt of 0).
 #[test]
-fn the_pulled_string_stores_what_the_engine_stored_before_the_averaging_stabilizer() {
+fn classic_smoothing_stores_what_the_engine_stored_before_the_averaging_stabilizer() {
     let recorded = pen_strokes(&sheet().notebook);
+    let untilted: Vec<usize> = recorded
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.points.iter().all(|p| p.tilt.is_none()))
+        .map(|(number, _)| number)
+        .collect();
+    assert_eq!(untilted, [24, 25]);
     for (file, smoothing, points) in [
-        ("pulled-string-000.json", 0.0, 6517),
-        ("pulled-string-020.json", 0.2, 6493),
-        ("pulled-string-060.json", 0.6, 5610),
-        ("pulled-string-100.json", 1.0, 4106),
+        ("classic-smoothing-000.json", 0.0, 6517),
+        ("classic-smoothing-020.json", 0.2, 6493),
+        ("classic-smoothing-060.json", 0.6, 5610),
+        ("classic-smoothing-100.json", 1.0, 4106),
     ] {
         let golden = fixture_json(file);
         assert_within(1e-6, f64::from(smoothing), &golden["smoothing"], file);
         let golden = golden["strokes"].as_array().expect("the strokes");
-        let drawn = drawn_again(&pulled_string(smoothing));
+        let drawn = drawn_again(&classic(smoothing));
         let stored = pen_strokes(&drawn);
         assert_eq!((stored.len(), golden.len()), (65, 65), "{file}");
         let mut total = 0;
@@ -776,37 +809,48 @@ fn the_pulled_string_stores_what_the_engine_stored_before_the_averaging_stabiliz
             assert_within(1e-9, f64::from(stroke.size), &want["size"], &what);
             assert_within(1e-9, f64::from(stroke.opacity), &want["opacity"], &what);
             assert_eq!(stroke.dynamics, recorded[number].dynamics, "{what}");
-            let want = rows(want);
+            let want = want["points"].as_array().expect("a stroke's points");
             assert_eq!(stroke.points.len(), want.len(), "{what}");
-            for (k, (p, w)) in stroke.points.iter().zip(&want).enumerate() {
+            for (k, (p, w)) in stroke.points.iter().zip(want).enumerate() {
                 // A stored value is the `f32` of its decimals, as the file's reader gives it.
                 #[expect(clippy::cast_possible_truncation, reason = "stored decimals")]
-                let w = [w[0] as f32, w[1] as f32, w[2] as f32];
-                assert_eq!([p.x, p.y, p.pressure], w, "{what}, point {k}");
+                let w: Vec<f32> = (0..5)
+                    .map(|c| w[c].as_f64().expect("a number") as f32)
+                    .collect();
+                assert_eq!([p.x, p.y, p.pressure], w[..3], "{what}, point {k}");
+                // The tilt as the pen gave it, and none where the recorded stroke has none.
+                let tilt = if untilted.contains(&number) {
+                    assert_eq!(p.tilt, None, "{what}, point {k}");
+                    (0.0, 0.0)
+                } else {
+                    p.tilt
+                        .unwrap_or_else(|| panic!("{what}, point {k}: no tilt"))
+                };
+                assert_eq!([tilt.0, tilt.1], w[3..], "{what}, point {k}");
             }
             total += stroke.points.len();
         }
         assert_eq!(total, points, "{file}");
     }
     // At a smoothing of 0 the switch changes nothing: both store the pen's samples raw.
-    assert_eq!(drawn_again(&pulled_string(0.0)), drawn_again(&raw(1.0)));
+    assert_eq!(drawn_again(&classic(0.0)), drawn_again(&raw(1.0)));
 }
 
 /// The averaging stabilizer in the engine is its rule and nothing else: fed sample by sample,
 /// with points settling behind the pen, it stores for every stroke of the sheet exactly the
-/// rule of the points the pulled string stores (up to the default smoothing the two share
-/// the jitter filter, and the string has no length). And the averaging leaves every stroke
-/// its size.
+/// rule of the points classic smoothing stores, at every smoothing (the two follow the pen
+/// alike: the jitter filter, and above 20 the pulled string; from 20 on the rule has the
+/// default's lengths). And the averaging leaves every stroke its size.
 #[test]
-fn the_engine_stores_the_averaging_rule_of_what_the_pulled_string_stores() {
-    for smoothing in [0.1, Replay::default().smoothing] {
+fn the_engine_stores_the_averaging_rule_of_what_classic_smoothing_stores() {
+    for smoothing in [0.1, Replay::default().smoothing, 0.6, 1.0] {
         let replay = Replay {
             smoothing,
             ..Replay::default()
         };
         let rule = Averaging::for_smoothing(smoothing).expect("a smoothing with a window");
-        let (pens, steadied) = (drawn_again(&pulled_string(smoothing)), drawn_again(&replay));
-        let mut moved = 0;
+        let (pens, steadied) = (drawn_again(&classic(smoothing)), drawn_again(&replay));
+        let mut left = Vec::new();
         for (number, (pen, stored)) in pen_strokes(&pens)
             .iter()
             .zip(pen_strokes(&steadied))
@@ -817,20 +861,46 @@ fn the_engine_stores_the_averaging_rule_of_what_the_pulled_string_stores() {
                 stored.points,
                 "smoothing {smoothing}, stroke {number}"
             );
-            moved += usize::from(pen.points != stored.points);
+            if pen.points == stored.points {
+                left.push((number, pen.points.len()));
+            }
         }
-        // And that is not what the pulled string stores: every stroke is steadied.
-        assert_eq!(moved, 65, "smoothing {smoothing}");
+        // And that is not what classic smoothing stores: every stroke is steadied, but at 100
+        // five that the string leaves with 2 to 5 points, too few for a fit.
+        if smoothing < 1.0 {
+            assert_eq!(left, [], "smoothing {smoothing}");
+        } else {
+            assert_eq!(left.len(), 5, "{left:?}");
+            assert!(left.iter().all(|(_, points)| *points <= 5), "{left:?}");
+        }
     }
 
-    // The size of every stroke: against the pulled string's, no side of a bounding box of at
+    // What the averaging does at the defaults, point by point (the README's numbers): of the
+    // 6,493 points classic smoothing stores it moves 3,970, by 0.41 px at most, and changes
+    // the pressure of 4,222, by 0.116 at most.
+    let (pens, steadied) = (
+        drawn_again(&classic(Replay::default().smoothing)),
+        drawn_again(&Replay::default()),
+    );
+    let (mut points, mut moved, mut pressed) = (0, 0, 0);
+    let (mut farthest, mut most) = (0.0f64, 0.0f64);
+    for (pen, stored) in pen_strokes(&pens).iter().zip(pen_strokes(&steadied)) {
+        for (p, q) in pen.points.iter().zip(&stored.points) {
+            points += 1;
+            moved += usize::from((p.x, p.y) != (q.x, q.y));
+            pressed += usize::from(p.pressure != q.pressure);
+            farthest = farthest.max(f64::from(q.x - p.x).hypot(f64::from(q.y - p.y)));
+            most = most.max(f64::from((q.pressure - p.pressure).abs()));
+        }
+    }
+    assert_eq!((points, moved, pressed), (6493, 3970, 4222));
+    assert!((farthest - 0.41).abs() < 0.005, "{farthest}");
+    assert!((most - 0.116).abs() < 0.0005, "{most}");
+
+    // The size of every stroke: against classic smoothing's, no side of a bounding box of at
     // least 8 px loses or gains a hundredth (the one that loses most keeps 0.9989 of its
     // length, the one that gains most has 1.0041 of it: a fit rounds the top of an arc a
     // little higher than its points).
-    let (pens, steadied) = (
-        drawn_again(&pulled_string(Replay::default().smoothing)),
-        drawn_again(&Replay::default()),
-    );
     let shape = Shape::of_notebooks(&pens, &steadied);
     for (side, ratios) in [
         ("width", shape.width_ratios()),
@@ -839,7 +909,7 @@ fn the_engine_stores_the_averaging_rule_of_what_the_pulled_string_stores() {
         let (least, most) = ratios.expect("boxes of at least 8 px");
         assert!(
             least >= 1.0 - BOX_SHRUNK_BY_AVERAGING && most <= 1.0 + BOX_SHRUNK_BY_AVERAGING,
-            "the averaging made a box's {side} {least} to {most} of the pulled string's"
+            "the averaging made a box's {side} {least} to {most} of classic smoothing's"
         );
     }
     // Both ends of every stroke stay where the pen put them, and no point moves further than
@@ -848,13 +918,111 @@ fn the_engine_stores_the_averaging_rule_of_what_the_pulled_string_stores() {
     let limit = f64::from(
         Averaging::for_smoothing(Replay::default().smoothing)
             .unwrap()
-            .limit,
+            .limit(),
     );
     assert!(
         shape.farthest_stored().px < limit,
         "{:?}",
         shape.farthest_stored()
     );
+    // Against the recorded sheet, 20 of the sides come back longer, by 0.32 % at most.
+    let recorded = Shape::of_notebooks(&sheet().notebook, &steadied);
+    let longer: Vec<f64> = recorded
+        .strokes
+        .iter()
+        .flat_map(|s| [s.width_ratio, s.height_ratio])
+        .flatten()
+        .filter(|ratio| *ratio > 1.0)
+        .collect();
+    assert_eq!(longer.len(), 20, "{longer:?}");
+    assert!(longer.iter().all(|ratio| *ratio < 1.0033), "{longer:?}");
+}
+
+/// Above the default the pulled string comes first, as it always did, and the averaging
+/// steadies what it gives with the default's lengths. Drawn again at 60 and 100, against
+/// classic smoothing at the same smoothing (the engine before the averaging stabilizer: what
+/// the goldens hold, see the test above): the slow lines keep no more tremor, the strokes keep
+/// their size (`BOX_SHRUNK_BY_AVERAGING`) and both ends, the squiggle keeps most of the
+/// turning the string leaves it (`SQUIGGLE_TURNING_KEPT_ABOVE_DEFAULT`), and every stored
+/// point stays within the jitter filter's leash, the string and the averaging's limit of the
+/// recorded path.
+#[test]
+fn above_the_default_the_averaging_steadies_what_the_string_gives() {
+    let sheet = sheet();
+    let lines = sheet.lines();
+    let recorded = tracks(&sheet.notebook);
+    let grid = 10f64.powi(-i32::try_from(COORD_DECIMALS).unwrap());
+    let rounding = 0.5 * grid * SQRT_2 + 1e-6;
+    for smoothing in [0.6, 1.0] {
+        let replay = Replay {
+            smoothing,
+            ..Replay::default()
+        };
+        let (old, new) = (drawn_again(&classic(smoothing)), drawn_again(&replay));
+        let (before, after) = (
+            Scorecard::of_notebook(&old, &lines),
+            Scorecard::of_notebook(&new, &lines),
+        );
+        let turning = |card: &Scorecard, stroke: usize| {
+            card.line(stroke)
+                .and_then(|line| line.turning)
+                .expect("a line sample is long enough")
+        };
+        // The slow outline and the light arc: 63° and 12° of tremor per 100 px at 60 (74°
+        // and 17° with classic smoothing), 38° and 6.7° at 100 (40° and 7.5°).
+        for stroke in [27, 28] {
+            let (was, now) = (turning(&before, stroke), turning(&after, stroke));
+            assert!(
+                now.tremor() <= was.tremor(),
+                "smoothing {smoothing}, stroke {stroke}: a tremor of {} with classic \
+                 smoothing, {} with the averaging",
+                was.tremor(),
+                now.tremor()
+            );
+        }
+        // The squiggle: 350° of turning at 60 (456° with classic smoothing), 266° at 100
+        // (338°).
+        let (was, now) = (turning(&before, 26), turning(&after, 26));
+        assert!(
+            now.absolute >= SQUIGGLE_TURNING_KEPT_ABOVE_DEFAULT * was.absolute,
+            "smoothing {smoothing}: the squiggle's turning of {} with classic smoothing became \
+             {}",
+            was.absolute,
+            now.absolute
+        );
+        // Every stroke keeps the size classic smoothing gives it (box sides 0.9989 to 1.0025
+        // of it at 60, 0.9960 to 1.0069 at 100), and both its ends.
+        let shape = Shape::of_notebooks(&old, &new);
+        for (side, ratios) in [
+            ("width", shape.width_ratios()),
+            ("height", shape.height_ratios()),
+        ] {
+            let (least, most) = ratios.expect("boxes of at least 8 px");
+            assert!(
+                least >= 1.0 - BOX_SHRUNK_BY_AVERAGING && most <= 1.0 + BOX_SHRUNK_BY_AVERAGING,
+                "smoothing {smoothing}: the averaging made a box's {side} {least} to {most} of \
+                 classic smoothing's"
+            );
+        }
+        assert_eq!((shape.start_moved().px, shape.end_moved().px), (0.0, 0.0));
+        let averaging = Averaging::for_smoothing(smoothing).expect("a window");
+        assert!(
+            shape.farthest_stored().px < f64::from(averaging.limit()),
+            "{:?}",
+            shape.farthest_stored()
+        );
+        // The farthest the stabilizer holds a point from the pen: the leash, the string (5.7
+        // and 16 view pixels) and the averaging's limit. On the sheet the farthest stored
+        // point is 4.09 px off the recorded path at 60 and 12.04 px at 100, as with classic
+        // smoothing.
+        let jitter = Smoother::new(smoothing, replay.zoom);
+        let bound = f64::from((jitter.leash() + jitter.string() + averaging.limit()) / replay.zoom);
+        let strayed = Shape::of(&recorded, &tracks(&new)).farthest_stored();
+        assert!(
+            strayed.px <= bound + rounding,
+            "smoothing {smoothing}: {strayed:?}, {bound} px at most"
+        );
+    }
 }
 
 // ------------------------------------------------------------------ the curve fitted to the sheet
@@ -991,16 +1159,16 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
             assert_eq!((p.x, p.y, p.tilt), (q.x, q.y, q.tilt), "stroke {number}");
         }
     }
-    // The curve comes first: with the pulled string, where nothing lies between the curve and
+    // The curve comes first: with classic smoothing, where nothing lies between the curve and
     // the stored pressure, each stored pressure is the curve applied to the pen's own (what
     // the linear curve stores), at the three decimals a stroke keeps.
-    let pulled = |curve: PressureCurve| {
+    let pens_with = |curve: PressureCurve| {
         drawn_again(&Replay {
             curve,
-            ..pulled_string(Replay::default().smoothing)
+            ..classic(Replay::default().smoothing)
         })
     };
-    let (pens, curved) = (pulled(PressureCurve::default()), pulled(fit));
+    let (pens, curved) = (pens_with(PressureCurve::default()), pens_with(fit));
     let (pens, curved) = (pen_strokes(&pens), pen_strokes(&curved));
     for (number, (a, b)) in pens.iter().zip(&curved).enumerate() {
         assert_eq!(a.points.len(), b.points.len(), "stroke {number}");
@@ -1192,10 +1360,10 @@ fn the_scorecard_prints_the_input_beside_what_the_engine_stored() {
         "smoothing 35, pressure curve gamma 3 (firmness 1, minimum 0.1), zoom 2, 5 ms between \
          samples"
     );
-    // The pulled string is named: the default stabilizer is not.
+    // Classic smoothing is named: the default stabilizer is not.
     assert_eq!(
-        pulled_string(0.6).describe(),
-        "smoothing 60 with the pulled string, pressure curve linear (firmness 0.5, minimum 0), \
+        classic(0.6).describe(),
+        "smoothing 60 with classic smoothing, pressure curve linear (firmness 0.5, minimum 0), \
          zoom 1, 5 ms between samples"
     );
     // A top below the pen's whole range is named; a curve that only has that is not linear.

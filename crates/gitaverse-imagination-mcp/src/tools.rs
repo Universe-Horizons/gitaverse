@@ -101,15 +101,15 @@ fn brush_properties() -> Value {
         },
         "smoothing": {
             "type": "number", "minimum": 0, "maximum": 1,
-            "description": "Stabilizer strength, 0 (raw pen: every sample is stored as given) to 1. The app default is 0.2. The stabilizer averages the stroke along its length just behind the pen: slow, shaky lines lose their tremor and the line width stops shivering, while sharp corners, loops and both ends stay where the pen put them. Higher values average over a longer stretch (up to 12 px of line each way at 0.2, 40 px at 1) and may move a point further (at most 1.2 px at 0.2, 4 px at 1). A jitter filter before it works on time and speed, so the timing of the points matters a little."
+            "description": "Stabilizer strength, 0 (raw pen: every sample is stored as given) to 1. The app default is 0.2. A jitter filter follows the pen within 0.75 px of it; it works on time and speed, so the timing of the points matters a little. Above 0.2 the stroke also trails the pen on a pulled string (up to 16 px at 1), which rounds corners and makes small shapes smaller. Then the stabilizer averages the stroke along its length just behind the pen: slow, shaky lines lose their tremor and the line width stops shivering, while sharp corners, loops and both ends stay where the pen put them. The averaging grows up to 0.2 (12 px of line each way, a point moved by at most 1.2 px) and stays so above it."
         },
-        "pulled_string": {
+        "classic_smoothing": {
             "type": "boolean",
-            "description": "The stabilizer as it was before the averaging one (off by default): above a smoothing of 0.2 the stroke trails the pen on a pulled string (up to 16 px at 1), which rounds corners and shrinks small shapes, and pressures are stored as given. With it the stored strokes are exactly what earlier versions stored."
+            "description": "Classic smoothing (off by default): the stabilizer as it was before the averaging one, with no steadying behind the pen. The jitter filter and, above a smoothing of 0.2, the pulled string are the same; positions and pressures are stored as they give them. With it the stored strokes are exactly what earlier versions stored."
         },
         "taper": {
             "type": "boolean",
-            "description": "Thin the start and the end of each stroke (on by default for ink only). It works by lowering the pressure near the ends, so it shows on brushes whose width follows pressure (the ink pen most); on a pencil stroke whose pressure already fades it changes little."
+            "description": "Thin the start and the end of each stroke to a point (on by default for ink only). The taper is drawn from the stroke's length when the stroke is shown, over 2.5 brush sizes at each end (at most 30 % of the stroke each); it is not stored in the pressures."
         },
         "tilt_shading": {
             "type": "boolean",
@@ -511,7 +511,7 @@ fn brush_options(args: &Args) -> Result<BrushOptions, String> {
         opacity: ranged(args, "opacity", 0.01, 1.0)?,
         pressure_drives,
         smoothing: ranged(args, "smoothing", 0.0, 1.0)?,
-        pulled_string: boolean(args, "pulled_string")?,
+        classic_smoothing: boolean(args, "classic_smoothing")?,
         taper: boolean(args, "taper")?,
         tilt_shading: boolean(args, "tilt_shading")?,
     })
@@ -821,7 +821,7 @@ fn brush_json(s: &BrushSettings, brush: BrushKind) -> Value {
         "size": round(s.size, 2),
         "opacity": round(s.opacity, 3),
         "smoothing": round(s.smoothing, 3),
-        "pulled_string": s.pulled_string,
+        "classic_smoothing": s.classic_smoothing,
         "pressure_drives": s.dynamics.pressure.as_str(),
         "taper": s.taper,
         "tilt_shading": s.dynamics.tilt,

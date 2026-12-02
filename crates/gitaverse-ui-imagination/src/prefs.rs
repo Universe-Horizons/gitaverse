@@ -14,13 +14,13 @@
 //!  "puck": true, "puck_at": {"x": 1, "y": 1},
 //!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true, "page_spread": true,
 //!  "brush_rev": 3,
-//!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true, "pulled_string": false}, ...}}
+//!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true, "classic_smoothing": false}, ...}}
 //! ```
 //!
-//! `pulled_string` is a brush's "Pulled string" (the stabilizer as it was before the
-//! averaging one, see [`BrushSettings::pulled_string`]). Settings saved before it existed have
-//! none: it reads as off, so every brush draws with the averaging stabilizer until its chip
-//! is turned on.
+//! `classic_smoothing` is a brush's "Classic smoothing" (the stabilizer as it was before the
+//! averaging one, see [`BrushSettings::classic_smoothing`]). Settings saved before it existed
+//! have none: it reads as off, so every brush draws with the averaging stabilizer until its
+//! chip is turned on.
 //!
 //! `brush_rev` is the revision of the brush defaults the presets were saved with (missing:
 //! 1). On reading, a value that still holds an old default, and only while it is still exactly
@@ -201,8 +201,8 @@ impl Prefs {
                     s.taper = t;
                 }
                 // Without it (settings from before the averaging stabilizer): off.
-                if let Some(p) = b.get("pulled_string").and_then(Value::as_bool) {
-                    s.pulled_string = p;
+                if let Some(c) = b.get("classic_smoothing").and_then(Value::as_bool) {
+                    s.classic_smoothing = c;
                 }
                 if brush == BrushKind::Pencil && rev < 2 {
                     migrate_pencil(s);
@@ -229,7 +229,7 @@ impl Prefs {
                     "pressure": s.dynamics.pressure.as_str(),
                     "tilt": s.dynamics.tilt,
                     "taper": s.taper,
-                    "pulled_string": s.pulled_string,
+                    "classic_smoothing": s.classic_smoothing,
                 }),
             );
         }
@@ -318,7 +318,7 @@ mod tests {
         pencil.dynamics.pressure = PressureDrives::Opacity;
         pencil.dynamics.tilt = false;
         p.brushes[BrushKind::Ink.index()].taper = false;
-        p.brushes[BrushKind::Marker.index()].pulled_string = true;
+        p.brushes[BrushKind::Marker.index()].classic_smoothing = true;
         let json = p.to_json();
         assert_eq!(Prefs::from_json(&json), p);
         // The same settings give the same text.
@@ -427,37 +427,46 @@ mod tests {
     }
 
     #[test]
-    fn the_pulled_string_is_kept_per_brush_and_settings_without_it_read_as_off() {
+    fn classic_smoothing_is_kept_per_brush_and_settings_without_it_read_as_off() {
         // Settings saved before the averaging stabilizer: every brush draws with it.
         let old = Prefs::from_json(
             r#"{"brush_rev": 3, "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.6, "pressure": "size", "tilt": false, "taper": true}}}"#,
         );
         let ink = old.brushes[BrushKind::Ink.index()];
-        assert!(!ink.pulled_string);
+        assert!(!ink.classic_smoothing);
         // The smoothing they chose stays; nothing is migrated (the revision is the same).
         assert_eq!(ink.smoothing, 0.6);
         assert_eq!(BRUSH_REV, 3);
-        assert!(Prefs::default().brushes.iter().all(|b| !b.pulled_string));
+        assert!(
+            Prefs::default()
+                .brushes
+                .iter()
+                .all(|b| !b.classic_smoothing)
+        );
         // It is written with each brush and read back, for that brush alone.
         let json = Prefs::default().to_json();
         assert_eq!(
-            json.matches(r#""pulled_string":false"#).count(),
+            json.matches(r#""classic_smoothing":false"#).count(),
             5,
             "{json}"
         );
         let mut chosen = Prefs::default();
-        chosen.brushes[BrushKind::Pencil.index()].pulled_string = true;
+        chosen.brushes[BrushKind::Pencil.index()].classic_smoothing = true;
         let json = chosen.to_json();
-        assert_eq!(json.matches(r#""pulled_string":true"#).count(), 1, "{json}");
+        assert_eq!(
+            json.matches(r#""classic_smoothing":true"#).count(),
+            1,
+            "{json}"
+        );
         let read = Prefs::from_json(&json);
         assert_eq!(read, chosen);
-        assert!(read.brushes[BrushKind::Pencil.index()].pulled_string);
-        assert!(!read.brushes[BrushKind::Ink.index()].pulled_string);
+        assert!(read.brushes[BrushKind::Pencil.index()].classic_smoothing);
+        assert!(!read.brushes[BrushKind::Ink.index()].classic_smoothing);
         // Anything else than a boolean keeps the default.
         for odd in ["1", "\"yes\"", "null", "[true]"] {
-            let json = format!(r#"{{"brushes": {{"pencil": {{"pulled_string": {odd}}}}}}}"#);
+            let json = format!(r#"{{"brushes": {{"pencil": {{"classic_smoothing": {odd}}}}}}}"#);
             assert!(
-                !Prefs::from_json(&json).brushes[BrushKind::Pencil.index()].pulled_string,
+                !Prefs::from_json(&json).brushes[BrushKind::Pencil.index()].classic_smoothing,
                 "{odd}"
             );
         }

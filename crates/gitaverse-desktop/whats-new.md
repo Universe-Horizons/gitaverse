@@ -24,7 +24,7 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ### Improved: Steadier slow lines
 <!-- id: imagination-steadier-lines; show: imagination; icon: brush_ink -->
-Slow lines in Imagination now come out steadier: the hand's tremor and the shiver in the line's width are evened out just behind the pen, while handwriting keeps its size and corners. For the earlier feel of a brush, turn on **Pulled string** under **Smoothing** in the side panel.
+Slow lines in Imagination now come out steadier: the hand's tremor and the shiver in the line's width are evened out just behind the pen, while handwriting keeps its size and corners. For a brush's earlier feel, turn on **Classic smoothing** under **Smoothing** in the side panel.
 
 ### Fixed: Pen settings fit a small window
 <!-- id: pen-popover-small-window; show: imagination; icon: brush_ink -->

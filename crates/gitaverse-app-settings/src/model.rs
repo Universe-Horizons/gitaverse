@@ -811,9 +811,9 @@ pub(crate) const IMAGINATION_BRUSHES: [&str; 5] = ["pencil", "ink", "marker", "a
 /// boolean), `puck_at` (where the puck sits:
 /// `x` and `y` fractions 0 to 1 of the room it has over the canvas) and `brushes` (by brush name:
 /// `size` 0.5 to 500, `opacity` and `smoothing` 0 to 1, `pressure` `size`, `opacity` or
-/// `both`, `tilt`, `taper` and `pulled_string` booleans; `pulled_string`, the stabilizer of
-/// before the averaging one, is missing in settings saved before it existed, which read as
-/// off). Keys it does not know are kept, so a newer Gitaverse's settings survive an older one.
+/// `both`, `tilt`, `taper` and `classic_smoothing` booleans; `classic_smoothing`, the
+/// stabilizer of before the averaging one, is missing in settings saved before it existed,
+/// which read as off). Keys it does not know are kept, so a newer Gitaverse's settings survive an older one.
 fn imagination(v: &Value) -> Check<()> {
     let map = zod::object(v)?;
     if let Some(p) = map.get("pressure") {
@@ -855,7 +855,7 @@ fn imagination(v: &Value) -> Check<()> {
             if let Some(d) = b.get("pressure") {
                 zod::one_of(d, &["size", "opacity", "both"]).map_err(|e| at(e.at("pressure")))?;
             }
-            for field in ["tilt", "taper", "pulled_string"] {
+            for field in ["tilt", "taper", "classic_smoothing"] {
                 if let Some(t) = b.get(field) {
                     zod::boolean(t).map_err(|e| at(e.at(field)))?;
                 }

@@ -8,10 +8,10 @@
 //! along the stroke, at the price of a short stretch behind the pen that is still settling.
 //!
 //! [`steady`] is the rule: a pure function of one stroke's *raw* points, which are what the
-//! pen gave after the pressure curve, the jitter filter and the minimum point distance (what
-//! the pulled string stores at a smoothing of 20 and below). Every length is in view pixels
-//! (canvas pixels times the zoom), like the other stabilizer lengths, and `s` is the arc
-//! length along the raw points.
+//! pen gave after the pressure curve, [`crate::feel::Smoother`] (the jitter filter, and above
+//! a smoothing of 20 the pulled string) and the minimum point distance: what classic
+//! smoothing stores. Every length is in view pixels (canvas pixels times the zoom), like the
+//! other stabilizer lengths, and `s` is the arc length along the raw points.
 //!
 //! 1. **Anchors.** The stroke's two ends and every cusp. A cusp is a raw point where the chord
 //!    arriving over [`CUSP_BASE`] of arc and the chord leaving over as much turn by at least
@@ -69,14 +69,10 @@ pub const CUSP_RUN: f32 = 2.0 * CUSP_BASE;
 pub const NARROWINGS: usize = 4;
 /// The fewest points of a stroke that is steadied.
 pub const MIN_POINTS: usize = 5;
-/// The half-window of positions at the default smoothing (20), view pixels.
+/// The half-window of positions at the default smoothing (20) and above, view pixels.
 pub const DEFAULT_WINDOW: f32 = 12.0;
-/// The half-window of positions at a smoothing of 100, view pixels.
-pub const MAX_WINDOW: f32 = 40.0;
-/// The farthest a point moves at the default smoothing (20), view pixels.
+/// The farthest a point moves at the default smoothing (20) and above, view pixels.
 pub const DEFAULT_LIMIT: f32 = 1.2;
-/// The farthest a point moves at a smoothing of 100, view pixels.
-pub const MAX_LIMIT: f32 = 4.0;
 /// The half-window on a curve, as a share of the curve's radius.
 pub const CURVE_SHARE: f32 = 0.7;
 /// The widest half-window of pressures, view pixels.
@@ -97,48 +93,81 @@ const DEGENERATE: f64 = 1e-12;
 /// rounding of the arc lengths the two are told apart by.
 const SLACK: f32 = 0.5;
 
-/// The averaging stabilizer's lengths at one smoothing, view pixels.
+/// The averaging stabilizer's lengths at one smoothing, view pixels. Every length is a
+/// number at least 0 and the window at least [`MIN_WINDOW`] ([`Averaging::new`] refuses
+/// anything else), so the rule can trust them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Averaging {
-    /// The widest half-window a position is averaged over, along the stroke.
-    pub window: f32,
-    /// The farthest a point is moved from where the pen was.
-    pub limit: f32,
-    /// The half-window on a curve, as a share of the curve's radius.
-    pub curve_share: f32,
-    /// The widest half-window a pressure is averaged over, along the stroke.
-    pub pressure_window: f32,
+    window: f32,
+    limit: f32,
+    curve_share: f32,
+    pressure_window: f32,
 }
 
 impl Averaging {
-    /// The lengths at smoothing `amount` (0 to 1): up to [`ONE_EURO_SHARE`] the window and the
-    /// limit grow from nothing to [`DEFAULT_WINDOW`] and [`DEFAULT_LIMIT`], and from there to
-    /// [`MAX_WINDOW`] and [`MAX_LIMIT`] at 1, each in a straight line. The pressure's window
-    /// is the position's, at most [`PRESSURE_WINDOW`]. `None` where the window is under
-    /// [`MIN_WINDOW`] (a smoothing of 0, or so little that no point could move): the points
-    /// are then stored as the pen gave them.
+    /// Lengths of one's own: the widest half-window of positions (`window`), the farthest a
+    /// point is moved (`limit`), the half-window on a curve as a share of its radius
+    /// (`curve_share`) and the widest half-window of pressures (`pressure_window`). `None`
+    /// unless each is a finite number, `window` at least [`MIN_WINDOW`] (a narrower one
+    /// moves no point), `curve_share` above 0 and the other two at least 0.
+    pub fn new(window: f32, limit: f32, curve_share: f32, pressure_window: f32) -> Option<Self> {
+        let finite = [window, limit, curve_share, pressure_window]
+            .iter()
+            .all(|v| v.is_finite());
+        (finite
+            && window >= MIN_WINDOW
+            && limit >= 0.0
+            && curve_share > 0.0
+            && pressure_window >= 0.0)
+            .then_some(Self {
+                window,
+                limit,
+                curve_share,
+                pressure_window,
+            })
+    }
+
+    /// The lengths at smoothing `amount` (0 to 1): up to [`ONE_EURO_SHARE`] (the default of
+    /// 20) the window and the limit grow from nothing to [`DEFAULT_WINDOW`] and
+    /// [`DEFAULT_LIMIT`] in a straight line, and above it they stay there (a higher smoothing
+    /// adds the pulled string ahead of the averaging instead, [`crate::feel::Smoother`]). The
+    /// pressure's window is the position's, at most [`PRESSURE_WINDOW`]. `None` where the
+    /// window is under [`MIN_WINDOW`] (a smoothing of 0, or so little that no point could
+    /// move): the points are then stored as the pen gave them.
     pub fn for_smoothing(amount: f32) -> Option<Self> {
         let amount = if amount.is_finite() {
             amount.clamp(0.0, 1.0)
         } else {
             ONE_EURO_SHARE
         };
-        let (window, limit) = if amount <= ONE_EURO_SHARE {
-            let share = amount / ONE_EURO_SHARE;
-            (DEFAULT_WINDOW * share, DEFAULT_LIMIT * share)
-        } else {
-            let over = (amount - ONE_EURO_SHARE) / (1.0 - ONE_EURO_SHARE);
-            (
-                DEFAULT_WINDOW + (MAX_WINDOW - DEFAULT_WINDOW) * over,
-                DEFAULT_LIMIT + (MAX_LIMIT - DEFAULT_LIMIT) * over,
-            )
-        };
-        (window >= MIN_WINDOW).then_some(Self {
+        let share = (amount / ONE_EURO_SHARE).min(1.0);
+        let window = DEFAULT_WINDOW * share;
+        Self::new(
             window,
-            limit,
-            curve_share: CURVE_SHARE,
-            pressure_window: window.min(PRESSURE_WINDOW),
-        })
+            DEFAULT_LIMIT * share,
+            CURVE_SHARE,
+            window.min(PRESSURE_WINDOW),
+        )
+    }
+
+    /// The widest half-window a position is averaged over, along the stroke.
+    pub fn window(&self) -> f32 {
+        self.window
+    }
+
+    /// The farthest a point is moved from where the pen was.
+    pub fn limit(&self) -> f32 {
+        self.limit
+    }
+
+    /// The half-window on a curve, as a share of the curve's radius.
+    pub fn curve_share(&self) -> f32 {
+        self.curve_share
+    }
+
+    /// The widest half-window a pressure is averaged over, along the stroke.
+    pub fn pressure_window(&self) -> f32 {
+        self.pressure_window
     }
 
     /// How far behind the newest raw point (view pixels of arc along the raw points) a
@@ -435,6 +464,7 @@ impl Steadier {
             let (mut x, mut y) = (f64::from(raw.x), f64::from(raw.y));
             if let Some((mut dx, mut dy)) = moved {
                 let d = (dx * dx + dy * dy).sqrt();
+                // `limit` is at least 0 (`Averaging::new`), so `d` is above 0 here.
                 if d > limit {
                     (dx, dy) = (dx * limit / d, dy * limit / d);
                 }
@@ -764,34 +794,37 @@ mod tests {
     #[test]
     fn the_lengths_follow_the_smoothing() {
         // The default: the lengths the rule was tuned with on real strokes.
+        let default = rule();
         assert_eq!(
-            rule(),
-            Averaging {
-                window: 12.0,
-                limit: 1.2,
-                curve_share: 0.7,
-                pressure_window: 12.0
-            }
+            (
+                default.window(),
+                default.limit(),
+                default.curve_share(),
+                default.pressure_window()
+            ),
+            (12.0, 1.2, 0.7, 12.0)
         );
-        // Below it both shrink to nothing, above it they grow to 40 and 4; the pressure's
-        // window is the position's up to 12.
+        // Below it both shrink to nothing; the pressure's window is the position's.
         let half = Averaging::for_smoothing(0.1).unwrap();
         assert_eq!(
-            (half.window, half.limit, half.pressure_window),
+            (half.window(), half.limit(), half.pressure_window()),
             (6.0, 0.6, 6.0)
         );
-        let full = Averaging::for_smoothing(1.0).unwrap();
-        assert_eq!(
-            (full.window, full.limit, full.pressure_window),
-            (40.0, 4.0, 12.0)
-        );
-        let between = Averaging::for_smoothing(0.6).unwrap();
-        assert!((between.window - 26.0).abs() < 1e-4 && (between.limit - 2.6).abs() < 1e-5);
         let mut last = 0.0;
-        for i in 2..=100u8 {
+        for i in 2..=20u8 {
             let rule = Averaging::for_smoothing(f32::from(i) / 100.0).unwrap();
-            assert!(rule.window > last && rule.curve_share == CURVE_SHARE);
-            last = rule.window;
+            assert!(rule.window() > last && rule.curve_share() == CURVE_SHARE);
+            last = rule.window();
+        }
+        // Above it they stay the default's: a higher smoothing adds the pulled string ahead
+        // of the averaging instead (`feel::Smoother`), so the part still settling behind the
+        // pen is as long at 100 as at 20.
+        for i in 20..=100u8 {
+            assert_eq!(
+                Averaging::for_smoothing(f32::from(i) / 100.0),
+                Some(default),
+                "{i}"
+            );
         }
         // No smoothing, or too little for any point to move: the pen's points as they are.
         assert_eq!(Averaging::for_smoothing(0.0), None);
@@ -799,11 +832,47 @@ mod tests {
         assert_eq!(Averaging::for_smoothing(-3.0), None);
         assert!(Averaging::for_smoothing(0.02).is_some());
         // Past the slider's end is its end; not a number is the default.
-        assert_eq!(Averaging::for_smoothing(7.0), Some(full));
-        assert_eq!(Averaging::for_smoothing(f32::NAN), Some(rule()));
+        assert_eq!(Averaging::for_smoothing(7.0), Some(default));
+        assert_eq!(Averaging::for_smoothing(f32::NAN), Some(default));
         // A point settles two windows, a cusp's run and a cusp's chord behind the pen.
-        assert_eq!(rule().unsettled(), 30.5);
-        assert_eq!(full.unsettled(), 86.5);
+        assert_eq!(default.unsettled(), 30.5);
+        assert_eq!(half.unsettled(), 18.5);
+    }
+
+    #[test]
+    fn lengths_of_ones_own_are_checked() {
+        // What the rule is given is what it can work with: a number, at least 0, a window
+        // wide enough to move a point and a curve share above 0.
+        let ok = Averaging::new(12.0, 1.2, 0.7, 12.0);
+        assert_eq!(ok, Some(rule()));
+        assert!(Averaging::new(MIN_WINDOW, 0.0, 0.1, 0.0).is_some());
+        for (window, limit, share, pressure) in [
+            (f32::NAN, 1.2, 0.7, 12.0),
+            (12.0, f32::NAN, 0.7, 12.0),
+            (12.0, 1.2, f32::NAN, 12.0),
+            (12.0, 1.2, 0.7, f32::NAN),
+            (f32::INFINITY, 1.2, 0.7, 12.0),
+            (12.0, f32::INFINITY, 0.7, 12.0),
+            (0.5, 1.2, 0.7, 12.0),
+            (-12.0, 1.2, 0.7, 12.0),
+            (12.0, -1.2, 0.7, 12.0),
+            (12.0, 1.2, 0.0, 12.0),
+            (12.0, 1.2, -0.7, 12.0),
+            (12.0, 1.2, 0.7, -12.0),
+        ] {
+            assert_eq!(
+                Averaging::new(window, limit, share, pressure),
+                None,
+                "{window} {limit} {share} {pressure}"
+            );
+        }
+        // A limit of 0 holds every point where the pen put it, and a pressure window under a
+        // pixel leaves the pressures as they came: nothing a caller builds stores a point
+        // that is no number.
+        let mut rng = Rng(0x0bad_cafe);
+        let raw = wandering(&mut rng, 120, 0.6, 0.3);
+        let held = Averaging::new(12.0, 0.0, 0.7, 0.5).unwrap();
+        assert_eq!(steady(&raw, 1.0, held), raw);
     }
 
     #[test]
@@ -851,8 +920,9 @@ mod tests {
     #[test]
     fn circles_keep_their_radius() {
         // From a loop of a small letter to a wide arc, at three zooms, at the default and at
-        // the strongest smoothing: the curve narrows the window, so no circle is pulled
-        // inwards (a plain average over 12 px would shrink a 5 px loop to nothing).
+        // the strongest smoothing (the same lengths): the curve narrows the window, so no
+        // circle is pulled inwards (a plain average over 12 px would shrink a 5 px loop to
+        // nothing).
         for (zoom, amount) in [(1.0, 0.2), (2.0, 0.2), (0.5, 0.2), (1.0, 1.0)] {
             let rule = Averaging::for_smoothing(amount).unwrap();
             for r in [2.0, 3.0, 5.0, 8.0, 12.0, 20.0, 40.0] {
@@ -951,10 +1021,14 @@ mod tests {
                 );
             }
         }
-        // The strongest smoothing takes out waves three times as long.
+        // The strongest smoothing averages as the default does: what it takes out on top
+        // is the pulled string's (`feel::Smoother`), ahead of the averaging.
         let strong = Averaging::for_smoothing(1.0).unwrap();
-        assert!(wobble_passed(20.0, 1.0, strong) < 0.05);
-        assert!(wobble_passed(80.0, 1.0, strong) > 0.85);
+        assert_eq!(strong, rule());
+        assert_eq!(
+            wobble_passed(20.0, 1.0, strong),
+            wobble_passed(20.0, 1.0, rule())
+        );
     }
 
     /// A zigzag of `legs` straight legs of 15 px that turn back by 120°, a point every
@@ -1050,17 +1124,20 @@ mod tests {
             (1.0, 1.0, 1.0),
         ] {
             let rule = Averaging::for_smoothing(amount).unwrap();
-            let limit = f64::from(rule.limit) / f64::from(zoom);
+            let limit = f64::from(rule.limit()) / f64::from(zoom);
             assert!(
                 (f64::from(Steadier::new(rule, zoom).limit()) - limit).abs() < 1e-6,
                 "the limit in canvas pixels"
             );
             // A tenth of the limit as well: the rule seldom asks for a move as long as its
             // limit, and then the limit is what holds every point.
-            let tight = Averaging {
-                limit: rule.limit * 0.1,
-                ..rule
-            };
+            let tight = Averaging::new(
+                rule.window(),
+                rule.limit() * 0.1,
+                rule.curve_share(),
+                rule.pressure_window(),
+            )
+            .unwrap();
             let (mut moved_most, mut held) = (0.0f64, 0);
             for _ in 0..6 {
                 let raw = wandering(
@@ -1220,12 +1297,12 @@ mod tests {
 
     #[test]
     fn a_kept_narrowing_is_what_the_whole_stroke_narrows_to() {
-        // A slow line at a smoothing of 100 (the widest windows), grown a point at a time with
-        // the pen a little ahead each time, as the editor feeds it: every half-window kept
-        // between calls is, to the bit, the one the whole stroke narrows that point to.
+        // A slow line at the default smoothing (the widest windows), grown a point at a time
+        // with the pen a little ahead each time, as the editor feeds it: every half-window
+        // kept between calls is, to the bit, the one the whole stroke narrows that point to.
         let mut rng = Rng(0x0dd_ba11_5eed);
-        let rule = Averaging::for_smoothing(1.0).unwrap();
-        let raw = wandering(&mut rng, 400, 0.45, 0.12);
+        let rule = rule();
+        let raw = wandering(&mut rng, 600, 0.45, 0.12);
         let mut whole = Steadier::new(rule, 1.0);
         whole.steady(&raw, false, false);
         let path = Path {
@@ -1233,7 +1310,7 @@ mod tests {
             arc: &whole.arc,
             zoom: 1.0,
         };
-        let share = f64::from(rule.curve_share);
+        let share = f64::from(rule.curve_share());
         let mut steadier = Steadier::new(rule, 1.0);
         let mut checked = 0;
         for k in 1..raw.len() {
@@ -1281,7 +1358,7 @@ mod tests {
             (301.11, 310.31),
         ]);
         let rule = Averaging::for_smoothing(0.05).unwrap();
-        assert_eq!((rule.window, rule.unsettled()), (3.0, 12.5));
+        assert_eq!((rule.window(), rule.unsettled()), (3.0, 12.5));
         let whole = steady(&raw, 1.0, rule);
         let feed = |mut steadier: Steadier| {
             let mut out: Vec<StrokePoint> = Vec::new();
@@ -1295,7 +1372,7 @@ mod tests {
         // Settled two windows and a cusp's chord behind the pen (8 px), point 3 would be
         // settled by the twelfth point, 8.03 px ahead of it, and keep what that stroke gave.
         let sooner = Steadier {
-            unsettled: f64::from(2.0 * rule.window + CUSP_BASE),
+            unsettled: f64::from(2.0 * rule.window() + CUSP_BASE),
             ..Steadier::new(rule, 1.0)
         };
         let (hasty, settled) = feed(sooner);
