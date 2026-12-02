@@ -15,6 +15,7 @@ use gitaverse_imagination_mcp::Server;
 use gitaverse_imagination_mcp::pen::{self, PenPoint, TimedSample};
 use gitaverse_imagination_mcp::svg;
 use gitaverse_ui_imagination::editor::{BrushSettings, Editor, Tool};
+use gitaverse_ui_imagination::feel::PressureCurve;
 use gitaverse_ui_imagination::model::{BrushKind, Drawing, Notebook, Rgb8};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::storage::{Library, MemoryImaginationFs};
@@ -374,6 +375,155 @@ fn a_saved_drawing_loads_in_imagination() {
     assert_eq!(page.layers.len(), 2);
     assert_eq!(page.layers[1].name, "Colour");
     assert!((page.layers[1].opacity - 0.5).abs() < 1e-6);
+}
+
+/// The JSON a tool answered with (its first content item's text).
+fn answer(result: &Value) -> Value {
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn the_pressure_curve_tool_sets_the_editors_curve_for_the_session() {
+    let samples = trace();
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::new(dir.path().join("out"));
+    // Before any canvas: the linear curve, and setting the curve makes no canvas.
+    let info = answer(&call(&mut server, "canvas_info", json!({})));
+    assert_eq!(info["canvas"], Value::Null);
+    assert_eq!(
+        info["pressure_curve"],
+        json!({"firmness": 0.5, "minimum": 0.0, "top": 1.0, "gamma": 1.0})
+    );
+    let set = answer(&call(
+        &mut server,
+        "set_pressure_curve",
+        json!({"firmness": 0.813, "minimum": 0.05, "top": 0.6}),
+    ));
+    assert_eq!(set["canvas"], Value::Null);
+    assert_eq!(
+        set["pressure_curve"],
+        json!({"firmness": 0.813, "minimum": 0.05, "top": 0.6, "gamma": 1.989})
+    );
+    assert!(server.drawer().session.editor().is_none());
+
+    // A stroke through the server is the same input through the editor with that curve.
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 800, "height": 500}),
+    );
+    call(
+        &mut server,
+        "stroke",
+        json!({"points": points_json(&samples), "brush": {"brush": "ink"}}),
+    );
+    let curve = PressureCurve::new(0.813, 0.05).with_top(0.6);
+    let direct = |curve: PressureCurve| {
+        let mut e = direct_editor(800, 500);
+        e.set_pressure_curve(curve);
+        e.set_tool(Tool::Brush(BrushKind::Ink));
+        feed(&mut e, &samples);
+        e
+    };
+    let e = direct(curve);
+    let served = server.drawer().session.editor().unwrap();
+    assert_eq!(served.pressure_curve(), curve);
+    assert_eq!(
+        served.drawing().layers[0].strokes,
+        e.drawing().layers[0].strokes
+    );
+    let a = export::render_flat(served.drawing(), 1.0, true).unwrap();
+    let b = export::render_flat(e.drawing(), 1.0, true).unwrap();
+    assert!(a.data() == b.data(), "the pixels differ");
+    // The curve is in what is stored: the trace presses from 0.15 to 0.85, and with a top of
+    // 0.6 its firm half is stored as full pressure, where the linear curve stores it as given
+    // (the same points at the same places).
+    let stored = &served.drawing().layers[0].strokes[0].points;
+    let linear = direct(PressureCurve::default());
+    let plain = &linear.drawing().layers[0].strokes[0].points;
+    assert_eq!(stored.len(), plain.len());
+    assert!(
+        stored
+            .iter()
+            .zip(plain)
+            .all(|(a, b)| (a.x, a.y) == (b.x, b.y))
+    );
+    assert!(stored.iter().any(|p| p.pressure >= 1.0));
+    assert!(stored.iter().all(|p| p.pressure >= 0.05));
+    assert!(plain.iter().all(|p| p.pressure < 0.86));
+
+    // The curve is the session's: it lasts over a new canvas and over an opened drawing, and
+    // fields left out keep their value.
+    call(
+        &mut server,
+        "save",
+        json!({"folder": dir.path(), "name": "Curved"}),
+    );
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 300, "height": 200}),
+    );
+    assert_eq!(
+        server.drawer().session.editor().unwrap().pressure_curve(),
+        curve
+    );
+    let opened = answer(&call(
+        &mut server,
+        "open",
+        json!({"folder": dir.path(), "name": "Curved"}),
+    ));
+    assert_eq!(opened["pressure_curve"], set["pressure_curve"]);
+    assert_eq!(
+        server.drawer().session.editor().unwrap().pressure_curve(),
+        curve
+    );
+    let whole = answer(&call(&mut server, "set_pressure_curve", json!({"top": 1})));
+    assert_eq!(
+        whole["pressure_curve"],
+        json!({"firmness": 0.813, "minimum": 0.05, "top": 1.0, "gamma": 1.989})
+    );
+    // The strokes drawn before keep their stored pressures.
+    assert_eq!(
+        &server.drawer().session.editor().unwrap().drawing().layers[0].strokes,
+        &e.drawing().layers[0].strokes
+    );
+    // `reset` is the linear curve, before the other fields.
+    let reset = answer(&call(
+        &mut server,
+        "set_pressure_curve",
+        json!({"reset": true, "minimum": 0.2}),
+    ));
+    assert_eq!(
+        reset["pressure_curve"],
+        json!({"firmness": 0.5, "minimum": 0.2, "top": 1.0, "gamma": 1.0})
+    );
+    assert_eq!(
+        server.drawer().session.editor().unwrap().pressure_curve(),
+        PressureCurve::new(0.5, 0.2)
+    );
+    assert_eq!(
+        answer(&call(&mut server, "canvas_info", json!({})))["pressure_curve"],
+        reset["pressure_curve"]
+    );
+
+    // A value out of range is a tool error that names its field, and changes nothing.
+    for (bad, name) in [
+        (json!({"top": 0.1}), "top"),
+        (json!({"firmness": 2}), "firmness"),
+        (json!({"minimum": 0.95, "firmness": 0.1}), "minimum"),
+    ] {
+        let reply = server
+            .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "set_pressure_curve", "arguments": bad}}))
+            .unwrap();
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        let why = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(why.contains(name), "{why}");
+    }
+    assert_eq!(
+        server.drawer().session.pressure_curve(),
+        PressureCurve::new(0.5, 0.2)
+    );
 }
 
 #[test]

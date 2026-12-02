@@ -9,6 +9,10 @@
 //! must tighten them are marked `STEP 4` (the averaging stabilizer takes the tremor and the
 //! width shiver out of the default mode) and `STEP 5` (backward hooks are removed there).
 //! Smoothing 0 is the raw mode: a change that leaves it alone leaves its two tests alone.
+//!
+//! The sheet is also the test vector of "Fit to my hand": the pressure curve fitted to the hand
+//! that drew it (`PressureCurve::fitted`), and what drawing the sheet again with that curve
+//! does to the ink pen's line weight and the pencil's tone range.
 
 #![expect(
     clippy::unwrap_used,
@@ -22,10 +26,10 @@
 mod support;
 
 use std::f64::consts::SQRT_2;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use gitaverse_ui_imagination::editor::BrushSettings;
-use gitaverse_ui_imagination::feel::{PressureCurve, Smoother};
+use gitaverse_ui_imagination::feel::{HandPressures, PressureCurve, Smoother};
 use gitaverse_ui_imagination::format;
 use gitaverse_ui_imagination::model::{
     BrushKind, COORD_DECIMALS, Drawing, Dynamics, Engine, FillRegion, Layer, Notebook, Page,
@@ -81,6 +85,15 @@ const SHIVER_RMS_KEPT_AT_DEFAULTS: f64 = 1.05;
 /// See [`SHIVER_RMS_KEPT_AT_DEFAULTS`].
 const SHIVER_LARGEST_KEPT_AT_DEFAULTS: f64 = 1.05;
 
+/// The least the ink pen's line weight (its body width's p90 / p10: how much heavier the heavy
+/// passages are than the light ones) must be when the sheet is drawn again with the pressure
+/// curve fitted to it. With the linear curve it is 1.35, with the fitted one 1.76.
+const FITTED_INK_WEIGHT: f64 = 1.70;
+/// The least the pencil's ridge tone range (p90 − p10 over its bodies) must be when the sheet
+/// is drawn again with the fitted curve. With the linear curve it is 0.039 (every line the same
+/// grey), with the fitted one 0.137.
+const FITTED_PENCIL_TONE_RANGE: f64 = 0.12;
+
 /// What a measure of positions and pressures alone may differ from its reference value by, as
 /// a share of the value. Both sides compute in `f64` from the same decimals: on the recorded
 /// sheet they agree to 5e-16.
@@ -96,11 +109,28 @@ fn sheet() -> &'static Sheet {
     SHEET.get_or_init(|| Sheet::fixture().expect("the recorded sheet loads"))
 }
 
-/// The recorded sheet drawn again with `replay`.
+/// The recorded sheet drawn again with `replay`. A replay is deterministic, and the editor
+/// draws the live stroke at every sample (slow in an unoptimized test build), so each distinct
+/// replay is drawn once and shared by the tests that ask for it.
 fn drawn_again(replay: &Replay) -> Notebook {
-    replay
-        .run(&sheet().notebook)
-        .expect("the editor takes every stroke")
+    type Drawn = Arc<OnceLock<Notebook>>;
+    static DRAWN: Mutex<Vec<(Replay, Drawn)>> = Mutex::new(Vec::new());
+    let slot = {
+        let mut drawn = DRAWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, slot)) = drawn.iter().find(|(known, _)| known == replay) {
+            slot.clone()
+        } else {
+            let slot = Drawn::default();
+            drawn.push((*replay, slot.clone()));
+            slot
+        }
+    };
+    slot.get_or_init(|| {
+        replay
+            .run(&sheet().notebook)
+            .expect("the editor takes every stroke")
+    })
+    .clone()
 }
 
 /// Smoothing 0 and the linear curve at `zoom`: the editor stores the pen's samples raw.
@@ -574,6 +604,156 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
     assert!(stored.end_hooks().len() <= input.end_hooks().len());
 }
 
+// ------------------------------------------------------------------ the curve fitted to the sheet
+
+/// The pressure curve "Fit to my hand" sets for the hand that drew the sheet.
+fn fitted_curve() -> PressureCurve {
+    PressureCurve::fitted(&measures::hand(&tracks(&sheet().notebook)), 0.0)
+        .expect("the sheet has thousands of body pressures")
+}
+
+/// The sheet is the fit's test vector. Its hand presses hard: the median of its body
+/// pressures is 0.706 and they reach full pressure, so the fit keeps the pen's whole range
+/// and makes the curve firm enough to draw that median at half.
+#[test]
+fn the_curve_fitted_to_the_sheet_draws_its_usual_pressure_at_half() {
+    let sheet = sheet();
+    let hand = measures::hand(&tracks(&sheet.notebook));
+    // The hand is counted on the body pressures the scorecard reports: its quantiles are the
+    // reference's percentiles (to the `f32` a quantile is handed out in).
+    let expected = &reference()["pressure_body_all"];
+    assert_count(hand.len(), &expected["n"], "body pressures");
+    for (q, key) in [
+        (0.1, "p10"),
+        (0.25, "p25"),
+        (0.5, "median"),
+        (0.75, "p75"),
+        (0.9, "p90"),
+        (0.99, "p99"),
+    ] {
+        let quantile = hand.quantile(q).expect("a hand with pressures");
+        assert_within(1e-6, f64::from(quantile), &expected[key], key);
+    }
+    assert_eq!(hand.quantile(0.5), Some(0.706));
+    assert_eq!(hand.quantile(0.995), Some(1.0));
+
+    // Full pressure stays at the top of the pen's range, and the gamma is
+    // ln 1/2 / ln 0.706 = 1.991, at the three decimals of firmness the settings keep.
+    let fit = fitted_curve();
+    assert_eq!((fit.firmness, fit.min, fit.top), (0.813, 0.0, 1.0));
+    let gamma = 0.5f64.ln() / 0.706f64.ln();
+    assert!(
+        (f64::from(fit.gamma()) - gamma).abs() < 0.005,
+        "{} for {gamma}",
+        fit.gamma()
+    );
+    assert!((fit.apply(0.706) - 0.5).abs() < 0.002);
+    assert!(!fit.is_identity());
+    // The minimum width is not the fit's to change.
+    let floored = PressureCurve::fitted(&hand, 0.25).unwrap();
+    assert_eq!(
+        (floored.firmness, floored.min, floored.top),
+        (0.813, 0.25, 1.0)
+    );
+
+    // The app takes a stroke's body by its samples, not by its length (a pen's samples come
+    // at an even rate, and it has no stored path yet). On the sheet's stored points that is
+    // 4,586 pressures from the 64 strokes of at least 20 points, with the same median: the
+    // same curve.
+    let mut by_samples = HandPressures::new();
+    let mut counted = 0;
+    for stroke in pen_strokes(&sheet.notebook) {
+        let pressures: Vec<f32> = stroke.points.iter().map(|p| p.pressure).collect();
+        counted += usize::from(by_samples.add_stroke(&pressures) > 0);
+    }
+    assert_eq!((counted, by_samples.len()), (64, 4586));
+    assert_eq!(by_samples.quantile(0.5), Some(0.706));
+    assert_eq!(PressureCurve::fitted(&by_samples, 0.0), Some(fit));
+}
+
+/// Drawn again with the curve fitted to it, the sheet gets the line weight its hand could not
+/// reach with the linear curve: the ink pen's heavy passages are clearly heavier than its
+/// light ones, and the pencil's lines are no longer all one grey. The curve changes each
+/// stored pressure and nothing else.
+#[test]
+fn the_fitted_curve_gives_the_sheet_its_line_weight() {
+    let sheet = sheet();
+    let lines = sheet.lines();
+    let fit = fitted_curve();
+    let linear = drawn_again(&Replay::default());
+    let fitted = drawn_again(&Replay {
+        curve: fit,
+        ..Replay::default()
+    });
+    let (before, after) = (
+        Scorecard::of_notebook(&linear, &lines),
+        Scorecard::of_notebook(&fitted, &lines),
+    );
+
+    // The ink pen's line weight: 1.35 with the linear curve, 1.76 with the fitted one.
+    let weight = |card: &Scorecard| card.ink_width.expect("ink strokes").ratio();
+    assert!(weight(&before) < 1.40, "{}", weight(&before));
+    assert!(
+        weight(&after) >= FITTED_INK_WEIGHT,
+        "an ink line weight of {} became {}",
+        weight(&before),
+        weight(&after)
+    );
+    // The pencil's tone range: 0.039 with the linear curve, 0.137 with the fitted one.
+    let tones = |card: &Scorecard| card.pencil_tone.expect("pencil strokes").range();
+    assert!(tones(&before) < 0.045, "{}", tones(&before));
+    assert!(
+        tones(&after) >= FITTED_PENCIL_TONE_RANGE,
+        "a pencil tone range of {} became {}",
+        tones(&before),
+        tones(&after)
+    );
+    // Where the two ends of each went (the README's numbers): the ink pen's light passages
+    // thin out from 4.08 to 2.89 px while its heavy ones stay near full width (5.52 to
+    // 5.09 px), and the pencil's light lines go from 0.506 to 0.400 of a ridge's darkness
+    // while its firm ones stay at 0.536.
+    let (width, tone) = (
+        after.ink_width.expect("ink strokes"),
+        after.pencil_tone.expect("pencil strokes"),
+    );
+    assert!(
+        (width.p10 - 2.89).abs() < 0.05 && (width.p90 - 5.09).abs() < 0.05,
+        "{width:?}"
+    );
+    assert!(
+        (tone.p10 - 0.400).abs() < 0.005 && (tone.p90 - 0.536).abs() < 0.005,
+        "{tone:?}"
+    );
+    // The usual pressure is drawn at half (the median of the stored body pressures).
+    let median = after.pressure.expect("bodies").median;
+    assert!((median - 0.5).abs() < 0.01, "{median}");
+
+    // Nothing but the pressures: the same points at the same places, and each stored pressure
+    // is the curve applied to the pen's own (what the linear curve stores), at the three
+    // decimals a stroke keeps.
+    //
+    // STEP 4 (pressure smoothing): this holds point for point because nothing lies between
+    // the curve and the stored pressure today. Once the pressure is steadied, what the linear
+    // curve stores is no longer the pen's own sample, so the last assertion of this loop has
+    // to become what the new order of curve and smoothing gives (the positions and the two
+    // dials above stay).
+    let (linear, fitted) = (pen_strokes(&linear), pen_strokes(&fitted));
+    assert_eq!(linear.len(), fitted.len());
+    for (number, (a, b)) in linear.iter().zip(&fitted).enumerate() {
+        assert_eq!(a.points.len(), b.points.len(), "stroke {number}");
+        for (p, q) in a.points.iter().zip(&b.points) {
+            assert_eq!((p.x, p.y, p.tilt), (q.x, q.y, q.tilt), "stroke {number}");
+            let curved = StrokePoint::new(p.x, p.y, fit.apply(p.pressure)).quantized();
+            assert_eq!(q.pressure, curved.pressure, "stroke {number}: {p:?}");
+        }
+    }
+    // The stabilizer's work is the same with either curve: it reads positions only.
+    assert_eq!(
+        (after.points, after.hooks.judged, after.start_hooks()),
+        (before.points, before.hooks.judged, before.start_hooks())
+    );
+}
+
 // ------------------------------------------------------------------ the replay and the text
 
 fn stroke(brush: BrushKind, dynamics: Dynamics, points: &[(f32, f32, f32)]) -> Stroke {
@@ -729,6 +909,25 @@ fn the_scorecard_prints_the_input_beside_what_the_engine_stored() {
         firm.describe(),
         "smoothing 35, pressure curve gamma 3 (firmness 1, minimum 0.1), zoom 2, 5 ms between \
          samples"
+    );
+    // A top below the pen's whole range is named; a curve that only has that is not linear.
+    let light = Replay {
+        curve: PressureCurve::default().with_top(0.628),
+        ..Replay::default()
+    };
+    assert_eq!(
+        light.describe(),
+        "smoothing 20, pressure curve gamma 1 (firmness 0.5, minimum 0, full pressure at \
+         0.628), zoom 1, 5 ms between samples"
+    );
+    let fitted = Replay {
+        curve: fitted_curve(),
+        ..Replay::default()
+    };
+    assert_eq!(
+        fitted.describe(),
+        "smoothing 20, pressure curve gamma 1.989 (firmness 0.813, minimum 0), zoom 1, 5 ms \
+         between samples"
     );
 }
 

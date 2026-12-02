@@ -141,9 +141,15 @@ impl Replay {
         } else {
             format!("gamma {}", format_number(self.curve.gamma(), 3))
         };
+        // The top is named only when it is not the pen's whole range.
+        let top = if self.curve.top < 1.0 {
+            format!(", full pressure at {}", format_number(self.curve.top, 3))
+        } else {
+            String::new()
+        };
         format!(
-            "smoothing {}, pressure curve {curve} (firmness {}, minimum {}), zoom {}, {} ms \
-             between samples",
+            "smoothing {}, pressure curve {curve} (firmness {}, minimum {}{top}), zoom {}, {} \
+             ms between samples",
             format_number(self.smoothing * 100.0, 2),
             format_number(self.curve.firmness, 3),
             format_number(self.curve.min, 3),

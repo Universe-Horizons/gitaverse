@@ -96,6 +96,8 @@ fn initialize_list_stroke_render_and_save_over_stdio() {
     for want in [
         "new_canvas",
         "set_brush",
+        "set_pressure_curve",
+        "canvas_info",
         "stroke",
         "strokes",
         "stroke_path",
@@ -123,6 +125,18 @@ fn initialize_list_stroke_render_and_save_over_stdio() {
     let text: Value = serde_json::from_str(drawn["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(text["drawn"], 1);
     assert!(text["strokes"][0]["stored_points"].as_u64().unwrap() > 10);
+
+    // The pen pressure curve is set, and canvas_info reports it.
+    c.call(
+        10,
+        "set_pressure_curve",
+        json!({"firmness": 0.8, "top": 0.7}),
+    );
+    let info = c.call(11, "canvas_info", json!({}));
+    let info: Value = serde_json::from_str(info["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(info["pressure_curve"]["firmness"], 0.8);
+    assert_eq!(info["pressure_curve"]["minimum"], 0.0);
+    assert_eq!(info["pressure_curve"]["top"], 0.7);
 
     let render = c.call(6, "render", json!({}));
     let image = &render["content"][1];

@@ -456,7 +456,7 @@ mod diff_layers {
             Some(SettingKey::UiImagination)
         );
         let good = json!({
-            "pressure": {"firmness": 0.75, "min": 0.1},
+            "pressure": {"firmness": 0.75, "min": 0.1, "top": 0.628},
             "puck": false,
             "puck_at": {"x": 0.25, "y": 1},
             "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size",
@@ -465,6 +465,21 @@ mod diff_layers {
         });
         assert!(ok(SettingKey::UiImagination, &good));
         assert!(ok(SettingKey::UiImagination, &json!({})));
+        // Settings saved before the pressure curve had a top stay valid, and both ends of its
+        // range are accepted.
+        for old in [
+            json!({"pressure": {"firmness": 0.75, "min": 0.1}}),
+            json!({"pressure": {}}),
+            json!({"pressure": {"top": 0.3}}),
+            json!({"pressure": {"top": 1}}),
+        ] {
+            assert!(ok(SettingKey::UiImagination, &old), "{old}");
+        }
+        // Imagination writes its `f32` values widened to `f64`: the least top (0.3 as an `f32`
+        // is a little over 0.3) and the largest minimum (0.9 as an `f32` is a little under)
+        // are inside their ranges.
+        let ends = json!({"pressure": {"top": f64::from(0.3_f32), "min": f64::from(0.9_f32)}});
+        assert!(ok(SettingKey::UiImagination, &ends), "{ends}");
         for bad in [
             json!([]),
             json!({"puck": "yes"}),
@@ -473,6 +488,9 @@ mod diff_layers {
             json!({"puck_at": {"y": "top"}}),
             json!({"pressure": {"firmness": 2}}),
             json!({"pressure": {"min": 0.95}}),
+            json!({"pressure": {"top": 0.29}}),
+            json!({"pressure": {"top": 1.01}}),
+            json!({"pressure": {"top": "high"}}),
             json!({"brushes": {"crayon": {}}}),
             json!({"brushes": {"ink": {"size": 0}}}),
             json!({"brushes": {"ink": {"pressure": "loud"}}}),

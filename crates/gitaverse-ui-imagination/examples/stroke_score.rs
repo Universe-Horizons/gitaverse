@@ -12,13 +12,20 @@
 //! ```text
 //! cargo run --release -p gitaverse-ui-imagination --example stroke_score -- \
 //!   [<drawing.json>] [--smoothing <0-100>] [--firmness <0-1>] [--min-pressure <0-0.9>] \
-//!   [--zoom <0.05-32>] [--out <folder>]
+//!   [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]
 //! ```
 //!
 //! - `--smoothing`: every brush's Smoothing as the side panel shows it (20 by default; 0
 //!   stores the pen's samples raw).
-//! - `--firmness`, `--min-pressure`: the Pen popover's pressure curve as the settings keep it
-//!   (0.5 and 0 by default: the linear curve without a minimum; 0 is soft, 1 firm).
+//! - `--firmness`, `--min-pressure`, `--top`: the Pen popover's pressure curve as the settings
+//!   keep it (0.5, 0 and 1 by default: the linear curve without a minimum over the pen's whole
+//!   range; a firmness of 0 is soft, 1 firm; the top is the pen pressure that counts as full
+//!   pressure).
+//! - `--fit`: sets the firmness and the top as "Fit to my hand" would for the hand that drew
+//!   this drawing (`PressureCurve::fitted` over the pressures of its strokes' bodies), and
+//!   says what it found. It takes the place of `--firmness` and `--top`; `--min-pressure`
+//!   still applies. It reads the drawing's stored pressures as the pen's own, which they are
+//!   when the drawing was drawn with the linear curve, as the recorded sheet was.
 //! - `--zoom`: view pixels per canvas pixel (1 by default). The stabilizer and the minimum
 //!   point distance work in view pixels; from 8 the editor keeps every point of the input.
 //! - `--out`: also writes each page as the input draws it (`input.png`) and as the stored
@@ -45,7 +52,10 @@
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use gitaverse_ui_imagination::feel::{MAX_MIN_PRESSURE, PressureCurve};
+use gitaverse_ui_imagination::feel::{
+    FIT_MIN_SAMPLES, FIT_TOP_QUANTILE, MAX_MIN_PRESSURE, MIN_TOP_PRESSURE, PressureCurve,
+};
+use gitaverse_ui_imagination::format::format_number;
 use gitaverse_ui_imagination::model::{BrushKind, Notebook};
 use gitaverse_ui_imagination::transform::{MAX_ZOOM, MIN_ZOOM};
 use gitaverse_ui_imagination::{export, format};
@@ -53,18 +63,24 @@ use gitaverse_ui_imagination::{export, format};
 #[path = "../tests/support/scorecard/mod.rs"]
 mod scorecard;
 
-use scorecard::{DRAWING, FIXTURE, GROUPS, Replay, Scorecard, Shape, Sheet, fixture_dir, report};
+use scorecard::{
+    DRAWING, FIXTURE, GROUPS, Replay, Scorecard, Shape, Sheet, fixture_dir, measures, report,
+    tracks,
+};
 
 const USAGE: &str = "usage: stroke_score [<drawing.json>] [--smoothing <0-100>] \
-                     [--firmness <0-1>] [--min-pressure <0-0.9>] [--zoom <0.05-32>] \
-                     [--out <folder>]";
+                     [--firmness <0-1>] [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] \
+                     [--zoom <0.05-32>] [--out <folder>]";
 
 /// What the command line asks for.
 struct Options {
     /// The drawing to score (`None`: the recorded sheet).
     drawing: Option<PathBuf>,
-    /// How its strokes are replayed.
+    /// How its strokes are replayed (with `fit`, the curve's firmness and top are set from the
+    /// drawing before the replay).
     replay: Replay,
+    /// Fit the pressure curve to the hand that drew the drawing first.
+    fit: bool,
     /// The folder the pictures and the stored sheet are written to.
     out: Option<PathBuf>,
 }
@@ -85,13 +101,16 @@ fn number(name: &str, value: Option<String>, range: RangeInclusive<f32>) -> Resu
 /// Reads the command line; `Ok(None)` when it asks for the usage.
 fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, String> {
     let mut replay = Replay::default();
-    let (mut firmness, mut min) = (replay.curve.firmness, replay.curve.min);
-    let (mut drawing, mut out) = (None, None);
+    let (mut firmness, mut top) = (None, None);
+    let mut min = replay.curve.min;
+    let (mut drawing, mut out, mut fit) = (None, None, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--smoothing" => replay.smoothing = number(&arg, args.next(), 0.0..=100.0)? / 100.0,
-            "--firmness" => firmness = number(&arg, args.next(), 0.0..=1.0)?,
+            "--firmness" => firmness = Some(number(&arg, args.next(), 0.0..=1.0)?),
             "--min-pressure" => min = number(&arg, args.next(), 0.0..=MAX_MIN_PRESSURE)?,
+            "--top" => top = Some(number(&arg, args.next(), MIN_TOP_PRESSURE..=1.0)?),
+            "--fit" => fit = true,
             "--zoom" => replay.zoom = number(&arg, args.next(), MIN_ZOOM..=MAX_ZOOM)?,
             "--out" => {
                 let folder = args.next().ok_or("--out needs a folder")?;
@@ -106,12 +125,47 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
             }
         }
     }
-    replay.curve = PressureCurve::new(firmness, min);
+    if fit && (firmness.is_some() || top.is_some()) {
+        return Err("--fit sets the firmness and the top itself: leave them out".to_owned());
+    }
+    replay.curve = PressureCurve::new(firmness.unwrap_or(replay.curve.firmness), min)
+        .with_top(top.unwrap_or(replay.curve.top));
     Ok(Some(Options {
         drawing,
         replay,
+        fit,
         out,
     }))
+}
+
+/// The curve "Fit to my hand" would set for the hand that drew `sheet`, keeping the minimum
+/// `min`, and what it was fitted to, in words.
+fn fitted(sheet: &Sheet, min: f32) -> Result<(PressureCurve, String), String> {
+    let hand = measures::hand(&tracks(&sheet.notebook));
+    let curve = PressureCurve::fitted(&hand, min).ok_or_else(|| {
+        format!(
+            "--fit needs {FIT_MIN_SAMPLES} pressures from the strokes' bodies, and the drawing \
+             has {}",
+            hand.len()
+        )
+    })?;
+    let quantile = |q: f32| {
+        hand.quantile(q)
+            .map_or_else(String::new, |p| format_number(p, 3))
+    };
+    Ok((
+        curve,
+        format!(
+            "{} body pressures, median {}, all but the firmest half percent up to {}: full \
+             pressure at {}, gamma {} (firmness {})",
+            hand.len(),
+            quantile(0.5),
+            quantile(FIT_TOP_QUANTILE),
+            format_number(curve.top, 3),
+            format_number(curve.gamma(), 3),
+            format_number(curve.firmness, 3),
+        ),
+    ))
 }
 
 /// Writes `bytes` to `file` and says so.
@@ -178,13 +232,24 @@ fn run(options: &Options) -> Result<(), String> {
             file.display()
         ));
     }
-    let stored = options.replay.run(&sheet.notebook)?;
+    let mut replay = options.replay;
+    let fit = if options.fit {
+        let (curve, found) = fitted(&sheet, replay.curve.min)?;
+        replay.curve = curve;
+        Some(found)
+    } else {
+        None
+    };
+    let stored = replay.run(&sheet.notebook)?;
     let lines = sheet.lines();
     let input = Scorecard::of_notebook(&sheet.notebook, &lines);
     println!("stroke scorecard");
     println!("drawing  {shown}");
     println!("strokes  {}", brushes(&input));
-    println!("replay   {}", options.replay.describe());
+    if let Some(found) = &fit {
+        println!("fit      {found}");
+    }
+    println!("replay   {}", replay.describe());
     if sheet.groups.is_none() {
         println!("lines    none: no groups.json beside the drawing names the line samples");
     }

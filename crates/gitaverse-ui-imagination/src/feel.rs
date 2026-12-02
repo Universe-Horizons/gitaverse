@@ -4,8 +4,12 @@
 //! stroke's length (`"dynamics": "...+taper"`).
 //!
 //! - [`PressureCurve`]: a soft…firm response (a gamma: soft gives more ink for a light touch,
-//!   firm needs a harder press) and a minimum, both applied to the pen's pressure before the
-//!   brush maps it to width or opacity.
+//!   firm needs a harder press), a minimum and a top (the pen pressure that counts as full
+//!   pressure), all applied to the pen's pressure before the brush maps it to width or
+//!   opacity.
+//! - [`HandPressures`]: how a hand presses, measured while it draws (the pen's pressures from
+//!   the bodies of a session's strokes), and [`PressureCurve::fitted`], the curve that puts
+//!   that hand's usual pressure at half and its firmest at full.
 //! - [`Smoother`]: steadier lines that keep the shape the pen drew. At 0 the samples are raw.
 //!   Up to [`ONE_EURO_SHARE`] (the default of 20) it is the one-euro filter alone, held within
 //!   [`JITTER_LEASH`] view pixels of the pen (jitter goes, handwriting keeps its size and
@@ -16,6 +20,7 @@
 //!   distance from the stroke's start and end: [`TAPER_SIZES`] sizes long, never more than
 //!   [`TAPER_MAX_SHARE`] of the stroke, down to a point at the tip (see `outline`).
 
+use crate::model::{UNIT_DECIMALS, quantize};
 use crate::smoothing::PointFilter;
 
 /// The global pen pressure response.
@@ -26,22 +31,35 @@ pub struct PressureCurve {
     /// The pressure a touch never goes below, 0 to [`MAX_MIN_PRESSURE`] (a minimum width or
     /// opacity, as a share of full pressure).
     pub min: f32,
+    /// The pen pressure that counts as full pressure, [`MIN_TOP_PRESSURE`] to 1 (1, the
+    /// default, is the pen's whole range). The pen's pressure is divided by it and cut at 1
+    /// before the gamma, so a light hand that never presses past it still reaches full width
+    /// and opacity.
+    pub top: f32,
 }
 
 /// The largest minimum the curve accepts.
 pub const MAX_MIN_PRESSURE: f32 = 0.9;
+/// The lowest pen pressure the curve accepts as full pressure ([`PressureCurve::top`]).
+pub const MIN_TOP_PRESSURE: f32 = 0.3;
+/// The curve's exponent at its soft end (firmness 0).
+pub const MIN_GAMMA: f32 = 1.0 / 3.0;
+/// The curve's exponent at its firm end (firmness 1).
+pub const MAX_GAMMA: f32 = 3.0;
 
 impl Default for PressureCurve {
     fn default() -> Self {
         Self {
             firmness: 0.5,
             min: 0.0,
+            top: 1.0,
         }
     }
 }
 
 impl PressureCurve {
-    /// A curve with `firmness` and `min`, clamped to their ranges.
+    /// A curve with `firmness` and `min`, clamped to their ranges, over the pen's whole range
+    /// (a top of 1; see [`Self::with_top`]).
     pub fn new(firmness: f32, min: f32) -> Self {
         Self {
             firmness: if firmness.is_finite() {
@@ -54,12 +72,44 @@ impl PressureCurve {
             } else {
                 0.0
             },
+            top: 1.0,
+        }
+    }
+
+    /// The curve with `top` as the pen pressure that counts as full pressure, clamped to
+    /// [`MIN_TOP_PRESSURE`] to 1 (1 when it is not a number).
+    #[must_use]
+    pub fn with_top(self, top: f32) -> Self {
+        Self {
+            top: if top.is_finite() {
+                top.clamp(MIN_TOP_PRESSURE, 1.0)
+            } else {
+                1.0
+            },
+            ..self
         }
     }
 
     /// The curve's exponent: 1/3 when soft, 1 linear, 3 firm.
     pub fn gamma(&self) -> f32 {
         3f32.powf(2.0 * self.firmness - 1.0)
+    }
+
+    /// The firmness whose [`Self::gamma`] is `gamma`, clamped to the slider's range (0 for
+    /// [`MIN_GAMMA`] and below, 1 for [`MAX_GAMMA`] and above; 0.5, linear, when it is not a
+    /// number).
+    pub fn firmness_for(gamma: f32) -> f32 {
+        if gamma.is_nan() {
+            return 0.5;
+        }
+        if gamma <= MIN_GAMMA {
+            return 0.0;
+        }
+        if gamma >= MAX_GAMMA {
+            return 1.0;
+        }
+        // gamma = 3 ^ (2 × firmness − 1).
+        (0.5 + 0.5 * gamma.ln() / MAX_GAMMA.ln()).clamp(0.0, 1.0)
     }
 
     /// The pressure after the curve.
@@ -69,12 +119,210 @@ impl PressureCurve {
         } else {
             1.0
         };
+        // Over the pen's whole range (the default) the pressure is taken as it is, to the bit.
+        let top = self.top.clamp(MIN_TOP_PRESSURE, 1.0);
+        let p = if top < 1.0 { (p / top).min(1.0) } else { p };
         (self.min + (1.0 - self.min) * p.powf(self.gamma())).clamp(0.0, 1.0)
     }
 
     /// Whether the curve changes nothing.
     pub fn is_identity(&self) -> bool {
-        (self.firmness - 0.5).abs() < 1e-6 && self.min <= 0.0
+        (self.firmness - 0.5).abs() < 1e-6 && self.min <= 0.0 && self.top >= 1.0
+    }
+
+    /// The curve that fits the hand that drew `hand`, keeping the minimum `min`; `None` while
+    /// `hand` holds fewer than [`FIT_MIN_SAMPLES`] pressures (too little drawing to tell).
+    ///
+    /// - The **top** is the hand's firmest usual pressure, the [`FIT_TOP_QUANTILE`] quantile
+    ///   (all but the firmest half percent of its samples lie at or below it), plus
+    ///   [`FIT_TOP_HEADROOM`], so the firmest press that hand usually makes draws just under
+    ///   full width. It is kept within [`MIN_TOP_PRESSURE`] to 1, and from [`FIT_TOP_SNAP`] up
+    ///   (at the three decimals it is rounded to) it is 1: a hand that reaches the top of the
+    ///   pen's range keeps the whole range.
+    /// - The **gamma** puts the hand's median pressure at half pressure after the curve:
+    ///   `(median / top) ^ gamma = 1/2`, so `gamma = ln 1/2 / ln (median / top)`, kept within
+    ///   the slider's range ([`MIN_GAMMA`] to [`MAX_GAMMA`]). A hand whose median is the top
+    ///   itself (it presses at one pressure) gets the firm end.
+    ///
+    /// The firmness and the top are rounded to the three decimals the settings keep, so the
+    /// curve fitted is the curve that comes back after a restart. The fit is a pure function
+    /// of the counts in `hand`: the same strokes give the same curve.
+    pub fn fitted(hand: &HandPressures, min: f32) -> Option<Self> {
+        if hand.len() < FIT_MIN_SAMPLES {
+            return None;
+        }
+        let median = hand.quantile(0.5)?;
+        let reach = hand.quantile(FIT_TOP_QUANTILE)?;
+        // Rounded first, so the whole range is kept from exactly `FIT_TOP_SNAP` up.
+        let top = quantize(
+            (reach + FIT_TOP_HEADROOM).clamp(MIN_TOP_PRESSURE, 1.0),
+            UNIT_DECIMALS,
+        );
+        let top = if top >= FIT_TOP_SNAP { 1.0 } else { top };
+        // The median as a share of the range up to the top.
+        let share = median / top;
+        let gamma = if share >= 1.0 {
+            MAX_GAMMA
+        } else if share <= 0.0 {
+            MIN_GAMMA
+        } else {
+            (0.5f32.ln() / share.ln()).clamp(MIN_GAMMA, MAX_GAMMA)
+        };
+        let firmness = quantize(Self::firmness_for(gamma), UNIT_DECIMALS);
+        Some(Self::new(firmness, min).with_top(top))
+    }
+}
+
+/// The fewest pressures [`PressureCurve::fitted`] fits a curve to: about two seconds of
+/// drawing with a pen that sends 200 samples a second (a few words).
+pub const FIT_MIN_SAMPLES: usize = 300;
+/// The quantile of a hand's pressures that [`PressureCurve::fitted`] takes as its firmest
+/// usual press: the firmest half percent (a slip, a blob) does not count.
+pub const FIT_TOP_QUANTILE: f32 = 0.995;
+/// What [`PressureCurve::fitted`] adds to the firmest usual press to get the top: the room
+/// left above it, so that press is not flattened at full width.
+pub const FIT_TOP_HEADROOM: f32 = 0.03;
+/// From this top up, [`PressureCurve::fitted`] keeps the pen's whole range (a top of 1).
+pub const FIT_TOP_SNAP: f32 = 0.97;
+/// A stroke needs at least this many pen samples for its body to count as how the hand
+/// presses ([`HandPressures::add_stroke`]): a tap or a dot says little.
+pub const HAND_STROKE_MIN: usize = 20;
+/// The share of a stroke's samples, in percent, left out of its body at each end
+/// ([`HandPressures::add_stroke`]): where the pen lands and lifts, its pressure rises from
+/// nothing and falls back, whatever the hand's grip.
+pub const HAND_BODY_MARGIN: usize = 15;
+/// The steps [`HandPressures`] tells apart between no pressure and full pressure: 0.001 each,
+/// the precision a stored point keeps its pressure in.
+const HAND_STEPS: u16 = 1000;
+/// The pressure levels of [`HandPressures`]: one for each step, and one for no pressure.
+const HAND_LEVELS: usize = HAND_STEPS as usize + 1;
+
+/// How a hand presses: the pen's pressures before the curve, taken from the bodies of the
+/// strokes it drew, as a count for each pressure level (steps of 0.001). It is a measure of
+/// the hand, not of a drawing: the view keeps one for the session, in memory only, and
+/// [`PressureCurve::fitted`] turns it into a curve.
+#[derive(Clone, PartialEq, Eq)]
+pub struct HandPressures {
+    counts: [u32; HAND_LEVELS],
+    total: usize,
+}
+
+impl Default for HandPressures {
+    fn default() -> Self {
+        Self {
+            counts: [0; HAND_LEVELS],
+            total: 0,
+        }
+    }
+}
+
+impl std::fmt::Debug for HandPressures {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HandPressures")
+            .field("samples", &self.total)
+            .field("median", &self.quantile(0.5))
+            .finish_non_exhaustive()
+    }
+}
+
+impl HandPressures {
+    /// No pressures yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many pressures were counted.
+    pub fn len(&self) -> usize {
+        self.total
+    }
+
+    /// Whether no pressure was counted yet.
+    pub fn is_empty(&self) -> bool {
+        self.total == 0
+    }
+
+    /// How many more pressures [`PressureCurve::fitted`] needs before it fits a curve (0 when
+    /// there are enough).
+    pub fn missing(&self) -> usize {
+        FIT_MIN_SAMPLES.saturating_sub(self.total)
+    }
+
+    /// Counts one pen pressure (before the curve; clamped to 0 to 1). A value that is not a
+    /// number is left out; returns whether it was counted.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a level from 0 to 1000"
+    )]
+    pub fn add(&mut self, pressure: f32) -> bool {
+        if pressure.is_nan() {
+            return false;
+        }
+        let level = (f64::from(pressure.clamp(0.0, 1.0)) * f64::from(HAND_STEPS)).round() as usize;
+        let Some(count) = self.counts.get_mut(level) else {
+            return false;
+        };
+        *count = count.saturating_add(1);
+        self.total = self.total.saturating_add(1);
+        true
+    }
+
+    /// Counts the body of one stroke and returns how many pressures that was. `pressures` are
+    /// the stroke's pen pressures in the order they came, from where the pen landed to where
+    /// it lifted: only what the pen itself reported with pressure, not values simulated or
+    /// repeated for a missed sample.
+    ///
+    /// The body is what lies strictly between [`HAND_BODY_MARGIN`] percent and 100 less that
+    /// of the way from the first sample to the last, counted in samples (a pen sends them at
+    /// an even rate, so that is the middle 70 % of the stroke's time). A stroke of fewer than
+    /// [`HAND_STROKE_MIN`] samples counts nothing.
+    pub fn add_stroke(&mut self, pressures: &[f32]) -> usize {
+        if pressures.len() < HAND_STROKE_MIN {
+            return 0;
+        }
+        let last = pressures.len() - 1;
+        let (from, to) = (HAND_BODY_MARGIN * last, (100 - HAND_BODY_MARGIN) * last);
+        let mut added = 0;
+        for (i, pressure) in pressures.iter().enumerate() {
+            if i * 100 > from && i * 100 < to && self.add(*pressure) {
+                added += 1;
+            }
+        }
+        added
+    }
+
+    /// The pressure at quantile `q` (0 to 1) of what was counted: linear between the two
+    /// nearest ranks, as the scorecard's percentiles. `None` when nothing was counted or `q`
+    /// is not a number.
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "ranks up to a count of pen samples, levels from 0 to 1000, a pressure from 0 to 1"
+    )]
+    pub fn quantile(&self, q: f32) -> Option<f32> {
+        let last = self.total.checked_sub(1)?;
+        if q.is_nan() {
+            return None;
+        }
+        let rank = f64::from(q.clamp(0.0, 1.0)) * last as f64;
+        let below = (rank.floor() as usize).min(last);
+        let above = (below + 1).min(last);
+        // The levels at the two ranks: the counts are walked once.
+        let (mut seen, mut at_below, mut at_above) = (0usize, None, None);
+        for (level, count) in self.counts.iter().enumerate() {
+            seen = seen.saturating_add(*count as usize);
+            if at_below.is_none() && seen > below {
+                at_below = Some(level);
+            }
+            if seen > above {
+                at_above = Some(level);
+                break;
+            }
+        }
+        let (lo, hi) = (at_below? as f64, at_above? as f64);
+        let level = lo + (rank - below as f64) * (hi - lo);
+        Some((level / f64::from(HAND_STEPS)) as f32)
     }
 }
 
@@ -500,6 +748,321 @@ mod tests {
             assert!(v >= last);
             last = v;
         }
+    }
+
+    #[test]
+    fn a_top_of_one_is_the_curve_as_it_was_to_the_bit() {
+        // The curve before it had a top, for every level of a 16-bit pen.
+        let before = |firmness: f32, min: f32, p: f32| {
+            let gamma = 3f32.powf(2.0 * firmness - 1.0);
+            (min + (1.0 - min) * p.powf(gamma)).clamp(0.0, 1.0)
+        };
+        for (firmness, min) in [
+            (0.5, 0.0),
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (0.813, 0.15),
+            (0.3, 0.9),
+        ] {
+            let curve = PressureCurve::new(firmness, min);
+            assert_eq!(curve.top, 1.0);
+            assert_eq!(curve, curve.with_top(1.0));
+            for level in 0..=u16::MAX {
+                let p = f32::from(level) / 65_535.0;
+                assert_eq!(
+                    curve.apply(p).to_bits(),
+                    before(firmness, min, p).to_bits(),
+                    "firmness {firmness}, minimum {min}, pressure {p}"
+                );
+            }
+        }
+        // The linear curve gives every pressure back as it came.
+        let linear = PressureCurve::default();
+        assert_eq!(linear.top, 1.0);
+        assert!(linear.is_identity());
+        for level in 0..=u16::MAX {
+            let p = f32::from(level) / 65_535.0;
+            assert_eq!(linear.apply(p).to_bits(), p.to_bits());
+        }
+    }
+
+    #[test]
+    fn the_top_is_the_pen_pressure_that_counts_as_full() {
+        // A light hand that never passes 0.6: 0.6 and above are full pressure, and the range
+        // below is spread over the whole response.
+        let light = PressureCurve::default().with_top(0.6);
+        assert!(!light.is_identity());
+        assert_eq!(light.apply(0.0), 0.0);
+        assert!((light.apply(0.15) - 0.25).abs() < 1e-6);
+        assert!((light.apply(0.3) - 0.5).abs() < 1e-6);
+        assert_eq!(light.apply(0.6), 1.0);
+        assert_eq!(light.apply(0.8), 1.0);
+        assert_eq!(light.apply(1.0), 1.0);
+        assert_eq!(light.apply(f32::NAN), 1.0);
+        // The gamma and the minimum work on the pressure after the top.
+        let shaped = PressureCurve::new(1.0, 0.2).with_top(0.5);
+        assert_eq!((shaped.firmness, shaped.min, shaped.top), (1.0, 0.2, 0.5));
+        assert!((shaped.apply(0.25) - (0.2 + 0.8 * 0.125)).abs() < 1e-6);
+        assert!((shaped.apply(0.0) - 0.2).abs() < 1e-6);
+        assert!((shaped.apply(0.5) - 1.0).abs() < 1e-6);
+        // It stays within its range; not a number is the pen's whole range.
+        assert_eq!(linear_with(0.1).top, MIN_TOP_PRESSURE);
+        assert_eq!(linear_with(-3.0).top, MIN_TOP_PRESSURE);
+        assert_eq!(linear_with(7.0).top, 1.0);
+        assert_eq!(linear_with(f32::NAN).top, 1.0);
+        assert_eq!(linear_with(f32::INFINITY).top, 1.0);
+        // Monotonic, and never past full, for every top.
+        for top in [MIN_TOP_PRESSURE, 0.45, 0.628, 0.97, 1.0] {
+            let curve = PressureCurve::new(0.8, 0.1).with_top(top);
+            let mut last = -1.0;
+            for i in 0..=1000 {
+                let v = curve.apply(i as f32 / 1000.0);
+                assert!(v >= last && (0.1..=1.0).contains(&v), "top {top}: {v}");
+                last = v;
+            }
+            assert!((curve.apply(top) - 1.0).abs() < 1e-6, "top {top}");
+        }
+        // A curve whose top was written past its range still gives a pressure.
+        for top in [0.0, -1.0, 9.0, f32::NAN] {
+            let odd = PressureCurve {
+                top,
+                ..PressureCurve::default()
+            };
+            for p in [0.0, 0.2, 1.0] {
+                assert!((0.0..=1.0).contains(&odd.apply(p)), "top {top}: {p}");
+            }
+        }
+    }
+
+    fn linear_with(top: f32) -> PressureCurve {
+        PressureCurve::default().with_top(top)
+    }
+
+    #[test]
+    fn the_firmness_of_a_gamma_is_the_sliders_position() {
+        for firmness in [0.0, 0.2, 0.5, 0.813, 1.0] {
+            let gamma = PressureCurve::new(firmness, 0.0).gamma();
+            assert!(
+                (PressureCurve::firmness_for(gamma) - firmness).abs() < 1e-6,
+                "{firmness}"
+            );
+        }
+        assert_eq!(PressureCurve::firmness_for(1.0), 0.5);
+        // Past the slider's ends: its ends.
+        assert_eq!(PressureCurve::firmness_for(13.5), 1.0);
+        assert_eq!(PressureCurve::firmness_for(0.01), 0.0);
+        assert_eq!(PressureCurve::firmness_for(0.0), 0.0);
+        assert_eq!(PressureCurve::firmness_for(-2.0), 0.0);
+        assert_eq!(PressureCurve::firmness_for(f32::INFINITY), 1.0);
+        assert_eq!(PressureCurve::firmness_for(f32::NAN), 0.5);
+        assert!((MIN_GAMMA - PressureCurve::new(0.0, 0.0).gamma()).abs() < 1e-6);
+        assert!((MAX_GAMMA - PressureCurve::new(1.0, 0.0).gamma()).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_hand_is_measured_on_the_bodies_of_its_strokes() {
+        let mut hand = HandPressures::new();
+        assert!(hand.is_empty());
+        assert_eq!((hand.len(), hand.missing()), (0, FIT_MIN_SAMPLES));
+        assert_eq!(hand.quantile(0.5), None);
+        // A stroke that lands at 0.1, draws at 0.6 and lifts at 0.1: only what it drew at
+        // counts (100 samples: the 70 strictly between 15 % and 85 % of the way).
+        let stroke: Vec<f32> = (0..100)
+            .map(|i| if (15..85).contains(&i) { 0.6 } else { 0.1 })
+            .collect();
+        assert_eq!(hand.add_stroke(&stroke), 70);
+        assert_eq!((hand.len(), hand.missing()), (70, FIT_MIN_SAMPLES - 70));
+        assert_eq!(hand.quantile(0.0), Some(0.6));
+        assert_eq!(hand.quantile(1.0), Some(0.6));
+        // 19 samples are a tap or a dot: nothing. 20 count their middle 14, and 41 the 27 the
+        // scorecard's body has for 41 evenly spaced points.
+        assert_eq!(hand.add_stroke(&[0.9; 19]), 0);
+        assert_eq!(hand.len(), 70);
+        assert_eq!(HandPressures::new().add_stroke(&[0.9; 20]), 14);
+        assert_eq!(HandPressures::new().add_stroke(&[0.9; 21]), 13);
+        assert_eq!(HandPressures::new().add_stroke(&[0.9; 41]), 27);
+        assert_eq!(HandPressures::new().add_stroke(&[]), 0);
+        // Which samples: the ends of a ramp from 0 to 1 over 101 samples are left out.
+        let ramp: Vec<f32> = (0..=100).map(|i| i as f32 / 100.0).collect();
+        let mut body = HandPressures::new();
+        assert_eq!(body.add_stroke(&ramp), 69);
+        assert_eq!(body.quantile(0.0), Some(0.16));
+        assert_eq!(body.quantile(0.5), Some(0.5));
+        assert_eq!(body.quantile(1.0), Some(0.84));
+    }
+
+    #[test]
+    fn a_hands_pressures_are_counted_in_steps_of_a_thousandth() {
+        let mut hand = HandPressures::new();
+        // Quantiles are linear between the two nearest ranks.
+        for p in [0.4, 0.1, 0.3, 0.2] {
+            assert!(hand.add(p));
+        }
+        let close = |q: f32, expected: f32| {
+            let got = hand.quantile(q).unwrap();
+            assert!((got - expected).abs() < 1e-6, "{q}: {got}");
+        };
+        close(0.5, 0.25);
+        close(0.1, 0.13);
+        close(0.9, 0.37);
+        close(0.0, 0.1);
+        close(1.0, 0.4);
+        // Past the ends is the ends; not a number is nothing.
+        close(-1.0, 0.1);
+        close(2.0, 0.4);
+        assert_eq!(hand.quantile(f32::NAN), None);
+        // A pressure is kept at the three decimals a stroke stores; one out of range is the
+        // nearest end, and one that is not a number is left out.
+        let mut fine = HandPressures::new();
+        assert!(fine.add(0.705_96));
+        assert_eq!(fine.quantile(0.5), Some(0.706));
+        let mut ends = HandPressures::new();
+        assert!(ends.add(-0.5) && ends.add(1.5) && ends.add(f32::INFINITY));
+        assert!(!ends.add(f32::NAN));
+        assert_eq!(ends.len(), 3);
+        assert_eq!(
+            (ends.quantile(0.0), ends.quantile(1.0)),
+            (Some(0.0), Some(1.0))
+        );
+        // The order pressures come in does not matter: two hands with the same counts are
+        // the same hand.
+        let mut other = HandPressures::new();
+        for p in [0.1, 0.2, 0.3, 0.4] {
+            other.add(p);
+        }
+        assert_eq!(hand, other);
+        assert!(format!("{hand:?}").contains("samples: 4"));
+    }
+
+    /// A hand that drew `n` pressures spread evenly from `lo` to `hi`.
+    fn hand(n: usize, lo: f32, hi: f32) -> HandPressures {
+        let mut hand = HandPressures::new();
+        for i in 0..n {
+            hand.add(lo + (hi - lo) * i as f32 / (n.max(2) - 1) as f32);
+        }
+        hand
+    }
+
+    #[test]
+    fn the_fit_puts_the_usual_pressure_at_half_and_the_firmest_at_full() {
+        // Too little drawing says nothing.
+        assert_eq!(PressureCurve::fitted(&HandPressures::new(), 0.0), None);
+        assert_eq!(
+            PressureCurve::fitted(&hand(FIT_MIN_SAMPLES - 1, 0.2, 0.6), 0.0),
+            None
+        );
+        // A light hand, from 0.2 to 0.6: its firmest usual press (0.598) plus the headroom is
+        // the top, and its median of 0.4 lands at half pressure.
+        let light = hand(FIT_MIN_SAMPLES, 0.2, 0.6);
+        let curve = PressureCurve::fitted(&light, 0.0).unwrap();
+        assert_eq!(curve.top, 0.628);
+        assert_eq!(curve.min, 0.0);
+        let gamma = 0.5f32.ln() / (0.4f32 / 0.628).ln();
+        assert!((curve.gamma() - gamma).abs() < 0.005, "{}", curve.gamma());
+        assert!(
+            (curve.apply(0.4) - 0.5).abs() < 0.002,
+            "{}",
+            curve.apply(0.4)
+        );
+        // The firmest press draws just under full, anything past the top at full: a hand that
+        // never passes 0.6 reaches full width.
+        assert!(
+            (0.9..1.0).contains(&curve.apply(0.598)),
+            "{}",
+            curve.apply(0.598)
+        );
+        assert_eq!(curve.apply(0.628), 1.0);
+        assert_eq!(curve.apply(1.0), 1.0);
+        // The minimum stays what it was, and the median then lands halfway above it.
+        let floored = PressureCurve::fitted(&light, 0.2).unwrap();
+        assert_eq!(
+            (floored.min, floored.top, floored.firmness),
+            (0.2, curve.top, curve.firmness)
+        );
+        assert!((floored.apply(0.4) - 0.6).abs() < 0.002);
+        // What is fitted is on the grid the settings keep, so it survives a save.
+        for v in [curve.firmness, curve.top] {
+            assert_eq!(v, quantize(v, UNIT_DECIMALS));
+        }
+        // The same strokes give the same curve.
+        assert_eq!(PressureCurve::fitted(&light.clone(), 0.0), Some(curve));
+    }
+
+    #[test]
+    fn the_fit_keeps_the_pens_whole_range_for_a_hand_that_uses_it() {
+        // A hand whose body pressures have the sheet's median of 0.706 and reach full
+        // pressure: the whole range, and a gamma of ln 1/2 / ln 0.706 = 1.991 (firmness 0.813).
+        let mut heavy = hand(4000, 0.412, 1.0);
+        assert_eq!(heavy.quantile(0.5), Some(0.706));
+        let curve = PressureCurve::fitted(&heavy, 0.0).unwrap();
+        assert_eq!((curve.top, curve.firmness), (1.0, 0.813));
+        assert!((curve.gamma() - 1.991).abs() < 0.005, "{}", curve.gamma());
+        assert!((curve.apply(0.706) - 0.5).abs() < 0.002);
+        // A few presses far firmer than usual (under half a percent of the samples: a slip,
+        // a blob) hardly move the top; one in a hundred are part of how the hand presses.
+        let mut light = hand(1000, 0.2, 0.5);
+        let before = PressureCurve::fitted(&light, 0.0).unwrap();
+        assert_eq!(before.top, 0.528);
+        for _ in 0..4 {
+            light.add(1.0);
+        }
+        let slips = PressureCurve::fitted(&light, 0.0).unwrap();
+        assert!((slips.top - before.top).abs() < 0.005, "{}", slips.top);
+        for _ in 0..6 {
+            light.add(1.0);
+        }
+        assert_eq!(PressureCurve::fitted(&light, 0.0).unwrap().top, 1.0);
+        // A hand whose firmest usual press is 0.94 or more keeps the whole range (the top is
+        // 1 from 0.97 up); just under it, the top is that press plus the headroom.
+        let reaching = |firmest: f32| {
+            let mut hand = hand(990, 0.5, 0.5);
+            for _ in 0..10 {
+                hand.add(firmest);
+            }
+            assert_eq!(hand.quantile(FIT_TOP_QUANTILE), Some(firmest));
+            PressureCurve::fitted(&hand, 0.0).unwrap().top
+        };
+        assert_eq!(reaching(0.939), 0.969);
+        assert_eq!(reaching(0.94), 1.0);
+        assert_eq!(reaching(0.97), 1.0);
+        // A hand that presses harder still is as firm as the slider goes.
+        for _ in 0..4000 {
+            heavy.add(0.95);
+        }
+        let firmest = PressureCurve::fitted(&heavy, 0.0).unwrap();
+        assert_eq!((firmest.top, firmest.firmness), (1.0, 1.0));
+    }
+
+    #[test]
+    fn the_fit_stays_within_the_sliders_range_for_an_odd_hand() {
+        // One pressure all along: the top just above it, and the firm end (the median is
+        // nearly the top itself).
+        let one = hand(500, 0.6, 0.6);
+        let curve = PressureCurve::fitted(&one, 0.0).unwrap();
+        assert_eq!((curve.top, curve.firmness), (0.63, 1.0));
+        // Full pressure all along: the median is the top.
+        let full = PressureCurve::fitted(&hand(500, 1.0, 1.0), 0.0).unwrap();
+        assert_eq!((full.top, full.firmness), (1.0, 1.0));
+        // The lightest hand: the top never goes below its least.
+        let faint = PressureCurve::fitted(&hand(500, 0.02, 0.1), 0.0).unwrap();
+        assert_eq!(faint.top, MIN_TOP_PRESSURE);
+        assert!((faint.gamma() - 0.5f32.ln() / (0.06f32 / 0.3).ln()).abs() < 0.005);
+        // A hand that mostly rests at nearly nothing and sometimes presses fully: the soft
+        // end.
+        let mut resting = hand(900, 0.01, 0.03);
+        for _ in 0..100 {
+            resting.add(1.0);
+        }
+        let soft = PressureCurve::fitted(&resting, 0.0).unwrap();
+        assert_eq!((soft.top, soft.firmness), (1.0, 0.0));
+        // No pressure at all (nothing a pen reports while it draws): still a curve.
+        let none = PressureCurve::fitted(&hand(500, 0.0, 0.0), 0.0).unwrap();
+        assert_eq!((none.top, none.firmness), (MIN_TOP_PRESSURE, 0.0));
+        // The minimum is clamped as everywhere.
+        assert_eq!(
+            PressureCurve::fitted(&one, 7.0).unwrap().min,
+            MAX_MIN_PRESSURE
+        );
     }
 
     fn lag_after(amount: f32) -> f32 {

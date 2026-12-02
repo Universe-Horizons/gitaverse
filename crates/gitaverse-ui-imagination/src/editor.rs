@@ -461,9 +461,9 @@ impl Editor {
         self.curve
     }
 
-    /// Sets the pen pressure curve.
+    /// Sets the pen pressure curve (each of its values clamped to its range).
     pub fn set_pressure_curve(&mut self, curve: PressureCurve) {
-        self.curve = PressureCurve::new(curve.firmness, curve.min);
+        self.curve = PressureCurve::new(curve.firmness, curve.min).with_top(curve.top);
     }
 
     /// The diameter in canvas pixels the current brush draws at `pressure` (before the curve:

@@ -1,7 +1,15 @@
 //! The popovers over the canvas: **Pen** (the pressure curve: soft to firm, a minimum width,
-//! and a live preview of the curve and of a stroke with the current brush), **View** (the
-//! navigation puck, the page-turn animation, the page spread) and the **zoom menu** (Fit, 50 %,
-//! 100 %, 200 %).
+//! "Fit to my hand", and a live preview of the curve and of a stroke with the current brush),
+//! **View** (the navigation puck, the page-turn animation, the page spread) and the **zoom
+//! menu** (Fit, 50 %, 100 %, 200 %).
+//!
+//! "Fit to my hand", beside Reset at the popover's foot, sets the curve from how the hand
+//! pressed in this session ([`PressureCurve::fitted`] over the pen input's
+//! [`HandPressures`](crate::feel::HandPressures)): it is greyed, with a line above it that
+//! says how much was measured, until enough was drawn with a pen. A fit may lower the curve's
+//! top, the pen pressure that counts as full pressure; a line under the sliders says where it
+//! is while it is below the pen's whole range, and Reset brings the whole range back with the
+//! linear curve.
 //!
 //! The Pen popover also tells whether the pen's pressure arrives: the live reading (raw and
 //! after the curve), a test strip to press on, a sparkline and a line about the last stroke
@@ -36,7 +44,7 @@ use gitaverse_ui_theme::widgets::{Button, ChipButton, eyebrow, labelled, static_
 
 use super::canvas::{rgba8, straight_image};
 use super::{ImaginationView, Mode, Popover, Slider};
-use crate::feel::PressureCurve;
+use crate::feel::{FIT_MIN_SAMPLES, PressureCurve};
 use crate::keys::Command;
 use crate::model::{BrushKind, Rgb8, Stroke, StrokePoint};
 use crate::navigation::{PuckPlace, ZOOM_PRESETS};
@@ -62,6 +70,9 @@ const FEW_EVENTS_MIN_EVENTS: u32 = 20;
 const FEW_EVENTS_MIN_TIME: Duration = Duration::from_millis(250);
 /// A minimum width from this up makes the "minimum width" hint show.
 const HIGH_MIN: f32 = 0.25;
+/// The tooltip of "Fit to my hand" while it can act.
+const FIT_TITLE: &str = "Set the curve from how you pressed in this session: your usual \
+                         pressure draws at half, your firmest at full";
 
 /// The pressure test strip: a press in progress, its peak, and the last press's peak.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -187,6 +198,38 @@ pub fn pressure_hint(
             "Minimum width is {:.0}%: every touch draws at least that wide and dark. Lower it \
              or press Reset.",
             curve.min * 100.0
+        )
+    })
+}
+
+/// The line above "Fit to my hand": how much of the hand was measured in this session.
+/// `samples` is how many pen pressures the session's strokes gave
+/// ([`HandPressures::len`](crate::feel::HandPressures::len)), and `fitted` whether the curve
+/// in use is the one they fit.
+///
+/// With fewer than [`FIT_MIN_SAMPLES`] it says what is missing (the button is greyed, and this
+/// is its tooltip); a mouse or a trackpad never adds any.
+#[must_use]
+pub fn fit_text(samples: usize, fitted: bool) -> String {
+    if samples == 0 {
+        "Draw a few words with the pen first.".to_owned()
+    } else if samples < FIT_MIN_SAMPLES {
+        format!("Draw a few words more: {samples} of {FIT_MIN_SAMPLES} pen samples so far.")
+    } else if fitted {
+        format!("Fitted to {samples} pen samples of this session.")
+    } else {
+        format!("Ready: {samples} pen samples of this session.")
+    }
+}
+
+/// The line under the sliders while the curve's top is below the pen's whole range: the share
+/// of the pen's range that already draws at full pressure. `None` at the whole range.
+#[must_use]
+pub fn top_text(curve: PressureCurve) -> Option<String> {
+    (curve.top < 1.0).then(|| {
+        format!(
+            "Full pressure at {:.0}% of the pen's range",
+            curve.top * 100.0
         )
     })
 }
@@ -494,6 +537,47 @@ impl ImaginationView {
         }
     }
 
+    /// The curve that fits how the hand pressed in this session, with the minimum width in
+    /// use: `None` while too little was drawn with a pen, or no drawing is open.
+    fn hand_fit(&self) -> Option<PressureCurve> {
+        let Mode::Editor(p) = &self.mode else {
+            return None;
+        };
+        PressureCurve::fitted(self.pen.as_ref()?.hand(), p.editor.pressure_curve().min)
+    }
+
+    /// Whether the pressure curve in use is the one that fits the hand ([`Self::hand_fit`]).
+    fn curve_fits_hand(&self) -> bool {
+        let Mode::Editor(p) = &self.mode else {
+            return false;
+        };
+        self.hand_fit() == Some(p.editor.pressure_curve())
+    }
+
+    /// Sets the pressure curve from how the hand pressed in this session (the Pen popover's
+    /// "Fit to my hand"): [`PressureCurve::fitted`] over the pen pressures the session's
+    /// strokes gave, with the minimum width as it is. The sliders and the preview then show
+    /// the curve, and it is saved with the settings. Returns whether a curve was set: `false`
+    /// while too little was drawn with a pen, or no drawing is open.
+    pub fn fit_curve_to_hand(&mut self, cx: &mut Context<'_, Self>) -> bool {
+        let Some(curve) = self.hand_fit() else {
+            return false;
+        };
+        if let Some(p) = self.pane_mut() {
+            p.editor.set_pressure_curve(curve);
+        }
+        self.changed(cx);
+        true
+    }
+
+    /// The Pen popover's line above "Fit to my hand" ([`fit_text`]).
+    pub fn pen_fit_status(&self) -> String {
+        fit_text(
+            self.pen.as_ref().map_or(0, |pen| pen.hand().len()),
+            self.curve_fits_hand(),
+        )
+    }
+
     /// The pressure preview image, drawn again only when what it shows changed.
     fn pen_preview_image(&mut self, t: &Theme, window: &mut Window) -> Option<Arc<RenderImage>> {
         let scale = window.scale_factor();
@@ -512,6 +596,7 @@ impl ImaginationView {
         (
             curve.firmness.to_bits(),
             curve.min.to_bits(),
+            curve.top.to_bits(),
             brush,
             settings.size.to_bits(),
             settings.opacity.to_bits(),
@@ -627,9 +712,15 @@ impl ImaginationView {
                     .and_then(|pen| pen.live(now))
                     .filter(|l| now.saturating_duration_since(l.at) <= LIVE_FRESH)
                     .map(|l| l.pressure);
-                let (stats, tablet_seen) = self.pen.as_ref().map_or_else(
-                    || (StrokeStats::default(), false),
-                    |pen| (pen.stroke_stats().clone(), pen.tablet_seen()),
+                let (stats, tablet_seen, measured) = self.pen.as_ref().map_or_else(
+                    || (StrokeStats::default(), false, 0),
+                    |pen| {
+                        (
+                            pen.stroke_stats().clone(),
+                            pen.tablet_seen(),
+                            pen.hand().len(),
+                        )
+                    },
                 );
                 let Mode::Editor(p) = &mut self.mode else {
                     return None;
@@ -644,6 +735,13 @@ impl ImaginationView {
                 let strip = p.pen_strip;
                 let live_line = live_text(live, curve);
                 let hint = pressure_hint(&stats, tablet_seen, curve);
+                let fit_ready = measured >= FIT_MIN_SAMPLES;
+                let fit_line = fit_text(measured, self.curve_fits_hand());
+                let fit_title = if fit_ready {
+                    FIT_TITLE.to_owned()
+                } else {
+                    fit_line.clone()
+                };
                 let firmness = match curve.firmness {
                     f if (f - 0.5).abs() < 0.03 => "Linear".to_owned(),
                     f if f < 0.5 => format!("Soft {:.0}%", (0.5 - f) * 200.0),
@@ -678,6 +776,14 @@ impl ImaginationView {
                         t,
                         cx,
                     ))
+                    .when_some(top_text(curve), |d, top| {
+                        d.child(
+                            static_text("pen-curve-top", top)
+                                .debug_selector(|| "pen-curve-top".to_owned())
+                                .text_size(font::CAPTION)
+                                .text_color(t.muted),
+                        )
+                    })
                     .child(
                         static_text(
                             "pen-curve-help",
@@ -738,17 +844,40 @@ impl ImaginationView {
                         )
                     })
                     .child(
-                        div().flex().justify_end().child(
-                            Button::new("pen-reset", "Reset")
-                                .ghost()
-                                .title("Back to a linear curve without a minimum")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(p) = this.pane_mut() {
-                                        p.editor.set_pressure_curve(PressureCurve::default());
-                                    }
-                                    this.changed(cx);
-                                })),
-                        ),
+                        static_text("pen-fit-status", fit_line)
+                            .debug_selector(|| "pen-fit-status".to_owned())
+                            .text_size(font::CAPTION)
+                            .text_color(t.muted),
+                    )
+                    // The curve's two actions: set it from the hand, or back to linear.
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(space::PX8)
+                            .child(
+                                Button::new("pen-fit", "Fit to my hand")
+                                    .ghost()
+                                    .disabled(!fit_ready)
+                                    .title(fit_title)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.fit_curve_to_hand(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("pen-reset", "Reset")
+                                    .ghost()
+                                    .title(
+                                        "Back to a linear curve over the pen's whole range, \
+                                         without a minimum",
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(p) = this.pane_mut() {
+                                            p.editor.set_pressure_curve(PressureCurve::default());
+                                        }
+                                        this.changed(cx);
+                                    })),
+                            ),
                     )
                     .into_any_element()
             }

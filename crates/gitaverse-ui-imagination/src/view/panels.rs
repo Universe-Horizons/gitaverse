@@ -104,17 +104,18 @@ impl ImaginationView {
             Slider::Opacity => p.editor.set_opacity(t),
             Slider::Tolerance => p.editor.set_fill_tolerance(t),
             Slider::Smoothing => p.editor.set_smoothing(t),
+            // Each slider moves its own part of the curve; the top stays where a fit put it.
             Slider::Firmness => {
                 let c = p.editor.pressure_curve();
                 p.editor
-                    .set_pressure_curve(crate::feel::PressureCurve::new(t, c.min));
+                    .set_pressure_curve(crate::feel::PressureCurve::new(t, c.min).with_top(c.top));
             }
             Slider::MinPressure => {
                 let c = p.editor.pressure_curve();
-                p.editor.set_pressure_curve(crate::feel::PressureCurve::new(
-                    c.firmness,
-                    t * crate::feel::MAX_MIN_PRESSURE,
-                ));
+                p.editor.set_pressure_curve(
+                    crate::feel::PressureCurve::new(c.firmness, t * crate::feel::MAX_MIN_PRESSURE)
+                        .with_top(c.top),
+                );
             }
             Slider::LayerOpacity => {
                 if let Some(g) = p.editor.selected_group() {

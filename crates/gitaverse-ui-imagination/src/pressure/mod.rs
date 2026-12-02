@@ -37,6 +37,11 @@
 //! the first contact they are simulated, and a pen-up at 0 is not held. [`diag`] keeps what
 //! each stroke got (hardware, held or simulated pressure, and whether the pen's pressures came
 //! in fine steps or only in 256) for the Pen popover, and the optional pen trace.
+//!
+//! [`PenInput`] also measures how the hand presses: when a stroke ends, the body of its own pen
+//! pressures (never simulated or held ones) is added to a [`HandPressures`] kept for as long
+//! as the input lives, which the Pen popover's "Fit to my hand" turns into a pressure curve
+//! ([`PenInput::hand`]).
 
 pub mod appkit;
 pub mod diag;
@@ -50,6 +55,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use crate::editor::{Editor, Tool};
+use crate::feel::HandPressures;
 use crate::model::BrushKind;
 
 /// A pen state: pressure 0..=1 and, when reported, tilt -1..=1 on each axis.
@@ -498,6 +504,10 @@ pub const FIRST_CONTACT_TIME: Duration = Duration::from_millis(40);
 /// Why there is no pen pressure in a Wayland session (GPUI does not forward `wl_tablet_v2`).
 pub const WAYLAND: &str = "Wayland session: pen pressure needs an X11 session";
 
+/// The most pen pressures of one stroke kept for [`PenInput::hand`]: ten minutes of a pen that
+/// sends 200 samples a second. A longer stroke is measured on what came before that.
+pub const HAND_STROKE_CAP: usize = 120_000;
+
 /// The pressure the editor uses: the hardware source when it has a sample (holding the last
 /// one through a missed match), the speed-based simulation for strokes without any.
 pub struct PenInput {
@@ -507,6 +517,11 @@ pub struct PenInput {
     eraser: EraserSwitch,
     stroke: StrokeInput,
     stats: diag::StrokeStats,
+    /// The pen's own pressures of the stroke being drawn, in the order they came (before the
+    /// curve): what a hardware sample gave with pressure, at most [`HAND_STROKE_CAP`] of them.
+    pressures: Vec<f32>,
+    /// How the hand presses: the bodies of the strokes drawn since this input was made.
+    hand: HandPressures,
     /// Between [`Self::begin_stroke`] and [`Self::end_stroke`].
     in_stroke: bool,
     /// Why the hardware source is not available (shown in the status line).
@@ -538,6 +553,8 @@ impl PenInput {
             eraser: EraserSwitch::default(),
             stroke: StrokeInput::default(),
             stats: diag::StrokeStats::default(),
+            pressures: Vec::new(),
+            hand: HandPressures::new(),
             in_stroke: false,
             unavailable: None,
         }
@@ -642,6 +659,7 @@ impl PenInput {
             pen_near: self.has_hardware(),
             ..diag::StrokeStats::default()
         };
+        self.pressures.clear();
         self.in_stroke = true;
         self.simulated.begin_stroke(pos, now);
         if let Some(h) = self.hardware.as_mut() {
@@ -650,9 +668,12 @@ impl PenInput {
     }
 
     /// The stroke ended: the pen lifted (the editor's `end_stroke`), or the editor refused or
-    /// dropped it. The pen trace is written out.
+    /// dropped it. The body of the stroke's own pen pressures is added to [`Self::hand`] (once:
+    /// ending a stroke again adds nothing), and the pen trace is written out.
     pub fn end_stroke(&mut self) {
         self.in_stroke = false;
+        self.hand.add_stroke(&self.pressures);
+        self.pressures.clear();
         if let Some(h) = self.hardware.as_mut() {
             h.end_stroke();
         }
@@ -720,6 +741,14 @@ impl PenInput {
             (s, diag::SampleKind::Simulated)
         };
         self.stats.record_at(pen.pressure, kind, when);
+        // What the pen itself reported with pressure is how the hand pressed: a hovering
+        // sample, a pen-up at 0, a held value and a simulated one are not.
+        if kind == diag::SampleKind::Hardware
+            && pen.pressure > 0.0
+            && self.pressures.len() < HAND_STROKE_CAP
+        {
+            self.pressures.push(pen.pressure);
+        }
         diag::trace(|| diag::TraceRow {
             at: now,
             source: diag::TraceSource::Gpui,
@@ -821,6 +850,16 @@ impl PenInput {
     /// What the current stroke's pointer events got, or the last stroke's after it ended.
     pub fn stroke_stats(&self) -> &diag::StrokeStats {
         &self.stats
+    }
+
+    /// How the hand presses, measured on the strokes that ended since this input was made (a
+    /// view keeps one input for all its drawings, so that is the session): the pen's own
+    /// pressures before the curve, from the body of each stroke with at least
+    /// [`HAND_STROKE_MIN`](crate::feel::HAND_STROKE_MIN) of them
+    /// ([`HandPressures::add_stroke`]). Pressures simulated from speed (a mouse, a trackpad) and
+    /// those held through a missed sample are never counted. It lives in memory only.
+    pub fn hand(&self) -> &HandPressures {
+        &self.hand
     }
 
     /// The newest hardware sample, draining the source (drained samples still pair with
@@ -1409,6 +1448,103 @@ mod tests {
         assert_eq!(s.samples.len(), diag::STROKE_SAMPLES_CAP);
         input.begin_stroke((0.0, 0.0), t0);
         assert_eq!(*input.stroke_stats(), diag::StrokeStats::default());
+    }
+
+    /// Draws one stroke of `events` pointer events with `input`, 5 ms apart, and ends it.
+    fn draw_stroke(input: &mut PenInput, events: usize, t0: Instant) {
+        input.begin_stroke((0.0, 0.0), t0);
+        for i in 0..events {
+            input.sample(
+                (i as f32, 0.0),
+                1.0,
+                t0 + Duration::from_millis(5 * i as u64),
+            );
+        }
+        input.end_stroke();
+    }
+
+    #[test]
+    fn the_hand_is_measured_on_the_bodies_of_the_pens_own_strokes() {
+        let t0 = Instant::now();
+        let mut script: VecDeque<Option<f32>> = VecDeque::new();
+        // A stroke that lands at 0.1, draws at 0.6 and lifts at 0.1: 100 pen samples.
+        script.extend((0..100).map(|i| Some(if (15..85).contains(&i) { 0.6 } else { 0.1 })));
+        // 19 pen samples: a dot.
+        script.extend(std::iter::repeat_n(Some(0.9), 19));
+        // A press that matched a hovering sample, 20 samples at 0.3 with a miss after each
+        // (held), and the pen-up at 0: 42 events, 20 of them the pen's own with pressure.
+        script.push_back(Some(0.0));
+        for _ in 0..20 {
+            script.extend([Some(0.3), None]);
+        }
+        script.push_back(Some(0.0));
+        let mut input = PenInput::with_hardware(Box::new(Script(script)));
+        assert!(input.hand().is_empty());
+
+        // The body of the first stroke: its 70 samples in the middle, all at 0.6. Nothing is
+        // counted before the stroke ends.
+        input.begin_stroke((0.0, 0.0), t0);
+        for i in 0..100u64 {
+            input.sample((i as f32, 0.0), 1.0, t0 + Duration::from_millis(5 * i));
+        }
+        assert!(input.hand().is_empty());
+        input.end_stroke();
+        assert_eq!(input.hand().len(), 70);
+        assert_eq!(
+            (input.hand().quantile(0.0), input.hand().quantile(1.0)),
+            (Some(0.6), Some(0.6))
+        );
+        // Ending it again (the view ends a stroke the editor dropped, then its drag) adds
+        // nothing.
+        input.end_stroke();
+        assert_eq!(input.hand().len(), 70);
+        // The dot is too short to say how the hand presses.
+        draw_stroke(&mut input, 19, t0);
+        assert_eq!(input.hand().len(), 70);
+        // Held values and samples without pressure are not the pen's own presses: the third
+        // stroke counts as 20 samples, 14 of them its body.
+        draw_stroke(&mut input, 42, t0);
+        let stats = input.stroke_stats();
+        assert_eq!((stats.hardware, stats.filled, stats.simulated), (22, 20, 0));
+        assert_eq!(input.hand().len(), 84);
+        assert_eq!(input.hand().quantile(0.0), Some(0.3));
+        // The script is over: the next stroke has no pen sample, is simulated from speed, and
+        // counts nothing. Neither does anything a mouse draws.
+        draw_stroke(&mut input, 100, t0);
+        assert_eq!(input.stroke_stats().simulated, 100);
+        assert_eq!(input.hand().len(), 84);
+        let mut mouse = PenInput::simulated();
+        draw_stroke(&mut mouse, 200, t0);
+        assert!(mouse.hand().is_empty());
+        // A stroke that never ended is not counted with the next one.
+        let mut input = PenInput::with_hardware(Box::new(Pen {
+            near: true,
+            eraser: false,
+        }));
+        input.begin_stroke((0.0, 0.0), t0);
+        for i in 0..50u64 {
+            input.sample((i as f32, 0.0), 1.0, t0 + Duration::from_millis(5 * i));
+        }
+        draw_stroke(&mut input, 20, t0);
+        assert_eq!(input.hand().len(), 14);
+    }
+
+    #[test]
+    fn a_very_long_stroke_is_measured_on_its_first_ten_minutes() {
+        // More pen samples than `HAND_STROKE_CAP`: the buffer stops there, and the body is
+        // that of the samples kept (the 84,000 in their middle), not of the whole stroke.
+        let t0 = Instant::now();
+        let mut input = PenInput::with_hardware(Box::new(Pen {
+            near: true,
+            eraser: false,
+        }));
+        draw_stroke(&mut input, HAND_STROKE_CAP + 5000, t0);
+        assert_eq!(
+            input.stroke_stats().hardware as usize,
+            HAND_STROKE_CAP + 5000
+        );
+        assert_eq!(input.hand().len(), HAND_STROKE_CAP * 7 / 10);
+        assert_eq!(input.hand().quantile(0.5), Some(0.25));
     }
 
     /// A trace sink that keeps the rows of one test (rows are told apart by their scale).
