@@ -66,7 +66,7 @@ Pressure is 0 to 1: a light touch is 0.1 to 0.3, normal writing 0.4 to 0.7, pres
 | Tool | Arguments | What it does |
 |---|---|---|
 | `new_canvas` | `width?`, `height?` (16 to 8192, default 1600 × 1200), `background?` (`#rrggbb`), `name?` | Starts a new drawing with one layer. Brush settings and the pressure curve carry over |
-| `set_brush` | `brush?` (`pencil`, `ink`, `marker`, `airbrush`, `eraser`), `size?`, `colour?`, `opacity?`, `pressure_drives?` (`size`, `opacity`, `both`), `smoothing?`, `taper?`, `tilt_shading?`, `reset?` | Chooses the brush and changes its settings. Omitted fields keep their value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px). `reset` restores the brush's defaults first |
+| `set_brush` | `brush?` (`pencil`, `ink`, `marker`, `airbrush`, `eraser`), `size?`, `colour?`, `opacity?`, `pressure_drives?` (`size`, `opacity`, `both`), `smoothing?`, `pulled_string?`, `taper?`, `tilt_shading?`, `reset?` | Chooses the brush and changes its settings. Omitted fields keep their value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px; smoothing 0.2 with the averaging stabilizer). `pulled_string` is the app's "Pulled string" chip, each brush's own (see "The stabilizer"). `reset` restores the brush's defaults first |
 | `set_pressure_curve` | `firmness?` (0 soft, 0.5 linear, 1 firm), `minimum?` (0 to 0.9), `top?` (0.3 to 1), `reset?` | Sets the pen pressure curve for the strokes that follow, as the app's Pen popover and its "Fit to my hand" do (see "Pressure curve"). Omitted fields keep their value; `reset` goes back to the linear curve first. The curve lasts for the session, over `new_canvas` and `open`; it needs no canvas and makes none |
 | `stroke` | `points`, `brush?`, `speed_px_per_s?` | One pen-down to pen-up stroke. Each point is `[x, y, pressure, t_ms?, tilt_x?, tilt_y?]` (or an object with those names). `brush` applies to this stroke only, colour included |
 | `strokes` | `strokes` (up to 500 items, each the arguments of `stroke` or `stroke_path`) | Several strokes in one call. Every item is checked before anything is drawn |
@@ -82,14 +82,29 @@ Pressure is 0 to 1: a light touch is 0.1 to 0.3, normal writing 0.4 to 0.7, pres
 | `render` | `zoom?` (default 1), `retina?` (default true), `region?` (`[x, y, w, h]`), `path?`, `max_side?` (128 to 4096, default 1024) | Renders the drawing as the canvas shows it. Returns the PNG as MCP image content, scaled down to at most `max_side` on its long side, and saves the full size to disk (the path is in the result) |
 | `save` | `folder`, `name?`, `idea?` | Writes `<folder>/.imagination/[<idea>/]<name>/drawing.json` and `preview.png` in the app's format. Saving again from the same session to the same name replaces it; a drawing of that name made elsewhere is never replaced (the new one gets a number) |
 | `open` | `folder`, `name`, `idea?` | Opens a saved drawing in place of the current one, to go on with it without redrawing it. Saving it again from this session under the same folder, name and idea replaces it |
-| `canvas_info` | none | The canvas, the layers, the current brush and the pressure curve (`pressure_curve`: `firmness`, `minimum`, `top` and the `gamma` they give) |
+| `canvas_info` | none | The canvas, the layers, the current brush (with its `smoothing` and `pulled_string`) and the pressure curve (`pressure_curve`: `firmness`, `minimum`, `top` and the `gamma` they give) |
 
 Bad arguments come back as a tool error (`isError: true`) with a message that says what to fix;
 an unknown tool or method is a JSON-RPC error.
 
+### The stabilizer
+
+A stroke's points are steadied before they are stored, as in the app (`smoothing`, 0 to 1; 0
+stores every sample as given). A jitter filter follows the pen sample by sample, within
+0.75 px of it. Then the averaging stabilizer, the default, steadies the points along the
+stroke: a slow, shaky line loses its tremor and its pressure stops shivering, while sharp
+corners (a turn of 60° or more), loops and both ends stay where the pen put them. It
+averages over up to 12 px of line each way at 0.2 and 40 px at 1, and moves a point by at
+most 1.2 px at 0.2 and 4 px at 1, so a stored pressure is no longer the sample's own: it is
+the pressures around it, evened out. `pulled_string: true` gives a brush the stabilizer of
+earlier versions instead: above a smoothing of 0.2 the stroke trails the pen on a string of
+up to 16 px, which rounds corners and shrinks small shapes, and pressures are stored as
+given (after the pressure curve). A drawing that must come out point for point as an
+earlier version stored it needs `pulled_string: true` on its brushes.
+
 ### Timing
 
-The stabilizer works on time and speed, so timing changes how a stroke looks. Points without
+The jitter filter works on time and speed, so timing changes how a stroke looks. Points without
 `t_ms` are walked like a hand moving a pen: samples at 200 per second along the path, at
 `speed_px_per_s` (default 600), easing in after the touch-down and out before the lift, and
 slower in tight curves and corners (the two-thirds power law of hand movement). The pen looks
@@ -222,8 +237,8 @@ distance along it, and there is no nib angle.
 
 `cargo test -p gitaverse-imagination-mcp`:
 
-- `tests/protocol.rs` runs the binary over real stdio: initialize, ping, tools/list, stroke,
-  render, save, and the error replies;
+- `tests/protocol.rs` runs the binary over real stdio: initialize, ping, tools/list (with
+  `pulled_string` in the brush's schema), stroke, render, save, and the error replies;
 - `tests/parity.rs` checks that a stroke through the server stores the same points and draws the
   same pixels as the same input fed straight into Imagination's `Editor`, for every brush (and
   for a paced SVG path); that `render` is the app viewport's frame; that the same calls always
@@ -231,7 +246,10 @@ distance along it, and there is no nib angle.
   again with `open`; `fill`, `max_side`, and undo, redo, clear and the layer tools; and that
   `set_pressure_curve` gives the editor's own curve (the same stored strokes and pixels as
   the editor with that curve), lasts over `new_canvas` and `open`, is reported by
-  `canvas_info`, and refuses a value out of range without changing anything.
+  `canvas_info`, and refuses a value out of range without changing anything; and that
+  `pulled_string` is the editor's own switch (the same stored strokes as the editor with
+  either stabilizer), each brush's own, reported by `canvas_info`, turned off by `reset`,
+  and refused when it is not true or false.
 
 ## Where it sits
 

@@ -166,7 +166,8 @@ impl Track {
 /// How the hand that drew `tracks` presses: the stored pressures of every stroke's body
 /// ([`Track::body`]), counted as the app counts the pen pressures of a session's strokes. They
 /// are the pen's own pressures when the strokes were drawn with the linear curve, as the
-/// recorded sheet's were (a stroke stores its pressures after the curve).
+/// recorded sheet's were (a stroke stores its pressures after the curve, and, drawn with the
+/// averaging stabilizer, steadied along the stroke).
 ///
 /// As in the app, a stroke of the eraser is left out: a hand presses differently to rub
 /// something out than to draw. (A drawing does not say which strokes the pen's eraser end

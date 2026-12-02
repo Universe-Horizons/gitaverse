@@ -111,6 +111,17 @@ fn initialize_list_stroke_render_and_save_over_stdio() {
     ] {
         assert!(names.contains(&want), "{want} missing from {names:?}");
     }
+    // A brush's stabilizer is a setting of set_brush and of a stroke's own brush.
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let schema = |name: &str| {
+        let tool = tools.iter().find(|t| t["name"] == name).unwrap();
+        tool["inputSchema"]["properties"].clone()
+    };
+    assert_eq!(schema("set_brush")["pulled_string"]["type"], "boolean");
+    assert_eq!(
+        schema("stroke")["brush"]["properties"]["pulled_string"]["type"],
+        "boolean"
+    );
 
     c.call(
         4,

@@ -1,6 +1,7 @@
 //! Imagination's settings that follow the user rather than a drawing: the pen pressure curve,
 //! whether the navigation puck shows and where it sits, the brush presets (each brush's size,
-//! opacity, smoothing and dynamics, restored when the brush is chosen again, in every drawing),
+//! opacity, smoothing, stabilizer and dynamics, restored when the brush is chosen again, in
+//! every drawing),
 //! the canvas size of the last new drawing, whether changing pages is animated and whether the
 //! pages before and after the current one show beside it (the page spread).
 //!
@@ -13,8 +14,13 @@
 //!  "puck": true, "puck_at": {"x": 1, "y": 1},
 //!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true, "page_spread": true,
 //!  "brush_rev": 3,
-//!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true}, ...}}
+//!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true, "pulled_string": false}, ...}}
 //! ```
+//!
+//! `pulled_string` is a brush's "Pulled string" (the stabilizer as it was before the
+//! averaging one, see [`BrushSettings::pulled_string`]). Settings saved before it existed have
+//! none: it reads as off, so every brush draws with the averaging stabilizer until its chip
+//! is turned on.
 //!
 //! `brush_rev` is the revision of the brush defaults the presets were saved with (missing:
 //! 1). On reading, a value that still holds an old default, and only while it is still exactly
@@ -25,8 +31,8 @@
 //!   pressure still drives only the size (as it did by default), and the airbrush's
 //!   `"pressure": "opacity"` becomes `"both"`.
 //!
-//! Nothing else is changed: not the size, smoothing, tilt or taper of the marker and the
-//! airbrush, not the ink pen or the eraser, not the pressure curve.
+//! Nothing else is changed: not the size, smoothing, stabilizer, tilt or taper of the marker
+//! and the airbrush, not the ink pen or the eraser, not the pressure curve.
 //!
 //! `pressure` is the pen pressure curve ([`PressureCurve`]): `firmness` (0 soft, 0.5 linear, 1
 //! firm), `min` (the minimum width, 0 to 0.9) and `top` (the pen pressure that counts as full
@@ -194,6 +200,10 @@ impl Prefs {
                 if let Some(t) = b.get("taper").and_then(Value::as_bool) {
                     s.taper = t;
                 }
+                // Without it (settings from before the averaging stabilizer): off.
+                if let Some(p) = b.get("pulled_string").and_then(Value::as_bool) {
+                    s.pulled_string = p;
+                }
                 if brush == BrushKind::Pencil && rev < 2 {
                     migrate_pencil(s);
                 }
@@ -219,6 +229,7 @@ impl Prefs {
                     "pressure": s.dynamics.pressure.as_str(),
                     "tilt": s.dynamics.tilt,
                     "taper": s.taper,
+                    "pulled_string": s.pulled_string,
                 }),
             );
         }
@@ -307,6 +318,7 @@ mod tests {
         pencil.dynamics.pressure = PressureDrives::Opacity;
         pencil.dynamics.tilt = false;
         p.brushes[BrushKind::Ink.index()].taper = false;
+        p.brushes[BrushKind::Marker.index()].pulled_string = true;
         let json = p.to_json();
         assert_eq!(Prefs::from_json(&json), p);
         // The same settings give the same text.
@@ -412,6 +424,43 @@ mod tests {
             ..Prefs::default()
         };
         assert_eq!(Prefs::from_json(&saved.to_json()).curve, curve);
+    }
+
+    #[test]
+    fn the_pulled_string_is_kept_per_brush_and_settings_without_it_read_as_off() {
+        // Settings saved before the averaging stabilizer: every brush draws with it.
+        let old = Prefs::from_json(
+            r#"{"brush_rev": 3, "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.6, "pressure": "size", "tilt": false, "taper": true}}}"#,
+        );
+        let ink = old.brushes[BrushKind::Ink.index()];
+        assert!(!ink.pulled_string);
+        // The smoothing they chose stays; nothing is migrated (the revision is the same).
+        assert_eq!(ink.smoothing, 0.6);
+        assert_eq!(BRUSH_REV, 3);
+        assert!(Prefs::default().brushes.iter().all(|b| !b.pulled_string));
+        // It is written with each brush and read back, for that brush alone.
+        let json = Prefs::default().to_json();
+        assert_eq!(
+            json.matches(r#""pulled_string":false"#).count(),
+            5,
+            "{json}"
+        );
+        let mut chosen = Prefs::default();
+        chosen.brushes[BrushKind::Pencil.index()].pulled_string = true;
+        let json = chosen.to_json();
+        assert_eq!(json.matches(r#""pulled_string":true"#).count(), 1, "{json}");
+        let read = Prefs::from_json(&json);
+        assert_eq!(read, chosen);
+        assert!(read.brushes[BrushKind::Pencil.index()].pulled_string);
+        assert!(!read.brushes[BrushKind::Ink.index()].pulled_string);
+        // Anything else than a boolean keeps the default.
+        for odd in ["1", "\"yes\"", "null", "[true]"] {
+            let json = format!(r#"{{"brushes": {{"pencil": {{"pulled_string": {odd}}}}}}}"#);
+            assert!(
+                !Prefs::from_json(&json).brushes[BrushKind::Pencil.index()].pulled_string,
+                "{odd}"
+            );
+        }
     }
 
     fn pencil(json: &str) -> BrushSettings {

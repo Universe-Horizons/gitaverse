@@ -6,6 +6,10 @@
 //! window at 180 % (1512 × 982 logical pixels at scale 2). GPUI's texture upload and the platform's presentation come on
 //! top and are not measured here.
 //!
+//! Last, a slow line (a sample every 0.45 view pixels, 1600 × 1000 fitted): the editor's part
+//! per sample once the stroke is longer than the part still settling, with the averaging
+//! stabilizer and with the pulled string, at the default smoothing (20) and at 100.
+//!
 //! ```text
 //! cargo run -p gitaverse-ui-imagination --example latency \
 //!   --config 'profile.dev.package.gitaverse-ui-imagination.opt-level=3' \
@@ -83,6 +87,85 @@ fn main() {
     ] {
         println!("{}", case.name);
         run(&d, &case);
+    }
+    slow_lines(&d);
+}
+
+/// The slow line's samples, view pixels apart.
+const SLOW_STEP: f32 = 0.45;
+/// The slow line's samples.
+const SLOW_SAMPLES: u32 = 1000;
+/// The samples left out of the slow line's figures: by then the stroke is longer than the
+/// part still settling at a smoothing of 100 (86.5 view pixels).
+const SLOW_WARMUP: u32 = 250;
+
+/// The editor's part per sample on a slow line with a slight tremor, 1600 × 1000 fitted.
+fn slow_lines(d: &Drawing) {
+    println!(
+        "slow line, 1600 x 1000 fitted, a sample every {SLOW_STEP} view px: editor's part \
+         p50 / p95, averaging | pulled string"
+    );
+    for smoothing in [0.2, 1.0] {
+        for (brush, label, size) in [
+            (BrushKind::Ink, "ink pen", None),
+            (BrushKind::Pencil, "pencil", None),
+            (BrushKind::Marker, "marker", None),
+            (BrushKind::Airbrush, "airbrush", None),
+            (BrushKind::Marker, "marker 120", Some(120.0)),
+            (BrushKind::Airbrush, "airbrush 300", Some(300.0)),
+            (BrushKind::Eraser, "eraser 500", Some(500.0)),
+        ] {
+            let mut cells = Vec::new();
+            for pulled_string in [false, true] {
+                let mut e = Editor::new(Notebook::from_drawing(d.clone()), (1600.0, 1000.0));
+                e.set_active(1);
+                e.set_tool(Tool::Brush(brush));
+                if let Some(size) = size {
+                    e.set_size(size);
+                }
+                e.set_smoothing(smoothing);
+                e.set_pulled_string(pulled_string);
+                e.ensure_cache();
+                let step = SLOW_STEP / e.view.zoom;
+                let pen = PenSample {
+                    pressure: 0.7,
+                    tilt: Some((0.3, -0.1)),
+                };
+                let from = (600.0, 800.0);
+                let t0 = Instant::now();
+                e.begin_stroke(from, pen, t0).unwrap();
+                let mut input = vec![];
+                for i in 1..=SLOW_SAMPLES {
+                    let s = i as f32 * step;
+                    // A gentle bend, and a hand's tremor of 0.3 view px every 8 view px.
+                    let tremor =
+                        (s * e.view.zoom / 8.0 * std::f32::consts::TAU).sin() * 0.3 / e.view.zoom;
+                    let p = (from.0 + s, from.1 - 0.0004 * s * s + tremor);
+                    let pen = PenSample {
+                        pressure: 0.7 + 0.05 * (s / 40.0).sin(),
+                        ..pen
+                    };
+                    let now = t0 + Duration::from_millis(u64::from(i) * 5);
+                    let a = Instant::now();
+                    e.extend_stroke(p, pen, now);
+                    if i > SLOW_WARMUP {
+                        input.push(a.elapsed());
+                    }
+                }
+                e.end_stroke();
+                cells.push(format!(
+                    "{:6.3} / {:6.3} ms",
+                    ms(percentile(&mut input, 0.5)),
+                    ms(percentile(&mut input, 0.95)),
+                ));
+            }
+            println!(
+                "smoothing {:3} {label:12} {} | {}",
+                (smoothing * 100.0).round(),
+                cells[0],
+                cells[1]
+            );
+        }
     }
 }
 

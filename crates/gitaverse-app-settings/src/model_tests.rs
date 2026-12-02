@@ -460,7 +460,7 @@ mod diff_layers {
             "puck": false,
             "puck_at": {"x": 0.25, "y": 1},
             "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size",
-                                "tilt": false, "taper": true}},
+                                "tilt": false, "taper": true, "pulled_string": true}},
             "later": "kept"
         });
         assert!(ok(SettingKey::UiImagination, &good));
@@ -475,6 +475,11 @@ mod diff_layers {
         ] {
             assert!(ok(SettingKey::UiImagination, &old), "{old}");
         }
+        // Brush presets saved before a brush had its "Pulled string" stay valid.
+        let old = json!({"brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.6,
+                                             "pressure": "size", "tilt": false, "taper": true},
+                                     "pencil": {"pulled_string": false}}});
+        assert!(ok(SettingKey::UiImagination, &old), "{old}");
         // Imagination writes its `f32` values widened to `f64`: the least top (0.3 as an `f32`
         // is a little over 0.3) and the largest minimum (0.9 as an `f32` is a little under)
         // are inside their ranges.
@@ -495,6 +500,8 @@ mod diff_layers {
             json!({"brushes": {"ink": {"size": 0}}}),
             json!({"brushes": {"ink": {"pressure": "loud"}}}),
             json!({"brushes": {"ink": {"taper": 1}}}),
+            json!({"brushes": {"ink": {"pulled_string": "on"}}}),
+            json!({"brushes": {"ink": {"pulled_string": 1}}}),
         ] {
             assert!(!ok(SettingKey::UiImagination, &bad), "{bad}");
         }

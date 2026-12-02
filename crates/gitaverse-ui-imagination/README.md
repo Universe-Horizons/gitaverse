@@ -262,17 +262,88 @@ between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
 
 **Per brush** (side panel; `editor::BrushSettings`):
 
-- **Smoothing** 0–100 (`feel::Smoother`): 0 stores the pen's samples raw; up to 20 (the
-  default) it is the one-euro filter against jitter, held within 0.75 view pixels of the pen
-  (`feel::JITTER_LEASH`) so handwriting keeps its size and corners. Where the pen turns back
-  (the tip of a u) the stroke is put on the turning point, and at a sharp corner the leash
-  shortens; both are judged against the steadied stroke's heading and the pen's measured
-  jitter, never a single raw step, so a shaky pen keeps its jitter filtered. Above 20 the
-  stroke also follows the pen on a pulled string (a lazy brush, up to 16 view pixels at 100,
-  `feel::MAX_STRING`) for steadier lines: it rounds corners by at most the string and never
-  shrinks a shape. Distances are in view pixels whatever the zoom, and samples dispatched in a
-  burst (0 s apart) are filtered as at least 4 ms apart. When the pen lifts, the stroke is
-  finished to the pen's last point.
+- **Smoothing** 0–100 (`feel::Smoother`, `steady`): 0 stores the pen's samples raw. Above 0
+  the stroke is steadied in two steps, each bounded in distance, so it keeps the shape the pen
+  drew. Distances are in view pixels whatever the zoom.
+
+  1. **The jitter filter** follows the pen sample by sample: the one-euro filter, held within
+     0.75 view pixels of the pen (`feel::JITTER_LEASH`; less below a smoothing of 20) so
+     handwriting keeps its size and corners. Where the pen turns back (the tip of a u) the
+     stroke is put on the turning point, and at a sharp corner the leash shortens; both are
+     judged against the steadied stroke's heading and the pen's measured jitter, never a
+     single raw step, so a shaky pen keeps its jitter filtered. Samples dispatched in a burst
+     (0 s apart) are filtered as at least 4 ms apart. When the pen lifts, the stroke is
+     finished to the pen's last point. What the filter gives, less the samples the minimum
+     point distance leaves out, are the stroke's *raw points*.
+  2. **The averaging stabilizer** (`steady`; every brush's default) steadies the raw points
+     along the stroke, looking both ways. A filter that only looks back trails the pen: its
+     lag cuts corners and shrinks small writing. The tremor a slow hand leaves is a few
+     pixels long along the line (4 to 12 px) where the shapes of letters are longer (a loop
+     of radius 5 px is 31 px around), so the two are told apart in space, at the price of a
+     short stretch behind the pen that is still settling. The rule is a pure function of one
+     stroke's raw points (`steady::steady`), `s` being the arc length along them:
+     - *Anchors:* the stroke's two ends and every cusp. A cusp is a raw point where the chord
+       arriving over 2 px of arc and the chord leaving over 2 px turn by at least 60°; of a
+       run of such points (within 4 px of its first) the sharpest counts, and a point closer
+       than 1 px to the start or the end is never one.
+     - *The largest window:* `min(W, s − s(anchor before), s(anchor after) − s)`. Below 1 px
+       the point is left as it is, so cusps and both ends stay exactly in place.
+     - *Narrowed by the curve:* up to four times, a quadratic is fitted to `x(s)` and `y(s)`
+       over the half-window `h` with the weights `(1 − u²)²`, the curvature `κ` at the point
+       is taken from the fit, and `h` becomes `min(largest, 0.7 / κ)`, until it no longer
+       shrinks by more than 3 %. Measured at the window's own scale, a small wobble averages
+       out in a wide window and keeps it, while a real loop converges on 0.7 of its radius
+       and is left nearly untouched.
+     - *Gradual windows:* along the stroke `h` changes by at most 1 px per px of arc (a
+       forward and a backward pass taking minima), or neighbours with very different windows
+       would leave a kink.
+     - *The position* is that fit over the final `h`, at the point, at most `EPS` from the
+       raw position.
+     - *The pressure* is a weighted quadratic fit of the raw pressures (after the pressure
+       curve) over `min(W_P, s, total − s)`, within 0 to 1: only the two ends bound it, not
+       the cusps. Tilt is left as the pen gave it.
+
+     A stroke of fewer than 5 raw points is stored as it is. The slider sets the lengths
+     (`steady::Averaging::for_smoothing`): `W` and `EPS` grow from nothing to 12 px and
+     1.2 px at 20 (the default), and from there to 40 px and 4 px at 100, each in a straight
+     line; `W_P` is `W`, at most 12 px. At a smoothing of 1 the window is still under a pixel
+     and nothing is averaged. At the default, circles of radius 2 to 40 px keep their
+     radius within 0.1 % (0.02 % at most at a zoom of 0.5, 1 and 2), and of a 0.5 px wobble
+     on a straight line (at 100 %, the largest deviation left in its middle) 0 % passes at a
+     wavelength of 3 px, 2 % at 5 px, 8 % at 8 px, 32 % at 12 px, 82 % at 20 px and 98 % at
+     40 px; at 100, 30 % of a 40 px wave passes and 92 % of an 80 px one. What it does to
+     real strokes is in "Stroke scorecard".
+
+     *While the stroke is drawn* (`steady::Steadier`, `editor::resteady`) the stored points
+     are the steadied ones. A point's steadied value reads the raw points up to
+     `2 W + 6.5` px of arc ahead of it and nothing beyond (30.5 px at the default, 86.5 px
+     at 100: its own window, the windows of the points that far ahead, which the gradual
+     windows make it follow, and the 4 px run and 2 px chord that decide whether one of
+     those windows ends at a cusp). A point the stroke has grown that far past is *settled*:
+     it has the value the whole stroke gives it, to the bit, and is not worked out again.
+     Nor is a point's narrowed window once the widest window it was narrowed from ends
+     before the last stored raw point: the same raw points narrow it the same way however
+     the stroke goes on, so only the points within `W` of the pen are narrowed again at
+     each sample (a unit test holds every kept window to the whole stroke's). At every sample the same rule is run on the raw points with the pen's position as the
+     stroke's end, for the points that are not settled; so the stroke on screen is the
+     stroke that lifting the pen stores, and a stroke fed sample by sample stores exactly
+     what the rule gives the whole stroke at once (unit tests on scripted strokes, and
+     `tests/stroke_quality.rs` on every stroke of the sheet). Which samples become raw
+     points is decided on the raw points, so it does not depend on the steadying. A raw
+     pressure that changes afterwards (the press's first contact, known late; the pen
+     lifting) is followed: no point is settled while the first contact can still be
+     corrected, and a correction that comes later works every point out again.
+  3. **Pulled string** (the chip under the slider; per brush, off by default;
+     `BrushSettings::pulled_string`) is the stabilizer as it was before the averaging one,
+     bit for bit (`tests/stroke_quality.rs` holds it to what that engine stored for the
+     sheet at 0, 20, 60 and 100): the jitter filter, and above 20 the stroke follows the pen
+     on a pulled string (a lazy brush, up to 16 view pixels at 100, `feel::MAX_STRING`). It
+     stays put until the pen is farther than the string from it, then trails it at that
+     distance: steadier lines, corners rounded by at most the string, and shapes of about
+     the string's size made smaller (a 100 px circle keeps its radius; of the sheet's
+     letters the smallest side of a bounding box keeps 0.52 of its length at 60 and 0.21 at
+     100). Nothing is steadied along the stroke: positions and pressures are stored as the
+     string gives them.
 - **Pressure drives** size, opacity or both (`model::Dynamics`), and every stroke records the
   response it was drawn with (`model::Engine`). By default pressure drives both width and
   opacity on the pencil and the airbrush, and the width on the ink pen, the marker and the
@@ -281,8 +352,9 @@ between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
   dab renderer, so its pressure moves its width further instead (40 % to 100 %). New strokes
   use engine 3; strokes saved before keep the response they were drawn with (engine 2 or the
   classic one), drawn with the current outlines. The laws are in `law` (`BrushParams::radius`
-  and `tone`), `pencil` and `airbrush`. `p` is the pressure after the curve; a factor applies
-  only when pressure drives that property:
+  and `tone`), `pencil` and `airbrush`. `p` is the stored pressure (after the curve, and
+  steadied where the averaging stabilizer drew the stroke); a factor applies only when
+  pressure drives that property:
 
   | Brush | Engine | Radius (share of half the size) | Tone before the stroke opacity |
   |---|---|---|---|
@@ -349,7 +421,7 @@ between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
   most 30 % of the stroke's length each, following `1 − (1 − u)²` (steepest at the tip, flat
   where it meets the body); where the two ends meet the thinner wins, so a short stroke keeps
   its body. The taper is drawn, not stored: it scales the radius from the arc length when the
-  stroke is rendered, so the stored pressures are the pen's, and the stroke records it as
+  stroke is rendered, so it is not in the stored pressures, and the stroke records it as
   `+taper` in `dynamics`. The engine-3 pencil also lifts off to a point over 2.5 sizes and
   touches down crisp, without the chip (`pencil::tapers`). Strokes of engines 1 and 2 had their
   taper multiplied into their stored pressures (down to 35 % at the tip) and are drawn as
@@ -357,9 +429,10 @@ between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
   stroke leaves with the pressure the pen has when it moves off (a slow start does not begin
   with a blob); a tap's dot keeps the strongest pressure.
 
-These, with the pressure curve, whether the puck shows and where it sits (`puck_at`: `x` and
-`y` from 0 to 1; missing or out of range, the corner), are the settings that follow the
-user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated by
+These (each brush's stabilizer as `"pulled_string"`: without it, in settings saved before
+the averaging stabilizer, off), with the pressure curve, whether the puck shows and where it
+sits (`puck_at`: `x` and `y` from 0 to 1; missing or out of range, the corner), are the
+settings that follow the user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated by
 `gitaverse-app-settings`) through the view model's `ImaginationPrefs` contract
 (`BridgeImaginationPrefs` over the window's `GitBridge`, or `MemoryImaginationPrefs` without a
 core), saved 400 ms after the last change and when the view goes away, and restored in every
@@ -459,8 +532,10 @@ arrives as a right button (GPUI), so it zooms too.
   revisions still open in the history, compare and restore, since every reader goes through
   `format::from_json`. `idea.json` keeps version 1.
 - **Points:** each point is `[x, y, pressure]`, or `[x, y, pressure, tilt_x, tilt_y]` with tilt
-  from -1 to 1. The pressure is stored after the pressure curve and the ink pen's taper, so
-  what is stored is what was drawn. How a stored stroke looks (the brushes' response to
+  from -1 to 1. A point is stored after the pressure curve and the stabilizer: with the
+  averaging stabilizer its position and its pressure are the steadied ones, and its tilt
+  the pen's (strokes of engines 1 and 2 also have the ink pen's taper in their pressures).
+  So what is stored is what was drawn. How a stored stroke looks (the brushes' response to
   pressure and tilt, the curve through the points) is decided when it is rendered, so files do
   not change when it improves, and older strokes render with the current response.
 - **Dynamics:** a stroke may have `"dynamics"` after `opacity`: what pressure drove (`size`,
@@ -564,7 +639,10 @@ engine). Three steps:
 3. **Coverage** (`coverage`): every pixel's coverage computed exactly from the spans that
    reach it, the box-filtered signed distance to the round cone (`min(2r, clamp(0.5 − sd))`),
    so a line thinner than a pixel keeps exactly its width as ink and a tip fades to nothing.
-   Pixels more than 0.55 px inside are set without the distance math. It goes into a
+   Pixels more than 0.55 px inside are set without the distance math, and in a Solid stamp
+   the columns the span before set that way are skipped without being read (a wide brush's
+   next span lies mostly inside the one before; a unit test holds the bytes to those of
+   stamping the spans one at a time). It goes into a
    per-stroke state the size of the stroke's bounds, combined per pixel in one of three modes
    (`law::Mode`), then turned into colour once (`coverage::resolve`, dithered) and composited
    with the stroke opacity (`destination-out` for the eraser):
@@ -641,8 +719,17 @@ last frame drew from it, `LayerCache::wants_live_strokes`; a frame that finds no
 the layer cache's display instead); the tiles it touches are shown with it composited in,
 each keeping the spans that stopped changing in a state of its own, so a frame draws only the
 newest ones. Its spine is walked again each frame only from the first segment that is not yet
-final. When the pen lifts, those states become the stroke's marks in the active tiles, so the
-commit draws only the last spans and lifting the pen changes no pixel. The tiles of a frame
+final. A span is kept only when the points it reads are ones the averaging stabilizer will not
+move any more (`LayerCache::live_fixed`): a span that merely stayed the same for a frame while
+its points were settling would be taken back at the next, and the tile's state drawn again
+from the stroke's start. Measured with a scripted shaky row of zigzags and loops, 1,280 pen
+samples of the 24 px marker at Retina 180 % (frame and image, p50 / p95 / p99 / largest):
+1.0 / 1.4 / 1.5 / 3.5 ms with this, 1.0 / 3.6 / 36 / 49 ms without it (the pencil:
+0.5 / 0.7 / 0.8 / 2.5 ms, and 0.5 / 0.7 / 7.6 / 10 ms). On a smooth stroke, where kept spans
+seldom change, it costs a little instead (see "Live stroke latency" below: the Retina frames
+of `examples/latency.rs`). When the pen lifts, those states become the stroke's marks in
+the active tiles, so the commit draws only the last spans and lifting the pen changes no
+pixel. The tiles of a frame
 are capped at 160 MiB, the states of the stroke being drawn included (a tile with no room left
 for one draws the stroke's spans again each frame); past that a lower step is
 used, and below √2 the layer cache is shown. Below one device pixel
@@ -652,8 +739,9 @@ On screen at 180 % on a Retina display, with the settled tiles, a 30° edge goes
 90 % in 0.80 device pixels (1.17 for tiles at 4 scaled to 3.6), and a horizontal edge crosses
 one pixel per column (`detail` test `edges_are_sharp_on_a_retina_screen`).
 
-Input is smoothed with a one-euro filter and, at higher smoothing, a lag (see "Pen-only
-navigation and the pen's feel").
+Input is steadied before it is stored: a one-euro filter against jitter, then the averaging
+stabilizer along the stroke, or a brush's pulled string (see "Pen-only navigation and the
+pen's feel").
 
 **Layer cache** (`cache.rs`). Memory does not depend on the number of layers. The cache holds:
 
@@ -661,11 +749,26 @@ navigation and the pen's feel").
 - `layer`: the active layer alone;
 - `above`: every layer over the active one;
 - while drawing, a `display` buffer and a `live` state buffer (the stroke's final segments).
-  The newest part of the stroke, whose curve and end taper the next sample can still change,
-  is a small provisional tail (`raster::LiveTail`, the size of its own bounds) merged over
-  `live` into `display` and replaced at every sample. It is drawn as the stroke would be
-  committed if the pen lifted now (finished at the pen's raw position, with its end taper, or
-  as a tap's dot), so the stroke reaches the pen and lifting it changes no pixel.
+  The newest part of the stroke, which the next sample can still change, is a small
+  provisional tail (`raster::LiveTail`, the size of its own bounds) merged over `live` into
+  `display` and replaced at every sample. It is drawn as the stroke would be committed if
+  the pen lifted now (finished at the pen's raw position, with its end taper, or as a tap's
+  dot), so the stroke reaches the pen and lifting it changes no pixel.
+
+  **What is final** (`Editor::refresh_live`). A segment goes into `live` for good once none
+  of the points its curve reads (two behind, three ahead) can change any more: none is the
+  last stored point, and with the averaging stabilizer all of them are settled (the tail is
+  then at least the 30.5 view pixels at the default smoothing, 86.5 at 100, that are still
+  settling behind the pen; with the pulled string it is the last three segments). The
+  brush's law must also say that the tapers and the airbrush's dwell can no longer reach
+  the segment (`BrushParams::settled`), which is a matter of the stroke's length: with the
+  averaging stabilizer the length of the part still settling changes a little either way,
+  so the law is asked with a length the stroke cannot fall short of (`editor::least_lengths`:
+  the arc length at the last settled point, plus how far the farthest raw point since lies
+  from it, less the farthest the stabilizer moves a point). Unit tests draw a scripted shaky
+  stroke with the ink pen, the pencil, a tapered marker and the airbrush and compare, at
+  moments along the way, the `live` buffer with the committed stroke's first segments to
+  the byte, and the last frame with the committed stroke.
 
 That is at most 5 canvas buffers, whether the drawing has 1 layer or 100, however deep its groups
 nest and however many pages it has: the cache holds the current page only, and switching pages
@@ -736,6 +839,66 @@ changed pixels in 16-row bands, a tile the unfinished end cannot change keeps it
 and the unfinished end starts as a copy of the drawn state so pixels already at full are
 skipped. Wide brushes at Retina are still the slowest case.
 
+With the averaging stabilizer the editor steadies the points that are not settled at every
+sample, and the stroke's unfinished end is longer (see "What is final"). The same example in
+a release build (`cargo run --release -p gitaverse-ui-imagination --example latency`) on one
+machine, before (the engine with the pulled string only) and after, the editor's part per
+pen sample, p50 / p95 (after: the same in three runs, give or take 0.01 ms; the 500 px
+eraser's after is with the Solid stamp's skip of the span before, see "Coverage", which
+took it from 1.18 / 1.29 ms at 1600 × 1000 and 0.96 / 1.20 ms at Retina):
+
+| Brush | 1600 × 1000, before | after | Retina 180 %, before | after |
+|---|---|---|---|---|
+| Ink pen | 0.01 / 0.02 ms | 0.02 / 0.03 ms | 0.01 / 0.02 ms | 0.02 / 0.02 ms |
+| Pencil | 0.01 / 0.02 | 0.03 / 0.03 | 0.01 / 0.01 | 0.02 / 0.02 |
+| Marker | 0.02 / 0.03 | 0.03 / 0.04 | 0.02 / 0.02 | 0.02 / 0.03 |
+| Airbrush | 0.14 / 0.24 | 0.21 / 0.33 | 0.12 / 0.18 | 0.15 / 0.23 |
+| Airbrush 300 px | 0.71 / 1.23 | 0.87 / 1.52 | 0.69 / 1.06 | 0.79 / 1.25 |
+| Eraser 500 px | 0.71 / 0.81 | 0.69 / 0.79 | 0.55 / 0.88 | 0.53 / 0.77 |
+
+The frame and its image are as before at 1600 × 1000 (0.09 / 0.10 ms for the three pens). At
+Retina 180 % the tiles keep fewer spans of the stroke being drawn (only those of settled
+points), so a frame stamps a longer end: ink pen 0.70 / 1.01 ms (0.66 / 0.96 before), pencil
+0.65 / 0.93 (0.60 / 0.87), marker 0.99 / 1.56 (0.90 / 1.41), airbrush 2.96 / 4.19
+(2.71 / 4.04), the 300 px airbrush 25.1 / 35.6 (23.3 / 34.0) and the 500 px eraser
+17.6 / 23.3 ms (13.5 / 17.9).
+
+That example's stroke is a quick wave, a raw point every 2 to 3 view pixels. A slow line has
+more raw points in the stretch that is still settling, and that stretch is redrawn at every
+sample; it grows with the smoothing (30.5 view pixels at 20, 86.5 at 100), and a wide brush
+pays for each of its points. The example's last part draws a slow line (a sample every 0.45
+view pixels, 1600 × 1000 fitted, the default size of each brush unless one is given) and
+measures the editor's part per sample once the line is longer than that stretch, p50 / p95,
+with the averaging stabilizer and, in brackets, the pulled string (three runs agreed within
+3 %):
+
+| Brush | Smoothing 20 | Smoothing 100 |
+|---|---|---|
+| Ink pen | 0.04 / 0.04 ms (0.01 / 0.02) | 0.12 / 0.13 ms (0.02 / 0.02) |
+| Pencil | 0.04 / 0.05 (0.01 / 0.01) | 0.13 / 0.14 (0.02 / 0.02) |
+| Marker (24 px) | 0.07 / 0.08 (0.01 / 0.02) | 0.21 / 0.22 (0.03 / 0.03) |
+| Airbrush | 0.22 / 0.26 (0.08 / 0.13) | 0.44 / 0.50 (0.11 / 0.18) |
+| Marker 120 px | 0.26 / 0.28 (0.06 / 0.07) | 0.66 / 0.70 (0.08 / 0.09) |
+| Airbrush 300 px | 0.90 / 1.07 (0.56 / 0.73) | 1.50 / 1.69 (0.63 / 0.78) |
+| Eraser 500 px | 1.36 / 1.49 (0.44 / 0.52) | 3.22 / 3.41 (0.49 / 0.58) |
+
+Before the Solid stamp skipped the span before and before the narrowed windows were kept,
+the same run measured, at 20: 0.04 / 0.04 ms for the ink pen, 0.08 / 0.08 for the marker,
+0.43 / 0.46 for the 120 px marker and 4.86 / 5.75 for the 500 px eraser; at 100: 0.16 / 0.17,
+0.26 / 0.28, 1.15 / 1.34 and 12.7 / 13.9 ms. The 500 px eraser at 100 took more than the
+5 ms between two samples of a 200 Hz pen, so the app fell behind the pen; it now takes
+about two thirds of that. Neither change moves a pixel or a point: the scorecard, the
+handwriting harness and every test give what they gave.
+
+The budget the design holds the editor to, 0.25 ms per sample at the 95th percentile, is for
+the three pens (the ink pen, the pencil and the marker) at their default sizes, on the quick
+wave and on the slow line at every smoothing. The airbrush, whose soft dabs cost more with
+either stabilizer, and the brushes made much wider than their default are held only to
+keeping up with the pen: well under the 5 ms between samples at 200 Hz. The rule itself, on
+a slow line with a raw point every 0.4 px (the densest the minimum point distance allows at
+100 %), took 0.02 ms a sample at the default smoothing and 0.12 ms at 100 before the
+narrowed windows were kept.
+
 **Measured** with `cargo test -p gitaverse-ui-imagination --test memory -- --nocapture`. The
 drawing is 2560×1600 with 10 layers, 2,000 strokes (about 109,000 points) and a mix of all
 brushes. The test builds the cache, draws a live stroke, composites a 1600×1000 frame and a
@@ -778,14 +941,19 @@ difference between the two prints is what the change does to real strokes.
 one hand, 33 in pencil and 32 with the ink pen, 6,631 stored points: a sketch, three ink line
 samples (a squiggle, a slow outline and a light arc: strokes 26, 27 and 28, counted from 0)
 and handwriting whose strokes were turned and scattered, so no word can be read. The points
-are stored points: steadied once already at the default smoothing, without timestamps.
+are stored points: steadied once already by the jitter filter at the default smoothing (they
+were recorded before the averaging stabilizer), without timestamps. Beside the drawing lie
+what the tests hold the two stabilizers to: `steady-reference.json`, the averaging rule's
+output on every stroke from the prototype it was tuned as (`steady.py`, numpy), and
+`pulled-string-000.json`, `-020`, `-060` and `-100`, what the engine stored for the sheet at
+those smoothings before the averaging stabilizer.
 
 **Running it.**
 
 ```text
 cargo run --release -p gitaverse-ui-imagination --example stroke_score -- \
-  [<drawing.json>] [--smoothing <0-100>] [--firmness <0-1>] [--min-pressure <0-0.9>] \
-  [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]
+  [<drawing.json>] [--smoothing <0-100>] [--pulled-string] [--firmness <0-1>] \
+  [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]
 ```
 
 The example reads the sheet, or the `drawing.json` given (a `groups.json` beside it names each
@@ -794,12 +962,16 @@ stroke's points to the editor again as pen input (`Editor::begin_stroke`, `exten
 `end_stroke`; a sample every 5 ms; each stroke with its own brush, size, opacity, colour and
 dynamics, always with the current engine; unrotated at 100 %, or at `--zoom`) with the
 smoothing and the pressure curve of the flags (without them the app's defaults: smoothing 20
-and the linear curve, firmness 0.5, no minimum and a top of 1). `--fit` sets the firmness and
+with the averaging stabilizer and the linear curve, firmness 0.5, no minimum and a top of
+1). `--pulled-string` turns every brush's "Pulled string" on: the stabilizer as it was
+before the averaging one. `--fit` sets the firmness and
 the top as "Fit to my hand" would for the hand that drew the drawing, in place of `--firmness`
 and `--top` (`--min-pressure` still applies), and prints what it found in a `fit` line: how
 many body pressures, their median and their 99.5th percentile, and the top, gamma and
 firmness they give. It reads the drawing's stored pressures as the pen's own, which they are
-when the drawing was drawn with the linear curve, as the sheet was. It prints every measure twice, for the
+when the drawing was drawn with the linear curve, as the sheet was (in a drawing made with
+the averaging stabilizer they are the pen's pressures steadied along each stroke, which
+moves the percentiles the fit reads very little). It prints every measure twice, for the
 **input** and for what the engine **stored**, then how far the stored strokes are from the
 input's. `--out` also writes the page as the input draws it and as the stored strokes draw it
 (`input.png`, `stored.png`) and the stored strokes as a sheet of their own (`drawing.json`
@@ -834,34 +1006,63 @@ these):
   60°). The other 6,517 are the recorded points bit for bit, each stroke's first and last
   among them, except that a first point takes the pressure of a sample that rested within
   that distance of it (the press the pen moves off with; 3 strokes).
-- At the defaults (smoothing 20, 100 %) every stored point is within the stabilizer's
-  0.75 px of the recorded path (0.48 px at most on the sheet) and every recorded point within
-  0.75 + 0.4 px of the stored path (0.82 px at most). Each stroke starts on its first sample
-  and ends within 0.05 px of its last (on it, for every stroke of the sheet). 6,493 points
-  are stored. A fast, sparse stroke loses a little size where the filter trails the pen at a
+- At the defaults (smoothing 20 with the averaging stabilizer, 100 %) every stored point is
+  within 0.75 + 1.2 px of the recorded path (the jitter filter's leash and the farthest the
+  averaging moves a point; 0.54 px at most on the sheet) and every recorded point within
+  that and 0.4 px of the stored path (0.82 px at most). Each stroke starts on its first
+  sample and ends within 0.05 px of its last (on it, for every stroke of the sheet). 6,493
+  points are stored: the points the pulled string stores at this smoothing, of which the
+  averaging moves 3,970, by 0.41 px at most, and changes the pressure of 4,222, by 0.116 at
+  most. What it stores for each stroke is its rule over the whole stroke of those points,
+  to the bit.
+- Size. A fast, sparse stroke loses a little where the jitter filter trails the pen at a
   turn: of the 118 bounding box sides of at least 8 px, 6 come back more than 2 % shorter,
-  the worst by 4 % (stroke 63's width, 30.3 px as 29.1 px), and none longer.
-- This second pass of the jitter filter takes 9 to 26 % of the line samples' tremor off
-  (stroke 27: 368° to 295° per 100 px; the squiggle, stroke 26, keeps 91 % of its turning).
-  It leaves the width shiver (0.066 px) and the hooks: 17 strokes start with one and 6 end
-  with one.
+  the worst by 4 % (stroke 63's width, 30.3 px as 29.1 px). That is the jitter filter, here
+  for the second time, which both stabilizers share. The averaging itself leaves every
+  stroke its size: against the pulled string's strokes the side that loses most keeps
+  0.9989 of its length, and the one that gains most has 1.0041 of it (a fit rounds the top
+  of an arc a little higher than its points; against the recorded sheet 20 sides come back
+  longer, by 0.3 % at most).
+- Tremor. The slow outline (stroke 27) keeps 0.57 of its tremor, 368° per 100 px as 209°,
+  and the light arc (stroke 28) 0.42, 112° as 46°. The squiggle (stroke 26), a zigzag the
+  hand meant, keeps 0.885 of its turning (874° as 773°; of its tremor 0.87). The jitter
+  filter alone (the pulled string at this smoothing) leaves 295°, 83° and 730° of tremor.
+- The ink pen's width shiver falls from 0.066 px to 0.044 px rms (0.67 of it) and its
+  largest value from 0.66 px to 0.38 px: the pressures are steadied along the stroke. With
+  the pulled string all of it stays.
+- The hooks stay: 17 strokes start with one and 6 end with one. Both ends of a stroke are
+  anchors of the averaging.
+- More smoothing steadies slow lines more and still leaves letters their size: at 60 the
+  tremor of strokes 27 and 28 is 168° and 36°, at 100 it is 163° and 37°, the squiggle keeps
+  the same 773° of turning, the bounding boxes are those of the default (0.960 to 1.003),
+  and no stored point is more than 1.15 px (at 60) or 1.43 px (at 100) off the recorded
+  path. The pulled string at 60 and 100 takes more tremor off the slow outline (74° and 40°
+  left) by trailing the pen: box sides come back as short as 0.52 and 0.21 of the recorded
+  ones, the squiggle keeps 456° and 338° of its turning, and 5,610 and 4,106 points are
+  stored.
 - With the curve fitted to the sheet (`--fit`: a top of 1 and a firmness of 0.813, a gamma of
   1.99) the ink pen's line weight, its body width's p90 / p10, is 1.76 where the linear curve
-  gives 1.35 (the 10th percentile goes from 4.08 to 2.89 px, the 90th from 5.52 to 5.09 px),
+  gives 1.35 (the 10th percentile goes from 4.08 to 2.90 px, the 90th from 5.52 to 5.09 px),
   the pencil's ridge tone range is 0.137 where the linear curve gives 0.039 (0.400 to 0.536
   where it was 0.506 to 0.545), and the median body pressure is stored as 0.50 where it was
-  0.70. The curve changes each stored pressure and nothing else: the same 6,493 points at
-  the same places, each with the curve applied to the pressure the linear curve stores.
+  0.70. The curve changes the stored pressures and nothing else: the same 6,493 points at
+  the same places. It comes before the stabilizer: with the pulled string each stored
+  pressure is the curve applied to the pressure the linear curve stores, and the averaging
+  stabilizer steadies those curved pressures.
 
 The tests keep two kinds of numbers apart. The reference values of the recorded points
 (`reference-metrics.json`, from an independent numpy implementation) describe the sheet: the
 Rust measures agree with them to 1e-9 of each value, and to 1e-6 where a brush law is
 evaluated (in `f32`, as the renderer does). What the engine stores is the engine's, and a
 change to the engine may move it on purpose: `TREMOR_KEPT_AT_DEFAULTS`,
-`BOX_CHANGE_AT_DEFAULTS`, the two `SHIVER_…_KEPT_AT_DEFAULTS` and the hook counts in
-`tests/stroke_quality.rs` are the bounds such a change tightens. `FITTED_INK_WEIGHT` and
-`FITTED_PENCIL_TONE_RANGE` are the least line weight and pencil tone range the fitted curve
-must give the sheet.
+`SQUIGGLE_TURNING_KEPT`, `BOX_CHANGE_AT_DEFAULTS`, `BOX_SHRUNK_BY_AVERAGING`, the two
+`SHIVER_…_KEPT_AT_DEFAULTS` and the hook counts in `tests/stroke_quality.rs` are the bounds
+such a change tightens. `FITTED_INK_WEIGHT` and `FITTED_PENCIL_TONE_RANGE` are the least
+line weight and pencil tone range the fitted curve must give the sheet. The two stabilizers
+have references of their own: the averaging rule gives the prototype's output on every
+recorded stroke (within a step of the stored grid: 13 of the 6,631 points are one step
+off), and the pulled string stores for the sheet, at a smoothing of 0, 20, 60 and 100,
+exactly the positions and pressures the engine stored before the averaging stabilizer.
 
 **What it cannot tell.** The sheet is one hand with the pencil and the ink pen. It has no
 timing: the samples are replayed 5 ms apart whatever the pen's speed was. Its points were
@@ -1106,8 +1307,13 @@ Open a drawing, put the keyboard and mouse away.
    scrolls with the wheel or two fingers. Hover with the pen over the popover's right edge:
    report whether a scrollbar shows there that the pen can drag (it does not while macOS
    shows scroll bars only when scrolling).
-9. **Smoothing and dynamics.** Smoothing 0: a quick wobbly line keeps its wobble. 80: the line
-   trails behind the pen and is steady, and still ends under the pen when you lift. Pencil
+9. **Smoothing and dynamics.** Smoothing 0: a quick wobbly line keeps its wobble. 20 (the
+   default): draw a long line slowly: it comes out steadier than the hand drew it, the last
+   bit behind the pen settles as the pen moves on, and nothing changes when you lift; small
+   handwriting keeps its size, its corners and the tips of its letters. 80: slow lines are
+   steadier still, and the line stays under the pen. With the "Pulled string" chip on, at
+   80: the line trails behind the pen and is steady, rounds corners, and still ends under
+   the pen when you lift. Pencil
    with Tilt shading: lean the pen: the stroke broadens and softens. Ink pen: strokes start and
    end thin. Marker with Pressure drives Opacity: crossing the stroke over itself does not
    darken it.

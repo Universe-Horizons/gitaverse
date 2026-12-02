@@ -101,7 +101,11 @@ fn brush_properties() -> Value {
         },
         "smoothing": {
             "type": "number", "minimum": 0, "maximum": 1,
-            "description": "Stabilizer strength, 0 (raw pen) to 1 (heavy smoothing that trails the pen). The app default is 0.2. It works on time and speed, so the timing of the points matters."
+            "description": "Stabilizer strength, 0 (raw pen: every sample is stored as given) to 1. The app default is 0.2. The stabilizer averages the stroke along its length just behind the pen: slow, shaky lines lose their tremor and the line width stops shivering, while sharp corners, loops and both ends stay where the pen put them. Higher values average over a longer stretch (up to 12 px of line each way at 0.2, 40 px at 1) and may move a point further (at most 1.2 px at 0.2, 4 px at 1). A jitter filter before it works on time and speed, so the timing of the points matters a little."
+        },
+        "pulled_string": {
+            "type": "boolean",
+            "description": "The stabilizer as it was before the averaging one (off by default): above a smoothing of 0.2 the stroke trails the pen on a pulled string (up to 16 px at 1), which rounds corners and shrinks small shapes, and pressures are stored as given. With it the stored strokes are exactly what earlier versions stored."
         },
         "taper": {
             "type": "boolean",
@@ -201,7 +205,7 @@ pub fn list() -> Vec<Value> {
         json!({
             "name": "set_brush",
             "title": "Set brush",
-            "description": "Chooses the brush and changes its settings for the strokes that follow. Fields you leave out keep their current value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px). Each brush remembers its own size, opacity, smoothing and pressure setting; the colour is shared. Pass reset: true to go back to the brush's defaults first.",
+            "description": "Chooses the brush and changes its settings for the strokes that follow. Fields you leave out keep their current value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px). Each brush remembers its own size, opacity, smoothing, stabilizer and pressure setting; the colour is shared. Pass reset: true to go back to the brush's defaults first.",
             "inputSchema": {
                 "type": "object",
                 "properties": merge(brush_properties(), &json!({
@@ -507,6 +511,7 @@ fn brush_options(args: &Args) -> Result<BrushOptions, String> {
         opacity: ranged(args, "opacity", 0.01, 1.0)?,
         pressure_drives,
         smoothing: ranged(args, "smoothing", 0.0, 1.0)?,
+        pulled_string: boolean(args, "pulled_string")?,
         taper: boolean(args, "taper")?,
         tilt_shading: boolean(args, "tilt_shading")?,
     })
@@ -816,6 +821,7 @@ fn brush_json(s: &BrushSettings, brush: BrushKind) -> Value {
         "size": round(s.size, 2),
         "opacity": round(s.opacity, 3),
         "smoothing": round(s.smoothing, 3),
+        "pulled_string": s.pulled_string,
         "pressure_drives": s.dynamics.pressure.as_str(),
         "taper": s.taper,
         "tilt_shading": s.dynamics.tilt,

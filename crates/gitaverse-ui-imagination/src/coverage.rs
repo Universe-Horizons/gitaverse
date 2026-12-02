@@ -392,8 +392,16 @@ pub fn stamp(
     let mut changed = Changed::default();
     match law.mode() {
         Mode::Solid => {
+            let (mut prev, mut full) = (FullRows::default(), FullRows::default());
             for s in spans {
-                solid(target, &Cone::new(s), grid, &mut changed);
+                solid(
+                    target,
+                    &Cone::new(s),
+                    grid,
+                    (&prev, &mut full),
+                    &mut changed,
+                );
+                std::mem::swap(&mut prev, &mut full);
             }
         }
         Mode::Shaded => {
@@ -447,14 +455,50 @@ fn rows(c: &Cone, grid: Grid, h: i32) -> (i32, i32) {
     (y0, y1)
 }
 
-fn solid(target: &mut Pixmap, c: &Cone, grid: Grid, changed: &mut Changed) {
+/// The columns of a Solid cone's inset interval, row by row from `y0`: what [`solid`] set to
+/// full (or found full) on each row it stamped; empty on a row without one.
+#[derive(Debug, Default)]
+struct FullRows {
+    y0: i32,
+    cols: Vec<(i32, i32)>,
+}
+
+impl FullRows {
+    /// The full columns on row `y` (empty off the rows).
+    fn at(&self, y: i32) -> (i32, i32) {
+        usize::try_from(y - self.y0)
+            .ok()
+            .and_then(|i| self.cols.get(i).copied())
+            .unwrap_or((0, 0))
+    }
+
+    /// Starts again for a cone stamped from row `y0`.
+    fn reset(&mut self, y0: i32) {
+        self.y0 = y0;
+        self.cols.clear();
+    }
+}
+
+/// Stamps cone `c` of a Solid stroke and records its inset interval in `full`. `prev` holds
+/// that of the cone stamped just before it into the same `target`: those pixels are full
+/// already (it set them or found them so), so they are skipped without being read, which
+/// changes nothing but the time. A wide brush's next cone mostly lies inside the one before.
+fn solid(
+    target: &mut Pixmap,
+    c: &Cone,
+    grid: Grid,
+    (prev, full): (&FullRows, &mut FullRows),
+    changed: &mut Changed,
+) {
     let (w, h) = (target.width() as i32, target.height() as i32);
     let (y0, y1) = rows(c, grid, h);
+    full.reset(y0);
     let stride = w as usize * 4;
     let data = target.data_mut();
     for y in y0..y1 {
         let gy = (y + grid.offset.1) as f32 + 0.5;
         let Some((lo, hi)) = c.row(gy, c.reach) else {
+            full.cols.push((0, 0));
             continue;
         };
         let (x0, x1) = columns(lo, hi, grid.offset.0, 0, w);
@@ -462,9 +506,17 @@ fn solid(target: &mut Pixmap, c: &Cone, grid: Grid, changed: &mut Changed) {
         let (f0, f1) = c
             .interior(gy)
             .map_or((x0, x0), |(a, b)| columns(a, b, grid.offset.0, x0, x1));
+        full.cols.push((f0, f1));
+        // Full already: the previous cone's inset interval.
+        let (s0, s1) = prev.at(y);
         let row = y as usize * stride;
         let (mut c0, mut c1) = (i32::MAX, i32::MIN);
-        for x in x0..x1 {
+        let (before, after) = if s0 < s1 {
+            (x0..x1.min(s0), x0.max(s1)..x1)
+        } else {
+            (x0..x1, x1..x1)
+        };
+        for x in before.chain(after) {
             let i = row + x as usize * 4 + 3;
             if data[i] == 255 {
                 continue;
@@ -1249,6 +1301,109 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A Solid stamp skips the columns the previous span filled (`FullRows`): the spans of a
+    /// slow, wide stroke, of a quick one and of one whose width changes, stamped in one call,
+    /// give the bytes and the changed box that stamping them one call each (nothing skipped)
+    /// gives, on an empty state and on one with a stroke in it already.
+    #[test]
+    fn skipping_the_previous_span_changes_no_pixel() {
+        let mut seed = 0x9e37_79b9u32;
+        let mut rnd = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as f32 / u32::MAX as f32
+        };
+        let law = BrushParams::new(BrushKind::Eraser, 100.0);
+        let grid = Grid::canvas((-7, 4));
+        let mut skipped = 0usize;
+        for (step, radius, swell) in [
+            (0.45, 60.0, 0.0),
+            (0.45, 3.0, 0.0),
+            (4.0, 25.0, 0.0),
+            (0.8, 40.0, 0.4),
+            (12.0, 70.0, 0.2),
+            (0.3, 0.6, 0.0),
+        ] {
+            let (mut x, mut y, mut heading) = (40.0f32, 120.0f32, 0.0f32);
+            let knots: Vec<Knot> = (0..160)
+                .map(|k| {
+                    heading += (rnd() - 0.5) * 0.3;
+                    x += step * heading.cos();
+                    y += step * heading.sin() + (rnd() - 0.5) * 0.4;
+                    let r = radius * (1.0 + swell * (k as f32 * 0.2).sin()) + rnd() * 0.3;
+                    knot(x, y, r)
+                })
+                .collect();
+            let spans: Vec<Span> = knots
+                .windows(2)
+                .enumerate()
+                .map(|(k, w)| Span {
+                    a: w[0],
+                    b: w[1],
+                    before: None,
+                    before_r: 0.0,
+                    last: k + 2 == knots.len(),
+                })
+                .collect();
+            for prefilled in [false, true] {
+                let mut base = Pixmap::new(260, 240).unwrap();
+                if prefilled {
+                    let across = Span {
+                        a: knot(0.0, 60.0, 30.0),
+                        b: knot(250.0, 200.0, 12.0),
+                        before: None,
+                        before_r: 0.0,
+                        last: true,
+                    };
+                    stamp(&mut base, &[across], law, &StampCtx { total: 0.0 }, grid);
+                }
+                let mut whole = base.clone();
+                let together = stamp(&mut whole, &spans, law, &StampCtx { total: 0.0 }, grid);
+                let mut one_by_one = base.clone();
+                let mut apart: Option<PixelRect> = None;
+                for span in &spans {
+                    let r = stamp(
+                        &mut one_by_one,
+                        std::slice::from_ref(span),
+                        law,
+                        &StampCtx { total: 0.0 },
+                        grid,
+                    );
+                    apart = match (apart, r) {
+                        (Some(a), Some(b)) => Some(a.union(b)),
+                        (a, b) => a.or(b),
+                    };
+                }
+                let what = format!("step {step}, radius {radius}, prefilled {prefilled}");
+                assert!(
+                    whole.data() == one_by_one.data(),
+                    "{what}: the pixels differ"
+                );
+                assert_eq!(together, apart, "{what}: the changed box differs");
+                // The skip had something to skip: rows where a span's previous one had full
+                // columns.
+                let (mut prev, mut full) = (FullRows::default(), FullRows::default());
+                let mut scratch = base.clone();
+                for span in &spans {
+                    let cone = Cone::new(span);
+                    solid(
+                        &mut scratch,
+                        &cone,
+                        grid,
+                        (&prev, &mut full),
+                        &mut Changed::default(),
+                    );
+                    let rows = full.y0..full.y0 + full.cols.len() as i32;
+                    skipped += rows.filter(|y| prev.at(*y).0 < prev.at(*y).1).count();
+                    std::mem::swap(&mut prev, &mut full);
+                }
+                assert!(scratch.data() == whole.data(), "{what}");
+            }
+        }
+        assert!(skipped > 10_000, "{skipped}");
     }
 
     #[test]

@@ -278,7 +278,8 @@ impl Viewport {
         self.detail.end_frame();
         let mut damage = damage;
         if let Some(plan) = plan.as_ref().filter(|_| tiles) {
-            self.detail.update_live(plan, cache.live_strokes());
+            self.detail
+                .update_live(plan, cache.live_strokes(), cache.live_fixed());
             // While a stroke is drawn on the tiles, they know which of them changed: the
             // canvas-resolution change misses what only shows at screen resolution, and the
             // inside of a wide brush, behind its end, stays as it was.
