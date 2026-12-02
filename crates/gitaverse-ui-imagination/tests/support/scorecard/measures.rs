@@ -168,11 +168,15 @@ impl Track {
 /// are the pen's own pressures when the strokes were drawn with the linear curve, as the
 /// recorded sheet's were (a stroke stores its pressures after the curve).
 ///
+/// As in the app, a stroke of the eraser is left out: a hand presses differently to rub
+/// something out than to draw. (A drawing does not say which strokes the pen's eraser end
+/// drew, or which were cancelled, as the app knows of a session's.)
+///
 /// The app takes a stroke's body by its pen samples, which come at an even rate; stored points
 /// have no times, so here it is the body by length, as every other measure of the scorecard.
 pub(crate) fn hand(tracks: &[Track]) -> HandPressures {
     let mut hand = HandPressures::new();
-    for track in tracks {
+    for track in tracks.iter().filter(|t| t.brush != BrushKind::Eraser) {
         for i in track.body() {
             hand.add(track.pressure[i] as f32);
         }

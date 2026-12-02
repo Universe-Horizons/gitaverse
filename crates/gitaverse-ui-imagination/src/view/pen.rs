@@ -11,6 +11,11 @@
 //! is while it is below the pen's whole range, and Reset brings the whole range back with the
 //! linear curve.
 //!
+//! The Pen popover is as high as what it holds and never higher than the canvas less its
+//! margin. In a canvas lower than that (a small window) its body scrolls between the title
+//! and the foot, which stay in sight: the line about the hand and the two actions are never
+//! cut off.
+//!
 //! The Pen popover also tells whether the pen's pressure arrives: the live reading (raw and
 //! after the curve), a test strip to press on, a sparkline and a line about the last stroke
 //! (its events, how long it took, its events per second, and whether the pen's pressures came
@@ -40,7 +45,9 @@ use tiny_skia::{Color, Paint, PathBuilder, Pixmap, Rect, Stroke as Line, Transfo
 
 use gitaverse_ui_theme::Theme;
 use gitaverse_ui_theme::metrics::{font, radius, space};
-use gitaverse_ui_theme::widgets::{Button, ChipButton, eyebrow, labelled, static_text, tooltip};
+use gitaverse_ui_theme::widgets::{
+    Button, ChipButton, eyebrow, labelled, scroll_area, static_text, tooltip,
+};
 
 use super::canvas::{rgba8, straight_image};
 use super::{ImaginationView, Mode, Popover, Slider};
@@ -680,24 +687,27 @@ impl ImaginationView {
             }
             Mode::Gallery => return None,
         };
-        let shell = |id: &'static str, label: &'static str| {
+        // A popover's look: a raised, bordered column that takes the pointer (a press on it
+        // never reaches the canvas under it).
+        let panel = |id: &'static str, label: &'static str| {
             div()
                 .id(id)
                 .debug_selector(move || id.to_owned())
                 .role(Role::Group)
                 .aria_label(label)
                 .occlude()
-                .absolute()
-                .top(space::PX8)
                 .flex()
                 .flex_col()
                 .gap(space::PX10)
-                .p(space::PX12)
                 .rounded(radius::MENU)
                 .bg(t.raised)
                 .border_1()
                 .border_color(t.line2)
                 .shadow(t.shadow())
+        };
+        // A short popover, placed under the top bar.
+        let shell = |id: &'static str, label: &'static str| {
+            panel(id, label).absolute().top(space::PX8).p(space::PX12)
         };
         Some(match popover {
             Popover::Pen => {
@@ -748,10 +758,18 @@ impl ImaginationView {
                     f => format!("Firm {:.0}%", (f - 0.5) * 200.0),
                 };
                 let status = self.pen_status();
-                shell("pen-popover", "Pen pressure")
-                    .right(space::PX8)
-                    .w(px(POPOVER_WIDTH))
-                    .child(eyebrow("Pen pressure", t))
+                // What scrolls when the canvas is lower than the popover: the curve, the
+                // readings and the last stroke. The padding is the scroll area's own, so its
+                // scrollbar runs in the popover's margin, clear of the sliders. The popover is
+                // as high as what it holds, so the body's least height is left to its content:
+                // with the theme's zero minimum (meant for a column of a set height) the body
+                // counts as empty while the popover's height is worked out. It still gives
+                // way in a low canvas, as any scroll area does.
+                let body = scroll_area("pen-popover-scroll")
+                    .flex_1()
+                    .min_h_auto()
+                    .px(space::PX12)
+                    .gap(space::PX10)
                     .child(
                         labelled(
                             "pen-preview",
@@ -842,14 +860,26 @@ impl ImaginationView {
                                 .text_size(font::CAPTION)
                                 .text_color(t.warn),
                         )
-                    })
+                    });
+                // The foot stays in sight whatever scrolls above it: how much of the hand was
+                // measured, and the curve's two actions (set it from the hand, or back to
+                // linear).
+                let foot = div()
+                    .debug_selector(|| "pen-popover-foot".to_owned())
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap(space::PX10)
+                    .px(space::PX12)
+                    .pt(space::PX10)
+                    .border_t_1()
+                    .border_color(t.line)
                     .child(
                         static_text("pen-fit-status", fit_line)
                             .debug_selector(|| "pen-fit-status".to_owned())
                             .text_size(font::CAPTION)
                             .text_color(t.muted),
                     )
-                    // The curve's two actions: set it from the hand, or back to linear.
                     .child(
                         div()
                             .flex()
@@ -878,6 +908,32 @@ impl ImaginationView {
                                         this.changed(cx);
                                     })),
                             ),
+                    );
+                // The room the popover may take is the canvas less its margin: this frame,
+                // which holds nothing else and takes no pointer event. The popover is as high
+                // as what it holds and never higher than the frame; in a lower canvas (a small
+                // window) its body scrolls between the title and the foot.
+                div()
+                    .absolute()
+                    .top(space::PX8)
+                    .right(space::PX8)
+                    .bottom(space::PX8)
+                    .flex()
+                    .flex_col()
+                    .child(
+                        panel("pen-popover", "Pen pressure")
+                            .w(px(POPOVER_WIDTH))
+                            .min_h_0()
+                            .max_h_full()
+                            .py(space::PX12)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .px(space::PX12)
+                                    .child(eyebrow("Pen pressure", t)),
+                            )
+                            .child(body)
+                            .child(foot),
                     )
                     .into_any_element()
             }

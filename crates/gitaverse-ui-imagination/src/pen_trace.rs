@@ -14,8 +14,10 @@
 //! on the 256-step grid (multiples of 1/255, 0.003922). The last two columns are filled on the
 //! rows of a macOS tablet point only, with the two pressures the event carried: `tablet`, the
 //! tablet point's own (16 bits; empty when the event had none to read), and `nsevent`,
-//! `NSEvent`'s (8 bits on a pen's mouse events). `pressure` is `tablet` whenever that is above
-//! 0, else `nsevent`, clamped to 0..=1.
+//! `NSEvent`'s (8 bits on a pen's mouse events). `pressure` is `tablet` when that is above 0
+//! and no more than one 8-bit step (1/255) from `nsevent` (or `nsevent` is 0), else `nsevent`,
+//! clamped to 0..=1. A row whose two pressures were farther apart, so that `nsevent` was used
+//! although `tablet` had a value, ends its `subtype` with `apart` (`7 tip apart`).
 //!
 //! Traces written before those two columns existed have ten columns and four decimals in
 //! their pressures. [`read_csv`] reads both, and a file may hold both: appending to an older

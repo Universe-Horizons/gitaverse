@@ -19,7 +19,9 @@
 //! the tablet-point subtype `NSEvent` answers with the mouse event's pressure whenever that is
 //! not 0, and macOS keeps that one in 8 bits (`NXEventData.mouse.pressure`, 0 to 255), while
 //! the tablet point's own has 16 (`NXTabletPointData.pressure`, 0 to 65535). Reading the
-//! `CGEvent` needs no unsafe code: objc2-app-kit and objc2-core-graphics wrap both calls.
+//! `CGEvent` needs no unsafe code: objc2-app-kit and objc2-core-graphics wrap both calls. The
+//! monitor reports both as it read them; which one is the pen's is the pure
+//! [`crate::pressure_choice`].
 
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -295,10 +297,10 @@ mod tests {
     use objc2_core_graphics::{CGEventMouseSubtype, CGEventType, CGMouseButton};
 
     use super::*;
-    use crate::pen_pressure;
+    use crate::{MOUSE_PRESSURE_STEP, PressureChoice, pen_pressure};
 
     /// One step of the mouse event's pressure (8 bits) and of the tablet point's (16 bits).
-    const MOUSE_STEP: f64 = 1.0 / 255.0;
+    const MOUSE_STEP: f64 = MOUSE_PRESSURE_STEP;
     const TABLET_STEP: f64 = 1.0 / 65_535.0;
 
     /// The mouse events the monitor watches.
@@ -363,9 +365,36 @@ mod tests {
 
     #[test]
     fn a_pens_mouse_event_gives_the_tablet_points_16_bit_pressure() {
-        // Tablet pressure and mouse pressure set apart, to tell which one comes back. On
-        // macOS 27 `NSEvent` answered 166 / 255 (the mouse pressure, in 8 bits) and the
-        // tablet point read 8090 / 65535.
+        // One press, as a driver sends it: the tablet point at 42,880 of 65,535 and the mouse
+        // pressure the same press. `NSEvent` answers with the mouse pressure's 8 bits (166 of
+        // 255), the tablet point reads its 16, and that finer reading is the pen's pressure.
+        on_appkit(|| {
+            for ty in MOUSE_TYPES {
+                let press = 42_880.0 * TABLET_STEP;
+                // A quarter of a level above it, so the level is the same whether macOS
+                // truncates or rounds.
+                let event = pen_event(ty, press + TABLET_STEP / 4.0, press);
+                let p = read_point(&event);
+                let coarse = f64::from(p.pressure);
+                assert!((coarse - 166.0 * MOUSE_STEP).abs() < 1e-6, "{coarse}");
+                let own = p.tablet_pressure.expect("the event has a CGEvent");
+                assert!((own - press).abs() < 1e-9, "{own}");
+                // The 8 bits lose what the 16 keep, and the two are one press.
+                assert!(own > coarse && own - coarse < MOUSE_STEP);
+                assert_eq!(p.pressure_choice(), PressureChoice::Tablet);
+                assert_eq!(p.pen_pressure(), own as f32);
+                assert_eq!(p.pen_pressure(), pen_pressure(Some(own), p.pressure));
+            }
+        });
+    }
+
+    #[test]
+    fn two_pressures_set_apart_are_both_read_and_the_events_own_is_kept() {
+        // Tablet pressure and mouse pressure set apart, to tell which one each accessor
+        // gives back. On macOS 27 `NSEvent` answered 166 / 255 (the mouse pressure, in 8 bits)
+        // and the tablet point read 8090 / 65535. A driver that sent such a pair would shape
+        // its two pressures differently: the pen's pressure then stays `NSEvent`'s, the one
+        // the app drew with before it read the tablet point.
         on_appkit(|| {
             for ty in MOUSE_TYPES {
                 let event = pen_event(ty, 0.123_456, 0.654_321);
@@ -376,8 +405,8 @@ mod tests {
                 let own = p.tablet_pressure.expect("the event has a CGEvent");
                 assert!((own - 0.123_456).abs() < TABLET_STEP, "{own}");
                 assert!((own * 65_535.0 - (own * 65_535.0).round()).abs() < 1e-6);
-                // And that is the pen's pressure.
-                assert_eq!(p.pen_pressure(), own as f32);
+                assert_eq!(p.pressure_choice(), PressureChoice::Apart);
+                assert_eq!(p.pen_pressure(), p.pressure);
                 assert_eq!(p.pen_pressure(), pen_pressure(Some(own), p.pressure));
             }
         });
@@ -388,13 +417,15 @@ mod tests {
         // The (tablet, mouse) pairs the defect was found with (a left-mouse-dragged event of
         // the tablet-point subtype): `NSEvent` gave the mouse pressure in 8 bits whenever it
         // was set (166, 127 and 25 of 255) and the tablet point's own only without it, while
-        // the tablet point read 8090, 32793, 6553 and 21842 of 65535.
+        // the tablet point read 8090, 32793, 6553 and 21842 of 65535. The pen's pressure is
+        // the tablet point's wherever the two are one press, and `NSEvent`'s for the first
+        // pair, whose pressures were set apart.
         on_appkit(|| {
-            for (tablet, mouse) in [
-                (0.123_456, 0.654_321),
-                (0.500_4, 0.500_4),
-                (0.1, 0.1),
-                (0.333_3, 0.0),
+            for (tablet, mouse, choice) in [
+                (0.123_456, 0.654_321, PressureChoice::Apart),
+                (0.500_4, 0.500_4, PressureChoice::Tablet),
+                (0.1, 0.1, PressureChoice::Tablet),
+                (0.333_3, 0.0, PressureChoice::Tablet),
             ] {
                 let event = pen_event(CGEventType::LeftMouseDragged, tablet, mouse);
                 let p = read_point(&event);
@@ -409,7 +440,13 @@ mod tests {
                 } else {
                     assert_eq!(p.pressure, own as f32);
                 }
-                assert_eq!(p.pen_pressure(), own as f32, "{tablet} {mouse}");
+                assert_eq!(p.pressure_choice(), choice, "{tablet} {mouse}");
+                let pen = if choice == PressureChoice::Apart {
+                    p.pressure
+                } else {
+                    own as f32
+                };
+                assert_eq!(p.pen_pressure(), pen, "{tablet} {mouse}");
             }
         });
     }

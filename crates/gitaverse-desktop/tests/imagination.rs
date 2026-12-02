@@ -9,7 +9,7 @@ mod support;
 use gitaverse_ui_imagination::editor::Tool;
 use gitaverse_ui_imagination::model::BrushKind;
 use gitaverse_ui_model::TabKind;
-use gpui::{Focusable as _, TestAppContext};
+use gpui::{Focusable as _, TestAppContext, px, size};
 
 use support::{Win, demo, open_with};
 
@@ -273,4 +273,39 @@ fn imagination_view_changes_reach_the_store(cx: &mut TestAppContext) {
     w.store.close_tab(i);
     w.settle();
     assert_eq!(w.store.tab_view(DEMO_TAB), None);
+}
+
+/// Rust addition: in the app's smallest window the canvas is lower than the Pen popover wants
+/// to be (474 px under the tab strip, the top bar and above the page bar). The popover then
+/// ends inside the canvas, with its foot ("Fit to my hand", Reset) in sight.
+#[gpui::test]
+fn the_pen_popover_keeps_its_actions_in_sight_in_the_smallest_window(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    w.keys("ctrl-shift-d");
+    w.click("open-Moon base");
+    let (width, height) = gitaverse_desktop::WINDOW_MIN_SIZE;
+    w.window.simulate_resize(size(px(width), px(height)));
+    w.settle();
+    w.click("chip-pen-settings");
+    let canvas = w.bounds("imagination-canvas").expect("the canvas");
+    let popover = w.bounds("pen-popover").expect("the Pen popover");
+    assert!(canvas.size.height < px(500.0), "{canvas:?}");
+    // Capped at the canvas less its 8 px margin.
+    assert_eq!(popover.top(), canvas.top() + px(8.0));
+    assert_eq!(popover.bottom(), canvas.bottom() - px(8.0));
+    for id in ["pen-fit-status", "button-pen-fit", "button-pen-reset"] {
+        let b = w.bounds(id).unwrap_or_else(|| panic!("no element {id}"));
+        assert!(
+            b.top() > popover.top() && b.bottom() < popover.bottom(),
+            "{id}: {b:?} in {popover:?}"
+        );
+        assert!(
+            b.left() > popover.left() && b.right() < popover.right(),
+            "{id}: {b:?} in {popover:?}"
+        );
+    }
+    // What does not fit scrolls above the foot: the last stroke's line is below the fold.
+    let foot = w.bounds("pen-popover-foot").expect("the popover's foot");
+    let last = w.bounds("pen-last-stroke").expect("the last stroke's line");
+    assert!(last.top() > foot.top(), "{last:?} {foot:?}");
 }

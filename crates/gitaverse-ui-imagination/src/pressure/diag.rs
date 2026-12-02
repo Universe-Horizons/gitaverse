@@ -215,6 +215,8 @@ pub struct SourceDiag {
     /// X11: the tablet's pressure valuator range (min, max), for example (0.0, 65535.0).
     pub pressure_range: Option<(f64, f64)>,
     /// Tablet events by kind ("point", "proximity", "mouse", "motion", ...), sorted by name.
+    /// On macOS the kind "pressures apart" counts, a second time, the points whose two
+    /// pressures were too far apart for the tablet point's own to be used.
     pub event_tally: Vec<(&'static str, u32)>,
 }
 
@@ -261,8 +263,9 @@ pub struct TraceRow {
     /// Monitor: "point" | "proximity" | "mouse" | "motion" | "press" | "release". GPUI:
     /// "press" (first event of a stroke) | "move".
     pub kind: &'static str,
-    /// Monitor: device id / pen end / X11 device name. GPUI: "" or "replay" (same position as
-    /// the previous event).
+    /// Monitor: device id / pen end / X11 device name; a macOS tablet point whose two
+    /// pressures were too far apart for the tablet point's own to be used ends with `apart`.
+    /// GPUI: "" or "replay" (same position as the previous event).
     pub subtype: String,
     /// Monitor: the `TabletSample` position (physical window px, as pushed into the
     /// `SampleQueue`). GPUI: the logical position passed to `PenInput::sample`.
@@ -271,9 +274,9 @@ pub struct TraceRow {
     pub y: f32,
     /// GPUI rows: the window scale passed to `PenInput::sample`. Monitor rows: 0.0.
     pub scale: f32,
-    /// Monitor: the pen's pressure of the event, 0..=1 (on macOS the tablet point's own when
-    /// it has one, else `NSEvent`'s: [`Self::tablet`], [`Self::nsevent`]). GPUI: the matched
-    /// sample's pressure, None on a miss.
+    /// Monitor: the pen's pressure of the event, 0..=1 (on macOS the tablet point's own while
+    /// it is within one 8-bit step of `NSEvent`'s, else `NSEvent`'s: [`Self::tablet`],
+    /// [`Self::nsevent`]). GPUI: the matched sample's pressure, None on a miss.
     pub pressure: Option<f32>,
     /// GPUI rows only.
     pub matched: Option<TraceMatch>,
@@ -281,7 +284,8 @@ pub struct TraceRow {
     pub used: Option<f32>,
     /// Rows of a macOS tablet point only: the tablet point's own pressure as the event
     /// carried it (16 bits; `None` when it had no `CGEvent`), before it was chosen or clamped.
-    /// [`Self::pressure`] is this one whenever it is above 0.
+    /// [`Self::pressure`] is this one when it is above 0 and no more than one 8-bit step
+    /// (1/255) from [`Self::nsevent`], or `nsevent` is 0.
     pub tablet: Option<f32>,
     /// Rows of a macOS tablet point only: `NSEvent`'s `pressure` of the same event (8 bits on
     /// a pen's mouse events), which [`Self::pressure`] falls back to.

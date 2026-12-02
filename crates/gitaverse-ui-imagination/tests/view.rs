@@ -468,7 +468,10 @@ fn double_click(window: &mut VisualTestContext, selector: &str) {
 /// Types `name` into the rename field a double click opened (replacing its text) and
 /// presses Enter.
 fn type_name(window: &mut VisualTestContext, name: &str) {
-    window.simulate_keystrokes("ctrl-a");
+    // Select all is the platform's own key: Cmd+A on macOS, where the field reads Ctrl+A as
+    // "to the start of the line" (and the name would land in front of the old one), Ctrl+A
+    // elsewhere. GPUI reads `secondary` as exactly that.
+    window.simulate_keystrokes("secondary-a");
     window.simulate_input(name);
     window.simulate_keystrokes("enter");
     window.run_until_parked();

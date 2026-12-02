@@ -22,13 +22,17 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Fixed: Pen settings fit a small window
+<!-- id: pen-popover-small-window; show: imagination; icon: brush_ink -->
+In a small window the bottom of **Pen** in Imagination's top bar was cut off. It now stays inside the canvas: its readings scroll, and **Fit to my hand** and **Reset** stay in sight at its foot.
+
 ### New: Fit the pen's pressure to your hand
 <!-- id: imagination-fit-to-my-hand; show: imagination; icon: brush_ink -->
 Write a few words with your pen in Imagination, then open **Pen** in the top bar and press **Fit to my hand**: it sets the pressure curve from how hard you press, so your light and firm strokes look different. **Reset** puts the linear curve back.
 
-### Improved: Finer pen pressure on a Mac
+### Improved: Your tablet's own pressure reading on a Mac
 <!-- id: mac-pen-fine-pressure; show: imagination; icon: brush_ink; platform: macos -->
-Imagination now reads your tablet's finer pressure signal instead of the one limited to 256 steps, so light touches and soft pressure curves change smoothly. After a stroke, **Pen** in the top bar says whether its pressure arrived in fine steps or in 256 steps only.
+Imagination now reads your tablet's own pressure reading when the tablet sends one, which can be finer than the 256 steps it read before. After a stroke, **Pen** in the top bar says whether the pressure arrived in fine steps or in 256 steps only.
 
 ### Improved: See how finely your pen's pressure arrives
 <!-- id: pen-pressure-steps; show: imagination; icon: brush_pencil; platform: linux -->

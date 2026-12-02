@@ -9,13 +9,16 @@
 //!   flips it with the content view's height into points from the top-left; the samples are
 //!   kept in physical pixels like X11's, so the flipped point is multiplied by the window's
 //!   backing scale ([`window_position`]).
-//! - **Pressure** is the tablet point's own (16 bits) when the event carries one above 0, and
-//!   `NSEvent`'s otherwise ([`PointEvent::pen_pressure`]): for a pen's mouse events `NSEvent`
-//!   answers with the mouse event's pressure, which macOS keeps in 8 bits (256 steps). It is
-//!   clamped to 0..=1 ([`normalize_pressure`]). **Tilt** is clamped to -1..=1 with y negated,
-//!   so that positive y leans towards the user as on X11 ([`normalize_tilt`]). Tilt is stored
-//!   only once the device has reported a non-zero tilt since it came near, so a pen without
-//!   tilt sensors does not write `0, 0` into every point.
+//! - **Pressure** is the tablet point's own (16 bits) while it is the same press as
+//!   `NSEvent`'s, read finer, and `NSEvent`'s otherwise ([`PointEvent::pen_pressure`]): for a
+//!   pen's mouse events `NSEvent` answers with the mouse event's pressure, which macOS keeps in
+//!   8 bits (256 steps). A sample whose two pressures are more than one of those steps apart
+//!   (a driver that shapes them differently) keeps `NSEvent`'s and is counted
+//!   ([`PRESSURES_APART`]), so reading the tablet point never changes how a pen responds. The
+//!   pressure is clamped to 0..=1 ([`normalize_pressure`]). **Tilt** is clamped to -1..=1 with
+//!   y negated, so that positive y leans towards the user as on X11 ([`normalize_tilt`]). Tilt
+//!   is stored only once the device has reported a non-zero tilt since it came near, so a pen
+//!   without tilt sensors does not write `0, 0` into every point.
 //! - **Proximity:** a pen is near between its entering and leaving proximity events. A tablet
 //!   sample while nothing is near (the pen was already near when the editor opened) counts as
 //!   the pen coming near; a plain mouse event means no pen drives the pointer (its leaving
@@ -26,15 +29,19 @@
 //!   comes from the proximity event's device type ([`pen_end`]).
 //! - **Diagnostics:** every event is tallied by kind and sent to the pen trace
 //!   ([`super::diag::trace`]); a tablet point's row holds both of its pressures as the event
-//!   carried them ([`TraceRow::tablet`], [`TraceRow::nsevent`]) beside the one used. A tablet
-//!   sample addressed to another window
-//!   ([`TabletEvent::OtherWindow`]) is only tallied, as `"other window"`. Once any tablet
-//!   sample or proximity event has arrived, [`TabletState::tablet_seen`] stays true, so the
-//!   Pen popover's hints do not disappear when the popover is opened with a mouse.
+//!   carried them ([`TraceRow::tablet`], [`TraceRow::nsevent`]) beside the one used, and ends
+//!   its subtype with `apart` when the two were too far apart for the tablet point's to be
+//!   used. Those samples are tallied a second time, as [`PRESSURES_APART`]. A tablet sample
+//!   addressed to another window ([`TabletEvent::OtherWindow`]) is only tallied, as
+//!   `"other window"`. Once any tablet sample or proximity event has arrived,
+//!   [`TabletState::tablet_seen`] stays true, so the Pen popover's hints do not disappear when
+//!   the popover is opened with a mouse.
 
 use std::time::{Duration, Instant};
 
-pub use gitaverse_ui_macos_pen::{PointEvent, ProximityEvent, TabletEvent, device_type};
+pub use gitaverse_ui_macos_pen::{
+    MOUSE_PRESSURE_STEP, PointEvent, PressureChoice, ProximityEvent, TabletEvent, device_type,
+};
 
 use super::diag::{self, LiveSample, SourceDiag, TraceMatch, TraceRow, TraceSource};
 use super::{EventClock, PenSample, SampleQueue, TabletSample};
@@ -42,6 +49,12 @@ use super::{EventClock, PenSample, SampleQueue, TabletSample};
 /// A plain mouse event this soon after a tablet sample, or during a stroke, does not mean the
 /// pen went away: it is only counted.
 pub const PEN_MOUSE_GRACE: Duration = Duration::from_millis(250);
+
+/// The kind under which [`SourceDiag::event_tally`] counts the tablet samples whose two
+/// pressures were more than [`MOUSE_PRESSURE_STEP`] apart ([`PressureChoice::Apart`]): the
+/// tablet point's own was not a finer reading of `NSEvent`'s, and `NSEvent`'s was used. Each
+/// is counted as a `"point"` too.
+pub const PRESSURES_APART: &str = "pressures apart";
 
 /// Which device is near the tablet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,6 +157,32 @@ fn end_name(end: PenEnd) -> &'static str {
     }
 }
 
+/// The trace row of a tablet point `p` of the pen end `end`: its sample's position (physical
+/// pixels) and event time, the pressure the pipeline takes (`used`), and both pressures as the
+/// event carried them. The subtype is the device and its end, and ends with `apart` when the
+/// two pressures were too far apart for the tablet point's own to be used.
+fn point_row(p: &PointEvent, end: PenEnd, at: (f32, f32), used: f32, time: Instant) -> TraceRow {
+    let apart = if p.pressure_choice() == PressureChoice::Apart {
+        " apart"
+    } else {
+        ""
+    };
+    TraceRow {
+        at: time,
+        source: TraceSource::Monitor,
+        kind: "point",
+        subtype: format!("{} {}{apart}", p.device_id, end_name(end)),
+        x: at.0,
+        y: at.1,
+        scale: 0.0,
+        pressure: Some(used),
+        matched: None,
+        used: None,
+        tablet: p.tablet_pressure.map(trace_value),
+        nsevent: Some(p.pressure),
+    }
+}
+
 /// The device near the tablet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Near {
@@ -221,6 +260,9 @@ impl TabletState {
             }
             TabletEvent::Point(p) => {
                 diag::tally(&mut self.tally, "point");
+                if p.pressure_choice() == PressureChoice::Apart {
+                    diag::tally(&mut self.tally, PRESSURES_APART);
+                }
                 self.seen = true;
                 self.point(&p, now);
             }
@@ -297,20 +339,7 @@ impl TabletState {
             time: Some(time),
         });
         let end = self.near.map_or(PenEnd::Unknown, |n| n.end);
-        diag::trace(|| TraceRow {
-            at: time,
-            source: TraceSource::Monitor,
-            kind: "point",
-            subtype: format!("{} {}", p.device_id, end_name(end)),
-            x,
-            y,
-            scale: 0.0,
-            pressure: Some(pen.pressure),
-            matched: None,
-            used: None,
-            tablet: p.tablet_pressure.map(trace_value),
-            nsevent: Some(p.pressure),
-        });
+        diag::trace(|| point_row(p, end, (x, y), pen.pressure, time));
     }
 
     /// Whether a pen (or puck) is near the tablet.
@@ -519,7 +548,7 @@ mod tests {
                 location: (104.0, 550.0),
                 content_height: 600.0,
                 backing_scale: 2.0,
-                pressure: 0.6,
+                pressure: 1.498,
                 tablet_pressure: Some(1.5),
                 tilt: (0.0, 0.0),
                 device_id: 7,
@@ -528,6 +557,156 @@ mod tests {
             now,
         );
         assert_eq!(s.sample((104.0, 50.0), 2.0, now).unwrap().pressure, 1.0);
+        // Every one of these was the tablet point's own or `NSEvent`'s without a disagreement.
+        assert_eq!(s.diag().event_tally, [("point", 5), ("proximity", 1)]);
+    }
+
+    /// A pen's sample at `x` whose tablet point says `tablet` and whose `NSEvent` says
+    /// `nsevent`.
+    fn two_pressures(x: f64, tablet: f64, nsevent: f32) -> TabletEvent {
+        TabletEvent::Point(PointEvent {
+            location: (x, 550.0),
+            content_height: 600.0,
+            backing_scale: 2.0,
+            pressure: nsevent,
+            tablet_pressure: Some(tablet),
+            tilt: (0.0, 0.0),
+            device_id: 7,
+            timestamp: 100.0,
+        })
+    }
+
+    #[test]
+    fn two_pressures_apart_keep_nsevents_and_are_counted() {
+        let now = Instant::now();
+        let mut s = TabletState::default();
+        s.apply(proximity(true, device_type::PEN), now);
+        // A driver that shapes the tablet point's pressure differently from the mouse
+        // event's (here: twice as firm). The tablet point's is then no finer reading of the
+        // press the app always drew with: `NSEvent`'s is kept, and the sample is counted.
+        let coarse = 100.0 / 255.0;
+        s.apply(two_pressures(100.0, 0.8, coarse), now);
+        assert_eq!(s.sample((100.0, 50.0), 2.0, now).unwrap().pressure, coarse);
+        assert_eq!(s.live().unwrap().pressure, coarse);
+        assert_eq!(
+            s.diag().event_tally,
+            [("point", 1), (PRESSURES_APART, 1), ("proximity", 1)]
+        );
+        // One 8-bit step apart is still the same press, read finer; a 16-bit level more is
+        // not.
+        let step = MOUSE_PRESSURE_STEP;
+        let own = f64::from(coarse) + step;
+        s.apply(two_pressures(101.0, own, coarse), now);
+        assert_eq!(
+            s.sample((101.0, 50.0), 2.0, now).unwrap().pressure,
+            own as f32
+        );
+        s.apply(two_pressures(102.0, own + 1.0 / 65_535.0, coarse), now);
+        assert_eq!(s.sample((102.0, 50.0), 2.0, now).unwrap().pressure, coarse);
+        s.apply(two_pressures(103.0, f64::from(coarse) - step, coarse), now);
+        assert_eq!(
+            s.sample((103.0, 50.0), 2.0, now).unwrap().pressure,
+            (f64::from(coarse) - step) as f32
+        );
+        assert_eq!(
+            s.diag().event_tally,
+            [("point", 4), (PRESSURES_APART, 2), ("proximity", 1)]
+        );
+        // The tally lasts as long as the source: it is not a stroke's, and a pen coming near
+        // again does not start it over.
+        s.apply(proximity(true, device_type::PEN), now);
+        s.apply(fine_point(104.0, 42_880), now);
+        assert_eq!(
+            s.diag().event_tally,
+            [("point", 5), (PRESSURES_APART, 2), ("proximity", 2)]
+        );
+    }
+
+    #[test]
+    fn the_trace_row_of_a_tablet_point_holds_both_pressures_and_marks_them_apart() {
+        let now = Instant::now();
+        let coarse = 100.0 / 255.0;
+        // One press read twice: the row's pressure is the tablet point's own.
+        let TabletEvent::Point(same) = fine_point(100.0, 42_880) else {
+            return;
+        };
+        let row = point_row(&same, PenEnd::Tip, (200.0, 100.0), same.pen_pressure(), now);
+        assert_eq!((row.source, row.kind), (TraceSource::Monitor, "point"));
+        assert_eq!(row.subtype, "7 tip");
+        assert_eq!((row.x, row.y, row.scale), (200.0, 100.0, 0.0));
+        assert_eq!(row.tablet, Some((42_880.0_f64 / 65_535.0) as f32));
+        assert_eq!(row.nsevent, Some(166.0 / 255.0));
+        assert_eq!(row.pressure, row.tablet);
+        assert_eq!((row.matched, row.used), (None, None));
+        // Two pressures apart: the row's pressure is `NSEvent`'s, both are there as read, and
+        // the subtype says so.
+        let TabletEvent::Point(apart) = two_pressures(100.0, 0.8, coarse) else {
+            return;
+        };
+        let row = point_row(
+            &apart,
+            PenEnd::Eraser,
+            (200.0, 100.0),
+            apart.pen_pressure(),
+            now,
+        );
+        assert_eq!(row.subtype, "7 eraser apart");
+        assert_eq!(row.tablet, Some(0.8));
+        assert_eq!(row.nsevent, Some(coarse));
+        assert_eq!(row.pressure, Some(coarse));
+        // A tablet point without a pressure of its own is no disagreement.
+        let TabletEvent::Point(none) = point((100.0, 550.0), 0.6, (0.0, 0.0)) else {
+            return;
+        };
+        let row = point_row(&none, PenEnd::Unknown, (200.0, 100.0), 0.6, now);
+        assert_eq!(row.subtype, "7 unknown");
+        assert_eq!((row.tablet, row.nsevent), (None, Some(0.6)));
+    }
+
+    #[test]
+    fn a_stroke_with_two_pressures_apart_is_drawn_with_nsevents_in_256_steps() {
+        use super::super::PenInput;
+        use super::super::diag::PressureSteps;
+        // The same 40 samples as below, from a driver whose tablet point runs a third
+        // firmer than its mouse pressure: every sample keeps `NSEvent`'s 8 bits, so the
+        // stroke is what it was before the tablet point was read, and "Last stroke" says so.
+        let now = Instant::now();
+        let state = std::rc::Rc::new(std::cell::RefCell::new(TabletState::default()));
+        let mut input = PenInput::with_hardware(Box::new(State(state.clone())));
+        state
+            .borrow_mut()
+            .apply(proximity(true, device_type::PEN), now);
+        input.begin_stroke((100.0, 50.0), now);
+        let mut drawn = Vec::new();
+        for i in 0..40u16 {
+            let level = 13_107 + i * 1009;
+            let x = 100.0 + f64::from(i);
+            let nsevent = f32::from(u8::try_from(level / 257).unwrap()) / 255.0;
+            let own = f64::from(level) / 65_535.0 * 4.0 / 3.0;
+            state
+                .borrow_mut()
+                .apply(two_pressures(x, own, nsevent), now);
+            drawn.push((input.sample((x as f32, 50.0), 2.0, now).pressure, nsevent));
+        }
+        input.end_stroke();
+        assert!(
+            drawn.iter().all(|(pen, nsevent)| pen == nsevent),
+            "{drawn:?}"
+        );
+        let stats = input.stroke_stats();
+        assert_eq!((stats.events, stats.hardware), (40, 40));
+        assert_eq!(stats.pressure_steps(), Some(PressureSteps::Coarse));
+        assert_eq!(
+            state.borrow().diag().event_tally,
+            [("point", 40), (PRESSURES_APART, 40), ("proximity", 1)]
+        );
+        assert!(
+            input
+                .status()
+                .ends_with("; events seen: 40 pen, 40 with pressures apart, 1 proximity"),
+            "{}",
+            input.status()
+        );
     }
 
     #[test]
@@ -839,6 +1018,9 @@ mod tests {
         }
         fn sample(&mut self, pos: (f32, f32), scale: f32, now: Instant) -> Option<PenSample> {
             self.0.borrow_mut().sample(pos, scale, now)
+        }
+        fn diag(&self) -> SourceDiag {
+            self.0.borrow().diag()
         }
     }
 

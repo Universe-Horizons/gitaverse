@@ -1993,6 +1993,11 @@ impl ImaginationView {
                 if e.is_drawing() {
                     e.cancel_stroke();
                     pane.drag = None;
+                    // The pen's stroke goes with it: a stroke that was thrown away does not
+                    // measure the hand.
+                    if let Some(pen) = self.pen.as_mut() {
+                        pen.cancel_stroke();
+                    }
                 } else if pane.popover.is_some() {
                     pane.popover = None;
                 } else if pane.overview {
