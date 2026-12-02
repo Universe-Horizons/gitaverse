@@ -37,8 +37,9 @@ optimized without rebuilding GPUI:
   Ctrl+=/-), rotate (Shift+Space+drag or Shift+wheel), fit (F) and a Y-axis symmetry ruler (Y).
   A mirrored stroke is stored as a second stroke. Everything also works with a pen alone: see
   "Pen-only navigation" below.
-- **Gallery:** thumbnails; create, open, rename, delete and move drawings between ideas (one
-  level of folders). Each card says how many commits changed the drawing and shows an
+- **Gallery:** thumbnails (each drawing's `preview.png`: its first page as the canvas shows it,
+  shrunk by area averaging, see "Storage format"); create, open, rename, delete and move
+  drawings between ideas (one level of folders). Each card says how many commits changed the drawing and shows an
   "Uncommitted" badge when its folder has uncommitted changes.
 
 ### Shortcuts
@@ -102,10 +103,13 @@ while the view has keyboard focus, and each key the view runs is stopped there.
   deleting or undoing all turn), is a picture with no hitbox (the canvas under it already shows
   the new page and takes the pen), and is off with `prefs` `"page_turn": false` (View menu) or
   GPUI's `reduce_motion`. The page overview (the bar's button, Ctrl+Shift+P) is a grid of
-  cards over the canvas with a thumbnail per page (the current page from the layer cache
-  500 ms after the last edit, or at once when the overview opens, the others with
-  `export::thumbnail` on the background executor whenever their `Editor::page_revision` moves
-  on) and open (tap), add, rename (double tap or pencil; Enter or a tap elsewhere keeps the
+  cards over the canvas with a thumbnail per page (the current page from the layer cache,
+  area-averaged as `preview.png` is (4 to 8 ms on the foreground for a 2560 × 1600 or A4
+  page, under 1 ms when it was drawn through a bilinear filter, and dotted), 500 ms after the
+  last edit, or at once when the overview opens, the others with `export::thumbnail` on the background executor whenever their
+  `Editor::page_revision` moves on; drawn from the vectors, their lines thinner than 0.7 card
+  pixels are drawn that wide, so a page's thin lines look darker on its card than on the
+  current page's) and open (tap), add, rename (double tap or pencil; Enter or a tap elsewhere keeps the
   name, Esc cancels), duplicate, move earlier/later (buttons, or drag a card onto another) and
   delete (confirmed) as 32 px buttons. Home and End always fade, even to the next page. The
   page spread (`view::spread`) draws up to two pages each side of the current one beside it,
@@ -656,6 +660,36 @@ arrives as a right button (GPUI), so it zooms too.
   of the `dynamics` name, because a name this build does not know refuses the whole file: an
   older Gitaverse would not open a drawing for one stroke's taper length, where an ignored key
   costs only that stroke's taper length if the older build saves.
+- **`preview.png`** (`preview`): the first page, whichever page is open, as the canvas shows
+  it shrunk to 512 pixels on the long side by area averaging (`minify`, see "Zoomed out" in
+  "Rendering and memory"): each thumbnail pixel is the mean of the canvas area it covers, so a
+  thin line keeps its ink wherever it falls on the thumbnail's grid. The layer cache's three
+  buffers are composited a few rows at a time (integer source-over) and averaged as they go,
+  so no canvas-sized buffer is made. When the first page is the open one this is done from its
+  cache on the foreground when a save starts (`preview::source`: 4.5 to 4.8 ms for
+  2560 × 1600, 9.7 to 10 ms for an A4 page, 7 ms for 5,000 strokes on two layers; the bilinear
+  thumbnail before took 4.8 to 5.0, 5.6 to 6.6 and 4.9 ms), and the PNG is encoded in the
+  background (0.5 to 1.1 ms). When another page is
+  open, a layer cache of the first page is built in the background as the editor builds one
+  when it shows a page (split at its top layer) and read the same way (`preview::render_page`:
+  5 to 68 ms for the sketches measured, 0.96 s for 5,000 strokes, three canvas buffers while
+  it runs), so the bytes are those of the page open; and while the first page has not changed
+  since the tab last saved its thumbnail (its id and `Editor::page_revision`), the file is
+  left as it is. The bytes depend on the layer the cache is split at only where translucent
+  layers overlap (none of the sketches measured; a level or two in a fifth of the pixels of a
+  synthetic page of 5,000 strokes on two translucent layers). Before, each thumbnail pixel
+  blended the four canvas pixels nearest its centre (a bilinear filter): on the default canvas
+  that is every fifth canvas pixel, and a 1.4 px line vanished at 33 of 60 sub-pixel heights;
+  on the real sketches 44 to 46 % of the thumbnail pixels along pencil strokes held under a
+  third of their ink, so handwriting came out dotted. Measured with the thumbnail check's
+  scripts on the same drawings (`examples/preview_probe.rs` writes the pictures), each line's
+  ink per thumbnail column against its width × the scale: 0.98 to 1.02 for every line of the
+  sweeps (0.00 to 3.54 before), and no thumbnail pixel along a stroke of the sketches under a
+  third of the area average's ink. Drawing the thumbnail from the vectors instead
+  (`export::thumbnail`) also gives even lines, but its least radius of 0.35 pixels makes thin
+  lines darker than the canvas (1.3 times the ink on the pencil sketches, 1.7 on the A4 page,
+  2.5 for a 1.4 px line on the default canvas) and costs a render of every stroke (109 ms for
+  5,000 strokes); the paper tooth comes out as its mean either way.
 - **Determinism:** the writer is hand-written, not serde's pretty printer. Keys come in a fixed
   order with two-space indentation, and there is **one stroke per line**. Coordinates and sizes
   are rounded to 2 decimals; pressure, tilt and opacity to 3. Numbers have no trailing zeros, and
@@ -723,7 +757,8 @@ engine). Three steps:
 2. **The spine** (`outline`): each segment is flattened at the render scale into *spans*, each
    the round cone between two discs (their convex hull), as many as keep the chord within
    tolerance of the curve and the radius changing gently. A knot's radius is the brush law's
-   at the render scale (at least 0.35 render pixels, so thin lines stay visible in thumbnails)
+   at the render scale (at least 0.35 render pixels, so thin lines stay visible in the
+   thumbnails drawn from the vectors)
    times tilt shading times the taper's share (`feel::Tapers::factor`, from the arc length).
    The union of the spans is the outline: variable width, round joins, tips that reach a
    point. A stroke that ends on its start (`smoothing::closes`) has no end taper and joins its
@@ -784,8 +819,9 @@ finer octaves (0.5 and 0.25 canvas pixels) for the tooth seen when zoomed in. Ea
 scale of the detail tiles gets its own view of it (`grain::Paper`): octaves narrower than
 about a render pixel widen the step instead, and the heights are equalized so a threshold
 marks the same share of the paper at every scale. The canvas, the live stroke, exports,
-thumbnails and the screen-resolution tiles all show the same paper. Below half scale
-(thumbnails) the tooth is drawn as its mean.
+thumbnails and the screen-resolution tiles all show the same paper. Below half scale (the
+thumbnails drawn from the vectors) the tooth is drawn as its mean; `preview.png` and the
+zoomed-out canvas average the canvas's own tooth instead.
 
 **Detail view** (`detail`, used by `viewport`). Zoomed in past one device pixel per canvas
 pixel (above 50 % on a Retina screen, above 100 % elsewhere), the canvas is drawn from the vectors at screen
@@ -827,11 +863,50 @@ stroke the tiles held, and is drawn into them whole. The tiles of a frame
 are capped at 160 MiB, the states of the stroke being drawn included (a tile with no room left
 for one draws the stroke's spans again each frame); past that a lower step is
 used, and below √2 the layer cache is shown. Below one device pixel
-per canvas pixel, or with `GITAVERSE_IMAGINATION_DETAIL=0`, the layer cache's buffers are
-drawn with bilinear filtering, nearest-neighbour only from 8 device pixels per canvas pixel.
+per canvas pixel the layer cache's buffers are area-averaged (see "Zoomed out" below); from
+there on, with `GITAVERSE_IMAGINATION_DETAIL=0` or past the tiles' budget, they are drawn
+with bilinear filtering, nearest-neighbour only from 8 device pixels per canvas pixel.
 On screen at 180 % on a Retina display, with the settled tiles, a 30° edge goes from 10 % to
 90 % in 0.80 device pixels (1.17 for tiles at 4 scaled to 3.6), and a horizontal edge crosses
 one pixel per column (`detail` test `edges_are_sharp_on_a_retina_screen`).
+
+**Zoomed out** (`minify`, used by `viewport` and `preview`). Below one device pixel per canvas
+pixel (under 100 % on a screen of scale 1, under 50 % on a Retina screen), each device pixel
+is the area average of the canvas it covers: the mean of the canvas pixels under its
+footprint, those at the footprint's edge weighted by how much of them it covers. A bilinear
+filter, which drew the layer cache's buffers there before, reads only the four canvas pixels
+nearest each device pixel's centre, so below half size it skips canvas pixels: a thin line
+showed where it crossed a sampled row and broke into dashes or vanished between. The work is
+separable and reads the cache's buffers directly, a row at a time, in `f32` in a fixed order:
+for each device row the canvas rows its footprint covers are summed with their weights, then
+each device pixel sums the columns its footprint covers. A device pixel's value depends only
+on its own footprint, so the rectangles a live stroke changes come out exactly as in a frame
+drawn whole, and the live stroke's frame is the committed one (unit tests, every brush). An
+unturned view (or one turned by 180°) is averaged straight into the frame. A turned view is
+averaged onto a grid aligned with the canvas at the zoom (the part of the canvas the
+rectangle shows, a pixel more for the filter), and that grid is drawn through the rotation
+with bilinear filtering at one device pixel per grid pixel, which keeps the ink as the view at
+100 % does; a rectangle redrawn that way may differ from the whole frame by a level. Nothing is
+kept between frames and there are no mip levels: a frame needs a row of floats as wide as the
+part of the canvas it reads, and a turned one also the grid (2.9 MiB for an A4 page fitted at
+29 %). Measured on renders of the MCP server's viewport at scale 1 against the exact area
+average of the same canvas, the ink of each 8 × 8 block of view pixels that holds ink, as a
+share of the area average's, before and after: an A4 sketch at 43 % 0.26 to 1.18 and 0.99 to
+1.01, at 25 % 0.54 to 1.41 and 0.99 to 1.01; a pencil sketch on 2560 × 1600 at 25 % 0.21 to
+1.66 and 0.99 to 1.01; 60 thin ink and pencil lines at sub-pixel heights at 25 % 0.00 to 2.01
+(27 % of the view pixels on ink under a third of the area average's) and 0.99 to 1.00 (none).
+Unit tests hold a 1.4 px line at 30 sub-pixel heights to within 3 % of its ink at 80, 60, 43,
+30, 25 and 17 %, and turned (30°, 63° and 40°) to within 5 %. The cost, from
+`examples/latency.rs` in a release build, before and after: fitted at 1600 × 1000 (57.5 %) a
+live frame and its image are unchanged for the pens (0.09 ms p50 and p95) and cheaper for the
+wide brushes (the 300 px airbrush 0.65 and 0.50 ms p50, the 500 px eraser 0.33 and 0.25), and a
+frame from a fresh viewport went from 46 to 25 ms (tiny-skia's bilinear pattern is worked out
+per pixel in floating point; the average reads each canvas pixel once). An A4 page fitted on a
+1920 × 1080 screen of scale 1 (29 %): live frames 0.11 ms either way, a fresh frame 29 and
+28 ms. The same page turned by 15°: the pens 0.11 and 0.12 to 0.13 ms, the airbrush 0.16 and
+0.23, the 300 px airbrush 0.69 and 1.39, the 500 px eraser 0.36 and 0.63 ms, and a fresh frame
+32 and 47 ms, since the grid is averaged before it is drawn. The Retina view at 180 % (tiles)
+is unchanged.
 
 Input is steadied before it is stored: a one-euro filter against jitter, above a smoothing
 of 20 a pulled string, then the averaging stabilizer along the stroke and the hooks at the
@@ -878,7 +953,9 @@ feel").
 
 That is at most 5 canvas buffers, whether the drawing has 1 layer or 100, however deep its groups
 nest and however many pages it has: the cache holds the current page only, and switching pages
-rebuilds it. A group's visibility and opacity are applied to each of its layers
+rebuilds it (a save made while another page than the first is open builds a cache of the first
+page for its thumbnail, three more buffers on the background executor until it is drawn, see
+"`preview.png`" in "Storage format"). A group's visibility and opacity are applied to each of its layers
 (`Drawing::layer_effect`: visible when the layer and every enclosing group are visible, opacity
 the product of theirs), so a group never needs a buffer of its own; the price is that two
 overlapping layers of a translucent group show through each other. Renaming or locking
@@ -916,7 +993,9 @@ code before the tail measured 0.43 / 0.68, 0.42 / 1.93, 0.35 / 0.62 and 0.71 / 1
 middle column's numbers are from a faster run.
 
 A frame drawn whole (the view moved) still costs about 28 ms, 60–70 ms with a fresh viewport
-whose view-resolution buffers are built too, plus 2.5–4 ms for a whole image. GPUI's texture
+whose view-resolution buffers are built too, plus 2.5–4 ms for a whole image (in the build of
+that table; in a release build a fresh viewport's frame took 46 ms with the bilinear filter
+and 25 ms since the zoomed-out view is area-averaged, see "Zoomed out"). GPUI's texture
 upload of the 6 MiB frame and the display's refresh come on top and are not measured.
 
 Under the dab renderer, with capsules, the grain texture and the live strokes for the detail view, the same run
@@ -925,7 +1004,9 @@ airbrush; 0.45, 0.46, 0.53 and 1.40 ms before on the same day). The example also
 Retina window at 180 % (1512 × 982 logical pixels at scale 2, a 3024 × 1964 frame, every layer
 from detail tiles): frame and image p95 4.39, 4.16, 6.34 and 10.89 ms (7.28, 4.60, 7.66 and
 11.25 ms before, magnifying the layer cache); a fresh viewport there renders every visible tile
-(195 to 525 ms, the airbrush's large soft dabs the slowest). A 30 s hatching stroke at 200 Hz
+(195 to 525 ms, the airbrush's large soft dabs the slowest). Last it draws on an A4 page
+(2480 × 3508) fitted on a 1920 × 1080 screen of scale 1, as it is and turned by 15°, where the
+view is area-averaged (see "Zoomed out"). A 30 s hatching stroke at 200 Hz
 (about 24,000 canvas pixels) at Retina 180 % keeps its frames at 3–4.5 ms (pencil, ink pen,
 marker) and 10 ms (airbrush) from its first second to its last, and the frame after the pen
 lifts takes 0.17–0.21 s; a fresh frame with that stroke in view takes 0.5–0.6 s (pencil, ink
@@ -1022,9 +1103,9 @@ Retina frame at 180 % (3024 × 1964) from detail tiles, and renders the thumbnai
 | Viewport buffers | 18 MiB |
 | Frame image handed to GPUI | 6 MiB |
 | `drawing.json` | 2.8 MiB |
-| `preview.png` | 356 KiB |
+| `preview.png` | 406 KiB (356 KiB before area averaging: the averaged picture has more levels of grey) |
 | Detail tiles of the Retina frame | 85 MiB (at most 160 MiB) |
-| **Peak RSS of the test process (VmHWM)** | **≈277 MiB**, from a 3.7 MiB baseline (≈106 MB without the Retina frame) |
+| **Peak RSS of the test process (VmHWM)** | **≈277 MiB**, from a 3.7 MiB baseline (≈106 MB without the Retina frame); measured before the thumbnail and the zoomed-out view were area-averaged, which add no canvas-sized buffer (a few composited rows, a row of floats) |
 
 The Retina frame's tiles take 1.3 times as long as the cache's build in the same (unoptimized)
 test build.
@@ -1490,6 +1571,12 @@ Open a drawing, put the keyboard and mouse away.
 12. **Presets.** Set the pencil to size 10, smoothing 60, pressure drives opacity; choose the
     marker, then the pencil: its settings come back, also in another drawing and after a
     restart.
+13. **Zoomed out.** Write a few words with the pencil on an A4 drawing and press F (on a
+    1920 × 1080 screen of scale 1 that is about 29 %), then zoom out to 25 % and to 43 %: the
+    words are continuous lines of even tone, not dots, and pan and zoom stay smooth. Write
+    another word while zoomed out: it is as even while it is drawn as after the pen lifts. Turn
+    the canvas a little: still continuous. Go back to the gallery: the drawing's card shows
+    the words as continuous lines too, also when the drawing was left on its second page.
 
 ### Manual test on macOS with a Wacom tablet
 

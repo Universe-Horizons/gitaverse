@@ -4,7 +4,9 @@
 //! (the layers under and over the active one are kept at view resolution) and the frame turned
 //! into the image GPUI paints. Two views: 1600 × 1000 with the canvas fitted, and a Retina
 //! window at 180 % (1512 × 982 logical pixels at scale 2). GPUI's texture upload and the platform's presentation come on
-//! top and are not measured here.
+//! top and are not measured here. Then an A4 page (2480 × 3508) fitted on a 1920 × 1080 screen
+//! of scale 1 (a Wacom One 14 as the only screen: about 29 %, the zoomed-out view's area
+//! averaging over the whole page), as it is and turned by 15°.
 //!
 //! Last, a slow line (a sample every 0.45 view pixels, 1600 × 1000 fitted): the editor's part
 //! per sample once the stroke is longer than the part still settling, with the averaging
@@ -50,27 +52,35 @@ fn ms(d: Duration) -> f64 {
 }
 
 /// One case: a view of `view` logical pixels at the window's `scale`, zoomed to `zoom` around
-/// canvas point `centre` (`None`: the canvas fitted), with a wavy stroke from `from` across
-/// `span` canvas pixels.
+/// canvas point `centre` (`None`: the canvas fitted) and turned by `angle` radians, with a wavy
+/// stroke from `from` across `span` canvas pixels.
 struct Case {
     name: &'static str,
     view: (f32, f32),
     scale: f32,
     zoom: Option<(f32, (f32, f32))>,
+    angle: f32,
     from: (f32, f32),
     span: (f32, f32),
 }
 
-fn main() {
-    let mut d = Drawing::new(2560, 1600);
+/// A blank canvas of `size` with three layers (the stroke goes on the middle one).
+fn canvas(size: (u32, u32)) -> Drawing {
+    let mut d = Drawing::new(size.0, size.1);
     d.layers.push(Layer::new("Layer 2"));
     d.layers.push(Layer::new("Layer 3"));
+    d
+}
+
+fn main() {
+    let d = canvas((2560, 1600));
     for case in [
         Case {
             name: "1600 x 1000, fitted",
             view: (1600.0, 1000.0),
             scale: 1.0,
             zoom: None,
+            angle: 0.0,
             from: (300.0, 800.0),
             span: (1900.0, 300.0),
         },
@@ -81,12 +91,35 @@ fn main() {
             view: (1512.0, 982.0),
             scale: 2.0,
             zoom: Some((1.8, (800.0, 700.0))),
+            angle: 0.0,
             from: (450.0, 700.0),
             span: (700.0, 180.0),
         },
     ] {
         println!("{}", case.name);
         run(&d, &case);
+    }
+    let a4 = canvas((2480, 3508));
+    for (name, angle) in [
+        ("A4 on 1920 x 1080 at scale 1, fitted", 0.0),
+        (
+            "A4 on 1920 x 1080 at scale 1, fitted, turned 15 deg",
+            15_f32.to_radians(),
+        ),
+    ] {
+        println!("{name}");
+        run(
+            &a4,
+            &Case {
+                name,
+                view: (1920.0, 1080.0),
+                scale: 1.0,
+                zoom: None,
+                angle,
+                from: (300.0, 1700.0),
+                span: (1900.0, 300.0),
+            },
+        );
     }
     slow_lines(&d);
 }
@@ -185,6 +218,7 @@ fn run(d: &Drawing, case: &Case) {
             e.view.zoom = zoom;
             e.view.pan = ((1280.0 - centre.0) * zoom, (800.0 - centre.1) * zoom);
         }
+        e.view.rotation = case.angle;
         e.set_active(1);
         e.set_tool(Tool::Brush(brush));
         if let Some(size) = size {

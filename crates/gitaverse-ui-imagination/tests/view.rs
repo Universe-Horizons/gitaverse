@@ -262,6 +262,52 @@ fn leaving_the_editor_saves_and_the_gallery_lists_the_drawing(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn the_thumbnail_shows_the_first_page_and_is_drawn_again_when_it_changes(cx: &mut TestAppContext) {
+    use gitaverse_ui_imagination::preview;
+    let (fs, dir) = repo();
+    let (view, window) = open(cx, &fs, &dir);
+    click(window, "button-new-drawing");
+    click(window, "button-new-create");
+    let folder = dir.join(".imagination/Untitled sketch");
+    let thumb = |window: &mut VisualTestContext| {
+        let first = view.read_with(window, |v, _| {
+            v.editor().unwrap().notebook().pages[0].drawing.clone()
+        });
+        preview::encode_png(&preview::render_page(&first).unwrap()).unwrap()
+    };
+    let save = |window: &mut VisualTestContext| {
+        view.update(window, ImaginationView::save);
+        window.run_until_parked();
+    };
+    drag(window, (0.3, 0.3), (0.6, 0.6));
+    click(window, "icon-button-page-add");
+    window.executor().advance_clock(Duration::from_millis(400));
+    window.run_until_parked();
+    drag(window, (0.2, 0.7), (0.8, 0.7));
+    save(window);
+    assert_eq!(view.read_with(window, |v, _| v.editor().unwrap().page()), 1);
+    // Saved from page 2, it shows page 1: the same bytes as from page 1's own cache.
+    let png = fs.file(&folder.join(PREVIEW_FILE)).unwrap();
+    assert_eq!(png, thumb(window));
+    // Page 1 has not changed since: another stroke on page 2 leaves the file alone.
+    fs.put(&folder.join(PREVIEW_FILE), b"kept");
+    drag(window, (0.2, 0.8), (0.8, 0.8));
+    save(window);
+    let json = fs.file(&folder.join(DRAWING_FILE)).unwrap();
+    assert_eq!(format::from_json(&json).unwrap().stroke_count(), 3, "saved");
+    assert_eq!(fs.file(&folder.join(PREVIEW_FILE)).unwrap(), b"kept");
+    // A stroke on page 1 draws it again, from the open page's cache.
+    window.simulate_keystrokes("home");
+    window.executor().advance_clock(Duration::from_millis(400));
+    window.run_until_parked();
+    drag(window, (0.6, 0.3), (0.3, 0.6));
+    save(window);
+    let png = fs.file(&folder.join(PREVIEW_FILE)).unwrap();
+    assert_ne!(png, b"kept");
+    assert_eq!(png, thumb(window));
+}
+
+#[gpui::test]
 fn ideas_group_drawings_and_newer_files_do_not_open(cx: &mut TestAppContext) {
     let (fs, dir) = repo();
     let lib = Library::new(&dir, Arc::new(fs.clone()));

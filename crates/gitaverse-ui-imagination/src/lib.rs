@@ -25,6 +25,7 @@
 //! | [`outline`] | a stroke's spine: the curve flattened into round-cone spans |
 //! | [`coverage`] | the exact per-pixel coverage of spans, and its resolve into colour |
 //! | [`blur`] | box blur of RGBA pictures: the page spread's soft neighbours |
+//! | [`minify`] | pictures shrunk by area averaging: the thumbnails and the zoomed-out canvas |
 //! | [`cache`] | the memory-bounded layer cache (below / active / above composites) |
 //! | [`history`] | undo and redo with a memory budget |
 //! | [`transform`] | pan, zoom and rotation of the canvas view |
@@ -57,6 +58,7 @@ pub mod history;
 pub mod hooks;
 pub mod keys;
 pub mod law;
+pub mod minify;
 pub mod model;
 pub mod navigation;
 pub mod outline;
