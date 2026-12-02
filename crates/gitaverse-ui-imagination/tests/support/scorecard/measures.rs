@@ -13,7 +13,7 @@
 //! | Ridge tone | the brush law's tone at the stored pressure, before the stroke opacity (the pencil's darkness on a paper ridge) |
 //! | Turning | the path resampled every 1 px of arc length (linear); *absolute* is the sum of the turns' sizes, *net* the size of their sum, both in degrees per 100 px of the resampled path; *tremor* is absolute − net: the turning that goes back and forth ([`turning`]) |
 //! | Width shiver | the width less the width smoothed along the arc by a Gaussian of sigma 4 px (for the ink pen's law, linear in the pressure, that is 0.85 × size × the same difference of the pressure), at the points more than 8 px from both ends of ink strokes of more than 40 points and 20 px; its standard deviation and its largest size ([`shiver`]) |
-//! | Backward hook | within `reach = max(1.2 × size, 5)` px of a tip, the stroke's farthest point back (at the start) or forward (at the end) along the settled heading (the chord between the points at arc `reach` and `2 × reach` from that tip) lies more than 0.3 px behind (ahead of) the tip's own point; strokes need 8 points and a length of `4 × reach` to be judged ([`hook`]) |
+//! | Backward hook | the editor's rule (`hooks`, the design's `hooks_rule.py`), at 100 %: within 6 px of the start, the point farthest back along the heading the stroke settles into (the chord between the first points at 6 and 12 px) lies more than 0.3 px behind the first point, no point before it presses harder than it by more than 0.02, and it is at most 10 points in (50 ms at the sheet's 5 ms a point); the end is the mirror image, judged on what the start leaves; strokes of at least 4 points and 12 px are judged, whatever the brush's size ([`hook`]) |
 //! | Shape | how far a replayed stroke's stored points lie from the input's path and the input's points from the stored path, the ratio of their bounding boxes and how far each end moved ([`StrokeShape`]) |
 //! | Hand | the pressures of the strokes' bodies, counted as the app counts those of a session's strokes for "Fit to my hand" ([`hand`]); the pressure curve fitted to them is the crate's `PressureCurve::fitted` |
 
@@ -42,18 +42,19 @@ pub(crate) const SHIVER_SIGMA: f64 = 4.0;
 pub(crate) const SHIVER_MIN_POINTS: usize = 40;
 /// An ink stroke must be longer than this for its shiver to be measured, canvas pixels.
 pub(crate) const SHIVER_MIN_LENGTH: f64 = 20.0;
-/// How far from a tip a hook is looked for, in brush sizes.
-pub(crate) const HOOK_REACH_SIZES: f64 = 1.2;
-/// The least distance from a tip a hook is looked for, canvas pixels.
-pub(crate) const HOOK_REACH_MIN: f64 = 5.0;
+/// How far from a tip a hook may reach, and over which the heading after (before) it is taken,
+/// canvas pixels: the editor's `hooks::REACH`, view pixels, at 100 %.
+pub(crate) const HOOK_REACH: f64 = 6.0;
 /// How far behind (ahead of) its own tip a stroke must go to have a hook, canvas pixels.
 pub(crate) const HOOK_MIN_BACK: f64 = 0.3;
+/// How much harder than the start hook's last point (the end hook's first) a point of the hook
+/// may press: more, and the tip was drawn.
+pub(crate) const HOOK_PRESSURE_RISE: f64 = 0.02;
+/// The most points a hook has: the editor's 50 ms (`hooks::MAX_TIME`) at the sheet's 5 ms a
+/// point (stored points have no times).
+pub(crate) const HOOK_MOST_POINTS: usize = 10;
 /// A stroke needs this many points for its tips to be judged.
-pub(crate) const HOOK_MIN_POINTS: usize = 8;
-/// A stroke needs this many reaches of length for its tips to be judged.
-pub(crate) const HOOK_MIN_REACHES: f64 = 4.0;
-/// Between two hooks at least this many segments must stay, or neither counts.
-const HOOK_MIN_KEPT: usize = 4;
+pub(crate) const HOOK_MIN_POINTS: usize = 4;
 /// A bounding box side shorter than this (canvas pixels) has no ratio: a stroke that is 2 px
 /// wide and a third of a pixel off would read as a shape that grew by a sixth.
 pub(crate) const MIN_EXTENT: f64 = 8.0;
@@ -385,8 +386,8 @@ impl Shiver {
     }
 }
 
-/// The backward hooks of one stroke: how many points and how much path each tip runs the wrong
-/// way before (after) the stroke's farthest point back (forward). All zero without a hook.
+/// The backward hooks of one stroke: how many points and how much path (of the whole stroke) are
+/// a hook at each tip, the end judged on what the start leaves. All zero without a hook.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(crate) struct Hook {
     /// The points before the start's farthest point back.
@@ -399,79 +400,117 @@ pub(crate) struct Hook {
     pub(crate) end_px: f64,
 }
 
-/// How far from a tip of `track` a hook is looked for, canvas pixels.
-pub(crate) fn hook_reach(track: &Track) -> f64 {
-    (HOOK_REACH_SIZES * track.size).max(HOOK_REACH_MIN)
+/// The arc length at each of `at`, from the first.
+fn arcs(at: &[[f64; 2]]) -> Vec<f64> {
+    let mut arc = Vec::with_capacity(at.len());
+    let mut length = 0.0;
+    for (i, p) in at.iter().enumerate() {
+        if let Some(before) = i.checked_sub(1).and_then(|k| at.get(k)) {
+            length += distance(*before, *p);
+        }
+        arc.push(length);
+    }
+    arc
 }
 
 /// The unit direction of the chord between the first points at arc lengths `from` and `to` or
-/// beyond, `None` when they coincide.
-fn heading(track: &Track, from: f64, to: f64) -> Option<[f64; 2]> {
-    let last = track.len().checked_sub(1)?;
-    let first_at = |arc: f64| track.arc.partition_point(|s| *s < arc);
+/// beyond (the first no further than the point before the last, the second after the first),
+/// `None` when they coincide.
+fn heading(at: &[[f64; 2]], arc: &[f64], from: f64, to: f64) -> Option<[f64; 2]> {
+    let last = at.len().checked_sub(1)?;
+    let first_at = |s: f64| arc.partition_point(|a| *a < s);
     let near = first_at(from).min(last.checked_sub(1)?);
     let far = first_at(to).min(last).max(near + 1);
-    let (start, end) = (track.at[near], track.at[far]);
+    let (start, end) = (at[near], at[far]);
     let length = distance(start, end);
     (length > 1e-9).then(|| [(end[0] - start[0]) / length, (end[1] - start[1]) / length])
 }
 
-/// The backward hooks of `track`, `None` when it is too short to judge.
+/// How far `p` lies from `from` along the unit direction `h`.
+fn along(p: [f64; 2], from: [f64; 2], h: [f64; 2]) -> f64 {
+    (p[0] - from[0]) * h[0] + (p[1] - from[1]) * h[1]
+}
+
+/// How many first points of `at` (with their `pressure`s) are a start hook.
+fn start_hook(at: &[[f64; 2]], pressure: &[f64]) -> usize {
+    let arc = arcs(at);
+    let n = at.len();
+    if n < HOOK_MIN_POINTS || arc[n - 1] < 2.0 * HOOK_REACH {
+        return 0;
+    }
+    let Some(h) = heading(at, &arc, HOOK_REACH, 2.0 * HOOK_REACH) else {
+        return 0;
+    };
+    // The first point farthest back along the heading the stroke settles into.
+    let (mut back, mut b) = (0.0, 0);
+    for (i, (s, p)) in arc.iter().zip(at).enumerate() {
+        if *s > HOOK_REACH {
+            break;
+        }
+        let along = along(*p, at[0], h);
+        if along < back {
+            (back, b) = (along, i);
+        }
+    }
+    let pressed = pressure[b] + HOOK_PRESSURE_RISE;
+    if b == 0
+        || back >= -HOOK_MIN_BACK
+        || pressure[..b].iter().any(|p| *p > pressed)
+        || b > HOOK_MOST_POINTS
+    {
+        return 0;
+    }
+    b
+}
+
+/// How many last points of `at` (with their `pressure`s) are an end hook.
+fn end_hook(at: &[[f64; 2]], pressure: &[f64]) -> usize {
+    let arc = arcs(at);
+    let n = at.len();
+    if n < HOOK_MIN_POINTS || arc[n - 1] < 2.0 * HOOK_REACH {
+        return 0;
+    }
+    let total = arc[n - 1];
+    let Some(h) = heading(at, &arc, total - 2.0 * HOOK_REACH, total - HOOK_REACH) else {
+        return 0;
+    };
+    // The first point farthest forward along the heading the stroke arrives with.
+    let (mut ahead, mut f) = (f64::NEG_INFINITY, n - 1);
+    for (i, (s, p)) in arc.iter().zip(at).enumerate() {
+        if total - *s > HOOK_REACH {
+            continue;
+        }
+        let along = along(*p, at[n - 1], h);
+        if along > ahead {
+            (ahead, f) = (along, i);
+        }
+    }
+    let pressed = pressure[f] + HOOK_PRESSURE_RISE;
+    if f == n - 1
+        || ahead <= HOOK_MIN_BACK
+        || pressure[f + 1..].iter().any(|p| *p > pressed)
+        || n - 1 - f > HOOK_MOST_POINTS
+    {
+        return 0;
+    }
+    n - 1 - f
+}
+
+/// The backward hooks of `track`, `None` when it is too short to judge (under
+/// [`HOOK_MIN_POINTS`] points or twice [`HOOK_REACH`] long).
 pub(crate) fn hook(track: &Track) -> Option<Hook> {
     let n = track.len();
     let total = track.length();
-    let reach = hook_reach(track);
-    if n < HOOK_MIN_POINTS || total < HOOK_MIN_REACHES * reach {
+    if n < HOOK_MIN_POINTS || total < 2.0 * HOOK_REACH {
         return None;
     }
-    let along = |p: [f64; 2], from: [f64; 2], h: [f64; 2]| {
-        (p[0] - from[0]) * h[0] + (p[1] - from[1]) * h[1]
-    };
-    let (tip, tail) = (track.at[0], track.at[n - 1]);
-    // The start: the farthest point back along the heading the stroke settles into.
-    let mut start = 0;
-    if let Some(h) = heading(track, reach, 2.0 * reach) {
-        let mut farthest = f64::INFINITY;
-        let mut at = 0;
-        for (i, (arc, point)) in track.arc.iter().zip(&track.at).enumerate() {
-            if *arc > reach {
-                break;
-            }
-            let back = along(*point, tip, h);
-            if back < farthest {
-                (farthest, at) = (back, i);
-            }
-        }
-        if farthest < -HOOK_MIN_BACK {
-            start = at;
-        }
-    }
-    // The end: the farthest point forward along the heading the stroke arrives with.
-    let mut end = n - 1;
-    if let Some(h) = heading(track, total - 2.0 * reach, total - reach) {
-        let mut farthest = f64::NEG_INFINITY;
-        let mut at = n - 1;
-        for (i, (arc, point)) in track.arc.iter().zip(&track.at).enumerate() {
-            if total - arc > reach {
-                continue;
-            }
-            let ahead = along(*point, tail, h);
-            if ahead > farthest {
-                (farthest, at) = (ahead, i);
-            }
-        }
-        if farthest > HOOK_MIN_BACK {
-            end = at;
-        }
-    }
-    if end < start + HOOK_MIN_KEPT {
-        return Some(Hook::default());
-    }
+    let start = start_hook(&track.at, &track.pressure);
+    let end = end_hook(&track.at[start..], &track.pressure[start..]);
     Some(Hook {
         start_points: start,
         start_px: track.arc[start],
-        end_points: n - 1 - end,
-        end_px: total - track.arc[end],
+        end_points: end,
+        end_px: total - track.arc[n - 1 - end],
     })
 }
 

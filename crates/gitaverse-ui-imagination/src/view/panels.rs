@@ -42,7 +42,8 @@ const TRACK_HEIGHT: f32 = 14.0;
 /// A recent-colour swatch's side.
 const SWATCH: f32 = 18.0;
 /// The tooltip of the "Classic smoothing" chip.
-const CLASSIC_SMOOTHING_TITLE: &str = "The stabilizer as it was: no steadying behind the pen";
+const CLASSIC_SMOOTHING_TITLE: &str =
+    "The stabilizer as it was: no steadying behind the pen, no tips cut";
 
 /// The size slider's position for a brush diameter (logarithmic).
 pub(super) fn size_to_fraction(size: f32) -> f32 {

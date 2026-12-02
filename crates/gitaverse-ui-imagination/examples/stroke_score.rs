@@ -19,8 +19,9 @@
 //!   stores the pen's samples raw).
 //! - `--classic-smoothing`: every brush's "Classic smoothing" on: the stabilizer as it was
 //!   before the averaging one (the jitter filter, and above a smoothing of 20 the pulled
-//!   string; no steadying behind the pen). Without it the strokes are drawn with the
-//!   averaging stabilizer (the same jitter filter and string, then the averaging).
+//!   string; no steadying behind the pen, no hook cut at the tips). Without it the strokes
+//!   are drawn with the averaging stabilizer (the same jitter filter and string, then the
+//!   averaging) and the hooks at their tips cut.
 //! - `--firmness`, `--min-pressure`, `--top`: the Pen popover's pressure curve as the settings
 //!   keep it (0.5, 0 and 1 by default: the linear curve without a minimum over the pen's whole
 //!   range; a firmness of 0 is soft, 1 firm; the top is the pen pressure that counts as full

@@ -13,6 +13,7 @@ use crate::cache::LayerCache;
 use crate::color::{Hsv, RecentColors};
 use crate::feel::{PressureCurve, Smoother};
 use crate::history::{Applied, Edit, History, PageEdit, Touched};
+use crate::hooks;
 use crate::keys;
 use crate::model::{
     BrushKind, Drawing, Dynamics, Engine, GroupId, Layer, MAX_BRUSH_SIZE, MAX_PAGE_NAME_CHARS,
@@ -86,8 +87,9 @@ pub struct BrushSettings {
     pub taper: bool,
     /// Classic smoothing (off by default): the stabilizer as it was before the averaging one,
     /// at every smoothing. The stroke follows the pen through [`Smoother`] alone (the jitter
-    /// filter, and above a smoothing of 20 the pulled string), and neither the positions nor
-    /// the pressures are steadied along the stroke behind the pen ([`crate::steady`]).
+    /// filter, and above a smoothing of 20 the pulled string), neither the positions nor the
+    /// pressures are steadied along the stroke behind the pen ([`crate::steady`]), and no hook
+    /// is cut at its tips ([`crate::hooks`]).
     pub classic_smoothing: bool,
 }
 
@@ -151,9 +153,9 @@ struct LiveStroke {
     /// The averaging stabilizer's side of the stroke; `None` at a smoothing of 0 and with
     /// classic smoothing, where the stored points are the pen's own.
     averaged: Option<Averaged>,
-    /// The last sample too close to the previous point to be stored: it is stored after all
-    /// when the stroke turns sharply there.
-    pending: Option<((f32, f32), PenSample)>,
+    /// The last sample too close to the previous point to be stored, with its time: it is
+    /// stored after all when the stroke turns sharply there.
+    pending: Option<((f32, f32), PenSample, Instant)>,
     /// When the stroke started (its press), for [`FIRST_SEGMENT_HOLD`].
     started: Instant,
     /// Samples added after the press.
@@ -162,6 +164,9 @@ struct LiveStroke {
     held: Option<PenSample>,
     /// Whether the last sample had no pressure (before the curve): the pen is lifting.
     lifted: bool,
+    /// Hook removal's side of the stroke; `None` at a smoothing of 0 and with classic
+    /// smoothing, where no tip is cut.
+    tips: Option<Tips>,
 }
 
 /// The averaging stabilizer's side of the stroke being drawn (see [`crate::steady`]).
@@ -176,6 +181,36 @@ struct Averaged {
     /// The end the stored points were last steadied for, while the pen's points have not
     /// changed since: steadying them for that end again would change nothing.
     fresh: Option<End>,
+}
+
+/// Hook removal's side of the stroke being drawn (see [`crate::hooks`]): the start is judged
+/// for good once it can be and the first contact is known (until then nothing of the stroke is
+/// drawn for good), the end when the pen lifts.
+#[derive(Debug, Clone)]
+struct Tips {
+    /// View pixels per canvas pixel when the stroke began: the rule's lengths are view pixels.
+    zoom: f32,
+    /// When the pen gave each of the pen's points ([`pen_points`]), on the stroke's clock.
+    times: Vec<Instant>,
+    /// When the pen left each of the pen's points: the time of the last sample it gave before
+    /// it first gave one at the minimum point distance from the point or farther (a pen that
+    /// rests at a point leaves it when it moves on, not when it got there). The end hook's
+    /// time limit counts from here.
+    left: Vec<Instant>,
+    /// The pen's points the pen has not left yet (see `left`), in order.
+    open: Vec<usize>,
+    /// How many first points a start hook took off, once the start is judged for good.
+    start: Option<usize>,
+}
+
+/// Whether [`finish`] cuts an end hook: when the pen lifts, but not for the stroke on screen,
+/// which shows up to the pen (a pen that turns back looks like an end hook until it goes on).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EndHook {
+    /// Left as drawn: the stroke as the live tail shows it.
+    Kept,
+    /// Cut, as the stroke is committed.
+    Cut,
 }
 
 /// What the rounding of the stored points and of the arc lengths may take off a length the
@@ -766,8 +801,17 @@ impl Editor {
             extends: 0,
             held: (raw_pressure > 0.0).then_some(pen),
             lifted: raw_pressure <= 0.0,
+            // Hooks are cut wherever the stroke is steadied: from a smoothing above 0, unless
+            // the brush draws as the engine did before (classic smoothing).
+            tips: (!settings.classic_smoothing && settings.smoothing > 0.0).then(|| Tips {
+                zoom: self.view.zoom,
+                times: Vec::with_capacity(256),
+                left: Vec::with_capacity(256),
+                open: Vec::new(),
+                start: None,
+            }),
         });
-        self.push_point(p, pen);
+        self.push_point(p, pen, now);
         self.refresh_live();
         Ok(())
     }
@@ -840,9 +884,10 @@ impl Editor {
         // quarter of the step (shorter moves have no reliable direction).
         let arm = min_step * 0.25;
         let mut turn = None;
-        if let Some((q, qpen)) = live.pending.take() {
+        if let Some((q, qpen, qat)) = live.pending.take() {
             if near && dist(q, smoothed) < arm {
-                live.pending = Some((q, qpen));
+                live.pending = Some((q, qpen, qat));
+                track_left(live, smoothed, now, min_step);
                 return;
             }
             if let Some(l) = last
@@ -855,18 +900,24 @@ impl Editor {
                 };
                 let out = (smoothed.0 - q.0, smoothed.1 - q.1);
                 if into.is_some_and(|d| cos_between(d, out) < SHARP_TURN_COS) {
-                    turn = Some((q, qpen));
+                    turn = Some((q, qpen, qat));
                 }
             }
         }
         if near {
-            live.pending = Some((smoothed, pen));
+            live.pending = Some((smoothed, pen, now));
         }
-        if let Some((q, qpen)) = turn {
-            self.push_point(q, qpen);
+        if let Some((q, qpen, qat)) = turn {
+            self.push_point(q, qpen, qat);
+            if let Some(live) = self.live.as_mut() {
+                left_held_turn(live);
+            }
         }
         if !near {
-            self.push_point(smoothed, pen);
+            self.push_point(smoothed, pen, now);
+        }
+        if let Some(live) = self.live.as_mut() {
+            track_left(live, smoothed, now, min_step);
         }
     }
 
@@ -884,7 +935,9 @@ impl Editor {
     /// gets the pressure itself (an end of the stroke is never moved) and the ones after it
     /// the steadied pressures around them, settled or not.
     ///
-    /// Nothing changes once the first segment is drawn for good. That waits at least
+    /// Nothing changes once the first segment is drawn for good, nor once a start hook was cut
+    /// (the points the correction was for are gone; the start is judged only after the first
+    /// contact's window, so a pen never corrects that late). The first segment waits at least
     /// [`FIRST_SEGMENT_HOLD`] after the press, longer than the pen's window for a late first
     /// contact. With the averaging stabilizer it also waits until the points the segment
     /// reads are settled (30.5 view pixels behind the pen from a smoothing of 20 on), so
@@ -904,7 +957,11 @@ impl Editor {
             return;
         };
         // The first segment is not final while it is held, so it is not drawn yet.
-        if live.drawn > 0 || live.stroke.points.is_empty() {
+        let cut = live
+            .tips
+            .as_ref()
+            .is_some_and(|tips| tips.start.is_some_and(|k| k > 0));
+        if live.drawn > 0 || live.stroke.points.is_empty() || cut {
             return;
         }
         set_point_pressure(live, 0, pressure, pen.tilt, axis);
@@ -926,10 +983,10 @@ impl Editor {
         }
     }
 
-    fn push_point(&mut self, p: (f32, f32), pen: PenSample) {
+    fn push_point(&mut self, p: (f32, f32), pen: PenSample, at: Instant) {
         let axis = self.drawing().symmetry_axis();
         if let Some(live) = self.live.as_mut() {
-            push_point_to(live, p, pen, axis);
+            push_point_to(live, p, pen, at, axis);
         }
     }
 
@@ -943,11 +1000,14 @@ impl Editor {
     /// one (whose pressure lifting the pen may still change) or one the stabilizer may still
     /// move (all of them are settled), the brush's law says its pixels can no longer change
     /// as the stroke grows ([`raster::BrushParams::settled`]: out of reach of the tapers and
-    /// the airbrush's dwell), the stroke is no longer a tap and the press's pressure can no
-    /// longer be corrected. Everything after the last final segment is drawn each time into a
-    /// provisional tail, as the stroke would be committed if the pen lifted now (finished to
-    /// the pen's raw position, with its end taper, or as the tap's dot), so the stroke shows
-    /// up to the pen and lifting it changes nothing.
+    /// the airbrush's dwell), the stroke is no longer a tap, the press's pressure can no
+    /// longer be corrected and the start's hook is judged ([`crate::hooks`]: once the raw
+    /// points are twice its reach long and the first contact is known; a hook found then is
+    /// cut, and nothing was drawn for good yet). Everything after the last final segment is
+    /// drawn each time into a provisional tail, as the stroke would be committed if the pen
+    /// lifted now (finished to the pen's raw position, with its end taper, or as the tap's
+    /// dot, and without the start's hook that lifting would find), so the stroke shows up to
+    /// the pen and lifting it changes nothing, but an end hook ([`finish`]).
     fn refresh_live(&mut self) {
         let zoom = self.view.zoom.max(1e-3);
         let axis = self.drawing().symmetry_axis();
@@ -955,16 +1015,19 @@ impl Editor {
         let Some(live) = self.live.as_mut() else {
             return;
         };
-        let n = live.stroke.points.len();
-        if n == 0 {
+        if live.stroke.points.is_empty() {
             return;
         }
         let tap = live.reach * zoom < DOT_DISTANCE;
         // While the press's pressure can still be corrected, the first segment waits, and no
-        // point is settled.
-        let held = n < 4
-            || live.extends <= crate::pressure::FIRST_CONTACT_EVENTS
+        // point is settled; so it does until the start's hook is judged, which waits for that.
+        let contact = live.extends <= crate::pressure::FIRST_CONTACT_EVENTS
             || live.last.saturating_duration_since(live.started) <= FIRST_SEGMENT_HOLD;
+        if !contact {
+            judge_start(live);
+        }
+        let n = live.stroke.points.len();
+        let held = n < 4 || contact || start_open(live);
         let end = live_end(live);
         resteady(live, end, axis, !(live.drawn == 0 && held));
         let law = raster::BrushParams::of(&live.stroke);
@@ -988,8 +1051,11 @@ impl Editor {
             Self::draw_live_segment(&mut self.cache, live, i);
             live.drawn += 1;
         }
+        // The start lifting the pen now would leave: until it is judged for good, `finish`
+        // judges it on the stroke as it is then.
+        let lifted = start_if_lifted(live, end, axis);
         let tail = Self::live_tail(
-            live,
+            lifted.as_ref().unwrap_or(live),
             self.cache.live_scratch(),
             tap,
             end,
@@ -999,14 +1065,17 @@ impl Editor {
         );
         // What lifting the pen now would commit, for the screen-resolution view: the same
         // finishing as `end_stroke`, on a copy (only while a frame draws from it: the copy
-        // costs time that grows with the stroke).
+        // costs time that grows with the stroke), with any end hook as the tail shows it.
         let committed = if self.cache.wants_live_strokes() {
-            finish(&mut live.clone(), zoom, axis)
+            finish(&mut live.clone(), zoom, axis, EndHook::Kept)
         } else {
             Vec::new()
         };
-        // With the averaging stabilizer the points that are not settled still move.
-        let fixed = if live.averaged.is_some() {
+        // With the averaging stabilizer the points that are not settled still move; and every
+        // point may still go while the start is not judged (its hook is cut from the front).
+        let fixed = if start_open(live) {
+            0
+        } else if live.averaged.is_some() {
             fixed
         } else {
             usize::MAX
@@ -1108,15 +1177,15 @@ impl Editor {
     }
 
     /// Finishes the stroke being drawn and records it (with its mirror image): the stroke is
-    /// finished to the pen's last point (the stabilizer trails behind it), a tap becomes a
-    /// round dot ([`DOT_DISTANCE`]).
+    /// finished to the pen's last point (the stabilizer trails behind it), without the hooks
+    /// at its tips ([`crate::hooks`]), and a tap becomes a round dot ([`DOT_DISTANCE`]).
     pub fn end_stroke(&mut self) {
         let zoom = self.view.zoom.max(1e-3);
         let axis = self.drawing().symmetry_axis();
         let Some(mut live) = self.live.take() else {
             return;
         };
-        let strokes = finish(&mut live, zoom, axis);
+        let strokes = finish(&mut live, zoom, axis, EndHook::Cut);
         let Some(first) = strokes.first() else {
             self.cache.end_live();
             return;
@@ -1876,24 +1945,51 @@ impl Editor {
 }
 
 /// Finishes the stroke being drawn as [`Editor::end_stroke`] records it (with its mirror image):
-/// finished to the pen's last point (the stabilizer trails behind it), a tap as a round dot
-/// ([`DOT_DISTANCE`]), every value quantized (a taper is drawn from the stored stroke, it is
-/// not in its pressures). Empty when the stroke has no point.
-fn finish(live: &mut LiveStroke, zoom: f32, axis: f32) -> Vec<Stroke> {
+/// finished to the pen's last point (the stabilizer trails behind it), without its start's
+/// hook and, with `end_hook` [`EndHook::Cut`], its end's ([`crate::hooks`]), a tap as a round
+/// dot ([`DOT_DISTANCE`]), every value quantized (a taper is drawn from the stored stroke, it
+/// is not in its pressures). Empty when the stroke has no point.
+fn finish(live: &mut LiveStroke, zoom: f32, axis: f32, end_hook: EndHook) -> Vec<Stroke> {
     // The pen's last raw point, where the stabilizer was heading. A pen that lifted (its last
     // sample had no pressure) ends at the last pressure it had.
     if let Some(raw) = live.smoother.last_raw() {
         let pen = end_pen(live);
         let n = live.stroke.points.len();
-        push_point_to(live, raw, pen, axis);
+        push_point_to(live, raw, pen, live.last, axis);
         if live.stroke.points.len() == n
             && let Some(held) = n.checked_sub(1).and_then(|k| lift_fix(live, k))
         {
             set_point_pressure(live, n - 1, held, None, axis);
         }
     }
+    // The stroke's raw points are all there: a start not judged yet is judged on them, and
+    // its hook cut before the averaging's last word.
+    if start_open(live) {
+        let cut = live.tips.as_ref().map_or(0, |tips| {
+            hooks::start_of_finished(pen_points(live), tips.zoom, |i| {
+                reached(tips, live.started, i)
+            })
+        });
+        if let Some(tips) = live.tips.as_mut() {
+            tips.start = Some(cut);
+        }
+        cut_start(live, cut);
+    }
     // The pen's last point is the stroke's end now: the averaging stabilizer's last word.
     resteady(live, End::None, axis, false);
+    // The end is judged on the raw points the start left, and its hook cut from the stroke as
+    // it showed while the pen was down: the points after the hook's first stay as they are.
+    if end_hook == EndHook::Cut
+        && let Some(tips) = &live.tips
+    {
+        let lift = live.last;
+        let cut = hooks::end(pen_points(live), tips.zoom, |i| {
+            tips.left
+                .get(i)
+                .map_or(Duration::MAX, |at| lift.saturating_duration_since(*at))
+        });
+        cut_end(live, cut);
+    }
     let tap = live.reach * zoom < DOT_DISTANCE;
     if tap && !live.stroke.points.is_empty() {
         // A dot at the touch point, at the strongest pressure of the tap (no taper).
@@ -1916,8 +2012,9 @@ fn finish(live: &mut LiveStroke, zoom: f32, axis: f32) -> Vec<Stroke> {
     strokes
 }
 
-/// Stores a point on the stroke being drawn (and its mirror image): see [`Editor::push_point`].
-fn push_point_to(live: &mut LiveStroke, p: (f32, f32), pen: PenSample, axis: f32) {
+/// Stores a point on the stroke being drawn (and its mirror image), which the pen gave `at`:
+/// see [`Editor::push_point`].
+fn push_point_to(live: &mut LiveStroke, p: (f32, f32), pen: PenSample, at: Instant, axis: f32) {
     let step = pen_points(live)
         .last()
         .map(|last| (last.x - p.0).hypot(last.y - p.1));
@@ -1940,6 +2037,11 @@ fn push_point_to(live: &mut LiveStroke, p: (f32, f32), pen: PenSample, axis: f32
             _ => None,
         };
         averaged.pen.push(point);
+    }
+    if let Some(tips) = live.tips.as_mut() {
+        tips.open.push(tips.times.len());
+        tips.times.push(at);
+        tips.left.push(at);
     }
     // With the averaging stabilizer the point comes in as the pen gave it: the next
     // `resteady` gives it, and the points before it that are not settled, their values.
@@ -2130,6 +2232,173 @@ fn resteady(live: &mut LiveStroke, end: End, axis: f32, settle: bool) {
             *image = mirrored(*point, axis);
         }
         rearc(arc, &mirror.points, first);
+    }
+}
+
+/// How long after the press the pen gave point `i` of the pen's points (`Duration::MAX` for a
+/// point it has no time of, which no hook can then end at).
+fn reached(tips: &Tips, started: Instant, i: usize) -> Duration {
+    tips.times
+        .get(i)
+        .map_or(Duration::MAX, |at| at.saturating_duration_since(started))
+}
+
+/// The pen gave a sample at `p` (after [`Smoother`]) `at`: the pen's points it is within
+/// `min_step` of and had not left, it has not left yet; the others it left before
+/// ([`Tips::left`]).
+fn track_left(live: &mut LiveStroke, p: (f32, f32), at: Instant, min_step: f32) {
+    let Some(tips) = live.tips.as_mut() else {
+        return;
+    };
+    let points = live
+        .averaged
+        .as_ref()
+        .map_or(live.stroke.points.as_slice(), |averaged| {
+            averaged.pen.as_slice()
+        });
+    let left = &mut tips.left;
+    tips.open.retain(|&i| {
+        let here = points
+            .get(i)
+            .is_some_and(|point| dist((point.x, point.y), p) < min_step);
+        if here && let Some(left) = left.get_mut(i) {
+            *left = at;
+        }
+        here
+    });
+}
+
+/// The last of the pen's points was a held-back sample, stored after all at a sharp turn: the
+/// samples held back beside it since lay within a quarter of the minimum point distance of it,
+/// and all of them were near the point before it, whose last sample the pen gave then
+/// ([`Tips::left`]).
+fn left_held_turn(live: &mut LiveStroke) {
+    let Some(tips) = live.tips.as_mut() else {
+        return;
+    };
+    if let [.., before, last] = tips.left.as_mut_slice() {
+        *last = (*last).max(*before);
+    }
+}
+
+/// Whether the stroke being drawn cuts hooks and its start is not judged for good yet.
+fn start_open(live: &LiveStroke) -> bool {
+    live.tips.as_ref().is_some_and(|tips| tips.start.is_none())
+}
+
+/// Judges the start of the stroke being drawn for good, if it can be judged now
+/// ([`hooks::start`]), and cuts the hook found.
+fn judge_start(live: &mut LiveStroke) {
+    let Some(tips) = live.tips.as_ref().filter(|tips| tips.start.is_none()) else {
+        return;
+    };
+    let Some(cut) = hooks::start(pen_points(live), tips.zoom, |i| {
+        reached(tips, live.started, i)
+    }) else {
+        return;
+    };
+    if let Some(tips) = live.tips.as_mut() {
+        tips.start = Some(cut);
+    }
+    cut_start(live, cut);
+}
+
+/// While the start of the stroke being drawn is not judged for good: the stroke as lifting the
+/// pen now would leave it when [`finish`] cuts a start hook from it (its end being `end`),
+/// steadied for that end; `None` when lifting now would cut nothing. Nothing of the stroke is
+/// drawn for good yet, so the live tail draws all of it from this.
+fn start_if_lifted(live: &LiveStroke, end: End, axis: f32) -> Option<LiveStroke> {
+    let tips = live.tips.as_ref().filter(|tips| tips.start.is_none())?;
+    // The pen's points as `finish` has them: with the pen's raw position appended, or with
+    // the last point at the pressure the pen lifted with (which no start hook reads).
+    let mut points = pen_points(live).to_vec();
+    if let End::Append(point) = end {
+        points.push(point);
+    }
+    let cut = hooks::start_of_finished(&points, tips.zoom, |i| {
+        if i + 1 == points.len() && matches!(end, End::Append(_)) {
+            live.last.saturating_duration_since(live.started)
+        } else {
+            reached(tips, live.started, i)
+        }
+    });
+    if cut == 0 {
+        return None;
+    }
+    let mut lifted = live.clone();
+    cut_start(&mut lifted, cut);
+    resteady(&mut lifted, end, axis, false);
+    Some(lifted)
+}
+
+/// Takes the first `k` points off the stroke being drawn (a start hook), with everything
+/// worked out from them: the stored points, the pen's own and their times, the pressures, the
+/// arc lengths, the mirror image and the walkers; the averaging stabilizer starts again on the
+/// points left. Nothing of the stroke is drawn for good yet (a start is judged only before),
+/// so no pixel is taken back.
+fn cut_start(live: &mut LiveStroke, k: usize) {
+    let k = k.min(live.stroke.points.len());
+    if k == 0 {
+        return;
+    }
+    debug_assert_eq!(
+        live.drawn, 0,
+        "a start hook is cut before anything is drawn"
+    );
+    live.stroke.points.drain(..k);
+    live.raw.drain(..k.min(live.raw.len()));
+    live.arc.drain(..k.min(live.arc.len()));
+    rearc(&mut live.arc, &live.stroke.points, 0);
+    live.length = live.arc.last().copied().unwrap_or(0.0);
+    live.walker = SpineWalker::new();
+    live.drawn = 0;
+    if let Some(averaged) = live.averaged.as_mut() {
+        averaged.pen.drain(..k.min(averaged.pen.len()));
+        averaged.steadier.restart();
+        averaged.fresh = None;
+    }
+    if let Some((mirror, walker, arc)) = live.mirror.as_mut() {
+        mirror.points.drain(..k.min(mirror.points.len()));
+        arc.drain(..k.min(arc.len()));
+        rearc(arc, &mirror.points, 0);
+        *walker = SpineWalker::new();
+    }
+    if let Some(tips) = live.tips.as_mut() {
+        tips.times.drain(..k.min(tips.times.len()));
+        tips.left.drain(..k.min(tips.left.len()));
+        tips.open.retain(|i| *i >= k);
+        for i in &mut tips.open {
+            *i -= k;
+        }
+    }
+}
+
+/// Takes the last `k` points off the finished stroke (an end hook), with everything worked out
+/// from them. The points left keep the values they had, steadied or not: lifting the pen takes
+/// the hook away and moves nothing else.
+fn cut_end(live: &mut LiveStroke, k: usize) {
+    if k == 0 {
+        return;
+    }
+    let n = live.stroke.points.len().saturating_sub(k);
+    live.stroke.points.truncate(n);
+    live.raw.truncate(n);
+    live.arc.truncate(n);
+    live.length = live.arc.last().copied().unwrap_or(0.0);
+    live.drawn = live.drawn.min(n.saturating_sub(1));
+    if let Some(averaged) = live.averaged.as_mut() {
+        averaged.pen.truncate(n);
+        // Not steadied again (`resteady` would start over: fewer points than it was given).
+        averaged.fresh = Some(End::None);
+    }
+    if let Some((mirror, _, arc)) = live.mirror.as_mut() {
+        mirror.points.truncate(n);
+        arc.truncate(n);
+    }
+    if let Some(tips) = live.tips.as_mut() {
+        tips.times.truncate(n);
+        tips.left.truncate(n);
+        tips.open.retain(|i| *i < n);
     }
 }
 
@@ -2862,7 +3131,51 @@ mod tests {
     /// Draws a stroke through `points` (canvas pixels, 5 ms apart, pressure rising and falling)
     /// and returns the largest alpha difference between the display just before the pen lifts
     /// and the committed layer.
+    /// Draws `points` as one stroke, 5 ms apart, and lifts the pen: the largest change of a
+    /// pixel's alpha the lift made (see [`lift_after`]).
     fn live_against_commit(e: &mut Editor, points: &[(f32, f32)]) -> u8 {
+        let lift = lift_after(e, points, |i| 5 * i as u64);
+        assert_eq!(lift.cut, 0, "no end hook");
+        lift.worst
+    }
+
+    /// What lifting the pen changed (see [`lift_after`]).
+    #[derive(Debug, Clone)]
+    struct Lift {
+        /// The largest change of a pixel's alpha.
+        worst: u8,
+        /// How many points an end hook took off when the pen lifted (0: none).
+        cut: usize,
+        /// The length of the shown stroke those points were, canvas pixels.
+        hook: f32,
+        /// The shown stroke's length, first point and last point.
+        shown: (f32, (f32, f32), (f32, f32)),
+        /// The centres of the pixels that changed.
+        changed: Vec<(f32, f32)>,
+    }
+
+    impl Lift {
+        /// Whether every pixel that changed lies near the stroke's end: within the hook's
+        /// reach, a tapered end, the brush's width and the last segments of it (a brush of
+        /// `size`). On a stroke too short for a whole start taper (each taper is at most
+        /// `TAPER_MAX_SHARE` of the stroke) the start taper follows the length the hook took,
+        /// so there the start's pixels may change too.
+        fn near_the_end(&self, size: f32) -> bool {
+            let (length, start, end) = self.shown;
+            let reach = hooks::REACH + crate::feel::TAPER_SIZES * size + size + 2.0;
+            let short = length * crate::feel::TAPER_MAX_SHARE < crate::feel::TAPER_SIZES * size;
+            let at_start = crate::feel::TAPER_MAX_SHARE * length + size + 2.0;
+            self.changed.iter().all(|(x, y)| {
+                (x - end.0).hypot(y - end.1) <= reach
+                    || (short && (x - start.0).hypot(y - start.1) <= at_start)
+            })
+        }
+    }
+
+    /// Draws `points` as one stroke, point `i` `ms(i)` milliseconds after the press, with a
+    /// pressure that swells and fades, and lifts the pen. What it commits is always what it
+    /// showed without the points an end hook took off ([`lifted`]).
+    fn lift_after(e: &mut Editor, points: &[(f32, f32)], ms: impl Fn(usize) -> u64) -> Lift {
         let t0 = Instant::now();
         let n = points.len();
         let pen = |i: usize| PenSample {
@@ -2871,18 +3184,43 @@ mod tests {
         };
         e.begin_stroke(points[0], pen(0), t0).unwrap();
         for (i, p) in points.iter().enumerate().skip(1) {
-            e.extend_stroke(*p, pen(i), t0 + Duration::from_millis(5 * i as u64));
+            e.extend_stroke(*p, pen(i), t0 + Duration::from_millis(ms(i)));
         }
+        let would = lifted(e);
         let live = e.cache().active_pixels().unwrap().clone();
+        let before = e.drawing().layers[e.active()].strokes.len();
         e.end_stroke();
+        assert_eq!(
+            &e.drawing().layers[e.active()].strokes[before..],
+            would.committed.as_slice()
+        );
         let committed = e.cache().active_pixels().unwrap();
-
-        live.data()
+        let (shown, kept) = (&would.shown[0].points, would.committed[0].points.len());
+        let arc = outline::arc_prefix(shown);
+        let total = arc.last().copied().unwrap_or(0.0);
+        let (first, end) = (shown[0], shown[shown.len() - 1]);
+        let mut lift = Lift {
+            worst: 0,
+            cut: shown.len() - kept,
+            hook: total - arc[kept - 1],
+            shown: (total, (first.x, first.y), (end.x, end.y)),
+            changed: Vec::new(),
+        };
+        let width = live.width() as usize;
+        for (k, (a, b)) in live
+            .data()
             .chunks(4)
             .zip(committed.data().chunks(4))
-            .map(|(a, b)| a[3].abs_diff(b[3]))
-            .max()
-            .unwrap()
+            .enumerate()
+        {
+            let change = a[3].abs_diff(b[3]);
+            if change > 0 {
+                let (x, y) = ((k % width) as f32 + 0.5, (k / width) as f32 + 0.5);
+                lift.worst = lift.worst.max(change);
+                lift.changed.push((x, y));
+            }
+        }
+        lift
     }
 
     #[test]
@@ -3481,12 +3819,43 @@ mod tests {
         }
     }
 
-    /// What lifting the pen now would commit, and the pen's own points it is made of (with
-    /// the averaging stabilizer).
-    fn lifted(e: &Editor) -> (Vec<Stroke>, Vec<StrokePoint>) {
+    /// What lifting the pen now would do (see [`lifted`]).
+    struct Lifted {
+        /// The strokes it would commit.
+        committed: Vec<Stroke>,
+        /// The strokes shown while the pen is down: the same, with any end hook.
+        shown: Vec<Stroke>,
+        /// The pen's own points the shown stroke is made of (with the averaging stabilizer).
+        pen: Vec<StrokePoint>,
+    }
+
+    /// What lifting the pen now would commit, and what it shows. They differ only by an end
+    /// hook: the committed stroke is the shown one without its last points (checked here).
+    fn lifted(e: &Editor) -> Lifted {
+        let (zoom, axis) = (e.view.zoom, e.drawing().symmetry_axis());
         let mut live = e.live.clone().unwrap();
-        let strokes = finish(&mut live, e.view.zoom, e.drawing().symmetry_axis());
-        (strokes, live.averaged.map(|a| a.pen).unwrap_or_default())
+        let committed = finish(&mut live.clone(), zoom, axis, EndHook::Cut);
+        let shown = finish(&mut live, zoom, axis, EndHook::Kept);
+        assert_eq!(committed.len(), shown.len());
+        for (c, s) in committed.iter().zip(&shown) {
+            assert!(c.points.len() <= s.points.len());
+            assert_eq!(c.points[..], s.points[..c.points.len()]);
+            assert_eq!(
+                Stroke {
+                    points: Vec::new(),
+                    ..c.clone()
+                },
+                Stroke {
+                    points: Vec::new(),
+                    ..s.clone()
+                }
+            );
+        }
+        Lifted {
+            committed,
+            shown,
+            pen: live.averaged.map(|a| a.pen).unwrap_or_default(),
+        }
     }
 
     #[test]
@@ -3559,10 +3928,10 @@ mod tests {
                 let rule = Averaging::for_smoothing(amount).unwrap();
                 let (zoom, axis) = (e.view.zoom, e.drawing().symmetry_axis());
                 feed(&mut e, &samples[..60]);
-                let (strokes, pen) = lifted(&e);
+                let l = lifted(&e);
                 assert_eq!(
-                    strokes[0].points,
-                    crate::steady::steady(&pen, zoom, rule),
+                    l.shown[0].points,
+                    crate::steady::steady(&l.pen, zoom, rule),
                     "{what}"
                 );
                 feed_more(&mut e, &samples, 60);
@@ -3575,9 +3944,13 @@ mod tests {
                 );
                 // A segment drawn for good reads settled points only (up to three ahead).
                 assert!(live.drawn + crate::smoothing::REACH.1 <= settled, "{what}");
-                let (strokes, pen) = lifted(&e);
+                let Lifted {
+                    committed: strokes,
+                    shown,
+                    pen,
+                } = lifted(&e);
                 let whole = crate::steady::steady(&pen, zoom, rule);
-                assert_eq!(strokes[0].points, whole, "{what}");
+                assert_eq!(shown[0].points, whole, "{what}");
                 // The pen's points are not what is stored: they are steadied.
                 assert_eq!(pen.len(), whole.len());
                 let moved = pen.iter().zip(&whole).filter(|(a, b)| a != b).count();
@@ -3821,8 +4194,14 @@ mod tests {
     #[test]
     fn lifting_the_pen_at_any_moment_changes_no_pixel() {
         // The same shaky stroke, lifted after more and more of it: what shows before the pen
-        // lifts is what it commits, with either stabilizer.
+        // lifts is what it commits, with either stabilizer. The one exception is an end hook
+        // (`crate::hooks`), cut when the pen lifts and not before (a pen that turns back may
+        // go on): then the committed stroke is the one shown without the hook, which is at
+        // most the hook's reach long, and only pixels near the end change (the hook's, the
+        // last segments' before it, whose curve read it, and a tapered end's, which now ends
+        // at the hook's first point).
         let path: Vec<(f32, f32)> = shaky(240).iter().map(|(p, _)| *p).collect();
+        let (mut whole, mut cut) = (0, 0);
         for (brush, amount, classic) in [
             (BrushKind::Ink, 0.2, false),
             (BrushKind::Pencil, 0.2, false),
@@ -3835,13 +4214,24 @@ mod tests {
                 e.set_tool(Tool::Brush(brush));
                 e.set_smoothing(amount);
                 e.set_classic_smoothing(classic);
-                let worst = live_against_commit(&mut e, &path[..k]);
-                assert_eq!(
-                    worst, 0,
+                let what = format!(
                     "{brush:?}, smoothing {amount}, classic smoothing {classic}, {k} samples"
                 );
+                let lift = lift_after(&mut e, &path[..k], |i| 5 * i as u64);
+                if lift.cut == 0 {
+                    assert_eq!(lift.worst, 0, "{what}");
+                    whole += 1;
+                    continue;
+                }
+                assert!(!classic, "{what}: classic smoothing cuts nothing");
+                assert!(lift.hook <= hooks::REACH, "{what}: {lift:?}");
+                let size = e.brush_settings(brush).size;
+                assert!(lift.near_the_end(size), "{what}: {lift:?}");
+                cut += 1;
             }
         }
+        // Both happen: 38 strokes lift as shown, and 2 have an end hook cut.
+        assert_eq!((whole, cut), (38, 2));
     }
 
     #[test]
@@ -3851,8 +4241,10 @@ mod tests {
         // length of the part behind the pen still changes a little either way while its
         // points settle, and the pen may step back before it lifts. Strokes of every length
         // around those thresholds (a 6 px pen's start taper is whole from 50 px on, a 12 px
-        // pen's end taper is 30 px long), each lifted after a step forward and most of a
-        // step back: the last frame is always the committed stroke.
+        // pen's end taper is 30 px long), each lifted after a step forward, most of a step
+        // back and a rest of 60 ms: the last frame is always the committed stroke. Lifted at
+        // once, the step back is an end hook (`crate::hooks`): cut when the pen lifts, so the
+        // picture changes then, near the end only.
         let shaky_line = |length: f32| -> Vec<(f32, f32)> {
             let n = (length / 0.8) as usize;
             let mut path: Vec<(f32, f32)> = (0..=n)
@@ -3873,8 +4265,25 @@ mod tests {
                 e.set_size(size);
                 assert!(e.brush_settings(BrushKind::Ink).taper);
                 let length = tenths as f32 / 10.0;
-                let worst = live_against_commit(&mut e, &shaky_line(length));
-                assert_eq!(worst, 0, "a {size} px pen, {length} px");
+                let path = shaky_line(length);
+                let last = path.len() - 1;
+                // The pen rests 60 ms where the step back ends before it lifts: it left the
+                // stroke's end longer before the lift than a hook lasts.
+                let mut rested = path.clone();
+                rested.extend([path[last]; 12]);
+                let lift = lift_after(&mut e, &rested, |i| 5 * i as u64);
+                assert_eq!(
+                    (lift.cut, lift.worst),
+                    (0, 0),
+                    "a {size} px pen, {length} px"
+                );
+                let mut e = editor();
+                e.set_size(size);
+                let lift = lift_after(&mut e, &path, |i| 5 * i as u64);
+                assert!(
+                    lift.cut > 0 && lift.near_the_end(size),
+                    "a {size} px pen, {length} px, the step back at once: {lift:?}"
+                );
             }
         }
     }
@@ -3905,21 +4314,22 @@ mod tests {
         // pressures follow: the stored stroke is the rule of the corrected points.
         assert_eq!(live.stroke.points[0].pressure, 0.95);
         assert!(live.stroke.points[1].pressure > before + 0.05);
-        let (strokes, pen_points) = lifted(&e);
+        let l = lifted(&e);
         assert!(
-            pen_points[..3].iter().all(|p| p.pressure == 0.95),
+            l.pen[..3].iter().all(|p| p.pressure == 0.95),
             "{:?}",
-            &pen_points[..3]
+            &l.pen[..3]
         );
         let rule = Averaging::for_smoothing(crate::feel::ONE_EURO_SHARE).unwrap();
         assert_eq!(
-            strokes[0].points,
-            crate::steady::steady(&pen_points, e.view.zoom, rule)
+            l.shown[0].points,
+            crate::steady::steady(&l.pen, e.view.zoom, rule)
         );
+        assert_eq!(l.committed, l.shown, "no end hook");
         let frame = e.cache().active_pixels().unwrap().clone();
         e.end_stroke();
         assert_eq!(worst_byte(&frame, e.cache().active_pixels().unwrap()), 0);
-        assert_eq!(e.drawing().layers[0].strokes, strokes);
+        assert_eq!(e.drawing().layers[0].strokes, l.committed);
     }
 
     #[test]
@@ -3946,7 +4356,7 @@ mod tests {
             "{settled} settled, {} drawn",
             live.drawn
         );
-        let (before, pens) = (live.stroke.points.clone(), lifted(&e).1);
+        let (before, pens) = (live.stroke.points.clone(), lifted(&e).pen);
         assert!(pens[1..8].iter().all(|p| p.pressure == 0.6), "{pens:?}");
         assert!(
             before[1..8].iter().any(|p| p.pressure != 0.6),
@@ -3955,17 +4365,18 @@ mod tests {
         e.correct_first_pressure(pen(0.6));
         let live = e.live.as_ref().unwrap();
         assert_eq!(live.stroke.points, before);
-        let (strokes, pen_points) = lifted(&e);
-        assert_eq!(pen_points, pens);
+        let l = lifted(&e);
+        assert_eq!(l.pen, pens);
         let rule = Averaging::for_smoothing(crate::feel::ONE_EURO_SHARE).unwrap();
         assert_eq!(
-            strokes[0].points,
-            crate::steady::steady(&pen_points, e.view.zoom, rule)
+            l.shown[0].points,
+            crate::steady::steady(&l.pen, e.view.zoom, rule)
         );
+        assert_eq!(l.committed, l.shown, "no end hook");
         let frame = e.cache().active_pixels().unwrap().clone();
         e.end_stroke();
         assert_eq!(worst_byte(&frame, e.cache().active_pixels().unwrap()), 0);
-        assert_eq!(e.drawing().layers[0].strokes, strokes);
+        assert_eq!(e.drawing().layers[0].strokes, l.committed);
     }
 
     #[test]
@@ -3974,8 +4385,9 @@ mod tests {
         // with or without symmetry and tapers, wandering with tremor, sharp turns, pauses,
         // samples that share a time, a press known late and corrected at any moment, a pen-up
         // without pressure. Each time, what lifting the pen would commit is what it commits,
-        // the averaging stabilizer's stroke is its rule over the pen's points, and the last
-        // frame is the committed stroke.
+        // the averaging stabilizer's stroke is its rule over the pen's points (those its start
+        // hook left), and the last frame is the committed stroke unless an end hook was cut
+        // (`lifting_the_pen_at_any_moment_changes_no_pixel` holds that exception).
         let mut state = 0x243f_6a88_85a3_08d3_u64;
         let mut next = move || {
             state ^= state << 13;
@@ -3984,6 +4396,7 @@ mod tests {
             (state >> 40) as f32 / (1u64 << 24) as f32
         };
         let (mut settled, mut drawn, mut corrected, mut averaged) = (0, 0, 0, 0);
+        let (mut starts, mut ends) = (0, 0);
         for round in 0..30 {
             let brush = BrushKind::ALL[(next() * 5.0) as usize % 5];
             let amount = [0.2, 0.2, 0.05, 0.1, 0.35, 0.6, 1.0][(next() * 7.0) as usize % 7];
@@ -4055,27 +4468,30 @@ mod tests {
             let live = e.live.as_ref().unwrap();
             settled += live.averaged.as_ref().map_or(0, |a| a.steadier.settled());
             drawn += live.drawn;
-            let (strokes, pen_points) = lifted(&e);
-            if live.averaged.is_some() && strokes[0].points.len() > 1 {
+            starts += usize::from(live.tips.as_ref().is_some_and(|t| t.start > Some(0)));
+            let l = lifted(&e);
+            if live.averaged.is_some() && l.shown[0].points.len() > 1 {
                 let rule = Averaging::for_smoothing(amount).unwrap();
                 assert_eq!(
-                    strokes[0].points,
-                    crate::steady::steady(&pen_points, zoom, rule),
+                    l.shown[0].points,
+                    crate::steady::steady(&l.pen, zoom, rule),
                     "{what}"
                 );
                 averaged += 1;
             }
+            let cut = l.shown[0].points.len() - l.committed[0].points.len();
+            ends += usize::from(cut > 0);
             let frame = e.cache().active_pixels().unwrap().clone();
             let before = e.drawing().layers[0].strokes.len();
             e.end_stroke();
             assert_eq!(
                 &e.drawing().layers[0].strokes[before..],
-                strokes.as_slice(),
+                l.committed.as_slice(),
                 "{what}"
             );
             // (Where a stroke and its mirror image overlap, the live state keeps the stronger
             // of the two and the commit draws one over the other.)
-            if !symmetry {
+            if !symmetry && cut == 0 {
                 assert_eq!(
                     worst_byte(&frame, e.cache().active_pixels().unwrap()),
                     0,
@@ -4083,10 +4499,17 @@ mod tests {
                 );
             }
         }
-        // The strokes were of the kinds meant: steadied, settling, drawn for good, corrected.
+        // The strokes were of the kinds meant: steadied, settling, drawn for good, corrected,
+        // and with a hook cut at either end.
         assert!(
-            averaged >= 15 && settled > 300 && drawn > 500 && corrected >= 5,
-            "{averaged} averaged, {settled} settled, {drawn} drawn, {corrected} corrected"
+            averaged >= 15
+                && settled > 300
+                && drawn > 500
+                && corrected >= 5
+                && starts >= 1
+                && ends >= 1,
+            "{averaged} averaged, {settled} settled, {drawn} drawn, {corrected} corrected, \
+             {starts} start hooks and {ends} end hooks cut"
         );
     }
 
@@ -4315,5 +4738,335 @@ mod tests {
         assert_eq!(e.drawing().layers[0].name, "Restored");
         assert!(e.undo());
         assert_eq!(e.drawing().layers[0].name, "Layer 1");
+    }
+    // ------------------------------------------------------------ hooks at the tips
+
+    /// A stroke along x from `x0` at `y`, a sample every 0.9 px and 5 ms at pressure 0.6, 120 px
+    /// long: with `land`, the pen lands 2 px ahead and skids back to the line's first point as
+    /// its pressure rises; with `lift`, it skids 2 px back from the line's last point as its
+    /// pressure falls.
+    fn skids(x0: f32, y: f32, land: bool, lift: bool) -> Vec<((f32, f32), PenSample)> {
+        let mut s = Vec::new();
+        if land {
+            s.extend([((x0 + 2.0, y), pen(0.15)), ((x0 + 1.0, y), pen(0.3))]);
+        }
+        let end = x0 + 0.9 * 133.0;
+        s.extend((0..=133).map(|i| ((x0 + 0.9 * i as f32, y), pen(0.6))));
+        if lift {
+            s.extend([((end - 1.0, y), pen(0.4)), ((end - 2.0, y), pen(0.2))]);
+        }
+        s
+    }
+
+    /// The canvas's pixels with `strokes` drawn on a blank layer, as a commit draws them.
+    fn drawn(strokes: &[Stroke]) -> tiny_skia::Pixmap {
+        let mut p = tiny_skia::Pixmap::new(200, 100).unwrap();
+        for s in strokes {
+            raster::render_stroke(&mut p, s);
+        }
+        p
+    }
+
+    #[test]
+    fn a_hook_where_the_pen_lands_is_cut_before_anything_is_drawn() {
+        // The start is judged once the first contact is known (60 ms, four samples after the
+        // press) and the raw points are twice the reach long; until then nothing is drawn for
+        // good, nothing is settled and the tiles keep no span. From then on the stroke starts
+        // where the pen came back to, and lifting the pen changes no pixel. (Above a smoothing
+        // of 20 the pulled string takes in a skid shorter than itself before the rule sees it.)
+        for (brush, amount) in [
+            (BrushKind::Ink, 0.2),
+            (BrushKind::Marker, 0.2),
+            (BrushKind::Pencil, 0.2),
+            (BrushKind::Ink, 0.01),
+        ] {
+            let what = format!("{brush:?}, smoothing {amount}");
+            let mut e = editor();
+            e.set_tool(Tool::Brush(brush));
+            e.set_smoothing(amount);
+            let samples = skids(30.0, 50.0, true, false);
+            let t0 = Instant::now();
+            e.begin_stroke(samples[0].0, samples[0].1, t0).unwrap();
+            let mut judged = None;
+            for (i, (p, pen)) in samples.iter().enumerate().skip(1) {
+                let at = t0 + Duration::from_millis(5 * i as u64);
+                e.extend_stroke(*p, *pen, at);
+                let live = e.live.as_ref().unwrap();
+                match (live.tips.as_ref().unwrap().start, judged) {
+                    (None, _) => {
+                        assert_eq!(live.drawn, 0, "{what}, sample {i}");
+                        assert_eq!(e.cache().live_fixed(), 0, "{what}, sample {i}");
+                        let settled = live.averaged.as_ref().map_or(0, |a| a.steadier.settled());
+                        assert_eq!(settled, 0, "{what}, sample {i}");
+                    }
+                    (Some(cut), None) => {
+                        judged = Some((i, cut));
+                        assert_eq!(live.drawn, 0, "{what}, sample {i}");
+                    }
+                    (Some(_), Some(_)) => {}
+                }
+            }
+            let (at, cut) = judged.unwrap_or_else(|| panic!("{what}: never judged"));
+            // 13 samples are 65 ms: the first contact's window is over.
+            assert!(
+                at >= 13 && cut >= 1,
+                "{what}: judged at sample {at}, {cut} points cut"
+            );
+            let live = e.live.as_ref().unwrap();
+            assert!(live.drawn > 20, "{what}: {} drawn", live.drawn);
+            // The stroke starts where the pen came back to, within the jitter filter's leash.
+            let first = live.stroke.points[0];
+            assert!(first.x < 30.8, "{what}: starts at {first:?}");
+            if amount < 0.02 {
+                // Too little smoothing to average: the stored points are the pen's own, and
+                // all of them stay from the judgement on.
+                assert!(live.averaged.is_none());
+                assert_eq!(e.cache().live_fixed(), usize::MAX, "{what}");
+            }
+            let l = lifted(&e);
+            assert_eq!(l.committed, l.shown, "{what}: no end hook");
+            let frame = e.cache().active_pixels().unwrap().clone();
+            e.end_stroke();
+            assert_eq!(
+                worst_byte(&frame, e.cache().active_pixels().unwrap()),
+                0,
+                "{what}"
+            );
+            assert_eq!(e.drawing().layers[0].strokes, l.committed, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_hook_where_the_pen_lifts_shows_until_the_lift_and_is_cut_then() {
+        // While the pen is down the stroke reaches it, hook and all (it might go on); lifting
+        // the pen cuts the hook: the committed stroke is the one shown without its last
+        // points, and only the pixels near the end change.
+        for (brush, size) in [(BrushKind::Ink, 6.0), (BrushKind::Marker, 24.0)] {
+            let mut e = editor();
+            e.set_tool(Tool::Brush(brush));
+            e.set_size(size);
+            feed(&mut e, &skids(30.0, 50.0, false, true));
+            let l = lifted(&e);
+            let (shown, kept) = (&l.shown[0].points, l.committed[0].points.len());
+            assert!(
+                shown.len() - kept >= 2,
+                "{brush:?}: {} of {}",
+                kept,
+                shown.len()
+            );
+            // The frame is the stroke shown, which ends where the pen lifted, 2 px back.
+            assert_eq!(e.cache().live_strokes(), l.shown.as_slice());
+            let frame = e.cache().active_pixels().unwrap().clone();
+            assert_eq!(worst_byte(&frame, &drawn(&l.shown)), 0, "{brush:?}");
+            let end = shown[shown.len() - 1];
+            assert!((end.x - (30.0 + 0.9 * 133.0 - 2.0)).abs() < 0.01, "{end:?}");
+            // The committed stroke ends at the point farthest forward, and the hook's points
+            // lie within its reach of the end.
+            let arc = outline::arc_prefix(shown);
+            assert!(arc[arc.len() - 1] - arc[kept - 1] <= hooks::REACH);
+            let tip = l.committed[0].points[kept - 1];
+            assert!(tip.x > end.x + 1.0, "{brush:?}: ends at {tip:?}");
+            e.end_stroke();
+            assert_eq!(e.drawing().layers[0].strokes, l.committed);
+            let after = e.cache().active_pixels().unwrap();
+            assert!(worst_byte(&frame, after) > 0, "{brush:?}: the hook went");
+            let reach = hooks::REACH + crate::feel::TAPER_SIZES * size + size + 2.0;
+            for (k, (a, b)) in frame
+                .data()
+                .chunks(4)
+                .zip(after.data().chunks(4))
+                .enumerate()
+            {
+                if a[3] != b[3] {
+                    let (x, y) = ((k % 200) as f32 + 0.5, (k / 200) as f32 + 0.5);
+                    assert!(
+                        (x - end.x).hypot(y - end.y) <= reach,
+                        "{brush:?}: pixel ({x}, {y}) changed"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pen_that_rests_before_it_lifts_still_loses_its_lift_off_skid() {
+        // Stopping, then lifting, is a common way to end a stroke: the pen rests at the line's
+        // end (its samples held back there, with or without a tremor) and skids 2 px back as
+        // it lifts. The time limit counts from when it left the line's end, not from when it
+        // got there, so the skid goes however long the rest.
+        for rest in [0_u64, 20, 60, 150, 300] {
+            for tremor in [0.0, 0.05] {
+                let mut samples: Vec<((f32, f32), PenSample)> = (0..=100)
+                    .map(|i| ((20.0 + 0.9 * i as f32, 50.0), pen(0.6)))
+                    .collect();
+                let end = samples[samples.len() - 1].0;
+                samples.extend((1..=rest / 5).map(|i| {
+                    let wobble = if i % 2 == 0 { tremor } else { -tremor };
+                    ((end.0 + wobble, end.1 - wobble), pen(0.6))
+                }));
+                samples.extend([
+                    ((end.0 - 1.0, end.1), pen(0.45)),
+                    ((end.0 - 2.0, end.1), pen(0.3)),
+                ]);
+                let mut e = editor();
+                feed(&mut e, &samples);
+                let what = format!("a rest of {rest} ms, a tremor of {tremor} px");
+                let l = lifted(&e);
+                let tip = l.committed[0].points[l.committed[0].points.len() - 1];
+                assert!(tip.x > end.0 - 0.5, "{what}: ends at {tip:?}");
+                assert!(
+                    l.committed[0].points.len() < l.shown[0].points.len(),
+                    "{what}: the skid is cut"
+                );
+                e.end_stroke();
+                assert_eq!(e.drawing().layers[0].strokes, l.committed, "{what}");
+            }
+        }
+        // The same 2 px drawn back slowly, a sample every 5 ms: the pen leaves the line's end
+        // as it starts back, longer than a hook lasts before it lifts, and the step back stays.
+        // Quicker, it is a skid.
+        for (ms, cut) in [(100_u64, false), (25, true)] {
+            let mut samples: Vec<((f32, f32), PenSample)> = (0..=100)
+                .map(|i| ((20.0 + 0.9 * i as f32, 50.0), pen(0.6)))
+                .collect();
+            let end = samples[samples.len() - 1].0;
+            let steps = ms / 5;
+            samples.extend((1..=steps).map(|i| {
+                let back = 2.0 * i as f32 / steps as f32;
+                ((end.0 - back, end.1), pen(0.6 - 0.3 * back / 2.0))
+            }));
+            let mut e = editor();
+            feed(&mut e, &samples);
+            let l = lifted(&e);
+            assert_eq!(
+                l.committed[0].points.len() < l.shown[0].points.len(),
+                cut,
+                "2 px back in {ms} ms"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pen_that_turns_back_and_goes_on_is_not_cut() {
+        // Out 60 px and back 50: as the pen turns, lifting would cut the turn as an end hook,
+        // but the stroke on screen shows it whole; going on, it is a stroke like any other.
+        let mut samples: Vec<((f32, f32), PenSample)> = (0..=66)
+            .map(|i| ((20.0 + 0.9 * i as f32, 50.0), pen(0.6)))
+            .collect();
+        let turn = samples.len();
+        samples.extend((1..=55).map(|i| ((79.4 - 0.9 * i as f32, 50.5), pen(0.6))));
+        let mut e = editor();
+        feed(&mut e, &samples[..turn + 3]);
+        let l = lifted(&e);
+        assert!(
+            l.committed[0].points.len() < l.shown[0].points.len(),
+            "lifting here would cut the turn"
+        );
+        assert_eq!(e.cache().live_strokes(), l.shown.as_slice());
+        assert_eq!(
+            worst_byte(e.cache().active_pixels().unwrap(), &drawn(&l.shown)),
+            0
+        );
+        feed_more(&mut e, &samples, turn + 3);
+        let l = lifted(&e);
+        assert_eq!(l.committed, l.shown, "nothing is cut");
+        let frame = e.cache().active_pixels().unwrap().clone();
+        e.end_stroke();
+        assert_eq!(worst_byte(&frame, e.cache().active_pixels().unwrap()), 0);
+    }
+
+    #[test]
+    fn classic_smoothing_and_smoothing_0_cut_no_hook() {
+        // The stabilizer as it was, and the pen's samples raw: both tips stay as drawn.
+        let samples = skids(30.0, 50.0, true, true);
+        for (amount, classic) in [(0.2, true), (1.0, true), (0.0, false)] {
+            let mut e = editor();
+            e.set_smoothing(amount);
+            e.set_classic_smoothing(classic);
+            feed(&mut e, &samples);
+            assert!(e.live.as_ref().unwrap().tips.is_none());
+            e.end_stroke();
+            let s = &e.drawing().layers[0].strokes[0];
+            let (first, last) = (s.points[0], s.points[s.points.len() - 1]);
+            let what = format!("smoothing {amount}, classic smoothing {classic}");
+            assert_eq!((first.x, first.y), (32.0, 50.0), "{what}");
+            assert_eq!((last.x, last.y), (147.7, 50.0), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_wide_marker_cuts_the_same_hooks_as_the_pen() {
+        // A hook is the hand's, not the brush's: its reach is in view pixels whatever the
+        // size, so a 24 px marker and the 6 px ink pen keep the same points of the same input.
+        let samples = skids(30.0, 50.0, true, true);
+        let stored = |brush: BrushKind, size: f32| {
+            let mut e = editor();
+            e.set_tool(Tool::Brush(brush));
+            e.set_size(size);
+            feed(&mut e, &samples);
+            e.end_stroke();
+            e.drawing().layers[0].strokes[0].points.clone()
+        };
+        let (pen, marker) = (stored(BrushKind::Ink, 6.0), stored(BrushKind::Marker, 24.0));
+        assert_eq!(pen, marker);
+        // Both skids are gone: the stroke runs from about 30 to about 149.7.
+        let (first, last) = (pen[0], pen[pen.len() - 1]);
+        assert!(first.x < 30.8 && last.x > 148.9, "{first:?} to {last:?}");
+    }
+
+    #[test]
+    fn a_late_first_contact_comes_before_the_start_is_judged() {
+        // A fast landing: the raw points reach 12 px within the first contact's window, so the
+        // start is judged after it. A correction in the window raises the press and the skid
+        // after it, which still rises to the line's pressure: the skid is a hook. Once it is
+        // cut, a correction finds none of the points it was for, and changes nothing.
+        let mut samples = vec![((31.5, 50.0), pen(0.0)), ((30.75, 50.0), pen(0.3))];
+        samples.extend((0..=40).map(|i| ((30.0 + 1.5 * i as f32, 50.0), pen(0.6))));
+        let mut e = editor();
+        feed(&mut e, &samples[..4]);
+        assert_eq!(e.live.as_ref().unwrap().tips.as_ref().unwrap().start, None);
+        e.correct_first_pressure(pen(0.5));
+        let raw = e.live.as_ref().unwrap().raw.clone();
+        assert_eq!((raw[0], raw[1]), (0.5, 0.5));
+        feed_more(&mut e, &samples, 4);
+        let live = e.live.as_ref().unwrap();
+        assert!(live.tips.as_ref().unwrap().start >= Some(1));
+        assert!(
+            live.stroke.points[0].x < 30.5,
+            "{:?}",
+            live.stroke.points[0]
+        );
+        let before = live.stroke.points.clone();
+        e.correct_first_pressure(pen(0.1));
+        assert_eq!(e.live.as_ref().unwrap().stroke.points, before);
+    }
+
+    #[test]
+    fn a_stroke_that_closes_is_judged_closed_without_its_hooks() {
+        // A circle whose pen lands 3 px ahead and skids back to where the circle starts: with
+        // the hook the ends lie 3 px apart, more than a 2 px pen closes over (2 px); without
+        // it the circle closes, and its end joins its start.
+        let mut samples: Vec<((f32, f32), PenSample)> = [3.0, 2.0, 1.0]
+            .iter()
+            .map(|d| ((130.0, 50.0 + d), pen(0.5 - 0.1 * d)))
+            .collect();
+        samples.extend((0..=120).map(|i| {
+            let a = (i as f32 * 3.0).to_radians();
+            ((100.0 + 30.0 * a.cos(), 50.0 + 30.0 * a.sin()), pen(0.6))
+        }));
+        let mut e = editor();
+        e.set_size(2.0);
+        feed(&mut e, &samples);
+        let l = lifted(&e);
+        let points: Vec<StrokePoint> = samples
+            .iter()
+            .map(|(p, q)| StrokePoint::new(p.0, p.1, q.pressure))
+            .collect();
+        assert!(!crate::smoothing::closes(&points, 2.0));
+        assert!(l.shown[0].points[0].y < 50.8, "{:?}", l.shown[0].points[0]);
+        assert!(crate::smoothing::closes(&l.committed[0].points, 2.0));
+        let frame = e.cache().active_pixels().unwrap().clone();
+        e.end_stroke();
+        assert_eq!(worst_byte(&frame, e.cache().active_pixels().unwrap()), 0);
     }
 }

@@ -341,20 +341,62 @@ between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
      the stroke goes on, so only the points within `W` of the pen are narrowed again at
      each sample (a unit test holds every kept window to the whole stroke's). At every sample the same rule is run on the raw points with the pen's position as the
      stroke's end, for the points that are not settled; so the stroke on screen is the
-     stroke that lifting the pen stores, and a stroke fed sample by sample stores exactly
+     stroke that lifting the pen stores (but for an end hook, step 4), and a stroke fed
+     sample by sample stores exactly
      what the rule gives the whole stroke at once (unit tests on scripted strokes, and
      `tests/stroke_quality.rs` on every stroke of the sheet). Which samples become raw
      points is decided on the raw points, so it does not depend on the steadying. A raw
      pressure that changes afterwards (the press's first contact, known late; the pen
      lifting) is followed: no point is settled while the first contact can still be
      corrected, and a correction that comes later works every point out again.
-  4. **Classic smoothing** (the chip under the slider, its tooltip "The stabilizer as it
-     was: no steadying behind the pen"; per brush, off by default;
+  4. **Hooks at the tips** (`hooks`; from a smoothing above 0, unless classic smoothing is
+     on, whatever the brush's size). When a pen lands or lifts, its tip often skids a pixel
+     or two the wrong way; a tapered tip narrows to a point, so the hook sticks out as a
+     knob or a spur. The rule reads the raw points (each with the time the pen gave it), so
+     the averaging steadies a stroke without its start's hook:
+     - *The start* is judged once, when the raw points are 12 px long (twice `REACH`, 6 px)
+       and the first contact is known (more than 60 ms and four samples after the press,
+       `FIRST_SEGMENT_HOLD`): a shorter stroke or a tap is never touched. `H` is the unit chord from the first raw
+       point at 6 px of arc to the first at 12 px; `B` is the point farthest back along `H`
+       of those within 6 px of the start. The points before `B` are a hook, and cut, when
+       `B` lies more than 0.3 px behind the first point along `H`, no point before it
+       presses harder than it by more than 0.02 (the pressure is still rising) and the pen
+       reached it within 50 ms of the touch-down. Until then the first segment waits:
+       nothing is drawn for good, settled or kept by the tiles, so the cut takes no pixel
+       back, and the live tail shows the stroke as lifting the pen would leave it, with the
+       start cut that lifting would make.
+     - *The end* is judged when the pen lifts, on what the start left, as the mirror image:
+       `H` from the first point at `total − 12` px to the first at `total − 6` px, `F` the
+       point farthest forward of those within 6 px of the end, cut after when it lies more
+       than 0.3 px ahead of the last point, no point after it presses harder than it by
+       more than 0.02 and the pen left it at most 50 ms before it lifted. The pen leaves a
+       point with the first sample it gives at the minimum point distance from it or
+       farther (`Tips::left`; the samples held back beside it do not leave it), so a pen
+       that rests at the end of a line, however long, and skids as it lifts loses the skid.
+       The points after `F` are dropped from the stroke as it showed: the points before it
+       keep their steadied values.
+
+     So only a tip that first runs backwards, briefly, is cut: a sideways curl, a tip drawn
+     with the pressure up, a short stroke, a tap and a pen that turns back in the middle of
+     a stroke stay. But a tip that turns back within about 6 px of the start (up to about
+     8 px at some angles; never one of 12 px or more), drawn in 50 ms or less while the
+     pressure is not falling, is cut even when it was meant: a quick tick loses most of a
+     short leg of a few pixels, as a skid would; drawn more slowly, or longer, the leg
+     stays. A landing pen's pressure rises, and a mouse and the MCP server give one
+     pressure all along: both pass the pressure test, so the length and the time decide. (A broader rule, any sharp turn near a
+     tip, cut real parts of small letters; one whose reach grew with the brush and had no
+     time limit would have cut the short leg of a tick drawn with a wide marker.) Above 20
+     the string takes in most skids before the rule sees them, and the start's time limit
+     turns away most of those left, as the string reaches a point well after the pen did;
+     it rests where the stroke ends until the pen lifts, so an end hook it leaves is cut.
+     A stroke that closes on itself (`smoothing::closes`) is judged on the points left.
+  5. **Classic smoothing** (the chip under the slider, its tooltip "The stabilizer as it
+     was: no steadying behind the pen, no tips cut"; per brush, off by default;
      `BrushSettings::classic_smoothing`) is the stabilizer as it was before the averaging
      one, bit for bit, at every smoothing (`tests/stroke_quality.rs` holds it to what that
      engine stored for the sheet at 0, 20, 60 and 100): steps 1 and 2 alone. Nothing is
-     steadied along the stroke behind the pen: positions and pressures are stored as the
-     jitter filter and the string give them.
+     steadied along the stroke behind the pen and no hook is cut: positions and pressures
+     are stored as the jitter filter and the string give them.
 - **Pressure drives** size, opacity or both (`model::Dynamics`), and every stroke records the
   response it was drawn with (`model::Engine`). By default pressure drives both width and
   opacity on the pencil and the airbrush, and the width on the ink pen, the marker and the
@@ -740,7 +782,8 @@ samples of the 24 px marker at Retina 180 % (frame and image, p50 / p95 / p99 / 
 seldom change, it costs a little instead (see "Live stroke latency" below: the Retina frames
 of `examples/latency.rs`). When the pen lifts, those states become the stroke's marks in
 the active tiles, so the commit draws only the last spans and lifting the pen changes no
-pixel. The tiles of a frame
+pixel; a stroke whose end hook is cut when the pen lifts (step 4 of "Smoothing") is not the
+stroke the tiles held, and is drawn into them whole. The tiles of a frame
 are capped at 160 MiB, the states of the stroke being drawn included (a tile with no room left
 for one draws the stroke's spans again each frame); past that a lower step is
 used, and below √2 the layer cache is shown. Below one device pixel
@@ -751,8 +794,9 @@ On screen at 180 % on a Retina display, with the settled tiles, a 30° edge goes
 one pixel per column (`detail` test `edges_are_sharp_on_a_retina_screen`).
 
 Input is steadied before it is stored: a one-euro filter against jitter, above a smoothing
-of 20 a pulled string, then the averaging stabilizer along the stroke, unless a brush has
-classic smoothing (see "Pen-only navigation and the pen's feel").
+of 20 a pulled string, then the averaging stabilizer along the stroke and the hooks at the
+tips cut, unless a brush has classic smoothing (see "Pen-only navigation and the pen's
+feel").
 
 **Layer cache** (`cache.rs`). Memory does not depend on the number of layers. The cache holds:
 
@@ -764,11 +808,22 @@ classic smoothing (see "Pen-only navigation and the pen's feel").
   provisional tail (`raster::LiveTail`, the size of its own bounds) merged over `live` into
   `display` and replaced at every sample. It is drawn as the stroke would be committed if
   the pen lifted now (finished at the pen's raw position, with its end taper, or as a tap's
-  dot), so the stroke reaches the pen and lifting it changes no pixel.
+  dot, and without a start hook lifting would cut), so the stroke reaches the pen and
+  lifting it changes no pixel. The one exception is an end hook (step 4 of "Smoothing"): it
+  is cut when the pen lifts and not before, since a pen that turns back may go on, so the
+  tail shows it while the pen is down. Then the committed stroke is the one shown without
+  the hook's points, which lie within 6 view pixels of its end, and the pixels that change
+  are the hook's, the few segments' before it whose curve read it, and a tapered end's,
+  which now ends where the hook began (on a stroke too short for a whole start taper, the
+  start taper too, which follows the length). Unit tests hold both sides: no pixel changes
+  without an end hook, and only those with one; and `tests/stroke_quality.rs` holds every
+  stroke of the sheet to it (65 strokes, 6 with an end hook, with their own brushes and as
+  a 24 px marker).
 
   **What is final** (`Editor::refresh_live`). A segment goes into `live` for good once none
   of the points its curve reads (two behind, three ahead) can change any more: none is the
-  last stored point, and with the averaging stabilizer all of them are settled (the tail is
+  last stored point, the start's hook is judged (nothing is final before), and with the
+  averaging stabilizer all of them are settled (the tail is
   then at least the 30.5 view pixels that are still settling behind the pen from a
   smoothing of 20 on; with classic smoothing it is the last three segments). The
   brush's law must also say that the tapers and the airbrush's dwell can no longer reach
@@ -1008,7 +1063,7 @@ and count points, so slow passages, which have more points per pixel, weigh more
 | Body pressure | the stored pressure over the bodies of every stroke, of the ink strokes and of the pencil strokes | medians 0.71, 0.79 and 0.66 |
 | Turning and tremor of a line sample | the path resampled every pixel of its length: the sizes of its turns added up, per 100 px; the part of that which is the shape's own (the size of the turns' sum); and the rest, the tremor, which is turning that goes back and forth | stroke 27, the slow outline: 385°, of it 17° the shape's own and 368° tremor (stroke 26: 874°, 68° and 805°; stroke 28: 180°, 68° and 112°) |
 | Ink pen width shiver | the width less its own average along the line (a Gaussian of sigma 4 px), more than 8 px from both ends of ink strokes of more than 40 points and 20 px: its standard deviation and its largest value | 0.066 px and 0.66 px |
-| Backward hooks | strokes whose tip first runs the wrong way: within max(1.2 × size, 5) px of a tip, the stroke goes more than 0.3 px behind (at the end: ahead of) the tip's own point, along the heading it settles into. Strokes of at least 8 points and 4 times that reach are judged | 62 strokes judged: 19 start with a hook, 7 end with one |
+| Backward hooks | the editor's hook rule (`hooks`, step 4 of "Smoothing"), at 100 %: a tip that first runs back more than 0.3 px within 6 px of it, along the heading the stroke settles into, while the pressure still rises (at the end: already falls), within 10 points (50 ms at the sheet's 5 ms a point; stored points have no times). Strokes of at least 4 points and 12 px are judged, whatever the brush's size | 65 strokes judged: 20 start with a hook, 8 end with one |
 | Shape, stored against input | the largest and the rms distance of the stored points from the input's path and of the input's points from the stored path; the stored bounding box's width and height over the input's (boxes of at least 8 px); how far each end moved | |
 | Hand (`--fit`) | the pressures of every stroke's body, counted as the app counts a session's for "Fit to my hand" (`measures::hand`; a stroke of the eraser is left out, as there), and the curve `PressureCurve::fitted` gives for them. The app takes a body by samples, the scorecard by length (stored points have no times); on the sheet both give the same curve | 4,347 pressures, median 0.706, 99.5th percentile 1: a top of 1, a gamma of 1.99 (firmness 0.813) |
 
@@ -1025,34 +1080,57 @@ two stabilizers as it is stated.
   60°). The other 6,517 are the recorded points bit for bit, each stroke's first and last
   among them, except that a first point takes the pressure of a sample that rested within
   that distance of it (the press the pen moves off with; 3 strokes).
-- At the defaults (smoothing 20 with the averaging stabilizer, 100 %) every stored point is
-  within 0.75 + 1.2 px of the recorded path (the jitter filter's leash and the farthest the
-  averaging moves a point; 0.54 px at most on the sheet) and every recorded point within
-  that and 0.4 px of the stored path (0.82 px at most). Each stroke starts on its first
-  sample and ends within 0.05 px of its last (on it, for every stroke of the sheet). 6,493
-  points are stored: the points classic smoothing stores at this smoothing, of which the
-  averaging moves 3,970, by 0.41 px at most, and changes the pressure of 4,222, by 0.116 at
-  most. What it stores for each stroke is its rule over the whole stroke of those points,
-  to the bit, here and at every smoothing.
-- Size. A fast, sparse stroke loses a little where the jitter filter trails the pen at a
-  turn: of the 118 bounding box sides of at least 8 px, 6 come back more than 2 % shorter,
-  the worst by 4 % (stroke 63's width, 30.3 px as 29.1 px). That is the jitter filter, here
-  for the second time, which both stabilizers share. The averaging itself leaves every
-  stroke its size: against classic smoothing's strokes the side that loses most keeps
-  0.9989 of its length, and the one that gains most has 1.0041 of it (a fit rounds the top
-  of an arc a little higher than its points; against the recorded sheet 20 sides come back
-  longer, by 0.32 % at most).
-- Tremor. The slow outline (stroke 27) keeps 0.57 of its tremor, 368° per 100 px as 209°,
-  and the light arc (stroke 28) 0.42, 112° as 46°. The squiggle (stroke 26), a zigzag the
-  hand meant, keeps 0.885 of its turning (874° as 773°; of its tremor 0.87). The jitter
-  filter alone (classic smoothing at this smoothing) leaves 295°, 83° and 730° of tremor.
-- The ink pen's width shiver falls from 0.066 px to 0.044 px rms (0.67 of it) and its
+- At the defaults (smoothing 20 with the averaging stabilizer, 100 %) the editor cuts 18
+  start hooks and 6 end hooks, of 1 to 7 points and at most 6 px each (the hooks below).
+  Every stored point is within 0.75 + 1.2 px of the recorded path (the jitter filter's
+  leash and the farthest the averaging moves a point; 0.54 px at most on the sheet) and
+  every recorded point but the samples of the hooks cut within that and 0.4 px of the
+  stored path (0.82 px at most). Each stroke starts on its first
+  sample and ends within 0.05 px of its last (on it, for every stroke of the sheet), or,
+  where a hook was cut, within the jitter filter's leash of the sample it was cut at
+  (0.76 px at most). 6,423 points are stored: the 6,493 points classic smoothing stores at
+  this smoothing less the 70 of the hooks, of which the averaging moves 3,965, by 0.41 px
+  at most, and changes the pressure of 4,122, by 0.116 at most. What it stores for each
+  stroke is its rule over the whole stroke of those points from the start's cut on,
+  without the end's hook, to the bit, here and at every smoothing. (The example compares
+  with the input, hooks and all: there the input's points lie up to 5.0 px off the stored
+  path, the starts move by up to 5.0 px and the ends by up to 5.6 px, and box sides come
+  back 0.926 to 1.003 of the input's.)
+- Size. A cut hook takes its own extent away (up to 7.2 % of a side on the sheet). Less
+  the hooks, a fast, sparse stroke loses a little where the jitter filter trails the pen at
+  a turn: of the 118 bounding box sides of at least 8 px, 7 come back more than 2 %
+  shorter, the worst by 4 % (stroke 63's width, 30.3 px as 29.1 px). That is the jitter
+  filter, here for the second time, which both stabilizers share. The averaging itself
+  leaves every stroke its size: against classic smoothing's strokes (less the hooks) the
+  side that loses most keeps 0.9989 of its length, and the one that gains most has 1.0041
+  of it (a fit rounds the top of an arc a little higher than its points; against the
+  recorded sheet 20 sides come back longer, by 0.32 % at most).
+- Tremor. The slow outline (stroke 27) keeps 0.31 of its tremor, 368° per 100 px as 115°:
+  the averaging takes it to 209°, and the hook cut at its start the rest (the measure counts
+  a hook's turn back and forth as tremor). The light arc (stroke 28) keeps 0.42, 112° as
+  46°. The squiggle (stroke 26), a zigzag the hand meant, keeps 0.885 of its turning (874°
+  as 773°; of its tremor 0.87). The jitter filter alone (classic smoothing at this
+  smoothing) leaves 295°, 83° and 730° of tremor.
+- The ink pen's width shiver falls from 0.066 px to 0.041 px rms (0.62 of it) and its
   largest value from 0.66 px to 0.38 px: the pressures are steadied along the stroke. With
   classic smoothing all of it stays.
-- The hooks stay: 17 strokes start with one and 6 end with one. Both ends of a stroke are
-  anchors of the averaging.
+- Hooks. The sheet as recorded has 20 strokes that start with a backward hook and 8 that end
+  with one. Classic smoothing, which cuts none, leaves 18 and 6 of them (its jitter filter,
+  which both modes share, takes two of each under the 0.3 px the rule asks for), and those
+  are the very hooks the editor cuts at the defaults. Hooks are then left on 2 strokes, at
+  their start, the most the design allows: strokes 9 and 13 each had a second, smaller hook
+  behind the one cut (1.6 px behind 3.3 px, and 1.9 px behind 5.0 px). At smoothing 0 all
+  20 and 8 stay. The sheet drawn as a 24 px marker stores the very points the pens store:
+  the hooks cut and left are the same.
 - Above 20 the string comes first, in both modes, and the averaging steadies what it gives,
-  with the default's lengths. Against classic smoothing at the same smoothing (the engine
+  with the default's lengths. The string takes in most skids before the hook rule sees them,
+  and the start's time limit turns away most of those left (the string reaches a point well
+  after the pen did). At 60 classic smoothing leaves hooks on 7 strokes (start 13, 20, 30,
+  49, 52 and 56, end 31): the editor cuts the start hooks of 13, 20 and 30 and the end hook
+  of 31 (one point), and by the measure 4 strokes keep a hook (30 a second one behind the
+  one cut, 49, 52 and 56, all at the start). At 100 classic smoothing leaves them on 4
+  (start 37, 47 and 50, end 51): the editor cuts 51's end hook (one point) and the 3 start
+  hooks stay. Against classic smoothing at the same smoothing, less those hooks (the engine
   before the averaging stabilizer, which `classic-smoothing-060.json` and `-100` hold):
   - the slow lines keep no more tremor: strokes 27 and 28 keep 63° and 12° per 100 px at 60
     (74° and 17° with classic smoothing) and 38° and 6.7° at 100 (40° and 7.5°);
@@ -1067,16 +1145,20 @@ two stabilizers as it is stated.
   - every stored point is within the leash, the string and the averaging's limit
     (0.75 + 5.7 + 1.2 px at 60, 0.75 + 16 + 1.2 px at 100) of the recorded path: 4.09 px
     and 12.04 px at most, as with classic smoothing, whose string trails the pen just as
-    far. Both store the same 5,610 points at 60 and 4,106 at 100.
+    far. Classic smoothing stores 5,610 points at 60 and 4,106 at 100; the default the
+    same less the 13 points of the 4 hooks cut at 60 (5,597) and the one of the hook cut
+    at 100 (4,105).
 - With the curve fitted to the sheet (`--fit`: a top of 1 and a firmness of 0.813, a gamma of
   1.99) the ink pen's line weight, its body width's p90 / p10, is 1.76 where the linear curve
   gives 1.35 (the 10th percentile goes from 4.08 to 2.90 px, the 90th from 5.52 to 5.09 px),
   the pencil's ridge tone range is 0.137 where the linear curve gives 0.039 (0.400 to 0.536
   where it was 0.506 to 0.545), and the median body pressure is stored as 0.50 where it was
-  0.70. The curve changes the stored pressures and nothing else: the same 6,493 points at
-  the same places. It comes before the stabilizer: with classic smoothing each stored
-  pressure is the curve applied to the pressure the linear curve stores, and the averaging
-  stabilizer steadies those curved pressures.
+  0.70. The curve changes the stored pressures and nothing else: the same 6,423 points at
+  the same places, and the same hooks cut (the hook rule reads whether the pressure still
+  rises; on the sheet the fitted curve, which keeps the pressures' order, answers as the
+  linear one). It comes before the stabilizer: with classic smoothing each stored pressure is the curve
+  applied to the pressure the linear curve stores, and the averaging stabilizer steadies
+  those curved pressures.
 
 The tests keep two kinds of numbers apart. The reference values of the recorded points
 (`reference-metrics.json`, from an independent numpy implementation) describe the sheet: the
@@ -1340,12 +1422,18 @@ Open a drawing, put the keyboard and mouse away.
 9. **Smoothing and dynamics.** Smoothing 0: a quick wobbly line keeps its wobble. 20 (the
    default): draw a long line slowly: it comes out steadier than the hand drew it, the last
    bit behind the pen settles as the pen moves on, and nothing changes when you lift; small
-   handwriting keeps its size, its corners and the tips of its letters. 80: slow lines are
+   handwriting keeps its size, its corners and the tips of its letters. With the ink pen,
+   land, skid back a pixel or two and draw on: the start comes out without a spur. Draw a
+   line, skid back a little as you lift: the skid shows until the pen lifts, then goes; rest
+   the pen at the end of a line for a moment, then skid as you lift: the skid goes too. Draw
+   a tick with a short leg of 12 px or more, or take your time over a shorter one: it
+   stays (a quick tick with a leg of a few pixels loses most of it, as a skid would). 80:
+   slow lines are
    steadier still: the line trails behind the pen, rounds corners, and still ends under the
    pen when you lift. With the "Classic smoothing" chip on (its tooltip: "The
-   stabilizer as it was: no steadying behind the pen"), at 20: the line is a little less
-   steady, and the width of an ink line shivers as the pressure does; at 80 it trails the
-   pen as before. Pencil
+   stabilizer as it was: no steadying behind the pen, no tips cut"), at 20: the line is a
+   little less steady, the width of an ink line shivers as the pressure does, and a skid at
+   either end stays; at 80 it trails the pen as before. Pencil
    with Tilt shading: lean the pen: the stroke broadens and softens. Ink pen: strokes start and
    end thin. Marker with Pressure drives Opacity: crossing the stroke over itself does not
    darken it.

@@ -77,9 +77,9 @@
     "note": "size * 0.85 * (p - p smoothed by a Gaussian of sigma 4 px along the arc), points more than 8 px from both ends, ink strokes over 40 points and 20 px; rms is the standard deviation"
   },
   "hooks": {
-    "judged": 62,
-    "with_start_hook": 19,
-    "with_end_hook": 7,
+    "judged": 65,
+    "with_start_hook": 20,
+    "with_end_hook": 8,
     "strokes": [
       {
         "stroke": 6,
@@ -87,6 +87,24 @@
         "group": "sketch",
         "start_points": 2,
         "start_px": 2.2792750818384224,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 9,
+        "brush": "pencil",
+        "group": "sketch",
+        "start_points": 2,
+        "start_px": 4.009113124786853,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 13,
+        "brush": "pencil",
+        "group": "sketch",
+        "start_points": 4,
+        "start_px": 5.771457820938045,
         "end_points": 0,
         "end_px": 0.0
       },
@@ -103,8 +121,8 @@
         "stroke": 22,
         "brush": "pencil",
         "group": "sketch",
-        "start_points": 3,
-        "start_px": 3.8068235188841157,
+        "start_points": 4,
+        "start_px": 5.087448366370692,
         "end_points": 0,
         "end_px": 0.0
       },
@@ -154,6 +172,15 @@
         "end_px": 2.4062344182748916
       },
       {
+        "stroke": 39,
+        "brush": "pencil",
+        "group": "letters",
+        "start_points": 2,
+        "start_px": 3.8903513225111923,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
         "stroke": 40,
         "brush": "pencil",
         "group": "letters",
@@ -199,24 +226,6 @@
         "end_px": 2.6498091093795466
       },
       {
-        "stroke": 52,
-        "brush": "ink",
-        "group": "letters",
-        "start_points": 4,
-        "start_px": 1.8444614654848297,
-        "end_points": 0,
-        "end_px": 0.0
-      },
-      {
-        "stroke": 53,
-        "brush": "ink",
-        "group": "letters",
-        "start_points": 4,
-        "start_px": 2.7494590380205373,
-        "end_points": 0,
-        "end_px": 0.0
-      },
-      {
         "stroke": 55,
         "brush": "ink",
         "group": "letters",
@@ -231,8 +240,8 @@
         "group": "letters",
         "start_points": 1,
         "start_px": 0.5000000000000137,
-        "end_points": 8,
-        "end_px": 6.177058428270058
+        "end_points": 7,
+        "end_px": 5.8370584282699625
       },
       {
         "stroke": 58,
@@ -251,6 +260,15 @@
         "start_px": 1.8587373063887433,
         "end_points": 0,
         "end_px": 0.0
+      },
+      {
+        "stroke": 61,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 0,
+        "start_px": 0.0,
+        "end_points": 2,
+        "end_px": 1.325028426534832
       },
       {
         "stroke": 62,
@@ -280,6 +298,6 @@
         "end_px": 0.0
       }
     ],
-    "note": "backward hooks by strokelab.dehook3: within reach = max(1.2 * size, 5) px of a tip, the farthest point back (start) or forward (end) along the settled heading (chord between the points at arc reach and 2 * reach from that tip) is more than 0.3 px behind (ahead of) the tip's own point; strokes need 8 points and a length of 4 * reach"
+    "note": "backward hooks by the step-5 rule (hooks_rule.py, the editor's hooks module), at 100 %: reach = 6 px whatever the brush's size; at the start, B is the point farthest back along the heading (the chord between the first points at arc 6 and 12 px) among those within 6 px of the start; the points before B are a hook when B lies more than 0.3 px behind the first point, no point before B presses harder than B by more than 0.02, and B is at most 10 points in (50 ms at 5 ms a point); the end is the mirror image, judged on what the start leaves (the chord between the first points at arc total - 12 and total - 6 px, F the point farthest forward within 6 px of the end, more than 0.3 px ahead of the last point); strokes of at least 4 points and 12 px are judged; lengths are along the whole recorded stroke"
   }
 }
