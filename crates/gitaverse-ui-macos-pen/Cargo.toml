@@ -40,7 +40,15 @@ multiple_unsafe_ops_per_block = "warn"
 unnecessary_safety_comment = "warn"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# All three are already in the lock file through GPUI's macOS backend (gpui-pre-macos 0.3.9).
+# All four are already in the lock file through GPUI's macOS backend (gpui-pre-macos 0.3.9).
 objc2.workspace = true
 objc2-app-kit.workspace = true
 block2.workspace = true
+# The tablet point's own pressure (16 bits) is a field of the event's CGEvent; these bindings
+# read it without unsafe code.
+objc2-core-graphics.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The position (`CGPoint`) of the synthetic events the monitor's reader is tested on; in the
+# lock file like the others.
+objc2-core-foundation.workspace = true

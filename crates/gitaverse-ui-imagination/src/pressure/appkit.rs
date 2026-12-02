@@ -9,10 +9,13 @@
 //!   flips it with the content view's height into points from the top-left; the samples are
 //!   kept in physical pixels like X11's, so the flipped point is multiplied by the window's
 //!   backing scale ([`window_position`]).
-//! - **Pressure** is clamped to 0..=1. **Tilt** is clamped to -1..=1 with y negated, so that
-//!   positive y leans towards the user as on X11 ([`normalize_tilt`]). Tilt is stored only once
-//!   the device has reported a non-zero tilt since it came near, so a pen without tilt sensors
-//!   does not write `0, 0` into every point.
+//! - **Pressure** is the tablet point's own (16 bits) when the event carries one above 0, and
+//!   `NSEvent`'s otherwise ([`PointEvent::pen_pressure`]): for a pen's mouse events `NSEvent`
+//!   answers with the mouse event's pressure, which macOS keeps in 8 bits (256 steps). It is
+//!   clamped to 0..=1 ([`normalize_pressure`]). **Tilt** is clamped to -1..=1 with y negated,
+//!   so that positive y leans towards the user as on X11 ([`normalize_tilt`]). Tilt is stored
+//!   only once the device has reported a non-zero tilt since it came near, so a pen without
+//!   tilt sensors does not write `0, 0` into every point.
 //! - **Proximity:** a pen is near between its entering and leaving proximity events. A tablet
 //!   sample while nothing is near (the pen was already near when the editor opened) counts as
 //!   the pen coming near; a plain mouse event means no pen drives the pointer (its leaving
@@ -22,7 +25,9 @@
 //!   into a pen's stream and the stroke must not drop to simulated pressure. Which end is near
 //!   comes from the proximity event's device type ([`pen_end`]).
 //! - **Diagnostics:** every event is tallied by kind and sent to the pen trace
-//!   ([`super::diag::trace`]). A tablet sample addressed to another window
+//!   ([`super::diag::trace`]); a tablet point's row holds both of its pressures as the event
+//!   carried them ([`TraceRow::tablet`], [`TraceRow::nsevent`]) beside the one used. A tablet
+//!   sample addressed to another window
 //!   ([`TabletEvent::OtherWindow`]) is only tallied, as `"other window"`. Once any tablet
 //!   sample or proximity event has arrived, [`TabletState::tablet_seen`] stays true, so the
 //!   Pen popover's hints do not disappear when the popover is opened with a mouse.
@@ -118,6 +123,15 @@ pub fn normalize_tilt(tilt: (f64, f64)) -> (f32, f32) {
     };
     // `0.0 - y` rather than `-y`, so a zero tilt stays +0.
     (axis(tilt.0), axis(0.0 - tilt.1))
+}
+
+/// The tablet point's own pressure as the trace keeps it: as read, neither chosen nor clamped.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a pressure of 0 to 1 in 16 bits is exact enough in an f32"
+)]
+fn trace_value(own: f64) -> f32 {
+    own as f32
 }
 
 /// A one-word name of a pen end for the trace (no spaces or commas).
@@ -237,6 +251,8 @@ impl TabletState {
             pressure: None,
             matched: None,
             used: None,
+            tablet: None,
+            nsevent: None,
         });
     }
 
@@ -268,7 +284,7 @@ impl TabletState {
             self.tilt_seen = true;
         }
         let pen = PenSample {
-            pressure: normalize_pressure(p.pressure),
+            pressure: normalize_pressure(p.pen_pressure()),
             tilt: self.tilt_seen.then_some(tilt),
         };
         self.last = Some(pen);
@@ -292,6 +308,8 @@ impl TabletState {
             pressure: Some(pen.pressure),
             matched: None,
             used: None,
+            tablet: p.tablet_pressure.map(trace_value),
+            nsevent: Some(p.pressure),
         });
     }
 
@@ -387,6 +405,7 @@ impl TabletState {
 #[allow(
     clippy::float_cmp,
     clippy::unchecked_time_subtraction,
+    clippy::cast_possible_truncation,
     reason = "test data"
 )]
 mod tests {
@@ -394,13 +413,30 @@ mod tests {
 
     use super::*;
 
+    /// A sample whose tablet point carries no pressure of its own: `pressure` is `NSEvent`'s.
     fn point(location: (f64, f64), pressure: f32, tilt: (f64, f64)) -> TabletEvent {
         TabletEvent::Point(PointEvent {
             location,
             content_height: 600.0,
             backing_scale: 2.0,
             pressure,
+            tablet_pressure: None,
             tilt,
+            device_id: 7,
+            timestamp: 100.0,
+        })
+    }
+
+    /// A pen's sample at `x` as macOS delivers it: `NSEvent`'s pressure is the mouse event's
+    /// 8 bits of the tablet point's 16-bit `level`.
+    fn fine_point(x: f64, level: u16) -> TabletEvent {
+        TabletEvent::Point(PointEvent {
+            location: (x, 550.0),
+            content_height: 600.0,
+            backing_scale: 2.0,
+            pressure: f32::from(u8::try_from(level / 257).unwrap()) / 255.0,
+            tablet_pressure: Some(f64::from(level) / 65_535.0),
+            tilt: (0.0, 0.0),
             device_id: 7,
             timestamp: 100.0,
         })
@@ -439,6 +475,100 @@ mod tests {
         assert_eq!(normalize_tilt((-2.0, -3.0)), (-1.0, 1.0));
         assert_eq!(normalize_tilt((f64::NAN, 0.0)), (0.0, 0.0));
         assert!(normalize_tilt((0.0, 0.0)).1.is_sign_positive());
+    }
+
+    #[test]
+    fn the_tablet_points_own_pressure_reaches_the_stroke() {
+        let now = Instant::now();
+        let mut s = TabletState::default();
+        s.apply(proximity(true, device_type::PEN), now);
+        // 42,880 of 65,535: `NSEvent` says 166 / 255 (0.6510), the tablet point 0.654307.
+        s.apply(fine_point(100.0, 42_880), now);
+        let pen = s.sample((100.0, 50.0), 2.0, now).unwrap();
+        assert_eq!(pen.pressure, (42_880.0_f64 / 65_535.0) as f32);
+        assert!(pen.pressure > 166.0 / 255.0 && pen.pressure < 167.0 / 255.0);
+        // The live reading and the status take it too.
+        s.apply(fine_point(101.0, 8090), now);
+        assert_eq!(s.live().unwrap().pressure, (8090.0_f64 / 65_535.0) as f32);
+        assert!(s.label().contains("pressure 0.12"), "{}", s.label());
+        // A touch too light for 8 bits (under 1 / 255) is not lost.
+        s.apply(fine_point(102.0, 131), now);
+        assert_eq!(
+            s.sample((102.0, 50.0), 2.0, now).unwrap().pressure,
+            (131.0_f64 / 65_535.0) as f32
+        );
+        // A tablet point without pressure (a driver that fills only the mouse pressure):
+        // `NSEvent`'s is kept.
+        s.apply(
+            TabletEvent::Point(PointEvent {
+                location: (103.0, 550.0),
+                content_height: 600.0,
+                backing_scale: 2.0,
+                pressure: 0.6,
+                tablet_pressure: Some(0.0),
+                tilt: (0.0, 0.0),
+                device_id: 7,
+                timestamp: 100.0,
+            }),
+            now,
+        );
+        assert_eq!(s.sample((103.0, 50.0), 2.0, now).unwrap().pressure, 0.6);
+        // A reading out of range is clamped like `NSEvent`'s.
+        s.apply(
+            TabletEvent::Point(PointEvent {
+                location: (104.0, 550.0),
+                content_height: 600.0,
+                backing_scale: 2.0,
+                pressure: 0.6,
+                tablet_pressure: Some(1.5),
+                tilt: (0.0, 0.0),
+                device_id: 7,
+                timestamp: 100.0,
+            }),
+            now,
+        );
+        assert_eq!(s.sample((104.0, 50.0), 2.0, now).unwrap().pressure, 1.0);
+    }
+
+    #[test]
+    fn a_stroke_of_tablet_point_pressures_comes_in_fine_steps() {
+        use super::super::PenInput;
+        use super::super::diag::PressureSteps;
+        // The same pen movement read both ways: 40 samples pressing from 0.2 to 0.8.
+        let stroke = |own: bool| {
+            let now = Instant::now();
+            let state = std::rc::Rc::new(std::cell::RefCell::new(TabletState::default()));
+            let mut input = PenInput::with_hardware(Box::new(State(state.clone())));
+            state
+                .borrow_mut()
+                .apply(proximity(true, device_type::PEN), now);
+            input.begin_stroke((100.0, 50.0), now);
+            for i in 0..40u16 {
+                let level = 13_107 + i * 1009;
+                let x = 100.0 + f64::from(i);
+                let mut event = fine_point(x, level);
+                if !own && let TabletEvent::Point(p) = &mut event {
+                    // What the app read before: `NSEvent`'s pressure alone.
+                    p.tablet_pressure = None;
+                }
+                state.borrow_mut().apply(event, now);
+                input.sample((x as f32, 50.0), 2.0, now);
+            }
+            input.end_stroke();
+            input.stroke_stats().clone()
+        };
+        let fine = stroke(true);
+        assert_eq!((fine.events, fine.hardware), (40, 40));
+        assert_eq!(fine.pressure_steps(), Some(PressureSteps::Fine));
+        let coarse = stroke(false);
+        assert_eq!((coarse.events, coarse.hardware), (40, 40));
+        assert_eq!((coarse.graded, coarse.fine), (40, 0));
+        assert_eq!(coarse.pressure_steps(), Some(PressureSteps::Coarse));
+        // macOS cuts the 8 bits off the 16: the fine reading is the coarse one or up to a
+        // 256th above it.
+        for ((f, _), (c, _)) in fine.samples.iter().zip(&coarse.samples) {
+            assert!(*c - *f < 1e-6 && *f - *c < 1.0 / 255.0, "{f} {c}");
+        }
     }
 
     #[test]
@@ -541,6 +671,7 @@ mod tests {
                 content_height: 600.0,
                 backing_scale: 2.0,
                 pressure: 0.5,
+                tablet_pressure: None,
                 tilt: (0.0, 0.0),
                 device_id: 7,
                 timestamp: t,

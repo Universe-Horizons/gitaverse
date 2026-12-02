@@ -276,6 +276,8 @@ impl XInputPressure {
                         pressure: decoded.map(|p| p.pressure),
                         matched: None,
                         used: None,
+                        tablet: None,
+                        nsevent: None,
                     });
                 }
                 Ok(Some(Event::XinputHierarchy(_))) => {

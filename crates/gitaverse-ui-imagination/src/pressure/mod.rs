@@ -9,8 +9,9 @@
 //!   valuators, normalized with the ranges `XIQueryDevice` reports.
 //! - `macos::AppKitPressure` (macOS): an `NSEvent` local monitor (crate `gitaverse-ui-macos-pen`)
 //!   sees each tablet event before GPUI does and records its pressure, tilt and proximity; the
-//!   conversion is the pure [`appkit`] module. The pen's eraser end takes the eraser while it
-//!   is near the tablet ([`EraserSwitch`]).
+//!   conversion is the pure [`appkit`] module. The pressure is the tablet point's own, which
+//!   macOS keeps in 16 bits, not the 8 bits `NSEvent` gives for a pen's mouse events. The pen's
+//!   eraser end takes the eraser while it is near the tablet ([`EraserSwitch`]).
 //! - [`VelocityPressure`] (everywhere else, and without a tablet): pressure simulated from the
 //!   pointer speed, slow is heavy and fast is light, with a short taper at the start. Real
 //!   pressure on Wayland and Windows needs GPUI to forward the platform's pen data
@@ -34,8 +35,8 @@
 //! it corrects the stroke's first points (both windows, here and in the editor, are measured on
 //! the events' own times). Only a sample with pressure is held for the misses after it: until
 //! the first contact they are simulated, and a pen-up at 0 is not held. [`diag`] keeps what
-//! each stroke got (hardware, held or simulated pressure) for the Pen popover, and the
-//! optional pen trace.
+//! each stroke got (hardware, held or simulated pressure, and whether the pen's pressures came
+//! in fine steps or only in 256) for the Pen popover, and the optional pen trace.
 
 pub mod appkit;
 pub mod diag;
@@ -737,6 +738,8 @@ impl PenInput {
                 None => diag::TraceMatch::Miss,
             }),
             used: Some(pen.pressure),
+            tablet: None,
+            nsevent: None,
         });
         pen
     }

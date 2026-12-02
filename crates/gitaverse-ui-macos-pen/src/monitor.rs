@@ -13,6 +13,13 @@
 //! Only the accessors valid for each kind of event are read: `AppKit` raises an Objective-C
 //! exception for an accessor of the wrong kind (for example `pointingDeviceType` on a
 //! tablet-point event), and an exception cannot unwind through Rust.
+//!
+//! A tablet point's pressure is read twice ([`point`]): `NSEvent`'s `pressure`, and the tablet
+//! point's own from the event's `CGEvent` ([`tablet_point_pressure`]). On a mouse event with
+//! the tablet-point subtype `NSEvent` answers with the mouse event's pressure whenever that is
+//! not 0, and macOS keeps that one in 8 bits (`NXEventData.mouse.pressure`, 0 to 255), while
+//! the tablet point's own has 16 (`NXTabletPointData.pressure`, 0 to 65535). Reading the
+//! `CGEvent` needs no unsafe code: objc2-app-kit and objc2-core-graphics wrap both calls.
 
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -23,6 +30,7 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{NSEvent, NSEventMask, NSEventSubtype, NSEventType, NSView};
+use objc2_core_graphics::{CGEvent, CGEventField};
 
 use crate::{PointEvent, ProximityEvent, TabletEvent};
 
@@ -176,34 +184,40 @@ fn report(
 }
 
 /// What kind of tablet data an event carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Point,
     Proximity,
     Mouse,
 }
 
-/// The tablet data of `event`, reading only the accessors valid for its type and subtype.
-fn read(event: &NSEvent, window_number: isize, mtm: MainThreadMarker) -> Option<TabletEvent> {
+/// The kind of `event`, from its type and, for a mouse event, its subtype; `None` for an event
+/// that is neither a tablet nor a watched mouse event.
+fn kind(event: &NSEvent) -> Option<Kind> {
     let ty = event.r#type();
-    let kind = if ty == NSEventType::TabletPoint {
-        Kind::Point
+    if ty == NSEventType::TabletPoint {
+        Some(Kind::Point)
     } else if ty == NSEventType::TabletProximity {
-        Kind::Proximity
+        Some(Kind::Proximity)
     } else if ty == NSEventType::LeftMouseDown
         || ty == NSEventType::LeftMouseUp
         || ty == NSEventType::LeftMouseDragged
         || ty == NSEventType::MouseMoved
     {
         // `subtype` is valid for mouse events.
-        match event.subtype() {
+        Some(match event.subtype() {
             NSEventSubtype::TabletPoint => Kind::Point,
             NSEventSubtype::TabletProximity => Kind::Proximity,
             _ => Kind::Mouse,
-        }
+        })
     } else {
-        return None;
-    };
-    match kind {
+        None
+    }
+}
+
+/// The tablet data of `event`, reading only the accessors valid for its type and subtype.
+fn read(event: &NSEvent, window_number: isize, mtm: MainThreadMarker) -> Option<TabletEvent> {
+    match kind(event)? {
         Kind::Proximity => Some(TabletEvent::Proximity(ProximityEvent {
             entering: event.isEnteringProximity(),
             device_type: event.pointingDeviceType().0,
@@ -220,17 +234,291 @@ fn read(event: &NSEvent, window_number: isize, mtm: MainThreadMarker) -> Option<
             // GPUI flips y with the content view's height (`content_size`), so the same is
             // recorded here.
             let content_height = window.contentView()?.frame().size.height;
-            let location = event.locationInWindow();
-            let tilt = event.tilt();
-            Some(TabletEvent::Point(PointEvent {
-                location: (location.x, location.y),
+            Some(TabletEvent::Point(point(
+                event,
                 content_height,
-                backing_scale: window.backingScaleFactor(),
-                pressure: event.pressure(),
-                tilt: (tilt.x, tilt.y),
-                device_id: event.deviceID(),
-                timestamp: event.timestamp(),
-            }))
+                window.backingScaleFactor(),
+            )))
         }
+    }
+}
+
+/// The tablet data of a tablet point (`event` is one: [`kind`] says [`Kind::Point`]) in a
+/// window whose content view is `content_height` points high, at `backing_scale` pixels per
+/// point.
+fn point(event: &NSEvent, content_height: f64, backing_scale: f64) -> PointEvent {
+    let location = event.locationInWindow();
+    let tilt = event.tilt();
+    PointEvent {
+        location: (location.x, location.y),
+        content_height,
+        backing_scale,
+        pressure: event.pressure(),
+        tablet_pressure: tablet_point_pressure(event),
+        tilt: (tilt.x, tilt.y),
+        device_id: event.deviceID(),
+        timestamp: event.timestamp(),
+    }
+}
+
+/// The tablet point's own pressure of a tablet point (`event` is one), 0 to 1 in 16 bits: the
+/// double field `kCGTabletEventPointPressure` (19) of the event's `CGEvent`, "the tablet pen
+/// pressure" of `CGEventTypes.h`. `None` when `AppKit` has no `CGEvent` for the event.
+///
+/// Only for a tablet point: on a mouse event without the tablet-point subtype the field is
+/// not a pressure (it reads 0 whatever was put there).
+fn tablet_point_pressure(event: &NSEvent) -> Option<f64> {
+    let cg_event = event.CGEvent()?;
+    Some(CGEvent::double_value_field(
+        Some(&cg_event),
+        CGEventField::TabletEventPointPressure,
+    ))
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::float_cmp,
+    clippy::cast_possible_truncation,
+    reason = "test data"
+)]
+mod tests {
+    //! The reader on synthetic events, without a pen: `CGEvent`s built like a tablet driver's
+    //! (a mouse event with the tablet-point subtype and both pressures set), turned into
+    //! `NSEvent`s and read back. Nothing is posted to the system, and no window or running
+    //! application is needed. The tests take turns ([`on_appkit`]): `AppKit` is not made for
+    //! several threads at once.
+
+    use std::sync::{Mutex, PoisonError};
+
+    use objc2::rc::{Retained, autoreleasepool};
+    use objc2_core_foundation::CGPoint;
+    use objc2_core_graphics::{CGEventMouseSubtype, CGEventType, CGMouseButton};
+
+    use super::*;
+    use crate::pen_pressure;
+
+    /// One step of the mouse event's pressure (8 bits) and of the tablet point's (16 bits).
+    const MOUSE_STEP: f64 = 1.0 / 255.0;
+    const TABLET_STEP: f64 = 1.0 / 65_535.0;
+
+    /// The mouse events the monitor watches.
+    const MOUSE_TYPES: [CGEventType; 4] = [
+        CGEventType::LeftMouseDown,
+        CGEventType::LeftMouseUp,
+        CGEventType::LeftMouseDragged,
+        CGEventType::MouseMoved,
+    ];
+
+    /// Runs `check` while no other test uses `AppKit`, in an autorelease pool of its own.
+    ///
+    /// `AppKit` makes an `NSEvent` of a `CGEvent` with Carbon event calls (`HIToolbox`'s
+    /// `CreateEventWithCGEvent`), which set themselves up on first use without a lock. With
+    /// the test threads doing that at once, the test binary crashed in about one run of
+    /// fifteen (a corrupted heap under `TypeManager::InstallStandardProcs`). So the tests take
+    /// turns, and each gives its events back before the next one starts (the pool) instead of
+    /// when its thread ends. The application reads its events on the main thread only.
+    fn on_appkit(check: impl FnOnce()) {
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        // A test that failed while it had its turn leaves nothing behind to protect.
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        autoreleasepool(|_| check());
+    }
+
+    /// A mouse event of type `ty` and `subtype` whose tablet point's pressure is `tablet` and
+    /// whose mouse pressure is `mouse`. Only inside [`on_appkit`].
+    fn mouse_event(
+        ty: CGEventType,
+        subtype: CGEventMouseSubtype,
+        tablet: f64,
+        mouse: f64,
+    ) -> Retained<NSEvent> {
+        let event =
+            CGEvent::new_mouse_event(None, ty, CGPoint::new(100.0, 100.0), CGMouseButton::Left)
+                .expect("Core Graphics makes a mouse event");
+        // The subtype first: it is what gives the event its tablet point.
+        CGEvent::set_integer_value_field(
+            Some(&event),
+            CGEventField::MouseEventSubtype,
+            i64::from(subtype.0),
+        );
+        CGEvent::set_double_value_field(
+            Some(&event),
+            CGEventField::TabletEventPointPressure,
+            tablet,
+        );
+        CGEvent::set_double_value_field(Some(&event), CGEventField::MouseEventPressure, mouse);
+        NSEvent::eventWithCGEvent(&event).expect("AppKit makes an NSEvent of the CGEvent")
+    }
+
+    /// A pen's sample as a tablet driver sends it. Only inside [`on_appkit`].
+    fn pen_event(ty: CGEventType, tablet: f64, mouse: f64) -> Retained<NSEvent> {
+        mouse_event(ty, CGEventMouseSubtype::TabletPoint, tablet, mouse)
+    }
+
+    /// The tablet-point reading of `event`, in a 600-point window at 2 pixels per point.
+    fn read_point(event: &NSEvent) -> PointEvent {
+        assert_eq!(kind(event), Some(Kind::Point));
+        point(event, 600.0, 2.0)
+    }
+
+    #[test]
+    fn a_pens_mouse_event_gives_the_tablet_points_16_bit_pressure() {
+        // Tablet pressure and mouse pressure set apart, to tell which one comes back. On
+        // macOS 27 `NSEvent` answered 166 / 255 (the mouse pressure, in 8 bits) and the
+        // tablet point read 8090 / 65535.
+        on_appkit(|| {
+            for ty in MOUSE_TYPES {
+                let event = pen_event(ty, 0.123_456, 0.654_321);
+                let p = read_point(&event);
+                let coarse = f64::from(p.pressure);
+                assert!((coarse - 0.654_321).abs() < MOUSE_STEP, "{coarse}");
+                assert!((coarse * 255.0 - (coarse * 255.0).round()).abs() < 1e-4);
+                let own = p.tablet_pressure.expect("the event has a CGEvent");
+                assert!((own - 0.123_456).abs() < TABLET_STEP, "{own}");
+                assert!((own * 65_535.0 - (own * 65_535.0).round()).abs() < 1e-6);
+                // And that is the pen's pressure.
+                assert_eq!(p.pen_pressure(), own as f32);
+                assert_eq!(p.pen_pressure(), pen_pressure(Some(own), p.pressure));
+            }
+        });
+    }
+
+    #[test]
+    fn the_four_events_of_the_first_measurement_read_as_they_did() {
+        // The (tablet, mouse) pairs the defect was found with (a left-mouse-dragged event of
+        // the tablet-point subtype): `NSEvent` gave the mouse pressure in 8 bits whenever it
+        // was set (166, 127 and 25 of 255) and the tablet point's own only without it, while
+        // the tablet point read 8090, 32793, 6553 and 21842 of 65535.
+        on_appkit(|| {
+            for (tablet, mouse) in [
+                (0.123_456, 0.654_321),
+                (0.500_4, 0.500_4),
+                (0.1, 0.1),
+                (0.333_3, 0.0),
+            ] {
+                let event = pen_event(CGEventType::LeftMouseDragged, tablet, mouse);
+                let p = read_point(&event);
+                let own = p.tablet_pressure.expect("the event has a CGEvent");
+                assert!((own - tablet).abs() < TABLET_STEP, "{tablet}: {own}");
+                let coarse = f64::from(p.pressure);
+                if mouse > 0.0 {
+                    assert!((coarse - mouse).abs() < MOUSE_STEP, "{mouse}: {coarse}");
+                    assert!((coarse * 255.0 - (coarse * 255.0).round()).abs() < 1e-4);
+                    // The 8 bits lose what the 16 keep.
+                    assert!((own - tablet).abs() < (coarse - mouse).abs());
+                } else {
+                    assert_eq!(p.pressure, own as f32);
+                }
+                assert_eq!(p.pen_pressure(), own as f32, "{tablet} {mouse}");
+            }
+        });
+    }
+
+    #[test]
+    fn every_one_of_the_16_bits_is_read() {
+        // Levels a quarter of a step above a 16-bit level, so the level set is the same
+        // whether macOS truncates or rounds; neighbours (257 and 258) differ in the last bit.
+        on_appkit(|| {
+            for level in [
+                1_u16, 2, 127, 255, 256, 257, 258, 4660, 32_768, 43_981, 65_534,
+            ] {
+                let exact = f64::from(level) * TABLET_STEP;
+                let event = pen_event(
+                    CGEventType::LeftMouseDragged,
+                    exact + TABLET_STEP / 4.0,
+                    exact,
+                );
+                let p = read_point(&event);
+                let own = p.tablet_pressure.expect("the event has a CGEvent");
+                assert!((own - exact).abs() < 1e-9, "level {level}: {own}");
+                assert_eq!(p.pen_pressure(), exact as f32, "level {level}");
+            }
+            // Full pressure.
+            let event = pen_event(CGEventType::LeftMouseDragged, 1.0, 1.0);
+            assert_eq!(read_point(&event).pen_pressure(), 1.0);
+        });
+    }
+
+    #[test]
+    fn the_events_own_pressure_is_kept_when_the_tablet_point_has_none() {
+        on_appkit(|| {
+            // A driver that fills only the mouse pressure: the tablet point says 0.
+            let event = pen_event(CGEventType::LeftMouseDragged, 0.0, 0.654_321);
+            let p = read_point(&event);
+            assert_eq!(p.tablet_pressure, Some(0.0));
+            assert_eq!(p.pen_pressure(), p.pressure);
+            assert!((f64::from(p.pressure) - 0.654_321).abs() < MOUSE_STEP);
+            // A hovering pen: neither has any.
+            let event = pen_event(CGEventType::MouseMoved, 0.0, 0.0);
+            let p = read_point(&event);
+            assert_eq!((p.pressure, p.tablet_pressure), (0.0, Some(0.0)));
+            assert_eq!(p.pen_pressure(), 0.0);
+        });
+    }
+
+    #[test]
+    fn a_touch_too_light_for_8_bits_keeps_its_pressure() {
+        // Under 1 / 255 the mouse pressure is 0, and `NSEvent` then answers with the tablet
+        // point's own: either way the pen's pressure is the fine one.
+        on_appkit(|| {
+            let event = pen_event(CGEventType::LeftMouseDown, 0.002, 0.002);
+            let p = read_point(&event);
+            let own = p.tablet_pressure.expect("the event has a CGEvent");
+            assert!(own > 0.0 && (own - 0.002).abs() < TABLET_STEP, "{own}");
+            assert_eq!(p.pen_pressure(), own as f32);
+            assert_eq!(p.pressure, own as f32);
+        });
+    }
+
+    #[test]
+    fn a_tablet_point_event_is_read_the_same_way() {
+        // A tablet-point event of its own (not a mouse event): what a pen pressing harder
+        // without moving sends.
+        on_appkit(|| {
+            let event = CGEvent::new(None).expect("Core Graphics makes an event");
+            CGEvent::set_type(Some(&event), CGEventType::TabletPointer);
+            CGEvent::set_double_value_field(
+                Some(&event),
+                CGEventField::TabletEventPointPressure,
+                0.123_456,
+            );
+            let event = NSEvent::eventWithCGEvent(&event).expect("AppKit makes an NSEvent");
+            let p = read_point(&event);
+            let own = p.tablet_pressure.expect("the event has a CGEvent");
+            assert!((own - 0.123_456).abs() < TABLET_STEP, "{own}");
+            assert_eq!(p.pen_pressure(), own as f32);
+            // Here `NSEvent` has only the one pressure to give.
+            assert_eq!(p.pressure, own as f32);
+        });
+    }
+
+    #[test]
+    fn a_plain_mouse_event_is_not_read_as_a_pen() {
+        on_appkit(|| {
+            for ty in MOUSE_TYPES {
+                let event = mouse_event(ty, CGEventMouseSubtype::Default, 0.123_456, 0.654_321);
+                assert_eq!(kind(&event), Some(Kind::Mouse));
+                // Why the tablet field is read for tablet points only: here it is not one.
+                assert_eq!(tablet_point_pressure(&event), Some(0.0));
+            }
+            // An event the monitor does not watch.
+            let event = mouse_event(
+                CGEventType::RightMouseDown,
+                CGEventMouseSubtype::TabletPoint,
+                0.5,
+                0.5,
+            );
+            assert_eq!(kind(&event), None);
+        });
+    }
+
+    #[test]
+    fn a_synthetic_event_belongs_to_no_window() {
+        // So the monitor reports it as a sample for another window, without its data: this is
+        // why these tests read `point` directly.
+        on_appkit(|| {
+            let event = pen_event(CGEventType::LeftMouseDragged, 0.5, 0.5);
+            assert_eq!(event.windowNumber(), 0);
+        });
     }
 }

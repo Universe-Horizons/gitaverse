@@ -11,4 +11,4 @@ One file per decision: `NNNN-short-title.md`, using [`_template.md`](_template.m
 | [0005](0005-http-and-watcher.md) | HTTP client and file watcher | Accepted |
 | [0006](0006-gpui-spike.md) | GPUI spike, revision policy, packaging, updater and accessibility | Accepted |
 | [0007](0007-claude-change-analysis.md) | Change analysis with Claude: deterministic evidence first | Proposed (evidence and backend; the smoke-test outcome is open) |
-| [0008](0008-macos-pen-unsafe-exception.md) | Pen pressure on macOS, the first exception to "no unsafe code" | Proposed (not yet run on a Mac with a tablet) |
+| [0008](0008-macos-pen-unsafe-exception.md) | Pen pressure on macOS, the first exception to "no unsafe code" | Proposed (its manual test plan has not been run in full); amended 2026-12-01 |

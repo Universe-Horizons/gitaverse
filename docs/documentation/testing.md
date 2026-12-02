@@ -212,6 +212,15 @@ Whether a change to Imagination's pen input (the pressure curve, the stabilizer,
 
 What each measure is, the numbers of today's engine and what the sheet cannot tell are in the [crate README](../../crates/gitaverse-ui-imagination/README.md#stroke-scorecard).
 
+### 8.6 The macOS pen reader
+
+`gitaverse-ui-macos-pen` reads a pen's pressure from AppKit events ([ADR-0008](../management/decisions/0008-macos-pen-unsafe-exception.md)). Its tests need no pen and no window:
+
+- **On every platform** (`src/lib.rs`): the pure choice between an event's two pressures (`pen_pressure`).
+- **On macOS only** (`src/monitor.rs`, `#[cfg(target_os = "macos")]`): the reader itself, on synthetic events. Each test builds a `CGEvent` as a tablet driver does (a mouse event with the tablet-point subtype, its tablet pressure and its mouse pressure set apart), turns it into an `NSEvent` and reads it with the functions the monitor uses. The events are never posted to the system, and no window or running application is needed. The tests take turns: AppKit makes an `NSEvent` of a `CGEvent` with Carbon event calls that set themselves up on first use without a lock, and with the test threads doing that at once the test binary crashed in about one run of fifteen. Every test that touches AppKit therefore runs its body inside `on_appkit`, which holds one lock and an autorelease pool of its own (so its events are given back before the next test starts, not when its thread ends); 900 runs of the test binary after that, at 1, the default number and 32 threads, had no failure. On Linux these tests are not compiled.
+
+What they cannot cover is installing the monitor, finding the event's window and what a real tablet driver puts into its events; the manual test plan for that is in the [Imagination crate README](../../crates/gitaverse-ui-imagination/README.md#manual-test-on-macos-with-a-wacom-tablet). What `gitaverse-ui-imagination` does with the events is tested there on every platform, on plain `TabletEvent` values (`pressure::appkit`).
+
 ## 9. Benchmarks
 
 Benchmarks are `[[bench]]` targets with `harness = false` in the crate they measure, built on `gitaverse_test_support::bench`; each prints one `gitaverse-bench {json}` line with its median and target. `cargo xtask bench` runs them, fails on a missed target and compares with a saved baseline (`--save`, `--baseline`, `--tolerance`). Targets tracked: graph open first 2000 rows (< 300 ms with a commit-graph, < 1.5 s without), full 100k layout (< 1.5 s, < 40 MB), 1M rows resident (≤ 150 MB), status on 100k files, spawn cost per OS, p95 diff latency while auto-fetches run, and the code-evidence extractor's memory (`evidence_memory`, below). Time budgets are never asserted in `cargo test`. The UI budgets (start-up, memory, frame time) are measured with the GPUI spike example (ADR-0006); the memory of the app itself is measured with `cargo xtask measure-memory` (9.1).
