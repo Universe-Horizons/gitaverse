@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use gitaverse_ui_imagination::editor::{BrushSettings, FillSettings};
 use gitaverse_ui_imagination::feel::PressureCurve;
 use gitaverse_ui_imagination::model::{
-    BrushKind, CanvasSize, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, PressureDrives, Rgb8,
+    BrushKind, CanvasSize, MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, PressureDrives, Rgb8, TaperLength,
 };
 use serde_json::{Map, Value, json};
 
@@ -109,7 +109,11 @@ fn brush_properties() -> Value {
         },
         "taper": {
             "type": "boolean",
-            "description": "Thin the start and the end of each stroke to a point (on by default for ink only). The taper is drawn from the stroke's length when the stroke is shown, over 2.5 brush sizes at each end (at most 30 % of the stroke each); it is not stored in the pressures."
+            "description": "Thin the start and the end of each stroke to a point (on by default for ink only). The taper is drawn from the stroke's length when the stroke is shown, over `taper_length` brush sizes at each end (2.5 by default; at most 30 % of the stroke each); it is not stored in the pressures. A stroke keeps the length it was drawn with."
+        },
+        "taper_length": {
+            "type": "number", "minimum": 1, "maximum": 8,
+            "description": "How long the tapered ends are, in brush sizes: 1 to 8 in steps of 0.5 (another number is rounded to the nearest step), 2.5 by default. It applies when `taper` is on. A short stroke still keeps its body: each end takes at most 30 % of the stroke. Each brush remembers its own; a stroke keeps the length it was drawn with, so changing it does not change strokes already drawn. Reported by canvas_info."
         },
         "tilt_shading": {
             "type": "boolean",
@@ -205,7 +209,7 @@ pub fn list() -> Vec<Value> {
         json!({
             "name": "set_brush",
             "title": "Set brush",
-            "description": "Chooses the brush and changes its settings for the strokes that follow. Fields you leave out keep their current value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px). Each brush remembers its own size, opacity, smoothing, stabilizer and pressure setting; the colour is shared. Pass reset: true to go back to the brush's defaults first.",
+            "description": "Chooses the brush and changes its settings for the strokes that follow. Fields you leave out keep their current value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px). Each brush remembers its own size, opacity, smoothing, stabilizer, taper and pressure setting; the colour is shared. Pass reset: true to go back to the brush's defaults first.",
             "inputSchema": {
                 "type": "object",
                 "properties": merge(brush_properties(), &json!({
@@ -513,6 +517,13 @@ fn brush_options(args: &Args) -> Result<BrushOptions, String> {
         smoothing: ranged(args, "smoothing", 0.0, 1.0)?,
         classic_smoothing: boolean(args, "classic_smoothing")?,
         taper: boolean(args, "taper")?,
+        taper_length: ranged(
+            args,
+            "taper_length",
+            f64::from(TaperLength::MIN.sizes()),
+            f64::from(TaperLength::MAX.sizes()),
+        )?
+        .map(TaperLength::nearest),
         tilt_shading: boolean(args, "tilt_shading")?,
     })
 }
@@ -824,6 +835,7 @@ fn brush_json(s: &BrushSettings, brush: BrushKind) -> Value {
         "classic_smoothing": s.classic_smoothing,
         "pressure_drives": s.dynamics.pressure.as_str(),
         "taper": s.taper,
+        "taper_length": s.dynamics.taper_length.sizes(),
         "tilt_shading": s.dynamics.tilt,
     })
 }

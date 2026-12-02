@@ -122,6 +122,17 @@ fn initialize_list_stroke_render_and_save_over_stdio() {
         schema("stroke")["brush"]["properties"]["classic_smoothing"]["type"],
         "boolean"
     );
+    // So is how long the taper is, from 1 to 8 brush sizes.
+    let length = &schema("set_brush")["taper_length"];
+    assert_eq!(length["type"], "number");
+    assert_eq!(
+        (&length["minimum"], &length["maximum"]),
+        (&json!(1), &json!(8))
+    );
+    assert_eq!(
+        schema("stroke")["brush"]["properties"]["taper_length"]["type"],
+        "number"
+    );
 
     c.call(
         4,

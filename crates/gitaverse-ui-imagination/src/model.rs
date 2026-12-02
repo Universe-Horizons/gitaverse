@@ -256,6 +256,80 @@ impl Engine {
     }
 }
 
+/// How long a stroke's tapered ends are, in brush sizes: 1 to 8 in steps of half a size, 2.5 by
+/// default. Stored per stroke (as `taper_length`, see [`Dynamics`]), so a stroke keeps its look
+/// when the brush's setting changes later. Held as a count of half sizes, so it is exact,
+/// ordered and hashable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TaperLength(u8);
+
+impl TaperLength {
+    /// The shortest taper, 1 brush size.
+    pub const MIN: Self = Self(2);
+    /// The longest taper, 8 brush sizes.
+    pub const MAX: Self = Self(16);
+    /// The length every stroke had before it was a setting, 2.5 brush sizes.
+    pub const DEFAULT: Self = Self(5);
+    /// What one step of the setting changes, in brush sizes.
+    pub const STEP: f32 = 0.5;
+
+    /// The length in brush sizes.
+    pub fn sizes(self) -> f32 {
+        f32::from(self.0) * Self::STEP
+    }
+
+    /// The length of exactly `sizes` brush sizes: `None` unless it is a multiple of
+    /// [`TaperLength::STEP`] from [`TaperLength::MIN`] to [`TaperLength::MAX`] (the file format
+    /// refuses any other).
+    pub fn from_sizes(sizes: f32) -> Option<Self> {
+        let halves = sizes / Self::STEP;
+        let n = halves.round();
+        // Bit for bit: a multiple of the step is exact in `f32`, anything else is not a length.
+        let in_range = (f32::from(Self::MIN.0)..=f32::from(Self::MAX.0)).contains(&n);
+        (halves.to_bits() == n.to_bits() && in_range).then(|| Self::nearest(sizes))
+    }
+
+    /// The length nearest to `sizes` brush sizes, clamped to the range (a number that is no
+    /// number is the default).
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a value from 2 to 16, rounded"
+    )]
+    pub fn nearest(sizes: f32) -> Self {
+        if sizes.is_nan() {
+            return Self::DEFAULT;
+        }
+        let halves = (sizes / Self::STEP)
+            .round()
+            .clamp(f32::from(Self::MIN.0), f32::from(Self::MAX.0));
+        Self(halves as u8)
+    }
+
+    /// Whether this is the default length (the one a stroke is written without).
+    pub const fn is_default(self) -> bool {
+        self.0 == Self::DEFAULT.0
+    }
+
+    /// Where the length sits in its range, 0 (the shortest) to 1 (the longest): a slider's
+    /// position.
+    pub fn fraction(self) -> f32 {
+        (self.sizes() - Self::MIN.sizes()) / (Self::MAX.sizes() - Self::MIN.sizes())
+    }
+
+    /// The length at position `t` of its range, 0 to 1 (clamped), rounded to a step.
+    pub fn from_fraction(t: f32) -> Self {
+        let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
+        Self::nearest(Self::MIN.sizes() + t * (Self::MAX.sizes() - Self::MIN.sizes()))
+    }
+}
+
+impl Default for TaperLength {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// How a stroke responds to the pen: what pressure drives, whether the pen's tilt broadens
 /// and softens it (pencil shading), and the response's engine. Stored per stroke, so a stroke
 /// renders the same whatever the brush settings became; strokes of the first format version
@@ -272,6 +346,10 @@ pub struct Dynamics {
     /// engines 1 and 2 had their tapers baked into their stored pressures). Written as
     /// `+taper`.
     pub taper: bool,
+    /// How long the tapered ends are ([`Dynamics::taper`]), in brush sizes. It matters only
+    /// with the taper on, and is the default [`TaperLength::DEFAULT`] without it. Written as the
+    /// stroke's `taper_length`, and only when it is not the default.
+    pub taper_length: TaperLength,
 }
 
 impl Dynamics {
@@ -288,6 +366,7 @@ impl Dynamics {
             tilt: false,
             engine: Engine::Classic,
             taper: false,
+            taper_length: TaperLength::DEFAULT,
         }
     }
 
@@ -306,6 +385,22 @@ impl Dynamics {
             tilt: false,
             engine: Engine::CURRENT,
             taper: false,
+            taper_length: TaperLength::DEFAULT,
+        }
+    }
+
+    /// These dynamics with the ends tapered or not (the length is kept with the taper on and
+    /// is the default without it, so strokes that look alike compare equal).
+    #[must_use]
+    pub fn with_taper(self, on: bool) -> Self {
+        Self {
+            taper: on,
+            taper_length: if on {
+                self.taper_length
+            } else {
+                TaperLength::DEFAULT
+            },
+            ..self
         }
     }
 
@@ -345,6 +440,7 @@ impl Dynamics {
             tilt,
             engine: Engine::Classic,
             taper,
+            taper_length: TaperLength::DEFAULT,
         })
     }
 }
@@ -1432,6 +1528,89 @@ mod tests {
         assert!(v2.classic_drives(BrushKind::Ink));
         assert!(Dynamics::default_for(BrushKind::Marker).classic_drives(BrushKind::Marker));
         assert!(!Dynamics::default_for(BrushKind::Airbrush).classic_drives(BrushKind::Airbrush));
+    }
+
+    #[test]
+    fn a_taper_length_is_a_multiple_of_half_a_size_from_one_to_eight() {
+        assert_eq!(TaperLength::MIN.sizes(), 1.0);
+        assert_eq!(TaperLength::MAX.sizes(), 8.0);
+        assert_eq!(TaperLength::DEFAULT.sizes(), 2.5);
+        assert_eq!(TaperLength::default(), TaperLength::DEFAULT);
+        assert_eq!(TaperLength::DEFAULT.sizes(), crate::feel::TAPER_SIZES);
+        assert!(TaperLength::DEFAULT.is_default());
+        // Every step of the range, and nothing between.
+        let steps: Vec<f32> = (2..=16).map(|n| n as f32 / 2.0).collect();
+        for sizes in &steps {
+            let length = TaperLength::from_sizes(*sizes).unwrap();
+            assert_eq!(length.sizes(), *sizes);
+            assert_eq!(TaperLength::nearest(*sizes), length);
+            assert_eq!(length.is_default(), *sizes == 2.5);
+        }
+        assert_eq!(steps.len(), 15);
+        for not in [
+            0.0,
+            0.5,
+            0.9,
+            2.25,
+            2.51,
+            7.75,
+            8.5,
+            9.0,
+            -2.5,
+            f32::NAN,
+            f32::INFINITY,
+        ] {
+            assert_eq!(TaperLength::from_sizes(not), None, "{not}");
+        }
+        // The nearest length, clamped; what is no number is the default.
+        assert_eq!(TaperLength::nearest(2.2).sizes(), 2.0);
+        assert_eq!(TaperLength::nearest(2.3).sizes(), 2.5);
+        assert_eq!(TaperLength::nearest(0.0), TaperLength::MIN);
+        assert_eq!(TaperLength::nearest(-4.0), TaperLength::MIN);
+        assert_eq!(TaperLength::nearest(99.0), TaperLength::MAX);
+        assert_eq!(TaperLength::nearest(f32::INFINITY), TaperLength::MAX);
+        assert_eq!(TaperLength::nearest(f32::NAN), TaperLength::DEFAULT);
+        // A slider position: the ends of the range, and back again at every step.
+        assert_eq!(TaperLength::from_fraction(0.0), TaperLength::MIN);
+        assert_eq!(TaperLength::from_fraction(1.0), TaperLength::MAX);
+        assert_eq!(TaperLength::from_fraction(-3.0), TaperLength::MIN);
+        assert_eq!(TaperLength::from_fraction(f32::NAN), TaperLength::MIN);
+        assert_eq!(TaperLength::MIN.fraction(), 0.0);
+        assert_eq!(TaperLength::MAX.fraction(), 1.0);
+        for sizes in steps {
+            let length = TaperLength::nearest(sizes);
+            assert_eq!(TaperLength::from_fraction(length.fraction()), length);
+        }
+        // Ordered by length.
+        assert!(TaperLength::MIN < TaperLength::DEFAULT && TaperLength::DEFAULT < TaperLength::MAX);
+    }
+
+    #[test]
+    fn the_taper_length_matters_only_with_the_taper_on() {
+        let long = TaperLength::nearest(6.0);
+        let d = Dynamics {
+            taper_length: long,
+            ..Dynamics::default_for(BrushKind::Ink)
+        };
+        // Off, the length is the default: strokes that look alike compare equal.
+        assert_eq!(d.with_taper(false), Dynamics::default_for(BrushKind::Ink));
+        let on = d.with_taper(true);
+        assert!(on.taper && on.taper_length == long);
+        assert_eq!(on.with_taper(false).taper_length, TaperLength::DEFAULT);
+        // The name and the classic drives do not know the length.
+        assert_eq!(on.to_name(), "size+taper");
+        assert_eq!(
+            Dynamics::from_name("size+taper").unwrap().taper_length,
+            TaperLength::DEFAULT
+        );
+        assert_eq!(
+            Dynamics::classic(BrushKind::Ink).taper_length,
+            TaperLength::DEFAULT
+        );
+        assert_eq!(
+            Dynamics::default_for(BrushKind::Ink).taper_length,
+            TaperLength::DEFAULT
+        );
     }
 
     #[test]

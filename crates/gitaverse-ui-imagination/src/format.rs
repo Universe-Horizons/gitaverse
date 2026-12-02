@@ -99,6 +99,19 @@
 //! format version: a build that predates it ignores it and draws such a stroke with the classic
 //! response, and if it saves, the key is gone; the points are kept (the same policy as
 //! `dynamics`).
+//!
+//! A stroke drawn with tapered ends (`+taper`) may have a `taper_length` key, after `engine`
+//! (or after `dynamics`, or `opacity`, when those are not written): how long its ends taper, in
+//! brush sizes, from 1 to 8 in steps of 0.5, for example `"taper_length": 4.5`. The default,
+//! 2.5 (what every tapered stroke had before the length was a setting), is not written: a
+//! stroke without the key has it, so files written before it read, render and save
+//! byte-identical, and a stroke at the default is written exactly as it always was. A number
+//! that is not on the grid (7.25, 9, 0.5) refuses the file ([`FormatError::Invalid`]), as an
+//! engine this build does not know does, so it is never opened or saved over; a length on a
+//! stroke without `+taper` is read and dropped, as `"engine": 1` is. The key did not change the
+//! format version, and it follows the policy of `dynamics` and `engine` for a build that
+//! predates it: it ignores the key and draws the stroke with the 2.5-size taper it always
+//! drew, and if it saves, the key is gone; the points and `+taper` are kept.
 
 use std::fmt::Write as _;
 
@@ -107,7 +120,7 @@ use serde::Deserialize;
 use crate::model::{
     BrushKind, COORD_DECIMALS, Drawing, Dynamics, Engine, FillRegion, Group, GroupId, Layer,
     MAX_GROUP_DEPTH, MAX_PAGES, MAX_SIDE, MIN_BRUSH_SIZE, Notebook, Page, PageId, Rgb8, Stroke,
-    StrokePoint, UNIT_DECIMALS, quantize,
+    StrokePoint, TaperLength, UNIT_DECIMALS, quantize,
 };
 
 /// The `format` value of a drawing file.
@@ -223,6 +236,13 @@ fn write_stroke(out: &mut String, s: &Stroke) {
         }
         if d.engine != Engine::Classic {
             let _ = write!(out, ", \"engine\": {}", d.engine.number());
+        }
+        if d.taper && !d.taper_length.is_default() {
+            let _ = write!(
+                out,
+                ", \"taper_length\": {}",
+                format_number(d.taper_length.sizes(), 1)
+            );
         }
     }
     out.push_str(", \"points\": [");
@@ -432,6 +452,7 @@ struct StrokeV1 {
     points: Option<Vec<Vec<f32>>>,
     dynamics: Option<String>,
     engine: Option<u32>,
+    taper_length: Option<f32>,
     fill: Option<String>,
     seed: Option<(u32, u32)>,
     tolerance: Option<f32>,
@@ -510,16 +531,29 @@ fn parse_stroke(s: StrokeV1, width: u32, height: u32) -> Result<Stroke, FormatEr
         Some(n) => Engine::from_number(n)
             .ok_or_else(|| FormatError::Invalid(format!("unknown engine {n}")))?,
     };
+    let taper_length = match s.taper_length {
+        None => TaperLength::DEFAULT,
+        Some(n) => TaperLength::from_sizes(n)
+            .ok_or_else(|| FormatError::Invalid(format!("unknown taper length {n}")))?,
+    };
     let dynamics = match s.dynamics.as_deref() {
         None => (engine != Engine::Classic).then(|| Dynamics {
             engine,
             ..Dynamics::classic(brush)
         }),
-        Some(name) => Some(Dynamics {
-            engine,
-            ..Dynamics::from_name(name)
-                .ok_or_else(|| FormatError::Invalid(format!("unknown dynamics {name}")))?
-        }),
+        Some(name) => {
+            let named = Dynamics::from_name(name)
+                .ok_or_else(|| FormatError::Invalid(format!("unknown dynamics {name}")))?;
+            Some(Dynamics {
+                engine,
+                taper_length: if named.taper {
+                    taper_length
+                } else {
+                    TaperLength::DEFAULT
+                },
+                ..named
+            })
+        }
     };
     let mut stroke = Stroke {
         brush,
@@ -1380,6 +1414,141 @@ mod tests {
         let back = from_json(two.as_bytes()).unwrap();
         let s = &back.pages[0].drawing.layers[0].strokes[1];
         assert!(s.dynamics().taper && s.dynamics().engine == Engine::V2);
+    }
+
+    /// A drawing with one tapered stroke per entry of `lengths` (in brush sizes; the ink pen,
+    /// then the pencil with tilt shading, alternately).
+    fn tapered_drawing(lengths: &[f32]) -> Notebook {
+        let mut d = sample_drawing();
+        let base = d.layers[0].strokes[0].clone();
+        for (i, sizes) in lengths.iter().enumerate() {
+            let brush = if i % 2 == 0 {
+                BrushKind::Ink
+            } else {
+                BrushKind::Pencil
+            };
+            let mut s = base.clone();
+            s.brush = brush;
+            s.dynamics = Some(Dynamics {
+                tilt: brush == BrushKind::Pencil,
+                taper: true,
+                taper_length: TaperLength::from_sizes(*sizes).unwrap(),
+                ..Dynamics::default_for(brush)
+            });
+            s.quantize();
+            d.layers[0].strokes.push(s);
+        }
+        Notebook::from_drawing(d)
+    }
+
+    #[test]
+    fn a_taper_length_is_written_only_when_it_is_not_the_default_and_read_back() {
+        let nb = tapered_drawing(&[2.5, 4.5, 1.0, 8.0, 3.0]);
+        let json = to_json(&nb);
+        // Strokes at the default length have their lines exactly as before the key existed.
+        assert!(json.contains("\"dynamics\": \"size+taper\", \"engine\": 3, \"points\""));
+        // The others carry it after `engine`, in brush sizes.
+        assert!(json.contains(
+            "\"dynamics\": \"both+tilt+taper\", \"engine\": 3, \"taper_length\": 4.5, \"points\""
+        ));
+        assert!(json.contains("\"engine\": 3, \"taper_length\": 1, \"points\""));
+        assert!(json.contains("\"engine\": 3, \"taper_length\": 8, \"points\""));
+        assert!(json.contains("\"engine\": 3, \"taper_length\": 3, \"points\""));
+        assert_eq!(json.matches("\"taper_length\"").count(), 4);
+        let back = from_json(json.as_bytes()).unwrap();
+        assert_eq!(back, nb);
+        assert_eq!(to_json(&back), json, "byte-stable");
+        let strokes = &back.pages[0].drawing.layers[0].strokes;
+        let lengths: Vec<f32> = strokes[1..]
+            .iter()
+            .map(|s| s.dynamics().taper_length.sizes())
+            .collect();
+        assert_eq!(lengths, [2.5, 4.5, 1.0, 8.0, 3.0]);
+        // The stroke line (what the history matches strokes by) carries it too.
+        assert!(stroke_line(&strokes[2]).contains("\"taper_length\": 4.5"));
+        assert!(!stroke_line(&strokes[1]).contains("taper_length"));
+    }
+
+    #[test]
+    fn a_file_without_taper_lengths_reads_as_2_5_and_saves_byte_identical() {
+        // Tapered strokes as the build before the key wrote them, with and without tilt.
+        let old = tapered_drawing(&[2.5, 2.5]);
+        let json = to_json(&old);
+        assert!(!json.contains("taper_length"));
+        let back = from_json(json.as_bytes()).unwrap();
+        for s in &back.pages[0].drawing.layers[0].strokes[1..] {
+            assert!(s.dynamics().taper);
+            assert_eq!(s.dynamics().taper_length, TaperLength::DEFAULT);
+        }
+        assert_eq!(to_json(&back), json);
+        // Written explicitly at the default, the key reads the same and is not written back.
+        let explicit = json.replace(
+            "\"engine\": 3, \"points\"",
+            "\"engine\": 3, \"taper_length\": 2.5, \"points\"",
+        );
+        assert_ne!(explicit, json);
+        assert_eq!(from_json(explicit.as_bytes()).unwrap(), back);
+        // An engine-2 stroke with a taper (never written by this build) reads the key too.
+        let two = tapered_drawing(&[6.0]);
+        let json = to_json(&two).replace("\"engine\": 3", "\"engine\": 2");
+        let s = &from_json(json.as_bytes()).unwrap().pages[0].drawing.layers[0].strokes[1];
+        assert_eq!(s.dynamics().engine, Engine::V2);
+        assert_eq!(s.dynamics().taper_length.sizes(), 6.0);
+    }
+
+    #[test]
+    fn a_taper_length_off_the_grid_refuses_the_file_and_one_without_a_taper_is_dropped() {
+        let json = to_json(&tapered_drawing(&[4.5]));
+        for (bad, text) in [
+            (7.25, "7.25"),
+            (9.0, "9"),
+            (0.5, "0.5"),
+            (2.51, "2.51"),
+            (0.0, "0"),
+        ] {
+            let file = json.replace(
+                "\"taper_length\": 4.5",
+                &format!("\"taper_length\": {text}"),
+            );
+            assert!(
+                matches!(from_json(file.as_bytes()), Err(FormatError::Invalid(why)) if why == format!("unknown taper length {bad}")),
+                "{text}"
+            );
+        }
+        let not_a_number = json.replace("\"taper_length\": 4.5", "\"taper_length\": \"long\"");
+        assert!(matches!(
+            from_json(not_a_number.as_bytes()),
+            Err(FormatError::Invalid(_))
+        ));
+        // On a stroke whose ends are not tapered the length means nothing: read, not kept.
+        let untapered = json.replace("\"dynamics\": \"size+taper\"", "\"dynamics\": \"size\"");
+        assert_ne!(untapered, json);
+        let back = from_json(untapered.as_bytes()).unwrap();
+        let s = &back.pages[0].drawing.layers[0].strokes[1];
+        assert!(!s.dynamics().taper);
+        assert_eq!(s.dynamics().taper_length, TaperLength::DEFAULT);
+        assert!(!to_json(&back).contains("taper_length"));
+        // What a build that predates the key does: it ignores it. Without the key the same
+        // stroke has its points and its taper and the default length, as that build draws it.
+        let without = json.replace(", \"taper_length\": 4.5", "");
+        let (kept, before) = (
+            from_json(without.as_bytes()).unwrap(),
+            from_json(json.as_bytes()).unwrap(),
+        );
+        let (a, b) = (
+            &kept.pages[0].drawing.layers[0].strokes[1],
+            &before.pages[0].drawing.layers[0].strokes[1],
+        );
+        assert_eq!(a.points, b.points);
+        assert!(a.dynamics().taper && a.dynamics().taper_length == TaperLength::DEFAULT);
+        // A key this build does not know is ignored, as before.
+        assert!(
+            from_json(
+                json.replace("\"engine\": 3", "\"engine\": 3, \"later\": 1")
+                    .as_bytes()
+            )
+            .is_ok()
+        );
     }
 
     #[test]

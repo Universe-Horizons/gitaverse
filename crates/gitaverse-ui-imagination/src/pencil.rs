@@ -402,6 +402,7 @@ mod tests {
             tilt: false,
             engine: Engine::V2,
             taper: false,
+            taper_length: crate::model::TaperLength::DEFAULT,
         });
         for (p, r, a) in [
             (0.0, 0.35, 0.08),
@@ -700,6 +701,7 @@ mod tests {
             tilt: false,
             engine: Engine::V3,
             taper,
+            taper_length: crate::model::TaperLength::DEFAULT,
         }
     }
 

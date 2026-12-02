@@ -19,10 +19,11 @@
 //!   that is the whole stabilizer; by default the averaging one then steadies the stored
 //!   points along the stroke ([`crate::steady`]).
 //! - [`Tapers`]: the tapered start and end of a stroke, drawn as a share of the radius by the
-//!   distance from the stroke's start and end: [`TAPER_SIZES`] sizes long, never more than
-//!   [`TAPER_MAX_SHARE`] of the stroke, down to a point at the tip (see `outline`).
+//!   distance from the stroke's start and end: the stroke's [`TaperLength`] long ([`TAPER_SIZES`]
+//!   sizes by default), never more than [`TAPER_MAX_SHARE`] of the stroke, down to a point at
+//!   the tip (see `outline`).
 
-use crate::model::{UNIT_DECIMALS, quantize};
+use crate::model::{TaperLength, UNIT_DECIMALS, quantize};
 use crate::smoothing::PointFilter;
 
 /// The global pen pressure response.
@@ -624,7 +625,8 @@ fn toward(from: (f32, f32), to: (f32, f32), limit: f32) -> (f32, f32) {
     (from.0 + dx * k, from.1 + dy * k)
 }
 
-/// How many brush sizes a pen taper is long.
+/// How many brush sizes a pen taper is long by default ([`TaperLength::DEFAULT`]: what every
+/// stroke had before the length was a setting).
 pub const TAPER_SIZES: f32 = 2.5;
 /// The least length of a pen taper, canvas pixels.
 pub const TAPER_MIN: f32 = 3.0;
@@ -650,9 +652,10 @@ impl Tapers {
     };
 
     /// The pen taper of a brush of diameter `size`: both ends over
-    /// max([`TAPER_MIN`], [`TAPER_SIZES`] × size).
-    pub fn pen(size: f32) -> Self {
-        let l = (TAPER_SIZES * size).max(TAPER_MIN);
+    /// max([`TAPER_MIN`], `length` × size), `length` being the stroke's [`TaperLength`]
+    /// (2.5 sizes by default).
+    pub fn pen(size: f32, length: TaperLength) -> Self {
+        let l = (length.sizes() * size).max(TAPER_MIN);
         Self { start: l, end: l }
     }
 
@@ -1300,7 +1303,7 @@ mod tests {
         assert!((ease(h) / h - 2.0).abs() < 0.01, "slope 2 at the tip");
         assert!((ease(1.0) - ease(1.0 - h)) / h < 0.01, "flat at the body");
         // A long stroke: each end thins over 2.5 sizes, to a point.
-        let t = Tapers::pen(10.0);
+        let t = Tapers::pen(10.0, TaperLength::DEFAULT);
         assert_eq!(
             t,
             Tapers {
@@ -1316,7 +1319,7 @@ mod tests {
         // Closed: the end is not tapered.
         assert_eq!(t.factor(200.0, 200.0, false), 1.0);
         // Thin pens still get a visible taper; a dot is not tapered.
-        assert_eq!(Tapers::pen(1.0).start, TAPER_MIN);
+        assert_eq!(Tapers::pen(1.0, TaperLength::DEFAULT).start, TAPER_MIN);
         assert_eq!(t.factor(0.0, 0.0, true), 1.0);
         assert_eq!(Tapers::NONE.factor(0.0, 50.0, true), 1.0);
         assert_eq!(
@@ -1338,7 +1341,7 @@ mod tests {
     #[test]
     fn a_short_stroke_keeps_its_body_and_its_taper_is_symmetric() {
         // A 10 px stem of a 6 px pen: each end takes at most 30 %, the middle stays full.
-        let (total, t) = (10.0, Tapers::pen(6.0));
+        let (total, t) = (10.0, Tapers::pen(6.0, TaperLength::DEFAULT));
         assert_eq!(t.lengths(total), (3.0, 3.0));
         assert_eq!(t.factor(5.0, total, true), 1.0);
         assert_eq!(t.factor(3.0, total, true), 1.0);
@@ -1353,8 +1356,117 @@ mod tests {
     }
 
     #[test]
+    fn a_taper_is_as_long_as_its_length_says() {
+        let length = |sizes: f32| TaperLength::from_sizes(sizes).unwrap();
+        // The default is what every taper was before the length was a setting, whatever the
+        // brush: 2.5 sizes, and at least 3 canvas pixels.
+        for size in [0.5f32, 1.0, 1.2, 3.0, 6.0, 24.0, 100.0, 500.0] {
+            let before = (2.5 * size).max(3.0);
+            assert_eq!(
+                Tapers::pen(size, TaperLength::DEFAULT),
+                Tapers {
+                    start: before,
+                    end: before
+                },
+                "size {size}"
+            );
+        }
+        // 1, 2.5 and 8 sizes of a 6 px pen.
+        for (sizes, long) in [(1.0, 6.0), (2.5, 15.0), (8.0, 48.0)] {
+            let t = Tapers::pen(6.0, length(sizes));
+            assert_eq!(
+                t,
+                Tapers {
+                    start: long,
+                    end: long
+                },
+                "{sizes} sizes"
+            );
+            // On a stroke of 400 px: a point at both tips, narrower than the body up to the
+            // length, the body from there on.
+            let total = 400.0;
+            assert_eq!(t.factor(0.0, total, true), 0.0);
+            assert_eq!(t.factor(total, total, true), 0.0);
+            assert_eq!(
+                t.factor(long / 2.0, total, true),
+                ease(0.5),
+                "{sizes} sizes"
+            );
+            assert_eq!(t.factor(total - long / 2.0, total, true), ease(0.5));
+            assert!(t.factor(long * 0.99, total, true) < 1.0);
+            assert_eq!(t.factor(long, total, true), 1.0);
+            assert_eq!(t.factor(total / 2.0, total, true), 1.0);
+        }
+        // A thin pen's shortest taper is still visible: the floor of 3 canvas pixels.
+        assert_eq!(Tapers::pen(1.0, TaperLength::MIN).start, TAPER_MIN);
+        assert_eq!(Tapers::pen(2.0, TaperLength::MAX).start, 16.0);
+        // The longer the taper, the thinner a point at a given distance from the tip.
+        for d in [1.0f32, 5.0, 20.0, 40.0] {
+            let mut last = 0.0f32;
+            for n in (2..=16).rev() {
+                let t = Tapers::pen(6.0, length(n as f32 / 2.0));
+                let f = t.factor(d, 400.0, true);
+                assert!(f >= last, "{d} px from the tip, {} sizes", n as f32 / 2.0);
+                last = f;
+            }
+        }
+        // A short stroke keeps its body whatever the length: each end takes at most 30 %.
+        let t = Tapers::pen(6.0, TaperLength::MAX);
+        assert_eq!(t.lengths(60.0), (18.0, 18.0));
+        assert_eq!(t.factor(30.0, 60.0, true), 1.0);
+        let (start, end) = t.lengths(12.0);
+        assert!((start - 3.6).abs() < 1e-5 && start == end);
+        assert_eq!(t.factor(6.0, 12.0, true), 1.0);
+        // The longer taper is the longer one in a union (the pencil's own lift-off stays).
+        let lift = Tapers {
+            start: 0.0,
+            end: 15.0,
+        };
+        assert_eq!(lift.union(Tapers::pen(6.0, TaperLength::MIN)).end, 15.0);
+        assert_eq!(lift.union(Tapers::pen(6.0, TaperLength::MAX)).end, 48.0);
+        assert_eq!(lift.union(Tapers::pen(6.0, TaperLength::MAX)).start, 48.0);
+    }
+
+    #[test]
+    fn a_settled_point_keeps_its_factor_at_every_length() {
+        for sizes in [1.0, 2.5, 4.0, 8.0] {
+            let t = Tapers::pen(6.0, TaperLength::from_sizes(sizes).unwrap());
+            for total in [4.0f32, 12.0, 25.0, 60.0, 120.0, 170.0, 400.0] {
+                let (start, end) = t.unsettled(total);
+                for i in 0..=400 {
+                    let d = i as f32;
+                    if d > total || d < start || total - d < end {
+                        continue;
+                    }
+                    let now = t.factor(d, total, true);
+                    for more in [0.0f32, 1.0, 7.5, 40.0, 500.0] {
+                        assert_eq!(
+                            now,
+                            t.factor(d, total + more, true),
+                            "{sizes} sizes, {d} of {total} + {more}"
+                        );
+                    }
+                }
+            }
+            // Monotone in the stroke's length: what is unsettled never shrinks back to
+            // unsettled once settled at the start (`editor::least_lengths` relies on it).
+            let mut settled_at_start = false;
+            for total in 0..=600 {
+                let (start, _) = t.unsettled(total as f32);
+                if start == 0.0 {
+                    settled_at_start = true;
+                }
+                assert!(
+                    !settled_at_start || start == 0.0,
+                    "{sizes} sizes, {total} px"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_settled_point_keeps_its_factor() {
-        let t = Tapers::pen(6.0);
+        let t = Tapers::pen(6.0, TaperLength::DEFAULT);
         for total in [4.0f32, 12.0, 25.0, 60.0, 120.0] {
             let (start, end) = t.unsettled(total);
             for i in 0..=120 {

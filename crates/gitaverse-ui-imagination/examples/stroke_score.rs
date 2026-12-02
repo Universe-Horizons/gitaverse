@@ -11,8 +11,9 @@
 //!
 //! ```text
 //! cargo run --release -p gitaverse-ui-imagination --example stroke_score -- \
-//!   [<drawing.json>] [--smoothing <0-100>] [--classic-smoothing] [--firmness <0-1>] \
-//!   [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]
+//!   [<drawing.json>] [--smoothing <0-100>] [--classic-smoothing] [--taper-length <1-8>] \
+//!   [--firmness <0-1>] [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] [--zoom <0.05-32>] \
+//!   [--out <folder>]
 //! ```
 //!
 //! - `--smoothing`: every brush's Smoothing as the side panel shows it (20 by default; 0
@@ -22,6 +23,10 @@
 //!   string; no steadying behind the pen, no hook cut at the tips). Without it the strokes
 //!   are drawn with the averaging stabilizer (the same jitter filter and string, then the
 //!   averaging) and the hooks at their tips cut.
+//! - `--taper-length`: how long every tapered stroke's ends are, in brush sizes (a multiple of
+//!   0.5, from 1 to 8; each stroke's own length by default, 2.5 on the recorded sheet). The
+//!   stored strokes record it (`taper_length`), so `--out` draws their ends that long; the
+//!   measures do not read the taper, and every number stays as it is.
 //! - `--firmness`, `--min-pressure`, `--top`: the Pen popover's pressure curve as the settings
 //!   keep it (0.5, 0 and 1 by default: the linear curve without a minimum over the pen's whole
 //!   range; a firmness of 0 is soft, 1 firm; the top is the pen pressure that counts as full
@@ -62,7 +67,7 @@ use gitaverse_ui_imagination::feel::{
     FIT_MIN_SAMPLES, FIT_TOP_QUANTILE, MAX_MIN_PRESSURE, MIN_TOP_PRESSURE, PressureCurve,
 };
 use gitaverse_ui_imagination::format::format_number;
-use gitaverse_ui_imagination::model::{BrushKind, Notebook};
+use gitaverse_ui_imagination::model::{BrushKind, Notebook, TaperLength};
 use gitaverse_ui_imagination::transform::{MAX_ZOOM, MIN_ZOOM};
 use gitaverse_ui_imagination::{export, format};
 
@@ -75,8 +80,9 @@ use scorecard::{
 };
 
 const USAGE: &str = "usage: stroke_score [<drawing.json>] [--smoothing <0-100>] \
-                     [--classic-smoothing] [--firmness <0-1>] [--min-pressure <0-0.9>] \
-                     [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]";
+                     [--classic-smoothing] [--taper-length <1-8>] [--firmness <0-1>] \
+                     [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] [--zoom <0.05-32>] \
+                     [--out <folder>]";
 
 /// What the command line asks for.
 struct Options {
@@ -114,6 +120,12 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<Options>, St
         match arg.as_str() {
             "--smoothing" => replay.smoothing = number(&arg, args.next(), 0.0..=100.0)? / 100.0,
             "--classic-smoothing" => replay.classic_smoothing = true,
+            "--taper-length" => {
+                let sizes = number(&arg, args.next(), 1.0..=8.0)?;
+                replay.taper_length = Some(TaperLength::from_sizes(sizes).ok_or_else(|| {
+                    format!("--taper-length takes a multiple of 0.5, not {sizes}")
+                })?);
+            }
             "--firmness" => firmness = Some(number(&arg, args.next(), 0.0..=1.0)?),
             "--min-pressure" => min = number(&arg, args.next(), 0.0..=MAX_MIN_PRESSURE)?,
             "--top" => top = Some(number(&arg, args.next(), MIN_TOP_PRESSURE..=1.0)?),

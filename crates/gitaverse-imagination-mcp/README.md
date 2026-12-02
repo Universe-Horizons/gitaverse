@@ -66,7 +66,7 @@ Pressure is 0 to 1: a light touch is 0.1 to 0.3, normal writing 0.4 to 0.7, pres
 | Tool | Arguments | What it does |
 |---|---|---|
 | `new_canvas` | `width?`, `height?` (16 to 8192, default 1600 × 1200), `background?` (`#rrggbb`), `name?` | Starts a new drawing with one layer. Brush settings and the pressure curve carry over |
-| `set_brush` | `brush?` (`pencil`, `ink`, `marker`, `airbrush`, `eraser`), `size?`, `colour?`, `opacity?`, `pressure_drives?` (`size`, `opacity`, `both`), `smoothing?`, `classic_smoothing?`, `taper?`, `tilt_shading?`, `reset?` | Chooses the brush and changes its settings. Omitted fields keep their value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px; smoothing 0.2 with the averaging stabilizer). `classic_smoothing` is the app's "Classic smoothing" chip, each brush's own (see "The stabilizer"). `reset` restores the brush's defaults first |
+| `set_brush` | `brush?` (`pencil`, `ink`, `marker`, `airbrush`, `eraser`), `size?`, `colour?`, `opacity?`, `pressure_drives?` (`size`, `opacity`, `both`), `smoothing?`, `classic_smoothing?`, `taper?`, `taper_length?` (1 to 8 brush sizes), `tilt_shading?`, `reset?` | Chooses the brush and changes its settings. Omitted fields keep their value; every brush starts from the app's defaults (pencil 3 px, ink 6 px with taper, marker 24 px at 0.8, airbrush 80 px at 0.6, eraser 30 px; smoothing 0.2 with the averaging stabilizer). `classic_smoothing` is the app's "Classic smoothing" chip, each brush's own (see "The stabilizer"). `taper_length` is the app's **Taper length** slider, each brush's own: how long the tapered ends are, in brush sizes, from 1 to 8 in steps of 0.5 (another number is rounded to the nearest step), 2.5 by default; it applies while `taper` is on, and each stroke records the length it was drawn with. `reset` restores the brush's defaults first |
 | `set_pressure_curve` | `firmness?` (0 soft, 0.5 linear, 1 firm), `minimum?` (0 to 0.9), `top?` (0.3 to 1), `reset?` | Sets the pen pressure curve for the strokes that follow, as the app's Pen popover and its "Fit to my hand" do (see "Pressure curve"). Omitted fields keep their value; `reset` goes back to the linear curve first. The curve lasts for the session, over `new_canvas` and `open`; it needs no canvas and makes none |
 | `stroke` | `points`, `brush?`, `speed_px_per_s?` | One pen-down to pen-up stroke. Each point is `[x, y, pressure, t_ms?, tilt_x?, tilt_y?]` (or an object with those names). `brush` applies to this stroke only, colour included |
 | `strokes` | `strokes` (up to 500 items, each the arguments of `stroke` or `stroke_path`) | Several strokes in one call. Every item is checked before anything is drawn |
@@ -82,7 +82,7 @@ Pressure is 0 to 1: a light touch is 0.1 to 0.3, normal writing 0.4 to 0.7, pres
 | `render` | `zoom?` (default 1), `retina?` (default true), `region?` (`[x, y, w, h]`), `path?`, `max_side?` (128 to 4096, default 1024) | Renders the drawing as the canvas shows it. Returns the PNG as MCP image content, scaled down to at most `max_side` on its long side, and saves the full size to disk (the path is in the result) |
 | `save` | `folder`, `name?`, `idea?` | Writes `<folder>/.imagination/[<idea>/]<name>/drawing.json` and `preview.png` in the app's format. Saving again from the same session to the same name replaces it; a drawing of that name made elsewhere is never replaced (the new one gets a number) |
 | `open` | `folder`, `name`, `idea?` | Opens a saved drawing in place of the current one, to go on with it without redrawing it. Saving it again from this session under the same folder, name and idea replaces it |
-| `canvas_info` | none | The canvas, the layers, the current brush (with its `smoothing` and `classic_smoothing`) and the pressure curve (`pressure_curve`: `firmness`, `minimum`, `top` and the `gamma` they give) |
+| `canvas_info` | none | The canvas, the layers, the current brush (with its `smoothing`, `classic_smoothing`, `taper` and `taper_length`) and the pressure curve (`pressure_curve`: `firmness`, `minimum`, `top` and the `gamma` they give) |
 
 Bad arguments come back as a tool error (`isError: true`) with a message that says what to fix;
 an unknown tool or method is a JSON-RPC error.
@@ -259,7 +259,10 @@ distance along it, and there is no nib angle.
   `canvas_info`, and refuses a value out of range without changing anything; and that
   `classic_smoothing` is the editor's own switch (the same stored strokes as the editor with
   either stabilizer), each brush's own, reported by `canvas_info`, turned off by `reset`,
-  and refused when it is not true or false.
+  and refused when it is not true or false; and that `taper_length` is the editor's own setting
+  (the same stored strokes, each recording its length, as the editor with that length), a
+  stroke's own `brush` takes it for that stroke only, between two steps it is the nearest one,
+  `reset` brings back 2.5, and a value out of range or not a number is refused.
 
 ## Where it sits
 

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use gitaverse_ui_imagination::editor::{BrushSettings, Editor, StrokeRefused, Tool, dim};
 use gitaverse_ui_imagination::feel::{ONE_EURO_SHARE, PressureCurve};
 use gitaverse_ui_imagination::format::format_number;
-use gitaverse_ui_imagination::model::{Notebook, Stroke};
+use gitaverse_ui_imagination::model::{Notebook, Stroke, TaperLength};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::transform::ViewTransform;
 
@@ -30,6 +30,10 @@ pub(crate) struct Replay {
     pub(crate) smoothing: f32,
     /// Every brush's "Classic smoothing": the stabilizer as it was before the averaging one.
     pub(crate) classic_smoothing: bool,
+    /// How long every tapered stroke's ends are on the replay (`None`: each stroke's own, which
+    /// the editor keeps). The replay draws the strokes again with it, so it is what the
+    /// stored strokes record; the scorecard's measures do not read the taper.
+    pub(crate) taper_length: Option<TaperLength>,
     /// The pen pressure curve.
     pub(crate) curve: PressureCurve,
     /// View pixels per canvas pixel.
@@ -45,6 +49,7 @@ impl Default for Replay {
         Self {
             smoothing: ONE_EURO_SHARE,
             classic_smoothing: false,
+            taper_length: None,
             curve: PressureCurve::default(),
             zoom: 1.0,
             interval: Duration::from_millis(5),
@@ -95,7 +100,10 @@ impl Replay {
         stroke: &Stroke,
         clock: &mut Instant,
     ) -> Result<Stroke, String> {
-        let dynamics = stroke.dynamics();
+        let mut dynamics = stroke.dynamics();
+        if let Some(length) = self.taper_length.filter(|_| dynamics.taper) {
+            dynamics.taper_length = length;
+        }
         editor.set_tool(Tool::Brush(stroke.brush));
         let mut presets = editor.brush_presets();
         presets[stroke.brush.index()] = BrushSettings {
@@ -158,8 +166,12 @@ impl Replay {
         } else {
             ""
         };
+        // The taper length is named only when it was set.
+        let taper = self.taper_length.map_or_else(String::new, |length| {
+            format!(", tapers {} sizes long", format_number(length.sizes(), 1))
+        });
         format!(
-            "smoothing {}{classic}, pressure curve {curve} (firmness {}, minimum {}{top}), zoom \
+            "smoothing {}{classic}{taper}, pressure curve {curve} (firmness {}, minimum {}{top}), zoom \
              {}, {} ms between samples",
             format_number(self.smoothing * 100.0, 2),
             format_number(self.curve.firmness, 3),

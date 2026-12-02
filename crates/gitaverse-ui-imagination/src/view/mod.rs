@@ -229,6 +229,9 @@ pub enum Slider {
     Firmness,
     /// The pen pressure curve's minimum.
     MinPressure,
+    /// How long the current brush's tapered ends are, in brush sizes (from 1 to 8, in steps of
+    /// half a size).
+    TaperLength,
 }
 
 /// A press of the pen on the canvas with a navigation tool, to tell a tap from a drag.

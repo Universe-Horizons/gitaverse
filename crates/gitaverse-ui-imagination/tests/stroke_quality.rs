@@ -47,7 +47,7 @@ use gitaverse_ui_imagination::format;
 use gitaverse_ui_imagination::hooks;
 use gitaverse_ui_imagination::model::{
     BrushKind, COORD_DECIMALS, Drawing, Dynamics, Engine, FillRegion, Layer, Notebook, Page,
-    PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
+    PageId, PressureDrives, Rgb8, Stroke, StrokePoint, TaperLength,
 };
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::steady::{self, Averaging};
@@ -381,6 +381,43 @@ fn assert_count(actual: usize, expected: &Value, what: &str) {
 }
 
 // ------------------------------------------------------------------ the recorded sheet
+
+#[test]
+fn a_replay_with_a_taper_length_records_it_on_the_tapered_strokes_and_moves_no_point() {
+    // The taper is drawn, not stored in the points: how long the replay makes the ends changes
+    // what each tapered stroke records, and nothing the scorecard measures.
+    let default = drawn_again(&Replay::default());
+    let long = Replay {
+        taper_length: TaperLength::from_sizes(6.0),
+        ..Replay::default()
+    };
+    assert!(
+        long.describe().contains(", tapers 6 sizes long,"),
+        "{}",
+        long.describe()
+    );
+    assert!(!Replay::default().describe().contains("tapers"));
+    let replayed = drawn_again(&long);
+    let (before, after) = (pen_strokes(&default), pen_strokes(&replayed));
+    assert_eq!(before.len(), after.len());
+    let mut tapered = 0;
+    for (a, b) in before.iter().zip(&after) {
+        assert_eq!(a.points, b.points);
+        assert_eq!(a.dynamics().taper, b.dynamics().taper);
+        assert_eq!(a.dynamics().taper_length, TaperLength::DEFAULT);
+        if b.dynamics().taper {
+            tapered += 1;
+            assert_eq!(b.dynamics().taper_length.sizes(), 6.0);
+        } else {
+            assert_eq!(b.dynamics().taper_length, TaperLength::DEFAULT);
+        }
+    }
+    assert!(tapered > 0, "the sheet's ink strokes are tapered");
+    // The saved sheet says so: the key is there only on the strokes that have the length.
+    let json = format::to_json(&replayed);
+    assert_eq!(json.matches("\"taper_length\": 6").count(), tapered);
+    assert!(!format::to_json(&default).contains("taper_length"));
+}
 
 #[test]
 fn the_recorded_sheet_is_a_drawing_as_imagination_saves_it() {

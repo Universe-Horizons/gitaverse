@@ -832,6 +832,47 @@ mod tests {
     }
 
     #[test]
+    fn the_knots_of_a_taper_follow_its_length() {
+        // A 6 px pen on a stroke of 232 px: each end thins over 1, 2.5 or 8 sizes (6, 15 and
+        // 48 px), from a point at the tip to the body, and the stroke's middle is the body.
+        for (sizes, long) in [(1.0f32, 6.0f32), (2.5, 15.0), (8.0, 48.0)] {
+            let pts: Vec<StrokePoint> = (0..59)
+                .map(|i| StrokePoint::new(10.0 + i as f32 * 4.0, 50.0, 0.8))
+                .collect();
+            let s = stroke(
+                pts,
+                Dynamics {
+                    taper: true,
+                    taper_length: crate::model::TaperLength::from_sizes(sizes).unwrap(),
+                    ..Dynamics::default_for(BrushKind::Ink)
+                },
+            );
+            let spans = spans(&s, 1.0);
+            let body = 3.0 * (0.15 + 0.85 * 0.8);
+            let total = length(&s.points);
+            assert_eq!(spans[0].a.r, 0.0, "{sizes} sizes");
+            assert_eq!(spans.last().unwrap().b.r, 0.0, "{sizes} sizes");
+            let mut reached = false;
+            for sp in &spans {
+                let k = sp.b;
+                let want = body
+                    * crate::feel::ease(k.s / long).min(crate::feel::ease((total - k.s) / long));
+                assert!(
+                    (k.r - want).abs() < 1e-4,
+                    "{sizes} sizes, arc {}: {} not {want}",
+                    k.s,
+                    k.r
+                );
+                reached |= k.s >= long && (k.r - body).abs() < 1e-5;
+            }
+            assert!(
+                reached,
+                "{sizes} sizes: the body is reached where the length says"
+            );
+        }
+    }
+
+    #[test]
     fn pressure_follows_a_monotone_cubic() {
         let pressures = [0.1, 1.0, 0.2, 0.9, 0.0, 1.0, 1.0, 0.5];
         let pts: Vec<StrokePoint> = pressures

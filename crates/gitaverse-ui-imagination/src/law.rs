@@ -154,15 +154,16 @@ impl BrushParams {
         )
     }
 
-    /// The stroke's tapers: the pen taper when [`Dynamics::taper`] is on, with the brush's own
-    /// (the pencil's lift-off, [`pencil::tapers`]).
+    /// The stroke's tapers: the pen taper when [`Dynamics::taper`] is on, as long as the
+    /// stroke's [`Dynamics::taper_length`], with the brush's own (the pencil's lift-off,
+    /// [`pencil::tapers`], whatever the length).
     pub fn tapers(self) -> Tapers {
         let own = match self.kind {
             BrushKind::Pencil => pencil::tapers(self.engine(), self.size),
             _ => Tapers::NONE,
         };
         if self.dynamics.taper {
-            own.union(Tapers::pen(self.size))
+            own.union(Tapers::pen(self.size, self.dynamics.taper_length))
         } else {
             own
         }
@@ -208,6 +209,7 @@ mod tests {
             tilt: false,
             engine,
             taper: false,
+            taper_length: crate::model::TaperLength::DEFAULT,
         })
     }
 

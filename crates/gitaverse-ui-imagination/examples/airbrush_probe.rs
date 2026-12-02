@@ -57,6 +57,7 @@ fn spray(
             tilt: false,
             engine,
             taper: false,
+            taper_length: gitaverse_ui_imagination::model::TaperLength::DEFAULT,
         }),
     }
 }

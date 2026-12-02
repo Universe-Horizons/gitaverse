@@ -49,6 +49,7 @@ fn pencil(points: &[(f32, f32, f32)], size: f32, engine: Engine) -> Stroke {
             tilt: false,
             engine,
             taper: false,
+            taper_length: gitaverse_ui_imagination::model::TaperLength::DEFAULT,
         }),
     }
 }

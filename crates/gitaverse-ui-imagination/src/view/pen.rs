@@ -456,8 +456,7 @@ pub(crate) fn pressure_preview(
         // As a new stroke gets it: the current engine, and the taper drawn.
         dynamics: Some(crate::model::Dynamics {
             engine: crate::model::Engine::CURRENT,
-            taper: settings.taper,
-            ..settings.dynamics
+            ..settings.dynamics.with_taper(settings.taper)
         }),
     };
     crate::raster::render_stroke_scaled(&mut out, &stroke, scale);

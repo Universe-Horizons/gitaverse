@@ -827,6 +827,154 @@ fn the_classic_smoothing_chip_is_each_brushs_own_and_is_kept_in_the_settings(
 }
 
 #[gpui::test]
+fn the_taper_length_slider_is_each_brushs_own_and_strokes_keep_the_length_they_had(
+    cx: &mut TestAppContext,
+) {
+    let prefs = MemoryImaginationPrefs::new();
+    let length = |view: &Entity<ImaginationView>, window: &mut VisualTestContext, brush| {
+        view.read_with(window, |v, _| {
+            v.editor()
+                .unwrap()
+                .brush_settings(brush)
+                .dynamics
+                .taper_length
+                .sizes()
+        })
+    };
+    {
+        let (view, window) = editor(cx, &prefs);
+        assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Ink));
+        // The ink pen's ends are tapered: the slider sits under the chip, in the panel's
+        // column, at the default length.
+        let (chip, slider) = (
+            bounds(window, "chip-brush-taper"),
+            bounds(window, "slider-taper-length"),
+        );
+        assert!(chip.bottom() <= slider.top());
+        let size = bounds(window, "slider-size");
+        assert!(slider.left() <= chip.left() && chip.right() <= slider.right());
+        assert_eq!((slider.left(), slider.right()), (size.left(), size.right()));
+        assert_eq!(length(&view, window, BrushKind::Ink), 2.5);
+        // The far left of the slider is the shortest taper, the far right the longest, the
+        // middle in between, in steps of half a brush size.
+        window.simulate_click(
+            point(slider.origin.x + px(1.0), slider.center().y),
+            Modifiers::none(),
+        );
+        window.run_until_parked();
+        assert_eq!(length(&view, window, BrushKind::Ink), 1.0);
+        window.simulate_click(
+            point(slider.right() - px(1.0), slider.center().y),
+            Modifiers::none(),
+        );
+        window.run_until_parked();
+        assert_eq!(length(&view, window, BrushKind::Ink), 8.0);
+        window.simulate_click(slider.center(), Modifiers::none());
+        window.run_until_parked();
+        assert_eq!(length(&view, window, BrushKind::Ink), 4.5);
+        // A drag over it passes through every step in between and ends on one.
+        let (a, b) = (
+            slider.center(),
+            point(slider.origin.x + px(40.0), slider.center().y),
+        );
+        drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+        let dragged = length(&view, window, BrushKind::Ink);
+        assert!(dragged < 4.5 && (dragged * 2.0).fract() == 0.0, "{dragged}");
+        // The arrow keys move it one step.
+        view.update(window, |v, _| {
+            v.set_slider_fraction(Slider::TaperLength, 0.5);
+        });
+        assert_eq!(length(&view, window, BrushKind::Ink), 4.5);
+        window.simulate_click(slider.center(), Modifiers::none());
+        window.simulate_keystrokes("right");
+        assert_eq!(length(&view, window, BrushKind::Ink), 5.0);
+        window.simulate_keystrokes("left left");
+        assert_eq!(length(&view, window, BrushKind::Ink), 4.0);
+
+        // A stroke records the length it is drawn with; moving the slider afterwards does not
+        // change it.
+        let (a, b) = (at(window, (0.2, 0.3)), at(window, (0.7, 0.3)));
+        drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+        view.update(window, |v, _| {
+            v.set_slider_fraction(Slider::TaperLength, 1.0);
+        });
+        let (a, b) = (at(window, (0.2, 0.5)), at(window, (0.7, 0.5)));
+        drag_with(window, MouseButton::Left, a, b, Modifiers::none());
+        let drawn: Vec<f32> = view.read_with(window, |v, _| {
+            v.editor().unwrap().drawing().layers[0]
+                .strokes
+                .iter()
+                .map(|s| s.dynamics().taper_length.sizes())
+                .collect()
+        });
+        assert_eq!(drawn, [4.0, 8.0]);
+
+        // Without the tapered ends there is no length to set: the slider is gone and comes
+        // back with the chip, at the length it had.
+        click(window, "chip-brush-taper");
+        assert!(window.debug_bounds("slider-taper-length").is_none());
+        click(window, "chip-brush-taper");
+        assert!(window.debug_bounds("slider-taper-length").is_some());
+        assert_eq!(length(&view, window, BrushKind::Ink), 8.0);
+
+        // The pencil has no tapered ends until its chip is on, and then its own length.
+        window.simulate_keystrokes("p");
+        assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Pencil));
+        assert!(window.debug_bounds("slider-taper-length").is_none());
+        click(window, "chip-brush-taper");
+        assert_eq!(length(&view, window, BrushKind::Pencil), 2.5);
+        view.update(window, |v, _| {
+            v.set_slider_fraction(Slider::TaperLength, 0.0);
+        });
+        assert_eq!(length(&view, window, BrushKind::Pencil), 1.0);
+        assert_eq!(length(&view, window, BrushKind::Ink), 8.0);
+        // The paint bucket and the navigation tools have no tapers.
+        for other in [Tool::Fill, Tool::Hand] {
+            view.update(window, |v, cx| v.choose_tool(other, cx));
+            window.run_until_parked();
+            assert!(
+                window.debug_bounds("slider-taper-length").is_none(),
+                "{other:?}"
+            );
+        }
+        view.update(window, |v, cx| {
+            v.choose_tool(Tool::Brush(BrushKind::Ink), cx);
+        });
+        window.run_until_parked();
+        assert!(window.debug_bounds("slider-taper-length").is_some());
+
+        // Both are saved with the brush's other settings.
+        window.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+        let saved = Prefs::from_json(&prefs.value().expect("saved"));
+        let kept = |kind: BrushKind| saved.brushes[kind.index()].dynamics.taper_length.sizes();
+        assert_eq!(
+            [
+                kept(BrushKind::Ink),
+                kept(BrushKind::Pencil),
+                kept(BrushKind::Marker)
+            ],
+            [8.0, 1.0, 2.5]
+        );
+    }
+    // A new view (another tab, the next start) restores them.
+    let (view, window) = editor(cx, &prefs);
+    assert_eq!(length(&view, window, BrushKind::Ink), 8.0);
+    assert_eq!(length(&view, window, BrushKind::Pencil), 1.0);
+    assert_eq!(length(&view, window, BrushKind::Marker), 2.5);
+    // Settings saved before the slider existed stay valid: every brush has the length every
+    // taper had.
+    let old = MemoryImaginationPrefs::new();
+    let saved = r#"{"brush_rev": 3, "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.6, "pressure": "size", "tilt": false, "taper": true}}}"#;
+    drop(old.save(saved.to_owned()));
+    let (view, window) = editor(cx, &old);
+    for brush in BrushKind::ALL {
+        assert_eq!(length(&view, window, brush), 2.5, "{brush:?}");
+    }
+    assert!(window.debug_bounds("slider-taper-length").is_some());
+}
+
+#[gpui::test]
 fn brush_presets_come_back_in_a_new_view_from_the_settings(cx: &mut TestAppContext) {
     let prefs = MemoryImaginationPrefs::new();
     {

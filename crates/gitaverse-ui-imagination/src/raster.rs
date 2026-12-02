@@ -929,6 +929,7 @@ mod tests {
             tilt,
             engine,
             taper,
+            taper_length: crate::model::TaperLength::DEFAULT,
         }
     }
 
@@ -1058,6 +1059,88 @@ mod tests {
         assert!((mid - 8.0).abs() < 0.05, "{mid}");
         let near_end = probe::column_ink(&p, 63, 0, 100);
         assert!((near_end - 8.0).abs() < 0.05, "{near_end}");
+    }
+
+    /// A tapered ink stroke of 8 px along row `y` from `from` to `to` (a point every `step`
+    /// pixels), its ends tapered over `sizes` brush sizes.
+    fn tapered_ink_of(sizes: f32, from: f32, to: f32, step: f32, y: f32) -> Stroke {
+        let mut s = tapered_ink(from, to, step, y);
+        if let Some(d) = s.dynamics.as_mut() {
+            d.taper_length = crate::model::TaperLength::from_sizes(sizes).unwrap();
+        }
+        s
+    }
+
+    #[test]
+    fn a_taper_is_as_long_as_its_length_says_and_ends_in_a_point() {
+        // 1, 2.5 and 8 sizes of an 8 px pen: 8, 20 and 64 canvas pixels, on a stroke of 400.
+        for (sizes, long) in [(1.0f32, 8.0f32), (2.5, 20.0), (8.0, 64.0)] {
+            let s = tapered_ink_of(sizes, 20.0, 420.0, 4.0, 50.5);
+            let p = probe::render(&s, 440, 100, 1.0);
+            let body = probe::column_ink(&p, 220, 0, 100);
+            assert!((body - 8.0).abs() < 0.02, "{sizes} sizes: {body}");
+            // The tip is a point: the first column holds a sliver of the body's ink (the most of
+            // it on the steepest taper).
+            let tip = probe::column_ink(&p, 20, 0, 100);
+            assert!(tip <= 0.3 * body, "{sizes} sizes: tip {tip}");
+            assert!(tip < probe::column_ink(&p, 21, 0, 100));
+            // Each column is the taper's share of the body at its distance from the tip, as
+            // far as the length says. A taper of 2.5 sizes or more follows it closely; the
+            // steepest one (1 size: its radius grows nearly as fast as it advances) is a
+            // little fuller, the envelope of the circles swept along it.
+            for x in 20..(20.0 + long) as i32 + 4 {
+                let at = (x as f32 + 0.5 - 20.0) / long;
+                let want = body * crate::feel::ease(at);
+                let got = probe::column_ink(&p, x, 0, 100);
+                let fuller = body * crate::feel::ease(at + 0.1);
+                let fits = if sizes >= 2.5 {
+                    (got - want).abs() <= 0.03 * body
+                } else {
+                    got >= want - 0.03 * body && got <= fuller + 0.03 * body
+                };
+                assert!(
+                    fits,
+                    "{sizes} sizes, column {x}: {got} of {body}, wanted {want}"
+                );
+            }
+            let reached = probe::column_ink(&p, 20 + long as i32 + 1, 0, 100);
+            assert!(reached >= 0.99 * body, "{sizes} sizes: {reached}");
+            // Both ends alike.
+            assert!(probe::mirror_diff(&p, &p) <= 1.0 / 255.0 + 1e-6);
+        }
+        // A longer taper is thinner at the same distance from the tip.
+        let width_at = |sizes: f32, x: i32| {
+            let s = tapered_ink_of(sizes, 20.0, 420.0, 4.0, 50.5);
+            probe::column_ink(&probe::render(&s, 440, 100, 1.0), x, 0, 100)
+        };
+        for x in [24, 28, 36] {
+            assert!(width_at(1.0, x) > width_at(2.5, x), "column {x}");
+            assert!(width_at(2.5, x) > width_at(8.0, x), "column {x}");
+        }
+    }
+
+    #[test]
+    fn a_short_stroke_keeps_its_body_under_the_longest_taper() {
+        // A 60 px stroke under an 8-size taper (64 px): each end takes 30 %, 18 px.
+        let s = tapered_ink_of(8.0, 60.0, 120.0, 2.0, 50.5);
+        let p = probe::render(&s, 180, 100, 1.0);
+        for x in [78, 85, 90, 95, 102] {
+            let w = probe::column_ink(&p, x, 0, 100);
+            assert!((w - 8.0).abs() < 0.05, "column {x}: {w}");
+        }
+        assert!(probe::column_ink(&p, 60, 0, 100) < 1.0);
+        // A 12 px stroke: the same.
+        let short = tapered_ink_of(8.0, 60.0, 72.0, 2.0, 50.5);
+        let p = probe::render(&short, 120, 100, 1.0);
+        for x in [64, 65, 66, 67] {
+            let w = probe::column_ink(&p, x, 0, 100);
+            assert!((w - 8.0).abs() < 0.05, "column {x}: {w}");
+        }
+        // At the default length it renders as before (see `tests/taper_default.rs`): the
+        // length 2.5 of a stroke is the stroke without the key.
+        let plain = tapered_ink(60.0, 72.0, 2.0, 50.5);
+        let at_default = tapered_ink_of(2.5, 60.0, 72.0, 2.0, 50.5);
+        assert_eq!(plain, at_default);
     }
 
     // ---------------------------------------------------------------- self-overlap

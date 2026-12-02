@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 use gitaverse_ui_imagination::color::Hsv;
 use gitaverse_ui_imagination::editor::{BrushSettings, Editor, FillSettings, StrokeRefused, Tool};
 use gitaverse_ui_imagination::feel::PressureCurve;
-use gitaverse_ui_imagination::model::{BrushKind, Drawing, Notebook, PressureDrives, Rgb8};
+use gitaverse_ui_imagination::model::{
+    BrushKind, Drawing, Notebook, PressureDrives, Rgb8, TaperLength,
+};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::storage::{self, DrawingRef, Library};
 use gitaverse_ui_imagination::transform::{MAX_ZOOM, MIN_ZOOM, ViewTransform};
@@ -76,6 +78,9 @@ pub struct BrushOptions {
     pub classic_smoothing: Option<bool>,
     /// Tapered start and end.
     pub taper: Option<bool>,
+    /// How long the tapered ends are, in brush sizes (a stroke keeps the length it was drawn
+    /// with).
+    pub taper_length: Option<TaperLength>,
     /// Pen tilt shades the stroke (a tilted pencil draws broader and lighter).
     pub tilt_shading: Option<bool>,
 }
@@ -242,6 +247,9 @@ pub fn apply_brush(e: &mut Editor, opts: &BrushOptions) {
     }
     if let Some(t) = opts.taper {
         e.set_taper(t);
+    }
+    if let Some(l) = opts.taper_length {
+        e.set_taper_length(l);
     }
     if let Some(t) = opts.tilt_shading {
         e.set_tilt_shading(t);
