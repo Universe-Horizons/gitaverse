@@ -4,10 +4,9 @@
 //! sheet's strokes are drawn again (`support::scorecard`, shared with the `stroke_score`
 //! example, which prints the same numbers).
 //!
-//! The stored points depend on the pressure curve, the stabilizer, the minimum point distance
-//! and the quantization. The tests state what holds today. The place where a planned change
-//! must tighten them is marked `STEP 5` (backward hooks are removed in the default mode).
-//! Smoothing 0 is the raw mode: a change that leaves it alone leaves its two tests alone.
+//! The stored points depend on the pressure curve, the stabilizer, hook removal, the minimum
+//! point distance and the quantization. The tests state what holds today. Smoothing 0 is the
+//! raw mode: a change that leaves it alone leaves its two tests alone.
 //!
 //! The default stabilizer is the averaging one (`steady`): the sheet is what its rule was
 //! tuned on, so the rule is held to the prototype's output on every recorded stroke
@@ -16,6 +15,12 @@
 //! is the engine as it was before: it is held to that engine's output at four smoothings
 //! (`classic-smoothing-*.json`), and the default is judged against it at 60 and 100, where
 //! both trail the pen on the pulled string.
+//!
+//! The default mode also cuts the backward hooks at a stroke's tips (`hooks`, on the points
+//! classic smoothing stores, before the averaging steadies them): the scorecard measures hooks
+//! by the same rule (`reference-metrics.json` holds its values on the sheet), and where a test
+//! compares the default with the sheet or with classic smoothing it takes the hooks the editor
+//! cut off them first ([`cuts`]).
 //!
 //! The sheet is also the test vector of "Fit to my hand": the pressure curve fitted to the hand
 //! that drew it (`PressureCurve::fitted`), and what drawing the sheet again with that curve
@@ -34,15 +39,19 @@ mod support;
 
 use std::f64::consts::SQRT_2;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
-use gitaverse_ui_imagination::editor::BrushSettings;
+use gitaverse_ui_imagination::editor::{BrushSettings, Editor, Tool, dim};
 use gitaverse_ui_imagination::feel::{HandPressures, PressureCurve, Smoother};
 use gitaverse_ui_imagination::format;
+use gitaverse_ui_imagination::hooks;
 use gitaverse_ui_imagination::model::{
     BrushKind, COORD_DECIMALS, Drawing, Dynamics, Engine, FillRegion, Layer, Notebook, Page,
     PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
 };
+use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::steady::{self, Averaging};
+use gitaverse_ui_imagination::transform::ViewTransform;
 use serde_json::Value;
 
 use support::scorecard::measures::{self, Offsets, StrokeShape, Track};
@@ -63,17 +72,22 @@ const FLOOR_ZOOM: f32 = MIN_POINT_DISTANCE / MIN_POINT_FLOOR;
 /// The most of its recorded tremor each line sample may keep when the sheet is drawn again at
 /// the defaults, by stroke. The averaging stabilizer leaves 0.57 of the slow outline's (27:
 /// 368° per 100 px come back as 209°) and 0.42 of the light arc's (28: 112° as 46°); the
-/// jitter filter alone, which classic smoothing is at this smoothing, left 0.80 and 0.74. The squiggle (26) is a zigzag the hand meant: it keeps 0.87 of what the measure
-/// calls its tremor, and what it must keep is [`SQUIGGLE_TURNING_KEPT`].
+/// jitter filter alone, which classic smoothing is at this smoothing, left 0.80 and 0.74. The
+/// slow outline also starts with a hook, whose turn back and forth the measure counts as
+/// tremor: without it the outline keeps 0.31 (115°). The squiggle (26) is a zigzag the hand
+/// meant: it keeps 0.87 of what the measure calls its tremor, and what it must keep is
+/// [`SQUIGGLE_TURNING_KEPT`].
 const TREMOR_KEPT_AT_DEFAULTS: [(usize, f64); 3] = [(26, 0.95), (27, 0.72), (28, 0.60)];
 /// The least of its recorded turning the squiggle (stroke 26) keeps at the defaults: its
 /// zigzag is drawn, not tremor, and a stabilizer must leave it. It keeps 0.885.
 const SQUIGGLE_TURNING_KEPT: f64 = 0.85;
 /// How far a side of a stroke's bounding box (of at least 8 px) may change when the sheet is
-/// drawn again at the defaults, as a share of the recorded side. The worst is the width of
+/// drawn again at the defaults, as a share of the recorded side (without the samples of the
+/// hooks the editor cuts, which take their own extent away: on the sheet a cut takes up to
+/// 7.2 % of a side). The worst is the width of
 /// stroke 63, a fast and sparse letter stroke: 30.3 px comes back as 29.1 px (0.960), since
 /// the jitter filter trails the pen by up to its leash at each turn, and the sheet's points
-/// went through that filter once already. 6 of the 118 sides lose more than 2 %. That is the
+/// went through that filter once already. 7 of the 118 sides lose more than 2 %. That is the
 /// jitter filter's doing, which both stabilizers share: what the averaging adds to it is
 /// bounded by [`BOX_SHRUNK_BY_AVERAGING`].
 const BOX_CHANGE_AT_DEFAULTS: f64 = 0.05;
@@ -87,13 +101,13 @@ const BOX_CHANGE_AT_DEFAULTS: f64 = 0.05;
 const SQUIGGLE_TURNING_KEPT_ABOVE_DEFAULT: f64 = 0.75;
 /// The most a side of a stroke's bounding box (of at least 8 px) may lose or gain to the
 /// averaging itself: against the same strokes drawn with classic smoothing, which stores the
-/// points the averaging stabilizer steadies. Letters keep their
+/// points the averaging stabilizer steadies (less the hooks cut). Letters keep their
 /// size: of the sheet's box sides the one that loses most keeps 0.9989 of its length, and the
 /// one that gains most has 1.0041 of it.
 const BOX_SHRUNK_BY_AVERAGING: f64 = 0.01;
 /// The most of the ink pen's recorded width shiver that may be left when the sheet is drawn
 /// again at the defaults: of its rms, and of its largest value. The averaging stabilizer
-/// steadies the pressure along the stroke: the rms goes from 0.0658 to 0.0444 px (0.67) and
+/// steadies the pressure along the stroke: the rms goes from 0.0658 to 0.0411 px (0.62) and
 /// the largest value from 0.661 to 0.385 px (0.58). With classic smoothing nothing steadies
 /// it and all of it stays (0.0655 and 0.670 px).
 const SHIVER_RMS_KEPT_AT_DEFAULTS: f64 = 0.75;
@@ -173,6 +187,149 @@ fn classic(smoothing: f32) -> Replay {
         classic_smoothing: true,
         ..Replay::default()
     }
+}
+
+/// Which recorded sample each of `pens`' points was made from: `pens` is what classic smoothing
+/// stores for the recorded stroke `input` drawn again with `replay`'s smoothing and zoom, whose
+/// points are the jitter filter's (and above 20 the string's) value of one sample each, in
+/// order, the first and the last the samples themselves.
+fn samples_of(input: &Stroke, pens: &Stroke, replay: &Replay) -> Vec<usize> {
+    let mut smoother = Smoother::new(replay.smoothing, replay.zoom);
+    let dt = replay.interval.as_secs_f32();
+    let stored = |(x, y): (f32, f32)| {
+        let p = StrokePoint::new(x, y, 0.0).quantized();
+        (p.x, p.y)
+    };
+    let smoothed: Vec<(f32, f32)> = input
+        .points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| stored(smoother.push((p.x, p.y), if i == 0 { 0.0 } else { dt })))
+        .collect();
+    let last = input.points.len() - 1;
+    let lifted = stored((input.points[last].x, input.points[last].y));
+    let mut samples: Vec<usize> = Vec::with_capacity(pens.points.len());
+    for (k, p) in pens.points.iter().enumerate() {
+        let j = match samples.last() {
+            None => 0,
+            Some(_) if k + 1 == pens.points.len() && (p.x, p.y) == lifted => last,
+            Some(before) => (before + 1..=last)
+                .find(|j| smoothed[*j] == (p.x, p.y))
+                .unwrap_or_else(|| panic!("point {k} of {p:?} is no sample's")),
+        };
+        samples.push(j);
+    }
+    samples
+}
+
+/// Which recorded sample the pen left each of `pens`' points at (`hooks::end`): the last before
+/// the first that lies the minimum point distance from the point or farther (the jitter
+/// filter's, and above 20 the string's, value of it, as the editor judges it). `samples` is
+/// [`samples_of`] the same strokes.
+fn left_of(input: &Stroke, pens: &Stroke, samples: &[usize], replay: &Replay) -> Vec<usize> {
+    let min_step = (MIN_POINT_DISTANCE / replay.zoom.max(1e-3)).max(MIN_POINT_FLOOR);
+    let mut smoother = Smoother::new(replay.smoothing, replay.zoom);
+    let dt = replay.interval.as_secs_f32();
+    let smoothed: Vec<(f32, f32)> = input
+        .points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| smoother.push((p.x, p.y), if i == 0 { 0.0 } else { dt }))
+        .collect();
+    pens.points
+        .iter()
+        .zip(samples)
+        .map(|(point, first)| {
+            let away = smoothed[first + 1..]
+                .iter()
+                .position(|q| (q.0 - point.x).hypot(q.1 - point.y) >= min_step);
+            away.map_or(smoothed.len() - 1, |k| first + k)
+        })
+        .collect()
+}
+
+/// What the editor cuts from one stroke of the sheet drawn again (`hooks`): how many of the
+/// points classic smoothing stores for it at the start and at the end, and the first and the
+/// last recorded sample the stroke keeps.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Cut {
+    start: usize,
+    end: usize,
+    first: usize,
+    last: usize,
+}
+
+/// The hooks the editor cuts from each stroke of the sheet drawn again with `replay` (the
+/// averaging stabilizer's): the hook rule over the whole stroke of the points classic smoothing
+/// stores for it, with the times the pen gave them and left them ([`left_of`]; a sample every
+/// `replay.interval`).
+fn cuts(replay: &Replay) -> Vec<Cut> {
+    let pens = drawn_again(&Replay {
+        classic_smoothing: true,
+        ..*replay
+    });
+    pen_strokes(&sheet().notebook)
+        .iter()
+        .zip(pen_strokes(&pens))
+        .map(|(input, pens)| {
+            let samples = samples_of(input, pens, replay);
+            let at = |j: usize| replay.interval * u32::try_from(j).unwrap();
+            let times: Vec<Duration> = samples.iter().map(|j| at(*j)).collect();
+            let left: Vec<Duration> = left_of(input, pens, &samples, replay)
+                .iter()
+                .map(|j| at(*j))
+                .collect();
+            let lift = at(input.points.len() - 1);
+            let (start, end) = hooks::cut(&pens.points, replay.zoom, &times, &left, lift);
+            Cut {
+                start,
+                end,
+                first: samples[start],
+                last: samples[pens.points.len() - 1 - end],
+            }
+        })
+        .collect()
+}
+
+/// `notebook` with each pen stroke's points replaced by `points(its number, the stroke)`.
+fn with_points(
+    notebook: &Notebook,
+    mut points: impl FnMut(usize, &Stroke) -> Vec<StrokePoint>,
+) -> Notebook {
+    let mut out = notebook.clone();
+    for (number, stroke) in out
+        .pages
+        .iter_mut()
+        .flat_map(|page| &mut page.drawing.layers)
+        .flat_map(|layer| &mut layer.strokes)
+        .filter(|stroke| stroke.fill.is_none() && !stroke.points.is_empty())
+        .enumerate()
+    {
+        stroke.points = points(number, stroke);
+    }
+    out
+}
+
+/// The recorded sheet without the samples of the hooks the editor cuts from it drawn again with
+/// `replay`.
+fn recorded_without_hooks(replay: &Replay) -> Notebook {
+    let cut = cuts(replay);
+    with_points(&sheet().notebook, |k, s| {
+        s.points[cut[k].first..=cut[k].last].to_vec()
+    })
+}
+
+/// What classic smoothing stores for the sheet with `replay`'s settings, without the points of
+/// the hooks the editor cuts: the points the averaging stabilizer steadies.
+fn classic_without_hooks(replay: &Replay) -> Notebook {
+    let cut = cuts(replay);
+    let pens = drawn_again(&Replay {
+        classic_smoothing: true,
+        ..*replay
+    });
+    with_points(&pens, |k, s| {
+        s.points[cut[k].start..s.points.len() - cut[k].end].to_vec()
+    })
 }
 
 /// A JSON file of the recorded sheet's folder.
@@ -496,7 +653,8 @@ fn smoothing_0_at_100_percent_drops_only_points_closer_than_the_minimum_distance
 
 /// Drawn again at the app's defaults (smoothing 20, the linear curve, 100 %), the strokes
 /// stay within the stabilizer's bound of what was recorded, in both directions, and keep
-/// their ends.
+/// their ends: what was recorded less the hooks the editor cut at the tips ([`cuts`]), which
+/// are at most `hooks::REACH` long.
 #[test]
 fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_one() {
     let sheet = sheet();
@@ -509,8 +667,25 @@ fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_on
     }
     assert!(replay.curve.is_identity());
     let stored = drawn_again(&replay);
-    let (input_tracks, stored_tracks) = (tracks(&sheet.notebook), tracks(&stored));
+    let cut = cuts(&replay);
+    let recorded = recorded_without_hooks(&replay);
+    let (input_tracks, stored_tracks) = (tracks(&recorded), tracks(&stored));
     let shape = Shape::of(&input_tracks, &stored_tracks);
+    // 18 strokes lose a hook at the start and 6 at the end, of 1 to 7 points, none longer than
+    // the reach of 6 px (along the stroke as recorded).
+    let numbers = |of: fn(&Cut) -> usize| -> Vec<usize> {
+        (0..cut.len()).filter(|k| of(&cut[*k]) > 0).collect()
+    };
+    assert_eq!(
+        (numbers(|c| c.start).len(), numbers(|c| c.end).len()),
+        (18, 6)
+    );
+    assert!(cut.iter().all(|c| c.start <= 7 && c.end <= 7), "{cut:?}");
+    for (number, (c, whole)) in cut.iter().zip(tracks(&sheet.notebook)).enumerate() {
+        let (start, end) = (whole.arc[c.first], whole.length() - whole.arc[c.last]);
+        let reach = f64::from(hooks::REACH);
+        assert!(start <= reach && end <= reach, "stroke {number}: {c:?}");
+    }
 
     // The farthest the stabilizer holds the stroke from the pen, canvas pixels: the jitter
     // filter's leash (`feel::Smoother`), and then the farthest the averaging moves a point
@@ -526,24 +701,31 @@ fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_on
     let bound = f64::from((jitter.leash() + averaging.limit()) / replay.zoom);
     let grid = 10f64.powi(-i32::try_from(COORD_DECIMALS).unwrap());
     let rounding = 0.5 * grid * SQRT_2 + 1e-6;
-    // Every stored point is a steadied sample (or the pen's last position).
-    let strayed = shape.farthest_stored();
+    // Every stored point is a steadied sample (or the pen's last position), and near the path
+    // as recorded, hooks and all (a cut takes stored points away).
+    let strayed = Shape::of(&tracks(&sheet.notebook), &stored_tracks).farthest_stored();
     assert!(strayed.px <= bound + rounding, "{strayed:?}");
     // A sample is steadied, then stored or left out within the minimum point distance of the
     // last stored point.
     let missed = shape.farthest_input();
     let spacing = f64::from(MIN_POINT_DISTANCE / replay.zoom);
     assert!(missed.px <= bound + spacing + rounding, "{missed:?}");
-    // The stroke starts on the pen's first sample and is finished to its last.
-    assert_eq!(shape.start_moved().px, 0.0);
-    assert!(
-        shape.end_moved().px < f64::from(MIN_POINT_FLOOR),
-        "{:?}",
-        shape.end_moved()
-    );
+    // The stroke starts on the pen's first sample and is finished to its last; where a hook
+    // was cut, on the jitter filter's point of the sample it was cut at (within the leash).
+    for (number, (c, s)) in cut.iter().zip(&shape.strokes).enumerate() {
+        let leash = f64::from(jitter.leash() / replay.zoom) + rounding;
+        let at_start = if c.start == 0 { 0.0 } else { leash };
+        let at_end = if c.end == 0 {
+            f64::from(MIN_POINT_FLOOR)
+        } else {
+            leash
+        };
+        assert!(s.start_moved <= at_start, "stroke {number}: {s:?}");
+        assert!(s.end_moved <= at_end, "stroke {number}: {s:?}");
+    }
     // A stroke gains at most the pen's last position after its last steadied sample, and no
     // shape shrinks or grows by more than the bound allows on each side (letters keep their
-    // size).
+    // size; a hook cut takes its own samples away).
     for (number, (s, (input, output))) in shape
         .strokes
         .iter()
@@ -579,7 +761,7 @@ fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_on
 /// What drawing the sheet again at the defaults does to the faults the scorecard exists for:
 /// a slow line's tremor, the ink pen's width shiver and the backward hooks at the tips. The
 /// averaging stabilizer takes four tenths of a slow line's tremor and a third of the width
-/// shiver out, keeps the zigzag the hand meant, and leaves the hooks.
+/// shiver out and keeps the zigzag the hand meant, and the hooks are cut.
 #[test]
 fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
     let sheet = sheet();
@@ -646,18 +828,139 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
         "a shiver of {before:?} became {kept:?} with classic smoothing"
     );
 
-    // STEP 5 (hook removal): the hooks must go. Today the engine leaves them about where the
-    // hand made them: drawn again, 17 strokes start with a backward hook (16 of the 19
-    // recorded ones, and stroke 39) and 6 of the 7 recorded ones still end with one. Tighten
-    // both to `== 0` (or to the strokes the removal deliberately leaves, named here with the
-    // reason).
+    // The hooks go. The sheet as recorded has 20 strokes that start with a backward hook and
+    // 8 that end with one; drawn again, classic smoothing, which cuts none, leaves 18 and 6
+    // of them (its jitter filter takes two of each under the measure's 0.3 px). The editor
+    // cuts 18 start hooks and 6 end hooks (`the_default_stabilizer_keeps_...`), on the raw
+    // points: the measure, on the stored points, finds hooks left on 2 strokes, which is the
+    // most the design allows. Each of them carried a second, smaller hook behind the one cut:
+    // stroke 9 a 1.6 px one behind a 3.3 px one, stroke 13 a 1.9 px one behind a 5.0 px one
+    // (both by the measure on classic smoothing's points).
     assert_eq!(
         (input.start_hooks().len(), input.end_hooks().len()),
-        (19, 7)
+        (20, 8)
     );
     assert_eq!(stored.hooks.judged, input.hooks.judged);
-    assert!(stored.start_hooks().len() <= input.start_hooks().len());
-    assert!(stored.end_hooks().len() <= input.end_hooks().len());
+    assert_eq!(stored.start_hooks(), [9, 13]);
+    assert_eq!(stored.end_hooks(), [0usize; 0]);
+    let jittered = (jitter.start_hooks().len(), jitter.end_hooks().len());
+    assert_eq!(jittered, (18, 6));
+    // The same for every brush: the reach is the hand's, not the brush's. The sheet drawn as
+    // a 24 px marker stores the very points the pens store, and so the same hooks.
+    let marker = {
+        let mut marker = sheet.notebook.clone();
+        for s in marker
+            .pages
+            .iter_mut()
+            .flat_map(|page| &mut page.drawing.layers)
+            .flat_map(|layer| &mut layer.strokes)
+        {
+            s.brush = BrushKind::Marker;
+            s.size = 24.0;
+            s.dynamics = Some(Dynamics {
+                engine: Engine::CURRENT,
+                ..Dynamics::default_for(BrushKind::Marker)
+            });
+        }
+        Replay::default()
+            .run(&marker)
+            .expect("the editor takes every stroke")
+    };
+    for (number, (m, p)) in pen_strokes(&marker)
+        .iter()
+        .zip(pen_strokes(&drawn_again(&Replay::default())))
+        .enumerate()
+    {
+        assert_eq!((m.brush, m.size), (BrushKind::Marker, 24.0));
+        assert_eq!(m.points, p.points, "stroke {number}");
+    }
+}
+
+/// Lifting the pen changes nothing but an end hook: drawn again at the defaults (as
+/// `Replay` draws, a sample every 5 ms at 100 %), every stroke of the sheet without one is
+/// committed as the live tail showed it, to the stroke and to the pixel; the 6 with one are
+/// committed as shown without the hook's last points, which lie within the reach of the
+/// stroke's end. And the same when every stroke is drawn as a 24 px marker.
+#[test]
+fn lifting_the_pen_changes_a_recorded_stroke_only_by_its_end_hook() {
+    let sheet = sheet();
+    let replay = Replay::default();
+    let cut = cuts(&replay);
+    let hooked: Vec<usize> = (0..cut.len()).filter(|k| cut[*k].end > 0).collect();
+    assert_eq!(hooked, [35, 41, 50, 57, 58, 62]);
+    let (width, height) = (sheet.notebook.width(), sheet.notebook.height());
+    let canvas = (dim(width), dim(height));
+    for marker in [false, true] {
+        let mut editor = Editor::new(Notebook::new(width, height), canvas);
+        editor.view = ViewTransform {
+            zoom: replay.zoom,
+            rotation: 0.0,
+            pan: (0.0, 0.0),
+            canvas,
+            view: canvas,
+        };
+        let t0 = Instant::now();
+        for (number, recorded) in pen_strokes(&sheet.notebook).iter().enumerate() {
+            let what = format!("stroke {number}, as a marker: {marker}");
+            let (brush, size, dynamics) = if marker {
+                (
+                    BrushKind::Marker,
+                    24.0,
+                    Dynamics::default_for(BrushKind::Marker),
+                )
+            } else {
+                (recorded.brush, recorded.size, recorded.dynamics())
+            };
+            editor.set_tool(Tool::Brush(brush));
+            let mut presets = editor.brush_presets();
+            presets[brush.index()] = BrushSettings {
+                size,
+                opacity: recorded.opacity,
+                smoothing: replay.smoothing,
+                dynamics,
+                taper: dynamics.taper,
+                classic_smoothing: false,
+            };
+            editor.set_brush_presets(presets);
+            editor.set_rgb(recorded.color);
+            let start = t0 + Duration::from_secs(u64::try_from(number).unwrap());
+            for (i, p) in recorded.points.iter().enumerate() {
+                let pen = PenSample {
+                    pressure: p.pressure,
+                    tilt: p.tilt,
+                };
+                let at = start + replay.interval * u32::try_from(i).unwrap();
+                if i == 0 {
+                    editor.begin_stroke((p.x, p.y), pen, at).unwrap();
+                } else {
+                    editor.extend_stroke((p.x, p.y), pen, at);
+                }
+            }
+            let shown = editor.cache().live_strokes().to_vec();
+            let frame = editor.cache().active_pixels().unwrap().clone();
+            editor.end_stroke();
+            let committed = editor.drawing().layers[0].strokes[number].clone();
+            let shown = &shown[0];
+            if !hooked.contains(&number) {
+                assert_eq!(*shown, committed, "{what}");
+                assert_eq!(
+                    frame.data(),
+                    editor.cache().active_pixels().unwrap().data(),
+                    "{what}: lifting the pen changed the picture"
+                );
+                continue;
+            }
+            let kept = committed.points.len();
+            assert!(kept < shown.points.len(), "{what}");
+            assert_eq!(committed.points[..], shown.points[..kept], "{what}");
+            let arc = Track::of(shown).arc;
+            let hook = arc[arc.len() - 1] - arc[kept - 1];
+            assert!(
+                hook <= f64::from(hooks::REACH),
+                "{what}: a hook of {hook} px"
+            );
+        }
+    }
 }
 
 // ------------------------------------------------------------------ the two stabilizers
@@ -838,26 +1141,37 @@ fn classic_smoothing_stores_what_the_engine_stored_before_the_averaging_stabiliz
 
 /// The averaging stabilizer in the engine is its rule and nothing else: fed sample by sample,
 /// with points settling behind the pen, it stores for every stroke of the sheet exactly the
-/// rule of the points classic smoothing stores, at every smoothing (the two follow the pen
-/// alike: the jitter filter, and above 20 the pulled string; from 20 on the rule has the
-/// default's lengths). And the averaging leaves every stroke its size.
+/// rule of the points classic smoothing stores, less the hooks the editor cuts, at every
+/// smoothing (the two follow the pen alike: the jitter filter, and above 20 the pulled string;
+/// from 20 on the rule has the default's lengths). The start's hook is cut before the
+/// averaging, the end's after it: the stored stroke is the rule of the points from the
+/// start's cut on, without the end's hook points. And the averaging leaves every stroke its
+/// size.
 #[test]
 fn the_engine_stores_the_averaging_rule_of_what_classic_smoothing_stores() {
-    for smoothing in [0.1, Replay::default().smoothing, 0.6, 1.0] {
+    for (smoothing, starts, ends) in [
+        (0.1, 19, 6),
+        (Replay::default().smoothing, 18, 6),
+        (0.6, 3, 1),
+        (1.0, 0, 1),
+    ] {
         let replay = Replay {
             smoothing,
             ..Replay::default()
         };
         let rule = Averaging::for_smoothing(smoothing).expect("a smoothing with a window");
         let (pens, steadied) = (drawn_again(&classic(smoothing)), drawn_again(&replay));
+        let cut = cuts(&replay);
         let mut left = Vec::new();
-        for (number, (pen, stored)) in pen_strokes(&pens)
+        for (number, ((pen, stored), c)) in pen_strokes(&pens)
             .iter()
             .zip(pen_strokes(&steadied))
+            .zip(&cut)
             .enumerate()
         {
+            let whole = steady::steady(&pen.points[c.start..], replay.zoom, rule);
             assert_eq!(
-                steady::steady(&pen.points, replay.zoom, rule),
+                whole[..whole.len() - c.end],
                 stored.points,
                 "smoothing {smoothing}, stroke {number}"
             );
@@ -865,8 +1179,18 @@ fn the_engine_stores_the_averaging_rule_of_what_classic_smoothing_stores() {
                 left.push((number, pen.points.len()));
             }
         }
+        let count = |of: fn(&Cut) -> usize| cut.iter().filter(|c| of(c) > 0).count();
+        assert_eq!(
+            (count(|c| c.start), count(|c| c.end)),
+            (starts, ends),
+            "smoothing {smoothing}"
+        );
         // And that is not what classic smoothing stores: every stroke is steadied, but at 100
-        // five that the string leaves with 2 to 5 points, too few for a fit.
+        // five that the string leaves with 2 to 5 points, too few for a fit. (Above 20 the
+        // string takes in most skids before the rule sees them, and the start's time limit
+        // turns away the others, as the string reaches a point well after the pen did; it
+        // rests at the end until the pen lifts, so an end hook it leaves is cut: one at 60
+        // and at 100.)
         if smoothing < 1.0 {
             assert_eq!(left, [], "smoothing {smoothing}");
         } else {
@@ -876,10 +1200,10 @@ fn the_engine_stores_the_averaging_rule_of_what_classic_smoothing_stores() {
     }
 
     // What the averaging does at the defaults, point by point (the README's numbers): of the
-    // 6,493 points classic smoothing stores it moves 3,970, by 0.41 px at most, and changes
-    // the pressure of 4,222, by 0.116 at most.
+    // 6,423 points classic smoothing stores that the hooks leave (of 6,493) it moves 3,965,
+    // by 0.41 px at most, and changes the pressure of 4,122, by 0.116 at most.
     let (pens, steadied) = (
-        drawn_again(&classic(Replay::default().smoothing)),
+        classic_without_hooks(&Replay::default()),
         drawn_again(&Replay::default()),
     );
     let (mut points, mut moved, mut pressed) = (0, 0, 0);
@@ -893,14 +1217,14 @@ fn the_engine_stores_the_averaging_rule_of_what_classic_smoothing_stores() {
             most = most.max(f64::from((q.pressure - p.pressure).abs()));
         }
     }
-    assert_eq!((points, moved, pressed), (6493, 3970, 4222));
+    assert_eq!((points, moved, pressed), (6423, 3965, 4122));
     assert!((farthest - 0.41).abs() < 0.005, "{farthest}");
     assert!((most - 0.116).abs() < 0.0005, "{most}");
 
-    // The size of every stroke: against classic smoothing's, no side of a bounding box of at
-    // least 8 px loses or gains a hundredth (the one that loses most keeps 0.9989 of its
-    // length, the one that gains most has 1.0041 of it: a fit rounds the top of an arc a
-    // little higher than its points).
+    // The size of every stroke: against classic smoothing's (less the hooks), no side of a
+    // bounding box of at least 8 px loses or gains a hundredth (the one that loses most keeps
+    // 0.9989 of its length, the one that gains most has 1.0041 of it: a fit rounds the top of
+    // an arc a little higher than its points).
     let shape = Shape::of_notebooks(&pens, &steadied);
     for (side, ratios) in [
         ("width", shape.width_ratios()),
@@ -912,8 +1236,9 @@ fn the_engine_stores_the_averaging_rule_of_what_classic_smoothing_stores() {
             "the averaging made a box's {side} {least} to {most} of classic smoothing's"
         );
     }
-    // Both ends of every stroke stay where the pen put them, and no point moves further than
-    // the averaging's limit.
+    // Both ends of every stroke stay where the pen put them (a hook's cut end too, on the
+    // sheet: the point it is cut at is an anchor of the averaging, a sharp turn, in each of
+    // the 6), and no point moves further than the averaging's limit.
     assert_eq!((shape.start_moved().px, shape.end_moved().px), (0.0, 0.0));
     let limit = f64::from(
         Averaging::for_smoothing(Replay::default().smoothing)
@@ -950,7 +1275,6 @@ fn the_engine_stores_the_averaging_rule_of_what_classic_smoothing_stores() {
 fn above_the_default_the_averaging_steadies_what_the_string_gives() {
     let sheet = sheet();
     let lines = sheet.lines();
-    let recorded = tracks(&sheet.notebook);
     let grid = 10f64.powi(-i32::try_from(COORD_DECIMALS).unwrap());
     let rounding = 0.5 * grid * SQRT_2 + 1e-6;
     for smoothing in [0.6, 1.0] {
@@ -963,6 +1287,29 @@ fn above_the_default_the_averaging_steadies_what_the_string_gives() {
             Scorecard::of_notebook(&old, &lines),
             Scorecard::of_notebook(&new, &lines),
         );
+        // The string takes in most skids, and the start's time limit turns away most of the
+        // others (the string reaches a point well after the pen did; by the measure 4 strokes
+        // keep a start hook at 60, 3 at 100). At 60 the editor cuts 3 start hooks (strokes 13,
+        // 20 and 30) and 1 end hook (stroke 31), at 100 1 end hook (stroke 51): the string
+        // rests at the end until the pen lifts.
+        let cut: Vec<(usize, Cut)> = cuts(&replay)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, c)| c.start + c.end > 0)
+            .collect();
+        let numbers: Vec<usize> = cut.iter().map(|(k, _)| *k).collect();
+        let expected: &[usize] = if smoothing < 1.0 {
+            &[13, 20, 30, 31]
+        } else {
+            &[51]
+        };
+        assert_eq!(numbers, expected, "smoothing {smoothing}");
+        let ends: Vec<usize> = cut
+            .iter()
+            .filter(|(_, c)| c.end > 0)
+            .map(|(k, _)| *k)
+            .collect();
+        assert_eq!(ends, [if smoothing < 1.0 { 31 } else { 51 }], "{cut:?}");
         let turning = |card: &Scorecard, stroke: usize| {
             card.line(stroke)
                 .and_then(|line| line.turning)
@@ -991,8 +1338,8 @@ fn above_the_default_the_averaging_steadies_what_the_string_gives() {
             now.absolute
         );
         // Every stroke keeps the size classic smoothing gives it (box sides 0.9989 to 1.0025
-        // of it at 60, 0.9960 to 1.0069 at 100), and both its ends.
-        let shape = Shape::of_notebooks(&old, &new);
+        // of it at 60, 0.9960 to 1.0069 at 100), and both its ends (less the hooks cut).
+        let shape = Shape::of_notebooks(&classic_without_hooks(&replay), &new);
         for (side, ratios) in [
             ("width", shape.width_ratios()),
             ("height", shape.height_ratios()),
@@ -1017,7 +1364,7 @@ fn above_the_default_the_averaging_steadies_what_the_string_gives() {
         // smoothing.
         let jitter = Smoother::new(smoothing, replay.zoom);
         let bound = f64::from((jitter.leash() + jitter.string() + averaging.limit()) / replay.zoom);
-        let strayed = Shape::of(&recorded, &tracks(&new)).farthest_stored();
+        let strayed = Shape::of(&tracks(&sheet.notebook), &tracks(&new)).farthest_stored();
         assert!(
             strayed.px <= bound + rounding,
             "smoothing {smoothing}: {strayed:?}, {bound} px at most"
@@ -1178,26 +1525,33 @@ fn the_fitted_curve_gives_the_sheet_its_line_weight() {
             assert_eq!(q.pressure, after.pressure, "stroke {number}: {p:?}");
         }
     }
-    // Then the stabilizer: the averaging one stores its rule of those curved points, so a
-    // stored pressure is the curved pressures of its neighbourhood, steadied (the curve of a
-    // steadied pressure would be another number: the curve is not a straight line).
+    // Then the stabilizer: the averaging one stores its rule of those curved points (less the
+    // hooks), so a stored pressure is the curved pressures of its neighbourhood, steadied (the
+    // curve of a steadied pressure would be another number: the curve is not a straight line).
     let rule = Averaging::for_smoothing(Replay::default().smoothing).expect("the default");
+    let cut = cuts(&Replay {
+        curve: fit,
+        ..Replay::default()
+    });
     let mut steadied = 0;
-    for (number, (curved, stored)) in curved.iter().zip(&fitted).enumerate() {
+    for (number, ((curved, stored), c)) in curved.iter().zip(&fitted).zip(&cut).enumerate() {
+        let whole = steady::steady(&curved.points[c.start..], Replay::default().zoom, rule);
         assert_eq!(
-            steady::steady(&curved.points, Replay::default().zoom, rule),
+            whole[..whole.len() - c.end],
             stored.points,
             "stroke {number}"
         );
-        steadied += curved
-            .points
+        steadied += curved.points[c.start..]
             .iter()
             .zip(&stored.points)
             .filter(|(p, q)| p.pressure != q.pressure)
             .count();
     }
     assert!(steadied > 3000, "{steadied} pressures steadied");
-    // The stabilizer's work is the same with either curve: it reads positions only.
+    // The stabilizer's work is the same with either curve: the averaging reads positions
+    // only. Hook removal reads pressures too (a hook's pressure is still rising), and on the
+    // sheet the fitted curve, which keeps their order, cuts the same hooks as the linear one.
+    assert_eq!(cut, cuts(&Replay::default()));
     assert_eq!(
         (after.points, after.hooks.judged, after.start_hooks()),
         (before.points, before.hooks.judged, before.start_hooks())
@@ -1322,11 +1676,11 @@ fn the_scorecard_prints_the_input_beside_what_the_engine_stored() {
         "line sample, stroke 27 points 530 482",
         "of it tremor 368.3 364.2",
         "ink pen width shiver, px rms 0.0658 0.0621",
-        "backward hooks strokes judged 62 62",
-        "with one at the start 19 19",
-        "with one at the end 7 7",
-        "start hooks, input: strokes 6 14 22 23 27 31 34 40 45 49 50 52 53 55 57 60 62 63 64",
-        "end hooks, stored: strokes 35 41 50 57 58 62 63",
+        "backward hooks strokes judged 65 65",
+        "with one at the start 20 20",
+        "with one at the end 8 8",
+        "start hooks, input: strokes 6 9 13 14 22 23 27 31 34 39 40 45 49 50 55 57 60 62 63 64",
+        "end hooks, stored: strokes 35 41 50 57 58 61 62 63",
         "the stored strokes against the input",
         "stored points off the input path, px largest 0.000 (stroke 0), rms 0.000",
         "input points off the stored path, px largest 0.198 (stroke 26), rms 0.006",
@@ -1518,7 +1872,7 @@ fn the_width_shiver_is_the_width_less_its_smoothed_self() {
 
 #[test]
 fn a_backward_hook_is_a_tip_that_first_runs_the_wrong_way() {
-    // A 6 px ink stroke 80 px to the right (reach 7.2 px).
+    // An ink stroke 80 px to the right: a hook is looked for within 6 px of each tip.
     let straight: Vec<(f32, f32, f32)> = (0..=80u8)
         .map(|i| (20.0 + f32::from(i), 30.0, 0.5))
         .collect();
@@ -1526,8 +1880,10 @@ fn a_backward_hook_is_a_tip_that_first_runs_the_wrong_way() {
         measures::hook(&ink(&straight)),
         Some(measures::Hook::default())
     );
-    // The pen lands, skids 1.2 px to the left in two samples, then draws the line.
-    let mut hooked = vec![(21.2, 30.0, 0.5), (20.6, 30.0, 0.5)];
+    // The pen lands, skids 1.2 px to the left in two samples as its pressure rises, then
+    // draws the line.
+    let landing = [(21.2, 30.0, 0.2), (20.6, 30.0, 0.35)];
+    let mut hooked = landing.to_vec();
     hooked.extend(&straight);
     let found = measures::hook(&ink(&hooked)).unwrap();
     assert_eq!((found.start_points, found.end_points), (2, 0));
@@ -1535,29 +1891,61 @@ fn a_backward_hook_is_a_tip_that_first_runs_the_wrong_way() {
         (found.start_px - 1.2).abs() < 1e-9 && found.end_px == 0.0,
         "{found:?}"
     );
-    // The same skid as the pen lifts.
+    // The same skid as the pen lifts, its pressure falling; and both, the end judged on what
+    // the start leaves.
+    let lifting = [(99.4, 30.0, 0.4), (98.8, 30.0, 0.2)];
     let mut lifted = straight.clone();
-    lifted.extend([(99.4, 30.0, 0.5), (98.8, 30.0, 0.5)]);
+    lifted.extend(lifting);
     let found = measures::hook(&ink(&lifted)).unwrap();
     assert_eq!((found.start_points, found.end_points), (0, 2));
     assert!((found.end_px - 1.2).abs() < 1e-9, "{found:?}");
+    let mut both = hooked.clone();
+    both.extend(lifting);
+    let found = measures::hook(&ink(&both)).unwrap();
+    assert_eq!((found.start_points, found.end_points), (2, 2));
+    // The reach is the hand's, not the brush's: a 24 px marker's skid is the pen's.
+    let marker = Track::of(&stroke(
+        BrushKind::Marker,
+        Dynamics::default_for(BrushKind::Marker),
+        &hooked,
+    ));
+    assert_eq!(measures::hook(&marker), measures::hook(&ink(&hooked)));
+    // A tip drawn as the pen pressed: a skid back whose pressure falls at the start (more
+    // than 0.02 above the line's), or rises at the end, is no hook.
+    let mut pressed = vec![(21.2, 30.0, 0.7), (20.6, 30.0, 0.6)];
+    pressed.extend(&straight);
+    let mut pressing = straight.clone();
+    pressing.extend([(99.4, 30.0, 0.6), (98.8, 30.0, 0.7)]);
+    for tip in [pressed, pressing] {
+        assert_eq!(measures::hook(&ink(&tip)), Some(measures::Hook::default()));
+    }
+    // Nor is a skid of more than 10 points: 50 ms at the sheet's 5 ms a point.
+    for (points, hook) in [(10u8, 10), (11, 0)] {
+        let step = 1.2 / f32::from(points);
+        let mut slow: Vec<(f32, f32, f32)> = (0..points)
+            .map(|i| (21.2 - step * f32::from(i), 30.0, 0.3))
+            .collect();
+        slow.extend(&straight);
+        let found = measures::hook(&ink(&slow)).unwrap();
+        assert_eq!(found.start_points, hook, "a skid of {points} points");
+    }
     // A skid under 0.3 px is not a hook, and neither is a curl to the side.
-    let mut slight = vec![(20.25, 30.0, 0.5)];
+    let mut slight = vec![(20.25, 30.0, 0.3)];
     slight.extend(&straight);
     assert_eq!(
         measures::hook(&ink(&slight)),
         Some(measures::Hook::default())
     );
-    let mut sideways = vec![(20.0, 31.5, 0.5)];
+    let mut sideways = vec![(20.0, 31.5, 0.3)];
     sideways.extend(&straight);
     assert_eq!(
         measures::hook(&ink(&sideways)),
         Some(measures::Hook::default())
     );
-    // Shorter than four reaches (28.8 px), or under 8 points: not judged.
-    assert_eq!(measures::hook(&ink(&straight[..=28])), None);
-    assert!(measures::hook(&ink(&straight[..=29])).is_some());
-    let sparse: Vec<(f32, f32, f32)> = (0..7u8)
+    // Shorter than twice the reach (12 px), or under 4 points: not judged.
+    assert_eq!(measures::hook(&ink(&straight[..=11])), None);
+    assert!(measures::hook(&ink(&straight[..=12])).is_some());
+    let sparse: Vec<(f32, f32, f32)> = (0..3u8)
         .map(|i| (20.0 + 10.0 * f32::from(i), 30.0, 0.5))
         .collect();
     assert_eq!(measures::hook(&ink(&sparse)), None);

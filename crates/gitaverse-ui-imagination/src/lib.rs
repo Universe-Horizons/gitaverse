@@ -17,6 +17,7 @@
 //! | [`smoothing`] | one-euro input filter, the curve through a stroke's points |
 //! | [`feel`] | the pen pressure curve and its fit to a hand, the jitter filter and the pulled string, the tapers |
 //! | [`steady`] | the averaging stabilizer: positions and pressures steadied along the stroke |
+//! | [`hooks`] | hook removal: the backward skid at a stroke's tips |
 //! | [`navigation`] | pen-only navigation: hand, zoom and rotate tools, the puck, snapping |
 //! | [`prefs`] | the settings that follow the user: pressure curve, puck, brush presets |
 //! | [`raster`] | stroke rasterization: the renders, the live stroke, fills |
@@ -53,6 +54,7 @@ pub mod fill;
 pub mod format;
 mod grain;
 pub mod history;
+pub mod hooks;
 pub mod keys;
 pub mod law;
 pub mod model;

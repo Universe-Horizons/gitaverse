@@ -98,9 +98,18 @@ tremor and its pressure stops shivering, while sharp corners (a turn of 60° or 
 and both ends stay where the pen put them. It averages over up to 12 px of line each way
 and moves a point by at most 1.2 px, both reached at 0.2 and kept above it, so a stored
 pressure is no longer the sample's own: it is the pressures around it, evened out.
-`classic_smoothing: true` gives a brush the stabilizer of earlier versions instead: the
-same jitter filter and string, with no steadying behind the pen, and pressures stored as
-given (after the pressure curve). A drawing that must come out point for point as an
+Above 0 the backward skid of a pen landing or lifting is cut too, as in the app: a tip that
+first runs back more than 0.3 px within 6 px of it (view pixels), within 50 ms of the
+touch-down (or before the lift), while the pressure is still rising (or already falling).
+A tip that turns back on purpose is cut too when it is that short and quick: it stays when
+the pen reaches the turn more than 50 ms after the touch-down (`t_ms`), or when the tip is
+12 px long or more (one of 6 to 12 px may stay, depending on the angle). The tool's points
+all have the pressure given (or 0.6), which always passes the pressure test, so the length
+and the time decide. At the end the 50 ms count from when the pen left the tip's first point:
+its first point at least 0.4 px (view pixels) from it. `classic_smoothing: true` gives a
+brush the stabilizer of earlier versions instead: the same jitter filter and string, with
+no steadying behind the pen and no tip cut, and pressures stored as given (after the
+pressure curve). A drawing that must come out point for point as an
 earlier version stored it needs `classic_smoothing: true` on its brushes.
 
 ### Timing

@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Improved: Clean ends where the pen lands and lifts
+<!-- id: imagination-clean-tips; show: imagination; icon: brush_ink -->
+When your pen lands or lifts, its tip often skids a pixel or two backwards and leaves a small knob or spur on a pointed end: Imagination now cuts that skid off, so lines start and end cleanly (a skid at the end goes as you lift the pen). **Classic smoothing** keeps every tip as drawn.
+
 ### Improved: Steadier slow lines
 <!-- id: imagination-steadier-lines; show: imagination; icon: brush_ink -->
 Slow lines in Imagination now come out steadier: the hand's tremor and the shiver in the line's width are evened out just behind the pen, while handwriting keeps its size and corners. For a brush's earlier feel, turn on **Classic smoothing** under **Smoothing** in the side panel.
