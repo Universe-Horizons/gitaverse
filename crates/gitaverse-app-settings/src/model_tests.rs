@@ -460,7 +460,8 @@ mod diff_layers {
             "puck": false,
             "puck_at": {"x": 0.25, "y": 1},
             "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size",
-                                "tilt": false, "taper": true, "classic_smoothing": true}},
+                                "tilt": false, "taper": true, "taper_length": 4.5,
+                                "classic_smoothing": true}},
             "later": "kept"
         });
         assert!(ok(SettingKey::UiImagination, &good));
@@ -480,6 +481,12 @@ mod diff_layers {
                                              "pressure": "size", "tilt": false, "taper": true},
                                      "pencil": {"classic_smoothing": false}}});
         assert!(ok(SettingKey::UiImagination, &old), "{old}");
+        // So do those saved before a brush had its taper length; both ends of its range are
+        // accepted.
+        for length in [json!(1), json!(2.5), json!(8)] {
+            let kept = json!({"brushes": {"ink": {"taper": true, "taper_length": length}}});
+            assert!(ok(SettingKey::UiImagination, &kept), "{kept}");
+        }
         // Imagination writes its `f32` values widened to `f64`: the least top (0.3 as an `f32`
         // is a little over 0.3) and the largest minimum (0.9 as an `f32` is a little under)
         // are inside their ranges.
@@ -500,6 +507,9 @@ mod diff_layers {
             json!({"brushes": {"ink": {"size": 0}}}),
             json!({"brushes": {"ink": {"pressure": "loud"}}}),
             json!({"brushes": {"ink": {"taper": 1}}}),
+            json!({"brushes": {"ink": {"taper_length": 0.9}}}),
+            json!({"brushes": {"ink": {"taper_length": 8.1}}}),
+            json!({"brushes": {"ink": {"taper_length": "long"}}}),
             json!({"brushes": {"ink": {"classic_smoothing": "on"}}}),
             json!({"brushes": {"ink": {"classic_smoothing": 1}}}),
         ] {

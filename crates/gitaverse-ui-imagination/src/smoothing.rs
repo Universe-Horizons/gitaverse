@@ -939,6 +939,7 @@ mod tests {
                 tilt: false,
                 engine: Engine::V3,
                 taper: false,
+                taper_length: crate::model::TaperLength::DEFAULT,
             },
             p,
         );

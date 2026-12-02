@@ -80,6 +80,7 @@ pub use crate::editor::Editor;
 pub use crate::model::{
     BrushKind, CanvasPreset, CanvasSize, Drawing, Dynamics, Engine, FillRegion, Group, GroupId,
     Layer, LayerEffect, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
+    TaperLength,
 };
 pub use crate::storage::{Catalog, DrawingRef, Library};
 pub use crate::view::ImaginationView;

@@ -813,7 +813,8 @@ pub(crate) const IMAGINATION_BRUSHES: [&str; 5] = ["pencil", "ink", "marker", "a
 /// `size` 0.5 to 500, `opacity` and `smoothing` 0 to 1, `pressure` `size`, `opacity` or
 /// `both`, `tilt`, `taper` and `classic_smoothing` booleans; `classic_smoothing`, the
 /// stabilizer of before the averaging one, is missing in settings saved before it existed,
-/// which read as off). Keys it does not know are kept, so a newer Gitaverse's settings survive an older one.
+/// which read as off; `taper_length`, how long the tapered ends are in brush sizes, 1 to 8,
+/// is missing in settings saved before it existed, which read as 2.5). Keys it does not know are kept, so a newer Gitaverse's settings survive an older one.
 fn imagination(v: &Value) -> Check<()> {
     let map = zod::object(v)?;
     if let Some(p) = map.get("pressure") {
@@ -847,6 +848,7 @@ fn imagination(v: &Value) -> Check<()> {
                 ("size", 0.5, 500.0),
                 ("opacity", 0.0, 1.0),
                 ("smoothing", 0.0, 1.0),
+                ("taper_length", 1.0, 8.0),
             ] {
                 if let Some(n) = b.get(field) {
                     zod::number(n, min, max).map_err(|e| at(e.at(field)))?;

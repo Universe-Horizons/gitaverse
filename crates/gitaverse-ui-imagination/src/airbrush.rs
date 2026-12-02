@@ -502,6 +502,7 @@ mod stroke_tests {
             tilt: false,
             engine: Engine::V2,
             taper: false,
+            taper_length: crate::model::TaperLength::DEFAULT,
         });
         for p in [0.0f32, 0.3, 1.0] {
             assert!((both.radius(p) - (0.6 + 0.4 * p).max(0.35)).abs() < 1e-5);
@@ -536,6 +537,7 @@ mod spray_tests {
             tilt: false,
             engine,
             taper: false,
+            taper_length: crate::model::TaperLength::DEFAULT,
         }
     }
 

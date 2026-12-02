@@ -45,6 +45,19 @@ const SWATCH: f32 = 18.0;
 const CLASSIC_SMOOTHING_TITLE: &str =
     "The stabilizer as it was: no steadying behind the pen, no tips cut";
 
+/// The tooltip of the "Taper length" slider.
+const TAPER_LENGTH_TITLE: &str = "How far from each end a stroke narrows to its point, in brush sizes. Strokes already drawn keep their length";
+
+/// The taper length slider's value, in brush sizes: `2.5 sizes`, `3 sizes`, `1 size`.
+pub(super) fn taper_length_text(length: crate::model::TaperLength) -> String {
+    let sizes = length.sizes();
+    if length == crate::model::TaperLength::MIN {
+        format!("{sizes} size")
+    } else {
+        format!("{sizes} sizes")
+    }
+}
+
 /// The size slider's position for a brush diameter (logarithmic).
 pub(super) fn size_to_fraction(size: f32) -> f32 {
     ((size / MIN_BRUSH_SIZE).ln() / (MAX_BRUSH_SIZE / MIN_BRUSH_SIZE).ln()).clamp(0.0, 1.0)
@@ -65,6 +78,15 @@ impl Slider {
             Self::Smoothing => "slider-smoothing",
             Self::Firmness => "slider-firmness",
             Self::MinPressure => "slider-min-pressure",
+            Self::TaperLength => "slider-taper-length",
+        }
+    }
+
+    /// The slider's tooltip, when it has one.
+    const fn title(self) -> Option<&'static str> {
+        match self {
+            Self::TaperLength => Some(TAPER_LENGTH_TITLE),
+            _ => None,
         }
     }
 }
@@ -107,6 +129,9 @@ impl ImaginationView {
             Slider::Opacity => p.editor.set_opacity(t),
             Slider::Tolerance => p.editor.set_fill_tolerance(t),
             Slider::Smoothing => p.editor.set_smoothing(t),
+            Slider::TaperLength => p
+                .editor
+                .set_taper_length(crate::model::TaperLength::from_fraction(t)),
             // Each slider moves its own part of the curve; the top stays where a fit put it.
             Slider::Firmness => {
                 let c = p.editor.pressure_curve();
@@ -147,6 +172,7 @@ impl ImaginationView {
             Slider::Opacity => b.opacity,
             Slider::Tolerance => fill.tolerance,
             Slider::Smoothing => b.smoothing,
+            Slider::TaperLength => b.dynamics.taper_length.fraction(),
             Slider::Firmness => e.pressure_curve().firmness,
             Slider::MinPressure => e.pressure_curve().min / crate::feel::MAX_MIN_PRESSURE,
             Slider::LayerOpacity => match e.selected_group() {
@@ -312,6 +338,9 @@ impl ImaginationView {
                             .bg(t.accent),
                     )
                     .child(Self::bounds_probe(key, cx))
+                    .when_some(s.title(), |d, title| {
+                        d.tooltip(gitaverse_ui_theme::widgets::tooltip(title))
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
@@ -489,7 +518,7 @@ impl ImaginationView {
                 cx,
             ))
             .child(Self::stabilizer_control(b, cx))
-            .child(Self::dynamics_controls(b, t, cx))
+            .child(self.dynamics_controls(b, t, cx))
             .into_any_element()
     }
 
@@ -519,8 +548,9 @@ impl ImaginationView {
     }
 
     /// What pressure drives on the brush (size, opacity or both), tilt shading and tapered
-    /// ends.
+    /// ends, with how long they are while they are on.
     fn dynamics_controls(
+        &self,
         b: crate::editor::BrushSettings,
         t: &Theme,
         cx: &mut Context<'_, Self>,
@@ -586,6 +616,15 @@ impl ImaginationView {
                             })),
                     ),
             )
+            .when(taper, |d| {
+                d.child(self.slider(
+                    Slider::TaperLength,
+                    "Taper length",
+                    taper_length_text(b.dynamics.taper_length),
+                    t,
+                    cx,
+                ))
+            })
             .into_any_element()
     }
 

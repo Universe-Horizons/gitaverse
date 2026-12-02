@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### New: Choose how long a stroke's tapered ends are
+<!-- id: imagination-taper-length; show: imagination; icon: brush_ink -->
+With **Tapered ends** on, a new slider **Taper length** in Imagination's side panel sets how far each end narrows to its point, from 1 to 8 brush sizes. Each brush keeps its own, and strokes you already drew keep theirs.
+
 ### Improved: Clean ends where the pen lands and lifts
 <!-- id: imagination-clean-tips; show: imagination; icon: brush_ink -->
 When your pen lands or lifts, its tip often skids a pixel or two backwards and leaves a small knob or spur on a pointed end: Imagination now cuts that skid off, so lines start and end cleanly (a skid at the end goes as you lift the pen). **Classic smoothing** keeps every tip as drawn.

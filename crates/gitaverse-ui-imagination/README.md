@@ -470,20 +470,46 @@ between 0.2 and 0.6 gets a top of 0.628 and a gamma of 1.54.
   stored, so pencil strokes saved with `+tilt` under the older, much stronger response (2.5
   times broader, 60 % lighter, soft) render with the new one.
 - **Tapered ends** (the ink pen's default, a chip for every brush; `feel::Tapers`): each end
-  narrows to a point over 2.5 brush sizes (`feel::TAPER_SIZES`, at least 3 canvas pixels), at
-  most 30 % of the stroke's length each, following `1 − (1 − u)²` (steepest at the tip, flat
-  where it meets the body); where the two ends meet the thinner wins, so a short stroke keeps
-  its body. The taper is drawn, not stored: it scales the radius from the arc length when the
-  stroke is rendered, so it is not in the stored pressures, and the stroke records it as
-  `+taper` in `dynamics`. The engine-3 pencil also lifts off to a point over 2.5 sizes and
-  touches down crisp, without the chip (`pencil::tapers`). Strokes of engines 1 and 2 had their
+  narrows to a point over the stroke's **taper length**, 2.5 brush sizes by default
+  (`model::TaperLength`, `feel::TAPER_SIZES`; at least 3 canvas pixels), at most 30 % of the
+  stroke's length each, following `1 − (1 − u)²` (steepest at the tip, flat where it meets
+  the body); where the two ends meet the thinner wins, so a short stroke keeps its body. The
+  taper is drawn, not stored: it scales the radius from the arc length when the stroke is
+  rendered, so it is not in the stored pressures, and the stroke records it as `+taper` in
+  `dynamics`. The engine-3 pencil also lifts off to a point over 2.5 sizes and touches down
+  crisp, without the chip (`pencil::tapers`); that lift-off is not the taper length's, and
+  where both apply the longer of the two wins. Strokes of engines 1 and 2 had their
   taper multiplied into their stored pressures (down to 35 % at the tip) and are drawn as
   stored. While the pen rests on a stroke's first point, that point follows the press, so the
   stroke leaves with the pressure the pen has when it moves off (a slow start does not begin
   with a blob); a tap's dot keeps the strongest pressure.
+  - **Taper length** is a brush setting, from 1 to 8 brush sizes in steps of 0.5, 2.5 by
+    default (what every taper was before it was a setting, so nothing changes until someone
+    moves it). It is the slider **Taper length** under the **Tapered ends** chip, shown while
+    the chip is on, kept per brush (`taper_length` in `ui.imagination`; `Editor::set_taper_length`;
+    the MCP server's `set_brush` and `canvas_info`; `stroke_score --taper-length`). A 6 px pen
+    tapers over 6, 15 or 48 px at 1, 2.5 or 8 sizes. The longer taper gives a long stroke an
+    elegant entry; a small letter has little room for it (each end still takes at most 30 %
+    of the stroke, so the letter keeps its body, and its ends are shorter than the setting).
+    The steepest taper (1 size) is a little fuller than the profile, the envelope of the
+    circles swept along it; from 2.5 sizes the outline follows the profile to within 3 % of
+    the width.
+  - **Each stroke records the length it was drawn with** (`Dynamics::taper_length`, written as
+    `taper_length`, see "Storage format"), so moving the setting later changes only the strokes
+    drawn after, never the ones in the drawing. The length is the default whenever the ends are
+    not tapered (`Dynamics::with_taper`), so strokes that look alike compare equal.
+  - **Live strokes and the length.** The tapers (`BrushParams::tapers`) are the only place that
+    reads it, so the live stroke, the tiles and the committed stroke agree for every length: a
+    segment is drawn for good once the tapers can no longer reach it, `unsettled` grows with the
+    length, and `settled` stays monotone in the stroke's length, as `editor::least_lengths`
+    needs (a test draws strokes of lengths around the thresholds at 1, 2.5 and 8 sizes and
+    checks that the last frame before the lift is the committed stroke). An end hook cut at the lift (see "Hooks at the tips") moves the tapered end,
+    which now reaches `REACH + length × size` from the shown end.
 
 These (each brush's stabilizer as `"classic_smoothing"`: without it, in settings saved
-before the averaging stabilizer, off), with the pressure curve, whether the puck shows and where it
+before the averaging stabilizer, off; its taper length in brush sizes as `"taper_length"`:
+without it, in settings saved before the length was a setting, 2.5, and a number out of range
+or between two steps is read as the nearest length), with the pressure curve, whether the puck shows and where it
 sits (`puck_at`: `x` and `y` from 0 to 1; missing or out of range, the corner), are the
 settings that follow the user (`prefs::Prefs`): kept in the app settings as `ui.imagination` (validated by
 `gitaverse-app-settings`) through the view model's `ImaginationPrefs` contract
@@ -616,6 +642,20 @@ arrives as a right button (GPUI), so it zooms too.
   `+tilt` when both are on (`"size+taper"`, `"both+tilt+taper"`; only that order is read). A
   tapered stroke always has a `dynamics` key. This build never writes it on strokes of engines 1
   and 2 (their taper is in their pressures), so their lines are byte-identical after a load and save.
+- **Taper length:** a tapered stroke whose ends are not the default 2.5 brush sizes long has
+  `"taper_length"` after `engine` (or after `dynamics`, or `opacity`, when those are not
+  written), in brush sizes from 1 to 8 in steps of 0.5, for example `"dynamics": "size+taper",
+  "engine": 3, "taper_length": 4.5`. A stroke at the default is written exactly as before the
+  key existed, and a stroke without the key has 2.5, so every existing file reads, renders and
+  saves byte-identical. It follows the policy of `dynamics` and `engine`: the key did not bump
+  `version`; a build that predates it ignores it, draws the stroke with the 2.5-size taper it
+  always drew, and drops the key if it saves the file (the points and `+taper` are kept); a
+  number off the grid (9, 0.5, 2.25) refuses the file like an engine this build does not know
+  (`FormatError::Invalid`), so it is never saved over; and a length on a stroke without
+  `+taper` is read and not kept, as `"engine": 1` is. The length is a key of its own, not part
+  of the `dynamics` name, because a name this build does not know refuses the whole file: an
+  older Gitaverse would not open a drawing for one stroke's taper length, where an ignored key
+  costs only that stroke's taper length if the older build saves.
 - **Determinism:** the writer is hand-written, not serde's pretty printer. Keys come in a fixed
   order with two-space indentation, and there is **one stroke per line**. Coordinates and sizes
   are rounded to 2 decimals; pressure, tilt and opacity to 3. Numbers have no trailing zeros, and
@@ -1024,8 +1064,9 @@ at those smoothings before the averaging stabilizer.
 
 ```text
 cargo run --release -p gitaverse-ui-imagination --example stroke_score -- \
-  [<drawing.json>] [--smoothing <0-100>] [--classic-smoothing] [--firmness <0-1>] \
-  [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] [--zoom <0.05-32>] [--out <folder>]
+  [<drawing.json>] [--smoothing <0-100>] [--classic-smoothing] [--taper-length <1-8>] \
+  [--firmness <0-1>] [--min-pressure <0-0.9>] [--top <0.3-1>] [--fit] [--zoom <0.05-32>] \
+  [--out <folder>]
 ```
 
 The example reads the sheet, or the `drawing.json` given (a `groups.json` beside it names each
@@ -1036,7 +1077,10 @@ dynamics, always with the current engine; unrotated at 100 %, or at `--zoom`) wi
 smoothing and the pressure curve of the flags (without them the app's defaults: smoothing 20
 with the averaging stabilizer and the linear curve, firmness 0.5, no minimum and a top of
 1). `--classic-smoothing` turns every brush's "Classic smoothing" on: the stabilizer as it
-was before the averaging one. `--fit` sets the firmness and
+was before the averaging one. `--taper-length` makes the ends of every tapered stroke that many
+brush sizes long (a multiple of 0.5; each stroke's own length without it, 2.5 on the sheet):
+the stored strokes record it and `--out` draws them so, while every number stays as it is
+(the taper is drawn, not stored in the points, and no measure reads it). `--fit` sets the firmness and
 the top as "Fit to my hand" would for the hand that drew the drawing, in place of `--firmness`
 and `--top` (`--min-pressure` still applies), and prints what it found in a `fit` line: how
 many body pressures, their median and their 99.5th percentile, and the top, gamma and
@@ -1435,7 +1479,10 @@ Open a drawing, put the keyboard and mouse away.
    little less steady, the width of an ink line shivers as the pressure does, and a skid at
    either end stays; at 80 it trails the pen as before. Pencil
    with Tilt shading: lean the pen: the stroke broadens and softens. Ink pen: strokes start and
-   end thin. Marker with Pressure drives Opacity: crossing the stroke over itself does not
+   end thin; move the **Taper length** slider under **Tapered ends** to 8 and draw a long
+   stroke (a long, thin entry), to 1 (a short, blunt one) and write a small letter with each
+   (it keeps its body); the strokes drawn before keep their length, and turning the chip off
+   hides the slider. Marker with Pressure drives Opacity: crossing the stroke over itself does not
    darken it.
 10. **Hover outline.** Hover over the canvas: a circle the size of the brush at this zoom
     follows the pen (a crosshair when it is tiny); zooming changes its size.

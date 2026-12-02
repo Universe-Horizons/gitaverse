@@ -18,6 +18,7 @@ use crate::keys;
 use crate::model::{
     BrushKind, Drawing, Dynamics, Engine, GroupId, Layer, MAX_BRUSH_SIZE, MAX_PAGE_NAME_CHARS,
     MAX_PAGES, MIN_BRUSH_SIZE, Notebook, Page, PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
+    TaperLength,
 };
 use crate::outline::{self, SpineWalker, StrokeCtx};
 use crate::pressure::PenSample;
@@ -490,6 +491,14 @@ impl Editor {
         self.brushes[b.index()].taper = on;
     }
 
+    /// Sets how long the current brush's tapered ends are, in brush sizes
+    /// ([`TaperLength`]). It applies to the strokes that follow, with the ends tapered
+    /// ([`Editor::set_taper`]); a stroke keeps the length it was drawn with.
+    pub fn set_taper_length(&mut self, length: TaperLength) {
+        let b = self.current_brush();
+        self.brushes[b.index()].dynamics.taper_length = length;
+    }
+
     /// Turns classic smoothing on or off for the current brush: the stabilizer as it was before
     /// the averaging one ([`BrushSettings::classic_smoothing`]), or, off, the averaging one.
     pub fn set_classic_smoothing(&mut self, on: bool) {
@@ -749,8 +758,7 @@ impl Editor {
             // New strokes always get the current engine, whatever a preset carried.
             dynamics: Some(Dynamics {
                 engine: Engine::CURRENT,
-                taper: settings.taper,
-                ..settings.dynamics
+                ..settings.dynamics.with_taper(settings.taper)
             }),
         };
         // The size and opacity as they will be stored, so the live stroke is the committed one.
@@ -3161,9 +3169,14 @@ mod tests {
         /// `TAPER_MAX_SHARE` of the stroke) the start taper follows the length the hook took,
         /// so there the start's pixels may change too.
         fn near_the_end(&self, size: f32) -> bool {
+            self.near_the_end_of(size, crate::feel::TAPER_SIZES)
+        }
+
+        /// [`Lift::near_the_end`] for ends tapered over `sizes` brush sizes.
+        fn near_the_end_of(&self, size: f32, sizes: f32) -> bool {
             let (length, start, end) = self.shown;
-            let reach = hooks::REACH + crate::feel::TAPER_SIZES * size + size + 2.0;
-            let short = length * crate::feel::TAPER_MAX_SHARE < crate::feel::TAPER_SIZES * size;
+            let reach = hooks::REACH + sizes * size + size + 2.0;
+            let short = length * crate::feel::TAPER_MAX_SHARE < sizes * size;
             let at_start = crate::feel::TAPER_MAX_SHARE * length + size + 2.0;
             self.changed.iter().all(|(x, y)| {
                 (x - end.0).hypot(y - end.1) <= reach
@@ -4286,6 +4299,144 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_taper_of_any_length_settles_on_a_length_the_stroke_cannot_lose() {
+        // As above, for the shortest, the default and the longest taper a brush can have: a
+        // 6 px pen's taper is 6, 15 or 48 px long, and its start taper is whole from 20, 50
+        // or 160 px on. Every frame before the lift is the committed stroke (or, for the end
+        // hook cut at the lift, near its end only).
+        let shaky_line = |length: f32| -> Vec<(f32, f32)> {
+            let n = (length / 0.8) as usize;
+            let mut path: Vec<(f32, f32)> = (0..=n)
+                .map(|i| {
+                    let x = 0.8 * i as f32;
+                    let tremor = 0.4 * (x * 1.3).sin() + 0.3 * (x * 0.83 + 1.0).sin();
+                    (12.0 + x, 50.0 + tremor)
+                })
+                .collect();
+            let last = path[path.len() - 1];
+            path.push((last.0 + 1.1, last.1 + 0.2));
+            path.push((last.0 + 0.2, last.1 - 0.1));
+            path
+        };
+        for (sizes, lengths) in [(1.0f32, 100..260), (2.5, 400..560), (8.0, 1400..1800)] {
+            for tenths in lengths.step_by(37) {
+                let length = tenths as f32 / 10.0;
+                let drawn = |e: &mut Editor| {
+                    e.set_size(6.0);
+                    e.set_taper_length(TaperLength::from_sizes(sizes).unwrap());
+                    assert!(e.brush_settings(BrushKind::Ink).taper);
+                };
+                let path = shaky_line(length);
+                let mut rested = path.clone();
+                rested.extend([path[path.len() - 1]; 12]);
+                let mut e = editor();
+                drawn(&mut e);
+                let lift = lift_after(&mut e, &rested, |i| 5 * i as u64);
+                assert_eq!((lift.cut, lift.worst), (0, 0), "{sizes} sizes, {length} px");
+                let stroke = e.drawing().layers[0].strokes[0].clone();
+                assert_eq!(stroke.dynamics().taper_length.sizes(), sizes);
+                let mut e = editor();
+                drawn(&mut e);
+                let lift = lift_after(&mut e, &path, |i| 5 * i as u64);
+                assert!(
+                    lift.cut > 0 && lift.near_the_end_of(6.0, sizes),
+                    "{sizes} sizes, {length} px, the step back at once: {lift:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_stroke_records_the_taper_length_it_was_drawn_with() {
+        let line = |e: &mut Editor, y: f32| draw(e, (20.0, y), (180.0, y));
+        let lengths = |e: &Editor| -> Vec<f32> {
+            e.drawing().layers[0]
+                .strokes
+                .iter()
+                .map(|s| s.dynamics().taper_length.sizes())
+                .collect()
+        };
+        let mut e = editor();
+        e.set_size(6.0);
+        // Nothing changes until someone moves it: 2.5, today's value.
+        assert_eq!(
+            e.brush_settings(BrushKind::Ink).dynamics.taper_length,
+            TaperLength::DEFAULT
+        );
+        line(&mut e, 20.0);
+        // Moved, it applies to the strokes that follow, and the stroke before keeps its look.
+        e.ensure_cache();
+        let before = e.cache().active_pixels().unwrap().clone();
+        e.set_taper_length(TaperLength::from_sizes(6.0).unwrap());
+        line(&mut e, 50.0);
+        e.set_taper_length(TaperLength::MIN);
+        line(&mut e, 80.0);
+        assert_eq!(lengths(&e), [2.5, 6.0, 1.0]);
+        e.ensure_cache();
+        let after = e.cache().active_pixels().unwrap();
+        let row = |p: &tiny_skia::Pixmap, y: u32| -> Vec<u8> {
+            (0..200).map(|x| p.pixel(x, y).unwrap().alpha()).collect()
+        };
+        for y in 14..26 {
+            assert_eq!(row(&before, y), row(after, y), "row {y}");
+        }
+        // The setting is each brush's own; the stroke of another brush has its own length.
+        e.set_tool(Tool::Brush(BrushKind::Marker));
+        assert_eq!(
+            e.brush_settings(BrushKind::Marker).dynamics.taper_length,
+            TaperLength::DEFAULT
+        );
+        e.set_taper(true);
+        line(&mut e, 110.0);
+        assert_eq!(*lengths(&e).last().unwrap(), 2.5);
+        e.set_taper_length(TaperLength::MAX);
+        line(&mut e, 140.0);
+        assert_eq!(*lengths(&e).last().unwrap(), 8.0);
+        assert_eq!(
+            e.brush_settings(BrushKind::Ink)
+                .dynamics
+                .taper_length
+                .sizes(),
+            1.0
+        );
+        // Without the tapered ends a stroke has the default length, whatever the setting.
+        e.set_taper(false);
+        line(&mut e, 170.0);
+        let last = e.drawing().layers[0].strokes.last().unwrap().clone();
+        assert!(!last.dynamics().taper);
+        assert_eq!(last.dynamics().taper_length, TaperLength::DEFAULT);
+        assert_eq!(
+            e.brush_settings(BrushKind::Marker).dynamics.taper_length,
+            TaperLength::MAX,
+            "the setting is kept for when the ends taper again"
+        );
+        // Presets restore it, and a brush's defaults carry the default length.
+        let presets = e.brush_presets();
+        let mut other = editor();
+        other.set_brush_presets(presets);
+        assert_eq!(
+            other.brush_settings(BrushKind::Ink).dynamics.taper_length,
+            TaperLength::MIN
+        );
+        assert_eq!(
+            BrushSettings::default_for(BrushKind::Ink)
+                .dynamics
+                .taper_length,
+            TaperLength::DEFAULT
+        );
+        // The drawing saves and opens with each stroke's own length.
+        let json = crate::format::to_json(e.notebook());
+        let back = crate::format::from_json(json.as_bytes()).unwrap();
+        let kept: Vec<f32> = back.pages[0].drawing.layers[0]
+            .strokes
+            .iter()
+            .map(|s| s.dynamics().taper_length.sizes())
+            .collect();
+        assert_eq!(kept, [2.5, 6.0, 1.0, 2.5, 8.0, 2.5]);
+        assert_eq!(&back, e.notebook());
     }
 
     #[test]

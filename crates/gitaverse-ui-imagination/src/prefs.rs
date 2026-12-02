@@ -14,8 +14,13 @@
 //!  "puck": true, "puck_at": {"x": 1, "y": 1},
 //!  "canvas": {"width": 2560, "height": 1600}, "page_turn": true, "page_spread": true,
 //!  "brush_rev": 3,
-//!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true, "classic_smoothing": false}, ...}}
+//!  "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.2, "pressure": "size", "tilt": false, "taper": true, "taper_length": 2.5, "classic_smoothing": false}, ...}}
 //! ```
+//!
+//! `taper_length` is how long a brush's tapered ends are, in brush sizes (1 to 8 in steps of
+//! 0.5; see [`TaperLength`]). Settings saved before it existed have none: it reads as 2.5, the
+//! length every taper had. A number out of range or between two steps reads as the nearest
+//! length.
 //!
 //! `classic_smoothing` is a brush's "Classic smoothing" (the stabilizer as it was before the
 //! averaging one, see [`BrushSettings::classic_smoothing`]). Settings saved before it existed
@@ -50,7 +55,7 @@ use serde_json::{Map, Value, json};
 
 use crate::editor::BrushSettings;
 use crate::feel::PressureCurve;
-use crate::model::{BrushKind, CanvasSize, PressureDrives};
+use crate::model::{BrushKind, CanvasSize, PressureDrives, TaperLength};
 use crate::navigation::PuckPlace;
 
 /// The revision of the brush defaults that [`Prefs::to_json`] writes as `brush_rev`. 3: the
@@ -200,6 +205,11 @@ impl Prefs {
                 if let Some(t) = b.get("taper").and_then(Value::as_bool) {
                     s.taper = t;
                 }
+                // Without it (settings from before the taper length): the length every taper
+                // had, 2.5 sizes. Out of range, or between two steps: the nearest length.
+                if let Some(n) = number(b.get("taper_length")) {
+                    s.dynamics.taper_length = TaperLength::nearest(n);
+                }
                 // Without it (settings from before the averaging stabilizer): off.
                 if let Some(c) = b.get("classic_smoothing").and_then(Value::as_bool) {
                     s.classic_smoothing = c;
@@ -229,6 +239,7 @@ impl Prefs {
                     "pressure": s.dynamics.pressure.as_str(),
                     "tilt": s.dynamics.tilt,
                     "taper": s.taper,
+                    "taper_length": s.dynamics.taper_length.sizes(),
                     "classic_smoothing": s.classic_smoothing,
                 }),
             );
@@ -319,7 +330,11 @@ mod tests {
         pencil.dynamics.tilt = false;
         p.brushes[BrushKind::Ink.index()].taper = false;
         p.brushes[BrushKind::Marker.index()].classic_smoothing = true;
+        p.brushes[BrushKind::Ink.index()].dynamics.taper_length =
+            TaperLength::from_sizes(4.5).unwrap();
+        p.brushes[BrushKind::Marker.index()].dynamics.taper_length = TaperLength::MAX;
         let json = p.to_json();
+        assert!(json.contains(r#""taper_length":4.5"#), "{json}");
         assert_eq!(Prefs::from_json(&json), p);
         // The same settings give the same text.
         assert_eq!(Prefs::from_json(&json).to_json(), json);
@@ -378,6 +393,54 @@ mod tests {
             p.brushes[BrushKind::Pencil.index()],
             BrushSettings::default_for(BrushKind::Pencil)
         );
+    }
+
+    #[test]
+    fn a_brushs_taper_length_is_kept_and_settings_without_one_read_as_2_5() {
+        let length = |json: &str, kind: BrushKind| brush(json, kind).dynamics.taper_length.sizes();
+        // Settings saved before the length: every brush has the length every taper had.
+        let old = r#"{"brush_rev": 3, "brushes": {"ink": {"size": 6, "opacity": 1, "smoothing": 0.6, "pressure": "size", "tilt": false, "taper": true}}}"#;
+        for kind in BrushKind::ALL {
+            assert_eq!(length(old, kind), 2.5, "{kind:?}");
+        }
+        assert!(brush(old, BrushKind::Ink).taper);
+        assert_eq!(
+            Prefs::default()
+                .to_json()
+                .matches(r#""taper_length":2.5"#)
+                .count(),
+            5
+        );
+        // Each brush's own, written in brush sizes and read back, with the old migrations
+        // leaving it alone.
+        let own = r#"{"brushes": {"ink": {"taper_length": 6}, "pencil": {"taper_length": 1},
+                                  "marker": {"taper_length": 3.5, "pressure": "size", "opacity": 0.5},
+                                  "airbrush": {"taper_length": 8, "pressure": "opacity"}}}"#;
+        assert_eq!(length(own, BrushKind::Ink), 6.0);
+        assert_eq!(length(own, BrushKind::Pencil), 1.0);
+        assert_eq!(length(own, BrushKind::Marker), 3.5);
+        assert_eq!(length(own, BrushKind::Airbrush), 8.0);
+        assert_eq!(length(own, BrushKind::Eraser), 2.5);
+        let prefs = Prefs::from_json(own);
+        assert_eq!(Prefs::from_json(&prefs.to_json()), prefs);
+        // Out of range is clamped, between two steps is the nearest one, anything but a number
+        // keeps the default.
+        for (text, want) in [
+            ("0", 1.0),
+            ("-3", 1.0),
+            ("0.9", 1.0),
+            ("8.4", 8.0),
+            ("1e9", 8.0),
+            ("4.2", 4.0),
+            ("4.3", 4.5),
+            ("\"long\"", 2.5),
+            ("null", 2.5),
+            ("true", 2.5),
+            ("[3]", 2.5),
+        ] {
+            let json = format!(r#"{{"brushes": {{"ink": {{"taper_length": {text}}}}}}}"#);
+            assert_eq!(length(&json, BrushKind::Ink), want, "{text}");
+        }
     }
 
     #[test]

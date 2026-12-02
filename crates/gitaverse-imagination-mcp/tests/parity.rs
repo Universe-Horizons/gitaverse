@@ -16,7 +16,7 @@ use gitaverse_imagination_mcp::pen::{self, PenPoint, TimedSample};
 use gitaverse_imagination_mcp::svg;
 use gitaverse_ui_imagination::editor::{BrushSettings, Editor, Tool};
 use gitaverse_ui_imagination::feel::PressureCurve;
-use gitaverse_ui_imagination::model::{BrushKind, Drawing, Notebook, Rgb8};
+use gitaverse_ui_imagination::model::{BrushKind, Drawing, Notebook, Rgb8, TaperLength};
 use gitaverse_ui_imagination::pressure::PenSample;
 use gitaverse_ui_imagination::storage::{Library, MemoryImaginationFs};
 use gitaverse_ui_imagination::transform::ViewTransform;
@@ -625,6 +625,101 @@ fn classic_smoothing_is_a_brush_setting_as_in_the_app() {
     assert_eq!(
         answer(&call(&mut server, "canvas_info", json!({})))["brush"]["classic_smoothing"],
         false
+    );
+}
+
+#[test]
+fn the_taper_length_is_a_brush_setting_as_in_the_app() {
+    let samples: Vec<TimedSample> = (0..160)
+        .map(|i| TimedSample {
+            x: 60.0 + 3.0 * i as f32,
+            y: 200.0 + 40.0 * (i as f32 * 0.05).sin(),
+            pressure: 0.7,
+            t_ms: f64::from(i) * 5.0,
+            tilt: Some((0.0, 0.0)),
+        })
+        .collect();
+    let mut server = Server::new(std::env::temp_dir());
+    call(
+        &mut server,
+        "new_canvas",
+        json!({"width": 800, "height": 400}),
+    );
+    // Reported with the brush: 2.5 sizes by default, for every brush.
+    let info = answer(&call(&mut server, "canvas_info", json!({})));
+    assert_eq!(info["brush"]["taper"], true);
+    assert_eq!(info["brush"]["taper_length"], 2.5);
+    // Set for the ink pen: reported, kept for the strokes that follow, and each brush's own.
+    let set = answer(&call(
+        &mut server,
+        "set_brush",
+        json!({"brush": "ink", "taper_length": 6}),
+    ));
+    assert_eq!(set["brush"]["taper_length"], 6.0);
+    call(
+        &mut server,
+        "stroke",
+        json!({"points": points_json(&samples)}),
+    );
+    // A stroke's own brush takes it too, for that stroke only; between two steps it is the
+    // nearest one.
+    call(
+        &mut server,
+        "stroke",
+        json!({"points": points_json(&samples), "brush": {"brush": "ink", "taper_length": 3.3}}),
+    );
+    let info = answer(&call(&mut server, "canvas_info", json!({})));
+    assert_eq!(info["brush"]["taper_length"], 6.0);
+    let marker = answer(&call(&mut server, "set_brush", json!({"brush": "marker"})));
+    assert_eq!(marker["brush"]["taper_length"], 2.5);
+    // `reset` restores the brush's defaults, the length with them.
+    let reset = answer(&call(
+        &mut server,
+        "set_brush",
+        json!({"brush": "ink", "reset": true}),
+    ));
+    assert_eq!(reset["brush"]["taper_length"], 2.5);
+    call(
+        &mut server,
+        "stroke",
+        json!({"points": points_json(&samples)}),
+    );
+
+    // The strokes are what the app's editor stores for the same input and lengths.
+    let direct = |sizes: f32| {
+        let mut e = direct_editor(800, 400);
+        e.set_tool(Tool::Brush(BrushKind::Ink));
+        e.set_taper_length(TaperLength::from_sizes(sizes).unwrap());
+        feed(&mut e, &samples);
+        e.drawing().layers[0].strokes[0].clone()
+    };
+    let served = server.drawer().session.editor().unwrap();
+    let strokes = &served.drawing().layers[0].strokes;
+    assert_eq!(strokes.len(), 3);
+    assert_eq!(strokes[0], direct(6.0));
+    assert_eq!(strokes[1], direct(3.5));
+    assert_eq!(strokes[2], direct(2.5));
+    let lengths: Vec<f32> = strokes
+        .iter()
+        .map(|s| s.dynamics().taper_length.sizes())
+        .collect();
+    assert_eq!(lengths, [6.0, 3.5, 2.5]);
+    // The default length is not written to the drawing, the others are.
+    let json = gitaverse_ui_imagination::format::to_json(served.notebook());
+    assert_eq!(json.matches("\"taper_length\"").count(), 2);
+
+    // Out of range or not a number is a tool error that names the field and changes nothing.
+    for bad in [json!(0.5), json!(9), json!("long")] {
+        let reply = server
+            .handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "set_brush", "arguments": {"taper_length": bad}}}))
+            .unwrap();
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        let why = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(why.contains("taper_length"), "{why}");
+    }
+    assert_eq!(
+        answer(&call(&mut server, "canvas_info", json!({})))["brush"]["taper_length"],
+        2.5
     );
 }
 
