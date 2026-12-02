@@ -941,6 +941,13 @@ mod spray_tests {
 
     /// Hand-made spans (straight, curved, a pressure ramp, a tap) stamped in Deposit mode at
     /// three scales, hashed.
+    #[cfg_attr(
+        not(all(target_os = "linux", target_arch = "x86_64")),
+        expect(
+            dead_code,
+            reason = "the one test that reads them is pinned to one platform"
+        )
+    )]
     fn golden_stamps() -> Vec<(String, u64)> {
         let mut out = Vec::new();
         for engine in [Engine::Classic, Engine::V2, Engine::V3] {

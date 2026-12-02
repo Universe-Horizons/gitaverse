@@ -19,6 +19,7 @@ How to write and run the tests of Gitaverse (Rust, `crates/`). The strategy is d
 | `cargo xtask check-a11y [--release]` | The desktop app's accessibility trees (start screen, demo, palette, dialogs, toast, the changed-files trees of a commit, of the working copy and in high contrast) in an isolated AT-SPI session under `xvfb-run`, against the rules of [accessibility.md](accessibility.md) (Linux) |
 | `GITAVERSE_TEST_GIT=<git> cargo test --workspace --no-fail-fast` | The whole suite on another git: the git matrix (2.39.5 and the newest release, built from source; [ci-cd.md](../infrastructure/ci-cd.md#the-git-matrix-by-hand)) |
 | `xvfb-run -a cargo run -p gitaverse-desktop -- --smoke-test` | The desktop window opens on a virtual display and draws its first frame |
+| `cargo run --release -p gitaverse-ui-imagination --example stroke_score` | Imagination's stroke scorecard: the measures of a sheet of real, recorded strokes, for the strokes as recorded and as the engine stores them when they are drawn again (§8.5) |
 
 Environment variables: `GITAVERSE_TEST_GIT` (the git binary of the fixtures and the engine under test; an explicit path also goes first on the isolated environment's `PATH`, so code that locates `git` on `PATH` finds the same one), `GITAVERSE_TEST_KEEP_TMP=1` (keep temporary repositories), `GITAVERSE_TEST_LARGE=1` (enable the 100k- and 1M-commit repository tests), `PROPTEST_CASES` (raise the property case count, for nightly-strength runs), `GOLDEN_RECORD=1` (the self-recording golden tests rewrite their expectations).
 
@@ -199,6 +200,17 @@ What stays on fakes: unit tests keep `create_test_session` over `InMemoryReadMod
 - `gitaverse-ui-overlays` view tests (`tests/analysis.rs`): consent shows what goes, unchecking a file prepares again, the preview is local, Analyse sends with consent accepted; Escape sends nothing; the consent facts are labelled estimates; **a sentinel key typed into the settings dialog is in no `Debug` of the state or the bridge, reaches the bridge as a `Secret`, and the field is empty after Save**; Save does nothing without a keychain; effort and the repository switch are saved.
 - `gitaverse-desktop`: the panic hook's line never contains a registered key or URL credentials.
 - `check-a11y`: the six `analysis-*` screens with their rules, including `Expect::NoValue("API key")`.
+
+### 8.5 Imagination's stroke scorecard
+
+Whether a change to Imagination's pen input (the pressure curve, the stabilizer, the minimum point distance) or to a brush law makes real strokes better is measured on real strokes, not on a synthetic pen.
+
+- **The sheet**: `crates/gitaverse-ui-imagination/tests/fixtures/real_strokes` holds 65 strokes of one hand (33 pencil, 32 ink pen, 6,631 stored points) as a `drawing.json`, the group of each stroke (`groups.json`) and the measures' reference values from an independent numpy implementation (`reference-metrics.json`). The handwriting strokes were turned and scattered, so no word can be read.
+- **The scorecard** (`tests/support/scorecard`, test support that the `stroke_score` example includes with `#[path]`; not crate API): the ink pen's body width and its p90 / p10 (line weight), the pencil's ridge tone, the body pressures, the turning and tremor of three line samples, the ink pen's width shiver, the backward hooks at the stroke tips, and the shape of replayed strokes against their input.
+- **`tests/stroke_quality.rs`**: the sheet loads as the app saves it; the measures give the reference values (to 1e-9 of each value, 1e-6 through a brush law); a replay through `Editor::begin_stroke` / `extend_stroke` / `end_stroke` at smoothing 0 with the linear curve gives back every recorded point from a zoom of 8, and all but the points the minimum point distance drops at 100 %; a replay at the defaults stays within the stabilizer's bound, with no more tremor or hooks than recorded and the width shiver within 5 % of it. How much tremor and width shiver the default stabilizer may leave are constants at the top of the file, and the hooks it may leave an assertion: an engine change that is meant to move them tightens them there.
+- **The example** prints the scorecard for the input and for what the engine stored, with the smoothing, the pressure curve and the zoom given by flags. Run it before and after an engine change and compare the two prints.
+
+What each measure is, the numbers of today's engine and what the sheet cannot tell are in the [crate README](../../crates/gitaverse-ui-imagination/README.md#stroke-scorecard).
 
 ## 9. Benchmarks
 

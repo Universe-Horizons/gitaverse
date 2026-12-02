@@ -1,0 +1,949 @@
+//! Stroke quality on a real hand's strokes: the recorded sheet `tests/fixtures/real_strokes`
+//! (its README says what it holds), the scorecard's measures against the reference values an
+//! independent numpy implementation gave for that sheet, and what the editor stores when the
+//! sheet's strokes are drawn again (`support::scorecard`, shared with the `stroke_score`
+//! example, which prints the same numbers).
+//!
+//! The stored points depend on the pressure curve, the stabilizer, the minimum point distance
+//! and the quantization. The tests state what holds today. The places where a planned change
+//! must tighten them are marked `STEP 4` (the averaging stabilizer takes the tremor and the
+//! width shiver out of the default mode) and `STEP 5` (backward hooks are removed there).
+//! Smoothing 0 is the raw mode: a change that leaves it alone leaves its two tests alone.
+
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::cast_precision_loss,
+    clippy::float_cmp,
+    reason = "test helpers outside #[test] functions, and exact comparisons of stored decimals"
+)]
+
+mod support;
+
+use std::f64::consts::SQRT_2;
+use std::sync::OnceLock;
+
+use gitaverse_ui_imagination::editor::BrushSettings;
+use gitaverse_ui_imagination::feel::{PressureCurve, Smoother};
+use gitaverse_ui_imagination::format;
+use gitaverse_ui_imagination::model::{
+    BrushKind, COORD_DECIMALS, Drawing, Dynamics, Engine, FillRegion, Layer, Notebook, Page,
+    PageId, PressureDrives, Rgb8, Stroke, StrokePoint,
+};
+use serde_json::Value;
+
+use support::scorecard::measures::{self, Offsets, StrokeShape, Track};
+use support::scorecard::{
+    DRAWING, Replay, Scorecard, Shape, Sheet, fixture_dir, pen_strokes, report, tracks,
+};
+
+/// `Editor`'s `MIN_POINT_DISTANCE` (private): a sample closer than this to the last stored
+/// point, in view pixels, is not stored unless the stroke turns sharply there.
+const MIN_POINT_DISTANCE: f32 = 0.4;
+/// `Editor`'s `MIN_POINT_FLOOR` (private): the least distance between two stored points at any
+/// zoom, canvas pixels.
+const MIN_POINT_FLOOR: f32 = 0.05;
+/// The zoom from which the minimum point distance is at its floor: every sample farther than
+/// [`MIN_POINT_FLOOR`] from the last stored point is stored.
+const FLOOR_ZOOM: f32 = MIN_POINT_DISTANCE / MIN_POINT_FLOOR;
+
+/// The most of its recorded tremor each line sample may keep when the sheet is drawn again at
+/// the defaults, by stroke. Today the default stabilizer (the one-euro filter on its leash,
+/// here for a second time) leaves 0.91 of the squiggle's (26), 0.80 of the slow outline's (27)
+/// and 0.74 of the light arc's (28).
+///
+/// STEP 4 (averaging stabilizer): the tremor of the slow outline and of the light arc must
+/// fall. Lower their bounds to what the new stabilizer reaches. The squiggle is a zigzag the
+/// hand meant: what it must keep is [`SQUIGGLE_TURNING_KEPT`].
+const TREMOR_KEPT_AT_DEFAULTS: [(usize, f64); 3] = [(26, 0.95), (27, 0.85), (28, 0.80)];
+/// The least of its recorded turning the squiggle (stroke 26) keeps at the defaults: its
+/// zigzag is drawn, not tremor, and a stabilizer must leave it. Today it keeps 0.91.
+const SQUIGGLE_TURNING_KEPT: f64 = 0.85;
+/// How far a side of a stroke's bounding box (of at least 8 px) may change when the sheet is
+/// drawn again at the defaults, as a share of the recorded side. Today the worst is the width
+/// of stroke 63, a fast and sparse letter stroke: 30.3 px comes back as 29.1 px (0.960), since
+/// the jitter filter trails the pen by up to its leash at each turn. 6 of the 118 sides lose
+/// more than 2 %.
+///
+/// STEP 4 (averaging stabilizer): letters must keep their size. Lower this as far as the new
+/// stabilizer allows.
+const BOX_CHANGE_AT_DEFAULTS: f64 = 0.05;
+/// The most of the ink pen's recorded width shiver that may be left when the sheet is drawn
+/// again at the defaults: of its rms, and of its largest value. Today nothing steadies the
+/// pressure, so all of it stays: the rms goes from 0.0658 to 0.0655 px and the largest value
+/// from 0.661 to 0.670 px (where a neighbouring point is dropped, the local mean it is
+/// measured against moves a little).
+///
+/// STEP 4 (pressure smoothing): the shiver must fall. Lower both to what the smoothing
+/// reaches.
+const SHIVER_RMS_KEPT_AT_DEFAULTS: f64 = 1.05;
+/// See [`SHIVER_RMS_KEPT_AT_DEFAULTS`].
+const SHIVER_LARGEST_KEPT_AT_DEFAULTS: f64 = 1.05;
+
+/// What a measure of positions and pressures alone may differ from its reference value by, as
+/// a share of the value. Both sides compute in `f64` from the same decimals: on the recorded
+/// sheet they agree to 5e-16.
+const REFERENCE_TOLERANCE: f64 = 1e-9;
+/// The same for a measure that goes through a brush law (widths, tones, the width shiver): the
+/// laws are evaluated in `f32` here, as the renderer evaluates them, and in `f64` by the
+/// reference. On the recorded sheet they agree to 5e-7.
+const LAW_TOLERANCE: f64 = 1e-6;
+
+/// The recorded sheet (read once).
+fn sheet() -> &'static Sheet {
+    static SHEET: OnceLock<Sheet> = OnceLock::new();
+    SHEET.get_or_init(|| Sheet::fixture().expect("the recorded sheet loads"))
+}
+
+/// The recorded sheet drawn again with `replay`.
+fn drawn_again(replay: &Replay) -> Notebook {
+    replay
+        .run(&sheet().notebook)
+        .expect("the editor takes every stroke")
+}
+
+/// Smoothing 0 and the linear curve at `zoom`: the editor stores the pen's samples raw.
+fn raw(zoom: f32) -> Replay {
+    Replay {
+        smoothing: 0.0,
+        curve: PressureCurve::default(),
+        zoom,
+        ..Replay::default()
+    }
+}
+
+/// The bytes of the recorded sheet's drawing.
+fn recorded_json() -> String {
+    std::fs::read_to_string(fixture_dir().join(DRAWING)).unwrap()
+}
+
+/// The reference values of the recorded sheet.
+fn reference() -> Value {
+    let path = fixture_dir().join("reference-metrics.json");
+    serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+}
+
+/// Asserts that `actual` is the reference's `expected` within the share `tolerance` of it.
+#[track_caller]
+fn assert_within(tolerance: f64, actual: f64, expected: &Value, what: &str) {
+    let expected = expected
+        .as_f64()
+        .unwrap_or_else(|| panic!("{what}: the reference has no number"));
+    assert!(
+        (actual - expected).abs() <= tolerance * expected.abs(),
+        "{what}: {actual} here, {expected} in the reference"
+    );
+}
+
+/// Asserts that `actual`, a measure of positions and pressures alone, is the reference's
+/// `expected`.
+#[track_caller]
+fn assert_reference(actual: f64, expected: &Value, what: &str) {
+    assert_within(REFERENCE_TOLERANCE, actual, expected, what);
+}
+
+/// Asserts that `actual`, a measure that goes through a brush law, is the reference's
+/// `expected`.
+#[track_caller]
+fn assert_law_reference(actual: f64, expected: &Value, what: &str) {
+    assert_within(LAW_TOLERANCE, actual, expected, what);
+}
+
+/// Asserts that the count `actual` is the reference's `expected`.
+#[track_caller]
+fn assert_count(actual: usize, expected: &Value, what: &str) {
+    assert_eq!(Some(actual as u64), expected.as_u64(), "{what}");
+}
+
+// ------------------------------------------------------------------ the recorded sheet
+
+#[test]
+fn the_recorded_sheet_is_a_drawing_as_imagination_saves_it() {
+    let sheet = sheet();
+    let nb = &sheet.notebook;
+    assert_eq!((nb.width(), nb.height()), (1180, 900));
+    assert_eq!(nb.pages.len(), 1);
+    assert_eq!(nb.pages[0].drawing.layers.len(), 1);
+    // The file is byte for byte what the app writes for this drawing, so every value is on the
+    // grid the engine stores (2 decimals for coordinates, 3 for pressure and tilt).
+    assert_eq!(format::to_json(nb), recorded_json());
+
+    let strokes = pen_strokes(nb);
+    assert_eq!(strokes.len(), 65);
+    assert_eq!(strokes.iter().map(|s| s.points.len()).sum::<usize>(), 6631);
+    let of = |brush| strokes.iter().filter(|s| s.brush == brush).count();
+    assert_eq!((of(BrushKind::Pencil), of(BrushKind::Ink)), (33, 32));
+    for s in &strokes {
+        // Drawn with the current engine at each brush's defaults.
+        let defaults = BrushSettings::default_for(s.brush);
+        assert_eq!((s.size, s.opacity), (defaults.size, defaults.opacity));
+        assert_eq!(
+            s.dynamics(),
+            Dynamics {
+                taper: defaults.taper,
+                ..defaults.dynamics
+            }
+        );
+        assert_eq!(s.dynamics().engine, Engine::CURRENT);
+        assert_eq!(s.color, Rgb8::new(0x1d, 0x1d, 0x1f));
+        // No sample is a pen-up (pressure 0), so a replay never takes the lifting path.
+        assert!(s.points.iter().all(|p| p.pressure > 0.0));
+    }
+    // 63 strokes carry the pen's tilt; two pencil strokes (24 and 25) have none.
+    let tilted = strokes
+        .iter()
+        .filter(|s| s.points.iter().all(|p| p.tilt.is_some()))
+        .count();
+    let plain = strokes
+        .iter()
+        .filter(|s| s.points.iter().all(|p| p.tilt.is_none()))
+        .count();
+    assert_eq!((tilted, plain), (63, 2));
+
+    let count = |group: &str| sheet.group(group).len();
+    assert_eq!(
+        (count("sketch"), count("lines"), count("letters")),
+        (26, 3, 36)
+    );
+    assert_eq!(sheet.lines(), [26, 27, 28]);
+    assert!(
+        sheet
+            .lines()
+            .iter()
+            .all(|i| strokes[*i].brush == BrushKind::Ink)
+    );
+}
+
+#[test]
+fn the_measures_give_the_reference_values_on_the_recorded_points() {
+    let sheet = sheet();
+    let reference = reference();
+    let card = Scorecard::of_notebook(&sheet.notebook, &sheet.lines());
+
+    let fixture = &reference["fixture"];
+    assert_count(card.strokes, &fixture["strokes"], "strokes");
+    assert_eq!(card.brushes, [33, 32, 0, 0, 0], "pencil, ink, and no other");
+    assert_count(card.points, &fixture["points"], "points");
+    assert_eq!(
+        Some(u64::from(sheet.notebook.width())),
+        fixture["width"].as_u64()
+    );
+    assert_eq!(
+        Some(u64::from(sheet.notebook.height())),
+        fixture["height"].as_u64()
+    );
+
+    let width = card.ink_width.expect("ink strokes");
+    let expected = &reference["ink_body_width_px"];
+    assert_law_reference(width.p10, &expected["p10"], "ink width p10");
+    assert_law_reference(width.median, &expected["median"], "ink width median");
+    assert_law_reference(width.p90, &expected["p90"], "ink width p90");
+    assert_law_reference(width.ratio(), &expected["ratio"], "ink width p90 / p10");
+    assert_count(width.n, &expected["n"], "ink width points");
+
+    let tone = card.pencil_tone.expect("pencil strokes");
+    let expected = &reference["pencil_ridge_tone"];
+    assert_law_reference(tone.p10, &expected["p10"], "pencil tone p10");
+    assert_law_reference(tone.median, &expected["median"], "pencil tone median");
+    assert_law_reference(tone.p90, &expected["p90"], "pencil tone p90");
+    assert_law_reference(tone.range(), &expected["range"], "pencil tone p90 - p10");
+    assert_count(tone.n, &expected["n"], "pencil tone points");
+
+    for (band, key) in [
+        (card.pressure, "pressure_body_all"),
+        (card.ink_pressure, "pressure_body_ink"),
+        (card.pencil_pressure, "pressure_body_pencil"),
+    ] {
+        let band = band.expect(key);
+        let expected = &reference[key];
+        assert_reference(band.p10, &expected["p10"], key);
+        assert_reference(band.p25, &expected["p25"], key);
+        assert_reference(band.median, &expected["median"], key);
+        assert_reference(band.p75, &expected["p75"], key);
+        assert_reference(band.p90, &expected["p90"], key);
+        if let Some(p99) = expected.get("p99") {
+            assert_reference(band.p99, p99, key);
+        }
+        assert_count(band.n, &expected["n"], key);
+    }
+
+    assert_eq!(card.lines.len(), 3);
+    for line in &card.lines {
+        let key = format!("stroke_{}", line.stroke);
+        let expected = &reference["turning_deg_per_100px"][&key];
+        let turning = line.turning.expect("a line sample is long enough");
+        assert_count(line.points, &expected["points"], &key);
+        assert_reference(line.length, &expected["length_px"], &key);
+        assert_reference(turning.absolute, &expected["absolute"], &key);
+        assert_reference(turning.net, &expected["net"], &key);
+        assert_reference(turning.tremor(), &expected["tremor"], &key);
+    }
+
+    let shiver = card.shiver.expect("ink strokes long enough");
+    let expected = &reference["ink_width_shimmer_px"];
+    assert_law_reference(shiver.rms, &expected["rms"], "width shiver rms");
+    assert_law_reference(shiver.max, &expected["max"], "width shiver max");
+    assert_count(shiver.n, &expected["n"], "width shiver points");
+
+    let expected = &reference["hooks"];
+    assert_count(card.hooks.judged, &expected["judged"], "hooks judged");
+    assert_count(
+        card.start_hooks().len(),
+        &expected["with_start_hook"],
+        "start hooks",
+    );
+    assert_count(
+        card.end_hooks().len(),
+        &expected["with_end_hook"],
+        "end hooks",
+    );
+    let listed = expected["strokes"].as_array().expect("the hooks' strokes");
+    assert_eq!(card.hooks.strokes.len(), listed.len());
+    let strokes = pen_strokes(&sheet.notebook);
+    let groups = sheet.groups.as_ref().expect("the sheet's groups");
+    for ((stroke, hook), expected) in card.hooks.strokes.iter().zip(listed) {
+        let what = format!("the hooks of stroke {stroke}");
+        assert_count(*stroke, &expected["stroke"], &what);
+        assert_eq!(
+            Some(strokes[*stroke].brush.as_str()),
+            expected["brush"].as_str()
+        );
+        assert_eq!(Some(groups[*stroke].as_str()), expected["group"].as_str());
+        assert_count(hook.start_points, &expected["start_points"], &what);
+        assert_count(hook.end_points, &expected["end_points"], &what);
+        // A tip without a hook has a length of exactly 0 on both sides.
+        for (px, key) in [(hook.start_px, "start_px"), (hook.end_px, "end_px")] {
+            if expected[key].as_f64() == Some(0.0) {
+                assert_eq!(px, 0.0, "{what}");
+            } else {
+                assert_reference(px, &expected[key], &what);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ drawn again, raw
+
+/// Smoothing 0 stores the pen's samples raw. Where the minimum point distance is at its floor
+/// (from a zoom of 8, where it is 0.05 canvas pixels, less than the 0.057 px between the
+/// sheet's closest neighbours), a replay with the linear curve is therefore the identity:
+/// every stroke comes back with every recorded point, bit for bit, and the drawing serializes
+/// to the fixture's own bytes. The quantization changes nothing: the recorded values are
+/// already on the grid the engine stores (the fixture is a drawing as the app saves it).
+///
+/// This is the raw mode's contract ("0 stores the pen's samples raw" in the README): the
+/// stabilizer and the tip clean-up of the other modes do not touch it.
+#[test]
+fn smoothing_0_gives_back_every_recorded_point_where_the_spacing_allows_it() {
+    let sheet = sheet();
+    let closest = tracks(&sheet.notebook)
+        .iter()
+        .flat_map(|t| t.arc.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>())
+        .fold(f64::INFINITY, f64::min);
+    assert!(
+        closest > f64::from(MIN_POINT_FLOOR),
+        "two recorded neighbours are {closest} px apart"
+    );
+    let stored = drawn_again(&raw(FLOOR_ZOOM));
+    assert_eq!(stored, sheet.notebook);
+    assert_eq!(format::to_json(&stored), recorded_json());
+}
+
+/// At 100 % a replay at smoothing 0 keeps the recorded points except those the minimum point
+/// distance drops (the sheet was drawn zoomed in a little, so some of its points are closer
+/// than 0.4 px). Exactly:
+///
+/// - the stored points are a subsequence of the recorded ones, the first and the last
+///   recorded point included, and nothing but the points changes;
+/// - every stored point is a recorded point bit for bit (position, pressure, tilt), except
+///   that the first point has the pressure of a recorded point that rested within the minimum
+///   distance of it (while the pen rests on its first point, that point follows the press);
+/// - a point is dropped only for being closer than the minimum distance to the last stored
+///   point (exactly as far is not closer), so no recorded point is farther than that from the
+///   stored path.
+#[test]
+fn smoothing_0_at_100_percent_drops_only_points_closer_than_the_minimum_distance() {
+    let sheet = sheet();
+    let min_step = f64::from(MIN_POINT_DISTANCE);
+    let drawn = drawn_again(&raw(1.0));
+    let (recorded, stored) = (pen_strokes(&sheet.notebook), pen_strokes(&drawn));
+    assert_eq!(stored.len(), recorded.len());
+    let (mut kept, mut shortened, mut pressed) = (0, 0, Vec::new());
+    for (number, (input, output)) in recorded.iter().zip(&stored).enumerate() {
+        let settings = |s: &Stroke| Stroke {
+            points: Vec::new(),
+            ..s.clone()
+        };
+        assert_eq!(settings(output), settings(input), "stroke {number}");
+        let (first_in, first_out) = (input.points[0], output.points[0]);
+        assert_eq!(
+            (first_out.x, first_out.y, first_out.tilt),
+            (first_in.x, first_in.y, first_in.tilt),
+            "stroke {number} starts where it was recorded"
+        );
+        assert_eq!(output.points.last(), input.points.last(), "stroke {number}");
+        // The rest, in order, among the recorded points after the first.
+        let mut rest = input.points[1..].iter();
+        for p in &output.points[1..] {
+            assert!(
+                rest.any(|q| q == p),
+                "stroke {number}: {p:?} is not a recorded point in order"
+            );
+        }
+        if first_out.pressure != first_in.pressure {
+            // The pressure of a recorded point that rested on the first.
+            let resting = input.points[1..]
+                .iter()
+                .take_while(|q| {
+                    f64::from(q.x - first_in.x).hypot(f64::from(q.y - first_in.y)) < min_step
+                })
+                .any(|q| q.pressure == first_out.pressure);
+            assert!(resting, "stroke {number}: {first_out:?}");
+            pressed.push(number);
+        }
+        kept += output.points.len();
+        shortened += usize::from(output.points.len() < input.points.len());
+    }
+    // 114 of the 6,631 points go, from 15 strokes; three strokes leave with another pressure.
+    assert_eq!((kept, shortened), (6517, 15));
+    assert_eq!(pressed, [28, 45, 52]);
+    // The comparison with the minimum distance is strict, and it is made in `f32`. Point 29 of
+    // stroke 48 lies 0.32 and 0.24 px from point 28, the stored point before it: 0.4 px, which
+    // in `f32` is the threshold itself. It is not closer, so it is stored.
+    let (before, at) = (recorded[48].points[28], recorded[48].points[29]);
+    assert_eq!((at.x - before.x).hypot(at.y - before.y), MIN_POINT_DISTANCE);
+    assert!(stored[48].points.contains(&before) && stored[48].points.contains(&at));
+
+    let shape = Shape::of_notebooks(&sheet.notebook, &drawn);
+    assert_eq!(shape.stored_off_input().max, 0.0);
+    assert!(
+        shape.farthest_input().px < min_step,
+        "{:?}",
+        shape.farthest_input()
+    );
+    assert_eq!((shape.start_moved().px, shape.end_moved().px), (0.0, 0.0));
+}
+
+// ------------------------------------------------------------------ drawn again, at the defaults
+
+/// Drawn again at the app's defaults (smoothing 20, the linear curve, 100 %), the strokes
+/// stay within the stabilizer's bound of what was recorded, in both directions, and keep
+/// their ends.
+#[test]
+fn the_default_stabilizer_keeps_every_stroke_within_its_bound_of_the_recorded_one() {
+    let sheet = sheet();
+    let replay = Replay::default();
+    for brush in [BrushKind::Pencil, BrushKind::Ink] {
+        assert_eq!(
+            BrushSettings::default_for(brush).smoothing,
+            replay.smoothing
+        );
+    }
+    assert!(replay.curve.is_identity());
+    let stored = drawn_again(&replay);
+    let (input_tracks, stored_tracks) = (tracks(&sheet.notebook), tracks(&stored));
+    let shape = Shape::of(&input_tracks, &stored_tracks);
+
+    // The farthest the stabilizer holds the stroke from the pen (`feel::Smoother`: the jitter
+    // leash, and above smoothing 20 the string), canvas pixels, and half a diagonal of the
+    // grid the stored points are rounded to.
+    //
+    // STEP 4 (averaging stabilizer): a stage that moves the stroke by its own bounded amount
+    // adds that amount here (and to the README's account of the stabilizer); the assertions
+    // below stay.
+    let stabilizer = Smoother::new(replay.smoothing, replay.zoom);
+    let bound = f64::from((stabilizer.leash() + stabilizer.string()) / replay.zoom);
+    let grid = 10f64.powi(-i32::try_from(COORD_DECIMALS).unwrap());
+    let rounding = 0.5 * grid * SQRT_2 + 1e-6;
+    assert_eq!(bound, 0.75);
+    // Every stored point is a steadied sample (or the pen's last position).
+    let strayed = shape.farthest_stored();
+    assert!(strayed.px <= bound + rounding, "{strayed:?}");
+    // A sample is steadied, then stored or left out within the minimum point distance of the
+    // last stored point.
+    let missed = shape.farthest_input();
+    let spacing = f64::from(MIN_POINT_DISTANCE / replay.zoom);
+    assert!(missed.px <= bound + spacing + rounding, "{missed:?}");
+    // The stroke starts on the pen's first sample and is finished to its last.
+    assert_eq!(shape.start_moved().px, 0.0);
+    assert!(
+        shape.end_moved().px < f64::from(MIN_POINT_FLOOR),
+        "{:?}",
+        shape.end_moved()
+    );
+    // A stroke gains at most the pen's last position after its last steadied sample, and no
+    // shape shrinks or grows by more than the bound allows on each side (letters keep their
+    // size).
+    for (number, (s, (input, output))) in shape
+        .strokes
+        .iter()
+        .zip(input_tracks.iter().zip(&stored_tracks))
+        .enumerate()
+    {
+        assert!(s.stored_points <= s.input_points + 1, "stroke {number}");
+        let ((iw, ih), (ow, oh)) = (input.extent(), output.extent());
+        for (recorded, drawn) in [(iw, ow), (ih, oh)] {
+            assert!(
+                drawn <= recorded + 2.0 * (bound + rounding)
+                    && drawn >= recorded - 2.0 * (bound + spacing + rounding),
+                "stroke {number}: a side of {recorded} px became {drawn} px"
+            );
+        }
+    }
+    let points = |of: fn(&StrokeShape) -> usize| shape.strokes.iter().map(of).sum::<usize>();
+    assert!(points(|s| s.stored_points) < points(|s| s.input_points));
+
+    // STEP 4 (averaging stabilizer): letters must keep their size; see
+    // `BOX_CHANGE_AT_DEFAULTS`.
+    for (side, ratios) in [
+        ("width", shape.width_ratios()),
+        ("height", shape.height_ratios()),
+    ] {
+        let (least, most) = ratios.expect("boxes of at least 8 px");
+        assert!(
+            least >= 1.0 - BOX_CHANGE_AT_DEFAULTS && most <= 1.0 + BOX_CHANGE_AT_DEFAULTS,
+            "a box's {side} became {least} to {most} of the recorded one"
+        );
+    }
+}
+
+/// What drawing the sheet again at the defaults does to the faults the scorecard exists for:
+/// a slow line's tremor, the ink pen's width shiver and the backward hooks at the tips. Today
+/// the engine takes a little of the tremor out and leaves the rest as the hand made it.
+#[test]
+fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
+    let sheet = sheet();
+    let lines = sheet.lines();
+    let input = Scorecard::of_notebook(&sheet.notebook, &lines);
+    let stored = Scorecard::of_notebook(&drawn_again(&Replay::default()), &lines);
+
+    // STEP 4 (averaging stabilizer): the tremor must fall; see `TREMOR_KEPT_AT_DEFAULTS`.
+    assert_eq!(
+        TREMOR_KEPT_AT_DEFAULTS.map(|(stroke, _)| stroke),
+        [26, 27, 28],
+        "a bound for each line sample"
+    );
+    assert_eq!(lines, [26, 27, 28]);
+    for (stroke, kept) in TREMOR_KEPT_AT_DEFAULTS {
+        let turning = |card: &Scorecard| {
+            card.line(stroke)
+                .and_then(|line| line.turning)
+                .expect("a line sample is long enough")
+        };
+        let (before, after) = (turning(&input), turning(&stored));
+        assert!(
+            after.tremor() <= kept * before.tremor(),
+            "stroke {stroke}: a tremor of {} became {}",
+            before.tremor(),
+            after.tremor()
+        );
+        if stroke == 26 {
+            // The squiggle's zigzag is the drawing: it stays.
+            assert!(
+                after.absolute >= SQUIGGLE_TURNING_KEPT * before.absolute,
+                "the squiggle's turning of {} became {}",
+                before.absolute,
+                after.absolute
+            );
+        }
+    }
+
+    // STEP 4 (pressure smoothing): the shiver must fall; see `SHIVER_RMS_KEPT_AT_DEFAULTS`.
+    let (before, after) = (
+        input.shiver.expect("ink strokes long enough"),
+        stored.shiver.expect("the ink strokes drawn again"),
+    );
+    assert!(
+        after.rms <= SHIVER_RMS_KEPT_AT_DEFAULTS * before.rms
+            && after.max <= SHIVER_LARGEST_KEPT_AT_DEFAULTS * before.max,
+        "a shiver of {before:?} became {after:?}"
+    );
+
+    // STEP 5 (hook removal): the hooks must go. Today the engine leaves them about where the
+    // hand made them: drawn again, 17 strokes start with a backward hook (16 of the 19
+    // recorded ones, and stroke 39) and 6 of the 7 recorded ones still end with one. Tighten
+    // both to `== 0` (or to the strokes the removal deliberately leaves, named here with the
+    // reason).
+    assert_eq!(
+        (input.start_hooks().len(), input.end_hooks().len()),
+        (19, 7)
+    );
+    assert_eq!(stored.hooks.judged, input.hooks.judged);
+    assert!(stored.start_hooks().len() <= input.start_hooks().len());
+    assert!(stored.end_hooks().len() <= input.end_hooks().len());
+}
+
+// ------------------------------------------------------------------ the replay and the text
+
+fn stroke(brush: BrushKind, dynamics: Dynamics, points: &[(f32, f32, f32)]) -> Stroke {
+    let defaults = BrushSettings::default_for(brush);
+    let mut stroke = Stroke {
+        brush,
+        color: Rgb8::new(40, 90, 200),
+        size: defaults.size,
+        opacity: defaults.opacity,
+        points: points
+            .iter()
+            .map(|(x, y, p)| StrokePoint::new(*x, *y, *p))
+            .collect(),
+        fill: None,
+        dynamics: Some(dynamics),
+    };
+    stroke.quantize();
+    stroke
+}
+
+#[test]
+fn a_replay_keeps_pages_layers_and_fills_and_gives_each_stroke_its_own_brush() {
+    let line = |y: f32| [(10.0, y, 0.3), (14.5, y + 2.25, 0.6), (30.0, y, 0.9)];
+    let current = |brush| Dynamics {
+        taper: brush == BrushKind::Ink,
+        ..Dynamics::default_for(brush)
+    };
+    let mut first = Drawing::new(64, 48);
+    first.layers[0].strokes = BrushKind::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, brush)| stroke(*brush, current(*brush), &line(8.0 + 6.0 * i as f32)))
+        .collect();
+    // A fill and a stroke without a point are not pen strokes: they stay as they are.
+    let fill = Stroke::fill(
+        FillRegion::from_mask((2, 2), (2, 1), [true, true]),
+        Rgb8::new(200, 30, 30),
+        0.5,
+    );
+    first.layers[0].strokes.insert(2, fill);
+    first.layers[0]
+        .strokes
+        .push(stroke(BrushKind::Ink, current(BrushKind::Ink), &[]));
+    // A hidden, locked layer keeps its strokes too: the replay draws on a page of its own.
+    let mut hidden = Layer::new("Hidden");
+    hidden.visible = false;
+    hidden.locked = true;
+    hidden.strokes = vec![stroke(
+        BrushKind::Pencil,
+        Dynamics {
+            pressure: PressureDrives::Opacity,
+            tilt: true,
+            ..current(BrushKind::Pencil)
+        },
+        &line(40.0),
+    )];
+    first.layers.push(hidden);
+    let mut second = Drawing::new(64, 48);
+    second.layers[0].strokes = vec![stroke(
+        BrushKind::Marker,
+        current(BrushKind::Marker),
+        &line(20.0),
+    )];
+    let mut notebook = Notebook::from_drawing(first);
+    notebook.pages.push(Page {
+        id: PageId(2),
+        name: "Page 2".to_owned(),
+        drawing: second,
+    });
+
+    let stored = raw(FLOOR_ZOOM).run(&notebook).unwrap();
+    assert_eq!(stored, notebook);
+    assert_eq!(pen_strokes(&stored).len(), 7);
+
+    // A stroke of an older engine is drawn again with the current one: its points and what
+    // its pressure drives stay, its laws are today's.
+    let mut old = notebook.clone();
+    old.pages[1].drawing.layers[0].strokes[0].dynamics = None;
+    let again = raw(FLOOR_ZOOM).run(&old).unwrap();
+    let (classic, again) = (
+        &old.pages[1].drawing.layers[0].strokes[0],
+        &again.pages[1].drawing.layers[0].strokes[0],
+    );
+    assert_eq!(again.points, classic.points);
+    assert_eq!(
+        again.dynamics,
+        Some(Dynamics {
+            engine: Engine::CURRENT,
+            ..Dynamics::classic(BrushKind::Marker)
+        })
+    );
+}
+
+#[test]
+fn the_scorecard_prints_the_input_beside_what_the_engine_stored() {
+    let sheet = sheet();
+    let lines = sheet.lines();
+    let stored = drawn_again(&raw(1.0));
+    let text = report::text(
+        &Scorecard::of_notebook(&sheet.notebook, &lines),
+        &Scorecard::of_notebook(&stored, &lines),
+        &Shape::of_notebooks(&sheet.notebook, &stored),
+    );
+    // Each line with its runs of spaces as one.
+    let rows: Vec<String> = text
+        .lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    for expected in [
+        "input stored",
+        "strokes 65 65",
+        "points 6631 6517",
+        "ink pen body width, px p10 3.974 4.096",
+        "pencil ridge tone p10 0.5059 0.5059",
+        "body pressure, every brush p10 0.549 0.553",
+        "line sample, stroke 27 points 530 482",
+        "of it tremor 368.3 364.2",
+        "ink pen width shiver, px rms 0.0658 0.0621",
+        "backward hooks strokes judged 62 62",
+        "with one at the start 19 19",
+        "with one at the end 7 7",
+        "start hooks, input: strokes 6 14 22 23 27 31 34 40 45 49 50 52 53 55 57 60 62 63 64",
+        "end hooks, stored: strokes 35 41 50 57 58 62 63",
+        "the stored strokes against the input",
+        "stored points off the input path, px largest 0.000 (stroke 0), rms 0.000",
+        "input points off the stored path, px largest 0.198 (stroke 26), rms 0.006",
+        "bounding box width, stored / input 1.000 to 1.000 (boxes at least 8 px wide)",
+        "start moved, px largest 0.000 (stroke 0)",
+    ] {
+        assert!(
+            rows.iter().any(|row| row == expected),
+            "no line reads {expected:?} in:\n{text}"
+        );
+    }
+    assert!(
+        text.lines().all(|l| l == l.trim_end()),
+        "no trailing spaces"
+    );
+
+    // The heading names the settings as the app shows them.
+    assert_eq!(
+        Replay::default().describe(),
+        "smoothing 20, pressure curve linear (firmness 0.5, minimum 0), zoom 1, 5 ms between \
+         samples"
+    );
+    let firm = Replay {
+        smoothing: 0.35,
+        curve: PressureCurve::new(1.0, 0.1),
+        zoom: 2.0,
+        ..Replay::default()
+    };
+    assert_eq!(
+        firm.describe(),
+        "smoothing 35, pressure curve gamma 3 (firmness 1, minimum 0.1), zoom 2, 5 ms between \
+         samples"
+    );
+}
+
+// ------------------------------------------------------------------ the measures on known shapes
+
+fn ink(points: &[(f32, f32, f32)]) -> Track {
+    Track::of(&stroke(
+        BrushKind::Ink,
+        Dynamics::default_for(BrushKind::Ink),
+        points,
+    ))
+}
+
+#[test]
+fn percentiles_are_linear_between_the_two_nearest_ranks() {
+    let values = [1.0, 2.0, 3.0, 4.0];
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+    assert!(close(measures::percentile(&values, 50.0), 2.5));
+    assert!(close(measures::percentile(&values, 10.0), 1.3));
+    assert!(close(measures::percentile(&values, 90.0), 3.7));
+    assert_eq!(measures::percentile(&values, 0.0), 1.0);
+    assert_eq!(measures::percentile(&values, 100.0), 4.0);
+    assert_eq!(measures::percentile(&[7.0], 90.0), 7.0);
+    assert!(measures::percentile(&[], 50.0).is_nan());
+}
+
+#[test]
+fn the_body_of_a_stroke_leaves_out_both_ends_and_short_strokes() {
+    // 41 points 1 px apart: arc 0 to 40, the body strictly between 6 and 34.
+    let long: Vec<(f32, f32, f32)> = (0..=40u8)
+        .map(|i| (10.0 + f32::from(i), 20.0, 0.5))
+        .collect();
+    let body: Vec<usize> = ink(&long).body().collect();
+    assert_eq!(
+        (body.first(), body.last(), body.len()),
+        (Some(&7), Some(&33), 27)
+    );
+    // 20 points are too few.
+    assert_eq!(ink(&long[..20]).body().count(), 0);
+    assert_eq!(ink(&long[..21]).body().count(), 13);
+}
+
+#[test]
+fn turning_tells_a_shapes_own_turning_from_its_tremor() {
+    // A quarter circle of radius 50 px, a point every degree, and the same arc drawn with a
+    // tremor: the radius wobbles by ±0.3 px every 4°.
+    let arc = |tremor: f32| -> Vec<(f32, f32, f32)> {
+        (0..=90u8)
+            .map(|deg| {
+                let a = f32::from(deg).to_radians();
+                // (Fading in and out, so both arcs leave and arrive in the same direction.)
+                let fade = (f32::from(deg) * 2.0).to_radians().sin();
+                let r = 50.0 + tremor * fade * (f32::from(deg) * 90.0).to_radians().sin();
+                (100.0 + r * a.cos(), 100.0 + r * a.sin(), 0.5)
+            })
+            .collect()
+    };
+    // It turns 90° over 78.5 px: 114.6° per 100 px, all of it the shape's own (the measure
+    // sees the 77 turns between 78 steps of 1 px: 113.1).
+    let steady = measures::turning(&ink(&arc(0.0))).unwrap();
+    assert!((112.0..116.0).contains(&steady.net), "{steady:?}");
+    assert!(steady.tremor() < 1.0, "{steady:?}");
+    // The tremor turns the line back and forth many times over, and the arc is still the arc.
+    let shaky = measures::turning(&ink(&arc(0.3))).unwrap();
+    assert!(shaky.tremor() > 500.0, "{shaky:?}");
+    assert!(
+        (shaky.net - steady.net).abs() < 10.0,
+        "{shaky:?} {steady:?}"
+    );
+    // Under three resampled points there is no turn to measure.
+    assert_eq!(
+        measures::turning(&ink(&[(0.0, 0.0, 0.5), (1.5, 0.0, 0.5)])),
+        None
+    );
+}
+
+#[test]
+fn the_width_shiver_is_the_width_less_its_smoothed_self() {
+    // An ink stroke 60 px long whose pressure alternates by ±0.02 around 0.5: the 6 px ink pen
+    // is 6 × (0.15 + 0.85 p) wide, so its width alternates by ±0.102 px around its mean.
+    let points = |ripple: f32| -> Vec<(f32, f32, f32)> {
+        (0..=60u8)
+            .map(|i| {
+                let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+                (10.0 + f32::from(i), 20.0, 0.5 + ripple * sign)
+            })
+            .collect()
+    };
+    let rippled = measures::Shiver::of(&measures::shiver(&ink(&points(0.02)))).unwrap();
+    assert!((rippled.rms - 0.102).abs() < 0.002, "{rippled:?}");
+    assert!((rippled.max - 0.102).abs() < 0.002, "{rippled:?}");
+    // The points more than 8 px from both ends: arc 9 to 51.
+    assert_eq!(rippled.n, 43);
+    let even = measures::Shiver::of(&measures::shiver(&ink(&points(0.0)))).unwrap();
+    assert!(even.rms < 1e-6 && even.max < 1e-6, "{even:?}");
+    // Too few points, or another brush: not measured.
+    assert_eq!(
+        measures::shiver(&ink(&points(0.02)[..40])),
+        Vec::<f64>::new()
+    );
+    let pencil = Track::of(&stroke(
+        BrushKind::Pencil,
+        Dynamics::default_for(BrushKind::Pencil),
+        &points(0.02),
+    ));
+    assert_eq!(measures::shiver(&pencil), Vec::<f64>::new());
+}
+
+#[test]
+fn a_backward_hook_is_a_tip_that_first_runs_the_wrong_way() {
+    // A 6 px ink stroke 80 px to the right (reach 7.2 px).
+    let straight: Vec<(f32, f32, f32)> = (0..=80u8)
+        .map(|i| (20.0 + f32::from(i), 30.0, 0.5))
+        .collect();
+    assert_eq!(
+        measures::hook(&ink(&straight)),
+        Some(measures::Hook::default())
+    );
+    // The pen lands, skids 1.2 px to the left in two samples, then draws the line.
+    let mut hooked = vec![(21.2, 30.0, 0.5), (20.6, 30.0, 0.5)];
+    hooked.extend(&straight);
+    let found = measures::hook(&ink(&hooked)).unwrap();
+    assert_eq!((found.start_points, found.end_points), (2, 0));
+    assert!(
+        (found.start_px - 1.2).abs() < 1e-9 && found.end_px == 0.0,
+        "{found:?}"
+    );
+    // The same skid as the pen lifts.
+    let mut lifted = straight.clone();
+    lifted.extend([(99.4, 30.0, 0.5), (98.8, 30.0, 0.5)]);
+    let found = measures::hook(&ink(&lifted)).unwrap();
+    assert_eq!((found.start_points, found.end_points), (0, 2));
+    assert!((found.end_px - 1.2).abs() < 1e-9, "{found:?}");
+    // A skid under 0.3 px is not a hook, and neither is a curl to the side.
+    let mut slight = vec![(20.25, 30.0, 0.5)];
+    slight.extend(&straight);
+    assert_eq!(
+        measures::hook(&ink(&slight)),
+        Some(measures::Hook::default())
+    );
+    let mut sideways = vec![(20.0, 31.5, 0.5)];
+    sideways.extend(&straight);
+    assert_eq!(
+        measures::hook(&ink(&sideways)),
+        Some(measures::Hook::default())
+    );
+    // Shorter than four reaches (28.8 px), or under 8 points: not judged.
+    assert_eq!(measures::hook(&ink(&straight[..=28])), None);
+    assert!(measures::hook(&ink(&straight[..=29])).is_some());
+    let sparse: Vec<(f32, f32, f32)> = (0..7u8)
+        .map(|i| (20.0 + 10.0 * f32::from(i), 30.0, 0.5))
+        .collect();
+    assert_eq!(measures::hook(&ink(&sparse)), None);
+}
+
+#[test]
+fn the_shape_measures_tell_how_far_a_stroke_moved_and_shrank() {
+    // A 40 × 20 px corner, and the same corner drawn 0.3 px lower and 10 % smaller.
+    let corner = |scale: f32, dy: f32| -> Vec<(f32, f32, f32)> {
+        let mut points: Vec<(f32, f32, f32)> = (0..=40u8)
+            .map(|i| (10.0 + scale * f32::from(i), 10.0 + dy, 0.5))
+            .collect();
+        points.extend(
+            (1..=20u8).map(|i| (10.0 + scale * 40.0, 10.0 + dy + scale * f32::from(i), 0.5)),
+        );
+        points
+    };
+    let (input, same) = (ink(&corner(1.0, 0.0)), ink(&corner(1.0, 0.0)));
+    let unmoved = StrokeShape::of(&input, &same);
+    assert_eq!(
+        unmoved.stored_off_input,
+        Offsets {
+            max: 0.0,
+            sum_sq: 0.0,
+            n: 61
+        }
+    );
+    assert_eq!(
+        (unmoved.width_ratio, unmoved.height_ratio),
+        (Some(1.0), Some(1.0))
+    );
+    assert_eq!((unmoved.start_moved, unmoved.end_moved), (0.0, 0.0));
+
+    let lower = StrokeShape::of(&input, &ink(&corner(1.0, 0.3)));
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    assert!(
+        close(lower.start_moved, 0.3) && close(lower.end_moved, 0.3),
+        "{lower:?}"
+    );
+    assert!(close(lower.stored_off_input.max, 0.3), "{lower:?}");
+    assert!(lower.stored_off_input.rms() < 0.3 && lower.stored_off_input.rms() > 0.2);
+    assert!(close(lower.input_off_stored.max, 0.3), "{lower:?}");
+
+    let smaller = StrokeShape::of(&input, &ink(&corner(0.9, 0.0)));
+    assert!(close(smaller.width_ratio.unwrap(), 0.9), "{smaller:?}");
+    assert!(close(smaller.height_ratio.unwrap(), 0.9), "{smaller:?}");
+    assert_eq!((smaller.input_points, smaller.stored_points), (61, 61));
+    assert!(close(smaller.end_moved, (4.0f64).hypot(2.0)), "{smaller:?}");
+    // The input's far end is the point farthest from the smaller corner: from its own end.
+    assert!(
+        close(smaller.input_off_stored.max, (4.0f64).hypot(2.0)),
+        "{smaller:?}"
+    );
+
+    // A side under 8 px has no ratio: a flat line's height says nothing of its shape.
+    let flat = ink(&[(0.0, 0.0, 0.5), (30.0, 0.5, 0.5)]);
+    let shape = StrokeShape::of(&flat, &flat);
+    assert_eq!((shape.width_ratio, shape.height_ratio), (Some(1.0), None));
+    // Many strokes: the worst of each and where it was found.
+    let all = Shape::of(
+        &[input.clone(), input.clone()],
+        &[same, ink(&corner(1.0, 0.3))],
+    );
+    assert_eq!(all.farthest_stored().stroke, 1);
+    assert!(close(all.farthest_stored().px, 0.3));
+    assert_eq!(all.strokes.len(), 2);
+    assert_eq!(all.width_ratios(), Some((1.0, 1.0)));
+}

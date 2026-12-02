@@ -1,0 +1,16 @@
+# Real strokes
+
+A sheet of strokes drawn by hand, recorded once, for the stroke scorecard (`examples/stroke_score.rs` and `tests/stroke_quality.rs`; see "Stroke scorecard" in the [crate README](../../../README.md#stroke-scorecard)).
+
+- **`drawing.json`**: 65 strokes (33 pencil, 32 ink pen) with 6,631 points on one 1180 × 900 page, as Imagination saves a drawing (one stroke per line). They were recorded on 2026-11-30 with a Wacom One 14 and the engine-3 build, at the default smoothing of 20 and the linear pressure curve, each brush at its default size.
+- **`groups.json`**: the group of each stroke, in the drawing's order.
+
+  | Group | Strokes | What |
+  |---|---|---|
+  | `sketch` | 0 to 25 | a pencil sketch, as drawn and moved as a whole (2,740 points) |
+  | `lines` | 26 to 28 | three ink line samples, as drawn and moved as a whole: a squiggle (26), a slow outline (27) and a light arc (28) (1,049 points). The scorecard measures their turning and tremor |
+  | `letters` | 29 to 64 | handwriting, 29 strokes in ink and 7 in pencil (2,842 points). Each stroke was turned by quarter turns or mirrored, and the strokes were scattered, so no word can be read while each stroke's pen dynamics stay exact |
+
+- **`reference-metrics.json`**: the scorecard's measures on these points, from an independent Python (numpy) implementation; the `note` of each block defines its measure. `tests/stroke_quality.rs` holds the Rust measures to these values. They describe the recorded points, not the engine, so they change only when the sheet does, and then they are computed again by code that shares nothing with `tests/support/scorecard`.
+
+What the sheet is not: these are stored points, what the editor kept after the jitter filter and the minimum point distance. They carry no timestamps and not the pen's raw noise, and 98.7 % of their pressures are multiples of 1/255 (the pen's pressure reached the app in 256 steps when they were recorded). Strokes 24 and 25 have no tilt. Only the pencil and the ink pen were used.
