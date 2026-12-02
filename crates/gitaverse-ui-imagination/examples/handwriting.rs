@@ -13,6 +13,14 @@
 //! left and the same with the ideal pen path in red on the right) and, for the live/commit
 //! comparison, `<case>_livediff.png`. `metrics.txt` repeats what is printed.
 //!
+//! The shape error and the live/commit difference leave out the end hooks the engine cuts
+//! when the pen lifts (`crate::hooks`): the shape is measured against the ideal path less
+//! the points nearest to a cut hook, and "live≠commit" over the strokes whose end was not cut,
+//! so both stay at what the engine gives a stroke it does not cut (lifting the pen changes no
+//! pixel). The cuts are reported apart, at the end of each line: how many strokes lost an end
+//! hook, how far the ideal path's hook lies from the stored stroke, and the live/commit
+//! difference of those strokes.
+//!
 //! The `pencil_pressure` case draws the pencil's pressure response on a page of its own:
 //! lines at 0.05, 0.2, 0.35, 0.5 and 1.0, a 0 → 1 ramp and handwriting at a constant 0.3 and
 //! 0.6 (`pencil_pressure*.png`, also as the canvas shows them at zoom 0.5 and 0.33), directly
@@ -843,9 +851,18 @@ struct Case {
 struct Rendered {
     flat: Pixmap,
     /// The largest per-pixel alpha difference between the live display and the committed
-    /// layer, for each stroke, and its map.
+    /// layer, over the strokes whose end hook was not cut, and its map: lifting the pen
+    /// changes no pixel, so this is 0.
     live_diff: Vec<u8>,
+    /// The same over the strokes whose end hook was cut when the pen lifted (the one
+    /// exception: the hook's pixels change, those of the segments before it whose curve read
+    /// it, and a tapered end's).
+    cut_diff: Vec<u8>,
     stored: Vec<Vec<Pt>>,
+    /// For each committed stroke whose end hook was cut, the stroke as the pen drew it (as
+    /// lifting would commit it with the hook kept, `LayerCache::live_strokes`): the stored
+    /// stroke is its first points.
+    kept: Vec<Option<Vec<Pt>>>,
     /// The side channel's pressure error against each sample's own, per pointer event.
     pen_errs: Vec<f32>,
     /// Each committed stroke's stored pressures.
@@ -877,7 +894,9 @@ fn run(case: &Case, page: &Page) -> Rendered {
     let mut rng = Rng(0x5eed);
     let (w, h) = (page.width as usize, page.height as usize);
     let mut live_diff = vec![0u8; w * h];
+    let mut cut_diff = vec![0u8; w * h];
     let mut stored = Vec::new();
+    let mut kept = Vec::new();
     let mut pen_errs: Vec<f32> = Vec::new();
     // The window position of canvas point p: zoom and an origin (the view's scale is 1).
     let win = |p: Pt| (100.0 + p.0 * case.zoom, 80.0 + p.1 * case.zoom);
@@ -998,9 +1017,24 @@ fn run(case: &Case, page: &Page) -> Rendered {
                 pen_errs[press] = (fix.pressure - first.pressure).abs();
             }
         }
+        // What lifting the pen would commit with an end hook kept: the stroke on screen.
+        let shown = e.cache().live_strokes().first().map(|s| s.points.clone());
+        let count = e.drawing().layers[e.active()].strokes.len();
         let before = e.cache().active_pixels().unwrap().clone();
         e.end_stroke();
         let after = e.cache().active_pixels().unwrap();
+        // The committed stroke, when there is one, and whether its end hook was cut: it is
+        // the first points of the stroke on screen and fewer (any other difference is the
+        // engine's, and counts against "lifting changes no pixel").
+        let committed = e.drawing().layers[e.active()]
+            .strokes
+            .get(count)
+            .map(|st| st.points.clone());
+        let cut = match (&shown, &committed) {
+            (Some(shown), Some(st)) => st.len() < shown.len() && shown[..st.len()] == st[..],
+            _ => false,
+        };
+        let diff = if cut { &mut cut_diff } else { &mut live_diff };
         for (i, (a, b)) in before
             .data()
             .chunks(4)
@@ -1008,13 +1042,16 @@ fn run(case: &Case, page: &Page) -> Rendered {
             .enumerate()
         {
             let dlt = a[3].abs_diff(b[3]);
-            live_diff[i] = live_diff[i].max(dlt);
+            diff[i] = diff[i].max(dlt);
         }
-        if let Some(layer) = e.drawing().layers.get(e.active())
-            && let Some(st) = layer.strokes.last()
-        {
-            stored.push(st.points.iter().map(|p| (p.x, p.y)).collect());
-            stored_pressure.push(st.points.iter().map(|p| p.pressure).collect());
+        if let Some(st) = committed {
+            stored.push(st.iter().map(|p| (p.x, p.y)).collect());
+            stored_pressure.push(st.iter().map(|p| p.pressure).collect());
+            kept.push(
+                shown
+                    .filter(|_| cut)
+                    .map(|k| k.iter().map(|p| (p.x, p.y)).collect()),
+            );
         }
         clock += events.last().unwrap().0 - clock + 0.15;
     }
@@ -1022,7 +1059,9 @@ fn run(case: &Case, page: &Page) -> Rendered {
     Rendered {
         flat,
         live_diff,
+        cut_diff,
         stored,
+        kept,
         pen_errs,
         stored_pressure,
         raw_peak,
@@ -1120,12 +1159,12 @@ impl Img {
 
 // ------------------------------------------------------------------ measurements
 
-/// The farthest any ideal point is from the stored polyline, and the mean, canvas pixels.
-fn fidelity(ideal: &[Pt], stored: &[Pt]) -> (f32, f32) {
-    if stored.len() < 2 {
-        return (0.0, 0.0);
-    }
-    let seg = |p: Pt, a: Pt, b: Pt| {
+/// The distance from `p` to the polyline `line`, and the arc length along it of the nearest
+/// point.
+fn nearest_on(p: Pt, line: &[Pt]) -> (f32, f32) {
+    let (mut best, mut at, mut s) = (f32::MAX, 0.0, 0.0);
+    for w in line.windows(2) {
+        let (a, b) = (w[0], w[1]);
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l2 = dx * dx + dy * dy;
         let t = if l2 > 0.0 {
@@ -1133,19 +1172,47 @@ fn fidelity(ideal: &[Pt], stored: &[Pt]) -> (f32, f32) {
         } else {
             0.0
         };
-        (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
-    };
-    let mut worst: f32 = 0.0;
-    let mut sum = 0.0;
-    for p in ideal.iter().step_by(3) {
-        let d = stored
-            .windows(2)
-            .map(|w| seg(*p, w[0], w[1]))
-            .fold(f32::MAX, f32::min);
-        worst = worst.max(d);
-        sum += d;
+        let d = (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy);
+        if d < best {
+            (best, at) = (d, s + t * l2.sqrt());
+        }
+        s += l2.sqrt();
     }
-    (worst, sum / ideal.iter().step_by(3).count() as f32)
+    (best, at)
+}
+
+/// How far the curve the rasterizer walks through the stored points (Catmull-Rom) leaves the
+/// ideal path, worst and mean over every third ideal point, less the end hook the engine cut
+/// when the pen lifted: the ideal points nearest to the part of the stroke as drawn (`kept`,
+/// whose first points are the stored ones) after the stored stroke's last point are left out.
+/// Returns (worst, mean) over the rest and the worst distance of those left out from the
+/// stored stroke (0 when nothing was cut).
+fn fidelity_uncut(ideal: &[Pt], stored: &[Pt], kept: Option<&[Pt]>) -> (f32, f32, f32) {
+    if stored.len() < 2 {
+        return (0.0, 0.0, 0.0);
+    }
+    let curve = walked(stored);
+    let (on, off) = uncut_points(ideal, stored, kept);
+    let dist = |p: &Pt| nearest_on(*p, &curve).0;
+    let worst = on.iter().map(dist).fold(0.0, f32::max);
+    let mean = on.iter().map(dist).sum::<f32>() / on.len().max(1) as f32;
+    let cut = off.iter().map(dist).fold(0.0, f32::max);
+    (worst, mean, cut)
+}
+
+/// Every third point of the ideal path, split into those off the end hook the engine cut and
+/// those on it (nearest to the part of the stroke as drawn, `kept`, after the stored stroke's
+/// last point). All are off it when nothing was cut.
+fn uncut_points(ideal: &[Pt], stored: &[Pt], kept: Option<&[Pt]>) -> (Vec<Pt>, Vec<Pt>) {
+    let every = ideal.iter().step_by(3).copied();
+    let Some(kept) = kept.filter(|k| k.len() > stored.len() && !stored.is_empty()) else {
+        return (every.collect(), Vec::new());
+    };
+    let cut_from: f32 = kept[..stored.len()]
+        .windows(2)
+        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+        .sum();
+    every.partition(|p| nearest_on(*p, kept).1 <= cut_from + 1e-3)
 }
 
 /// Ink (darkness, 0..1 of black on white) summed down each column of rows `y0..y1`, for
@@ -1400,8 +1467,11 @@ fn main() {
                 .beside(&lined)
                 .save(&out.join(format!("{}_{tag}.png", case.name)));
         }
-        // The live/commit difference.
+        // The live/commit difference, and the same where an end hook was cut.
         let (w, h) = (page.width as usize, page.height as usize);
+        let cut_strokes = r.kept.iter().filter(|k| k.is_some()).count();
+        let cut_max = r.cut_diff.iter().copied().max().unwrap_or(0);
+        let cut_px = r.cut_diff.iter().filter(|v| **v > 8).count();
         let diff_max = r.live_diff.iter().copied().max().unwrap_or(0);
         let diff_px = r.live_diff.iter().filter(|v| **v > 8).count();
         let mut nz: Vec<u8> = r.live_diff.iter().copied().filter(|v| *v > 0).collect();
@@ -1419,25 +1489,31 @@ fn main() {
                 .collect();
             Img { w, h, px }.save(&out.join(format!("{}_livediff.png", case.name)));
         }
-        // Shape: how far the stored points leave the ideal path (the small cursive word).
+        // Shape: how far the stored points leave the ideal path (the small cursive word), less
+        // the end hooks the engine cut (how far the ideal path's cut hooks lie from the stored
+        // stroke is `cut_shape`).
         let mut worst: f32 = 0.0;
+        let mut cut_shape: f32 = 0.0;
         let mut mean = 0.0;
         let mut cnt = 0.0;
+        let kept = |i: usize| r.kept.get(i).and_then(Option::as_deref);
         for (i, s) in page.strokes.iter().enumerate().take(4) {
             if let Some(st) = r.stored.get(i) {
                 // Against the curve the rasterizer walks (Catmull-Rom through the points).
-                let (wst, m) = fidelity(s, &walked(st));
+                let (wst, m, c) = fidelity_uncut(s, st, kept(i));
                 worst = worst.max(wst);
+                cut_shape = cut_shape.max(c);
                 mean += m;
                 cnt += 1.0;
             }
         }
         // The fast circle: how far its curve strays from the true circle.
         let ci = page.strokes.len() - 2;
-        let (circle_worst, circle_mean) = r
-            .stored
-            .get(ci)
-            .map_or((0.0, 0.0), |st| fidelity(&page.strokes[ci], &walked(st)));
+        let (circle_worst, circle_mean) = r.stored.get(ci).map_or((0.0, 0.0), |st| {
+            let (wst, m, c) = fidelity_uncut(&page.strokes[ci], st, kept(ci));
+            cut_shape = cut_shape.max(c);
+            (wst, m)
+        });
         // Beading and width along the constant-pressure line (y 370) and diagonal.
         let line = column_ink(&img, 40, 250, 362, 380);
         let line_peak = column_peak(&img, 40, 250, 362, 380);
@@ -1459,7 +1535,8 @@ fn main() {
             report,
             "{:22} shape worst {:5.2} mean {:5.3} px circle {:4.2}/{:5.3} | line ink/col {:5.2} cv {:5.3} peak {:4.2} \
              peak-cv {:5.3} | ramp ink 10% {:4.2} 30% {:4.2} 60% {:4.2} 95% {:4.2} \
-             peak 10% {:4.2} 30% {:4.2} 95% {:4.2} | live≠commit max {:3} px>8 {:5} med {:3} p90 {:3} | points {}",
+             peak 10% {:4.2} 30% {:4.2} 95% {:4.2} | live≠commit max {:3} px>8 {:5} med {:3} p90 {:3} | points {} \
+             | end hooks cut {:3}: shape there {:4.2} px, live≠commit there max {:3} px>8 {:5}",
             case.name,
             worst,
             mean / cnt,
@@ -1481,6 +1558,10 @@ fn main() {
             diff_med,
             diff_p90,
             points,
+            cut_strokes,
+            cut_shape,
+            cut_max,
+            cut_px,
         );
         input_metrics(&mut input_report, &case.name, &page, &r);
         render_metrics(&mut render_report, &case.name, &page, &r, &img);
@@ -1910,23 +1991,25 @@ fn input_metrics(report: &mut String, name: &str, page: &Page, r: &Rendered) {
     let mean = cuts.iter().sum::<f32>() / cuts.len().max(1) as f32;
     // The shape of the four small cursive words, as in metrics.txt, to three decimals, and
     // where its worst deviation is.
+    // Less the end hooks the engine cut, as there.
+    let kept = |i: usize| r.kept.get(i).and_then(Option::as_deref);
     let mut shape: (f32, Pt) = (0.0, (0.0, 0.0));
     for (i, s) in page.strokes.iter().enumerate().take(4) {
         if let Some(st) = r.stored.get(i) {
             let curve = walked(st);
-            for p in s.iter().step_by(3) {
-                let d = to_polyline(*p, &curve);
+            for p in uncut_points(s, st, kept(i)).0 {
+                let d = to_polyline(p, &curve);
                 if d > shape.0 {
-                    shape = (d, *p);
+                    shape = (d, p);
                 }
             }
         }
     }
     let ci = page.strokes.len() - 2;
-    let circle = r
-        .stored
-        .get(ci)
-        .map_or((0.0, 0.0), |st| fidelity(&page.strokes[ci], &walked(st)));
+    let circle = r.stored.get(ci).map_or((0.0, 0.0), |st| {
+        let (worst, mean, _) = fidelity_uncut(&page.strokes[ci], st, kept(ci));
+        (worst, mean)
+    });
     let points: usize = r.stored.iter().map(Vec::len).sum();
     let pen = if r.pen_errs.is_empty() {
         "pressure from the pen".to_owned()
@@ -2094,7 +2177,8 @@ fn render_metrics(report: &mut String, name: &str, page: &Page, r: &Rendered, im
     let mut circle_at = (0.0f32, 0.0f32);
     if let Some(st) = r.stored.get(ci) {
         let curve = walked(st);
-        for p in page.strokes[ci].iter().step_by(3) {
+        let kept = r.kept.get(ci).and_then(Option::as_deref);
+        for p in &uncut_points(&page.strokes[ci], st, kept).0 {
             let d = to_polyline(*p, &curve);
             if d > circle_at.0 {
                 circle_at = (

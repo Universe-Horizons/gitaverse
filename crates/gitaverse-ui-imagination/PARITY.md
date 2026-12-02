@@ -29,4 +29,4 @@ Rust additions after v1: notebooks with pages (`model::Notebook`, the page bar, 
 
 Deviations since v1: the tool rail's brush icons are the theme's SVG icons instead of strokes rasterised at run time (`EditorPane::brush_icons` is gone); a fill is a `Stroke` with `fill` set rather than a new enum of layer items, so undo, the cache and the diff treat it as any stroke.
 
-Deviation from the crate as first written: the in-crate `storage::ImaginationFs` trait and its `std::fs` implementation (`StdFs`) are gone; the synchronous `save_now` on drop became `flush`, run from the view's release and quit hooks.
+Deviation from the crate as first written: the in-crate `storage::ImaginationFs` trait and its `std::fs` implementation (`StdFs`) are gone; the synchronous `save_now` on drop became `flush`, run from the view's release and quit hooks (the quit hook's leaves out the first page's full-size thumbnail render, which could outlast GPUI's 200 ms for quit hooks).

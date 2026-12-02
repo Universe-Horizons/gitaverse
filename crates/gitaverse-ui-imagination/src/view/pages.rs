@@ -18,7 +18,8 @@
 //!   beside it in the canvas pane, smaller, dimmed and blurred; a tap turns to one (the page
 //!   turn above plays), and a + card after the last page adds one.
 //!
-//! The current page's thumbnail is drawn from the layer cache a moment after the last edit;
+//! The current page's thumbnail is drawn from the layer cache when the overview opens and,
+//! while it is open, a moment after the last edit (with the overview closed nothing shows it);
 //! the other pages' are drawn without it on GPUI's background executor, again whenever a
 //! page's revision moves on ([`crate::editor::Editor::page_revision`]). The page spread's
 //! blurred pictures are made from these thumbnails.
@@ -192,18 +193,24 @@ impl ImaginationView {
                 .get(&p.id)
                 .is_none_or(|(rev, _)| *rev != e.page_revision(current))
         });
-        if current_stale {
-            // At once for a page never drawn, else after the edits settle.
-            let first = e
-                .notebook()
-                .page(current)
-                .is_none_or(|p| !pane.page_thumbs.contains_key(&p.id));
+        // At once for a page never drawn; else, while the overview shows the card, after the
+        // edits settle. With the overview closed nothing shows the current page's card (the
+        // spread shows only the other pages), so it is not drawn after every edit (4 to 10 ms
+        // on the foreground): the overview opening draws it ([`Self::draw_current_thumb_if_stale`]),
+        // and a page turn leaves it stale, to be drawn with the other pages below.
+        let first = e
+            .notebook()
+            .page(current)
+            .is_none_or(|p| !pane.page_thumbs.contains_key(&p.id));
+        if current_stale && (first || pane.overview) {
             pane.page_thumb_timer = Some(cx.spawn(async move |this, cx| {
                 if !first {
                     cx.background_executor().timer(PAGE_THUMB_DELAY).await;
                 }
                 this.update(cx, Self::draw_current_thumb).ok();
             }));
+        } else if current_stale {
+            pane.page_thumb_timer = None;
         }
         if !stale.is_empty() {
             pane.page_thumb_task = Some(cx.spawn(async move |this, cx| {

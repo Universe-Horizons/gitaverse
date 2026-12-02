@@ -145,7 +145,7 @@ of half a size, two and a half by default. A long stroke gets a more elegant ent
 taper, but a small letter has little room for one and looks spindly, so a brush such as the ink
 pen can keep a short taper while another keeps a long one (each brush keeps its own). A stroke
 remembers the length it was drawn with: moving the slider changes the strokes you draw next, never
-the ones already in the drawing. No brush but the airbrush
+the ones already in the drawing. On a brush made very wide (a 120 px marker, a large airbrush) a long taper can make the line trail a fast pen while the stroke is drawn, because the whole stroke is drawn again with every pen sample until it is several tapers long; the pens at their usual sizes are not affected. No brush but the airbrush
 darkens where a stroke crosses or goes back over itself; separate strokes still build up. These settings, the pressure curve and the puck (whether it shows and where) are kept
 in the app settings (`ui.imagination`) and come back in every drawing; switching brushes brings
 back each brush's own. Over the canvas a circle shows the brush's size at the current zoom.
@@ -182,7 +182,7 @@ The pencil's grain is a paper texture fixed to the page: the live stroke and the
   <idea>/<drawing>/...          drawings grouped in an idea (one level)
 ```
 
-- **`preview.png`** is what the gallery shows: the drawing's first page, whichever page you were on when it was saved, shrunk the way the canvas is shown zoomed out, so every line keeps its ink and thin lines stay continuous. The same drawing gives the same file, so it changes in git only when the first page changes.
+- **`preview.png`** is what the gallery shows: the drawing's first page, whichever page you were on when it was saved, shrunk the way the canvas is shown zoomed out, so every line keeps its ink and thin lines stay continuous. The same drawing gives the same file, so it changes in git only when the first page changes. If you quit with another page open right after changing the first page, the thumbnail is brought up to date the next time the drawing is saved: quitting writes your drawing and leaves out the thumbnail's redraw, which could take longer than the app may wait.
 
 - **Names.** A folder's name is the drawing's or idea's name, so renaming a drawing is a folder rename that git records as a pure rename. Names are checked so they work on Linux, macOS and Windows. Folders whose name starts with a dot are ignored.
 - **`drawing.json`.** `format` (`"gitaverse-imagination-drawing"`), `version` (2), `width`, `height`, `background` (`#rrggbb`), `pages` (one line per page: `id` such as `"p1"` and `name`, in the user's order), `groups` (one line per group, left out when there is none: `page`, `id` such as `"g1"`, `name`, an optional `parent`, `visible`, `opacity`) and `layers`. The layout is flat: each layer names its `page` and, when grouped, its `group`, so moving a layer into a group changes one line, and reordering pages changes only the `pages` lines (layers and groups are written page by page in page id order, bottom first). A layer has `page`, `name`, an optional `group`, `visible`, `opacity`, `locked` (written only when true) and `strokes`; a stroke has `brush` (`pencil`, `ink`, `marker`, `airbrush` or `eraser`), `color`, `size`, `opacity`, an optional `dynamics`, an optional `engine`, an optional `taper_length` and `points`, each point `[x, y, pressure]` or `[x, y, pressure, tilt_x, tilt_y]`.
