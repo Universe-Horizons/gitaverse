@@ -694,6 +694,95 @@ than 8 MiB more. It takes about 2 s in an unoptimized test build and millisecond
 the strokes are scaled as vectors, so a 160 px thumbnail needs one small buffer, and an export at
 2× one buffer of the export's size (and one more while a translucent or erased layer is drawn).
 
+## Stroke scorecard
+
+What the engine makes of a real hand's strokes, in numbers. Run it before and after a change
+to the pressure curve, the stabilizer, the minimum point distance or a brush law: the
+difference between the two prints is what the change does to real strokes.
+(`examples/handwriting.rs` measures a synthetic pen.)
+
+**The sheet.** `tests/fixtures/real_strokes` (its
+[README](tests/fixtures/real_strokes/README.md) says how it was recorded) holds 65 strokes of
+one hand, 33 in pencil and 32 with the ink pen, 6,631 stored points: a sketch, three ink line
+samples (a squiggle, a slow outline and a light arc: strokes 26, 27 and 28, counted from 0)
+and handwriting whose strokes were turned and scattered, so no word can be read. The points
+are stored points: steadied once already at the default smoothing, without timestamps.
+
+**Running it.**
+
+```text
+cargo run --release -p gitaverse-ui-imagination --example stroke_score -- \
+  [<drawing.json>] [--smoothing <0-100>] [--firmness <0-1>] [--min-pressure <0-0.9>] \
+  [--zoom <0.05-32>] [--out <folder>]
+```
+
+The example reads the sheet, or the `drawing.json` given (a `groups.json` beside it names each
+stroke's group; the strokes of its `lines` group are the line samples). It feeds every
+stroke's points to the editor again as pen input (`Editor::begin_stroke`, `extend_stroke`,
+`end_stroke`; a sample every 5 ms; each stroke with its own brush, size, opacity, colour and
+dynamics, always with the current engine; unrotated at 100 %, or at `--zoom`) with the
+smoothing and the pressure curve of the flags (without them the app's defaults: smoothing 20
+and the linear curve, firmness 0.5 and no minimum). It prints every measure twice, for the
+**input** and for what the engine **stored**, then how far the stored strokes are from the
+input's. `--out` also writes the page as the input draws it and as the stored strokes draw it
+(`input.png`, `stored.png`) and the stored strokes as a sheet of their own (`drawing.json`
+with the input's `groups.json`), which the app opens, which compares line by line with
+another run's (one stroke per line) and which the example reads again. Use a release build:
+the editor draws the live stroke at every sample.
+
+**The measures** (`tests/support/scorecard`: test support that the example includes with
+`#[path]`, not part of the crate's API). A stroke's *body* is its points between 15 % and
+85 % of its length, in strokes of more than 20 points. Percentiles are linear between ranks
+and count points, so slow passages, which have more points per pixel, weigh more.
+
+| Measure | What it is | The sheet as recorded |
+|---|---|---|
+| Ink pen body width | the width the ink pen's law draws (`BrushParams::radius`, before taper and tilt) over the ink strokes' bodies: its 10th percentile, median and 90th percentile, and p90 / p10, how much heavier the heavy passages are | 3.97, 4.94 and 5.52 px; 1.39 |
+| Pencil ridge tone | the darkness the pencil's law gives a paper ridge (`BrushParams::tone`, before the stroke opacity) over the pencil strokes' bodies, and p90 − p10 | 0.506, 0.533 and 0.545; 0.039 |
+| Body pressure | the stored pressure over the bodies of every stroke, of the ink strokes and of the pencil strokes | medians 0.71, 0.79 and 0.66 |
+| Turning and tremor of a line sample | the path resampled every pixel of its length: the sizes of its turns added up, per 100 px; the part of that which is the shape's own (the size of the turns' sum); and the rest, the tremor, which is turning that goes back and forth | stroke 27, the slow outline: 385°, of it 17° the shape's own and 368° tremor (stroke 26: 874°, 68° and 805°; stroke 28: 180°, 68° and 112°) |
+| Ink pen width shiver | the width less its own average along the line (a Gaussian of sigma 4 px), more than 8 px from both ends of ink strokes of more than 40 points and 20 px: its standard deviation and its largest value | 0.066 px and 0.66 px |
+| Backward hooks | strokes whose tip first runs the wrong way: within max(1.2 × size, 5) px of a tip, the stroke goes more than 0.3 px behind (at the end: ahead of) the tip's own point, along the heading it settles into. Strokes of at least 8 points and 4 times that reach are judged | 62 strokes judged: 19 start with a hook, 7 end with one |
+| Shape, stored against input | the largest and the rms distance of the stored points from the input's path and of the input's points from the stored path; the stored bounding box's width and height over the input's (boxes of at least 8 px); how far each end moved | |
+
+**What the engine does with the sheet today** (`tests/stroke_quality.rs` asserts each of
+these):
+
+- At smoothing 0 with the linear curve the editor stores the pen's samples raw. From a zoom
+  of 8 (`--smoothing 0 --zoom 8`), where the minimum point distance (0.4 view pixels) is at
+  its floor of 0.05 canvas pixels, all 6,631 points come back and the drawing serializes to
+  the fixture's own bytes. At 100 % 114 points are dropped, each closer than 0.4 px to the
+  last stored point (a sample that close is kept only where the stroke turns by more than
+  60°). The other 6,517 are the recorded points bit for bit, each stroke's first and last
+  among them, except that a first point takes the pressure of a sample that rested within
+  that distance of it (the press the pen moves off with; 3 strokes).
+- At the defaults (smoothing 20, 100 %) every stored point is within the stabilizer's
+  0.75 px of the recorded path (0.48 px at most on the sheet) and every recorded point within
+  0.75 + 0.4 px of the stored path (0.82 px at most). Each stroke starts on its first sample
+  and ends within 0.05 px of its last (on it, for every stroke of the sheet). 6,493 points
+  are stored. A fast, sparse stroke loses a little size where the filter trails the pen at a
+  turn: of the 118 bounding box sides of at least 8 px, 6 come back more than 2 % shorter,
+  the worst by 4 % (stroke 63's width, 30.3 px as 29.1 px), and none longer.
+- This second pass of the jitter filter takes 9 to 26 % of the line samples' tremor off
+  (stroke 27: 368° to 295° per 100 px; the squiggle, stroke 26, keeps 91 % of its turning).
+  It leaves the width shiver (0.066 px) and the hooks: 17 strokes start with one and 6 end
+  with one.
+
+The tests keep two kinds of numbers apart. The reference values of the recorded points
+(`reference-metrics.json`, from an independent numpy implementation) describe the sheet: the
+Rust measures agree with them to 1e-9 of each value, and to 1e-6 where a brush law is
+evaluated (in `f32`, as the renderer does). What the engine stores is the engine's, and a
+change to the engine may move it on purpose: `TREMOR_KEPT_AT_DEFAULTS`,
+`BOX_CHANGE_AT_DEFAULTS`, the two `SHIVER_…_KEPT_AT_DEFAULTS` and the hook counts in
+`tests/stroke_quality.rs` are the bounds such a change tightens.
+
+**What it cannot tell.** The sheet is one hand with the pencil and the ink pen. It has no
+timing: the samples are replayed 5 ms apart whatever the pen's speed was. Its points were
+steadied once already, so the pen's raw noise is not in them, and the stored column shows a
+second pass. And the percentiles count points, so dropping points moves them without any
+change to the line: the ink width's 10th percentile reads 3.97 px for the input and 4.10 px
+for the same strokes at smoothing 0 and 100 %.
+
 ## Pen pressure
 
 GPUI's pointer events carry no pressure or tilt (gpui-pre 0.3.9). `MousePressureEvent` is only

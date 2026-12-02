@@ -1866,6 +1866,13 @@ mod tests {
     // ---------------------------------------------------------------- goldens
 
     /// One stroke of the ink pen, marker and eraser with each response and engine, hashed.
+    #[cfg_attr(
+        not(all(target_os = "linux", target_arch = "x86_64")),
+        expect(
+            dead_code,
+            reason = "the one test that reads them is pinned to one platform"
+        )
+    )]
     fn golden_renders() -> Vec<(String, u64)> {
         let mut out = Vec::new();
         for (brush, size, opacity) in [

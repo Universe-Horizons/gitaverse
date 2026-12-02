@@ -1,0 +1,285 @@
+{
+  "fixture": {
+    "strokes": 65,
+    "points": 6631,
+    "width": 1180,
+    "height": 900
+  },
+  "ink_body_width_px": {
+    "p10": 3.9742800000000003,
+    "median": 4.9392000000000005,
+    "p90": 5.5206,
+    "ratio": 1.3890817959479451,
+    "n": 1958,
+    "note": "width = size * (0.15 + 0.85 p); body = points with arc length in (15 %, 85 %) of the stroke; ink strokes of more than 20 points; numpy linear-interpolated percentiles"
+  },
+  "pencil_ridge_tone": {
+    "p10": 0.50592,
+    "median": 0.5334375,
+    "p90": 0.5446875,
+    "range": 0.038767499999999955,
+    "n": 2389,
+    "note": "engine-3 ridge tone table through (0,.12),(.1,.28),(.35,.46),(.6,.53),(1,.555), linear between"
+  },
+  "pressure_body_all": {
+    "p10": 0.549,
+    "p25": 0.627,
+    "median": 0.706,
+    "p75": 0.816,
+    "p90": 0.867,
+    "p99": 1.0,
+    "n": 4347
+  },
+  "pressure_body_ink": {
+    "p10": 0.6028,
+    "p25": 0.714,
+    "median": 0.792,
+    "p75": 0.851,
+    "p90": 0.906,
+    "n": 1958
+  },
+  "pressure_body_pencil": {
+    "p10": 0.514,
+    "p25": 0.6,
+    "median": 0.655,
+    "p75": 0.702,
+    "p90": 0.835,
+    "n": 2389
+  },
+  "turning_deg_per_100px": {
+    "note": "path resampled every 1 px of arc length (linear); absolute = sum |turn| / length * 100, net = |sum turn| / length * 100; tremor = absolute - net",
+    "stroke_26": {
+      "points": 392,
+      "length_px": 288.1153745070997,
+      "absolute": 873.560987797475,
+      "net": 68.12812915816264,
+      "tremor": 805.4328586393124
+    },
+    "stroke_27": {
+      "points": 530,
+      "length_px": 361.86236371841676,
+      "absolute": 385.4104123928671,
+      "net": 17.14400626138488,
+      "tremor": 368.2664061314822
+    },
+    "stroke_28": {
+      "points": 127,
+      "length_px": 90.19244484236751,
+      "absolute": 179.88504306479044,
+      "net": 68.10295560182955,
+      "tremor": 111.78208746296089
+    }
+  },
+  "ink_width_shimmer_px": {
+    "rms": 0.06584226590798342,
+    "max": 0.661342148715713,
+    "n": 2321,
+    "note": "size * 0.85 * (p - p smoothed by a Gaussian of sigma 4 px along the arc), points more than 8 px from both ends, ink strokes over 40 points and 20 px; rms is the standard deviation"
+  },
+  "hooks": {
+    "judged": 62,
+    "with_start_hook": 19,
+    "with_end_hook": 7,
+    "strokes": [
+      {
+        "stroke": 6,
+        "brush": "pencil",
+        "group": "sketch",
+        "start_points": 2,
+        "start_px": 2.2792750818384224,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 14,
+        "brush": "pencil",
+        "group": "sketch",
+        "start_points": 1,
+        "start_px": 0.7856844150165846,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 22,
+        "brush": "pencil",
+        "group": "sketch",
+        "start_points": 3,
+        "start_px": 3.8068235188841157,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 23,
+        "brush": "pencil",
+        "group": "sketch",
+        "start_points": 2,
+        "start_px": 1.9674846015783716,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 27,
+        "brush": "ink",
+        "group": "lines",
+        "start_points": 3,
+        "start_px": 1.5477114742727416,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 31,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 5,
+        "start_px": 3.5746845286182554,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 34,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 5,
+        "start_px": 2.4917790082470423,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 35,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 0,
+        "start_px": 0.0,
+        "end_points": 4,
+        "end_px": 2.4062344182748916
+      },
+      {
+        "stroke": 40,
+        "brush": "pencil",
+        "group": "letters",
+        "start_points": 1,
+        "start_px": 1.7173526137633686,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 41,
+        "brush": "pencil",
+        "group": "letters",
+        "start_points": 0,
+        "start_px": 0.0,
+        "end_points": 3,
+        "end_px": 3.7648456457128674
+      },
+      {
+        "stroke": 45,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 7,
+        "start_px": 3.372893683557626,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 49,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 2,
+        "start_px": 1.033183363951384,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 50,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 5,
+        "start_px": 2.9167643037718505,
+        "end_points": 4,
+        "end_px": 2.6498091093795466
+      },
+      {
+        "stroke": 52,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 4,
+        "start_px": 1.8444614654848297,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 53,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 4,
+        "start_px": 2.7494590380205373,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 55,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 2,
+        "start_px": 3.3902510792637806,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 57,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 1,
+        "start_px": 0.5000000000000137,
+        "end_points": 8,
+        "end_px": 6.177058428270058
+      },
+      {
+        "stroke": 58,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 0,
+        "start_px": 0.0,
+        "end_points": 3,
+        "end_px": 3.645874955354671
+      },
+      {
+        "stroke": 60,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 2,
+        "start_px": 1.8587373063887433,
+        "end_points": 0,
+        "end_px": 0.0
+      },
+      {
+        "stroke": 62,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 5,
+        "start_px": 2.9332654398901363,
+        "end_points": 3,
+        "end_px": 1.6241964976645562
+      },
+      {
+        "stroke": 63,
+        "brush": "pencil",
+        "group": "letters",
+        "start_points": 2,
+        "start_px": 0.8215424959291631,
+        "end_points": 1,
+        "end_px": 0.8013114251025613
+      },
+      {
+        "stroke": 64,
+        "brush": "ink",
+        "group": "letters",
+        "start_points": 3,
+        "start_px": 4.740815277598257,
+        "end_points": 0,
+        "end_px": 0.0
+      }
+    ],
+    "note": "backward hooks by strokelab.dehook3: within reach = max(1.2 * size, 5) px of a tip, the farthest point back (start) or forward (end) along the settled heading (chord between the points at arc reach and 2 * reach from that tip) is more than 0.3 px behind (ahead of) the tip's own point; strokes need 8 points and a length of 4 * reach"
+  }
+}
