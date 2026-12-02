@@ -141,7 +141,9 @@ fn a_typed_page_name_or_number_is_kept_when_the_pen_taps_elsewhere(cx: &mut Test
     click(window, "icon-button-page-add");
     click(window, "icon-button-pages-overview");
     click(window, "icon-button-page-rename-0");
-    window.simulate_keystrokes("ctrl-a");
+    // Select all, to replace the field's text: `secondary` is Cmd on macOS (where the field
+    // reads Ctrl+A as "to the start of the line") and Ctrl elsewhere.
+    window.simulate_keystrokes("secondary-a");
     window.simulate_input("Sketches");
     tap_elsewhere(window);
     assert_eq!(page_names(&view, window)[0], "Sketches");
@@ -149,7 +151,7 @@ fn a_typed_page_name_or_number_is_kept_when_the_pen_taps_elsewhere(cx: &mut Test
 
     // Esc still cancels.
     click(window, "icon-button-page-rename-0");
-    window.simulate_keystrokes("ctrl-a");
+    window.simulate_keystrokes("secondary-a");
     window.simulate_input("Nope");
     window.simulate_keystrokes("escape");
     window.run_until_parked();
@@ -161,13 +163,13 @@ fn a_typed_page_name_or_number_is_kept_when_the_pen_taps_elsewhere(cx: &mut Test
     // (Renaming page 1 showed it.)
     assert_eq!(current_page(&view, window), 0);
     click(window, "page-number");
-    window.simulate_keystrokes("ctrl-a");
+    window.simulate_keystrokes("secondary-a");
     window.simulate_input("2");
     tap_elsewhere(window);
     assert_eq!(current_page(&view, window), 1);
     // Not a page: nothing happens and no error is shown for a tap away.
     click(window, "page-number");
-    window.simulate_keystrokes("ctrl-a");
+    window.simulate_keystrokes("secondary-a");
     window.simulate_input("9");
     tap_elsewhere(window);
     assert_eq!(current_page(&view, window), 1);

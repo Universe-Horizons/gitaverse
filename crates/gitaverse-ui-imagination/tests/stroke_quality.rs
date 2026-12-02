@@ -971,6 +971,30 @@ fn the_body_of_a_stroke_leaves_out_both_ends_and_short_strokes() {
 }
 
 #[test]
+fn the_hand_counts_the_bodies_of_the_strokes_that_draw_and_not_the_erasers() {
+    // The 41 points of above, drawn at half pressure with the ink pen and at full pressure
+    // with the eraser: the hand is the ink stroke's body of 27. An eraser's stroke does not
+    // say how the hand presses to draw, here as in the app's "Fit to my hand".
+    let long: Vec<(f32, f32, f32)> = (0..=40u8)
+        .map(|i| (10.0 + f32::from(i), 20.0, 0.5))
+        .collect();
+    let firm: Vec<(f32, f32, f32)> = long.iter().map(|(x, y, _)| (*x, *y, 1.0)).collect();
+    let eraser = Track::of(&stroke(
+        BrushKind::Eraser,
+        Dynamics::default_for(BrushKind::Eraser),
+        &firm,
+    ));
+    assert_eq!(eraser.body().count(), 27);
+    let hand = measures::hand(&[ink(&long), eraser.clone()]);
+    assert_eq!(hand.len(), 27);
+    assert_eq!(
+        (hand.quantile(0.0), hand.quantile(1.0)),
+        (Some(0.5), Some(0.5))
+    );
+    assert!(measures::hand(&[eraser]).is_empty());
+}
+
+#[test]
 fn turning_tells_a_shapes_own_turning_from_its_tremor() {
     // A quarter circle of radius 50 px, a point every degree, and the same arc drawn with a
     // tremor: the radius wobbles by ±0.3 px every 4°.

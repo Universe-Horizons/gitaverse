@@ -960,7 +960,12 @@ impl ImaginationView {
             }
             MouseButton::Left => {
                 let pen = pen.get_or_insert_with(crate::pressure::PenInput::simulated);
-                pen.begin_stroke(window_pos, now);
+                // The brush says whether the stroke shows how the hand presses to draw (the
+                // eraser's does not), for "Fit to my hand".
+                match tool {
+                    Tool::Brush(brush) => pen.begin_brush_stroke(brush, window_pos, now),
+                    _ => pen.begin_stroke(window_pos, now),
+                }
                 let sample = pen.sample(window_pos, scale, now);
                 // The event's own time when the side channel has it (`now` is when it was
                 // handled, which bunches events dispatched together).
@@ -969,7 +974,7 @@ impl ImaginationView {
                 let refused = pane.editor.begin_stroke(q, sample, when).err();
                 if refused.is_some() {
                     // No stroke: the source must not think one is being drawn.
-                    pen.end_stroke();
+                    pen.cancel_stroke();
                 }
                 match refused {
                     None => drag = Some(Drag::Draw),
@@ -1051,11 +1056,12 @@ impl ImaginationView {
         let steps = pane.shift || ev.modifiers.shift;
         match drag {
             Some(Drag::Draw) if !pane.editor.is_drawing() => {
-                // The editor no longer has the stroke (Escape): the drag is over.
+                // The editor no longer has the stroke (Escape): the drag is over, and the
+                // stroke that was dropped is not one that measures the hand.
                 pane.drag = None;
                 pane.drag_button = None;
                 if let Some(pen) = pen.as_mut() {
-                    pen.end_stroke();
+                    pen.cancel_stroke();
                 }
                 frame = true;
             }

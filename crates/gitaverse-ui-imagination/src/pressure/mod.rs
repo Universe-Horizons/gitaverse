@@ -10,8 +10,10 @@
 //! - `macos::AppKitPressure` (macOS): an `NSEvent` local monitor (crate `gitaverse-ui-macos-pen`)
 //!   sees each tablet event before GPUI does and records its pressure, tilt and proximity; the
 //!   conversion is the pure [`appkit`] module. The pressure is the tablet point's own, which
-//!   macOS keeps in 16 bits, not the 8 bits `NSEvent` gives for a pen's mouse events. The pen's
-//!   eraser end takes the eraser while it is near the tablet ([`EraserSwitch`]).
+//!   macOS keeps in 16 bits, not the 8 bits `NSEvent` gives for a pen's mouse events, as long
+//!   as the two are the same press (at most one 8-bit step apart); a sample whose two
+//!   pressures disagree keeps `NSEvent`'s and is counted. The pen's eraser end takes the
+//!   eraser while it is near the tablet ([`EraserSwitch`]).
 //! - [`VelocityPressure`] (everywhere else, and without a tablet): pressure simulated from the
 //!   pointer speed, slow is heavy and fast is light, with a short taper at the start. Real
 //!   pressure on Wayland and Windows needs GPUI to forward the platform's pen data
@@ -41,7 +43,9 @@
 //! [`PenInput`] also measures how the hand presses: when a stroke ends, the body of its own pen
 //! pressures (never simulated or held ones) is added to a [`HandPressures`] kept for as long
 //! as the input lives, which the Pen popover's "Fit to my hand" turns into a pressure curve
-//! ([`PenInput::hand`]).
+//! ([`PenInput::hand`]). Only strokes that show how the hand presses to draw are measured:
+//! not an eraser's ([`PenInput::begin_brush_stroke`]), not one of the pen's eraser end, and
+//! not one the editor refused or dropped ([`PenInput::cancel_stroke`]).
 
 pub mod appkit;
 pub mod diag;
@@ -519,8 +523,13 @@ pub struct PenInput {
     stats: diag::StrokeStats,
     /// The pen's own pressures of the stroke being drawn, in the order they came (before the
     /// curve): what a hardware sample gave with pressure, at most [`HAND_STROKE_CAP`] of them.
+    /// Kept only while the stroke is [`Self::measured`].
     pressures: Vec<f32>,
-    /// How the hand presses: the bodies of the strokes drawn since this input was made.
+    /// Whether the stroke being drawn shows how the hand presses to draw: its brush is not
+    /// the eraser, and the pen's eraser end was not the one near when it began.
+    measured: bool,
+    /// How the hand presses: the bodies of the measured strokes that ended since this input
+    /// was made.
     hand: HandPressures,
     /// Between [`Self::begin_stroke`] and [`Self::end_stroke`].
     in_stroke: bool,
@@ -554,6 +563,7 @@ impl PenInput {
             stroke: StrokeInput::default(),
             stats: diag::StrokeStats::default(),
             pressures: Vec::new(),
+            measured: false,
             hand: HandPressures::new(),
             in_stroke: false,
             unavailable: None,
@@ -631,15 +641,13 @@ impl PenInput {
     /// tool back when it leaves (see [`EraserSwitch`]). Returns whether the tool changed.
     /// Called on pointer events outside a stroke. A pen stroke the editor is no longer drawing
     /// (it refused it, or dropped it: Escape, undo, a page turn) ends here, so the source does
-    /// not keep the pen near for plain mouse events.
+    /// not keep the pen near for plain mouse events. It ends as a cancelled stroke
+    /// ([`Self::cancel_stroke`]): the editor keeps a stroke only when the pen's ends with it.
     pub fn sync_eraser_end(&mut self, editor: &mut Editor) -> bool {
         if self.in_stroke && !editor.is_drawing() {
-            self.end_stroke();
+            self.cancel_stroke();
         }
-        let near = self
-            .hardware
-            .as_ref()
-            .is_some_and(|h| h.has_tablet() && h.eraser_end());
+        let near = self.eraser_end_near();
         match self.eraser.update(near, editor.tool(), editor.last_brush()) {
             Some(change) => {
                 change.apply(editor);
@@ -649,8 +657,32 @@ impl PenInput {
         }
     }
 
-    /// A stroke starts.
+    /// Whether the pen's eraser end is the one near the tablet.
+    fn eraser_end_near(&self) -> bool {
+        self.hardware
+            .as_ref()
+            .is_some_and(|h| h.has_tablet() && h.eraser_end())
+    }
+
+    /// A stroke starts, drawn with a brush that leaves a mark (any but the eraser: see
+    /// [`Self::begin_brush_stroke`], which is the call for a caller that knows the brush).
     pub fn begin_stroke(&mut self, pos: (f32, f32), now: Instant) {
+        self.begin(pos, now, true);
+    }
+
+    /// A stroke of `brush` starts.
+    ///
+    /// The brush says whether the stroke shows how the hand presses to draw, which is what
+    /// [`Self::hand`] measures: a stroke of the eraser does not (a hand presses differently
+    /// to rub something out), so it is not measured. Neither is any stroke begun while the
+    /// pen's eraser end is the one near the tablet, whatever the brush: that end is another
+    /// sensor than the tip. Everything else about the stroke is the same.
+    pub fn begin_brush_stroke(&mut self, brush: BrushKind, pos: (f32, f32), now: Instant) {
+        self.begin(pos, now, brush != BrushKind::Eraser);
+    }
+
+    /// A stroke starts; `draws` is whether its brush leaves a mark (not the eraser).
+    fn begin(&mut self, pos: (f32, f32), now: Instant, draws: bool) {
         self.stroke = StrokeInput {
             press_at: Some(now),
             ..StrokeInput::default()
@@ -660,6 +692,7 @@ impl PenInput {
             ..diag::StrokeStats::default()
         };
         self.pressures.clear();
+        self.measured = draws && !self.eraser_end_near();
         self.in_stroke = true;
         self.simulated.begin_stroke(pos, now);
         if let Some(h) = self.hardware.as_mut() {
@@ -667,17 +700,29 @@ impl PenInput {
         }
     }
 
-    /// The stroke ended: the pen lifted (the editor's `end_stroke`), or the editor refused or
-    /// dropped it. The body of the stroke's own pen pressures is added to [`Self::hand`] (once:
-    /// ending a stroke again adds nothing), and the pen trace is written out.
+    /// The stroke ended and is kept: the pen lifted (the editor's `end_stroke`). The body of
+    /// the stroke's own pen pressures is added to [`Self::hand`] when the stroke is one that
+    /// measures the hand ([`Self::begin_brush_stroke`]; once: ending a stroke again adds
+    /// nothing), and the pen trace is written out.
     pub fn end_stroke(&mut self) {
         self.in_stroke = false;
-        self.hand.add_stroke(&self.pressures);
+        if self.measured {
+            self.hand.add_stroke(&self.pressures);
+        }
+        self.measured = false;
         self.pressures.clear();
         if let Some(h) = self.hardware.as_mut() {
             h.end_stroke();
         }
         diag::flush_trace();
+    }
+
+    /// The stroke ended without being kept: the editor refused it (a hidden or locked layer)
+    /// or dropped it (Escape). It ends as [`Self::end_stroke`] ends it, but adds nothing to
+    /// [`Self::hand`]: a stroke that is not in the drawing does not say how the hand draws.
+    pub fn cancel_stroke(&mut self) {
+        self.measured = false;
+        self.end_stroke();
     }
 
     /// The pen state for a pointer event (the first after [`Self::begin_stroke`] is the
@@ -742,8 +787,10 @@ impl PenInput {
         };
         self.stats.record_at(pen.pressure, kind, when);
         // What the pen itself reported with pressure is how the hand pressed: a hovering
-        // sample, a pen-up at 0, a held value and a simulated one are not.
-        if kind == diag::SampleKind::Hardware
+        // sample, a pen-up at 0, a held value and a simulated one are not. Nor is any sample
+        // of a stroke that does not measure the hand (an eraser's, the eraser end's).
+        if self.measured
+            && kind == diag::SampleKind::Hardware
             && pen.pressure > 0.0
             && self.pressures.len() < HAND_STROKE_CAP
         {
@@ -858,6 +905,12 @@ impl PenInput {
     /// [`HAND_STROKE_MIN`](crate::feel::HAND_STROKE_MIN) of them
     /// ([`HandPressures::add_stroke`]). Pressures simulated from speed (a mouse, a trackpad) and
     /// those held through a missed sample are never counted. It lives in memory only.
+    ///
+    /// The strokes that count are those drawn with the pen's tip and a brush that leaves a
+    /// mark, and kept: not a stroke of the eraser ([`Self::begin_brush_stroke`]), not one
+    /// begun while the pen's eraser end was near, and not one the editor refused or dropped
+    /// ([`Self::cancel_stroke`]). A stroke stays counted when it is undone afterwards: it was
+    /// still how the hand pressed.
     pub fn hand(&self) -> &HandPressures {
         &self.hand
     }
@@ -888,18 +941,24 @@ impl PenInput {
     }
 }
 
+/// The status line's name for the pen events whose two pressures were apart (macOS,
+/// [`appkit::PRESSURES_APART`]): a count within the pen events, shown right after them.
+const APART_LABEL: &str = "with pressures apart";
+
 /// The status line's name for a kind of tablet event in [`diag::SourceDiag::event_tally`].
 fn tally_label(kind: &'static str) -> &'static str {
     match kind {
         "point" | "motion" => "pen",
         "other window" => "for other windows",
+        appkit::PRESSURES_APART => APART_LABEL,
         other => other,
     }
 }
 
 /// The event tally as the status line shows it (`1520 pen, 3 mouse, 2 proximity`): pen events
-/// first, then the other kinds in the tally's order, kinds with the same label added up.
-/// `None` when it is empty.
+/// first, then those of them whose two pressures were apart (`1520 pen, 12 with pressures
+/// apart, 3 mouse`), then the other kinds in the tally's order, kinds with the same label
+/// added up. `None` when it is empty.
 fn tally_text(tally: &[(&'static str, u32)]) -> Option<String> {
     let mut merged: Vec<(&'static str, u32)> = Vec::new();
     for (kind, n) in tally {
@@ -909,7 +968,11 @@ fn tally_text(tally: &[(&'static str, u32)]) -> Option<String> {
             None => merged.push((label, *n)),
         }
     }
-    merged.sort_by_key(|(label, _)| *label != "pen");
+    merged.sort_by_key(|(label, _)| match *label {
+        "pen" => 0,
+        APART_LABEL => 1,
+        _ => 2,
+    });
     (!merged.is_empty()).then(|| {
         merged
             .iter()
@@ -1547,6 +1610,147 @@ mod tests {
         assert_eq!(input.hand().quantile(0.5), Some(0.25));
     }
 
+    /// Draws one stroke of `events` pointer events with `brush`, 5 ms apart, and ends it.
+    fn draw_brush_stroke(input: &mut PenInput, brush: BrushKind, events: usize, t0: Instant) {
+        input.begin_brush_stroke(brush, (0.0, 0.0), t0);
+        for i in 0..events {
+            input.sample(
+                (i as f32, 0.0),
+                1.0,
+                t0 + Duration::from_millis(5 * i as u64),
+            );
+        }
+        input.end_stroke();
+    }
+
+    #[test]
+    fn an_erasers_stroke_does_not_measure_the_hand() {
+        // A hand presses differently to rub something out than to draw: 100 pen samples of
+        // the eraser tool, drawn with the pen's tip, count nothing.
+        let t0 = Instant::now();
+        let mut input = PenInput::with_hardware(Box::new(Pen {
+            near: true,
+            eraser: false,
+        }));
+        draw_brush_stroke(&mut input, BrushKind::Eraser, 100, t0);
+        // The stroke's diagnostics are an eraser stroke's like any other's.
+        let stats = input.stroke_stats();
+        assert_eq!((stats.events, stats.hardware), (100, 100));
+        assert!(input.hand().is_empty());
+        // Every brush that leaves a mark is measured: the 70 samples of each stroke's body.
+        let drawing = [
+            BrushKind::Pencil,
+            BrushKind::Ink,
+            BrushKind::Marker,
+            BrushKind::Airbrush,
+        ];
+        for (n, brush) in drawing.into_iter().enumerate() {
+            draw_brush_stroke(&mut input, brush, 100, t0);
+            assert_eq!(input.hand().len(), 70 * (n + 1), "{brush:?}");
+            // Erasing between two strokes changes nothing, and does not hold back the next.
+            draw_brush_stroke(&mut input, BrushKind::Eraser, 100, t0);
+            assert_eq!(input.hand().len(), 70 * (n + 1), "{brush:?}");
+        }
+        // A caller that does not name the brush draws with one that leaves a mark.
+        draw_stroke(&mut input, 100, t0);
+        assert_eq!(input.hand().len(), 70 * 5);
+    }
+
+    #[test]
+    fn the_pens_eraser_end_does_not_measure_the_hand() {
+        // The eraser end is another sensor than the tip. While it is the end near the tablet,
+        // no stroke is measured, whatever the brush (the eraser it takes, or a brush chosen
+        // in the rail meanwhile).
+        let t0 = Instant::now();
+        let mut input = PenInput::with_hardware(Box::new(Pen {
+            near: true,
+            eraser: true,
+        }));
+        for brush in BrushKind::ALL {
+            draw_brush_stroke(&mut input, brush, 100, t0);
+            assert_eq!(input.stroke_stats().hardware, 100);
+            assert!(input.hand().is_empty(), "{brush:?}");
+        }
+        draw_stroke(&mut input, 100, t0);
+        assert!(input.hand().is_empty());
+        // What counts is the end that was near when the stroke began: the source naming the
+        // tip before the stroke ends does not make it one of the tip's.
+        input.begin_brush_stroke(BrushKind::Pencil, (0.0, 0.0), t0);
+        input.hardware = Some(Box::new(Pen {
+            near: true,
+            eraser: false,
+        }));
+        for i in 0..100u64 {
+            input.sample((i as f32, 0.0), 1.0, t0 + Duration::from_millis(5 * i));
+        }
+        input.end_stroke();
+        assert!(input.hand().is_empty());
+        // With the tip near, the next stroke is measured.
+        draw_brush_stroke(&mut input, BrushKind::Pencil, 100, t0);
+        assert_eq!(input.hand().len(), 70);
+        // An eraser end that is remembered but not near (the pen was put down) decides
+        // nothing: such a stroke has no pen sample anyway.
+        input.hardware = Some(Box::new(Pen {
+            near: false,
+            eraser: true,
+        }));
+        draw_brush_stroke(&mut input, BrushKind::Pencil, 100, t0);
+        assert_eq!(input.stroke_stats().simulated, 100);
+        assert_eq!(input.hand().len(), 70);
+    }
+
+    #[test]
+    fn a_stroke_that_is_not_kept_does_not_measure_the_hand() {
+        use crate::model::Notebook;
+        let t0 = Instant::now();
+        let mut input = PenInput::with_hardware(Box::new(Pen {
+            near: true,
+            eraser: false,
+        }));
+        // The editor refused or dropped the stroke: the view cancels the pen's.
+        input.begin_brush_stroke(BrushKind::Pencil, (0.0, 0.0), t0);
+        for i in 0..100u64 {
+            input.sample((i as f32, 0.0), 1.0, t0 + Duration::from_millis(5 * i));
+        }
+        input.cancel_stroke();
+        assert_eq!(input.stroke_stats().hardware, 100);
+        assert!(input.hand().is_empty());
+        // Ending it afterwards (the drag's own end) adds nothing either.
+        input.end_stroke();
+        assert!(input.hand().is_empty());
+        // Escape: the editor drops its stroke, and the next pointer event outside a stroke
+        // finds the pen's still open.
+        let mut editor = Editor::new(Notebook::new(200, 100), (400.0, 300.0));
+        editor.set_tool(Tool::Brush(BrushKind::Pencil));
+        let draw = |input: &mut PenInput, editor: &mut Editor| {
+            input.begin_brush_stroke(BrushKind::Pencil, (20.0, 20.0), t0);
+            let pen = input.sample((20.0, 20.0), 1.0, t0);
+            editor.begin_stroke((20.0, 20.0), pen, t0).unwrap();
+            for i in 1..100u64 {
+                let at = t0 + Duration::from_millis(5 * i);
+                let p = (20.0 + i as f32, 20.0);
+                let pen = input.sample(p, 1.0, at);
+                editor.extend_stroke(p, pen, at);
+            }
+        };
+        draw(&mut input, &mut editor);
+        editor.cancel_stroke();
+        input.sync_eraser_end(&mut editor);
+        assert_eq!(editor.drawing().stroke_count(), 0);
+        assert!(input.hand().is_empty());
+        // The same stroke, kept: the pen lifts, and its body counts.
+        draw(&mut input, &mut editor);
+        editor.end_stroke();
+        input.end_stroke();
+        assert_eq!(editor.drawing().stroke_count(), 1);
+        assert_eq!(input.hand().len(), 70);
+        // A cancelled stroke does not take away what was counted before it.
+        draw(&mut input, &mut editor);
+        editor.cancel_stroke();
+        input.sync_eraser_end(&mut editor);
+        assert_eq!(input.hand().len(), 70);
+    }
+
     /// A trace sink that keeps the rows of one test (rows are told apart by their scale).
     struct Rows(std::sync::Arc<std::sync::Mutex<Vec<diag::TraceRow>>>, f32);
     impl diag::TraceSink for Rows {
@@ -1679,6 +1883,21 @@ mod tests {
         assert!(input.status().starts_with("Pen pressure: "));
         assert!(
             input.status().ends_with("; events seen: 15 pen, 1 press"),
+            "{}",
+            input.status()
+        );
+        // Pen events whose two pressures were apart (macOS) are named right after the pen
+        // events they are part of.
+        let input = PenInput::with_hardware(Box::new(Tallied(vec![
+            ("mouse", 3),
+            ("point", 1520),
+            (appkit::PRESSURES_APART, 12),
+            ("proximity", 2),
+        ])));
+        assert!(
+            input.status().ends_with(
+                "; events seen: 1520 pen, 12 with pressures apart, 3 mouse, 2 proximity"
+            ),
             "{}",
             input.status()
         );

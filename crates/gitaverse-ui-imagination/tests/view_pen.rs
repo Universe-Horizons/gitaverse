@@ -1,8 +1,9 @@
 //! Pen-only use of the editor on GPUI's headless test platform (rust-coding-standards.md
 //! §15.6): the hand, zoom and rotate tools, the navigation puck, the pen's barrel buttons, a
 //! trackpad pinch, taps that leave dots, the pressure curve, smoothing, brush presets kept in
-//! the settings, the hover outline, and "Fit to my hand" (the curve set from how a scripted
-//! pen pressed in the session).
+//! the settings, the hover outline, "Fit to my hand" (the curve set from how a scripted pen
+//! pressed in the session; which strokes measure the hand), and the Pen popover in the
+//! smallest window (its foot in sight, its body scrolling).
 
 #![allow(
     clippy::unwrap_used,
@@ -16,7 +17,9 @@
     clippy::many_single_char_names
 )]
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -37,7 +40,8 @@ use gitaverse_ui_model::ThemeKind;
 use gitaverse_ui_model::imagination::{ImaginationPrefs, MemoryImaginationPrefs};
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, NavigationDirection, PinchEvent,
-    Pixels, Point, TestAppContext, TouchPhase, VisualTestContext, point, px, size,
+    Pixels, Point, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase, VisualTestContext,
+    point, px, size,
 };
 
 fn sel(selector: &str) -> &'static str {
@@ -959,6 +963,9 @@ fn light_pressure(i: usize) -> f32 {
 struct LightPen {
     /// The pointer events of the stroke so far.
     events: usize,
+    /// Whether the pen's eraser end is the one near the tablet (the test turns the pen
+    /// round through its own handle).
+    eraser_end: Rc<Cell<bool>>,
 }
 
 impl PressureSource for LightPen {
@@ -968,6 +975,10 @@ impl PressureSource for LightPen {
 
     fn is_hardware(&self) -> bool {
         true
+    }
+
+    fn eraser_end(&self) -> bool {
+        self.eraser_end.get()
     }
 
     fn begin_stroke(&mut self, _: (f32, f32), _: Instant) {
@@ -1205,4 +1216,284 @@ fn a_mouse_never_measures_the_hand(cx: &mut TestAppContext) {
     assert_eq!(curve(&view, window), PressureCurve::default());
     assert!(!view.update(window, ImaginationView::fit_curve_to_hand));
     assert!(window.debug_bounds("pen-curve-top").is_none());
+}
+
+#[gpui::test]
+fn an_erasers_strokes_never_measure_the_hand(cx: &mut TestAppContext) {
+    // A hand presses differently to rub something out than to draw, so strokes of the eraser
+    // tool are left out of "Fit to my hand", however many there are.
+    let pen = PenInput::with_hardware(Box::new(LightPen::default()));
+    let (view, window) = editor_with(cx, &MemoryImaginationPrefs::new(), Some(pen));
+    window.simulate_keystrokes("e");
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Eraser));
+    for line in 0..8 {
+        pen_stroke(window, line);
+    }
+    // They were drawn with the pen (the eraser stores strokes like any brush)...
+    assert_eq!(strokes(&view, window), 8);
+    let last = view.read_with(window, |v, _| v.pen_last_stroke());
+    assert!(last.contains(" 61 pen, 0 filled, 0 simulated"), "{last}");
+    // ...and none of them counts.
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Draw a few words with the pen first."
+    );
+    click(window, "button-pen-fit");
+    assert_eq!(curve(&view, window), PressureCurve::default());
+    // The pencil's strokes count as before, and erasing between them takes nothing away
+    // and adds nothing.
+    window.simulate_keystrokes("escape");
+    window.simulate_keystrokes("p");
+    for line in 0..7 {
+        pen_stroke(window, line);
+    }
+    window.simulate_keystrokes("e");
+    pen_stroke(window, 7);
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Draw a few words more: 287 of 300 pen samples so far."
+    );
+    window.simulate_keystrokes("escape");
+    window.simulate_keystrokes("p");
+    pen_stroke(window, 8);
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Ready: 328 pen samples of this session."
+    );
+}
+
+#[gpui::test]
+fn the_pens_eraser_end_never_measures_the_hand(cx: &mut TestAppContext) {
+    // The eraser end is another sensor than the tip: while it is the end near the tablet, no
+    // stroke measures the hand, whichever tool draws.
+    let eraser_end = Rc::new(Cell::new(true));
+    let pen = PenInput::with_hardware(Box::new(LightPen {
+        events: 0,
+        eraser_end: eraser_end.clone(),
+    }));
+    let (view, window) = editor_with(cx, &MemoryImaginationPrefs::new(), Some(pen));
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Ink));
+    // Hovering with the eraser end takes the eraser.
+    let hover = at(window, (0.5, 0.8));
+    window.simulate_mouse_move(hover, None, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Eraser));
+    for line in 0..8 {
+        pen_stroke(window, line);
+    }
+    assert_eq!(strokes(&view, window), 8);
+    // A brush chosen while the eraser end stays near is kept, and still draws with that end.
+    window.simulate_keystrokes("p");
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Pencil));
+    for line in 0..8 {
+        pen_stroke(window, line);
+    }
+    assert_eq!(strokes(&view, window), 16);
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Pencil));
+    let last = view.read_with(window, |v, _| v.pen_last_stroke());
+    assert!(last.contains(" 61 pen, 0 filled, 0 simulated"), "{last}");
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Draw a few words with the pen first."
+    );
+    // The pen is turned round: its tip measures the hand.
+    window.simulate_keystrokes("escape");
+    eraser_end.set(false);
+    window.simulate_mouse_move(hover, None, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(tool(&view, window), Tool::Brush(BrushKind::Pencil));
+    for line in 0..8 {
+        pen_stroke(window, line);
+    }
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Ready: 328 pen samples of this session."
+    );
+}
+
+#[gpui::test]
+fn a_stroke_cancelled_with_escape_does_not_measure_the_hand(cx: &mut TestAppContext) {
+    let pen = PenInput::with_hardware(Box::new(LightPen::default()));
+    let (view, window) = editor_with(cx, &MemoryImaginationPrefs::new(), Some(pen));
+    window.simulate_keystrokes("p");
+    for line in 0..7 {
+        pen_stroke(window, line);
+    }
+    // The eighth stroke is thrown away before the pen lifts: it is not in the drawing, and it
+    // does not count.
+    let from = at(window, (0.2, 0.6));
+    window.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    let mut last = from;
+    for i in 1..STROKE_EVENTS {
+        last = point(from.x + px(4.0 * i as f32), from.y);
+        window.simulate_mouse_move(last, MouseButton::Left, Modifiers::none());
+    }
+    window.simulate_keystrokes("escape");
+    window.simulate_mouse_up(last, MouseButton::Left, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(strokes(&view, window), 7);
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Draw a few words more: 287 of 300 pen samples so far."
+    );
+    // The next one that is kept does.
+    window.simulate_keystrokes("escape");
+    pen_stroke(window, 8);
+    assert_eq!(strokes(&view, window), 8);
+    click(window, "chip-pen-settings");
+    assert_eq!(
+        fit_status(&view, window),
+        "Ready: 328 pen samples of this session."
+    );
+}
+
+#[gpui::test]
+fn the_pen_popover_keeps_its_foot_in_a_small_window_and_its_body_scrolls(cx: &mut TestAppContext) {
+    // The popover at its tallest: a curve as a fit leaves it (the line that names where full
+    // pressure lies) with a minimum width (the hint about it).
+    let prefs = MemoryImaginationPrefs::new();
+    let tall = Prefs {
+        curve: PressureCurve::new(0.8, 0.45).with_top(0.6),
+        ..Prefs::default()
+    };
+    futures_lite::future::block_on(prefs.save(tall.to_json())).expect("saved");
+    let (view, window) = editor(cx, &prefs);
+    assert_eq!(curve(&view, window), tall.curve);
+    click(window, "chip-pen-settings");
+    for id in ["pen-curve-top", "pen-pressure-hint"] {
+        assert!(window.debug_bounds(id).is_some(), "no element {id}");
+    }
+    // In a roomy window the popover is as high as what it holds: its body ends where the foot
+    // begins, and nothing is cut.
+    let canvas = bounds(window, "imagination-canvas");
+    let roomy = bounds(window, "pen-popover");
+    assert!(inside(roomy, canvas, 8.0), "{roomy:?} in {canvas:?}");
+    let (hint, foot) = (
+        bounds(window, "pen-pressure-hint"),
+        bounds(window, "pen-popover-foot"),
+    );
+    assert!(
+        close(f32::from(foot.top() - hint.bottom()), 10.0, 0.5),
+        "{hint:?} {foot:?}"
+    );
+    assert!(close(f32::from(roomy.bottom() - foot.bottom()), 13.0, 0.5));
+    // Under the popover the canvas is still the canvas: the room the popover may grow into
+    // takes no press. A tap there closes the popover and leaves its dot.
+    let below = point(roomy.left() + px(20.0), roomy.bottom() + px(40.0));
+    assert!(canvas.contains(&below) && !bounds(window, "nav-puck").contains(&below));
+    window.simulate_click(below, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(view.read_with(window, |v, _| v.popover()), None);
+    assert_eq!(strokes(&view, window), 1);
+    click(window, "chip-pen-settings");
+
+    // The app's smallest window: the canvas is lower than the popover wants to be.
+    window.simulate_resize(size(px(960.0), px(600.0)));
+    window.run_until_parked();
+    let canvas = bounds(window, "imagination-canvas");
+    assert!(canvas.size.height < roomy.size.height + px(16.0));
+    // The popover takes the canvas's height less its margin, and no more.
+    let popover = bounds(window, "pen-popover");
+    assert!(inside(popover, canvas, 8.0), "{popover:?} in {canvas:?}");
+    assert!(close(
+        f32::from(popover.size.height),
+        f32::from(canvas.size.height) - 16.0,
+        0.5
+    ));
+    assert!(close(f32::from(popover.top() - canvas.top()), 8.0, 0.5));
+    // Its foot is in sight: the line about the hand and both actions lie inside the canvas
+    // and inside the popover.
+    let foot = bounds(window, "pen-popover-foot");
+    for id in ["pen-fit-status", "button-pen-fit", "button-pen-reset"] {
+        let b = bounds(window, id);
+        assert!(inside(b, canvas, 8.0), "{id}: {b:?} in {canvas:?}");
+        assert!(inside(b, popover, 1.0), "{id}: {b:?} in {popover:?}");
+        assert!(inside(b, foot, 0.0), "{id}: {b:?} in {foot:?}");
+    }
+    assert!(close(
+        f32::from(popover.bottom() - foot.bottom()),
+        13.0,
+        0.5
+    ));
+    // The body is cut where the foot begins: its last line is below the fold.
+    let hint = bounds(window, "pen-pressure-hint");
+    assert!(hint.bottom() > foot.top(), "{hint:?} {foot:?}");
+    let preview = bounds(window, "pen-preview");
+    assert!(inside(preview, popover, 1.0));
+
+    // A pen has no wheel: it scrolls by the scrollbar's thumb, which runs down the body's
+    // right edge, in the popover's margin (it shows on hover here, as wherever the system
+    // does not hide its scroll bars). Dragged down from the top of the body, it brings
+    // the body's end into sight, just above the foot; dragged back up, the top again. The
+    // foot stays where it is, the popover stays open and nothing is drawn.
+    let fit = bounds(window, "button-pen-fit");
+    let drag_thumb = |window: &mut VisualTestContext, from: Point<Pixels>, by: f32| {
+        window.simulate_mouse_move(from, None, Modifiers::none());
+        window.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        for i in 1..=10 {
+            let p = point(from.x, from.y + px(by * i as f32 / 10.0));
+            window.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+        }
+        window.simulate_mouse_up(
+            point(from.x, from.y + px(by)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        window.run_until_parked();
+    };
+    let at_end = |window: &mut VisualTestContext| {
+        let scrolled = bounds(window, "pen-pressure-hint");
+        assert!(scrolled.top() < hint.top(), "{scrolled:?} {hint:?}");
+        assert!(
+            close(f32::from(foot.top() - scrolled.bottom()), 10.0, 0.5),
+            "{scrolled:?} {foot:?}"
+        );
+        assert!(bounds(window, "pen-preview").top() < preview.top());
+        assert_eq!(bounds(window, "button-pen-fit"), fit);
+        assert_eq!(bounds(window, "pen-popover"), popover);
+    };
+    let bar = popover.right() - px(6.0);
+    drag_thumb(window, point(bar, preview.top() + px(40.0)), 400.0);
+    at_end(window);
+    drag_thumb(window, point(bar, foot.top() - px(50.0)), -400.0);
+    assert_eq!(bounds(window, "pen-preview"), preview);
+    assert_eq!(bounds(window, "pen-pressure-hint"), hint);
+    assert_eq!(strokes(&view, window), 1);
+    assert_eq!(
+        view.read_with(window, |v, _| v.popover()),
+        Some(Popover::Pen)
+    );
+    // The wheel over the body scrolls it too, and the canvas under the popover does not zoom.
+    let zoom = view_of(&view, window).zoom;
+    window.simulate_mouse_move(preview.center(), None, Modifiers::none());
+    window.simulate_event(ScrollWheelEvent {
+        position: preview.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-2000.0))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+    });
+    window.run_until_parked();
+    at_end(window);
+    assert_eq!(view_of(&view, window).zoom, zoom);
+    assert_eq!(
+        view.read_with(window, |v, _| v.popover()),
+        Some(Popover::Pen)
+    );
+    // The actions work from there: Reset is the linear curve, and with the two lines gone
+    // the popover is lower again.
+    click(window, "button-pen-reset");
+    assert_eq!(curve(&view, window), PressureCurve::default());
+    assert!(window.debug_bounds("pen-curve-top").is_none());
+    assert!(window.debug_bounds("pen-pressure-hint").is_none());
+    let popover = bounds(window, "pen-popover");
+    assert!(inside(popover, canvas, 8.0), "{popover:?} in {canvas:?}");
+    for id in ["pen-fit-status", "button-pen-fit", "button-pen-reset"] {
+        assert!(inside(bounds(window, id), canvas, 8.0), "{id}");
+    }
 }
