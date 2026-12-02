@@ -779,7 +779,9 @@ change to the engine may move it on purpose: `TREMOR_KEPT_AT_DEFAULTS`,
 **What it cannot tell.** The sheet is one hand with the pencil and the ink pen. It has no
 timing: the samples are replayed 5 ms apart whatever the pen's speed was. Its points were
 steadied once already, so the pen's raw noise is not in them, and the stored column shows a
-second pass. And the percentiles count points, so dropping points moves them without any
+second pass. Its pressures reached the app in 256 steps (98.7 % of them are multiples of
+1/255 at their three decimals), so it does not show what the finer reading of "The pen's full
+pressure" changes. And the percentiles count points, so dropping points moves them without any
 change to the line: the ink width's 10th percentile reads 3.97 px for the input and 4.10 px
 for the same strokes at smoothing 0 and 100 %.
 
@@ -818,13 +820,14 @@ first drawing is opened, the source installs an `NSEvent` local monitor for the 
 left-button and hover mouse events, `tabletPoint` and `tabletProximity` events. AppKit calls the
 monitor on the main thread before GPUI sees the event, and the monitor returns every event
 unchanged. Closing the tab drops the source, which removes the monitor. The conversion is the
-pure module `pressure::appkit`, unit-tested on Linux:
+pure module `pressure::appkit`, unit-tested on every platform:
 
 - a sample's `locationInWindow` (points from the bottom-left) is flipped with the content
   view's height, as GPUI does, and multiplied by the window's backing scale;
-- pressure is clamped to 0–1, and tilt to -1–1 with y negated, so positive y leans towards the
-  user as on X11. Tilt is written only once the pen has reported a non-zero tilt since it came
-  near the tablet;
+- the pressure is the tablet point's own, clamped to 0–1 (see "The pen's full pressure"
+  below), and tilt is clamped to -1–1 with y negated, so positive y leans towards the user as
+  on X11. Tilt is written only once the pen has reported a non-zero tilt since it came near
+  the tablet;
 - a pen is near between its entering and leaving proximity events. A tablet sample while
   nothing is near counts as the pen coming near. A plain mouse or trackpad event means no pen
   is near, because a leaving event can go to another application;
@@ -837,6 +840,36 @@ pressure 0.42, tilt 0.10 -0.25`, or `macOS tablet events, no pen near the tablet
 from speed`. If the monitor cannot be installed, it shows the reason and pressure is
 simulated.
 
+**The pen's full pressure (macOS).** A pen's sample carries two pressures. It arrives as a
+mouse event with the tablet-point subtype, and for such an event `NSEvent`'s `pressure` answers
+with the mouse event's pressure whenever that is not 0. macOS keeps that one in 8 bits
+(`NXEventData.mouse.pressure`, 0 to 255): 256 steps, whatever the pen sends. The tablet point's
+own pressure has 16 bits (`NXTabletPointData.pressure`, 0 to 65535) and is the double field
+`kCGTabletEventPointPressure` (19) of the event's `CGEvent`. The monitor copies both
+(`PointEvent::pressure` and `PointEvent::tablet_pressure`, read through objc2-core-graphics
+without unsafe code), and the pure `gitaverse_ui_macos_pen::pen_pressure` chooses: the tablet
+point's own when it is above 0, otherwise `NSEvent`'s (a hovering pen, a driver that fills
+only the mouse pressure, an event without a `CGEvent`). Until the tablet point was read, a
+pen's pressure on macOS came in those 256 steps (only a touch lighter than 1/255 did not,
+because `NSEvent` then answers with the tablet point's pressure itself): the sheet of "Stroke
+scorecard" was drawn then, and 98.7 % of its 6,631 stored pressures are multiples of 1/255
+(at the three decimals a stroke stores).
+
+The pressure curve is applied to the full reading, and a stored point then keeps its pressure
+in steps of 0.001 ("Storage format"), so a stroke can hold 1,001 pressure levels where it held
+256. What the reading changes most is the lightest touch under a soft curve: with the curve at
+its softest (a gamma of 1/3), the first of 256 steps already maps to 16 % of the range, the
+first of 65,536 to 2.5 % (the first level of a pen with 4,096 levels to 6 %).
+
+The reader is tested on macOS without a pen (`cargo test -p gitaverse-ui-macos-pen`): its
+tests build `CGEvent`s as a tablet driver does (a mouse event with the tablet-point subtype
+and both pressures set; nothing is posted to the system) and read them back as `NSEvent`s,
+one test at a time (AppKit's making of an `NSEvent` is not safe on several threads at once).
+With the tablet point at 0.123456 and the mouse pressure at 0.654321, `NSEvent` answers
+166/255 and the reader 8090/65535. What those tests cannot show is what a tablet's driver puts
+into the tablet point: that is seen with a pen, in the Pen popover's "Last stroke" line and in
+the pen trace ("Diagnostics" below).
+
 **Fallback: `VelocityPressure`.** Without a tablet (on macOS: with no pen near it), and on
 Wayland and Windows, pressure is simulated from pointer speed: slow is heavy, fast is light,
 and each stroke starts with a short taper. The editor's top bar shows which source is in use.
@@ -848,10 +881,14 @@ and each stroke starts with a short taper. The editor's top bar shows which sour
 **Status:** the X11 side channel is implemented and its decoding is unit-tested. Under
 `xvfb-run`, `--example sketch -- <dir> --new` connects, queries XI 2 and selects events on
 GPUI's window, then reports "no tablet found" and simulates pressure. It has not been tried
-with a real tablet, because none was attached during development. The macOS source is
-type-checked and linted for `aarch64-apple-darwin` from Linux, and its conversion is
-unit-tested, but it has not run on a Mac yet. The tilt direction and whether every Wacom driver
-sends the proximity events are still to be confirmed with the plan below.
+with a real tablet, because none was attached during development. The macOS source has drawn
+real strokes: the sheet of "Stroke scorecard" was drawn through it with a Wacom One 14
+(pressure in every stroke, tilt in all but two). Its reader is tested on macOS on synthetic
+events and its conversion on every platform. Not yet confirmed with a pen: that the tablet's
+driver fills the tablet point with finer pressures than the mouse event's 256 steps (the
+strokes of that sheet were read before the tablet point was, and "Last stroke" says which
+it is after each stroke), the tilt direction, and whether every Wacom driver sends the
+proximity events (the plan below).
 
 ### Diagnostics
 
@@ -865,13 +902,25 @@ pipeline can be told from a brush or a setting:
 - **Test strip** (220 × 40 px, `pen-test-strip`): press on it to see two bars (raw and after the
   curve) and the peak of the press (`pen-test-peak`). It polls every frame while pressed, since a
   pen held still on macOS sends pressure changes only.
-- **Last stroke** (`pen-last-stroke`, `view::pen::last_stroke_text`): `Last stroke: 142 events in 0.71 s (200 a second): 138 pen, 4 filled, 0 simulated; pressure 0.08–0.86 before the curve` (`pressure::diag::StrokeStats`, reset by `PenInput::begin_stroke`, timed by the events' own clock: `StrokeStats::duration`, and `rate` while the pen moved, pauses over 50 ms left out), with a sparkline of the stroke's pressures (`pen-last-stroke-sparkline`; dots mark filled and simulated values). The status line ends with the source's event tally (`SourceDiag::event_tally`, for example `events seen: 1520 pen, 3 mouse, 2 proximity`; on macOS `for other windows` counts tablet samples whose window number is not the view's, `TabletEvent::OtherWindow`). `view::pen::pressure_hint(stats, tablet_seen, curve)` shows the first hint that applies, the first three only for a stroke begun with a pen near (`StrokeStats::pen_near`; on X11, with a tablet plugged in): no pressure (every event of the stroke simulated after a pen was seen in this session, `PressureSource::tablet_seen`); "Pressure barely changed. Check the Wacom driver and its Tip Feel" (a simulated event or a range under 0.15); few events (under 100 a second over at least 0.25 s and 20 events); a minimum width of 25 % or more. That line is the decisive check: it tells a pen that sends no pressure, or too few events, from a brush response or a stale setting.
+- **Last stroke** (`pen-last-stroke`, `view::pen::last_stroke_text`): `Last stroke: 142 events in 0.71 s (200 a second): 138 pen, 4 filled, 0 simulated; pressure 0.08–0.86 before the curve, in fine steps` (`pressure::diag::StrokeStats`, reset by `PenInput::begin_stroke`, timed by the events' own clock: `StrokeStats::duration`, and `rate` while the pen moved, pauses over 50 ms left out), with a sparkline of the stroke's pressures (`pen-last-stroke-sparkline`; dots mark filled and simulated values). The line ends with how the pen's pressures were stepped (`StrokeStats::pressure_steps`, `view::pen::steps_text`). The pressures a tablet sample gave are held against the 256-step grid, the multiples of 1/255 that an 8-bit reading gives (within `diag::GRID_TOLERANCE`, 0.00006; no pressure and full pressure are on every grid and are left out, and so are filled and simulated events). `, in fine steps`: at least half of them lie between the steps (97 % of a 16-bit reading's levels do). `, in 256 steps only`: all of them lie on the grid, on at least four different steps (`diag::MIN_LEVELS`). Nothing: the stroke cannot tell, with fewer than 8 such pressures (`diag::MIN_GRADED`: a tap, a mouse), one pressure held all along, or a few fine values among a majority on the grid. On macOS `in 256 steps only` means the tablet point carried nothing finer than the mouse event's pressure; on X11, a tablet whose pressure valuator has 256 values. The status line ends with the source's event tally (`SourceDiag::event_tally`, for example `events seen: 1520 pen, 3 mouse, 2 proximity`; on macOS `for other windows` counts tablet samples whose window number is not the view's, `TabletEvent::OtherWindow`). `view::pen::pressure_hint(stats, tablet_seen, curve)` shows the first hint that applies, the first three only for a stroke begun with a pen near (`StrokeStats::pen_near`; on X11, with a tablet plugged in): no pressure (every event of the stroke simulated after a pen was seen in this session, `PressureSource::tablet_seen`); "Pressure barely changed. Check the Wacom driver and its Tip Feel" (a simulated event or a range under 0.15); few events (under 100 a second over at least 0.25 s and 20 events); a minimum width of 25 % or more. That line is the decisive check: it tells a pen that sends no pressure, or too few events, from a brush response or a stale setting.
 - **`GITAVERSE_PEN_TRACE=<file.csv>`** (`pen_trace`): one row per tablet event (the macOS monitor
   or the X11 channel, source `monitor`) and per pointer event of a stroke (`gpui`), with columns
-  `t,source,type,subtype,x,y,scale,pressure,matched,used` (`matched` is `hit`, `nearest` or
-  `miss`). `cargo run -p gitaverse-ui-imagination --example pen_replay -- <trace.csv> <outdir>`
+  `t,source,type,subtype,x,y,scale,pressure,matched,used,tablet,nsevent` (`matched` is `hit`,
+  `nearest` or `miss`). Pressures are written with six decimals, so each of a tablet point's
+  65,536 levels is written differently (a level is 0.000015, a 256-step one 0.003922).
+  `pressure` is the pen's pressure as the pipeline takes it. The last two columns are filled on
+  the rows of a macOS tablet point only (`monitor,point`), with the two pressures the event
+  carried, as read: `tablet`, the tablet point's own (empty when the event had no `CGEvent`),
+  and `nsevent`, `NSEvent`'s. They show what a driver sends: `tablet` between the multiples of
+  1/255 is a fine reading; `tablet` at 0 while `nsevent` is not is a driver that fills only the
+  mouse pressure; and the two apart by more than 1/255 would be a driver that shapes them
+  differently. Traces written before these two columns have ten columns and four decimals;
+  `pen_trace::read_csv` reads both forms, also in one file (appending to an older trace writes
+  the new header line before the new rows).
+  `cargo run -p gitaverse-ui-imagination --example pen_replay -- <trace.csv> <outdir>`
   feeds a trace through `PenInput` and the editor and writes the pencil strokes as a PNG with each
-  stroke's counts (`-- --synthetic <outdir>` replays a built-in trace).
+  stroke's counts and steps (`-- --synthetic <outdir>` replays a built-in trace, kept in the
+  ten-column form).
 
 Pipeline behaviour these rely on: a press that matched a hovering sample (pressure 0) is unknown
 and the first sample with pressure within `FIRST_CONTACT_EVENTS` (4) events or
@@ -893,8 +942,8 @@ after start-up is found.
    should print `0 0 100 100` and `echo $XDG_SESSION_TYPE` should print `x11`.
 3. **Readout:** the status names the tablet; on the test strip a light press reads about
    0.05–0.15 and a firm one reaches 0.9–1.0 with the pen held still.
-4. **Last stroke:** after writing a word it shows 0 simulated, a few filled at most, a range wider than 0.3 and at least 120 events a second.
-5. **Otherwise:** run with `GITAVERSE_PEN_TRACE=~/pen.csv`, draw three strokes and keep the CSV.
+4. **Last stroke:** after writing a word it shows 0 simulated, a few filled at most, a range wider than 0.3 and at least 120 events a second, and it ends with `in fine steps`.
+5. **Otherwise:** run with `GITAVERSE_PEN_TRACE=~/pen.csv`, draw three strokes and keep the CSV. With `in 256 steps only` on macOS, its `tablet` and `nsevent` columns show which of the two pressures the driver fills.
 
 ### Manual pen-only navigation test (macOS or Linux X11, a Wacom pen, no keyboard or mouse)
 
@@ -954,25 +1003,32 @@ tablet driver installed, and open a drawing.
    stroke, pressing lightly, then harder, then lightly. The line gets thin, thick, thin, and
    the status shows the pressure changing. Repeat quickly: the width still follows the
    pressure, not the speed.
-4. **Tilt is read.** Hold the pen straight and then tilted left, right, towards you and away
+4. **The pressure comes in fine steps.** Open Pen after the slow stroke of step 3: "Last
+   stroke" ends with `in fine steps`. If it ends with `in 256 steps only`, the driver put
+   nothing finer into the tablet point than into the mouse event: start the app with
+   `GITAVERSE_PEN_TRACE=~/pen.csv`, draw the stroke again and report the trace (its `tablet` and
+   `nsevent` columns hold both pressures of every sample). In a trace of a fine reading the
+   two columns should not differ by more than 0.0040 (1/255); report it if they do, since
+   the driver would then shape the two pressures differently.
+5. **Tilt is read.** Hold the pen straight and then tilted left, right, towards you and away
    from you while drawing. The status shows `tilt x y`: x is negative to the left and
    positive to the right; y should be positive towards you. If y has the opposite sign, report
    it. Save (Ctrl+S): the stroke's points in `.imagination/<drawing>/drawing.json` have five
    values, `[x, y, pressure, tilt_x, tilt_y]`.
-5. **Eraser end.** Choose the marker (M), then turn the pen round and bring the eraser end
+6. **Eraser end.** Choose the marker (M), then turn the pen round and bring the eraser end
    near the tablet. The rail switches to the eraser and the status says `eraser end`. Rub over
    a stroke: it is erased, and the eraser follows the pressure. Turn the pen back: the marker
    is selected again. Then try it with the eyedropper (I) chosen. After turning back, I is
    selected and B still returns to the last brush.
-6. **Kept choice.** With the eraser end near, click the pencil in the rail. Turn the pen back:
+7. **Kept choice.** With the eraser end near, click the pencil in the rail. Turn the pen back:
    the pencil stays.
-7. **Mouse and trackpad still work.** Put the pen away and draw with a mouse or the trackpad.
+8. **Mouse and trackpad still work.** Put the pen away and draw with a mouse or the trackpad.
    Strokes appear, and the status goes back to "no pen near the tablet; simulated from speed".
    Slow strokes are thicker than fast ones. Pan (Space+drag), zoom and the eyedropper work as
    before.
-8. **Retina and window size.** Repeat step 3 on a Retina display and on an external non-Retina
+9. **Retina and window size.** Repeat step 3 on a Retina display and on an external non-Retina
    display, and after resizing the window. The stroke stays under the pen tip, and the
    pressure is applied: the status shows a pressure value, not "no pen sample yet".
-9. **Clean close.** Close the Imagination tab and open it again, then draw with the pen. The
+10. **Clean close.** Close the Imagination tab and open it again, then draw with the pen. The
    app does not crash and pressure still works, so the monitor was removed and installed
    again.

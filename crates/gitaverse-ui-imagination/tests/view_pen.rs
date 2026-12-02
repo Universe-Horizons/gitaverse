@@ -25,10 +25,12 @@ use gitaverse_ui_imagination::feel::PressureCurve;
 use gitaverse_ui_imagination::model::{BrushKind, PressureDrives};
 use gitaverse_ui_imagination::navigation::{PUCK_MARGIN, PUCK_RADIUS, PuckPlace, TAP_ZOOM};
 use gitaverse_ui_imagination::prefs::Prefs;
-use gitaverse_ui_imagination::pressure::diag::{SampleKind, StrokeStats};
+use gitaverse_ui_imagination::pressure::diag::{PressureSteps, SampleKind, StrokeStats};
 use gitaverse_ui_imagination::storage::MemoryImaginationFs;
 use gitaverse_ui_imagination::transform::ViewTransform;
-use gitaverse_ui_imagination::view::{Popover, Slider, last_stroke_text, pressure_hint};
+use gitaverse_ui_imagination::view::{
+    Popover, Slider, last_stroke_text, pressure_hint, steps_text,
+};
 use gitaverse_ui_model::ThemeKind;
 use gitaverse_ui_model::imagination::{ImaginationPrefs, MemoryImaginationPrefs};
 use gpui::{
@@ -789,6 +791,57 @@ fn the_last_stroke_line_counts_what_the_events_got() {
     );
 }
 
+/// 40 pen pressures of a press from 0.1 to 0.9, each cut to a multiple of `1 / levels` as a
+/// tablet with that many steps reports it.
+fn press(levels: f32) -> Vec<(f32, SampleKind)> {
+    (0..40)
+        .map(|i| {
+            let p = 0.1 + 0.8 * i as f32 / 39.0;
+            ((p * levels).floor() / levels, SampleKind::Hardware)
+        })
+        .collect()
+}
+
+#[test]
+fn the_last_stroke_line_says_whether_the_pressure_came_in_fine_steps_or_256() {
+    // A pen whose full pressure arrives (16 bits on macOS and X11): values between the 256
+    // steps of an 8-bit reading.
+    let fine = stats(&press(65_535.0));
+    assert_eq!(fine.pressure_steps(), Some(PressureSteps::Fine));
+    assert_eq!(
+        last_stroke_text(&fine),
+        "Last stroke: 40 events: 40 pen, 0 filled, 0 simulated; pressure 0.10\u{2013}0.90 before the curve, in fine steps"
+    );
+    // The same press in 8 bits: every value a multiple of 1 / 255.
+    let coarse = stats(&press(255.0));
+    assert_eq!(coarse.pressure_steps(), Some(PressureSteps::Coarse));
+    assert_eq!(
+        last_stroke_text(&coarse),
+        "Last stroke: 40 events: 40 pen, 0 filled, 0 simulated; pressure 0.10\u{2013}0.90 before the curve, in 256 steps only"
+    );
+    // Filled and simulated events are not the pen's own pressures: a stroke of them, a tap
+    // and a stroke not yet drawn say nothing about steps.
+    let filled: Vec<_> = press(255.0)
+        .into_iter()
+        .map(|(p, _)| (p, SampleKind::Filled))
+        .collect();
+    assert!(last_stroke_text(&stats(&filled)).ends_with("before the curve"));
+    let simulated: Vec<_> = press(65_535.0)
+        .into_iter()
+        .map(|(p, _)| (p, SampleKind::Simulated))
+        .collect();
+    assert!(last_stroke_text(&stats(&simulated)).ends_with("before the curve"));
+    assert!(last_stroke_text(&stats(&press(255.0)[..7])).ends_with("before the curve"));
+    assert_eq!(
+        [
+            steps_text(Some(PressureSteps::Fine)),
+            steps_text(Some(PressureSteps::Coarse)),
+            steps_text(None)
+        ],
+        [", in fine steps", ", in 256 steps only", ""]
+    );
+}
+
 #[test]
 fn the_pressure_hint_shows_only_for_a_tablet_whose_pressure_did_not_move() {
     let linear = PressureCurve::default();
@@ -857,6 +910,8 @@ fn the_pen_popover_shows_the_live_reading_the_test_strip_and_the_last_stroke(
         "{line}"
     );
     assert!(!line.contains(" 0 simulated"), "{line}");
+    // Simulated pressure says nothing about a pen's steps: the line ends where it did.
+    assert!(line.ends_with(" before the curve"), "{line}");
     click(window, "chip-pen-settings");
     assert!(window.debug_bounds("pen-last-stroke").is_some());
     assert!(window.debug_bounds("pen-pressure-hint").is_none());

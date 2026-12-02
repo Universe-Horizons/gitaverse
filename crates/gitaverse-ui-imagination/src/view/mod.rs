@@ -24,7 +24,7 @@ mod spread;
 
 pub use history::{Version, WORKING_COPY, format_time};
 pub use pages::{PAGE_FADE, PAGE_TURN, TurnKind};
-pub use pen::{last_stroke_text, pressure_hint};
+pub use pen::{last_stroke_text, pressure_hint, steps_text};
 
 use std::collections::HashMap;
 use std::future::Future;

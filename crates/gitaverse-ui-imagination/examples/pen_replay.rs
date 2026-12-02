@@ -1,8 +1,9 @@
 //! Reproduces a pen trace here: feeds a `GITAVERSE_PEN_TRACE` CSV through the pressure
 //! pipeline and the editor as the view does (a GPUI `press` row starts a stroke, `move` rows
 //! extend it, monitor rows are the tablet's samples), writes the Pencil strokes as a PNG and
-//! prints each stroke's counts (events = pen + filled + simulated), its events per second and
-//! its pressure range.
+//! prints each stroke's counts (events = pen + filled + simulated), its events per second, its
+//! pressure range and whether the pen's pressures came in fine steps or in 256 steps only. It
+//! reads traces with and without the `tablet` and `nsevent` columns.
 //!
 //! ```text
 //! cargo run -p gitaverse-ui-imagination --example pen_replay -- <trace.csv> <outdir>
@@ -25,6 +26,7 @@
 use std::path::PathBuf;
 
 use gitaverse_ui_imagination::pen_trace::{SYNTHETIC, read_csv, replay};
+use gitaverse_ui_imagination::view::steps_text;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -93,12 +95,13 @@ fn main() {
             _ => "too short to time".to_owned(),
         };
         println!(
-            "stroke {}: {} events = {} pen + {} filled + {} simulated ({rate}); pressure {range} before the curve; first point corrected to {}",
+            "stroke {}: {} events = {} pen + {} filled + {} simulated ({rate}); pressure {range} before the curve{}; first point corrected to {}",
             i + 1,
             s.events,
             s.hardware,
             s.filled,
             s.simulated,
+            steps_text(s.pressure_steps()),
             s.first_corrected
                 .map_or_else(|| "-".to_owned(), |p| format!("{p:.2}")),
         );

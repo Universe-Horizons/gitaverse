@@ -20,6 +20,16 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
   a Mac shows them as Command keys.
 -->
 
+## December 2026
+
+### Improved: Finer pen pressure on a Mac
+<!-- id: mac-pen-fine-pressure; show: imagination; icon: brush_ink; platform: macos -->
+Imagination now reads your tablet's finer pressure signal instead of the one limited to 256 steps, so light touches and soft pressure curves change smoothly. After a stroke, **Pen** in the top bar says whether its pressure arrived in fine steps or in 256 steps only.
+
+### Improved: See how finely your pen's pressure arrives
+<!-- id: pen-pressure-steps; show: imagination; icon: brush_pencil; platform: linux -->
+After a stroke, **Pen** in the top bar now also says whether your pen's pressure arrived in fine steps or in 256 steps only.
+
 ## November 2026
 
 ### Improved: Strokes as smooth as vector lines

@@ -5,10 +5,11 @@
 //!
 //! The Pen popover also tells whether the pen's pressure arrives: the live reading (raw and
 //! after the curve), a test strip to press on, a sparkline and a line about the last stroke
-//! (its events, how long it took and its events per second), and a hint when no pressure
-//! arrived, the pressure barely moved, too few pen events arrived or the minimum width holds
-//! the pressure up. That is what tells a broken pen pipeline (simulated or frozen pressure, a
-//! slow event stream) from a brush or a setting.
+//! (its events, how long it took, its events per second, and whether the pen's pressures came
+//! in fine steps or in 256 steps only), and a hint when no pressure arrived, the pressure
+//! barely moved, too few pen events arrived or the minimum width holds the pressure up. That
+//! is what tells a broken pen pipeline (simulated or frozen pressure, a slow event stream, an
+//! 8-bit reading) from a brush or a setting.
 
 #![allow(
     clippy::many_single_char_names,
@@ -39,7 +40,7 @@ use crate::feel::PressureCurve;
 use crate::keys::Command;
 use crate::model::{BrushKind, Rgb8, Stroke, StrokePoint};
 use crate::navigation::{PuckPlace, ZOOM_PRESETS};
-use crate::pressure::diag::{SampleKind, StrokeStats};
+use crate::pressure::diag::{PressureSteps, SampleKind, StrokeStats};
 
 /// The pen popover's width.
 const POPOVER_WIDTH: f32 = 300.0;
@@ -95,7 +96,9 @@ impl PenStrip {
 
 /// The "Last stroke" line: what the last stroke's pointer events got, and, for a stroke long
 /// enough to time ([`StrokeStats::rate`]), how long it took and its events per second. The
-/// pressures are the ones before the pressure curve.
+/// pressures are the ones before the pressure curve. It ends by saying how the pen's pressures
+/// were stepped, when the stroke can tell ([`StrokeStats::pressure_steps`]): `, in fine steps`
+/// or `, in 256 steps only`.
 #[must_use]
 pub fn last_stroke_text(stats: &StrokeStats) -> String {
     let (events, Some(lo), Some(hi)) = (stats.events, stats.pressure_min, stats.pressure_max)
@@ -106,8 +109,11 @@ pub fn last_stroke_text(stats: &StrokeStats) -> String {
         return "Last stroke: none yet".to_owned();
     }
     let counts = format!(
-        "{} pen, {} filled, {} simulated; pressure {lo:.2}\u{2013}{hi:.2} before the curve",
-        stats.hardware, stats.filled, stats.simulated
+        "{} pen, {} filled, {} simulated; pressure {lo:.2}\u{2013}{hi:.2} before the curve{}",
+        stats.hardware,
+        stats.filled,
+        stats.simulated,
+        steps_text(stats.pressure_steps())
     );
     match (stats.duration(), stats.rate()) {
         (Some(d), Some(rate)) => format!(
@@ -115,6 +121,17 @@ pub fn last_stroke_text(stats: &StrokeStats) -> String {
             d.as_secs_f32()
         ),
         _ => format!("Last stroke: {events} events: {counts}"),
+    }
+}
+
+/// How the "Last stroke" line ends: whether the stroke's pen pressures came in fine steps or
+/// on the 256-step grid only (an 8-bit reading), and nothing when the stroke cannot tell.
+#[must_use]
+pub fn steps_text(steps: Option<PressureSteps>) -> &'static str {
+    match steps {
+        Some(PressureSteps::Fine) => ", in fine steps",
+        Some(PressureSteps::Coarse) => ", in 256 steps only",
+        None => "",
     }
 }
 
@@ -892,7 +909,7 @@ mod tests {
         assert_eq!(
             last_stroke_text(&s),
             "Last stroke: 142 events in 0.70 s (200 a second): 138 pen, 4 filled, 0 simulated; \
-             pressure 0.08\u{2013}0.86 before the curve"
+             pressure 0.08\u{2013}0.86 before the curve, in fine steps"
         );
         // Without times, or too short to time: the counts only.
         let mut untimed = StrokeStats::default();
@@ -902,7 +919,7 @@ mod tests {
         assert_eq!(
             last_stroke_text(&untimed),
             "Last stroke: 142 events: 138 pen, 4 filled, 0 simulated; pressure \
-             0.08\u{2013}0.86 before the curve"
+             0.08\u{2013}0.86 before the curve, in fine steps"
         );
         let tap = timed(&pen(4, 0.3, 0.6), 5);
         assert!(last_stroke_text(&tap).starts_with("Last stroke: 4 events: 4 pen"));
@@ -910,6 +927,42 @@ mod tests {
             last_stroke_text(&StrokeStats::default()),
             "Last stroke: none yet"
         );
+    }
+
+    /// `n` pen pressures from `lo` to `hi`, each cut to a multiple of `1 / levels` as a
+    /// tablet with that many steps reports it.
+    fn stepped_pen(n: usize, lo: f32, hi: f32, levels: f32) -> Vec<(f32, SampleKind)> {
+        pen(n, lo, hi)
+            .into_iter()
+            .map(|(p, kind)| ((p * levels).floor() / levels, kind))
+            .collect()
+    }
+
+    #[test]
+    fn the_last_stroke_line_says_how_the_pens_pressures_were_stepped() {
+        // The pen's 16 bits: values between the 256 steps.
+        let fine = timed(&stepped_pen(138, 0.08, 0.86, 65_535.0), 5);
+        assert_eq!(
+            last_stroke_text(&fine),
+            "Last stroke: 138 events in 0.69 s (200 a second): 138 pen, 0 filled, 0 simulated; \
+             pressure 0.08\u{2013}0.86 before the curve, in fine steps"
+        );
+        // The same press read in 8 bits: every value a multiple of 1 / 255.
+        let coarse = timed(&stepped_pen(138, 0.08, 0.86, 255.0), 5);
+        assert_eq!(
+            last_stroke_text(&coarse),
+            "Last stroke: 138 events in 0.69 s (200 a second): 138 pen, 0 filled, 0 simulated; \
+             pressure 0.08\u{2013}0.86 before the curve, in 256 steps only"
+        );
+        // A stroke that cannot tell says nothing more: a tap, a mouse (simulated pressure),
+        // a pen held at full pressure.
+        let tap = timed(&stepped_pen(4, 0.3, 0.6, 255.0), 5);
+        assert!(last_stroke_text(&tap).ends_with("before the curve"));
+        let mouse = timed(&[(0.6, SampleKind::Simulated); 30], 5);
+        assert!(last_stroke_text(&mouse).ends_with("before the curve"));
+        let full = timed(&[(1.0, SampleKind::Hardware); 30], 5);
+        assert!(last_stroke_text(&full).ends_with("pressure 1.00\u{2013}1.00 before the curve"));
+        assert_eq!(steps_text(None), "");
     }
 
     #[test]

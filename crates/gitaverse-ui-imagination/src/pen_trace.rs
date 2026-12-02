@@ -3,11 +3,23 @@
 //! the pressure pipeline sees them ([`crate::pressure::diag`]). A trace from a user's tablet is
 //! reproduced here with `cargo run -p gitaverse-ui-imagination --example pen_replay`.
 //!
-//! The columns are `t,source,type,subtype,x,y,scale,pressure,matched,used`: `t` is the seconds
-//! since the first row (six decimals), `source` is `monitor` or `gpui`, `type` the row's kind,
-//! `matched` is `hit`, `nearest`, `miss` or empty, and `pressure` and `used` are empty when
-//! there is none. Numbers have a fixed number of decimals, so the same input gives the same
-//! file.
+//! The columns are `t,source,type,subtype,x,y,scale,pressure,matched,used,tablet,nsevent`: `t`
+//! is the seconds since the first row (six decimals), `source` is `monitor` or `gpui`, `type`
+//! the row's kind, `matched` is `hit`, `nearest`, `miss` or empty, and `pressure` and `used`
+//! are empty when there is none. Numbers have a fixed number of decimals, so the same input
+//! gives the same file.
+//!
+//! Pressures have six decimals, enough to tell every one of a tablet point's 65,536 levels
+//! apart (a level is 0.000015) and so to see whether a pen's pressure arrived in fine steps or
+//! on the 256-step grid (multiples of 1/255, 0.003922). The last two columns are filled on the
+//! rows of a macOS tablet point only, with the two pressures the event carried: `tablet`, the
+//! tablet point's own (16 bits; empty when the event had none to read), and `nsevent`,
+//! `NSEvent`'s (8 bits on a pen's mouse events). `pressure` is `tablet` whenever that is above
+//! 0, else `nsevent`, clamped to 0..=1.
+//!
+//! Traces written before those two columns existed have ten columns and four decimals in
+//! their pressures. [`read_csv`] reads both, and a file may hold both: appending to an older
+//! trace writes the new header line before the new rows.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -17,7 +29,7 @@
 
 use std::fmt::Write as _;
 use std::fs::OpenOptions;
-use std::io::{BufWriter, Write as _};
+use std::io::{BufRead as _, BufReader, BufWriter, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -31,7 +43,14 @@ use crate::pressure::{PenInput, PenSample, PressureSource, SampleQueue, TabletSa
 pub const ENV: &str = "GITAVERSE_PEN_TRACE";
 
 /// The CSV header.
-pub const HEADER: &str = "t,source,type,subtype,x,y,scale,pressure,matched,used";
+pub const HEADER: &str = "t,source,type,subtype,x,y,scale,pressure,matched,used,tablet,nsevent";
+
+/// The header of traces written before the `tablet` and `nsevent` columns existed: their rows
+/// have ten columns.
+pub const HEADER_10: &str = "t,source,type,subtype,x,y,scale,pressure,matched,used";
+
+/// How much of a file's first line is read to see whether it is [`HEADER`].
+const FIRST_LINE_MAX: u64 = 256;
 
 /// Rows written between flushes.
 const FLUSH_ROWS: u32 = 64;
@@ -55,16 +74,27 @@ impl std::fmt::Debug for CsvTrace {
 }
 
 impl CsvTrace {
-    /// Appends to `path` (created if missing; the header is written into an empty file).
+    /// Appends to `path` (created if missing). The header is written into an empty file, and
+    /// into one that starts with another header (a trace written before the `tablet` and
+    /// `nsevent` columns existed), so the rows after it are named.
     ///
     /// # Errors
     ///
-    /// The file cannot be opened or written.
+    /// The file cannot be opened, read or written.
     pub fn create(path: &Path) -> std::io::Result<Self> {
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
-        let empty = file.metadata()?.len() == 0;
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .append(true)
+            .open(path)?;
+        // The start of the first line, as bytes: a file that is not text, or whose first line
+        // is longer than any header, gets the header like any other.
+        let mut first = Vec::new();
+        BufReader::new(&file)
+            .take(FIRST_LINE_MAX)
+            .read_until(b'\n', &mut first)?;
         let mut out = BufWriter::new(file);
-        if empty {
+        if first.trim_ascii_end() != HEADER.as_bytes() {
             writeln!(out, "{HEADER}")?;
             out.flush()?;
         }
@@ -152,17 +182,20 @@ pub fn format_row(t: f64, row: &TraceRow) -> String {
             }
         })
         .collect();
-    let opt = |v: Option<f32>| v.map_or_else(String::new, |v| format!("{v:.4}"));
+    // Six decimals: a 16-bit pressure level is 0.000015.
+    let opt = |v: Option<f32>| v.map_or_else(String::new, |v| format!("{v:.6}"));
     let mut line = String::new();
     let _ = write!(
         line,
-        "{t:.6},{source},{},{subtype},{:.3},{:.3},{:.4},{},{matched},{}",
+        "{t:.6},{source},{},{subtype},{:.3},{:.3},{:.4},{},{matched},{},{},{}",
         row.kind,
         row.x,
         row.y,
         row.scale,
         opt(row.pressure),
         opt(row.used),
+        opt(row.tablet),
+        opt(row.nsevent),
     );
     line
 }
@@ -223,26 +256,37 @@ pub struct ParsedRow {
     pub matched: Option<TraceMatch>,
     /// The pressure handed to the editor (GPUI rows).
     pub used: Option<f32>,
+    /// The tablet point's own pressure as the event carried it (rows of a macOS tablet point;
+    /// `None` in a trace written before the column existed).
+    pub tablet: Option<f32>,
+    /// `NSEvent`'s pressure of the same event (rows of a macOS tablet point; `None` in a trace
+    /// written before the column existed).
+    pub nsevent: Option<f32>,
 }
 
-/// Reads a trace written by [`CsvTrace`]. The header line, blank lines and `#` comments are
-/// skipped.
+/// Reads a trace written by [`CsvTrace`]. Header lines (also the one of older traces, and one
+/// in the middle of a file that was appended to), blank lines and `#` comments are skipped. A
+/// row has the twelve columns of [`HEADER`], or the ten of a trace written before `tablet` and
+/// `nsevent` existed ([`HEADER_10`]), which are then `None`.
 ///
 /// # Errors
 ///
-/// A line that does not have the ten columns or holds a number that is not one; the message
-/// names the line.
+/// A line that has neither ten nor twelve columns, or holds a number that is not one; the
+/// message names the line.
 pub fn read_csv(text: &str) -> Result<Vec<ParsedRow>, String> {
     let mut rows = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.trim();
-        if line.is_empty() || line.starts_with('#') || line == HEADER {
+        if line.is_empty() || line.starts_with('#') || line == HEADER || line == HEADER_10 {
             continue;
         }
         let at = |msg: &str| format!("line {}: {msg}", n + 1);
         let cols: Vec<&str> = line.split(',').collect();
-        if cols.len() != 10 {
-            return Err(at(&format!("{} columns, expected 10", cols.len())));
+        if cols.len() != 10 && cols.len() != 12 {
+            return Err(at(&format!(
+                "{} columns, expected 12 (or the 10 of an older trace)",
+                cols.len()
+            )));
         }
         let num = |s: &str, what: &str| -> Result<f64, String> {
             s.parse::<f64>()
@@ -278,6 +322,8 @@ pub fn read_csv(text: &str) -> Result<Vec<ParsedRow>, String> {
             pressure: opt(cols[7], "pressure")?,
             matched,
             used: opt(cols[9], "used")?,
+            tablet: opt(cols.get(10).copied().unwrap_or(""), "tablet pressure")?,
+            nsevent: opt(cols.get(11).copied().unwrap_or(""), "NSEvent pressure")?,
         });
     }
     Ok(rows)
@@ -287,7 +333,8 @@ pub fn read_csv(text: &str) -> Result<Vec<ParsedRow>, String> {
 
 /// A tiny trace, to see the replay run: a pen pressing with a few hover samples before it, two
 /// strokes (the second one has a pointer event the tablet sent nothing for). Used by
-/// `pen_replay --synthetic` and the tests.
+/// `pen_replay --synthetic` and the tests. It is kept in the ten-column form of traces written
+/// before the `tablet` and `nsevent` columns existed, which must keep replaying.
 pub const SYNTHETIC: &str = "\
 t,source,type,subtype,x,y,scale,pressure,matched,used
 0.000000,monitor,point,pen,100.000,100.000,0.0000,0.0000,,
@@ -446,7 +493,12 @@ pub fn replay(rows: &[ParsedRow]) -> Result<Replay, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::float_cmp, clippy::unwrap_used, reason = "test data")]
+#[allow(
+    clippy::float_cmp,
+    clippy::unwrap_used,
+    clippy::cast_precision_loss,
+    reason = "test data"
+)]
 mod tests {
     use super::*;
 
@@ -462,6 +514,69 @@ mod tests {
             pressure: Some(0.42),
             matched: None,
             used: None,
+            tablet: None,
+            nsevent: None,
+        }
+    }
+
+    /// A stroke of 40 pen samples 5 ms apart pressing from 0.2 to 0.8, as trace text: each
+    /// sample's monitor row, then the pointer event that took it. `pressure(i)` is sample
+    /// `i`'s, and `line` writes one row.
+    fn stroke_trace(
+        pressure: impl Fn(u32) -> f32,
+        line: impl Fn(f64, &TraceRow) -> String,
+    ) -> String {
+        let t0 = Instant::now();
+        let mut text = String::new();
+        for i in 0..40u32 {
+            let p = pressure(i);
+            let t = f64::from(i) * 0.005;
+            let mut sample = row(t0, TraceSource::Monitor, "point");
+            sample.subtype = "7 tip".to_owned();
+            (sample.x, sample.y) = (100.0 + i as f32, 100.0);
+            sample.pressure = Some(p);
+            let pointer = TraceRow {
+                source: TraceSource::Gpui,
+                kind: if i == 0 { "press" } else { "move" },
+                subtype: String::new(),
+                scale: 1.0,
+                matched: Some(TraceMatch::Hit),
+                used: Some(p),
+                ..sample.clone()
+            };
+            // Only a macOS tablet point's row names the event's two pressures.
+            sample.tablet = Some(p);
+            sample.nsevent = Some((p * 255.0).floor() / 255.0);
+            text.push_str(&line(t, &sample));
+            text.push('\n');
+            text.push_str(&line(t + 0.0002, &pointer));
+            text.push('\n');
+        }
+        text
+    }
+
+    /// A row as traces had it before the `tablet` and `nsevent` columns: ten columns, four
+    /// decimals in the pressures.
+    fn line_10(t: f64, row: &TraceRow) -> String {
+        let full = format_row(t, row);
+        let cols: Vec<&str> = full.split(',').collect();
+        let short = |v: &str| {
+            v.parse::<f64>()
+                .map_or_else(|_| String::new(), |v| format!("{v:.4}"))
+        };
+        format!(
+            "{},{},{}",
+            cols[..7].join(","),
+            short(cols[7]),
+            [cols[8].to_owned(), short(cols[9])].join(",")
+        )
+    }
+
+    /// Sample `i` of a press from 0.2 to 0.8 on a tablet with `levels` + 1 pressure levels.
+    fn press(levels: u32) -> impl Fn(u32) -> f32 {
+        move |i| {
+            let p = 0.2 + 0.6 * f64::from(i) / 39.0 + 0.000_123;
+            ((p * f64::from(levels)).floor() / f64::from(levels)) as f32
         }
     }
 
@@ -501,6 +616,8 @@ mod tests {
         assert_eq!(rows[1].pressure, None);
         assert_eq!(rows[1].matched, Some(TraceMatch::Miss));
         assert_eq!(rows[1].used, Some(0.3));
+        assert_eq!((rows[0].tablet, rows[0].nsevent), (None, None));
+        assert_eq!((rows[1].tablet, rows[1].nsevent), (None, None));
         // Appending again does not repeat the header.
         drop(CsvTrace::create(&path).unwrap());
         let again = std::fs::read_to_string(&path).unwrap();
@@ -544,7 +661,141 @@ mod tests {
         r.scale = 1.0;
         assert_eq!(
             format_row(1.5, &r),
-            "1.500000,gpui,move,,10.500,20.250,1.0000,,nearest,0.5000"
+            "1.500000,gpui,move,,10.500,20.250,1.0000,,nearest,0.500000,,"
+        );
+    }
+
+    #[test]
+    fn a_tablet_points_row_keeps_both_pressures_to_the_16_bit_level() {
+        let t0 = Instant::now();
+        // Level 8090 of 65,535, and what `NSEvent` says of the same press: 31 of 255.
+        let level = |k: u16| (f64::from(k) / 65_535.0) as f32;
+        let mut r = row(t0, TraceSource::Monitor, "point");
+        r.subtype = "7 tip".to_owned();
+        r.pressure = Some(level(8090));
+        r.tablet = Some(level(8090));
+        r.nsevent = Some(31.0 / 255.0);
+        assert_eq!(
+            format_row(0.0, &r),
+            "0.000000,monitor,point,7 tip,10.500,20.250,0.0000,0.123445,,,0.123445,0.121569"
+        );
+        // They come back as written.
+        let rows = read_csv(&format_row(0.0, &r)).unwrap();
+        assert_eq!(rows[0].pressure, Some(0.123_445));
+        assert_eq!(rows[0].tablet, Some(0.123_445));
+        assert_eq!(rows[0].nsevent, Some(0.121_569));
+        // Neighbouring levels are written apart, so the steps can be read off the file: all
+        // 65,536 of them.
+        let mut written = move |k: u16| {
+            r.pressure = Some(level(k));
+            let line = format_row(0.0, &r);
+            line.split(',').nth(7).unwrap().to_owned()
+        };
+        assert_eq!(
+            [written(8089), written(8090), written(8091)],
+            ["0.123430", "0.123445", "0.123461"]
+        );
+        let all: std::collections::BTreeSet<String> = (0..=u16::MAX).map(written).collect();
+        assert_eq!(all.len(), 65_536);
+    }
+
+    #[test]
+    fn a_trace_written_before_the_two_columns_still_reads() {
+        // The built-in trace is one: ten columns under the old header.
+        assert!(SYNTHETIC.starts_with(HEADER_10));
+        assert!(!SYNTHETIC.contains(HEADER));
+        let rows = read_csv(SYNTHETIC).unwrap();
+        assert_eq!(rows.len(), 17);
+        assert!(
+            rows.iter()
+                .all(|r| r.tablet.is_none() && r.nsevent.is_none())
+        );
+        assert_eq!(rows[2].pressure, Some(0.2));
+        assert_eq!(rows[3].used, Some(0.2));
+        // A row with eleven columns is neither form.
+        let err = read_csv("0.0,monitor,point,pen,1,1,0,0.5,,,0.5").unwrap_err();
+        assert!(
+            err.contains("line 1") && err.contains("11 columns"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn appending_to_an_older_trace_names_the_new_rows() {
+        let dir =
+            std::env::temp_dir().join(format!("gitaverse-pen-trace-older-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("trace.csv");
+        let older =
+            format!("{HEADER_10}\n0.000000,monitor,point,pen,1.000,2.000,0.0000,0.6510,,\n");
+        std::fs::write(&path, &older).unwrap();
+        let t0 = Instant::now();
+        {
+            let mut sink = CsvTrace::create(&path).unwrap();
+            let mut r = row(t0, TraceSource::Monitor, "point");
+            r.tablet = Some(0.654_307);
+            r.nsevent = Some(166.0 / 255.0);
+            sink.row(&r);
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        // The older rows are untouched, and the new header comes before the new row.
+        assert!(text.starts_with(&older));
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[2], HEADER);
+        let rows = read_csv(&text).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].pressure, rows[0].tablet), (Some(0.651), None));
+        assert_eq!(rows[1].tablet, Some(0.654_307));
+        assert_eq!(rows[1].nsevent, Some(0.650_98));
+        // A file that already starts with the current header gets none.
+        let path = dir.join("current.csv");
+        drop(CsvTrace::create(&path).unwrap());
+        drop(CsvTrace::create(&path).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            format!("{HEADER}\n")
+        );
+        // A file that is not text, without a line end in sight, is appended to all the same.
+        let path = dir.join("other.bin");
+        let bytes = vec![0xff_u8; 4096];
+        std::fs::write(&path, &bytes).unwrap();
+        drop(CsvTrace::create(&path).unwrap());
+        let after = std::fs::read(&path).unwrap();
+        assert_eq!(after.len(), bytes.len() + HEADER.len() + 1);
+        assert!(after.starts_with(&bytes));
+        assert!(after.ends_with(format!("{HEADER}\n").as_bytes()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_replayed_stroke_says_how_its_pressures_were_stepped() {
+        use crate::pressure::diag::PressureSteps;
+        let steps = |text: &str| {
+            let replay = replay(&read_csv(text).unwrap()).unwrap();
+            assert_eq!(replay.strokes.len(), 1);
+            let stats = &replay.strokes[0];
+            assert_eq!((stats.events, stats.hardware), (40, 40), "{stats:?}");
+            stats.pressure_steps()
+        };
+        // A pen whose 16 bits arrived, and the same press read in 8 bits.
+        assert_eq!(
+            steps(&stroke_trace(press(65_535), format_row)),
+            Some(PressureSteps::Fine)
+        );
+        assert_eq!(
+            steps(&stroke_trace(press(255), format_row)),
+            Some(PressureSteps::Coarse)
+        );
+        // An older trace has four decimals: an 8-bit pressure rounded to them still counts
+        // as on the 256-step grid, so the replay says of it what the app would have said.
+        let older = stroke_trace(press(255), line_10);
+        assert!(older.lines().all(|l| l.split(',').count() == 10), "{older}");
+        assert!(older.contains(",0.2000,,") && older.contains(",0.7843,hit,0.7843"));
+        assert_eq!(steps(&older), Some(PressureSteps::Coarse));
+        assert_eq!(
+            steps(&stroke_trace(press(65_535), line_10)),
+            Some(PressureSteps::Fine)
         );
     }
 
