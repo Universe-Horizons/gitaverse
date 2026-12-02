@@ -256,12 +256,19 @@ tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "
 x11rb = { version = "0.13.2", default-features = false, features = ["xinput"] }
 # The X11 window id of GPUI's window (`gpui::Window` implements `HasWindowHandle`).
 raw-window-handle = "0.6.2"
-# Pen pressure on macOS (gitaverse-ui-macos-pen, ADR-0008): an NSEvent local monitor. All three are
-# already in the lock file through GPUI's macOS backend (gpui-pre-macos 0.3.9), at these
-# versions. Licences: objc2 and block2 MIT; objc2-app-kit Zlib OR Apache-2.0 OR MIT.
+# Pen pressure on macOS (gitaverse-ui-macos-pen, ADR-0008): an NSEvent local monitor. All of them
+# are already in the lock file through GPUI's macOS backend (gpui-pre-macos 0.3.9), at these
+# versions. Licences: objc2 and block2 MIT; objc2-app-kit, objc2-core-graphics and
+# objc2-core-foundation Zlib OR Apache-2.0 OR MIT.
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
+# `objc2-core-graphics` gives `NSEvent` its `CGEvent` accessor.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
+# The tablet point's own 16-bit pressure, a field of the event's CGEvent (`CGEvent`: the field
+# accessors; `CGEventTypes`: the field numbers).
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["objc2", "CGEvent", "CGEventTypes"] }
+# Tests only: the `CGPoint` of the synthetic events the pen monitor's reader is tested on.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "objc2", "CFCGTypes"] }
 
 [profile.dev]
 # Keep debug builds usable for parser and graph benchmarks run from tests.
