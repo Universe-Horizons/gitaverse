@@ -343,6 +343,46 @@ fn recorded_json() -> String {
     std::fs::read_to_string(fixture_dir().join(DRAWING)).unwrap()
 }
 
+/// `s` with the engine a stroke of its brush is drawn with today ([`Engine::current`]). The
+/// sheet was recorded when every brush's engine was 3; the pencil's is 4 since (it builds up
+/// where a stroke goes over itself), so a replay stores its strokes with engine 4 and nothing
+/// else changes.
+fn today(s: &Stroke) -> Stroke {
+    let mut s = s.clone();
+    if let Some(d) = s.dynamics.as_mut() {
+        d.engine = Engine::current(s.brush);
+    }
+    s
+}
+
+/// The recorded sheet as a replay stores it today ([`today`]).
+fn recorded_today() -> Notebook {
+    let mut nb = sheet().notebook.clone();
+    for page in &mut nb.pages {
+        for layer in &mut page.drawing.layers {
+            for s in &mut layer.strokes {
+                *s = today(s);
+            }
+        }
+    }
+    nb
+}
+
+/// The bytes of the recorded sheet's drawing as a replay saves it today: the recorded bytes,
+/// the pencil strokes' `"engine": 3` read as 4 ([`today`]).
+fn recorded_json_today() -> String {
+    recorded_json()
+        .split_inclusive('\n')
+        .map(|line| {
+            if line.trim_start().starts_with("{\"brush\": \"pencil\"") {
+                line.replacen("\"engine\": 3,", "\"engine\": 4,", 1)
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect()
+}
+
 /// The reference values of the recorded sheet.
 fn reference() -> Value {
     fixture_json("reference-metrics.json")
@@ -419,6 +459,100 @@ fn a_replay_with_a_taper_length_records_it_on_the_tapered_strokes_and_moves_no_p
     assert!(!format::to_json(&default).contains("taper_length"));
 }
 
+/// Engine 4's pencil builds up only where a stroke comes back over itself: drawn with it, every
+/// pencil stroke of the sheet that never does has engine 3's pixels to the byte, at 1 and 2
+/// render pixels a canvas pixel, and the others are darker only where they come back, never
+/// lighter. A stroke comes back over itself when two places on it (its stored points joined
+/// by straight lines, every quarter pixel) that lie farther apart along it than a pass can
+/// last (`PASS_SAME` widths of the line and its antialiased edge, 6 px for the 3 px pencil)
+/// lie closer together than that width (4 px), each with half a pixel of slack for the curve
+/// between the points.
+#[test]
+fn the_sheets_pencil_strokes_draw_as_engine_3_where_they_never_come_back_over_themselves() {
+    use gitaverse_ui_imagination::raster::render_stroke_scaled;
+    use tiny_skia::Pixmap;
+    const PASS_SAME: f32 = 1.5;
+    let sheet = sheet();
+    let (mut alike, mut darker, mut built_up) = (Vec::new(), Vec::new(), Vec::new());
+    for (number, recorded) in pen_strokes(&sheet.notebook).iter().enumerate() {
+        if recorded.brush != BrushKind::Pencil {
+            continue;
+        }
+        let width = recorded.size + 1.0;
+        // The path every quarter pixel, with its arc length.
+        let mut path: Vec<(f32, f32, f32)> =
+            vec![(recorded.points[0].x, recorded.points[0].y, 0.0)];
+        for w in recorded.points.windows(2) {
+            let d = (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
+            let s0 = path[path.len() - 1].2;
+            let steps = (d * 4.0).ceil().max(1.0);
+            let mut k = 1.0;
+            while k <= steps {
+                let u = k / steps;
+                path.push((
+                    w[0].x + (w[1].x - w[0].x) * u,
+                    w[0].y + (w[1].y - w[0].y) * u,
+                    s0 + d * u,
+                ));
+                k += 1.0;
+            }
+        }
+        let comes_back = (0..path.len()).any(|i| {
+            let (x, y, s) = path[i];
+            path[i + 1..].iter().any(|&(u, v, t)| {
+                t - s > PASS_SAME * width - 0.5 && (u - x).hypot(v - y) < width + 0.5
+            })
+        });
+        let three = today(recorded);
+        let mut four = three.clone();
+        four.dynamics = Some(Dynamics {
+            engine: Engine::V4,
+            ..three.dynamics()
+        });
+        let mut three = three;
+        three.dynamics = Some(Dynamics {
+            engine: Engine::V3,
+            ..four.dynamics()
+        });
+        for (scale, w, h) in [(1.0, 1180, 900), (2.0, 2360, 1800)] {
+            let mut a = Pixmap::new(w, h).unwrap();
+            let mut b = Pixmap::new(w, h).unwrap();
+            render_stroke_scaled(&mut a, &three, scale);
+            render_stroke_scaled(&mut b, &four, scale);
+            if comes_back {
+                for (x, y) in a.data().chunks(4).zip(b.data().chunks(4)) {
+                    assert!(
+                        y[3] + 1 >= x[3],
+                        "stroke {number} at {scale}: lighter with engine 4"
+                    );
+                }
+                if scale == 1.0 && a.data() != b.data() {
+                    built_up.push(number);
+                }
+            } else {
+                assert!(
+                    a.data() == b.data(),
+                    "stroke {number} at {scale}: never comes back, yet differs"
+                );
+            }
+        }
+        if comes_back {
+            darker.push(number);
+        } else {
+            alike.push(number);
+        }
+    }
+    // 12 of the 33 never come back over themselves; the sketch's strokes mostly do (it is
+    // drawn with strokes that go back over their lines), and so do a few handwritten ones. Of
+    // those 21, 15 build up (the others come back too briefly or too far off to the side).
+    assert_eq!(alike, [4, 5, 7, 8, 11, 12, 15, 17, 18, 19, 24, 33]);
+    assert_eq!(darker.len(), 21);
+    assert_eq!(
+        built_up,
+        [0, 1, 2, 3, 9, 10, 16, 20, 21, 22, 23, 25, 30, 32, 40]
+    );
+}
+
 #[test]
 fn the_recorded_sheet_is_a_drawing_as_imagination_saves_it() {
     let sheet = sheet();
@@ -436,17 +570,19 @@ fn the_recorded_sheet_is_a_drawing_as_imagination_saves_it() {
     let of = |brush| strokes.iter().filter(|s| s.brush == brush).count();
     assert_eq!((of(BrushKind::Pencil), of(BrushKind::Ink)), (33, 32));
     for s in &strokes {
-        // Drawn with the current engine at each brush's defaults.
+        // Drawn at each brush's defaults with engine 3, every brush's current engine when the
+        // sheet was recorded (the pencil's is engine 4 since; the sheet stays as recorded).
         let defaults = BrushSettings::default_for(s.brush);
         assert_eq!((s.size, s.opacity), (defaults.size, defaults.opacity));
         assert_eq!(
             s.dynamics(),
             Dynamics {
                 taper: defaults.taper,
+                engine: Engine::V3,
                 ..defaults.dynamics
             }
         );
-        assert_eq!(s.dynamics().engine, Engine::CURRENT);
+        assert_eq!(s.dynamics().engine, Engine::V3);
         assert_eq!(s.color, Rgb8::new(0x1d, 0x1d, 0x1f));
         // No sample is a pen-up (pressure 0), so a replay never takes the lifting path.
         assert!(s.points.iter().all(|p| p.pressure > 0.0));
@@ -607,8 +743,15 @@ fn smoothing_0_gives_back_every_recorded_point_where_the_spacing_allows_it() {
         "two recorded neighbours are {closest} px apart"
     );
     let stored = drawn_again(&raw(FLOOR_ZOOM));
-    assert_eq!(stored, sheet.notebook);
-    assert_eq!(format::to_json(&stored), recorded_json());
+    // Today's engines aside (the pencil's 4, see `today`), the sheet itself, to the byte.
+    assert_eq!(stored, recorded_today());
+    let today = recorded_json_today();
+    assert_eq!(
+        today.matches("\"engine\": 4,").count(),
+        33,
+        "the pencil strokes"
+    );
+    assert_eq!(format::to_json(&stored), today);
 }
 
 /// At 100 % a replay at smoothing 0 keeps the recorded points except those the minimum point
@@ -636,7 +779,8 @@ fn smoothing_0_at_100_percent_drops_only_points_closer_than_the_minimum_distance
             points: Vec::new(),
             ..s.clone()
         };
-        assert_eq!(settings(output), settings(input), "stroke {number}");
+        // Drawn today: the pencil's engine is 4 (`today`).
+        assert_eq!(settings(output), settings(&today(input)), "stroke {number}");
         let (first_in, first_out) = (input.points[0], output.points[0]);
         assert_eq!(
             (first_out.x, first_out.y, first_out.tilt),
@@ -895,7 +1039,7 @@ fn the_tremor_shiver_and_hooks_left_at_the_defaults_stay_within_their_bounds() {
             s.brush = BrushKind::Marker;
             s.size = 24.0;
             s.dynamics = Some(Dynamics {
-                engine: Engine::CURRENT,
+                engine: Engine::current(BrushKind::Marker),
                 ..Dynamics::default_for(BrushKind::Marker)
             });
         }
@@ -1148,7 +1292,8 @@ fn classic_smoothing_stores_what_the_engine_stored_before_the_averaging_stabiliz
             );
             assert_within(1e-9, f64::from(stroke.size), &want["size"], &what);
             assert_within(1e-9, f64::from(stroke.opacity), &want["opacity"], &what);
-            assert_eq!(stroke.dynamics, recorded[number].dynamics, "{what}");
+            // Drawn today: the pencil's engine is 4 (`today`).
+            assert_eq!(stroke.dynamics, today(recorded[number]).dynamics, "{what}");
             let want = want["points"].as_array().expect("a stroke's points");
             assert_eq!(stroke.points.len(), want.len(), "{what}");
             for (k, (p, w)) in stroke.points.iter().zip(want).enumerate() {
@@ -1682,7 +1827,7 @@ fn a_replay_keeps_pages_layers_and_fills_and_gives_each_stroke_its_own_brush() {
     assert_eq!(
         again.dynamics,
         Some(Dynamics {
-            engine: Engine::CURRENT,
+            engine: Engine::current(BrushKind::Marker),
             ..Dynamics::classic(BrushKind::Marker)
         })
     );

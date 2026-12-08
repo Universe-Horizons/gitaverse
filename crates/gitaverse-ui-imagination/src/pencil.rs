@@ -5,7 +5,7 @@
 //! |---|---|---|
 //! | 1 (classic) | 0.5 + 0.5p | 0.10 + 0.90·p^0.88 |
 //! | 2 | 0.35 + 0.65p | through (0, 0.08), (0.1, 0.24), (0.35, 0.64), (0.6, 0.88), (1, 1) |
-//! | 3 | 0.40 + 0.60p | through (0, 0.12), (0.1, 0.28), (0.35, 0.46), (0.6, 0.53), (1, 0.555) |
+//! | 3, 4 | 0.40 + 0.60p | through (0, 0.12), (0.1, 0.28), (0.35, 0.46), (0.6, 0.53), (1, 0.555) |
 //!
 //! Engine 3 is graphite on paper: a pass never reaches black (two full-pressure passes stay
 //! under 85 % dark; ink is the solid line), the paper's ridges take graphite and its pits stay
@@ -14,6 +14,13 @@
 //! where the pen lifts ([`tapers`]). The tooth is a threshold on the paper's height with a
 //! transition about one render pixel wide, so it stays sharp at every zoom: the screen-resolution
 //! view shows finer tooth, not magnified blobs.
+//!
+//! Engine 4 is engine 3 that builds up where the stroke goes over itself: within one pass of
+//! the pen over a pixel the stroke keeps its strongest shade, as before, and each later pass
+//! goes over the ones before as a stroke of its own would (`law::Mode::Graphite`), so a line
+//! drawn over again without lifting the pen darkens with every pass, as graphite does, and
+//! never reaches black faster than separate strokes do. A pass ends where the pen travelled
+//! away from the pixel and came back ([`PASS_SAME`], [`PASS_NEW`]).
 //!
 //! Engines 1 and 2 keep their laws (the mean share of the paper marked at each pressure and
 //! their darkness); the paper tooth shades only where pressure drives the opacity, softly at
@@ -81,6 +88,25 @@ const EDGE_FROM: f32 = 0.55;
 const LIFT_SIZES: f32 = 2.5;
 const LIFT_MIN: f32 = 3.0;
 
+/// Engine 4: where one pass of the pen over a pixel ends, in widths
+/// (`law::BrushParams::pass_width`: the pencil's size, its width at full pressure, with the
+/// half render pixel of antialiased edge each side). The stroke covers a pixel at the arc
+/// length of the pixel's foot on the line; within one pass those arc lengths differ only by
+/// the geometry of a turn: on the inside of a corner whose sides meet at an angle θ, by up to
+/// the width the line marks there times cot(θ/2), and a distance `d` behind the point where a
+/// hairpin turns, by 2d. A pixel the stroke covers again less than [`PASS_SAME`] widths of
+/// arc after it last covered it is still in the same pass: every corner of 67° or wider (at
+/// full pressure; a lighter, narrower line keeps sharper ones) and the round end of a hairpin
+/// with about one width of line behind it stay one pass and render exactly as engine 3 does,
+/// so a hairpin's tip shows no dark dot. From [`PASS_NEW`] widths on it is a new pass,
+/// composited over the passes before as a stroke of its own would be: a hairpin's legs are
+/// two passes from 1.25 widths behind the turn. In between the new pass counts in part, eased
+/// in, so a retraced line darkens over half a width instead of at an edge.
+pub(crate) const PASS_SAME: f32 = 1.5;
+/// Engine 4: from this many widths of arc a pixel covered again is in a new pass (see
+/// [`PASS_SAME`]).
+pub(crate) const PASS_NEW: f32 = 2.5;
+
 /// The classic pencil's width at zero pressure, as a share of its size (full pressure draws the
 /// whole size): a light touch draws a line half as wide.
 pub const PENCIL_MIN_WIDTH: f32 = 0.5;
@@ -102,7 +128,7 @@ pub(crate) fn radius_factor(engine: Engine, p: f32) -> f32 {
     match engine {
         Engine::Classic => PENCIL_MIN_WIDTH + (1.0 - PENCIL_MIN_WIDTH) * p,
         Engine::V2 => 0.35 + 0.65 * p,
-        Engine::V3 => 0.40 + 0.60 * p,
+        Engine::V3 | Engine::V4 => 0.40 + 0.60 * p,
     }
 }
 
@@ -113,16 +139,16 @@ pub(crate) fn tone(engine: Engine, p: f32) -> f32 {
             (PENCIL_MIN_ALPHA + (1.0 - PENCIL_MIN_ALPHA) * p.powf(PENCIL_ALPHA_EXP)).min(1.0)
         }
         Engine::V2 => grain::piecewise(&PENCIL_V2_ALPHA, p),
-        Engine::V3 => grain::piecewise(&PENCIL_V3_TONE, p),
+        Engine::V3 | Engine::V4 => grain::piecewise(&PENCIL_V3_TONE, p),
     }
 }
 
-/// The pencil's own tapers at diameter `size`: engine 3 lifts off to a point over
-/// max(3, 2.5 × size) canvas pixels and touches down crisp; engines 1 and 2 none (they baked
+/// The pencil's own tapers at diameter `size`: engines 3 and 4 lift off to a point over
+/// max(3, 2.5 × size) canvas pixels and touch down crisp; engines 1 and 2 none (they baked
 /// theirs into their pressures).
 pub(crate) fn tapers(engine: Engine, size: f32) -> Tapers {
     match engine {
-        Engine::V3 => Tapers {
+        Engine::V3 | Engine::V4 => Tapers {
             start: 0.0,
             end: (LIFT_SIZES * size).max(LIFT_MIN),
         },
@@ -130,10 +156,10 @@ pub(crate) fn tapers(engine: Engine, size: f32) -> Tapers {
     }
 }
 
-/// Whether a pencil stroke with `dynamics` shows the paper tooth: engine 3 always; engines 1
-/// and 2 when pressure drives the opacity.
+/// Whether a pencil stroke with `dynamics` shows the paper tooth: engines 3 and 4 always;
+/// engines 1 and 2 when pressure drives the opacity.
 pub(crate) fn textured(dynamics: Dynamics) -> bool {
-    dynamics.engine == Engine::V3 || dynamics.pressure.opacity()
+    matches!(dynamics.engine, Engine::V3 | Engine::V4) || dynamics.pressure.opacity()
 }
 
 /// What the tooth needs to know about one pixel of a pencil stroke.
@@ -174,7 +200,7 @@ pub(crate) fn without_tooth<R>(f: impl FnOnce() -> R) -> R {
 #[inline]
 pub(crate) fn shade(tooth: &Tooth, tone: f32) -> f32 {
     match tooth.engine {
-        Engine::V3 => shade_v3(tooth, tone),
+        Engine::V3 | Engine::V4 => shade_v3(tooth, tone),
         Engine::Classic | Engine::V2 => shade_classic(tooth, tone),
     }
 }
@@ -1159,7 +1185,7 @@ mod tests {
                     &mut state,
                     &spans,
                     law,
-                    &StampCtx { total: 100.0 },
+                    &StampCtx::open(100.0),
                     Grid {
                         offset: (0, 0),
                         scale,

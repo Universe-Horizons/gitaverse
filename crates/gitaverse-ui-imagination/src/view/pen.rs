@@ -442,20 +442,21 @@ pub(crate) fn pressure_preview(
             }
         })
         .collect();
+    let shown = if brush == BrushKind::Eraser {
+        BrushKind::Ink
+    } else {
+        brush
+    };
     let stroke = Stroke {
-        brush: if brush == BrushKind::Eraser {
-            BrushKind::Ink
-        } else {
-            brush
-        },
+        brush: shown,
         color,
         size,
         opacity: settings.opacity,
         points,
         fill: None,
-        // As a new stroke gets it: the current engine, and the taper drawn.
+        // As a new stroke gets it: the brush's current engine, and the taper drawn.
         dynamics: Some(crate::model::Dynamics {
-            engine: crate::model::Engine::CURRENT,
+            engine: crate::model::Engine::current(shown),
             ..settings.dynamics.with_taper(settings.taper)
         }),
     };

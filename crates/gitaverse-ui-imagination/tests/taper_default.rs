@@ -1,6 +1,10 @@
 //! A stroke whose taper is the default length (2.5 brush sizes) renders pixel for pixel as it
 //! did before a brush could set its taper length.
 //!
+//! The pencil's strokes are rendered with engine 3, as recorded, and with engine 4 (the
+//! pencil's current engine, which builds up only where a stroke comes back over itself; none
+//! of these shapes does), against the same hashes.
+//!
 //! The hashes were recorded from the tree before the taper length existed (step 6), on the
 //! machine the work was done on, and are pinned to it: a pixel's last bit may differ on
 //! another platform's maths (the same pinning as `raster`'s own goldens, which are Linux's and
@@ -20,7 +24,7 @@
     reason = "test data"
 )]
 
-use gitaverse_ui_imagination::model::{BrushKind, Dynamics, Rgb8, Stroke, StrokePoint};
+use gitaverse_ui_imagination::model::{BrushKind, Dynamics, Engine, Rgb8, Stroke, StrokePoint};
 use gitaverse_ui_imagination::raster::render_stroke_scaled;
 use tiny_skia::{Color, Pixmap};
 
@@ -66,8 +70,20 @@ fn shape(name: &str) -> Vec<StrokePoint> {
     }
 }
 
-/// Every brush with its ends tapered, over every shape, at 1 and 2 pixels a canvas pixel.
-fn renders() -> Vec<(String, u64)> {
+/// Every brush with its ends tapered, over every shape, at 1 and 2 pixels a canvas pixel; the
+/// pencil's strokes with `pencil` as their engine.
+fn renders(pencil: Engine) -> Vec<(String, u64)> {
+    let dynamics = |brush: BrushKind| {
+        let d = Dynamics::default_for(brush);
+        if brush == BrushKind::Pencil {
+            Dynamics {
+                engine: pencil,
+                ..d
+            }
+        } else {
+            d
+        }
+    };
     let mut out = Vec::new();
     let brushes = [
         (BrushKind::Ink, 6.0, 1.0),
@@ -89,7 +105,7 @@ fn renders() -> Vec<(String, u64)> {
                     fill: None,
                     dynamics: Some(Dynamics {
                         taper: true,
-                        ..Dynamics::default_for(brush)
+                        ..dynamics(brush)
                     }),
                 };
                 let side = (130.0 * scale) as u32;
@@ -111,7 +127,7 @@ fn renders() -> Vec<(String, u64)> {
             opacity: 1.0,
             points: shape(name),
             fill: None,
-            dynamics: Some(Dynamics::default_for(BrushKind::Pencil)),
+            dynamics: Some(dynamics(BrushKind::Pencil)),
         };
         let mut p = Pixmap::new(130, 130).unwrap();
         render_stroke_scaled(&mut p, &stroke, 1.0);
@@ -174,7 +190,13 @@ fn tapered_strokes_at_the_default_length_render_as_recorded() {
         ("Pencil 3 untapered wave x1", 0xe187_aad3_a57b_c27a),
         ("Pencil 3 untapered short x1", 0xb9a3_a81c_0da8_8efc),
     ];
-    let got = renders();
+    for pencil in [Engine::V3, Engine::V4] {
+        check(&renders(pencil), &WANT, pencil);
+    }
+}
+
+/// `got` against the recorded `want`, with the pencil's strokes drawn with engine `pencil`.
+fn check(got: &[(String, u64)], want: &[(&str, u64)], pencil: Engine) {
     let all = got.iter().fold(String::new(), |mut out, (name, hash)| {
         use std::fmt::Write as _;
         let h = format!("{hash:016x}");
@@ -188,12 +210,14 @@ fn tapered_strokes_at_the_default_length_render_as_recorded() {
         );
         out
     });
-    assert_eq!(got.len(), WANT.len(), "\n{all}");
-    for ((name, hash), (want_name, want)) in got.iter().zip(WANT) {
+    assert_eq!(got.len(), want.len(), "\n{all}");
+    for ((name, hash), (want_name, want)) in got.iter().zip(want) {
         assert_eq!(name, want_name);
         assert_eq!(
-            *hash, want,
-            "{name} renders differently: 0x{hash:016x}\n{all}"
+            hash,
+            want,
+            "{name} renders differently with the pencil's engine {}: 0x{hash:016x}\n{all}",
+            pencil.number()
         );
     }
 }

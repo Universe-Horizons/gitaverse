@@ -44,7 +44,8 @@ use crate::outline::Span;
 pub(crate) fn radius_factor(engine: Engine, p: f32) -> f32 {
     match engine {
         Engine::Classic => 0.3 + 0.7 * p,
-        Engine::V2 | Engine::V3 => 0.6 + 0.4 * p,
+        // Engine 4 changes only the pencil.
+        Engine::V2 | Engine::V3 | Engine::V4 => 0.6 + 0.4 * p,
     }
 }
 
@@ -60,7 +61,7 @@ pub(crate) fn depth(engine: Engine, p: f32) -> f32 {
     match engine {
         Engine::Classic => -(0.96 - 0.36 * p).ln() / 3.0,
         Engine::V2 => -(0.92 - 0.32 * p).ln(),
-        Engine::V3 => -(1.0 - flow(p)).ln(),
+        Engine::V3 | Engine::V4 => -(1.0 - flow(p)).ln(),
     }
 }
 
@@ -88,7 +89,7 @@ fn dwell_reach(size: f32) -> f32 {
 /// pass overlapped 8/3 dabs at its centre).
 fn tap_depth(engine: Engine, tone: f32) -> f32 {
     match engine {
-        Engine::V3 => -(0.5 + 0.5 * (-tone).exp()).ln(),
+        Engine::V3 | Engine::V4 => -(0.5 + 0.5 * (-tone).exp()).ln(),
         Engine::Classic | Engine::V2 => 0.375 * tone,
     }
 }
@@ -279,7 +280,7 @@ pub(crate) fn prepare(engine: Engine, span: &Span, total: f32, size: f32, scale:
         0.0
     };
     let kernel = match engine {
-        Engine::V3 => Kernel::Gauss,
+        Engine::V3 | Engine::V4 => Kernel::Gauss,
         Engine::Classic | Engine::V2 => Kernel::Dab,
     };
     let tables = tables();
@@ -802,7 +803,7 @@ mod spray_tests {
             &mut state,
             &spans,
             law,
-            &StampCtx { total: 0.0 },
+            &StampCtx::open(0.0),
             Grid::canvas((0, 0)),
         );
         let depth = |x: usize| {
@@ -921,7 +922,7 @@ mod spray_tests {
             &mut state,
             &spans,
             law,
-            &StampCtx { total: 754.0 },
+            &StampCtx::open(754.0),
             Grid::canvas((0, 0)),
         );
         let depth = |x: f32, y: f32| {
@@ -998,7 +999,7 @@ mod spray_tests {
                     offset: (0, 0),
                     scale,
                 };
-                coverage::stamp(&mut state, &spans, law, &StampCtx { total: 64.0 }, grid);
+                coverage::stamp(&mut state, &spans, law, &StampCtx::open(64.0), grid);
                 let dot = [Span {
                     a: tap,
                     b: tap,
@@ -1006,7 +1007,7 @@ mod spray_tests {
                     before_r: 0.0,
                     last: true,
                 }];
-                coverage::stamp(&mut state, &dot, law, &StampCtx { total: 0.0 }, grid);
+                coverage::stamp(&mut state, &dot, law, &StampCtx::open(0.0), grid);
                 out.push((format!("{} x{scale}", engine.number()), probe::fnv(&state)));
             }
         }

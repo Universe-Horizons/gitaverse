@@ -552,7 +552,7 @@ impl Editor {
         let s = self.brushes[b.index()];
         raster::BrushParams::new(b, s.size)
             .with_dynamics(Dynamics {
-                engine: Engine::CURRENT,
+                engine: Engine::current(b),
                 ..s.dynamics
             })
             .radius(self.curve.apply(pressure))
@@ -755,9 +755,9 @@ impl Editor {
             opacity: settings.opacity,
             points: Vec::with_capacity(256),
             fill: None,
-            // New strokes always get the current engine, whatever a preset carried.
+            // New strokes always get the brush's current engine, whatever a preset carried.
             dynamics: Some(Dynamics {
-                engine: Engine::CURRENT,
+                engine: Engine::current(brush),
                 ..settings.dynamics.with_taper(settings.taper)
             }),
         };
@@ -2933,7 +2933,7 @@ mod tests {
             e.set_brush_presets(presets);
             draw(&mut e, (20.0, 20.0), (80.0, 40.0));
             let s = e.drawing().layers[0].strokes.last().unwrap();
-            assert_eq!(s.dynamics().engine, Engine::CURRENT, "{brush:?}");
+            assert_eq!(s.dynamics().engine, Engine::current(brush), "{brush:?}");
         }
     }
 
@@ -2962,7 +2962,7 @@ mod tests {
                 (size, opacity, drives, false, taper),
                 "{brush:?}"
             );
-            assert_eq!(s.dynamics.engine, Engine::CURRENT);
+            assert_eq!(s.dynamics.engine, Engine::current(brush));
         }
         let marker = BrushSettings::default_for(BrushKind::Marker);
         assert_eq!(marker.dynamics.pressure, PressureDrives::Size);
@@ -4199,6 +4199,239 @@ mod tests {
                         0,
                         "{what}: the first {drawn} segments changed after they were drawn"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pencil_going_back_over_itself_shows_what_lifting_commits_at_every_sample() {
+        // Engine 4's pencil builds up where it goes over itself: its passes depend on the order
+        // of its spans, so the live state, the provisional tail that continues it and the
+        // committed stroke must agree. A stroke that goes back and forth along one line, then
+        // draws a figure-eight across it: at every sample the display is what lifting the pen
+        // would commit (`LayerCache::live_strokes`), to the byte; what was drawn for good is
+        // the committed stroke's first segments, to the byte; and lifting changes no pixel.
+        // With the averaging stabilizer and with classic smoothing.
+        let mut path: Vec<((f32, f32), PenSample)> = Vec::new();
+        let pen = |i: usize| PenSample {
+            pressure: 0.45 + 0.35 * (i as f32 * 0.05).sin().abs(),
+            tilt: None,
+        };
+        for leg in 0..4 {
+            let (a, b) = if leg % 2 == 0 {
+                (20.0, 170.0)
+            } else {
+                (170.0, 20.0)
+            };
+            for i in 0..75 {
+                let x = a + (b - a) * i as f32 / 75.0;
+                path.push(((x, 30.0 + 0.25 * leg as f32), pen(path.len())));
+            }
+        }
+        for i in 0..=160 {
+            let t = std::f32::consts::TAU * i as f32 / 160.0;
+            let p = (95.0 + 60.0 * t.sin(), 45.0 + 30.0 * t.sin() * t.cos());
+            path.push((p, pen(path.len())));
+        }
+        for classic in [false, true] {
+            let mut e = editor();
+            e.set_tool(Tool::Brush(BrushKind::Pencil));
+            e.set_classic_smoothing(classic);
+            let t0 = Instant::now();
+            e.begin_stroke(path[0].0, path[0].1, t0).unwrap();
+            let mut moments = Vec::new();
+            for (i, (p, sample)) in path.iter().enumerate().skip(1) {
+                e.extend_stroke(*p, *sample, t0 + Duration::from_millis(5 * i as u64));
+                let shown = e.cache().active_pixels().unwrap();
+                let mut want = tiny_skia::Pixmap::new(200, 100).unwrap();
+                for stroke in e.cache().live_strokes() {
+                    raster::render_stroke(&mut want, stroke);
+                }
+                assert_eq!(
+                    worst_byte(shown, &want),
+                    0,
+                    "classic smoothing {classic}, sample {i}: the display is not the stroke \
+                     lifting the pen would commit"
+                );
+                if i % 40 == 0 {
+                    let drawn = e.live.as_ref().unwrap().drawn;
+                    moments.push((drawn, e.cache().live_scratch().unwrap().clone()));
+                }
+            }
+            let frame = e.cache().active_pixels().unwrap().clone();
+            e.end_stroke();
+            assert_eq!(
+                worst_byte(&frame, e.cache().active_pixels().unwrap()),
+                0,
+                "classic smoothing {classic}: lifting the pen changes the picture"
+            );
+            let stroke = e.drawing().layers[0].strokes[0].clone();
+            assert_eq!(stroke.dynamics().engine, Engine::V4);
+            let most = moments.iter().map(|(drawn, _)| *drawn).max().unwrap();
+            assert!(
+                most > 100,
+                "classic smoothing {classic}: {most} segments drawn for good"
+            );
+            for (drawn, state) in &moments {
+                let mut want = tiny_skia::Pixmap::new(200, 100).unwrap();
+                let arc = outline::arc_prefix(&stroke.points);
+                let mut walker = SpineWalker::new();
+                for i in 0..*drawn {
+                    raster::draw_segment(
+                        &mut want,
+                        &mut walker,
+                        raster::BrushParams::of(&stroke),
+                        &live_ctx(&stroke.points, &arc, false),
+                        i,
+                    );
+                }
+                assert_eq!(
+                    worst_byte(&want, state),
+                    0,
+                    "classic smoothing {classic}: the first {drawn} segments changed"
+                );
+            }
+            // It did come back over itself: the line is darker than one pass of it.
+            let mut once = stroke.clone();
+            once.dynamics = Some(Dynamics {
+                engine: Engine::V3,
+                ..stroke.dynamics()
+            });
+            let mut one = tiny_skia::Pixmap::new(200, 100).unwrap();
+            raster::render_stroke(&mut one, &once);
+            let layer = e.cache().active_pixels().unwrap();
+            let darker = one
+                .data()
+                .chunks(4)
+                .zip(layer.data().chunks(4))
+                .filter(|(a, b)| b[3] > a[3] + 40)
+                .count();
+            assert!(
+                darker > 300,
+                "classic smoothing {classic}: {darker} pixels darker"
+            );
+        }
+    }
+
+    #[test]
+    fn a_pencil_retrace_that_closes_shows_what_it_commits_at_every_zoom_and_with_symmetry() {
+        // Engine 4 judges a closed stroke's passes round its loop when it renders it, but the
+        // editor draws the settled segments for good as an open stroke (`draw_live_segment`),
+        // before it can know the stroke will close: they agree because the end stays in the
+        // provisional tail for `PASS_NEW` widths, out of a new pass's reach round the loop. A
+        // line drawn forth and back onto its start, and a circle drawn twice round onto its
+        // start, at zoom 0.5, 1 and 4, with symmetry off and on (each clear of its mirror
+        // image, as the live stroke and its image share one state): at every sample the
+        // display is what lifting the pen would commit, to the byte; what was drawn for good
+        // is the committed strokes' first segments drawn as the editor draws them; lifting
+        // changes no pixel; and the committed strokes close and build up.
+        let forth_and_back: Vec<(f32, f32)> = (0..=100)
+            .map(|i| {
+                let u = i as f32 / 50.0;
+                let x = if u <= 1.0 {
+                    12.0 + 76.0 * u
+                } else {
+                    12.0 + 76.0 * (2.0 - u)
+                };
+                (x, 30.0)
+            })
+            .collect();
+        let two_laps: Vec<(f32, f32)> = (0..=200)
+            .map(|i| {
+                let a = std::f32::consts::TAU * i as f32 / 100.0;
+                (50.0 + 25.0 * a.cos(), 60.0 + 25.0 * a.sin())
+            })
+            .collect();
+        let pen = PenSample {
+            pressure: 0.6,
+            tilt: None,
+        };
+        for (name, path) in [("forth and back", forth_and_back), ("two laps", two_laps)] {
+            for zoom in [0.5f32, 1.0, 4.0] {
+                for symmetry in [false, true] {
+                    let what = format!("{name}, zoom {zoom}, symmetry {symmetry}");
+                    let mut e = editor();
+                    e.set_tool(Tool::Brush(BrushKind::Pencil));
+                    e.view.zoom = zoom;
+                    if symmetry {
+                        e.toggle_symmetry();
+                    }
+                    let t0 = Instant::now();
+                    e.begin_stroke(path[0], pen, t0).unwrap();
+                    let mut moments = Vec::new();
+                    for (i, p) in path.iter().enumerate().skip(1) {
+                        e.extend_stroke(*p, pen, t0 + Duration::from_millis(5 * i as u64));
+                        let shown = e.cache().active_pixels().unwrap();
+                        let mut want = tiny_skia::Pixmap::new(200, 100).unwrap();
+                        for stroke in e.cache().live_strokes() {
+                            raster::render_stroke(&mut want, stroke);
+                        }
+                        assert_eq!(
+                            worst_byte(shown, &want),
+                            0,
+                            "{what}, sample {i}: the display is not the stroke lifting the \
+                             pen would commit"
+                        );
+                        if i % 10 == 0 {
+                            let drawn = e.live.as_ref().unwrap().drawn;
+                            moments.push((drawn, e.cache().live_scratch().unwrap().clone()));
+                        }
+                    }
+                    let frame = e.cache().active_pixels().unwrap().clone();
+                    e.end_stroke();
+                    assert_eq!(
+                        worst_byte(&frame, e.cache().active_pixels().unwrap()),
+                        0,
+                        "{what}: lifting the pen changes the picture"
+                    );
+                    let strokes = e.drawing().layers[0].strokes.clone();
+                    assert_eq!(strokes.len(), if symmetry { 2 } else { 1 }, "{what}");
+                    for s in &strokes {
+                        assert_eq!(s.dynamics().engine, Engine::V4, "{what}");
+                        assert!(outline::closes(&s.points, s.size), "{what}: it closes");
+                    }
+                    let most = moments.iter().map(|(drawn, _)| *drawn).max().unwrap();
+                    assert!(most > 10, "{what}: {most} segments drawn for good");
+                    for (drawn, state) in &moments {
+                        let mut want = tiny_skia::Pixmap::new(200, 100).unwrap();
+                        for stroke in &strokes {
+                            let arc = outline::arc_prefix(&stroke.points);
+                            let mut walker = SpineWalker::new();
+                            for i in 0..*drawn {
+                                raster::draw_segment(
+                                    &mut want,
+                                    &mut walker,
+                                    raster::BrushParams::of(stroke),
+                                    &live_ctx(&stroke.points, &arc, false),
+                                    i,
+                                );
+                            }
+                        }
+                        assert_eq!(
+                            worst_byte(&want, state),
+                            0,
+                            "{what}: the first {drawn} segments changed after they were drawn"
+                        );
+                    }
+                    // It did come back over itself: darker than the same strokes as engine 3.
+                    let mut once = tiny_skia::Pixmap::new(200, 100).unwrap();
+                    for s in &strokes {
+                        let mut three = s.clone();
+                        three.dynamics = Some(Dynamics {
+                            engine: Engine::V3,
+                            ..s.dynamics()
+                        });
+                        raster::render_stroke(&mut once, &three);
+                    }
+                    let layer = e.cache().active_pixels().unwrap();
+                    let darker = once
+                        .data()
+                        .chunks(4)
+                        .zip(layer.data().chunks(4))
+                        .filter(|(a, b)| b[3] > a[3] + 40)
+                        .count();
+                    assert!(darker > 100, "{what}: {darker} pixels darker");
                 }
             }
         }

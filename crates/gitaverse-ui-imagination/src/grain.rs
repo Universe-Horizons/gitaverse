@@ -192,7 +192,7 @@ pub(crate) fn kept_share(engine: Engine, p: f32) -> f32 {
             let f = x - i as f32;
             CLASSIC_KEPT[i] + (CLASSIC_KEPT[i + 1] - CLASSIC_KEPT[i]) * f
         }
-        Engine::V2 | Engine::V3 => piecewise(&ENGINE2_KEPT, p),
+        Engine::V2 | Engine::V3 | Engine::V4 => piecewise(&ENGINE2_KEPT, p),
     }
 }
 

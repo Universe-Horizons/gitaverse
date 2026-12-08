@@ -100,6 +100,14 @@
 //! response, and if it saves, the key is gone; the points are kept (the same policy as
 //! `dynamics`).
 //!
+//! Pencil strokes drawn since engine 4 carry `"engine": 4` (the pencil builds up where a stroke
+//! goes over itself, `law::Mode::Graphite`; its widths and tones are engine 3's); every other
+//! brush still writes `"engine": 3` ([`Engine::current`]), so a drawing without new pencil
+//! strokes is written exactly as before and stays readable by a build that knows engine 3. A
+//! build that knows only engine 3 refuses a file with an engine-4 stroke, as above, so it never
+//! saves over it; strokes written before keep their engine and their bytes. Engine 4 on
+//! another brush (never written) has engine 3's laws and is written back as 4.
+//!
 //! A stroke drawn with tapered ends (`+taper`) may have a `taper_length` key, after `engine`
 //! (or after `dynamics`, or `opacity`, when those are not written): how long its ends taper, in
 //! brush sizes, from 1 to 8 in steps of 0.5, for example `"taper_length": 4.5`. The default,
@@ -1361,10 +1369,86 @@ mod tests {
         .unwrap();
         assert_eq!(one.pages[0].drawing.layers[0].strokes[1].dynamics, None);
         // An engine this build does not know refuses the file, so it is never saved over.
-        let four = json.replacen("\"engine\": 3", "\"engine\": 4", 1);
+        let five = json.replacen("\"engine\": 3", "\"engine\": 5", 1);
         assert!(
-            matches!(from_json(four.as_bytes()), Err(FormatError::Invalid(why)) if why == "unknown engine 4")
+            matches!(from_json(five.as_bytes()), Err(FormatError::Invalid(why)) if why == "unknown engine 5")
         );
+    }
+
+    #[test]
+    fn a_new_pencil_stroke_is_written_with_engine_4_and_read_back() {
+        use crate::law::{BrushParams, Mode};
+        let mut d = sample_drawing();
+        let base = d.layers[0].strokes[0].clone();
+        let new = |brush: BrushKind| {
+            let mut s = base.clone();
+            s.brush = brush;
+            s.dynamics = Some(Dynamics::default_for(brush));
+            s.quantize();
+            s
+        };
+        // An old engine-3 pencil stroke beside the new ones.
+        let mut old = new(BrushKind::Pencil);
+        old.dynamics = Some(Dynamics {
+            engine: Engine::V3,
+            ..Dynamics::default_for(BrushKind::Pencil)
+        });
+        d.layers[0].strokes.extend([
+            new(BrushKind::Pencil),
+            new(BrushKind::Ink),
+            new(BrushKind::Marker),
+            new(BrushKind::Airbrush),
+            new(BrushKind::Eraser),
+            old,
+        ]);
+        let nb = Notebook::from_drawing(d);
+        let json = to_json(&nb);
+        let lines: Vec<&str> = json.lines().filter(|l| l.contains("\"brush\"")).collect();
+        // The new pencil stroke: `"engine": 4` where engine 3 stood (its drives are the
+        // pencil's classic ones, so no `dynamics` key); the other brushes still write 3.
+        assert!(
+            lines[1].trim_start().starts_with("{\"brush\": \"pencil\"")
+                && lines[1].contains("\"opacity\": 1, \"engine\": 4, \"points\""),
+            "{}",
+            lines[1]
+        );
+        for line in &lines[2..6] {
+            assert!(line.contains("\"engine\": 3"), "{line}");
+        }
+        assert!(lines[6].contains("\"brush\": \"pencil\"") && lines[6].contains("\"engine\": 3"));
+        assert_eq!(json.matches("\"engine\": 4").count(), 1);
+        let back = from_json(json.as_bytes()).unwrap();
+        assert_eq!(back, nb);
+        assert_eq!(to_json(&back), json, "byte-stable");
+        let strokes = &back.pages[0].drawing.layers[0].strokes;
+        assert_eq!(strokes[1].dynamics().engine, Engine::V4);
+        assert_eq!(BrushParams::of(&strokes[1]).mode(), Mode::Graphite);
+        assert_eq!(strokes[6].dynamics().engine, Engine::V3);
+        assert_eq!(BrushParams::of(&strokes[6]).mode(), Mode::Shaded);
+        // A drawing without new pencil strokes is written as before: no engine 4 in it.
+        let mut without = nb.clone();
+        without.pages[0].drawing.layers[0].strokes.remove(1);
+        assert!(!to_json(&without).contains("\"engine\": 4"));
+        // Engine 4 on another brush (never written by this build) has engine 3's laws, and
+        // is written back as it was read.
+        let ink4 = json.replacen(
+            "\"brush\": \"ink\", \"color\": \"#1d1d1f\", \"size\": 8, \"opacity\": 1, \"engine\": 3",
+            "\"brush\": \"ink\", \"color\": \"#1d1d1f\", \"size\": 8, \"opacity\": 1, \"engine\": 4",
+            1,
+        );
+        assert_ne!(ink4, json);
+        let read = from_json(ink4.as_bytes()).unwrap();
+        let (three, four) = (
+            &back.pages[0].drawing.layers[0].strokes[2],
+            &read.pages[0].drawing.layers[0].strokes[2],
+        );
+        assert_eq!(four.dynamics().engine, Engine::V4);
+        let (a, b) = (BrushParams::of(three), BrushParams::of(four));
+        assert_eq!(
+            (a.mode(), a.radius(0.4), a.tone(0.4)),
+            (b.mode(), b.radius(0.4), b.tone(0.4))
+        );
+        assert_eq!(to_json(&read), ink4);
     }
 
     #[test]
@@ -1398,7 +1482,8 @@ mod tests {
         let nb = Notebook::from_drawing(d);
         let json = to_json(&nb);
         assert!(json.contains("\"dynamics\": \"size+taper\", \"engine\": 3, \"points\""));
-        assert!(json.contains("\"dynamics\": \"both+tilt+taper\", \"engine\": 3, \"points\""));
+        // The pencil's current engine is 4.
+        assert!(json.contains("\"dynamics\": \"both+tilt+taper\", \"engine\": 4, \"points\""));
         let back = from_json(json.as_bytes()).unwrap();
         assert_eq!(back, nb);
         assert_eq!(to_json(&back), json, "byte-stable");
@@ -1448,11 +1533,12 @@ mod tests {
         // Strokes at the default length have their lines exactly as before the key existed.
         assert!(json.contains("\"dynamics\": \"size+taper\", \"engine\": 3, \"points\""));
         // The others carry it after `engine`, in brush sizes.
+        // (The pencil's current engine is 4, the ink pen's 3.)
         assert!(json.contains(
-            "\"dynamics\": \"both+tilt+taper\", \"engine\": 3, \"taper_length\": 4.5, \"points\""
+            "\"dynamics\": \"both+tilt+taper\", \"engine\": 4, \"taper_length\": 4.5, \"points\""
         ));
         assert!(json.contains("\"engine\": 3, \"taper_length\": 1, \"points\""));
-        assert!(json.contains("\"engine\": 3, \"taper_length\": 8, \"points\""));
+        assert!(json.contains("\"engine\": 4, \"taper_length\": 8, \"points\""));
         assert!(json.contains("\"engine\": 3, \"taper_length\": 3, \"points\""));
         assert_eq!(json.matches("\"taper_length\"").count(), 4);
         let back = from_json(json.as_bytes()).unwrap();
@@ -1482,10 +1568,17 @@ mod tests {
         }
         assert_eq!(to_json(&back), json);
         // Written explicitly at the default, the key reads the same and is not written back.
-        let explicit = json.replace(
-            "\"engine\": 3, \"points\"",
-            "\"engine\": 3, \"taper_length\": 2.5, \"points\"",
-        );
+        // (The ink pen's stroke has engine 3, the pencil's engine 4.)
+        let explicit = json
+            .replace(
+                "\"engine\": 3, \"points\"",
+                "\"engine\": 3, \"taper_length\": 2.5, \"points\"",
+            )
+            .replace(
+                "\"engine\": 4, \"points\"",
+                "\"engine\": 4, \"taper_length\": 2.5, \"points\"",
+            );
+        assert_eq!(explicit.matches("\"taper_length\": 2.5").count(), 2);
         assert_ne!(explicit, json);
         assert_eq!(from_json(explicit.as_bytes()).unwrap(), back);
         // An engine-2 stroke with a taper (never written by this build) reads the key too.

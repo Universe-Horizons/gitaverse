@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Improved: The pencil darkens as you go over a line again
+<!-- id: imagination-pencil-builds-up; show: imagination; icon: brush_pencil -->
+Going back over a pencil line without lifting the pen now darkens it with every pass, like graphite on paper, as much as separate strokes would; crossings and scribbles darken too, and a turn shows no dark dot. Pencil strokes you drew before look as they did.
+
 ### Improved: Thin lines stay whole in thumbnails and zoomed out
 <!-- id: imagination-even-thin-lines; show: imagination; icon: brush_pencil -->
 Thin pencil and ink lines no longer break into dots or vanish in the gallery's thumbnails, or when you zoom out to see a whole page: each pixel now shows the average of the part of the page it covers, so a line thinner than a pixel looks lighter instead of broken.
