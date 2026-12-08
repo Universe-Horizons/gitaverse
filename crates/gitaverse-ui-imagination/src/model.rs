@@ -230,11 +230,25 @@ pub enum Engine {
     /// and airbrush's own laws (see `law`). Ink, marker and eraser keep engine 2's widths and
     /// tones. Written as `"engine": 3`.
     V3,
+    /// Engine 4: the pencil builds up like graphite where a stroke goes over itself (see
+    /// `law::Mode::Graphite`): a pixel the stroke covers again after the pen moved on darkens
+    /// as if that pass were a stroke of its own. Every width, tone and taper is engine 3's.
+    /// Only pencil strokes get it ([`Engine::current`]), so a drawing without new pencil
+    /// strokes stays readable by a build that knows engine 3. Written as `"engine": 4`.
+    V4,
 }
 
 impl Engine {
-    /// The engine new strokes get.
-    pub const CURRENT: Self = Self::V3;
+    /// The engine new strokes of `brush` get: engine 4 for the pencil (the only brush it
+    /// changes), engine 3 for the others, so their strokes are written as before.
+    pub const fn current(brush: BrushKind) -> Self {
+        match brush {
+            BrushKind::Pencil => Self::V4,
+            BrushKind::Ink | BrushKind::Marker | BrushKind::Airbrush | BrushKind::Eraser => {
+                Self::V3
+            }
+        }
+    }
 
     /// The number stored in `drawing.json`.
     pub const fn number(self) -> u32 {
@@ -242,6 +256,7 @@ impl Engine {
             Self::Classic => 1,
             Self::V2 => 2,
             Self::V3 => 3,
+            Self::V4 => 4,
         }
     }
 
@@ -251,6 +266,7 @@ impl Engine {
             1 => Some(Self::Classic),
             2 => Some(Self::V2),
             3 => Some(Self::V3),
+            4 => Some(Self::V4),
             _ => None,
         }
     }
@@ -370,7 +386,8 @@ impl Dynamics {
         }
     }
 
-    /// The response a new stroke of `brush` gets by default, with engine 2: pressure drives
+    /// The response a new stroke of `brush` gets by default, with the brush's current engine
+    /// ([`Engine::current`]): pressure drives
     /// both width and opacity on the pencil and the airbrush, and the width on the ink pen, the
     /// marker and the eraser (a wide marker whose tone followed pressure would show its dabs
     /// where it turns or crosses itself; its width follows pressure from 40 % instead). Tilt
@@ -383,7 +400,7 @@ impl Dynamics {
                 BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => PressureDrives::Size,
             },
             tilt: false,
-            engine: Engine::CURRENT,
+            engine: Engine::current(brush),
             taper: false,
             taper_length: TaperLength::DEFAULT,
         }
@@ -1463,27 +1480,28 @@ mod tests {
     }
 
     #[test]
-    fn new_strokes_default_to_engine_3_with_pressure_everywhere() {
+    fn new_strokes_default_to_engine_3_and_the_pencil_to_engine_4_with_pressure_everywhere() {
         use PressureDrives::{Both, Size};
-        for (brush, drives) in [
-            (BrushKind::Pencil, Both),
-            (BrushKind::Ink, Size),
-            (BrushKind::Marker, Size),
-            (BrushKind::Airbrush, Both),
-            (BrushKind::Eraser, Size),
+        for (brush, drives, engine) in [
+            (BrushKind::Pencil, Both, Engine::V4),
+            (BrushKind::Ink, Size, Engine::V3),
+            (BrushKind::Marker, Size, Engine::V3),
+            (BrushKind::Airbrush, Both, Engine::V3),
+            (BrushKind::Eraser, Size, Engine::V3),
         ] {
             let d = Dynamics::default_for(brush);
             assert_eq!(
                 (d.pressure, d.tilt, d.engine, d.taper),
-                (drives, false, Engine::V3, false)
+                (drives, false, engine, false)
             );
+            assert_eq!(Engine::current(brush), engine);
             assert_eq!(Dynamics::classic(brush).engine, Engine::Classic);
         }
-        assert_eq!(Engine::CURRENT, Engine::V3);
-        for e in [Engine::Classic, Engine::V2, Engine::V3] {
+        // Engine 4 is the newest this build knows.
+        for e in [Engine::Classic, Engine::V2, Engine::V3, Engine::V4] {
             assert_eq!(Engine::from_number(e.number()), Some(e));
         }
-        assert_eq!(Engine::from_number(4), None);
+        assert_eq!(Engine::from_number(5), None);
         for name in ["size+taper", "both+tilt+taper", "opacity+tilt", "both"] {
             assert_eq!(
                 Dynamics::from_name(name).map(Dynamics::to_name).as_deref(),

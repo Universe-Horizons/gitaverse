@@ -81,7 +81,7 @@ fn brush_properties() -> Value {
         "brush": {
             "type": "string",
             "enum": ["pencil", "ink", "marker", "airbrush", "eraser"],
-            "description": "pencil: thin graphite line with grain (default 3 px, pressure changes size and darkness). ink: smooth ink pen with tapered ends (default 6 px, pressure changes width). marker: broad, slightly transparent felt marker (default 24 px, opacity 0.8, pressure changes width). airbrush: soft spray (default 80 px, opacity 0.6, pressure changes size and density). eraser: removes paint on the active layer (default 30 px)."
+            "description": "pencil: thin graphite line with grain (default 3 px, pressure changes size and darkness; going back over a line without lifting darkens it as separate strokes would). ink: smooth ink pen with tapered ends (default 6 px, pressure changes width). marker: broad, slightly transparent felt marker (default 24 px, opacity 0.8, pressure changes width). airbrush: soft spray (default 80 px, opacity 0.6, pressure changes size and density). eraser: removes paint on the active layer (default 30 px)."
         },
         "size": {
             "type": "number", "minimum": MIN_BRUSH_SIZE, "maximum": MAX_BRUSH_SIZE,

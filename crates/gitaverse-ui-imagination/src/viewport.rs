@@ -1056,6 +1056,211 @@ mod tests {
     }
 
     #[test]
+    fn a_pencil_going_back_over_itself_on_tiles_is_the_committed_one_at_every_sample() {
+        // Engine 4's pencil builds up where it goes over itself, so the tiles' scratches (the
+        // spans of settled points, kept per tile) must be continued in the stroke's order, not
+        // merged. On a Retina screen at 180 %, a stroke going back and forth along one line and
+        // then round a loop across it: at every sample the frame is the frame of the stroke
+        // lifting the pen would commit, drawn afresh (to one level of a channel, as frames built
+        // from changed rectangles round), and lifting changes no pixel (as in
+        // `the_live_stroke_on_tiles_is_the_committed_one`).
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        let d = Drawing::new(400, 300);
+        let mut e = Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
+        e.view.zoom = 1.8;
+        e.set_tool(Tool::Brush(BrushKind::Pencil));
+        e.ensure_cache();
+        let size = (1000, 800);
+        let mut vp = Viewport::with_detail(config(256, BUDGET));
+        frame_of(&mut vp, &e, 2.0, size);
+        let mut path: Vec<(f32, f32)> = Vec::new();
+        for leg in 0..3 {
+            let (a, b) = if leg % 2 == 0 {
+                (120.0, 260.0)
+            } else {
+                (260.0, 120.0)
+            };
+            for i in 0..56 {
+                path.push((a + (b - a) * i as f32 / 56.0, 150.0 + 0.3 * leg as f32));
+            }
+        }
+        for i in 0..=60 {
+            let t = std::f32::consts::TAU * i as f32 / 60.0;
+            path.push((215.0 + 25.0 * t.cos(), 140.0 + 25.0 * t.sin()));
+        }
+        let pen = |i: usize| PenSample {
+            pressure: 0.5 + 0.3 * (i as f32 * 0.07).sin().abs(),
+            tilt: None,
+        };
+        // The drawing as lifting the pen now would leave it, drawn by a fresh view.
+        let committed_now = |e: &Editor| {
+            let mut d = e.drawing().clone();
+            d.layers[0]
+                .strokes
+                .extend(e.cache().live_strokes().iter().cloned());
+            let mut cache = LayerCache::new(d.width, d.height);
+            cache.ensure(&d);
+            let mut fresh = Viewport::with_detail(config(256, BUDGET));
+            fresh
+                .render(&cache, &d, 0, &e.view, 2.0, size, STYLE, false)
+                .cloned()
+                .unwrap()
+        };
+        let t0 = std::time::Instant::now();
+        e.begin_stroke(path[0], pen(0), t0).unwrap();
+        let mut compared = 0;
+        for (i, p) in path.iter().enumerate().skip(1) {
+            e.extend_stroke(
+                *p,
+                pen(i),
+                t0 + std::time::Duration::from_millis(5 * i as u64),
+            );
+            let live = frame_of(&mut vp, &e, 2.0, size);
+            if i % 3 == 0 || i + 1 == path.len() {
+                assert!(!e.cache().live_strokes().is_empty(), "sample {i}");
+                let want = committed_now(&e);
+                assert!(
+                    worst(&live, &want) <= 1,
+                    "sample {i}: the frame is not the stroke lifting the pen would commit ({})",
+                    worst(&live, &want)
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 70);
+        let partial = frame_of(&mut vp, &e, 2.0, size);
+        let mut fresh = Viewport::with_detail(config(256, BUDGET));
+        let live = frame_of(&mut fresh, &e, 2.0, size);
+        e.end_stroke();
+        let committed = frame_of(&mut vp, &e, 2.0, size);
+        assert!(
+            live.data() == committed.data(),
+            "lifting the pen changed pixels"
+        );
+        assert!(worst(&partial, &committed) <= 1);
+        assert_eq!(
+            e.drawing().layers[0].strokes[0].dynamics().engine,
+            crate::model::Engine::V4
+        );
+    }
+
+    #[test]
+    fn a_pencil_retrace_that_closes_on_tiles_is_the_committed_one_at_every_zoom() {
+        // A closed engine-4 stroke judges its passes round its loop; the tiles keep the spans
+        // of settled points, which the editor took before it could know the stroke would
+        // close. On a Retina screen at zoom 0.6, 1 and 4 (tiles at render scales √2, the
+        // coarsest, where a new pass reaches furthest, 2 and 8) and at zoom 0.5 (one device
+        // pixel per canvas pixel: no tiles, the canvas buffer pixel for pixel), with symmetry
+        // off and on (the stroke clear of its mirror image): a line forth and back onto its
+        // start and a circle drawn twice round onto its start. At every third sample the frame
+        // is the frame of the stroke lifting the pen would commit, drawn afresh (to one level
+        // of a channel, as frames built from changed rectangles round), and lifting changes no
+        // pixel. The editor works out that stroke only while a frame draws from the tiles
+        // (`LayerCache::wants_live_strokes`), so the test asks for it before every sample.
+        use crate::editor::{Editor, Tool};
+        use crate::pressure::PenSample;
+        let forth_and_back: Vec<(f32, f32)> = (0..=100)
+            .map(|i| {
+                let u = i as f32 / 50.0;
+                let x = if u <= 1.0 {
+                    150.0 + 40.0 * u
+                } else {
+                    150.0 + 40.0 * (2.0 - u)
+                };
+                (x, 145.0)
+            })
+            .collect();
+        let two_laps: Vec<(f32, f32)> = (0..=200)
+            .map(|i| {
+                let a = std::f32::consts::TAU * i as f32 / 100.0;
+                (172.0 + 15.0 * a.cos(), 155.0 + 15.0 * a.sin())
+            })
+            .collect();
+        let pen = PenSample {
+            pressure: 0.6,
+            tilt: None,
+        };
+        let size = (1000, 800);
+        for (name, path) in [("forth and back", forth_and_back), ("two laps", two_laps)] {
+            for zoom in [0.5f32, 0.6, 1.0, 4.0] {
+                for symmetry in [false, true] {
+                    let what = format!("{name}, zoom {zoom}, symmetry {symmetry}");
+                    let d = Drawing::new(400, 300);
+                    let mut e =
+                        Editor::new(crate::model::Notebook::from_drawing(d), (500.0, 400.0));
+                    e.view.zoom = zoom;
+                    e.set_tool(Tool::Brush(BrushKind::Pencil));
+                    if symmetry {
+                        e.toggle_symmetry();
+                    }
+                    e.ensure_cache();
+                    let mut vp = Viewport::with_detail(config(256, BUDGET));
+                    frame_of(&mut vp, &e, 2.0, size);
+                    let committed_now = |e: &Editor| {
+                        let mut d = e.drawing().clone();
+                        d.layers[0]
+                            .strokes
+                            .extend(e.cache().live_strokes().iter().cloned());
+                        let mut cache = LayerCache::new(d.width, d.height);
+                        cache.ensure(&d);
+                        let mut fresh = Viewport::with_detail(config(256, BUDGET));
+                        fresh
+                            .render(&cache, &d, 0, &e.view, 2.0, size, STYLE, false)
+                            .cloned()
+                            .unwrap()
+                    };
+                    let t0 = std::time::Instant::now();
+                    e.begin_stroke(path[0], pen, t0).unwrap();
+                    let mut compared = 0;
+                    for (i, p) in path.iter().enumerate().skip(1) {
+                        // The reference below needs the stroke lifting the pen would commit,
+                        // which a frame without tiles (zoom 0.5) does not ask for.
+                        e.cache().set_wants_live_strokes(true);
+                        e.extend_stroke(
+                            *p,
+                            pen,
+                            t0 + std::time::Duration::from_millis(5 * i as u64),
+                        );
+                        let live = frame_of(&mut vp, &e, 2.0, size);
+                        if i % 3 == 0 || i + 1 == path.len() {
+                            assert!(!e.cache().live_strokes().is_empty(), "{what}, sample {i}");
+                            let want = committed_now(&e);
+                            assert!(
+                                worst(&live, &want) <= 1,
+                                "{what}, sample {i}: the frame is not the stroke lifting the \
+                                 pen would commit ({})",
+                                worst(&live, &want)
+                            );
+                            compared += 1;
+                        }
+                    }
+                    assert!(compared > 30, "{what}");
+                    let partial = frame_of(&mut vp, &e, 2.0, size);
+                    let mut fresh = Viewport::with_detail(config(256, BUDGET));
+                    let live = frame_of(&mut fresh, &e, 2.0, size);
+                    e.end_stroke();
+                    let committed = frame_of(&mut vp, &e, 2.0, size);
+                    assert!(
+                        live.data() == committed.data(),
+                        "{what}: lifting the pen changed pixels"
+                    );
+                    assert!(worst(&partial, &committed) <= 1, "{what}");
+                    let strokes = &e.drawing().layers[0].strokes;
+                    assert_eq!(strokes.len(), if symmetry { 2 } else { 1 }, "{what}");
+                    for s in strokes {
+                        assert_eq!(s.dynamics().engine, crate::model::Engine::V4, "{what}");
+                        assert!(
+                            crate::outline::closes(&s.points, s.size),
+                            "{what}: it closes"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_tiles_keep_what_they_hold_of_a_stroke_the_stabilizer_steadies() {
         // A slow, shaky marker stroke with the averaging stabilizer: the points behind the pen
         // move until they settle. A tile's scratch holds spans of settled points only (the

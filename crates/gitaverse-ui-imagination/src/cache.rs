@@ -11,7 +11,9 @@
 //!
 //! The newest part of the stroke being drawn (whose curve or taper the next input can still
 //! change) is a small provisional tail ([`raster::LiveTail`]), merged into `display` over
-//! `live` and replaced at every input; it is not a canvas buffer.
+//! `live` and replaced at every input; it is not a canvas buffer. It starts as a copy of `live`
+//! where it lies, so it continues it: the pencil's passes, which depend on what the stroke drew
+//! before, take the tail in place of `live` there ([`raster::merge_tail`]).
 //!
 //! So memory is at most five canvas buffers (plus one temporary while a composite with a
 //! translucent or erased layer is rebuilt): 5 × 16 MiB for a 2560 × 1600 canvas, with 1 layer

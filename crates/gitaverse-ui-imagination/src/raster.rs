@@ -6,9 +6,14 @@
 //! reach it ([`crate::coverage`], analytic, box-filtered, 256 levels). The union of the spans is
 //! the stroke's outline: variable width, round joins, tapered tips that reach a point.
 //!
-//! - Inside one stroke coverage combines by the maximum, so a stroke does not darken where it
-//!   crosses or retraces itself, and the stroke opacity applies once to the whole stroke (a
-//!   marker stays flat; an eraser at 50 % removes half everywhere). Separate strokes build up.
+//! - Inside one stroke of the ink pen, the marker and the eraser (and the pencil before engine
+//!   4) coverage combines by the maximum, so a stroke does not darken where it crosses or
+//!   retraces itself, and the stroke opacity applies once to the whole stroke (a marker stays
+//!   flat; an eraser at 50 % removes half everywhere). Separate strokes build up.
+//! - The pencil from engine 4 keeps the maximum only within one pass of the pen over a pixel:
+//!   where the stroke comes back over itself, each later pass goes over the ones before as a
+//!   stroke of its own would, so it builds up like graphite (`law::Mode::Graphite`). The
+//!   stroke opacity still applies once.
 //! - Where pressure drives the opacity (and for the pencil) a pixel's tone comes from the
 //!   stroke's own cross-section through it, so a pressure ramp has no steps.
 //! - The airbrush deposits the exact line integral of its kernel along the spans, summed per
@@ -22,8 +27,9 @@
 //! the live, incremental render of the stroke being drawn ([`draw_segment`], [`draw_tail`]),
 //! the screen-resolution tiles ([`render_span_runs`]) and exports at any scale
 //! ([`render_stroke_scaled`]). Spans are in global render coordinates and their pixels combine
-//! in a way that does not depend on how they are batched, so the live stroke and the committed
-//! one have the same pixels.
+//! in a way that does not depend on how they are batched (each consumer stamps a stroke's spans
+//! in its order and continues a pixel's state, which the pencil's passes need), so the live
+//! stroke and the committed one have the same pixels.
 
 #![allow(
     clippy::many_single_char_names,
@@ -220,14 +226,23 @@ fn finish_state(
     );
 }
 
-/// The stroke's length, as its arcs add it up (only the airbrush's dwell needs it).
-fn stamp_ctx(stroke: &Stroke, mode: Mode) -> StampCtx {
-    StampCtx {
-        total: if mode == Mode::Deposit {
-            outline::length(&stroke.points)
-        } else {
-            0.0
-        },
+/// What stamping `stroke` needs beyond its law: its length, as its arcs add it up (only the
+/// airbrush's dwell needs it), and, for the pencil's passes, the loop it makes when it closes
+/// ([`StampCtx::period`]).
+pub(crate) fn stamp_ctx(stroke: &Stroke, mode: Mode) -> StampCtx {
+    match mode {
+        Mode::Deposit => StampCtx::open(outline::length(&stroke.points)),
+        Mode::Graphite => {
+            let arc = outline::arc_prefix(&stroke.points);
+            StampCtx::of(&StrokeCtx {
+                points: &stroke.points,
+                arc: &arc,
+                total: arc.last().copied().unwrap_or(0.0),
+                scale: 1.0,
+                closes: outline::closes(&stroke.points, stroke.size),
+            })
+        }
+        Mode::Solid | Mode::Shaded => StampCtx::open(0.0),
     }
 }
 
@@ -354,7 +369,7 @@ pub fn draw_segment(
         scratch,
         &spans,
         law,
-        &StampCtx { total: ctx.total },
+        &StampCtx::of(ctx),
         Grid::canvas((0, 0)),
     )
 }
@@ -391,10 +406,12 @@ pub struct TailPart<'a> {
 /// image, with the same brush) into a tail on a canvas of `width` × `height`; `None` when
 /// there is nothing to show.
 ///
-/// With the live state `scratch` (Solid and Shaded strokes), the tail starts as a copy of it,
-/// so the spans skip the pixels already at their final value (a wide brush's end mostly lies
-/// on its body) and the tail already holds the merged state (merging it again changes
-/// nothing: the maximum).
+/// With the live state `scratch` (Solid, Shaded and Graphite strokes), the tail starts as a
+/// copy of it, so the spans skip the pixels already at their final value (a wide brush's end
+/// mostly lies on its body) and the tail already holds the merged state (merging it again
+/// changes nothing: the maximum). A Graphite tail must start so: it continues the live state
+/// (the pencil's passes depend on what the stroke drew before), and replaces it where it
+/// lies ([`merge_tail`]).
 pub fn draw_tail(
     parts: &[TailPart<'_>],
     scratch: Option<&Pixmap>,
@@ -438,9 +455,7 @@ pub fn draw_tail(
             &mut pixmap,
             spans,
             part.law,
-            &StampCtx {
-                total: part.ctx.total,
-            },
+            &StampCtx::of(&part.ctx),
             Grid::canvas((rect.x0, rect.y0)),
         );
     }
@@ -448,7 +463,7 @@ pub fn draw_tail(
 }
 
 /// Combines `rect` of the live state with `tail` (where they overlap) into a state of
-/// `rect`'s size, by the tail's mode.
+/// `rect`'s size, by the tail's mode (a Graphite tail, the live state continued, replaces it).
 pub fn merge_tail(scratch: &Pixmap, rect: PixelRect, tail: &LiveTail) -> Option<Pixmap> {
     let r = tiny_skia::IntRect::from_xywh(rect.x0, rect.y0, rect.width(), rect.height())?;
     let mut out = scratch.clone_rect(r)?;
@@ -548,6 +563,9 @@ pub fn tail_change(
         return Vec::new();
     };
     let mode = old.or(new).map_or(Mode::Solid, |t| t.mode);
+    if mode == Mode::Graphite {
+        return graphite_tail_change(scratch, old, new, area);
+    }
     let sw = scratch.width() as usize;
     let sd = scratch.data();
     let mut bands = Bands::new();
@@ -567,7 +585,8 @@ pub fn tail_change(
         let mut check = |x: i32| {
             let (a, b) = (px(ob, o0, o1, x), px(nb, n0, n1, x));
             let differs = match mode {
-                Mode::Deposit => a != b,
+                // Handled by `graphite_tail_change`; bytes that differ may.
+                Mode::Deposit | Mode::Graphite => a != b,
                 Mode::Solid | Mode::Shaded => {
                     a[3] != b[3] && {
                         let s = sd[row + x as usize * 4 + 3];
@@ -618,11 +637,53 @@ pub fn tail_change(
     bands.done(area)
 }
 
+/// [`tail_change`] for the pencil's passes: the merged state is a tail's own where it lies
+/// (it continues the live state) and the live state elsewhere, and a pixel changes where the
+/// value it resolves to does.
+fn graphite_tail_change(
+    scratch: &Pixmap,
+    old: Option<&LiveTail>,
+    new: Option<&LiveTail>,
+    area: PixelRect,
+) -> Vec<PixelRect> {
+    let sw = scratch.width() as usize;
+    let sd = scratch.data();
+    let mut bands = Bands::new();
+    for y in area.y0..area.y1 {
+        let (ob, o0, o1) = tail_row(old, y, area.x0, area.x1);
+        let (nb, n0, n1) = tail_row(new, y, area.x0, area.x1);
+        let row = y as usize * sw * 4;
+        let value = |b: &[u8], b0: i32, b1: i32, x: i32| {
+            let px = if x >= b0 && x < b1 {
+                let i = (x - b0) as usize * 4;
+                &b[i..i + 4]
+            } else {
+                let i = row + x as usize * 4;
+                &sd[i..i + 4]
+            };
+            coverage::over(px[0], px[1])
+        };
+        let (mut c0, mut c1) = (i32::MAX, i32::MIN);
+        for x in area.x0..area.x1 {
+            if value(ob, o0, o1, x) != value(nb, n0, n1, x) {
+                (c0, c1) = (c0.min(x), c1.max(x + 1));
+            }
+        }
+        bands.row(y, c0, c1);
+    }
+    bands.done(area)
+}
+
 /// Where the merged live state changed after `rect` of the live state `scratch` was stamped
 /// into, under the provisional `tail` (canvas pixels, boxes per band of 16 rows). A Solid or
 /// Shaded pixel the tail already holds at or above its new value shows no change (the tail drew
-/// the segment before it was drawn for good); a deposit adds up, so all of `rect` changes.
+/// the segment before it was drawn for good); a deposit adds up, so all of `rect` changes; and
+/// a Graphite tail replaces the live state where it lies (it drew the segment as the
+/// continuation of the state before it), so only the part of `rect` outside it changes.
 pub fn live_change(scratch: &Pixmap, tail: Option<&LiveTail>, rect: PixelRect) -> Vec<PixelRect> {
+    if let Some(t) = tail.filter(|t| t.mode == Mode::Graphite) {
+        return outside(rect, t.rect);
+    }
     let Some(t) = tail.filter(|t| t.mode != Mode::Deposit) else {
         return vec![rect];
     };
@@ -647,6 +708,32 @@ pub fn live_change(scratch: &Pixmap, tail: Option<&LiveTail>, rect: PixelRect) -
         bands.row(y, c0, c1);
     }
     bands.done(rect)
+}
+
+/// The parts of `rect` outside `hole`: up to four rectangles (above, below, left, right).
+fn outside(rect: PixelRect, hole: PixelRect) -> Vec<PixelRect> {
+    let Some(h) = rect.intersect(hole) else {
+        return vec![rect];
+    };
+    [
+        PixelRect { y1: h.y0, ..rect },
+        PixelRect { y0: h.y1, ..rect },
+        PixelRect {
+            x1: h.x0,
+            y0: h.y0,
+            y1: h.y1,
+            ..rect
+        },
+        PixelRect {
+            x0: h.x1,
+            y0: h.y0,
+            y1: h.y1,
+            ..rect
+        },
+    ]
+    .into_iter()
+    .filter(|r| r.x0 < r.x1 && r.y0 < r.y1)
+    .collect()
 }
 
 /// How the stroke being drawn is composited.
@@ -1156,7 +1243,7 @@ mod tests {
             &mut state,
             &spans,
             BrushParams::of(stroke),
-            &StampCtx { total: 0.0 },
+            &StampCtx::open(0.0),
             Grid::canvas((0, 0)),
         );
         let r = |x: i32, y: i32| {
@@ -1680,7 +1767,7 @@ mod tests {
     #[test]
     fn the_live_stroke_has_the_bytes_of_the_committed_one() {
         for brush in BrushKind::ALL {
-            for engine in [Engine::Classic, Engine::V2, Engine::V3] {
+            for engine in [Engine::Classic, Engine::V2, Engine::V3, Engine::V4] {
                 for (drives, tilt) in [
                     (PressureDrives::Size, false),
                     (PressureDrives::Opacity, false),

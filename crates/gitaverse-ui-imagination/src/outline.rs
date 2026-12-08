@@ -84,8 +84,9 @@ impl Span {
         let (a, b) = (&self.a, &self.b);
         let (mut x0, mut y0) = ((a.x - a.r).min(b.x - b.r), (a.y - a.r).min(b.y - b.r));
         let (mut x1, mut y1) = ((a.x + a.r).max(b.x + b.r), (a.y + a.r).max(b.y + b.r));
-        // A Shaded span paints the previous cone's bulge past `a`, inside the disc before.
-        if let (Mode::Shaded, Some(p)) = (mode, self.before)
+        // A Shaded (or Graphite) span paints the previous cone's bulge past `a`, inside the
+        // disc before.
+        if let (Mode::Shaded | Mode::Graphite, Some(p)) = (mode, self.before)
             && self.before_r > a.r
         {
             let r = self.before_r;

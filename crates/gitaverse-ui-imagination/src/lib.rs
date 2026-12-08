@@ -64,6 +64,8 @@ pub mod navigation;
 pub mod outline;
 pub mod pen_trace;
 mod pencil;
+#[cfg(test)]
+mod pencil_passes_tests;
 pub mod prefs;
 pub mod pressure;
 pub mod preview;

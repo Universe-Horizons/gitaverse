@@ -62,7 +62,7 @@ use tiny_skia::{
 };
 
 use crate::cache::LayerCache;
-use crate::coverage::{self, StampCtx};
+use crate::coverage;
 use crate::law::{BrushParams, Mode};
 use crate::model::{BrushKind, Drawing, Layer, Rgb8, Stroke};
 use crate::outline::{self, Span, SpineWalker, StrokeCtx};
@@ -262,8 +262,9 @@ struct Baked {
     /// Once no span after them can change the tile: the state resolved over the tile as it
     /// is, ready to composite, so a frame does not resolve it again.
     shown: Option<Shown>,
-    /// Whether every pixel of `state` is at full coverage (Solid and Shaded): no span can
-    /// change it (the inside of a wide brush).
+    /// Whether every pixel of `state` is at full coverage (Solid and Shaded; never the
+    /// pencil's passes, which a later pass darkens): no span can change it (the inside of a
+    /// wide brush).
     full: bool,
 }
 
@@ -997,7 +998,7 @@ impl Detail {
             };
             let law = BrushParams::of(stroke);
             let mode = law.mode();
-            let ctx = StampCtx { total: m.total };
+            let ctx = raster::stamp_ctx(stroke, mode);
             let mut reached_k = std::collections::BTreeSet::new();
             let mut kept = std::collections::BTreeSet::new();
             for (id, origin, rect) in &origins {
@@ -1039,8 +1040,8 @@ impl Detail {
                         if let Some(old) = b.shown.take() {
                             room += old.pixels.data().len();
                         }
-                        b.full =
-                            mode != Mode::Deposit && coverage::full(&b.state, rect.minus(*origin));
+                        b.full = matches!(mode, Mode::Solid | Mode::Shaded)
+                            && coverage::full(&b.state, rect.minus(*origin));
                     }
                 }
                 // Resolved once the spans still changing cannot change its tile (out of their
@@ -1385,13 +1386,7 @@ fn composite_scratch(
         return;
     }
     let law = BrushParams::of(stroke);
-    let ctx = StampCtx {
-        total: if law.mode() == Mode::Deposit {
-            outline::length(&stroke.points)
-        } else {
-            0.0
-        },
-    };
+    let ctx = raster::stamp_ctx(stroke, law.mode());
     if let Some(rest) = spans.get(n..) {
         coverage::stamp(&mut scratch, rest, law, &ctx, grid);
     }

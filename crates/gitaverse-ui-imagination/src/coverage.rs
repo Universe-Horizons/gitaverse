@@ -6,11 +6,27 @@
 //! | Mode | Bytes | Combine |
 //! |---|---|---|
 //! | Solid, Shaded | `[0, 0, 0, a]`, `a` = value × 255 rounded | the maximum |
+//! | Graphite | `[d, m, q, q]`: the passes before the current one composited (`d`), the current pass's strongest value (`m`), and the arc length of the latest cover (`q`, a little-endian `u16` in quarter canvas pixels, modulo 16,384 px, or modulo the loop of a closed stroke shorter than that) | the maximum within a pass; a new pass goes over the ones before ([`over`]) |
 //! | Deposit | one little-endian `u32`, optical depth in 1/65536 | saturating add |
 //!
-//! Both combines are commutative and associative: the pixels do not depend on the order or the
-//! batching of the spans, which is what makes the live stroke (drawn in pieces, with a
+//! The maximum and the sum are commutative and associative: the pixels do not depend on the
+//! order or the batching of the spans. Graphite's combine depends on their order, and only on
+//! it: a pixel's state is a function of the spans that cover it, in the stroke's order, so
+//! every consumer stamps a stroke's spans in that order and continues a pixel's state (a
+//! batch, a tile or the provisional tail starts from the state the spans before it left),
+//! never merges two states. That is what makes the live stroke (drawn in pieces, with a
 //! provisional tail) the committed one.
+//!
+//! *Graphite* (the pencil from engine 4) is Shaded per pass. A span covers a pixel at the arc
+//! length of the pixel's foot on the span (`s` of its knots, clamped to the span); the gap
+//! from the arc length the stroke last covered it at says whether the pen stayed on it (the
+//! same pass: the maximum, as Shaded) or travelled away and came back (a new pass: the passes
+//! so far composite into `d`, as one stroke over another, and the new pass starts at the
+//! span's value), with the thresholds of [`crate::pencil::PASS_SAME`] and
+//! [`crate::pencil::PASS_NEW`] (in between, a part of a new pass, eased in). A stroke that
+//! closes measures its gaps around its loop ([`StampCtx::period`]), so its end joins its
+//! start in one pass. The pixel's value is `d` and `m` composited ([`over`]); with no second
+//! pass it is `m`, exactly Shaded's.
 //!
 //! Per span and pixel centre `P` (global render pixels): the exact distance to the round cone
 //! of the span (`sd`), and the box-filtered coverage of the edge, `min(2r, clamp(0.5 - sd))`, so
@@ -35,18 +51,43 @@ use std::sync::OnceLock;
 
 use tiny_skia::Pixmap;
 
-use crate::airbrush;
 use crate::law::{BrushParams, Mode};
 use crate::model::{BrushKind, Rgb8};
-use crate::outline::Span;
-use crate::pencil::{self, Tooth};
+use crate::outline::{self, Span, StrokeCtx};
+use crate::pencil::{self, PASS_NEW, PASS_SAME, Tooth};
 use crate::raster::{Grid, PixelRect};
+use crate::{airbrush, grain};
 
 /// Per-stroke data the brush hooks need beyond the law.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StampCtx {
     /// The stroke's length now, canvas pixels.
     pub total: f32,
+    /// A stroke that closes: the length of its loop (its length and the closing chord back
+    /// to its start), canvas pixels; its arc lengths repeat after it, and a pencil's passes
+    /// are judged around it ([`Mode::Graphite`]). 0 for an open stroke.
+    pub period: f32,
+}
+
+impl StampCtx {
+    /// An open stroke now `total` long.
+    pub const fn open(total: f32) -> Self {
+        Self { total, period: 0.0 }
+    }
+
+    /// A stroke walked with `ctx`: its length, and its loop when it closes.
+    pub fn of(ctx: &StrokeCtx<'_>) -> Self {
+        let period = match (ctx.closes, ctx.points.first(), ctx.points.last()) {
+            (true, Some(first), Some(last)) if ctx.points.len() >= 2 => {
+                ctx.total + outline::step(last, first)
+            }
+            _ => 0.0,
+        };
+        Self {
+            total: ctx.total,
+            period,
+        }
+    }
 }
 
 /// A span prepared for the pixel loop.
@@ -133,8 +174,8 @@ impl Cone {
 
     /// See [`Cone::inner`]. The inset of a round cone is the round cone of the inset discs.
     fn inset(
-        a: &crate::outline::Knot,
-        b: &crate::outline::Knot,
+        a: &outline::Knot,
+        b: &outline::Knot,
         h: f32,
         contained: bool,
         soft: bool,
@@ -434,6 +475,24 @@ pub fn stamp(
                 }
             }
         }
+        Mode::Graphite => {
+            let passes = Passes::new(law, *ctx, grid.scale);
+            let g = Graphite {
+                engine: law.dynamics.engine,
+                inv_scale: 1.0 / grid.scale,
+                scale: grid.scale,
+            };
+            for s in spans {
+                graphite(
+                    target,
+                    s,
+                    prev_cone(s).as_ref(),
+                    grid,
+                    (&g, passes),
+                    &mut changed,
+                );
+            }
+        }
         Mode::Deposit => {
             for s in spans {
                 let air =
@@ -551,7 +610,7 @@ fn prev_cone(s: &Span) -> Option<Cone> {
     if s.b.r <= s.a.r + 1e-4 && s.before_r <= s.a.r + 1e-4 {
         return None;
     }
-    let k = crate::outline::Knot {
+    let k = outline::Knot {
         x: p[0],
         y: p[1],
         r: s.before_r,
@@ -707,6 +766,258 @@ fn shaded(
     }
 }
 
+/// Arc lengths are stored in this many parts of a canvas pixel ([`Mode::Graphite`]).
+const ARC_UNITS: f32 = 4.0;
+/// The stored arc length wraps after this many canvas pixels (a `u16` of [`ARC_UNITS`]): on
+/// an open stroke a gap is read as the shorter way round, up to half of it (8,192 px). A
+/// closed stroke whose loop is shorter stores its arcs modulo the loop ([`Passes::arc`]), so
+/// they never wrap.
+const ARC_WRAP: f32 = 65_536.0 / ARC_UNITS;
+
+/// Arc length `s` (canvas pixels) as stored ([`ARC_UNITS`], modulo [`ARC_WRAP`]).
+#[inline]
+fn arc(s: f32) -> u16 {
+    // A cast after adding a half, as in `level`; the wrap keeps the low 16 bits.
+    ((s.max(0.0) * ARC_UNITS + 0.5) as u32 & 0xffff) as u16
+}
+
+/// Pass `m` (the current pass's value) over the passes before it, `d`: source-over of one
+/// alpha over another as tiny-skia composites a stroke over the strokes under it
+/// (`m + d·(255 − m)/255`, its division by 255 rounded as it rounds it), so passes in one
+/// stroke build up as separate strokes do. `over(0, m)` is `m`.
+#[inline]
+pub(crate) fn over(d: u8, m: u8) -> u8 {
+    let (d, m) = (u32::from(d), u32::from(m));
+    (m + ((d * (255 - m) + 255) >> 8)).min(255) as u8
+}
+
+/// Where a pencil's passes end ([`Mode::Graphite`]), for one stroke at one scale.
+#[derive(Debug, Clone, Copy)]
+struct Passes {
+    /// A gap shorter than this is the same pass, canvas pixels.
+    same: f32,
+    /// From this gap on, a new pass.
+    new: f32,
+    /// The stroke's loop when it closes and it is shorter than the stored arcs' wrap
+    /// ([`StampCtx::period`], [`ARC_WRAP`]); 0 otherwise.
+    period: f32,
+}
+
+impl Passes {
+    fn new(law: BrushParams, ctx: StampCtx, scale: f32) -> Self {
+        let width = law.pass_width(scale);
+        Self {
+            same: PASS_SAME * width,
+            new: PASS_NEW * width,
+            period: if ctx.period > 0.0 && ctx.period < ARC_WRAP {
+                ctx.period
+            } else {
+                0.0
+            },
+        }
+    }
+
+    /// Arc length `s` (canvas pixels) as stored ([`arc`]): on a closed stroke, modulo its
+    /// loop, which is shorter than the wrap, so a stored arc never wraps there; an arc under
+    /// the loop's length is stored as on an open stroke.
+    #[inline]
+    fn arc(self, s: f32) -> u16 {
+        if self.period > 0.0 {
+            arc(s.rem_euclid(self.period))
+        } else {
+            arc(s)
+        }
+    }
+
+    /// How much of a new pass a cover at arc `q` is when the stroke last covered the pixel
+    /// at `last` (stored arcs, [`Passes::arc`]): 0 the same pass, 1 a new one, eased in
+    /// between. On an open stroke the gap is the shorter way round the wrap; on a closed one,
+    /// the shorter way round the loop.
+    #[inline]
+    fn weight(self, last: u16, q: u16) -> f32 {
+        let gap = if self.period > 0.0 {
+            let r = (f32::from(q) - f32::from(last)).abs() / ARC_UNITS % self.period;
+            r.min(self.period - r)
+        } else {
+            f32::from((q.wrapping_sub(last) as i16).unsigned_abs()) / ARC_UNITS
+        };
+        if gap < self.same {
+            0.0
+        } else if gap >= self.new {
+            1.0
+        } else {
+            grain::smoothstep(self.same, self.new, gap)
+        }
+    }
+}
+
+/// A Graphite pixel's passes `(d, m)` after a cover with value `v` that is `w` of a new pass
+/// ([`Passes::weight`]): the same pass keeps the strongest value; a new one composites the
+/// passes so far into `d` ([`over`]) and starts at `v`; part of a new one moves `d` that part
+/// of the way and gives the pixel that part of the way from the same pass's value to the new
+/// pass's, so a retraced line darkens without an edge.
+#[inline]
+fn combine(d: u8, m: u8, v: u8, w: f32) -> (u8, u8) {
+    if w <= 0.0 {
+        return (d, m.max(v));
+    }
+    let before = over(d, m);
+    if w >= 1.0 {
+        return (before, v);
+    }
+    let same = f32::from(over(d, m.max(v)));
+    let new = f32::from(over(before, v));
+    let want = same + (new - same) * w;
+    let nd = level((f32::from(d) + (f32::from(before) - f32::from(d)) * w) / 255.0);
+    let room = 255.0 - f32::from(nd);
+    let nm = if room > 0.0 {
+        ((want - f32::from(nd)) / room).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (nd, level(nm))
+}
+
+/// A Graphite span's pixels: the regions and the value of [`shaded`], and the pixel's passes
+/// ([`combine`]) after the cover, which is at the arc length of the pixel's foot on the span.
+/// Every pixel the span covers is visited (no pixel is final: a later pass darkens it), but a
+/// pixel already at the span's strongest tone in the same pass only takes the new arc length,
+/// without its shade worked out.
+fn graphite(
+    target: &mut Pixmap,
+    s: &Span,
+    prev: Option<&Cone>,
+    grid: Grid,
+    (shader, passes): (&impl Shader, Passes),
+    changed: &mut Changed,
+) {
+    let c = &Cone::new(s);
+    let (w, h) = (target.width() as i32, target.height() as i32);
+    let bulge = prev.filter(|p| p.ra > c.ra + 1e-4);
+    let grow = prev.filter(|_| c.rb > c.ra + 1e-4);
+    let (y0, y1) = rows_with(c, bulge, grid, h);
+    let stride = w as usize * 4;
+    let most = level(c.ta.max(c.tb).clamp(0.0, 1.0));
+    let steep = (c.rb - c.ra).abs() > 0.3 * c.h.sqrt();
+    let sa = s.a.s;
+    let mut ds = s.b.s - sa;
+    if passes.period > 0.0 && ds.abs() > 0.5 * passes.period {
+        // Round the loop: a closed stroke's closing segment ends at its length and the start
+        // retraced after it begins again at 0, the same place.
+        ds -= passes.period * (ds / passes.period).round();
+    }
+    let data = target.data_mut();
+    for y in y0..y1 {
+        let gy = (y + grid.offset.1) as f32 + 0.5;
+        let mut span = c.row(gy, c.reach);
+        if let Some(b) = bulge
+            && let Some((lo, hi)) = b.row(gy, b.reach)
+        {
+            span = Some(span.map_or((lo, hi), |(l, r)| (l.min(lo), r.max(hi))));
+        }
+        let Some((lo, hi)) = span else {
+            continue;
+        };
+        let (x0, x1) = columns(lo, hi, grid.offset.0, 0, w);
+        let row = y as usize * stride;
+        let (mut c0, mut c1) = (i32::MAX, i32::MIN);
+        for x in x0..x1 {
+            let gx = (x + grid.offset.0) as f32 + 0.5;
+            let t = ((gx - c.ax) * c.dx + (gy - c.ay) * c.dy) * c.inv_h;
+            // The pixel's region, as in `shaded`.
+            let region = if (0.0..=1.0).contains(&t) {
+                Some(0)
+            } else if t < 0.0 {
+                match c.back {
+                    None => Some(1),
+                    Some((bx, by)) if (gx - c.ax) * bx + (gy - c.ay) * by > 0.0 => Some(1),
+                    Some(_) => grow.and_then(|p| (p.distance(gx, gy).1 > -0.5).then_some(3)),
+                }
+            } else if c.last {
+                Some(2)
+            } else {
+                None
+            };
+            // Its own cover (region, coverage, distance from the axis point, radius there)
+            // and the previous cone's bulge (coverage, depth), where they reach it.
+            let mut own = None;
+            let mut own_sd = None;
+            if let Some(region) = region {
+                let (t, sd) = c.distance(gx, gy);
+                own_sd = Some(sd);
+                if sd < 0.5 {
+                    let (cov, e, r) = c.coverage(gx, gy, t, sd);
+                    if cov > 0.0 {
+                        own = Some((region, t, sd, cov, e, r));
+                    }
+                }
+            }
+            let mut side = None;
+            if let Some(b) = bulge {
+                let tp = ((gx - b.ax) * b.dx + (gy - b.ay) * b.dy) * b.inv_h;
+                if tp > 1.0 {
+                    let (tp, sdp) = b.distance(gx, gy);
+                    let sd = own_sd.unwrap_or_else(|| c.distance(gx, gy).1);
+                    if sdp < 0.5 && sd > -0.5 {
+                        let (cov, _, _) = b.coverage(gx, gy, tp, sdp);
+                        if cov > 0.0 {
+                            side = Some((cov, (1.0 + sdp / b.ra.max(1e-6)).max(0.0)));
+                        }
+                    }
+                }
+            }
+            if own.is_none() && side.is_none() {
+                continue;
+            }
+            let i = row + x as usize * 4;
+            let q = passes.arc(sa + t.clamp(0.0, 1.0) * ds);
+            let (d, m) = (data[i], data[i + 1]);
+            let weight = passes.weight(u16::from_le_bytes([data[i + 2], data[i + 3]]), q);
+            let (nd, nm) = if weight <= 0.0 && m >= most {
+                // The same pass, already at the most this span gives.
+                (d, m)
+            } else {
+                let mut v = 0.0f32;
+                if let Some((region, t, sd, cov, e, r)) = own {
+                    let (tone, p, u) = match region {
+                        0 => {
+                            let u = if r > 0.0 {
+                                if steep {
+                                    (e / r).min(1.0 + sd / r)
+                                } else {
+                                    e / r
+                                }
+                            } else {
+                                1.0
+                            };
+                            (c.ta + (c.tb - c.ta) * t, c.pa + (c.pb - c.pa) * t, u)
+                        }
+                        1 => (c.ta, c.pa, if c.ra > 0.0 { e / c.ra } else { 1.0 }),
+                        3 => (c.ta, c.pa, (1.0 + sd / c.rb.max(1e-6)).max(0.0)),
+                        _ => {
+                            let (ex, ey) = (gx - c.bx, gy - c.by);
+                            let d = (ex * ex + ey * ey).sqrt();
+                            (c.tb, c.pb, if c.rb > 0.0 { d / c.rb } else { 1.0 })
+                        }
+                    };
+                    v = cov * shader.shade(p, u, gx, gy, tone).clamp(0.0, 1.0);
+                }
+                if let Some((cov, u)) = side {
+                    v = v.max(cov * shader.shade(c.pa, u, gx, gy, c.ta).clamp(0.0, 1.0));
+                }
+                combine(d, m, level(v), weight)
+            };
+            let [q0, q1] = q.to_le_bytes();
+            let new = [nd, nm, q0, q1];
+            if data[i..i + 4] != new {
+                data[i..i + 4].copy_from_slice(&new);
+                (c0, c1) = (c0.min(x), c1.max(x));
+            }
+        }
+        changed.row(y, c0, c1);
+    }
+}
+
 /// The spacing of the lattice a deposit of kernel radius `r` (render pixels) is worked out on
 /// and interpolated from (1: every pixel). The spray is smooth over its radius, so a lattice of
 /// up to a 24th of it, at most 8 pixels, interpolates (bicubic, so the slope stays continuous)
@@ -746,7 +1057,7 @@ fn deposit(target: &mut Pixmap, air: &airbrush::Air, grid: Grid) {
     }
     // The capsule the deposit lies in, as a cone for its rows' intervals.
     let (a, b, r) = airbrush::extent(air);
-    let knot = |p: [f32; 2]| crate::outline::Knot {
+    let knot = |p: [f32; 2]| outline::Knot {
         x: p[0],
         y: p[1],
         r,
@@ -859,9 +1170,10 @@ fn deposit(target: &mut Pixmap, air: &airbrush::Air, grid: Grid) {
 /// Whether stamping `spans` into state `target` (its pixel `(0, 0)` at render pixel
 /// `grid.offset`) could change any of its pixels inside `area` (target pixels). Exact for Solid
 /// strokes (a pixel changes when the span's value there is above it); for Shaded strokes, when
-/// a pixel within a span's reach is below the span's strongest tone; for Deposit strokes, when
-/// a span reaches `area` at all. A tile of a stroke being drawn that the spans still changing
-/// cannot change keeps the pixels it showed (the inside of a wide brush, behind its end).
+/// a pixel within a span's reach is below the span's strongest tone; for Deposit and Graphite
+/// strokes (a later pass darkens any pixel), when a span reaches `area` at all. A tile of a
+/// stroke being drawn that the spans still changing cannot change keeps the pixels it showed
+/// (the inside of a wide brush, behind its end).
 pub fn could_change(
     target: &Pixmap,
     spans: &[Span],
@@ -880,7 +1192,7 @@ pub fn could_change(
         let Some(r) = r.intersect(area) else {
             continue;
         };
-        if mode == Mode::Deposit {
+        if matches!(mode, Mode::Deposit | Mode::Graphite) {
             return true;
         }
         let c = Cone::new(s);
@@ -927,7 +1239,7 @@ pub fn could_change(
 }
 
 /// Whether every pixel of state `target` inside `area` (target pixels) is at 255 (Solid and
-/// Shaded): nothing can raise it.
+/// Shaded only): nothing can raise it.
 pub fn full(target: &Pixmap, area: PixelRect) -> bool {
     let Some(area) = area.clamp(target.width(), target.height()) else {
         return true;
@@ -946,7 +1258,9 @@ pub fn full(target: &Pixmap, area: PixelRect) -> bool {
 
 /// Combines state `src` (its pixel `(0, 0)` at `src_rect`'s corner) into state `dst` (at
 /// `dst_rect`'s corner) where they overlap, by `mode`'s rule. The rects are in one coordinate
-/// system and give each pixmap's position and size.
+/// system and give each pixmap's position and size. A Graphite `src` replaces `dst`: two
+/// states of one stroke do not merge, so `src` must be `dst` continued (a provisional tail
+/// stamped on a copy of the live state, see `raster::draw_tail`).
 pub fn merge(dst: &mut Pixmap, dst_rect: PixelRect, src: &Pixmap, src_rect: PixelRect, mode: Mode) {
     let Some(r) = dst_rect.intersect(src_rect) else {
         return;
@@ -964,6 +1278,7 @@ pub fn merge(dst: &mut Pixmap, dst_rect: PixelRect, src: &Pixmap, src_rect: Pixe
                         d[o + 3] = s[t + 3];
                     }
                 }
+                Mode::Graphite => d[o..o + 4].copy_from_slice(&s[t..t + 4]),
                 Mode::Deposit => {
                     let a = u32::from_le_bytes([d[o], d[o + 1], d[o + 2], d[o + 3]]);
                     let b = u32::from_le_bytes([s[t], s[t + 1], s[t + 2], s[t + 3]]);
@@ -1132,7 +1447,8 @@ fn coverage_table_16() -> &'static [u32] {
 }
 
 /// Turns a state (its pixel `(0, 0)` at render pixel `grid.offset`) into premultiplied `color`
-/// at its alpha, before the stroke opacity. Solid and Shaded: the alpha is byte 3. Deposit:
+/// at its alpha, before the stroke opacity. Solid and Shaded: the alpha is byte 3. Graphite:
+/// the current pass over the passes before it ([`over`]). Deposit:
 /// `1 - exp(-D)`, rounded down after a dithered offset seeded by the destination pixel it will
 /// be composited over (`dst`, its pixel `(0, 0)` at render pixel `dst_grid.offset`; 0 off
 /// `dst`): identical strokes stacked on one spot land on different destination pixels, so
@@ -1163,6 +1479,11 @@ pub fn resolve(
     {
         let a = match mode {
             Mode::Solid | Mode::Shaded => f32::from(px[3]),
+            Mode::Graphite => {
+                let a = over(px[0], px[1]);
+                px[3] = a;
+                f32::from(a)
+            }
             Mode::Deposit => {
                 let q = u32::from_le_bytes(*px);
                 if q == 0 {
@@ -1200,7 +1521,7 @@ pub fn resolve(
 #[allow(clippy::float_cmp, reason = "exact table values")]
 mod tests {
     use super::*;
-    use crate::outline::Knot;
+    use outline::Knot;
 
     fn knot(x: f32, y: f32, r: f32) -> Knot {
         Knot {
@@ -1283,7 +1604,7 @@ mod tests {
                 &mut p,
                 &[span],
                 BrushParams::new(BrushKind::Ink, 6.0),
-                &StampCtx { total: 0.0 },
+                &StampCtx::open(0.0),
                 grid,
             );
             let c = Cone::new(&span);
@@ -1358,10 +1679,10 @@ mod tests {
                         before_r: 0.0,
                         last: true,
                     };
-                    stamp(&mut base, &[across], law, &StampCtx { total: 0.0 }, grid);
+                    stamp(&mut base, &[across], law, &StampCtx::open(0.0), grid);
                 }
                 let mut whole = base.clone();
-                let together = stamp(&mut whole, &spans, law, &StampCtx { total: 0.0 }, grid);
+                let together = stamp(&mut whole, &spans, law, &StampCtx::open(0.0), grid);
                 let mut one_by_one = base.clone();
                 let mut apart: Option<PixelRect> = None;
                 for span in &spans {
@@ -1369,7 +1690,7 @@ mod tests {
                         &mut one_by_one,
                         std::slice::from_ref(span),
                         law,
-                        &StampCtx { total: 0.0 },
+                        &StampCtx::open(0.0),
                         grid,
                     );
                     apart = match (apart, r) {
@@ -1421,7 +1742,7 @@ mod tests {
             &mut p,
             &[span],
             BrushParams::new(BrushKind::Ink, 0.4),
-            &StampCtx { total: 30.0 },
+            &StampCtx::open(30.0),
             Grid::canvas((0, 0)),
         );
         for x in 10..30u32 {

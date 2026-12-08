@@ -15,12 +15,14 @@
 //! | Airbrush | all | see [`crate::airbrush`] | its centre depth, see [`crate::airbrush`] |
 //!
 //! Engine 3 changes only the pencil, the airbrush and the drawn taper ([`Dynamics::taper`]):
-//! ink, marker and eraser keep engine 2's laws. With tilt shading a pen laid nearly flat
-//! broadens and lightens the stroke a little (the pencil's side); a writing grip changes
-//! nothing.
+//! ink, marker and eraser keep engine 2's laws. Engine 4 keeps every law of engine 3 and
+//! changes only how a pencil stroke's spans combine ([`Mode::Graphite`]); only pencil strokes
+//! are written with it. With tilt shading a pen laid nearly flat broadens and lightens the
+//! stroke a little (the pencil's side); a writing grip changes nothing.
 
 use crate::feel::Tapers;
 use crate::model::{BrushKind, Dynamics, Engine, Stroke};
+use crate::pencil::PASS_NEW;
 use crate::{airbrush, grain, pencil};
 
 /// The lean (0 upright, 1 flat) from which tilt shading starts.
@@ -35,9 +37,15 @@ pub enum Mode {
     /// size, without tilt shading).
     Solid,
     /// Coverage times a shade from the pixel's own cross-section of the stroke (its slab, a
-    /// joint's wedge or an end cap), the maximum per pixel (the pencil; any brush whose
-    /// pressure drives the opacity or with tilt shading).
+    /// joint's wedge or an end cap), the maximum per pixel (the pencil before engine 4; any
+    /// brush whose pressure drives the opacity or with tilt shading).
     Shaded,
+    /// The pencil from engine 4: shaded as [`Mode::Shaded`], the maximum per pixel within one
+    /// pass of the pen over it, and each later pass composited over the ones before as a
+    /// stroke of its own would be, so a line drawn over again without lifting builds up like
+    /// graphite. A pass ends where the pen travelled away from the pixel and came back (see
+    /// `coverage` and [`crate::pencil::PASS_SAME`]).
+    Graphite,
     /// The airbrush's optical depth, summed per pixel in fixed point.
     Deposit,
 }
@@ -87,7 +95,10 @@ impl BrushParams {
     pub const fn mode(self) -> Mode {
         match self.kind {
             BrushKind::Airbrush => Mode::Deposit,
-            BrushKind::Pencil => Mode::Shaded,
+            BrushKind::Pencil => match self.engine() {
+                Engine::V4 => Mode::Graphite,
+                Engine::Classic | Engine::V2 | Engine::V3 => Mode::Shaded,
+            },
             BrushKind::Ink | BrushKind::Marker | BrushKind::Eraser => {
                 if self.dynamics.pressure.opacity() || self.dynamics.tilt {
                     Mode::Shaded
@@ -170,14 +181,34 @@ impl BrushParams {
     }
 
     /// The arc lengths (canvas pixels) at the start and the end of a stroke now `total` long
-    /// within which its pixels can still change as it grows: the tapers', and at the start the
-    /// airbrush's dwell ([`airbrush::unsettled_start`]).
+    /// within which its pixels can still change as it grows: the tapers', at the start the
+    /// airbrush's dwell ([`airbrush::unsettled_start`]), and at the end of an engine-4 pencil
+    /// stroke at least the gap that starts a new pass at canvas resolution and finer
+    /// ([`PASS_NEW`] times [`BrushParams::pass_width`]): a stroke that closes judges its
+    /// passes around its loop, so its end may join its start in one pass (see `coverage`),
+    /// and a segment out of that reach is judged alike whether the stroke closes or not.
     pub fn unsettled(self, total: f32) -> (f32, f32) {
-        let (mut start, end) = self.tapers().unsettled(total);
+        let (mut start, mut end) = self.tapers().unsettled(total);
         if self.kind == BrushKind::Airbrush {
             start = start.max(airbrush::unsettled_start(self.engine(), self.size, total));
         }
+        if self.mode() == Mode::Graphite {
+            end = end.max(PASS_NEW * self.pass_width(1.0));
+        }
         (start, end)
+    }
+
+    /// The width a pencil's passes are measured in ([`Mode::Graphite`],
+    /// [`crate::pencil::PASS_SAME`]) at render `scale`, canvas pixels: the widest the line's
+    /// marks reach across at that render, so a pass is judged alike on the canvas, zoomed in
+    /// and in a thumbnail. That is the size (the line's width at full pressure; 1.3 times with
+    /// tilt shading, which broadens it that far), at least the thinnest line a render draws
+    /// (0.35 render pixels each side, see `outline`), and the antialiased edge, which marks
+    /// pixels up to half a render pixel past the line on each side.
+    pub fn pass_width(self, scale: f32) -> f32 {
+        let scale = scale.max(1e-6);
+        let broad = if self.dynamics.tilt { 1.3 } else { 1.0 };
+        (self.size * broad).max(0.7 / scale) + 1.0 / scale
     }
 
     /// Whether a segment spanning arc `s0..s1` of a stroke now `total` long is settled: its
@@ -192,7 +223,7 @@ impl BrushParams {
     pub fn flatten(self, r: f32) -> (f32, f32) {
         match self.mode() {
             Mode::Deposit => airbrush::flatten(r),
-            Mode::Solid | Mode::Shaded => (0.05, r.clamp(1.0, 24.0)),
+            Mode::Solid | Mode::Shaded | Mode::Graphite => (0.05, r.clamp(1.0, 24.0)),
         }
     }
 }
