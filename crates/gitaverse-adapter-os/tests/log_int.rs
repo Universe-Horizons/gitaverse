@@ -67,6 +67,9 @@ fn writes_every_record_to_the_file_once_dispose_resolves() {
             clock: Some(Arc::new(Fixed)),
         },
     );
+    // In GitHub's token format, built at run time so that the source holds no token (GitHub
+    // reports tokens found in public repositories to their issuer).
+    let token = format!("ghp_{}", "a".repeat(36));
     tracing::subscriber::with_default(subscriber, || {
         let span = tracing::info_span!("repo", repo_id = "r1");
         let _entered = span.enter();
@@ -74,7 +77,7 @@ fn writes_every_record_to_the_file_once_dispose_resolves() {
             tracing::info!(i, "record");
         }
         tracing::trace!("below the sink level");
-        tracing::warn!("token ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa in https://u:secret@host/x");
+        tracing::warn!("token {token} in https://u:secret@host/x");
     });
     block_on(sink.dispose());
     block_on(sink.dispose());

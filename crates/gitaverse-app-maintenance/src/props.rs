@@ -105,7 +105,8 @@ proptest! {
         a in ".{0,40}",
         b in ".{0,40}",
     ) {
-        let token = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+        // GitHub's token format, built at run time so that the source holds no token.
+        let token: &str = &format!("ghp_{}", "0123456789abcdefghijklmnopqrstuvwxyz");
         let v = json!({ "log": format!("{a} token={token} {b}"), "token": token });
         let out = serde_json::to_string(&sanitize(&v, &SanitizeOptions::default())).unwrap();
         prop_assert!(!out.contains(token));

@@ -154,7 +154,9 @@ fn includes_logs_oldest_first_filtered_by_level_keeping_the_newest_when_capped()
 #[test]
 fn redacts_secrets_and_home_paths_in_logs_fields_doctor_stats_and_app_info() {
     let home = "/home/ana";
-    let leaky = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+    // In GitHub's token format, built at run time so that the source holds no token (GitHub
+    // reports tokens found in public repositories to their issuer).
+    let leaky: &str = &format!("ghp_{}", "0123456789abcdefghijklmnopqrstuvwxyz");
     let mut app = Map::new();
     app.insert("name".to_owned(), json!("gitaverse"));
     app.insert("version".to_owned(), json!("1.0.0"));

@@ -29,6 +29,12 @@ use gitaverse_ports::{GpgKey, GpgValidity, HookInfo};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+/// A token in GitHub's format, built at run time so that the source holds no token (GitHub
+/// reports tokens found in public repositories to their issuer).
+fn github_token() -> String {
+    format!("ghp_{}", "abcdefghijklmnopqrstuvwxyz0123456789")
+}
+
 fn entry() -> JournalEntry {
     let mut params = serde_json::Map::new();
     params.insert("n".to_owned(), json!(1));
@@ -45,7 +51,7 @@ fn entry() -> JournalEntry {
         touches: vec![ChangeArea::Refs],
         snapshot: Some("s".to_owned()),
         snapshot_commit: None,
-        result: json!({ "token": "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "name": "lib" }),
+        result: json!({ "token": github_token(), "name": "lib" }),
         after: Some(RecordedState {
             head: RecordedHead {
                 kind: HeadKind::Branch,
@@ -146,7 +152,7 @@ fn maps_and_redacts_parameters_and_results() {
     let d = dto::journal_entry(&entry());
     let t = text(&d);
     assert!(!t.contains("pa55word"));
-    assert!(!t.contains("ghp_abcdefghijklmnopqrstuvwxyz0123456789"));
+    assert!(!t.contains(&github_token()));
     assert_eq!(d.id, "op-1");
     assert_eq!(d.entry_type, "submodule.add");
     assert_eq!(d.status, EntryStatus::Done);

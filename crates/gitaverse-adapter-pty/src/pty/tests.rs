@@ -459,13 +459,16 @@ fn does_not_leave_the_abort_listener_after_the_process_exited() {
 
 #[test]
 fn does_not_leak_secrets_from_the_host_environment_into_errors() {
-    let token = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    // In GitHub's token format, built at run time so that the source holds no token (GitHub
+    // reports tokens found in public repositories to their issuer).
+    let token = format!("ghp_{}", "abcdefghijklmnopqrstuvwxyz0123456789");
+    let in_error = token.clone();
     let s = setup_with(Some(Box::new(move || {
-        io::Error::other(format!("failed with {token}"))
+        io::Error::other(format!("failed with {in_error}"))
     })));
     let e = s.pty.spawn(&sh(), &at("/w"), &none()).err().unwrap();
-    assert!(!format!("{e:?}").contains(token));
-    assert!(!format!("{e}").contains(token));
+    assert!(!format!("{e:?}").contains(&token));
+    assert!(!format!("{e}").contains(&token));
 }
 
 // --- PtyHandle ---

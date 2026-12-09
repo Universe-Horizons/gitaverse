@@ -92,8 +92,11 @@ fn passes_plain_json_through_unchanged() {
 #[test]
 fn redacts_secrets_by_key_by_brand_and_inside_text() {
     let branded = Secret::new("very-secret-value");
+    // In GitHub's token format, built at run time so that the source holds no token (GitHub
+    // reports tokens found in public repositories to their issuer).
+    let token = format!("ghp_{}", "abcdefghijklmnopqrstuvwxyz0123456789");
     let out = serde_json::to_string(&plain(&json!({
-        "token": "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        "token": token,
         "password": "hunter2hunter2",
         "nested": { "authorization": "Bearer abcdefghijklmnop" },
         "branded": branded.expose(),
@@ -202,12 +205,18 @@ fn keeps_unicode_and_crlf_text_intact() {
 
 #[test]
 fn redacts_well_known_token_formats_and_assignments_in_free_text() {
+    // Tokens in GitHub's and GitLab's formats and AWS's documented example key id, built at run
+    // time so that the source holds none (GitHub reports them to their issuers once the
+    // repository is public).
+    let github = format!("ghp_{}", "0123456789abcdefghijklmnopqrstuvwxyz");
+    let gitlab = format!("glpat-{}", "abcdefghijklmnopqrst");
+    let aws = format!("AKIA{}", "IOSFODNN7EXAMPLE");
     let text = [
-        "using ghp_0123456789abcdefghijklmnopqrstuvwxyz now",
-        "glpat-abcdefghijklmnopqrst",
-        "password=hunter2 and token: \"abc def\" and API_KEY = zzz",
-        "AKIAABCDEFGHIJKLMNOP",
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk",
+        format!("using {github} now"),
+        gitlab,
+        "password=hunter2 and token: \"abc def\" and API_KEY = zzz".to_owned(),
+        aws,
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk".to_owned(),
     ]
     .join("\n");
     let out = redact_string(&text);
@@ -217,7 +226,7 @@ fn redacts_well_known_token_formats_and_assignments_in_free_text() {
         "hunter2",
         "abc def",
         "zzz",
-        "AKIAABC",
+        "AKIAIOS",
         "eyJhbGci",
     ] {
         assert!(!out.contains(leak), "{leak} in {out}");
