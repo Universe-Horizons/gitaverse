@@ -16,6 +16,7 @@
 //! | none (wave 6, ADR-0004 decision 9, ADR-0006 decision 5) | `check-a11y`: the desktop app's accessibility trees (start screen, demo, palette, dialogs, toast) through `gitaverse --dump-a11y` in an isolated AT-SPI session, against data-driven rules ([`a11y`]) |
 //! | none (Analyse with Claude, ADR-0007) | `check-test-egress`: no test builds the OS keychain, the real HTTP client against a real host or next to the Claude client, or reads `ANTHROPIC_API_KEY`, and no test can run the user's real `claude` ([`test_egress`]) |
 //! | none (wave 6, ADR-0006 decision 6) | `measure-memory`: total PSS of the release app under Xvfb on the start screen, the demo, the 100k history and the scenarios of the memory plan (whole history, huge diff, open/close cycles, many tabs, refresh soak), against the memory budget ([`memory`]) |
+//! | none (packaging) | `notices`: the licence files the packages ship, `THIRD-PARTY-LICENSES.txt` regenerated with cargo-about for both programs and every release target, and the copies of Gitaverse's own licence files; `--check` for CI ([`notices`]) |
 //!
 //! `typecheck-dir` and the custom `ESLint` rules have no counterpart: the compiler and clippy
 //! cover them.
@@ -38,6 +39,7 @@ pub mod golden;
 mod markdown;
 pub mod memory;
 pub mod mutants;
+pub mod notices;
 pub mod syslibs;
 pub mod test_egress;
 pub mod traceability;
@@ -197,7 +199,7 @@ struct Task {
     run: fn(&mut Args, &Path, &mut dyn Write) -> Result<u8>,
 }
 
-const TASKS: [Task; 12] = [
+const TASKS: [Task; 13] = [
     Task {
         names: &["check"],
         summary: "run the whole gate: fmt, clippy, crate graph, traceability, docs, test egress, tests",
@@ -267,6 +269,12 @@ const TASKS: [Task; 12] = [
         summary: "check the desktop app's accessibility tree (Linux, isolated AT-SPI session)",
         usage: "[--release] [--dump <file>]",
         run: a11y::command,
+    },
+    Task {
+        names: &["notices"],
+        summary: "regenerate the licence files the packages ship (cargo-about 0.9.3)",
+        usage: "[--check]",
+        run: notices::command,
     },
     Task {
         names: &["syslibs"],

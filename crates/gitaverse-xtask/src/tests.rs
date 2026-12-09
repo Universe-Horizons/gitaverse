@@ -87,6 +87,7 @@ fn help_lists_every_task() {
         "bench",
         "coverage",
         "mutants",
+        "notices",
     ] {
         assert!(out.contains(task), "{task} missing from:\n{out}");
     }
