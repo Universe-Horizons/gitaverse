@@ -1,0 +1,37 @@
+name: Feature request
+description: An idea for something Gitaverse should do, or do better.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. The [feature catalogue](https://github.com/Universe-Horizons/gitaverse/blob/main/docs/documentation/features.md) lists what is planned already; if your idea is there, say so below and add what matters to you.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What should Gitaverse do? Sketches and screenshots are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and other tools
+      description: How you work around it now, or how another tool does it.
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to build it?
+      options:
+        - "No"
+        - Yes, with some guidance
+        - Yes, I have a plan
+    validations:
+      required: true

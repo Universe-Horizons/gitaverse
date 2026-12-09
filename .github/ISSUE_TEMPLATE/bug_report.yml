@@ -1,0 +1,75 @@
+name: Bug report
+description: Something in Gitaverse does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. A security problem does not belong here: report it privately, as [SECURITY.md](https://github.com/Universe-Horizons/gitaverse/blob/main/SECURITY.md) explains.
+
+        Before you send, remove anything you do not want to make public from paths, logs and screenshots: names, private repository contents, tokens.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to make it happen again. Say whether it happens in the demo repository too.
+      placeholder: |
+        1. Open a repository with ...
+        2. Select ...
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Part of Gitaverse
+      options:
+        - The Universe graph
+        - Changes, staging and commits
+        - Diffs
+        - Branches, merge, rebase, stash, pull and push
+        - Imagination
+        - Analyse with Claude
+        - The command line (gitaverse-core)
+        - Building or installing
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The commit you built Gitaverse from. Run `git rev-parse --short HEAD` in your clone.
+      placeholder: 049c83d
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux, X11 session
+        - Linux, Wayland session
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: System and git versions
+      description: For example "macOS 15.6 on Apple silicon, git 2.50.1" or "Ubuntu 24.04, git 2.43.0". `gitaverse-core doctor` prints the git Gitaverse found.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or a recording
+      description: Anything that shows the problem. Error messages paste best as text.
