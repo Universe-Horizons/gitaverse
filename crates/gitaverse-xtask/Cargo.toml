@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 # Never published (also the workspace default; spelled out because this is a tool, not a library).
 publish = false
 
