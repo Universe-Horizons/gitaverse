@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- AppStream metadata for software centres (GNOME Software, KDE Discover, Flathub).
-     Installed as /usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml by every Linux
-     package; see docs/documentation/packaging.md. -->
+     Installed as /usr/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml by
+     every Linux package; see docs/documentation/packaging.md. -->
 <component type="desktop-application">
-  <id>org.gitaverse.Gitaverse</id>
+  <id>io.github.Universe_Horizons.Gitaverse</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <!-- The project licence is still to be decided (README "Licence"). -->
-  <project_license>LicenseRef-Gitaverse-TBD</project_license>
+  <!-- The licence of the code. The logo and icons are CC BY-ND 4.0 (the packages' copyright
+       file); naming that licence here would make software centres list the app as non-free. -->
+  <project_license>MIT OR Apache-2.0</project_license>
   <name>Gitaverse</name>
   <summary>Explore a Git repository's history as a universe</summary>
-  <developer id="org.gitaverse">
-    <name>The Gitaverse contributors</name>
+  <developer id="io.github.Universe_Horizons">
+    <name>Jose Garcia</name>
   </developer>
   <description>
     <p>
@@ -23,6 +24,8 @@
       action can be undone.
     </p>
   </description>
+  <url type="homepage">https://github.com/Universe-Horizons/gitaverse</url>
+  <url type="vcs-browser">https://github.com/Universe-Horizons/gitaverse</url>
   <launchable type="desktop-id">gitaverse.desktop</launchable>
   <provides>
     <binary>gitaverse</binary>

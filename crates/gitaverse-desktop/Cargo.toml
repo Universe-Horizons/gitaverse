@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 publish.workspace = true
 
 [lints]
@@ -64,18 +66,20 @@ tempfile.workspace = true
 # Installers (ADR-0006 decision 3; docs/documentation/packaging.md): cargo-packager 0.11 is a
 # tool, not a dependency. `cargo packager --release -p gitaverse-desktop -f deb,appimage,pacman`
 # from the repository root builds the Linux packages; rpm comes from cargo-generate-rpm (below)
-# and Flatpak from packaging/linux/org.gitaverse.Gitaverse.yml. The Windows (NSIS, WiX) and
-# macOS (.app, dmg) formats stay listed but are untested until those platforms come back.
+# and Flatpak from packaging/linux/io.github.Universe_Horizons.Gitaverse.yml. The Windows (NSIS,
+# WiX) and macOS (.app, dmg) formats stay listed but are untested until those platforms come back.
 [package.metadata.packager]
 product-name = "Gitaverse"
-identifier = "org.gitaverse.Gitaverse"
+identifier = "io.github.Universe_Horizons.Gitaverse"
 description = "A Git client that shows a repository's history as a universe."
 long-description = "Gitaverse is a desktop Git client. Commits are stars sized by how much they change and branches are coloured lanes; staging, committing, branching, merging, rebasing, stashing and remotes run through the real git."
 category = "DeveloperTool"
-# `homepage` is added with the project's public URL (none is published yet).
-authors = ["The Gitaverse contributors"]
-publisher = "The Gitaverse contributors"
-copyright = "Copyright © The Gitaverse contributors"
+# cargo-packager does not read the package's `homepage`, so it is repeated here (the deb's
+# Homepage, the PKGBUILD's url). `authors` becomes the deb's Maintainer.
+homepage = "https://github.com/Universe-Horizons/gitaverse"
+authors = ["Jose Garcia and the Gitaverse contributors"]
+publisher = "Jose Garcia"
+copyright = "Copyright (c) 2026 Jose Garcia and the Gitaverse contributors"
 out-dir = "../../target/packages"
 binaries-dir = "../../target/release"
 before-packaging-command = "cargo build --release --package gitaverse-desktop --bin gitaverse"
@@ -103,7 +107,7 @@ priority = "optional"
 # A fixed entry shared with rpm and Flatpak: `%F` (folders opened with Gitaverse arrive as
 # command-line paths) and the window's application id, so the window groups under its launcher.
 desktop-template = "packaging/gitaverse.desktop"
-files = { "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml" = "usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/doc/gitaverse" }
+files = { "packaging/linux/io.github.Universe_Horizons.Gitaverse.metainfo.xml" = "usr/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/doc/gitaverse" }
 
 [package.metadata.packager.pacman]
 depends = [
@@ -116,11 +120,11 @@ depends = [
   "fontconfig",
   "freetype2",
 ]
-files = { "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml" = "usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/licenses/gitaverse" }
+files = { "packaging/linux/io.github.Universe_Horizons.Gitaverse.metainfo.xml" = "usr/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/licenses/gitaverse" }
 
 [package.metadata.packager.appimage]
 # git comes from the host system (an AppImage does not bundle it).
-files = { "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml" = "usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/doc/gitaverse" }
+files = { "packaging/linux/io.github.Universe_Horizons.Gitaverse.metainfo.xml" = "usr/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml", "packaging/licences" = "usr/share/doc/gitaverse" }
 
 [package.metadata.packager.nsis]
 # Per-user install by default (no administrator rights); WiX gives the per-machine MSI.
@@ -138,7 +142,7 @@ summary = "A Git client that shows a repository's history as a universe"
 assets = [
   { source = "target/release/gitaverse", dest = "/usr/bin/gitaverse", mode = "755" },
   { source = "packaging/gitaverse.desktop", dest = "/usr/share/applications/gitaverse.desktop", mode = "644" },
-  { source = "packaging/linux/org.gitaverse.Gitaverse.metainfo.xml", dest = "/usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml", mode = "644" },
+  { source = "packaging/linux/io.github.Universe_Horizons.Gitaverse.metainfo.xml", dest = "/usr/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml", mode = "644" },
   { source = "packaging/icons/16x16.png", dest = "/usr/share/icons/hicolor/16x16/apps/gitaverse.png", mode = "644" },
   { source = "packaging/icons/24x24.png", dest = "/usr/share/icons/hicolor/24x24/apps/gitaverse.png", mode = "644" },
   { source = "packaging/icons/32x32.png", dest = "/usr/share/icons/hicolor/32x32/apps/gitaverse.png", mode = "644" },

@@ -3,12 +3,13 @@
 # Local build from the repository root, after `cargo build --release -p gitaverse-desktop`:
 #
 #   flatpak-builder --user --install --force-clean --state-dir target/flatpak/state \
-#     target/flatpak/build crates/gitaverse-desktop/packaging/linux/org.gitaverse.Gitaverse.yml
+#     target/flatpak/build \
+#     crates/gitaverse-desktop/packaging/linux/io.github.Universe_Horizons.Gitaverse.yml
 #
 # This manifest packages the release binary built on the host. A Flathub submission builds from
 # source instead (vendored crates from flatpak-cargo-generator and the Rust SDK extension at the
 # toolchain of rust-toolchain.toml); that is an open item in packaging.md.
-id: org.gitaverse.Gitaverse
+id: io.github.Universe_Horizons.Gitaverse
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
@@ -26,7 +27,8 @@ finish-args:
   - --share=network
   # Repositories live in the home folder, and git reads ~/.gitconfig and ~/.ssh from there.
   # Repositories elsewhere are opened through the folder picker (the document portal), or
-  # granted with `flatpak override --user --filesystem=<path> org.gitaverse.Gitaverse`.
+  # granted with
+  # `flatpak override --user --filesystem=<path> io.github.Universe_Horizons.Gitaverse`.
   - --filesystem=home
   # SSH remotes authenticate through the user's SSH agent.
   - --socket=ssh-auth
@@ -54,8 +56,8 @@ modules:
     build-commands:
       - install -Dm755 gitaverse /app/bin/gitaverse
       - install -Dm644 gitaverse.desktop /app/share/applications/gitaverse.desktop
-      - install -Dm644 org.gitaverse.Gitaverse.metainfo.xml
-        /app/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml
+      - install -Dm644 io.github.Universe_Horizons.Gitaverse.metainfo.xml
+        /app/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml
       - for size in 16 24 32 48 64 128 256 512; do install -Dm644 icons/${size}x${size}.png
         /app/share/icons/hicolor/${size}x${size}/apps/gitaverse.png; done
       - install -Dm644 -t /app/share/licenses/gitaverse licences/*
@@ -65,7 +67,7 @@ modules:
       - type: file
         path: ../gitaverse.desktop
       - type: file
-        path: org.gitaverse.Gitaverse.metainfo.xml
+        path: io.github.Universe_Horizons.Gitaverse.metainfo.xml
       - type: dir
         path: ../icons
         dest: icons

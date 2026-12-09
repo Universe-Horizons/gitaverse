@@ -1,5 +1,9 @@
 accepted = ["Apache-2.0", "MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Zlib", "Unicode-3.0", "Unicode-DFS-2016", "MPL-2.0", "CC0-1.0", "BSL-1.0", "OFL-1.1", "Apache-2.0 WITH LLVM-exception", "0BSD", "CDLA-Permissive-2.0", "Unlicense", "bzip2-1.0.6", "LicenseRef-UFL-1.0", "OpenSSL", "NCSA"]
-targets = ["x86_64-unknown-linux-gnu"]
+# Every system a release is built for. A crate that only one of them compiles is listed too, so
+# one THIRD-PARTY-LICENSES.txt covers every build. `cargo xtask notices` reads this line and
+# names the targets in the file's header, so keep the array on one line; deny.toml lists the
+# same targets.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
 private = { ignore = true }

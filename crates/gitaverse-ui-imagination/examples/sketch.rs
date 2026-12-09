@@ -48,7 +48,7 @@ fn main() {
                         title: Some("Gitaverse Imagination".into()),
                         ..TitlebarOptions::default()
                     }),
-                    app_id: Some("org.gitaverse.Imagination".to_owned()),
+                    app_id: Some("io.github.Universe_Horizons.Imagination".to_owned()),
                     ..WindowOptions::default()
                 },
                 move |window, cx| {

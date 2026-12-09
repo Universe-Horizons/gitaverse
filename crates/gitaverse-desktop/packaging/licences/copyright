@@ -1,13 +1,26 @@
 Gitaverse: copyright and licences
 
 Gitaverse
-  Copyright (c) The Gitaverse contributors.
-  The project's own licence is still to be decided (README "Licence"); until then no
-  licence is granted for the Gitaverse source code beyond what its authors state.
+  Copyright (c) 2026 Jose Garcia and the Gitaverse contributors
+  Licensed under the MIT License or the Apache License 2.0, at your option
+  (MIT OR Apache-2.0): LICENSE-MIT, LICENSE-APACHE.
+  Source code: https://github.com/Universe-Horizons/gitaverse
 
-The Gitaverse logo and app icons (usr/share/icons/hicolor/*/apps/gitaverse.png)
-  Copyright (c) Universe Horizons. All rights reserved.
-  They are the project's brand assets and are not covered by any of the licences below.
+The Gitaverse logo and the app icons made from it (the hicolor icons gitaverse.png or
+io.github.Universe_Horizons.Gitaverse.png; Gitaverse.icns in the macOS app)
+  Copyright (c) 2026 Jose Garcia
+  Creative Commons Attribution-NoDerivatives 4.0 International (CC BY-ND 4.0):
+  https://creativecommons.org/licenses/by-nd/4.0/
+  They may be copied and redistributed unmodified, with the software or on their own, with
+  credit to Jose Garcia. Modified versions of them may not be shared. The code licences
+  above do not cover them.
+
+Trademarks
+  The name Gitaverse and its logo identify the builds of this project. None of the licences
+  in this package grants the right to use them as trademarks (Apache License 2.0 section 6,
+  CC BY-ND 4.0 section 2(b)(2)). TRADEMARKS.md in the source repository says which uses
+  need no permission, and that a modified version takes its own name and icons:
+  https://github.com/Universe-Horizons/gitaverse/blob/main/TRADEMARKS.md
 
 Embedded in the gitaverse binary:
 
@@ -23,9 +36,12 @@ Embedded in the gitaverse binary:
     Copyright (c) 2026 Lucide Icons and Contributors (ISC); the icons derived from
     Feather are Copyright (c) 2013-present Cole Bemis (MIT): LICENSE-LUCIDE
 
+Embedded in the gitaverse and gitaverse-core binaries:
+
   Rust crates, including GPUI (gpui-pre, Apache-2.0) and GPUI Kit (gpui-component,
-  Apache-2.0): THIRD-PARTY-LICENSES.txt, with every crate, its licence and the licence
-  texts with their copyright notices.
+  Apache-2.0): THIRD-PARTY-LICENSES.txt, with every crate, its licence, the licence texts
+  with their copyright notices, and where the source code of the crates under the Mozilla
+  Public License 2.0 is published.
 
 Not part of this package: git and the system libraries Gitaverse uses (libxkbcommon, libxcb,
 Vulkan, Wayland, fontconfig, freetype) come from the distribution under their own licences.
