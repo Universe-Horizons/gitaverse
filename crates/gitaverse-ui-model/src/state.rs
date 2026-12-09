@@ -1151,8 +1151,10 @@ impl AppState {
             wip_stats: WipStats::default(),
             tree_ui: TreeUiState::default(),
             layer_map: Arc::new(LayerMap::default_rules()),
+            // The URL starts empty, so nobody has to clear a sample address; the dialog shows
+            // an example as the field's hint (TS pre-filled a demo URL).
             clone: CloneForm {
-                url: "https://github.com/gitaverse/gitaverse-demo.git".to_owned(),
+                url: String::new(),
                 dest: "~/code/gitaverse-demo".to_owned(),
                 depth: false,
                 single: false,

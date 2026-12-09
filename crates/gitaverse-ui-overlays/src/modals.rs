@@ -38,7 +38,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState, TextareaState};
 
 pub use self::analysis::{CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_facts};
-pub use self::clone::{CLONE_OPTIONS, CLONE_PROVIDERS, clone_progress};
+pub use self::clone::{CLONE_OPTIONS, CLONE_PROVIDERS, CLONE_URL_HINT, clone_progress};
 pub use self::credential::{CredentialFields, credential_answer, credential_fields};
 pub use self::dialogs::KEY_GROUPS;
 pub use self::init::{
@@ -336,7 +336,9 @@ impl Modals {
             }
             Some(Dialog::Modal(Modal::Clone)) => {
                 self.forms.clone_url =
-                    Some(self.bound_input(window, cx, None, |s, v| replace(&mut s.clone.url, v)));
+                    Some(self.bound_input(window, cx, Some(CLONE_URL_HINT), |s, v| {
+                        replace(&mut s.clone.url, v)
+                    }));
                 self.forms.clone_dest =
                     Some(self.bound_input(window, cx, None, |s, v| replace(&mut s.clone.dest, v)));
             }

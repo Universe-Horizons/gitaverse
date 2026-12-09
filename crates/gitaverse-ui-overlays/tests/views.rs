@@ -441,7 +441,9 @@ fn the_clone_dialog_edits_its_form_and_clones(cx: &mut TestAppContext) {
     w.store.open_modal(Modal::Clone);
     w.settle();
     let url = w.field("clone-url");
-    assert_eq!(w.value(&url), w.st().clone.url);
+    // Nothing to clear first: the field starts empty and shows an example as its hint.
+    assert_eq!(w.value(&url), "");
+    assert_eq!(w.st().clone.url, "");
     w.type_into(&url, "ftp://nope");
     assert_eq!(w.st().clone.url, "ftp://nope");
     w.click("check-clone-Shallow clone");

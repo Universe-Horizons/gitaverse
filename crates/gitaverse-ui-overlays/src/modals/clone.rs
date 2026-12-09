@@ -79,6 +79,9 @@ pub const CLONE_OPTIONS: [(CloneOption, &str, &str); 4] = [
     ),
 ];
 
+/// The example address the empty URL field shows as its hint: the project's own repository.
+pub const CLONE_URL_HINT: &str = "https://github.com/Universe-Horizons/gitaverse.git";
+
 /// The hosting accounts offered at the top (TS: GitHub, GitLab, Gitea with their detail).
 pub const CLONE_PROVIDERS: [(&str, &str); 3] = [
     ("GitHub", "3 accounts"),

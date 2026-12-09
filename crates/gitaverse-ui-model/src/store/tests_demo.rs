@@ -899,6 +899,11 @@ fn merging_pr_42_warns_about_the_failing_check() {
 fn validates_the_clone_url_and_reports_progress() {
     let d = demo();
     d.store.open_modal(Modal::Clone);
+    // The URL starts empty (the dialog shows an example as the hint), which is no Git URL.
+    assert_eq!(d.st().clone.url, "");
+    d.store.start_clone();
+    assert_eq!(d.last_toast().kind, Some(ToastKind::Error));
+    assert!(d.st().clone.pct.is_none());
     d.set(|s| "not a url".clone_into(&mut s.clone.url));
     d.store.start_clone();
     assert_eq!(d.last_toast().kind, Some(ToastKind::Error));

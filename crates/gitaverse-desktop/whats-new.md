@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Fixed: The clone dialog starts with an empty address
+<!-- id: clone-empty-address -->
+The address field of the clone dialog no longer comes filled in with a sample repository that you had to clear first. Paste the address of the repository you want; the grey example in the field shows the form it takes.
+
 ### Improved: The pencil darkens as you go over a line again
 <!-- id: imagination-pencil-builds-up; show: imagination; icon: brush_pencil -->
 Going back over a pencil line without lifting the pen now darkens it with every pass, like graphite on paper, as much as separate strokes would; crossings and scribbles darken too, and a turn shows no dark dot. Pencil strokes you drew before look as they did.
