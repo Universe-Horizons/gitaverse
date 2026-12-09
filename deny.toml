@@ -1,0 +1,72 @@
+# cargo-deny (https://embarkstudios.github.io/cargo-deny/): `cargo deny check` checks the
+# licences of every crate in the dependency graph, the RustSec security advisories and where
+# the crates come from. cargo-deny is a tool, not a dependency:
+#
+#   cargo install --locked cargo-deny --version 0.22.3
+#
+# third-party-licences.md ("Checking the dependencies") says how to read a failure.
+
+[graph]
+# The systems a release is built for. Keep them in step with the `targets` of
+# crates/gitaverse-desktop/packaging/about/about.toml.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-apple-darwin",
+  "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc",
+]
+# Every feature, as the workspace gate builds (`cargo xtask check` passes --all-features).
+all-features = true
+
+[advisories]
+# The RustSec advisory database (https://rustsec.org). A vulnerability fails the check, and so
+# do an unmaintained or unsound crate and a yanked version. An exception goes into `ignore`
+# with its reason: { id = "RUSTSEC-...", reason = "..." }.
+yanked = "deny"
+ignore = []
+
+[licenses]
+# The same list as `accepted` in crates/gitaverse-desktop/packaging/about/about.toml: keep the
+# two in step, and record a new licence in docs/documentation/third-party-licences.md.
+allow = [
+  "Apache-2.0",
+  "MIT",
+  "ISC",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "Zlib",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "MPL-2.0",
+  "CC0-1.0",
+  "BSL-1.0",
+  "OFL-1.1",
+  "Apache-2.0 WITH LLVM-exception",
+  "0BSD",
+  "CDLA-Permissive-2.0",
+  "Unlicense",
+  "bzip2-1.0.6",
+  "LicenseRef-UFL-1.0",
+  "OpenSSL",
+  "NCSA",
+]
+confidence-threshold = 0.8
+# The list is shared with cargo-about, so an entry no crate uses today is fine.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# The workspace's own crates (`publish = false`) are Gitaverse: MIT OR Apache-2.0.
+ignore = true
+
+[bans]
+# GPUI and the platform crates bring two versions of a few crates (windows, bitflags, ...),
+# which this workspace cannot unify.
+multiple-versions = "allow"
+
+[sources]
+# crates.io only: no other registry and no git dependencies.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -11,9 +11,15 @@ members = ["crates/*"]
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.99"
-# Placeholder until the licence decision is made (see README "Licence"). Every dependency chosen
-# so far is MIT, Apache-2.0 or both, so any OSI licence stays possible.
-license = "LicenseRef-Gitaverse-TBD"
+# Gitaverse's code is MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE); the logo and app icons are
+# CC BY-ND 4.0 (crates/gitaverse-desktop/packaging/licences/copyright). The dependencies are not
+# all MIT or Apache-2.0: notify is CC0-1.0, tiny-skia BSD-3-Clause, ring partly ISC, and
+# option-ext (and dwrote on Windows) MPL-2.0. deny.toml and
+# crates/gitaverse-desktop/packaging/about/about.toml list the accepted licences, and
+# docs/documentation/third-party-licences.md is the inventory.
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Universe-Horizons/gitaverse"
+homepage = "https://github.com/Universe-Horizons/gitaverse"
 publish = false
 
 [workspace.lints.rust]
@@ -191,7 +197,11 @@ blocking = "1.7.0"
 # adapter turns on `rustls-no-provider` and `platform-verifier` (OS trust store) and passes the
 # ring provider itself, so neither webpki-roots nor aws-lc-rs is built.
 ureq = { version = "3.4.2", default-features = false }
-# TLS for ureq with the ring crypto provider (no OpenSSL, no aws-lc-rs).
+# TLS for ureq with the ring crypto provider (no OpenSSL, no aws-lc-rs). rustls 0.23.48
+# deprecates the ring provider because it has no post-quantum key exchange, and `-D warnings`
+# rejects the deprecation, so Cargo.lock holds 0.23.47, which has the fixes of RUSTSEC-2026-0346
+# to 0349. Going further needs a choice: keep ring under `#[expect(deprecated)]` in
+# gitaverse-adapter-os, or move to aws-lc-rs.
 rustls = { version = "0.23.45", default-features = false, features = ["std", "tls12", "ring"] }
 # File watching (inotify, FSEvents, ReadDirectoryChangesW); no debouncer, the adapter coalesces.
 notify = { version = "8.2.0", default-features = false, features = ["macos_fsevent"] }
