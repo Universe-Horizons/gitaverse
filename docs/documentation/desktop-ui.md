@@ -1,6 +1,6 @@
 # Desktop app (`gitaverse`)
 
-The Gitaverse desktop app: the `gitaverse` binary of the `gitaverse-desktop` crate, built on GPUI and GPUI Kit ([ADR-0004](../management/decisions/0004-rust-and-gpui.md), [ADR-0006](../management/decisions/0006-gpui-spike.md)). It implements the Claude Design prototype **"Gitaverse v2"** (project `97f8ccce-61cf-4b10-8519-d8f09ff7feca`, file `Gitaverse v2.dc.html`, imported 2026-10-23), which was built from the [UI prototype brief](ui-prototype-brief.md). It runs the headless core in the same process and calls it through the typed API client. The coding rules are in [rust-coding-standards.md §15](rust-coding-standards.md#15-ui-layer). It was ported in wave 6 of the [Rust port plan](../management/rust-port-plan.md#wave-6-gpui-app) from the Electron and React prototype, which was retired on 2026-10-27 ([History](#history-the-electron-prototype)).
+The Gitaverse desktop app: the `gitaverse` binary of the `gitaverse-desktop` crate, built on GPUI and GPUI Kit ([ADR-0004](../management/decisions/0004-rust-and-gpui.md), [ADR-0006](../management/decisions/0006-gpui-spike.md)). It implements the Claude Design prototype **"Gitaverse v2"** (imported 2026-10-23), which was built from the [UI prototype brief](ui-prototype-brief.md). It runs the headless core in the same process and calls it through the typed API client. The coding rules are in [rust-coding-standards.md §15](rust-coding-standards.md#15-ui-layer). It was ported in wave 6 of the [Rust port plan](../management/rust-port-plan.md#wave-6-gpui-app) from the Electron and React prototype, which was retired on 2026-10-27 ([History](#history-the-electron-prototype)).
 
 > **Status:** the desktop app opens **real repositories** through the headless core: open a folder, use the recent list, drop a folder on the window, or pass a path on the command line. Everyday operations run in git: staging, commits, branches, stashes, fetch, pull, push, merge, rebase and undo. A few features are still demo-only (see [Real repositories](#real-repositories)). The prototype's in-memory demo repository (`gitaverse-demo`) is still one click away on the start screen.
 
@@ -272,7 +272,7 @@ cargo install cargo-packager --version ^0.11 --locked
 cargo packager --release -p gitaverse-desktop          # → target/packages
 ```
 
-Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS and WiX (MSI) on Windows, `.app` and dmg on macOS. rpm comes from `cargo-generate-rpm` and Flatpak from its own manifest. The Linux packages, the release profile (thin LTO, strip) and the app icons are set up and described in [packaging.md](packaging.md). Not set up yet: signing, the Windows and macOS packages (untested while the project concentrates on Linux) and the updater (decision 4).
+Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS and WiX (MSI) on Windows, `.app` and dmg on macOS. rpm comes from `cargo-generate-rpm` and Flatpak from its own manifest. The Linux packages, the release profile (thin LTO, strip) and the app icons are set up and described in [packaging.md](packaging.md). On macOS, `make install` builds the app bundle itself, signed ad hoc ([installing.md](installing.md)). Not set up yet: package signing, the Windows packages, a notarised macOS dmg (cargo-packager's `app` and `dmg` formats are untested) and the updater (decision 4).
 
 ## Next steps
 
@@ -280,7 +280,7 @@ Each platform builds its own formats: deb, AppImage and pacman on Linux, NSIS an
 2. **Release packaging.** Package signing (a project OpenPGP key), a Flathub manifest built from source, and the updater of ADR-0006 decision 4 (`gitaverse-updater`). The Linux packages, the release profile and the icons are done ([packaging.md](packaging.md)).
 3. **Accessibility gate.** The Orca pass of the screen-reader checklist ([accessibility.md](accessibility.md#the-screen-reader-pass)) by a person before any release; NVDA, Narrator and VoiceOver come with Windows and macOS.
 4. **Memory budget.** Met with the release profile: 239 MB PSS with the 100,000-commit repository open on a quiet machine (budget 250 MB) (`cargo xtask measure-memory`). The GL-enumeration fix of ADR-0006 decision 6 goes upstream to GPUI.
-5. **Windows and macOS.** Not built or tested while the project concentrates on Linux (since 2026-10-28); the code stays. The removed CI jobs went green once ([ci-cd.md](../infrastructure/ci-cd.md#when-ci-comes-back)).
+5. **Windows.** Not built or tested at the moment; the code stays. The removed CI jobs, Windows included, went green once ([ci-cd.md](../infrastructure/ci-cd.md#when-ci-comes-back)). macOS builds and passes the gate since 2026-11-05, and `make install` installs the app there ([installing.md](installing.md)); a notarised dmg is still to come.
 
 ## History: the Electron prototype
 

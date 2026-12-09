@@ -153,11 +153,12 @@ Delivered on 2026-10-28 by the project owner.
 
 - **The mark.** Glowing ribbons in blue and violet (the starfield inside them) and in gold wrap around a git-branch glyph of four spheres: two blue, two gold, joined by a forking stem. It follows idea 1 (a branching constellation) and idea 2 (orbits around a branch) of section 7.
 - **The source file.** `crates/gitaverse-desktop/packaging/brand/gitaverse-logo.png`: 1254 × 1254 px RGB PNG, light art on a near-black background (about `#02010a`, no transparency). It is the master for every icon and is kept unchanged.
-- **Rights.** The logo and the icons made from it are the project's brand assets, © Universe Horizons, all rights reserved. They are not covered by the project's code licence (still to be decided) and the packages say so in their `copyright` file.
+- **Rights.** The logo and the icons made from it are © Jose Garcia, licensed under [CC BY-ND 4.0](https://creativecommons.org/licenses/by-nd/4.0/): they may be redistributed unmodified, with the software or on their own, but not changed. The code's licence (MIT OR Apache-2.0) does not cover them. [TRADEMARKS.md](../../TRADEMARKS.md) says how the name and the logo may be used.
 - **Where it is used.**
   - The Linux app icon: the hicolor set from 16 to 512 px and a 1024 px transparent master (`packaging/icons/`, `packaging/brand/gitaverse-icon-1024.png`), installed by every Linux package. How they are made is in [packaging.md](packaging.md#app-icon).
   - The X11 window icon (64 px, embedded in the binary). On Wayland the desktop takes the icon from the installed desktop entry.
-  - Not yet: the title bar still shows the "ga" placeholder of section 6, and there is no Windows `.ico` or macOS `.icns` (those platforms are deferred).
+  - The macOS app icon: `packaging/brand/gitaverse-icon-macos-1024.png`, the transparent master on a black rounded square, which `make app` turns into the bundle's `Gitaverse.icns` ([packaging.md](packaging.md#app-icon)).
+  - Not yet: the title bar still shows the "ga" placeholder of section 6, and there is no Windows `.ico` (Windows is not built yet).
 
 ### Against the requirements of section 8
 
@@ -168,5 +169,5 @@ Delivered on 2026-10-28 by the project owner.
 | Meaning not by colour alone | Yes: the branch glyph is a shape |
 | Clean vector SVG | No: the delivery is a raster PNG. An SVG master (and the one-colour and outline versions, which need it) is still to come |
 | Wordmark, lockups, theme and one-colour versions, social preview, usage guide | Not delivered yet |
-| Shareable under an open licence | Not decided: all rights reserved for now (above) |
+| Shareable under an open licence | Yes: CC BY-ND 4.0, unmodified copies only (above) |
 

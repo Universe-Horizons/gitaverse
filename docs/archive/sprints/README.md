@@ -1,5 +1,7 @@
 # Sprints
 
+> **Archived:** this records how Gitaverse was planned and built during 2026. It is kept for history and is no longer kept up to date.
+
 - Sprint length: **2 weeks** (adjust if needed).
 - One file per sprint: `sprint-NN.md`, created from [`_template.md`](_template.md).
 

@@ -1,6 +1,6 @@
 # CI/CD
 
-There is no hosted CI. The GitHub Actions workflows (`.github/workflows/check.yml` and `mutation.yml`) were removed on 2026-10-28, when the project chose to concentrate on Linux; every check they ran is kept as a local command on a Linux machine. The Windows and macOS code (`cfg(windows)`, the macOS paths) stays in the tree but is not built or tested anywhere until CI comes back. Last updated: 2026-10-28.
+There is no hosted CI. The GitHub Actions workflows (`.github/workflows/check.yml` and `mutation.yml`) were removed on 2026-10-28, when the project chose to concentrate on Linux; every check they ran is kept as a local command on a Linux machine. Since 2026-11-05 the gate (`cargo xtask check`) also passes on macOS on Apple silicon; the steps below that need `xvfb` run on Linux only. The Windows code (`cfg(windows)`) stays in the tree but is not built or tested anywhere until CI comes back. Last updated: 2026-12-09.
 
 ## The local Linux gate
 

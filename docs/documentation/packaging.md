@@ -1,6 +1,6 @@
 # Packaging
 
-How the Linux packages of the desktop app (`gitaverse`) are built, what each one contains, how the app icon is made from the logo, and what is not set up yet. The packaging decision is [ADR-0006 decision 3](../management/decisions/0006-gpui-spike.md#decision); the licences the packages carry are in [third-party-licences.md](third-party-licences.md). Linux comes first: the Windows and macOS formats stay configured but are not built or tested until the project returns to those platforms. Last updated: 2026-10-28.
+How the Linux packages of the desktop app (`gitaverse`) are built, what each one contains, how the app icon is made from the logo, and what is not set up yet. The packaging decision is [ADR-0006 decision 3](../management/decisions/0006-gpui-spike.md#decision); the licences the packages carry are in [third-party-licences.md](third-party-licences.md). On macOS, `make install` builds and installs an app bundle instead ([installing.md](installing.md)); cargo-packager's Windows and macOS formats stay configured but are not built or tested. Last updated: 2026-12-09.
 
 ## Formats
 
@@ -10,7 +10,7 @@ How the Linux packages of the desktop app (`gitaverse`) are built, what each one
 | AppImage | cargo-packager 0.11 (downloads linuxdeploy and its AppImage plugin into `~/.cache/.cargo-packager/`) | `target/packages/gitaverse_<version>_x86_64.AppImage` | Built; extracted; `--smoke-test` passed under Xvfb |
 | pacman | cargo-packager 0.11 | `target/packages/gitaverse_<version>_x86_64.tar.gz` and its `PKGBUILD` | Built; contents listed (not installed: no Arch machine) |
 | rpm | cargo-generate-rpm 0.21 | `target/generate-rpm/gitaverse-<version>-1.x86_64.rpm` | Built; contents and requirements listed (not installed: no Fedora machine) |
-| Flatpak | flatpak-builder and the manifest `packaging/linux/org.gitaverse.Gitaverse.yml` | A local repository and a `--user` install | Built and installed; git inside the sandbox works; `--smoke-test` passed under Xvfb |
+| Flatpak | flatpak-builder and the manifest `packaging/linux/io.github.Universe_Horizons.Gitaverse.yml` | A local repository and a `--user` install | Built and installed; git inside the sandbox works; `--smoke-test` passed under Xvfb |
 
 Paths in this page are relative to the repository root; `packaging/` means `crates/gitaverse-desktop/packaging/`. The metadata lives in `crates/gitaverse-desktop/Cargo.toml` (`[package.metadata.packager*]` and `[package.metadata.generate-rpm*]`).
 
@@ -67,8 +67,8 @@ flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/fl
 flatpak install --user flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
 cargo build --release -p gitaverse-desktop --bin gitaverse
 flatpak-builder --user --install --force-clean --state-dir target/flatpak/state \
-  target/flatpak/build crates/gitaverse-desktop/packaging/linux/org.gitaverse.Gitaverse.yml
-flatpak run org.gitaverse.Gitaverse
+  target/flatpak/build crates/gitaverse-desktop/packaging/linux/io.github.Universe_Horizons.Gitaverse.yml
+flatpak run io.github.Universe_Horizons.Gitaverse
 ```
 
 The first build took 14 minutes, most of it downloading and compiling git; later builds reuse the cached git module.
@@ -80,7 +80,7 @@ The first build took 14 minutes, most of it downloading and compiling git; later
 | `--socket=wayland`, `--socket=fallback-x11`, `--share=ipc` | GPUI draws through Wayland, or through X11 where there is no Wayland. `fallback-x11` grants X11 only when Wayland is missing; `ipc` is needed by X11's shared memory |
 | `--device=dri` | Vulkan rendering through wgpu |
 | `--share=network` | Fetch, pull, push and clone, and the hosting integrations |
-| `--filesystem=home` | Repositories are folders the user picks anywhere under the home folder, and git must read and write them in place, with their hooks, `.git` internals and worktrees; git also reads `~/.gitconfig`, `~/.config/git` and `~/.ssh/known_hosts` from there. The document portal hands out single files or a folder through a FUSE path, which breaks git's paths in other worktrees, submodules and the app's recent list, so it is not enough on its own. A repository outside the home folder is granted with `flatpak override --user --filesystem=<path> org.gitaverse.Gitaverse` |
+| `--filesystem=home` | Repositories are folders the user picks anywhere under the home folder, and git must read and write them in place, with their hooks, `.git` internals and worktrees; git also reads `~/.gitconfig`, `~/.config/git` and `~/.ssh/known_hosts` from there. The document portal hands out single files or a folder through a FUSE path, which breaks git's paths in other worktrees, submodules and the app's recent list, so it is not enough on its own. A repository outside the home folder is granted with `flatpak override --user --filesystem=<path> io.github.Universe_Horizons.Gitaverse` |
 | `--socket=ssh-auth` | SSH remotes authenticate through the user's SSH agent, so keys never need to be readable by the sandbox |
 
 Not granted: `--filesystem=host` (the whole system), `--device=all`, the session or system bus beyond the portals, and `--socket=pulseaudio`.
@@ -93,9 +93,9 @@ Not granted: `--filesystem=host` (the whole system), `--device=all`, the session
 |---|---|---|
 | `usr/bin/gitaverse` | `/app/bin/gitaverse` | The binary |
 | — | `/app/bin/git`, `/app/libexec/git-core/` | git 2.56.0 (Flatpak only) |
-| `usr/share/applications/gitaverse.desktop` | `/app/share/applications/org.gitaverse.Gitaverse.desktop` | The desktop entry (`packaging/gitaverse.desktop`) |
-| `usr/share/icons/hicolor/<size>/apps/gitaverse.png` | `/app/share/icons/hicolor/<size>/apps/org.gitaverse.Gitaverse.png` | The app icon at 16, 24, 32, 48, 64, 128, 256 and 512 px |
-| `usr/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml` | `/app/share/metainfo/org.gitaverse.Gitaverse.metainfo.xml` | The AppStream metadata |
+| `usr/share/applications/gitaverse.desktop` | `/app/share/applications/io.github.Universe_Horizons.Gitaverse.desktop` | The desktop entry (`packaging/gitaverse.desktop`) |
+| `usr/share/icons/hicolor/<size>/apps/gitaverse.png` | `/app/share/icons/hicolor/<size>/apps/io.github.Universe_Horizons.Gitaverse.png` | The app icon at 16, 24, 32, 48, 64, 128, 256 and 512 px |
+| `usr/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml` | `/app/share/metainfo/io.github.Universe_Horizons.Gitaverse.metainfo.xml` | The AppStream metadata |
 | `usr/share/doc/gitaverse/` (deb, AppImage), `usr/share/licenses/gitaverse/` (pacman, rpm) | `/app/share/licenses/gitaverse/` | The licence files ([third-party-licences.md](third-party-licences.md)) |
 
 flatpak-builder renames the desktop entry and the icons to the application id (`rename-desktop-file`, `rename-icon`); the other packages keep the short name `gitaverse`.
@@ -116,21 +116,21 @@ Measured on 2026-10-28 for version 0.0.0:
 
 ## The desktop entry and the application id
 
-- The application id is `org.gitaverse.Gitaverse` (`identifier` in the packager metadata, the metainfo `id`, the Flatpak `id`).
+- The application id is `io.github.Universe_Horizons.Gitaverse` (`identifier` in the packager metadata, the metainfo `id`, the Flatpak `id`).
 - The desktop entry is a fixed file, `packaging/gitaverse.desktop`, used by every format: `Exec=gitaverse %F` (folders opened with Gitaverse arrive as command-line paths), `Icon=gitaverse`, `Categories=Development;RevisionControl;`, `StartupWMClass=gitaverse`.
-- The window's application id is `gitaverse` (`APP_ID` in `crates/gitaverse-desktop/src/app.rs`, which X11 uses as `WM_CLASS` and Wayland as `app_id`). It matches the desktop entry's file name in the deb, AppImage, pacman and rpm packages, and its `StartupWMClass` everywhere, including the Flatpak, where the entry is renamed to `org.gitaverse.Gitaverse.desktop` and keeps `StartupWMClass=gitaverse`. So the window groups under its launcher and shows its icon. Renaming the window's id and every desktop entry to `org.gitaverse.Gitaverse` (the newer convention) is possible later; it changes the X11 `WM_CLASS` that users' window rules may rely on, so it was left for now. On X11 the window also carries the 64 px icon embedded in the binary (`WindowOptions::icon`, which GPUI applies on X11 only).
+- The window's application id is `gitaverse` (`APP_ID` in `crates/gitaverse-desktop/src/app.rs`, which X11 uses as `WM_CLASS` and Wayland as `app_id`). It matches the desktop entry's file name in the deb, AppImage, pacman and rpm packages, and its `StartupWMClass` everywhere, including the Flatpak, where the entry is renamed to `io.github.Universe_Horizons.Gitaverse.desktop` and keeps `StartupWMClass=gitaverse`. So the window groups under its launcher and shows its icon. Renaming the window's id and every desktop entry to `io.github.Universe_Horizons.Gitaverse` (the newer convention) is possible later; it changes the X11 `WM_CLASS` that users' window rules may rely on, so it was left for now. On X11 the window also carries the 64 px icon embedded in the binary (`WindowOptions::icon`, which GPUI applies on X11 only).
 - `desktop-file-validate packaging/gitaverse.desktop` passes.
 
 ## AppStream metadata
 
-`packaging/linux/org.gitaverse.Gitaverse.metainfo.xml` describes the app for GNOME Software, KDE Discover and Flathub: name, summary, description, developer, categories, keywords, launchable desktop entry, binary, a minimum display size, input controls, an empty OARS content rating and the 0.0.0 development release.
+`packaging/linux/io.github.Universe_Horizons.Gitaverse.metainfo.xml` describes the app for GNOME Software, KDE Discover and Flathub: name, summary, description, developer, categories, keywords, launchable desktop entry, binary, a minimum display size, input controls, an empty OARS content rating and the 0.0.0 development release.
 
-`appstreamcli validate --no-net` (AppStream 1.0.2) reports one warning and one pedantic note, both deliberate:
+`appstreamcli validate --no-net` (AppStream 1.0.2) reported one warning and one pedantic note on 2026-10-28, before the id and the URLs changed:
 
-- `url-homepage-missing`: the project has no public homepage yet; the repository is private. The `<url type="homepage">` is added when there is one.
-- `cid-contains-uppercase-letter`: `org.gitaverse.Gitaverse` follows the reverse-DNS convention with the app's name in capitals, as Flathub's ids do.
+- `url-homepage-missing`: there was no homepage then. The file now names the repository's page as its homepage and its source (`<url type="homepage">`, `<url type="vcs-browser">`), so this warning no longer applies.
+- `cid-contains-uppercase-letter`: deliberate. `io.github.Universe_Horizons.Gitaverse` keeps the capitals of the GitHub organisation (with an underscore for its hyphen) and of the app's name.
 
-Screenshots (`<screenshots>`) are added with the public homepage; Flathub requires them.
+Screenshots (`<screenshots>`) are still to be added; Flathub requires them.
 
 ## App icon
 
@@ -149,10 +149,11 @@ Every PNG is then recompressed losslessly with `optipng`. The script is not kept
 |---|---|
 | `packaging/brand/gitaverse-icon-1024.png` | The transparent master (1024 px), for stores and future formats |
 | `packaging/icons/<size>x<size>.png` (16 to 512) | The hicolor set the packages install; the 64 px icon is also embedded in the binary for the X11 window |
+| `packaging/brand/gitaverse-icon-macos-1024.png` | The macOS master: the transparent master on a black rounded square of Apple's icon grid, made by `packaging/brand/make-macos-icon.py`. `make app` turns it into the bundle's `Gitaverse.icns` with `sips` and `iconutil` |
 
-The committed icons total 2.0 MB (1.46 MB of it the 1024 px master; the hicolor set is 566 KB), next to the 2.0 MB source logo.
+The committed icons total 2.0 MB (1.46 MB of it the 1024 px master; the hicolor set is 566 KB), next to the 2.0 MB source logo, plus the 0.5 MB macOS master.
 
-Larger sizes on a light background look pale, because the dark inside of the ribbons becomes see-through; a light-theme version of the mark is part of the brand kit still to come (brand-brief.md §11). There is no Windows `.ico` or macOS `.icns` yet.
+Larger sizes on a light background look pale, because the dark inside of the ribbons becomes see-through; a light-theme version of the mark is part of the brand kit still to come (brand-brief.md §11). There is no Windows `.ico` yet.
 
 ## Signing
 
@@ -162,18 +163,18 @@ The Linux packages are **not signed** yet.
 - **AppImage** can carry an embedded signature (`--sign` with the same project key); not done.
 - **Flatpak** repositories are signed by Flathub when the app is published there; the local build here uses an unsigned repository (`no-gpg-verify`), which is only for testing.
 - **pacman**: the AUR builds from the `PKGBUILD` on the user's machine; a binary repository would sign with the project key.
-- **Windows** (Authenticode) and **macOS** (Developer ID and notarisation) signing, chosen in ADR-0006 decision 3, are deferred with those platforms.
+- **Windows** (Authenticode) signing, chosen in ADR-0006 decision 3, is deferred with that platform.
+- **macOS**: the bundle that `make install` builds is signed ad hoc, so it runs on the Mac that built it. Developer ID signing and notarisation, chosen in ADR-0006 decision 3, are not set up.
 
 ## Windows and macOS
 
-The packager metadata still lists `nsis`, `wix`, `app` and `dmg` with their settings (per-user NSIS install, macOS 11 minimum). They are untested: there is no CI and no Windows or macOS build machine at the moment. They need their own icon files (`.ico`, `.icns`) made from the 1024 px master before they are built.
+The packager metadata still lists `nsis`, `wix`, `app` and `dmg` with their settings (per-user NSIS install, macOS 11 minimum). They are untested: there is no CI and no Windows build machine at the moment. On macOS the app is built and installed with `make install`, which makes its own bundle and icon without cargo-packager ([installing.md](installing.md)). The Windows formats need an `.ico` made from the 1024 px master before they are built.
 
 ## Open items
 
 1. **Project signing key** for the deb and rpm repositories and the AppImage signature (above).
-2. **Flathub**: a from-source manifest (vendored crates, the Rust SDK extension), a public homepage, screenshots and the `<url>` elements in the metainfo file.
+2. **Flathub**: a from-source manifest (vendored crates, the Rust SDK extension) and screenshots in the metainfo file.
 3. **Oldest glibc**: build release packages on the oldest supported distribution, or in a container of it, so the binary runs there.
-4. **Licence of the project** (README): the packages and the metainfo file say `LicenseRef-Gitaverse-TBD` until it is decided.
-5. **Updater** (ADR-0006 decision 4) and update metadata in the packages.
-6. **Licence texts of the libraries the AppImage bundles** (libxkbcommon, libxcb-xkb, libXau, libXdmcp, libbsd, libmd; [third-party-licences.md](third-party-licences.md#not-inside-the-binary)).
-7. **Windows and macOS** formats and icons, when those platforms come back.
+4. **Updater** (ADR-0006 decision 4) and update metadata in the packages.
+5. **Licence texts of the libraries the AppImage bundles** (libxkbcommon, libxcb-xkb, libXau, libXdmcp, libbsd, libmd; [third-party-licences.md](third-party-licences.md#not-inside-the-binary)).
+6. **Windows** formats and icon, and a signed and notarised **macOS** dmg.

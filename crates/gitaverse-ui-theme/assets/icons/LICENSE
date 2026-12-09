@@ -1,3 +1,29 @@
+Icons in this folder
+====================
+
+140 of the 158 SVG files in this folder are glyphs of Google's Material Symbols
+Rounded (the material-symbols 0.48.1 package, extracted with extract.py). They
+are Copyright Google LLC and licensed under the Apache License, Version 2.0,
+whose text follows.
+
+The other 18 were drawn by Gitaverse's own draw_tools.py, for tools that
+Material Symbols has no glyph for. They are part of Gitaverse and licensed like
+its code, under MIT OR Apache-2.0 (LICENSE-MIT and LICENSE-APACHE at the root of
+the repository):
+
+  brush_pencil.svg     brush_pencil-fill.svg     the pencil
+  brush_ink.svg        brush_ink-fill.svg        the ink pen
+  brush_marker.svg     brush_marker-fill.svg     the marker
+  brush_airbrush.svg   brush_airbrush-fill.svg   the airbrush
+  brush_eraser.svg     brush_eraser-fill.svg     the eraser
+  paint_bucket.svg     paint_bucket-fill.svg     the paint bucket
+  nav_pan.svg          nav_pan-fill.svg          the hand tool (pan)
+  nav_rotate.svg       nav_rotate-fill.svg       the rotate tool
+  nav_zoom.svg         nav_zoom-fill.svg         the zoom tool
+
+draw_tools.py and extract.py are part of Gitaverse too.
+
+-------------------------------------------------------------------------------
 
                                  Apache License
                            Version 2.0, January 2004

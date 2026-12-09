@@ -1,5 +1,7 @@
 # Sprint 00 — Kickoff
 
+> **Archived:** this records how Gitaverse was planned and built during 2026. It is kept for history and is no longer kept up to date.
+
 - **Dates:** 2026-10-20 → 2026-11-02
 - **Goal:** Lay the foundations: project hub, competitive research, and tech-stack decision.
 - **Target version:** `0.0.1`

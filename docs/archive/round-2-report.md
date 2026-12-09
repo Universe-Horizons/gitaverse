@@ -1,6 +1,8 @@
 # Round 2 report — headless core
 
-Final audit of Round 2 (Waves 8–12, modules M-25 to M-50) of the [implementation plan](implementation-plan.md). Written by the lead auditor on 2026-10-21. The [Round 1 report](round-1-report.md) has the same structure.
+> **Archived:** this records how Gitaverse was planned and built during 2026. It is kept for history and is no longer kept up to date.
+
+Final audit of Round 2 (Waves 8–12, modules M-25 to M-50) of the [implementation plan](../management/implementation-plan.md). Written by the lead auditor on 2026-10-21. The [Round 1 report](round-1-report.md) has the same structure.
 
 **Verdict: Round 2 is complete.** The 0.3 (remotes), 0.4 (rewrite and conflicts), 0.5 (hosting integrations) and 0.6 (productivity) core milestones are met on Linux with git 2.43. The 1.0 backend modules M-49 and M-50 are done too. M-51 (`adapter-gix`) is deferred, as the plan allows. Every pipeline gate passes on a clean build, and all 26 modules are implemented, approved in an Opus review and wired into `createCore()`. Everything built is backend logic: there is no UI code and no Electron dependency. This audit fixed two defects (§6).
 
@@ -12,7 +14,7 @@ The biggest open risks are:
 
 ## 1. What was built
 
-Round 2 adds 13 workspace packages (29 in total) and 11 module directories inside existing packages. Layers follow [ADR-0002](decisions/0002-core-architecture.md) and its 2026-10-21 amendment.
+Round 2 adds 13 workspace packages (29 in total) and 11 module directories inside existing packages. Layers follow [ADR-0002](../management/decisions/0002-core-architecture.md) and its 2026-10-21 amendment.
 
 - **0.3 remotes (Wave 8):**
   - `git-cli-engine/src/remote` (M-25): `RemotePort` for remote CRUD, `ls-remote`, fetch, push (force-with-lease, upstream, tags, delete) and clone (depth, since, single branch, blobless, sparse cone, recursive). Also a progress parser, the `AskpassBridge` (private socket or pipe plus a helper script and a session token), a network watchdog, kill-class cancellation with an `index.lock` cleanup policy, and LFS detection.
@@ -227,7 +229,7 @@ An ADR decides then. It must pass the same contract suites and properties as the
    - Add `lfs` (install, pull, prune) to the allowlist.
 
    The UI then binds to stable contracts.
-2. **Memory gate first.** [ADR-0001](decisions/0001-tech-stack.md) keeps the memory gate as the validation step of the UI phase. Before building screens, build a `host-electron` spike:
+2. **Memory gate first.** [ADR-0001](../management/decisions/0001-tech-stack.md) keeps the memory gate as the validation step of the UI phase. Before building screens, build a `host-electron` spike:
    - `utilityProcess` running `createCore()`;
    - a renderer talking over `MessagePortTransport` through the `HostMethods` client;
    - a minimal Canvas graph over `graph.rows`.

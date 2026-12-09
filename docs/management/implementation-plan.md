@@ -1,8 +1,10 @@
 # Implementation plan — headless core
 
-Module-level plan for building the Gitaverse core before any UI, per [ADR-0002](decisions/0002-core-architecture.md) and [ADR-0003](decisions/0003-testing-strategy.md). The [architecture](../documentation/architecture.md) describes the design; this page says who builds what, in which order, with which tests. Last updated: 2026-10-21 (Round 1 closed; see the [Round 1 report](round-1-report.md)).
+> Much of this page is the history of the 2026 TypeScript-to-Rust port. The traceability table of section 7 is current: the workspace check `cargo xtask check-traceability` reads it, so update it when you add a feature.
 
-> **Status (2026-10-27):** this plan was written for the TypeScript core of Rounds 1 and 2, and its module sections keep the TypeScript package paths (`packages/...`), interfaces and tooling as they were planned and built. That implementation was ported to Rust and retired on 2026-10-27. Each module now lives in the Rust crate mapped in [rust-port-plan.md §2](rust-port-plan.md#2-crate-map) (`.github/CODEOWNERS` lists module ID → crate); the scaffold of section 2 is replaced by the Cargo workspace ([contributing.md](../documentation/contributing.md)). The module IDs, features, test codes and the traceability table (section 7, checked by `cargo xtask check-traceability`) still apply.
+Module-level plan for building the Gitaverse core before any UI, per [ADR-0002](decisions/0002-core-architecture.md) and [ADR-0003](decisions/0003-testing-strategy.md). The [architecture](../documentation/architecture.md) describes the design; this page says who builds what, in which order, with which tests. Last updated: 2026-10-21 (Round 1 closed; see the [Round 1 report](../archive/round-1-report.md)).
+
+> **Status (2026-10-27):** this plan was written for the TypeScript core of Rounds 1 and 2, and its module sections keep the TypeScript package paths (`packages/...`), interfaces and tooling as they were planned and built. That implementation was ported to Rust and retired on 2026-10-27. Each module now lives in the Rust crate mapped in [rust-port-plan.md §2](rust-port-plan.md#2-crate-map) ([section 9](#9-module-ids-and-their-crates) lists the crate of each module ID); the scaffold of section 2 is replaced by the Cargo workspace ([contributing.md](../documentation/contributing.md)). The module IDs, features, test codes and the traceability table (section 7, checked by `cargo xtask check-traceability`) still apply.
 
 ## 1. How to read this plan
 
@@ -48,7 +50,7 @@ Runtime dependencies per package: `adapter-node` → `@parcel/watcher@2`, `pino@
 
 ### Round 1 status (2026-10-21)
 
-All 24 modules are **Done**: implemented, reviewed (Fable; M-20 by Opus) and integrated. `createCore` registers `api-local`, so the **0.1** and **0.2 core milestones are reached** on Linux with git 2.43. Numbers and issues are in the [Round 1 report](round-1-report.md).
+All 24 modules are **Done**: implemented, reviewed (Fable; M-20 by Opus) and integrated. `createCore` registers `api-local`, so the **0.1** and **0.2 core milestones are reached** on Linux with git 2.43. Numbers and issues are in the [Round 1 report](../archive/round-1-report.md).
 
 | Wave | Modules | Status | Gate evidence and gaps |
 |---|---|---|---|
@@ -65,7 +67,7 @@ Round 2 (Waves 8–12) ran with Opus (H modules, all reviews) and Sonnet (M/L mo
 
 ### Round 2 status (2026-10-21)
 
-Modules M-25 to M-50 are **Done**: implemented, reviewed by Opus and wired into `createCore()` (`host-node/src/features.ts`). The **0.3, 0.4, 0.5 and 0.6 core milestones are reached** on Linux with git 2.43, and the 1.0 backend modules M-49 and M-50 are done. M-51 (`adapter-gix`) is **deferred** until benchmarks justify it. The Round 1 open items on the watcher, the test-only engines and the env allowlist were resolved in the Prepare step. Numbers and issues are in the [Round 2 report](round-2-report.md).
+Modules M-25 to M-50 are **Done**: implemented, reviewed by Opus and wired into `createCore()` (`host-node/src/features.ts`). The **0.3, 0.4, 0.5 and 0.6 core milestones are reached** on Linux with git 2.43, and the 1.0 backend modules M-49 and M-50 are done. M-51 (`adapter-gix`) is **deferred** until benchmarks justify it. The Round 1 open items on the watcher, the test-only engines and the env allowlist were resolved in the Prepare step. Numbers and issues are in the [Round 2 report](../archive/round-2-report.md).
 
 | Wave | Modules | Status | Gate evidence and gaps |
 |---|---|---|---|
@@ -539,7 +541,7 @@ _As built (Rust):_ the table in code is `undo_guarantees` of `gitaverse-app-comm
 
 ## 6. Later waves (not detailed to Round 1 depth)
 
-New ports for a wave are added by the lead to `packages/ports` in a port-extension step (with an ADR amendment) before the wave starts. _As built (Round 2):_ this step was not done; the Round 2 ports live with their first implementer and move into `packages/ports` before the UI phase (see the [Round 2 report](round-2-report.md), §5). Status of every row below: Done, except M-51, which is deferred.
+New ports for a wave are added by the lead to `packages/ports` in a port-extension step (with an ADR amendment) before the wave starts. _As built (Round 2):_ this step was not done; the Round 2 ports live with their first implementer and move into `packages/ports` before the UI phase (see the [Round 2 report](../archive/round-2-report.md), §5). Status of every row below: Done, except M-51, which is deferred.
 
 | Wave | Version | Module | Package · directory | Tier | Purpose | Tests |
 |---|---|---|---|---|---|---|
@@ -662,3 +664,61 @@ Test layer abbreviations as above. "UI-only" features need no core module beyond
 | 8 | Round 1 size | 24 modules in 8 waves; the extra modules are small Sonnet modules created by the package split, the testing split and the coverage gaps (app state, signing, text codecs) |
 
 Rows 2, 4 and 5 are the TypeScript choices. In Rust they became `notify` with the same two-level design ([ADR-0005](decisions/0005-http-and-watcher.md)), serde types with `Validate` and explicit versions, and the `tracing` facade with the kernel's redacting subscriber ([ADR-0004](decisions/0004-rust-and-gpui.md)).
+
+## 9. Module IDs and their crates
+
+The crate each module of this plan was ported to. Crates that have no module ID, such as the facades, the UI crates and the crates added after the port, are named by their crate name where section 7 lists them.
+
+| Module | Name in the plan | Crate |
+|---|---|---|
+| M-01 | kernel | `gitaverse-kernel` |
+| M-02 | domain-model | `gitaverse-domain` |
+| M-03 | git-fixtures | `gitaverse-git-fixtures` |
+| M-04 | ports | `gitaverse-ports` |
+| M-05 | git-cli-parsers | `gitaverse-git-parsers` |
+| M-06 | graph-engine | `gitaverse-graph` |
+| M-07 | text-codecs | `gitaverse-domain` |
+| M-08 | patch-algebra | `gitaverse-patch` |
+| M-09 | test-doubles | `gitaverse-testing` |
+| M-10 | adapter-node | `gitaverse-adapter-os` |
+| M-11 | git-cli-exec | `gitaverse-git-exec` |
+| M-12 | repo-session | `gitaverse-app-session` |
+| M-13 | git-cli-read-engine | `gitaverse-git-read` |
+| M-14 | git-cli-write-engine | `gitaverse-git-write` |
+| M-15 | app-state | `gitaverse-app-appstate` |
+| M-16 | application-testing | `gitaverse-application-testing` |
+| M-17 | query-services | `gitaverse-app-queries` |
+| M-18 | command-pipeline | `gitaverse-app-commands` |
+| M-19 | api | `gitaverse-api` |
+| M-20 | local-services | `gitaverse-app-local` |
+| M-21 | signing-service | `gitaverse-app-signing` |
+| M-22 | adapter-gpg | `gitaverse-adapter-gpg` |
+| M-23 | host-node | `gitaverse-host` |
+| M-24 | api-local | `gitaverse-api-local` |
+| M-25 | git-cli-remote-engine | `gitaverse-git-remote` |
+| M-26 | adapter-credentials | `gitaverse-adapter-credentials` |
+| M-27 | remote-services | `gitaverse-app-remote` |
+| M-28 | api-remote | `gitaverse-api-remote` |
+| M-29 | git-cli-rewrite-engine | `gitaverse-git-rewrite` |
+| M-30 | conflict-model | `gitaverse-patch` |
+| M-31 | rewrite-services | `gitaverse-app-rewrite` |
+| M-32 | api-rewrite | `gitaverse-api-rewrite` |
+| M-33 | integration-core | `gitaverse-app-integrations` |
+| M-34 | adapter-hosting-github | `gitaverse-adapter-hosting-github` |
+| M-35 | adapter-hosting-gitlab | `gitaverse-adapter-hosting-gitlab` |
+| M-36 | adapter-hosting-bitbucket-cloud | `gitaverse-adapter-hosting-bitbucket-cloud` |
+| M-37 | adapter-hosting-bitbucket-dc | `gitaverse-adapter-hosting-bitbucket-dc` |
+| M-38 | adapter-hosting-azure | `gitaverse-adapter-hosting-azure` |
+| M-39 | adapter-hosting-gitea | `gitaverse-adapter-hosting-gitea` |
+| M-40 | api-hosting | `gitaverse-api-hosting` |
+| M-41 | blame | `gitaverse-git-blame` |
+| M-42 | search-index | `gitaverse-app-search` |
+| M-43 | settings-profiles | `gitaverse-app-settings` |
+| M-44 | workspaces | `gitaverse-app-workspaces` |
+| M-45 | working-files | `gitaverse-app-files` |
+| M-46 | adapter-pty | `gitaverse-adapter-pty` |
+| M-47 | terminal-service | `gitaverse-app-terminal` |
+| M-48 | api-productivity | `gitaverse-api-productivity` |
+| M-49 | maintenance-diagnostics | `gitaverse-app-maintenance` |
+| M-50 | adapter-git-bundled | `gitaverse-adapter-git-bundled` |
+| M-51 | adapter-gix | none: deferred ([Round 2 report §8](../archive/round-2-report.md#8-deferred-m-51-adapter-gix)) |

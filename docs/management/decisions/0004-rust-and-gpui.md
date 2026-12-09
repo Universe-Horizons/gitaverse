@@ -6,7 +6,7 @@
 
 ## Context
 
-[ADR-0001](0001-tech-stack.md) chose Electron + TypeScript with the git CLI as the engine. Two rounds later, the headless core is complete in TypeScript: 28 packages under `packages/`, the 0.1 to 0.6 core milestones and the 1.0 backend modules ([Round 2 report](../round-2-report.md)). The Electron app in `apps/desktop` implements the UI prototype and opens real repositories through the core.
+[ADR-0001](0001-tech-stack.md) chose Electron + TypeScript with the git CLI as the engine. Two rounds later, the headless core is complete in TypeScript: 28 packages under `packages/`, the 0.1 to 0.6 core milestones and the 1.0 backend modules ([Round 2 report](../../archive/round-2-report.md)). The Electron app in `apps/desktop` implements the UI prototype and opens real repositories through the core.
 
 The user has now decided to move the whole product to Rust, with GPUI (Zed's UI framework) for the desktop UI. The reasons come from ADR-0001 and the [Rust native research](../../research/desktop-stack/03-rust-native.md):
 

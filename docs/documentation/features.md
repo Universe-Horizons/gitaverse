@@ -2,7 +2,7 @@
 
 Target features for Gitaverse.
 
-Columns: **Commercial tier** = the licence a commercial Git client needed (Free / Pro / Advanced / Business / Enterprise) · **Prio** = our priority · **Target** = target version from the [release plan](../versions/release-plan.md) · **Status** = Planned / In progress / Done.
+Columns: **Commercial tier** = the licence a commercial Git client needed on 20 October 2026 (Free / Pro / Advanced / Business / Enterprise) · **Prio** = our priority · **Target** = target version from the [release plan](../versions/release-plan.md) · **Status** = Planned / In progress / Done.
 
 "Not offered" marks gaps where commercial Git clients have no equivalent. Duplicates found across research areas are merged into one entry, which keeps the highest priority. Last updated: 2026-10-31.
 

@@ -1,5 +1,7 @@
 # Rust port plan
 
+> Much of this page is the history of the 2026 TypeScript-to-Rust port. The crate map of section 2 and the crate dependency table of section 3 are current: the workspace check `cargo xtask check-crate-graph` reads them, so update them when you add a crate or a dependency.
+
 How the TypeScript code base moves to Rust, crate by crate, per [ADR-0004](decisions/0004-rust-and-gpui.md). This page maps every TypeScript package to its Rust crate and sets the crate dependency graph, the waves, how parity is measured and when a TypeScript package may be deleted. The rules for writing the Rust code are in [rust-coding-standards.md](../documentation/rust-coding-standards.md). Last updated: 2026-10-27 (**the TypeScript implementation is retired**: `packages/`, `apps/` and the Node tooling were deleted on 2026-10-27, see [TypeScript retirement](#typescript-retirement); waves 1 to 6 integrated, see [Wave 1 status](#wave-1-status), [Wave 2 status](#wave-2-status), [Wave 3 status](#wave-3-status), [Wave 4 status](#wave-4-status), [Wave 5 status](#wave-5-status) and [Wave 6 status](#wave-6-status); the wave 3 decisions are in [ADR-0005](decisions/0005-http-and-watcher.md)).
 
 ## 1. Principles
@@ -403,7 +405,7 @@ Against the deletion rules above:
 2. Mutation scores: not measured before the deletion. Stryker is replaced by `cargo xtask mutants` (cargo-mutants) over the same scope and thresholds (git-parsers and patch ≥ 80%, graph ≥ 75%, kernel ≥ 80%, app-commands ≥ 75%). Met on 2026-10-28, at the first run: git-parsers 100%, patch 100%, graph 97%, kernel 100%, app-commands 97% (see [Mutation testing](#mutation-testing)).
 3. Dependants: moot, since the whole tree went at once.
 4. Golden data: moved into the crates before the deletion ([Golden corpora](#golden-corpora)); the Rust workspace was proven to build and pass every test with `packages/` and `apps/` moved aside.
-5. Root scripts and docs: the npm scripts are replaced by cargo aliases and `cargo xtask` tasks (the table in [contributing.md](../documentation/contributing.md#3-commands-for-a-crate-owner)); the current docs no longer present the TypeScript tree as current and no longer link into it. Historical records (ADRs, round reports, sprints, research, the wave status sections below) keep their wording; `PARITY.md` files and doc comments keep naming the TypeScript sources as provenance.
+5. Root scripts and docs: the npm scripts are replaced by cargo aliases and `cargo xtask` tasks (the table in [contributing.md](../documentation/contributing.md#3-commands-for-one-crate)); the current docs no longer present the TypeScript tree as current and no longer link into it. Historical records (ADRs, round reports, sprints, research, the wave status sections below) keep their wording; `PARITY.md` files and doc comments keep naming the TypeScript sources as provenance.
 
 With the retirement, integration and end-to-end tests always run (section 4), and `cargo xtask check` is the one-command gate.
 

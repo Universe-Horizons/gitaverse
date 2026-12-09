@@ -1,6 +1,8 @@
 # Round 1 report — headless core
 
-Final audit of Round 1 (Waves 0–7, modules M-01 to M-24) of the [implementation plan](implementation-plan.md). Written by the lead auditor on 2026-10-21.
+> **Archived:** this records how Gitaverse was planned and built during 2026. It is kept for history and is no longer kept up to date.
+
+Final audit of Round 1 (Waves 0–7, modules M-01 to M-24) of the [implementation plan](../management/implementation-plan.md). Written by the lead auditor on 2026-10-21.
 
 **Verdict: Round 1 is complete.** The 0.1 (read-only) and 0.2 (local operations) core milestones are met on Linux with git 2.43. Every pipeline gate passes on a clean build, and all 24 modules are implemented and approved in review. Four defects were fixed during this audit (see §6). The two biggest open risks are:
 
@@ -9,7 +11,7 @@ Final audit of Round 1 (Waves 0–7, modules M-01 to M-24) of the [implementatio
 
 ## 1. What was built
 
-A headless Git client core in TypeScript: 16 npm workspace packages, no UI and no Electron dependency. The layers follow [ADR-0002](decisions/0002-core-architecture.md):
+A headless Git client core in TypeScript: 16 npm workspace packages, no UI and no Electron dependency. The layers follow [ADR-0002](../management/decisions/0002-core-architecture.md):
 
 - **kernel / domain / ports:**
   - kernel: `Result`/`AppError`, cancellation, caches, event bus, `Secret` and redaction.

@@ -1,6 +1,8 @@
 # Contributing
 
-How to set up the workspace, how it is laid out, and the exact commands a crate owner runs. Rules for the code itself are in [rust-coding-standards.md](rust-coding-standards.md); test how-tos are in [testing.md](testing.md); the crate map is in the [Rust port plan](../management/rust-port-plan.md#2-crate-map) and module ownership in the [implementation plan](../management/implementation-plan.md).
+The developer guide for anyone who wants to change Gitaverse: how to set up the workspace, how it is laid out, and the commands you run while you work on a crate. Read [CONTRIBUTING.md](../../CONTRIBUTING.md) at the root of the repository first. It covers how to propose a change, the commit rules, the sign-off, AI-assisted work and the licence of contributions. To build and install the app itself, see [installing.md](installing.md).
+
+The rules for the code are in [rust-coding-standards.md](rust-coding-standards.md), the test how-tos in [testing.md](testing.md), and the layers and crates in [architecture.md](architecture.md#4-crate-map-and-dependency-rules). [How Gitaverse is built](how-gitaverse-is-built.md) says how the project works and how much of it AI agents wrote.
 
 Gitaverse is Rust only. The TypeScript implementation (npm workspaces under `packages/` and the Electron prototype in `apps/desktop`) was retired on 2026-10-27; it is in the git history up to that date. There is no Node.js tooling in the repository.
 
@@ -43,17 +45,19 @@ clippy.toml            lint configuration; pure crates carry their own copy with
 crates/
   gitaverse-<name>/    one crate per directory: Cargo.toml, src/lib.rs (or main.rs), tests/, benches/,
                        tests/golden/ (golden corpora), tests/fixtures/ (recorded inputs), PARITY.md
-docs/                  Markdown only: management, documentation, infrastructure, versions, research
-.github/CODEOWNERS     crate owners (there is no hosted CI: docs/infrastructure/ci-cd.md)
+docs/                  Markdown only: documentation, management (vision, ADRs, plans), infrastructure,
+                       versions, research, archive
+.github/               CODEOWNERS, the issue forms and the pull request template (no workflows: there is
+                       no hosted CI, docs/infrastructure/ci-cd.md)
 ```
 
 Every crate's `Cargo.toml` inherits `version`, `edition`, `rust-version`, `license` and `publish` from the workspace and sets `[lints] workspace = true`. Dependencies are declared as `name.workspace = true`; the allowed workspace edges and third-party dependencies of each crate are the table in [rust-port-plan.md §3](../management/rust-port-plan.md#3-crate-dependency-graph), checked by `cargo xtask check-crate-graph --strict`.
 
 Each crate keeps a `PARITY.md`: the TypeScript test files it ported, with the Rust tests that replace them and the deviations. It is the crate's provenance record and stays after the TypeScript retirement.
 
-## 3. Commands for a crate owner
+## 3. Commands for one crate
 
-Everything runs from the repository root. Replace `gitaverse-graph` with your crate.
+Everything runs from the repository root. Replace `gitaverse-graph` with the crate you work on.
 
 | Goal | Command |
 |---|---|
@@ -69,7 +73,7 @@ Everything runs from the repository root. Replace `gitaverse-graph` with your cr
 | Re-record golden corpora | `cargo xtask golden-record [--git <binary>]` |
 | Documentation of my crate | `cargo doc -p gitaverse-graph --no-deps --open` |
 
-Before handing work over, run the whole gate: `cargo xtask check` (or its steps one by one: `cargo fmt-check`, `cargo lint`, `cargo crate-graph`, `cargo traceability`, `cargo check-docs`, `cargo test-all`). The full list of commands and aliases is in [rust-coding-standards.md §11](rust-coding-standards.md#11-commands). There is no hosted CI: the whole local Linux gate, with coverage, mutation testing and the git matrix, is in [ci-cd.md](../infrastructure/ci-cd.md#the-local-linux-gate).
+Before you open a pull request, run the whole gate: `cargo xtask check` (or its steps one by one: `cargo fmt-check`, `cargo lint`, `cargo crate-graph`, `cargo traceability`, `cargo check-docs`, `cargo xtask check-test-egress`, `cargo test-all`). The full list of commands and aliases is in [rust-coding-standards.md §11](rust-coding-standards.md#11-commands). There is no hosted CI: the whole local Linux gate, with coverage, mutation testing and the git matrix, is in [ci-cd.md](../infrastructure/ci-cd.md#the-local-linux-gate).
 
 | Retired npm script | Replacement |
 |---|---|
@@ -92,13 +96,13 @@ Before handing work over, run the whole gate: `cargo xtask check` (or its steps 
 - **No I/O in pure crates** (`kernel`, `domain`, `patch`, `graph`, `ports`, `git-parsers`, the application and API crates, `ui-model`): their `clippy.toml` bans `std::fs`, `std::process`, `std::net`, the process-state `std::env` functions, `Instant`/`SystemTime` and thread spawning.
 - **No unsafe code** (`unsafe_code = "forbid"`), no `unwrap`, `expect`, `panic!`, `todo!`, `dbg!` or console output in library code, documented public items (`missing_docs`, `missing_errors_doc`), `clippy::pedantic` with a short allow-list: `[workspace.lints]` in `Cargo.toml` and [rust-coding-standards.md §2](rust-coding-standards.md#2-lints).
 - **One public surface per crate** (`src/lib.rs` re-exports), `pub(crate)` for internals, `unreachable_pub`.
-- **Traceability**: every feature of [features.md](features.md) up to the current target version has an owner row in the implementation plan.
+- **Traceability**: every feature of [features.md](features.md) up to the current target version has an owner row in the traceability table of the [implementation plan](../management/implementation-plan.md#7-traceability-feature--owner) (`cargo xtask check-traceability --strict`).
 - **Markdown**: every relative link resolves, every `#anchor` into a Markdown file names one of its headings, and `docs/` holds only Markdown (`cargo xtask check-docs`).
 
 ## 5. Branches, commits and changelog
 
 - Branches: `main` (stable) plus `feat/<module-id>-<topic>`, `fix/<topic>`, `test/<topic>`, `docs/<topic>`, `chore/<topic>`.
-- Commits: [Conventional Commits](https://www.conventionalcommits.org/) with the crate short name as scope ([rust-coding-standards.md §16](rust-coding-standards.md#16-commits-branches-and-pull-requests)).
+- Commits: [Conventional Commits](https://www.conventionalcommits.org/) with the crate short name as scope ([rust-coding-standards.md §16](rust-coding-standards.md#16-commits-branches-and-pull-requests)), each signed off with `git commit -s` ([CONTRIBUTING.md](../../CONTRIBUTING.md#sign-off-dco)).
 - Every user-facing change adds an entry under `[Unreleased]` in `CHANGELOG.md`.
 - A change that people using the app can see or feel also adds a plain-words entry to [`crates/gitaverse-desktop/whats-new.md`](../../crates/gitaverse-desktop/whats-new.md), which the "What's new" dialog shows (rules at its top; the workspace tests lint it).
 - The `docs/` folder contains Markdown only.

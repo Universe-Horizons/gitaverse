@@ -191,7 +191,7 @@ What stays on fakes: unit tests keep `create_test_session` over `InMemoryReadMod
 - `gitaverse-api-analysis`: registration, parameter validation, the key never echoed, logged or repeated in an error (malformed parameters included), progress events scoped to the repository, an offline run.
 - `gitaverse-host` `tests/analysis_int.rs`: prepare, preview and run through `create_core`'s client with the `language_model` and `secret_store` overrides; no HTTP request.
 - The key in child processes: sentinels set only in the spec under test show that the OS spawner, the pty adapter and the git command builder never pass `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`.
-- **Manual smoke test** (not a test, never run by agents): `GITAVERSE_SMOKE=1 ANTHROPIC_API_KEY=... cargo run -p gitaverse-adapter-claude --example smoke -- crates/gitaverse-app-analysis/src/schema.json` sends one charged request. Only the user runs it; ADR-0007 records the outcome.
+- **Manual smoke test** (not a test, and never run automatically): `GITAVERSE_SMOKE=1 ANTHROPIC_API_KEY=... cargo run -p gitaverse-adapter-claude --example smoke -- crates/gitaverse-app-analysis/src/schema.json` sends one request, charged to the key, so it runs only when a person starts it; ADR-0007 records the outcome.
 
 ### 8.4 Analyse with Claude (UI, ADR-0007)
 
@@ -273,7 +273,7 @@ Update (2026-10-30, release builds, no other Gitaverse process): later pages now
 - Line coverage thresholds per crate group are those of ADR-0003, checked by `cargo xtask coverage` (95% kernel, domain, patch, graph, ports, git-parsers; 90% application, API, host, `ui-model`, `ui-repo`; 85% git-exec, the engine crates, the adapters and `cli`; 70% the GPUI crates). Test-only modules are excluded by name (rust-coding-standards.md §10).
 - `cargo xtask mutants` runs `cargo-mutants` on `gitaverse-git-parsers` (≥ 80%), `gitaverse-patch` (≥ 80%), `gitaverse-graph` (≥ 75%), `gitaverse-kernel` (≥ 80%) and `gitaverse-app-commands` (≥ 75%); timeouts count as caught and unviable mutants are left out.
 - There is no hosted CI ([ci-cd.md](../infrastructure/ci-cd.md)): the coverage, mutation and git-matrix runs are local, before a release, after changes to the crates they gate, and at least weekly while the code changes.
-- The test auditor's report lists coverage per crate, the mutation score where applicable, retry rate, slowest tests, and cases missing from the crate's `PARITY.md` or plan row.
+- An audit of the tests reports coverage per crate, the mutation score where applicable, the retry rate, the slowest tests, and cases missing from the crate's `PARITY.md` or plan row (the [round reports](../archive/README.md) in the archive are the audits of the first core).
 
 ## 11. Checklist for a new test
 

@@ -1,5 +1,7 @@
 # Product Backlog
 
+> **Archived:** this records how Gitaverse was planned and built during 2026. It is kept for history and is no longer kept up to date.
+
 Prioritised list of work items not yet scheduled in a sprint. When an item is picked for a sprint, move it to the sprint file and mark it here as `→ Sprint NN`.
 
 | ID | Item | Area | Priority | Status |

@@ -1,5 +1,7 @@
 # Roadmap
 
+> **Archived:** this records how Gitaverse was planned and built during 2026. It is kept for history and is no longer kept up to date.
+
 High-level phases. Detailed scope per phase lives in [`../versions/release-plan.md`](../versions/release-plan.md); feature list in [`../documentation/features.md`](../documentation/features.md).
 
 | Phase | Version | Theme | Status |

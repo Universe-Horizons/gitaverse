@@ -265,7 +265,7 @@ The diff pane reads both sides of a pictured file through `GitBridge::file_versi
 
 ```text
 cargo build --release -p gitaverse-imagination-mcp
-claude mcp add gitaverse-imagination -- /path/to/git-averse/target/release/gitaverse-imagination-mcp
+claude mcp add gitaverse-imagination -- /path/to/gitaverse/target/release/gitaverse-imagination-mcp
 ```
 
 The tools, the coordinate system, the client script `call.py` for use without an MCP host, and an example session are in [the crate README](../../crates/gitaverse-imagination-mcp/README.md).

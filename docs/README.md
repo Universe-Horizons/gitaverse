@@ -1,35 +1,31 @@
-# Gitaverse — Project Hub
+# Gitaverse documentation
 
-Central place for everything that is not code: planning, sprints, versions, product/technical documentation and infrastructure.
+Everything that is not code: how to install and use the app, how it is built and tested, the decisions behind it, and the research it started from.
 
-> Rule: this folder contains **only Markdown (`.md`) files**.
+> Rule: this folder contains **only Markdown (`.md`) files** (`cargo xtask check-docs` enforces it).
 
 ## Map
 
 | Area | Path | What lives there |
 |---|---|---|
-| Management | [`management/`](management/) | Vision, roadmap, backlog, sprints, decisions (ADRs) |
-| Versions | [`versions/`](versions/) | Versioning policy, release plan, release notes |
-| Documentation | [`documentation/`](documentation/) | Product features, architecture, contributing guides |
-| Infrastructure | [`infrastructure/`](infrastructure/) | CI/CD, build & packaging, environments, distribution |
+| Documentation | [`documentation/`](documentation/README.md) | Installing, the desktop app, Imagination, architecture, coding standards, testing, contributing, packaging, licences |
+| Management | [`management/`](management/) | The vision, the decisions (ADRs), and the Rust port and implementation plans, whose tables the checks read |
+| Versions | [`versions/`](versions/) | Versioning policy, release plan, release checklist |
+| Infrastructure | [`infrastructure/`](infrastructure/) | The local gate (there is no hosted CI), build and packaging, environments |
 | Research | [`research/`](research/) | The comparison of desktop stacks |
+| Archive | [`archive/`](archive/README.md) | The round reports, sprints, backlog and roadmap of 2026, kept for history |
 
 ## Quick links
 
-- [Vision](management/vision.md)
-- [Roadmap](management/roadmap.md)
-- [Backlog](management/backlog.md)
-- [Sprints](management/sprints/README.md) — current: [Sprint 00](management/sprints/sprint-00.md)
-- [Decisions (ADRs)](management/decisions/README.md)
-- [Versioning & releases](versions/README.md)
-- [Feature catalogue](documentation/features.md)
-- [Architecture](documentation/architecture.md)
-- [Rust coding standards](documentation/rust-coding-standards.md) · [Testing guide](documentation/testing.md) · [Contributing](documentation/contributing.md)
-- [Desktop app](documentation/desktop-ui.md)
-- [Rust port plan](management/rust-port-plan.md) (TypeScript retired 2026-10-27)
-- [Implementation plan (headless core)](management/implementation-plan.md) · [Round 1 report](management/round-1-report.md) · [Round 2 report](management/round-2-report.md)
-- [Infrastructure](infrastructure/README.md)
+- [Installing](documentation/installing.md) · [Desktop app](documentation/desktop-ui.md) · [Imagination](documentation/imagination.md)
+- [Contributing](documentation/contributing.md) · [How Gitaverse is built](documentation/how-gitaverse-is-built.md)
+- [Rust coding standards](documentation/rust-coding-standards.md) · [Testing guide](documentation/testing.md)
+- [Architecture](documentation/architecture.md) · [Decisions (ADRs)](management/decisions/README.md)
+- [Feature catalogue](documentation/features.md) · [Vision](management/vision.md)
+- [Versioning & releases](versions/README.md) · [Infrastructure](infrastructure/README.md)
 - [Desktop stack research](research/desktop-stack/README.md)
+- [Rust port plan](management/rust-port-plan.md) (TypeScript retired 2026-10-27) · [Implementation plan (headless core)](management/implementation-plan.md)
+- [Archive](archive/README.md): the [Round 1](archive/round-1-report.md) and [Round 2](archive/round-2-report.md) reports, the sprints, the backlog and the roadmap
 
 ## Conventions
 

@@ -29,7 +29,7 @@ enough for drawings of the default size.
 Register the server once (use the absolute path of the binary):
 
 ```text
-claude mcp add gitaverse-imagination -- /path/to/git-averse/target/release/gitaverse-imagination-mcp
+claude mcp add gitaverse-imagination -- /path/to/gitaverse/target/release/gitaverse-imagination-mcp
 ```
 
 Add `--scope project` to share it with everyone working in a repository; Claude Code then writes
@@ -39,7 +39,7 @@ a `.mcp.json` like this one at the repository root (this repository does not com
 {
   "mcpServers": {
     "gitaverse-imagination": {
-      "command": "/path/to/git-averse/target/release/gitaverse-imagination-mcp",
+      "command": "/path/to/gitaverse/target/release/gitaverse-imagination-mcp",
       "args": ["--out", "/tmp/gitaverse-renders"]
     }
   }

@@ -122,7 +122,7 @@ Rejected or modified, with reasons:
 
 ## Amendment 2026-10-21: environment passed to git
 
-- **Status:** Accepted (2026-10-21). Resolves Round 1 open issue #4 ([round-1-report.md](../round-1-report.md) §7, item 5).
+- **Status:** Accepted (2026-10-21). Resolves Round 1 open issue #4 ([round-1-report.md](../../archive/round-1-report.md) §7, item 5).
 - **Amends:** decision 8 (git invocation) and architecture.md §11.
 
 ### Context

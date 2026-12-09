@@ -1,6 +1,6 @@
 # UI Prototype Brief (for Claude Design)
 
-Purpose: everything a designer needs to prototype the Gitaverse desktop interface. It lists every user-facing feature up to v1.0, grouped by screen. Feature IDs (`F-xxx`) refer to the [feature catalogue](features.md); the backend for all of them already exists ([Round 1](../management/round-1-report.md) and [Round 2](../management/round-2-report.md) reports).
+Purpose: everything a designer needs to prototype the Gitaverse desktop interface. It lists every user-facing feature up to v1.0, grouped by screen. Feature IDs (`F-xxx`) refer to the [feature catalogue](features.md); the backend for all of them already exists ([Round 1](../archive/round-1-report.md) and [Round 2](../archive/round-2-report.md) reports).
 
 Date: 2026-10-22.
 
