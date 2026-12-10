@@ -650,7 +650,14 @@ fn a_cleanup_that_throws_is_logged_and_the_others_still_run() {
             .collect();
         assert_eq!(
             names,
-            ["remote", "rewrite", "hosting", "productivity", "analysis"]
+            [
+                "remote",
+                "rewrite",
+                "hosting",
+                "productivity",
+                "analysis",
+                "architecture"
+            ]
         );
         stack.dispose().await;
         stack.dispose().await;
@@ -695,7 +702,7 @@ fn the_feature_types_debug_output_names_options_and_seams_only() {
         assert!(text.contains("FeatureOverrides"), "{text}");
         let cancel = d.cancel.clone();
         let stack = must(create_features(d).await);
-        assert!(format!("{stack:?}").contains("groups: 5"));
+        assert!(format!("{stack:?}").contains("groups: 6"));
         stack.dispose().await;
         cancel.cancel();
         core.dispose().await;

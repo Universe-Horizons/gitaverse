@@ -55,6 +55,7 @@ gitaverse-api-rewrite.workspace = true
 gitaverse-api-hosting.workspace = true
 gitaverse-api-productivity.workspace = true
 gitaverse-api-analysis.workspace = true
+gitaverse-api-architecture.workspace = true
 async-channel.workspace = true
 async-lock.workspace = true
 # The pool "Analyse with Claude" parses changed files on (one file per job).

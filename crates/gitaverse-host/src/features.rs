@@ -9,7 +9,8 @@
 //! command they run is journaled by the same `UndoJournal` as the local commands.
 //!
 //! Rust additions: "Analyse with Claude" (`gitaverse-api-analysis` over `AnalysisService`, with
-//! the Messages API client and the OS keychain; ADR-0007), and the long-running loops of these services (auto-fetch, search index, author
+//! the Messages API client and the OS keychain; ADR-0007), the architecture of a repository or folder
+//! (`gitaverse-api-architecture` over `ArchitectureService`; ADR-0009), and the long-running loops of these services (auto-fetch, search index, author
 //! index, settings, profiles and workspaces reloads) are spawned here on the core's spawner, each
 //! with a child of the core's cancellation token.
 
@@ -30,6 +31,7 @@ use gitaverse_adapter_keyring::KeyringSecretStore;
 use gitaverse_adapter_pty::{PortablePty, select_shell};
 use gitaverse_api::{MethodGroup, Spawner};
 use gitaverse_api_analysis::{AnalysisApiDeps, analysis_methods};
+use gitaverse_api_architecture::{ArchitectureApiDeps, architecture_methods};
 use gitaverse_api_hosting::{HostingApiServices, HostingDeps, HostingSessions, hosting_methods};
 use gitaverse_api_productivity::{
     ProductivityDeps, ProductivityServices, ProductivitySessions, productivity_methods,
@@ -38,6 +40,9 @@ use gitaverse_api_remote::{RemoteDeps, RemoteSessions, remote_methods};
 use gitaverse_api_rewrite::{RewriteDeps, RewriteSessions, rewrite_methods};
 use gitaverse_application::analysis::{
     AnalysisDeps, AnalysisService, AnalysisSettingsSource, BlockingPool, RepoResolver,
+};
+use gitaverse_application::architecture::{
+    ArchSettingsSource, ArchitectureDeps, ArchitectureService,
 };
 use gitaverse_application::{
     AppStateService, AuthorIndex, BulkPuller, CommandExecutor, CommandProviderOptions,
@@ -214,6 +219,8 @@ pub struct CoreFeatures {
     pub credentials: Arc<dyn CredentialStorePort>,
     /// "Analyse with Claude" (Rust addition).
     pub analysis: Arc<AnalysisService>,
+    /// The architecture of a repository or folder (Rust addition).
+    pub architecture: Arc<ArchitectureService>,
 }
 
 impl std::fmt::Debug for CoreFeatures {
@@ -306,7 +313,8 @@ type Cleanup = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
 pub struct FeatureStack {
     /// The services.
     pub features: CoreFeatures,
-    /// The method groups, in registration order (remote, rewrite, hosting, productivity).
+    /// The method groups, in registration order (remote, rewrite, hosting, productivity, analysis,
+    /// architecture).
     pub groups: Vec<MethodGroup>,
     cleanups: Mutex<Vec<Cleanup>>,
 }
@@ -869,6 +877,15 @@ async fn build(
         pool: Arc::new(UnblockPool),
     }));
     let analysis_settings = Arc::clone(&settings);
+    // -- Architecture (Rust addition, ADR-0009) -------------------------------------------------
+    let architecture = Arc::new(ArchitectureService::new(ArchitectureDeps {
+        fs: Arc::clone(&d.fs),
+        repos: Arc::clone(&d.registry) as Arc<dyn RepoResolver>,
+        settings: Arc::clone(&settings) as Arc<dyn ArchSettingsSource>,
+        documents: Arc::clone(&d.store),
+        clock: Arc::clone(&d.clock),
+        pool: Arc::new(UnblockPool),
+    }));
 
     let groups = vec![
         remote_methods(RemoteDeps {
@@ -905,6 +922,9 @@ async fn build(
             service: Arc::clone(&analysis),
             settings: Some(analysis_settings),
         }),
+        architecture_methods(ArchitectureApiDeps {
+            service: Arc::clone(&architecture),
+        }),
     ];
     Ok((
         CoreFeatures {
@@ -915,6 +935,7 @@ async fn build(
             maintenance,
             credentials,
             analysis,
+            architecture,
         },
         groups,
     ))

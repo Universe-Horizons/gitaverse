@@ -5,9 +5,9 @@
 //! the scheduler and executor, one read engine per repository composed with a write engine, the
 //! registry and governor, the query services and app state, the command pipeline (local and
 //! signing handlers, undo journal, local services, `GpgCli`), the Round 2 features
-//! ([`create_features`]: remote, rewrite, hosting, productivity, maintenance) and an `ApiServer`
+//! ([`create_features`]: remote, rewrite, hosting, productivity, analysis, architecture, maintenance) and an `ApiServer`
 //! serving the groups in the TS order (read, app state, local, remote, rewrite, hosting,
-//! productivity, maintenance, then the caller's groups), plus an in-process `ApiClient`.
+//! productivity, analysis, architecture, maintenance, then the caller's groups), plus an in-process `ApiClient`.
 //!
 //! # Shape
 //!
