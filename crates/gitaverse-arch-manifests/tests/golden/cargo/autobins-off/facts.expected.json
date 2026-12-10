@@ -63,7 +63,8 @@
     "procfile",
     "hosting",
     "github-actions",
-    "python"
+    "python",
+    "go"
   ],
   "notFound": [
     "npm",
@@ -72,6 +73,7 @@
     "procfile",
     "hosting",
     "github-actions",
-    "python"
+    "python",
+    "go"
   ]
 }

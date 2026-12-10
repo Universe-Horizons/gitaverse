@@ -1,0 +1,211 @@
+{
+  "packages": [
+    {
+      "ecosystem": "go",
+      "name": "github.com/acme/shop",
+      "root": "",
+      "manifest": "go.mod",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "github.com/gin-gonic/gin",
+          "kind": "normal",
+          "evidence": {
+            "path": "go.mod",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "require github.com/gin-gonic/gin",
+            "detector": "go.require",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "github.com/jackc/pgx/v5",
+          "kind": "normal",
+          "evidence": {
+            "path": "go.mod",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "require github.com/jackc/pgx/v5",
+            "detector": "go.require",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "github.com/spf13/cobra",
+          "kind": "normal",
+          "evidence": {
+            "path": "go.mod",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "require github.com/spf13/cobra",
+            "detector": "go.require",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "github.com/stripe/stripe-go/v76",
+          "kind": "normal",
+          "evidence": {
+            "path": "go.mod",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "require github.com/stripe/stripe-go/v76",
+            "detector": "go.require",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "github.com/acme/shop/pkg/shared",
+          "kind": "normal",
+          "memberRoot": "pkg/shared",
+          "evidence": {
+            "path": "go.mod",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "require github.com/acme/shop/pkg/shared",
+            "detector": "go.require",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Go",
+        "Gin",
+        "Cobra"
+      ],
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "module \"github.com/acme/shop\"",
+        "detector": "go.module",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "go",
+      "name": "github.com/acme/shop/pkg/shared",
+      "root": "pkg/shared",
+      "manifest": "pkg/shared/go.mod",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "github.com/aws/aws-sdk-go-v2/service/s3",
+          "kind": "normal",
+          "evidence": {
+            "path": "pkg/shared/go.mod",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "require github.com/aws/aws-sdk-go-v2/service/s3",
+            "detector": "go.require",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Go"
+      ],
+      "evidence": {
+        "path": "pkg/shared/go.mod",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "module \"github.com/acme/shop/pkg/shared\"",
+        "detector": "go.module",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "",
+      "name": "server",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Go",
+        "Gin"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "command \"server\" (cmd/server/main.go)",
+        "detector": "go.command",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "",
+      "name": "shopctl",
+      "kind": "cli",
+      "kindConfidence": "guess",
+      "technology": [
+        "Go",
+        "Cobra"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "command \"shopctl\" (cmd/shopctl/main.go)",
+        "detector": "go.command",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python"
+  ]
+}

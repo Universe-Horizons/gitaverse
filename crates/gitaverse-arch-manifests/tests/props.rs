@@ -12,7 +12,7 @@ use gitaverse_arch_manifests::{detect, wanted};
 use gitaverse_arch_model::{SourceFile, TreeEntry};
 use proptest::prelude::*;
 
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 21] = [
     "Cargo.toml",
     "crates/a/Cargo.toml",
     "package.json",
@@ -32,6 +32,8 @@ const NAMES: [&str; 19] = [
     "Pipfile",
     "setup.cfg",
     "setup.py",
+    "go.mod",
+    "tools/go.mod",
 ];
 
 /// Text made of the tokens these formats are built from, so the parsers go deep.
@@ -67,6 +69,11 @@ fn structured() -> impl Strategy<Value = String> {
         Just("-e ../x\n".to_owned()),
         Just("install_requires=[".to_owned()),
         Just("celery[redis]>=5; python_version < '3'".to_owned()),
+        Just("module example.com/x\n".to_owned()),
+        Just("require (\n".to_owned()),
+        Just(")\n".to_owned()),
+        Just(" // indirect\n".to_owned()),
+        Just("replace a => ../tools\n".to_owned()),
         "[a-z0-9_.-]{1,6}",
     ];
     prop::collection::vec(token, 0..80).prop_map(|t| t.concat())
@@ -87,7 +94,7 @@ proptest! {
         text in prop_oneof![any::<String>(), structured()],
     ) {
         let facts = detect(&[], &[file(name, text)]);
-        prop_assert_eq!(facts.detectors.len(), 8);
+        prop_assert_eq!(facts.detectors.len(), 9);
     }
 
     #[test]

@@ -796,7 +796,8 @@
     "procfile",
     "hosting",
     "github-actions",
-    "python"
+    "python",
+    "go"
   ],
   "notFound": [
     "cargo",
@@ -805,6 +806,7 @@
     "compose",
     "procfile",
     "hosting",
-    "python"
+    "python",
+    "go"
   ]
 }

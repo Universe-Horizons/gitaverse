@@ -1,0 +1,94 @@
+{
+  "packages": [
+    {
+      "ecosystem": "go",
+      "name": "example.com/tools/linkcheck/v2",
+      "root": "",
+      "manifest": "go.mod",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "golang.org/x/net",
+          "kind": "normal",
+          "evidence": {
+            "path": "go.mod",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "require golang.org/x/net",
+            "detector": "go.require",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Go"
+      ],
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "module \"example.com/tools/linkcheck/v2\"",
+        "detector": "go.module",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "",
+      "name": "linkcheck",
+      "kind": "cli",
+      "kindConfidence": "guess",
+      "technology": [
+        "Go"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "command \"linkcheck\" (main.go)",
+        "detector": "go.command",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python"
+  ]
+}

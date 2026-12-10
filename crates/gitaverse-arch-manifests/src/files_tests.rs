@@ -18,6 +18,8 @@ fn manifests_deployment_files_and_workflows_are_wanted() {
         "Pipfile",
         "setup.cfg",
         "setup.py",
+        "go.mod",
+        "tools/go.mod",
     ] {
         assert_eq!(role(path), Some(FileRole::Manifest), "{path}");
     }
@@ -68,6 +70,8 @@ fn other_files_and_skipped_directories_are_not() {
         "venv/lib/pyproject.toml",
         ".venv/lib/python3.12/site-packages/x/setup.py",
         "lib/site-packages/x/requirements.txt",
+        "vendor/github.com/x/y/go.mod",
+        "go.sum",
     ] {
         assert_eq!(wanted(path), None, "{path}");
     }

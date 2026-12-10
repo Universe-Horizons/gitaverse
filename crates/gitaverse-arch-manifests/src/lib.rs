@@ -1,7 +1,7 @@
 //! Gitaverse architecture detectors for manifests, deployment files and CI workflows.
 //!
 //! Reads the structure and deployment of a repository from its files' texts: packages and
-//! workspaces (Cargo, npm, pnpm, Python), deployables, Dockerfiles, compose files, Procfiles,
+//! workspaces (Cargo, npm, pnpm, Python, Go), deployables, Dockerfiles, compose files, Procfiles,
 //! hosting files and GitHub Actions workflows. Each detector returns facts with evidence
 //! ([`gitaverse_arch_model::Facts`]); `gitaverse-arch-detect` assembles them into a model.
 //!
@@ -17,6 +17,7 @@ mod compose;
 mod dockerfile;
 mod files;
 mod github_actions;
+mod go;
 mod hosting;
 mod json_doc;
 mod lines;
@@ -46,7 +47,7 @@ type Detector = (
 /// `size` bytes when known, and why: `None` for a file none of them reads.
 ///
 /// Manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`; `pyproject.toml`,
-/// `requirements*.txt`, `Pipfile`, `setup.cfg`, `setup.py`), deployment files (Dockerfiles,
+/// `requirements*.txt`, `Pipfile`, `setup.cfg`, `setup.py`; `go.mod`), deployment files (Dockerfiles,
 /// compose files, `Procfile`, `fly.toml`, `vercel.json`, `netlify.toml`, `render.yaml`) and
 /// workflows (`.github/workflows/*.yml`), never under `node_modules`, `target`, `dist`, `build`,
 /// `vendor` or `.git`, and the Python manifests never under `venv`, `.venv` or `site-packages`;
@@ -61,13 +62,13 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 /// `tree` (every file of the repository) for what a detector infers from paths alone.
 ///
 /// The detectors are `cargo`, `npm`, `dockerfile`, `compose`, `procfile`, `hosting`,
-/// `github-actions` and `python`: each adds its name to [`Facts::detectors`], and to [`Facts::not_found`] when
+/// `github-actions`, `python` and `go`: each adds its name to [`Facts::detectors`], and to [`Facts::not_found`] when
 /// neither the tree nor the files hold one of its files. A file that does not parse adds a note
 /// and nothing else. The order of `tree` and `files` does not change the result.
 pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
     let input = Input::new(tree, files);
     let mut facts = Facts::default();
-    let detectors: [Detector; 8] = [
+    let detectors: [Detector; 9] = [
         (cargo::NAME, &[FileKind::CargoToml], cargo::detect),
         (
             npm::NAME,
@@ -88,6 +89,7 @@ pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
             github_actions::detect,
         ),
         (python::NAME, &python::KINDS, python::detect),
+        (go::NAME, &go::KINDS, go::detect),
     ];
     for (name, kinds, run) in detectors {
         facts.detectors.push(Arc::from(name));

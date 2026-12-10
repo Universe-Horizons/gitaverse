@@ -51,6 +51,8 @@ pub(crate) enum FileKind {
     SetupCfg,
     /// `setup.py`.
     SetupPy,
+    /// `go.mod`.
+    GoMod,
 }
 
 impl FileKind {
@@ -63,7 +65,8 @@ impl FileKind {
             | Self::Requirements
             | Self::Pipfile
             | Self::SetupCfg
-            | Self::SetupPy => FileRole::Manifest,
+            | Self::SetupPy
+            | Self::GoMod => FileRole::Manifest,
             Self::Workflow => FileRole::Pipeline,
             Self::Dockerfile
             | Self::Compose
@@ -127,6 +130,7 @@ fn later_ecosystem(dir: &str, name: &str) -> Option<FileKind> {
         "Pipfile" => FileKind::Pipfile,
         "setup.cfg" => FileKind::SetupCfg,
         "setup.py" => FileKind::SetupPy,
+        "go.mod" => FileKind::GoMod,
         _ if stem.starts_with("requirements") || stem.ends_with("requirements") => {
             FileKind::Requirements
         }
