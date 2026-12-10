@@ -1,7 +1,9 @@
 //! The architecture of a folder through `create_core`'s own client: discover, save the document,
 //! read it back, preview and write an export into `docs/architecture.md`, and read an excerpt,
 //! on a temporary copy of the polyglot v3 fixture, with real files and the test options of
-//! `tests/support`. Nothing is written until the call that writes.
+//! `tests/support`. Nothing is written until the call that writes. And the history of the
+//! polyglot shop as a real repository (v1, v2 and v3, tags `v1` and `v2`): the model at a
+//! commit, the baselines, the ages and the summaries of folders.
 
 #![allow(
     clippy::unwrap_used,
@@ -15,9 +17,11 @@ mod support;
 use std::path::Path;
 
 use gitaverse_application::architecture::model::{ArchDocument, ArchModel, ExportSections};
+use gitaverse_git_fixtures::arch::polyglot_history;
 use gitaverse_host::methods::{
-    ArchitectureDiscover, ArchitectureExcerpt, ArchitectureExportPreview, ArchitectureExportWrite,
-    ArchitectureSavedRead, ArchitectureSavedWrite,
+    ArchitectureAges, ArchitectureBaselines, ArchitectureDiscover, ArchitectureDiscoverAt,
+    ArchitectureExcerpt, ArchitectureExportPreview, ArchitectureExportWrite, ArchitectureSavedRead,
+    ArchitectureSavedWrite, ArchitectureSummary, ReposOpen,
 };
 use gitaverse_host::test_support::{boot_real_core, temp_dir};
 use gitaverse_test_support::git_env::IsolatedGitEnv;
@@ -131,6 +135,104 @@ fn discover_save_export_and_excerpt_through_the_core() {
 
         rc.core.dispose().await;
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        let _ = std::fs::remove_dir_all(&rc.app_data_dir);
+    });
+}
+
+#[test]
+fn the_history_of_a_repository_through_the_core() {
+    run(|spawn| async move {
+        let iso = IsolatedGitEnv::new();
+        let repo = iso.root().join("shop");
+        let history = polyglot_history(&iso, &repo).unwrap();
+        let [c1, c2, c3] = &history.commits;
+        let rc = boot_real_core(parts(&iso), spawn, |_| {}).await;
+        let client = rc.core.client.clone();
+        let opened =
+            ok(call::<ReposOpen>(&client, json!({ "path": repo.to_string_lossy() })).await);
+        let repo_id = opened["repoId"].as_str().unwrap().to_owned();
+
+        // The model at a tag, then from the cache.
+        let at = ok(call::<ArchitectureDiscoverAt>(
+            &client,
+            json!({ "repoId": repo_id, "rev": "v1" }),
+        )
+        .await);
+        assert_eq!(at["oid"], c1.as_str());
+        assert_eq!(at["cached"], false);
+        let model: ArchModel = serde_json::from_value(at["model"].clone()).unwrap();
+        assert!(model.containers.iter().any(|c| &*c.name == "mailer"));
+        let again = ok(call::<ArchitectureDiscoverAt>(
+            &client,
+            json!({ "repoId": repo_id, "rev": c1 }),
+        )
+        .await);
+        assert_eq!(again["cached"], true);
+        assert_eq!(again["time"], at["time"]);
+
+        // The revisions the Since control offers.
+        let baselines =
+            ok(call::<ArchitectureBaselines>(&client, json!({ "repoId": repo_id })).await);
+        assert_eq!(baselines["head"]["oid"], c3.as_str());
+        assert_eq!(baselines["tags"][0]["name"], "v2");
+        assert_eq!(baselines["tags"][0]["oid"], c2.as_str());
+        assert_eq!(baselines["tags"][1]["name"], "v1");
+        assert_eq!(baselines["commitsAgo"], json!([]));
+
+        // The ages: the worker came with v2, exactly.
+        let ages = ok(call::<ArchitectureAges>(&client, json!({ "repoId": repo_id })).await);
+        assert_eq!(ages["head"], c3.as_str());
+        assert_eq!(ages["windowDays"], 90);
+        let head: ArchModel = serde_json::from_value(
+            ok(call::<ArchitectureDiscoverAt>(
+                &client,
+                json!({ "repoId": repo_id, "rev": "HEAD" }),
+            )
+            .await)["model"]
+                .clone(),
+        )
+        .unwrap();
+        let worker = head
+            .containers
+            .iter()
+            .find(|c| &*c.name == "worker")
+            .unwrap();
+        let seen = &ages["parts"][worker.id.as_str()];
+        assert_eq!(seen["by"]["oid"], c2.as_str());
+        assert_eq!(seen["after"]["oid"], c1.as_str());
+        assert_eq!(seen["exact"], true);
+
+        // A summary of the working folder and of one that does not exist.
+        let root = repo.to_string_lossy().into_owned();
+        let summary = ok(call::<ArchitectureSummary>(
+            &client,
+            json!({ "roots": [root, "/nowhere/at/all"] }),
+        )
+        .await);
+        let first = &summary["summaries"][0];
+        assert_eq!(first["source"], "quick");
+        assert_eq!(first["dataStores"], json!(["PostgreSQL", "Redis"]));
+        assert!(
+            first["services"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == "worker")
+        );
+        assert_eq!(summary["summaries"][1]["source"], "nothing");
+
+        // Errors keep their codes.
+        let unknown = call::<ArchitectureDiscoverAt>(
+            &client,
+            json!({ "repoId": repo_id, "rev": "no-such-tag" }),
+        )
+        .await;
+        assert_eq!(
+            code_of(&unknown),
+            gitaverse_kernel::ErrorCode::UnknownRevision
+        );
+
+        rc.core.dispose().await;
         let _ = std::fs::remove_dir_all(&rc.app_data_dir);
     });
 }
