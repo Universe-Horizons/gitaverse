@@ -229,7 +229,8 @@ fn every_detector_runs_and_says_what_it_did_not_find() {
             "hosting",
             "github-actions",
             "python",
-            "go"
+            "go",
+            "jvm"
         ]
     );
     assert_eq!(facts.not_found, facts.detectors);

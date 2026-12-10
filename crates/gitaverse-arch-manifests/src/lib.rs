@@ -1,7 +1,7 @@
 //! Gitaverse architecture detectors for manifests, deployment files and CI workflows.
 //!
 //! Reads the structure and deployment of a repository from its files' texts: packages and
-//! workspaces (Cargo, npm, pnpm, Python, Go), deployables, Dockerfiles, compose files, Procfiles,
+//! workspaces (Cargo, npm, pnpm, Python, Go, Maven, Gradle), deployables, Dockerfiles, compose files, Procfiles,
 //! hosting files and GitHub Actions workflows. Each detector returns facts with evidence
 //! ([`gitaverse_arch_model::Facts`]); `gitaverse-arch-detect` assembles them into a model.
 //!
@@ -18,15 +18,19 @@ mod dockerfile;
 mod files;
 mod github_actions;
 mod go;
+mod gradle;
 mod hosting;
 mod json_doc;
+mod jvm;
 mod lines;
+mod maven;
 mod npm;
 mod paths;
 mod procfile;
 mod python;
 mod scan;
 mod toml_doc;
+mod xml_doc;
 mod yaml;
 
 use std::sync::Arc;
@@ -47,7 +51,8 @@ type Detector = (
 /// `size` bytes when known, and why: `None` for a file none of them reads.
 ///
 /// Manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`; `pyproject.toml`,
-/// `requirements*.txt`, `Pipfile`, `setup.cfg`, `setup.py`; `go.mod`), deployment files (Dockerfiles,
+/// `requirements*.txt`, `Pipfile`, `setup.cfg`, `setup.py`; `go.mod`; `pom.xml`, `build.gradle`, `build.gradle.kts`, `settings.gradle`,
+/// `settings.gradle.kts`), deployment files (Dockerfiles,
 /// compose files, `Procfile`, `fly.toml`, `vercel.json`, `netlify.toml`, `render.yaml`) and
 /// workflows (`.github/workflows/*.yml`), never under `node_modules`, `target`, `dist`, `build`,
 /// `vendor` or `.git`, and the Python manifests never under `venv`, `.venv` or `site-packages`;
@@ -62,13 +67,13 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 /// `tree` (every file of the repository) for what a detector infers from paths alone.
 ///
 /// The detectors are `cargo`, `npm`, `dockerfile`, `compose`, `procfile`, `hosting`,
-/// `github-actions`, `python` and `go`: each adds its name to [`Facts::detectors`], and to [`Facts::not_found`] when
+/// `github-actions`, `python`, `go` and `jvm`: each adds its name to [`Facts::detectors`], and to [`Facts::not_found`] when
 /// neither the tree nor the files hold one of its files. A file that does not parse adds a note
 /// and nothing else. The order of `tree` and `files` does not change the result.
 pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
     let input = Input::new(tree, files);
     let mut facts = Facts::default();
-    let detectors: [Detector; 9] = [
+    let detectors: [Detector; 10] = [
         (cargo::NAME, &[FileKind::CargoToml], cargo::detect),
         (
             npm::NAME,
@@ -90,6 +95,7 @@ pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
         ),
         (python::NAME, &python::KINDS, python::detect),
         (go::NAME, &go::KINDS, go::detect),
+        (jvm::NAME, &jvm::KINDS, jvm::detect),
     ];
     for (name, kinds, run) in detectors {
         facts.detectors.push(Arc::from(name));

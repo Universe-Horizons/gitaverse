@@ -1,0 +1,183 @@
+{
+  "packages": [
+    {
+      "ecosystem": "gradle",
+      "name": "app",
+      "root": "",
+      "manifest": "build.gradle",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "org.springframework.boot:spring-boot-starter",
+          "kind": "normal",
+          "evidence": {
+            "path": "build.gradle",
+            "lines": {
+              "start": 19,
+              "lines": 1
+            },
+            "matched": "implementation org.springframework.boot:spring-boot-starter",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.springframework.kafka:spring-kafka",
+          "kind": "normal",
+          "evidence": {
+            "path": "build.gradle",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "implementation org.springframework.kafka:spring-kafka",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "software.amazon.awssdk:s3",
+          "kind": "normal",
+          "evidence": {
+            "path": "build.gradle",
+            "lines": {
+              "start": 21,
+              "lines": 1
+            },
+            "matched": "implementation software.amazon.awssdk:s3",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.projectlombok:lombok",
+          "kind": "normal",
+          "evidence": {
+            "path": "build.gradle",
+            "lines": {
+              "start": 22,
+              "lines": 1
+            },
+            "matched": "compileOnly org.projectlombok:lombok",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.projectlombok:lombok",
+          "kind": "build",
+          "evidence": {
+            "path": "build.gradle",
+            "lines": {
+              "start": 23,
+              "lines": 1
+            },
+            "matched": "annotationProcessor org.projectlombok:lombok",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.springframework.boot:spring-boot-devtools",
+          "kind": "dev",
+          "evidence": {
+            "path": "build.gradle",
+            "lines": {
+              "start": 24,
+              "lines": 1
+            },
+            "matched": "developmentOnly org.springframework.boot:spring-boot-devtools",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.springframework.kafka:spring-kafka-test",
+          "kind": "dev",
+          "evidence": {
+            "path": "build.gradle",
+            "lines": {
+              "start": 25,
+              "lines": 1
+            },
+            "matched": "testImplementation org.springframework.kafka:spring-kafka-test",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Java",
+        "Spring Boot",
+        "Kafka"
+      ],
+      "evidence": {
+        "path": "build.gradle",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "project \"app\" (named after its folder)",
+        "detector": "jvm.project",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "",
+      "name": "app",
+      "kind": "worker",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Java",
+        "Kafka"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "build.gradle",
+        "lines": {
+          "start": 20,
+          "lines": 1
+        },
+        "matched": "implementation org.springframework.kafka:spring-kafka",
+        "detector": "jvm.framework",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go"
+  ]
+}

@@ -53,6 +53,12 @@ pub(crate) enum FileKind {
     SetupPy,
     /// `go.mod`.
     GoMod,
+    /// `pom.xml`.
+    Pom,
+    /// `build.gradle`, `build.gradle.kts`.
+    GradleBuild,
+    /// `settings.gradle`, `settings.gradle.kts`.
+    GradleSettings,
 }
 
 impl FileKind {
@@ -66,7 +72,10 @@ impl FileKind {
             | Self::Pipfile
             | Self::SetupCfg
             | Self::SetupPy
-            | Self::GoMod => FileRole::Manifest,
+            | Self::GoMod
+            | Self::Pom
+            | Self::GradleBuild
+            | Self::GradleSettings => FileRole::Manifest,
             Self::Workflow => FileRole::Pipeline,
             Self::Dockerfile
             | Self::Compose
@@ -131,6 +140,9 @@ fn later_ecosystem(dir: &str, name: &str) -> Option<FileKind> {
         "setup.cfg" => FileKind::SetupCfg,
         "setup.py" => FileKind::SetupPy,
         "go.mod" => FileKind::GoMod,
+        "pom.xml" => FileKind::Pom,
+        "build.gradle" | "build.gradle.kts" => FileKind::GradleBuild,
+        "settings.gradle" | "settings.gradle.kts" => FileKind::GradleSettings,
         _ if stem.starts_with("requirements") || stem.ends_with("requirements") => {
             FileKind::Requirements
         }

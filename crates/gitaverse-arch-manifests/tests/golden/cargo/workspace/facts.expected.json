@@ -428,7 +428,8 @@
     "hosting",
     "github-actions",
     "python",
-    "go"
+    "go",
+    "jvm"
   ],
   "notFound": [
     "npm",
@@ -438,6 +439,7 @@
     "hosting",
     "github-actions",
     "python",
-    "go"
+    "go",
+    "jvm"
   ]
 }

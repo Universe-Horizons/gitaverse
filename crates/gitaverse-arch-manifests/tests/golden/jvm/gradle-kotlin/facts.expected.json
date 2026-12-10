@@ -1,0 +1,327 @@
+{
+  "packages": [
+    {
+      "ecosystem": "gradle",
+      "name": "app",
+      "root": "app",
+      "manifest": "app/build.gradle.kts",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "core",
+          "kind": "normal",
+          "memberRoot": "core",
+          "evidence": {
+            "path": "app/build.gradle.kts",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "implementation project :core",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "com.google.firebase:firebase-messaging",
+          "kind": "normal",
+          "evidence": {
+            "path": "app/build.gradle.kts",
+            "lines": {
+              "start": 16,
+              "lines": 1
+            },
+            "matched": "implementation com.google.firebase:firebase-messaging",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "com.google.dagger:dagger-compiler",
+          "kind": "build",
+          "evidence": {
+            "path": "app/build.gradle.kts",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "kapt com.google.dagger:dagger-compiler",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "junit:junit",
+          "kind": "dev",
+          "evidence": {
+            "path": "app/build.gradle.kts",
+            "lines": {
+              "start": 19,
+              "lines": 1
+            },
+            "matched": "testImplementation junit:junit",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "androidx.test.espresso:espresso-core",
+          "kind": "dev",
+          "evidence": {
+            "path": "app/build.gradle.kts",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "androidTestImplementation androidx.test.espresso:espresso-core",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Kotlin",
+        "Android"
+      ],
+      "evidence": {
+        "path": "settings.gradle.kts",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "include \":app\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "gradle",
+      "name": "notes",
+      "root": "",
+      "manifest": "build.gradle.kts",
+      "workspaceRoot": true,
+      "deps": [],
+      "technology": [
+        "Java"
+      ],
+      "evidence": {
+        "path": "settings.gradle.kts",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "rootProject.name \"notes\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "gradle",
+      "name": "core",
+      "root": "core",
+      "manifest": "core/build.gradle.kts",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "org.jetbrains.kotlinx:kotlinx-serialization-json",
+          "kind": "normal",
+          "evidence": {
+            "path": "core/build.gradle.kts",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "api org.jetbrains.kotlinx:kotlinx-serialization-json",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Kotlin"
+      ],
+      "evidence": {
+        "path": "settings.gradle.kts",
+        "lines": {
+          "start": 13,
+          "lines": 1
+        },
+        "matched": "include \":core\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "gradle",
+      "name": "server",
+      "root": "server",
+      "manifest": "server/build.gradle.kts",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "core",
+          "kind": "normal",
+          "memberRoot": "core",
+          "evidence": {
+            "path": "server/build.gradle.kts",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "implementation project :core",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "io.ktor:ktor-server-netty",
+          "kind": "normal",
+          "evidence": {
+            "path": "server/build.gradle.kts",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "implementation io.ktor:ktor-server-netty",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "io.ktor:ktor-server-content-negotiation",
+          "kind": "normal",
+          "evidence": {
+            "path": "server/build.gradle.kts",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "implementation io.ktor:ktor-server-content-negotiation",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.jetbrains.exposed:exposed-jdbc",
+          "kind": "normal",
+          "evidence": {
+            "path": "server/build.gradle.kts",
+            "lines": {
+              "start": 14,
+              "lines": 1
+            },
+            "matched": "implementation org.jetbrains.exposed:exposed-jdbc",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.postgresql:postgresql",
+          "kind": "normal",
+          "evidence": {
+            "path": "server/build.gradle.kts",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "runtimeOnly org.postgresql:postgresql",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Kotlin",
+        "Ktor"
+      ],
+      "evidence": {
+        "path": "settings.gradle.kts",
+        "lines": {
+          "start": 12,
+          "lines": 1
+        },
+        "matched": "include \":server\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "app",
+      "name": "app",
+      "kind": "mobile",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Kotlin",
+        "Android"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "app/build.gradle.kts",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "plugin com.android.application",
+        "detector": "jvm.plugin",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "server",
+      "name": "server",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Kotlin",
+        "Ktor"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "server/build.gradle.kts",
+        "lines": {
+          "start": 12,
+          "lines": 1
+        },
+        "matched": "implementation io.ktor:ktor-server-netty",
+        "detector": "jvm.framework",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go"
+  ]
+}

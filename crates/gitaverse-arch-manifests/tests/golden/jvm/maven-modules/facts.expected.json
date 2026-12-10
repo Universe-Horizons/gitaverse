@@ -1,0 +1,300 @@
+{
+  "packages": [
+    {
+      "ecosystem": "maven",
+      "name": "shop-api",
+      "root": "api",
+      "manifest": "api/pom.xml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "org.springframework.boot:spring-boot-starter-web",
+          "kind": "normal",
+          "evidence": {
+            "path": "api/pom.xml",
+            "lines": {
+              "start": 12,
+              "lines": 4
+            },
+            "matched": "dependency org.springframework.boot:spring-boot-starter-web",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.springframework.boot:spring-boot-starter-data-jpa",
+          "kind": "normal",
+          "evidence": {
+            "path": "api/pom.xml",
+            "lines": {
+              "start": 16,
+              "lines": 4
+            },
+            "matched": "dependency org.springframework.boot:spring-boot-starter-data-jpa",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.postgresql:postgresql",
+          "kind": "normal",
+          "evidence": {
+            "path": "api/pom.xml",
+            "lines": {
+              "start": 20,
+              "lines": 5
+            },
+            "matched": "dependency org.postgresql:postgresql (runtime)",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "com.stripe:stripe-java",
+          "kind": "normal",
+          "evidence": {
+            "path": "api/pom.xml",
+            "lines": {
+              "start": 25,
+              "lines": 4
+            },
+            "matched": "dependency com.stripe:stripe-java",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "com.acme.shop:shop-shared",
+          "kind": "normal",
+          "memberRoot": "shared",
+          "evidence": {
+            "path": "api/pom.xml",
+            "lines": {
+              "start": 29,
+              "lines": 5
+            },
+            "matched": "dependency com.acme.shop:shop-shared",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "org.springframework.boot:spring-boot-starter-test",
+          "kind": "dev",
+          "evidence": {
+            "path": "api/pom.xml",
+            "lines": {
+              "start": 34,
+              "lines": 5
+            },
+            "matched": "dependency org.springframework.boot:spring-boot-starter-test (test)",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Java",
+        "Spring Boot"
+      ],
+      "evidence": {
+        "path": "api/pom.xml",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "project \"com.acme.shop:shop-api\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "maven",
+      "name": "shop",
+      "root": "",
+      "manifest": "pom.xml",
+      "workspaceRoot": true,
+      "deps": [],
+      "technology": [
+        "Java"
+      ],
+      "evidence": {
+        "path": "pom.xml",
+        "lines": {
+          "start": 13,
+          "lines": 1
+        },
+        "matched": "project \"com.acme.shop:shop\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "maven",
+      "name": "shop-shared",
+      "root": "shared",
+      "manifest": "shared/pom.xml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "com.fasterxml.jackson.core:jackson-databind",
+          "kind": "normal",
+          "evidence": {
+            "path": "shared/pom.xml",
+            "lines": {
+              "start": 12,
+              "lines": 4
+            },
+            "matched": "dependency com.fasterxml.jackson.core:jackson-databind",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Java"
+      ],
+      "evidence": {
+        "path": "shared/pom.xml",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "project \"com.acme.shop:shop-shared\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "maven",
+      "name": "shop-worker",
+      "root": "worker",
+      "manifest": "worker/pom.xml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "org.springframework.boot:spring-boot-starter-amqp",
+          "kind": "normal",
+          "evidence": {
+            "path": "worker/pom.xml",
+            "lines": {
+              "start": 12,
+              "lines": 4
+            },
+            "matched": "dependency org.springframework.boot:spring-boot-starter-amqp",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "com.acme.shop:shop-shared",
+          "kind": "normal",
+          "memberRoot": "shared",
+          "evidence": {
+            "path": "worker/pom.xml",
+            "lines": {
+              "start": 16,
+              "lines": 4
+            },
+            "matched": "dependency com.acme.shop:shop-shared",
+            "detector": "jvm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Java",
+        "Spring Boot",
+        "Spring AMQP"
+      ],
+      "evidence": {
+        "path": "worker/pom.xml",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "project \"com.acme.shop:shop-worker\"",
+        "detector": "jvm.project",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "api",
+      "name": "shop-api",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Java",
+        "Spring Boot"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "api/pom.xml",
+        "lines": {
+          "start": 12,
+          "lines": 4
+        },
+        "matched": "dependency org.springframework.boot:spring-boot-starter-web",
+        "detector": "jvm.framework",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "root": "worker",
+      "name": "shop-worker",
+      "kind": "worker",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Java",
+        "Spring AMQP"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "worker/pom.xml",
+        "lines": {
+          "start": 12,
+          "lines": 4
+        },
+        "matched": "dependency org.springframework.boot:spring-boot-starter-amqp",
+        "detector": "jvm.framework",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go"
+  ]
+}

@@ -20,6 +20,12 @@ fn manifests_deployment_files_and_workflows_are_wanted() {
         "setup.py",
         "go.mod",
         "tools/go.mod",
+        "pom.xml",
+        "services/api/pom.xml",
+        "build.gradle",
+        "app/build.gradle.kts",
+        "settings.gradle",
+        "settings.gradle.kts",
     ] {
         assert_eq!(role(path), Some(FileRole::Manifest), "{path}");
     }
@@ -72,6 +78,8 @@ fn other_files_and_skipped_directories_are_not() {
         "lib/site-packages/x/requirements.txt",
         "vendor/github.com/x/y/go.mod",
         "go.sum",
+        "gradle.properties",
+        "build/build.gradle",
     ] {
         assert_eq!(wanted(path), None, "{path}");
     }
