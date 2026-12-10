@@ -473,9 +473,11 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("folder-home"),
         expect: Expect::Node(
             &["ListItem"],
-            Name::Is("shop/api, branch main, 3 changed files, last commit fix login, 2 days ago"),
+            Name::Is(
+                "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago, 2 services, data stores PostgreSQL and Redis, external systems Stripe and SendGrid, from the saved model, 1 new and 1 gone since it was saved",
+            ),
         ),
-        why: "a repository's row says where it is, its branch, its changes and its last commit in its name",
+        why: "a repository's row says where it is, its branch, its changes, its last commit and its services line (where it comes from and what changed since it was saved) in its name",
     },
     Rule {
         screens: Screens::Named("folder-home"),
@@ -833,6 +835,36 @@ pub const RULES: &[Rule] = &[
         screens: Screens::Named("dialog-arch-export"),
         expect: Expect::Node(&["Button"], Name::Is("Export")),
         why: "the Export dialog writes the files with a named button",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Contains("new since 30 days ago, added ")),
+        why: "a new part says in its name that it is new, since when, and how old it is (ui-spec.md section 15.9)",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Contains("removed since 30 days ago")),
+        why: "a removed part says in its name that it is gone and since when: the word, never only the hatch",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Contains("changed since 30 days ago")),
+        why: "a changed part says in its name that it changed and since when: the word, never only the border",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Is("Since: 30 days ago · 4 changes")),
+        why: "the Since button names the baseline and how many changes it found",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Button"], Name::Is("New, 2 parts, show only these")),
+        why: "a legend status entry says its status, how many parts and that it filters",
+    },
+    Rule {
+        screens: Screens::Named("architecture-changes"),
+        expect: Expect::Node(&["Label"], Name::Is("≤ 90 d")),
+        why: "the legend's Fairly new group says in words how old each step is",
     },
     Rule {
         screens: Screens::Prefix("imagination-"),

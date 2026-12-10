@@ -368,7 +368,9 @@ fn folder_home() -> Value {
             (
                 "repo-0",
                 item(
-                    "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago",
+                    "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago, \
+                     2 services, data stores PostgreSQL and Redis, external systems Stripe and \
+                     SendGrid, from the saved model, 1 new and 1 gone since it was saved",
                     0,
                     false,
                 ),
@@ -995,6 +997,71 @@ fn architecture(containers: bool) -> Value {
     tree(&refs, &top, None)
 }
 
+/// The demo's Containers diagram against its baseline of 30 days ago: a new part (with its age),
+/// a changed one and a removed one on the canvas, the Since button, the legend's New entry and
+/// its Fairly new group.
+fn architecture_changes() -> Value {
+    let mut t = architecture(false);
+    let nodes = t["nodes"].as_object_mut().unwrap();
+    nodes.insert(
+        "canvas".to_owned(),
+        node(
+            &json!({
+                "role": "Group",
+                "label": "Containers diagram: 10 parts, 11 links",
+                "on_action": ["Focus"]
+            }),
+            &["new", "changed", "removed"],
+        ),
+    );
+    let parts = [
+        (
+            "new",
+            "worker, worker, new since 30 days ago, added 3 days ago, approximate",
+        ),
+        ("changed", "Redis, cache, changed since 30 days ago"),
+        (
+            "removed",
+            "Mailgun, external system, removed since 30 days ago",
+        ),
+    ];
+    for (id, label) in parts {
+        nodes.insert(id.to_owned(), control("Button", label));
+    }
+    nodes.insert(
+        "since".to_owned(),
+        control("Button", "Since: 30 days ago \u{b7} 4 changes"),
+    );
+    nodes.insert(
+        "status-new".to_owned(),
+        control("Button", "New, 2 parts, show only these"),
+    );
+    nodes.insert(
+        "ages".to_owned(),
+        node(
+            &json!({ "role": "Group", "label": "Fairly new" }),
+            &["age-week", "age-quarter"],
+        ),
+    );
+    for (id, label) in [
+        ("age-week", "\u{2264} 7 d"),
+        ("age-quarter", "\u{2264} 90 d"),
+    ] {
+        nodes.insert(
+            id.to_owned(),
+            node(
+                &json!({ "role": "Label", "label": label, "value": label }),
+                &[],
+            ),
+        );
+    }
+    let top = nodes["root"]["children"].as_array_mut().unwrap();
+    for id in ["canvas", "since", "status-new", "ages"] {
+        top.push(json!(id));
+    }
+    t
+}
+
 /// "Export architecture diagrams" in its Ready state: the three targets, the seven sections,
 /// Cancel and Export, the focus on the dialog.
 fn arch_export_dialog() -> Value {
@@ -1070,6 +1137,7 @@ fn passing() -> Value {
             { "name": "architecture", "tree": architecture(false) },
             { "name": "architecture-containers", "tree": architecture(true) },
             { "name": "dialog-arch-export", "tree": arch_export_dialog() },
+            { "name": "architecture-changes", "tree": architecture_changes() },
             { "name": "diff-drawing", "tree": diff_drawing() },
             { "name": "imagination-gallery", "tree": imagination(false) },
             { "name": "imagination-editor", "tree": imagination(true) },
@@ -1115,7 +1183,7 @@ fn a_complete_dump_passes_every_rule() {
 #[test]
 fn reads_gpui_trees_with_roles_names_sets_and_focus() {
     let dump = parse_dump(&passing().to_string()).unwrap();
-    assert_eq!(dump.screens.len(), 42);
+    assert_eq!(dump.screens.len(), 43);
     let (name, tree) = &dump.screens[1];
     assert_eq!(name, "repository");
     assert_eq!(tree.root.as_deref(), Some("root"));
@@ -1375,9 +1443,9 @@ fn a_dump_that_stopped_early_fails() {
     // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
     // changed-files screens, the seventeen of the analysis screens, the thirty of
     // Architecture's (eleven of its two screens, six of its Containers diagram and thirteen of
-    // its Export dialog), the thirty-four of Imagination's, the two of the diff pane's drawing,
+    // its Export dialog), the six of its changes screen, the thirty-four of Imagination's, the two of the diff pane's drawing,
     // the ten of the folder home, the ten of the init dialog and the nine of "What's new".
-    assert_eq!(f.len(), 147, "{f:?}");
+    assert_eq!(f.len(), 153, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1456,7 +1524,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 42 screens, 305 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 43 screens, 327 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1779,7 +1847,11 @@ fn the_init_dialog_needs_its_fields_check_boxes_and_buttons() {
 
 #[test]
 fn the_architecture_screens_need_the_toolbar_button_the_diagram_tabs_and_the_outline() {
-    for screen in ["architecture", "architecture-containers"] {
+    for screen in [
+        "architecture",
+        "architecture-containers",
+        "architecture-changes",
+    ] {
         let bare = with_tree(passing(), screen, start());
         let f = messages(&findings(&bare));
         for name in [
@@ -1801,6 +1873,79 @@ fn the_architecture_screens_need_the_toolbar_button_the_diagram_tabs_and_the_out
                 "{screen}: {name}: {f:?}"
             );
         }
+    }
+}
+
+#[test]
+fn the_changes_screen_needs_statuses_ages_the_since_button_and_the_legend() {
+    let bare = with_tree(passing(), "architecture-changes", architecture(false));
+    let f = messages(&findings(&bare));
+    for name in [
+        "no Button named Contains(\"new since 30 days ago, added \")",
+        "no Button named Contains(\"removed since 30 days ago\")",
+        "no Button named Contains(\"changed since 30 days ago\")",
+        "no Button named Is(\"Since: 30 days ago \u{b7} 4 changes\")",
+        "no Button named Is(\"New, 2 parts, show only these\")",
+        "no Label named Is(\"\u{2264} 90 d\")",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-changes:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+    assert_eq!(f.len(), 6, "{f:?}");
+}
+
+#[test]
+fn a_new_part_that_leaves_out_its_status_or_its_age_fails() {
+    for (part, label, missing) in [
+        (
+            "new",
+            "worker, worker, approximate",
+            "new since 30 days ago, added ",
+        ),
+        (
+            "new",
+            "worker, worker, new since 30 days ago",
+            "new since 30 days ago, added ",
+        ),
+        (
+            "removed",
+            "Mailgun, external system",
+            "removed since 30 days ago",
+        ),
+        ("changed", "Redis, cache", "changed since 30 days ago"),
+    ] {
+        let mut t = architecture_changes();
+        t["nodes"][part]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(passing(), "architecture-changes", t)));
+        assert_eq!(f.len(), 1, "{label}: {f:?}");
+        assert!(f[0].contains(missing), "{label}: {f:?}");
+    }
+}
+
+#[test]
+fn a_since_button_or_a_legend_entry_that_loses_its_words_fails() {
+    for (id, label, missing) in [
+        ("since", "Since", "Since: 30 days ago"),
+        ("since", "30 days ago, 4 changes", "Since: 30 days ago"),
+        ("status-new", "New", "New, 2 parts, show only these"),
+        (
+            "status-new",
+            "New, 2 parts, highlight",
+            "New, 2 parts, show only these",
+        ),
+        ("age-quarter", "", "\u{2264} 90 d"),
+    ] {
+        let mut t = architecture_changes();
+        t["nodes"][id]["aria"]["label"] = json!(label);
+        let f = messages(&findings(&with_tree(passing(), "architecture-changes", t)));
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("architecture-changes:") && m.contains(missing)),
+            "{label}: {f:?}"
+        );
     }
 }
 

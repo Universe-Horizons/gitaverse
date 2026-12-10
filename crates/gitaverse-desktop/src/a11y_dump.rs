@@ -10,12 +10,14 @@
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
 //! theme, the analysis boards and dialogs, the demo's Architecture (its Overview, its
-//! Containers diagram with a part selected and the legend open, and its Export dialog), and
+//! Containers diagram with a part selected and the legend open, its Export dialog, and its
+//! Containers diagram against the baseline of 30 days ago), and
 //! Imagination's gallery, new-drawing dialog,
 //! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
-//! overview and layer groups, then a folder without git in its folder tab and its "Initialize
-//! git repository" dialog, and the release notes dialog ("What's new in Gitaverse") over a
-//! fixed, fictional release notes, recording GPUI's tree
+//! overview and layer groups, then a folder without git in its folder tab (its repositories,
+//! the first with a services line) and its "Initialize git repository" dialog, and the release
+//! notes dialog ("What's new in Gitaverse") over a fixed, fictional release notes, recording
+//! GPUI's tree
 //! (`Window::debug_a11y_tree_json`) after each step.
 //! The steps are the store actions the window's own controls run, so the trees are the ones a
 //! screen reader meets.
@@ -31,8 +33,8 @@ use gitaverse_ui_model::analysis::{
     AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
 };
 use gitaverse_ui_model::architecture::{
-    ArchExportPlan, ArchExportRequest, Diagram, ExportChange, ExportChoice, ExportDialog,
-    ExportFile,
+    ArchDrift, ArchExportPlan, ArchExportRequest, ArchRootSummary, ArchSource, ArchSummary,
+    Diagram, ExportChange, ExportChoice, ExportDialog, ExportFile, Since,
 };
 use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
@@ -43,8 +45,8 @@ use gitaverse_ui_model::{
     AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderRepo, FolderRepoKind,
     FolderRepoRow, FolderRepoSummary, FolderRepos, FolderSummary, GitIdentity, InitForm,
     InitTemplates, LastCommit, Modal, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
-    ScanStatus, SigningChoice, SshKeyChoice, SshKeyDraft, SummaryState, Tab, TabKind, ThemeKind,
-    folder_tab_id, parse_release_notes,
+    ScanStatus, ServicesState, SigningChoice, SshKeyChoice, SshKeyDraft, SummaryState, Tab,
+    TabKind, ThemeKind, folder_tab_id, parse_release_notes, services_line,
 };
 use gpui::{Context, Window};
 
@@ -64,7 +66,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 50] = [
+pub(crate) const SCREENS: [Screen; 51] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -359,6 +361,14 @@ pub(crate) const SCREENS: [Screen; 50] = [
         name: "dialog-arch-export",
         show: show_dump_arch_export,
     },
+    // Change over time (Rust addition, F-199): the Containers diagram against the demo's
+    // baseline of 30 days ago, with nothing selected and the legend open: the worker and the
+    // queue are new, the cache changed and Mailgun removed, and the Since button, the legend's
+    // status entries and the "Fairly new" labels say so.
+    Screen {
+        name: "architecture-changes",
+        show: show_dump_changes,
+    },
     // A commit's changed drawing in the diff pane, as pictures (Rust addition): the demo's
     // newest version of "Lanes and stars" against the one before.
     Screen {
@@ -536,6 +546,22 @@ fn show_dump_arch_export(store: &AppStore) {
     });
 }
 
+/// The Containers diagram of the demo's Architecture against its baseline of 30 days ago, with
+/// nothing selected and the legend open (the dialog of the screen before is closed).
+fn show_dump_changes(store: &AppStore) {
+    store.close_all_overlays();
+    store.set_arch_diagram(Diagram::Containers);
+    store.select_arch_element(None);
+    store.set_arch_since(Since::DaysAgo(30));
+    let legend_open = store
+        .state()
+        .active_architecture()
+        .is_some_and(|v| v.legend_open);
+    if !legend_open {
+        store.toggle_arch_legend();
+    }
+}
+
 /// The dump's release notes (fictional).
 const DUMP_NOTES: &str = "# What's new in Gitaverse
 
@@ -582,6 +608,31 @@ const DUMP_FOLDER: &str = "/home/alex/art/sketches";
 /// One day, in milliseconds.
 const DUMP_DAY_MS: i64 = 86_400_000;
 
+/// The services line of the dump's first repository (fictional): two services, two data stores
+/// and two external systems from its saved model, and a manifest that now declares one service
+/// more and one fewer than the saved model holds.
+fn dump_services() -> ServicesState {
+    let summary = ArchRootSummary {
+        root: format!("{DUMP_FOLDER}/shop/api"),
+        source: ArchSource::Saved,
+        services: vec!["api".to_owned(), "web".to_owned()],
+        data_stores: vec!["PostgreSQL".to_owned(), "Redis".to_owned()],
+        externals: vec!["Stripe".to_owned(), "SendGrid".to_owned()],
+        caches_only: false,
+        counts: ArchSummary {
+            services: 2,
+            data_stores: 2,
+            external_systems: 2,
+            ..ArchSummary::default()
+        },
+        drift: Some(ArchDrift {
+            added: 1,
+            removed: 1,
+        }),
+    };
+    services_line(&summary).map_or(ServicesState::Nothing, ServicesState::Ready)
+}
+
 /// The repositories the dump's folder home lists after a finished scan (F-195): a repository
 /// whose summary is read (branch `main`, 3 changed files, a last commit two days before `now`:
 /// `relative_date` rounds to whole days, so its name ends in "2 days ago" whenever the dump
@@ -609,6 +660,7 @@ fn dump_folder_repos(now: i64) -> FolderRepos {
             }),
             ..FolderRepoSummary::default()
         }),
+        services: dump_services(),
     };
     let worktree = FolderRepoRow {
         repo: repo(
@@ -622,6 +674,7 @@ fn dump_folder_repos(now: i64) -> FolderRepos {
             branch: Some("hotfix/1.2".to_owned()),
             ..FolderRepoSummary::default()
         }),
+        services: ServicesState::Nothing,
     };
     let bare = FolderRepoRow::new(repo("shop/site.git", FolderRepoKind::Bare));
     FolderRepos {
@@ -924,7 +977,7 @@ mod tests {
     }
 
     #[test]
-    fn the_dump_folder_lists_three_repositories_whose_first_name_ends_two_days_ago() {
+    fn the_dump_folder_lists_three_repositories_whose_first_has_a_services_line() {
         let rows = dump_folder_repos(1_700_000_000_000);
         let kinds: Vec<_> = rows.rows.iter().map(|r| r.repo.kind.clone()).collect();
         assert_eq!(kinds.len(), 3);
@@ -936,7 +989,9 @@ mod tests {
                 gitaverse_ui_model::row_aria(&rows.rows[0], false, false, 1_700_000_000_000 + skew);
             assert_eq!(
                 name,
-                "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago"
+                "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago, \
+                 2 services, data stores PostgreSQL and Redis, external systems Stripe and \
+                 SendGrid, from the saved model, 1 new and 1 gone since it was saved"
             );
         }
     }
@@ -1086,6 +1141,48 @@ mod tests {
                     assert!(v.shown);
                     assert!(matches!(v.export, Some((_, ExportDialog::Ready(_)))));
                 }
+                "architecture-changes" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.legend_open);
+                    assert_eq!(v.diagram, Diagram::Containers);
+                    assert!(v.selection.is_none());
+                    assert_eq!(v.since, Since::DaysAgo(30));
+                    // The names the accessibility rules expect on this screen.
+                    assert_eq!(
+                        gitaverse_ui_model::architecture::since_label(v),
+                        "Since: 30 days ago \u{b7} 4 changes"
+                    );
+                    let model = v.model.as_deref().unwrap();
+                    let layout = v.layout.as_deref().unwrap();
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| { n.name.contains(", new since 30 days ago, added ") })
+                    );
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| n.name.contains(", removed since 30 days ago"))
+                    );
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| n.name.contains(", changed since 30 days ago"))
+                    );
+                    let legend = gitaverse_ui_model::architecture::legend(model, layout, true);
+                    let entries: Vec<_> = legend.groups.iter().flat_map(|g| &g.entries).collect();
+                    assert!(
+                        entries
+                            .iter()
+                            .any(|e| e.name == "New, 2 parts, show only these")
+                    );
+                    assert!(entries.iter().any(|e| e.name == "\u{2264} 90 d"));
+                    assert!(legend.groups.iter().any(|g| g.title == "Fairly new"));
+                }
                 "diff-drawing" => {
                     assert!(!s.architecture_shown());
                     let f = s.sel_file.as_ref().unwrap();
@@ -1120,6 +1217,12 @@ mod tests {
                     let r = s.folder_repos.get(DUMP_FOLDER).unwrap();
                     assert_eq!(r.status, ScanStatus::Done);
                     assert_eq!(r.rows.len(), 3);
+                    // The first row has its services line, with the indicator of drift.
+                    let ServicesState::Ready(line) = &r.rows[0].services else {
+                        panic!("the first row has a services line");
+                    };
+                    assert_eq!(line.groups.len(), 3);
+                    assert_eq!(line.drift.as_deref(), Some("1 new, 1 gone since saved"));
                     assert!(r.selected.is_empty());
                 }
                 "confirm" => {
