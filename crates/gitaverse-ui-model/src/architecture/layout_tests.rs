@@ -8,6 +8,7 @@
 )]
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use proptest::prelude::*;
 
@@ -431,6 +432,94 @@ fn an_empty_diagram_says_what_was_looked_for() {
             }
         );
     }
+}
+
+/// Every card of every canvas diagram of `m` (with `options`) has room for its rows: the name
+/// row, the kind line and its card lines, its border and 4 px above and below.
+fn check_rows_fit(m: &ArchModel, options: &LayoutOptions, what: &str) {
+    for d in Diagram::ALL.into_iter().filter(|d| is_canvas(*d)) {
+        let l = arch_layout(m, None, d, options);
+        for n in &l.nodes {
+            let lines = f64::from(u32::try_from(n.card_lines().len()).unwrap());
+            let need = CARD_NAME_ROW + CARD_LINE * (1.0 + lines) + 2.0 + 8.0;
+            assert!(
+                need <= n.rect.h + 1e-9,
+                "{what}, {d:?}: the card of {} is {} high and needs {need}",
+                n.key,
+                n.rect.h
+            );
+            assert!((n.rows_height() + CARD_CHROME - need).abs() < 1e-9);
+        }
+    }
+}
+
+#[test]
+fn every_card_has_room_for_its_rows() {
+    let m = demo_model();
+    check_rows_fit(&m, &LayoutOptions::default(), "the demo");
+    let env = m.environments.first().map(|e| e.id.clone());
+    assert!(env.is_some());
+    let with_env = LayoutOptions {
+        environment: env,
+        ..LayoutOptions::default()
+    };
+    check_rows_fit(&m, &with_env, "the demo in an environment");
+    // A part with a path and the platform of the environment shows both.
+    let l = arch_layout(&m, None, Diagram::Containers, &with_env);
+    assert!(
+        l.nodes
+            .iter()
+            .any(|n| n.path.is_some() && !n.extra.is_empty() && n.card_lines().len() == 2)
+    );
+    // An entity of 12 fields and a system of 9 services.
+    let mut big = demo_model();
+    let entity = big.entities.first_mut().unwrap();
+    let field = entity.fields.first().cloned().unwrap();
+    while entity.fields.len() < 12 {
+        let mut f = field.clone();
+        f.name = Arc::from(format!("extra{}", entity.fields.len()));
+        f.primary = false;
+        f.references = None;
+        entity.fields.push(f);
+    }
+    let template = big
+        .containers
+        .iter()
+        .find(|c| !c.kind.is_data_store())
+        .cloned()
+        .unwrap();
+    while big
+        .containers
+        .iter()
+        .filter(|c| !c.kind.is_data_store())
+        .count()
+        < 9
+    {
+        let mut c = template.clone();
+        let name = format!("svc{}", big.containers.len());
+        c.id = ElementId::container(&format!("services/{name}"), &name);
+        c.name = Arc::from(name);
+        big.containers.push(c);
+    }
+    check_rows_fit(&big, &LayoutOptions::default(), "a large entity and system");
+    let ctx = arch_layout(&big, None, Diagram::Context, &LayoutOptions::default());
+    let sys = &ctx.nodes[ctx.node_by_key("sys:system").unwrap()];
+    assert_eq!(sys.card_lines().len(), MAX_SERVICES + 1);
+    // The cards of an entity and of a component show no path; a part's does.
+    let data = arch_layout(&big, None, Diagram::Data, &LayoutOptions::default());
+    for n in &data.nodes {
+        assert!(n.path.is_some() && n.card_lines().len() == n.extra.len());
+    }
+    assert!(
+        data.nodes
+            .iter()
+            .any(|n| n.card_lines().len() == MAX_FIELDS + 1)
+    );
+    let comps = arch_layout(&m, None, Diagram::Components, &LayoutOptions::default());
+    assert!(comps.nodes.iter().all(|n| n.card_lines().is_empty()));
+    let api = arch_layout(&m, None, Diagram::Containers, &LayoutOptions::default());
+    let api = &api.nodes[api.node_by_key("ctr:services/api#api").unwrap()];
+    assert_eq!(api.card_lines(), [api.path.as_deref().unwrap()]);
 }
 
 #[test]

@@ -53,11 +53,12 @@ pub use self::highlight::{
 };
 pub(crate) use self::highlight::{is_drawn, is_drawn_part, touch};
 pub use self::layout::{
-    ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BAND_GAP, BAND_MAX, CARD_H, CARD_W,
-    COMPONENT_H, COMPONENT_W, ENTITY_HEAD, ENTITY_LINE, GROUP_PAD, LANE_GAP, LANE_HEAD,
-    LayoutOptions, MARGIN, MAX_FIELDS, MAX_LINKS, MAX_PARTS, MAX_PER_LAYER, MAX_SERVICES,
-    Orientation, ROW_GAP, Rect, SLOT_GAP, Shape, arch_first, arch_last, arch_layout, arch_move,
-    diagram_of, group_key, is_canvas, left_out_text, placeholder_text,
+    ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BAND_GAP, BAND_MAX, CARD_CHROME, CARD_H,
+    CARD_LINE, CARD_NAME_ROW, CARD_W, COMPONENT_H, COMPONENT_W, ENTITY_HEAD, ENTITY_LINE,
+    GROUP_PAD, LANE_GAP, LANE_HEAD, LayoutOptions, MARGIN, MAX_FIELDS, MAX_LINKS, MAX_PARTS,
+    MAX_PER_LAYER, MAX_SERVICES, Orientation, ROW_GAP, Rect, SLOT_GAP, Shape, arch_first,
+    arch_last, arch_layout, arch_move, diagram_of, group_key, is_canvas, left_out_text,
+    placeholder_text,
 };
 pub use self::legend::{
     ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,
@@ -420,6 +421,11 @@ pub struct ArchView {
     pub expanded_groups: BTreeSet<String>,
     /// The diagram's zoom (1.0 is 100 %).
     pub zoom: f64,
+    /// The zoom the user chose for a diagram (with the zoom buttons, the keys or the wheel),
+    /// kept while the app runs (ui-spec.md section 5: the zoom is kept per tab, the pan
+    /// position is not). A diagram without an entry is fitted to its canvas by the view; Fit
+    /// removes the entry. It lays nothing out and is not saved.
+    pub user_zoom: BTreeMap<Diagram, f64>,
     /// The part under the pointer.
     pub hover: Option<ElementId>,
     /// The keyboard's part on the canvas.
@@ -482,6 +488,7 @@ impl Default for ArchView {
             collapsed: BTreeSet::new(),
             expanded_groups: BTreeSet::new(),
             zoom: 1.0,
+            user_zoom: BTreeMap::new(),
             hover: None,
             cursor: None,
             legend_hover: None,

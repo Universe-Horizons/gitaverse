@@ -30,10 +30,19 @@ pub const CARD_H: f64 = 66.0;
 pub const COMPONENT_W: f64 = 204.0;
 /// A Components card's height.
 pub const COMPONENT_H: f64 = 50.0;
-/// The head of an entity card (its name).
-pub const ENTITY_HEAD: f64 = 46.0;
-/// One line of an entity card (a field).
-pub const ENTITY_LINE: f64 = 16.0;
+/// The head of an entity card: its name row and kind line, the border and the least padding
+/// ([`CARD_NAME_ROW`] + [`CARD_LINE`] + [`CARD_CHROME`]).
+pub const ENTITY_HEAD: f64 = CARD_NAME_ROW + CARD_LINE + CARD_CHROME;
+/// One line of an entity card (a field): a card's line.
+pub const ENTITY_LINE: f64 = CARD_LINE;
+/// The name row of a card, as high as its icon chip (ui-spec.md section 5.1). The vertical
+/// measures of a card are the view model's, so that the mock, the tests and the view agree.
+pub const CARD_NAME_ROW: f64 = 20.0;
+/// Every further line of a card: the kind line and each of [`ArchNode::card_lines`].
+pub const CARD_LINE: f64 = 16.0;
+/// What a card's rows leave of its height at the least: its border (1 px above and below) and
+/// 4 px of padding above and below the rows.
+pub const CARD_CHROME: f64 = 10.0;
 /// The gap between two lanes (columns).
 pub const LANE_GAP: f64 = 64.0;
 /// The gap between two cards of a lane (columns).
@@ -210,6 +219,28 @@ impl ArchNode {
     /// The tooltip: the full name, the kind and the path.
     pub fn tooltip(&self) -> String {
         part_tooltip(&self.title, &self.kind_line, self.path.as_deref())
+    }
+
+    /// The mono lines the card shows under its kind line: its path, then its further lines
+    /// ([`extra`](Self::extra)). An entity's card and a component's card show no path, for
+    /// they have no room for one (ui-spec.md section 5.1: an entity's name, then up to six
+    /// fields; a component's name, then its layer and role); their path stays in the tooltip,
+    /// the accessible description and Details.
+    pub fn card_lines(&self) -> Vec<&str> {
+        let path = match (self.shape, self.kind) {
+            (Shape::Entity, _) | (_, Some(ElementKind::Component)) => None,
+            _ => self.path.as_deref(),
+        };
+        path.into_iter()
+            .chain(self.extra.iter().map(String::as_str))
+            .collect()
+    }
+
+    /// The height of the card's rows: the name row, the kind line and the
+    /// [`card_lines`](Self::card_lines), at 100 % zoom.
+    pub fn rows_height(&self) -> f64 {
+        let lines = f64::from(u32::try_from(self.card_lines().len()).unwrap_or(u32::MAX));
+        CARD_NAME_ROW + CARD_LINE * (1.0 + lines)
     }
 }
 
@@ -709,7 +740,7 @@ fn containers(model: &ArchModel, options: &LayoutOptions, visits: &mut usize) ->
         })
         .collect();
     let h = if env.is_some() {
-        CARD_H + ENTITY_LINE
+        CARD_H + CARD_LINE
     } else {
         CARD_H
     };
@@ -799,10 +830,10 @@ fn data(model: &ArchModel, visits: &mut usize) -> ArchLayout {
     columns(&labels, cands, edges, CARD_W, &entity_height, visits)
 }
 
-/// The height of a card: an entity's or the system's grows with its lines.
+/// The height of a card that grows with its lines (an entity's, the system's): its rows and
+/// the least room around them.
 fn entity_height(n: &ArchNode) -> f64 {
-    let lines = f64::from(u32::try_from(n.extra.len()).unwrap_or(u32::MAX));
-    ENTITY_HEAD + ENTITY_LINE * lines
+    n.rows_height() + CARD_CHROME
 }
 
 /// The lines of an entity card: its fields (keys first), at most [`MAX_FIELDS`], then "… N more".

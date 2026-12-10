@@ -121,6 +121,14 @@ impl ArchInner {
     }
 }
 
+/// The shown diagram of `v` comes back at the zoom the user chose for it, when they chose one;
+/// otherwise the zoom stays, and the view fits the diagram.
+fn restore_user_zoom(v: &mut ArchView) {
+    if let Some(zoom) = v.user_zoom.get(&v.diagram) {
+        v.zoom = *zoom;
+    }
+}
+
 /// The first drawn part with an element (lanes in order), or the last with `last`: the
 /// keyboard's part is an element, so a group node or a trigger is passed over.
 fn cursor_end(layout: &ArchLayout, last: bool) -> Option<ElementId> {
@@ -817,7 +825,8 @@ impl AppStore {
 
     // ------------------------------------------------------------------ what is shown
 
-    /// Shows the diagram tab `diagram`.
+    /// Shows the diagram tab `diagram`, at the zoom the user chose for it when there is one
+    /// ([`ArchView::user_zoom`]); without one the view fits it to its canvas.
     pub fn set_arch_diagram(&self, diagram: Diagram) {
         let changed = self.touch_active_arch(|v| {
             if v.diagram == diagram {
@@ -825,6 +834,7 @@ impl AppStore {
             }
             v.diagram = diagram;
             v.menu = None;
+            restore_user_zoom(v);
             true
         });
         if let Some(key) = changed {
@@ -867,7 +877,10 @@ impl AppStore {
                 v.selection = Some(id);
                 v.excerpts.clear();
             }
-            v.diagram = diagram;
+            if v.diagram != diagram {
+                v.diagram = diagram;
+                restore_user_zoom(v);
+            }
             true
         });
         if let Some(key) = changed {
@@ -968,14 +981,37 @@ impl AppStore {
 
     // ------------------------------------------------------------------ zoom and menus
 
-    /// Sets the diagram's zoom, clamped to [`ARCH_ZOOM_MIN`]..[`ARCH_ZOOM_MAX`].
+    /// Sets the diagram's zoom, clamped to [`ARCH_ZOOM_MIN`]..[`ARCH_ZOOM_MAX`], as the zoom the
+    /// user chose for the shown diagram ([`ArchView::user_zoom`]).
     pub fn set_arch_zoom(&self, zoom: f64) {
         if zoom.is_nan() {
             return;
         }
         let zoom = zoom.clamp(ARCH_ZOOM_MIN, ARCH_ZOOM_MAX);
         self.touch_active_arch(|v| {
-            if (v.zoom - zoom).abs() < 1e-9 {
+            let recorded = v
+                .user_zoom
+                .insert(v.diagram, zoom)
+                .is_some_and(|old| (old - zoom).abs() < 1e-9);
+            if (v.zoom - zoom).abs() < 1e-9 && recorded {
+                return false;
+            }
+            v.zoom = zoom;
+            true
+        });
+    }
+
+    /// Sets the zoom at which the shown diagram fits its canvas (Fit, `0`, and the view's own
+    /// fit), clamped as [`set_arch_zoom`](Self::set_arch_zoom) clamps it: the diagram is no
+    /// longer at a zoom the user chose, so its entry of [`ArchView::user_zoom`] goes.
+    pub fn fit_arch_zoom(&self, zoom: f64) {
+        if zoom.is_nan() {
+            return;
+        }
+        let zoom = zoom.clamp(ARCH_ZOOM_MIN, ARCH_ZOOM_MAX);
+        self.touch_active_arch(|v| {
+            let had = v.user_zoom.remove(&v.diagram).is_some();
+            if (v.zoom - zoom).abs() < 1e-9 && !had {
                 return false;
             }
             v.zoom = zoom;

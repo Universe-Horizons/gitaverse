@@ -422,6 +422,62 @@ fn the_zoom_is_clamped_and_steps_by_a_tenth() {
 }
 
 #[test]
+fn the_zoom_the_user_chose_is_kept_per_diagram_and_fit_lets_it_go() {
+    let w = shop();
+    w.shown();
+    w.store.set_arch_diagram(Diagram::Containers);
+    let built = w.store.arch_layouts_built();
+    let entry = |d: Diagram| w.view().user_zoom.get(&d).copied();
+    assert_eq!(entry(Diagram::Containers), None, "nothing chosen yet");
+    // Each of the four zoom actions records the zoom for the shown diagram.
+    w.store.set_arch_zoom(0.7);
+    assert_eq!(entry(Diagram::Containers), Some(0.7));
+    w.store.arch_zoom_in();
+    assert!((entry(Diagram::Containers).unwrap() - 0.8).abs() < 1e-9);
+    w.store.arch_zoom_out();
+    w.store.arch_zoom_out();
+    assert!((entry(Diagram::Containers).unwrap() - 0.6).abs() < 1e-9);
+    w.store.reset_arch_zoom();
+    assert_eq!(entry(Diagram::Containers), Some(1.0));
+    w.store.set_arch_zoom(0.6);
+    // Another diagram without an entry keeps the zoom (the view fits it) and records nothing.
+    w.store.set_arch_diagram(Diagram::Data);
+    assert_eq!(entry(Diagram::Data), None);
+    w.store.fit_arch_zoom(0.9);
+    assert!((w.view().zoom - 0.9).abs() < 1e-9);
+    assert_eq!(
+        entry(Diagram::Data),
+        None,
+        "a fit is not a zoom the user chose"
+    );
+    // Coming back to Containers restores the zoom chosen there.
+    w.store.set_arch_diagram(Diagram::Containers);
+    assert!((w.view().zoom - 0.6).abs() < 1e-9);
+    // Opening an element of a diagram with an entry restores it too.
+    w.store.set_arch_diagram(Diagram::Data);
+    w.store.open_arch_element(id("ctr:services/api#api"));
+    assert_eq!(w.view().diagram, Diagram::Containers);
+    assert!((w.view().zoom - 0.6).abs() < 1e-9);
+    // Fit clears the entry, clamped as set_arch_zoom clamps.
+    w.store.fit_arch_zoom(0.1);
+    assert!((w.view().zoom - 0.25).abs() < 1e-9);
+    assert_eq!(entry(Diagram::Containers), None);
+    w.store.fit_arch_zoom(f64::NAN);
+    assert!((w.view().zoom - 0.25).abs() < 1e-9);
+    // None of it laid anything out beyond the changes of diagram.
+    assert_eq!(w.store.arch_layouts_built(), built + 4);
+    let before = w.store.arch_layouts_built();
+    w.store.set_arch_zoom(1.2);
+    w.store.fit_arch_zoom(0.8);
+    w.store.arch_zoom_in();
+    assert_eq!(
+        w.store.arch_layouts_built(),
+        before,
+        "a zoom lays nothing out"
+    );
+}
+
+#[test]
 fn a_menu_closes_first_with_escape() {
     let w = shop();
     w.shown();
