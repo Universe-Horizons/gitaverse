@@ -11,6 +11,7 @@ Rust-only (no TypeScript package): the model of a repository's architecture ([AD
 | `canonical` | `canonicalize`, `validate`, `guard_matched` | `tests/canonical.rs`, `tests/props.rs` |
 | `document` | `ArchDocument` (`to_json`, `from_json`), `apply_overrides`, export preferences, `carry_flows`, `same_architecture`, `summary` | `tests/document.rs` |
 | `diff` | `diff`, `with_removed`: new, changed, removed and moved elements by semantic attributes | `tests/diff.rs`, `tests/props.rs` |
+| `names::with_names` | the names of a model's parts in place of their ids in a value of the diff (the export and the view model both call it) | `src/names_tests.rs` |
 
 `tests/support/mod.rs` builds the shared model: a small shop with every kind of element and all ten tones. The golden document is re-recorded with `GOLDEN_RECORD=1 cargo test -p gitaverse-arch-model --test document`; review the diff.
 

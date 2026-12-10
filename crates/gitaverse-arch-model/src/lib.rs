@@ -13,7 +13,9 @@
 //! - [`document`]: the saved [`ArchDocument`], overrides, export preferences, [`carry_flows`],
 //!   [`same_architecture`] and [`summary`];
 //! - [`diff`](mod@diff): [`diff()`] and [`with_removed`], what is new, changed or removed between two
-//!   models.
+//!   models;
+//! - [`names`]: [`with_names`], the names of a model's parts in place of their ids in a value
+//!   of the diff.
 //!
 //! A pure crate: no I/O, no clock, no environment (rust-coding-standards.md §3). A Rust
 //! addition: it ports no TypeScript module.
@@ -24,6 +26,7 @@ pub mod document;
 pub mod facts;
 pub mod ids;
 pub mod model;
+pub mod names;
 pub mod tone;
 
 pub use crate::canonical::{
@@ -49,4 +52,5 @@ pub use crate::model::{
     NoteKind, Origin, Pipeline, PipelineSystem, Relation, RelationKind, SCHEMA, StepKind, System,
     Trigger, TriggerKind,
 };
+pub use crate::names::with_names;
 pub use crate::tone::{Tone, layer_tone, tone_of, tone_of_container, tone_of_external};
