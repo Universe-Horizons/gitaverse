@@ -103,6 +103,7 @@ impl Dialog {
                 Modal::Profile => "profile",
                 Modal::Init => "init",
                 Modal::WhatsNew => "whats-new",
+                Modal::ArchExport => "arch-export",
             },
         }
     }
@@ -136,6 +137,7 @@ pub fn dialog_title(s: &AppState) -> Option<String> {
             Modal::Profile => PROFILE_TITLE.to_owned(),
             Modal::Init => gitaverse_ui_model::init::INIT_DIALOG_TITLE.to_owned(),
             Modal::WhatsNew => gitaverse_ui_model::WHATS_NEW_TITLE.to_owned(),
+            Modal::ArchExport => "Export architecture diagrams".to_owned(),
             Modal::Credential => {
                 let p = s.credential.as_ref()?;
                 if p.kind == CredentialKind::HostKey {
@@ -488,6 +490,8 @@ impl Render for Modals {
                 Modal::Profile => self.profile_dialog(&s, &store, window, cx),
                 Modal::Init => self.init_dialog(&s, &store, window, cx),
                 Modal::WhatsNew => self.whats_new_dialog(&s, &store, window, cx),
+                // The Export dialog's body arrives with the window's Architecture (F-198).
+                Modal::ArchExport => div().into_any_element(),
             },
         };
         let t = *theme(cx);
