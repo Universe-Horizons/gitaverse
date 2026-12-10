@@ -324,8 +324,10 @@ impl ArchitectureView {
             let store = Arc::clone(store);
             let on = chip_state.on;
             let enabled = chip_state.enabled;
+            // Off and disabled when the system asks for reduced motion (ui-spec.md section 5).
             ChipButton::new("arch-motion", MOTION)
                 .on(on)
+                .disabled(!enabled)
                 .title(chip_state.tooltip)
                 .on_click(move |_, _, _| {
                     if enabled {

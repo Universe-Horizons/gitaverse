@@ -772,6 +772,13 @@ fn reduced_motion_paints_no_dot_and_moves_nothing(cx: &mut TestAppContext) {
     let (dots, timer) = w.dots();
     assert!(dots.is_empty());
     assert!(!timer);
+    // The Motion chip is off and disabled: a click turns nothing on.
+    w.click("chip-arch-motion");
+    let (dots, timer) = w.dots();
+    assert!(
+        dots.is_empty() && !timer,
+        "the disabled chip changed nothing"
+    );
     let group = w
         .layout()
         .nodes
