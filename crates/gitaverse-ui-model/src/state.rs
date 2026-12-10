@@ -1236,6 +1236,19 @@ impl AppState {
             .and_then(|t| t.path.as_deref())
     }
 
+    /// A menu or an overlay of the window is open: a dialog, a confirmation, the palette, a
+    /// credential prompt, a context menu, the drop menu or the pull options. Hover tooltips do
+    /// not show then, so none draws over it.
+    pub fn menu_or_overlay_open(&self) -> bool {
+        self.modal.is_some()
+            || self.confirm.is_some()
+            || self.palette
+            || self.credential.is_some()
+            || self.ctx.is_some()
+            || self.drop.is_some()
+            || self.pull_menu
+    }
+
     /// The repositories of the active folder tab's home, when the active tab is a folder tab.
     pub fn active_folder_repos(&self) -> Option<&crate::folder_repos::FolderRepos> {
         self.folder_repos.get(self.active_folder()?)

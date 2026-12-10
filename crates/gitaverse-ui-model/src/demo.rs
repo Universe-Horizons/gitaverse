@@ -189,8 +189,30 @@ pub fn js_round(x: f64) -> f64 {
     (x + 0.5).floor()
 }
 
-/// `just now`, `yesterday`, `5 days ago`, `3 months ago` (TS `relativeDate`; TS defaulted `now`
-/// to [`DEMO_NOW`]).
+/// Whole calendar months from `from` to `to` (milliseconds since the Unix epoch, in UTC): the
+/// month count goes up on the same day of the month at the same time of day (a month that has
+/// no such day, as 31 March to 30 April, counts once the next month starts). Negative when
+/// `to` is before `from`.
+pub fn calendar_months_between(from: i64, to: i64) -> i64 {
+    let (a, b) = (civil_utc(from), civil_utc(to));
+    let month_index = |c: &CivilTime| c.year * 12 + i64::try_from(c.month).unwrap_or(0);
+    let months = month_index(&b) - month_index(&a);
+    // Not there yet within the last month: the day (then the time of day) comes before.
+    let (from_ms, to_ms) = (from.rem_euclid(MS_PER_DAY), to.rem_euclid(MS_PER_DAY));
+    if months > 0 && (b.day, to_ms) < (a.day, from_ms) {
+        months - 1
+    } else if months < 0 && (b.day, to_ms) > (a.day, from_ms) {
+        months + 1
+    } else {
+        months
+    }
+}
+
+/// `just now`, `yesterday`, `5 days ago`, `3 months ago`, `3 years ago` (TS `relativeDate`, plus
+/// years; TS defaulted `now` to [`DEMO_NOW`]). Days round to the nearest whole day and months
+/// to the nearest 30 days, as in TS, but never past 11: from twelve whole calendar months
+/// ([`calendar_months_between`]) on it says years, those months divided by twelve and rounded
+/// as the months are (17 months is `1 year ago`, 18 is `2 years ago`, 35 is `3 years ago`).
 #[expect(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
@@ -207,7 +229,15 @@ pub fn relative_date(ts: i64, now: i64) -> String {
     if d < 30 {
         return format!("{d} days ago");
     }
-    let m = js_round(d as f64 / 30.0) as i64;
+    let months = calendar_months_between(ts, now);
+    if months >= 12 {
+        let years = js_round(months as f64 / 12.0) as i64;
+        return format!(
+            "{years}{}",
+            if years > 1 { " years ago" } else { " year ago" }
+        );
+    }
+    let m = (js_round(d as f64 / 30.0) as i64).clamp(1, 11);
     format!("{m}{}", if m > 1 { " months ago" } else { " month ago" })
 }
 

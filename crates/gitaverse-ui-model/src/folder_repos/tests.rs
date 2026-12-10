@@ -234,11 +234,13 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
     assert_eq!(t.sync, "↑2 ↓1");
     assert_eq!(t.state, "● 3 changed");
     assert!(t.state_warn && !t.state_error && !t.state_faint);
-    assert_eq!(t.last, "fix login · 2 days ago");
+    assert_eq!(t.last, "fix login");
+    assert_eq!(t.age, "2 days ago");
     assert_eq!(
         t.tooltip,
         format!("fix login\nAna Lima · {}", format_date(NOW - 2 * DAY))
     );
+    assert_eq!(t.tooltip_on, TooltipOn::LastCommit);
 
     let mut s = summary("feat/cart", 0);
     s.ahead = Some(2);
@@ -287,7 +289,22 @@ fn a_cut_listing_an_operation_and_odd_heads_are_said() {
     assert_eq!(t.branch, "(no commits yet)");
     assert!(!t.branch_pill);
     assert_eq!(t.last, "");
+    assert_eq!(t.age, "");
     assert_eq!(t.tooltip, "");
+    assert_eq!(t.tooltip_on, TooltipOn::Nothing);
+}
+
+#[test]
+fn a_last_commit_years_back_says_years() {
+    let mut s = summary("main", 0);
+    if let Some(c) = s.last_commit.as_mut() {
+        c.time_ms = NOW - 1_073 * DAY;
+    }
+    let row = ready("shop/api", s);
+    let t = row_text(&row, false, NOW);
+    assert_eq!(t.last, "fix login");
+    assert_eq!(t.age, "3 years ago");
+    assert!(row_aria(&row, false, false, NOW).ends_with("last commit fix login, 3 years ago"));
 }
 
 #[test]
@@ -308,6 +325,7 @@ fn rows_not_read_failed_or_bare_say_so() {
     assert_eq!(t.state, "could not be read");
     assert!(t.state_error && !t.state_faint);
     assert_eq!(t.tooltip, "Permission denied");
+    assert_eq!(t.tooltip_on, TooltipOn::State);
 
     let mut bare = FolderRepoRow::new(repo("archive/site.git"));
     bare.repo.kind = FolderRepoKind::Bare;
@@ -320,6 +338,7 @@ fn rows_not_read_failed_or_bare_say_so() {
         "Bare repositories have no working folder, so there is nothing to show yet."
     );
     assert_eq!(t.tooltip, BARE_NO_WORKING_FOLDER);
+    assert_eq!(t.tooltip_on, TooltipOn::Kind);
 }
 
 #[test]

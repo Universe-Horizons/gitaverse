@@ -358,6 +358,20 @@ pub struct HeaderText {
     pub ask: bool,
 }
 
+/// The part of a row its tooltip belongs to ([`RowText::tooltip_on`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TooltipOn {
+    /// The row has no tooltip.
+    #[default]
+    Nothing,
+    /// The last commit and its age (its full summary, author and date).
+    LastCommit,
+    /// The state (`could not be read`: the reason).
+    State,
+    /// The kind's chip (`bare`: why there is nothing to show).
+    Kind,
+}
+
 /// What a row shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[expect(
@@ -386,11 +400,16 @@ pub struct RowText {
     pub state_error: bool,
     /// `state` is drawn faint (the summary is being read: `reading…`).
     pub state_faint: bool,
-    /// The last commit (`fix login · 2 days ago`); empty without one.
+    /// The last commit's summary (`fix login`); empty without one.
     pub last: String,
+    /// When the last commit was made (`2 days ago`, `3 years ago`); empty without one.
+    pub age: String,
     /// The tooltip: the last commit's full summary, author and date, why the row could not be
     /// read, or why a bare repository has nothing to show; empty for none.
     pub tooltip: String,
+    /// Where the tooltip shows: only on that part of the row, so it never covers the next
+    /// row's check box while the pointer is on this one's.
+    pub tooltip_on: TooltipOn,
 }
 
 /// How many levels a scan searches after `deeper` presses of "Scan deeper".
@@ -569,6 +588,7 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
     }
     if row.is_bare() {
         BARE_NO_WORKING_FOLDER.clone_into(&mut t.tooltip);
+        t.tooltip_on = TooltipOn::Kind;
         return t;
     }
     let s = match &row.summary {
@@ -581,6 +601,7 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
             COULD_NOT_BE_READ.clone_into(&mut t.state);
             t.state_error = true;
             reason.clone_into(&mut t.tooltip);
+            t.tooltip_on = TooltipOn::State;
             return t;
         }
         SummaryState::Ready(s) => s,
@@ -627,8 +648,10 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
     };
     t.state_warn = t.state != CLEAN;
     if let Some(c) = &s.last_commit {
-        t.last = format!("{} · {}", c.summary, relative_date(c.time_ms, now_ms));
+        t.last.clone_from(&c.summary);
+        t.age = relative_date(c.time_ms, now_ms);
         t.tooltip = format!("{}\n{} · {}", c.summary, c.author, format_date(c.time_ms));
+        t.tooltip_on = TooltipOn::LastCommit;
     }
     t
 }

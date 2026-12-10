@@ -825,6 +825,112 @@ fn opening_the_selected_rows_opens_only_those() {
 }
 
 #[test]
+fn the_rows_opened_are_unselected_when_the_bulk_open_ends() {
+    let w = art(|b| {
+        script(b, &many(4));
+        b.open_by_path
+            .insert(under("r002"), Err(bridge_error("Io", "Permission denied")));
+    });
+    for rel in ["r000", "r001", "r002"] {
+        w.store.toggle_folder_repo(&under(rel));
+    }
+    assert_eq!(open_button(&w.repos()).0, "Open selected (3)");
+    w.bridge.lock().hold = true;
+    w.store.open_folder_repos();
+    w.ex.settle();
+    // While it runs, the selection stays.
+    assert_eq!(w.repos().selected.len(), 3);
+    w.bridge.release(0);
+    w.ex.settle();
+    w.bridge.release(1);
+    w.ex.settle();
+    w.bridge.release(2);
+    w.ex.settle();
+    assert_eq!(w.last_toast().msg, "Opened 2 repositories, 1 left out");
+    // The one that failed stays selected, to try again.
+    let selected: Vec<String> = w.repos().selected.into_iter().collect();
+    assert_eq!(selected, vec![under("r002")]);
+    assert_eq!(open_button(&w.repos()).0, "Open selected (1)");
+}
+
+#[test]
+fn opening_the_selected_rows_unselects_them_and_the_button_says_open_all_again() {
+    let w = art(|b| script(b, &many(5)));
+    for rel in ["r000", "r002", "r004"] {
+        w.store.toggle_folder_repo(&under(rel));
+    }
+    assert_eq!(open_button(&w.repos()).0, "Open selected (3)");
+    w.store.open_folder_repos();
+    w.ex.settle();
+    assert_eq!(w.last_toast().msg, "Opened 3 repositories");
+    assert!(w.repos().selected.is_empty());
+    assert_eq!(open_button(&w.repos()).0, "Open all");
+
+    // A selected row that has a tab already is unselected too, with the ones opened.
+    w.store.toggle_folder_repo(&under("r000"));
+    w.store.toggle_folder_repo(&under("r001"));
+    w.store.open_folder_repos();
+    w.ex.settle();
+    assert_eq!(w.last_toast().msg, "Opened 1 repository");
+    assert!(w.repos().selected.is_empty());
+
+    // Every selected row has a tab: nothing to open, and nothing stays selected.
+    w.store.toggle_folder_repo(&under("r002"));
+    w.store.open_folder_repos();
+    assert_eq!(w.last_toast().msg, ALL_OPEN_ALREADY);
+    assert!(w.repos().selected.is_empty());
+}
+
+#[test]
+fn rows_left_out_by_the_tab_limit_stay_selected() {
+    let w = art(|b| script(b, &many(4)));
+    while w.st().tabs.len() < SESSION_TABS_MAX - 2 {
+        w.store.new_tab();
+    }
+    w.ex.settle();
+    w.store.activate_tab(0);
+    w.ex.settle();
+    w.store.select_all_folder_repos();
+    w.store.open_folder_repos();
+    w.ex.settle();
+    assert_eq!(w.last_toast().msg, "Opened 2 repositories, 2 left out");
+    let selected: Vec<String> = w.repos().selected.into_iter().collect();
+    assert_eq!(selected, vec![under("r002"), under("r003")]);
+}
+
+#[test]
+fn tooltips_wait_while_a_menu_or_an_overlay_is_open() {
+    let base = initial_state(true);
+    assert!(!base.menu_or_overlay_open());
+    let opened: [fn(&mut AppState); 5] = [
+        |s| s.palette = true,
+        |s| s.pull_menu = true,
+        |s| s.modal = Some(crate::state::Modal::ForcePush),
+        |s| {
+            s.ctx = Some(crate::state::ContextMenu {
+                x: 1.0,
+                y: 2.0,
+                id: None,
+                lane: Some(0),
+            });
+        },
+        |s| {
+            s.drop = Some(crate::state::DropMenu {
+                src: 0,
+                dst: 1,
+                x: 1.0,
+                y: 2.0,
+            });
+        },
+    ];
+    for open in opened {
+        let mut s = base.clone();
+        open(&mut s);
+        assert!(s.menu_or_overlay_open());
+    }
+}
+
+#[test]
 fn opening_more_than_eight_asks_first() {
     let w = art(|b| script(b, &many(9)));
     let tabs = w.st().tabs.len();

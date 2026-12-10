@@ -61,6 +61,10 @@ pub(super) struct BulkOpen {
     opened: usize,
     /// Repositories left out for the tab limit.
     limited: usize,
+    /// The folders a tab shows now: the ones opened, and the ones asked for that had a tab
+    /// already. Their rows are unselected when the bulk open ends; the ones left out stay
+    /// selected, to try again.
+    shown: Vec<String>,
     /// The queue is being worked through.
     running: bool,
 }
@@ -704,7 +708,8 @@ impl AppStore {
 
     /// "Open selected" or "Open all" in the header: the selected rows, or every visible row
     /// when none is selected ([`open_all_folder_repos`](Self::open_all_folder_repos) for the
-    /// rules).
+    /// rules). When it ends, the rows a tab shows are unselected and the ones left out stay
+    /// selected.
     pub fn open_folder_repos(&self) {
         let s = self.state();
         let Some(r) = s.active_folder_repos() else {
@@ -750,16 +755,17 @@ impl AppStore {
     /// Opens the repositories at `paths` in background tabs, after asking when there are many.
     fn open_many(&self, paths: Vec<String>) {
         let s = self.state();
-        let listed = paths.len();
-        let paths: Vec<String> = paths.into_iter().filter(|p| !has_tab(&s, p)).collect();
-        if paths.is_empty() {
-            if listed > 0 {
+        let to_open = paths.iter().filter(|p| !has_tab(&s, p)).count();
+        if to_open == 0 {
+            if !paths.is_empty() {
+                // Every one has a tab: nothing is left to open, so none stays selected.
+                self.unselect_folder_repos(&paths);
                 self.toast(ALL_OPEN_ALREADY, ToastOptions::with_icon("info"));
             }
             return;
         }
-        if paths.len() > CONFIRM_ABOVE {
-            let n = paths.len();
+        if to_open > CONFIRM_ABOVE {
+            let n = to_open;
             let run = self.callback(move |store| store.start_bulk_open(paths.clone()));
             self.confirm(Confirm {
                 title: format!("Open {n} repositories in tabs?"),
@@ -781,8 +787,11 @@ impl AppStore {
         };
         let s = self.state();
         let mut wanted: Vec<String> = Vec::new();
+        let mut shown: Vec<String> = Vec::new();
         for p in paths {
-            if !has_tab(&s, &p) && !wanted.contains(&p) {
+            if has_tab(&s, &p) {
+                shown.push(p);
+            } else if !wanted.contains(&p) {
                 wanted.push(p);
             }
         }
@@ -817,6 +826,7 @@ impl AppStore {
             let bulk = &mut inner.bulk_open;
             bulk.queue.extend(jobs);
             bulk.limited += limited;
+            bulk.shown.extend(shown);
             let start = !bulk.running;
             bulk.running = true;
             start
@@ -891,12 +901,29 @@ impl AppStore {
             return;
         }
         if self.fill_repo_placeholder(id, None, &snap, asked) {
-            self.inner().bulk_open.opened += 1;
+            let mut inner = self.inner();
+            inner.bulk_open.opened += 1;
+            inner.bulk_open.shown.push(path.to_owned());
         }
     }
 
-    /// The end of a bulk open: one toast, and the recent list reloaded once.
+    /// Unselects the rows of `paths` in every folder home (a tab shows them now).
+    fn unselect_folder_repos(&self, paths: &[String]) {
+        self.update(|s| {
+            let mut changed = false;
+            for r in s.folder_repos.values_mut() {
+                for p in paths {
+                    changed |= r.selected.remove(p);
+                }
+            }
+            changed
+        });
+    }
+
+    /// The end of a bulk open: the rows it opened are unselected (the open button reads
+    /// "Open all" again once all of them were), one toast, and the recent list reloaded once.
     fn finish_bulk_open(&self, done: &BulkOpen) {
+        self.unselect_folder_repos(&done.shown);
         let (msg, fix) =
             bulk_open_notice(done.opened, &done.failures, done.limited, SESSION_TABS_MAX);
         let mut options = ToastOptions::with_icon(if fix.is_some() {
