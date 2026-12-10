@@ -20,8 +20,8 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchNode, CARD_LINE, CARD_NAME_ROW, Confidence, Lod, Shape, Status, Strength, confidence_chip,
-    status_word,
+    ArchNode, CARD_LINE, CARD_NAME_ROW, Confidence, ElementKind, Lod, Shape, Status, Strength,
+    confidence_chip, status_word,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{TOOLTIP_DELAY, focus_ring_shadows, tooltip};
@@ -201,6 +201,10 @@ pub(super) fn card(
     // chip, every further line one line high, none of them shrinking, the block centred.
     let name_row = scaled(CARD_NAME_ROW, z);
     let line = scaled(CARD_LINE, z);
+    // The card draws its card title: in Components the name without the prefix the
+    // repository's components share. A component's name is cut in the middle, where the names
+    // of one repository differ least ("adapter…claude"); any other name at its end.
+    let component = n.kind == Some(ElementKind::Component);
     let name = div()
         .debug_selector({
             let key = key.clone();
@@ -208,13 +212,21 @@ pub(super) fn card(
         })
         .flex_1()
         .min_w_0()
-        .truncate()
+        .map(|d| {
+            if component {
+                d.overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_middle()
+            } else {
+                d.truncate()
+            }
+        })
         .text_size(zoomed(name_size, z))
         .line_height(name_row)
         .font_weight(font::SEMIBOLD)
         .text_color(name_color)
         .when(removed, Styled::line_through)
-        .child(n.title.clone());
+        .child(n.card_title.clone());
     let head = div()
         .debug_selector({
             let key = key.clone();
@@ -397,6 +409,7 @@ pub(super) fn card(
         format!("arch-card-{key}-opacity-{:.2}", spec.opacity),
         format!("arch-card-{key}-chip-{}", color_tag(kind_color)),
         format!("arch-card-{key}-lod-{}", lod_word(spec.lod)),
+        format!("arch-card-{key}-shows:{}", n.card_title),
         format!(
             "arch-card-{key}-border-{}-{:.2}",
             color_tag(border_rgba),

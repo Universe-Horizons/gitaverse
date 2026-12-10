@@ -2169,6 +2169,70 @@ fn the_outline_and_details_have_heads_level_with_the_pane_head(cx: &mut TestAppC
     );
 }
 
+// ------------------------------------------------------------------ Components as the mock
+
+impl Win<'_> {
+    /// The left and right edges of every layer's background drawn in Components.
+    fn layer_edges(&mut self) -> Vec<(String, f32, f32)> {
+        let keys: Vec<String> = self.layout().groups.iter().map(|g| g.key.clone()).collect();
+        keys.into_iter()
+            .map(|k| {
+                let b = self.bounds(&format!("arch-layer-{k}"));
+                let left = f32::from(b.origin.x);
+                (k, left, left + f32::from(b.size.width))
+            })
+            .collect()
+    }
+}
+
+#[gpui::test]
+fn a_component_card_draws_its_name_without_the_shared_prefix(cx: &mut TestAppContext) {
+    let mut m = demo_model();
+    for c in &mut m.components {
+        c.name = Arc::from(format!("acme-{}", c.name));
+    }
+    let mut w = shop(cx, Some(found(m)));
+    w.click("tab-arch-tab-components");
+    let layout = w.layout();
+    assert_eq!(layout.nodes.len(), 7);
+    for n in &layout.nodes {
+        let short = n.title.strip_prefix("acme-").expect("a prefixed name");
+        assert_eq!(n.card_title, short);
+        assert!(
+            w.has(&format!("arch-card-{}-shows:{short}", n.key)),
+            "{} draws {short}",
+            n.title
+        );
+        assert!(!w.has(&format!("arch-card-{}-shows:{}", n.key, n.title)));
+    }
+    // The full name stays the card's accessible name and its tooltip's first line.
+    let api_client = &layout.nodes[layout
+        .node_by_key("cmp:packages/api-client")
+        .expect("api-client")];
+    assert!(api_client.name.starts_with("acme-api-client, "));
+    assert!(api_client.tooltip().starts_with("acme-api-client\n"));
+}
+
+#[gpui::test]
+fn the_layers_of_components_share_their_left_and_right_edges(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Components);
+    w.store.set_arch_motion(false);
+    w.settle();
+    let edges = w.layer_edges();
+    assert!(edges.len() >= 3, "{edges:?}");
+    let (_, left, right) = edges[0].clone();
+    for (key, l, r) in &edges {
+        assert!(
+            (l - left).abs() <= 0.5 && (r - right).abs() <= 0.5,
+            "{key} spans {l}..{r}, the first layer {left}..{right}"
+        );
+    }
+    // The demo's components keep their names.
+    for n in &w.layout().nodes {
+        assert!(w.has(&format!("arch-card-{}-shows:{}", n.key, n.title)));
+    }
+}
+
 // ------------------------------------------------------------------ change over time (wave 4)
 
 /// Change over time in the view (F-199; ui-spec.md sections 5 to 8 and 15.3 to 15.7): status
