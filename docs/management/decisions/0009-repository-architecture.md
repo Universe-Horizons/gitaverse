@@ -66,6 +66,8 @@ Later waves add `gitaverse-app-architecture` (L3: trees, discovery on the blocki
 
 **Export.** One Markdown document between markers, a legend and six sections, each a Mermaid block with its evidence table and notes. Nodes carry their own fill, border and text colours, so the diagrams read on GitHub's light and dark pages. No date, commit id or count that changes without a change of the architecture is written; exporting twice gives identical bytes; text outside the markers is never touched.
 
+**The model crosses the API as it is.** The `architecture` group returns the application layer's records unchanged, the model and the saved document included, and the view model reads them; it does not copy them into DTOs or view records. One schema then serves the saved file, the cache, the wire and the view, and there is no second copy of some thirty records to keep in step with the first (`ElementId` is serde-transparent, so the wire still carries plain strings). It needs two edges: `gitaverse-ui-model` depends on the pure crate `arch-model`, as it already depends on `change-map`; and the group names the service and the model through the `gitaverse-application` facade (`gitaverse_application::architecture`, which re-exports the model as `architecture::model`), so it keeps the rule that a group depends only on `api` and the application layer.
+
 ## Flows with Claude
 
 Decided in wave 5. The runtime flows (sequence diagrams with failure and retry branches) need judgment, and sending windows of unchanged code to a language model widens ADR-0007's egress rule, which today sends hunks of one change only. The owner decides that widening, with the consent, preview and caching rules, when wave 5 is planned.
