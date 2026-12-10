@@ -5,8 +5,19 @@
 //! queue, a cache, a database, an object store, two external systems and two pipelines, one
 //! with a deploy flow), two environments, four entities, entry points in three groups, notes,
 //! one approximate part (the worker) and one guessed part (the customer).
+//!
+//! Change over time is shown without a bridge too: a baseline 30 days back
+//! ([`demo_baseline`]), the commits the Since menu offers ([`demo_baselines`]), the model of
+//! HEAD ([`demo_head_model`]) and the ages of the young parts ([`demo_ages`]). Against the
+//! baseline the worker and the queue are new, the cache changed (its image) and Mailgun is
+//! removed; one part is fresh, one a week old, one a month and one a quarter, and the queue is
+//! not committed yet.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+use super::ages::DAY_MS;
+use super::since::{ArchAges, ArchBaselines, ArchCommit, ArchFirstSeen, ArchTag};
 
 use super::{
     Actor, ActorKind, ArchModel, Component, ComponentKind, Confidence, ConfigKey, Container,
@@ -962,6 +973,158 @@ pub fn demo_model() -> ArchModel {
     };
     gitaverse_arch_model::canonicalize(&mut model);
     model
+}
+
+/// The demo's queue, which HEAD's model lacks: it is not committed yet.
+fn demo_mq() -> ElementId {
+    ElementId::container(COMPOSE, "mq")
+}
+
+/// The demo's worker.
+fn demo_worker() -> ElementId {
+    ElementId::container("services/worker", "worker")
+}
+
+/// `model` without the container `id` and the relations that touch it.
+fn without(mut model: ArchModel, id: &ElementId) -> ArchModel {
+    model.containers.retain(|c| &c.id != id);
+    model.relations.retain(|r| &r.from != id && &r.to != id);
+    model
+}
+
+/// The demo's model 30 days back: without the worker and the queue (new since), with the
+/// cache's older image (changed since), and with Mailgun, which the shop no longer uses
+/// (removed since). Other parts that name the worker are as they are now, so that only these
+/// four parts differ.
+pub fn demo_baseline() -> ArchModel {
+    let mut m = without(without(demo_model(), &demo_worker()), &demo_mq());
+    let redis = ElementId::container(COMPOSE, "redis");
+    for c in m.containers.iter_mut().filter(|c| c.id == redis) {
+        c.image = Some(s("redis:7.2"));
+    }
+    let api = ElementId::container("services/api", "api");
+    let mailgun = ElementId::external_product("mailgun");
+    let used = exact("services/api/package.json", 15, 1, "dependency mailgun.js");
+    m.externals.push(External {
+        id: mailgun.clone(),
+        name: s("Mailgun"),
+        category: ExternalCategory::Email,
+        product: Some(s("mailgun")),
+        confidence: Confidence::Exact,
+        evidence: vec![used.clone()],
+        note: None,
+    });
+    m.relations.push(rel(
+        &api,
+        &mailgun,
+        RelationKind::Sends,
+        "email",
+        Some("HTTPS"),
+        used,
+    ));
+    gitaverse_arch_model::canonicalize(&mut m);
+    m
+}
+
+/// The demo's model at HEAD: the queue is in the files but not committed yet.
+pub fn demo_head_model() -> ArchModel {
+    let mut m = without(demo_model(), &demo_mq());
+    gitaverse_arch_model::canonicalize(&mut m);
+    m
+}
+
+/// A demo commit `ms` milliseconds before `now_ms`.
+fn demo_commit(n: u8, now_ms: i64, ms: i64, summary: &str) -> ArchCommit {
+    ArchCommit {
+        oid: format!("{n:02x}{}", "c0ffee5".repeat(6))
+            .chars()
+            .take(40)
+            .collect(),
+        time_ms: now_ms - ms,
+        summary: summary.to_owned(),
+    }
+}
+
+/// The commits the demo's Since menu offers at `now_ms`: HEAD an hour ago, 10 and 50 commits
+/// back, 7 and 30 days back (the history is not 90 days old) and two tags.
+pub fn demo_baselines(now_ms: i64) -> ArchBaselines {
+    let hour = DAY_MS / 24;
+    ArchBaselines {
+        head: Some(demo_commit(1, now_ms, hour, "Queue order events")),
+        commits_ago: [
+            (
+                10,
+                demo_commit(10, now_ms, 6 * DAY_MS, "Retry failed payments"),
+            ),
+            (50, demo_commit(50, now_ms, 40 * DAY_MS, "First deploy")),
+        ]
+        .into_iter()
+        .collect(),
+        days_ago: [
+            (7, demo_commit(7, now_ms, 8 * DAY_MS, "Add order history")),
+            (
+                30,
+                demo_commit(30, now_ms, 31 * DAY_MS, "Send email with Mailgun"),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+        tags: vec![
+            ArchTag {
+                name: "v1.2.0".to_owned(),
+                commit: demo_commit(12, now_ms, 12 * DAY_MS, "Release 1.2.0"),
+            },
+            ArchTag {
+                name: "v1.1.0".to_owned(),
+                commit: demo_commit(11, now_ms, 45 * DAY_MS, "Release 1.1.0"),
+            },
+        ],
+    }
+}
+
+/// The ages of the demo's young parts at `now_ms`: the test helpers added today (fresh), the
+/// worker 3 days ago (this week), Amazon S3 between 12 and 20 days ago (this month: a range
+/// takes the step of its older end) and Stripe 45 days ago (this quarter). The queue has no
+/// entry: HEAD's model lacks it, so it is not committed yet.
+pub fn demo_ages(now_ms: i64) -> ArchAges {
+    let head = demo_commit(1, now_ms, DAY_MS / 24, "Queue order events");
+    let exact_at = |n: u8, ms: i64| {
+        let c = demo_commit(n, now_ms, ms, "");
+        ArchFirstSeen {
+            by_oid: c.oid,
+            by_ms: c.time_ms,
+            after_oid: Some(demo_commit(n + 1, now_ms, ms + DAY_MS / 48, "").oid),
+            after_ms: Some(c.time_ms - DAY_MS / 48),
+            exact: true,
+        }
+    };
+    let newer = demo_commit(20, now_ms, 12 * DAY_MS, "");
+    let older = demo_commit(21, now_ms, 20 * DAY_MS, "");
+    let mut parts = BTreeMap::new();
+    parts.insert(
+        ElementId::component_package("tools/test-utils"),
+        exact_at(2, 4 * DAY_MS / 24),
+    );
+    parts.insert(demo_worker(), exact_at(3, 3 * DAY_MS));
+    parts.insert(
+        ElementId::external_product("aws-s3"),
+        ArchFirstSeen {
+            by_oid: newer.oid,
+            by_ms: newer.time_ms,
+            after_oid: Some(older.oid),
+            after_ms: Some(older.time_ms),
+            exact: false,
+        },
+    );
+    parts.insert(
+        ElementId::external_product("stripe"),
+        exact_at(45, 45 * DAY_MS),
+    );
+    ArchAges {
+        head: head.oid,
+        parts,
+        cut: false,
+    }
 }
 
 #[cfg(test)]

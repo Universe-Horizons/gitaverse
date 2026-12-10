@@ -23,7 +23,8 @@ use crate::analysis::{
 };
 
 use crate::architecture::{
-    ArchDiscovery, ArchDocument, ArchExportPlan, ArchExportRequest, ArchModel, ArchPhase, Excerpt,
+    ArchAges, ArchBaseline, ArchBaselines, ArchDiscovery, ArchDocument, ArchExportPlan,
+    ArchExportRequest, ArchModel, ArchPhase, ArchRootSummary, Excerpt,
 };
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
@@ -359,6 +360,34 @@ pub struct FakeArchitecture {
     pub excerpt_result: BridgeResult<Excerpt>,
     /// `architecture_excerpt` calls: root, path, first line and lines.
     pub excerpts: Vec<(String, String, u32, u32)>,
+    /// What `architecture_at` answers, by repository and revision (default: `Unsupported`).
+    pub at: BTreeMap<(String, String), BridgeResult<ArchBaseline>>,
+    /// `architecture_at` calls: repository and revision.
+    pub at_calls: Vec<(String, String)>,
+    /// While true, `architecture_at` answers only once its gate in `at_held` is opened
+    /// ([`FakeBridge::release_architecture_at`]).
+    pub hold_at: bool,
+    /// The gates of the held `architecture_at` calls, in call order.
+    pub at_held: Vec<Gate>,
+    /// What `architecture_baselines` answers, by repository (default: `Unsupported`).
+    pub baselines: BTreeMap<String, BridgeResult<ArchBaselines>>,
+    /// `architecture_baselines` calls: repository.
+    pub baselines_calls: Vec<String>,
+    /// What `architecture_ages` answers, by repository (default: `Unsupported`).
+    pub ages: BTreeMap<String, BridgeResult<ArchAges>>,
+    /// `architecture_ages` calls: repository.
+    pub ages_calls: Vec<String>,
+    /// What `architecture_summaries` answers per root (a root without an entry is left out of
+    /// the answer).
+    pub summaries: BTreeMap<String, ArchRootSummary>,
+    /// When set, every `architecture_summaries` call fails with it.
+    pub summaries_error: Option<BridgeError>,
+    /// `architecture_summaries` calls: the roots of each call.
+    pub summaries_calls: Vec<Vec<String>>,
+    /// What `architecture_excerpt_at` answers (default: two lines of the cited file).
+    pub excerpt_at_result: BridgeResult<Excerpt>,
+    /// `architecture_excerpt_at` calls: repository, revision, path, first line and lines.
+    pub excerpts_at: Vec<(String, String, String, u32, u32)>,
 }
 
 /// What a [`FakeBridge`] discovers in a folder without a scripted answer: the demo model,
@@ -428,7 +457,35 @@ impl Default for FakeArchitecture {
                 masked: false,
             }),
             excerpts: Vec::new(),
+            at: BTreeMap::new(),
+            at_calls: Vec::new(),
+            hold_at: false,
+            at_held: Vec::new(),
+            baselines: BTreeMap::new(),
+            baselines_calls: Vec::new(),
+            ages: BTreeMap::new(),
+            ages_calls: Vec::new(),
+            summaries: BTreeMap::new(),
+            summaries_error: None,
+            summaries_calls: Vec::new(),
+            excerpt_at_result: Ok(Excerpt {
+                path: "services/mailer/index.ts".to_owned(),
+                first_line: 1,
+                lines: vec!["import mailgun from 'mailgun.js';".to_owned()],
+                cited_start: 1,
+                cited_lines: 1,
+                masked: false,
+            }),
+            excerpts_at: Vec::new(),
         }
+    }
+}
+
+/// The error a [`FakeBridge`] answers for an Architecture method without a scripted answer.
+fn fake_arch_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Architecture needs the desktop app.".to_owned(),
     }
 }
 
@@ -1110,6 +1167,14 @@ impl FakeBridge {
     /// Lets the `i`-th held discovery answer.
     pub fn release_discovery(&self, i: usize) {
         let gate = self.lock().architecture.discover_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held `architecture_at` call answer.
+    pub fn release_architecture_at(&self, i: usize) {
+        let gate = self.lock().architecture.at_held.get(i).cloned();
         if let Some(gate) = gate {
             gate.open();
         }
@@ -2020,6 +2085,93 @@ impl GitBridge for FakeBridge {
         s.token("architecture_excerpt", &opts);
         s.architecture.excerpts.push((root, path, start, lines));
         ready(s.architecture.excerpt_result.clone())
+    }
+
+    fn architecture_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaseline>> {
+        let mut s = self.lock();
+        s.token("architecture_at", &opts);
+        let a = &mut s.architecture;
+        a.at_calls.push((repo_path.clone(), rev.clone()));
+        let result =
+            a.at.get(&(repo_path, rev))
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported()));
+        answer(a.hold_at, &mut a.at_held, result)
+    }
+
+    fn architecture_baselines(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaselines>> {
+        let mut s = self.lock();
+        s.token("architecture_baselines", &opts);
+        let a = &mut s.architecture;
+        a.baselines_calls.push(repo_path.clone());
+        ready(
+            a.baselines
+                .get(&repo_path)
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported())),
+        )
+    }
+
+    fn architecture_ages(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchAges>> {
+        let mut s = self.lock();
+        s.token("architecture_ages", &opts);
+        let a = &mut s.architecture;
+        a.ages_calls.push(repo_path.clone());
+        ready(
+            a.ages
+                .get(&repo_path)
+                .cloned()
+                .unwrap_or_else(|| Err(fake_arch_unsupported())),
+        )
+    }
+
+    fn architecture_summaries(
+        &self,
+        roots: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<ArchRootSummary>>> {
+        let mut s = self.lock();
+        s.token("architecture_summaries", &opts);
+        let a = &mut s.architecture;
+        a.summaries_calls.push(roots.clone());
+        let result = match &a.summaries_error {
+            Some(e) => Err(e.clone()),
+            None => Ok(roots
+                .iter()
+                .filter_map(|r| a.summaries.get(r).cloned())
+                .collect()),
+        };
+        ready(result)
+    }
+
+    fn architecture_excerpt_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        let mut s = self.lock();
+        s.token("architecture_excerpt_at", &opts);
+        s.architecture
+            .excerpts_at
+            .push((repo_path, rev, path, start, lines));
+        ready(s.architecture.excerpt_at_result.clone())
     }
 
     fn subscribe(&self, listener: BridgeListener) -> Release {

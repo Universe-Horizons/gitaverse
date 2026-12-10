@@ -36,8 +36,10 @@ pub struct OverviewRow {
     pub detail: String,
     /// How sure discovery is.
     pub confidence: Confidence,
-    /// Its status against the baseline (`None` in this wave).
+    /// Its status against the baseline: new, changed or removed.
     pub status: Option<Status>,
+    /// Its age when it is fairly new ([`super::arch_overview`]).
+    pub age: Option<super::AgeView>,
 }
 
 /// A card of the Overview.
@@ -63,6 +65,9 @@ pub struct Overview {
     pub notes: Vec<String>,
     /// The coverage lines (the card is always drawn).
     pub coverage: Vec<String>,
+    /// The first card, "Changes since 7 days ago", when a baseline is compared
+    /// ([`super::arch_overview`]).
+    pub changes: Option<super::ChangesList>,
 }
 
 /// The Overview of `model`.
@@ -118,7 +123,8 @@ pub fn overview(model: &ArchModel, diff: Option<&ModelDiff>) -> Overview {
             name: element_name(model, id),
             detail,
             confidence: super::texts::element_confidence(model, id),
-            status: diff.and_then(|d| d.status_of(id)),
+            status: super::shown_status(diff, id),
+            age: None,
         }
     };
     let join = |parts: Vec<String>| {
@@ -261,6 +267,7 @@ pub fn overview(model: &ArchModel, diff: Option<&ModelDiff>) -> Overview {
         cards,
         notes: model.notes.iter().map(|n| n.text.to_string()).collect(),
         coverage: coverage_lines(model),
+        changes: None,
     }
 }
 

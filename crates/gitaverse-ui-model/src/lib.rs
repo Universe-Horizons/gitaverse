@@ -80,10 +80,10 @@ pub use crate::bridge::{
 pub use crate::fold::Fold;
 pub use crate::folder_repos::{
     FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepoSummaries, FolderRepoSummary, FolderRepos,
-    FolderScan, HeaderText, LastCommit, ListMove, RepoHead, RowChip, RowText, ScanCut, ScanStatus,
-    SummaryState, header_text, kind_chips, list_name, moved_cursor, open_button, row_aria,
-    row_text, scan_depth, scan_directories, selectable, selected_paths, sort_rows,
-    status_bar_suffix, visible_rows,
+    FolderScan, HeaderText, LastCommit, LineGroup, ListMove, RepoHead, RowChip, RowText, ScanCut,
+    ScanStatus, ServicesLine, ServicesState, SummaryState, header_text, kind_chips, list_name,
+    moved_cursor, open_button, row_aria, row_text, scan_depth, scan_directories, selectable,
+    selected_paths, services_line, sort_rows, status_bar_suffix, visible_rows,
 };
 pub use crate::imagination::ImaginationGitState;
 pub use crate::init::{

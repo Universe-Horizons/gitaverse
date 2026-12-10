@@ -17,6 +17,9 @@
 //!   older than [`SUMMARIES_STALE_MS`] and scans again when the scan is older than
 //!   [`SCAN_STALE_MS`] or the folder's top-level folder count changed. A change of a repository
 //!   open in a tab reloads its row.
+//! - **Services.** After a batch of summaries arrives, the same repositories' services are asked
+//!   for ([`GitBridge::architecture_summaries`], at most [`SUMMARY_BATCH`] at a time), and each
+//!   row gets its one-line summary ([`services_line`]).
 //! - **Opening many** reuses pieces of the session restore, never the restore itself: a
 //!   placeholder tab per repository (as `begin_restore` makes them, after the existing tabs,
 //!   the active tab untouched), then the folders open one at a time and fill their placeholders
@@ -30,12 +33,14 @@ use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
 use super::AppStore;
 use super::slice::empty_slice;
+use crate::architecture::ArchRootSummary;
 use crate::bridge::{BridgeResult, GitBridge, RepoSnapshot};
 use crate::folder_repos::{
     ALL_OPEN_ALREADY, BARE_NO_WORKING_FOLDER, CONFIRM_ABOVE, FolderRepo, FolderRepoRow,
     FolderRepoSummaries, FolderRepos, ListMove, OPEN_ALREADY, OPEN_MANY_BODY, SCAN_STALE_MS,
-    SUMMARIES_STALE_MS, SUMMARY_BATCH, SUMMARY_FIRST, ScanStatus, SummaryState, bulk_open_notice,
-    bulk_open_reason, moved_cursor, selectable, selected_paths, sort_rows, visible_rows,
+    SUMMARIES_STALE_MS, SUMMARY_BATCH, SUMMARY_FIRST, ScanStatus, ServicesState, SummaryState,
+    bulk_open_notice, bulk_open_reason, moved_cursor, selectable, selected_paths, services_line,
+    sort_rows, visible_rows,
 };
 use crate::session::SESSION_TABS_MAX;
 use crate::state::{AppState, Confirm, RESTORE_REPO, Tab, TabKind, ToastOptions, folder_name};
@@ -261,16 +266,21 @@ impl AppStore {
             else {
                 return false;
             };
-            let mut kept: HashMap<String, SummaryState> = std::mem::take(&mut r.rows)
-                .into_iter()
-                .map(|row| (row.repo.path, row.summary))
-                .collect();
+            let mut kept: HashMap<String, (SummaryState, ServicesState)> =
+                std::mem::take(&mut r.rows)
+                    .into_iter()
+                    .map(|row| (row.repo.path, (row.summary, row.services)))
+                    .collect();
             r.rows = scan
                 .repos
                 .into_iter()
                 .map(|repo| {
-                    let summary = kept.remove(&repo.path).unwrap_or_default();
-                    FolderRepoRow { repo, summary }
+                    let (summary, services) = kept.remove(&repo.path).unwrap_or_default();
+                    FolderRepoRow {
+                        repo,
+                        summary,
+                        services,
+                    }
                 })
                 .collect();
             sort_rows(&mut r.rows);
@@ -505,9 +515,107 @@ impl AppStore {
                     return;
                 }
                 let Some(store) = me.upgrade() else { return };
+                let read = result.is_ok();
                 store.apply_folder_summaries(&path, &asked, result);
+                if read {
+                    store.request_folder_services(&bridge, &path, &asked, &token);
+                }
             }
         })
+    }
+
+    /// Asks for the services of the repositories `roots` of the folder `path` (one batch, after
+    /// their summaries arrived): rows that have no line yet show it is being read.
+    fn request_folder_services(
+        &self,
+        bridge: &Arc<dyn GitBridge>,
+        path: &str,
+        roots: &[String],
+        token: &CancellationToken,
+    ) {
+        let mut asked = Vec::new();
+        self.update(|s| {
+            let Some(r) = s.folder_repos.get_mut(path) else {
+                return false;
+            };
+            let mut changed = false;
+            for row in &mut r.rows {
+                if row.is_bare()
+                    || !roots.contains(&row.repo.path)
+                    || !matches!(row.summary, SummaryState::Ready(_))
+                {
+                    continue;
+                }
+                asked.push(row.repo.path.clone());
+                if row.services == ServicesState::Unknown {
+                    row.services = ServicesState::Loading;
+                    changed = true;
+                }
+            }
+            changed
+        });
+        if asked.is_empty() {
+            return;
+        }
+        let pending =
+            bridge.architecture_summaries(asked.clone(), CallOptions::with_cancel(token.clone()));
+        let me = self.me.clone();
+        let path = path.to_owned();
+        let token = token.clone();
+        self.spawn(async move {
+            let result = pending.await;
+            if token.is_cancelled() {
+                return;
+            }
+            if let Some(store) = me.upgrade() {
+                store.apply_folder_services(&path, &asked, result);
+            }
+        });
+    }
+
+    /// Puts the services of the repositories `asked` of the folder `path` into their rows: a
+    /// line, or nothing found. A root the answer left out, and every root of a failed call,
+    /// goes back to unknown (a failure is logged).
+    fn apply_folder_services(
+        &self,
+        path: &str,
+        asked: &[String],
+        result: BridgeResult<Vec<ArchRootSummary>>,
+    ) {
+        let answers = match result {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::debug!(code = %e.code, "ui.store.folderServicesUnread");
+                Vec::new()
+            }
+        };
+        self.update(|s| {
+            let Some(r) = s.folder_repos.get_mut(path) else {
+                return false;
+            };
+            let mut changed = false;
+            for row in &mut r.rows {
+                if !asked.contains(&row.repo.path) {
+                    continue;
+                }
+                let next = answers
+                    .iter()
+                    .find(|a| a.root == row.repo.path)
+                    .map_or(ServicesState::Unknown, |a| {
+                        services_line(a).map_or(ServicesState::Nothing, ServicesState::Ready)
+                    });
+                let next = match (&row.services, next) {
+                    // A line read before stays when a reload fails.
+                    (ServicesState::Ready(_), ServicesState::Unknown) => continue,
+                    (_, n) => n,
+                };
+                if row.services != next {
+                    row.services = next;
+                    changed = true;
+                }
+            }
+            changed
+        });
     }
 
     /// Puts the answer of a summary batch `asked` into the folder `path`'s rows: each one read
@@ -715,6 +823,36 @@ impl AppStore {
             return;
         }
         self.spawn(self.open_repository(path));
+    }
+
+    /// The row menu's **Architecture**: opens the repository at `path` as
+    /// [`open_folder_repo`](Self::open_folder_repo) does and, once its tab shows, shows its
+    /// Architecture.
+    pub fn open_folder_repo_architecture(&self, path: &str) {
+        let bare = self
+            .state()
+            .folder_repos
+            .values()
+            .filter_map(|r| r.row(path))
+            .any(FolderRepoRow::is_bare);
+        if bare {
+            self.toast(BARE_NO_WORKING_FOLDER, ToastOptions::with_icon("info"));
+            return;
+        }
+        let opening = self.open_repository(path);
+        let me = self.me.clone();
+        let path = path.to_owned();
+        self.spawn(async move {
+            opening.await;
+            let Some(store) = me.upgrade() else { return };
+            let shown = store
+                .state()
+                .active_tab()
+                .is_some_and(|t| t.kind == TabKind::Repo && t.path.as_deref() == Some(&path));
+            if shown {
+                store.show_architecture();
+            }
+        });
     }
 
     /// "Open selected" or "Open all" in the header: the selected rows that can be ticked

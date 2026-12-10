@@ -2,8 +2,8 @@
 //!
 //! One rule: a part that is pointed at, focused or selected lights its neighbourhood. Which of
 //! those shows is decided in one place ([`highlight`]), first to last: what the pointer is on,
-//! a legend entry, the keyboard's part while the canvas has the focus, the selection. What is
-//! lit is drawn at full strength; the rest steps back.
+//! a legend entry, the status filter, the keyboard's part while the canvas has the focus, the
+//! selection. What is lit is drawn at full strength; the rest steps back.
 //!
 //! A change of highlight fades over [`HIGHLIGHT_MS`] from what was on screen. The fade is a
 //! value of the view model ([`ArchFade`], kept in [`ArchView::fade`]) and [`highlight_frame`]
@@ -42,6 +42,9 @@ pub enum HighlightSource {
     Hover,
     /// A legend entry under the pointer or focused.
     Legend,
+    /// The status filter (a pressed status chip or legend entry): the parts of that status and
+    /// the selected part.
+    Filter,
     /// The keyboard's part, while the canvas has the focus.
     Cursor,
     /// The selection: a part or a relation.
@@ -64,7 +67,8 @@ pub struct Highlight {
 pub enum Strength {
     /// Lit: full strength; a link is [`EDGE_LIT_WIDTH`] wide in `text` and shows its label.
     Lit,
-    /// At rest: nothing is highlighted, or a link between two parts a legend entry lights.
+    /// At rest: nothing is highlighted, or a link between two parts a legend entry or the
+    /// status filter lights.
     Normal,
     /// Stepped back: [`NODE_STEPPED`] or [`EDGE_STEPPED`].
     Stepped,
@@ -105,17 +109,20 @@ pub struct HighlightFrame {
 }
 
 /// What `view` lights in `layout`, by the order of ui-spec.md section 15.6: what the pointer is
-/// on (`hover`), a legend entry (`legend_hover`), the keyboard's part (`cursor`) while the canvas
-/// has the focus, the selection. A source that lights nothing drawn gives way to the next.
+/// on (`hover`), a legend entry (`legend_hover`), the status filter (with a comparison), the
+/// keyboard's part (`cursor`) while the canvas has the focus, the selection. A source that
+/// lights nothing drawn gives way to the next.
 ///
 /// A part lights itself, the parts one link away in either direction and the links between
 /// them and it; a relation lights its link and its two ends; a legend entry lights the parts it
-/// stands for and no link.
+/// stands for and no link; the status filter lights the parts of its status and the selected
+/// part, and no link. So a pressed status chip shows while a part is selected or the keyboard is
+/// on the canvas, and only what is pointed at shows instead, for as long as it is.
 pub fn highlight(view: &ArchView, layout: &ArchLayout) -> Highlight {
-    // Wave 4 puts the status filter between the legend entry and the keyboard's part.
     let element = |id: Option<&ElementId>, source| id.and_then(|id| of_element(layout, id, source));
     element(view.hover.as_ref(), HighlightSource::Hover)
         .or_else(|| view.legend_hover.and_then(|key| of_legend(layout, key)))
+        .or_else(|| of_filter(view, layout))
         .or_else(|| {
             element(
                 view.cursor.as_ref().filter(|_| view.canvas_focus),
@@ -167,13 +174,33 @@ fn of_legend(layout: &ArchLayout, key: LegendKey) -> Option<Highlight> {
             LegendKey::Tone(tone) => n.tone == tone,
             LegendKey::Status(status) => n.status == Some(status),
             LegendKey::Inferred => n.confidence != Confidence::Exact,
-            // Wave 4 gives parts their ages.
-            LegendKey::Age => false,
+            LegendKey::Age => n.age.is_some(),
         })
         .map(|(i, _)| i)
         .collect();
     (!lit_nodes.is_empty()).then(|| Highlight {
         source: HighlightSource::Legend,
+        lit_nodes,
+        lit_edges: BTreeSet::new(),
+    })
+}
+
+/// The highlight of the status filter: the drawn parts of its status and the selected part, and
+/// no link. `None` for [`StatusFilter::All`](super::StatusFilter::All), without a comparison, and
+/// when it would light nothing drawn.
+fn of_filter(view: &ArchView, layout: &ArchLayout) -> Option<Highlight> {
+    let status = view.status_filter.status()?;
+    view.diff.as_ref()?;
+    let selected = view.selection.as_ref().and_then(|id| layout.node_of(id));
+    let lit_nodes: BTreeSet<usize> = layout
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(i, n)| n.status == Some(status) || Some(*i) == selected)
+        .map(|(i, _)| i)
+        .collect();
+    (!lit_nodes.is_empty()).then(|| Highlight {
+        source: HighlightSource::Filter,
         lit_nodes,
         lit_edges: BTreeSet::new(),
     })
@@ -192,7 +219,7 @@ pub fn node_strength(hl: &Highlight, i: usize) -> Strength {
 }
 
 /// How strongly the link `i` of `layout` is drawn: as [`node_strength`], except that under a
-/// legend entry a link between two lit parts stays [`Strength::Normal`].
+/// legend entry or the status filter a link between two lit parts stays [`Strength::Normal`].
 pub fn edge_strength(hl: &Highlight, layout: &ArchLayout, i: usize) -> Strength {
     if hl.source == HighlightSource::None {
         return Strength::Normal;
@@ -204,7 +231,8 @@ pub fn edge_strength(hl: &Highlight, layout: &ArchLayout, i: usize) -> Strength 
         .edges
         .get(i)
         .is_some_and(|e| hl.lit_nodes.contains(&e.from) && hl.lit_nodes.contains(&e.to));
-    if hl.source == HighlightSource::Legend && between_lit {
+    let by_parts = matches!(hl.source, HighlightSource::Legend | HighlightSource::Filter);
+    if by_parts && between_lit {
         Strength::Normal
     } else {
         Strength::Stepped

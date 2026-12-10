@@ -50,6 +50,7 @@
 mod actions;
 mod analysis;
 mod architecture;
+mod architecture_since;
 mod branches;
 mod changes;
 mod folder_repos;
@@ -1111,6 +1112,8 @@ mod tests_analysis;
 mod tests_arch_motion;
 #[cfg(test)]
 mod tests_architecture;
+#[cfg(test)]
+mod tests_architecture_since;
 #[cfg(test)]
 mod tests_changes;
 #[cfg(test)]

@@ -8,6 +8,7 @@
 )]
 
 use super::*;
+use crate::architecture::{ArchDrift, ArchSummary};
 
 const NOW: i64 = 1_790_000_000_000;
 const DAY: i64 = 86_400_000;
@@ -43,6 +44,7 @@ fn ready(rel: &str, s: FolderRepoSummary) -> FolderRepoRow {
     FolderRepoRow {
         repo: repo(rel),
         summary: SummaryState::Ready(s),
+        services: ServicesState::Unknown,
     }
 }
 
@@ -749,5 +751,140 @@ fn the_bulk_open_toast_says_what_was_left_out() {
     assert_eq!(
         OPEN_MANY_BODY,
         "Each one opens in a tab of its own, one after the other. The folder tab stays in front."
+    );
+}
+
+// ------------------------------------------------------------------ services (wave 4)
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// The services of shop/api from its saved model: 2 services, PostgreSQL and Redis, Stripe and
+/// `SendGrid`.
+fn services(source: ArchSource) -> ArchRootSummary {
+    ArchRootSummary {
+        root: "/home/ana/code/shop/api".to_owned(),
+        source,
+        services: names(&["api", "worker"]),
+        data_stores: names(&["PostgreSQL", "Redis"]),
+        externals: names(&["Stripe", "SendGrid"]),
+        caches_only: false,
+        counts: ArchSummary {
+            services: 2,
+            data_stores: 2,
+            external_systems: 2,
+            ..ArchSummary::default()
+        },
+        drift: None,
+    }
+}
+
+fn texts(line: &ServicesLine) -> Vec<(Tone, &str)> {
+    line.groups
+        .iter()
+        .map(|g| (g.tone, g.text.as_str()))
+        .collect()
+}
+
+#[test]
+fn a_services_line_from_the_saved_model_or_a_quick_read() {
+    let line = services_line(&services(ArchSource::Saved)).unwrap();
+    assert_eq!(
+        texts(&line),
+        [
+            (Tone::Service, "2 services"),
+            (Tone::Database, "PostgreSQL, Redis"),
+            (Tone::External, "Stripe, SendGrid"),
+        ]
+    );
+    assert_eq!(line.source, "saved model");
+    assert_eq!(line.drift, None);
+    assert_eq!(
+        line.spoken,
+        "2 services, data stores PostgreSQL and Redis, external systems Stripe and SendGrid, \
+         from the saved model"
+    );
+    let quick = services_line(&services(ArchSource::Quick)).unwrap();
+    assert_eq!(quick.source, "quick read");
+    assert!(quick.spoken.ends_with("from a quick read"));
+    // Nothing found: no line.
+    assert_eq!(services_line(&services(ArchSource::Nothing)), None);
+    let mut empty = services(ArchSource::Quick);
+    empty.services.clear();
+    empty.data_stores.clear();
+    empty.externals.clear();
+    empty.counts = ArchSummary::default();
+    assert_eq!(services_line(&empty), None);
+}
+
+#[test]
+fn the_data_stores_wear_the_cache_colour_only_when_the_core_says_all_are_caches() {
+    let mut s = services(ArchSource::Saved);
+    s.data_stores = names(&["Redis"]);
+    s.counts.data_stores = 1;
+    // The names alone never decide: "Redis" is a database's colour unless caches_only.
+    let line = services_line(&s).unwrap();
+    assert_eq!(line.groups[1].tone, Tone::Database);
+    assert!(line.spoken.contains("data store Redis,"));
+    s.caches_only = true;
+    assert_eq!(services_line(&s).unwrap().groups[1].tone, Tone::Cache);
+    s.data_stores = names(&["PostgreSQL"]);
+    assert_eq!(services_line(&s).unwrap().groups[1].tone, Tone::Cache);
+}
+
+#[test]
+fn a_list_longer_than_six_names_ends_with_how_many_more() {
+    let mut s = services(ArchSource::Quick);
+    s.externals = names(&["A", "B", "C", "D", "E", "F"]);
+    s.counts.external_systems = 9;
+    let line = services_line(&s).unwrap();
+    assert_eq!(line.groups[2].text, "A, B, C, D, E, F and 3 more");
+    assert!(
+        line.spoken
+            .contains("external systems A, B, C, D, E, F and 3 more")
+    );
+}
+
+#[test]
+fn the_drift_says_what_the_saved_model_misses() {
+    let mut s = services(ArchSource::Saved);
+    for (added, removed, text, words) in [
+        (
+            1,
+            1,
+            "1 new, 1 gone since saved",
+            "1 new and 1 gone since it was saved",
+        ),
+        (2, 0, "2 new since saved", "2 new since it was saved"),
+        (0, 1, "1 gone since saved", "1 gone since it was saved"),
+    ] {
+        s.drift = Some(ArchDrift { added, removed });
+        let line = services_line(&s).unwrap();
+        assert_eq!(line.drift.as_deref(), Some(text));
+        assert!(line.spoken.ends_with(words), "{}", line.spoken);
+    }
+    s.drift = Some(ArchDrift::default());
+    assert_eq!(services_line(&s).unwrap().drift, None);
+}
+
+#[test]
+fn the_row_name_ends_with_the_services_in_words() {
+    let mut row = ready("shop/api", summary("main", 0));
+    let before = row_aria(&row, false, true, NOW);
+    row.services = ServicesState::Ready(services_line(&services(ArchSource::Saved)).unwrap());
+    let after = row_aria(&row, false, true, NOW);
+    assert_eq!(
+        after,
+        format!(
+            "{before}, 2 services, data stores PostgreSQL and Redis, external systems Stripe \
+             and SendGrid, from the saved model"
+        )
+    );
+    row.services = ServicesState::Nothing;
+    assert_eq!(row_aria(&row, false, true, NOW), before);
+    assert_eq!(
+        FolderRepoRow::new(repo("a")).services,
+        ServicesState::Unknown
     );
 }

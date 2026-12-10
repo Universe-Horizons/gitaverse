@@ -193,3 +193,76 @@ fn every_icon_handed_out_is_in_the_pinned_list() {
         "my_location"
     );
 }
+
+#[test]
+fn the_demo_shows_statuses_and_ages_without_a_bridge() {
+    use std::sync::Arc;
+
+    use crate::architecture::{
+        AgeStep, ArchView, BaselineState, Status, arch_layout_of, changes_list, compare,
+        part_counts,
+    };
+    use crate::demo::DEMO_NOW;
+
+    let now = DEMO_NOW;
+    let model = Arc::new(demo_model());
+    let base = demo_baseline();
+    let (diff, merged) = compare(&base, &BTreeMap::new(), &model);
+    let counts = part_counts(&diff);
+    // Since 30 days ago: two new parts, one changed, one removed.
+    assert_eq!((counts.new, counts.changed, counts.removed), (2, 1, 1));
+    let commits = demo_baselines(now);
+    assert!(commits.days_ago.contains_key(&30) && !commits.days_ago.contains_key(&90));
+    assert_eq!(commits.tags.len(), 2);
+    let mut v = ArchView {
+        model: Some(Arc::clone(&model)),
+        raw: Some(model),
+        diff: Some(Arc::new(diff)),
+        merged: Some(Arc::new(merged)),
+        diff_label: Some("30 days ago".to_owned()),
+        baseline: BaselineState::Ready {
+            label: "30 days ago".to_owned(),
+            oid: None,
+            time_ms: None,
+        },
+        head_model: Some(Arc::new(demo_head_model())),
+        ages: Some(Arc::new(demo_ages(now))),
+        ..ArchView::default()
+    };
+    let list = changes_list(&v, now).unwrap();
+    let names: Vec<(Status, &str)> = list
+        .groups
+        .iter()
+        .flat_map(|g| g.rows.iter())
+        .map(|r| (r.status, r.name.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (Status::New, "RabbitMQ"),
+            (Status::New, "worker"),
+            (Status::Changed, "Redis"),
+            (Status::Removed, "Mailgun"),
+        ]
+    );
+    // One part of each step, and the queue not committed yet.
+    let mut steps = Vec::new();
+    let mut chips = Vec::new();
+    for diagram in [Diagram::Containers, Diagram::Components] {
+        v.diagram = diagram;
+        let l = arch_layout_of(&v, now).unwrap();
+        for n in &l.nodes {
+            if let Some(a) = &n.age {
+                steps.push(a.step);
+                chips.push((n.title.clone(), a.chip.clone()));
+            }
+        }
+    }
+    steps.sort();
+    steps.dedup();
+    assert_eq!(steps, AgeStep::ALL.map(Some).to_vec());
+    assert!(chips.contains(&("RabbitMQ".to_owned(), "not committed".to_owned())));
+    assert!(chips.contains(&("worker".to_owned(), "3 d".to_owned())));
+    assert!(chips.contains(&("Amazon S3".to_owned(), "2–3 w".to_owned())));
+    assert!(chips.contains(&("Stripe".to_owned(), "6 w".to_owned())));
+}

@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::analysis::Move;
 use crate::graph::Point;
 
+use super::ages::{AgeView, age_of, age_view};
 use super::routes::{LaneCards, Route, route};
+use super::since::{compared_label, shown_status, status_sentence, without_removed};
 use super::texts::{
     AccessibleName, element_confidence, element_kind_line, element_name, element_path, kind_line,
     part_description, part_name, part_tooltip, tone_and_icon, tone_icon, trigger_words,
@@ -147,7 +149,7 @@ pub enum Shape {
 }
 
 /// What changes what a diagram draws, besides the model and the diagram.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LayoutOptions {
     /// Components: the container whose parts are drawn; `None` draws them all.
     pub focus_container: Option<ElementId>,
@@ -157,6 +159,23 @@ pub struct LayoutOptions {
     pub show_dev: bool,
     /// Components: the group nodes (by key) opened to show their members.
     pub expanded: BTreeSet<String>,
+    /// With a comparison: the removed parts are drawn in their places (the legend's **Show
+    /// removed**); off, they are left out and the others close the gap.
+    pub show_removed: bool,
+}
+
+impl Default for LayoutOptions {
+    /// Every container, every environment, no development links, no group opened, removed
+    /// parts drawn.
+    fn default() -> Self {
+        Self {
+            focus_container: None,
+            environment: None,
+            show_dev: false,
+            expanded: BTreeSet::new(),
+            show_removed: true,
+        }
+    }
 }
 
 impl LayoutOptions {
@@ -167,6 +186,7 @@ impl LayoutOptions {
             environment: view.environment.clone(),
             show_dev: view.show_dev,
             expanded: view.expanded_groups.clone(),
+            show_removed: view.show_removed,
         }
     }
 }
@@ -195,8 +215,11 @@ pub struct ArchNode {
     /// Further lines: an entity's fields, the system's services, the platform in the chosen
     /// environment.
     pub extra: Vec<String>,
-    /// Its status against the baseline (`None` in this wave).
+    /// Its status against the baseline: new, changed or removed; `None` without a baseline and
+    /// for an unchanged part.
     pub status: Option<Status>,
+    /// Its age when it is fairly new ([`arch_layout_of`]); `None` for a removed part.
+    pub age: Option<AgeView>,
     /// How sure discovery is.
     pub confidence: Confidence,
     /// Where it came from.
@@ -320,6 +343,15 @@ pub struct ArchLayout {
     pub width: f64,
     /// Its height.
     pub height: f64,
+    /// How the Since button names the baseline the statuses compare with ("30 days ago");
+    /// `None` without a comparison ([`arch_layout_of`]).
+    pub since: Option<String>,
+    /// With a comparison: removed parts are drawn (the options' `show_removed`).
+    pub show_removed: bool,
+    /// Removed parts this diagram would draw that "Show removed" off leaves out.
+    pub hidden_removed: usize,
+    /// The ages were read from the last 512 commits only, and a part has an age.
+    pub ages_cut: bool,
     /// How many node visits the layout took (a bound the tests check).
     pub(crate) visits: usize,
 }
@@ -531,6 +563,7 @@ fn part(model: &ArchModel, id: &ElementId, lane: usize) -> Cand {
             path,
             extra: Vec::new(),
             status: None,
+            age: None,
             confidence: element_confidence(model, id),
             origin: Origin::Detected,
             dimmed: false,
@@ -562,14 +595,102 @@ pub(crate) fn is_dev(r: &Relation) -> bool {
         && (r.label.as_ref() == "dev" || r.id.as_str().ends_with("#dependsOn#dev"))
 }
 
-/// `model` laid out as `diagram` with `options`; `diff` gives statuses (wave 4: unused now).
+/// `model` laid out as `diagram` with `options`.
+///
+/// With a comparison `diff`, `model` is the shown model plus the removed parts (the view's
+/// [`merged`](ArchView::merged)): every part and link carries its status (new, changed or
+/// removed), and a removed part is laid out with the others, where its id puts it in its lane.
+/// With `options.show_removed` off the removed parts and their links are left out, and the
+/// layout counts how many this diagram would draw ([`ArchLayout::hidden_removed`]).
 pub fn arch_layout(
     model: &ArchModel,
     diff: Option<&ModelDiff>,
     diagram: Diagram,
     options: &LayoutOptions,
 ) -> ArchLayout {
-    let _ = diff;
+    let filtered;
+    let mut hidden_removed = 0usize;
+    let model = match diff {
+        Some(d) if !options.show_removed => {
+            hidden_removed = d
+                .changes
+                .iter()
+                .filter(|(id, c)| {
+                    c.status == Status::Removed
+                        && id.kind() != ElementKind::Relation
+                        && diagram_of(model, id) == diagram
+                })
+                .count();
+            filtered = without_removed(model, d);
+            &filtered
+        }
+        _ => model,
+    };
+    let mut layout = laid_out(model, diagram, options);
+    if let Some(d) = diff {
+        layout.show_removed = options.show_removed;
+        layout.hidden_removed = hidden_removed;
+        for n in &mut layout.nodes {
+            n.status = n.id.as_ref().and_then(|id| shown_status(Some(d), id));
+        }
+        for e in &mut layout.edges {
+            e.status = e
+                .relation
+                .as_ref()
+                .filter(|r| r.as_str() == e.key)
+                .and_then(|r| shown_status(Some(d), r));
+        }
+    }
+    layout
+}
+
+/// The layout of `view`'s shown diagram at `now_ms`: `None` without a model and for a diagram
+/// with no canvas (the Overview, Flows).
+///
+/// It draws the shown model, or with a comparison the shown model plus the removed parts
+/// ([`ArchView::merged`]) with their statuses ([`arch_layout`]), and marks every part: its age
+/// when it is fairly new ([`age_of`], none for a removed part), and its accessible name with
+/// the status sentence ("new since 7 days ago") and the age sentence before the confidence word
+/// (ui-spec.md section 15.9). It also notes the baseline's label for the legend
+/// ([`ArchLayout::since`]) and whether the ages were cut.
+pub fn arch_layout_of(view: &ArchView, now_ms: i64) -> Option<ArchLayout> {
+    let model = view.model.as_deref()?;
+    if !is_canvas(view.diagram) {
+        return None;
+    }
+    let diff = view.diff.as_deref();
+    let draw = match (diff, view.merged.as_deref()) {
+        (Some(_), Some(merged)) => merged,
+        _ => model,
+    };
+    let mut layout = arch_layout(draw, diff, view.diagram, &LayoutOptions::of(view));
+    let label = compared_label(view).filter(|_| diff.is_some());
+    layout.since = label.map(ToOwned::to_owned);
+    for n in &mut layout.nodes {
+        let Some(id) = n.id.clone() else {
+            continue;
+        };
+        n.age = if n.status == Some(Status::Removed) {
+            None
+        } else {
+            age_of(view, &id).and_then(|a| age_view(&a, now_ms))
+        };
+        let mut name = part_name(draw, &id);
+        name.status = n
+            .status
+            .zip(label)
+            .map(|(s, l)| status_sentence(s, l))
+            .filter(|s| !s.is_empty());
+        name.age = n.age.as_ref().map(|a| a.sentence.clone());
+        n.name = name.text();
+    }
+    layout.ages_cut =
+        view.ages.as_ref().is_some_and(|a| a.cut) && layout.nodes.iter().any(|n| n.age.is_some());
+    Some(layout)
+}
+
+/// `model` laid out as `diagram` with `options`, without statuses.
+fn laid_out(model: &ArchModel, diagram: Diagram, options: &LayoutOptions) -> ArchLayout {
     let mut visits = 0usize;
     let mut layout = match diagram {
         Diagram::Context => context(model, &mut visits),
@@ -938,6 +1059,7 @@ fn pipelines(model: &ArchModel, visits: &mut usize) -> ArchLayout {
                     path: None,
                     extra: Vec::new(),
                     status: None,
+                    age: None,
                     confidence: Confidence::Exact,
                     origin: Origin::Detected,
                     dimmed: false,
@@ -1524,6 +1646,7 @@ fn components(model: &ArchModel, options: &LayoutOptions, visits: &mut usize) ->
                 path: None,
                 extra: Vec::new(),
                 status: None,
+                age: None,
                 confidence: Confidence::Exact,
                 origin: Origin::Detected,
                 dimmed: false,

@@ -28,6 +28,8 @@ pub use gitaverse_arch_model::{
     tone_of_container, tone_of_external,
 };
 
+mod ages;
+mod changes;
 mod demo;
 mod details;
 mod highlight;
@@ -38,13 +40,22 @@ mod outline;
 mod overview;
 mod routes;
 mod saved;
+mod since;
 mod texts;
 
-pub use self::demo::demo_model;
+pub use self::ages::{
+    AGE_WINDOW_DAYS, AGES_CUT_TEXT, Age, AgeStep, AgeView, DAY_MS, age_chip, age_detail, age_of,
+    age_sentence, age_step, age_view, link_age_detail,
+};
+pub use self::changes::{
+    ChangeGroup, ChangeRow, ChangesList, arch_details, arch_outline, arch_overview, attr_line,
+    changes_list,
+};
+pub use self::demo::{demo_ages, demo_baseline, demo_baselines, demo_head_model, demo_model};
 pub use self::details::{
-    DetailAttr, DetailEvidence, DetailHeader, DetailRelation, Details, ENTRY_GROUPS, EntryGroup,
-    EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text, evidence_of,
-    evidence_place, flows_tab,
+    DetailAttr, DetailChanges, DetailEvidence, DetailHeader, DetailRelation, Details, ENTRY_GROUPS,
+    EntryGroup, EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text,
+    evidence_of, evidence_place, flows_tab,
 };
 pub use self::highlight::{
     ArchFade, EDGE_LIT_WIDTH, EDGE_STEPPED, EDGE_WIDTH, Highlight, HighlightFrame, HighlightSource,
@@ -57,12 +68,12 @@ pub use self::layout::{
     CARD_LINE, CARD_NAME_ROW, CARD_W, COMPONENT_H, COMPONENT_W, ENTITY_HEAD, ENTITY_LINE,
     GROUP_PAD, LANE_GAP, LANE_HEAD, LayoutOptions, MARGIN, MAX_FIELDS, MAX_LINKS, MAX_PARTS,
     MAX_PER_LAYER, MAX_SERVICES, Orientation, ROW_GAP, Rect, SLOT_GAP, Shape, arch_first,
-    arch_last, arch_layout, arch_move, diagram_of, group_key, is_canvas, left_out_text,
-    placeholder_text,
+    arch_last, arch_layout, arch_layout_of, arch_move, diagram_of, group_key, is_canvas,
+    left_out_text, placeholder_text,
 };
 pub use self::legend::{
     ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,
-    LegendGroupKind, LineSample, legend,
+    LegendGroupKind, LineSample, arch_legend, legend,
 };
 pub use self::motion::{
     ARRIVE_RISE, ARRIVE_START, ArchFrame, ArchTransition, BADGE_MS, EdgeFrame, FLOW_APPROXIMATE,
@@ -84,6 +95,16 @@ pub use self::routes::{
 };
 pub(crate) use self::saved::saved_choices;
 pub use self::saved::{carried_model, document_of, saved_state, shown_model};
+pub use self::since::{
+    AUTO_DAYS, ArchAges, ArchBaseline, ArchBaselines, ArchCommit, ArchDrift, ArchFirstSeen,
+    ArchRootSummary, ArchSource, ArchTag, BASELINE_EVIDENCE_TEXT, BaselineState, CHANGES_HIDDEN,
+    LAST_COMMIT_DETAIL, NO_COMMIT_THAT_OLD, ONLY_SAVED_TEXT, REV_FIELD, SINCE_COMMITS, SINCE_DAYS,
+    SINCE_HEADING, SINCE_TAGS, Since, SinceChoice, SinceMenuItem, StatusChip, StatusFilter,
+    TAGS_HEADING, compare, counts_line, day_text, link_prefix, part_counts, resolve_auto,
+    short_oid, since_label, since_menu, since_sentence, since_text, status_chips, status_icon,
+    status_sentence, status_title, status_word,
+};
+pub(crate) use self::since::{rev_of, shown_status};
 pub use self::texts::{
     AccessibleName, DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT, DEMO_SAVE_TEXT, DETAILS_HINT,
     EXPORT_COLOURS_TEXT, EXPORT_MARKERS_TEXT, EXPORT_NO_README_TEXT, EXPORT_NOTHING_TEXT,
@@ -462,10 +483,38 @@ pub struct ArchView {
     pub announce: String,
     /// The announcement is an error.
     pub announce_error: bool,
+    /// The tab's folder is a git repository: the Since menu offers its commits and its parts
+    /// have ages (set by the store when it reads the folder).
+    pub repository: bool,
+    /// The baseline the change indicators compare with.
+    pub since: Since,
+    /// Where that baseline stands.
+    pub baseline: BaselineState,
+    /// The baseline's model as it was read (the view's overrides are applied when comparing).
+    /// It stays while a newer choice is read, so the diagrams keep their statuses meanwhile.
+    pub baseline_model: Option<Arc<ArchModel>>,
+    /// The comparison of the baseline with the shown model ([`compare`]).
+    pub diff: Option<Arc<ModelDiff>>,
+    /// How the Since button named the baseline `diff` was made from ("30 days ago"): the
+    /// status sentences use it.
+    pub diff_label: Option<String>,
+    /// The shown model plus the removed parts, for drawing (with `diff`).
+    pub merged: Option<Arc<ArchModel>>,
+    /// The commits the Since menu offers.
+    pub baselines: Option<Arc<ArchBaselines>>,
+    /// The outline's status chips: what the diagram shows at full strength.
+    pub status_filter: StatusFilter,
+    /// Removed parts are drawn (the legend's **Show removed**, on by default).
+    pub show_removed: bool,
+    /// The model of HEAD: a part it lacks is not committed yet.
+    pub head_model: Option<Arc<ArchModel>>,
+    /// When the young parts of HEAD's model first appear ("fairly new").
+    pub ages: Option<Arc<ArchAges>>,
 }
 
 impl Default for ArchView {
-    /// Hidden, nothing discovered, the Overview at 100 %, motion on and the legend open.
+    /// Hidden, nothing discovered, the Overview at 100 %, motion on, the legend open, the
+    /// baseline not chosen yet and removed parts shown.
     fn default() -> Self {
         Self {
             shown: false,
@@ -505,6 +554,18 @@ impl Default for ArchView {
             cuts_dismissed: false,
             announce: String::new(),
             announce_error: false,
+            repository: false,
+            since: Since::Auto,
+            baseline: BaselineState::None,
+            baseline_model: None,
+            diff: None,
+            diff_label: None,
+            merged: None,
+            baselines: None,
+            status_filter: StatusFilter::All,
+            show_removed: true,
+            head_model: None,
+            ages: None,
         }
     }
 }

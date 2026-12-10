@@ -61,8 +61,10 @@ pub struct OutlineItem {
     pub detail: String,
     /// How sure discovery is.
     pub confidence: Confidence,
-    /// Its status against the baseline (`None` in this wave).
+    /// Its status against the baseline: new, changed or removed.
     pub status: Option<Status>,
+    /// Its age when it is fairly new ([`super::arch_outline`]).
+    pub age: Option<super::AgeView>,
     /// A configuration name that looks like a secret's (it shows the key icon).
     pub secret: bool,
     /// The diagram tab that draws it.
@@ -85,19 +87,37 @@ pub enum OutlineRow {
 ///
 /// The filter's words must all match: a plain word matches the name, the path, the kind and the
 /// technology; `kind:service` the kind (a tone's name or word, or an element kind: `component`,
-/// `entity`, `environment`…), `status:new` the status (none in this wave), and
-/// `confidence:guess` (`exact`, `approximate` or `heuristic`, `guess`) the confidence.
+/// `entity`, `environment`…), `status:new` the status (`new`, `changed`, `removed`),
+/// `age:fresh` the age step (`fresh`, `week`, `month`, `quarter`; only rows with an age, which
+/// [`super::arch_outline`] gives), and `confidence:guess` (`exact`, `approximate` or `heuristic`,
+/// `guess`) the confidence.
 pub fn outline(
     model: &ArchModel,
     diff: Option<&ModelDiff>,
     filter: &str,
     collapsed: &BTreeSet<String>,
 ) -> Vec<OutlineRow> {
+    outline_with(model, diff, filter, collapsed, |_| {})
+}
+
+/// [`outline`], each item passed through `mark` (its age, its accessible name) before the filter
+/// is applied.
+pub(crate) fn outline_with(
+    model: &ArchModel,
+    diff: Option<&ModelDiff>,
+    filter: &str,
+    collapsed: &BTreeSet<String>,
+    mark: impl Fn(&mut OutlineItem),
+) -> Vec<OutlineRow> {
     let terms: Vec<String> = filter.split_whitespace().map(str::to_lowercase).collect();
     let mut rows = Vec::new();
     for section in SECTIONS {
         let items: Vec<(OutlineItem, String)> = items_of(model, diff, section)
             .into_iter()
+            .map(|(mut item, hay)| {
+                mark(&mut item);
+                (item, hay)
+            })
             .filter(|(item, hay)| terms.iter().all(|t| matches(item, hay, t)))
             .collect();
         if items.is_empty() {
@@ -120,6 +140,13 @@ pub fn outline(
 fn matches(item: &OutlineItem, hay: &str, term: &str) -> bool {
     if let Some(kind) = term.strip_prefix("kind:") {
         return kinds_of(item).iter().any(|k| k == kind);
+    }
+    if let Some(step) = term.strip_prefix("age:") {
+        return item
+            .age
+            .as_ref()
+            .and_then(|a| a.step)
+            .is_some_and(|s| s.word() == step);
     }
     if let Some(status) = term.strip_prefix("status:") {
         let word = match item.status {
@@ -186,7 +213,7 @@ fn items_of(
     diff: Option<&ModelDiff>,
     section: &'static str,
 ) -> Vec<(OutlineItem, String)> {
-    let status = |id: &ElementId| diff.and_then(|d| d.status_of(id));
+    let status = |id: &ElementId| super::shown_status(diff, id);
     let element = |id: &ElementId, detail: String, tech: &[std::sync::Arc<str>]| {
         let (tone, icon) = tone_and_icon(model, id);
         let name = super::texts::element_name(model, id);
@@ -211,6 +238,7 @@ fn items_of(
                 detail,
                 confidence: element_confidence(model, id),
                 status: status(id),
+                age: None,
                 secret: false,
                 diagram: diagram_of(model, id),
                 aria: part_name(model, id).text(),
@@ -300,6 +328,7 @@ fn items_of(
                     detail: String::new(),
                     confidence: Confidence::Exact,
                     status: None,
+                    age: None,
                     secret: false,
                     diagram: n
                         .about

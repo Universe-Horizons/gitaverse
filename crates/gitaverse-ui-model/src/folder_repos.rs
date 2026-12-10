@@ -14,10 +14,15 @@
 //! siblings stay together and a deeper scan puts new rows where one would look for them. A row
 //! can be ticked only when "Open selected" would open it ([`selectable`]): never a bare
 //! repository, never one a tab shows already.
+//!
+//! Each row also gets a one-line summary of the repository's services (wave 4, F-199;
+//! ui-spec.md section 12): its services, data stores and external systems, from its saved
+//! model or a quick read of its manifests ([`services_line`]).
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
+use crate::architecture::{ArchRootSummary, ArchSource, Tone, and_list, count};
 use crate::demo::{format_date, relative_date};
 use crate::graph::fmt_thousands;
 use crate::init::is_filesystem_root;
@@ -229,6 +234,46 @@ pub enum SummaryState {
     Failed(String),
 }
 
+/// A group of a row's services line: a small square in the colour of its kind, then words.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LineGroup {
+    /// The kind whose colour the square wears.
+    pub tone: Tone,
+    /// Its words: "2 services", or the names of the data stores or the external systems.
+    pub text: String,
+}
+
+/// A row's second line: the services of the repository (ui-spec.md section 12).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ServicesLine {
+    /// The services, the data stores and the external systems, those found.
+    pub groups: Vec<LineGroup>,
+    /// Where the line comes from: "saved model" or "quick read".
+    pub source: String,
+    /// How the manifests differ from the saved model ("1 new, 1 gone since saved"), shown after
+    /// the `Difference` icon in `warn`.
+    pub drift: Option<String>,
+    /// The line in words, the end of the row's accessible name.
+    pub spoken: String,
+}
+
+/// Where a row's services line stands.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ServicesState {
+    /// Not asked for yet.
+    #[default]
+    Unknown,
+    /// Asked for.
+    Loading,
+    /// The line.
+    Ready(ServicesLine),
+    /// Nothing was found: the row has no second line.
+    Nothing,
+}
+
+/// The most names a group of the services line lists.
+pub const LINE_NAMES: usize = 6;
+
 /// A row of the list: a repository and its summary.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FolderRepoRow {
@@ -236,14 +281,17 @@ pub struct FolderRepoRow {
     pub repo: FolderRepo,
     /// Its summary.
     pub summary: SummaryState,
+    /// Its services line.
+    pub services: ServicesState,
 }
 
 impl FolderRepoRow {
-    /// A row of `repo` whose summary is not asked for yet.
+    /// A row of `repo` whose summary and services are not asked for yet.
     pub fn new(repo: FolderRepo) -> Self {
         Self {
             repo,
             summary: SummaryState::Pending,
+            services: ServicesState::Unknown,
         }
     }
 
@@ -805,9 +853,115 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
     t
 }
 
+/// The names of a group, cut at [`LINE_NAMES`] with "and 3 more" when its count holds more.
+fn names_of(names: &[String], total: u32) -> Vec<String> {
+    let mut out: Vec<String> = names.iter().take(LINE_NAMES).cloned().collect();
+    let shown = u32::try_from(out.len()).unwrap_or(u32::MAX);
+    if total > shown && !out.is_empty() {
+        out.push(format!("{} more", total - shown));
+    }
+    out
+}
+
+/// The visible words of a list of names: "PostgreSQL, Redis", "A, B, C, D, E, F and 3 more".
+fn shown_names(names: &[String]) -> String {
+    match names.split_last() {
+        Some((last, rest)) if last.ends_with(" more") && !rest.is_empty() => {
+            format!("{} and {last}", rest.join(", "))
+        }
+        _ => names.join(", "),
+    }
+}
+
+/// The services line of a repository's summary (ui-spec.md section 12): "2 services" (the
+/// services' colour), the data stores by name (the database's colour, or the cache's when every
+/// data store is a cache: the core judges that, never the names), the external systems by name
+/// (the external colour), each list cut at six names with "and 3 more"; where it comes from
+/// ("saved model", "quick read"); how the manifests differ from the saved model ("1 new, 1 gone
+/// since saved"); and the same in words for the row's accessible name. `None` when nothing was
+/// found.
+pub fn services_line(s: &ArchRootSummary) -> Option<ServicesLine> {
+    let source = match s.source {
+        ArchSource::Saved => "saved model",
+        ArchSource::Quick => "quick read",
+        ArchSource::Nothing => return None,
+    };
+    let mut groups = Vec::new();
+    let mut spoken = Vec::new();
+    let services = s.counts.services;
+    if services > 0 {
+        let text = count(u64::from(services), "service", "services");
+        spoken.push(text.clone());
+        groups.push(LineGroup {
+            tone: Tone::Service,
+            text,
+        });
+    }
+    let stores = names_of(&s.data_stores, s.counts.data_stores);
+    if !stores.is_empty() {
+        let word = if s.counts.data_stores == 1 {
+            "data store"
+        } else {
+            "data stores"
+        };
+        spoken.push(format!("{word} {}", and_list(&stores)));
+        groups.push(LineGroup {
+            tone: if s.caches_only {
+                Tone::Cache
+            } else {
+                Tone::Database
+            },
+            text: shown_names(&stores),
+        });
+    }
+    let externals = names_of(&s.externals, s.counts.external_systems);
+    if !externals.is_empty() {
+        let word = if s.counts.external_systems == 1 {
+            "external system"
+        } else {
+            "external systems"
+        };
+        spoken.push(format!("{word} {}", and_list(&externals)));
+        groups.push(LineGroup {
+            tone: Tone::External,
+            text: shown_names(&externals),
+        });
+    }
+    if groups.is_empty() {
+        return None;
+    }
+    spoken.push(match s.source {
+        ArchSource::Saved => "from the saved model".to_owned(),
+        _ => "from a quick read".to_owned(),
+    });
+    let drift = s
+        .drift
+        .filter(|d| s.source == ArchSource::Saved && (d.added > 0 || d.removed > 0));
+    let drift_text = drift.map(|d| {
+        let mut parts = Vec::new();
+        if d.added > 0 {
+            parts.push(format!("{} new", d.added));
+        }
+        if d.removed > 0 {
+            parts.push(format!("{} gone", d.removed));
+        }
+        (parts.join(", "), parts.join(" and "))
+    });
+    if let Some((_, words)) = &drift_text {
+        spoken.push(format!("{words} since it was saved"));
+    }
+    Some(ServicesLine {
+        groups,
+        source: source.to_owned(),
+        drift: drift_text.map(|(text, _)| format!("{text} since saved")),
+        spoken: spoken.join(", "),
+    })
+}
+
 /// A row's accessible name: `shop/api, branch main, 3 changed files, last commit fix login,
 /// 2 days ago`, then its kind, `reached through a link`, `open in a tab` and `selected` when
-/// they apply.
+/// they apply, and last its services line in words (`2 services, data stores PostgreSQL and
+/// Redis, …, from the saved model`) when there is one.
 pub fn row_aria(row: &FolderRepoRow, open: bool, selected: bool, now_ms: i64) -> String {
     let mut parts = vec![row.repo.rel.clone()];
     if !row.is_bare() {
@@ -826,6 +980,9 @@ pub fn row_aria(row: &FolderRepoRow, open: bool, selected: bool, now_ms: i64) ->
     }
     if selected {
         parts.push("selected".to_owned());
+    }
+    if let ServicesState::Ready(line) = &row.services {
+        parts.push(line.spoken.clone());
     }
     parts.join(", ")
 }

@@ -84,6 +84,7 @@ fn lay(nodes: &[(&str, usize, f64)], edges: &[(&str, &str, &str)]) -> ArchLayout
             path: None,
             extra: Vec::new(),
             status: None,
+            age: None,
             confidence: Confidence::Exact,
             origin: Origin::Detected,
             dimmed: false,

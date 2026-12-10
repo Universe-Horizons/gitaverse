@@ -31,7 +31,8 @@ pub struct DetailHeader {
     pub confidence: Confidence,
     /// The confidence sentence; `None` for exact.
     pub confidence_text: Option<&'static str>,
-    /// Its status against the baseline (`None` in this wave).
+    /// Its status against the baseline: new, changed or removed (`None` without a baseline and
+    /// when unchanged).
     pub status: Option<Status>,
 }
 
@@ -82,10 +83,21 @@ pub struct DetailRelation {
     pub other_icon: &'static str,
     /// "consumes · queue emails".
     pub text: String,
-    /// Its accessible name ("api publishes to redis, queue emails").
+    /// Its accessible name ("api publishes to redis, queue emails", and with a baseline its
+    /// status sentence: "…, new since 7 days ago").
     pub name: String,
-    /// Its status against the baseline (`None` in this wave).
+    /// Its status against the baseline: new, changed or removed.
     pub status: Option<Status>,
+}
+
+/// The "Changes" section of Details: how the selected element differs from the baseline.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DetailChanges {
+    /// Its heading ("Changes since 7 days ago").
+    pub heading: String,
+    /// Its lines: "New: not present in a1b2c3d (9 Nov 2026).", "Removed: last present in …",
+    /// "Image: postgres:15 → postgres:16", "Moved: it was at services/old."
+    pub lines: Vec<String>,
 }
 
 /// Details of an element or a relation.
@@ -103,6 +115,13 @@ pub struct Details {
     pub relations: Vec<DetailRelation>,
     /// The sentences about it.
     pub notes: Vec<String>,
+    /// Its age when it is fairly new ("Fairly new: added 3 days ago, in 9f1c2ab.", "This link
+    /// was added 3 days ago.", "Not committed yet.").
+    pub age: Option<String>,
+    /// How it differs from the baseline, when one is compared and it has a status.
+    pub changes: Option<DetailChanges>,
+    /// A note above its evidence ("Read from the baseline commit." for a removed part).
+    pub evidence_note: Option<&'static str>,
 }
 
 /// "path:14-22", "path:2", or the path alone.
@@ -195,7 +214,7 @@ pub fn evidence_of(model: &ArchModel, id: &ElementId) -> Vec<Evidence> {
 }
 
 /// Whether `model` holds the element `id`.
-fn holds(model: &ArchModel, id: &ElementId) -> bool {
+pub(crate) fn holds(model: &ArchModel, id: &ElementId) -> bool {
     match id.kind() {
         ElementKind::System => model.system.id == *id,
         ElementKind::Actor => model.actors.iter().any(|a| &a.id == id),
@@ -231,7 +250,7 @@ pub fn details(model: &ArchModel, diff: Option<&ModelDiff>, id: &ElementId) -> O
         path: element_path(model, id),
         confidence,
         confidence_text: confidence_text(confidence),
-        status: diff.and_then(|d| d.status_of(id)),
+        status: super::shown_status(diff, id),
     };
     let evidence = evidence_of(model, id)
         .iter()
@@ -271,7 +290,7 @@ pub fn details(model: &ArchModel, diff: Option<&ModelDiff>, id: &ElementId) -> O
                             &element_name(model, &r.to),
                             &r.label,
                         ),
-                        status: diff.and_then(|d| d.status_of(&r.id)),
+                        status: super::shown_status(diff, &r.id),
                     }
                 })
                 .collect();
@@ -286,6 +305,9 @@ pub fn details(model: &ArchModel, diff: Option<&ModelDiff>, id: &ElementId) -> O
         evidence,
         relations,
         notes: notes_of(model, id),
+        age: None,
+        changes: None,
+        evidence_note: None,
     })
 }
 

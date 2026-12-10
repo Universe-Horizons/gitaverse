@@ -514,6 +514,8 @@ pub struct FlowMark {
     pub opacity: f32,
     /// Its colour: the tone of the part the link leaves; `None` paints it `muted`.
     pub tone: Option<Tone>,
+    /// The link's status: a new link's dots are painted in `add` (a removed link has none).
+    pub status: Option<Status>,
 }
 
 /// How a link's dots run: how many, one run, the radius, the opacity and the tone.
@@ -576,7 +578,7 @@ fn phase_of(key: &str) -> f64 {
 /// [`FLOW_LIT_RADIUS`], in the tone of the part it leaves. A link at rest carries one, period
 /// [`FLOW_CALM_MS`], radius [`FLOW_CALM_RADIUS`], no tone, opacity [`FLOW_CALM_OPACITY`], and
 /// only when the layout draws at most [`FLOW_MAX_LINKS`] links. A link that steps back or is
-/// removed carries none. An approximate link's dots keep [`FLOW_APPROXIMATE`] of their opacity.
+/// removed carries none; a mark carries its link's status, so a new link's dots say so. An approximate link's dots keep [`FLOW_APPROXIMATE`] of their opacity.
 /// A dot's place on its way is `((now mod period) / period + phase + k / n) mod 1`, the phase
 /// being a stable hash of the link's key; it fades in over the first [`FLOW_FADE`] of the way and
 /// out over the last, and every opacity is multiplied by `level`.
@@ -601,6 +603,7 @@ pub fn flow_marks(layout: &ArchLayout, hl: &Highlight, level: f32, now_ms: i64) 
                 radius: run.radius,
                 opacity: run.opacity * fade.clamp(0.0, 1.0) * level,
                 tone: run.tone,
+                status: e.status,
             });
         }
     }

@@ -21,7 +21,8 @@ use crate::analysis::{
     CliStatus, KeyStatus, Mark, Phase,
 };
 use crate::architecture::{
-    ArchDiscovery, ArchDocument, ArchExportPlan, ArchExportRequest, ArchModel, ArchPhase, Excerpt,
+    ArchAges, ArchBaseline, ArchBaselines, ArchDiscovery, ArchDocument, ArchExportPlan,
+    ArchExportRequest, ArchModel, ArchPhase, ArchRootSummary, Excerpt,
 };
 use crate::fold::Fold;
 use crate::folder_repos::{FolderRepo, FolderRepoSummaries, FolderScan};
@@ -1454,6 +1455,68 @@ pub trait GitBridge: Send + Sync {
         opts: CallOptions,
     ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
         let _ = (root, path, start, lines, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The architecture of the repository at `repo_path` at the commit `rev` (`HEAD`, `HEAD~10`,
+    /// a commit id, a tag or what the user typed) with the commit it resolved to
+    /// (`architecture.discoverAt`; Rust addition, F-199). The core caches each commit's model.
+    /// The default answers `Unsupported`.
+    fn architecture_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaseline>> {
+        let _ = (repo_path, rev, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The commits the Since menu of the repository at `repo_path` offers: HEAD, 10 and 50
+    /// commits back, 7, 30 and 90 days back, the newest tags (`architecture.baselines`; Rust
+    /// addition, F-199). The default answers `Unsupported`.
+    fn architecture_baselines(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchBaselines>> {
+        let _ = (repo_path, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// When the young parts of the model of HEAD of the repository at `repo_path` first appear
+    /// on its first-parent history of the last 90 days (`architecture.ages`; Rust addition,
+    /// F-199). The default answers `Unsupported`.
+    fn architecture_ages(
+        &self,
+        repo_path: String,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchAges>> {
+        let _ = (repo_path, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// A one-line summary of the services of each repository of `roots`, from its saved model
+    /// or a quick read of its manifests (`architecture.summaries`; Rust addition, F-199). The
+    /// default answers `Unsupported`.
+    fn architecture_summaries(
+        &self,
+        roots: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<ArchRootSummary>>> {
+        let _ = (roots, opts);
+        Box::pin(std::future::ready(Err(architecture_unsupported())))
+    }
+    /// The `lines` cited lines from line `start` (1-based) of the repository-relative `path` at
+    /// the commit `rev` of the repository at `repo_path`, with some context: the evidence of a
+    /// removed part (`architecture.excerptAt`; Rust addition, F-199). The default answers
+    /// `Unsupported`.
+    fn architecture_excerpt_at(
+        &self,
+        repo_path: String,
+        rev: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        let _ = (repo_path, rev, path, start, lines, opts);
         Box::pin(std::future::ready(Err(architecture_unsupported())))
     }
     /// Subscribes to backend events; dropping the guard unsubscribes (TS returned an

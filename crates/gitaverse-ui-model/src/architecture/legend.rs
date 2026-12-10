@@ -1,11 +1,15 @@
 //! The legend under the canvas (ui-spec.md sections 5.5 and 15.5): what the current diagram
 //! shows, by kind (or by layer in Components) with counts, and the samples of the lines.
 //!
-//! A group is a list of entries with keys, so that later waves add the status and age groups.
+//! With a baseline it holds the statuses with their counts and the **Show removed** chip
+//! ("Status since 30 days ago"), and when a drawn part is fairly new the four age steps
+//! ("Fairly new").
 
+use super::ages::{AGES_CUT_TEXT, AgeStep};
 use super::layout::{ArchLayout, Shape};
+use super::since::{status_entry_name, status_icon, status_word};
 use super::texts::{count, to_u64, tone_icon};
-use super::{ArchModel, Diagram, ElementKind, LegendKey, Tone};
+use super::{ArchModel, ArchView, Diagram, ElementKind, LegendKey, Status, Tone};
 
 /// What a legend group is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -14,6 +18,10 @@ pub enum LegendGroupKind {
     Kinds,
     /// The layers drawn, in Components ("Layers").
     Layers,
+    /// The statuses against the baseline, with their counts ("Status since 30 days ago").
+    Status,
+    /// The steps of "fairly new" ("Fairly new").
+    Age,
     /// The samples of the lines ("Lines").
     Lines,
 }
@@ -44,10 +52,15 @@ pub struct LegendEntry {
     pub sample: Option<LineSample>,
     /// Its words ("Service or API", "Core", "read from a file").
     pub label: String,
-    /// How many parts (kinds and layers).
+    /// How many parts (kinds, layers and statuses).
     pub count: Option<usize>,
-    /// Its accessible name ("Service or API, 1 part, highlight").
+    /// Its accessible name ("Service or API, 1 part, highlight"; "New, 1 part, show only
+    /// these").
     pub name: String,
+    /// The age step whose glow swatch it shows (the "Fairly new" group).
+    pub step: Option<AgeStep>,
+    /// A status entry that is the status filter ([`arch_legend`]).
+    pub pressed: bool,
 }
 
 /// One group of the legend.
@@ -55,10 +68,17 @@ pub struct LegendEntry {
 pub struct LegendGroup {
     /// What it is about.
     pub kind: LegendGroupKind,
-    /// Its heading ("Kinds", "Layers", "Lines").
+    /// Its short heading ("Kinds", "Layers", "Status", "Fairly new", "Lines"), also a stable
+    /// key.
     pub title: &'static str,
+    /// Its heading as shown ("Kinds", "Status since 30 days ago").
+    pub heading: String,
     /// Its entries, in order.
     pub entries: Vec<LegendEntry>,
+    /// The Status group's **Show removed** chip: whether removed parts are drawn.
+    pub removed_shown: Option<bool>,
+    /// A line after the entries ("Only the last 512 commits were searched for ages.").
+    pub note: Option<&'static str>,
 }
 
 /// The legend of a diagram.
@@ -78,9 +98,13 @@ pub const LINE_DOT: &str = "a moving dot runs the way of the call";
 pub const LINE_ARROW: &str = "the arrowhead points the way of the call";
 
 /// The legend of `layout` (a diagram of `model`): the kinds it draws in [`Tone::KINDS`] order
-/// with how many parts each (Components: its layers, top to bottom, "Other" last), then the
-/// three line samples, the last of which says how the way of a call shows: a moving dot with
-/// `motion` on ([`motion_on`](super::motion_on)), the arrowhead without.
+/// with how many parts each (Components: its layers, top to bottom, "Other" last); with a
+/// baseline ([`ArchLayout::since`]) the three statuses with how many parts of this diagram have
+/// each (removed ones that "Show removed" hides included) and whether removed parts are shown;
+/// when a drawn part is fairly new the four age steps, with the line that says the ages were cut
+/// when they were; then the three line samples, the last of which says how the way of a call
+/// shows: a moving dot with `motion` on ([`motion_on`](super::motion_on)), the arrowhead
+/// without.
 pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegend {
     let _ = model;
     let mut groups = Vec::new();
@@ -104,11 +128,7 @@ pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegen
             })
             .collect();
         if !entries.is_empty() {
-            groups.push(LegendGroup {
-                kind: LegendGroupKind::Layers,
-                title: "Layers",
-                entries,
-            });
+            groups.push(group(LegendGroupKind::Layers, "Layers", entries));
         }
     } else {
         let entries: Vec<LegendEntry> = Tone::KINDS
@@ -119,16 +139,64 @@ pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegen
             })
             .collect();
         if !entries.is_empty() {
-            groups.push(LegendGroup {
-                kind: LegendGroupKind::Kinds,
-                title: "Kinds",
-                entries,
-            });
+            groups.push(group(LegendGroupKind::Kinds, "Kinds", entries));
         }
+    }
+    if let Some(label) = &layout.since {
+        let entries = [Status::New, Status::Changed, Status::Removed]
+            .into_iter()
+            .map(|status| {
+                let mut n = layout
+                    .nodes
+                    .iter()
+                    .filter(|x| x.status == Some(status))
+                    .count();
+                if status == Status::Removed {
+                    n += layout.hidden_removed;
+                }
+                LegendEntry {
+                    key: Some(LegendKey::Status(status)),
+                    tone: None,
+                    icon: Some(status_icon(status)),
+                    sample: None,
+                    label: status_word(status).to_owned(),
+                    count: Some(n),
+                    name: status_entry_name(status, u32::try_from(n).unwrap_or(u32::MAX)),
+                    step: None,
+                    pressed: false,
+                }
+            })
+            .collect();
+        let mut g = group(LegendGroupKind::Status, "Status", entries);
+        g.heading = format!("Status since {label}");
+        g.removed_shown = Some(layout.show_removed);
+        groups.push(g);
+    }
+    if layout.nodes.iter().any(|n| n.age.is_some()) {
+        let entries = AgeStep::ALL
+            .into_iter()
+            .map(|step| LegendEntry {
+                key: None,
+                tone: None,
+                icon: None,
+                sample: None,
+                label: step.label().to_owned(),
+                count: None,
+                name: step.label().to_owned(),
+                step: Some(step),
+                pressed: false,
+            })
+            .collect();
+        let mut g = group(LegendGroupKind::Age, "Fairly new", entries);
+        g.note = layout.ages_cut.then_some(AGES_CUT_TEXT);
+        groups.push(g);
     }
     groups.push(LegendGroup {
         kind: LegendGroupKind::Lines,
         title: "Lines",
+        heading: "Lines".to_owned(),
+        removed_shown: None,
+        note: None,
         entries: vec![
             line_entry(None, LineSample::Solid, LINE_SOLID),
             line_entry(Some(LegendKey::Inferred), LineSample::Dashed, LINE_DASHED),
@@ -140,6 +208,33 @@ pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegen
         ],
     });
     ArchLegend { groups }
+}
+
+/// The legend of `layout` as `view` shows it: [`legend`], the status entry of the status filter
+/// pressed.
+pub fn arch_legend(view: &ArchView, layout: &ArchLayout, motion: bool) -> ArchLegend {
+    let Some(model) = view.merged.as_deref().or(view.model.as_deref()) else {
+        return ArchLegend::default();
+    };
+    let mut out = legend(model, layout, motion);
+    let pressed = view.status_filter.status();
+    for g in &mut out.groups {
+        for e in &mut g.entries {
+            e.pressed = matches!(e.key, Some(LegendKey::Status(s)) if Some(s) == pressed);
+        }
+    }
+    out
+}
+
+fn group(kind: LegendGroupKind, title: &'static str, entries: Vec<LegendEntry>) -> LegendGroup {
+    LegendGroup {
+        kind,
+        title,
+        heading: title.to_owned(),
+        entries,
+        removed_shown: None,
+        note: None,
+    }
 }
 
 fn tone_entry(tone: Tone, label: &str, parts: usize, icon: &'static str) -> LegendEntry {
@@ -154,6 +249,8 @@ fn tone_entry(tone: Tone, label: &str, parts: usize, icon: &'static str) -> Lege
             "{label}, {}, highlight",
             count(to_u64(parts), "part", "parts")
         ),
+        step: None,
+        pressed: false,
     }
 }
 
@@ -166,5 +263,7 @@ fn line_entry(key: Option<LegendKey>, sample: LineSample, label: &str) -> Legend
         label: label.to_owned(),
         count: None,
         name: label.to_owned(),
+        step: None,
+        pressed: false,
     }
 }

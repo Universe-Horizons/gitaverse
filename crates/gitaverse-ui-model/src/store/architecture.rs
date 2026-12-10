@@ -21,7 +21,7 @@
 //! place through a transition ([`ArchTransition`]) that a timer of the store's clock ends. With
 //! motion off (the switch, or the system's reduced motion) no fade and no transition is made.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,13 +30,14 @@ use gitaverse_kernel::{CallOptions, CancellationToken, Release};
 use super::AppStore;
 use crate::analysis::Move;
 use crate::architecture::{
-    ArchDiscovery, ArchExportRequest, ArchLayout, ArchMenu, ArchModel, ArchPhase, ArchStatus,
-    ArchTransition, ArchView, DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT, DEMO_KEY, DEMO_SAVE_TEXT,
-    Diagram, ElementId, ExcerptState, ExportChoice, ExportDialog, ExportPrefs, LayoutOptions,
-    LegendKey, NEEDS_A_FOLDER, SAVE_REFUSED_TEXT, SAVED_TEXT, SavedFile, TRANSITION_MS,
-    arch_layout, arch_move, demo_model, diagram_of, document_of, evidence_copy_text, evidence_of,
-    exported_text, failed_text, is_canvas, is_drawn, is_drawn_part, phase_text, ready_text,
-    shown_model, touch,
+    ArchAges, ArchDiscovery, ArchExportRequest, ArchLayout, ArchMenu, ArchModel, ArchPhase,
+    ArchStatus, ArchTransition, ArchView, BaselineState, DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT,
+    DEMO_KEY, DEMO_SAVE_TEXT, Diagram, ElementId, ExcerptState, ExportChoice, ExportDialog,
+    ExportPrefs, LayoutOptions, LegendKey, ModelDiff, NEEDS_A_FOLDER, ONLY_SAVED_TEXT,
+    SAVE_REFUSED_TEXT, SAVED_TEXT, SavedFile, Status, TRANSITION_MS, arch_layout_of, arch_move,
+    demo_model, diagram_of, document_of, evidence_copy_text, evidence_of, exported_text,
+    failed_text, is_canvas, is_drawn, is_drawn_part, phase_text, ready_text, shown_model,
+    shown_status, touch,
 };
 use crate::bridge::{BridgeResult, ChangedAreas};
 use crate::state::{Modal, TabKind, ToastAction, ToastOptions};
@@ -50,12 +51,27 @@ pub const ARCH_ZOOM_MAX: f64 = 2.0;
 /// One step of the zoom buttons and keys.
 pub const ARCH_ZOOM_STEP: f64 = 0.1;
 
-/// What a layout was computed from.
+/// What a layout was computed from: the shown model, the comparison and the model drawn with
+/// it, the baseline's name, the history that dates the parts, the diagram and its options.
 #[derive(Clone)]
 struct LayoutInputs {
     model: Arc<ArchModel>,
+    merged: Option<Arc<ArchModel>>,
+    diff: Option<Arc<ModelDiff>>,
+    label: Option<String>,
+    head: Option<Arc<ArchModel>>,
+    ages: Option<Arc<ArchAges>>,
     diagram: Diagram,
     options: LayoutOptions,
+}
+
+/// Whether two optional `Arc`s are the same allocation (or both absent).
+fn same_arc<T>(a: Option<&Arc<T>>, b: Option<&Arc<T>>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        _ => false,
+    }
 }
 
 impl LayoutInputs {
@@ -64,6 +80,11 @@ impl LayoutInputs {
         let model = view.model.as_ref()?;
         is_canvas(view.diagram).then(|| Self {
             model: Arc::clone(model),
+            merged: view.merged.clone(),
+            diff: view.diff.clone(),
+            label: view.diff_label.clone(),
+            head: view.head_model.clone(),
+            ages: view.ages.clone(),
             diagram: view.diagram,
             options: LayoutOptions::of(view),
         })
@@ -73,11 +94,33 @@ impl LayoutInputs {
         match (a, b) {
             (None, None) => true,
             (Some(a), Some(b)) => {
-                Arc::ptr_eq(&a.model, &b.model) && a.diagram == b.diagram && a.options == b.options
+                Arc::ptr_eq(&a.model, &b.model)
+                    && same_arc(a.merged.as_ref(), b.merged.as_ref())
+                    && same_arc(a.diff.as_ref(), b.diff.as_ref())
+                    && same_arc(a.head.as_ref(), b.head.as_ref())
+                    && same_arc(a.ages.as_ref(), b.ages.as_ref())
+                    && a.label == b.label
+                    && a.diagram == b.diagram
+                    && a.options == b.options
             }
             _ => false,
         }
     }
+}
+
+/// The keys of the parts of `to` that are new there and were not new in `from`: they pulse once.
+fn pulses_of(from: &ArchLayout, to: &ArchLayout) -> BTreeSet<String> {
+    let was_new: HashSet<&str> = from
+        .nodes
+        .iter()
+        .filter(|n| n.status == Some(Status::New))
+        .map(|n| n.key.as_str())
+        .collect();
+    to.nodes
+        .iter()
+        .filter(|n| n.status == Some(Status::New) && !was_new.contains(n.key.as_str()))
+        .map(|n| n.key.clone())
+        .collect()
 }
 
 /// Architecture's part of the store's inner state.
@@ -104,6 +147,13 @@ pub(super) struct ArchInner {
     /// a new layout of the same diagram moves, a first model arrives, another diagram does
     /// neither.
     seen: HashMap<String, Diagram>,
+    /// The running load of each tab key's history: the Since menu's commits, the model of HEAD
+    /// and the ages (a newer discovery or a change of HEAD supersedes it).
+    pub(super) history: HashMap<String, CancellationToken>,
+    /// The running read of each tab key's baseline (a newer choice supersedes it).
+    pub(super) baseline: HashMap<String, CancellationToken>,
+    /// What each tab key's comparison was computed from.
+    pub(super) compared: HashMap<String, super::architecture_since::CompareInputs>,
 }
 
 impl ArchInner {
@@ -112,6 +162,8 @@ impl ArchInner {
         let mut out: Vec<CancellationToken> = self.discover.drain().map(|(_, t)| t).collect();
         out.extend(self.export.drain().map(|(_, t)| t));
         out.extend(self.excerpt.drain().map(|(_, t)| t));
+        out.extend(self.history.drain().map(|(_, t)| t));
+        out.extend(self.baseline.drain().map(|(_, t)| t));
         out
     }
 
@@ -191,17 +243,17 @@ impl AppStore {
     // ------------------------------------------------------------------ plumbing
 
     /// The key of the active tab's Architecture.
-    fn arch_key(&self) -> Option<String> {
+    pub(super) fn arch_key(&self) -> Option<String> {
         self.state().architecture_key()
     }
 
     /// Whether the view of `key` is the demo's (no bridge, nothing written).
-    fn arch_demo(&self, key: &str) -> bool {
+    pub(super) fn arch_demo(&self, key: &str) -> bool {
         key == DEMO_KEY || self.deps.bridge.is_none()
     }
 
     /// Edits the view of `key`; `f` returns whether it changed something.
-    fn edit_arch(&self, key: &str, f: impl FnOnce(&mut ArchView) -> bool) -> bool {
+    pub(super) fn edit_arch(&self, key: &str, f: impl FnOnce(&mut ArchView) -> bool) -> bool {
         self.update(|s| s.architecture.views.get_mut(key).is_some_and(f))
     }
 
@@ -214,7 +266,10 @@ impl AppStore {
     /// Edits the active tab's view as a touch of its diagram ([`touch`]): when `f` changed
     /// something, the time is noted (the dots run again) and a change of highlight fades.
     /// Returns the view's key when `f` changed something.
-    fn touch_active_arch(&self, f: impl FnOnce(&mut ArchView) -> bool) -> Option<String> {
+    pub(super) fn touch_active_arch(
+        &self,
+        f: impl FnOnce(&mut ArchView) -> bool,
+    ) -> Option<String> {
         let key = self.arch_key()?;
         let now = self.now_ms();
         self.update(|s| {
@@ -242,8 +297,10 @@ impl AppStore {
     /// draws. When it replaces the layout of the diagram that stays shown (a different model, a
     /// group opening or closing, an option) and motion is on, it moves there through a
     /// transition, which a timer of the store's clock ends; the first model a shown diagram gets
-    /// arrives from an empty layout. A change of diagram moves nothing.
-    fn relayout(&self, key: &str) {
+    /// arrives from an empty layout. A change of diagram moves nothing. The parts that have just
+    /// become new pulse once ([`ArchTransition::pulses`]); the transition then lasts until the
+    /// pulse is over.
+    pub(super) fn relayout(&self, key: &str) {
         for _ in 0..3 {
             let s = self.state();
             let Some(view) = s.architecture.views.get(key) else {
@@ -252,7 +309,6 @@ impl AppStore {
             let inputs = LayoutInputs::of(view);
             let has_layout = view.layout.is_some();
             let seen = view.model.is_some().then_some(view.diagram);
-            drop(s);
             {
                 let mut inner = self.inner();
                 let current = inner.arch.layouts.get(key);
@@ -263,10 +319,13 @@ impl AppStore {
                     return;
                 }
             }
+            let now = self.now_ms();
+            // Computed from the state's snapshot, off the lock.
             let layout = inputs
                 .as_ref()
-                .map(|i| Arc::new(arch_layout(&i.model, None, i.diagram, &i.options)));
-            let now = self.now_ms();
+                .and_then(|_| arch_layout_of(view, now))
+                .map(Arc::new);
+            drop(s);
             let id = self.next_seq();
             let mut relaid = Relaid::Retry;
             let mut armed: Option<(u64, u32)> = None;
@@ -303,13 +362,14 @@ impl AppStore {
                             .map(|from| (from, Arc::clone(new)))
                     })
                     .map(|(from, to)| {
+                        let pulses = pulses_of(&from, &to);
                         Arc::new(ArchTransition {
                             id,
                             started_ms: now,
                             duration_ms: TRANSITION_MS,
                             from,
                             to,
-                            pulses: std::collections::BTreeSet::new(),
+                            pulses,
                         })
                     });
                 armed = transition.as_ref().map(|t| (t.id, t.lasts_ms()));
@@ -704,7 +764,9 @@ impl AppStore {
             v.announce_error = false;
             true
         });
+        self.arch_recompare(key);
         self.relayout(key);
+        self.arch_after_discovery(key);
     }
 
     /// A running discovery of `root` got further.
@@ -745,14 +807,27 @@ impl AppStore {
             .filter(|t| t.kind == TabKind::Repo && t.repo_id.as_deref() == Some(repo_id))
             .filter_map(|t| t.path.clone())
             .collect();
-        for key in keys {
-            self.edit_arch(&key, |v| {
+        for key in &keys {
+            self.edit_arch(key, |v| {
                 if v.raw.is_none() || v.stale {
                     return false;
                 }
                 v.stale = true;
                 true
             });
+        }
+        if areas.intersects(ChangedAreas::HEAD) {
+            for key in &keys {
+                let read = self
+                    .state()
+                    .architecture
+                    .views
+                    .get(key)
+                    .is_some_and(|v| v.model.is_some());
+                if read {
+                    self.load_arch_history(key);
+                }
+            }
         }
         self.arch_auto_refresh();
     }
@@ -805,11 +880,14 @@ impl AppStore {
             inner.arch.refreshed_ms.remove(key);
             inner.arch.refresh_armed.remove(key);
             inner.arch.seen.remove(key);
+            inner.arch.compared.remove(key);
             (
                 [
                     inner.arch.discover.remove(key),
                     inner.arch.export.remove(key),
                     inner.arch.excerpt.remove(key),
+                    inner.arch.history.remove(key),
+                    inner.arch.baseline.remove(key),
                 ],
                 inner.arch.transitions.remove(key),
             )
@@ -1232,7 +1310,8 @@ impl AppStore {
     }
 
     /// Reads the cited lines of the selection's evidence row `index` (once: the excerpt is kept
-    /// until the selection changes).
+    /// until the selection changes). A removed part's evidence is read from the baseline's
+    /// commit; with the saved model as the baseline there is no commit to read it from.
     pub fn load_arch_excerpt(&self, index: usize) {
         let s = self.state();
         let Some(key) = s.architecture_key() else {
@@ -1241,7 +1320,16 @@ impl AppStore {
         let Some(view) = s.architecture.views.get(&key) else {
             return;
         };
-        let (Some(model), Some(selection)) = (view.model.clone(), view.selection.clone()) else {
+        let removed = view
+            .selection
+            .as_ref()
+            .is_some_and(|id| shown_status(view.diff.as_deref(), id) == Some(Status::Removed));
+        let model = if removed {
+            view.merged.clone()
+        } else {
+            view.model.clone()
+        };
+        let (Some(model), Some(selection)) = (model, view.selection.clone()) else {
             return;
         };
         if view.excerpts.contains_key(&index) {
@@ -1250,7 +1338,20 @@ impl AppStore {
         let Some(e) = evidence_of(&model, &selection).into_iter().nth(index) else {
             return;
         };
+        // A removed part's evidence: the baseline's commit, or none for the saved model.
+        let at = match &view.baseline {
+            BaselineState::Ready { oid, .. } if removed => Some(oid.clone()),
+            _ => None,
+        };
         drop(s);
+        if matches!(at, Some(None)) {
+            self.edit_arch(&key, |v| {
+                v.excerpts
+                    .insert(index, ExcerptState::Failed(ONLY_SAVED_TEXT.to_owned()));
+                true
+            });
+            return;
+        }
         let bridge = self.deps.bridge.clone().filter(|_| !self.arch_demo(&key));
         let Some(bridge) = bridge else {
             self.edit_arch(&key, |v| {
@@ -1269,13 +1370,20 @@ impl AppStore {
             true
         });
         let (start, lines) = e.lines.map_or((1, 1), |l| (l.start, l.lines));
-        let pending = bridge.architecture_excerpt(
-            key.clone(),
-            e.path.to_string(),
-            start,
-            lines,
-            CallOptions::with_cancel(token.clone()),
-        );
+        let opts = CallOptions::with_cancel(token.clone());
+        let pending = match at.flatten() {
+            Some(rev) => bridge.architecture_excerpt_at(
+                key.clone(),
+                rev,
+                e.path.to_string(),
+                start,
+                lines,
+                opts,
+            ),
+            None => {
+                bridge.architecture_excerpt(key.clone(), e.path.to_string(), start, lines, opts)
+            }
+        };
         let me = self.me.clone();
         self.spawn(async move {
             let result = pending.await;
