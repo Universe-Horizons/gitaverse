@@ -5,7 +5,7 @@
 //! golden models; the baselines list the tags; an excerpt is read from a file deleted since; an
 //! export of what changed since `v1` marks the parts new, changed and removed; and `ages` reads
 //! three models, then none, then two after one more commit; a model saved from a full read has
-//! no drift on a quick read.
+//! no drift on a quick read; after a merge, the day-based baselines stay on the first parents.
 
 #![allow(
     clippy::unwrap_used,
@@ -417,6 +417,88 @@ fn baselines_list_the_tags_and_an_excerpt_reads_a_file_deleted_since() {
             .await
             .unwrap_err();
         assert_eq!(gone.code(), gitaverse_kernel::ErrorCode::NotFound);
+        engines.dispose().await;
+    });
+}
+
+/// Seconds in a day.
+const DAY: i64 = 86_400;
+
+/// The commit `rev` names in the repository at `root`.
+fn rev_parse(r: &Rig, root: &Path, rev: &str) -> String {
+    let out = r
+        .env
+        .command(root)
+        .args(["rev-parse", "--verify", rev])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git rev-parse {rev}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// A merge whose second parent holds the newest commit before the cutoff: 7 and 30 days ago
+/// answer the commit of HEAD's first-parent chain, as `git log --first-parent --until` does.
+#[test]
+fn a_day_based_baseline_answers_the_first_parent_commit_across_a_merge() {
+    smol::block_on(async {
+        let (r, engines) = rig().await;
+        let [_, _, c3] = &r.history.commits;
+        let t3 = r.service.discover_at(&r.id, c3, &o()).await.unwrap().time;
+        let root = r.env.root().join("shop");
+        // A side branch from the shop's HEAD with one commit on day 9 after it.
+        git(&r, &root, &["switch", "-q", "-c", "side"], None);
+        std::fs::write(root.join("SIDE.md"), "side\n").unwrap();
+        git(&r, &root, &["add", "SIDE.md"], None);
+        git(
+            &r,
+            &root,
+            &["commit", "-q", "-m", "Side work"],
+            Some(t3 + 9 * DAY),
+        );
+        let side = rev_parse(&r, &root, "HEAD");
+        // Back on the first branch: one commit on day 5, then the merge on day 40.
+        git(&r, &root, &["switch", "-q", "-"], None);
+        std::fs::write(root.join("MAIN.md"), "main\n").unwrap();
+        git(&r, &root, &["add", "MAIN.md"], None);
+        git(
+            &r,
+            &root,
+            &["commit", "-q", "-m", "Main work"],
+            Some(t3 + 5 * DAY),
+        );
+        let main = rev_parse(&r, &root, "HEAD");
+        git(
+            &r,
+            &root,
+            &["merge", "-q", "--no-ff", "--no-edit", "side"],
+            Some(t3 + 40 * DAY),
+        );
+        let merge = rev_parse(&r, &root, "HEAD");
+        assert_eq!(rev_parse(&r, &root, "HEAD^2"), side);
+
+        let b = r.service.baselines(&r.id, &o()).await.unwrap();
+        assert_eq!(b.head.as_ref().unwrap().oid, merge);
+        // 7 days before the merge is day 33 and 30 days is day 10: the side commit (day 9) is
+        // the newest of HEAD's whole history before both, "Main work" (day 5) of its first
+        // parents.
+        let days: Vec<(u32, &str, i64)> = b
+            .days_ago
+            .iter()
+            .take(2)
+            .map(|(d, rev)| (*d, rev.oid.as_str(), rev.time))
+            .collect();
+        assert_eq!(
+            days,
+            [
+                (7, main.as_str(), t3 + 5 * DAY),
+                (30, main.as_str(), t3 + 5 * DAY)
+            ]
+        );
+        assert!(
+            b.days_ago.iter().all(|(_, rev)| rev.oid != side),
+            "the side branch's commit is offered: {:?}",
+            b.days_ago
+        );
         engines.dispose().await;
     });
 }

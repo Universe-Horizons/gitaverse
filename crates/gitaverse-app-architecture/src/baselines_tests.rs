@@ -141,3 +141,99 @@ fn a_closed_repository_and_a_cancelled_call_fail() {
         ErrorCode::Cancelled
     );
 }
+
+/// The days-ago entries of `out` as (days, oid, time).
+fn days_ago(out: &Baselines) -> Vec<(u32, String, i64)> {
+    out.days_ago
+        .iter()
+        .map(|(n, r)| (*n, r.oid.clone(), r.time))
+        .collect()
+}
+
+#[test]
+fn a_day_based_baseline_stays_on_the_first_parent_chain() {
+    // main: c0 (day 0), c1 (day 10), m (day 40, the merge of `side`), c3 (day 45, HEAD).
+    // `side` left main at c0 and holds s1 (day 12), the newest commit before day 15 anywhere
+    // in HEAD's history; on day 15 the branch itself was at c1.
+    let b = history(&[("c0", &[])])
+        .branch("side", Some("c0"), true)
+        .commit("s1", step(&["search"], "s1"))
+        .checkout("main")
+        .commit("c1", step(&["cache"], "c1"))
+        .merge("m", &["side"], Some("Merge side"))
+        .commit("c3", step(&["cache", "search", "queue"], "c3"));
+    let mut data = b.build();
+    for (label, day) in [("c0", 0), ("s1", 12), ("c1", 10), ("m", 40), ("c3", 45)] {
+        let t = SCENARIO_EPOCH_SECONDS + day * DAY;
+        set_times(&mut data, &b.oid(label), t, t);
+    }
+    let out = baselines(&data);
+    assert_eq!(out.head.clone().unwrap().oid, b.oid("c3").as_str());
+    let c1 = (
+        b.oid("c1").as_str().to_owned(),
+        SCENARIO_EPOCH_SECONDS + 10 * DAY,
+    );
+    // 7 days before HEAD is day 38 and 30 days is day 15: c1 both times; 90 days is older than
+    // the history.
+    assert_eq!(
+        days_ago(&out),
+        [(7, c1.0.clone(), c1.1), (30, c1.0.clone(), c1.1)]
+    );
+    let s1 = b.oid("s1");
+    // `Baselines` is not serialisable: its debug text names every id it holds.
+    let text = format!("{out:?}");
+    assert!(text.contains(&c1.0), "the debug text names the ids");
+    assert!(
+        !text.contains(s1.as_str()),
+        "the side branch's commit is named"
+    );
+}
+
+/// c0 (author and committer day 0), c1 (author day 1, committed on `c1_committed`: a rebased
+/// commit) and c2 = HEAD (author day 38, committer day 40).
+fn rebased(c1_committed: i64) -> (ScenarioBuilder, gitaverse_testing::read_model::ScenarioData) {
+    let b = history(&[("c0", &[]), ("c1", &["cache"]), ("c2", &["cache", "queue"])]);
+    let mut data = b.build();
+    let day = |d: i64| SCENARIO_EPOCH_SECONDS + d * DAY;
+    set_times(&mut data, &b.oid("c0"), day(0), day(0));
+    set_times(&mut data, &b.oid("c1"), day(1), day(c1_committed));
+    set_times(&mut data, &b.oid("c2"), day(38), day(40));
+    (b, data)
+}
+
+#[test]
+fn a_day_based_baseline_compares_commit_dates_and_answers_author_dates() {
+    let (b, data) = rebased(20);
+    let out = baselines(&data);
+    let head = out.head.clone().unwrap();
+    assert_eq!(
+        (head.oid.as_str(), head.time),
+        (b.oid("c2").as_str(), SCENARIO_EPOCH_SECONDS + 38 * DAY)
+    );
+    // 7 days before HEAD's commit date is day 33: c1 (committed day 20), with its author time.
+    // 30 days before is day 10: c1 was committed after it, so c0.
+    assert_eq!(
+        days_ago(&out),
+        [
+            (
+                7,
+                b.oid("c1").as_str().to_owned(),
+                SCENARIO_EPOCH_SECONDS + DAY
+            ),
+            (30, b.oid("c0").as_str().to_owned(), SCENARIO_EPOCH_SECONDS),
+        ]
+    );
+}
+
+#[test]
+fn a_day_based_cutoff_starts_from_heads_commit_date() {
+    // c1 committed on day 32: at or before HEAD's commit date minus 7 days (day 33), but after
+    // HEAD's author date minus 7 days (day 31).
+    let (b, data) = rebased(32);
+    let out = baselines(&data);
+    let (days, week) = out.days_ago.first().unwrap();
+    assert_eq!(
+        (*days, week.oid.as_str(), week.time),
+        (7, b.oid("c1").as_str(), SCENARIO_EPOCH_SECONDS + DAY)
+    );
+}

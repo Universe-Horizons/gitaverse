@@ -1,10 +1,11 @@
 //! The revisions the Since control offers (design.md section 8): HEAD, 10 and 50 commits ago,
-//! 7, 30 and 90 days before HEAD's date, and the five newest tags.
+//! 7, 30 and 90 days before HEAD's commit date on its first-parent history, and the five
+//! newest tags.
 
 use futures_lite::StreamExt;
 use gitaverse_domain::{Commit, Oid, RefKind, RefObjectType, RepoId, RepositoryInfo, Revspec};
 use gitaverse_kernel::{CallOptions, ErrorCode, Result};
-use gitaverse_ports::{CommitQuery, CommitRefs, GitEngine, RefListOptions};
+use gitaverse_ports::{GitEngine, GraphQuery, RefListOptions};
 
 use crate::ages::DAY_SECONDS;
 use crate::records::{Baselines, RevInfo};
@@ -51,9 +52,10 @@ async fn resolve_opt(
 impl ArchitectureService {
     /// The revisions the Since control offers in the open repository `repo`, each with its
     /// commit, author time and subject: HEAD; `HEAD~10` and `HEAD~50` when they exist; the
-    /// newest commit of HEAD's history at or before HEAD's date minus 7, 30 and 90 days when
-    /// there is one; the five newest tags by their commit's date (ancestors of HEAD or not),
-    /// each resolved to its commit. Entries that do not exist are left out.
+    /// newest commit of HEAD's first-parent history committed at or before HEAD's commit date
+    /// minus 7, 30 and 90 days when there is one (commit dates compared, author times
+    /// answered); the five newest tags by their commit's date (ancestors of HEAD or not), each
+    /// resolved to its commit. Entries that do not exist are left out.
     ///
     /// # Errors
     ///
@@ -68,7 +70,8 @@ impl ArchitectureService {
         let Some(head_oid) = resolve_opt(&engine, &info, "HEAD", opts).await? else {
             return Ok(out);
         };
-        let head = rev_info(&engine.log.commit(&info, &head_oid, opts).await?);
+        let head_commit = engine.log.commit(&info, &head_oid, opts).await?;
+        let head = rev_info(&head_commit);
         for n in COMMITS_AGO {
             opts.cancel.check()?;
             let rev = format!("{}~{n}", head_oid.as_str());
@@ -77,34 +80,61 @@ impl ArchitectureService {
                 out.commits_ago.push((n, rev_info(&commit)));
             }
         }
+        // Commit dates on both sides of the comparison, as `--until` compares them.
+        let head_committed = head_commit.committer.time;
         for d in DAYS_AGO {
             opts.cancel.check()?;
-            let query = CommitQuery {
-                until: Some(head.time.saturating_sub(i64::from(d) * DAY_SECONDS)),
-                limit: Some(1),
-                refs: Some(CommitRefs::Revs(vec![Revspec::parse(head_oid.as_str())?])),
-                ..CommitQuery::default()
-            };
-            let mut found = engine.log.search(&info, &query, opts);
-            let first = found.next().await;
-            found.cancel();
-            if first.is_none() {
-                found.completion().await?;
-            }
-            if let Some(summary) = first {
-                out.days_ago.push((
-                    d,
-                    RevInfo {
-                        oid: summary.oid.as_str().to_owned(),
-                        time: summary.author.time,
-                        summary: summary.subject,
-                    },
-                ));
+            let cutoff = head_committed.saturating_sub(i64::from(d) * DAY_SECONDS);
+            if let Some(found) = first_parent_until(&engine, &info, &head_oid, cutoff, opts).await?
+            {
+                out.days_ago.push((d, found));
             }
         }
         out.head = Some(head);
         Ok(out)
     }
+}
+
+/// The newest commit of `head`'s first-parent history committed at or before `cutoff` (Unix
+/// seconds), with its author time; `None` when there is none.
+async fn first_parent_until(
+    engine: &GitEngine,
+    info: &RepositoryInfo,
+    head: &Oid,
+    cutoff: i64,
+    opts: &CallOptions,
+) -> Result<Option<RevInfo>> {
+    let query = GraphQuery {
+        include: vec![Revspec::parse(head.as_str())?],
+        first_parent: true,
+        until: Some(cutoff),
+        limit: Some(1),
+        ..GraphQuery::default()
+    };
+    let mut stream = engine.graph.stream(info, &query, opts);
+    let mut found: Option<RevInfo> = None;
+    // One commit at the most: the stream is read to its end so that its error is seen.
+    while let Some(batch) = stream.next().await {
+        let len = batch.oid_len();
+        if len == 0 || found.is_some() {
+            continue;
+        }
+        let first = batch
+            .oids
+            .chunks_exact(len)
+            .zip(&batch.author_times)
+            .zip(&batch.subjects)
+            .next();
+        if let Some(((raw, time), subject)) = first {
+            found = Some(RevInfo {
+                oid: Oid::from_bytes(raw)?.as_str().to_owned(),
+                time: *time,
+                summary: subject.clone(),
+            });
+        }
+    }
+    stream.completion().await?;
+    Ok(found)
 }
 
 /// The five newest tags by their commit's date (then by name), each with its commit. A tag of
