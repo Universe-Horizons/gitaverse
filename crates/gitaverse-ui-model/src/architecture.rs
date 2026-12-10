@@ -1,0 +1,420 @@
+//! Architecture, a second view of a repository or folder tab (Rust addition, F-197;
+//! [ADR-0009](../../../docs/management/decisions/0009-repository-architecture.md)).
+//!
+//! The tab switches between its usual content and Architecture: an outline, seven diagram tabs
+//! and the details of the selected part with its evidence. The core discovers the folder and
+//! returns the model as it found it, beside what is saved in `.gitaverse/architecture.json`
+//! ([`ArchDiscovery`]); the store keeps one [`ArchView`] per tab in
+//! [`AppState::architecture`](crate::AppState::architecture), keyed by the tab's folder path
+//! ([`AppState::architecture_key`](crate::AppState::architecture_key)).
+//!
+//! The model's records are those of `gitaverse-arch-model`, re-exported here, so the view crates,
+//! the theme and the bridge need no dependency on the model crate: the API returns the model as
+//! it is and the view model reads it (there is no second copy to keep in step). The records of
+//! this module that are not the model's (the export plan, an excerpt, the phases) carry kinds and
+//! numbers; the texts are written here.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+pub use gitaverse_arch_model::{
+    Actor, ActorKind, ArchDocument, ArchModel, ArchSummary, AttrChange, BranchKind, Change,
+    Component, ComponentKind, Confidence, ConfigKey, Container, ContainerKind, Coverage, Cut,
+    Deployment, DiffCounts, ElementId, ElementKind, Entity, EntitySource, Entrypoint,
+    EntrypointKind, EnvKind, Environment, Evidence, ExportPrefs, ExportSections, External,
+    ExternalCategory, Field, FieldRef, Flow, FlowBranch, FlowKind, FlowStep, Gate, Job, JobKind,
+    LineSpan, ModelDiff, Note, NoteKind, Origin, Override, Pipeline, PipelineSystem, Relation,
+    RelationKind, Status, StepKind, System, Tone, Trigger, TriggerKind, layer_tone, tone_of,
+    tone_of_container, tone_of_external,
+};
+
+/// The key of the demo repository's tab in [`ArchitectureState::views`] (a real tab's key is its
+/// folder path).
+pub const DEMO_KEY: &str = "demo";
+
+/// A tab of the diagram pane, in the order of the pane head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub enum Diagram {
+    /// The summary of the services.
+    #[default]
+    Overview,
+    /// The system, who uses it and what it talks to.
+    Context,
+    /// What runs, where it runs, and the data stores.
+    Containers,
+    /// The modules of a container, by layer.
+    Components,
+    /// The data model.
+    Data,
+    /// The key flows.
+    Flows,
+    /// CI/CD.
+    Pipelines,
+}
+
+impl Diagram {
+    /// Every tab, in the order of the pane head.
+    pub const ALL: [Self; 7] = [
+        Self::Overview,
+        Self::Context,
+        Self::Containers,
+        Self::Components,
+        Self::Data,
+        Self::Flows,
+        Self::Pipelines,
+    ];
+
+    /// The tab's label.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Context => "Context",
+            Self::Containers => "Containers",
+            Self::Components => "Components",
+            Self::Data => "Data",
+            Self::Flows => "Flows",
+            Self::Pipelines => "CI/CD",
+        }
+    }
+
+    /// A stable lower-case word for element ids and test selectors (`arch-tab-pipelines`).
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Overview => "overview",
+            Self::Context => "context",
+            Self::Containers => "containers",
+            Self::Components => "components",
+            Self::Data => "data",
+            Self::Flows => "flows",
+            Self::Pipelines => "pipelines",
+        }
+    }
+}
+
+/// Where a discovery is (the core's `architecture.progress`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArchPhase {
+    /// Listing the folder's files.
+    Listing,
+    /// Reading the files discovery wants.
+    Reading,
+    /// Turning what was read into the model.
+    Assembling,
+}
+
+/// The state of a tab's Architecture.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ArchStatus {
+    /// Nothing discovered yet.
+    #[default]
+    Idle,
+    /// A discovery runs.
+    Loading {
+        /// Its phase.
+        phase: ArchPhase,
+        /// Files listed or read so far.
+        files: u32,
+    },
+    /// The model is shown.
+    Ready,
+    /// Discovery failed, with the sentence that says why.
+    Failed(String),
+}
+
+/// What discovery found on disk at `.gitaverse/architecture.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum SavedFile {
+    /// No file.
+    #[default]
+    Missing,
+    /// A readable document.
+    Present,
+    /// A document written by a newer Gitaverse: never overwritten.
+    Newer,
+    /// A file that does not parse.
+    Invalid,
+}
+
+/// What the Save button shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SavedState {
+    /// Nothing is saved.
+    Missing,
+    /// The saved file says what the view shows.
+    Same,
+    /// The saved file differs from what the view shows.
+    Differs,
+    /// The saved file was written by a newer Gitaverse.
+    Newer,
+}
+
+/// What a discovery answers (`architecture.discover`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchDiscovery {
+    /// The model as discovered: the saved overrides are not applied.
+    pub model: Arc<ArchModel>,
+    /// What is on disk.
+    pub saved: SavedFile,
+    /// The saved document; `Some` only when `saved` is [`SavedFile::Present`].
+    pub saved_document: Option<Arc<ArchDocument>>,
+}
+
+/// Where an export goes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ExportChoice {
+    /// Into `README.md`.
+    Readme,
+    /// Into `docs/architecture.md`, with a link line in the README when there is one.
+    Docs,
+    /// Into the document at this repository-relative path.
+    Other(String),
+}
+
+/// What an export is asked to write.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ArchExportRequest {
+    /// Where it goes; `None` lets the README's size decide.
+    pub choice: Option<ExportChoice>,
+    /// The sections.
+    pub sections: ExportSections,
+}
+
+impl Default for ArchExportRequest {
+    /// The README's size decides, and every section is on.
+    fn default() -> Self {
+        Self {
+            choice: None,
+            sections: ExportSections::default(),
+        }
+    }
+}
+
+/// What an export does to a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExportChange {
+    /// The file is created.
+    NewFile,
+    /// The generated region is added to the file.
+    RegionAdded,
+    /// The generated region is replaced.
+    RegionReplaced,
+    /// The link line is added.
+    LinkAdded,
+    /// The link line is replaced.
+    LinkReplaced,
+    /// Nothing changes.
+    Unchanged,
+}
+
+/// One file of an export plan.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ExportFile {
+    /// The repository-relative path.
+    pub path: String,
+    /// Whether the file exists now.
+    pub exists: bool,
+    /// What the export does to it.
+    pub change: ExportChange,
+    /// Its lines after the export.
+    pub lines: u32,
+    /// The lines of the generated region (or of the link line) in it.
+    pub region_lines: u32,
+}
+
+/// What an export would write (`architecture.export.preview`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ArchExportPlan {
+    /// The files, in the order they are written.
+    pub files: Vec<ExportFile>,
+    /// The generated text, for the dialog's preview.
+    pub preview: Arc<str>,
+    /// The target the README's size recommends.
+    pub recommended: ExportChoice,
+    /// The README's line count; `None` without a README.
+    pub readme_lines: Option<u32>,
+}
+
+/// The Export dialog's state.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ExportDialog {
+    /// The plan is being made.
+    Preparing,
+    /// The plan.
+    Ready(Arc<ArchExportPlan>),
+    /// The files are being written.
+    Writing,
+    /// The plan or the write failed, with the sentence that says why.
+    Failed(String),
+}
+
+/// The cited lines of an evidence, with some context (`architecture.excerpt`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Excerpt {
+    /// The repository-relative path.
+    pub path: String,
+    /// The number of the first line in `lines` (1-based).
+    pub first_line: u32,
+    /// The lines, context included.
+    pub lines: Vec<String>,
+    /// The number of the first cited line (1-based).
+    pub cited_start: u32,
+    /// How many lines are cited.
+    pub cited_lines: u32,
+    /// Values were masked (an `.env` file).
+    pub masked: bool,
+}
+
+/// An evidence row's excerpt.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ExcerptState {
+    /// It is being read.
+    Loading,
+    /// The excerpt.
+    Ready(Arc<Excerpt>),
+    /// It could not be read, with the sentence that says why.
+    Failed(String),
+}
+
+/// The view's own menus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArchMenu {
+    /// The container or environment a diagram is of.
+    Of,
+    /// The baseline the change indicators compare with.
+    Since,
+    /// More actions.
+    More,
+}
+
+/// What a legend entry stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum LegendKey {
+    /// A kind of part (or a layer, in Components).
+    Tone(Tone),
+    /// A status against the baseline.
+    Status(Status),
+    /// The age of a part ("fairly new").
+    Age,
+    /// An inferred part (heuristic or guessed).
+    Inferred,
+}
+
+/// One tab's Architecture.
+#[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of the view, each a store state the actions and tests see"
+)]
+pub struct ArchView {
+    /// Architecture is shown instead of the tab's usual content.
+    pub shown: bool,
+    /// The discovery's state.
+    pub status: ArchStatus,
+    /// The model as discovered.
+    pub raw: Option<Arc<ArchModel>>,
+    /// What is shown: `raw`, plus the saved document's cited flows, with `overrides` applied.
+    pub model: Option<Arc<ArchModel>>,
+    /// The user's corrections, by element.
+    pub overrides: Arc<BTreeMap<ElementId, Override>>,
+    /// The overrides whose part is gone ("no longer found").
+    pub orphans: Vec<ElementId>,
+    /// The export choices.
+    pub export_prefs: ExportPrefs,
+    /// What discovery found on disk.
+    pub saved_file: SavedFile,
+    /// The saved document.
+    pub saved_document: Option<Arc<ArchDocument>>,
+    /// The files changed since the model was read.
+    pub stale: bool,
+    /// The diagram tab.
+    pub diagram: Diagram,
+    /// The selected part.
+    pub selection: Option<ElementId>,
+    /// The container whose components are shown.
+    pub focus_container: Option<ElementId>,
+    /// The environment the containers are shown in.
+    pub environment: Option<ElementId>,
+    /// Development links are drawn.
+    pub show_dev: bool,
+    /// The outline's filter.
+    pub filter: String,
+    /// The outline's collapsed sections.
+    pub collapsed: BTreeSet<String>,
+    /// The groups of components opened to show their members.
+    pub expanded_groups: BTreeSet<String>,
+    /// The diagram's zoom (1.0 is 100 %).
+    pub zoom: f64,
+    /// The part under the pointer.
+    pub hover: Option<ElementId>,
+    /// The keyboard's part on the canvas.
+    pub cursor: Option<ElementId>,
+    /// The legend entry under the pointer or focused.
+    pub legend_hover: Option<LegendKey>,
+    /// Labels on every link, not only on the highlighted ones.
+    pub labels_always: bool,
+    /// The Motion switch (on by default; the system's reduced motion turns motion off anyway).
+    pub motion: bool,
+    /// The legend is open.
+    pub legend_open: bool,
+    /// The open menu.
+    pub menu: Option<ArchMenu>,
+    /// The excerpts of the selected part's evidence, by evidence index.
+    pub excerpts: BTreeMap<usize, ExcerptState>,
+    /// The Export dialog: its request and its state.
+    pub export: Option<(ArchExportRequest, ExportDialog)>,
+    /// The "what was not read" note was dismissed.
+    pub cuts_dismissed: bool,
+    /// The last announcement for screen readers.
+    pub announce: String,
+    /// The announcement is an error.
+    pub announce_error: bool,
+}
+
+impl Default for ArchView {
+    /// Hidden, nothing discovered, the Overview at 100 %, motion on and the legend open.
+    fn default() -> Self {
+        Self {
+            shown: false,
+            status: ArchStatus::Idle,
+            raw: None,
+            model: None,
+            overrides: Arc::new(BTreeMap::new()),
+            orphans: Vec::new(),
+            export_prefs: ExportPrefs::default(),
+            saved_file: SavedFile::Missing,
+            saved_document: None,
+            stale: false,
+            diagram: Diagram::Overview,
+            selection: None,
+            focus_container: None,
+            environment: None,
+            show_dev: false,
+            filter: String::new(),
+            collapsed: BTreeSet::new(),
+            expanded_groups: BTreeSet::new(),
+            zoom: 1.0,
+            hover: None,
+            cursor: None,
+            legend_hover: None,
+            labels_always: false,
+            motion: true,
+            legend_open: true,
+            menu: None,
+            excerpts: BTreeMap::new(),
+            export: None,
+            cuts_dismissed: false,
+            announce: String::new(),
+            announce_error: false,
+        }
+    }
+}
+
+/// Every tab's Architecture.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ArchitectureState {
+    /// The views, by the tab's folder path, or [`DEMO_KEY`] for the demo repository's tab.
+    pub views: BTreeMap<String, ArchView>,
+}
+
+#[cfg(test)]
+mod tests;

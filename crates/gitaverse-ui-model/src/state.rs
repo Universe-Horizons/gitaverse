@@ -19,6 +19,7 @@ use crate::analysis::{
     Analysis, AnalysisError, AnalysisPlan, AnalysisSettings, CliStatus, KeyStatus, Mark, Phase,
     Side, TourPos,
 };
+use crate::architecture::{ArchView, ArchitectureState};
 use crate::bridge::{
     CredentialPrompt, FileDiff, JournalEntry, LocalBranch, RecentRepository, RemoteBranches,
     RepoOperation,
@@ -150,6 +151,9 @@ pub enum Modal {
     Init,
     /// "What's new in Gitaverse": [`AppState::whats_new`] (Rust addition, F-148).
     WhatsNew,
+    /// "Export architecture diagrams": the active tab's Architecture export (Rust addition,
+    /// F-198; [`ArchView::export`](crate::architecture::ArchView::export)).
+    ArchExport,
 }
 
 /// What the command palette lists (Rust addition).
@@ -1051,6 +1055,12 @@ pub struct AppState {
     pub no_git: std::collections::BTreeSet<String>,
     /// "What's new in Gitaverse": the release notes the dialog lists (Rust addition, F-148).
     pub whats_new: WhatsNewState,
+    /// Architecture, a second view of a repository or folder tab, by the tab's folder path
+    /// (Rust addition, F-197; [`crate::architecture`]).
+    pub architecture: ArchitectureState,
+    /// The system asks for reduced motion (Rust addition): the window sets it, and nothing in
+    /// Architecture moves while it is set.
+    pub reduce_motion: bool,
 }
 
 /// What the "What's new in Gitaverse" dialog lists (Rust addition, F-148).
@@ -1210,6 +1220,8 @@ impl AppState {
             folder_repos: BTreeMap::new(),
             no_git: std::collections::BTreeSet::new(),
             whats_new: WhatsNewState::default(),
+            architecture: ArchitectureState::default(),
+            reduce_motion: false,
         }
     }
 
@@ -1247,6 +1259,32 @@ impl AppState {
             || self.ctx.is_some()
             || self.drop.is_some()
             || self.pull_menu
+    }
+
+    /// The key of the active tab's Architecture in [`ArchitectureState::views`]: the folder
+    /// path of a repository or folder tab, [`DEMO_KEY`](crate::architecture::DEMO_KEY) for the
+    /// demo repository's tab; `None` on the start, loading and Imagination tabs.
+    pub fn architecture_key(&self) -> Option<String> {
+        let tab = self.active_tab()?;
+        match tab.kind {
+            TabKind::Repo => Some(
+                tab.path
+                    .clone()
+                    .unwrap_or_else(|| crate::architecture::DEMO_KEY.to_owned()),
+            ),
+            TabKind::Folder => tab.path.clone(),
+            TabKind::Loading | TabKind::Start | TabKind::Imagination => None,
+        }
+    }
+
+    /// The active tab's Architecture, when it has one.
+    pub fn active_architecture(&self) -> Option<&ArchView> {
+        self.architecture.views.get(&self.architecture_key()?)
+    }
+
+    /// Whether the active tab shows its Architecture instead of its usual content.
+    pub fn architecture_shown(&self) -> bool {
+        self.active_architecture().is_some_and(|v| v.shown)
     }
 
     /// The repositories of the active folder tab's home, when the active tab is a folder tab.

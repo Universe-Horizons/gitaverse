@@ -22,6 +22,8 @@ test-support = []
 gitaverse-kernel.workspace = true
 # Layers, packages and test pairing of the changed-files tree and the composition bar.
 gitaverse-change-map.workspace = true
+# The architecture model (a pure crate): the API returns it as it is and the view model reads it.
+gitaverse-arch-model.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

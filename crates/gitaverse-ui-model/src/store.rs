@@ -950,6 +950,8 @@ impl AppStore {
                 directories,
                 found,
             } => self.folder_scan_progress(scan_id, *directories, found),
+            // The Architecture view's progress is not shown yet.
+            BridgeEvent::ArchitectureProgress { .. } => {}
             BridgeEvent::Progress {
                 repo_id,
                 label,
