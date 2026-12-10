@@ -17,9 +17,12 @@
 //!
 //! A row lays out in columns of fixed width (`sizes::FOLDER_REPO_*_STEPS`), so every row puts
 //! its path, chips, branch, state and age at the same x; the last commit takes what is left and
-//! ends with an ellipsis. GPUI draws a tooltip at the pointer, so a row's tooltip belongs to the
-//! part it explains (the last commit and its age, the state that could not be read, a bare
-//! repository's chip), never the whole row, and none shows while a menu or overlay is open.
+//! ends with an ellipsis. In the chips' column the kind's chip (`worktree of shop/api`) gives way
+//! to `link` and `open`, which keep their width. GPUI draws a tooltip at the pointer, so each of
+//! a row's tooltips belongs to the part it explains, never the whole row: the last commit and its
+//! age (its full summary, author and date), the state (said in full whenever it is not `clean`,
+//! or why it could not be read) and the chips (the kind's in full, or why a bare repository has
+//! nothing to show). None shows while a menu or overlay is open.
 //!
 //! Keyboard: the list is one tab stop (`Role::List`); Up, Down, Home, End, Page Up and Page
 //! Down move the cursor (the active descendant, scrolled into view), Enter opens its
@@ -776,8 +779,9 @@ impl FolderRepoList {
         };
         let cols = look.columns;
         let tip = |part: TooltipOn, d: gpui::Stateful<Div>| {
-            if look.tips && text.tooltip_on == part && !text.tooltip.is_empty() {
-                d.tooltip(tooltip(text.tooltip.clone()))
+            let said = text.tooltip(part);
+            if look.tips && !said.is_empty() {
+                d.tooltip(tooltip(said.to_owned()))
             } else {
                 d
             }
@@ -830,14 +834,24 @@ impl FolderRepoList {
                 )
         };
         let last_chip = text.chips.len().saturating_sub(1);
+        let kind_chip = row.repo.kind != FolderRepoKind::Repository;
         let chips = cols.chips.map(|width| {
             let items = text.chips.iter().enumerate().map(|(i, chip)| {
                 let look = chip_look(t, fr.open && i == last_chip);
                 let debug = format!("folder-repo-chip:{rel}:{chip}");
+                // The kind's chip (`worktree of shop/api`) gives way, its tooltip saying it in
+                // full; `link` and `open` keep their width.
+                let gives_way = kind_chip && i == 0;
                 div()
                     .debug_selector(move || debug)
                     .flex()
-                    .min_w_0()
+                    .map(|d| {
+                        if gives_way {
+                            d.min_w_0()
+                        } else {
+                            d.flex_none()
+                        }
+                    })
                     .items_center()
                     .gap(space::PX2)
                     .px(space::PX5)

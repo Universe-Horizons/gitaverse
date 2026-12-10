@@ -461,6 +461,62 @@ fn a_long_list_keeps_its_columns_aligned(cx: &mut TestAppContext) {
     assert!(xs.windows(2).all(|w| w[0] == w[1]), "{xs:?}");
 }
 
+/// Puts a repository tab on `rel`, so its row shows the `open` chip.
+fn open_tab(f: &Fixture, window: &mut VisualTestContext, rel: &str) {
+    f.store.update(|s| {
+        s.tabs.push(gitaverse_ui_model::Tab {
+            id: format!("repo:{rel}"),
+            name: rel.to_owned(),
+            kind: TabKind::Repo,
+            path: Some(under(rel)),
+            repo_id: Some(rel.to_owned()),
+        });
+        true
+    });
+    settle(window, f);
+}
+
+#[gpui::test]
+fn an_open_worktree_keeps_its_open_chip_whole_and_its_kind_chip_gives_way(cx: &mut TestAppContext) {
+    let (f, _view, window) = mixed(cx);
+    // Not open, the kind's chip has the whole column.
+    let whole = part(
+        window,
+        "folder-repo-chip:shop/api-hotfix:worktree of shop/api",
+    );
+    open_tab(&f, window, "shop/api");
+    open_tab(&f, window, "shop/api-hotfix");
+    // The open chip of the worktree is as wide as the one alone on shop/api.
+    let alone = part(window, "folder-repo-chip:shop/api:open");
+    let open = part(window, "folder-repo-chip:shop/api-hotfix:open");
+    assert_eq!(open.size.width, alone.size.width);
+    assert!(open.size.width > Pixels::ZERO);
+    // It stays inside the column; the kind's chip takes what is left before it.
+    let col = part(window, "folder-repo-chips-col:shop/api-hotfix");
+    let kind = part(
+        window,
+        "folder-repo-chip:shop/api-hotfix:worktree of shop/api",
+    );
+    assert!(open.right() <= col.right(), "{open:?} past {col:?}");
+    assert!(kind.size.width > Pixels::ZERO);
+    assert!(kind.right() <= open.left());
+    assert!(kind.size.width < col.size.width - open.size.width);
+    assert!(whole.size.width > kind.size.width);
+    assert!(whole.right() <= col.right());
+}
+
+#[gpui::test]
+fn a_linked_open_row_keeps_both_chips_whole(cx: &mut TestAppContext) {
+    let (f, _view, window) = mixed(cx);
+    open_tab(&f, window, "shop/api");
+    open_tab(&f, window, "tool-link");
+    let alone = part(window, "folder-repo-chip:shop/api:open");
+    let open = part(window, "folder-repo-chip:tool-link:open");
+    let link = part(window, "folder-repo-chip:tool-link:link");
+    assert_eq!(open.size.width, alone.size.width);
+    assert!(link.size.width > Pixels::ZERO && link.right() <= open.left());
+}
+
 // ------------------------------------------------------------------ the tooltips
 
 fn hover(window: &mut VisualTestContext, selector: &str) {
@@ -499,6 +555,72 @@ fn the_last_commit_alone_shows_the_tooltip(cx: &mut TestAppContext) {
         hover(window, sel);
         assert!(!shown(window, "tooltip"), "{sel}");
     }
+}
+
+/// Moves the pointer off every row and lets any tooltip close.
+fn hover_off(window: &mut VisualTestContext) {
+    window.simulate_mouse_move(
+        gpui::point(gpui::px(1.0), gpui::px(1.0)),
+        None,
+        Modifiers::none(),
+    );
+    window.executor().advance_clock(TOOLTIP_DELAY);
+    window.run_until_parked();
+}
+
+#[gpui::test]
+fn the_chips_say_a_kind_cut_short_in_their_tooltip(cx: &mut TestAppContext) {
+    let (f, _view, window) = mixed(cx);
+    open_tab(&f, window, "shop/api-hotfix");
+    hover(
+        window,
+        "folder-repo-chip:shop/api-hotfix:worktree of shop/api",
+    );
+    assert!(shown(window, "tooltip"));
+    hover_off(window);
+    // A row with only `link` has none: the chip is never cut short.
+    hover(window, "folder-repo-chip:tool-link:link");
+    assert!(!shown(window, "tooltip"));
+}
+
+/// A row in the middle of a merge, with many changes, ahead and behind.
+fn merging(cx: &mut TestAppContext) -> (Fixture, Entity<Panels>, &mut VisualTestContext) {
+    let bridge = bridge_with(vec![repo("shop/api"), repo("notes")]);
+    {
+        let mut b = bridge.lock();
+        let mut s = read("shop/api", "main", 1_234, "Add the orders endpoint");
+        s.operation = Some("merge".to_owned());
+        s.ahead = Some(12);
+        s.behind = Some(3);
+        b.folder_repos.summaries.insert(under("shop/api"), Ok(s));
+        let mut s = read("notes", "main", 0, "Fix a typo");
+        s.ahead = Some(2);
+        s.behind = Some(0);
+        b.folder_repos.summaries.insert(under("notes"), Ok(s));
+    }
+    open_folder(cx, bridge)
+}
+
+#[gpui::test]
+fn a_state_cut_short_keeps_ahead_and_behind_and_says_it_all_in_its_tooltip(
+    cx: &mut TestAppContext,
+) {
+    let (_f, _view, window) = merging(cx);
+    let col = part(window, "folder-repo-state-col:shop/api");
+    let words = part(
+        window,
+        "folder-repo-state:shop/api:● merge in progress · 1,234 changed",
+    );
+    let sync = part(window, "folder-repo-sync:shop/api:↑12 ↓3");
+    // Ahead and behind stay whole inside the column; the words give way before them.
+    assert!(sync.right() <= col.right(), "{sync:?} past {col:?}");
+    assert!(words.size.width > Pixels::ZERO && words.right() <= sync.left());
+    hover(window, "folder-repo-state-col:shop/api");
+    assert!(shown(window, "tooltip"));
+    hover_off(window);
+    // "clean" is never cut short: no tooltip.
+    hover(window, "folder-repo-state-col:notes");
+    assert!(!shown(window, "tooltip"));
 }
 
 #[gpui::test]

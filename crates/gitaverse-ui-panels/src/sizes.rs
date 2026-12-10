@@ -98,11 +98,14 @@ pub(crate) const FOLDER_REPO_COLUMN_STEP: Pixels = gitaverse_ui_theme::metrics::
 /// The relative path's column, in [`FOLDER_REPO_COLUMN_STEP`]s (144 px).
 pub(crate) const FOLDER_REPO_PATH_STEPS: f32 = 12.0;
 /// The chips' column (`link`, `bare`, `open`...), in steps (84 px); only drawn when a row
-/// shown has a chip.
+/// shown has a chip. `link` and `open` keep their width; a kind's chip
+/// (`worktree of shop/api`, `submodule checkout`) gives way and its tooltip says it in full.
 pub(crate) const FOLDER_REPO_CHIPS_STEPS: f32 = 7.0;
 /// The branch's column, in steps (108 px: `(detached a1b2c3d)` fits).
 pub(crate) const FOLDER_REPO_BRANCH_STEPS: f32 = 9.0;
-/// The state's column (`● 3 changed ↑2`), in steps (108 px).
+/// The state's column (`● 3 changed ↑2`), in steps (108 px). Ahead and behind keep their
+/// width; the words give way, and the state's tooltip says them in full whenever they are not
+/// `clean` (`● merge in progress · 3 changed` does not fit).
 pub(crate) const FOLDER_REPO_STATE_STEPS: f32 = 9.0;
 /// The last commit's age, right-aligned, in steps (72 px: `11 months ago` fits).
 pub(crate) const FOLDER_REPO_AGE_STEPS: f32 = 6.0;
