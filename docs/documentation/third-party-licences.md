@@ -43,11 +43,11 @@ Every package installs the folder `crates/gitaverse-desktop/packaging/licences/`
 | `dwrote` 0.11.5 (through `zed-font-kit`, Windows only) | MPL-2.0 | Its authors | As `option-ext` |
 | ICU4X crates and `unicode-ident` | Unicode-3.0 | Unicode, Inc. | |
 
-The full list is in `THIRD-PARTY-LICENSES.txt`. From `Cargo.lock` on 2026-12-09 it holds 648 crates for the five targets, 691 entries in all, because a crate under two licences (`ring`'s Apache-2.0 and ISC, for example) is counted under each:
+The full list is in `THIRD-PARTY-LICENSES.txt`. From `Cargo.lock` on 2026-12-10 it holds 652 crates for the five targets, 695 entries in all, because a crate under two licences (`ring`'s Apache-2.0 and ISC, for example) is counted under each:
 
 | Licence | Crates |
 |---|---|
-| Apache-2.0 | 471 |
+| Apache-2.0 | 475 |
 | MIT | 154 |
 | ISC | 26 |
 | Unicode-3.0 | 20 |
