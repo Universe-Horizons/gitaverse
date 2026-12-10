@@ -786,6 +786,43 @@ fn the_toolbar_opens_the_repository_imagination_tab_once(cx: &mut TestAppContext
     );
 }
 
+// ------------------------------------------------------------------ Architecture (Rust addition, F-197)
+
+#[gpui::test]
+fn the_architecture_button_toggles_the_view_and_shows_as_selected(cx: &mut TestAppContext) {
+    let (f, _view, window) = demo(cx);
+    assert!(shown(window, "tool-architecture"));
+    assert!(!shown(window, "tool-architecture-on"));
+    assert!(!f.state().architecture_shown());
+    click(window, "tool-architecture");
+    settle(window, &f);
+    assert!(f.state().architecture_shown());
+    assert!(
+        shown(window, "tool-architecture-on"),
+        "selected while shown"
+    );
+    // The demo's model is read at once (no core).
+    assert!(f.state().active_architecture().unwrap().model.is_some());
+    click(window, "tool-architecture");
+    settle(window, &f);
+    assert!(!f.state().architecture_shown());
+    assert!(!shown(window, "tool-architecture-on"));
+    assert!(shown(window, "tool-architecture"));
+}
+
+#[gpui::test]
+fn the_architecture_button_is_absent_on_a_start_tab(cx: &mut TestAppContext) {
+    let f = common::Fixture::new(Some(gitaverse_ui_model::test_support::FakeBridge::new()));
+    let (_view, window) = common::open(cx, &f);
+    settle(window, &f);
+    assert_eq!(
+        f.state().active_tab().map(|t| t.kind),
+        Some(gitaverse_ui_model::TabKind::Start)
+    );
+    assert!(shown(window, "tool-imagination"), "the toolbar is drawn");
+    assert!(!shown(window, "tool-architecture"));
+}
+
 // ------------------------------------------------------------------ folders without git (F-028)
 
 const ART: &str = "/home/ana/art";
@@ -841,6 +878,7 @@ fn a_folder_without_git_shows_its_home_and_hides_the_git_controls(cx: &mut TestA
     for kept in [
         "tool-init",
         "tool-imagination",
+        "tool-architecture",
         "tool-terminal",
         "palette-trigger",
     ] {
@@ -863,6 +901,19 @@ fn a_folder_without_git_shows_its_home_and_hides_the_git_controls(cx: &mut TestA
     assert!(shown(window, "status-no-git"));
     assert!(shown(window, "link-init"));
     assert!(!shown(window, "status-branch"));
+}
+
+/// Rust addition (F-197): a folder tab's toolbar shows the folder's Architecture too.
+#[gpui::test]
+fn a_folder_tab_toggles_its_architecture_from_the_toolbar(cx: &mut TestAppContext) {
+    let (f, window) = art(cx);
+    click(window, "tool-architecture");
+    settle(window, &f);
+    assert!(f.state().architecture_shown());
+    assert_eq!(f.state().architecture_key().as_deref(), Some(ART));
+    assert!(shown(window, "tool-architecture-on"));
+    click(window, "tool-architecture");
+    assert!(!f.state().architecture_shown());
 }
 
 #[gpui::test]

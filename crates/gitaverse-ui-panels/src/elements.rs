@@ -12,12 +12,14 @@ use gitaverse_ui_theme::{Icon, IconName, fonts, theme};
 use gpui::{
     App, ClickEvent, ElementId, FocusHandle, InteractiveElement as _, IntoElement, ListAlignment,
     ListState, ParentElement as _, Pixels, RenderOnce, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled as _, Toggled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 /// A toolbar button (`.tb-btn`, TS `ToolButton`): an 18 px glyph, the label (hidden in narrow
 /// windows, `.nh`), an optional count in the accent colour, faint when there is nothing to do
-/// (`.tb-btn.off`, still clickable as in TS).
+/// (`.tb-btn.off`, still clickable as in TS). A button that switches a view on and off (Rust
+/// addition: Architecture) has a selected state ([`on`](Self::on)).
 #[derive(IntoElement)]
 pub(crate) struct ToolButton {
     id: SharedString,
@@ -26,6 +28,8 @@ pub(crate) struct ToolButton {
     title: SharedString,
     off: bool,
     warn: bool,
+    /// `Some` for a toggle button: whether it is selected.
+    on: Option<bool>,
     count: String,
     split: bool,
     shortcut: Option<SharedString>,
@@ -46,6 +50,7 @@ impl ToolButton {
             title: title.into(),
             off: false,
             warn: false,
+            on: None,
             count: String::new(),
             split: false,
             shortcut: None,
@@ -62,6 +67,13 @@ impl ToolButton {
     /// Drawn in the warning colour on its soft background (a folder tab's "Initialize git").
     pub(crate) fn warn(mut self) -> Self {
         self.warn = true;
+        self
+    }
+
+    /// A toggle button, selected when `on`: the `accent_soft` background, and pressed for
+    /// screen readers (ui-spec.md section 2).
+    pub(crate) fn on(mut self, on: bool) -> Self {
+        self.on = Some(on);
         self
     }
 
@@ -104,12 +116,19 @@ impl RenderOnce for ToolButton {
             t.text
         };
         let warn = self.warn;
+        let selected = self.on == Some(true);
         let debug = format!("tool-{}", self.id);
+        // Tests see the selected state through a selector of its own on the glyph.
+        let debug_on = format!("tool-{}-on", self.id);
+        let glyph = Icon::new(self.icon).size(metrics::icon::TOOLBAR).color(fg);
         div()
             .id(ElementId::Name(self.id))
             .debug_selector(move || debug)
             .role(Role::Button)
             .aria_label(self.label.clone())
+            .when_some(self.on, |d, on| {
+                d.aria_toggled(if on { Toggled::True } else { Toggled::False })
+            })
             .when_some(
                 self.shortcut,
                 gpui::StatefulInteractiveElement::aria_keyshortcuts,
@@ -129,12 +148,19 @@ impl RenderOnce for ToolButton {
             })
             .text_color(fg)
             .when(warn, |d| d.bg(t.warn_bg))
+            .when(selected, |d| d.bg(t.accent_soft))
             .text_size(font::UI)
             .cursor_pointer()
-            .hover(|s| s.bg(t.surface))
+            .when(!selected, |d| d.hover(|s| s.bg(t.surface)))
             .tab_index(0)
             .focus_ring(&t)
-            .child(Icon::new(self.icon).size(metrics::icon::TOOLBAR).color(fg))
+            .map(|d| {
+                if selected {
+                    d.child(div().debug_selector(move || debug_on).child(glyph))
+                } else {
+                    d.child(glyph)
+                }
+            })
             .when(!narrow, |d| d.child(self.label))
             .when(!self.count.is_empty(), |d| {
                 d.child(

@@ -1,10 +1,19 @@
 //! The toolbar (TS `components/Toolbar.tsx`): Undo and Redo, Fetch, Pull with its mode menu,
-//! Push, Branch, Stash, Pop, Terminal, Imagination (a Rust addition) and the command-palette
-//! trigger. A folder tab (a folder without git, Rust addition) has no repository to act on: its
-//! toolbar holds "Initialize git", Imagination, Terminal and the palette trigger only.
+//! Push, Branch, Stash, Pop, Terminal, Imagination and Architecture (Rust additions) and the
+//! command-palette trigger. A folder tab (a folder without git, Rust addition) has no
+//! repository to act on: its toolbar holds "Initialize git", Imagination, Architecture,
+//! Terminal and the palette trigger only.
+//!
+//! Architecture (F-197) is a toggle button: selected while the tab shows its Architecture
+//! instead of its usual content, with the tooltip that says where it goes
+//! (`gitaverse_ui_model::architecture::toolbar_tooltip`). It is not drawn on a tab that has no
+//! architecture (the start and loading tabs).
 
+use std::sync::Arc;
+
+use gitaverse_ui_model::architecture::toolbar_tooltip;
 use gitaverse_ui_model::keyboard::imagination;
-use gitaverse_ui_model::{PullMode, TabKind};
+use gitaverse_ui_model::{AppState, PullMode, TabKind};
 use gitaverse_ui_theme::metrics::{self, control, font, frame, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, kbd, menu, separator_vertical, tooltip};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
@@ -104,6 +113,32 @@ fn pull_mode_item(
             on_click(cx);
         })
         .into_any_element()
+}
+
+/// The accessible shortcut of the Architecture button (ui-spec.md section 2).
+pub const ARCHITECTURE_KEYS: &str = "Control+Shift+A";
+
+/// The Architecture button (F-197): it shows the tab's Architecture and goes back, selected
+/// while Architecture is shown; `None` on a tab without one.
+fn architecture_button(
+    s: &AppState,
+    folder: bool,
+    store: &Arc<gitaverse_ui_model::AppStore>,
+) -> Option<ToolButton> {
+    s.architecture_key()?;
+    let shown = s.architecture_shown();
+    let store = Arc::clone(store);
+    Some(
+        ToolButton::new(
+            "architecture",
+            IconName::AccountTree,
+            "Architecture",
+            toolbar_tooltip(shown, folder),
+        )
+        .on(shown)
+        .shortcut(ARCHITECTURE_KEYS)
+        .on_click(move |_, _, _| store.toggle_architecture()),
+    )
 }
 
 /// The toolbar's bar, named `label`.
@@ -266,6 +301,7 @@ impl Render for Toolbar {
                     .shortcut(imagination::OPEN_ARIA_KEYS)
                     .on_click(action(gitaverse_ui_model::AppStore::open_imagination)),
                 )
+                .children(architecture_button(&s, true, &store))
                 .child(separator_vertical(&t))
                 .child(
                     ToolButton::new(
@@ -365,6 +401,7 @@ impl Render for Toolbar {
                 .shortcut(imagination::OPEN_ARIA_KEYS)
                 .on_click(action(gitaverse_ui_model::AppStore::open_imagination)),
             )
+            .children(architecture_button(&s, false, &store))
             .child(div().flex_1())
             .child(palette)
             .into_any_element()
