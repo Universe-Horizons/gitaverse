@@ -1,0 +1,63 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [
+    {
+      "dockerfile": "services/api/Dockerfile",
+      "root": "services/api",
+      "baseImages": [
+        "node:22-alpine"
+      ],
+      "ports": [
+        3000,
+        3001
+      ],
+      "command": "node dist/server.js",
+      "envNames": [
+        "NODE_VERSION",
+        "NPM_CONFIG_LOGLEVEL",
+        "NODE_ENV",
+        "PORT",
+        "LEGACY_FLAG",
+        "GIT_SHA"
+      ],
+      "evidence": {
+        "path": "services/api/Dockerfile",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "FROM node:22-alpine AS runtime",
+        "detector": "dockerfile.from",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "framework": "vite",
+  "regions": ["cdg1"],
+  "rewrites": [{ "source": "/(.*)", "destination": "/" }]
+}

@@ -1,0 +1,75 @@
+{
+  "packages": [
+    {
+      "ecosystem": "cargo",
+      "name": "manual",
+      "root": "",
+      "manifest": "Cargo.toml",
+      "workspaceRoot": false,
+      "deps": [],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": {
+        "path": "Cargo.toml",
+        "lines": {
+          "start": 1,
+          "lines": 5
+        },
+        "matched": "package \"manual\"",
+        "detector": "cargo.package",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "",
+      "name": "only",
+      "kind": "cli",
+      "kindConfidence": "guess",
+      "technology": [
+        "Rust"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "Cargo.toml",
+        "lines": {
+          "start": 7,
+          "lines": 2
+        },
+        "matched": "bin \"only\"",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

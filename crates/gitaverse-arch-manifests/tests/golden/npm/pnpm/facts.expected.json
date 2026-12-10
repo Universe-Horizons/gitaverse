@@ -1,0 +1,421 @@
+{
+  "packages": [
+    {
+      "ecosystem": "npm",
+      "name": "admin-worker",
+      "root": "apps/admin-worker",
+      "manifest": "apps/admin-worker/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "express",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/admin-worker/package.json",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency express",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "agenda",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/admin-worker/package.json",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency agenda",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "Express",
+        "Agenda"
+      ],
+      "evidence": {
+        "path": "apps/admin-worker/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"admin-worker\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "desktop",
+      "root": "apps/desktop",
+      "manifest": "apps/desktop/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "electron",
+          "kind": "dev",
+          "evidence": {
+            "path": "apps/desktop/package.json",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dev-dependency electron",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "Electron"
+      ],
+      "evidence": {
+        "path": "apps/desktop/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"desktop\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "mobile",
+      "root": "apps/mobile",
+      "manifest": "apps/mobile/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "expo",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/mobile/package.json",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency expo",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "react-native",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/mobile/package.json",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency react-native",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "Expo",
+        "React Native"
+      ],
+      "evidence": {
+        "path": "apps/mobile/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"mobile\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "site",
+      "root": "apps/site",
+      "manifest": "apps/site/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "next",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/site/package.json",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency next",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "react",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/site/package.json",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency react",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "@mono/ui",
+          "kind": "normal",
+          "memberRoot": "libs/ui",
+          "evidence": {
+            "path": "apps/site/package.json",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency @mono/ui",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "@mono/legacy",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/site/package.json",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "dependency @mono/legacy",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "Next.js"
+      ],
+      "evidence": {
+        "path": "apps/site/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"site\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mono/legacy",
+      "root": "libs/legacy",
+      "manifest": "libs/legacy/package.json",
+      "workspaceRoot": false,
+      "deps": [],
+      "technology": [
+        "Node.js"
+      ],
+      "evidence": {
+        "path": "libs/legacy/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@mono/legacy\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@mono/ui",
+      "root": "libs/ui",
+      "manifest": "libs/ui/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "react",
+          "kind": "normal",
+          "evidence": {
+            "path": "libs/ui/package.json",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "dependency react",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js"
+      ],
+      "evidence": {
+        "path": "libs/ui/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@mono/ui\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "mono",
+      "root": "",
+      "manifest": "package.json",
+      "workspaceRoot": true,
+      "deps": [],
+      "technology": [
+        "Node.js"
+      ],
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"mono\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "apps/admin-worker",
+      "name": "admin-worker",
+      "kind": "worker",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "Agenda"
+      ],
+      "command": "node index.js",
+      "ports": [],
+      "evidence": {
+        "path": "apps/admin-worker/package.json",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "scripts.start",
+        "detector": "npm.start",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "apps/desktop",
+      "name": "desktop",
+      "kind": "desktop",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "Electron"
+      ],
+      "command": "electron .",
+      "ports": [],
+      "evidence": {
+        "path": "apps/desktop/package.json",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "scripts.start",
+        "detector": "npm.start",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "apps/mobile",
+      "name": "mobile",
+      "kind": "mobile",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "Expo"
+      ],
+      "command": "expo start",
+      "ports": [],
+      "evidence": {
+        "path": "apps/mobile/package.json",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "scripts.start",
+        "detector": "npm.start",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "apps/site",
+      "name": "site",
+      "kind": "webApp",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "Next.js"
+      ],
+      "command": "next start",
+      "ports": [],
+      "evidence": {
+        "path": "apps/site/package.json",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "scripts.start",
+        "detector": "npm.start",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

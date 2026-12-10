@@ -1,0 +1,9 @@
+name: Manual rollout
+on:
+  workflow_dispatch:
+jobs:
+  rollout:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - run: kubectl apply -f k8s/

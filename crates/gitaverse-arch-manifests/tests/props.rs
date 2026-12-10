@@ -1,0 +1,102 @@
+//! Property tests (P): the detectors never panic or loop on arbitrary text for any file name
+//! they read, and the order of the files never changes the facts.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "test helpers outside the test functions"
+)]
+
+use std::sync::Arc;
+
+use gitaverse_arch_manifests::{detect, wanted};
+use gitaverse_arch_model::{SourceFile, TreeEntry};
+use proptest::prelude::*;
+
+const NAMES: [&str; 14] = [
+    "Cargo.toml",
+    "crates/a/Cargo.toml",
+    "package.json",
+    "pnpm-workspace.yaml",
+    "Dockerfile",
+    "api/Dockerfile.dev",
+    "docker-compose.yml",
+    "compose.prod.yaml",
+    "Procfile",
+    "fly.toml",
+    "vercel.json",
+    "netlify.toml",
+    "render.yaml",
+    ".github/workflows/ci.yml",
+];
+
+/// Text made of the tokens these formats are built from, so the parsers go deep.
+fn structured() -> impl Strategy<Value = String> {
+    let token = prop_oneof![
+        Just("services:\n".to_owned()),
+        Just("jobs:\n".to_owned()),
+        Just("on:".to_owned()),
+        Just("  - ".to_owned()),
+        Just(": ".to_owned()),
+        Just("\n".to_owned()),
+        Just("  ".to_owned()),
+        Just("&a ".to_owned()),
+        Just("*a".to_owned()),
+        Just("<<: ".to_owned()),
+        Just("[".to_owned()),
+        Just("]".to_owned()),
+        Just("{".to_owned()),
+        Just("}".to_owned()),
+        Just("\"".to_owned()),
+        Just(",".to_owned()),
+        Just("=".to_owned()),
+        Just("[[bin]]\n".to_owned()),
+        Just("[package]\nname = \"x\"\n".to_owned()),
+        Just("FROM a AS b\n".to_owned()),
+        Just("EXPOSE 1-65535\n".to_owned()),
+        Just("\\\n".to_owned()),
+        Just("<<EOF\n".to_owned()),
+        Just("${{ secrets.X }}".to_owned()),
+        Just("run: cargo test\n".to_owned()),
+        "[a-z0-9_.-]{1,6}",
+    ];
+    prop::collection::vec(token, 0..80).prop_map(|t| t.concat())
+}
+
+fn file(path: &str, text: String) -> SourceFile {
+    SourceFile {
+        path: Arc::from(path),
+        role: wanted(path, None).map(|w| w.role).unwrap(),
+        text: Arc::from(text),
+    }
+}
+
+proptest! {
+    #[test]
+    fn detect_never_panics_on_arbitrary_text(
+        name in prop::sample::select(NAMES.to_vec()),
+        text in prop_oneof![any::<String>(), structured()],
+    ) {
+        let facts = detect(&[], &[file(name, text)]);
+        prop_assert_eq!(facts.detectors.len(), 7);
+    }
+
+    #[test]
+    fn the_order_of_the_files_never_changes_the_facts(
+        texts in prop::collection::vec(structured(), NAMES.len()),
+        order in Just((0..NAMES.len()).collect::<Vec<_>>()).prop_shuffle(),
+    ) {
+        let files: Vec<SourceFile> = NAMES
+            .iter()
+            .zip(texts)
+            .map(|(name, text)| file(name, text))
+            .collect();
+        let tree: Vec<TreeEntry> = files
+            .iter()
+            .map(|f| TreeEntry { path: Arc::clone(&f.path), size: None })
+            .collect();
+        let shuffled: Vec<SourceFile> = order.iter().map(|i| files[*i].clone()).collect();
+        let mut reversed_tree = tree.clone();
+        reversed_tree.reverse();
+        prop_assert_eq!(detect(&tree, &files), detect(&reversed_tree, &shuffled));
+    }
+}

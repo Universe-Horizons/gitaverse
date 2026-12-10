@@ -1,0 +1,439 @@
+{
+  "packages": [
+    {
+      "ecosystem": "cargo",
+      "name": "shop-api",
+      "root": "crates/api",
+      "manifest": "crates/api/Cargo.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "axum",
+          "kind": "normal",
+          "evidence": {
+            "path": "crates/api/Cargo.toml",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "dependency axum",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "tokio",
+          "kind": "normal",
+          "evidence": {
+            "path": "crates/api/Cargo.toml",
+            "lines": {
+              "start": 16,
+              "lines": 1
+            },
+            "matched": "dependency tokio",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "shop-core",
+          "kind": "normal",
+          "memberRoot": "crates/core",
+          "evidence": {
+            "path": "crates/api/Cargo.toml",
+            "lines": {
+              "start": 17,
+              "lines": 1
+            },
+            "matched": "dependency shop-core",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "reqwest",
+          "kind": "dev",
+          "evidence": {
+            "path": "crates/api/Cargo.toml",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "dev-dependency reqwest",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "nix",
+          "kind": "normal",
+          "evidence": {
+            "path": "crates/api/Cargo.toml",
+            "lines": {
+              "start": 23,
+              "lines": 1
+            },
+            "matched": "dependency nix (target cfg(unix))",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Rust",
+        "axum"
+      ],
+      "evidence": {
+        "path": "crates/api/Cargo.toml",
+        "lines": {
+          "start": 1,
+          "lines": 4
+        },
+        "matched": "package \"shop-api\"",
+        "detector": "cargo.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "shop-cli",
+      "root": "crates/cli",
+      "manifest": "crates/cli/Cargo.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "clap",
+          "kind": "normal",
+          "evidence": {
+            "path": "crates/cli/Cargo.toml",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency clap",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "shop-core",
+          "kind": "normal",
+          "memberRoot": "crates/core",
+          "evidence": {
+            "path": "crates/cli/Cargo.toml",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency shop-core",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": {
+        "path": "crates/cli/Cargo.toml",
+        "lines": {
+          "start": 1,
+          "lines": 4
+        },
+        "matched": "package \"shop-cli\"",
+        "detector": "cargo.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "shop-core",
+      "root": "crates/core",
+      "manifest": "crates/core/Cargo.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "serde",
+          "kind": "normal",
+          "evidence": {
+            "path": "crates/core/Cargo.toml",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency serde",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "cc",
+          "kind": "build",
+          "evidence": {
+            "path": "crates/core/Cargo.toml",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "build-dependency cc",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": {
+        "path": "crates/core/Cargo.toml",
+        "lines": {
+          "start": 1,
+          "lines": 4
+        },
+        "matched": "package \"shop-core\"",
+        "detector": "cargo.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "shop-desktop",
+      "root": "crates/desktop",
+      "manifest": "crates/desktop/Cargo.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "gpui-pre",
+          "kind": "normal",
+          "evidence": {
+            "path": "crates/desktop/Cargo.toml",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "dependency gpui (package gpui-pre)",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "shop-core",
+          "kind": "normal",
+          "memberRoot": "crates/core",
+          "evidence": {
+            "path": "crates/desktop/Cargo.toml",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "dependency shop-core",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Rust",
+        "GPUI"
+      ],
+      "evidence": {
+        "path": "crates/desktop/Cargo.toml",
+        "lines": {
+          "start": 1,
+          "lines": 4
+        },
+        "matched": "package \"shop-desktop\"",
+        "detector": "cargo.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "shop-xtask",
+      "root": "tools/xtask",
+      "manifest": "tools/xtask/Cargo.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "shop-core",
+          "kind": "normal",
+          "memberRoot": "crates/core",
+          "evidence": {
+            "path": "tools/xtask/Cargo.toml",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency shop-core",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": {
+        "path": "tools/xtask/Cargo.toml",
+        "lines": {
+          "start": 1,
+          "lines": 5
+        },
+        "matched": "package \"shop-xtask\"",
+        "detector": "cargo.package",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "crates/api",
+      "name": "shop-api",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Rust",
+        "axum"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "crates/api/Cargo.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "bin \"shop-api\" (src/main.rs)",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "crates/api",
+      "name": "seed",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Rust",
+        "axum"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "crates/api/Cargo.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "bin \"seed\" (src/bin/seed.rs)",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "crates/cli",
+      "name": "shop-cli",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Rust"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "crates/cli/Cargo.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "bin \"shop-cli\" (src/main.rs)",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "crates/desktop",
+      "name": "shop",
+      "kind": "desktop",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Rust",
+        "GPUI"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "crates/desktop/Cargo.toml",
+        "lines": {
+          "start": 6,
+          "lines": 3
+        },
+        "matched": "bin \"shop\"",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "tools/xtask",
+      "name": "shop-xtask",
+      "kind": "tool",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Rust"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "tools/xtask/Cargo.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "bin \"shop-xtask\" (src/main.rs)",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "1 test program is not a deployable: api-fixture-server",
+      "about": [],
+      "evidence": [
+        {
+          "path": "crates/api/Cargo.toml",
+          "lines": {
+            "start": 9,
+            "lines": 4
+          },
+          "matched": "bin \"api-fixture-server\"",
+          "detector": "cargo.bin",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

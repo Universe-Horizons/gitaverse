@@ -1,0 +1,473 @@
+{
+  "packages": [
+    {
+      "ecosystem": "npm",
+      "name": "@shop/web",
+      "root": "apps/web",
+      "manifest": "apps/web/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "react",
+          "kind": "normal",
+          "evidence": {
+            "path": "apps/web/package.json",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency react",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "vite",
+          "kind": "dev",
+          "evidence": {
+            "path": "apps/web/package.json",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "dev-dependency vite",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "typescript",
+          "kind": "dev",
+          "evidence": {
+            "path": "apps/web/package.json",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "dev-dependency typescript",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "Vite",
+        "TypeScript"
+      ],
+      "evidence": {
+        "path": "apps/web/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@shop/web\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "shop",
+      "root": "",
+      "manifest": "package.json",
+      "workspaceRoot": true,
+      "deps": [
+        {
+          "name": "typescript",
+          "kind": "dev",
+          "evidence": {
+            "path": "package.json",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "dev-dependency typescript",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "TypeScript"
+      ],
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"shop\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@shop/shared",
+      "root": "packages/shared",
+      "manifest": "packages/shared/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "zod",
+          "kind": "normal",
+          "evidence": {
+            "path": "packages/shared/package.json",
+            "lines": {
+              "start": 6,
+              "lines": 1
+            },
+            "matched": "dependency zod",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js"
+      ],
+      "evidence": {
+        "path": "packages/shared/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@shop/shared\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@shop/tools",
+      "root": "packages/tools",
+      "manifest": "packages/tools/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "@shop/shared",
+          "kind": "normal",
+          "memberRoot": "packages/shared",
+          "evidence": {
+            "path": "packages/tools/package.json",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency @shop/shared",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js"
+      ],
+      "evidence": {
+        "path": "packages/tools/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@shop/tools\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@shop/api",
+      "root": "services/api",
+      "manifest": "services/api/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "express",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/package.json",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency express",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "pg",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/package.json",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "dependency pg",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "bullmq",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/package.json",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "dependency bullmq",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "@shop/shared",
+          "kind": "normal",
+          "memberRoot": "packages/shared",
+          "evidence": {
+            "path": "services/api/package.json",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "dependency @shop/shared",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "typescript",
+          "kind": "dev",
+          "evidence": {
+            "path": "services/api/package.json",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "dev-dependency typescript",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "@types/express",
+          "kind": "dev",
+          "evidence": {
+            "path": "services/api/package.json",
+            "lines": {
+              "start": 16,
+              "lines": 1
+            },
+            "matched": "dev-dependency @types/express",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "Express",
+        "BullMQ",
+        "TypeScript"
+      ],
+      "evidence": {
+        "path": "services/api/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@shop/api\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@shop/worker",
+      "root": "services/worker",
+      "manifest": "services/worker/package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "bullmq",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/worker/package.json",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency bullmq",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "ioredis",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/worker/package.json",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency ioredis",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "@shop/shared",
+          "kind": "normal",
+          "memberRoot": "packages/shared",
+          "evidence": {
+            "path": "services/worker/package.json",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "dependency @shop/shared",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "BullMQ"
+      ],
+      "evidence": {
+        "path": "services/worker/package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@shop/worker\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "apps/web",
+      "name": "@shop/web",
+      "kind": "webApp",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "Vite",
+        "TypeScript"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "apps/web/package.json",
+        "lines": {
+          "start": 12,
+          "lines": 1
+        },
+        "matched": "dependency vite",
+        "detector": "npm.framework",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "root": "packages/tools",
+      "name": "@shop/tools",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "packages/tools/package.json",
+        "lines": {
+          "start": 4,
+          "lines": 3
+        },
+        "matched": "bin",
+        "detector": "npm.bin",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "services/api",
+      "name": "@shop/api",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "Express",
+        "TypeScript"
+      ],
+      "command": "node dist/server.js",
+      "ports": [],
+      "evidence": {
+        "path": "services/api/package.json",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "scripts.start",
+        "detector": "npm.start",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "services/worker",
+      "name": "@shop/worker",
+      "kind": "worker",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "BullMQ"
+      ],
+      "command": "node dist/index.js",
+      "ports": [],
+      "evidence": {
+        "path": "services/worker/package.json",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "scripts.start",
+        "detector": "npm.start",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

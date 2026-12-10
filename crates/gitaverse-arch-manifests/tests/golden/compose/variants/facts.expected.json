@@ -1,0 +1,136 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "compose",
+      "file": "compose.staging.yaml",
+      "variant": "staging",
+      "name": "api",
+      "image": "ghcr.io/example/api:main",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [
+        "FEATURE_FLAGS"
+      ],
+      "evidence": {
+        "path": "compose.staging.yaml",
+        "lines": {
+          "start": 2,
+          "lines": 4
+        },
+        "matched": "services.api",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "compose",
+      "file": "docker-compose.override.yml",
+      "variant": "local",
+      "name": "api",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "command": "npm run dev",
+      "evidence": {
+        "path": "docker-compose.override.yml",
+        "lines": {
+          "start": 2,
+          "lines": 2
+        },
+        "matched": "services.api",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "compose",
+      "file": "docker-compose.prod.yml",
+      "variant": "production",
+      "name": "api",
+      "image": "ghcr.io/example/api:1.4.0",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "docker-compose.prod.yml",
+        "lines": {
+          "start": 2,
+          "lines": 2
+        },
+        "matched": "services.api",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "compose",
+      "file": "docker-compose.prod.yml",
+      "variant": "production",
+      "name": "worker",
+      "image": "ghcr.io/example/worker:1.4.0",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "docker-compose.prod.yml",
+        "lines": {
+          "start": 4,
+          "lines": 2
+        },
+        "matched": "services.worker",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "compose",
+      "file": "docker-compose.yml",
+      "name": "api",
+      "buildContext": "",
+      "ports": [
+        8080
+      ],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "docker-compose.yml",
+        "lines": {
+          "start": 2,
+          "lines": 4
+        },
+        "matched": "services.api",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

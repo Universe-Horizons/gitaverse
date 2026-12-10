@@ -1,0 +1,712 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [
+    {
+      "system": "gitHubActions",
+      "path": ".github/workflows/ci.yml",
+      "name": "CI",
+      "triggers": [
+        {
+          "kind": "push",
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "lines": {
+              "start": 2,
+              "lines": 1
+            },
+            "matched": "on.push",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "pullRequest",
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "lines": {
+              "start": 2,
+              "lines": 1
+            },
+            "matched": "on.pull_request",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "lint",
+          "name": "lint",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "cargo fmt",
+              "evidence": {
+                "path": ".github/workflows/ci.yml",
+                "lines": {
+                  "start": 12,
+                  "lines": 3
+                },
+                "matched": "jobs.lint.steps[1] runs cargo fmt",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "lines": {
+              "start": 8,
+              "lines": 7
+            },
+            "matched": "jobs.lint",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "test",
+          "name": "test",
+          "needs": [
+            "lint"
+          ],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "cargo test",
+              "evidence": {
+                "path": ".github/workflows/ci.yml",
+                "lines": {
+                  "start": 20,
+                  "lines": 2
+                },
+                "matched": "jobs.test.steps[1] runs cargo test",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "lines": {
+              "start": 15,
+              "lines": 7
+            },
+            "matched": "jobs.test",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "build",
+          "name": "Release build",
+          "needs": [
+            "lint",
+            "test"
+          ],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "build",
+              "text": "cargo build",
+              "evidence": {
+                "path": ".github/workflows/ci.yml",
+                "lines": {
+                  "start": 28,
+                  "lines": 1
+                },
+                "matched": "jobs.build.steps[1] runs cargo build",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            },
+            {
+              "kind": "publish",
+              "text": "actions/upload-artifact",
+              "artifact": "app-binary",
+              "evidence": {
+                "path": ".github/workflows/ci.yml",
+                "lines": {
+                  "start": 29,
+                  "lines": 4
+                },
+                "matched": "jobs.build.steps[2] uses actions/upload-artifact",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "lines": {
+              "start": 22,
+              "lines": 11
+            },
+            "matched": "jobs.build",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".github/workflows/ci.yml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "workflow \"CI\"",
+        "detector": "github-actions.workflow",
+        "confidence": "exact"
+      }
+    },
+    {
+      "system": "gitHubActions",
+      "path": ".github/workflows/deploy.yml",
+      "name": "Deploy",
+      "triggers": [
+        {
+          "kind": "push",
+          "detail": "main",
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "lines": {
+              "start": 4,
+              "lines": 1
+            },
+            "matched": "on.push.branches",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "tag",
+          "detail": "v*",
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "on.push.tags",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "manual",
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "lines": {
+              "start": 6,
+              "lines": 1
+            },
+            "matched": "on.workflow_dispatch",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "image",
+          "name": "image",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "publish",
+              "text": "docker/build-push-action",
+              "artifact": "ghcr.io/example/app:latest",
+              "evidence": {
+                "path": ".github/workflows/deploy.yml",
+                "lines": {
+                  "start": 20,
+                  "lines": 5
+                },
+                "matched": "jobs.image.steps[2] uses docker/build-push-action",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "lines": {
+              "start": 12,
+              "lines": 13
+            },
+            "matched": "jobs.image",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "staging",
+          "name": "staging",
+          "needs": [
+            "image"
+          ],
+          "environment": "staging",
+          "manual": false,
+          "steps": [
+            {
+              "kind": "deploy",
+              "text": "flyctl deploy",
+              "evidence": {
+                "path": ".github/workflows/deploy.yml",
+                "lines": {
+                  "start": 31,
+                  "lines": 3
+                },
+                "matched": "jobs.staging.steps[1] runs flyctl deploy",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "lines": {
+              "start": 25,
+              "lines": 9
+            },
+            "matched": "jobs.staging",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "production",
+          "name": "production",
+          "needs": [
+            "staging"
+          ],
+          "environment": "production",
+          "manual": false,
+          "steps": [
+            {
+              "kind": "deploy",
+              "text": "superfly/flyctl-actions",
+              "evidence": {
+                "path": ".github/workflows/deploy.yml",
+                "lines": {
+                  "start": 44,
+                  "lines": 5
+                },
+                "matched": "jobs.production.steps[1] uses superfly/flyctl-actions",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/deploy.yml",
+            "lines": {
+              "start": 34,
+              "lines": 15
+            },
+            "matched": "jobs.production",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".github/workflows/deploy.yml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "workflow \"Deploy\"",
+        "detector": "github-actions.workflow",
+        "confidence": "exact"
+      }
+    },
+    {
+      "system": "gitHubActions",
+      "path": ".github/workflows/manual.yml",
+      "name": "Manual rollout",
+      "triggers": [
+        {
+          "kind": "manual",
+          "evidence": {
+            "path": ".github/workflows/manual.yml",
+            "lines": {
+              "start": 3,
+              "lines": 1
+            },
+            "matched": "on.workflow_dispatch",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "rollout",
+          "name": "rollout",
+          "needs": [],
+          "environment": "production",
+          "manual": true,
+          "steps": [
+            {
+              "kind": "deploy",
+              "text": "kubectl apply",
+              "evidence": {
+                "path": ".github/workflows/manual.yml",
+                "lines": {
+                  "start": 9,
+                  "lines": 1
+                },
+                "matched": "jobs.rollout.steps[0] runs kubectl apply",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/manual.yml",
+            "lines": {
+              "start": 5,
+              "lines": 5
+            },
+            "matched": "jobs.rollout",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".github/workflows/manual.yml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "workflow \"Manual rollout\"",
+        "detector": "github-actions.workflow",
+        "confidence": "exact"
+      }
+    },
+    {
+      "system": "gitHubActions",
+      "path": ".github/workflows/nightly.yaml",
+      "name": "Nightly",
+      "triggers": [
+        {
+          "kind": "schedule",
+          "detail": "0 3 * * *",
+          "evidence": {
+            "path": ".github/workflows/nightly.yaml",
+            "lines": {
+              "start": 4,
+              "lines": 1
+            },
+            "matched": "on.schedule.cron",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "schedule",
+          "detail": "30 4 * * 1",
+          "evidence": {
+            "path": ".github/workflows/nightly.yaml",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "on.schedule.cron",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "manual",
+          "evidence": {
+            "path": ".github/workflows/nightly.yaml",
+            "lines": {
+              "start": 6,
+              "lines": 1
+            },
+            "matched": "on.workflow_dispatch",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "release",
+          "detail": "published",
+          "evidence": {
+            "path": ".github/workflows/nightly.yaml",
+            "lines": {
+              "start": 7,
+              "lines": 2
+            },
+            "matched": "on.release",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "audit",
+          "name": "audit",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "npm test",
+              "evidence": {
+                "path": ".github/workflows/nightly.yaml",
+                "lines": {
+                  "start": 14,
+                  "lines": 1
+                },
+                "matched": "jobs.audit.steps[0] runs npm test",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/nightly.yaml",
+            "lines": {
+              "start": 10,
+              "lines": 6
+            },
+            "matched": "jobs.audit",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".github/workflows/nightly.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "workflow \"Nightly\"",
+        "detector": "github-actions.workflow",
+        "confidence": "exact"
+      }
+    },
+    {
+      "system": "gitHubActions",
+      "path": ".github/workflows/string.yml",
+      "name": "string.yml",
+      "triggers": [
+        {
+          "kind": "push",
+          "evidence": {
+            "path": ".github/workflows/string.yml",
+            "lines": {
+              "start": 1,
+              "lines": 1
+            },
+            "matched": "on.push",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "check",
+          "name": "check",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "npm run lint",
+              "evidence": {
+                "path": ".github/workflows/string.yml",
+                "lines": {
+                  "start": 7,
+                  "lines": 1
+                },
+                "matched": "jobs.check.steps[1] runs npm run lint",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/string.yml",
+            "lines": {
+              "start": 3,
+              "lines": 5
+            },
+            "matched": "jobs.check",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".github/workflows/string.yml",
+        "lines": {
+          "start": 1,
+          "lines": 7
+        },
+        "matched": "workflow \"string.yml\"",
+        "detector": "github-actions.workflow",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "envNames": [
+    {
+      "name": "CARGO_TERM_COLOR",
+      "source": "workflow",
+      "evidence": {
+        "path": ".github/workflows/ci.yml",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "env.CARGO_TERM_COLOR",
+        "detector": "github-actions.env",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "REGISTRY",
+      "source": "workflow",
+      "evidence": {
+        "path": ".github/workflows/deploy.yml",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "env.REGISTRY",
+        "detector": "github-actions.env",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "GITHUB_TOKEN",
+      "source": "workflow",
+      "evidence": {
+        "path": ".github/workflows/deploy.yml",
+        "lines": {
+          "start": 19,
+          "lines": 1
+        },
+        "matched": "secrets.GITHUB_TOKEN",
+        "detector": "github-actions.secret",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "FLY_API_TOKEN",
+      "source": "workflow",
+      "variant": "staging",
+      "evidence": {
+        "path": ".github/workflows/deploy.yml",
+        "lines": {
+          "start": 33,
+          "lines": 1
+        },
+        "matched": "jobs.staging.steps[1].env.FLY_API_TOKEN",
+        "detector": "github-actions.env",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "DEPLOY_REGION",
+      "source": "workflow",
+      "variant": "production",
+      "evidence": {
+        "path": ".github/workflows/deploy.yml",
+        "lines": {
+          "start": 41,
+          "lines": 1
+        },
+        "matched": "jobs.production.env.DEPLOY_REGION",
+        "detector": "github-actions.env",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "FLY_API_TOKEN",
+      "source": "workflow",
+      "variant": "production",
+      "evidence": {
+        "path": ".github/workflows/deploy.yml",
+        "lines": {
+          "start": 48,
+          "lines": 1
+        },
+        "matched": "jobs.production.steps[1].env.FLY_API_TOKEN",
+        "detector": "github-actions.env",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "AUDIT_WEBHOOK",
+      "source": "workflow",
+      "evidence": {
+        "path": ".github/workflows/nightly.yaml",
+        "lines": {
+          "start": 15,
+          "lines": 1
+        },
+        "matched": "secrets.AUDIT_WEBHOOK",
+        "detector": "github-actions.secret",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": ".github/workflows/broken.yml is not valid YAML (line 5), so nothing was read from it",
+      "about": [],
+      "evidence": [
+        {
+          "path": ".github/workflows/broken.yml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "invalid YAML",
+          "detector": "github-actions.workflow",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting"
+  ]
+}

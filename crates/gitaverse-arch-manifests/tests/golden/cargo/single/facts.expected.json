@@ -1,0 +1,110 @@
+{
+  "packages": [
+    {
+      "ecosystem": "cargo",
+      "name": "tiny",
+      "root": "",
+      "manifest": "Cargo.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "anyhow",
+          "kind": "normal",
+          "evidence": {
+            "path": "Cargo.toml",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency anyhow",
+            "detector": "cargo.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Rust"
+      ],
+      "evidence": {
+        "path": "Cargo.toml",
+        "lines": {
+          "start": 1,
+          "lines": 4
+        },
+        "matched": "package \"tiny\"",
+        "detector": "cargo.package",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "",
+      "name": "tiny",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Rust"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "Cargo.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "bin \"tiny\" (src/main.rs)",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "",
+      "name": "helper",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Rust"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "Cargo.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "bin \"helper\" (src/bin/helper/main.rs)",
+        "detector": "cargo.bin",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

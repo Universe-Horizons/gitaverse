@@ -1,0 +1,5 @@
+services:
+  api:
+    image: ghcr.io/example/api:main
+    environment:
+      FEATURE_FLAGS: placeholder-value

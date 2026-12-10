@@ -1,0 +1,132 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "compose",
+      "file": "docker-compose.yml",
+      "name": "api",
+      "buildContext": "services/api",
+      "ports": [
+        3000,
+        9229
+      ],
+      "dependsOn": [
+        "db",
+        "cache"
+      ],
+      "envNames": [
+        "DATABASE_URL",
+        "LOG_LEVEL",
+        "REGION"
+      ],
+      "command": "node dist/server.js",
+      "evidence": {
+        "path": "docker-compose.yml",
+        "lines": {
+          "start": 9,
+          "lines": 13
+        },
+        "matched": "services.api",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "compose",
+      "file": "docker-compose.yml",
+      "name": "worker",
+      "buildContext": "services/worker",
+      "dockerfile": "services/worker/Dockerfile.worker",
+      "ports": [],
+      "dependsOn": [
+        "db"
+      ],
+      "envNames": [
+        "QUEUE_NAME",
+        "DEBUG"
+      ],
+      "command": "node dist/worker.js --queue emails",
+      "replicas": 2,
+      "evidence": {
+        "path": "docker-compose.yml",
+        "lines": {
+          "start": 23,
+          "lines": 14
+        },
+        "matched": "services.worker",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "compose",
+      "file": "docker-compose.yml",
+      "name": "db",
+      "image": "postgres:16",
+      "ports": [
+        5432
+      ],
+      "dependsOn": [],
+      "envNames": [
+        "POSTGRES_PASSWORD"
+      ],
+      "evidence": {
+        "path": "docker-compose.yml",
+        "lines": {
+          "start": 38,
+          "lines": 7
+        },
+        "matched": "services.db",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "compose",
+      "file": "docker-compose.yml",
+      "name": "cache",
+      "image": "redis:7-alpine",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "docker-compose.yml",
+        "lines": {
+          "start": 46,
+          "lines": 2
+        },
+        "matched": "services.cache",
+        "detector": "compose.service",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

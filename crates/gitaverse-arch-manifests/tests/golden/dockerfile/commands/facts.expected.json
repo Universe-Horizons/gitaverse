@@ -1,0 +1,76 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [
+    {
+      "dockerfile": "Dockerfile.worker",
+      "root": "",
+      "baseImages": [
+        "python:3.12-slim"
+      ],
+      "ports": [],
+      "command": "python -m worker",
+      "envNames": [],
+      "evidence": {
+        "path": "Dockerfile.worker",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "FROM python:3.12-slim",
+        "detector": "dockerfile.from",
+        "confidence": "exact"
+      }
+    },
+    {
+      "dockerfile": "web/Dockerfile",
+      "root": "web",
+      "baseImages": [
+        "nginx:1.27"
+      ],
+      "ports": [
+        80,
+        443
+      ],
+      "command": "nginx -g 'daemon off;'",
+      "envNames": [],
+      "evidence": {
+        "path": "web/Dockerfile",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "FROM nginx:1.27",
+        "detector": "dockerfile.from",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

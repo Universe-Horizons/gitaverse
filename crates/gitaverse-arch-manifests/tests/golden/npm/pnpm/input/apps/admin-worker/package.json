@@ -1,0 +1,10 @@
+{
+  "name": "admin-worker",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.19.0",
+    "agenda": "^5.0.0"
+  }
+}

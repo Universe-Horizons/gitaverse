@@ -1,0 +1,10 @@
+[package]
+name = "shop-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde.workspace = true
+
+[build-dependencies]
+cc = "1"

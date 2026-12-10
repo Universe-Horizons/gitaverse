@@ -1,0 +1,15 @@
+name: Nightly
+on:
+  schedule:
+    - cron: "0 3 * * *"
+    - cron: "30 4 * * 1"
+  workflow_dispatch:
+  release:
+    types: [published]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      # npm publish would be wrong here
+      - run: npm test
+      - run: echo "${{ secrets.AUDIT_WEBHOOK }}" > /dev/null

@@ -1,0 +1,32 @@
+name: CI
+on: [push, pull_request]
+
+env:
+  CARGO_TERM_COLOR: placeholder-value
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets -- -D warnings
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: cargo test --workspace
+  build:
+    name: Release build
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-binary
+          path: target/release/app

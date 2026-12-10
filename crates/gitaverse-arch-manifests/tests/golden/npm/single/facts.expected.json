@@ -1,0 +1,106 @@
+{
+  "packages": [
+    {
+      "ecosystem": "npm",
+      "name": "@acme/cli-tool",
+      "root": "",
+      "manifest": "package.json",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "commander",
+          "kind": "normal",
+          "evidence": {
+            "path": "package.json",
+            "lines": {
+              "start": 6,
+              "lines": 1
+            },
+            "matched": "dependency commander",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "typescript",
+          "kind": "dev",
+          "evidence": {
+            "path": "package.json",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dev-dependency typescript",
+            "detector": "npm.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Node.js",
+        "TypeScript"
+      ],
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"@acme/cli-tool\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "",
+      "name": "@acme/cli-tool",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Node.js",
+        "TypeScript"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "bin",
+        "detector": "npm.bin",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

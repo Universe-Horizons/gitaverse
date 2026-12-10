@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: api
+    runtime: node
+    region: frankfurt
+    buildCommand: npm ci
+    startCommand: node server.js

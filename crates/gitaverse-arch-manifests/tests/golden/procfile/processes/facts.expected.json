@@ -1,0 +1,97 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [
+    {
+      "file": "Procfile",
+      "root": "",
+      "name": "web",
+      "command": "node server.js",
+      "evidence": {
+        "path": "Procfile",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "process web",
+        "detector": "procfile.process",
+        "confidence": "exact"
+      }
+    },
+    {
+      "file": "Procfile",
+      "root": "",
+      "name": "worker",
+      "command": "node worker.js --concurrency 4",
+      "evidence": {
+        "path": "Procfile",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "process worker",
+        "detector": "procfile.process",
+        "confidence": "exact"
+      }
+    },
+    {
+      "file": "Procfile",
+      "root": "",
+      "name": "release",
+      "command": "npm run migrate",
+      "evidence": {
+        "path": "Procfile",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process release",
+        "detector": "procfile.process",
+        "confidence": "exact"
+      }
+    },
+    {
+      "file": "services/admin/Procfile",
+      "root": "services/admin",
+      "name": "web",
+      "command": "bundle exec puma -C config/puma.rb",
+      "evidence": {
+        "path": "services/admin/Procfile",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "process web",
+        "detector": "procfile.process",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "hosting",
+    "github-actions"
+  ]
+}

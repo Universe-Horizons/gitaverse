@@ -1,0 +1,23 @@
+[package]
+name = "shop-api"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+test-server = []
+
+[[bin]]
+name = "api-fixture-server"
+path = "src/bin/fixture_server.rs"
+required-features = ["test-server"]
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+shop-core = { workspace = true }
+
+[dev-dependencies]
+reqwest = "0.12"
+
+[target.'cfg(unix)'.dependencies]
+nix = "0.29"

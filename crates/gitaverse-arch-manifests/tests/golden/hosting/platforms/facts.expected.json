@@ -1,0 +1,92 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [
+    {
+      "platform": "Netlify",
+      "root": "docs",
+      "evidence": {
+        "path": "docs/netlify.toml",
+        "lines": {
+          "start": 1,
+          "lines": 3
+        },
+        "matched": "netlify.toml build",
+        "detector": "hosting.netlify",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "Render",
+      "region": "frankfurt",
+      "root": "",
+      "evidence": {
+        "path": "render.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 7
+        },
+        "matched": "render.yaml services",
+        "detector": "hosting.render",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "Fly.io",
+      "region": "mad",
+      "root": "services/api",
+      "evidence": {
+        "path": "services/api/fly.toml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "app \"shop-api\"",
+        "detector": "hosting.fly",
+        "confidence": "exact"
+      }
+    },
+    {
+      "platform": "Vercel",
+      "region": "cdg1",
+      "root": "web",
+      "evidence": {
+        "path": "web/vercel.json",
+        "lines": {
+          "start": 1,
+          "lines": 5
+        },
+        "matched": "vercel.json",
+        "detector": "hosting.vercel",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "github-actions"
+  ]
+}

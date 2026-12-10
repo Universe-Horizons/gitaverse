@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "tools/xtask"]
+exclude = ["crates/experimental"]
+
+[workspace.dependencies]
+shop-core = { path = "crates/core" }
+serde = "1"
