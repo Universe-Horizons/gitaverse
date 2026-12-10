@@ -206,6 +206,34 @@ fn a_start_marker_without_its_end_is_refused() {
 }
 
 #[test]
+fn a_readme_with_unbalanced_markers_is_refused_for_every_target() {
+    let model = fixture("shop");
+    for text in [
+        format!("intro\n{START_MARKER}\nhalf\n"),
+        format!("intro\n{END_MARKER}\n"),
+        format!("intro\n{LINK_START_MARKER}\nhalf\n"),
+        format!("intro\n{LINK_END_MARKER}\n{LINK_START_MARKER}\n"),
+    ] {
+        for target in [ExportTarget::Readme, docs()] {
+            let err = plan_export(
+                &model,
+                &ExportSections::default(),
+                &target,
+                &existing(&[("README.md", Some(&text))]),
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(
+                err.code(),
+                ErrorCode::InvalidArgument,
+                "{target:?} {text:?}"
+            );
+            assert_eq!(err.message().key, "architecture.export.markers");
+        }
+    }
+}
+
+#[test]
 fn the_changes_section_goes_into_the_region() {
     let model = fixture("shop");
     let (d, merged) = shop_changes();

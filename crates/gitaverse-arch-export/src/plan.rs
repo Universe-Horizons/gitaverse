@@ -53,6 +53,13 @@ pub(crate) fn plan_export(
     changes: Option<&Changes<'_>>,
 ) -> Result<Vec<FileWrite>> {
     let current = |path: &str| existing.get(path).cloned().flatten();
+    // A README whose markers do not pair is refused whatever the target: writing a link (or the
+    // region) beside a dangling marker would leave a file in which the next export could not
+    // tell the generated text from the user's own.
+    if let Some(readme) = current(README) {
+        splice(&readme, START_MARKER, END_MARKER, "", README)?;
+        splice(&readme, LINK_START_MARKER, LINK_END_MARKER, "", README)?;
+    }
     let (doc_path, doc_dir) = match target {
         ExportTarget::Readme => (README.to_owned(), String::new()),
         ExportTarget::Docs { path } => {
