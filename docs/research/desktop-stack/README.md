@@ -11,12 +11,12 @@ Which language and UI stack should Gitaverse use for a desktop Git GUI that runs
 
 Taken from the project's technical requirements of October 2026 and the [feature catalogue](../../documentation/features.md).
 
-| Area | Requirement | Brief priority |
+| Area | Requirement | Priority |
 |---|---|---|
 | Platforms | Windows, Linux, macOS on x64 and arm64; Linux packages include Flatpak, AppImage, deb, rpm and AUR | P0 (arm64 P1) |
 | Commit graph | Smooth with 100k+ commits: virtualised rows, canvas/GPU drawing, lane layout off the UI thread | P0 |
 | Diff / merge | Fast syntax-highlighted diffs, hunk and line staging, a 3-way merge-conflict editor | P0 |
-| Git access | git CLI as the engine ("Git Executable"), bundled or system git; libgit2/gitoxide only for read hot paths | P0 |
+| Git access | git CLI as the engine, bundled or system git; libgit2/gitoxide only for read hot paths | P0 |
 | Terminal | Embedded multi-tab terminal (PowerShell/cmd, bash/zsh) | P2 |
 | Integrations | OAuth to GitHub/GitLab/Bitbucket/Gitea/Azure DevOps; tokens kept in the OS keychain | P0/P1 |
 | UX | Command palette, rebindable keys, JSON themes, light/dark/high contrast | P0/P1 |

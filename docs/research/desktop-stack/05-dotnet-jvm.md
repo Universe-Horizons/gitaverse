@@ -76,10 +76,10 @@ How well C#/Avalonia (with a brief look at .NET MAUI) and the JVM toolkits (Kotl
 
 - **An open-source Avalonia Git GUI** (C#/Avalonia, MIT). This is the most relevant precedent: a client with a commit graph, interactive rebase, blame, worktrees, a statistics dialog, Git LFS, Git Flow and AI commit messages. Lessons from it:
   - It runs the **system `git` CLI** (≥ 2.25.1, and MSYS git is not supported on Windows) instead of libgit2, as a commercial Electron Git GUI eventually did.
-  - It maintains **its own AvaloniaEdit fork** as a submodule. This has caused packaging friction (an AUR comment), and the editor needs custom work (a `VisualLinesInvalidException` crash was fixed in 2026.20).
-  - Its large-repo performance problems are mostly about **how git is invoked** (`-uall`, untracked cache, a single `git status` on the Welcome page in 2026.20), not about the UI toolkit.
+  - It maintains **its own AvaloniaEdit fork** as a submodule. This has caused packaging friction (an AUR comment), and the editor needs custom work (a `VisualLinesInvalidException` crash was fixed in an autumn 2026 release).
+  - Its large-repo performance problems are mostly about **how git is invoked** (`-uall`, untracked cache, a single `git status` on the Welcome page in an autumn 2026 release), not about the UI toolkit.
   - It is **still on Avalonia 11.3.22** six months after v12 shipped, which suggests major-version migrations are not trivial.
-  - Its macOS packages shipped unsigned for a long time. Signing was only added in 2026.22, so budget for signing work from day one.
+  - Its macOS packages shipped unsigned for a long time. Signing was only added in October 2026, so budget for signing work from day one.
 - **A commercial JVM Git GUI** (Java, proprietary). This is a long-running cross-platform Git GUI on the JVM. It moved from Swing to **SWT** in 2011 to look more native. It shows the JVM can carry a full-featured Git client for 15+ years, with the cost of bundling a JRE.
 - **JetBrains IDEs** (Java/Kotlin, Swing + Compose/Jewel). They have the most polished Git UI on the JVM, using the git CLI plus their own log index. JediTerm (terminal) and the diff/merge viewers were built in-house on Swing. IntelliJ 2026.1 runs natively on Wayland. That work is in JetBrains Runtime and Swing, and standard Compose Desktop does not get it.
 - **JetBrains Toolbox App and Fleet** (Compose Desktop). These prove Compose works in production. Fleet was discontinued in December 2025 for product reasons, not technical ones.

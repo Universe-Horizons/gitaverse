@@ -47,7 +47,7 @@ Candidate: **Electron + TypeScript + (React | Svelte | Solid | Vue)**, git CLI v
 | Electron upgrade treadmill (8-week majors, about 6-month support) | Automate Electron bumps with Renovate, keep native modules to a minimum (node-pty and, optionally, one napi addon), and track the latest-minus-one stable line. |
 | Security surface (Node in the renderer, remote content in OAuth flows) | `contextIsolation`, `sandbox: true`, no `nodeIntegration`, a strict CSP, typed preload IPC, OAuth in the system browser with PKCE and a loopback or custom-scheme redirect, Electron Fuses enabled, and an ASAR integrity check. |
 | Linux credential storage falls back to plaintext | Check `safeStorage.getSelectedStorageBackend()`. Warn the user and fall back to git credential helpers when it returns `basic_text`. Prefer the async API with the Secret portal in Flatpak. |
-| Canvas graph invisible to screen readers | Mirror the visible rows in an ARIA `treegrid` (as recommended in 07). Follow VS Code's accessibility guidelines and test with NVDA, VoiceOver and Orca. |
+| Canvas graph invisible to screen readers | Mirror the visible rows in an ARIA `treegrid`. Follow VS Code's accessibility guidelines and test with NVDA, VoiceOver and Orca. |
 | Code-signing cost and complexity | SignPath Foundation or Azure Trusted Signing for open-source Windows signing, an Apple Developer ID for notarisation, and a GPG-signed apt or rpm repo plus Flathub for Linux. |
 
 ## Verdict for Gitaverse

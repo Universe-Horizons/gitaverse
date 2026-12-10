@@ -5,12 +5,12 @@ use super::*;
 const CATALOGUE: &str = "
 # Feature Catalogue
 
-| ID | Feature | Description | Commercial tier | Prio | Target version | Status |
-|---|---|---|---|---|---|---|
-| F-001 | Graph | lanes | Free | P0 | 0.1.0 | Planned |
-| F-002 | WIP | node | Free | P0 | 0.6.0 | Planned |
-| F-003 | Minimap | strip | Free | P2 | 1.0.0 | Planned |
-| F-004 | MCP | later | Free | P3 | post-1.0 | Planned |
+| ID | Feature | Description | Prio | Target version | Status |
+|---|---|---|---|---|---|
+| F-001 | Graph | lanes | P0 | 0.1.0 | Planned |
+| F-002 | WIP | node | P0 | 0.6.0 | Planned |
+| F-003 | Minimap | strip | P2 | 1.0.0 | Planned |
+| F-004 | MCP | later | P3 | post-1.0 | Planned |
 
 Other table without the right columns:
 
