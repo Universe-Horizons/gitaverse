@@ -445,6 +445,7 @@ pub struct ChipButton {
     label: SharedString,
     icon: Option<IconName>,
     on: bool,
+    disabled: bool,
     title: Option<SharedString>,
     on_click: Option<ClickHandler>,
 }
@@ -457,6 +458,7 @@ impl ChipButton {
             label: label.into(),
             icon: None,
             on: false,
+            disabled: false,
             title: None,
             on_click: None,
         }
@@ -473,6 +475,14 @@ impl ChipButton {
     #[must_use]
     pub fn on(mut self, on: bool) -> Self {
         self.on = on;
+        self
+    }
+
+    /// Disabled, as [`Button::disabled`]: faint, not clickable and not a tab stop; its tooltip
+    /// still says why (GPUI 0.3.9 has no accessible disabled state).
+    #[must_use]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
         self
     }
 
@@ -498,6 +508,7 @@ impl RenderOnce for ChipButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let t = *theme(cx);
         let debug = format!("chip-{}", self.id);
+        let fg = if self.disabled { t.faint } else { t.text };
         div()
             .id(self.id)
             .debug_selector(move || debug)
@@ -522,16 +533,18 @@ impl RenderOnce for ChipButton {
             } else {
                 palette::TRANSPARENT
             })
-            .text_color(t.text)
+            .text_color(fg)
             .text_size(font::CODE)
             .whitespace_nowrap()
-            .cursor_pointer()
-            .tab_index(0)
-            .focus_ring(&t)
-            .when_some(self.icon, |d, icon| d.child(Icon::new(icon).color(t.text)))
+            .when_some(self.icon, |d, icon| d.child(Icon::new(icon).color(fg)))
             .child(self.label)
-            .when_some(self.on_click, |d, handler| {
-                d.on_click(move |event, window, cx| handler(event, window, cx))
+            .when(!self.disabled, |d| {
+                d.cursor_pointer()
+                    .tab_index(0)
+                    .focus_ring(&t)
+                    .when_some(self.on_click, |d, handler| {
+                        d.on_click(move |event, window, cx| handler(event, window, cx))
+                    })
             })
             .when_some(self.title, |d, title| d.tooltip(tooltip(title)))
     }

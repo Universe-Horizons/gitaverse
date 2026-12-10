@@ -177,6 +177,11 @@ fn buttons_run_their_handler_on_click_and_not_when_disabled(cx: &mut TestAppCont
             )
             .child(ChipButton::new("ws", "Whitespace").on_click(record(&l, "ws")))
             .child(
+                ChipButton::new("still", "Motion")
+                    .disabled(true)
+                    .on_click(record(&l, "still")),
+            )
+            .child(
                 tab_list("tabs", "Repositories").child(
                     Tab::new("repo", "gitaverse")
                         .active(true)
@@ -191,6 +196,7 @@ fn buttons_run_their_handler_on_click_and_not_when_disabled(cx: &mut TestAppCont
         "icon-button-x",
         "seg-split",
         "chip-ws",
+        "chip-still",
         "tab-repo",
     ] {
         click(window, selector);
