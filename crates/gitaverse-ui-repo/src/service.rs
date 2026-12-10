@@ -71,6 +71,8 @@ pub fn repo_generations(g: &Generations) -> RepoGenerations {
 }
 
 mod analysis;
+mod folder_repos;
+pub(crate) use folder_repos::to_repo as folder_repo;
 mod history;
 mod init;
 mod profile;
@@ -1660,3 +1662,6 @@ fn stash_index(index: usize) -> u32 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod folder_repos_tests;

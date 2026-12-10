@@ -17,7 +17,7 @@ use async_channel::{Receiver, Sender};
 use gitaverse_api::ApiClient;
 use gitaverse_api::events::{RepoChanged, RepoDegraded};
 use gitaverse_api_analysis::events::{AnalysisCacheOffer, AnalysisProgress};
-use gitaverse_api_productivity::events::ProfileChanged;
+use gitaverse_api_productivity::events::{FoldersScanProgress, ProfileChanged};
 use gitaverse_api_remote::NetworkProgressPayload;
 use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
 use gitaverse_domain::{CHANGE_AREAS, ChangeArea};
@@ -26,10 +26,10 @@ use gitaverse_ports::{AskpassKind, FileSystemPort};
 use gitaverse_ui_model::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, Churn, CommitDetail,
     CredentialAnswer, CredentialKind, CredentialPrompt, DiffTarget, FileArea, FileDiff,
-    FilePickRequest, FileStat, FileVersions, FolderSummary, GitBridge, InitDone, InitError,
-    InitRequest, InitTemplates, OpOutcome, PathCommit, ProfileEdit, ProfileSaveError, ProfileView,
-    RecentRepository, RepoIdentityOverride, RepoOp, RepoSnapshot, SshKeyChoice, SshKeyFiles,
-    StatusSnapshot,
+    FilePickRequest, FileStat, FileVersions, FolderRepoSummaries, FolderScan, FolderSummary,
+    GitBridge, InitDone, InitError, InitRequest, InitTemplates, OpOutcome, PathCommit, ProfileEdit,
+    ProfileSaveError, ProfileView, RecentRepository, RepoIdentityOverride, RepoOp, RepoSnapshot,
+    SshKeyChoice, SshKeyFiles, StatusSnapshot,
 };
 
 use gitaverse_ui_model::analysis::{
@@ -37,7 +37,7 @@ use gitaverse_ui_model::analysis::{
     CliStatus, KeyStatus, Mark,
 };
 
-use crate::service::{DEFAULT_LIMIT, RepoService, phase_of, repo_generations};
+use crate::service::{DEFAULT_LIMIT, RepoService, folder_repo, phase_of, repo_generations};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -263,6 +263,16 @@ impl RepoBridge {
                 let emit = emit.clone();
                 client.on::<ProfileChanged>(move |_| emit(BridgeEvent::ProfileChanged))
             };
+            let folder_scan = {
+                let emit = emit.clone();
+                client.on::<FoldersScanProgress>(move |p| {
+                    emit(BridgeEvent::FolderScanProgress {
+                        scan_id: p.scan_id.clone(),
+                        directories: p.directories,
+                        found: p.found.iter().map(folder_repo).collect(),
+                    });
+                })
+            };
             let progress = client.on::<NetworkProgress>(move |p| {
                 if let Some(e) = progress_event(p) {
                     emit(e);
@@ -275,6 +285,7 @@ impl RepoBridge {
                 analysis,
                 cache_offer,
                 profile,
+                folder_scan,
                 progress,
             ]);
             let limit = self.inner.initial_limit.load(Ordering::Relaxed);
@@ -497,6 +508,32 @@ impl GitBridge for RepoBridge {
                 });
             };
             crate::folders::folder_summary(files.as_ref(), &path, home.as_deref(), &opts).await
+        })
+    }
+
+    fn scan_folder_repos(
+        &self,
+        path: String,
+        scan_id: String,
+        deeper: u8,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderScan>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let s = Self::ready(&inner).await?;
+            s.scan_folder_repos(&path, &scan_id, deeper, &opts).await
+        })
+    }
+
+    fn folder_repo_summaries(
+        &self,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderRepoSummaries>> {
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let s = Self::ready(&inner).await?;
+            s.folder_repo_summaries(&paths, &opts).await
         })
     }
 
