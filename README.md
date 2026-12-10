@@ -37,7 +37,7 @@ Keys are written as on Linux. On a Mac, use ⌘ where this page says Ctrl.
 - **Changed files as a tree.** A commit's files, and your own changes, grouped by crate or package and folder, with line counts, a filter and a bar that shows where the lines changed: by layer, code and tests, or crate.
 - **Diffs.** Unified or split, with word-level highlights. Stage, unstage or discard a hunk, or stage single lines.
 - **Live updates.** Edits, commits and branch changes made outside Gitaverse show up on their own.
-- **Folders without git.** Any folder opens in a tab, and **Initialize git** turns it into a repository, with a `.gitignore`, a README, a licence and a first commit if you want them.
+- **Folders without git.** Any folder opens in a tab, and **Initialize git** turns it into a repository, with a `.gitignore`, a README, a licence and a first commit if you want them. When the folder holds git repositories, its home lists them with their branch, changes and last commit, and opens one or several at once.
 - **Your identity.** A profile editor for the name, email, SSH key and signing key your commits use.
 - **Back where you left off.** Your tabs, selected commits, unsent commit messages and window come back after a restart or an update.
 - **Analyse with Claude (optional).** Explains a commit or your changes: what they affect, what they add and remove, and a guided review tour. It uses your Claude Code login or an Anthropic API key. Nothing leaves your machine until you press **Analyse**, and the first time it shows exactly what will be sent.

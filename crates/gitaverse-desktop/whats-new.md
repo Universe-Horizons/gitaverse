@@ -22,6 +22,10 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### New: Repositories inside a folder
+<!-- id: folder-repositories; icon: folder_open -->
+A folder without git now lists the repositories inside it, with their branch, changes and last commit. Click one to open it, or tick several and press **Open selected**.
+
 ### Fixed: The clone dialog starts with an empty address
 <!-- id: clone-empty-address -->
 The address field of the clone dialog no longer comes filled in with a sample repository that you had to clear first. Paste the address of the repository you want; the grey example in the field shows the form it takes.

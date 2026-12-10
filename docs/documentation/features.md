@@ -46,6 +46,7 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | F-029 | Repository Management screen | Overview of repos, favourites and coloured, reorderable, hideable groups; relocate missing repos. | P1 | 0.6.0 | Planned |
 | F-030 | Local workspaces and bulk actions | Named repo groups (manual, synced folder or .code-workspace) with bulk clone/fetch/pull/open/locate/remove. | P1 | 0.6.0 | Planned |
 | F-031 | Zoom and fullscreen | Zoom presets/shortcuts, fullscreen and panel toggles (Ctrl/Cmd+J/K, Esc). | P1 | 0.6.0 | Planned |
+| F-195 | Repositories in a folder | The home of a folder tab lists the git repositories found below the folder, each with its branch, its uncommitted changes and its last commit, while a bounded scan still runs. Open one with a click or Enter, or tick several (or none) and open them all at once in background tabs; the list can be filtered and scanned deeper. Nothing new is saved for restart: the scan runs again. | P1 | 0.6.0 | Done |
 
 ## 3. Diff, file history & blame
 
@@ -282,10 +283,10 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | Priority | Features |
 |---|---|
 | P0 | 65 |
-| P1 | 58 |
+| P1 | 59 |
 | P2 | 40 |
 | P3 | 31 |
-| **Total** | **194** |
+| **Total** | **195** |
 
 ### By target version
 
@@ -296,7 +297,7 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | 0.3.0 | 11 | 4 | 1 | 0 | 16 |
 | 0.4.0 | 9 | 5 | 3 | 1 | 18 |
 | 0.5.0 | 5 | 12 | 4 | 0 | 21 |
-| 0.6.0 | 5 | 15 | 10 | 1 | 31 |
+| 0.6.0 | 5 | 16 | 10 | 1 | 32 |
 | 1.0.0 | 3 | 5 | 4 | 1 | 13 |
 | Post-1.0 | 0 | 0 | 14 | 28 | 42 |
-| **Total** | **65** | **58** | **40** | **31** | **194** |
+| **Total** | **65** | **59** | **40** | **31** | **195** |

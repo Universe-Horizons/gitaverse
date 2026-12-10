@@ -609,6 +609,7 @@ Test layer abbreviations as above. "UI-only" features need no core module beyond
 | F-039 | 0.6 | M-07 (`sniffMime`), M-17 | U | |
 | F-194 | 0.6 | `gitaverse-ui-imagination` (history, compare, fill, export, pen-only navigation, pressure curve, smoothing, dynamics, presets), `gitaverse-ui-model` (`imagination`, `ImaginationGit`, `DrawingRenderer`, `keyboard::imagination`, `AppStore::open_imagination`, `GitBridge::path_history`/`read_at`/`uncommitted_paths`/`file_versions`), `gitaverse-ui-repo` (`PortImaginationFs`, `service::history`), `gitaverse-ui-diff` (`pictures`), `gitaverse-ui-theme` (tool icons), `gitaverse-app-settings` (`ui.imagination`), `gitaverse-ui-panels` (toolbar button), `gitaverse-desktop` (the tab) | U, I, UI | Rust addition (Imagination) |
 | F-190 | 0.6 | `gitaverse-change-map`, `gitaverse-ui-model` (`file_tree`, `composition`), `gitaverse-ui-repo` (`wip_stats`), `gitaverse-ui-panels` (`ChangedFiles`) | U, P, I, UI | Rust addition (change map, board A) |
+| F-195 | 0.6 | `gitaverse-app-workspaces` (`folder_repos`), `gitaverse-api-productivity` (`folders.scan`, `folders.repos`), `gitaverse-ui-model` (`folder_repos`), `gitaverse-ui-repo`, `gitaverse-ui-panels` (`folder_repos`) | U, P, I, UI | Rust addition |
 | F-040 | 0.2 | M-14, M-20 (`StagingService`) | C, I, E | |
 | F-041 | 0.2 | M-08, M-14 (`applyPatch`), M-20 | P, I | |
 | F-042 | 0.2 | M-08, M-18 (`UndoBackupStrategy`), M-20 | I, P | undoable incl. untracked |
