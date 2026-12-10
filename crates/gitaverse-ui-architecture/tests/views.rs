@@ -2306,7 +2306,7 @@ mod change_over_time {
     use gitaverse_ui_model::architecture::{
         AgeStep, ArchBaseline, ArchBaselines, BaselineState, FrameRef, LABEL_FONT, PULSE_MS, Since,
         Status, StatusFilter, arch_frame, demo_ages, demo_baseline, demo_baselines, draws_label,
-        highlight, label_point, link_marks, pulse_glow, since_label,
+        highlight, label_point, label_scale, link_marks, pulse_glow, since_label,
     };
 
     impl Win<'_> {
@@ -2990,15 +2990,35 @@ mod change_over_time {
             at
         }
 
-        /// The bounds of every label's pill drawn now, by link key.
+        /// The bounds of every label's pill drawn now, by link key, as wide as the view model
+        /// estimates it with the app's fonts (`label_w` at the drawn zoom and its label scale)
+        /// about the drawn centre. GPUI's test platform advances every character 0.6 em, wider
+        /// than the app's fonts, so the width a pill is drawn here says nothing of the app's;
+        /// the capture harness measures that with the real fonts (its check "no two labels of
+        /// the api cover each other").
         fn label_bounds(&mut self) -> Vec<(String, Bounds<Pixels>)> {
             let layout = self.layout();
+            let zoom = self.drawn_zoom();
+            let s = zoom * label_scale(zoom);
             layout
                 .edges
                 .iter()
                 .filter_map(|e| {
                     let sel = format!("arch-label-{}", e.key);
-                    self.has(&sel).then(|| (e.key.clone(), self.bounds(&sel)))
+                    if !self.has(&sel) {
+                        return None;
+                    }
+                    let b = self.bounds(&sel);
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        reason = "a label's width in pixels fits an f32"
+                    )]
+                    let w = px((e.label_w * s) as f32).min(b.size.width);
+                    let x = b.center().x - w / 2.0;
+                    Some((
+                        e.key.clone(),
+                        Bounds::new(point(x, b.origin.y), size(w, b.size.height)),
+                    ))
                 })
                 .collect()
         }
@@ -3056,6 +3076,22 @@ mod change_over_time {
                 }
             }
         }
+    }
+
+    #[gpui::test]
+    fn the_labels_and_the_corner_controls_are_opaque_in_the_dark_theme(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let t = theme_now(&mut w);
+        assert!(t.panel.a < 1.0, "the dark panel is glass");
+        let api = w.id_of("api");
+        w.store.set_arch_hover(Some(api));
+        w.settle();
+        let labels = w.label_bounds();
+        assert_eq!(labels.len(), 9);
+        for (key, _) in &labels {
+            assert!(w.has(&format!("arch-label-{key}-solid")), "{key}");
+        }
+        assert!(w.has("arch-zoom-solid"));
     }
 
     #[gpui::test]

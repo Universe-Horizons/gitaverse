@@ -29,6 +29,23 @@ pub(crate) fn alpha(color: Rgba, strength: f32) -> Hsla {
     })
 }
 
+/// `color` laid over the theme's `bg`, opaque: what floats over the picture (a link's label,
+/// the corner controls) hides what lies under it, as in the mock, while the theme's `panel`
+/// keeps its glass for the outline and Details. `color` itself when it is already opaque.
+pub(crate) fn solid(t: &Theme, color: Rgba) -> Rgba {
+    if color.a >= 1.0 {
+        return color;
+    }
+    let a = color.a.clamp(0.0, 1.0);
+    let over = |c: f32, b: f32| c * a + b * (1.0 - a);
+    Rgba {
+        r: over(color.r, t.bg.r),
+        g: over(color.g, t.bg.g),
+        b: over(color.b, t.bg.b),
+        a: 1.0,
+    }
+}
+
 /// `base` with `share` of `tint` mixed in (the card's fill: `raised` tinted with its kind).
 pub(crate) fn mix(base: Rgba, tint: Rgba, share: f32) -> Rgba {
     let s = share.clamp(0.0, 1.0);
@@ -329,5 +346,37 @@ pub(crate) fn paint_edge(window: &mut Window, map: Mapping, path: &EdgePath, str
     head.add_polygon(&corners, true);
     if let Ok(p) = head.build() {
         window.paint_path(p, stroke.color);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gitaverse_ui_model::ThemeKind;
+    use gitaverse_ui_theme::Theme;
+
+    use super::solid;
+
+    #[test]
+    fn the_solid_panel_is_opaque_and_the_opaque_panels_stay_as_they_are() {
+        for kind in [ThemeKind::Dark, ThemeKind::Light, ThemeKind::HighContrast] {
+            let t = Theme::for_kind(kind);
+            let s = solid(&t, t.panel);
+            assert!((s.a - 1.0).abs() < f32::EPSILON, "{kind:?}: {s:?}");
+            if kind != ThemeKind::Dark {
+                assert_eq!(s, t.panel, "{kind:?}");
+            }
+        }
+        // The dark panel over the dark canvas: between the two, nearer the panel.
+        let t = Theme::for_kind(ThemeKind::Dark);
+        assert!(t.panel.a < 1.0, "the dark panel is glass");
+        let s = solid(&t, t.panel);
+        for (c, p, b) in [
+            (s.r, t.panel.r, t.bg.r),
+            (s.g, t.panel.g, t.bg.g),
+            (s.b, t.panel.b, t.bg.b),
+        ] {
+            assert!(c >= p.min(b) - 1e-6 && c <= p.max(b) + 1e-6);
+            assert!((c - p).abs() <= (c - b).abs() + 1e-6);
+        }
     }
 }

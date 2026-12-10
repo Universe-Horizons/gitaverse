@@ -54,7 +54,7 @@ use gpui::{
 
 use crate::labels::{FIT, LABELS, ZOOM_GROUP, ZOOM_IN, ZOOM_OUT};
 use crate::paint::{
-    EdgePath, Mapping, Stroke, alpha, layer_fill, paint_edge, status_color, status_glyph,
+    EdgePath, Mapping, Stroke, alpha, layer_fill, paint_edge, solid, status_color, status_glyph,
 };
 use crate::sizes::{
     CORNER_CLEAR, CORNER_INSET, HEADING_GAP_SPARE, HEADING_LINE, LABEL_BOX, LINK_ALPHA,
@@ -1188,6 +1188,10 @@ impl ArchDiagram {
                 let relation = d.edge.relation.clone();
                 let pick = Arc::clone(&store);
                 let debug = format!("arch-label-{}", d.edge.key);
+                // Opaque, so that what lies under a label never shows through it.
+                let fill = solid(&t, t.panel);
+                let solid_marker =
+                    (fill.a >= 1.0).then(|| format!("arch-label-{}-solid", d.edge.key));
                 let size = zoomed(font::CAPTION, ls);
                 let font_marker = format!("arch-label-{}-font-{:.2}", d.edge.key, f32::from(size));
                 let border = match d.edge.status {
@@ -1218,12 +1222,16 @@ impl ArchDiagram {
                             .rounded(zoomed(radius::PILL, ls))
                             .border(zoomed(px(1.0), ls))
                             .border_color(border)
-                            .bg(t.panel)
+                            .bg(fill)
                             .text_size(size)
                             .text_color(t.text)
                             .whitespace_nowrap()
                             .cursor_pointer()
                             .child(text)
+                            .children(
+                                solid_marker
+                                    .map(|m| div().debug_selector(move || m).absolute().size_0()),
+                            )
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(r) = &relation {
@@ -1393,6 +1401,8 @@ impl ArchDiagram {
                 .on_click(move |_, _, _| store.set_arch_labels_always(!on))
         };
         let percent = format!("{:.0}%", zoom * 100.0);
+        // Opaque, so that no card, label or star shows through the controls.
+        let fill = solid(t, t.panel);
         div()
             .id("arch-zoom")
             .debug_selector(|| "arch-zoom".to_owned())
@@ -1403,7 +1413,7 @@ impl ArchDiagram {
             .gap(space::PX4)
             .p(space::PX3)
             .rounded(radius::FIELD)
-            .bg(t.panel)
+            .bg(fill)
             .border_1()
             .border_color(t.line2)
             .shadow(t.shadow())
@@ -1439,6 +1449,14 @@ impl ArchDiagram {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.fit(cx))),
             )
             .h(control::BUTTON_HEIGHT + space::PX6)
+            .when(fill.a >= 1.0, |d| {
+                d.child(
+                    div()
+                        .debug_selector(|| "arch-zoom-solid".to_owned())
+                        .absolute()
+                        .size_0(),
+                )
+            })
     }
 }
 
