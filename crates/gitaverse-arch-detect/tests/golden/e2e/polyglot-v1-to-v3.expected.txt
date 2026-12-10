@@ -90,17 +90,17 @@ flowchart LR
   act_user -.->|"HTTP"| ctr_services_api_api
   act_user -.->|"− HTTP"| ctr_services_mailer_mailer
   ctr_services_api_api -->|"SQL"| ctr_compose_db
-  ctr_services_api_api -.->|"+ queue #quot;emails#quot;"| ctr_compose_redis
-  ctr_services_api_api -->|"+ Redis protocol"| ctr_compose_redis
-  ctr_services_api_api -->|"+ pulls image"| ext_github_container_registry
-  ctr_services_api_api -->|"+ HTTPS/JSON"| ext_stripe
+  ctr_services_api_api -.->|"#43; queue #quot;emails#quot;"| ctr_compose_redis
+  ctr_services_api_api -->|"#43; Redis protocol"| ctr_compose_redis
+  ctr_services_api_api -->|"#43; pulls image"| ext_github_container_registry
+  ctr_services_api_api -->|"#43; HTTPS/JSON"| ext_stripe
   ctr_services_mailer_mailer -->|"− SMTP"| ext_smtp
-  ctr_services_worker_worker -->|"+ depends on"| ctr_compose_db
-  ctr_services_worker_worker -.->|"+ queue #quot;emails#quot;"| ctr_compose_redis
-  ctr_services_worker_worker -->|"+ Redis protocol"| ctr_compose_redis
-  ctr_services_worker_worker -->|"+ pulls image"| ext_github_container_registry
-  ctr_services_worker_worker -->|"+ HTTPS/JSON"| ext_sendgrid
-  ext_stripe -.->|"+ webhook POST /webhooks/stripe"| ctr_services_api_api
+  ctr_services_worker_worker -->|"#43; depends on"| ctr_compose_db
+  ctr_services_worker_worker -.->|"#43; queue #quot;emails#quot;"| ctr_compose_redis
+  ctr_services_worker_worker -->|"#43; Redis protocol"| ctr_compose_redis
+  ctr_services_worker_worker -->|"#43; pulls image"| ext_github_container_registry
+  ctr_services_worker_worker -->|"#43; HTTPS/JSON"| ext_sendgrid
+  ext_stripe -.->|"#43; webhook POST /webhooks/stripe"| ctr_services_api_api
   linkStyle 3,4,5,6,8,9,10,11,12,13 stroke:#167A55,stroke-width:2.5px;
   linkStyle 1,7 stroke:#C13636,stroke-width:1.5px,stroke-dasharray:2 3;
 ```
