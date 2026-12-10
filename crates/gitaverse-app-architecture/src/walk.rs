@@ -14,7 +14,7 @@ use gitaverse_arch_detect::{CACHE_TAG, ReadPlan, env_names_only, skip_dir};
 use gitaverse_kernel::{CallOptions, ErrorCode, Result};
 use gitaverse_ports::{FileKind, FileSystemPort};
 
-use crate::model::{Cut, FileRole, SourceFile, TreeEntry};
+use crate::model::{Cut, FileRole, SourceFile, TreeEntry, Wanted};
 use crate::paths::is_binary;
 use crate::records::{Phase, Progress};
 
@@ -212,6 +212,120 @@ pub(crate) struct Read {
     pub(crate) cuts: Vec<Cut>,
 }
 
+/// What the reading of either tree source counts as it goes, and the cuts it adds: the files
+/// over their size limit, those beyond the bytes in all, binary files and files that could not
+/// be read. The working folder and a commit share it, so both say the same thing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    /// Files over their `max_bytes`.
+    pub(crate) too_long: u64,
+    /// Binary files.
+    pub(crate) binary: u64,
+    /// Files that could not be read.
+    pub(crate) unreadable: u64,
+    /// Files beyond the bytes in all.
+    pub(crate) over_total: u64,
+    /// The bytes kept so far.
+    pub(crate) total: u64,
+}
+
+impl Tally {
+    /// True (and counted) when a file of `size` bytes does not fit in `max_total_bytes`, or an
+    /// earlier one did not: the files after a cut are left out too, as `plan` does.
+    pub(crate) fn over(&mut self, size: u64, max_total_bytes: u64) -> bool {
+        if self.over_total > 0 || self.total.saturating_add(size) > max_total_bytes {
+            self.over_total += 1;
+            return true;
+        }
+        false
+    }
+
+    /// Keeps `bytes` as the text of `w` in `out` unless they are binary (counted): decoded
+    /// lossily, and passed through [`env_names_only`] for a file of role
+    /// [`FileRole::EnvNames`] before it is stored. Answers whether it was kept.
+    pub(crate) fn keep(&mut self, w: &Wanted, bytes: &[u8], out: &mut Vec<SourceFile>) -> bool {
+        if is_binary(bytes) {
+            self.binary += 1;
+            return false;
+        }
+        self.total = self
+            .total
+            .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+        let text = String::from_utf8_lossy(bytes);
+        let text = if w.role == FileRole::EnvNames {
+            env_names_only(&text)
+        } else {
+            text.into_owned()
+        };
+        out.push(SourceFile {
+            path: Arc::clone(&w.path),
+            role: w.role,
+            text: Arc::from(text),
+        });
+        true
+    }
+
+    /// The cuts of what was counted.
+    pub(crate) fn cuts(&self, max_total_bytes: u64) -> Vec<Cut> {
+        let mut cuts = Vec::new();
+        if self.too_long > 0 {
+            cuts.push(cut(
+                "bytes per file",
+                format!(
+                    "{} over the size limit",
+                    count(self.too_long, "file was", "files were")
+                ),
+            ));
+        }
+        if self.over_total > 0 {
+            cuts.push(cut(
+                "bytes in all",
+                format!(
+                    "{max_total_bytes} bytes is the limit ({} left out)",
+                    count(self.over_total, "file was", "files were")
+                ),
+            ));
+        }
+        if self.binary > 0 {
+            cuts.push(cut(
+                "binary files",
+                format!(
+                    "{} binary and not read",
+                    count(self.binary, "file was", "files were")
+                ),
+            ));
+        }
+        if self.unreadable > 0 {
+            cuts.push(cut(
+                "unreadable files",
+                format!(
+                    "{} could not be read",
+                    count(self.unreadable, "file", "files")
+                ),
+            ));
+        }
+        cuts
+    }
+}
+
+/// Reports the files read every [`PROGRESS_EVERY`] files (`read` files are kept so far).
+pub(crate) fn report_reading(read: usize, progress: &(dyn Fn(Progress) + Send + Sync)) {
+    if read.is_multiple_of(PROGRESS_EVERY as usize) {
+        progress(Progress {
+            phase: Phase::Reading,
+            files: to_u32(read),
+        });
+    }
+}
+
+/// Reports the files read when the reading ends.
+pub(crate) fn report_read(read: usize, progress: &(dyn Fn(Progress) + Send + Sync)) {
+    progress(Progress {
+        phase: Phase::Reading,
+        files: to_u32(read),
+    });
+}
+
 /// Reads the files of `plan` below `root`: each is stat-ed first and skipped when it is larger
 /// than its `max_bytes`, binary content (a NUL byte in the first 8 KiB) is skipped, the rest is
 /// decoded lossily, and a file of role [`FileRole::EnvNames`] passes through
@@ -230,8 +344,7 @@ pub(crate) async fn read(
     opts: &CallOptions,
 ) -> Result<Read> {
     let mut out = Read::default();
-    let (mut too_long, mut binary, mut unreadable, mut over_total) = (0_u64, 0_u64, 0_u64, 0_u64);
-    let mut total = 0_u64;
+    let mut tally = Tally::default();
     for w in &plan.wanted {
         opts.cancel.check()?;
         let mut path = root.to_path_buf();
@@ -241,7 +354,7 @@ pub(crate) async fn read(
             Ok(None) => continue,
             Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
             Err(_) => {
-                unreadable += 1;
+                tally.unreadable += 1;
                 continue;
             }
         };
@@ -249,11 +362,10 @@ pub(crate) async fn read(
             continue;
         }
         if stat.size > w.max_bytes {
-            too_long += 1;
+            tally.too_long += 1;
             continue;
         }
-        if over_total > 0 || total.saturating_add(stat.size) > max_total_bytes {
-            over_total += 1;
+        if tally.over(stat.size, max_total_bytes) {
             continue;
         }
         let bytes = match fs.read_file(&path, opts).await {
@@ -262,7 +374,7 @@ pub(crate) async fn read(
             Err(e) if e.code() == ErrorCode::NotFound => continue,
             Err(e) => {
                 tracing::debug!(path = %w.path, code = %e.code(), "architecture: a file cannot be read");
-                unreadable += 1;
+                tally.unreadable += 1;
                 continue;
             }
         };
@@ -270,66 +382,12 @@ pub(crate) async fn read(
         let bytes = bytes
             .get(..usize::try_from(w.max_bytes).unwrap_or(usize::MAX))
             .unwrap_or(&bytes);
-        if is_binary(bytes) {
-            binary += 1;
-            continue;
-        }
-        total = total.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-        let text = String::from_utf8_lossy(bytes);
-        let text = if w.role == FileRole::EnvNames {
-            env_names_only(&text)
-        } else {
-            text.into_owned()
-        };
-        out.files.push(SourceFile {
-            path: Arc::clone(&w.path),
-            role: w.role,
-            text: Arc::from(text),
-        });
-        if out.files.len() % PROGRESS_EVERY as usize == 0 {
-            progress(Progress {
-                phase: Phase::Reading,
-                files: to_u32(out.files.len()),
-            });
+        if tally.keep(w, bytes, &mut out.files) {
+            report_reading(out.files.len(), progress);
         }
     }
-    progress(Progress {
-        phase: Phase::Reading,
-        files: to_u32(out.files.len()),
-    });
-    if too_long > 0 {
-        out.cuts.push(cut(
-            "bytes per file",
-            format!(
-                "{} over the size limit",
-                count(too_long, "file was", "files were")
-            ),
-        ));
-    }
-    if over_total > 0 {
-        out.cuts.push(cut(
-            "bytes in all",
-            format!(
-                "{max_total_bytes} bytes is the limit ({} left out)",
-                count(over_total, "file was", "files were")
-            ),
-        ));
-    }
-    if binary > 0 {
-        out.cuts.push(cut(
-            "binary files",
-            format!(
-                "{} binary and not read",
-                count(binary, "file was", "files were")
-            ),
-        ));
-    }
-    if unreadable > 0 {
-        out.cuts.push(cut(
-            "unreadable files",
-            format!("{} could not be read", count(unreadable, "file", "files")),
-        ));
-    }
+    report_read(out.files.len(), progress);
+    out.cuts = tally.cuts(max_total_bytes);
     Ok(out)
 }
 

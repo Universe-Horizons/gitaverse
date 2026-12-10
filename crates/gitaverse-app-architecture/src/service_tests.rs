@@ -248,6 +248,7 @@ fn the_budgets_of_the_walk_reach_the_coverage() {
             max_dirs: 1,
             max_files: 3,
         },
+        Budget::default(),
         &quiet,
         &o(),
     ))

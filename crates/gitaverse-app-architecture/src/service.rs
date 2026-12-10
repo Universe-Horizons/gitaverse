@@ -9,11 +9,13 @@ use gitaverse_app_settings::{SettingsReadOptions, SettingsService, setting};
 use gitaverse_arch_detect::{Budget, DiscoverOptions, plan};
 use gitaverse_arch_export::{FileChange, FileWrite, plan_export, render};
 use gitaverse_change_map::LayerMap;
-use gitaverse_domain::RepoId;
+use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result};
-use gitaverse_ports::{ClockPort, DocumentStorePort, FileKind, FileSystemPort};
+use gitaverse_ports::{ClockPort, DocumentStorePort, FileKind, FileSystemPort, GitEngine};
 
+use crate::ages::AgeLimits;
 use crate::barrier::redact_matched;
+use crate::cache::ModelCache;
 use crate::excerpt::{MAX_EXCERPT_BYTES, excerpt_of};
 use crate::export::{
     README, check_documents, document_of, file_of, line_count, recommended, sane_prefs, target_of,
@@ -21,6 +23,7 @@ use crate::export::{
 use crate::model::{ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry};
 use crate::paths::{Root, check_relative, check_root, ensure_inside, invalid, is_binary};
 use crate::records::{Discovered, Excerpt, ExportPlan, ExportRequest, Phase, Progress, SavedFile};
+use crate::summary::QUICK_LIMITS;
 use crate::walk::{Limits, cut, read, walk};
 
 /// The limit of the cut made when the ignore rules of the repository cannot be read.
@@ -79,7 +82,13 @@ impl std::fmt::Debug for ArchitectureDeps {
 /// ([`write_saved`](Self::write_saved), [`export_write`](Self::export_write)), and nothing leaves
 /// the computer.
 pub struct ArchitectureService {
-    deps: ArchitectureDeps,
+    pub(crate) deps: ArchitectureDeps,
+    /// The cache of models by commit, and of ages answers.
+    pub(crate) cache: ModelCache,
+    /// The limits of [`ages`](Self::ages) (tests lower them).
+    pub(crate) age_limits: AgeLimits,
+    /// The walk of a quick read (tests lower them).
+    pub(crate) quick_limits: Limits,
 }
 
 impl std::fmt::Debug for ArchitectureService {
@@ -91,7 +100,22 @@ impl std::fmt::Debug for ArchitectureService {
 impl ArchitectureService {
     /// A service over `deps`.
     pub fn new(deps: ArchitectureDeps) -> Self {
-        Self { deps }
+        let cache = ModelCache::new(Arc::clone(&deps.documents));
+        Self {
+            deps,
+            cache,
+            age_limits: AgeLimits::default(),
+            quick_limits: QUICK_LIMITS,
+        }
+    }
+
+    /// The open repository `id`.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` (`architecture.repoNotOpen`) when it is not open.
+    pub(crate) fn resolve(&self, id: &RepoId) -> Result<(RepositoryInfo, GitEngine)> {
+        self.deps.repos.resolve(id).ok_or_else(not_open)
     }
 
     /// Discovers the working folder at `root` (absolute). `repo` is the open repository at
@@ -119,16 +143,24 @@ impl ArchitectureService {
         progress: &(dyn Fn(Progress) + Send + Sync),
         opts: &CallOptions,
     ) -> Result<Discovered> {
-        self.discover_with(root, repo, Limits::default(), progress, opts)
-            .await
+        self.discover_with(
+            root,
+            repo,
+            Limits::default(),
+            Budget::default(),
+            progress,
+            opts,
+        )
+        .await
     }
 
-    /// [`discover`](Self::discover) with the walk's `limits`.
+    /// [`discover`](Self::discover) with the walk's `limits` and the plan's `budget`.
     pub(crate) async fn discover_with(
         &self,
         root: &str,
         repo: Option<&RepoId>,
         limits: Limits,
+        budget: Budget,
         progress: &(dyn Fn(Progress) + Send + Sync),
         opts: &CallOptions,
     ) -> Result<Discovered> {
@@ -154,7 +186,6 @@ impl ArchitectureService {
 
         let walked = walk(fs, &root.path, &ignored, limits, progress, opts).await?;
         cuts.extend(walked.cuts);
-        let budget = Budget::default();
         let planned = plan(&walked.tree, &budget);
         cuts.extend(planned.cuts.iter().cloned());
         let reading = read(
@@ -229,12 +260,7 @@ impl ArchitectureService {
         id: &RepoId,
         opts: &CallOptions,
     ) -> Result<BTreeSet<String>> {
-        let Some((info, engine)) = self.deps.repos.resolve(id) else {
-            return Err(AppError::new(
-                ErrorCode::NotFound,
-                Message::new("architecture.repoNotOpen", "The repository is not open."),
-            ));
-        };
+        let (info, engine) = self.resolve(id)?;
         let Some(worktree) = info.worktree.as_ref() else {
             return Err(AppError::new(
                 ErrorCode::Unsupported,
@@ -276,7 +302,7 @@ impl ArchitectureService {
     }
 
     /// Runs the pure pipeline on the blocking pool (one job).
-    async fn run_discover(
+    pub(crate) async fn run_discover(
         &self,
         tree: Vec<TreeEntry>,
         files: Vec<SourceFile>,
@@ -552,6 +578,14 @@ impl ArchitectureService {
         let text = String::from_utf8_lossy(&bytes);
         Ok(excerpt_of(path, &text, start, lines))
     }
+}
+
+/// The refusal of a repository that is not open.
+pub(crate) fn not_open() -> AppError {
+    AppError::new(
+        ErrorCode::NotFound,
+        Message::new("architecture.repoNotOpen", "The repository is not open."),
+    )
 }
 
 /// An export's plan: the files with their texts, and the record the caller sees.

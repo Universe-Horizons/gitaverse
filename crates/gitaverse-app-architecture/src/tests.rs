@@ -30,6 +30,13 @@ fn the_records_of_the_api_serialise_and_deserialise() {
     crosses_the_api::<ExportFile>();
     crosses_the_api::<ExportPlan>();
     crosses_the_api::<Excerpt>();
+    crosses_the_api::<DiscoveredAt>();
+    crosses_the_api::<RevInfo>();
+    crosses_the_api::<Ages>();
+    crosses_the_api::<FirstSeen>();
+    crosses_the_api::<RootSummary>();
+    crosses_the_api::<SummarySource>();
+    crosses_the_api::<Drift>();
 }
 
 #[test]
@@ -171,4 +178,124 @@ fn an_excerpt_names_its_first_and_cited_lines() {
             "masked": true,
         }),
     );
+}
+
+fn rev(n: u8) -> RevInfo {
+    RevInfo {
+        oid: format!("{n:040}"),
+        time: 1_700_000_000 + i64::from(n),
+        summary: format!("Commit {n}"),
+    }
+}
+
+#[test]
+fn a_model_at_a_commit_names_the_commit_its_author_time_and_the_cache() {
+    let mut m = model::ArchModel::default();
+    m.system.name = "shop".into();
+    let model_json = serde_json::to_value(&m).unwrap();
+    wire(
+        &DiscoveredAt {
+            model: m,
+            oid: "ab".repeat(20),
+            time: 1_700_000_000,
+            cached: true,
+        },
+        &json!({ "model": model_json, "oid": "ab".repeat(20), "time": 1_700_000_000, "cached": true }),
+    );
+}
+
+#[test]
+fn ages_name_each_part_by_its_id_with_an_optional_after() {
+    let mut parts = std::collections::BTreeMap::new();
+    parts.insert(
+        model::ElementId::config_key("PORT"),
+        FirstSeen {
+            by: rev(2),
+            after: Some(rev(1)),
+            exact: true,
+        },
+    );
+    parts.insert(
+        model::ElementId::config_key("REDIS_URL"),
+        FirstSeen {
+            by: rev(1),
+            after: None,
+            exact: false,
+        },
+    );
+    let ages = Ages {
+        head: rev(3).oid,
+        window_days: 90,
+        parts,
+        probes: 4,
+        cut: false,
+    };
+    let r = |n: u8| serde_json::to_value(rev(n)).unwrap();
+    assert_eq!(
+        r(2),
+        json!({ "oid": format!("{:040}", 2), "time": 1_700_000_002, "summary": "Commit 2" })
+    );
+    wire(
+        &ages,
+        &json!({
+            "head": format!("{:040}", 3),
+            "windowDays": 90,
+            "parts": {
+                "cfg:PORT": { "by": r(2), "after": r(1), "exact": true },
+                "cfg:REDIS_URL": { "by": r(1), "exact": false },
+            },
+            "probes": 4,
+            "cut": false,
+        }),
+    );
+}
+
+#[test]
+fn a_summary_says_where_it_comes_from_and_its_drift_only_when_there_is_one() {
+    for (source, word) in [
+        (SummarySource::Saved, "saved"),
+        (SummarySource::Quick, "quick"),
+        (SummarySource::Nothing, "nothing"),
+    ] {
+        wire(&source, &json!(word));
+    }
+    let summary = RootSummary {
+        root: "/work/shop".to_owned(),
+        source: SummarySource::Saved,
+        services: vec!["api".to_owned()],
+        data_stores: vec!["PostgreSQL".to_owned()],
+        caches_only: false,
+        externals: vec!["Stripe".to_owned()],
+        counts: model::ArchSummary {
+            services: 1,
+            data_stores: 1,
+            external_systems: 1,
+            ..model::ArchSummary::default()
+        },
+        drift: Some(Drift {
+            added: 1,
+            removed: 2,
+        }),
+    };
+    let counts = serde_json::to_value(summary.counts).unwrap();
+    wire(
+        &summary,
+        &json!({
+            "root": "/work/shop",
+            "source": "saved",
+            "services": ["api"],
+            "dataStores": ["PostgreSQL"],
+            "cachesOnly": false,
+            "externals": ["Stripe"],
+            "counts": counts,
+            "drift": { "added": 1, "removed": 2 },
+        }),
+    );
+    let quick = RootSummary {
+        source: SummarySource::Quick,
+        drift: None,
+        ..summary
+    };
+    let json = serde_json::to_value(&quick).unwrap();
+    assert!(json.get("drift").is_none());
 }
