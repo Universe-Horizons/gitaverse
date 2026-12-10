@@ -542,6 +542,42 @@ fn excerpts_are_read_once_and_dropped_with_the_selection() {
 }
 
 #[test]
+fn a_path_the_demo_has_no_text_for_gets_the_sentence() {
+    let ex = ManualExecutor::new();
+    let store = AppStore::new(StoreDeps {
+        clock: Arc::new(FakeClock::starting_at(
+            Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
+            Duration::ZERO,
+        )),
+        bridge: None,
+        spawn: ex.spawner(),
+    });
+    store.show_architecture();
+    let made_up = id("ctr:services/ghost#ghost");
+    let mut model = demo_model();
+    let mut ghost = model.containers[0].clone();
+    ghost.id = made_up.clone();
+    ghost.evidence[0].path = "services/ghost/Cargo.toml".into();
+    model.containers.push(ghost);
+    let key = store.state().architecture_key().unwrap();
+    store.edit_arch(&key, |v| {
+        v.model = Some(Arc::new(model));
+        true
+    });
+    store.select_arch_element(Some(made_up));
+    store.load_arch_excerpt(0);
+    assert_eq!(
+        store
+            .state()
+            .active_architecture()
+            .unwrap()
+            .excerpts
+            .get(&0),
+        Some(&ExcerptState::Failed(DEMO_EXCERPT_TEXT.to_owned()))
+    );
+}
+
+#[test]
 fn save_writes_the_model_as_discovered_and_then_shows_saved() {
     let w = shop();
     w.shown();
@@ -824,16 +860,25 @@ fn the_demo_shows_its_model_without_a_bridge_and_writes_nothing() {
     assert_eq!(store.state().toasts.last().unwrap().msg, DEMO_EXPORT_TEXT);
     assert_eq!(store.state().modal, None);
     store.select_arch_element(Some(id("ctr:services/api#api")));
+    store.select_arch_element(Some(id("ctr:services/worker#worker")));
     store.load_arch_excerpt(0);
+    let x = match store
+        .state()
+        .active_architecture()
+        .unwrap()
+        .excerpts
+        .get(&0)
+    {
+        Some(ExcerptState::Ready(x)) => Arc::clone(x),
+        other => panic!("the worker's evidence is read from the demo's files: {other:?}"),
+    };
     assert_eq!(
-        store
-            .state()
-            .active_architecture()
-            .unwrap()
-            .excerpts
-            .get(&0),
-        Some(&ExcerptState::Failed(DEMO_EXCERPT_TEXT.to_owned()))
+        (x.path.as_str(), x.cited_start, x.cited_lines),
+        ("docker-compose.yml", 13, 6)
     );
+    assert_eq!(x.first_line, 10);
+    assert_eq!(x.lines[3], "  worker:");
+    assert!(x.lines[6].contains("depends_on"));
     store.set_arch_diagram(Diagram::Containers);
     assert_eq!(store.arch_layouts_built(), 1);
     store.toggle_architecture();

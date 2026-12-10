@@ -31,6 +31,7 @@ pub use gitaverse_arch_model::{
 mod ages;
 mod changes;
 mod demo;
+mod demo_files;
 mod details;
 mod highlight;
 mod labels;
@@ -54,6 +55,7 @@ pub use self::changes::{
     changes_list, id_names,
 };
 pub use self::demo::{demo_ages, demo_baseline, demo_baselines, demo_head_model, demo_model};
+pub use self::demo_files::{DEMO_ENV_FILE, demo_excerpt, demo_file};
 pub use self::details::{
     DetailAttr, DetailChanges, DetailEvidence, DetailHeader, DetailRelation, Details, ENTRY_GROUPS,
     EntryGroup, EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text,

@@ -36,9 +36,9 @@ use crate::architecture::{
     DEMO_KEY, DEMO_SAVE_TEXT, Diagram, ElementId, ExcerptState, ExportChoice, ExportDialog,
     ExportPrefs, LayoutOptions, LegendKey, ModelDiff, NEEDS_A_FOLDER, ONLY_SAVED_TEXT,
     SAVE_REFUSED_TEXT, SAVED_TEXT, SavedFile, Status, TRANSITION_MS, arch_layout_of, arch_move,
-    demo_model, diagram_of, document_of, evidence_copy_text, evidence_of, export_changes_choice,
-    exported_text, failed_text, is_canvas, is_drawn, is_drawn_part, phase_text, ready_text,
-    shown_model, shown_status, touch,
+    demo_excerpt, demo_model, diagram_of, document_of, evidence_copy_text, evidence_of,
+    export_changes_choice, exported_text, failed_text, is_canvas, is_drawn, is_drawn_part,
+    phase_text, ready_text, shown_model, shown_status, touch,
 };
 use crate::bridge::{BridgeResult, ChangedAreas};
 use crate::state::{Modal, TabKind, ToastAction, ToastOptions};
@@ -1356,9 +1356,14 @@ impl AppStore {
         }
         let bridge = self.deps.bridge.clone().filter(|_| !self.arch_demo(&key));
         let Some(bridge) = bridge else {
+            // The demo repository: the text of the files its evidence cites.
+            let (start, lines) = e.lines.map_or((1, 1), |l| (l.start, l.lines));
+            let state = demo_excerpt(&e.path, start, lines, removed).map_or_else(
+                || ExcerptState::Failed(DEMO_EXCERPT_TEXT.to_owned()),
+                |x| ExcerptState::Ready(Arc::new(x)),
+            );
             self.edit_arch(&key, |v| {
-                v.excerpts
-                    .insert(index, ExcerptState::Failed(DEMO_EXCERPT_TEXT.to_owned()));
+                v.excerpts.insert(index, state);
                 true
             });
             return;

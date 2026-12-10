@@ -868,3 +868,30 @@ fn the_demo_shows_statuses_and_ages_without_a_bridge() {
         BaselineState::Unavailable(NO_COMMIT_THAT_OLD.to_owned())
     );
 }
+
+#[test]
+fn the_demo_reads_a_removed_part_from_the_baselines_files() {
+    let clock = FakeClock::starting_at(
+        Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
+        Duration::ZERO,
+    );
+    let ex = ManualExecutor::new();
+    let store = AppStore::new(StoreDeps {
+        clock: Arc::new(clock),
+        bridge: None,
+        spawn: ex.spawner(),
+    });
+    store.show_architecture();
+    store.set_arch_since(Since::DaysAgo(30));
+    store.select_arch_element(Some(ElementId::external_product("mailgun")));
+    store.load_arch_excerpt(0);
+    let s = store.state();
+    let Some(ExcerptState::Ready(x)) = s.active_architecture().unwrap().excerpts.get(&0) else {
+        panic!("Mailgun's evidence is read from the baseline's files");
+    };
+    assert_eq!(x.path, "services/api/package.json");
+    assert_eq!((x.cited_start, x.cited_lines), (15, 1));
+    let cited = &x.lines[usize::try_from(x.cited_start - x.first_line).unwrap()];
+    assert!(cited.contains("mailgun.js"), "{cited}");
+    assert!(!x.lines.iter().any(|l| l.contains("sendgrid")));
+}

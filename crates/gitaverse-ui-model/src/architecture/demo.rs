@@ -31,6 +31,7 @@ const COMPOSE: &str = "docker-compose.yml";
 const DEPLOY: &str = ".github/workflows/deploy.yml";
 const CI: &str = ".github/workflows/ci.yml";
 const SCHEMA: &str = "services/api/prisma/schema.prisma";
+const ENV_EXAMPLE: &str = super::demo_files::DEMO_ENV_FILE;
 
 fn s(text: &str) -> Arc<str> {
     Arc::from(text)
@@ -45,6 +46,7 @@ fn ev(path: &str, start: u32, lines: u32, matched: &str, confidence: Confidence)
             COMPOSE => "compose.service",
             DEPLOY | CI => "github-actions.workflow",
             SCHEMA => "prisma.model",
+            ENV_EXAMPLE => "env.example",
             p if p.ends_with("package.json") => "npm.package",
             p if p.ends_with("Dockerfile") => "dockerfile.image",
             _ => "externals.import",
@@ -892,9 +894,9 @@ pub fn demo_model() -> ArchModel {
             secret,
             used_by: used_by.iter().map(|e| (*e).clone()).collect(),
             hints: hints.iter().map(|e| (*e).clone()).collect(),
-            evidence: vec![exact(COMPOSE, 9, 1, &format!("environment name {name}"))],
+            evidence: Vec::new(),
         };
-    let config = vec![
+    let mut config = vec![
         config_key("AMQP_URL", false, &[&api_id, &worker_id], &[&mq_id]),
         config_key("API_URL", false, &[&web_id], &[&api_id]),
         config_key("DATABASE_URL", false, &[&api_id], &[&db_id]),
@@ -904,6 +906,15 @@ pub fn demo_model() -> ArchModel {
         config_key("STRIPE_SECRET_KEY", true, &[&api_id], &[&stripe]),
         config_key("STRIPE_WEBHOOK_SECRET", true, &[&api_id], &[&stripe]),
     ];
+    // Each name is a line of the env file, in the order of the list.
+    for (line, key) in (1..).zip(config.iter_mut()) {
+        key.evidence = vec![exact(
+            ENV_EXAMPLE,
+            line,
+            1,
+            &format!("environment name {}", key.name),
+        )];
+    }
 
     let notes = vec![
         Note {
