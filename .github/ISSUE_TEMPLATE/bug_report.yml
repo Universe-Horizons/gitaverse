@@ -47,7 +47,7 @@ body:
     attributes:
       label: Commit
       description: The commit you built Gitaverse from. Run `git rev-parse --short HEAD` in your clone.
-      placeholder: 049c83d
+      placeholder: e7e3757
     validations:
       required: true
   - type: dropdown

@@ -931,7 +931,7 @@ The same walker (`raster::SpineWalker`) drives the full render, the live stroke
 (`raster::draw_segment`, `raster::draw_tail`), the screen-resolution tiles
 (`raster::render_span_runs`) and exports at any scale (`raster::render_stroke_scaled`).
 
-Measured against the dab renderer (5e0ae40) on the same engine-2 drawings and probes: tips
+Measured against the dab renderer (bc330b5) on the same engine-2 drawings and probes: tips
 narrow to 5–6 % of the body's width half a pixel before their last inked column (21–26 %
 before, a round knob) and to 1–2 % at the path's end (45–61 %); a pressure ramp's largest
 step between neighbouring columns is 0.5–0.8 levels over its slope (1.5–2.5 before); edges

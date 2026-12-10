@@ -74,7 +74,7 @@ Until CI comes back, both are run by hand on Linux.
 
 ## When CI comes back
 
-This section records what the removed workflows did, so they can be rebuilt. The fixes their six real runs found are in the git history: commits `b06211f`, `f5644f3`, `fd7c517`, `f5595fb` and `1125a84`. All nine jobs (`rust`, the two `rust-git-matrix` jobs, the two `rust-os-matrix` jobs, the two `rust-cross` jobs, `rust-wine` and `rust-coverage`) went green on `1125a84` (run 40712527963) before the workflows were removed. The files themselves can be restored with `git show 1125a84:.github/workflows/check.yml` and `git show 1125a84:.github/workflows/mutation.yml`.
+This section records what the removed workflows did, so they can be rebuilt. The fixes their six real runs found are in the git history: commits `a5c8b85`, `08ab967`, `d1dd9f2`, `aac462f` and `9175a80`. All nine jobs (`rust`, the two `rust-git-matrix` jobs, the two `rust-os-matrix` jobs, the two `rust-cross` jobs, `rust-wine` and `rust-coverage`) went green on `9175a80` (run 40712527963) before the workflows were removed. The files themselves can be restored with `git show 9175a80:.github/workflows/check.yml` and `git show 9175a80:.github/workflows/mutation.yml`.
 
 ### `check.yml`: on every push and pull request
 
