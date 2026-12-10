@@ -1058,22 +1058,30 @@ fn since_button(label: &str, head: String, tail: String, t: &Theme) -> gpui::Sta
                 .size(icon::BUTTON)
                 .color(t.text),
         )
+        // The two texts read as one label: no gap between them (the tail brings its own space).
         .child(
             div()
-                .debug_selector(|| "arch-since-head".to_owned())
+                .flex()
                 .flex_initial()
                 .min_w_0()
-                .truncate()
-                .child(head),
+                .items_center()
+                .child(
+                    div()
+                        .debug_selector(|| "arch-since-head".to_owned())
+                        .flex_initial()
+                        .min_w_0()
+                        .truncate()
+                        .child(head),
+                )
+                .when(!tail.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .debug_selector(|| "arch-since-tail".to_owned())
+                            .flex_none()
+                            .child(tail),
+                    )
+                }),
         )
-        .when(!tail.is_empty(), |d| {
-            d.child(
-                div()
-                    .debug_selector(|| "arch-since-tail".to_owned())
-                    .flex_none()
-                    .child(tail),
-            )
-        })
 }
 
 fn live_region(v: &ArchView, t: &Theme) -> impl IntoElement {
