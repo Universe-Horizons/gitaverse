@@ -9,7 +9,13 @@
 //! ([`header_text`]), a row ([`row_text`], [`row_aria`]), the list's accessible name
 //! ([`list_name`]), the open button ([`open_button`]) and the status bar's count
 //! ([`status_bar_suffix`]). They are pure: the view renders what they return.
+//!
+//! The rows are kept in the order of their relative paths, folder by folder ([`sort_rows`]), so
+//! siblings stay together and a deeper scan puts new rows where one would look for them. A row
+//! can be ticked only when "Open selected" would open it ([`selectable`]): never a bare
+//! repository, never one a tab shows already.
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use crate::demo::{format_date, relative_date};
@@ -56,6 +62,8 @@ pub const SCAN_FOR_REPOSITORIES: &str = "Scan for repositories…";
 pub const NONE_FOUND: &str = "No repositories in this folder";
 /// The header while a scan runs, before it has read a folder.
 pub const LOOKING: &str = "Looking for repositories…";
+/// The dot every state starts with (drawn by the view before [`RowText::state`]).
+pub const STATE_DOT: &str = "●";
 /// A row whose summary is loading.
 pub const READING: &str = "reading…";
 /// A row whose summary failed (the reason is in its tooltip).
@@ -76,6 +84,10 @@ pub const STOP: &str = "Stop";
 pub const SCAN_DEEPER: &str = "Scan deeper";
 /// The button of a failed scan.
 pub const TRY_AGAIN: &str = "Try again";
+/// Why a bare row's check box cannot be ticked (its accessible description).
+pub const CHECK_BARE: &str = "A bare repository cannot be opened";
+/// Why the check box of a row a tab shows cannot be ticked (its accessible description).
+pub const CHECK_OPEN: &str = "Open in a tab already";
 /// The toast of "Open all" when every repository listed has a tab already.
 pub const ALL_OPEN_ALREADY: &str = "Every repository listed is open in a tab already";
 /// The body of the confirmation before opening more than [`CONFIRM_ABOVE`] repositories.
@@ -276,7 +288,7 @@ pub enum ScanStatus {
 pub struct FolderRepos {
     /// The scan.
     pub status: ScanStatus,
-    /// The repositories found, in the scan's order once it ends ([`FolderScan::repos`]).
+    /// The repositories found, in the order of their relative paths ([`sort_rows`]).
     pub rows: Vec<FolderRepoRow>,
     /// Why the last scan stopped early, if it did.
     pub cut: Option<ScanCut>,
@@ -288,7 +300,8 @@ pub struct FolderRepos {
     pub deeper: u8,
     /// The filter as typed.
     pub filter: String,
-    /// The selected rows, by path.
+    /// The selected rows, by path. Only the [`selectable`] ones count ([`selected_paths`]): a
+    /// row a tab shows now is left out until its tab closes.
     pub selected: BTreeSet<String>,
     /// The keyboard cursor (the list's active descendant), by path.
     pub cursor: Option<String>,
@@ -322,6 +335,116 @@ impl FolderRepos {
     pub fn scanning(&self) -> bool {
         matches!(self.status, ScanStatus::Scanning { .. })
     }
+}
+
+/// The order of two relative paths: folder by folder, ignoring case first (`shop`, `shop/api`,
+/// `shop/web`, `shop-x`, `Tools`), so a folder's repositories follow it.
+pub fn path_order(a: &str, b: &str) -> Ordering {
+    let mut left = a.trim_end_matches('/').split('/');
+    let mut right = b.trim_end_matches('/').split('/');
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(mine), Some(theirs)) => {
+                let by = mine
+                    .to_lowercase()
+                    .cmp(&theirs.to_lowercase())
+                    .then_with(|| mine.cmp(theirs));
+                if by != Ordering::Equal {
+                    return by;
+                }
+            }
+        }
+    }
+}
+
+/// Puts `rows` in the order of their relative paths ([`path_order`]).
+pub fn sort_rows(rows: &mut [FolderRepoRow]) {
+    rows.sort_by(|a, b| path_order(&a.repo.rel, &b.repo.rel));
+}
+
+/// A chip of a row: one word each, so none is ever cut short (the kind is said in full in the
+/// chips' tooltip and the row's accessible name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RowChip {
+    /// A tab shows the repository: drawn first, filled in the accent with a check.
+    Open,
+    /// A linked worktree.
+    Worktree,
+    /// A submodule's checkout.
+    Submodule,
+    /// A bare repository.
+    Bare,
+    /// Reached through a symbolic link.
+    Link,
+}
+
+impl RowChip {
+    /// Every chip, `open` first.
+    pub const ALL: [Self; 5] = [
+        Self::Open,
+        Self::Worktree,
+        Self::Submodule,
+        Self::Bare,
+        Self::Link,
+    ];
+
+    /// What the chip says.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Worktree => "worktree",
+            Self::Submodule => "submodule",
+            Self::Bare => "bare",
+            Self::Link => "link",
+        }
+    }
+}
+
+/// The chips a repository has whether or not a tab shows it: its kind, then `link`. The view
+/// sizes the chips' column for `open` and these, for every row listed.
+pub fn kind_chips(repo: &FolderRepo) -> Vec<RowChip> {
+    let mut chips = Vec::with_capacity(2);
+    chips.extend(match repo.kind {
+        FolderRepoKind::Repository => None,
+        FolderRepoKind::LinkedWorktree { .. } => Some(RowChip::Worktree),
+        FolderRepoKind::Submodule => Some(RowChip::Submodule),
+        FolderRepoKind::Bare => Some(RowChip::Bare),
+    });
+    if repo.via_symlink {
+        chips.push(RowChip::Link);
+    }
+    chips
+}
+
+/// The row's check box can be ticked: "Open selected" would open it. A bare repository cannot
+/// be opened and one a tab shows (`open`) is open already.
+pub fn selectable(row: &FolderRepoRow, open: bool) -> bool {
+    !row.is_bare() && !open
+}
+
+/// Why the row's check box cannot be ticked (its accessible description); `None` when it can.
+pub fn check_note(row: &FolderRepoRow, open: bool) -> Option<&'static str> {
+    if row.is_bare() {
+        Some(CHECK_BARE)
+    } else if open {
+        Some(CHECK_OPEN)
+    } else {
+        None
+    }
+}
+
+/// The selected rows that count, in the list's order: the [`selectable`] ones, by the paths
+/// tabs show (`open`).
+pub fn selected_paths(r: &FolderRepos, open: &BTreeSet<String>) -> Vec<String> {
+    r.rows
+        .iter()
+        .filter(|row| r.selected.contains(&row.repo.path))
+        .filter(|row| selectable(row, open.contains(&row.repo.path)))
+        .map(|row| row.repo.path.clone())
+        .collect()
 }
 
 /// A move of the list's keyboard cursor.
@@ -371,8 +494,8 @@ pub enum TooltipOn {
     /// The state: `could not be read` and the reason, or the whole state (an operation in
     /// progress, the changes, ahead and behind), which its column may cut short.
     State,
-    /// The chips: what the kind's chip says in full (`worktree of shop/api`), which its column
-    /// may cut short, or why a bare repository has nothing to show.
+    /// The chips: what the kind's one-word chip says in full (`worktree of shop/api`), or why a
+    /// bare repository has nothing to show.
     Kind,
 }
 
@@ -387,23 +510,27 @@ pub struct RowText {
     pub parent: String,
     /// The last segment, in semibold (`api`).
     pub name: String,
-    /// The text chips, in order: the kind (`worktree of shop/api`, `submodule checkout`,
-    /// `bare`), `link`, `open`.
-    pub chips: Vec<String>,
+    /// The chips, in order: `open`, then the kind (`worktree`, `submodule`, `bare`) and `link`
+    /// ([`kind_chips`]).
+    pub chips: Vec<RowChip>,
     /// The branch, or `(detached a1b2c3d)` or `(no commits yet)`; empty until read.
     pub branch: String,
     /// The branch is drawn as a pill (on a branch); otherwise it is muted text.
     pub branch_pill: bool,
     /// Ahead and behind (`↑2 ↓1`), only with an upstream; empty otherwise.
     pub sync: String,
-    /// The uncommitted changes (`● 3 changed`, `clean`), `reading…` or `could not be read`.
+    /// The uncommitted changes (`3 changed`, `clean`), `reading…` or `could not be read`; the
+    /// view draws a dot ([`STATE_DOT`]) before every one, so the words line up. Empty for a bare
+    /// repository.
     pub state: String,
-    /// `state` is drawn in the warning colour.
+    /// `state` is drawn in the warning colour (changes or an operation in progress).
     pub state_warn: bool,
     /// `state` is drawn in the error colour (the summary failed).
     pub state_error: bool,
     /// `state` is drawn faint (the summary is being read: `reading…`).
     pub state_faint: bool,
+    /// `state` is `clean`: its dot in the added colour, its word muted.
+    pub state_clean: bool,
     /// The last commit's summary (`fix login`); empty without one.
     pub last: String,
     /// When the last commit was made (`2 days ago`, `3 years ago`); empty without one.
@@ -563,21 +690,15 @@ fn short(oid: &str) -> &str {
     oid.get(..7).unwrap_or(oid)
 }
 
-/// The kind's chip or accessible part: `(chip, spoken)`.
-fn kind_words(kind: &FolderRepoKind) -> Option<(String, String)> {
+/// The kind in full, as its tooltip and the row's accessible name say it (`worktree of
+/// shop/api`, `submodule checkout`); its chip is one word ([`RowChip`]).
+fn kind_words(kind: &FolderRepoKind) -> Option<String> {
     match kind {
         FolderRepoKind::Repository => None,
-        FolderRepoKind::LinkedWorktree { main: Some(main) } => {
-            Some((format!("worktree of {main}"), format!("worktree of {main}")))
-        }
-        FolderRepoKind::LinkedWorktree { main: None } => {
-            Some(("worktree".to_owned(), "linked worktree".to_owned()))
-        }
-        FolderRepoKind::Submodule => Some((
-            "submodule checkout".to_owned(),
-            "submodule checkout".to_owned(),
-        )),
-        FolderRepoKind::Bare => Some(("bare".to_owned(), "bare repository".to_owned())),
+        FolderRepoKind::LinkedWorktree { main: Some(main) } => Some(format!("worktree of {main}")),
+        FolderRepoKind::LinkedWorktree { main: None } => Some("linked worktree".to_owned()),
+        FolderRepoKind::Submodule => Some("submodule checkout".to_owned()),
+        FolderRepoKind::Bare => Some("bare repository".to_owned()),
     }
 }
 
@@ -593,10 +714,13 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
         name,
         ..RowText::default()
     };
-    // The kind's chip gives way to `link` and `open` in its column: its tooltip says the
-    // chips in full.
-    if let Some((chip, spoken)) = kind_words(&row.repo.kind) {
-        t.chips.push(chip);
+    // `open` first, so the open chips line up; the kind's chip is one word and its tooltip says
+    // it in full (it gives way only on a row with three chips).
+    if open {
+        t.chips.push(RowChip::Open);
+    }
+    t.chips.extend(kind_chips(&row.repo));
+    if let Some(spoken) = kind_words(&row.repo.kind) {
         let mut said = vec![spoken];
         if row.repo.via_symlink {
             said.push(VIA_LINK.to_owned());
@@ -605,12 +729,6 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
             said.push(OPEN_IN_A_TAB.to_owned());
         }
         t.kind_tooltip = said.join("\n");
-    }
-    if row.repo.via_symlink {
-        t.chips.push("link".to_owned());
-    }
-    if open {
-        t.chips.push("open".to_owned());
     }
     if row.is_bare() {
         BARE_NO_WORKING_FOLDER.clone_into(&mut t.kind_tooltip);
@@ -665,16 +783,17 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
         .as_deref()
         .map(|o| format!("{} in progress", operation_words(o)));
     t.state = match (op, changes) {
-        (Some(o), Some(c)) => format!("● {o} · {c}"),
-        (Some(o), None) => format!("● {o}"),
-        (None, Some(c)) => format!("● {c}"),
+        (Some(o), Some(c)) => format!("{o} · {c}"),
+        (Some(o), None) => o,
+        (None, Some(c)) => c,
         (None, None) => CLEAN.to_owned(),
     };
     t.state_warn = t.state != CLEAN;
+    t.state_clean = !t.state_warn;
     // The state's column may cut it short: anything but `clean` is said in full, with ahead and
     // behind in words.
     if t.state_warn {
-        let mut said = vec![t.state.trim_start_matches("● ").to_owned()];
+        let mut said = vec![t.state.clone()];
         said.extend(sync_words(s));
         t.state_tooltip = said.join("\n");
     }
@@ -698,7 +817,7 @@ pub fn row_aria(row: &FolderRepoRow, open: bool, selected: bool, now_ms: i64) ->
             SummaryState::Ready(s) => parts.extend(summary_aria(s, now_ms)),
         }
     }
-    parts.extend(kind_words(&row.repo.kind).map(|(_, spoken)| spoken));
+    parts.extend(kind_words(&row.repo.kind));
     if row.repo.via_symlink {
         parts.push(VIA_LINK.to_owned());
     }
@@ -760,10 +879,10 @@ pub fn list_name(folder: &str) -> String {
 }
 
 /// The header's open button: its label and its accessible name. With a selection it opens the
-/// selected rows (`Open selected (3)`), otherwise every visible row that can be opened
-/// (`Open all`).
-pub fn open_button(r: &FolderRepos) -> (String, String) {
-    let selected = r.selected.len();
+/// selected rows that can be ticked (`Open selected (3)`, [`selected_paths`]), otherwise every
+/// visible row that can be opened (`Open all`); `open` are the paths tabs show.
+pub fn open_button(r: &FolderRepos, open: &BTreeSet<String>) -> (String, String) {
+    let selected = selected_paths(r, open).len();
     if selected > 0 {
         let name = if selected == 1 {
             "Open 1 selected repository".to_owned()

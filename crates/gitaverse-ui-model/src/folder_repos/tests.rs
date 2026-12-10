@@ -232,8 +232,8 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
     assert_eq!(t.branch, "main");
     assert!(t.branch_pill);
     assert_eq!(t.sync, "↑2 ↓1");
-    assert_eq!(t.state, "● 3 changed");
-    assert!(t.state_warn && !t.state_error && !t.state_faint);
+    assert_eq!(t.state, "3 changed");
+    assert!(t.state_warn && !t.state_error && !t.state_faint && !t.state_clean);
     assert_eq!(t.last, "fix login");
     assert_eq!(t.age, "2 days ago");
     assert_eq!(
@@ -251,7 +251,7 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
     assert_eq!(t.name, "notes");
     assert_eq!(t.sync, "↑2");
     assert_eq!(t.state, "clean");
-    assert!(!t.state_warn && !t.state_faint);
+    assert!(!t.state_warn && !t.state_faint && t.state_clean);
     // "clean" is never cut short: no tooltip.
     assert_eq!(t.tooltip(TooltipOn::State), "");
     // Without an upstream there is no ahead and behind.
@@ -263,18 +263,18 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
 fn a_cut_listing_an_operation_and_odd_heads_are_said() {
     let mut s = summary("main", 3);
     s.truncated = true;
-    assert_eq!(row_text(&ready("a", s), false, NOW).state, "● 3+ changed");
+    assert_eq!(row_text(&ready("a", s), false, NOW).state, "3+ changed");
 
     let mut s = summary("main", 2);
     s.operation = Some("merge".to_owned());
     assert_eq!(
         row_text(&ready("a", s), false, NOW).state,
-        "● merge in progress · 2 changed"
+        "merge in progress · 2 changed"
     );
     let mut s = summary("main", 0);
     s.operation = Some("cherryPick".to_owned());
     let t = row_text(&ready("a", s), false, NOW);
-    assert_eq!(t.state, "● cherry-pick in progress");
+    assert_eq!(t.state, "cherry-pick in progress");
     assert!(t.state_warn);
 
     let mut s = summary("main", 1);
@@ -283,7 +283,7 @@ fn a_cut_listing_an_operation_and_odd_heads_are_said() {
     let t = row_text(&ready("tools/scripts", s), false, NOW);
     assert_eq!(t.branch, "(detached a1b2c3d)");
     assert!(!t.branch_pill);
-    assert_eq!(t.state, "● 1 changed");
+    assert_eq!(t.state, "1 changed");
 
     let mut s = summary("main", 0);
     s.head = RepoHead::Unborn;
@@ -317,7 +317,7 @@ fn rows_not_read_failed_or_bare_say_so() {
     let t = row_text(&row, false, NOW);
     assert_eq!(t.state, "reading…");
     assert_eq!(t.state, READING);
-    assert!(!t.state_warn && !t.state_error);
+    assert!(!t.state_warn && !t.state_error && !t.state_clean);
     assert!(t.state_faint);
     row.summary = SummaryState::Loading;
     let t = row_text(&row, false, NOW);
@@ -327,16 +327,16 @@ fn rows_not_read_failed_or_bare_say_so() {
     row.summary = SummaryState::Failed("Permission denied".to_owned());
     let t = row_text(&row, false, NOW);
     assert_eq!(t.state, "could not be read");
-    assert!(t.state_error && !t.state_faint);
+    assert!(t.state_error && !t.state_faint && !t.state_clean);
     assert_eq!(t.tooltip(TooltipOn::State), "Permission denied");
     assert_eq!(t.tooltip(TooltipOn::LastCommit), "");
 
     let mut bare = FolderRepoRow::new(repo("archive/site.git"));
     bare.repo.kind = FolderRepoKind::Bare;
     let t = row_text(&bare, false, NOW);
-    assert_eq!(t.chips, vec!["bare".to_owned()]);
+    assert_eq!(t.chips, vec![RowChip::Bare]);
     assert_eq!(t.state, "");
-    assert!(!t.state_faint);
+    assert!(!t.state_faint && !t.state_clean);
     assert_eq!(
         t.tooltip(TooltipOn::Kind),
         "Bare repositories have no working folder, so there is nothing to show yet."
@@ -346,37 +346,78 @@ fn rows_not_read_failed_or_bare_say_so() {
 }
 
 #[test]
-fn a_rows_chips_name_its_kind_link_and_open_tab() {
+fn a_rows_chips_are_one_word_each_with_open_first() {
     let mut row = ready("shop/api-hotfix", summary("hotfix/1.2", 0));
     row.repo.kind = FolderRepoKind::LinkedWorktree {
         main: Some("shop/api".to_owned()),
     };
     row.repo.via_symlink = true;
     let t = row_text(&row, true, NOW);
-    assert_eq!(t.chips, vec!["worktree of shop/api", "link", "open"]);
-    // The kind's chip gives way to the others in its column: the tooltip says them in full.
+    assert_eq!(
+        t.chips,
+        vec![RowChip::Open, RowChip::Worktree, RowChip::Link]
+    );
+    // The chip says one word; the tooltip says the kind in full.
     assert_eq!(
         t.tooltip(TooltipOn::Kind),
         "worktree of shop/api\nreached through a link\nopen in a tab"
     );
     row.repo.kind = FolderRepoKind::LinkedWorktree { main: None };
     let t = row_text(&row, false, NOW);
-    assert_eq!(t.chips, vec!["worktree", "link"]);
+    assert_eq!(t.chips, vec![RowChip::Worktree, RowChip::Link]);
     assert_eq!(
         t.tooltip(TooltipOn::Kind),
         "linked worktree\nreached through a link"
     );
     row.repo.kind = FolderRepoKind::Submodule;
     row.repo.via_symlink = false;
-    let t = row_text(&row, false, NOW);
-    assert_eq!(t.chips, vec!["submodule checkout"]);
-    assert_eq!(t.tooltip(TooltipOn::Kind), "submodule checkout");
-    // `link` and `open` alone are never cut short: no tooltip.
+    let t = row_text(&row, true, NOW);
+    assert_eq!(t.chips, vec![RowChip::Open, RowChip::Submodule]);
+    assert_eq!(
+        t.tooltip(TooltipOn::Kind),
+        "submodule checkout\nopen in a tab"
+    );
+    // `link` and `open` alone say all there is: no tooltip.
     row.repo.kind = FolderRepoKind::Repository;
     row.repo.via_symlink = true;
     let t = row_text(&row, true, NOW);
-    assert_eq!(t.chips, vec!["link", "open"]);
+    assert_eq!(t.chips, vec![RowChip::Open, RowChip::Link]);
     assert_eq!(t.tooltip(TooltipOn::Kind), "");
+    row.repo.via_symlink = false;
+    assert!(row_text(&row, false, NOW).chips.is_empty());
+}
+
+#[test]
+fn every_chip_is_one_short_word() {
+    let words: Vec<&str> = RowChip::ALL.iter().map(|c| c.word()).collect();
+    assert_eq!(words, ["open", "worktree", "submodule", "bare", "link"]);
+    for w in words {
+        assert!(!w.contains(' ') && w.len() <= 9, "{w}");
+    }
+}
+
+#[test]
+fn a_repositorys_kind_chips_do_not_depend_on_its_tab() {
+    let mut r = repo("x");
+    assert!(kind_chips(&r).is_empty());
+    r.via_symlink = true;
+    assert_eq!(kind_chips(&r), vec![RowChip::Link]);
+    for (kind, chip) in [
+        (
+            FolderRepoKind::LinkedWorktree { main: None },
+            RowChip::Worktree,
+        ),
+        (FolderRepoKind::Submodule, RowChip::Submodule),
+        (FolderRepoKind::Bare, RowChip::Bare),
+    ] {
+        r.kind = kind;
+        assert_eq!(kind_chips(&r), vec![chip, RowChip::Link]);
+        // A row adds `open` in front, and only that.
+        let row = FolderRepoRow::new(r.clone());
+        let mut with_open = vec![RowChip::Open];
+        with_open.extend(kind_chips(&r));
+        assert_eq!(row_text(&row, true, NOW).chips, with_open);
+    }
 }
 
 #[test]
@@ -386,7 +427,7 @@ fn a_state_its_column_may_cut_short_is_said_in_full_in_its_tooltip() {
     s.ahead = Some(12);
     s.behind = Some(3);
     let t = row_text(&ready("shop/api", s), false, NOW);
-    assert_eq!(t.state, "● merge in progress · 1,234 changed");
+    assert_eq!(t.state, "merge in progress · 1,234 changed");
     assert_eq!(t.sync, "↑12 ↓3");
     assert_eq!(
         t.tooltip(TooltipOn::State),
@@ -497,6 +538,8 @@ fn the_list_is_named_after_the_folder() {
 
 #[test]
 fn the_open_button_counts_what_it_opens() {
+    let none = BTreeSet::new();
+    let open_button = |r: &FolderRepos| open_button(r, &none);
     let mut r = twelve();
     assert_eq!(
         open_button(&r),
@@ -526,6 +569,86 @@ fn the_open_button_counts_what_it_opens() {
     );
     r.selected = std::iter::once("/home/ana/code/r02".to_owned()).collect();
     assert_eq!(open_button(&r).1, "Open 1 selected repository");
+}
+
+#[test]
+fn a_tick_means_open_selected_will_open_the_row() {
+    let row = FolderRepoRow::new(repo("shop/api"));
+    assert!(selectable(&row, false));
+    assert_eq!(check_note(&row, false), None);
+    // A row a tab shows is open already.
+    assert!(!selectable(&row, true));
+    assert_eq!(check_note(&row, true), Some(CHECK_OPEN));
+    // A bare repository cannot be opened, tab or not.
+    let mut bare = FolderRepoRow::new(repo("site.git"));
+    bare.repo.kind = FolderRepoKind::Bare;
+    assert!(!selectable(&bare, false));
+    assert_eq!(check_note(&bare, false), Some(CHECK_BARE));
+    assert_eq!(check_note(&bare, true), Some(CHECK_BARE));
+}
+
+#[test]
+fn open_selected_counts_only_the_rows_it_opens() {
+    let mut r = twelve();
+    if let Some(row) = r.rows.get_mut(3) {
+        row.repo.kind = FolderRepoKind::Bare;
+    }
+    // r01 and r02 ticked, r03 (bare) and r04 (open since) in the set too.
+    r.selected = ["r01", "r02", "r03", "r04"]
+        .iter()
+        .map(|rel| format!("/home/ana/code/{rel}"))
+        .collect();
+    let open: BTreeSet<String> = std::iter::once("/home/ana/code/r04".to_owned()).collect();
+    assert_eq!(
+        selected_paths(&r, &open),
+        vec!["/home/ana/code/r01", "/home/ana/code/r02"]
+    );
+    assert_eq!(open_button(&r, &open).0, "Open selected (2)");
+    assert_eq!(open_button(&r, &open).1, "Open 2 selected repositories");
+    // Every one ticked is open now: the button opens all again.
+    r.selected = std::iter::once("/home/ana/code/r04".to_owned()).collect();
+    assert!(selected_paths(&r, &open).is_empty());
+    assert_eq!(open_button(&r, &open).0, "Open all");
+}
+
+#[test]
+fn the_rows_go_in_the_order_of_their_paths_folder_by_folder() {
+    let rels = [
+        "tools/scripts",
+        "shop-x",
+        "shop/web",
+        "Notes",
+        "shop",
+        "archive/site.git",
+        "shop/api-hotfix",
+        "shop/api",
+        "notes",
+        "a/b/c/deep",
+    ];
+    let mut rows: Vec<FolderRepoRow> = rels
+        .iter()
+        .map(|rel| FolderRepoRow::new(repo(rel)))
+        .collect();
+    sort_rows(&mut rows);
+    let order: Vec<&str> = rows.iter().map(|r| r.repo.rel.as_str()).collect();
+    assert_eq!(
+        order,
+        [
+            "a/b/c/deep",
+            "archive/site.git",
+            "Notes",
+            "notes",
+            "shop",
+            "shop/api",
+            "shop/api-hotfix",
+            "shop/web",
+            "shop-x",
+            "tools/scripts",
+        ]
+    );
+    assert_eq!(path_order("shop/", "shop"), Ordering::Greater);
+    assert_eq!(path_order("b", "B"), Ordering::Greater);
+    assert_eq!(path_order("x", "x"), Ordering::Equal);
 }
 
 #[test]

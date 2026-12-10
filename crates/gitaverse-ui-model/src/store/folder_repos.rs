@@ -7,8 +7,9 @@
 //!   cancellation token, so one folder's scan never cancels another's; a new scan of the same
 //!   folder, Stop and closing the tab cancel it. Rows appear as the bridge's
 //!   [`BridgeEvent::FolderScanProgress`](crate::BridgeEvent::FolderScanProgress) events of the
-//!   current scan arrive; the final list replaces them and keeps the summaries,
-//!   selection and cursor of the paths still there.
+//!   current scan arrive, each in its place in the order of the relative paths
+//!   ([`sort_rows`]); the final list replaces them and keeps the summaries, selection and cursor
+//!   of the paths still there.
 //! - **Summaries.** After a scan the first [`SUMMARY_FIRST`] rows that are not bare are read in
 //!   batches of [`SUMMARY_BATCH`], one batch at a time; the list asks for more as it scrolls
 //!   ([`AppStore::note_folder_rows_shown`]), and the first [`SUMMARY_FIRST`] rows a filter
@@ -34,7 +35,7 @@ use crate::folder_repos::{
     ALL_OPEN_ALREADY, BARE_NO_WORKING_FOLDER, CONFIRM_ABOVE, FolderRepo, FolderRepoRow,
     FolderRepoSummaries, FolderRepos, ListMove, OPEN_ALREADY, OPEN_MANY_BODY, SCAN_STALE_MS,
     SUMMARIES_STALE_MS, SUMMARY_BATCH, SUMMARY_FIRST, ScanStatus, SummaryState, bulk_open_notice,
-    bulk_open_reason, moved_cursor, visible_rows,
+    bulk_open_reason, moved_cursor, selectable, selected_paths, sort_rows, visible_rows,
 };
 use crate::session::SESSION_TABS_MAX;
 use crate::state::{AppState, Confirm, RESTORE_REPO, Tab, TabKind, ToastOptions, folder_name};
@@ -272,6 +273,7 @@ impl AppStore {
                     FolderRepoRow { repo, summary }
                 })
                 .collect();
+            sort_rows(&mut r.rows);
             let rows = &r.rows;
             r.selected
                 .retain(|p| rows.iter().any(|row| &row.repo.path == p));
@@ -312,10 +314,14 @@ impl AppStore {
                 return false;
             };
             r.status = ScanStatus::Scanning { directories };
+            let before = r.rows.len();
             for repo in found {
                 if !r.rows.iter().any(|row| row.repo.path == repo.path) {
                     r.rows.push(FolderRepoRow::new(repo.clone()));
                 }
+            }
+            if r.rows.len() > before {
+                sort_rows(&mut r.rows);
             }
             true
         });
@@ -660,24 +666,29 @@ impl AppStore {
         self.edit_folder_repos(|r| r.cursor = moved_cursor(r, mv, page));
     }
 
-    /// Space or the check box: selects or unselects the row of `path`.
+    /// Space or the check box: selects or unselects the row of `path`. A row that cannot be
+    /// ticked ([`selectable`]: bare, or a tab shows it) is never selected.
     pub fn toggle_folder_repo(&self, path: &str) {
+        let open = self.state().open_repo_paths().contains(path);
         self.edit_folder_repos(|r| {
-            if r.row(path).is_none() {
+            let Some(row) = r.row(path) else {
                 return;
-            }
-            if !r.selected.remove(path) {
+            };
+            let can = selectable(row, open);
+            if !r.selected.remove(path) && can {
                 r.selected.insert(path.to_owned());
             }
         });
     }
 
-    /// Ctrl+A: selects the visible rows.
+    /// Ctrl+A: selects the visible rows that can be ticked (not bare, no tab shows them).
     pub fn select_all_folder_repos(&self) {
+        let open = self.state().open_repo_paths();
         self.edit_folder_repos(|r| {
             r.selected = visible_rows(r)
                 .into_iter()
                 .filter_map(|i| r.rows.get(i))
+                .filter(|row| selectable(row, open.contains(&row.repo.path)))
                 .map(|row| row.repo.path.clone())
                 .collect();
         });
@@ -706,16 +717,17 @@ impl AppStore {
         self.spawn(self.open_repository(path));
     }
 
-    /// "Open selected" or "Open all" in the header: the selected rows, or every visible row
-    /// when none is selected ([`open_all_folder_repos`](Self::open_all_folder_repos) for the
-    /// rules). When it ends, the rows a tab shows are unselected and the ones left out stay
-    /// selected.
+    /// "Open selected" or "Open all" in the header: the selected rows that can be ticked
+    /// ([`selected_paths`], what the button counts), or every visible row when none is
+    /// ([`open_all_folder_repos`](Self::open_all_folder_repos) for the rules). When it ends, the
+    /// rows a tab shows are unselected and the ones left out stay selected.
     pub fn open_folder_repos(&self) {
         let s = self.state();
         let Some(r) = s.active_folder_repos() else {
             return;
         };
-        let paths: Vec<String> = if r.selected.is_empty() {
+        let selected = selected_paths(r, &s.open_repo_paths());
+        let paths: Vec<String> = if selected.is_empty() {
             visible_rows(r)
                 .into_iter()
                 .filter_map(|i| r.rows.get(i))
@@ -723,11 +735,7 @@ impl AppStore {
                 .map(|row| row.repo.path.clone())
                 .collect()
         } else {
-            r.rows
-                .iter()
-                .filter(|row| !row.is_bare() && r.selected.contains(&row.repo.path))
-                .map(|row| row.repo.path.clone())
-                .collect()
+            selected
         };
         self.open_many(paths);
     }

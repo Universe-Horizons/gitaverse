@@ -181,6 +181,11 @@ impl World {
             .expect("the folder's repositories")
     }
 
+    /// The header's open button, with the tabs open now.
+    fn open_button(&self) -> (String, String) {
+        open_button(&self.repos(), &self.st().open_repo_paths())
+    }
+
     fn rels(&self) -> Vec<String> {
         self.repos()
             .rows
@@ -245,7 +250,8 @@ fn opening_a_folder_scans_it_and_lists_what_it_finds() {
     assert_eq!(calls[0].2, 0);
     let r = w.repos();
     assert_eq!(r.status, ScanStatus::Done);
-    assert_eq!(w.rels(), vec!["shop/api", "notes"]);
+    // In the order of their paths, not the scan's.
+    assert_eq!(w.rels(), vec!["notes", "shop/api"]);
     assert_eq!(r.scanned_at_ms, Some(DEMO_NOW));
     assert_eq!(w.header(), "2 found");
     assert_eq!(status_bar_suffix(&r).as_deref(), Some("2 repositories"));
@@ -272,7 +278,8 @@ fn progress_adds_rows_before_the_scan_ends_and_the_final_list_replaces_them() {
     assert_eq!(w.rels(), vec!["c"]);
     w.bridge
         .emit_folder_scan_progress(&id, 300, vec![repo("a"), repo("c")]);
-    assert_eq!(w.rels(), vec!["c", "a"]);
+    // A row found later goes where its path puts it.
+    assert_eq!(w.rels(), vec!["a", "c"]);
     // Nothing is read while the scan runs.
     assert!(w.summary_calls().is_empty());
     w.bridge.release_scan(0);
@@ -671,7 +678,7 @@ fn the_filter_cursor_and_selection_work_on_the_visible_rows() {
 
     w.store.toggle_folder_repo(&path(2));
     w.store.toggle_folder_repo(&path(4));
-    assert_eq!(open_button(&w.repos()).0, "Open selected (2)");
+    assert_eq!(w.open_button().0, "Open selected (2)");
     w.store.toggle_folder_repo(&path(4));
     assert_eq!(w.repos().selected.len(), 1);
     // A path that is not a row is not selected.
@@ -693,7 +700,7 @@ fn the_filter_cursor_and_selection_work_on_the_visible_rows() {
     // Escape.
     w.store.clear_folder_repo_selection();
     assert!(w.repos().selected.is_empty());
-    assert_eq!(open_button(&w.repos()).1, "Open all 2 repositories");
+    assert_eq!(w.open_button().1, "Open all 2 repositories");
 }
 
 // ------------------------------------------------------------------ opening
@@ -834,7 +841,7 @@ fn the_rows_opened_are_unselected_when_the_bulk_open_ends() {
     for rel in ["r000", "r001", "r002"] {
         w.store.toggle_folder_repo(&under(rel));
     }
-    assert_eq!(open_button(&w.repos()).0, "Open selected (3)");
+    assert_eq!(w.open_button().0, "Open selected (3)");
     w.bridge.lock().hold = true;
     w.store.open_folder_repos();
     w.ex.settle();
@@ -850,7 +857,7 @@ fn the_rows_opened_are_unselected_when_the_bulk_open_ends() {
     // The one that failed stays selected, to try again.
     let selected: Vec<String> = w.repos().selected.into_iter().collect();
     assert_eq!(selected, vec![under("r002")]);
-    assert_eq!(open_button(&w.repos()).0, "Open selected (1)");
+    assert_eq!(w.open_button().0, "Open selected (1)");
 }
 
 #[test]
@@ -859,26 +866,69 @@ fn opening_the_selected_rows_unselects_them_and_the_button_says_open_all_again()
     for rel in ["r000", "r002", "r004"] {
         w.store.toggle_folder_repo(&under(rel));
     }
-    assert_eq!(open_button(&w.repos()).0, "Open selected (3)");
+    assert_eq!(w.open_button().0, "Open selected (3)");
     w.store.open_folder_repos();
     w.ex.settle();
     assert_eq!(w.last_toast().msg, "Opened 3 repositories");
     assert!(w.repos().selected.is_empty());
-    assert_eq!(open_button(&w.repos()).0, "Open all");
+    assert_eq!(w.open_button().0, "Open all");
 
-    // A selected row that has a tab already is unselected too, with the ones opened.
+    // A row that has a tab cannot be ticked: only r001 is selected, and only it opens.
     w.store.toggle_folder_repo(&under("r000"));
     w.store.toggle_folder_repo(&under("r001"));
+    assert_eq!(w.open_button().0, "Open selected (1)");
     w.store.open_folder_repos();
     w.ex.settle();
     assert_eq!(w.last_toast().msg, "Opened 1 repository");
     assert!(w.repos().selected.is_empty());
 
-    // Every selected row has a tab: nothing to open, and nothing stays selected.
-    w.store.toggle_folder_repo(&under("r002"));
+    // Every visible row has a tab but r003: "Open all" opens it, then says none is left.
+    w.store.open_folder_repos();
+    w.ex.settle();
+    assert_eq!(w.last_toast().msg, "Opened 1 repository");
     w.store.open_folder_repos();
     assert_eq!(w.last_toast().msg, ALL_OPEN_ALREADY);
     assert!(w.repos().selected.is_empty());
+}
+
+#[test]
+fn bare_rows_and_rows_a_tab_shows_are_never_ticked() {
+    let mut repos = many(4);
+    repos[1].kind = FolderRepoKind::Bare;
+    let w = art(|b| script(b, &repos));
+    // r002 opens in a tab.
+    w.store.toggle_folder_repo(&under("r002"));
+    w.store.open_folder_repos();
+    w.ex.settle();
+    assert!(w.st().open_repo_paths().contains(&under("r002")));
+
+    // Space on a bare row or an open one does nothing.
+    w.store.toggle_folder_repo(&under("r001"));
+    w.store.toggle_folder_repo(&under("r002"));
+    assert!(w.repos().selected.is_empty());
+    assert_eq!(w.open_button().0, "Open all");
+    // Ctrl+A leaves them out: the count is what opens.
+    w.store.select_all_folder_repos();
+    let selected: Vec<String> = w.repos().selected.into_iter().collect();
+    assert_eq!(selected, vec![under("r000"), under("r003")]);
+    assert_eq!(w.open_button().0, "Open selected (2)");
+
+    // A ticked row that a tab shows since no longer counts, and Space unticks it.
+    w.store.open_folder_repo(&under("r003"));
+    w.ex.settle();
+    w.store.activate_tab(0);
+    w.ex.settle();
+    assert!(w.repos().selected.contains(&under("r003")));
+    assert_eq!(w.open_button().0, "Open selected (1)");
+    w.store.toggle_folder_repo(&under("r003"));
+    assert!(!w.repos().selected.contains(&under("r003")));
+    w.store.toggle_folder_repo(&under("r003"));
+    assert!(!w.repos().selected.contains(&under("r003")));
+    // "Open selected" opens r000 alone.
+    w.store.open_folder_repos();
+    w.ex.settle();
+    assert_eq!(w.last_toast().msg, "Opened 1 repository");
+    assert!(w.st().open_repo_paths().contains(&under("r000")));
 }
 
 #[test]
