@@ -80,6 +80,7 @@ fn lay(nodes: &[(&str, usize, f64)], edges: &[(&str, &str, &str)]) -> ArchLayout
             icon: "widgets",
             shape: Shape::Part,
             title: (*key).to_owned(),
+            card_title: (*key).to_owned(),
             kind_line: String::new(),
             path: None,
             extra: Vec::new(),

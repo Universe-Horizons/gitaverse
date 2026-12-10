@@ -60,6 +60,16 @@ pub const LANE_HEAD: f64 = 52.0;
 pub const MARGIN: f64 = 24.0;
 /// The cards of a band at the most, before it wraps.
 pub const BAND_MAX: usize = 6;
+/// The components Components draws at the least before their cards leave out the prefix their
+/// names share ([`ArchNode::card_title`]): with two, the prefix may be all their names say
+/// alike by chance.
+pub const SHARED_PREFIX_MIN_PARTS: usize = 3;
+/// The characters a shared prefix has at the least before the cards leave it out ("ui-" from
+/// "ui-model" and "ui-theme" is dropped, "a-" never).
+pub const SHARED_PREFIX_MIN_CHARS: usize = 3;
+/// The characters that end a shared prefix: it is cut back to just after the last of them, so
+/// that a card never starts in the middle of a word.
+pub const PREFIX_SEPARATORS: [char; 5] = ['-', '_', '.', '/', ':'];
 /// The parts drawn per diagram at the most.
 pub const MAX_PARTS: usize = 80;
 /// The links drawn per diagram at the most.
@@ -271,8 +281,13 @@ pub struct ArchNode {
     pub icon: &'static str,
     /// Its shape.
     pub shape: Shape,
-    /// Its name.
+    /// Its full name: the tooltip, the accessible name, the outline, Details and every lookup by
+    /// name use it.
     pub title: String,
+    /// What its card draws: its [`title`](Self::title), except in Components, where a card
+    /// leaves out the prefix every drawn component's name shares ("ui-model" for
+    /// "acme-ui-model"; [`shared_prefix`]).
+    pub card_title: String,
     /// The kind in words, then the technology ("Worker · Node.js, `BullMQ`").
     pub kind_line: String,
     /// Its root path (mono, muted), when it has one.
@@ -634,6 +649,7 @@ fn part(model: &ArchModel, id: &ElementId, lane: usize) -> Cand {
     };
     let name = part_name(model, id).text();
     let description = part_description(&kind_line, path.as_deref());
+    let title = element_name(model, id);
     Cand {
         node: ArchNode {
             id: Some(id.clone()),
@@ -642,7 +658,8 @@ fn part(model: &ArchModel, id: &ElementId, lane: usize) -> Cand {
             tone,
             icon,
             shape,
-            title: element_name(model, id),
+            card_title: title.clone(),
+            title,
             kind_line,
             path,
             extra: Vec::new(),
@@ -1145,6 +1162,7 @@ fn pipelines(model: &ArchModel, visits: &mut usize) -> ArchLayout {
                     icon: tone_icon(None, Tone::Neutral),
                     shape: Shape::Actor,
                     description: part_description(&kind_line, None),
+                    card_title: title.clone(),
                     title,
                     kind_line,
                     path: None,
@@ -1733,6 +1751,7 @@ fn components(model: &ArchModel, options: &LayoutOptions, visits: &mut usize) ->
                 }
                 .text(),
                 description: part_description(&kind_line, None),
+                card_title: title.clone(),
                 title,
                 kind_line,
                 path: None,
@@ -1774,27 +1793,37 @@ fn components(model: &ArchModel, options: &LayoutOptions, visits: &mut usize) ->
             bands.push((rank, chunk));
         }
     }
-    // Geometry: the layers top to bottom, their bands inside a tinted background.
+    // Geometry: the layers top to bottom, their bands inside a tinted background. Every layer's
+    // background is as wide as the widest band of all, and each band is centred in it.
+    let layers: Vec<(Option<usize>, Vec<Vec<Cand>>)> = order
+        .iter()
+        .map(|rank| {
+            let these: Vec<Vec<Cand>> = bands
+                .iter_mut()
+                .filter(|(r, _)| r == rank)
+                .map(|(_, cs)| std::mem::take(cs))
+                .collect();
+            (*rank, these)
+        })
+        .filter(|(_, these)| !these.is_empty())
+        .collect();
+    let inner = layers
+        .iter()
+        .flat_map(|(_, these)| these.iter().map(|cs| row_width(cs.len())))
+        .fold(0.0_f64, f64::max);
+    let widest = inner + 2.0 * GROUP_PAD;
     let mut nodes: Vec<ArchNode> = Vec::new();
     let mut lanes: Vec<ArchLane> = Vec::new();
     let mut out_groups: Vec<ArchGroup> = Vec::new();
     let mut y = MARGIN;
-    let mut widest = 0.0_f64;
-    for rank in &order {
-        let these: Vec<Vec<Cand>> = bands
-            .iter_mut()
-            .filter(|(r, _)| r == rank)
-            .map(|(_, cs)| std::mem::take(cs))
-            .collect();
-        if these.is_empty() {
-            continue;
-        }
+    for (rank, these) in layers {
         let top = y;
         let mut band_y = top + LANE_HEAD;
         let mut group_lanes = Vec::new();
-        let mut group_w = 0.0_f64;
         for cs in these {
-            let mut x = MARGIN + GROUP_PAD;
+            let w = row_width(cs.len());
+            let start = MARGIN + GROUP_PAD + (inner - w) / 2.0;
+            let mut x = start;
             let mut idx = Vec::new();
             let li = lanes.len();
             for c in cs {
@@ -1811,12 +1840,10 @@ fn components(model: &ArchModel, options: &LayoutOptions, visits: &mut usize) ->
                 idx.push(nodes.len());
                 nodes.push(n);
             }
-            let w = x - SLOT_GAP - (MARGIN + GROUP_PAD);
-            group_w = group_w.max(w);
             lanes.push(ArchLane {
                 label: String::new(),
                 rect: Rect {
-                    x: MARGIN + GROUP_PAD,
+                    x: start,
                     y: band_y,
                     w,
                     h: COMPONENT_H,
@@ -1827,21 +1854,33 @@ fn components(model: &ArchModel, options: &LayoutOptions, visits: &mut usize) ->
             band_y += COMPONENT_H + BAND_GAP;
         }
         let bottom = band_y - BAND_GAP + GROUP_PAD;
-        let name = layer_name(*rank);
+        let name = layer_name(rank);
         out_groups.push(ArchGroup {
             key: format!("layer:{name}"),
             label: name,
-            tone: layer_tone_of(*rank),
+            tone: layer_tone_of(rank),
             rect: Rect {
                 x: MARGIN,
                 y: top,
-                w: group_w + 2.0 * GROUP_PAD,
+                w: widest,
                 h: bottom - top,
             },
             lanes: group_lanes,
         });
-        widest = widest.max(group_w + 2.0 * GROUP_PAD);
         y = bottom + BAND_GAP;
+    }
+    let titles: Vec<&str> = nodes
+        .iter()
+        .filter(|n| n.kind == Some(ElementKind::Component))
+        .map(|n| n.title.as_str())
+        .collect();
+    if let Some(cut) = shared_prefix(&titles) {
+        for n in nodes
+            .iter_mut()
+            .filter(|n| n.kind == Some(ElementKind::Component))
+        {
+            n.card_title = n.title.get(cut..).unwrap_or(&n.title).to_owned();
+        }
     }
     let height = (y - BAND_GAP + MARGIN).max(2.0 * MARGIN);
     finish(
@@ -1859,6 +1898,39 @@ fn components(model: &ArchModel, options: &LayoutOptions, visits: &mut usize) ->
         edges,
         visits,
     )
+}
+
+/// The width of a band of `cards` Components cards: the cards and the gaps between them.
+fn row_width(cards: usize) -> f64 {
+    let n = f64::from(u32::try_from(cards).unwrap_or(u32::MAX));
+    (n * COMPONENT_W + (n - 1.0) * SLOT_GAP).max(0.0)
+}
+
+/// The length in bytes of the prefix that the cards of `titles` leave out: the longest prefix
+/// they all share, cut back to just after its last separator ([`PREFIX_SEPARATORS`]). `None`
+/// (nothing is left out) with fewer than [`SHARED_PREFIX_MIN_PARTS`] titles, a prefix shorter
+/// than [`SHARED_PREFIX_MIN_CHARS`] characters, or a title that is the prefix and nothing more.
+pub fn shared_prefix(titles: &[&str]) -> Option<usize> {
+    if titles.len() < SHARED_PREFIX_MIN_PARTS {
+        return None;
+    }
+    let first = titles.first()?;
+    // The longest shared prefix, in bytes at a character boundary of every title.
+    let mut len = first.len();
+    for t in titles.iter().skip(1) {
+        len = first
+            .char_indices()
+            .zip(t.chars())
+            .find(|((_, a), b)| a != b)
+            .map_or(first.len().min(t.len()), |((i, _), _)| i)
+            .min(len);
+    }
+    let shared = first.get(..len)?;
+    let cut = shared.rfind(PREFIX_SEPARATORS)? + 1;
+    let prefix = first.get(..cut)?;
+    let long_enough = prefix.chars().count() >= SHARED_PREFIX_MIN_CHARS;
+    let all_longer = titles.iter().all(|t| t.len() > cut);
+    (long_enough && all_longer).then_some(cut)
 }
 
 /// The key of a layer's group node (`group:Core`), the key [`LayoutOptions::expanded`] holds.

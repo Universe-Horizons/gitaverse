@@ -724,3 +724,291 @@ fn a_node_carries_its_accessible_name_description_and_tooltip() {
         "web, component, layer Apps"
     );
 }
+
+// ------------------------------------------------------------------ Components as the mock
+
+/// Components' bands (ui-spec.md section 5, the mock): every layer's background has the same
+/// left edge and width, each band is centred in it (the room left and right of it equal within
+/// half a pixel), every card lies inside its layer's background, every link ends on its card's
+/// edge and no route passes through a card.
+fn check_bands(l: &ArchLayout) {
+    assert_eq!(l.orientation, Orientation::Bands);
+    let first = l.groups.first().expect("a layer").rect;
+    for g in &l.groups {
+        assert!(
+            (g.rect.x - first.x).abs() < 1e-9 && (g.rect.w - first.w).abs() < 1e-9,
+            "{} is {:?}, the first layer {first:?}",
+            g.key,
+            g.rect
+        );
+        for &li in &g.lanes {
+            let lane = &l.lanes[li];
+            let cards: Vec<Rect> = lane.nodes.iter().map(|i| l.nodes[*i].rect).collect();
+            let left = cards.iter().map(|r| r.x).fold(f64::INFINITY, f64::min);
+            let right = cards
+                .iter()
+                .map(Rect::right)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let (room_l, room_r) = (left - g.rect.x, g.rect.right() - right);
+            assert!(
+                (room_l - room_r).abs() <= 0.5,
+                "band {li} of {}: {room_l} left of it, {room_r} right",
+                g.key
+            );
+            for r in &cards {
+                assert!(
+                    r.x >= g.rect.x
+                        && r.right() <= g.rect.right()
+                        && r.y >= g.rect.y
+                        && r.bottom() <= g.rect.bottom(),
+                    "a card {r:?} outside {} {:?}",
+                    g.key,
+                    g.rect
+                );
+            }
+        }
+    }
+    for e in &l.edges {
+        let to = l.nodes[e.to].rect;
+        let tip = e.route.arrow[0];
+        let on_edge = (tip.y - to.y).abs() < 1e-6
+            || (tip.y - to.bottom()).abs() < 1e-6
+            || (tip.x - to.x).abs() < 1e-6
+            || (tip.x - to.right()).abs() < 1e-6;
+        assert!(to.contains(tip) && on_edge, "{} ends at {tip:?}", e.key);
+        for n in &l.nodes {
+            let inside = Rect {
+                x: n.rect.x + 0.5,
+                y: n.rect.y + 0.5,
+                w: n.rect.w - 1.0,
+                h: n.rect.h - 1.0,
+            };
+            for (_, p) in &e.route.table {
+                assert!(!inside.contains(*p), "{} crosses {} at {p:?}", e.key, n.key);
+            }
+        }
+    }
+    check_geometry(l);
+}
+
+/// Three layers of three, two and one cards, as the demo's Apps, Shared and Other.
+fn three_two_one() -> ArchModel {
+    model(|m| {
+        m.layers = vec!["Shared".into(), "Apps".into()];
+        m.components = vec![
+            cmp("apps/web", Some("Apps")),
+            cmp("apps/api", Some("Apps")),
+            cmp("apps/worker", Some("Apps")),
+            cmp("packages/db", Some("Shared")),
+            cmp("packages/types", Some("Shared")),
+            cmp("tools/test-utils", None),
+        ];
+        let id = |d: &str| ElementId::component_package(d);
+        let dep = |a: &str, b: &str| rel(&id(a), &id(b), RelationKind::DependsOn, "depends on");
+        m.relations = vec![
+            dep("apps/web", "packages/types"),
+            dep("apps/api", "packages/db"),
+            dep("apps/worker", "packages/db"),
+            dep("apps/worker", "tools/test-utils"),
+        ];
+    })
+}
+
+#[test]
+fn every_layer_is_as_wide_as_the_widest_and_centres_its_bands() {
+    let l = arch_layout(
+        &three_two_one(),
+        None,
+        Diagram::Components,
+        &LayoutOptions::default(),
+    );
+    let sizes: Vec<usize> = l.lanes.iter().map(|b| b.nodes.len()).collect();
+    assert_eq!(sizes, [3, 2, 1]);
+    check_bands(&l);
+    // The picture keeps its width: the widest band and the margins.
+    let widest = 3.0 * COMPONENT_W + 2.0 * SLOT_GAP + 2.0 * GROUP_PAD;
+    assert!((l.groups[0].rect.w - widest).abs() < 1e-9);
+    assert!((l.width - (widest + 2.0 * MARGIN)).abs() < 1e-9);
+    // The one card of Other stands in the middle.
+    let lone = l.nodes[l.lanes[2].nodes[0]].rect;
+    assert!((lone.center().x - l.groups[2].rect.center().x).abs() < 1e-9);
+    // The order within a band is that of the crossings' sweeps, left to right.
+    let xs: Vec<f64> = l.lanes[0]
+        .nodes
+        .iter()
+        .map(|i| l.nodes[*i].rect.x)
+        .collect();
+    assert!(xs.windows(2).all(|w| w[0] < w[1]));
+    // The strip above a layer's first band stays LANE_HEAD.
+    for g in &l.groups {
+        let band = &l.lanes[g.lanes[0]];
+        assert!((band.rect.y - (g.rect.y + LANE_HEAD)).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn the_demo_and_larger_layers_keep_their_bands_centred() {
+    let demo = demo_model();
+    for options in [
+        LayoutOptions::default(),
+        LayoutOptions {
+            show_dev: true,
+            ..LayoutOptions::default()
+        },
+    ] {
+        check_bands(&arch_layout(&demo, None, Diagram::Components, &options));
+    }
+    check_bands(&arch_layout(
+        &layered(),
+        None,
+        Diagram::Components,
+        &LayoutOptions::default(),
+    ));
+    let big = big_layer(30);
+    check_bands(&arch_layout(
+        &big,
+        None,
+        Diagram::Components,
+        &LayoutOptions::default(),
+    ));
+    let open = LayoutOptions {
+        expanded: [group_key("Core")].into_iter().collect(),
+        ..LayoutOptions::default()
+    };
+    check_bands(&arch_layout(&big, None, Diagram::Components, &open));
+}
+
+/// Components named `names`, in no layer.
+fn named(names: &[&str]) -> ArchModel {
+    model(|m| {
+        m.components = names
+            .iter()
+            .map(|n| cmp(&format!("crates/{n}"), None))
+            .collect();
+    })
+}
+
+/// What the cards of `m`'s Components draw, by full name.
+fn card_titles(
+    m: &ArchModel,
+    diff: Option<&ModelDiff>,
+    options: &LayoutOptions,
+) -> BTreeMap<String, String> {
+    arch_layout(m, diff, Diagram::Components, options)
+        .nodes
+        .iter()
+        .map(|n| (n.title.clone(), n.card_title.clone()))
+        .collect()
+}
+
+fn pairs(items: &[(&str, &str)]) -> BTreeMap<String, String> {
+    items
+        .iter()
+        .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+        .collect()
+}
+
+#[test]
+fn a_component_card_leaves_out_the_prefix_every_name_shares() {
+    let m = named(&["acme-core", "acme-ui-model", "acme-git-read"]);
+    assert_eq!(
+        card_titles(&m, None, &LayoutOptions::default()),
+        pairs(&[
+            ("acme-core", "core"),
+            ("acme-ui-model", "ui-model"),
+            ("acme-git-read", "git-read"),
+        ])
+    );
+    // The prefix is cut back to its last separator: "acme-adapter-" is shared by two only.
+    let m = named(&["acme-adapter-claude", "acme-adapter-git", "acme-ui-model"]);
+    assert_eq!(
+        card_titles(&m, None, &LayoutOptions::default()),
+        pairs(&[
+            ("acme-adapter-claude", "adapter-claude"),
+            ("acme-adapter-git", "adapter-git"),
+            ("acme-ui-model", "ui-model"),
+        ])
+    );
+    // The full name stays everywhere else: the title, the tooltip and the accessible name.
+    let l = arch_layout(&m, None, Diagram::Components, &LayoutOptions::default());
+    let n = &l.nodes[l.node_by_key("cmp:crates/acme-ui-model").unwrap()];
+    assert_eq!(n.title, "acme-ui-model");
+    assert!(
+        n.tooltip().starts_with("acme-ui-model\n"),
+        "{}",
+        n.tooltip()
+    );
+    assert!(n.name.starts_with("acme-ui-model, "), "{}", n.name);
+}
+
+#[test]
+fn nothing_is_left_out_when_a_name_is_the_prefix_or_two_parts_share_it() {
+    let full = |names: &[&str]| -> BTreeMap<String, String> {
+        names
+            .iter()
+            .map(|n| ((*n).to_owned(), (*n).to_owned()))
+            .collect()
+    };
+    for names in [
+        &["acme", "acme-core", "acme-ui-model", "acme-git-read"][..],
+        &["acme-core", "acme-ui-model"][..],
+        &["a-core", "a-ui", "a-git"][..],
+        &["core", "ui", "git"][..],
+    ] {
+        assert_eq!(
+            card_titles(&named(names), None, &LayoutOptions::default()),
+            full(names),
+            "{names:?}"
+        );
+    }
+    // The demo's seven components keep their names, and so does every other diagram's card.
+    let demo = demo_model();
+    for l in all_layouts(&demo) {
+        for n in &l.nodes {
+            assert_eq!(n.card_title, n.title, "{:?} {}", l.diagram, n.key);
+        }
+    }
+    let k = arch_layout(&demo, None, Diagram::Components, &LayoutOptions::default());
+    assert_eq!(k.nodes.len(), 7);
+}
+
+#[test]
+fn a_removed_component_counts_for_the_prefix_while_it_is_drawn() {
+    let base = named(&["acme-core", "acme-ui-model", "acme-git-read", "legacy-cli"]);
+    let shown = named(&["acme-core", "acme-ui-model", "acme-git-read"]);
+    let (diff, merged) = super::super::since::compare(&base, &BTreeMap::new(), &shown);
+    let drawn = card_titles(&merged, Some(&diff), &LayoutOptions::default());
+    assert_eq!(
+        drawn.get("legacy-cli").map(String::as_str),
+        Some("legacy-cli")
+    );
+    assert_eq!(
+        drawn.get("acme-core").map(String::as_str),
+        Some("acme-core"),
+        "the removed legacy-cli shares no prefix"
+    );
+    let hidden = LayoutOptions {
+        show_removed: false,
+        ..LayoutOptions::default()
+    };
+    assert_eq!(
+        card_titles(&merged, Some(&diff), &hidden),
+        pairs(&[
+            ("acme-core", "core"),
+            ("acme-ui-model", "ui-model"),
+            ("acme-git-read", "git-read"),
+        ])
+    );
+}
+
+#[test]
+fn the_shared_prefix_ends_after_a_separator_on_a_character_boundary() {
+    assert_eq!(shared_prefix(&["a.b.c", "a.b.d", "a.b.e"]), Some(4));
+    assert_eq!(shared_prefix(&["über-a", "über-b", "über-c"]), Some(6));
+    assert_eq!(shared_prefix(&["é-core", "é-ui", "é-git"]), None);
+    assert_eq!(shared_prefix(&["src/x", "src/y", "src/z"]), Some(4));
+    assert_eq!(shared_prefix(&["ns::a", "ns::b", "ns::c"]), Some(4));
+    assert_eq!(shared_prefix(&["my_a", "my_b", "my_c"]), Some(3));
+    assert_eq!(shared_prefix(&["acme-x", "acme-y", "acmez"]), None);
+    assert_eq!(shared_prefix(&[]), None);
+}

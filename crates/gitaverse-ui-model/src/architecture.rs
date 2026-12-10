@@ -72,9 +72,10 @@ pub use self::layout::{
     CARD_CHROME, CARD_H, CARD_LINE, CARD_NAME_ROW, CARD_W, COMPONENT_H, COMPONENT_W, ENTITY_HEAD,
     ENTITY_LINE, GROUP_PAD, LABEL_CHAR, LABEL_FONT, LABEL_H, LABEL_MIN_FONT, LABEL_PAD, LABEL_ROOM,
     LANE_GAP, LANE_HEAD, LabelPlaces, LayoutOptions, MARGIN, MARK_ROOM, MAX_FIELDS, MAX_LINKS,
-    MAX_PARTS, MAX_PER_LAYER, MAX_SERVICES, Orientation, ROW_GAP, Rect, SLOT_GAP, Shape,
-    arch_first, arch_last, arch_layout, arch_layout_of, arch_move, diagram_of, group_key,
-    is_canvas, label_scale, label_text, label_width, left_out_text, placeholder_text,
+    MAX_PARTS, MAX_PER_LAYER, MAX_SERVICES, Orientation, PREFIX_SEPARATORS, ROW_GAP, Rect,
+    SHARED_PREFIX_MIN_CHARS, SHARED_PREFIX_MIN_PARTS, SLOT_GAP, Shape, arch_first, arch_last,
+    arch_layout, arch_layout_of, arch_move, diagram_of, group_key, is_canvas, label_scale,
+    label_text, label_width, left_out_text, placeholder_text, shared_prefix,
 };
 pub use self::legend::{
     ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,
