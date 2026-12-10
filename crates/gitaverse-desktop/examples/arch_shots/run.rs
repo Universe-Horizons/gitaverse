@@ -98,14 +98,15 @@ pub(crate) type Found = Vec<(String, Option<Bounds<Pixels>>)>;
 /// What names the debug selectors to measure, from the store's state at the target.
 pub(crate) type Selectors = Box<dyn Fn(&AppState) -> Vec<String>>;
 
-/// Selectors asked for in one state, and their window bounds once the state is reached.
+/// Selectors asked for in states of one scene, and their window bounds once each state is
+/// reached.
 pub(crate) struct Target {
-    /// The state's name.
-    pub(crate) state: &'static str,
+    /// The states' names.
+    pub(crate) states: Vec<&'static str>,
     /// The debug selectors, from the state as it is then.
     pub(crate) selectors: Selectors,
-    /// What was found.
-    pub(crate) found: Option<Found>,
+    /// What was found, by state, in the order the scene reached them.
+    pub(crate) found: Vec<(&'static str, Found)>,
 }
 
 /// What the drivers do at a state.

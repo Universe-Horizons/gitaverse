@@ -11,6 +11,7 @@ use image::RgbaImage;
 
 use crate::measure::{self, mean_color};
 use crate::run::{Capture, Config};
+use crate::table::{Scene, Zoom};
 
 /// A check: its name and what it judges of the run's captures.
 pub(crate) type Check = (
@@ -27,6 +28,10 @@ pub(crate) const CHECKS: &[Check] = &[
     ("no border crosses a badge's word", badges_on_border),
     ("no two labels of the api cover each other", labels_apart),
     ("no two link marks cover each other", marks_apart),
+    (
+        "a fitted picture keeps clear of the corner controls",
+        fit_clear_of_corner,
+    ),
 ];
 
 /// Every capture is the window's size times its scale factor, and not one flat colour; the file
@@ -543,6 +548,102 @@ fn marks_apart(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
     }
     if wrong.is_empty() {
         Ok(seen.join("; "))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// The floor of the view's automatic fit (the mock's 50 %): a picture larger than the canvas
+/// even at it may reach under the corner controls.
+const FIT_FLOOR: f64 = 0.5;
+
+/// What a state draws of its diagram, for [`fit_clear_of_corner`]: the cards' keys and the
+/// layout's size at 100 %, or nothing when it shows no canvas.
+type Drawn = Option<(Vec<String>, (f64, f64))>;
+
+/// In every picture at the view's own fit (the table's `Zoom::Fit`) that shows a diagram on the
+/// canvas, of the demo and of the model given with `--model`, no card shares any area with the
+/// corner controls (Labels, the zoom and Fit), unless the picture is larger than the canvas
+/// even at the fit's floor (it then starts at the canvas's edge as before).
+fn fit_clear_of_corner(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    let mut scenes: Vec<(Scene, Vec<&'static str>)> = Vec::new();
+    for c in captures.iter().filter(|c| c.state.zoom == Zoom::Fit) {
+        match scenes.iter_mut().find(|(s, _)| *s == c.state.scene) {
+            Some((_, names)) => names.push(c.state.name),
+            None => scenes.push((c.state.scene, vec![c.state.name])),
+        }
+    }
+    let mut wrong = Vec::new();
+    let (mut clear, mut larger) = (Vec::new(), Vec::new());
+    for (_, names) in scenes {
+        let drawn: Rc<RefCell<Vec<Drawn>>> = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&drawn);
+        let found = measure::measure_all(cfg, &names, move |s| {
+            let layout = s
+                .active_architecture()
+                .filter(|v| v.shown)
+                .and_then(|v| v.layout.as_deref())
+                .filter(|l| !l.nodes.is_empty());
+            let Some(l) = layout else {
+                seen.borrow_mut().push(None);
+                return Vec::new();
+            };
+            let keys: Vec<String> = l.nodes.iter().map(|n| n.key.clone()).collect();
+            let mut sels: Vec<String> = keys.iter().map(|k| format!("arch-card-{k}")).collect();
+            sels.push("arch-zoom".to_owned());
+            sels.push("arch-canvas".to_owned());
+            seen.borrow_mut().push(Some((keys, (l.width, l.height))));
+            sels
+        });
+        for ((state, found), drawn) in found.into_iter().zip(drawn.borrow().iter()) {
+            let Some((keys, (lw, lh))) = drawn else {
+                continue;
+            };
+            let bounds: HashMap<String, Bounds<Pixels>> = found
+                .into_iter()
+                .filter_map(|(sel, b)| Some((sel, b?)))
+                .collect();
+            let (Some(corner), Some(canvas)) = (bounds.get("arch-zoom"), bounds.get("arch-canvas"))
+            else {
+                continue;
+            };
+            let too_large = lw * FIT_FLOOR > f64::from(f32::from(canvas.size.width))
+                || lh * FIT_FLOOR > f64::from(f32::from(canvas.size.height));
+            let under: Vec<&String> = keys
+                .iter()
+                .filter(|k| {
+                    bounds
+                        .get(&format!("arch-card-{k}"))
+                        .is_some_and(|b| b.intersects(corner))
+                })
+                .collect();
+            if too_large {
+                larger.push(format!("{state} ({} under)", under.len()));
+            } else if under.is_empty() {
+                clear.push(state);
+            } else {
+                wrong.push(format!(
+                    "{state}: {} under the corner controls {corner:?}",
+                    under
+                        .iter()
+                        .map(|k| k.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
+    }
+    if wrong.is_empty() {
+        Ok(format!(
+            "{} pictures clear; larger than the canvas at {:.0} %: {}",
+            clear.len(),
+            FIT_FLOOR * 100.0,
+            if larger.is_empty() {
+                "none".to_owned()
+            } else {
+                larger.join(", ")
+            }
+        ))
     } else {
         Err(wrong.join("; "))
     }

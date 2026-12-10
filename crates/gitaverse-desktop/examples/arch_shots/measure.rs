@@ -34,16 +34,36 @@ pub(crate) fn measure(
     state: &'static str,
     selectors: impl Fn(&AppState) -> Vec<String> + 'static,
 ) -> Found {
-    let scene = Run::state(state).scene;
+    let Some((_, found)) = measure_all(cfg, &[state], selectors).pop() else {
+        panic!("the scene never reached {state}")
+    };
+    found
+}
+
+/// [`measure`] in each of `states`, which one scene takes, in one pass of that scene: the bounds
+/// by state, in the order the scene reaches them.
+pub(crate) fn measure_all(
+    cfg: &Config,
+    states: &[&'static str],
+    selectors: impl Fn(&AppState) -> Vec<String> + 'static,
+) -> Vec<(&'static str, Found)> {
+    let Some(first) = states.first() else {
+        return Vec::new();
+    };
+    let scene = Run::state(first).scene;
+    assert!(
+        states.iter().all(|s| Run::state(s).scene == scene),
+        "the states of one measure are taken by one scene"
+    );
     let run = Rc::new(Run {
         cfg: Config {
             only: Vec::new(),
             ..cfg.clone()
         },
         mode: Mode::Measure(RefCell::new(Target {
-            state,
+            states: states.to_vec(),
             selectors: Box::new(selectors),
-            found: None,
+            found: Vec::new(),
         })),
         captures: RefCell::new(Vec::new()),
     });
@@ -51,11 +71,14 @@ pub(crate) fn measure(
     let Mode::Measure(target) = &run.mode else {
         unreachable!("a measuring run")
     };
-    target
-        .borrow_mut()
-        .found
-        .take()
-        .unwrap_or_else(|| panic!("the scene never reached {state}"))
+    let found = std::mem::take(&mut target.borrow_mut().found);
+    for s in states {
+        assert!(
+            found.iter().any(|(name, _)| name == s),
+            "the scene never reached {s}"
+        );
+    }
+    found
 }
 
 /// The mean colour (red, green, blue, alpha, each 0 to 255) of `rect`, given in window points,
@@ -184,9 +207,14 @@ impl Driver for Measure {
         let Mode::Measure(target) = &run.mode else {
             unreachable!("Measure only measures")
         };
-        if target.borrow().state != name || target.borrow().found.is_some() {
+        let wanted = {
+            let t = target.borrow();
+            let state = t.states.iter().find(|s| **s == name).copied();
+            state.filter(|s| !t.found.iter().any(|(done, _)| done == s))
+        };
+        let Some(state) = wanted else {
             return;
-        }
+        };
         self.frame();
         let selectors = (target.borrow().selectors)(&self.store.state());
         let found = selectors
@@ -196,7 +224,7 @@ impl Driver for Measure {
                 (sel, bounds)
             })
             .collect();
-        target.borrow_mut().found = Some(found);
+        target.borrow_mut().found.push((state, found));
     }
 }
 
