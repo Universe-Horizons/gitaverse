@@ -1,0 +1,27 @@
+[package]
+name = "gitaverse-arch-detect"
+description = "Gitaverse architecture discovery: the walk rules, which files to read within budgets, the assembly of detector facts into a canonical architecture model with stable ids, and discover. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-arch-model.workspace = true
+gitaverse-arch-manifests.workspace = true
+gitaverse-arch-code.workspace = true
+gitaverse-change-map.workspace = true
+
+[dev-dependencies]
+# The end-to-end goldens and the `discover` example render the export.
+gitaverse-arch-export.workspace = true
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
