@@ -4,6 +4,8 @@
 //! repeated here; the type scale, spacing, radii and icon sizes are
 //! `gitaverse_ui_theme::metrics`.
 
+use gitaverse_ui_model::architecture::{LANE_HEAD, Lod};
+use gitaverse_ui_theme::metrics::font;
 use gpui::{Pixels, px};
 
 // ------------------------------------------------------------------ zoom
@@ -134,6 +136,54 @@ pub(crate) const PAN_THRESHOLD: f32 = 4.0;
 pub(crate) const ZOOM_TEXT: Pixels = px(40.0);
 /// The corner controls' distance from the canvas's bottom right corner.
 pub(crate) const CORNER_INSET: Pixels = px(10.0);
+/// How far around the corner controls a fitted picture keeps its cards: a card closer than this
+/// to them makes the fit give way (it fits the picture above them).
+pub(crate) const CORNER_CLEAR: f32 = 6.0;
+
+// ------------------------------------------------------------------ headings and dots
+
+/// The least font size of a lane's heading and of a layer's label at the zooms the app chooses
+/// by itself (50 % and up), so that they read; under that only the room above the first card
+/// makes them smaller ([`heading_font`]).
+pub(crate) const HEADING_MIN_FONT: f32 = 9.0;
+/// A heading's line height, as a factor of its font size (set explicitly, so that the room it
+/// takes is known).
+pub(crate) const HEADING_LINE: f32 = 1.2;
+/// The least gap between a heading's line and a first-row card's status badge.
+pub(crate) const HEADING_BADGE_GAP: f32 = 2.0;
+/// What a lane's heading leaves of the gap beside its lane, at 100 %: its box is the lane's
+/// width plus `LANE_GAP` less this, so that it may run into the gap without touching the next
+/// lane's heading.
+pub(crate) const HEADING_GAP_SPARE: f64 = 8.0;
+/// The least scale of a dot along a link (ui-spec.md section 15.8): its radius times the larger
+/// of the zoom and this, so that at a small zoom it stays larger than the background's stars.
+pub(crate) const DOT_MIN_SCALE: f32 = 0.75;
+
+/// The font size of a lane's heading or a layer's label at the zoom `zoom` and the level of
+/// detail `lod`, its line `top_pad` under its lane's or band's top: the larger of
+/// `font::CAPTION` times the zoom and the smaller of [`HEADING_MIN_FONT`] and what the room above
+/// the first card allows.
+///
+/// That room is what a first-row card's status badge leaves: the first card stands `LANE_HEAD`
+/// times the zoom under the lane's top, its badge rises `BADGE_HEIGHT` times its scale less half
+/// the zoomed badge above it (the scale: the larger of the zoom and [`BADGE_MIN_SCALE`], or
+/// [`BADGE_MARK_MIN_SCALE`] at the Marks level), and the heading's line, [`HEADING_LINE`] times
+/// its font, ends [`HEADING_BADGE_GAP`] above the badge. So it is 9 px at every zoom from 50 %
+/// and shrinks below that (7 px at 40 %).
+pub(crate) fn heading_font(zoom: f64, lod: Lod, top_pad: Pixels) -> Pixels {
+    let z = f32_of(zoom);
+    let least = if lod == Lod::Marks {
+        BADGE_MARK_MIN_SCALE
+    } else {
+        BADGE_MIN_SCALE
+    };
+    let scale = f32_of(zoom.max(least));
+    let badge = f32::from(BADGE_HEIGHT);
+    let rise = badge * scale - badge * z / 2.0;
+    let room = f32_of(LANE_HEAD) * z - f32::from(top_pad) - rise - HEADING_BADGE_GAP;
+    let fits = (room / HEADING_LINE).max(0.0);
+    px((f32::from(font::CAPTION) * z).max(HEADING_MIN_FONT.min(fits)))
+}
 
 // ------------------------------------------------------------------ panels
 

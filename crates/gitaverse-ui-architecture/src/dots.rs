@@ -9,7 +9,8 @@
 //! view model rests the dots ten seconds after the last touch of the diagram; then this view
 //! drops its timer and an idle diagram redraws nothing. The overlay has no hitbox, so the
 //! pointer reaches the cards under it. The dots pass under the labels: none is painted inside a
-//! shown label's box (`shown_label_boxes`).
+//! shown label's box (`shown_label_boxes`). A dot is drawn at its radius times the zoom, never
+//! under [`DOT_MIN_SCALE`] of it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -30,7 +31,7 @@ use gpui::{
 use crate::diagram::ArchDiagram;
 use crate::labels::color_tag;
 use crate::paint::{Mapping, alpha};
-use crate::sizes::f32_of;
+use crate::sizes::{DOT_MIN_SCALE, f32_of};
 
 /// A dot as it was painted: its centre in the window, its radius and its colour's tag.
 #[derive(Debug, Clone, PartialEq)]
@@ -185,9 +186,12 @@ impl Render for ArchDots {
                     return;
                 };
                 let map = Mapping::new(bounds, vp.x, vp.y, vp.zoom);
+                // A dot never goes under three quarters of its size, so that at a small zoom it
+                // stays larger than the background's stars.
+                let grow = map.zoom.max(DOT_MIN_SCALE);
                 for (at, radius, opacity, color) in &dots {
                     let c = map.at((f32_of(at.x), f32_of(at.y)));
-                    let r = radius * map.zoom;
+                    let r = radius * grow;
                     window.paint_quad(
                         fill(
                             Bounds::new(

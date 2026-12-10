@@ -48,6 +48,10 @@ const FIT_EDGE: f32 = 8.0;
 const AUTO_FIT_MIN: f64 = 0.5;
 /// The largest zoom a fit chooses (the mock's).
 const FIT_MAX: f64 = 1.25;
+/// How far a fitted picture keeps its cards from the corner controls.
+const CORNER_CLEAR: f32 = 6.0;
+/// The corner controls' distance from the canvas's bottom right corner.
+const CORNER_INSET: f32 = 10.0;
 /// The view's window at the app's default size (the window's height less the title bar, the
 /// toolbar and the status bar).
 const DEFAULT_VIEW: (f32, f32) = (1440.0, 738.0);
@@ -383,16 +387,100 @@ impl Win<'_> {
         (f32::from(c.size.width), f32::from(c.size.height))
     }
 
-    /// The zoom and the offset the mock's `fitView` gives the shown layout on the canvas, with
-    /// the zoom's floor `floor`.
+    /// The zoom and the offset the view's fit gives the shown layout on the canvas, with the
+    /// zoom's floor `floor`: the mock's `fitView`, fitted again above the corner controls when
+    /// a card would come near them.
     fn fit_of(&mut self, floor: f64) -> (f64, (f32, f32)) {
         let layout = self.layout();
+        let size = self.canvas_size();
+        let zoom = plain_fit(&layout, size, floor);
+        let at = place_of(&layout, zoom, size);
+        if !self.gives_way(&layout, zoom, at) {
+            return (zoom, at);
+        }
+        let rest = self.above_corner();
+        let zoom = plain_fit(&layout, rest, floor);
+        (zoom, place_of(&layout, zoom, rest))
+    }
+
+    /// Where the shown layout at a zoom the user chose stands: centred, or centred above the
+    /// corner controls when a card would come near them.
+    fn place_clear(&mut self, zoom: f64) -> (f32, f32) {
+        let layout = self.layout();
+        let at = place_of(&layout, zoom, self.canvas_size());
+        if self.gives_way(&layout, zoom, at) {
+            let rest = self.above_corner();
+            place_of(&layout, zoom, rest)
+        } else {
+            at
+        }
+    }
+
+    /// The corner controls' rectangle on the canvas (left, top, right, bottom), grown by what a
+    /// fit keeps clear around them.
+    fn corner_clear(&mut self) -> (f32, f32, f32, f32) {
+        let c = self.bounds("arch-canvas");
+        let z = self.bounds("arch-zoom");
+        let (l, t) = (
+            f32::from(z.origin.x - c.origin.x),
+            f32::from(z.origin.y - c.origin.y),
+        );
+        (
+            l - CORNER_CLEAR,
+            t - CORNER_CLEAR,
+            l + f32::from(z.size.width) + CORNER_CLEAR,
+            t + f32::from(z.size.height) + CORNER_CLEAR,
+        )
+    }
+
+    /// The canvas less the strip at its bottom that the corner controls take.
+    fn above_corner(&mut self) -> (f32, f32) {
         let (w, h) = self.canvas_size();
-        let zoom = (f64::from(w) / layout.width)
-            .min(f64::from(h) / layout.height)
-            .clamp(floor, FIT_MAX);
-        let zoom = ((zoom * 100.0 + 1e-9).floor() / 100.0).max(floor);
-        (zoom, place_of(&layout, zoom, (w, h)))
+        let z = self.bounds("arch-zoom");
+        (w, h - f32::from(z.size.height) - 2.0 * CORNER_INSET)
+    }
+
+    /// Whether `layout` at `zoom` and `at` fits the canvas whole and a card comes near the
+    /// corner controls.
+    fn gives_way(&mut self, layout: &ArchLayout, zoom: f64, at: (f32, f32)) -> bool {
+        let (cw, ch) = self.canvas_size();
+        #[expect(clippy::cast_possible_truncation, reason = "canvas coordinates")]
+        let at_zoom = |v: f64| (v * zoom) as f32;
+        if at_zoom(layout.width) > cw || at_zoom(layout.height) > ch {
+            return false;
+        }
+        let clear = self.corner_clear();
+        layout.nodes.iter().any(|n| {
+            let left = at.0 + at_zoom(n.rect.x);
+            let top = at.1 + at_zoom(n.rect.y);
+            let right = left + at_zoom(n.rect.w);
+            let bottom = top + at_zoom(n.rect.h);
+            left < clear.2 && clear.0 < right && top < clear.3 && clear.1 < bottom
+        })
+    }
+
+    /// The parts whose drawn cards share some area with the corner controls.
+    fn under_corner(&mut self) -> Vec<String> {
+        let corner = self.bounds("arch-zoom");
+        let mut out = Vec::new();
+        for n in &self.layout().nodes {
+            let b = self.bounds(&format!("arch-card-{}", n.key));
+            if b.intersects(&corner) {
+                out.push(format!("{} at {b:?}", n.title));
+            }
+        }
+        out
+    }
+
+    /// The font size a marker `<prefix>-font-<size>` of an element says, if one is drawn.
+    fn font_of(&mut self, prefix: &str) -> String {
+        for tenth in 0..400 {
+            let size = format!("{:.2}", f64::from(tenth) / 20.0);
+            if self.has(&format!("{prefix}-font-{size}")) {
+                return size;
+            }
+        }
+        panic!("no font marker of {prefix}")
     }
 
     /// Asserts that the picture is drawn at `zoom` and `offset`.
@@ -466,6 +554,14 @@ fn place_of(layout: &ArchLayout, zoom: f64, (w, h): (f32, f32)) -> (f32, f32) {
         if pw > w { FIT_EDGE } else { (w - pw) / 2.0 },
         if ph > h { FIT_EDGE } else { (h - ph) / 2.0 },
     )
+}
+
+/// The zoom of the mock's `fitView` for `layout` on a canvas of `size` with the floor `floor`.
+fn plain_fit(layout: &ArchLayout, (w, h): (f32, f32), floor: f64) -> f64 {
+    let zoom = (f64::from(w) / layout.width)
+        .min(f64::from(h) / layout.height)
+        .clamp(floor, FIT_MAX);
+    ((zoom * 100.0 + 1e-9).floor() / 100.0).max(floor)
 }
 
 /// `b` lies inside `outer` (within 0.6 px).
@@ -1563,6 +1659,200 @@ fn every_diagram_of_the_demo_opens_inside_the_canvas_at_the_default_window(
         let fit = w.fit_of(AUTO_FIT_MIN);
         w.assert_drawn(fit, &format!("{d:?}"));
         w.assert_cards_inside(&format!("{d:?}"));
+        assert!(w.under_corner().is_empty(), "{d:?}: {:?}", w.under_corner());
+    }
+}
+
+/// A system with seven external systems: its Context is a tall column that the plain fit puts
+/// down to the canvas's bottom, under the corner controls.
+fn seven_externals() -> ArchModel {
+    let mut m = demo_model();
+    let actors: Vec<ElementId> = m.actors.iter().map(|a| a.id.clone()).collect();
+    m.actors.clear();
+    m.relations
+        .retain(|r| !actors.contains(&r.from) && !actors.contains(&r.to));
+    let template = m.externals.first().cloned().expect("an external system");
+    let mut i = 0;
+    while m.externals.len() < 7 {
+        let mut e = template.clone();
+        let name = format!("extra-{i}");
+        e.id = ElementId::external_product(&name);
+        e.name = Arc::from(name.as_str());
+        e.product = Some(Arc::from(name.as_str()));
+        m.externals.push(e);
+        i += 1;
+    }
+    m
+}
+
+#[gpui::test]
+fn a_fitted_picture_stays_clear_of_the_corner_controls(cx: &mut TestAppContext) {
+    let mut w = shop(cx, Some(found(seven_externals())));
+    w.store.set_arch_motion(false);
+    w.click("tab-arch-tab-context");
+    let layout = w.layout();
+    assert_eq!(
+        layout
+            .nodes
+            .iter()
+            .filter(|n| n
+                .id
+                .as_ref()
+                .is_some_and(|id| id.kind() == ElementKind::External))
+            .count(),
+        7,
+        "seven external systems"
+    );
+    // The plain fit would put a card under the controls: the fit gives way.
+    let size = w.canvas_size();
+    let plain = plain_fit(&layout, size, AUTO_FIT_MIN);
+    assert!(
+        w.gives_way(&layout, plain, place_of(&layout, plain, size)),
+        "the plain fit covers a card"
+    );
+    let first = w.first_drawn().expect("cards were drawn");
+    let fit = w.fit_of(AUTO_FIT_MIN);
+    assert!(
+        (first.0 - fit.0).abs() < 1e-6 && (first.1.1 - fit.1.1).abs() < 0.01,
+        "the first frame with cards is clear of the controls: {first:?}, want {fit:?}"
+    );
+    w.assert_drawn(fit, "the first fit");
+    assert!(w.under_corner().is_empty(), "{:?}", w.under_corner());
+    w.assert_cards_inside("the first fit");
+    // Fit and `0`, from 100 %.
+    w.focus_canvas();
+    w.keys("1");
+    w.click("button-arch-fit");
+    let exact = w.fit_of(gitaverse_ui_model::ARCH_ZOOM_MIN);
+    w.assert_drawn(exact, "after Fit");
+    assert!(
+        w.under_corner().is_empty(),
+        "after Fit: {:?}",
+        w.under_corner()
+    );
+    w.focus_canvas();
+    w.keys("1");
+    w.keys("0");
+    w.assert_drawn(exact, "after 0");
+    assert!(
+        w.under_corner().is_empty(),
+        "after 0: {:?}",
+        w.under_corner()
+    );
+}
+
+#[gpui::test]
+fn the_fit_gives_way_only_when_a_card_would_be_covered(cx: &mut TestAppContext) {
+    // The zooms the demo's diagrams opened at in this window before the fit kept clear of the
+    // corner controls: none of them covered a card, so none changed.
+    let before = [
+        (Diagram::Context, 1.08),
+        (Diagram::Containers, 0.64),
+        (Diagram::Components, 1.12),
+        (Diagram::Data, 1.08),
+        (Diagram::Pipelines, 0.64),
+    ];
+    let mut w = demo(cx);
+    for (d, zoom) in before {
+        w.click(&format!("tab-arch-tab-{}", d.name()));
+        let layout = w.layout();
+        let size = w.canvas_size();
+        let at = place_of(&layout, zoom, size);
+        assert!(!w.gives_way(&layout, zoom, at), "{d:?} covers nothing");
+        w.assert_drawn((zoom, at), &format!("{d:?}"));
+    }
+    // At the default window, a diagram whose plain fit keeps clear keeps it; one that would
+    // cover a card gives way, and none is under the controls.
+    w.resize(DEFAULT_VIEW.0, DEFAULT_VIEW.1);
+    for (d, _) in before {
+        w.click(&format!("tab-arch-tab-{}", d.name()));
+        let layout = w.layout();
+        let size = w.canvas_size();
+        let plain = plain_fit(&layout, size, AUTO_FIT_MIN);
+        let at = place_of(&layout, plain, size);
+        if !w.gives_way(&layout, plain, at) {
+            w.assert_drawn((plain, at), &format!("{d:?} at the default window"));
+        }
+        assert!(w.under_corner().is_empty(), "{d:?}: {:?}", w.under_corner());
+    }
+}
+
+#[gpui::test]
+fn revealing_a_part_keeps_it_clear_of_the_controls(cx: &mut TestAppContext) {
+    let mut w = shop(cx, Some(found(seven_externals())));
+    w.store.set_arch_motion(false);
+    w.click("tab-arch-tab-context");
+    // At 100 % the last external system is below the canvas: End scrolls to it.
+    w.focus_canvas();
+    w.keys("1");
+    let before = w.drawn_offset();
+    w.keys("end");
+    let last = w.v().cursor.expect("the keyboard's part");
+    let key = w
+        .layout()
+        .nodes
+        .iter()
+        .find(|n| n.id.as_ref() == Some(&last))
+        .map(|n| n.key.clone())
+        .expect("its card");
+    assert_ne!(
+        w.drawn_offset(),
+        before,
+        "End moved the last part out from under the controls"
+    );
+    let card = w.bounds(&format!("arch-card-{key}"));
+    let corner = w.bounds("arch-zoom");
+    assert!(
+        !card.intersects(&corner),
+        "the last part {card:?} is under the controls {corner:?}"
+    );
+    assert!(
+        inside(card, w.bounds("arch-canvas")),
+        "the last part is on the canvas"
+    );
+}
+
+#[gpui::test]
+fn headings_keep_nine_pixels(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_motion(false);
+    let fitted = w.v().zoom;
+    assert!(fitted > 0.5 && fitted < 0.86, "the fitted zoom {fitted}");
+    assert_eq!(w.font_of("arch-lane-0"), "9.00", "at the fitted zoom");
+    for (zoom, want) in [(0.5, "9.00"), (1.0, "10.50"), (0.4, "7.00")] {
+        w.store.set_arch_zoom(zoom);
+        w.settle();
+        assert_eq!(w.font_of("arch-lane-0"), want, "a lane's heading at {zoom}");
+    }
+    w.click("tab-arch-tab-components");
+    w.store.set_arch_zoom(0.5);
+    w.settle();
+    let layer = w.layout().groups[0].key.clone();
+    assert_eq!(
+        w.font_of(&format!("arch-layer-{layer}")),
+        "9.00",
+        "a layer's label at 50 %"
+    );
+}
+
+#[gpui::test]
+fn dots_keep_three_quarters(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_zoom(0.5);
+    w.settle();
+    let view = w.view.clone();
+    let painted = w
+        .window
+        .update(|_, cx| view.read(cx).dots().read(cx).painted());
+    assert!(!painted.is_empty(), "dots run with nothing highlighted");
+    // Nothing is highlighted: every link is at rest.
+    let want = gitaverse_ui_model::architecture::FLOW_CALM_RADIUS * 0.75;
+    for d in &painted {
+        assert!(
+            (d.radius - want).abs() < 1e-4,
+            "a dot of radius {}, want {want}",
+            d.radius
+        );
     }
 }
 
@@ -1644,8 +1934,7 @@ fn a_diagram_the_user_zoomed_comes_back_at_that_zoom(cx: &mut TestAppContext) {
     w.assert_drawn(fit, "Data, fitted");
     assert!(!w.v().user_zoom.contains_key(&Diagram::Data));
     w.click("tab-arch-tab-containers");
-    let layout = w.layout();
-    let place = place_of(&layout, chosen, w.canvas_size());
+    let place = w.place_clear(chosen);
     w.assert_drawn((chosen, place), "Containers at the zoom the user chose");
     assert!(w.user_moved());
     // `0` fits it, lets the zoom go, and a resize fits again.

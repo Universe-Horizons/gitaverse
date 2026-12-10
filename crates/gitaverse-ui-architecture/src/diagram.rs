@@ -34,11 +34,11 @@ use std::sync::Arc;
 use gitaverse_ui_model::analysis::Move;
 use gitaverse_ui_model::architecture::{
     AgeStep, ArchEdge, ArchLayout, ArchModel, ArchNode, ArchView, Diagram, EDGE_LIT_WIDTH,
-    EDGE_WIDTH, ElementId, FrameRef, LABEL_H, LABELS_TOOLTIP, LinkMark, NODE_STEPPED, Rect, Shape,
-    Status, StatusFilter, Strength, Viewport, arch_frame, badge_fade, canvas_name, draws_label,
-    edge_strength, frame_label_point, frame_link_marks, glide_frame, highlight, highlight_frame,
-    is_canvas, label_point, label_scale, label_text, level_of_detail, link_marks, motion_on,
-    node_strength, placeholder_text, pulse_glow, status_word,
+    EDGE_WIDTH, ElementId, FrameRef, LABEL_H, LABELS_TOOLTIP, LANE_GAP, LinkMark, NODE_STEPPED,
+    Rect, Shape, Status, StatusFilter, Strength, Viewport, arch_frame, badge_fade, canvas_name,
+    draws_label, edge_strength, frame_label_point, frame_link_marks, glide_frame, highlight,
+    highlight_frame, is_canvas, label_point, label_scale, label_text, level_of_detail, link_marks,
+    motion_on, node_strength, placeholder_text, pulse_glow, status_word,
 };
 use gitaverse_ui_model::{ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
@@ -57,9 +57,10 @@ use crate::paint::{
     EdgePath, Mapping, Stroke, alpha, layer_fill, paint_edge, status_color, status_glyph,
 };
 use crate::sizes::{
-    CORNER_INSET, LABEL_BOX, LINK_ALPHA, LINK_LIT_ALPHA, LINK_MARK, LINK_MARK_ICON,
-    LINK_MARK_MIN_ZOOM, PAN_THRESHOLD, REMOVED_ALPHA, REMOVED_LINK_WIDTH, STATUS_LINK_WIDTH,
-    WHEEL_LINE, WHEEL_ZOOM, ZOOM_TEXT, f32_of, scaled, zoomed,
+    CORNER_CLEAR, CORNER_INSET, HEADING_GAP_SPARE, HEADING_LINE, LABEL_BOX, LINK_ALPHA,
+    LINK_LIT_ALPHA, LINK_MARK, LINK_MARK_ICON, LINK_MARK_MIN_ZOOM, PAN_THRESHOLD, REMOVED_ALPHA,
+    REMOVED_LINK_WIDTH, STATUS_LINK_WIDTH, WHEEL_LINE, WHEEL_ZOOM, ZOOM_TEXT, f32_of, heading_font,
+    scaled, zoomed,
 };
 
 use self::card::{CardSpec, card};
@@ -109,14 +110,15 @@ enum Hold {
     User,
 }
 
-/// What the picture was last placed for: the tab (its key), the diagram, the layout and the
-/// canvas's size.
+/// What the picture was last placed for: the tab (its key), the diagram, the layout, the
+/// canvas's size and the corner controls' size.
 #[derive(Debug, Clone)]
 struct Placed {
     tab: Option<String>,
     diagram: Diagram,
     layout: Arc<ArchLayout>,
     size: (f32, f32),
+    corner: (f32, f32),
 }
 
 /// A drag of the picture.
@@ -164,6 +166,9 @@ pub struct ArchDiagram {
     pan: Option<Pan>,
     suppress_click: bool,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The corner controls' bounds, measured in the same frames as the canvas: a fit keeps the
+    /// cards clear of them.
+    corner: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The tab and diagram the canvas's size was last measured for: a diagram that comes on
     /// screen measures its canvas before it draws anything.
     measured_for: Option<(Option<String>, Diagram)>,
@@ -211,6 +216,7 @@ impl ArchDiagram {
             pan: None,
             suppress_click: false,
             bounds: Rc::new(Cell::new(None)),
+            corner: Rc::new(Cell::new(None)),
             measured_for: None,
             placed: None,
             hold: Hold::Fit,
@@ -336,6 +342,13 @@ impl ArchDiagram {
             .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
     }
 
+    /// The corner controls' size, once they have been drawn.
+    fn corner_size(&self) -> Option<(f32, f32)> {
+        self.corner
+            .get()
+            .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
+    }
+
     /// Changes the zoom through `change` (a store action) and moves the picture to the offset
     /// `target` gives for the new zoom and where the picture was: over [`GLIDE_MS`] with motion
     /// on, at once without (ui-spec.md section 15.7).
@@ -406,10 +419,10 @@ impl ArchDiagram {
     }
 
     /// Fit (the corner button and `0`): the zoom at which the whole picture fits the canvas
-    /// (down to [`ARCH_ZOOM_MIN`]), and the picture centred; the view is fitted by itself again
-    /// from then on, exactly.
+    /// (down to [`ARCH_ZOOM_MIN`]), and the picture centred, clear of the corner controls
+    /// ([`fit_view`]); the view is fitted by itself again from then on, exactly.
     fn fit(&mut self, cx: &mut Context<'_, Self>) {
-        let Some((w, h)) = self.size() else {
+        let (Some(size), Some(corner)) = (self.size(), self.corner_size()) else {
             return;
         };
         let Some(layout) = self
@@ -421,30 +434,37 @@ impl ArchDiagram {
         else {
             return;
         };
-        let fit = fit_zoom(&layout, (w, h), ARCH_ZOOM_MIN);
+        let (fit, at) = fit_view(&layout, size, corner, ARCH_ZOOM_MIN);
         self.hold = Hold::ExactFit;
         self.pending_zoom = None;
         self.glide_to(
             move |s| s.fit_arch_zoom(fit),
-            move |zoom, _| fit_offset(&layout, zoom, (w, h)),
+            move |zoom, _| {
+                if (zoom - fit).abs() < 1e-9 {
+                    at
+                } else {
+                    place_at(&layout, zoom, size, corner)
+                }
+            },
             cx,
         );
     }
 
-    /// Where the shown diagram goes when it comes on screen, when the canvas's size changes and
-    /// when its layout is replaced: fitted, unless the user moved its view; a diagram with a
-    /// zoom the user chose comes at that zoom, placed as a fit places it. The zoom it chooses is
-    /// drawn at once and handed to the store after this render.
+    /// Where the shown diagram goes when it comes on screen, when the size of the canvas or of
+    /// its corner controls changes and when its layout is replaced: fitted ([`fit_view`]),
+    /// unless the user moved its view; a diagram with a zoom the user chose comes at that zoom,
+    /// placed as a fit places it ([`place_at`]). The zoom it chooses is drawn at once and handed
+    /// to the store after this render.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the view's state, the tab, its view, the layout, the size, motion and the time"
+        reason = "the view's state, the tab, its view, the layout, the sizes, motion and the time"
     )]
     fn place(
         &mut self,
         tab: Option<String>,
         v: &ArchView,
         layout: &Arc<ArchLayout>,
-        size: (f32, f32),
+        (size, corner): ((f32, f32), (f32, f32)),
         motion: bool,
         now: i64,
         cx: &mut Context<'_, Self>,
@@ -462,7 +482,7 @@ impl ArchDiagram {
             self.hold = if chosen { Hold::User } else { Hold::Fit };
             self.drawn.first = None;
             if chosen {
-                self.offset = fit_offset(layout, v.zoom, size);
+                self.offset = place_at(layout, v.zoom, size, corner);
             } else {
                 fit_to = Some((self.fit_floor(), false));
             }
@@ -472,13 +492,12 @@ impl ArchDiagram {
                 self.moved_by_user();
             }
             let relaid = !Arc::ptr_eq(&p.layout, layout);
-            if self.hold != Hold::User && (relaid || p.size != size) {
+            if self.hold != Hold::User && (relaid || p.size != size || p.corner != corner) {
                 fit_to = Some((self.fit_floor(), relaid && motion));
             }
         }
         if let Some((floor, glide)) = fit_to {
-            let zoom = fit_zoom(layout, size, floor);
-            let to = fit_offset(layout, zoom, size);
+            let (zoom, to) = fit_view(layout, size, corner, floor);
             if glide {
                 let from = self.viewport(v.zoom, now);
                 self.glide = Some(Glide {
@@ -505,6 +524,7 @@ impl ArchDiagram {
             diagram: v.diagram,
             layout: Arc::clone(layout),
             size,
+            corner,
         });
     }
 
@@ -517,7 +537,8 @@ impl ArchDiagram {
     }
 
     /// Scrolls the picture so that `rect` is on the canvas (the keyboard's part, a part chosen
-    /// in the outline): a glide of the offset with motion on.
+    /// in the outline), clear of the corner controls: when it would end under them, the picture
+    /// goes up by what they cover. A glide of the offset with motion on.
     fn reveal(&mut self, rect: Rect, view: &ArchView, motion: bool, now: i64) {
         let Some((width, height)) = self.size() else {
             return;
@@ -539,6 +560,18 @@ impl ArchDiagram {
             to.1 += REVEAL_MARGIN - top;
         } else if top + rh > height - REVEAL_MARGIN {
             to.1 -= top + rh - height + REVEAL_MARGIN;
+        }
+        if let Some(corner) = self.corner_size() {
+            let clear = corner_clearance((width, height), corner);
+            let at = (
+                left + to.0 - from.x,
+                top + to.1 - from.y,
+                left + to.0 - from.x + rw,
+                top + to.1 - from.y + rh,
+            );
+            if overlaps(at, clear) {
+                to.1 -= at.3 - clear.1;
+            }
         }
         if (to.0 - from.x).abs() < f32::EPSILON && (to.1 - from.y).abs() < f32::EPSILON {
             return;
@@ -777,8 +810,9 @@ impl ArchDiagram {
         if self.pending_zoom.is_some_and(|z| (z - v.zoom).abs() < 1e-9) {
             self.pending_zoom = None;
         }
-        // A diagram that comes on screen measures its canvas first: until the canvas knows its
-        // size nothing is drawn on it, so the first frame with cards is the fitted one.
+        // A diagram that comes on screen measures its canvas first, and the corner controls in
+        // the same frame: until both know their sizes nothing is drawn on it, so the first
+        // frame with cards is the fitted one.
         let tab = s.architecture_key();
         let here = (tab.clone(), v.diagram);
         let arriving = self
@@ -789,12 +823,12 @@ impl ArchDiagram {
             self.bounds.set(None);
             self.measured_for = Some(here);
         }
-        let Some(size) = self.size() else {
+        let (Some(size), Some(corner)) = (self.size(), self.corner_size()) else {
             self.showing = false;
-            return self.unmeasured(v, layout, cx);
+            return self.unmeasured(v, layout, &store, &t, cx);
         };
         self.showing = true;
-        self.place(tab, v, layout, size, motion, now, cx);
+        self.place(tab, v, layout, (size, corner), motion, now, cx);
         // Scroll to a part the keyboard or the outline chose.
         let target = (v.selection.clone(), v.cursor.clone());
         if target != self.revealed {
@@ -841,7 +875,6 @@ impl ArchDiagram {
         if frame.is_some() {
             window.request_animation_frame();
         }
-        let lod = level_of_detail(zoom);
         let focused = self.focus.is_focused(window);
         // The focus marks follow the keyboard, as the theme's focus ring does.
         let focus_visible = focused && window.last_input_was_keyboard();
@@ -945,7 +978,7 @@ impl ArchDiagram {
         let view: WeakEntity<Self> = cx.weak_entity();
         let panning = self.pan.is_some();
         let painted_paths = Rc::clone(&paths);
-        let measure = self.measure(cx);
+        let measure = Self::measure(&self.bounds, cx);
         let links = canvas(
             move |bounds, window, cx| measure(bounds, window, cx),
             move |bounds, (), window, _cx| {
@@ -985,10 +1018,16 @@ impl ArchDiagram {
             )
         };
 
-        // Components: the tinted background of each layer, with its label.
+        // Components: the tinted background of each layer, with its label. A layer's label and a
+        // lane's heading keep a readable size (`heading_font`): never under 9 px at the zooms
+        // the app chooses, as small as the room above the first card's badge asks below them.
+        let lod = level_of_detail(zoom);
         let layers = layout.groups.iter().map(|g| {
             let (x, y, w, h) = place(g.rect);
             let debug = format!("arch-layer-{}", g.key);
+            let (pad, top) = (zoomed(space::PX10, zoom), zoomed(space::PX4, zoom));
+            let size = heading_font(zoom, lod, top);
+            let marker = format!("arch-layer-{}-font-{:.2}", g.key, f32::from(size));
             div()
                 .debug_selector(move || debug)
                 .absolute()
@@ -1000,22 +1039,29 @@ impl ArchDiagram {
                 .bg(layer_fill(&t, g.tone))
                 .child(
                     div()
-                        .pl(zoomed(space::PX10, zoom))
-                        .pt(zoomed(space::PX4, zoom))
-                        .text_size(zoomed(font::CAPTION, zoom))
+                        .debug_selector(move || marker)
+                        .w(px(w))
+                        .px(pad)
+                        .pt(top)
+                        .truncate()
+                        .text_size(size)
+                        .line_height(size * HEADING_LINE)
                         .font_weight(font::SEMIBOLD)
                         .text_color(t.muted)
                         .child(g.label.to_uppercase()),
                 )
         });
-        // The lanes' headings.
+        // The lanes' headings, each of which may run into the gap beside its lane.
         let heads = layout
             .lanes
             .iter()
             .enumerate()
             .filter(|(_, l)| !l.label.is_empty())
             .map(|(i, l)| {
-                let (x, y, w, _) = place(l.rect);
+                let (x, y, _, _) = place(l.rect);
+                let w = scaled(l.rect.w + LANE_GAP - HEADING_GAP_SPARE, zoom);
+                let size = heading_font(zoom, lod, px(0.0));
+                let marker = format!("arch-lane-{i}-font-{:.2}", f32::from(size));
                 static_text(
                     SharedString::from(format!("arch-lane-{i}")),
                     l.label.to_uppercase(),
@@ -1024,11 +1070,13 @@ impl ArchDiagram {
                 .absolute()
                 .left(px(x))
                 .top(px(y))
-                .w(px(w))
+                .w(w)
                 .truncate()
-                .text_size(zoomed(font::CAPTION, zoom))
+                .text_size(size)
+                .line_height(size * HEADING_LINE)
                 .font_weight(font::SEMIBOLD)
                 .text_color(t.muted)
+                .child(div().debug_selector(move || marker).absolute().size_0())
             });
 
         // The cards.
@@ -1226,29 +1274,52 @@ impl ArchDiagram {
             .relative()
             .size_full()
             .child(tab_group(1).size_full().child(canvas_el))
-            .child(
-                tab_group(3)
-                    .absolute()
-                    .right(CORNER_INSET)
-                    .bottom(CORNER_INSET)
-                    .child(Self::corner(
-                        v,
-                        self.pending_zoom.unwrap_or(v.zoom),
-                        &store,
-                        &t,
-                        cx,
-                    )),
-            )
+            .child(self.corner_controls(v, &store, &t, cx))
             .into_any_element()
     }
 
-    /// The prepaint of the element that measures the canvas: a new size is kept, and the view
-    /// renders again with it (fitting and the centre of a zoom need it).
-    fn measure(
+    /// The corner controls at the canvas's bottom right corner, with the element that measures
+    /// them.
+    fn corner_controls(
         &self,
+        v: &ArchView,
+        store: &Arc<AppStore>,
+        t: &Theme,
+        cx: &mut Context<'_, Self>,
+    ) -> impl IntoElement {
+        let measure = Self::measure(&self.corner, cx);
+        tab_group(3)
+            .absolute()
+            .right(CORNER_INSET)
+            .bottom(CORNER_INSET)
+            .child(Self::corner(
+                v,
+                self.pending_zoom.unwrap_or(v.zoom),
+                store,
+                t,
+                cx,
+            ))
+            // The group is as large as the controls' outer box, their border included.
+            .child(
+                canvas(
+                    move |bounds, window, cx| measure(bounds, window, cx),
+                    |_, (), _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+    }
+
+    /// The prepaint of an element that measures the canvas or the corner controls into `cell`:
+    /// new bounds are kept, and the view renders again with them (fitting and the centre of a
+    /// zoom need them).
+    fn measure(
+        cell: &Rc<Cell<Option<Bounds<Pixels>>>>,
         cx: &mut Context<'_, Self>,
     ) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
-        let cell = Rc::clone(&self.bounds);
+        let cell = Rc::clone(cell);
         let view: WeakEntity<Self> = cx.weak_entity();
         move |bounds, _window, cx| {
             if cell.get() != Some(bounds) {
@@ -1261,14 +1332,17 @@ impl ArchDiagram {
         }
     }
 
-    /// The canvas before it knows its size: the element that measures it, no card and no link.
+    /// The canvas before it knows its size: the element that measures it and the corner
+    /// controls (measured in the same frame), no card and no link.
     fn unmeasured(
         &mut self,
         v: &ArchView,
         layout: &Arc<ArchLayout>,
+        store: &Arc<AppStore>,
+        t: &Theme,
         cx: &mut Context<'_, Self>,
     ) -> AnyElement {
-        let measure = self.measure(cx);
+        let measure = Self::measure(&self.bounds, cx);
         let name = canvas_name(v.diagram, layout.nodes.len(), layout.edges.len());
         div()
             .relative()
@@ -1296,6 +1370,7 @@ impl ArchDiagram {
                         ),
                 ),
             )
+            .child(self.corner_controls(v, store, t, cx))
             .into_any_element()
     }
 
@@ -1444,6 +1519,95 @@ fn fit_offset(layout: &ArchLayout, zoom: f64, (w, h): (f32, f32)) -> (f32, f32) 
     let x = if pw > w { FIT_EDGE } else { (w - pw) / 2.0 };
     let y = if ph > h { FIT_EDGE } else { (h - ph) / 2.0 };
     (x, y)
+}
+
+/// Where a fit puts `layout` on a canvas of `size` with the corner controls (`corner`: their
+/// width and height) at its bottom right corner: its zoom and offset. First the plain fit
+/// ([`fit_zoom`] with `floor`, [`fit_offset`]); when the whole picture fits the canvas at that
+/// zoom and a card would come near the controls ([`covers_corner`]), the picture is fitted again
+/// into the canvas less a strip at its bottom as high as the controls and twice their inset,
+/// and centred in what is left. A picture larger than the canvas even at the floor stays where
+/// the plain fit puts it.
+fn fit_view(
+    layout: &ArchLayout,
+    size: (f32, f32),
+    corner: (f32, f32),
+    floor: f64,
+) -> (f64, (f32, f32)) {
+    let zoom = fit_zoom(layout, size, floor);
+    let at = fit_offset(layout, zoom, size);
+    if !covers_corner(layout, zoom, at, size, corner) {
+        return (zoom, at);
+    }
+    let rest = above_corner(size, corner);
+    let zoom = fit_zoom(layout, rest, floor);
+    (zoom, fit_offset(layout, zoom, rest))
+}
+
+/// Where `layout` drawn at the zoom `zoom` (one the user chose) stands by the rule of
+/// [`fit_view`], without changing its zoom: centred on the canvas, or in the canvas above the
+/// corner controls' strip when a card would come near them.
+fn place_at(layout: &ArchLayout, zoom: f64, size: (f32, f32), corner: (f32, f32)) -> (f32, f32) {
+    let at = fit_offset(layout, zoom, size);
+    if covers_corner(layout, zoom, at, size, corner) {
+        fit_offset(layout, zoom, above_corner(size, corner))
+    } else {
+        at
+    }
+}
+
+/// The canvas of `size` less the strip at its bottom that the corner controls (`corner`) take:
+/// their height and twice their inset.
+fn above_corner((w, h): (f32, f32), corner: (f32, f32)) -> (f32, f32) {
+    (w, (h - corner.1 - 2.0 * f32::from(CORNER_INSET)).max(1.0))
+}
+
+/// The rectangle (left, top, right, bottom) a card keeps out of on a canvas of `size`: the corner
+/// controls' (`corner`: their size), grown by [`CORNER_CLEAR`].
+fn corner_clearance((w, h): (f32, f32), (cw, ch): (f32, f32)) -> (f32, f32, f32, f32) {
+    let inset = f32::from(CORNER_INSET);
+    (
+        w - inset - cw - CORNER_CLEAR,
+        h - inset - ch - CORNER_CLEAR,
+        w - inset + CORNER_CLEAR,
+        h - inset + CORNER_CLEAR,
+    )
+}
+
+/// Whether two rectangles (left, top, right, bottom) share some area.
+fn overlaps(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+    a.0 < b.2 && b.0 < a.2 && a.1 < b.3 && b.1 < a.3
+}
+
+/// Whether `layout` at the zoom `zoom` and the offset `at` fits a canvas of `size` whole and a
+/// card of it comes near the corner controls (`corner`: their size).
+fn covers_corner(
+    layout: &ArchLayout,
+    zoom: f64,
+    at: (f32, f32),
+    size: (f32, f32),
+    corner: (f32, f32),
+) -> bool {
+    let (pw, ph) = (f32_of(layout.width * zoom), f32_of(layout.height * zoom));
+    if pw > size.0 || ph > size.1 {
+        return false;
+    }
+    let clear = corner_clearance(size, corner);
+    layout.nodes.iter().any(|n| {
+        let (x, y) = (
+            at.0 + f32_of(n.rect.x * zoom),
+            at.1 + f32_of(n.rect.y * zoom),
+        );
+        overlaps(
+            (
+                x,
+                y,
+                x + f32_of(n.rect.w * zoom),
+                y + f32_of(n.rect.h * zoom),
+            ),
+            clear,
+        )
+    })
 }
 
 /// The offset that keeps the point `(cx, cy)` of the canvas still while the zoom goes from
