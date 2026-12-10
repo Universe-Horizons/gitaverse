@@ -1824,12 +1824,6 @@
   ],
   "notes": [
     {
-      "kind": "missing",
-      "text": "Looked for Kubernetes manifests: none were found.",
-      "about": [],
-      "evidence": []
-    },
-    {
       "kind": "ambiguity",
       "text": "Looked for the worker's queue: Redis is named by REDIS_URL only.",
       "about": [
@@ -1878,7 +1872,10 @@
     "bytesRead": 0,
     "cuts": [],
     "notFound": [
-      "kubernetes"
+      "cargo",
+      "kubernetes",
+      "procfile",
+      "sql"
     ]
   }
 }

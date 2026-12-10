@@ -27,8 +27,9 @@ No key flows were found in this repository.
 
 No CI/CD workflows were found in this repository.
 
-### Notes
+### What was read
 
-- Looked for manifests, deployment files, schemas and workflows: none were found.
+- Looked for and not found: Cargo manifests, compose files, Dockerfiles, HTTP routes and queue consumers, configuration names, external systems, GitHub Actions workflows, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), npm manifests, Prisma schemas, a Procfile, SQL migrations.
+- Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use gitaverse_arch_model::{AttrChange, Change, ElementId, ElementKind, Status};
+use gitaverse_arch_model::{ArchModel, AttrChange, Change, ElementId, ElementKind, Status};
 
 use crate::Changes;
 use crate::color::Style;
@@ -39,6 +39,7 @@ pub(crate) fn section(doc: &mut Doc<'_>, changes: &Changes<'_>) -> String {
         .map(|(id, c)| (c.status, id, c))
         .collect();
     rows.sort_by(|a, b| rank(a.0).cmp(&rank(b.0)).then(a.1.cmp(b.1)));
+    let names = id_names(merged);
     out.push_str("| Part | Status | What changed |\n| --- | --- | --- |\n");
     for (status, id, change) in rows {
         let name = if change.kind == ElementKind::Relation {
@@ -57,7 +58,7 @@ pub(crate) fn section(doc: &mut Doc<'_>, changes: &Changes<'_>) -> String {
             cell(&name),
             element_kind(change.kind),
             word(status),
-            cell(&what(change))
+            cell(&what(change, &names))
         );
     }
     out.push('\n');
@@ -83,14 +84,15 @@ const fn word(status: Status) -> &'static str {
 }
 
 /// What changed in words: where a moved part was, then "Image: postgres:15 → postgres:16" for
-/// each attribute; "—" for a new or removed part.
-fn what(change: &Change) -> String {
+/// each attribute, with the names of `names` in place of element ids; "—" for a new or removed
+/// part.
+fn what(change: &Change, names: &[(String, String)]) -> String {
     let mut parts = Vec::new();
     if let Some(from) = &change.moved_from {
         parts.push(format!("Moved from {from}"));
     }
     for a in &change.attrs {
-        parts.push(attr(a));
+        parts.push(attr(a, names));
     }
     if parts.is_empty() {
         "—".to_owned()
@@ -99,10 +101,10 @@ fn what(change: &Change) -> String {
     }
 }
 
-fn attr(a: &AttrChange) -> String {
+fn attr(a: &AttrChange, names: &[(String, String)]) -> String {
     let side = |v: Option<&std::sync::Arc<str>>| {
         v.filter(|t| !t.trim().is_empty())
-            .map_or_else(|| "none".to_owned(), ToString::to_string)
+            .map_or_else(|| "none".to_owned(), |t| with_names(t, names))
     };
     format!(
         "{}: {} → {}",
@@ -110,6 +112,65 @@ fn attr(a: &AttrChange) -> String {
         side(a.before.as_ref()),
         side(a.after.as_ref())
     )
+}
+
+/// Every element id of `model` with its name ([`name_of`]), the longest ids first (then in id
+/// order), for [`with_names`].
+pub(crate) fn id_names(model: &ArchModel) -> Vec<(String, String)> {
+    let mut ids: Vec<&ElementId> = vec![&model.system.id];
+    ids.extend(model.actors.iter().map(|x| &x.id));
+    ids.extend(model.externals.iter().map(|x| &x.id));
+    ids.extend(model.containers.iter().map(|x| &x.id));
+    ids.extend(model.components.iter().map(|x| &x.id));
+    ids.extend(model.entities.iter().map(|x| &x.id));
+    ids.extend(model.relations.iter().map(|x| &x.id));
+    ids.extend(model.environments.iter().map(|x| &x.id));
+    for p in &model.pipelines {
+        ids.push(&p.id);
+        ids.extend(p.jobs.iter().map(|j| &j.id));
+    }
+    ids.extend(model.flows.iter().map(|x| &x.id));
+    let config: Vec<ElementId> = model
+        .config
+        .iter()
+        .map(gitaverse_arch_model::ConfigKey::id)
+        .collect();
+    ids.extend(config.iter());
+    let mut out: Vec<(String, String)> = ids
+        .into_iter()
+        .map(|id| (id.as_str().to_owned(), name_of(model, id)))
+        .collect();
+    out.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
+}
+
+/// `value` (an attribute value of the diff, which writes some values with element ids in them:
+/// an environment's deployments, a pipeline's jobs, a job's needs and environment, the
+/// reference of an entity's field, a flow's steps) with each id of `names` replaced by its
+/// name. An id is read only where it starts the value or follows a character that no id holds
+/// (white space, a comma, a semicolon, a parenthesis); `names` comes longest first, so
+/// `ctr:a#api-admin` is not read as `ctr:a#api`. An id `names` does not hold stays as it is.
+pub(crate) fn with_names(value: &str, names: &[(String, String)]) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut at_boundary = true;
+    let mut rest = value;
+    while let Some(c) = rest.chars().next() {
+        if at_boundary
+            && let Some((id, name)) = names
+                .iter()
+                .find(|(id, _)| !id.is_empty() && rest.starts_with(id.as_str()))
+        {
+            out.push_str(name);
+            rest = rest.get(id.len()..).unwrap_or("");
+            at_boundary = false;
+            continue;
+        }
+        out.push(c);
+        rest = rest.get(c.len_utf8()..).unwrap_or("");
+        at_boundary = c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')');
+    }
+    out
 }
 
 /// The words of an attribute key of the diff.
@@ -149,3 +210,7 @@ fn attr_name(key: &str) -> String {
         c.to_uppercase().chain(chars).collect::<String>()
     })
 }
+
+#[cfg(test)]
+#[path = "changes_tests.rs"]
+mod tests;

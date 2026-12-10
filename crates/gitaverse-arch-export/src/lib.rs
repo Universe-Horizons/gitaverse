@@ -2,7 +2,8 @@
 //!
 //! Renders the legend and the six diagrams (system context, containers and deployment,
 //! components, data model, key flows, CI/CD) in colour, with their evidence tables and notes,
-//! and on request a first section of what changed since a baseline; plans which files an export
+//! on request a first section of what changed since a baseline, and a last section of what was
+//! read; plans which files an export
 //! writes (a region between markers in `README.md`, or `docs/architecture.md` and a marked link
 //! line); and lints the Mermaid blocks before anything is written.
 //!
@@ -98,13 +99,25 @@ pub struct Changes<'a> {
 }
 
 /// The generated region of `model`, from [`START_MARKER`] to [`END_MARKER`] and a final line
-/// end: the heading "Architecture", the legend (a flowchart of the kinds the document's
-/// flowcharts use, "inferred" and, with `changes`, the three statuses), the section "What
-/// changed since …" when `changes` is given, then the sections `sections` turns on (system
-/// context, containers and deployment, components, data model, key flows, CI/CD), each a Mermaid
-/// block with its evidence table and its notes. Links to evidence are relative to `doc_dir`, the
-/// document's repository-relative folder (`""` for the root). The same model always gives the
-/// same bytes: no date, no commit id, the model's sorted order.
+/// end: the heading "Architecture"; the legend, when a flowchart is drawn; the section "What
+/// changed since …" when `changes` is given; the sections `sections` turns on (system context,
+/// containers and deployment, components, data model, key flows, CI/CD), each a Mermaid block
+/// with its evidence table and its notes; the closing "Notes" when a note belongs to no section;
+/// and last, in every document, "What was read".
+///
+/// Every node of a flowchart wears one class. A part coloured by its kind wears `k_<kind>`. A
+/// component coloured by its layer (one of the first ten of `ArchModel::layers`), and the folded
+/// node "N more in <layer>" of that layer, wear `layer_<rank>` instead: a layer borrows a kind's
+/// colours (`layer_tone`) without being that kind. The legend lists the kinds that nodes no
+/// layer colours wear, then one entry per drawn layer ("Layer: Core"), then "inferred (≈)" and,
+/// with `changes`, the three statuses.
+///
+/// "What was read" says which budgets were hit (their limits, not their counts), what was
+/// looked for and not found, the coverage notes that name an element or cite evidence, and what
+/// is always left out; a coverage note with neither is a count of files and is not printed.
+/// Links to evidence are relative to `doc_dir`, the document's repository-relative folder (`""`
+/// for the root). The same model always gives the same bytes: no date, no commit id, no count
+/// of files, the model's sorted order.
 pub fn render(
     model: &ArchModel,
     sections: &ExportSections,

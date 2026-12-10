@@ -7,7 +7,7 @@ mod support;
 
 use gitaverse_arch_export::{Changes, render};
 use gitaverse_arch_model::{ExportSections, diff, with_removed};
-use support::{fixture, flowcharts, rendered, shop_with_changes};
+use support::{fixture, flowcharts, rendered, shop_changes, shop_with_changes};
 
 fn section(doc: &str) -> &str {
     let start = doc.find("### What changed since v1").unwrap();
@@ -101,8 +101,43 @@ fn the_table_lists_every_change() {
     ] {
         assert!(changes.contains(row), "missing {row}");
     }
-    // An environment that changed has its row although the diagram does not draw it.
-    assert!(changes.contains("| production (environment) | CHANGED | Deployments: "));
+    // An environment that changed has its row although the diagram does not draw it, and the
+    // row names what is deployed instead of giving its ids.
+    assert!(changes.contains(
+        "| production (environment) | CHANGED | Deployments: api on fly.io in ams → \
+         api on fly.io in ams, worker on fly.io in ams |"
+    ));
+}
+
+#[test]
+fn no_cell_of_the_table_holds_an_element_id() {
+    let doc = shop_with_changes();
+    let changes = section(&doc);
+    let (_, merged) = shop_changes();
+    let mut ids: Vec<String> = vec![merged.system.id.to_string()];
+    ids.extend(merged.actors.iter().map(|x| x.id.to_string()));
+    ids.extend(merged.externals.iter().map(|x| x.id.to_string()));
+    ids.extend(merged.containers.iter().map(|x| x.id.to_string()));
+    ids.extend(merged.components.iter().map(|x| x.id.to_string()));
+    ids.extend(merged.entities.iter().map(|x| x.id.to_string()));
+    ids.extend(merged.relations.iter().map(|x| x.id.to_string()));
+    ids.extend(merged.environments.iter().map(|x| x.id.to_string()));
+    for p in &merged.pipelines {
+        ids.push(p.id.to_string());
+        ids.extend(p.jobs.iter().map(|j| j.id.to_string()));
+    }
+    ids.extend(merged.flows.iter().map(|x| x.id.to_string()));
+    ids.extend(merged.config.iter().map(|k| k.id().to_string()));
+    let rows: Vec<&str> = changes
+        .lines()
+        .filter(|l| l.starts_with("| ") && !l.starts_with("| Part |"))
+        .collect();
+    assert!(rows.len() >= 8);
+    for row in rows {
+        for id in &ids {
+            assert!(!row.contains(id.as_str()), "{id} in {row}");
+        }
+    }
 }
 
 #[test]

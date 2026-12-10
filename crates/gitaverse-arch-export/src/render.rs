@@ -1,17 +1,20 @@
-//! The generated region: the legend, the "What changed" section and the six sections, each a
-//! Mermaid block with its evidence table and its notes.
+//! The generated region: the legend, the "What changed" section, the six sections, each a
+//! Mermaid block with its evidence table and its notes, the closing notes and "What was read".
+//!
+//! A component wears its layer's class (`layer_<rank>`), not a kind's: the legend names a layer
+//! by its own entry, so a layer that borrows the cache's colours is never read as a cache.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use gitaverse_arch_model::{
     ArchModel, BranchKind, Confidence, ElementId, ElementKind, Evidence, ExportSections,
-    ExternalCategory, Flow, FlowStep, Gate, Job, Origin, Pipeline, Relation, RelationKind,
-    StepKind, Tone, canonicalize, layer_tone, tone_of,
+    ExternalCategory, Flow, FlowStep, Gate, Job, NoteKind, Origin, Pipeline, Relation,
+    RelationKind, StepKind, Tone, canonicalize, tone_of,
 };
 
 use crate::chart::{Flowchart, Link, MAX_BLOCK_CHARS, Node, Shape};
-use crate::color::Style;
+use crate::color::{Paint, Style};
 use crate::text::{
     NodeIds, actor_kind, cell, component_kind, confidence_word, container_kind, er_word,
     evidence_link, external_kind, inferred, job_kind, kind_line, marked_name, name_of,
@@ -25,7 +28,7 @@ pub(crate) const MAX_COMPONENT_NODES: usize = 25;
 /// The most fields an entity shows.
 pub(crate) const MAX_FIELDS: usize = 8;
 
-/// The most kinds in one row of the legend.
+/// The most entries in one row of the legend's kinds, and of its layers.
 const LEGEND_ROW: usize = 5;
 
 /// The most evidence rows of one element.
@@ -50,11 +53,14 @@ pub(crate) fn render(
         ids,
         dir: doc_dir,
         evidence: sections.evidence,
-        tones: BTreeSet::new(),
+        paints: BTreeSet::new(),
         inferred: false,
         charts: 0,
     };
-    let mut notes = route_notes(&model, sections);
+    let Routed {
+        sections: mut notes,
+        read,
+    } = route_notes(&model, sections);
 
     let mut body = String::new();
     if let Some(c) = changes {
@@ -90,6 +96,7 @@ pub(crate) fn render(
         body.push_str(&bullets(&rest));
         body.push_str("\n\n");
     }
+    body.push_str(&what_was_read(&model, &read));
 
     let mut out = String::new();
     out.push_str(START_MARKER);
@@ -120,9 +127,30 @@ pub(crate) enum Section {
     Rest,
 }
 
-/// The bullets of the notes, by the section that draws what each concerns: a note goes to the
-/// first section (of those turned on) that draws one of its elements, else to the closing list.
-fn route_notes(model: &ArchModel, sections: ExportSections) -> BTreeMap<Section, Vec<String>> {
+/// The notes of a document, as bullets: those of each section and of the closing "Notes", and
+/// the coverage notes that "What was read" lists.
+struct Routed {
+    /// The bullets of each section, and of the closing "Notes" ([`Section::Rest`]).
+    sections: BTreeMap<Section, Vec<String>>,
+    /// The coverage notes of "What was read".
+    read: Vec<String>,
+}
+
+/// Where each note goes.
+///
+/// - A note of kind [`NoteKind::Coverage`] that names an element or cites evidence goes to "What
+///   was read", its text as it is. A coverage note with neither goes nowhere: by the pipeline's
+///   contract such a note is a count of files that were left out ("754 test source files (…)
+///   were not read."), and design.md §7.3 allows no count that changes without the
+///   architecture changing. The fixed bullet of "What was read" says which files are left out,
+///   without the number.
+/// - Any other note of the model goes to the first section (of those turned on) that draws one
+///   of its elements, else to the closing "Notes".
+/// - The note an element carries itself (an actor's, an external system's, a container's, an
+///   environment's, a pipeline's, a flow's) goes to the section that draws the element. The
+///   elements of one section that carry the same note share one bullet: their names in model
+///   order joined with ", ", a colon and the note.
+fn route_notes(model: &ArchModel, sections: ExportSections) -> Routed {
     let on = |s: Section| match s {
         Section::Context => sections.context,
         Section::Containers => sections.containers,
@@ -152,44 +180,108 @@ fn route_notes(model: &ArchModel, sections: ExportSections) -> BTreeMap<Section,
         all.first().copied().unwrap_or(Section::Rest)
     };
     let mut out: BTreeMap<Section, Vec<String>> = BTreeMap::new();
-    let mut add = |ids: &[ElementId], text: String| {
-        out.entry(pick(ids)).or_default().push(text);
-    };
+    let mut read = Vec::new();
     for note in &model.notes {
-        add(&note.about, prose(&note.text));
+        if note.kind == NoteKind::Coverage {
+            if !(note.about.is_empty() && note.evidence.is_empty()) {
+                read.push(prose(&note.text));
+            }
+            continue;
+        }
+        out.entry(pick(&note.about))
+            .or_default()
+            .push(prose(&note.text));
     }
-    let own = |name: &str, note: &str| format!("{}: {}", prose(name), prose(note));
-    for a in &model.actors {
-        if let Some(n) = &a.note {
-            add(std::slice::from_ref(&a.id), own(&a.name, n));
+    // The notes elements carry, in model order: (element, name, note).
+    let carried: Vec<(&ElementId, &str, &str)> = model
+        .actors
+        .iter()
+        .map(|a| (&a.id, &a.name, &a.note))
+        .chain(model.externals.iter().map(|e| (&e.id, &e.name, &e.note)))
+        .chain(model.containers.iter().map(|c| (&c.id, &c.name, &c.note)))
+        .chain(model.environments.iter().map(|e| (&e.id, &e.name, &e.note)))
+        .chain(model.pipelines.iter().map(|p| (&p.id, &p.name, &p.note)))
+        .chain(model.flows.iter().map(|f| (&f.id, &f.title, &f.note)))
+        .filter_map(|(id, name, note)| note.as_deref().map(|n| (id, name.as_ref(), n)))
+        .collect();
+    // One bullet per section and note: (section, note, the names of the elements that carry it).
+    let mut own: Vec<(Section, &str, Vec<&str>)> = Vec::new();
+    for (id, name, note) in carried {
+        let at = pick(std::slice::from_ref(id));
+        match own
+            .iter_mut()
+            .find(|(s, text, _)| *s == at && *text == note)
+        {
+            Some((_, _, names)) => names.push(name),
+            None => own.push((at, note, vec![name])),
         }
     }
-    for e in &model.externals {
-        if let Some(n) = &e.note {
-            add(std::slice::from_ref(&e.id), own(&e.name, n));
-        }
+    for (at, note, names) in own {
+        let names: Vec<String> = names.into_iter().map(prose).collect();
+        out.entry(at)
+            .or_default()
+            .push(format!("{}: {}", names.join(", "), prose(note)));
     }
-    for c in &model.containers {
-        if let Some(n) = &c.note {
-            add(std::slice::from_ref(&c.id), own(&c.name, n));
-        }
+    Routed {
+        sections: out,
+        read,
     }
-    for e in &model.environments {
-        if let Some(n) = &e.note {
-            add(std::slice::from_ref(&e.id), own(&e.name, n));
-        }
+}
+
+/// The bullet of "What was read" that is always there: what discovery leaves out on purpose.
+const LEFT_OUT: &str = "Left out on purpose: test data folders (fixtures, testdata, golden, \
+                        snapshots), test code, build scripts, benches and examples.";
+
+/// The words of a detector's name in "Looked for and not found"; a name the table does not know
+/// is its own words.
+fn looked_for(name: &str) -> &str {
+    match name {
+        "cargo" => "Cargo manifests",
+        "npm" => "npm manifests",
+        "dockerfile" => "Dockerfiles",
+        "compose" => "compose files",
+        "procfile" => "a Procfile",
+        "hosting" => "hosting files (fly.toml, vercel.json, netlify.toml, render.yaml)",
+        "github-actions" => "GitHub Actions workflows",
+        "env" => "configuration names",
+        "externals" => "external systems",
+        "entrypoints" => "HTTP routes and queue consumers",
+        "prisma" => "Prisma schemas",
+        "sql" => "SQL migrations",
+        other => other,
     }
-    for p in &model.pipelines {
-        if let Some(n) = &p.note {
-            add(std::slice::from_ref(&p.id), own(&p.name, n));
-        }
+}
+
+/// The last section, "What was read", in every document: one bullet per budget that was hit
+/// (its limit, never its detail, which holds counts), what was looked for and not found, the
+/// coverage `notes` (see [`route_notes`]), and what is always left out. No number in it changes
+/// when a file is added.
+fn what_was_read(model: &ArchModel, notes: &[String]) -> String {
+    let mut lines = Vec::new();
+    let limits: BTreeSet<&str> = model
+        .coverage
+        .cuts
+        .iter()
+        .map(|c| c.limit.as_ref())
+        .collect();
+    for limit in limits {
+        lines.push(format!(
+            "Not everything was read: the limit on {} was reached.",
+            prose(limit)
+        ));
     }
-    for f in &model.flows {
-        if let Some(n) = &f.note {
-            add(std::slice::from_ref(&f.id), own(&f.title, n));
-        }
+    if !model.coverage.not_found.is_empty() {
+        let words: Vec<String> = model
+            .coverage
+            .not_found
+            .iter()
+            .map(|n| prose(looked_for(n)))
+            .collect();
+        lines.push(format!("Looked for and not found: {}.", words.join(", ")));
     }
-    out
+    lines.extend(notes.iter().cloned());
+    lines.push(LEFT_OUT.to_owned());
+    section("What was read", &[bullets(&lines)])
 }
 
 fn bullets(lines: &[String]) -> String {
@@ -278,8 +370,9 @@ pub(crate) struct Doc<'a> {
     pub(crate) ids: NodeIds,
     pub(crate) dir: &'a str,
     pub(crate) evidence: bool,
-    /// The tones the flowcharts use (removed parts excluded: they show no tone).
-    tones: BTreeSet<Tone>,
+    /// The kinds and layers whose colours the flowcharts use (removed parts excluded: they show
+    /// none).
+    paints: BTreeSet<Paint>,
     /// A flowchart holds an inferred part.
     inferred: bool,
     /// How many flowcharts hold a node.
@@ -297,7 +390,7 @@ impl Doc<'_> {
         let kept: BTreeSet<String> = chart_ids(&text);
         for n in chart.nodes.iter().filter(|n| kept.contains(&n.id)) {
             if n.style != Style::Removed {
-                self.tones.insert(n.tone);
+                self.paints.insert(n.paint);
             }
             self.inferred |= n.inferred;
         }
@@ -325,14 +418,14 @@ impl Doc<'_> {
     /// The node of an element of `model`, or `None` for an element it does not draw as a node.
     pub(crate) fn node(&self, model: &ArchModel, id: &ElementId) -> Option<Node> {
         let node_id = self.ids.get(id);
-        let tone = tone_of(model, id);
+        let kind = Paint::Kind(tone_of(model, id));
         match id.kind() {
             ElementKind::System => Some(Node::new(
                 node_id,
                 Shape::Box,
                 &model.system.name,
                 "Software system",
-                tone,
+                kind,
                 false,
             )),
             ElementKind::Actor => model.actors.iter().find(|a| &a.id == id).map(|a| {
@@ -341,7 +434,7 @@ impl Doc<'_> {
                     Shape::Stadium,
                     &a.name,
                     actor_kind(a.kind),
-                    tone,
+                    kind,
                     inferred(a.confidence),
                 )
             }),
@@ -356,7 +449,7 @@ impl Doc<'_> {
                     shape,
                     &e.name,
                     external_kind(e.category),
-                    tone,
+                    kind,
                     inferred(e.confidence),
                 )
             }),
@@ -377,18 +470,24 @@ impl Doc<'_> {
                     shape,
                     &c.name,
                     &kind_line(container_kind(c.kind), &detail),
-                    tone,
+                    kind,
                     inferred(c.confidence),
                 )
             }),
             ElementKind::Component => model.components.iter().find(|c| &c.id == id).map(|c| {
                 let tech: Vec<&str> = c.technology.iter().map(AsRef::as_ref).collect();
+                // A component wears its layer's colours, named after the layer, not a kind.
+                let paint = c
+                    .layer
+                    .as_ref()
+                    .and_then(|l| model.layers.iter().position(|x| x == l))
+                    .map_or(Paint::Kind(Tone::Neutral), Paint::layer);
                 Node::new(
                     node_id,
                     Shape::Box,
                     &c.name,
                     &kind_line(component_kind(c.kind), &tech),
-                    tone,
+                    paint,
                     inferred(c.confidence),
                 )
             }),
@@ -398,7 +497,7 @@ impl Doc<'_> {
                     Shape::Box,
                     &e.name,
                     &kind_line("Environment", &[crate::text::env_kind(e.kind)]),
-                    tone,
+                    kind,
                     inferred(e.confidence),
                 )
             }),
@@ -408,7 +507,7 @@ impl Doc<'_> {
                     Shape::Box,
                     &p.name,
                     &kind_line("CI pipeline", &[pipeline_system(p.system)]),
-                    tone,
+                    kind,
                     false,
                 )
             }),
@@ -424,7 +523,7 @@ impl Doc<'_> {
                         Shape::Box,
                         &j.name,
                         &kind_line(job_kind(j.kind), &artifacts),
-                        tone,
+                        kind,
                         false,
                     )
                 }),
@@ -453,33 +552,62 @@ impl Doc<'_> {
         )
     }
 
-    /// The legend: one node per tone the flowcharts use, "inferred (≈)" and the statuses.
+    /// The legend: one node per kind whose colours a node that no layer colours wears (in
+    /// [`Tone::KINDS`] order, then "Other"), one node per layer whose colours a drawn node wears
+    /// ("Layer: Core", in rank order), then "inferred (≈)" and the statuses. A layer borrows a
+    /// kind's colours, so it is named by its own entry and never stands for the kind.
     fn legend(&self, statuses: bool) -> String {
         let mut chart = Flowchart::new("LR");
-        let tones = Tone::KINDS
-            .into_iter()
-            .chain([Tone::Neutral])
-            .filter(|t| self.tones.contains(t));
-        for tone in tones {
+        let mut kinds: Vec<String> = Vec::new();
+        for tone in Tone::KINDS.into_iter().chain([Tone::Neutral]) {
+            if !self.paints.contains(&Paint::Kind(tone)) {
+                continue;
+            }
+            let id = format!("g_legend_{}", tone.name());
+            kinds.push(id.clone());
             chart.nodes.push(Node::new(
-                format!("g_legend_{}", tone.name()),
+                id,
                 Shape::Box,
                 tone.label(),
                 "",
-                tone,
+                Paint::Kind(tone),
                 false,
             ));
         }
+        let mut layers: Vec<String> = Vec::new();
+        for paint in &self.paints {
+            let Paint::Layer(rank) = *paint else {
+                continue;
+            };
+            let name = self
+                .model
+                .layers
+                .get(rank)
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            let id = format!("g_legend_layer_{rank}");
+            layers.push(id.clone());
+            chart.nodes.push(Node::new(
+                id,
+                Shape::Box,
+                &format!("Layer: {name}"),
+                "",
+                *paint,
+                false,
+            ));
+        }
+        let mut others: Vec<String> = Vec::new();
         if self.inferred {
             let mut n = Node::new(
                 "g_legend_inferred".to_owned(),
                 Shape::Box,
                 "inferred (≈)",
                 "",
-                Tone::Neutral,
+                Paint::Kind(Tone::Neutral),
                 false,
             );
             n.style = Style::Approx;
+            others.push(n.id.clone());
             chart.nodes.push(n);
         }
         if statuses {
@@ -488,35 +616,27 @@ impl Doc<'_> {
                 ("g_legend_changed", "CHANGED", Style::Changed),
                 ("g_legend_removed", "REMOVED", Style::Removed),
             ] {
-                let mut n = Node::new(id.to_owned(), Shape::Box, name, "", Tone::Neutral, false);
+                let mut n = Node::new(
+                    id.to_owned(),
+                    Shape::Box,
+                    name,
+                    "",
+                    Paint::Kind(Tone::Neutral),
+                    false,
+                );
                 n.style = style;
+                others.push(n.id.clone());
                 chart.nodes.push(n);
             }
         }
         // Unlinked nodes of a left-to-right flowchart stack in one tall column; links that are
-        // not drawn chain them into rows of five kinds, then a row of the other entries.
-        let kinds = chart
-            .nodes
-            .iter()
-            .take_while(|n| n.style == Style::Plain)
-            .count();
-        let mut rows: Vec<Vec<String>> = chart
-            .nodes
-            .iter()
-            .take(kinds)
-            .map(|n| n.id.clone())
-            .collect::<Vec<_>>()
-            .chunks(LEGEND_ROW)
-            .map(<[String]>::to_vec)
-            .collect();
-        rows.push(
-            chart
-                .nodes
-                .iter()
-                .skip(kinds)
-                .map(|n| n.id.clone())
-                .collect(),
-        );
+        // not drawn chain them into rows: the kinds in rows of five, the layers from a row of
+        // their own in rows of five, then one row of the other entries.
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        for group in [&kinds, &layers] {
+            rows.extend(group.chunks(LEGEND_ROW).map(<[String]>::to_vec));
+        }
+        rows.push(others);
         for row in rows {
             for pair in row.windows(2) {
                 if let [a, b] = pair {
@@ -987,10 +1107,11 @@ impl Doc<'_> {
         }
         let mut fold_of: BTreeMap<&ElementId, String> = BTreeMap::new();
         for (key, ids) in &groups {
-            let (title, tone, gid) = if *key == usize::MAX {
+            // The folded node of a layer wears the layer's class, like its components.
+            let (title, paint, gid) = if *key == usize::MAX {
                 (
                     "Other".to_owned(),
-                    Tone::Neutral,
+                    Paint::Kind(Tone::Neutral),
                     "g_layer_other".to_owned(),
                 )
             } else {
@@ -1000,7 +1121,7 @@ impl Doc<'_> {
                         .get(*key)
                         .map(ToString::to_string)
                         .unwrap_or_default(),
-                    layer_tone(*key),
+                    Paint::layer(*key),
                     format!("g_layer_{key}"),
                 )
             };
@@ -1030,7 +1151,7 @@ impl Doc<'_> {
                     Shape::Box,
                     &format!("{folded} more in {title}"),
                     "Folded group",
-                    tone,
+                    paint,
                     false,
                 );
                 n.group = Some(g);
@@ -1384,7 +1505,7 @@ impl Doc<'_> {
                 Shape::Stadium,
                 trigger_kind(t.kind),
                 &kind_line("Trigger", &detail),
-                Tone::Neutral,
+                Paint::Kind(Tone::Neutral),
                 false,
             ));
             triggers.push(id);

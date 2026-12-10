@@ -62,7 +62,8 @@
           }
         }
       ],
-      "confidence": "exact"
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
     },
     {
       "id": "ctr:crates/cli#cli",
@@ -88,7 +89,8 @@
           }
         }
       ],
-      "confidence": "exact"
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
     }
   ],
   "components": [
@@ -3479,7 +3481,47 @@
   "pipelines": [],
   "flows": [],
   "config": [],
-  "notes": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "2 test programs are not deployables: workspace-test-askpass, workspace-test-child",
+      "about": [],
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "matched": "[[bin]] workspace-test-askpass",
+          "detector": "cargo",
+          "confidence": "exact",
+          "lines": {
+            "start": 20,
+            "lines": 1
+          }
+        },
+        {
+          "path": "crates/cli/Cargo.toml",
+          "matched": "[[bin]] workspace-test-child",
+          "detector": "cargo",
+          "confidence": "exact",
+          "lines": {
+            "start": 18,
+            "lines": 1
+          }
+        }
+      ]
+    },
+    {
+      "kind": "coverage",
+      "text": "754 test source files (tests folders, tests.rs, *.test.*) were not read.",
+      "about": [],
+      "evidence": []
+    },
+    {
+      "kind": "coverage",
+      "text": "822 files in test data folders (fixtures, testdata, golden, snapshots) were not read.",
+      "about": [],
+      "evidence": []
+    }
+  ],
   "coverage": {
     "detectors": [
       "fixture"
@@ -3487,7 +3529,29 @@
     "filesListed": 0,
     "filesRead": 0,
     "bytesRead": 0,
-    "cuts": [],
-    "notFound": []
+    "cuts": [
+      {
+        "limit": "elements per kind",
+        "detail": "components: 200 is the limit (3 were left out)"
+      },
+      {
+        "limit": "elements per kind",
+        "detail": "relations: 400 is the limit (12 were left out)"
+      },
+      {
+        "limit": "files read",
+        "detail": "4000 files is the limit (17 files were left out)"
+      }
+    ],
+    "notFound": [
+      "compose",
+      "dockerfile",
+      "entrypoints",
+      "hosting",
+      "npm",
+      "prisma",
+      "procfile",
+      "sql"
+    ]
   }
 }

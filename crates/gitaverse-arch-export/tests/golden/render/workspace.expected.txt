@@ -10,33 +10,37 @@ flowchart LR
   g_legend_actor["Actor"]
   g_legend_frontend["Frontend"]
   g_legend_service["Service or API"]
-  g_legend_queue["Queue"]
-  g_legend_cache["Cache"]
-  g_legend_database["Database"]
-  g_legend_storage["Object storage"]
   g_legend_neutral["Other"]
+  g_legend_layer_0["Layer: UI"]
+  g_legend_layer_1["Layer: API"]
+  g_legend_layer_2["Layer: Application"]
+  g_legend_layer_3["Layer: Core"]
+  g_legend_layer_4["Layer: Adapters"]
   classDef k_actor fill:#FFAE93,stroke:#C2736E,stroke-width:1.5px,color:#0D0F13;
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_database fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
   classDef k_frontend fill:#E679B4,stroke:#B43278,stroke-width:1.5px,color:#0D0F13;
   classDef k_neutral fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13;
-  classDef k_queue fill:#A959D4,stroke:#721D99,stroke-width:1.5px,color:#0D0F13;
   classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  classDef k_storage fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_2 fill:#A959D4,stroke:#721D99,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_3 fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_4 fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
   class g_legend_actor k_actor;
   class g_legend_frontend k_frontend;
   class g_legend_service k_service;
-  class g_legend_queue k_queue;
-  class g_legend_cache k_cache;
-  class g_legend_database k_database;
-  class g_legend_storage k_storage;
   class g_legend_neutral k_neutral;
+  class g_legend_layer_0 layer_0;
+  class g_legend_layer_1 layer_1;
+  class g_legend_layer_2 layer_2;
+  class g_legend_layer_3 layer_3;
+  class g_legend_layer_4 layer_4;
   g_legend_actor ~~~ g_legend_frontend
   g_legend_frontend ~~~ g_legend_service
-  g_legend_service ~~~ g_legend_queue
-  g_legend_queue ~~~ g_legend_cache
-  g_legend_database ~~~ g_legend_storage
-  g_legend_storage ~~~ g_legend_neutral
+  g_legend_service ~~~ g_legend_neutral
+  g_legend_layer_0 ~~~ g_legend_layer_1
+  g_legend_layer_1 ~~~ g_legend_layer_2
+  g_legend_layer_2 ~~~ g_legend_layer_3
+  g_legend_layer_3 ~~~ g_legend_layer_4
 ```
 
 ### System context
@@ -85,6 +89,8 @@ flowchart LR
 
 </details>
 
+- app, cli: Where this runs is not stated in this repository
+
 ### Components
 
 #### app
@@ -128,36 +134,36 @@ flowchart TB
   subgraph g_layer_other["Other"]
     g_more_other["4 more in Other<br/>Folded group"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_database fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
   classDef k_neutral fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13;
-  classDef k_queue fill:#A959D4,stroke:#721D99,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  classDef k_storage fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13;
-  class cmp_crates_app k_service;
-  class cmp_crates_ui_1 k_service;
-  class g_more_0 k_service;
-  class cmp_crates_api_1 k_cache;
-  class cmp_crates_api_3 k_cache;
-  class cmp_crates_api_4 k_cache;
-  class cmp_crates_api_5 k_cache;
-  class cmp_crates_api_6 k_cache;
-  class cmp_crates_api_7 k_cache;
-  class g_more_1 k_cache;
-  class cmp_crates_application_1 k_queue;
-  class cmp_crates_application_3 k_queue;
-  class cmp_crates_application_4 k_queue;
-  class cmp_crates_application_5 k_queue;
-  class cmp_crates_application_6 k_queue;
-  class cmp_crates_application_7 k_queue;
-  class g_more_2 k_queue;
-  class cmp_crates_core_1 k_storage;
-  class cmp_crates_core_3 k_storage;
-  class cmp_crates_core_4 k_storage;
-  class cmp_crates_core_5 k_storage;
-  class cmp_crates_core_6 k_storage;
-  class g_more_3 k_storage;
-  class g_more_4 k_database;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_2 fill:#A959D4,stroke:#721D99,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_3 fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_4 fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
+  class cmp_crates_app layer_0;
+  class cmp_crates_ui_1 layer_0;
+  class g_more_0 layer_0;
+  class cmp_crates_api_1 layer_1;
+  class cmp_crates_api_3 layer_1;
+  class cmp_crates_api_4 layer_1;
+  class cmp_crates_api_5 layer_1;
+  class cmp_crates_api_6 layer_1;
+  class cmp_crates_api_7 layer_1;
+  class g_more_1 layer_1;
+  class cmp_crates_application_1 layer_2;
+  class cmp_crates_application_3 layer_2;
+  class cmp_crates_application_4 layer_2;
+  class cmp_crates_application_5 layer_2;
+  class cmp_crates_application_6 layer_2;
+  class cmp_crates_application_7 layer_2;
+  class g_more_2 layer_2;
+  class cmp_crates_core_1 layer_3;
+  class cmp_crates_core_3 layer_3;
+  class cmp_crates_core_4 layer_3;
+  class cmp_crates_core_5 layer_3;
+  class cmp_crates_core_6 layer_3;
+  class g_more_3 layer_3;
+  class g_more_4 layer_4;
   class g_more_other k_neutral;
   cmp_crates_api_1 --> g_more_2
   g_more_1 --> cmp_crates_api_1
@@ -248,28 +254,28 @@ flowchart TB
     cmp_crates_adapters_7["adapters-7<br/>Package · Rust"]
     cmp_crates_adapters_8["adapters-8<br/>Package · Rust"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_database fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
-  classDef k_storage fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13;
-  class cmp_crates_api_1 k_cache;
-  class cmp_crates_api_2 k_cache;
-  class cmp_crates_cli k_cache;
-  class cmp_crates_core_1 k_storage;
-  class cmp_crates_core_2 k_storage;
-  class cmp_crates_core_3 k_storage;
-  class cmp_crates_core_4 k_storage;
-  class cmp_crates_core_5 k_storage;
-  class cmp_crates_core_6 k_storage;
-  class cmp_crates_core_7 k_storage;
-  class cmp_crates_core_8 k_storage;
-  class cmp_crates_adapters_1 k_database;
-  class cmp_crates_adapters_2 k_database;
-  class cmp_crates_adapters_3 k_database;
-  class cmp_crates_adapters_4 k_database;
-  class cmp_crates_adapters_5 k_database;
-  class cmp_crates_adapters_6 k_database;
-  class cmp_crates_adapters_7 k_database;
-  class cmp_crates_adapters_8 k_database;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_3 fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_4 fill:#019A78,stroke:#015F4D,stroke-width:1.5px,color:#0D0F13;
+  class cmp_crates_api_1 layer_1;
+  class cmp_crates_api_2 layer_1;
+  class cmp_crates_cli layer_1;
+  class cmp_crates_core_1 layer_3;
+  class cmp_crates_core_2 layer_3;
+  class cmp_crates_core_3 layer_3;
+  class cmp_crates_core_4 layer_3;
+  class cmp_crates_core_5 layer_3;
+  class cmp_crates_core_6 layer_3;
+  class cmp_crates_core_7 layer_3;
+  class cmp_crates_core_8 layer_3;
+  class cmp_crates_adapters_1 layer_4;
+  class cmp_crates_adapters_2 layer_4;
+  class cmp_crates_adapters_3 layer_4;
+  class cmp_crates_adapters_4 layer_4;
+  class cmp_crates_adapters_5 layer_4;
+  class cmp_crates_adapters_6 layer_4;
+  class cmp_crates_adapters_7 layer_4;
+  class cmp_crates_adapters_8 layer_4;
   cmp_crates_api_2 --> cmp_crates_api_1
   cmp_crates_cli --> cmp_crates_api_2
   cmp_crates_core_1 --> cmp_crates_adapters_1
@@ -453,5 +459,13 @@ No key flows were found in this repository.
 ### CI/CD
 
 No CI/CD workflows were found in this repository.
+
+### What was read
+
+- Not everything was read: the limit on elements per kind was reached.
+- Not everything was read: the limit on files read was reached.
+- Looked for and not found: compose files, Dockerfiles, HTTP routes and queue consumers, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), npm manifests, Prisma schemas, a Procfile, SQL migrations.
+- 2 test programs are not deployables: workspace-test-askpass, workspace-test-child
+- Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

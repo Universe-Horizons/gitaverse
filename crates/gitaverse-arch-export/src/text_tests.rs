@@ -78,6 +78,21 @@ fn cells_escape_what_tables_and_html_read() {
 }
 
 #[test]
+fn prose_escapes_what_markdown_reads_and_keeps_the_pipe_and_the_underscore() {
+    assert_eq!(
+        prose("754 files (tests.rs, *.test.*) were not read"),
+        "754 files (tests.rs, \\*.test.\\*) were not read"
+    );
+    assert_eq!(
+        prose("[click](https://example.invalid) `code` a\\b"),
+        "\\[click\\](https://example.invalid) \\`code\\` a\\\\b"
+    );
+    assert_eq!(prose("<b>x</b>"), "&lt;b&gt;x&lt;/b&gt;");
+    assert_eq!(prose("REDIS_URL | snake_case"), "REDIS_URL | snake_case");
+    assert_eq!(prose("  two\nlines "), "two lines");
+}
+
+#[test]
 fn evidence_links_are_relative_with_line_fragments() {
     let one = ev("services/api/src/app.ts", Some((7, 1)));
     assert_eq!(

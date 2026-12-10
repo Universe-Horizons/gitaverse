@@ -4,9 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use gitaverse_arch_model::Tone;
-
-use crate::color::{Style, class_def, class_name, link_style};
+use crate::color::{Paint, Style, class_def, class_name, link_style};
 use crate::text::mermaid_text;
 
 /// The most characters of one Mermaid block.
@@ -36,9 +34,9 @@ pub(crate) struct Node {
     pub(crate) name: String,
     /// The second line: the kind in words and the technology (empty only in the legend).
     pub(crate) kind: String,
-    /// Its tone.
-    pub(crate) tone: Tone,
-    /// How it wears the tone.
+    /// What its colour stands for: its kind, or its layer (a component, a folded group).
+    pub(crate) paint: Paint,
+    /// How it wears its colours.
     pub(crate) style: Style,
     /// It is inferred (heuristic or guess).
     pub(crate) inferred: bool,
@@ -47,13 +45,13 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    /// A node of `tone`, plain or dashed by `inferred`, with "≈ " before an inferred kind line.
+    /// A node of `paint`, plain or dashed by `inferred`, with "≈ " before an inferred kind line.
     pub(crate) fn new(
         id: String,
         shape: Shape,
         name: &str,
         kind: &str,
-        tone: Tone,
+        paint: Paint,
         inferred: bool,
     ) -> Self {
         Self {
@@ -61,7 +59,7 @@ impl Node {
             shape,
             name: name.to_owned(),
             kind: kind.to_owned(),
-            tone,
+            paint,
             style: if inferred {
                 Style::Approx
             } else {
@@ -73,7 +71,7 @@ impl Node {
     }
 
     fn class(&self) -> String {
-        class_name(self.tone, self.style)
+        class_name(self.paint, self.style)
     }
 
     fn label(&self) -> String {
@@ -251,13 +249,13 @@ impl Flowchart {
                 }
             }
         }
-        let classes: BTreeMap<String, (Tone, Style)> = self
+        let classes: BTreeMap<String, (Paint, Style)> = self
             .nodes
             .iter()
-            .map(|n| (n.class(), (n.tone, n.style)))
+            .map(|n| (n.class(), (n.paint, n.style)))
             .collect();
-        for (tone, style) in classes.values() {
-            let _ = writeln!(out, "  {}", class_def(*tone, *style));
+        for (paint, style) in classes.values() {
+            let _ = writeln!(out, "  {}", class_def(*paint, *style));
         }
         for node in &self.nodes {
             let _ = writeln!(out, "  class {} {};", node.id, node.class());

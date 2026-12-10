@@ -1674,12 +1674,6 @@
   ],
   "notes": [
     {
-      "kind": "missing",
-      "text": "Looked for Kubernetes manifests: none were found.",
-      "about": [],
-      "evidence": []
-    },
-    {
       "kind": "conflict",
       "text": "Looked for the API's port: the Dockerfile says 3000, fly.toml says 8080.",
       "about": [
@@ -1708,7 +1702,10 @@
     "bytesRead": 0,
     "cuts": [],
     "notFound": [
-      "kubernetes"
+      "cargo",
+      "kubernetes",
+      "procfile",
+      "sql"
     ]
   }
 }

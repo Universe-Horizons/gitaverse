@@ -16,14 +16,7 @@
   "pipelines": [],
   "flows": [],
   "config": [],
-  "notes": [
-    {
-      "kind": "missing",
-      "text": "Looked for manifests, deployment files, schemas and workflows: none were found.",
-      "about": [],
-      "evidence": []
-    }
-  ],
+  "notes": [],
   "coverage": {
     "detectors": [
       "fixture"
@@ -33,10 +26,18 @@
     "bytesRead": 0,
     "cuts": [],
     "notFound": [
-      "manifests",
-      "deployment files",
-      "schemas",
-      "workflows"
+      "cargo",
+      "compose",
+      "dockerfile",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "hosting",
+      "npm",
+      "prisma",
+      "procfile",
+      "sql"
     ]
   }
 }

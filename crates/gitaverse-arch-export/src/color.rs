@@ -1,11 +1,16 @@
 //! The colours of the exported diagrams: one table per tone, one table of status colours, and
 //! the `classDef` lines built from them.
 //!
+//! A node's class names what its colour means: `k_<kind>` for a part coloured by its kind, and
+//! `layer_<rank>` for a component (or a folded group) coloured by its layer, the layer at that
+//! rank of `ArchModel::layers`. A layer borrows a kind's colours (`layer_tone`), but it is not
+//! that kind, so the legend names it by the layer's name and never as the kind.
+//!
 //! These two tables are the only place of the crate that spells a colour (ui-spec.md §15.1 and
 //! §15.11). The palette is the proposal of decision J15; a change of it is one edit here and a
 //! new recording of the golden files (`GOLDEN_RECORD=1`).
 
-use gitaverse_arch_model::Tone;
+use gitaverse_arch_model::{Tone, layer_tone};
 
 use crate::DocColor;
 
@@ -53,9 +58,9 @@ pub(crate) const STATUS: StatusColors = StatusColors {
 /// How a node wears its tone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Style {
-    /// Exact: the kind's colours.
+    /// Exact: the colours of its kind or layer.
     Plain,
-    /// Inferred: the kind's colours with a dashed border.
+    /// Inferred: the same colours with a dashed border.
     Approx,
     /// New since the baseline: a thick border in the new colour.
     New,
@@ -65,9 +70,47 @@ pub(crate) enum Style {
     Removed,
 }
 
-/// The class name of a node of `tone` in `style`.
-pub(crate) fn class_name(tone: Tone, style: Style) -> String {
-    let base = format!("k_{}", tone.name());
+/// What a node's colour stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Paint {
+    /// The colours of a kind: class `k_<kind>`.
+    Kind(Tone),
+    /// The colours of the layer at this rank of `ArchModel::layers` (below ten): class
+    /// `layer_<rank>`, filled with [`layer_tone`] of the rank.
+    Layer(usize),
+}
+
+impl Paint {
+    /// The paint of the layer at `rank`: [`Paint::Layer`] for the first ten layers, which take
+    /// a kind's colours, and the neutral kind from the eleventh layer on.
+    pub(crate) fn layer(rank: usize) -> Self {
+        if rank < Tone::LAYERS.len() {
+            Self::Layer(rank)
+        } else {
+            Self::Kind(Tone::Neutral)
+        }
+    }
+
+    /// The tone whose colours it wears.
+    pub(crate) fn tone(self) -> Tone {
+        match self {
+            Self::Kind(tone) => tone,
+            Self::Layer(rank) => layer_tone(rank),
+        }
+    }
+
+    /// The class name in the plain style: `k_<kind>` or `layer_<rank>`.
+    fn base(self) -> String {
+        match self {
+            Self::Kind(tone) => format!("k_{}", tone.name()),
+            Self::Layer(rank) => format!("layer_{rank}"),
+        }
+    }
+}
+
+/// The class name of a node of `paint` in `style`.
+pub(crate) fn class_name(paint: Paint, style: Style) -> String {
+    let base = paint.base();
     match style {
         Style::Plain => base,
         Style::Approx => format!("{base}_approx"),
@@ -77,10 +120,11 @@ pub(crate) fn class_name(tone: Tone, style: Style) -> String {
     }
 }
 
-/// The `classDef` line of the class of `tone` in `style`, without indentation.
-pub(crate) fn class_def(tone: Tone, style: Style) -> String {
-    let c = doc_color(tone);
-    let name = class_name(tone, style);
+/// The `classDef` line of the class of `paint` in `style`, without indentation: the colours of
+/// [`doc_color`] of its tone.
+pub(crate) fn class_def(paint: Paint, style: Style) -> String {
+    let c = doc_color(paint.tone());
+    let name = class_name(paint, style);
     match style {
         Style::Plain => format!(
             "classDef {name} fill:{},stroke:{},stroke-width:1.5px,color:{};",

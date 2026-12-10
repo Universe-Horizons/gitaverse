@@ -16,6 +16,8 @@ flowchart LR
   g_legend_external["External API or SaaS"]
   g_legend_pipeline["CI pipeline"]
   g_legend_neutral["Other"]
+  g_legend_layer_0["Layer: services/"]
+  g_legend_layer_1["Layer: packages/"]
   g_legend_inferred["inferred (≈)"]
   classDef k_actor fill:#FFAE93,stroke:#C2736E,stroke-width:1.5px,color:#0D0F13;
   classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
@@ -27,6 +29,8 @@ flowchart LR
   classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
   classDef k_storage fill:#48EDFF,stroke:#049A99,stroke-width:1.5px,color:#0D0F13;
   classDef k_worker fill:#CB5A01,stroke:#8B3111,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
   class g_legend_actor k_actor;
   class g_legend_service k_service;
   class g_legend_worker k_worker;
@@ -36,6 +40,8 @@ flowchart LR
   class g_legend_external k_external;
   class g_legend_pipeline k_pipeline;
   class g_legend_neutral k_neutral;
+  class g_legend_layer_0 layer_0;
+  class g_legend_layer_1 layer_1;
   class g_legend_inferred k_neutral_approx;
   g_legend_actor ~~~ g_legend_service
   g_legend_service ~~~ g_legend_worker
@@ -44,6 +50,7 @@ flowchart LR
   g_legend_storage ~~~ g_legend_external
   g_legend_external ~~~ g_legend_pipeline
   g_legend_pipeline ~~~ g_legend_neutral
+  g_legend_layer_0 ~~~ g_legend_layer_1
 ```
 
 ### System context
@@ -219,11 +226,11 @@ flowchart TB
     cmp_packages_db["@shop/db<br/>Package · TypeScript"]
     cmp_packages_shared["@shop/shared<br/>Package · TypeScript"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_services_api k_service;
-  class cmp_packages_db k_cache;
-  class cmp_packages_shared k_cache;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_services_api layer_0;
+  class cmp_packages_db layer_1;
+  class cmp_packages_shared layer_1;
   cmp_packages_shared --> cmp_packages_db
   cmp_services_api --> cmp_packages_shared
 ```
@@ -239,11 +246,11 @@ flowchart TB
     cmp_packages_db["@shop/db<br/>Package · TypeScript"]
     cmp_packages_shared["@shop/shared<br/>Package · TypeScript"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_services_worker k_service;
-  class cmp_packages_db k_cache;
-  class cmp_packages_shared k_cache;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_services_worker layer_0;
+  class cmp_packages_db layer_1;
+  class cmp_packages_shared layer_1;
   cmp_packages_shared --> cmp_packages_db
   cmp_services_worker --> cmp_packages_db
 ```
@@ -458,8 +465,9 @@ flowchart LR
 
 </details>
 
-### Notes
+### What was read
 
-- Looked for Kubernetes manifests: none were found.
+- Looked for and not found: Cargo manifests, kubernetes, a Procfile, SQL migrations.
+- Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

@@ -129,12 +129,20 @@ pub(crate) fn cell(text: &str) -> String {
     out
 }
 
-/// Markdown text of a sentence or a heading: one line, `<` and `>` escaped.
+/// Markdown text of a sentence or a heading: one line, with `\`, `*`, `[`, `]` and `` ` ``
+/// escaped by a backslash (as [`cell`] does), so that a name or a note read from a repository
+/// opens no emphasis, link or code span, and `<` and `>` as entities. The pipe and the
+/// underscore stay as they are: outside a table a pipe is text, and GitHub does not read an
+/// underscore inside a word as emphasis.
 pub(crate) fn prose(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
             '\n' | '\r' => out.push(' '),
+            '\\' | '*' | '[' | ']' | '`' => {
+                out.push('\\');
+                out.push(c);
+            }
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             _ => out.push(c),
