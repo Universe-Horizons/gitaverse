@@ -15,7 +15,9 @@
 //!
 //! `analysis` ("Analyse with Claude", a Rust addition with no TypeScript module) is re-exported
 //! as a module only: its record names (`Phase`, `Mark`, `Cuts`, ...) are generic, and nothing in
-//! TypeScript expects them at the root.
+//! TypeScript expects them at the root. `architecture` (the architecture of a repository or a
+//! folder, a Rust addition, ADR-0009) is re-exported the same way, for the same reason (`Phase`,
+//! `Excerpt`, `SavedFile`, ...); its model is `architecture::model`.
 //!
 //! Tests: `tests/barrels.rs` holds the package-barrel halves of the module barrel tests
 //! (`integrations`, `settings`, `workspaces`), which the module crates cannot run because they
@@ -25,6 +27,7 @@
 
 pub use gitaverse_app_analysis as analysis;
 pub use gitaverse_app_appstate as appstate;
+pub use gitaverse_app_architecture as architecture;
 pub use gitaverse_app_commands as commands;
 pub use gitaverse_app_files as files;
 pub use gitaverse_app_integrations as integrations;
