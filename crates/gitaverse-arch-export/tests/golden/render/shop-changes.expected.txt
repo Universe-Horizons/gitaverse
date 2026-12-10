@@ -97,8 +97,8 @@ flowchart LR
   ctr_services_api_api -->|"stores receipts"| ext_s3
   ctr_services_api_api -->|"charges cards"| ext_stripe
   ctr_services_legacy_legacy -->|"− reads orders (SQL)"| ctr_compose_db
-  ctr_services_worker_worker -.->|"+ takes jobs"| ctr_compose_redis
-  ctr_services_worker_worker -->|"+ sends #quot;receipt#quot; email"| ext_sendgrid
+  ctr_services_worker_worker -.->|"#43; takes jobs"| ctr_compose_redis
+  ctr_services_worker_worker -->|"#43; sends #quot;receipt#quot; email"| ext_sendgrid
   linkStyle 6,7 stroke:#167A55,stroke-width:2.5px;
   linkStyle 5 stroke:#C13636,stroke-width:1.5px,stroke-dasharray:2 3;
 ```

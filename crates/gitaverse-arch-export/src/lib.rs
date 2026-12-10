@@ -159,6 +159,8 @@ pub fn doc_color(tone: Tone) -> DocColor {
 /// A rule a Mermaid block breaks. The rules: `keyword` (a known diagram keyword first),
 /// `balance` (subgraph/end, alt/else/end, opt/end, loop/end, entity braces), `node-id`
 /// (`[A-Za-z_][A-Za-z0-9_]*`), `label-quote` (no raw double quote inside a label),
+/// `label-list` (no label that starts like a Markdown list item, such as `+ x`, which Mermaid 11
+/// shows as "Unsupported markdown: list"),
 /// `undefined-class` (a class used and not defined in its block), `color` (a colour that is not
 /// `#` and six hex digits), `link-style-index` (a `linkStyle` index at or past the block's
 /// number of links) and `size` (more than 45,000 characters).

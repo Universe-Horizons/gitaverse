@@ -118,6 +118,22 @@ fn a_raw_quote_in_a_label_is_reported() {
 }
 
 #[test]
+fn a_label_that_starts_like_a_list_item_is_reported() {
+    assert_eq!(
+        rules("flowchart LR\n  a -->|\"+ new link\"| b\n"),
+        vec![(1, 2, RULE_LIST)]
+    );
+    assert_eq!(
+        rules("flowchart LR\n  a[\"- gone\"]\n"),
+        vec![(1, 2, RULE_LIST)]
+    );
+    assert_eq!(
+        rules("flowchart LR\n  a -->|\"#43; new link\"| b\n  c[\"− removed\"]\n"),
+        vec![]
+    );
+}
+
+#[test]
 fn an_undefined_class_is_reported() {
     assert_eq!(
         rules("flowchart LR\n  a[\"a\"]\n  class a k_nowhere;\n"),

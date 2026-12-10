@@ -29,7 +29,8 @@ pub(crate) fn one_line(text: &str) -> String {
 }
 
 /// Text inside a quoted Mermaid flowchart label: `#` as `#35;`, `"` as `#quot;`, `<` and `>`
-/// as `#lt;` and `#gt;`, so that the only tag a label holds is the `<br/>` the export adds.
+/// as `#lt;` and `#gt;`, so that the only tag a label holds is the `<br/>` the export adds; a
+/// list marker at its start is defused (see [`list_marker`]).
 pub(crate) fn mermaid_text(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in one_line(text).chars() {
@@ -41,7 +42,32 @@ pub(crate) fn mermaid_text(text: &str) -> String {
             _ => out.push(c),
         }
     }
-    out
+    match list_marker(&out) {
+        Some((at, code)) => format!(
+            "{}{code}{}",
+            out.get(..at).unwrap_or(""),
+            out.get(at + 1..).unwrap_or("")
+        ),
+        None => out,
+    }
+}
+
+/// Where a label that starts like a Markdown list item ("+ new link", "- x", "1. x") has the
+/// last character of its marker, and that character's entity code. Mermaid 11 reads a quoted
+/// label as Markdown and shows such a label as "Unsupported markdown: list"; it decodes entity
+/// codes after the Markdown is read, so writing the character as its code keeps the text.
+pub(crate) fn list_marker(label: &str) -> Option<(usize, &'static str)> {
+    // The marker is the first byte, or the byte after a leading number.
+    let at = label.bytes().take_while(u8::is_ascii_digit).count();
+    let code = match (at, label.as_bytes().get(at)?) {
+        (0, b'+') => "#43;",
+        (0, b'-') => "#45;",
+        (0, b'*') => "#42;",
+        (1.., b'.') => "#46;",
+        (1.., b')') => "#41;",
+        _ => return None,
+    };
+    matches!(label.as_bytes().get(at + 1), None | Some(b' ' | b'\t')).then_some((at, code))
 }
 
 /// Text of a sequence diagram (a participant's name, a message, a condition): `#` and `;` as

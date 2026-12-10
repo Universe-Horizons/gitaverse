@@ -40,9 +40,11 @@ fn new_changed_and_removed_parts_wear_their_status() {
         .filter(|l| l.contains("-->") || l.contains("-.->"))
         .collect();
     let index = |needle: &str| links.iter().position(|l| l.contains(needle)).unwrap();
+    // A new link's "+" is written as its entity code: Mermaid 11 reads a label that starts with
+    // "+ " as a Markdown list and shows "Unsupported markdown: list" instead.
     let new = [
-        index("\"+ takes jobs\""),
-        index("\"+ sends #quot;receipt#quot; email\""),
+        index("\"#43; takes jobs\""),
+        index("\"#43; sends #quot;receipt#quot; email\""),
     ];
     let removed = index("\"− reads orders (SQL)\"");
     assert!(

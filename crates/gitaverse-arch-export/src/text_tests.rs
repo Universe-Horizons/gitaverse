@@ -36,6 +36,28 @@ fn a_label_holds_no_quote_and_no_tag() {
 }
 
 #[test]
+fn a_label_never_starts_like_a_markdown_list_item() {
+    assert_eq!(mermaid_text("+ takes jobs"), "#43; takes jobs");
+    assert_eq!(mermaid_text("+"), "#43;");
+    assert_eq!(mermaid_text("- old"), "#45; old");
+    assert_eq!(mermaid_text("* x"), "#42; x");
+    assert_eq!(mermaid_text("12. step"), "12#46; step");
+    assert_eq!(mermaid_text("3) step"), "3#41; step");
+    // Not a marker: no space after the sign, a sign that is not ASCII, a number without one.
+    for text in [
+        "+1 more",
+        "-x",
+        "− removed",
+        "~ changed",
+        "2026 plan",
+        "v1. x",
+        "a + b",
+    ] {
+        assert_eq!(mermaid_text(text), text, "{text}");
+    }
+}
+
+#[test]
 fn entity_words_are_identifiers() {
     assert_eq!(er_word("String?", "unknown"), "String");
     assert_eq!(er_word("varchar(255)", "unknown"), "varchar_255_");

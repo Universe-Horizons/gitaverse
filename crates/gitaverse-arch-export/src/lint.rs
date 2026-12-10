@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use crate::LintIssue;
 use crate::chart::MAX_BLOCK_CHARS;
-use crate::text::is_node_id;
+use crate::text::{is_node_id, list_marker};
 
 /// The first word of a diagram the lint knows.
 const KEYWORDS: &[&str] = &[
@@ -29,6 +29,7 @@ pub(crate) const RULE_KEYWORD: &str = "keyword";
 pub(crate) const RULE_BALANCE: &str = "balance";
 pub(crate) const RULE_NODE_ID: &str = "node-id";
 pub(crate) const RULE_QUOTE: &str = "label-quote";
+pub(crate) const RULE_LIST: &str = "label-list";
 pub(crate) const RULE_CLASS: &str = "undefined-class";
 pub(crate) const RULE_COLOR: &str = "color";
 pub(crate) const RULE_LINK_STYLE: &str = "link-style-index";
@@ -204,6 +205,8 @@ struct Statement {
     ids: Vec<String>,
     links: usize,
     quote: bool,
+    /// A label starts like a Markdown list item.
+    list: bool,
     classes: Vec<String>,
 }
 
@@ -229,6 +232,9 @@ fn flowchart(block: u32, body: &[(usize, &str)], issues: &mut Vec<LintIssue>) {
                 let s = statement(rest);
                 if s.quote {
                     issues.push(issue(block, n, RULE_QUOTE));
+                }
+                if s.list {
+                    issues.push(issue(block, n, RULE_LIST));
                 }
                 if s.ids.iter().any(|id| !is_node_id(id)) {
                     issues.push(issue(block, n, RULE_NODE_ID));
@@ -290,6 +296,9 @@ fn flowchart(block: u32, body: &[(usize, &str)], issues: &mut Vec<LintIssue>) {
                 let s = statement(t);
                 if s.quote {
                     issues.push(issue(block, n, RULE_QUOTE));
+                }
+                if s.list {
+                    issues.push(issue(block, n, RULE_LIST));
                 }
                 if s.ids.is_empty() || s.ids.iter().any(|id| !is_node_id(id)) {
                     issues.push(issue(block, n, RULE_NODE_ID));
@@ -376,6 +385,7 @@ fn statement(text: &str) -> Statement {
             let inner = rest.get(inner_start..).unwrap_or("");
             let (label, after) = shape_label(inner, close);
             s.quote |= bad_quotes(label);
+            s.list |= list_label(label);
             rest = after;
         }
         // A class shorthand.
@@ -411,6 +421,7 @@ fn statement(text: &str) -> Statement {
             let close = after.find('|').unwrap_or(after.len());
             let label = after.get(..close).unwrap_or("");
             s.quote |= bad_quotes(label);
+            s.list |= list_label(label);
             rest = after.get(close + 1..).unwrap_or("").trim_start();
         }
         if rest.is_empty() {
@@ -462,6 +473,14 @@ fn shape_label<'t>(inner: &'t str, close: &str) -> (&'t str, &'t str) {
         ),
         None => (inner, ""),
     }
+}
+
+/// A label, quoted or not, that starts like a Markdown list item: Mermaid 11 shows it as
+/// "Unsupported markdown: list".
+fn list_label(label: &str) -> bool {
+    let label = label.trim();
+    let inner = label.strip_prefix('"').unwrap_or(label).trim_start();
+    list_marker(inner).is_some()
 }
 
 /// A label with a raw double quote: one that is not exactly `"<text without quotes>"`.
