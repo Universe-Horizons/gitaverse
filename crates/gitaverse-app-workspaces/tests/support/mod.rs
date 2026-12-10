@@ -52,7 +52,7 @@ use gitaverse_application_testing::{
 };
 use gitaverse_git_fixtures::real_os::RealFileSystem;
 use gitaverse_git_fixtures::{
-    CommitOptions, GitCallOptions, IsolatedGitEnv, RemoteOptions, Repo, RepoFixture,
+    CommitOptions, FixtureEnv, GitCallOptions, IsolatedGitEnv, RemoteOptions, Repo, RepoFixture,
 };
 use gitaverse_kernel::{BoxFuture, CallOptions, Metrics, Release, Result};
 use gitaverse_ports::{
@@ -168,7 +168,7 @@ pub struct WorkspaceStack {
     pub scratch: PathBuf,
     clones: AtomicUsize,
     // Dropped last: the repositories live in it.
-    _env: IsolatedGitEnv,
+    env: IsolatedGitEnv,
 }
 
 static SCRATCH: AtomicUsize = AtomicUsize::new(0);
@@ -278,6 +278,7 @@ pub fn open(count: usize) -> WorkspaceStack {
         status: None,
         pull_requests: Arc::new(NoHosting),
         issues: Arc::new(NoHosting),
+        home: None,
     });
     ok(block(services.load(&CallOptions::default())));
     let scratch = env.root().join(format!(
@@ -294,11 +295,16 @@ pub fn open(count: usize) -> WorkspaceStack {
         journal_store,
         scratch,
         clones: AtomicUsize::new(0),
-        _env: env,
+        env,
     }
 }
 
 impl WorkspaceStack {
+    /// The isolated git environment of the stack (for fixtures built beside its repositories).
+    pub fn fixture_env(&self) -> FixtureEnv {
+        FixtureEnv::from(&self.env)
+    }
+
     /// Runs git for `repo` in `cwd` (default the repository); trimmed standard output.
     pub fn git(&self, repo: &Repo, args: &[&str], cwd: Option<&Path>) -> String {
         let o = cwd.map_or_else(GitCallOptions::default, GitCallOptions::cwd);

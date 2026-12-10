@@ -49,6 +49,16 @@
 //! 9. External changes of the stored document are reloaded by [`WorkspaceService::run`] (the
 //!    host spawns it after `load`), as the other document services do (libraries never spawn).
 //!
+//! # Rust additions
+//!
+//! Repositories in a folder (F-195): [`scan_folder`] and [`FolderReposService`] (module
+//! `folder_repos`) find the repositories below a folder that is not one (breadth first,
+//! bounded, with the kind of each: repository, linked worktree, submodule checkout, bare) and
+//! read each one's branch, uncommitted changes and last commit on short-lived background
+//! sessions. [`WorkspaceServices::folders`] is the service; [`WorkspaceServicesDeps::home`]
+//! keeps the scan out of the home folder's `Library`. The synced-folder scan
+//! ([`scan_for_repositories`]) keeps its TypeScript shape.
+//!
 //! # Items other crates need beyond the TS barrel
 //!
 //! None: dependants import only the items of the TS barrel (`index.ts`), which this crate
@@ -72,6 +82,7 @@ mod code_workspace;
 mod doc_ops;
 mod doc_slot;
 mod errors;
+mod folder_repos;
 mod inbox_service;
 mod model;
 mod paths;
@@ -94,6 +105,11 @@ pub use code_workspace::{
     CodeWorkspaceFolder, MAX_CODE_WORKSPACE_FOLDERS, MAX_CODE_WORKSPACE_LENGTH,
     ParsedCodeWorkspace, SkippedFolder, SkippedFolderReason, code_workspace_name, file_uri_to_path,
     parse_code_workspace, strip_json_comments,
+};
+pub use folder_repos::{
+    FolderRepo, FolderRepoFailure, FolderRepoKind, FolderRepoSummaries, FolderRepoSummary,
+    FolderReposDeps, FolderReposService, FolderScan, FolderScanOptions, LastCommit, ScanCut,
+    scan_folder,
 };
 pub use inbox_service::{
     DEFAULT_INBOX_LIMIT, InboxCounts, InboxDetail, InboxFailure, InboxFilters, InboxIssue,
