@@ -919,6 +919,87 @@ fn scan_deeper_and_try_again_are_link_buttons_in_the_header_line(cx: &mut TestAp
     assert!(retry.top() < status.center().y && status.center().y < retry.bottom());
 }
 
+/// The width of `text` on one line in the header's text size.
+fn one_line_width(window: &mut VisualTestContext, text: &str) -> Pixels {
+    let text = text.to_owned();
+    window.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: gpui::font("Inter"),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        window
+            .text_system()
+            .shape_line(
+                text.into(),
+                gitaverse_ui_theme::metrics::font::SMALL,
+                &[run],
+                None,
+            )
+            .width
+    })
+}
+
+#[gpui::test]
+fn a_crowded_header_wraps_the_status_and_never_cuts_it_short(cx: &mut TestAppContext) {
+    // More than 8 rows (the filter shows), depth-limited (Scan deeper), unreadable folders and
+    // every row ticked ("Open selected (12)"): the status has the least room it can have.
+    let (f, _view, window) = folder(cx, many(12));
+    let rows = rows_of(many(12));
+    let selected = rows.iter().map(|r| r.repo.path.clone()).collect();
+    let crowded = FolderRepos {
+        status: ScanStatus::Done,
+        rows,
+        depth_limited: true,
+        unreadable: 3,
+        selected,
+        ..FolderRepos::default()
+    };
+    set_repos(&f, window, crowded.clone());
+    assert!(shown(window, "folder-repos-filter"));
+    assert!(shown(window, "folder-repos-open:Open selected (12)"));
+    let text = "12 found · searched 5 levels · 3 folders could not be read";
+    let status = part(window, &format!("folder-repos-header:{text}"));
+    let deeper = part(window, "button-folder-repos-deeper");
+    let list = part(window, "folder-repos-list");
+    let full = one_line_width(window, text);
+    // It has less room than one line needs, so it takes more lines, enough for all of it.
+    assert!(
+        status.size.width < full,
+        "{status:?} fits {full:?} on one line"
+    );
+    let lines = (full / status.size.width).ceil();
+    assert!(lines >= 2.0);
+    // Every line is drawn above the list, and Scan deeper stays right after it, on its line.
+    assert!(status.bottom() <= list.top(), "{status:?} over {list:?}");
+    assert!(deeper.left() >= status.right());
+    assert!(deeper.top() < status.center().y && status.center().y < deeper.bottom());
+
+    // With room enough (no filter, nothing ticked) it is one line, as before.
+    set_repos(
+        &f,
+        window,
+        FolderRepos {
+            status: ScanStatus::Done,
+            rows: rows_of(many(2)),
+            depth_limited: true,
+            unreadable: 3,
+            ..FolderRepos::default()
+        },
+    );
+    let short = "2 found · searched 5 levels · 3 folders could not be read";
+    let one = part(window, &format!("folder-repos-header:{short}"));
+    assert!(one.size.width >= one_line_width(window, short));
+    // The crowded status is as many of those lines high as its text needs.
+    assert!(
+        status.size.height >= one.size.height * lines,
+        "{status:?}: {lines} lines of {one:?}"
+    );
+}
+
 /// A list of `a`, the bare `b.git` and `c`, with a tab on `c`.
 fn tickable(cx: &mut TestAppContext) -> (Fixture, Entity<Panels>, &mut VisualTestContext) {
     let bare = FolderRepo {

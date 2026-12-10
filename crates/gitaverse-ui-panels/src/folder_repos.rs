@@ -60,8 +60,8 @@ use gitaverse_ui_theme::widgets::{
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, palette, theme};
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    AnyElement, AppContext as _, ClickEvent, Context, CursorStyle, Div, Entity, FocusHandle,
+    FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
     ParentElement as _, Pixels, Point, Render, Rgba, Role, ScrollHandle, ScrollStrategy,
     SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription, Toggled,
     Window, div, point, prelude::FluentBuilder as _, px, size,
@@ -315,6 +315,16 @@ fn check_border(t: &Theme, can_tick: bool, ticked: bool) -> Rgba {
         t.line2
     } else {
         t.line
+    }
+}
+
+/// The pointer over a row's check box: a hand when it can be ticked, else the arrow. It is set
+/// either way, as the row under it shows a hand and the box would otherwise inherit it.
+fn check_cursor(can_tick: bool) -> CursorStyle {
+    if can_tick {
+        CursorStyle::PointingHand
+    } else {
+        CursorStyle::Arrow
     }
 }
 
@@ -846,9 +856,11 @@ impl FolderRepoList {
                 .when(selected, |d| {
                     d.child(Icon::new(IconName::Check).size(space::PX12).color(t.ink))
                 })
+                // Set on the box itself either way: the row's own pointer would show through.
+                .cursor(check_cursor(can_tick))
                 .map(|d| {
                     if can_tick {
-                        d.cursor_pointer().on_click(cx.listener(
+                        d.on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.focus.focus(window, cx);
@@ -1207,8 +1219,9 @@ impl FolderRepoList {
         input
     }
 
-    /// The header line: the heading, the state (a live region), Stop or "Scan for
-    /// repositories…", then the filter, "Scan again" and the open button.
+    /// The header line: the heading, the state (a live region, wrapped onto more lines when
+    /// the line has no room for it, never cut short), Stop, Scan deeper, Try again or "Scan
+    /// for repositories…", then the filter, "Scan again" and the open button.
     fn header(
         &mut self,
         r: &FolderRepos,
@@ -1226,13 +1239,9 @@ impl FolderRepoList {
                 .min_w_0()
                 .text_size(font::SMALL)
                 .text_color(if h.alert { t.del } else { t.muted })
-                .map(|d| {
-                    if h.ask {
-                        d.whitespace_normal()
-                    } else {
-                        d.truncate()
-                    }
-                }),
+                // Wraps rather than cut short: with the filter, the link buttons and "Open
+                // selected (12)" on the line, "· 3 folders could not be read" would be lost.
+                .whitespace_normal(),
             h.alert,
         );
         // The link buttons right after the text: Stop, Scan deeper, Try again.

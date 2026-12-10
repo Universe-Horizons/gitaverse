@@ -330,3 +330,9 @@ fn every_chip_is_a_pill_as_high_as_the_branch_and_open_stays_solid() {
         assert!(chip_width(chip) >= px(28.0), "{chip:?}");
     }
 }
+
+#[test]
+fn a_check_box_that_cannot_be_ticked_shows_the_arrow_not_the_rows_hand() {
+    assert_eq!(check_cursor(true), CursorStyle::PointingHand);
+    assert_eq!(check_cursor(false), CursorStyle::Arrow);
+}
