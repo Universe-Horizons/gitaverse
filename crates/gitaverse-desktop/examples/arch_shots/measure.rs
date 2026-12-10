@@ -120,7 +120,6 @@ pub(crate) struct Measure {
     store: Arc<AppStore>,
     clock: FakeClock,
     view: Entity<DesktopWindow>,
-    size: (f32, f32),
 }
 
 impl Driver for Measure {
@@ -156,7 +155,6 @@ impl Driver for Measure {
             store,
             clock,
             view: view.unwrap(),
-            size: open.size,
         };
         m.settle();
         m
@@ -164,10 +162,6 @@ impl Driver for Measure {
 
     fn store(&self) -> &Arc<AppStore> {
         &self.store
-    }
-
-    fn size(&self) -> (f32, f32) {
-        self.size
     }
 
     fn settle(&mut self) {

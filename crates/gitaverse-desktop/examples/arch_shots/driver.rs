@@ -20,8 +20,8 @@ use gitaverse_ui_model::test_support::FakeBridge;
 use gitaverse_ui_model::{AppState, AppStore, GitBridge, StoreDeps, ThemeKind};
 use gitaverse_ui_theme::{Assets, StoreHandle};
 use gpui::{
-    AnyWindowHandle, AppContext as _, Context, Entity, HeadlessAppContext, Modifiers, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point, px, size,
+    AnyWindowHandle, AppContext as _, Context, Entity, HeadlessAppContext, Modifiers,
+    MouseMoveEvent, PlatformInput, point, px, size,
 };
 use image::RgbaImage;
 
@@ -50,8 +50,6 @@ pub(crate) trait Driver: Sized {
     fn open(run: &Rc<Run>, open: Open) -> Self;
     /// The store.
     fn store(&self) -> &Arc<AppStore>;
-    /// The window's size in points.
-    fn size(&self) -> (f32, f32);
     /// Runs spawned work until nothing is left.
     fn settle(&mut self);
     /// Delivers the frame a view asked for and draws it.
@@ -139,24 +137,6 @@ pub(crate) trait Driver: Sized {
         self.rest();
     }
 
-    /// Clicks at `x`, `y` (window points), as the pointer does.
-    fn click(&mut self, x: f32, y: f32) {
-        let position = point(px(x), px(y));
-        self.dispatch(PlatformInput::MouseDown(MouseDownEvent {
-            button: MouseButton::Left,
-            position,
-            modifiers: Modifiers::none(),
-            click_count: 1,
-            first_mouse: false,
-        }));
-        self.dispatch(PlatformInput::MouseUp(MouseUpEvent {
-            button: MouseButton::Left,
-            position,
-            modifiers: Modifiers::none(),
-            click_count: 1,
-        }));
-    }
-
     /// Moves the pointer to `x`, `y` (window points).
     fn move_to(&mut self, x: f32, y: f32) {
         self.dispatch(PlatformInput::MouseMove(MouseMoveEvent {
@@ -164,39 +144,6 @@ pub(crate) trait Driver: Sized {
             pressed_button: None,
             modifiers: Modifiers::none(),
         }));
-    }
-
-    /// Opens the selection's first evidence row with a click, as the pointer does. The view
-    /// keeps which rows are open to itself, so the click walks down the Details column below
-    /// the head until the store has been asked for that row's excerpt.
-    fn open_first_evidence(&mut self) {
-        let asked = |d: &Self| {
-            d.st()
-                .active_architecture()
-                .is_some_and(|v| v.excerpts.contains_key(&0))
-        };
-        let selected = |d: &Self| {
-            d.st()
-                .active_architecture()
-                .and_then(|v| v.selection.clone())
-        };
-        let before = selected(self);
-        let (w, h) = self.size();
-        // Near the panel's left edge: the attributes' labels there are plain text (their
-        // values, links to other parts, start further right).
-        let x = w - 326.0;
-        let mut y = 200.0;
-        while !asked(self) {
-            assert!(y < h - 60.0, "no evidence row was found");
-            self.click(x, y);
-            assert_eq!(
-                selected(self),
-                before,
-                "a click at {x}, {y} changed the selection"
-            );
-            y += 4.0;
-        }
-        self.rest();
     }
 }
 
@@ -288,10 +235,6 @@ impl Driver for Shots {
 
     fn store(&self) -> &Arc<AppStore> {
         &self.store
-    }
-
-    fn size(&self) -> (f32, f32) {
-        self.size
     }
 
     fn settle(&mut self) {

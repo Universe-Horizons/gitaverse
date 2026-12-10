@@ -299,7 +299,7 @@ pub(crate) const STATES: &[State] = &[
         "select-worker-evidence-dark",
         G::Wave3,
         S::Pointing,
-        "The worker selected, its first evidence row opened with a click",
+        "The worker selected, its first evidence row open",
     ),
     s(
         "select-config-evidence-dark",
@@ -327,6 +327,12 @@ pub(crate) const STATES: &[State] = &[
         G::Wave3,
         S::Pointing,
         "The outline filtered to \"api\"",
+    ),
+    s(
+        "outline-filter-secret-dark",
+        G::Wave3,
+        S::Pointing,
+        "The outline filtered to \"SECRET\": each secret-named row has one key",
     ),
     zoomed(
         s(

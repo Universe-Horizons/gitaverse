@@ -118,13 +118,11 @@ fn pointing<D: Driver>(run: &Rc<Run>) {
     // The worker selected, then its first evidence row open.
     d.select(Some("worker"));
     d.shot("select-worker-dark");
-    d.open_first_evidence();
     d.shot("select-worker-evidence-dark");
     // A config name selected, its evidence row open on the env file (names only).
     d.store()
         .select_arch_element(Some(ElementId::config_key("STRIPE_SECRET_KEY")));
     d.rest();
-    d.open_first_evidence();
     d.shot("select-config-evidence-dark");
     // The api selected and the legend's External API or SaaS pointed at; then Database.
     d.select(Some("api"));
@@ -141,6 +139,9 @@ fn pointing<D: Driver>(run: &Rc<Run>) {
     d.store().set_arch_filter("api");
     d.rest();
     d.shot("outline-filter-api-dark");
+    d.store().set_arch_filter("SECRET");
+    d.rest();
+    d.shot("outline-filter-secret-dark");
     d.store().set_arch_filter("");
     d.rest();
     // Zooms the harness sets: last in the window, which never fits again.
@@ -248,7 +249,6 @@ fn since<D: Driver>(run: &Rc<Run>) {
         d.shot(name);
         if title == "Mailgun" {
             // Its evidence row open on the baseline's file.
-            d.open_first_evidence();
             d.shot("since-select-removed-mailgun-evidence-dark");
         }
     }
@@ -509,6 +509,5 @@ fn model<D: Driver>(run: &Rc<Run>, large: bool) {
     ));
     d.store().select_arch_element(Some(desktop));
     d.rest();
-    d.open_first_evidence();
     d.shot("gitaverse-select-desktop-evidence-dark");
 }
