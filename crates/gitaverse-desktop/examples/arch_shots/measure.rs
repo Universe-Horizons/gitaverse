@@ -61,10 +61,6 @@ pub(crate) fn measure(
 /// The mean colour (red, green, blue, alpha, each 0 to 255) of `rect`, given in window points,
 /// in a picture drawn at `scale` pixels per point. A rectangle outside the picture is cut to it;
 /// an empty one gives `None`.
-#[expect(
-    dead_code,
-    reason = "a tool of the checks the visual fixes register; no check of the first set reads colours"
-)]
 pub(crate) fn mean_color(image: &RgbaImage, scale: f32, rect: Bounds<Pixels>) -> Option<[f64; 4]> {
     let to_px = |v: Pixels, limit: u32| ((f32::from(v) * scale).round().max(0.0) as u32).min(limit);
     let x0 = to_px(rect.origin.x, image.width());

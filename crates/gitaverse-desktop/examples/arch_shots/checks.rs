@@ -1,8 +1,15 @@
 //! The checks `--check` runs over a run's pictures. A check returns what it saw when it passes
 //! and why when it fails; the visual fixes register theirs here.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
+use gitaverse_ui_theme::Theme;
+use gpui::{Bounds, Pixels, point, px, size};
+use image::RgbaImage;
+
+use crate::measure::{self, mean_color};
 use crate::run::{Capture, Config};
 
 /// A check: its name and what it judges of the run's captures.
@@ -16,6 +23,8 @@ pub(crate) const CHECKS: &[Check] = &[
     ("pictures have the window's size and are not flat", sizes),
     ("every name of the table written once", names),
     ("no toast in a state that raises none", toasts),
+    ("a stepped-back card is the card, dimmer", stepped_back),
+    ("no border crosses a badge's word", badges_on_border),
 ];
 
 /// Every capture is the window's size times its scale factor, and not one flat colour; the file
@@ -83,6 +92,284 @@ fn toasts(_: &Config, captures: &[Capture]) -> Result<String, String> {
     if wrong.is_empty() {
         let raised = captures.iter().filter(|c| c.state.toast).count();
         Ok(format!("{raised} state(s) raise one"))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// The cards drawn in a state: the key of every part of its layout, and the window bounds of
+/// each `arch-card-<key><suffix>` that is drawn.
+struct Cards {
+    keys: Vec<String>,
+    found: HashMap<String, Bounds<Pixels>>,
+}
+
+impl Cards {
+    /// Measures `suffixes` of every card in `state`.
+    fn of(cfg: &Config, state: &'static str, suffixes: &'static [&'static str]) -> Self {
+        let keys = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&keys);
+        let found = measure::measure(cfg, state, move |s| {
+            let ks: Vec<String> = s
+                .active_architecture()
+                .and_then(|v| v.layout.as_deref())
+                .map(|l| l.nodes.iter().map(|n| n.key.clone()).collect())
+                .unwrap_or_default();
+            let selectors = ks
+                .iter()
+                .flat_map(|k| suffixes.iter().map(move |x| format!("arch-card-{k}{x}")))
+                .collect();
+            *seen.borrow_mut() = ks;
+            selectors
+        });
+        let keys = keys.borrow().clone();
+        Self {
+            keys,
+            found: found
+                .into_iter()
+                .filter_map(|(sel, b)| Some((sel, b?)))
+                .collect(),
+        }
+    }
+
+    /// The bounds of `arch-card-<key><suffix>`, if it is drawn.
+    fn get(&self, key: &str, suffix: &str) -> Option<Bounds<Pixels>> {
+        self.found.get(&format!("arch-card-{key}{suffix}")).copied()
+    }
+}
+
+/// The capture of `name` in this run and its picture; `None` when the run did not take it.
+fn picture<'a>(
+    captures: &'a [Capture],
+    name: &str,
+) -> Result<Option<(&'a Capture, RgbaImage)>, String> {
+    let Some(c) = captures.iter().find(|c| c.state.name == name) else {
+        return Ok(None);
+    };
+    let img = image::open(&c.path)
+        .map_err(|e| format!("{}: {e}", c.path.display()))?
+        .to_rgba8();
+    Ok(Some((c, img)))
+}
+
+/// The distance in RGB between two mean colours.
+fn distance(a: [f64; 4], b: [f64; 4]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// The strip of a card between its band and its icon chip, as high as the name row: only the
+/// card's fill stands there. Half a point is left out on each side for the edges' smoothing.
+fn fill_strip(cards: &Cards, key: &str) -> Option<Bounds<Pixels>> {
+    let band = cards.get(key, "-band")?;
+    let name = cards.get(key, "-name")?;
+    let x0 = band.origin.x + band.size.width + px(0.5);
+    let x1 = name.origin.x - px(0.5);
+    (x1 > x0).then(|| Bounds::new(point(x0, name.origin.y), size(x1 - x0, name.size.height)))
+}
+
+/// The canvas beside a card: four 3-point patches 6 points outside its sides, a quarter of the
+/// way along each (the middles are where links meet the card), and of them the one nearest the
+/// canvas's own colour: the darkest in a dark theme, the lightest in the light one (a link or a
+/// dot of the background is lighter than the dark canvas and darker than the light one).
+fn canvas_beside(
+    img: &RgbaImage,
+    scale: f32,
+    card: Bounds<Pixels>,
+    light: bool,
+) -> Option<[f64; 4]> {
+    let (l, t) = (card.origin.x, card.origin.y);
+    let (r, b) = (l + card.size.width, t + card.size.height);
+    let (w4, h4) = (card.size.width / 4.0, card.size.height / 4.0);
+    let patch = |x: Pixels, y: Pixels| Bounds::new(point(x, y), size(px(3.0), px(3.0)));
+    let patches = [
+        patch(l - px(9.0), t + h4 - px(1.5)),
+        patch(r + px(6.0), b - h4 - px(1.5)),
+        patch(l + w4 - px(1.5), t - px(9.0)),
+        patch(l + w4 - px(1.5), b + px(6.0)),
+    ];
+    let lum = |c: &[f64; 4]| c[0] + c[1] + c[2];
+    let means = patches
+        .into_iter()
+        .filter_map(|p| mean_color(img, scale, p));
+    if light {
+        means.max_by(|a, b| lum(a).total_cmp(&lum(b)))
+    } else {
+        means.min_by(|a, b| lum(a).total_cmp(&lum(b)))
+    }
+}
+
+/// The most a stepped-back card's fill may differ from the canvas, as a share of how much the
+/// resting card's fill differs from it (30 % is the aim: the card at 30 %).
+const STEPPED_MAX_SHARE: f64 = 0.45;
+
+/// A card that steps back is the same card, dimmer (ui-spec.md section 15.2): the strip between
+/// its band and its chip is no further from the canvas than [`STEPPED_MAX_SHARE`] of the same
+/// strip's distance with nothing highlighted. A removed card is left out (its fill is grey and
+/// hatched).
+fn stepped_back(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    const PAIRS: [(&str, &str); 3] = [
+        ("select-worker-dark", "containers-dark"),
+        ("select-worker-light", "containers-light"),
+        ("since-select-new-worker-dark", "since-containers-dark"),
+    ];
+    let mut wrong = Vec::new();
+    let mut seen = Vec::new();
+    for (stepped, rest) in PAIRS {
+        let (Some((sc, simg)), Some((rc, rimg))) =
+            (picture(captures, stepped)?, picture(captures, rest)?)
+        else {
+            seen.push(format!("{stepped}: not in this run"));
+            continue;
+        };
+        let light = stepped.contains("-light");
+        let at = Cards::of(
+            cfg,
+            sc.state.name,
+            &["", "-stepped", "-band", "-name", "-status-removed"],
+        );
+        let calm = Cards::of(cfg, rc.state.name, &["", "-band", "-name"]);
+        let mut worst: f64 = 0.0;
+        let mut count = 0;
+        for key in &at.keys {
+            if at.get(key, "-stepped").is_none() || at.get(key, "-status-removed").is_some() {
+                continue;
+            }
+            let (Some(card), Some(strip), Some(calm_strip)) = (
+                at.get(key, ""),
+                fill_strip(&at, key),
+                fill_strip(&calm, key),
+            ) else {
+                wrong.push(format!("{stepped}: {key}'s card is not measured"));
+                continue;
+            };
+            let (Some(s), Some(r), Some(canvas)) = (
+                mean_color(&simg, sc.scale, strip),
+                mean_color(&rimg, rc.scale, calm_strip),
+                canvas_beside(&simg, sc.scale, card, light),
+            ) else {
+                wrong.push(format!("{stepped}: {key}'s card is outside the picture"));
+                continue;
+            };
+            let rest_d = distance(r, canvas);
+            let share = distance(s, canvas) / rest_d.max(1.0);
+            count += 1;
+            worst = worst.max(share);
+            if share > STEPPED_MAX_SHARE {
+                wrong.push(format!(
+                    "{stepped}: {key} is {share:.2} of its resting distance from the canvas \
+                     ({:.0} against {rest_d:.0})",
+                    distance(s, canvas)
+                ));
+            }
+        }
+        if count == 0 {
+            wrong.push(format!("{stepped}: no card steps back"));
+        }
+        seen.push(format!("{stepped}: {count} cards, at most {worst:.2}"));
+    }
+    if wrong.is_empty() {
+        Ok(seen.join("; "))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// The least share of a badge's pixels on the rows of the card's top border that are its
+/// word's or icon's `ink`: a border painted over the badge leaves none.
+const BADGE_INK_MIN_SHARE: f64 = 0.05;
+
+/// No border crosses a badge's word (ui-spec.md section 15.3: the badge lies on the border): on
+/// the pixel rows where a card's top border runs, inside its badge, at least
+/// [`BADGE_INK_MIN_SHARE`] of the pixels are nearer to `ink` than to the badge's colour.
+fn badges_on_border(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    const STATES: [&str; 3] = [
+        "since-containers-dark",
+        "since-zoom-100-dark",
+        "since-containers-dark-1728",
+    ];
+    let t = Theme::DARK;
+    let words = [("NEW", t.add), ("CHANGED", t.warn), ("REMOVED", t.del)];
+    let rgb = |c: gpui::Rgba| {
+        [
+            f64::from(c.r) * 255.0,
+            f64::from(c.g) * 255.0,
+            f64::from(c.b) * 255.0,
+        ]
+    };
+    let ink = rgb(t.ink);
+    let near = |p: [u8; 4], c: [f64; 3]| {
+        (0..3)
+            .map(|i| (f64::from(p[i]) - c[i]).powi(2))
+            .sum::<f64>()
+    };
+    let mut wrong = Vec::new();
+    let mut seen = Vec::new();
+    for state in STATES {
+        let Some((c, img)) = picture(captures, state)? else {
+            seen.push(format!("{state}: not in this run"));
+            continue;
+        };
+        let cards = Cards::of(
+            cfg,
+            c.state.name,
+            &[
+                "",
+                "-band",
+                "-badge-NEW-1.00",
+                "-badge-CHANGED-1.00",
+                "-badge-REMOVED-1.00",
+            ],
+        );
+        let mut least = f64::INFINITY;
+        let mut count = 0;
+        for key in &cards.keys {
+            for (word, color) in words {
+                let Some(badge) = cards.get(key, &format!("-badge-{word}-1.00")) else {
+                    continue;
+                };
+                let (Some(card), Some(band)) = (cards.get(key, ""), cards.get(key, "-band")) else {
+                    wrong.push(format!("{state}: {key}'s card is not measured"));
+                    continue;
+                };
+                // The band starts at the face's inner top: the painted border is above it.
+                let top = f32::from(card.origin.y);
+                let border = f32::from(band.origin.y - card.origin.y);
+                let y0 = (top * c.scale).floor().max(0.0) as u32;
+                let y1 = (((top + border) * c.scale).ceil() as u32).min(img.height());
+                let x0 = (f32::from(badge.origin.x) * c.scale).ceil() as u32 + 1;
+                let x1 = ((f32::from(badge.origin.x + badge.size.width) * c.scale).floor() as u32)
+                    .saturating_sub(1)
+                    .min(img.width());
+                let badge_rgb = rgb(color);
+                let (mut inked, mut all) = (0_u32, 0_u32);
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let p = img.get_pixel(x, y).0;
+                        all += 1;
+                        inked += u32::from(near(p, ink) < near(p, badge_rgb));
+                    }
+                }
+                let share = f64::from(inked) / f64::from(all.max(1));
+                count += 1;
+                least = least.min(share);
+                if all == 0 || share < BADGE_INK_MIN_SHARE {
+                    wrong.push(format!(
+                        "{state}: on {key}'s border rows {inked} of {all} pixels of its {word} \
+                         badge are ink"
+                    ));
+                }
+            }
+        }
+        if count == 0 {
+            wrong.push(format!("{state}: no badge"));
+        }
+        seen.push(format!(
+            "{state}: {count} badges, ink at least {:.0} %",
+            least * 100.0
+        ));
+    }
+    if wrong.is_empty() {
+        Ok(seen.join("; "))
     } else {
         Err(wrong.join("; "))
     }
