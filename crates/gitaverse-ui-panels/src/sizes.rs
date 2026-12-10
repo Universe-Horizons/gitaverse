@@ -125,6 +125,15 @@ pub(crate) const FOLDER_REPO_BRANCH_STEPS: f32 = 9.0;
 pub(crate) const FOLDER_REPO_STATE_STEPS: f32 = 9.0;
 /// The last commit's age, right-aligned, in steps (72 px: `11 months ago` fits).
 pub(crate) const FOLDER_REPO_AGE_STEPS: f32 = 6.0;
+/// A repository row's services line: one caption line (10.5 px, 14 px of line) that every row
+/// with a line has under its 28 px row. The list's virtualisation takes a height per row, so
+/// only the rows that have a line are taller (Rust addition).
+pub(crate) const FOLDER_REPO_LINE_HEIGHT: Pixels = px(14.0);
+/// A repository row's top and bottom border together (1 px each): the row's own content is
+/// `row::FILE` less this.
+pub(crate) const FOLDER_REPO_BORDERS: Pixels = px(2.0);
+/// The side of the small square before a group of a services line (ui-spec.md section 12).
+pub(crate) const FOLDER_REPO_SQUARE: Pixels = px(8.0);
 /// The folder home's repository filter (Rust addition).
 pub(crate) const FOLDER_REPOS_FILTER_WIDTH: Pixels = px(200.0);
 /// The rows the folder home's repository list shows before it scrolls (Rust addition).

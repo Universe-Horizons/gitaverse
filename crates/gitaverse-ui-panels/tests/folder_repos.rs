@@ -10,14 +10,16 @@ mod common;
 use std::sync::Arc;
 
 use common::{Fixture, Panels, click, press, settle, shown, type_text};
+use gitaverse_ui_model::architecture::Tone;
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::folder_repos::{
     FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepoSummary, FolderRepos, FolderScan,
-    LastCommit, ScanStatus, SummaryState,
+    LastCommit, LineGroup, ScanStatus, ServicesLine, ServicesState, SummaryState,
 };
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
-use gitaverse_ui_model::{FolderSummary, TabKind};
+use gitaverse_ui_model::{FolderSummary, TabKind, ThemeKind};
 use gitaverse_ui_panels::FolderRepoList;
+use gitaverse_ui_theme::theme;
 use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
 
@@ -830,8 +832,8 @@ fn no_tooltip_shows_while_an_overlay_is_open(cx: &mut TestAppContext) {
 fn every_state_starts_with_a_dot_so_the_words_line_up(cx: &mut TestAppContext) {
     let (f, _view, window) = folder(cx, vec![repo("a")]);
     let row = |rel: &str, summary: SummaryState| FolderRepoRow {
-        repo: repo(rel),
         summary,
+        ..FolderRepoRow::new(repo(rel))
     };
     set_repos(
         &f,
@@ -1345,6 +1347,7 @@ fn the_row_menu_opens_on_a_right_click_and_runs_its_entries(cx: &mut TestAppCont
     );
     for item in [
         "menu-item-folder-repo-menu-open",
+        "menu-item-folder-repo-menu-architecture",
         "menu-item-folder-repo-menu-terminal",
         "menu-item-folder-repo-menu-reveal",
         "menu-item-folder-repo-menu-copy",
@@ -1407,6 +1410,211 @@ fn a_bare_repository_has_no_open_entry(cx: &mut TestAppContext) {
     right_click(window, "folder-repo:site.git");
     assert!(!shown(window, "menu-item-folder-repo-menu-open"));
     assert!(shown(window, "menu-item-folder-repo-menu-copy"));
+}
+
+// ------------------------------------------------------------------ the services line
+
+fn group(tone: Tone, text: &str) -> LineGroup {
+    LineGroup {
+        tone,
+        text: text.to_owned(),
+    }
+}
+
+/// A services line of three groups, from the saved model, with a drift when `drift`.
+fn line(drift: bool) -> ServicesLine {
+    ServicesLine {
+        groups: vec![
+            group(Tone::Service, "2 services"),
+            group(Tone::Database, "PostgreSQL, Redis"),
+            group(Tone::External, "Stripe, SendGrid"),
+        ],
+        source: "saved model".to_owned(),
+        drift: drift.then(|| "1 new, 1 gone since saved".to_owned()),
+        spoken: "2 services, from the saved model".to_owned(),
+    }
+}
+
+const LINE_TEXT: &str = "2 services · PostgreSQL, Redis · Stripe, SendGrid · saved model";
+
+/// `shop/api` with `services`, beside `shop/web` and `notes` which have none.
+fn with_line<'a>(
+    cx: &'a mut TestAppContext,
+    services: &ServicesState,
+) -> (Fixture, Entity<Panels>, &'a mut VisualTestContext) {
+    let (f, view, window) = folder(cx, vec![repo("notes"), repo("shop/api"), repo("shop/web")]);
+    let mut r = repos(&f);
+    for row in &mut r.rows {
+        if row.repo.rel == "shop/api" {
+            row.services = services.clone();
+        }
+    }
+    set_repos(&f, window, r);
+    (f, view, window)
+}
+
+#[gpui::test]
+fn a_ready_line_shows_its_words_and_one_square_per_group_in_its_tone(cx: &mut TestAppContext) {
+    let (_f, _view, window) = with_line(cx, &ServicesState::Ready(line(false)));
+    assert!(shown(
+        window,
+        &format!("folder-repo-services:shop/api:{LINE_TEXT}")
+    ));
+    for tone in [Tone::Service, Tone::Database, Tone::External] {
+        let square = part(
+            window,
+            &format!("folder-repo-services-square:shop/api:{}", tone.name()),
+        );
+        assert_eq!(f32::from(square.size.width), 8.0, "{tone:?}");
+        assert_eq!(f32::from(square.size.height), 8.0, "{tone:?}");
+    }
+    // No square for a kind the line does not name, and no drift without one.
+    assert!(!shown(window, "folder-repo-services-square:shop/api:cache"));
+    let api = part(window, "folder-repo:shop/api");
+    let line_box = part(
+        window,
+        &format!("folder-repo-services:shop/api:{LINE_TEXT}"),
+    );
+    assert!(f32::from(line_box.origin.y) >= f32::from(api.origin.y) + 25.5);
+    assert!(line_box.bottom() <= api.bottom());
+}
+
+#[gpui::test]
+fn a_line_with_a_drift_shows_the_indicator_and_its_words(cx: &mut TestAppContext) {
+    let (_f, _view, window) = with_line(cx, &ServicesState::Ready(line(true)));
+    let drift = "folder-repo-services-drift:shop/api:1 new, 1 gone since saved";
+    assert!(shown(window, drift));
+    let words = part(window, drift);
+    let line_box = part(
+        window,
+        &format!("folder-repo-services:shop/api:{LINE_TEXT}"),
+    );
+    // It ends the line.
+    assert!(f32::from(words.right()) <= f32::from(line_box.right()) + 0.5);
+    assert!(words.origin.x > line_box.origin.x);
+}
+
+#[gpui::test]
+fn a_row_without_a_line_shows_none_and_the_line_does_not_stretch_other_rows(
+    cx: &mut TestAppContext,
+) {
+    for state in [
+        ServicesState::Unknown,
+        ServicesState::Loading,
+        ServicesState::Nothing,
+    ] {
+        let (_f, _view, window) = with_line(cx, &state);
+        assert!(!shown(
+            window,
+            &format!("folder-repo-services:shop/api:{LINE_TEXT}")
+        ));
+        assert!(!shown(
+            window,
+            "folder-repo-services-square:shop/api:service"
+        ));
+        assert_eq!(
+            f32::from(part(window, "folder-repo:shop/api").size.height),
+            28.0
+        );
+    }
+    let (_f, _view, window) = with_line(cx, &ServicesState::Ready(line(false)));
+    assert_eq!(
+        f32::from(part(window, "folder-repo:shop/api").size.height),
+        42.0
+    );
+    assert_eq!(
+        f32::from(part(window, "folder-repo:shop/web").size.height),
+        28.0
+    );
+    assert_eq!(
+        f32::from(part(window, "folder-repo:notes").size.height),
+        28.0
+    );
+}
+
+#[gpui::test]
+fn the_columns_stay_aligned_with_and_without_a_line(cx: &mut TestAppContext) {
+    let (_f, _view, window) = with_line(cx, &ServicesState::Ready(line(true)));
+    let a = part(window, "folder-repo-path:shop/api").origin.x;
+    let b = part(window, "folder-repo-path:shop/web").origin.x;
+    assert_eq!(a, b);
+}
+
+#[gpui::test]
+fn the_menu_has_architecture_and_it_opens_the_repository_on_it(cx: &mut TestAppContext) {
+    let (f, _view, window) = folder(cx, vec![repo("shop/api"), repo("shop/web")]);
+    right_click(window, "folder-repo:shop/web");
+    assert!(shown(window, "menu-item-folder-repo-menu-architecture"));
+    click(window, "menu-item-folder-repo-menu-architecture");
+    settle(window, &f);
+    assert!(f.bridge().lock().opened.contains(&under("shop/web")));
+    let s = f.state();
+    let tab = s.active_tab().unwrap();
+    assert_eq!(tab.path.as_deref(), Some(under("shop/web").as_str()));
+    assert!(s.architecture_shown());
+}
+
+#[gpui::test]
+fn a_bare_repository_has_no_architecture_entry(cx: &mut TestAppContext) {
+    let bare = FolderRepo {
+        kind: FolderRepoKind::Bare,
+        ..repo("site.git")
+    };
+    let (_f, _view, window) = folder(cx, vec![bare]);
+    right_click(window, "folder-repo:site.git");
+    assert!(!shown(window, "menu-item-folder-repo-menu-architecture"));
+}
+
+#[gpui::test]
+fn a_long_list_with_lines_still_builds_only_the_visible_rows(cx: &mut TestAppContext) {
+    let (f, view, window) = folder(cx, many(600));
+    let mut r = repos(&f);
+    for row in &mut r.rows {
+        row.services = ServicesState::Ready(line(true));
+    }
+    set_repos(&f, window, r);
+    let list = section(&view, window);
+    assert!(shown(window, "folder-repo:r000"));
+    assert!(!shown(window, "folder-repo:r599"));
+    let drawn = list.read_with(window, |l, _| l.rows_drawn());
+    assert!((1..=20).contains(&drawn), "{drawn} rows drawn");
+    // Rows with a line are taller, so fewer fit in the same list.
+    assert!(drawn <= 11, "{drawn} rows drawn");
+    focus_list(&list, window);
+    press(window, "end");
+    assert!(shown(window, "folder-repo:r599"));
+    let drawn = list.read_with(window, |l, _| l.rows_drawn());
+    assert!((1..=20).contains(&drawn), "{drawn} rows drawn");
+}
+
+#[gpui::test]
+fn the_squares_show_in_every_theme_with_the_colours_of_that_theme(cx: &mut TestAppContext) {
+    let (f, _view, window) = with_line(cx, &ServicesState::Ready(line(false)));
+    let tones = [Tone::Service, Tone::Database, Tone::External];
+    let mut colours = Vec::new();
+    for kind in [ThemeKind::Dark, ThemeKind::Light, ThemeKind::HighContrast] {
+        f.store.update(|s| {
+            s.theme = kind;
+            true
+        });
+        settle(window, &f);
+        assert_eq!(window.update(|_, cx| theme(cx).kind), kind);
+        let t = window.update(|_, cx| *theme(cx));
+        colours.push(tones.map(|tone| t.arch_color(tone)));
+        for tone in tones {
+            assert!(
+                shown(
+                    window,
+                    &format!("folder-repo-services-square:shop/api:{}", tone.name())
+                ),
+                "{kind:?} {tone:?}"
+            );
+        }
+    }
+    // The view paints `Theme::arch_color` of the theme in force, and each theme has its own.
+    assert_ne!(colours[0], colours[1]);
+    assert_ne!(colours[1], colours[2]);
+    assert_ne!(colours[0], colours[2]);
 }
 
 // ------------------------------------------------------------------ a long list

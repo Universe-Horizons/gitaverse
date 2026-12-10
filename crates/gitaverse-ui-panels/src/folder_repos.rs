@@ -49,8 +49,9 @@ use std::sync::Arc;
 use gitaverse_ui_model::folder_repos::{
     FILTER_PLACEHOLDER, FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepos, HeaderText,
     ListMove, RowChip, RowText, SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STATE_DOT, STOP,
-    ScanStatus, TRY_AGAIN, TooltipOn, check_note, header_text, kind_chips, list_name, open_button,
-    row_aria, row_text, selectable, selected_paths, visible_rows,
+    ScanStatus, ServicesLine, ServicesState, TRY_AGAIN, TooltipOn, check_note, header_text,
+    kind_chips, list_name, open_button, row_aria, row_text, selectable, selected_paths,
+    visible_rows,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, row, space};
@@ -77,12 +78,16 @@ pub const HEADING: &str = "Repositories";
 pub const FILTER_LABEL: &str = "Filter repositories";
 /// The row menu's entry that opens the repository.
 pub const MENU_OPEN: &str = "Open";
+/// The row menu's entry that opens the repository and shows its Architecture.
+pub const MENU_ARCHITECTURE: &str = "Architecture";
 /// The row menu's entry that opens a terminal in the repository's folder.
 pub const MENU_TERMINAL: &str = "Open in terminal";
 /// The row menu's entry that shows the folder in the system's file browser.
 pub const MENU_REVEAL: &str = "Reveal in file browser";
 /// The row menu's entry that copies the repository's path.
 pub const MENU_COPY_PATH: &str = "Copy path";
+/// Between the groups of a row's services line, before its source and before its drift.
+const SERVICES_SEPARATOR: &str = " · ";
 /// Above this many visible rows the list is virtualised.
 pub const VIRTUALISE_ABOVE: usize = 50;
 
@@ -106,6 +111,8 @@ pub fn menu_name(rel: &str) -> String {
 pub enum RowAction {
     /// Opens the repository (its tab).
     Open,
+    /// Opens the repository and shows its Architecture.
+    Architecture,
     /// Opens a terminal in its folder.
     Terminal,
     /// Shows its folder in the system's file browser.
@@ -119,6 +126,7 @@ impl RowAction {
     pub fn label(self) -> &'static str {
         match self {
             Self::Open => MENU_OPEN,
+            Self::Architecture => MENU_ARCHITECTURE,
             Self::Terminal => MENU_TERMINAL,
             Self::Reveal => MENU_REVEAL,
             Self::CopyPath => MENU_COPY_PATH,
@@ -129,6 +137,7 @@ impl RowAction {
     pub fn id(self) -> &'static str {
         match self {
             Self::Open => "folder-repo-menu-open",
+            Self::Architecture => "folder-repo-menu-architecture",
             Self::Terminal => "folder-repo-menu-terminal",
             Self::Reveal => "folder-repo-menu-reveal",
             Self::CopyPath => "folder-repo-menu-copy",
@@ -138,6 +147,7 @@ impl RowAction {
     fn icon(self) -> IconName {
         match self {
             Self::Open => IconName::OpenInNew,
+            Self::Architecture => IconName::AccountTree,
             Self::Terminal => IconName::Terminal,
             Self::Reveal => IconName::FolderOpen,
             Self::CopyPath => IconName::ContentCopy,
@@ -147,9 +157,9 @@ impl RowAction {
 
 /// The entries of a row's menu: a bare repository has no working folder to open.
 pub fn menu_actions(bare: bool) -> Vec<RowAction> {
-    let mut actions = Vec::with_capacity(4);
+    let mut actions = Vec::with_capacity(5);
     if !bare {
-        actions.push(RowAction::Open);
+        actions.extend([RowAction::Open, RowAction::Architecture]);
     }
     actions.extend([RowAction::Terminal, RowAction::Reveal, RowAction::CopyPath]);
     actions
@@ -410,6 +420,26 @@ struct FrameRow {
     text: RowText,
     /// A tab shows its repository.
     open: bool,
+    /// Its services line is ready: the row is [`sizes::FOLDER_REPO_LINE_HEIGHT`] taller.
+    has_line: bool,
+}
+
+/// What a row's services line says, groups and source: the end of its debug selector.
+fn line_text(line: &ServicesLine) -> String {
+    let words = line.groups.iter().map(|g| g.text.as_str());
+    words
+        .chain((!line.source.is_empty()).then_some(line.source.as_str()))
+        .collect::<Vec<_>>()
+        .join(SERVICES_SEPARATOR)
+}
+
+/// How high a row is: [`row::FILE`], plus the services line's height when it has one.
+fn row_height(has_line: bool) -> Pixels {
+    if has_line {
+        row::FILE + sizes::FOLDER_REPO_LINE_HEIGHT
+    } else {
+        row::FILE
+    }
 }
 
 /// The rows of the last render.
@@ -529,10 +559,15 @@ impl FolderRepoList {
                     path: row.repo.path.clone(),
                     text: row_text(row, is_open, now),
                     open: is_open,
+                    has_line: matches!(row.services, ServicesState::Ready(_)),
                 })
             })
             .collect();
-        let sizes = Rc::new(vec![size(px(0.0), row::FILE); rows.len()]);
+        let sizes = Rc::new(
+            rows.iter()
+                .map(|fr| size(px(0.0), row_height(fr.has_line)))
+                .collect(),
+        );
         self.frame = Rc::new(Frame {
             chips_steps: chips_steps(&r.rows),
             key: Some(FrameKey {
@@ -724,6 +759,7 @@ impl FolderRepoList {
         let store = self.app_store(cx);
         match action {
             RowAction::Open => store.open_folder_repo(path),
+            RowAction::Architecture => store.open_folder_repo_architecture(path),
             RowAction::Terminal => store.open_folder_repo_terminal(path),
             RowAction::Reveal => cx.open_with_system(&PathBuf::from(path)),
             RowAction::CopyPath => store.copy_folder_repo_path(path),
@@ -1139,6 +1175,26 @@ impl FolderRepoList {
                 this.open_menu_of(&p, ev.position, window, cx);
             })
         };
+        let line = match &row.services {
+            ServicesState::Ready(line) => Some(Self::services_line(&rel, line, cols, t)),
+            _ => None,
+        };
+        let main = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(look.columns.gap)
+            .w_full()
+            // The row's own height inside its top and bottom border.
+            .h(row::FILE - sizes::FOLDER_REPO_BORDERS)
+            .child(lead)
+            .child(rel_path)
+            .child(chips)
+            .child(branch)
+            .child(state)
+            .child(last)
+            .child(age)
+            .child(more);
         let debug = format!("folder-repo:{rel}");
         div()
             .id(SharedString::from(format!("folder-repo-{path}")))
@@ -1153,11 +1209,11 @@ impl FolderRepoList {
                 gpui::StatefulInteractiveElement::aria_active_descendant,
             )
             .flex()
+            .flex_col()
             .flex_none()
-            .items_center()
-            .gap(look.columns.gap)
+            .justify_center()
             .w_full()
-            .h(row::FILE)
+            .h(row_height(line.is_some()))
             .px(space::PX10)
             .rounded(radius::ROW)
             .border_1()
@@ -1176,16 +1232,84 @@ impl FolderRepoList {
                     d.hover(|st| st.bg(t.surface))
                 }
             })
-            .child(lead)
-            .child(rel_path)
-            .child(chips)
-            .child(branch)
-            .child(state)
-            .child(last)
-            .child(age)
-            .child(more)
+            .child(main)
+            .children(line)
             .on_click(open)
             .on_mouse_down(MouseButton::Right, right)
+            .into_any_element()
+    }
+
+    /// A row's second line: a square in the colour of each group's kind and its words, then the
+    /// source, then the drift with its indicator. It starts under the path column. The squares
+    /// are decoration (the words name each group), so they have no role.
+    fn services_line(rel: &str, line: &ServicesLine, cols: Columns, t: &Theme) -> AnyElement {
+        let sep = || div().flex_none().child(SERVICES_SEPARATOR);
+        let mut parts: Vec<AnyElement> = Vec::new();
+        for group in &line.groups {
+            if !parts.is_empty() {
+                parts.push(sep().into_any_element());
+            }
+            let square = format!("folder-repo-services-square:{rel}:{}", group.tone.name());
+            parts.push(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(space::PX4)
+                    .child(
+                        div()
+                            .debug_selector(move || square)
+                            .flex_none()
+                            .size(sizes::FOLDER_REPO_SQUARE)
+                            .rounded(radius::HAIRLINE)
+                            .bg(t.arch_color(group.tone)),
+                    )
+                    .child(group.text.clone())
+                    .into_any_element(),
+            );
+        }
+        if !line.source.is_empty() {
+            if !parts.is_empty() {
+                parts.push(sep().into_any_element());
+            }
+            parts.push(
+                div()
+                    .flex_none()
+                    .child(line.source.clone())
+                    .into_any_element(),
+            );
+        }
+        let drift = line.drift.as_ref().map(|text| {
+            let debug = format!("folder-repo-services-drift:{rel}:{text}");
+            div()
+                .debug_selector(move || debug)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(space::PX4)
+                .text_color(t.warn)
+                .child(
+                    Icon::new(IconName::Difference)
+                        .size(font::CAPTION)
+                        .color(t.warn),
+                )
+                .child(text.clone())
+        });
+        let said = line_text(line);
+        let debug = format!("folder-repo-services:{rel}:{said}");
+        div()
+            .debug_selector(move || debug)
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(sizes::FOLDER_REPO_LINE_HEIGHT)
+            .pl(cols.lead + cols.gap)
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_size(font::CAPTION)
+            .text_color(t.muted)
+            .children(parts)
+            .children(drift.map(|d| div().flex().flex_none().child(SERVICES_SEPARATOR).child(d)))
             .into_any_element()
     }
 
@@ -1333,8 +1457,8 @@ impl FolderRepoList {
     ) -> AnyElement {
         let t = *theme(cx);
         let n = self.frame.rows.len();
-        let shown = f32::from(u16::try_from(n).unwrap_or(u16::MAX));
-        let height = (row::FILE * shown).min(sizes::FOLDER_REPOS_LIST_HEIGHT) + space::PX2;
+        let rows_height: Pixels = self.frame.rows.iter().map(|r| row_height(r.has_line)).sum();
+        let height = rows_height.min(sizes::FOLDER_REPOS_LIST_HEIGHT) + space::PX2;
         // The border is the frame's, so the list's own box is exactly what it shows (a scroll
         // container's border would hide the last pixel of the row scrolled into view).
         let frame = div()
