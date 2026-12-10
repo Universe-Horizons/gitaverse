@@ -207,3 +207,100 @@ fn development_and_member_dependencies_are_not_uses() {
     assert_eq!(uses[0].evidence.detector.as_ref(), "externals.dependency");
     assert_eq!(uses[0].evidence.matched.as_ref(), "stripe");
 }
+
+fn matched(uses: &[UseFact]) -> Vec<(String, u32)> {
+    uses.iter()
+        .map(|u| {
+            (
+                u.evidence.matched.to_string(),
+                u.evidence.lines.map_or(0, |l| l.start),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_literal_git_exe_in_rust_names_git() {
+    let rs = "fn locate() -> &'static str {\n    \"git.exe\"\n}\n";
+    let uses = source_uses("src/locate.rs", rs);
+    assert_eq!(products(&uses), ["git"]);
+    assert_eq!(matched(&uses), [("names git.exe".to_owned(), 2)]);
+    let u = &uses[0];
+    assert_eq!(u.via, UseVia::Command);
+    assert_eq!(u.relation, RelationKind::Calls);
+    assert_eq!(u.label.as_ref(), "runs");
+    assert_eq!(u.evidence.detector.as_ref(), "externals.command");
+    assert_eq!(u.evidence.confidence, Confidence::Heuristic);
+}
+
+#[test]
+fn a_windows_path_ending_in_git_exe_names_git_in_lower_case() {
+    let rs = "const DEFAULT: &str = \"C:\\\\Program Files\\\\Git\\\\cmd\\\\Git.EXE\";\nconst RAW: &str = r\"D:\\tools\\git.exe\";\n";
+    let uses = source_uses("src/paths.rs", rs);
+    assert_eq!(products(&uses), ["git", "git"]);
+    assert_eq!(
+        matched(&uses),
+        [
+            ("names git.exe".to_owned(), 1),
+            ("names git.exe".to_owned(), 2)
+        ]
+    );
+}
+
+#[test]
+fn docker_exe_in_typescript_names_docker() {
+    let ts = "import { join } from 'node:path';\nexport const bin = (dir: string) => join(dir, 'Docker.exe');\nexport const tpl = (dir: string) => `${dir}/docker.exe`;\n";
+    let uses = source_uses("src/bin.ts", ts);
+    assert_eq!(products(&uses), ["docker", "docker"]);
+    assert_eq!(
+        matched(&uses),
+        [
+            ("names docker.exe".to_owned(), 2),
+            ("names docker.exe".to_owned(), 3)
+        ]
+    );
+}
+
+#[test]
+fn only_a_catalogue_program_dot_exe_is_a_hit() {
+    for literal in [
+        "git",
+        "legit.exe",
+        "git.exec",
+        ".exe",
+        "C:\\\\bin\\\\",
+        "git.exe --version",
+    ] {
+        let rs = format!("const X: &str = \"{literal}\";\n");
+        assert!(
+            source_uses("src/a.rs", &rs).is_empty(),
+            "{literal} is no use"
+        );
+    }
+    for name in ["git", "legit", "git.exec", ".exe", "a/b/", "a\\git.exe x"] {
+        assert_eq!(executable_of(name), None, "{name}");
+    }
+    assert_eq!(executable_of("a/b\\Git.Exe").as_deref(), Some("git"));
+}
+
+#[test]
+fn one_use_per_line_and_product() {
+    let rs = "const A: [&str; 3] = [\"git.exe\", \"bin/git.exe\", \"docker.exe\"];\nfn f() { Command::new(\"git.exe\"); }\n";
+    let uses = source_uses("src/a.rs", rs);
+    assert_eq!(
+        matched(&uses),
+        [
+            ("runs git".to_owned(), 2),
+            ("names git.exe".to_owned(), 1),
+            ("names docker.exe".to_owned(), 1),
+        ]
+    );
+}
+
+#[test]
+fn a_literal_in_a_comment_or_in_test_code_names_nothing() {
+    let rs = "// let p = \"git.exe\";\n/* \"docker.exe\" */\n/// `\"ssh.exe\"`\nfn f() {}\n\n#[cfg(test)]\nmod tests {\n    const G: &str = \"git.exe\";\n}\n\n#[cfg(test)]\nfn helper() -> &'static str {\n    \"psql.exe\"\n}\n";
+    assert_eq!(source_uses("src/a.rs", rs), []);
+    let ts = "// const p = 'git.exe';\n/* 'docker.exe' */\nexport const x = 1;\n";
+    assert_eq!(source_uses("src/a.ts", ts), []);
+}

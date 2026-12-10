@@ -1,6 +1,14 @@
 //! What the code talks to: catalogue products found through manifest dependencies, SDK imports,
-//! URL hosts in string literals, connection-string schemes and programs run as commands; and
-//! unknown HTTP APIs by their host.
+//! URL hosts in string literals, connection-string schemes, programs run as commands and
+//! programs named by their executable's file name; and unknown HTTP APIs by their host.
+//!
+//! A program is found two ways. `Command::new("git")` in Rust, or `spawn('kubectl', …)` in a
+//! JavaScript file that imports a process module, runs it (`runs git`). And a string literal
+//! whose last part, after the last slash or backslash, is `<name>.exe` in any letter case, where
+//! `<name>` is a program of the catalogue, names its executable (`names git.exe`): nobody writes
+//! `git.exe` except to find or start git, even when the program is started later through a
+//! resolved path. Both are approximate (`Heuristic`); the bare word `git`, `legit.exe` or
+//! `git.exec` is no use.
 //!
 //! `matched` is built from names only: a package name, a host, `scheme <name>://`, a program.
 //! Never a whole URL, which may carry credentials or a value.
@@ -538,13 +546,21 @@ const PROCESS_MODULES: [&str; 4] = [
     "node:child_process",
 ];
 
-/// Programs of the catalogue that `src` runs.
+/// Programs of the catalogue that `src` runs ([`command_calls`]) or names by their executable's
+/// file name ([`executable_names`]).
 pub(crate) fn commands(
     src: &Source<'_>,
     imports: &[Import],
     cat: &Catalogue,
     uses: &mut Vec<UseFact>,
 ) {
+    command_calls(src, imports, cat, uses);
+    executable_names(src, cat, uses);
+}
+
+/// Programs of the catalogue that `src` starts by name: `Command::new("git")` in Rust, and in a
+/// JavaScript file that imports a process module, `spawn`, `exec` and their kin.
+fn command_calls(src: &Source<'_>, imports: &[Import], cat: &Catalogue, uses: &mut Vec<UseFact>) {
     let Some(p) = command_patterns() else {
         return;
     };
@@ -585,6 +601,73 @@ pub(crate) fn commands(
                 ),
             ));
         }
+    }
+}
+
+/// The suffix of an executable's file name on Windows.
+const EXE: &str = ".exe";
+
+/// The last part of a literal: what follows its last slash or backslash.
+fn last_part(literal: &str) -> &str {
+    literal.rsplit(['/', '\\']).next().unwrap_or(literal)
+}
+
+/// The program an executable's file name names: `git` for `git.exe` in any letter case, the
+/// file name being the last part of `literal` (after its last slash or backslash); `None` when
+/// that part is not `<name>.exe` with a name.
+pub(crate) fn executable_of(literal: &str) -> Option<String> {
+    let lower = last_part(literal).to_ascii_lowercase();
+    let name = lower.strip_suffix(EXE)?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Programs of the catalogue that the string literals of `src` name by their executable's file
+/// name (`"git.exe"`, `"C:\\Program Files\\Git\\cmd\\git.exe"`): one use per line and
+/// product, and none on a line where a command call already runs the product. Comments and test
+/// code never count: the lexer gives only the literals of code, and test items are blanked
+/// before it runs.
+fn executable_names(src: &Source<'_>, cat: &Catalogue, uses: &mut Vec<UseFact>) {
+    let text = src.lexed.no_comments.as_str();
+    let mut seen: Vec<(Arc<str>, u32)> = Vec::new();
+    for &(a, b) in &src.lexed.strings {
+        let Some(content) = text.get(a..b) else {
+            continue;
+        };
+        let Some(program) = executable_of(content) else {
+            continue;
+        };
+        let Some(prod) = cat.command(&program) else {
+            continue;
+        };
+        // The line of the file name itself, for a literal that spans lines.
+        let line = src
+            .lines
+            .at(a + content.len().saturating_sub(last_part(content).len()));
+        let started = uses.iter().any(|u| {
+            u.via == UseVia::Command
+                && u.product.as_ref() == Some(&prod.id)
+                && u.evidence.path.as_ref() == src.path
+                && u.evidence.lines == Some(line)
+        });
+        if started
+            || seen
+                .iter()
+                .any(|(id, l)| *id == prod.id && *l == line.start)
+        {
+            continue;
+        }
+        seen.push((prod.id.clone(), line.start));
+        uses.push(use_fact(
+            prod,
+            UseVia::Command,
+            evidence(
+                src.path,
+                Some(line),
+                &format!("names {program}{EXE}"),
+                "externals.command",
+                Confidence::Heuristic,
+            ),
+        ));
     }
 }
 

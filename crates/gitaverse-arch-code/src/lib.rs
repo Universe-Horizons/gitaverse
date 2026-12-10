@@ -6,6 +6,13 @@
 //! their values), entry points and data schemas. Each detector returns facts with evidence
 //! ([`gitaverse_arch_model::Facts`]).
 //!
+//! A program of the catalogue is found where the code starts it by name (`Command::new("git")`),
+//! and also where a string literal names its executable's file name (`git.exe` in any letter
+//! case, after the last slash or backslash), because a program is often started through a path
+//! resolved elsewhere; both are `Heuristic`. An HTTP route of a router mounted under one prefix
+//! has the whole path, and its evidence says what its own line registers and where the prefix
+//! comes from (`POST /stripe, mounted at /webhooks (src/server.ts:8)`).
+//!
 //! Test code is not architecture: it says what the tests talk to, not what the program does.
 //! Whole test files never reach this crate (the pipeline leaves out what
 //! `gitaverse_change_map::path_kind` calls a test); inside a Rust file, every item under
@@ -81,8 +88,10 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
     paths::wanted(path, size)
 }
 
-/// Runs every detector of this crate over `input`: external systems, configuration names, entry
-/// points, Prisma schemas and SQL migrations. The same input in any order gives the same facts.
+/// Runs every detector of this crate over `input`: external systems (programs among them, run by
+/// name or named by their executable's file name), configuration names, entry points (a mounted
+/// route cites its own line and the mount), Prisma schemas and SQL migrations. The same input in
+/// any order gives the same facts.
 ///
 /// Source files are those of role `Source`; compose files of role `Deployment` are read for
 /// connection-string schemes; `EnvNames` files give names only (they are reduced again here);

@@ -193,7 +193,7 @@
           "start": 14,
           "lines": 1
         },
-        "matched": "DELETE /orders/:id",
+        "matched": "DELETE /:id, mounted at /orders (src/server.ts:8)",
         "detector": "entrypoint.http",
         "confidence": "heuristic"
       }
@@ -223,7 +223,7 @@
           "start": 7,
           "lines": 1
         },
-        "matched": "GET /orders",
+        "matched": "GET /, mounted at /orders (src/server.ts:8)",
         "detector": "entrypoint.http",
         "confidence": "heuristic"
       }
@@ -238,7 +238,7 @@
           "start": 8,
           "lines": 1
         },
-        "matched": "GET /orders/:id",
+        "matched": "GET /:id, mounted at /orders (src/server.ts:8)",
         "detector": "entrypoint.http",
         "confidence": "heuristic"
       }
@@ -253,7 +253,7 @@
           "start": 9,
           "lines": 1
         },
-        "matched": "POST /orders",
+        "matched": "POST /, mounted at /orders (src/server.ts:8)",
         "detector": "entrypoint.http",
         "confidence": "heuristic"
       }
@@ -269,7 +269,7 @@
           "start": 12,
           "lines": 1
         },
-        "matched": "POST /webhooks/github",
+        "matched": "POST /github, mounted at /webhooks (src/server.ts:6)",
         "detector": "entrypoint.http",
         "confidence": "heuristic"
       }
@@ -285,7 +285,7 @@
           "start": 7,
           "lines": 1
         },
-        "matched": "POST /webhooks/payments",
+        "matched": "POST /payments, mounted at /webhooks (src/server.ts:6)",
         "detector": "entrypoint.http",
         "confidence": "heuristic"
       }

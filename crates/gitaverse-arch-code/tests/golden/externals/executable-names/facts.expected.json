@@ -1,0 +1,83 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [
+    {
+      "product": "docker",
+      "name": "Docker",
+      "category": "localProgram",
+      "via": "command",
+      "relation": "calls",
+      "label": "runs",
+      "evidence": {
+        "path": "src/docker.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "names docker.exe",
+        "detector": "externals.command",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "git",
+      "name": "git",
+      "category": "localProgram",
+      "via": "command",
+      "relation": "calls",
+      "label": "runs",
+      "evidence": {
+        "path": "src/locate.rs",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "names git.exe",
+        "detector": "externals.command",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "git",
+      "name": "git",
+      "category": "localProgram",
+      "via": "command",
+      "relation": "calls",
+      "label": "runs",
+      "evidence": {
+        "path": "src/locate.rs",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "names git.exe",
+        "detector": "externals.command",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql"
+  ],
+  "notFound": [
+    "entrypoints",
+    "env",
+    "prisma",
+    "sql"
+  ]
+}

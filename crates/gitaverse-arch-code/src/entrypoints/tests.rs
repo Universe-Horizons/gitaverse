@@ -129,3 +129,115 @@ fn queues_need_bullmq_or_bull() {
     );
     assert!(uses.iter().all(|u| u.product.as_deref() == Some("redis")));
 }
+
+fn path_and_matched(eps: &[EntrypointFact]) -> Vec<(&str, &str, u32)> {
+    eps.iter()
+        .map(|e| {
+            (
+                e.path.as_ref(),
+                e.evidence.matched.as_ref(),
+                e.evidence.lines.map_or(0, |l| l.start),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_mounted_route_cites_its_line_and_where_the_prefix_comes_from() {
+    let (eps, _) = run(&[
+        (
+            "services/api/src/server.ts",
+            "const app = express();\n\napp.use('/webhooks', express.raw({ type: 'application/json' }), webhooksRouter);\napp.use('/', rootRouter);\n",
+        ),
+        (
+            "services/api/src/routes/webhooks.ts",
+            "export const webhooksRouter = Router();\nwebhooksRouter.post('/stripe', h);\nwebhooksRouter.get('/', h);\n",
+        ),
+        (
+            "services/api/src/routes/root.ts",
+            "rootRouter.get('/health', h);\n",
+        ),
+    ]);
+    assert_eq!(
+        path_and_matched(&eps),
+        [
+            (
+                "/health",
+                "GET /health, mounted at / (services/api/src/server.ts:4)",
+                1
+            ),
+            (
+                "/webhooks/stripe",
+                "POST /stripe, mounted at /webhooks (services/api/src/server.ts:3)",
+                2
+            ),
+            (
+                "/webhooks",
+                "GET /, mounted at /webhooks (services/api/src/server.ts:3)",
+                3
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_route_that_is_not_mounted_keeps_its_matched_text() {
+    let (eps, _) = run(&[(
+        "src/server.ts",
+        "app.post('/orders', h);\nordersRouter.del('/orders/:id', h);\n",
+    )]);
+    assert_eq!(
+        path_and_matched(&eps),
+        [
+            ("/orders", "POST /orders", 1),
+            ("/orders/:id", "DELETE /orders/:id", 2)
+        ]
+    );
+}
+
+#[test]
+fn a_router_mounted_under_two_prefixes_gets_no_prefix_and_no_mount() {
+    let (eps, _) = run(&[
+        (
+            "src/a.ts",
+            "app.use('/v1', r1Router);\napp.use('/v2', r1Router);\n",
+        ),
+        ("src/b.ts", "r1Router.post('/items', h);\n"),
+    ]);
+    assert_eq!(path_and_matched(&eps), [("/items", "POST /items", 1)]);
+}
+
+#[test]
+fn a_long_mounted_route_leaves_out_the_place_then_shortens_its_path() {
+    let at = Mount {
+        path: format!("services/{}/src/server.ts", "a".repeat(60)),
+        line: 12,
+    };
+    // Short enough with the place.
+    let placed = mounted_matched("POST", "/stripe", "/webhooks", &at);
+    assert!(placed.ends_with(":12)"), "{placed}");
+    // Too long with the place, short enough without it.
+    let own = format!("/{}", "b".repeat(100));
+    let unplaced = mounted_matched("POST", &own, "/webhooks", &at);
+    assert_eq!(unplaced, format!("POST {own}, mounted at /webhooks"));
+    // Too long without the place: the path is shortened.
+    let own = format!("/{}", "c".repeat(300));
+    let short = mounted_matched("POST", &own, "/webhooks", &at);
+    assert_eq!(short.chars().count(), MAX_MATCHED_CHARS);
+    assert!(short.starts_with("POST /ccc"), "{short}");
+    assert!(short.ends_with("…, mounted at /webhooks"), "{short}");
+    // A prefix too long for any path: the text is cut at the limit.
+    let prefix = format!("/{}", "d".repeat(300));
+    let cut = mounted_matched("GET", "/x", &prefix, &at);
+    assert_eq!(cut.chars().count(), MAX_MATCHED_CHARS);
+
+    // Through the detector: the route's path stays whole, its evidence fits a model.
+    let route = format!("webhooksRouter.post('{own}', h);\n");
+    let (eps, _) = run(&[
+        ("src/server.ts", "app.use('/webhooks', webhooksRouter);\n"),
+        ("src/hooks.ts", &route),
+    ]);
+    assert_eq!(eps.len(), 1);
+    assert_eq!(eps[0].path.as_ref(), format!("/webhooks{own}"));
+    assert_eq!(eps[0].evidence.matched.as_ref(), short);
+}

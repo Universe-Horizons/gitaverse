@@ -3,15 +3,20 @@
 //! `BullMQ` or Bull queue workers and queues.
 //!
 //! A router mounted once under a prefix (`app.use('/webhooks', webhooksRouter)`) gives its routes
-//! that prefix. A route is a webhook when its path or its router's name says "webhook"; its
-//! vendor is the catalogue product a path segment names, or else the one webhook-sending product
-//! the file imports.
+//! that prefix: the route's `path` is the whole path (`/webhooks/stripe`), and its evidence says
+//! what the cited line holds and where the prefix comes from (`POST /stripe, mounted at /webhooks
+//! (src/server.ts:8)`), because the line of the route registers only its own part. When that
+//! text would be longer than a `matched` may be, the file and the line go first, then the path is
+//! shortened. A router mounted under two prefixes or none keeps the paths it registers. A route
+//! is a webhook when its path or its router's name says "webhook"; its vendor is the catalogue
+//! product a path segment names, or else the one webhook-sending product the file imports.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use gitaverse_arch_model::{
-    Confidence, EntrypointFact, EntrypointKind, ExternalCategory, RelationKind, UseFact, UseVia,
+    Confidence, EntrypointFact, EntrypointKind, ExternalCategory, MAX_MATCHED_CHARS, RelationKind,
+    UseFact, UseVia,
 };
 use regex::Regex;
 
@@ -55,10 +60,24 @@ fn is_router(name: &str) -> bool {
         .any(|s| name.len() > s.len() && name.ends_with(s))
 }
 
+/// Where a router is mounted under a prefix: the file and the line of the `use` call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Mount {
+    /// The repository-relative path of the file.
+    pub(crate) path: String,
+    /// The 1-based line of the call.
+    pub(crate) line: u32,
+}
+
+/// The prefixes under which routers are mounted, by router name: for each prefix (without its
+/// final slash), the first call that mounts the router there.
+pub(crate) type Mounts = BTreeMap<String, BTreeMap<String, Mount>>;
+
 /// The prefixes under which routers are mounted (`app.use('/webhooks', …, webhooksRouter)`),
-/// by router name, over every file.
-pub(crate) fn mounts(sources: &[Source<'_>]) -> BTreeMap<String, BTreeSet<String>> {
-    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+/// by router name, over every file, each with the file and the line of its first `use` call
+/// (files in path order).
+pub(crate) fn mounts(sources: &[Source<'_>]) -> Mounts {
+    let mut out: Mounts = BTreeMap::new();
     let Some(p) = patterns() else {
         return out;
     };
@@ -89,7 +108,11 @@ pub(crate) fn mounts(sources: &[Source<'_>]) -> BTreeMap<String, BTreeSet<String
             {
                 out.entry(last.to_owned())
                     .or_default()
-                    .insert(prefix.as_str().trim_end_matches('/').to_owned());
+                    .entry(prefix.as_str().trim_end_matches('/').to_owned())
+                    .or_insert_with(|| Mount {
+                        path: src.path.to_owned(),
+                        line: src.lines.line_of(all.start()),
+                    });
             }
         }
     }
@@ -140,6 +163,31 @@ fn join(prefix: &str, path: &str) -> String {
     }
 }
 
+/// The `matched` of a route registered as `own` on a router mounted at `prefix` by `at`:
+/// `POST /stripe, mounted at /webhooks (src/server.ts:8)`. Within [`MAX_MATCHED_CHARS`]: the file
+/// and the line are left out first, then the route's own path is shortened (ending in `…`).
+fn mounted_matched(method: &str, own: &str, prefix: &str, at: &Mount) -> String {
+    let prefix = if prefix.is_empty() { "/" } else { prefix };
+    let fits = |s: &str| s.chars().count() <= MAX_MATCHED_CHARS;
+    let placed = format!(
+        "{method} {own}, mounted at {prefix} ({}:{})",
+        at.path, at.line
+    );
+    if fits(&placed) {
+        return placed;
+    }
+    let unplaced = format!("{method} {own}, mounted at {prefix}");
+    if fits(&unplaced) {
+        return unplaced;
+    }
+    let rest = unplaced.chars().count() - own.chars().count();
+    let room = MAX_MATCHED_CHARS.saturating_sub(rest + 1);
+    let short: String = own.chars().take(room).collect();
+    let shortened = format!("{method} {short}…, mounted at {prefix}");
+    // A prefix too long for any path: the end goes.
+    shortened.chars().take(MAX_MATCHED_CHARS).collect()
+}
+
 /// Categories of products that may call a webhook.
 fn sends_webhooks(category: ExternalCategory) -> bool {
     !matches!(
@@ -170,7 +218,7 @@ pub(crate) fn routes(
     src: &Source<'_>,
     imports: &[Import],
     cat: &Catalogue,
-    mounts: &BTreeMap<String, BTreeSet<String>>,
+    mounts: &Mounts,
     out: &mut Vec<EntrypointFact>,
 ) {
     let Some(p) = patterns() else {
@@ -196,17 +244,20 @@ pub(crate) fn routes(
         if !src.lexed.is_code(recv.start()) || !is_router(recv.as_str()) {
             continue;
         }
-        let full = match mounts.get(recv.as_str()) {
-            Some(prefixes) if prefixes.len() == 1 => {
-                join(prefixes.first().map_or("", String::as_str), path.as_str())
-            }
-            _ => path.as_str().to_owned(),
+        let mount = mounts
+            .get(recv.as_str())
+            .filter(|prefixes| prefixes.len() == 1)
+            .and_then(|prefixes| prefixes.first_key_value());
+        let full = match mount {
+            Some((prefix, _)) => join(prefix, path.as_str()),
+            None => path.as_str().to_owned(),
         };
         let method = match method.as_str() {
             "all" => None,
             "del" => Some("DELETE".to_owned()),
             m => Some(m.to_ascii_uppercase()),
         };
+        let shown = method.as_deref().unwrap_or("ALL");
         let webhook = full.to_ascii_lowercase().contains("webhook")
             || recv.as_str().to_ascii_lowercase().contains("webhook");
         let vendor = if webhook {
@@ -216,7 +267,10 @@ pub(crate) fn routes(
         } else {
             None
         };
-        let matched = format!("{} {full}", method.as_deref().unwrap_or("ALL"));
+        let matched = match mount {
+            Some((prefix, at)) => mounted_matched(shown, path.as_str(), prefix, at),
+            None => format!("{shown} {full}"),
+        };
         out.push(EntrypointFact {
             kind: if webhook {
                 EntrypointKind::Webhook
