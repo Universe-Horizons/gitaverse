@@ -237,10 +237,11 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
     assert_eq!(t.last, "fix login");
     assert_eq!(t.age, "2 days ago");
     assert_eq!(
-        t.tooltip,
+        t.tooltip(TooltipOn::LastCommit),
         format!("fix login\nAna Lima · {}", format_date(NOW - 2 * DAY))
     );
-    assert_eq!(t.tooltip_on, TooltipOn::LastCommit);
+    assert_eq!(t.tooltip(TooltipOn::State), "3 changed\n2 ahead, 1 behind");
+    assert_eq!(t.tooltip(TooltipOn::Kind), "");
 
     let mut s = summary("feat/cart", 0);
     s.ahead = Some(2);
@@ -251,6 +252,8 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
     assert_eq!(t.sync, "↑2");
     assert_eq!(t.state, "clean");
     assert!(!t.state_warn && !t.state_faint);
+    // "clean" is never cut short: no tooltip.
+    assert_eq!(t.tooltip(TooltipOn::State), "");
     // Without an upstream there is no ahead and behind.
     let t = row_text(&ready("notes", summary("main", 0)), false, NOW);
     assert_eq!(t.sync, "");
@@ -290,8 +293,9 @@ fn a_cut_listing_an_operation_and_odd_heads_are_said() {
     assert!(!t.branch_pill);
     assert_eq!(t.last, "");
     assert_eq!(t.age, "");
-    assert_eq!(t.tooltip, "");
-    assert_eq!(t.tooltip_on, TooltipOn::Nothing);
+    assert_eq!(t.tooltip(TooltipOn::LastCommit), "");
+    assert_eq!(t.tooltip(TooltipOn::State), "");
+    assert_eq!(t.tooltip(TooltipOn::Kind), "");
 }
 
 #[test]
@@ -324,8 +328,8 @@ fn rows_not_read_failed_or_bare_say_so() {
     let t = row_text(&row, false, NOW);
     assert_eq!(t.state, "could not be read");
     assert!(t.state_error && !t.state_faint);
-    assert_eq!(t.tooltip, "Permission denied");
-    assert_eq!(t.tooltip_on, TooltipOn::State);
+    assert_eq!(t.tooltip(TooltipOn::State), "Permission denied");
+    assert_eq!(t.tooltip(TooltipOn::LastCommit), "");
 
     let mut bare = FolderRepoRow::new(repo("archive/site.git"));
     bare.repo.kind = FolderRepoKind::Bare;
@@ -334,11 +338,11 @@ fn rows_not_read_failed_or_bare_say_so() {
     assert_eq!(t.state, "");
     assert!(!t.state_faint);
     assert_eq!(
-        t.tooltip,
+        t.tooltip(TooltipOn::Kind),
         "Bare repositories have no working folder, so there is nothing to show yet."
     );
-    assert_eq!(t.tooltip, BARE_NO_WORKING_FOLDER);
-    assert_eq!(t.tooltip_on, TooltipOn::Kind);
+    assert_eq!(t.tooltip(TooltipOn::Kind), BARE_NO_WORKING_FOLDER);
+    assert_eq!(t.tooltip(TooltipOn::State), "");
 }
 
 #[test]
@@ -350,11 +354,60 @@ fn a_rows_chips_name_its_kind_link_and_open_tab() {
     row.repo.via_symlink = true;
     let t = row_text(&row, true, NOW);
     assert_eq!(t.chips, vec!["worktree of shop/api", "link", "open"]);
+    // The kind's chip gives way to the others in its column: the tooltip says them in full.
+    assert_eq!(
+        t.tooltip(TooltipOn::Kind),
+        "worktree of shop/api\nreached through a link\nopen in a tab"
+    );
     row.repo.kind = FolderRepoKind::LinkedWorktree { main: None };
-    assert_eq!(row_text(&row, false, NOW).chips, vec!["worktree", "link"]);
+    let t = row_text(&row, false, NOW);
+    assert_eq!(t.chips, vec!["worktree", "link"]);
+    assert_eq!(
+        t.tooltip(TooltipOn::Kind),
+        "linked worktree\nreached through a link"
+    );
     row.repo.kind = FolderRepoKind::Submodule;
     row.repo.via_symlink = false;
-    assert_eq!(row_text(&row, false, NOW).chips, vec!["submodule checkout"]);
+    let t = row_text(&row, false, NOW);
+    assert_eq!(t.chips, vec!["submodule checkout"]);
+    assert_eq!(t.tooltip(TooltipOn::Kind), "submodule checkout");
+    // `link` and `open` alone are never cut short: no tooltip.
+    row.repo.kind = FolderRepoKind::Repository;
+    row.repo.via_symlink = true;
+    let t = row_text(&row, true, NOW);
+    assert_eq!(t.chips, vec!["link", "open"]);
+    assert_eq!(t.tooltip(TooltipOn::Kind), "");
+}
+
+#[test]
+fn a_state_its_column_may_cut_short_is_said_in_full_in_its_tooltip() {
+    let mut s = summary("main", 1_234);
+    s.operation = Some("merge".to_owned());
+    s.ahead = Some(12);
+    s.behind = Some(3);
+    let t = row_text(&ready("shop/api", s), false, NOW);
+    assert_eq!(t.state, "● merge in progress · 1,234 changed");
+    assert_eq!(t.sync, "↑12 ↓3");
+    assert_eq!(
+        t.tooltip(TooltipOn::State),
+        "merge in progress · 1,234 changed\n12 ahead, 3 behind"
+    );
+    // The last commit keeps its own tooltip.
+    assert!(t.tooltip(TooltipOn::LastCommit).starts_with("fix login\n"));
+
+    let mut s = summary("main", 0);
+    s.operation = Some("cherryPick".to_owned());
+    s.ahead = Some(0);
+    s.behind = Some(2_000);
+    let t = row_text(&ready("a", s), false, NOW);
+    assert_eq!(
+        t.tooltip(TooltipOn::State),
+        "cherry-pick in progress\n2,000 behind"
+    );
+    let mut s = summary("main", 0);
+    s.operation = Some("rebase".to_owned());
+    let t = row_text(&ready("a", s), false, NOW);
+    assert_eq!(t.tooltip(TooltipOn::State), "rebase in progress");
 }
 
 #[test]

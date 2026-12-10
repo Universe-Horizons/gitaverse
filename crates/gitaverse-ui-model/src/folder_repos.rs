@@ -62,6 +62,10 @@ pub const READING: &str = "reading…";
 pub const COULD_NOT_BE_READ: &str = "could not be read";
 /// A row without uncommitted changes.
 pub const CLEAN: &str = "clean";
+/// A row reached through a symbolic link, in words (its accessible name, its chips' tooltip).
+pub const VIA_LINK: &str = "reached through a link";
+/// A row whose repository a tab shows, in words (its accessible name, its chips' tooltip).
+pub const OPEN_IN_A_TAB: &str = "open in a tab";
 /// The filter field's placeholder.
 pub const FILTER_PLACEHOLDER: &str = "Filter…";
 /// The header's rescan button (its accessible name).
@@ -358,17 +362,17 @@ pub struct HeaderText {
     pub ask: bool,
 }
 
-/// The part of a row its tooltip belongs to ([`RowText::tooltip_on`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// A part of a row that has a tooltip ([`RowText::tooltip`]). Each tooltip belongs to its
+/// part alone, so it never covers the next row's check box while the pointer is on this one's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TooltipOn {
-    /// The row has no tooltip.
-    #[default]
-    Nothing,
-    /// The last commit and its age (its full summary, author and date).
+    /// The last commit and its age: its full summary, author and date.
     LastCommit,
-    /// The state (`could not be read`: the reason).
+    /// The state: `could not be read` and the reason, or the whole state (an operation in
+    /// progress, the changes, ahead and behind), which its column may cut short.
     State,
-    /// The kind's chip (`bare`: why there is nothing to show).
+    /// The chips: what the kind's chip says in full (`worktree of shop/api`), which its column
+    /// may cut short, or why a bare repository has nothing to show.
     Kind,
 }
 
@@ -404,12 +408,23 @@ pub struct RowText {
     pub last: String,
     /// When the last commit was made (`2 days ago`, `3 years ago`); empty without one.
     pub age: String,
-    /// The tooltip: the last commit's full summary, author and date, why the row could not be
-    /// read, or why a bare repository has nothing to show; empty for none.
-    pub tooltip: String,
-    /// Where the tooltip shows: only on that part of the row, so it never covers the next
-    /// row's check box while the pointer is on this one's.
-    pub tooltip_on: TooltipOn,
+    /// The chips' tooltip ([`TooltipOn::Kind`]); empty for none.
+    pub kind_tooltip: String,
+    /// The state's tooltip ([`TooltipOn::State`]); empty for none.
+    pub state_tooltip: String,
+    /// The last commit's tooltip ([`TooltipOn::LastCommit`]); empty for none.
+    pub last_tooltip: String,
+}
+
+impl RowText {
+    /// The tooltip of a part of the row; empty for none.
+    pub fn tooltip(&self, on: TooltipOn) -> &str {
+        match on {
+            TooltipOn::LastCommit => &self.last_tooltip,
+            TooltipOn::State => &self.state_tooltip,
+            TooltipOn::Kind => &self.kind_tooltip,
+        }
+    }
 }
 
 /// How many levels a scan searches after `deeper` presses of "Scan deeper".
@@ -578,8 +593,19 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
         name,
         ..RowText::default()
     };
-    t.chips
-        .extend(kind_words(&row.repo.kind).map(|(chip, _)| chip));
+    // The kind's chip gives way to `link` and `open` in its column: its tooltip says the
+    // chips in full.
+    if let Some((chip, spoken)) = kind_words(&row.repo.kind) {
+        t.chips.push(chip);
+        let mut said = vec![spoken];
+        if row.repo.via_symlink {
+            said.push(VIA_LINK.to_owned());
+        }
+        if open {
+            said.push(OPEN_IN_A_TAB.to_owned());
+        }
+        t.kind_tooltip = said.join("\n");
+    }
     if row.repo.via_symlink {
         t.chips.push("link".to_owned());
     }
@@ -587,8 +613,7 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
         t.chips.push("open".to_owned());
     }
     if row.is_bare() {
-        BARE_NO_WORKING_FOLDER.clone_into(&mut t.tooltip);
-        t.tooltip_on = TooltipOn::Kind;
+        BARE_NO_WORKING_FOLDER.clone_into(&mut t.kind_tooltip);
         return t;
     }
     let s = match &row.summary {
@@ -600,8 +625,7 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
         SummaryState::Failed(reason) => {
             COULD_NOT_BE_READ.clone_into(&mut t.state);
             t.state_error = true;
-            reason.clone_into(&mut t.tooltip);
-            t.tooltip_on = TooltipOn::State;
+            reason.clone_into(&mut t.state_tooltip);
             return t;
         }
         SummaryState::Ready(s) => s,
@@ -647,11 +671,17 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
         (None, None) => CLEAN.to_owned(),
     };
     t.state_warn = t.state != CLEAN;
+    // The state's column may cut it short: anything but `clean` is said in full, with ahead and
+    // behind in words.
+    if t.state_warn {
+        let mut said = vec![t.state.trim_start_matches("● ").to_owned()];
+        said.extend(sync_words(s));
+        t.state_tooltip = said.join("\n");
+    }
     if let Some(c) = &s.last_commit {
         t.last.clone_from(&c.summary);
         t.age = relative_date(c.time_ms, now_ms);
-        t.tooltip = format!("{}\n{} · {}", c.summary, c.author, format_date(c.time_ms));
-        t.tooltip_on = TooltipOn::LastCommit;
+        t.last_tooltip = format!("{}\n{} · {}", c.summary, c.author, format_date(c.time_ms));
     }
     t
 }
@@ -670,15 +700,27 @@ pub fn row_aria(row: &FolderRepoRow, open: bool, selected: bool, now_ms: i64) ->
     }
     parts.extend(kind_words(&row.repo.kind).map(|(_, spoken)| spoken));
     if row.repo.via_symlink {
-        parts.push("reached through a link".to_owned());
+        parts.push(VIA_LINK.to_owned());
     }
     if open {
-        parts.push("open in a tab".to_owned());
+        parts.push(OPEN_IN_A_TAB.to_owned());
     }
     if selected {
         parts.push("selected".to_owned());
     }
     parts.join(", ")
+}
+
+/// Ahead and behind in words (`2 ahead, 1 behind`); `None` without either.
+fn sync_words(s: &FolderRepoSummary) -> Option<String> {
+    let mut words = Vec::new();
+    if let Some(a) = s.ahead.filter(|a| *a > 0) {
+        words.push(format!("{} ahead", fmt_thousands(u64::from(a))));
+    }
+    if let Some(b) = s.behind.filter(|b| *b > 0) {
+        words.push(format!("{} behind", fmt_thousands(u64::from(b))));
+    }
+    (!words.is_empty()).then(|| words.join(", "))
 }
 
 /// The spoken parts of a read summary.
@@ -692,12 +734,7 @@ fn summary_aria(s: &FolderRepoSummary, now_ms: i64) -> Vec<String> {
         },
         RepoHead::Unborn => "no commits yet".to_owned(),
     });
-    if let Some(a) = s.ahead.filter(|a| *a > 0) {
-        parts.push(format!("{a} ahead"));
-    }
-    if let Some(b) = s.behind.filter(|b| *b > 0) {
-        parts.push(format!("{b} behind"));
-    }
+    parts.extend(sync_words(s));
     if let Some(op) = &s.operation {
         parts.push(format!("{} in progress", operation_words(op)));
     }
