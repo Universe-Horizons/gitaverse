@@ -15,6 +15,7 @@
 //! | `hooks.ts`, `external.ts`, `skip.ts`, `fs-utils.ts`, `bytes.ts` | [`build_hook_script`], [`with_external_git`], [`skip_unless_git`] and friends, [`remove_with_retry`], [`deterministic_bytes`] and friends |
 //! | `env.ts`, `dates.ts`, `git-runner.ts` | [`IsolatedGitEnv`] and the date format re-exported from `gitaverse-test-support`; [`FixtureEnv`], [`DateSequence`], [`run_git`] added here |
 //! | `git-cli-engine/src/{read,write}/__fixtures__/real-*.ts` | [`real_os`] |
+//! | (Rust addition, F-195) | [`workspace_folder`], [`WorkspaceFolder`]: a folder full of repositories of every kind, for the scan of repositories in a folder (`cargo run -p gitaverse-git-fixtures --example workspace_folder -- <dir>` builds one for a demo) |
 //!
 //! # Example
 //!
@@ -67,6 +68,7 @@ mod repo;
 mod scenarios;
 mod skip;
 mod state;
+mod workspace_folder;
 
 pub use builder::{
     BranchOptions, CheckoutOptions, CommitOptions, ConflictSpec, FileContent, InitOptions,
@@ -106,3 +108,4 @@ pub use state::{
     ScenarioStash, ScenarioSubmodule, ScenarioTag, ScenarioTreeEntry, ScenarioWorktree, blob_oid,
     observable_state, snapshot_of,
 };
+pub use workspace_folder::{WorkspaceFolder, workspace_folder};

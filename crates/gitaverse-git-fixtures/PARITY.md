@@ -32,6 +32,7 @@ Built on `gitaverse-test-support`: `IsolatedGitEnv`, `assemble_env`, `render_glo
 - `src/hash.rs` (FIPS 180-4 vectors for SHA-1 and SHA-256, every padding boundary), `src/error.rs`, `src/repo.rs` (`safe_join`, `oid` message, `next_date`), `src/builder.rs` (call-time rejections, name validators, option builders), `src/state.rs` (JSON shape).
 - `real_os`: `src/real_os/*.rs` unit tests (timers, intervals, `now` monotonicity, every `FileSystemPort` method, `EnvPort` case rules, `PATH` resolution, exit records, cancellation before spawn) and `tests/real_os_int.rs` (git through the spawner with bytes and piped stdin, missing executable, tree kill, graceful kill, cancellation and timeout of a hanging process, the isolated environment through `RealEnv` and `RealFileSystem`).
 - The 5 `child_*` halves of `tests/env_int.rs` (no-ops in the normal run).
+- `workspace_folder` (`src/workspace_folder.rs`, Rust addition for F-195, no TypeScript counterpart): a folder full of repositories of every kind the scan of repositories in a folder tells apart, built with `run_git_ok` and one `DateSequence`, so commit ids are the same on every run; `tests/workspace_folder_int.rs`, and `examples/workspace_folder.rs` builds one for a demo.
 
 ## Deviations from TypeScript
 
