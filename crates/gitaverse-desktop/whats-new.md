@@ -22,6 +22,14 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### New: See what changed in the architecture
+<!-- id: architecture-changes; icon: history -->
+In the Architecture view, press **Since** to compare with the saved model, a commit, a tag or a few days ago. New, changed and removed parts say so with a badge, and parts added in the last 90 days glow and show their age.
+
+### Improved: Services at a glance in a folder
+<!-- id: folder-services-line; icon: folder_open -->
+In a folder without git, each repository in the list now shows its services, data stores and outside systems on a second line, and says when the saved architecture is out of date. Open a row's menu and choose **Architecture** to see it.
+
 ### Improved: Animations follow your reduced-motion setting
 <!-- id: reduced-motion; icon: tune -->
 When your system asks for reduced motion, Gitaverse now shows the end of its animations at once: the glow around a commit, tooltips, progress bars, the page turn in Imagination and everything that moves in Architecture. Change it in your system's accessibility settings.
