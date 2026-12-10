@@ -4,7 +4,7 @@ Target features for Gitaverse.
 
 Columns: **Prio** = our priority · **Target** = target version from the [release plan](../versions/release-plan.md) · **Status** = Planned / In progress / Done.
 
-Duplicate entries are merged into one, which keeps the highest priority. Last updated: 2026-10-31.
+Duplicate entries are merged into one, which keeps the highest priority. Last updated: 2026-12-10.
 
 ## 1. Commit graph & visualisation
 
@@ -216,6 +216,10 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | F-147 | Onboarding (no account) | First-run flow: identity, git detection, optional provider connection; no sign-in required. | P2 | 1.0.0 | Planned |
 | F-148 | Logs & diagnostics | Activity, error and performance logs, extended logging, in-app release notes. Wired so far: in-app release notes in plain language, "What's new in Gitaverse" after an update ([desktop-ui.md](desktop-ui.md#whats-new)). | P3 | 1.0.0 | Planned |
 | F-194 | Imagination sketchbook | A drawing space per repository in its own tab (toolbar, palette, Ctrl+Shift+D): pen (pressure on X11) or mouse, pencil, ink, marker, airbrush and eraser, layers, pan, zoom, rotation and a symmetry ruler, and a gallery of drawings grouped into ideas, stored as diff-friendly vector JSON in the repository's committed `.imagination/` folder ([imagination.md](imagination.md)). Each drawing's git history (commits following renames, thumbnails, a visual compare of any two versions, restore as an undoable uncommitted change, commit counts and "Uncommitted" badges in the gallery), drawings and PNG images as pictures in the diff pane with "Open in Imagination", a paint bucket stored as a vector fill, and PNG export at 1× or 2×. Pen-only use: hand, zoom and rotate tools, a navigation puck, barrel-button pan and zoom, pinch, a pressure curve, per-brush smoothing and dynamics kept as presets (`ui.imagination`). The pencil follows pen pressure: a light touch is faint and grainy (only the paper's ridges), a firm one solid black, half to full width. It also works in a folder without git (a folder tab), where the History panel offers to initialise git instead. | P2 | 0.6.0 | Done |
+| F-196 | Architecture model and discovery | A typed, versioned model of a repository's architecture (system, actors, external systems, containers, components with their layers, data model, relations, environments, CI/CD pipelines, flows, configuration names), discovered deterministically from manifests, deployment files, workflows, schemas and source code. Every part and link cites the file and lines that prove it, inferred parts say so, budgets that are hit are reported, and configuration variables are kept by name only, never by value. Saved, on request, as `.gitaverse/architecture.json` with the user's renames, notes and hidden parts ([ADR-0009](../management/decisions/0009-repository-architecture.md)). | P1 | 0.6.0 | In progress |
+| F-197 | Architecture view | A second view of a repository tab, next to its history: an overview, the six diagrams (context, containers and deployment, components by layer, data model, key flows, CI/CD) and an evidence panel, every part coloured by its kind with an icon and a word, inferred parts dashed, a legend, and motion that can be switched off. | P1 | 0.6.0 | Planned |
+| F-198 | Architecture diagrams as Mermaid | Export of the architecture as Markdown with six Mermaid diagrams in colour, a legend and evidence tables, into a marked region of `README.md` or into `docs/architecture.md` with a link from the README; exporting again changes only the marked region and gives the same bytes when the architecture did not change. | P1 | 0.6.0 | In progress |
+| F-199 | Architecture changes over time | What is new, changed or removed since a baseline (the saved model, a commit, a tag, a number of days), shown as badges, borders and a hatch on the parts and links and listed, with how long ago each part first appeared ("fairly new"); optionally a "What changed" section in the export, against a pinned baseline. | P2 | 0.6.0 | Planned |
 
 ## 13. Platform, packaging & performance
 
@@ -275,6 +279,7 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | F-191 | AI impact map | Board B of "Analyse with Claude": the changed files by layer with their changed symbols, links between them from deterministic evidence (approximate links dashed), unchanged code a text match found as dashed candidates with a popover, and Claude's chains of effect step by step; an accessible "Impact list" carries the same content; at most 80 nodes and 200 links drawn, the rest listed. | P2 | Post-1.0 | Done |
 | F-192 | AI gained / lost ledger | Board C: what a change gained, lost (with its replacement), changed (before → after) and needs a human look ("Looks right" / "Open issue" marks, never preset), the removed public symbols listed from the code, the verdict as "AI opinion" beside deterministic signals, and "Copy as PR notes" (escaped: no links, HTML or mentions). | P2 | Post-1.0 | Done |
 | F-193 | AI review tour | Board D: Claude's reading order in chapters (read, skim, skip), each step a hunk with a note pinned to its lines and one question, "Step N of M", Previous and Next (also `[` and `]`), and an automatic "Not covered by the tour" chapter. | P2 | Post-1.0 | Done |
+| F-200 | Runtime flows with Claude | The two to four key runtime flows of a repository as sequence diagrams with failure and retry branches, found by Claude on request after consent and a preview of the exact prompt; every step cites the model's elements and the evidence lines it rests on, and uncited steps are dropped and counted ([ADR-0009](../management/decisions/0009-repository-architecture.md)). | P2 | Post-1.0 | Planned |
 
 ## Coverage summary
 
@@ -283,10 +288,10 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | Priority | Features |
 |---|---|
 | P0 | 65 |
-| P1 | 59 |
-| P2 | 40 |
+| P1 | 62 |
+| P2 | 42 |
 | P3 | 31 |
-| **Total** | **195** |
+| **Total** | **200** |
 
 ### By target version
 
@@ -297,7 +302,7 @@ Duplicate entries are merged into one, which keeps the highest priority. Last up
 | 0.3.0 | 11 | 4 | 1 | 0 | 16 |
 | 0.4.0 | 9 | 5 | 3 | 1 | 18 |
 | 0.5.0 | 5 | 12 | 4 | 0 | 21 |
-| 0.6.0 | 5 | 16 | 10 | 1 | 32 |
+| 0.6.0 | 5 | 19 | 11 | 1 | 36 |
 | 1.0.0 | 3 | 5 | 4 | 1 | 13 |
-| Post-1.0 | 0 | 0 | 14 | 28 | 42 |
-| **Total** | **65** | **59** | **40** | **31** | **195** |
+| Post-1.0 | 0 | 0 | 15 | 28 | 43 |
+| **Total** | **65** | **62** | **42** | **31** | **200** |
