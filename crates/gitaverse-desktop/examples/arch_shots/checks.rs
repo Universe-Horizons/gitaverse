@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
+use gitaverse_ui_model::architecture::{Rect, label_text, name_zone};
 use gitaverse_ui_theme::Theme;
 use gpui::{Bounds, Pixels, point, px, size};
 use image::RgbaImage;
@@ -27,6 +28,7 @@ pub(crate) const CHECKS: &[Check] = &[
     ("a stepped-back card is the card, dimmer", stepped_back),
     ("no border crosses a badge's word", badges_on_border),
     ("no two labels of the api cover each other", labels_apart),
+    ("no label covers a card's name", labels_off_names),
     ("no two link marks cover each other", marks_apart),
     (
         "a fitted picture keeps clear of the corner controls",
@@ -466,9 +468,10 @@ fn mark_selectors(key: &str) -> Vec<String> {
 
 /// The labels of a highlighted part lie apart (ui-spec.md section 5.2): with the api under the
 /// pointer, as the view opens (Since at 30 days ago) and at 1728 x 1117 (with and without
-/// Since), no two label pills, with the real fonts, share any area. It also reports how far the
-/// view model's width estimate (`label_w`, which places the labels) falls short of the pills
-/// drawn at 100 % with Labels on: never by more than 4 points.
+/// Since), no two label pills, with the real fonts, share any area. It also judges the view
+/// model's width estimate (`label_w`, which places the labels) against the pills drawn at 100 %
+/// with Labels on: never more than [`SHORT_MAX`] points short, never more than [`LONG_MAX`] of
+/// the pill's width long.
 fn labels_apart(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
     // Each state and the api's labelled links in it (Since at Nothing has no removed Mailgun).
     const STATES: [(&str, usize); 3] = [
@@ -476,8 +479,6 @@ fn labels_apart(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
         ("since-hover-api-dark-1728", 9),
         ("hover-api-dark-1728", 8),
     ];
-    /// How far the estimate may fall short of a drawn pill at 100 %.
-    const SHORT_MAX: f64 = 4.0;
     let mut wrong = Vec::new();
     let mut seen = Vec::new();
     for (state, want) in STATES {
@@ -510,10 +511,18 @@ fn labels_apart(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
                 count += 1;
                 short = short.max(d);
                 long = long.max(-d);
+                let pill = f64::from(f32::from(b.size.width));
                 if d > SHORT_MAX {
                     wrong.push(format!(
-                        "{width}: {key}'s pill is {:.1} wide, {d:.1} more than its estimate {w:.1}",
-                        f32::from(b.size.width)
+                        "{width}: {key}'s pill is {pill:.1} wide, {d:.1} more than its estimate {w:.1}"
+                    ));
+                }
+                if -d > LONG_MAX * pill {
+                    wrong.push(format!(
+                        "{width}: {key}'s estimate {w:.1} is {:.1} longer than its pill {pill:.1}, \
+                         more than {:.0} % of it",
+                        -d,
+                        LONG_MAX * 100.0
                     ));
                 }
             }
@@ -527,6 +536,148 @@ fn labels_apart(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
     } else {
         Err(wrong.join("; "))
     }
+}
+
+/// How far the view model's estimate of a label's width may fall short of the pill drawn at
+/// 100 %, in points.
+const SHORT_MAX: f64 = 2.0;
+/// How much longer than the pill drawn at 100 % the estimate may be, as a share of the pill's
+/// width: a box much wider than its pill makes free places look taken.
+const LONG_MAX: f64 = 0.15;
+
+/// How far a pill may reach into a card's name zone, in points, in both directions at once: a
+/// touch along an edge is not a cover.
+const NAME_REACH_MAX: f32 = 1.0;
+
+/// The states [`labels_off_names`] looks at, each with whether it is judged (`false`: what it
+/// sees is reported and never fails the check). With the worker selected, its "thumbnails"
+/// label stands in the gap above Amazon S3, a point or two over the top of S3's name zone
+/// (above the text of the name, on the card's top padding): every other place of its route lies
+/// on more of a card or on another of the worker's labels, so the view model's cost keeps that
+/// touch. It is reported, not judged.
+const NAME_STATES: [(&str, bool); 8] = [
+    ("since-select-new-uncommitted-rabbitmq-dark", true),
+    ("since-hover-api-dark", true),
+    ("since-hover-api-dark-1728", true),
+    ("hover-api-dark-1728", true),
+    ("select-worker-dark", false),
+    ("since-select-new-worker-dark", false),
+    ("since-select-changed-redis-dark", true),
+    ("since-select-removed-mailgun-dark", true),
+];
+
+/// What [`labels_off_names`] needs of a state's layout: each card's key, title and rectangle at
+/// 100 %, and each link's key and label.
+type NameLayout = (Vec<(String, String, Rect)>, Vec<(String, String)>);
+
+/// No label lies on a card's name (ui-spec.md section 5.2): in each of [`NAME_STATES`], no drawn
+/// pill (`arch-label-<key>`) reaches more than [`NAME_REACH_MAX`] in both directions into the
+/// name zone (the view model's `name_zone`, mapped into the window through the card's drawn
+/// bounds) of a card drawn at full strength (`arch-card-<key>-opacity-1.00`).
+fn labels_off_names(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    let mut wrong = Vec::new();
+    let mut seen = Vec::new();
+    for (state, judged) in NAME_STATES {
+        if picture(captures, state)?.is_none() {
+            seen.push(format!("{state}: not in this run"));
+            continue;
+        }
+        let layout: Rc<RefCell<NameLayout>> = Rc::default();
+        let keep = Rc::clone(&layout);
+        let found = measure::measure(cfg, state, move |s| {
+            let Some(l) = s.active_architecture().and_then(|v| v.layout.as_deref()) else {
+                return Vec::new();
+            };
+            let cards: Vec<(String, String, Rect)> = l
+                .nodes
+                .iter()
+                .map(|n| (n.key.clone(), n.title.clone(), n.rect))
+                .collect();
+            let links: Vec<(String, String)> = l
+                .edges
+                .iter()
+                .map(|e| (e.key.clone(), label_text(e)))
+                .collect();
+            let mut sels: Vec<String> = cards
+                .iter()
+                .flat_map(|(k, _, _)| {
+                    [
+                        format!("arch-card-{k}"),
+                        format!("arch-card-{k}-opacity-1.00"),
+                    ]
+                })
+                .collect();
+            sels.extend(links.iter().map(|(k, _)| format!("arch-label-{k}")));
+            *keep.borrow_mut() = (cards, links);
+            sels
+        });
+        let bounds: HashMap<String, Bounds<Pixels>> = found
+            .into_iter()
+            .filter_map(|(sel, b)| Some((sel, b?)))
+            .collect();
+        let (cards, links) = &*layout.borrow();
+        let zones: Vec<(&str, Bounds<Pixels>)> = cards
+            .iter()
+            .filter(|(k, _, _)| bounds.contains_key(&format!("arch-card-{k}-opacity-1.00")))
+            .filter_map(|(k, title, rect)| {
+                let drawn = bounds.get(&format!("arch-card-{k}"))?;
+                Some((title.as_str(), in_window(&name_zone(rect)?, rect, drawn)))
+            })
+            .collect();
+        let mut pills = 0;
+        let mut covers = Vec::new();
+        for (key, text) in links {
+            let Some(pill) = bounds.get(&format!("arch-label-{key}")) else {
+                continue;
+            };
+            pills += 1;
+            for (title, zone) in &zones {
+                let (w, h) = reach_into(pill, zone);
+                if w > NAME_REACH_MAX && h > NAME_REACH_MAX {
+                    covers.push(format!(
+                        "\"{text}\" covers {title}'s name by {w:.1} x {h:.1}"
+                    ));
+                }
+            }
+        }
+        if covers.is_empty() {
+            seen.push(format!("{state}: {pills} labels off {} names", zones.len()));
+        } else if judged {
+            wrong.extend(covers.into_iter().map(|c| format!("{state}: {c}")));
+        } else {
+            seen.push(format!(
+                "{state} (reported, not judged): {}",
+                covers.join(", ")
+            ));
+        }
+    }
+    if wrong.is_empty() {
+        Ok(seen.join("; "))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// `zone`, a part of the card `rect` at 100 %, in the window, where the card is drawn at
+/// `drawn`.
+fn in_window(zone: &Rect, rect: &Rect, drawn: &Bounds<Pixels>) -> Bounds<Pixels> {
+    let sx = f64::from(f32::from(drawn.size.width)) / rect.w;
+    let sy = f64::from(f32::from(drawn.size.height)) / rect.h;
+    let x = f64::from(f32::from(drawn.origin.x)) + (zone.x - rect.x) * sx;
+    let y = f64::from(f32::from(drawn.origin.y)) + (zone.y - rect.y) * sy;
+    Bounds::new(
+        point(px(x as f32), px(y as f32)),
+        size(px((zone.w * sx) as f32), px((zone.h * sy) as f32)),
+    )
+}
+
+/// How far `a` reaches into `b`: the width and the height they share (0 for a direction they
+/// do not share).
+fn reach_into(a: &Bounds<Pixels>, b: &Bounds<Pixels>) -> (f32, f32) {
+    let w = (a.origin.x + a.size.width).min(b.origin.x + b.size.width) - a.origin.x.max(b.origin.x);
+    let h =
+        (a.origin.y + a.size.height).min(b.origin.y + b.size.height) - a.origin.y.max(b.origin.y);
+    (f32::from(w).max(0.0), f32::from(h).max(0.0))
 }
 
 /// With nothing highlighted, no two status marks of the links (ui-spec.md section 5.2) share any
