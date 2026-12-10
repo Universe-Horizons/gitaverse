@@ -12,6 +12,10 @@
 //!
 //! While the folder is read a status line says so; when it cannot be read the error is shown
 //! and the cards stay. The texts are pure functions, unit-tested below.
+//!
+//! Under the cards, in the same column, the repositories found below the folder
+//! ([`FolderRepoList`], F-195); once there is one, the column is aligned to the top so the list
+//! has room.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -23,11 +27,13 @@ use gitaverse_ui_theme::metrics::{font, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, announced, labelled, static_text};
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
 use gpui::{
-    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img,
+    prelude::FluentBuilder as _,
 };
 
+use crate::folder_repos::FolderRepoList;
 use crate::sizes;
 
 /// The Imagination card's button name.
@@ -92,13 +98,20 @@ pub fn files_text(summary: Option<&FolderSummary>) -> String {
 /// The folder home view over the store; it shows the active folder tab's home.
 pub struct FolderHomeView {
     store: Entity<StoreHandle>,
+    repos: Entity<FolderRepoList>,
 }
 
 impl FolderHomeView {
     /// The view over the store; it re-renders on every store change.
     pub fn new(store: Entity<StoreHandle>, cx: &mut Context<'_, Self>) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        Self { store }
+        let repos = cx.new(|cx| FolderRepoList::new(store.clone(), cx));
+        Self { store, repos }
+    }
+
+    /// The Repositories section under the cards.
+    pub fn repos(&self) -> &Entity<FolderRepoList> {
+        &self.repos
     }
 }
 
@@ -213,12 +226,19 @@ impl Render for FolderHomeView {
         let Some(path) = s.active_folder().map(str::to_owned) else {
             return div().into_any_element();
         };
-        render_home(&s, &store, &path, &t)
+        render_home(&s, &store, &path, &t, self.repos.clone().into_any_element())
     }
 }
 
-/// The folder home of `path`.
-fn render_home(s: &AppState, store: &Arc<AppStore>, path: &str, t: &Theme) -> AnyElement {
+/// The folder home of `path`, with the Repositories section `repos` under the cards.
+fn render_home(
+    s: &AppState,
+    store: &Arc<AppStore>,
+    path: &str,
+    t: &Theme,
+    repos: AnyElement,
+) -> AnyElement {
+    let top = s.folder_repos.get(path).is_some_and(|r| !r.rows.is_empty());
     let home = s.folder_homes.get(path);
     let summary = home.and_then(|h| h.summary.as_ref());
     let loading = home.is_none_or(|h: &FolderHome| h.summary.is_none() && h.error.is_none());
@@ -295,7 +315,13 @@ fn render_home(s: &AppState, store: &Arc<AppStore>, path: &str, t: &Theme) -> An
         .flex()
         .flex_col()
         .items_center()
-        .justify_center()
+        .map(|d| {
+            if top {
+                d.justify_start()
+            } else {
+                d.justify_center()
+            }
+        })
         .overflow_y_scroll()
         .p(space::PX24)
         .child(
@@ -330,7 +356,8 @@ fn render_home(s: &AppState, store: &Arc<AppStore>, path: &str, t: &Theme) -> An
                         .child(init)
                         .child(files),
                 )
-                .children(status.map(|st| div().flex().justify_center().child(st))),
+                .children(status.map(|st| div().flex().justify_center().child(st)))
+                .child(repos),
         )
         .into_any_element()
 }

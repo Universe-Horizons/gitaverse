@@ -2,7 +2,8 @@
 //! the operation in progress, a running operation's progress (with Cancel in the demo), a note
 //! when live updates are degraded, the repository path or the demo's notes, the theme switch and the shortcuts link.
 //! A folder tab (a folder without git, Rust addition) shows its path, "● Not a git repository"
-//! in the warning colour and an "Initialize…" link instead of the branch and the operation.
+//! in the warning colour, the repositories found below it (`· 12 repositories`, F-195) and an
+//! "Initialize…" link instead of the branch and the operation.
 
 use gitaverse_ui_theme::metrics::{font, frame, space};
 use gitaverse_ui_theme::widgets::{Button, Progress, key_label, labelled, static_text, tooltip};
@@ -15,6 +16,7 @@ use gpui::{
 use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
+use gitaverse_ui_model::folder_repos::status_bar_suffix;
 use gitaverse_ui_model::init::NOT_A_REPOSITORY;
 
 use crate::chrome::{SHORTCUTS_LINK, status_model, theme_label};
@@ -41,7 +43,8 @@ impl Render for StatusBar {
         let store = handle.store().clone();
         let t = *theme(cx);
         if let Some(folder) = s.active_folder() {
-            return folder_status(folder, &store, &t).into_any_element();
+            let count = s.folder_repos.get(folder).and_then(status_bar_suffix);
+            return folder_status(folder, count, &store, &t).into_any_element();
         }
         let m = status_model(&s);
 
@@ -187,9 +190,11 @@ fn window_links(store: &Arc<AppStore>, theme_label: &'static str) -> (LinkButton
     )
 }
 
-/// The status bar of a folder tab: the path, "● Not a git repository" and "Initialize…".
+/// The status bar of a folder tab: the path, "● Not a git repository", the repositories found
+/// below the folder (`· 12 repositories`, when some are) and "Initialize…".
 fn folder_status(
     folder: &str,
+    count: Option<String>,
     store: &Arc<AppStore>,
     t: &gitaverse_ui_theme::Theme,
 ) -> gpui::Stateful<gpui::Div> {
@@ -216,6 +221,14 @@ fn folder_status(
                 .text_color(t.warn)
                 .child(format!("● {NOT_A_REPOSITORY}")),
         )
+        .when_some(count, |d, count| {
+            d.child(
+                static_text("status-repo-count", format!("· {count}"))
+                    .debug_selector(|| "status-repo-count".to_owned())
+                    .flex_none()
+                    .text_color(t.muted),
+            )
+        })
         .child(div().flex_1())
         .child(
             LinkButton::new("init", "Initialize…")

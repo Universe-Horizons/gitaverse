@@ -85,3 +85,18 @@ pub(crate) const FOLDER_CARD_MIN: Pixels = px(200.0);
 pub(crate) const FOLDER_THUMB_HEIGHT: Pixels = px(48.0);
 /// The folder home cards' glyph.
 pub(crate) const FOLDER_CARD_ICON: Pixels = px(22.0);
+/// A repository's branch pill on the folder home (F-195): the graph's ref pill height,
+/// `metrics::pill::HEIGHT` of `gitaverse-ui-graph` (`.ref-pill { height: 15px }`), which this
+/// crate may not depend on.
+pub(crate) const BRANCH_PILL_HEIGHT: Pixels = px(15.0);
+/// The widest a repository row's branch grows before it ends with an ellipsis (Rust addition).
+pub(crate) const FOLDER_REPO_BRANCH_MAX: Pixels = px(180.0);
+/// The share of a repository row its relative path takes at most (Rust addition).
+pub(crate) const FOLDER_REPO_PATH_SHARE: f32 = 0.4;
+/// The folder home's repository filter (Rust addition).
+pub(crate) const FOLDER_REPOS_FILTER_WIDTH: Pixels = px(200.0);
+/// The rows the folder home's repository list shows before it scrolls (Rust addition).
+pub(crate) const FOLDER_REPOS_LIST_ROWS: usize = 14;
+/// The tallest the repository list grows: [`FOLDER_REPOS_LIST_ROWS`] rows of 28 px
+/// (`metrics::row::FILE`).
+pub(crate) const FOLDER_REPOS_LIST_HEIGHT: Pixels = px(392.0);
