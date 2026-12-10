@@ -243,7 +243,8 @@
     "github-actions",
     "python",
     "go",
-    "jvm"
+    "jvm",
+    "dotnet"
   ],
   "notFound": [
     "cargo",
@@ -254,6 +255,7 @@
     "hosting",
     "github-actions",
     "go",
-    "jvm"
+    "jvm",
+    "dotnet"
   ]
 }

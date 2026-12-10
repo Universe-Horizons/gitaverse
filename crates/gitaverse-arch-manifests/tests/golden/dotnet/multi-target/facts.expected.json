@@ -1,0 +1,180 @@
+{
+  "packages": [
+    {
+      "ecosystem": "dotNet",
+      "name": "Acme.Client",
+      "root": "lib/Acme.Client",
+      "manifest": "lib/Acme.Client/Acme.Client.csproj",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "System.Text.Json",
+          "kind": "normal",
+          "evidence": {
+            "path": "lib/Acme.Client/Acme.Client.csproj",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "package reference System.Text.Json",
+            "detector": "dotnet.reference",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "Microsoft.Bcl.AsyncInterfaces",
+          "kind": "normal",
+          "evidence": {
+            "path": "lib/Acme.Client/Acme.Client.csproj",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "package reference Microsoft.Bcl.AsyncInterfaces",
+            "detector": "dotnet.reference",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "AWSSDK.S3",
+          "kind": "normal",
+          "evidence": {
+            "path": "lib/Acme.Client/Acme.Client.csproj",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "package reference AWSSDK.S3",
+            "detector": "dotnet.reference",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        ".NET",
+        "C#"
+      ],
+      "evidence": {
+        "path": "lib/Acme.Client/Acme.Client.csproj",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "project \"Acme.Client\"",
+        "detector": "dotnet.project",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "dotNet",
+      "name": "Gen",
+      "root": "tools/Gen",
+      "manifest": "tools/Gen/Gen.fsproj",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "Argu",
+          "kind": "normal",
+          "evidence": {
+            "path": "tools/Gen/Gen.fsproj",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "package reference Argu",
+            "detector": "dotnet.reference",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "Acme.Client",
+          "kind": "normal",
+          "memberRoot": "lib/Acme.Client",
+          "evidence": {
+            "path": "tools/Gen/Gen.fsproj",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "project reference Acme.Client",
+            "detector": "dotnet.reference",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        ".NET",
+        "F#"
+      ],
+      "evidence": {
+        "path": "tools/Gen/Gen.fsproj",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "project \"Gen\"",
+        "detector": "dotnet.project",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "tools/Gen",
+      "name": "Gen",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        ".NET",
+        "F#"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "tools/Gen/Gen.fsproj",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "OutputType Exe",
+        "detector": "dotnet.kind",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm"
+  ]
+}

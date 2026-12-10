@@ -26,6 +26,9 @@ fn manifests_deployment_files_and_workflows_are_wanted() {
         "app/build.gradle.kts",
         "settings.gradle",
         "settings.gradle.kts",
+        "Shop.sln",
+        "src/Shop.Api/Shop.Api.csproj",
+        "tools/Gen/Gen.fsproj",
     ] {
         assert_eq!(role(path), Some(FileRole::Manifest), "{path}");
     }
@@ -80,6 +83,8 @@ fn other_files_and_skipped_directories_are_not() {
         "go.sum",
         "gradle.properties",
         "build/build.gradle",
+        "src/A/A.csproj.user",
+        "Directory.Build.props",
     ] {
         assert_eq!(wanted(path), None, "{path}");
     }

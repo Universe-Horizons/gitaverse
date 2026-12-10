@@ -429,7 +429,8 @@
     "github-actions",
     "python",
     "go",
-    "jvm"
+    "jvm",
+    "dotnet"
   ],
   "notFound": [
     "npm",
@@ -440,6 +441,7 @@
     "github-actions",
     "python",
     "go",
-    "jvm"
+    "jvm",
+    "dotnet"
   ]
 }

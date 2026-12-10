@@ -1,6 +1,6 @@
 [package]
 name = "gitaverse-arch-manifests"
-description = "Gitaverse architecture detectors for manifests and deployment: packages and workspaces (Cargo, npm, pnpm), deployables, Dockerfiles, compose files, Procfiles, hosting files and CI workflows, as facts with evidence. No I/O."
+description = "Gitaverse architecture detectors for manifests and deployment: packages and workspaces (Cargo, npm, pnpm, Python, Go, Maven, Gradle, .NET), deployables, Dockerfiles, compose files, Procfiles, hosting files and CI workflows, as facts with evidence. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
