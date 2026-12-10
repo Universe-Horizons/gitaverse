@@ -1,0 +1,501 @@
+//! The highlight: what a hover, a legend entry, the keyboard's part and the selection light, in
+//! which order, the strengths and labels that follow, the level of detail, and the fade of a
+//! change of highlight.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use proptest::prelude::*;
+
+use super::*;
+use crate::architecture::tests::{ctr, model, rel, view_of};
+use crate::architecture::{
+    ArchModel, ContainerKind, Diagram, HIGHLIGHT_MS, LayoutOptions, RelationKind, Tone,
+    arch_layout, demo_model, ease_out_cubic,
+};
+
+/// web → api → db, worker → db, api → admin.
+fn mini() -> ArchModel {
+    model(|m| {
+        m.containers = vec![
+            ctr("web", ContainerKind::WebApp),
+            ctr("api", ContainerKind::Api),
+            ctr("db", ContainerKind::Database),
+            ctr("worker", ContainerKind::Worker),
+            ctr("admin", ContainerKind::Api),
+        ];
+        let id = |n: &str| {
+            m.containers
+                .iter()
+                .find(|c| c.name.as_ref() == n)
+                .unwrap()
+                .id
+                .clone()
+        };
+        m.relations = vec![
+            rel(&id("web"), &id("api"), RelationKind::Calls, "HTTPS/JSON"),
+            rel(&id("api"), &id("db"), RelationKind::ReadsWrites, "SQL"),
+            rel(&id("worker"), &id("db"), RelationKind::ReadsWrites, "SQL"),
+            rel(&id("api"), &id("admin"), RelationKind::Calls, "calls"),
+        ];
+    })
+}
+
+/// A view of `m` showing `diagram`, laid out.
+fn laid(m: ArchModel, diagram: Diagram) -> ArchView {
+    let layout = arch_layout(&m, None, diagram, &LayoutOptions::default());
+    let mut v = view_of(m);
+    v.diagram = diagram;
+    v.layout = Some(Arc::new(layout));
+    v
+}
+
+fn layout(v: &ArchView) -> Arc<ArchLayout> {
+    Arc::clone(v.layout.as_ref().unwrap())
+}
+
+/// The element id of the part named `name`.
+fn part(v: &ArchView, name: &str) -> ElementId {
+    let l = layout(v);
+    l.nodes
+        .iter()
+        .find(|n| n.title == name)
+        .and_then(|n| n.id.clone())
+        .unwrap_or_else(|| panic!("no part {name}"))
+}
+
+/// The index of the part named `name`.
+fn ix(v: &ArchView, name: &str) -> usize {
+    layout(v).node_of(&part(v, name)).unwrap()
+}
+
+/// The index of the link from `a` to `b`.
+fn link(v: &ArchView, a: &str, b: &str) -> usize {
+    let (a, b) = (ix(v, a), ix(v, b));
+    layout(v)
+        .edges
+        .iter()
+        .position(|e| e.from == a && e.to == b)
+        .unwrap()
+}
+
+fn set(items: impl IntoIterator<Item = usize>) -> BTreeSet<usize> {
+    items.into_iter().collect()
+}
+
+/// The neighbourhood of `i` read from the links themselves.
+fn brute(l: &ArchLayout, i: usize) -> (BTreeSet<usize>, BTreeSet<usize>) {
+    let mut nodes = set([i]);
+    let mut edges = BTreeSet::new();
+    for (k, e) in l.edges.iter().enumerate() {
+        if e.from == i || e.to == i {
+            nodes.insert(e.from);
+            nodes.insert(e.to);
+            edges.insert(k);
+        }
+    }
+    (nodes, edges)
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-5
+}
+
+// ------------------------------------------------------------------ what lights
+
+#[test]
+fn hovering_a_part_lights_it_its_neighbours_both_ways_and_the_links_between() {
+    let mut v = laid(mini(), Diagram::Containers);
+    v.hover = Some(part(&v, "api"));
+    let l = layout(&v);
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Hover);
+    assert_eq!(
+        hl.lit_nodes,
+        set([ix(&v, "web"), ix(&v, "api"), ix(&v, "db"), ix(&v, "admin")])
+    );
+    assert_eq!(
+        hl.lit_edges,
+        set([
+            link(&v, "web", "api"),
+            link(&v, "api", "db"),
+            link(&v, "api", "admin")
+        ])
+    );
+    // The strengths of every part and link.
+    for (i, n) in l.nodes.iter().enumerate() {
+        let want = if n.title == "worker" {
+            Strength::Stepped
+        } else {
+            Strength::Lit
+        };
+        assert_eq!(node_strength(&hl, i), want, "{}", n.title);
+    }
+    for k in 0..l.edges.len() {
+        let want = if k == link(&v, "worker", "db") {
+            Strength::Stepped
+        } else {
+            Strength::Lit
+        };
+        assert_eq!(edge_strength(&hl, &l, k), want);
+    }
+
+    // The demo's Containers, every part against a brute-force reading of the links.
+    let mut d = laid(demo_model(), Diagram::Containers);
+    let dl = layout(&d);
+    for (i, n) in dl.nodes.iter().enumerate() {
+        d.hover.clone_from(&n.id);
+        let hl = highlight(&d, &dl);
+        let (nodes, edges) = brute(&dl, i);
+        assert_eq!(hl.lit_nodes, nodes, "{}", n.key);
+        assert_eq!(hl.lit_edges, edges, "{}", n.key);
+        for k in 0..dl.edges.len() {
+            let lit = edges.contains(&k);
+            assert_eq!(
+                edge_strength(&hl, &dl, k),
+                if lit {
+                    Strength::Lit
+                } else {
+                    Strength::Stepped
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn without_a_highlight_everything_is_at_rest() {
+    let v = laid(mini(), Diagram::Containers);
+    let l = layout(&v);
+    let hl = highlight(&v, &l);
+    assert_eq!(hl, Highlight::default());
+    assert!((0..l.nodes.len()).all(|i| node_strength(&hl, i) == Strength::Normal));
+    assert!((0..l.edges.len()).all(|k| edge_strength(&hl, &l, k) == Strength::Normal));
+}
+
+#[test]
+fn a_legend_kind_lights_the_parts_of_its_tone_and_no_link() {
+    let mut v = laid(mini(), Diagram::Containers);
+    v.legend_hover = Some(LegendKey::Tone(Tone::Service));
+    let l = layout(&v);
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Legend);
+    assert_eq!(hl.lit_nodes, set([ix(&v, "api"), ix(&v, "admin")]));
+    assert!(hl.lit_edges.is_empty());
+    assert_eq!(node_strength(&hl, ix(&v, "api")), Strength::Lit);
+    assert_eq!(node_strength(&hl, ix(&v, "web")), Strength::Stepped);
+    // A link between two lit parts stays at rest; the others step back.
+    assert_eq!(
+        edge_strength(&hl, &l, link(&v, "api", "admin")),
+        Strength::Normal
+    );
+    for (a, b) in [("web", "api"), ("api", "db"), ("worker", "db")] {
+        assert_eq!(
+            edge_strength(&hl, &l, link(&v, a, b)),
+            Strength::Stepped,
+            "{a} → {b}"
+        );
+    }
+    // On the demo's Containers: the two external systems.
+    let mut d = laid(demo_model(), Diagram::Containers);
+    d.legend_hover = Some(LegendKey::Tone(Tone::External));
+    let dl = layout(&d);
+    let hl = highlight(&d, &dl);
+    let externals: BTreeSet<usize> = dl
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.tone == Tone::External)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(externals.len(), 2);
+    assert_eq!(hl.lit_nodes, externals);
+    assert!(hl.lit_edges.is_empty());
+    // An entry that stands for no drawn part gives way.
+    v.legend_hover = Some(LegendKey::Tone(Tone::Pipeline));
+    assert_eq!(highlight(&v, &l).source, HighlightSource::None);
+}
+
+#[test]
+fn a_selected_relation_lights_its_link_and_its_two_ends() {
+    let mut v = laid(mini(), Diagram::Containers);
+    let l = layout(&v);
+    let k = link(&v, "worker", "db");
+    v.selection.clone_from(&l.edges[k].relation);
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Selection);
+    assert_eq!(hl.lit_nodes, set([ix(&v, "worker"), ix(&v, "db")]));
+    assert_eq!(hl.lit_edges, set([k]));
+    assert_eq!(edge_strength(&hl, &l, k), Strength::Lit);
+    assert_eq!(
+        edge_strength(&hl, &l, link(&v, "api", "db")),
+        Strength::Stepped
+    );
+    assert_eq!(node_strength(&hl, ix(&v, "worker")), Strength::Lit);
+    assert_eq!(node_strength(&hl, ix(&v, "api")), Strength::Stepped);
+    // A relation row of Details under the pointer does the same.
+    v.selection = None;
+    v.hover.clone_from(&l.edges[k].relation);
+    let hovered = highlight(&v, &l);
+    assert_eq!(hovered.source, HighlightSource::Hover);
+    assert_eq!(hovered.lit_edges, set([k]));
+}
+
+#[test]
+fn what_is_pointed_at_wins_then_the_legend_then_the_focused_cursor_then_the_selection() {
+    let mut v = laid(mini(), Diagram::Containers);
+    let l = layout(&v);
+    v.selection = Some(part(&v, "worker"));
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Selection);
+    assert_eq!(hl.lit_nodes, set([ix(&v, "worker"), ix(&v, "db")]));
+    // The cursor counts only while the canvas has the focus.
+    v.cursor = Some(part(&v, "admin"));
+    assert_eq!(highlight(&v, &l).source, HighlightSource::Selection);
+    v.canvas_focus = true;
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Cursor);
+    assert_eq!(hl.lit_nodes, set([ix(&v, "admin"), ix(&v, "api")]));
+    // A legend entry shows while a part is selected and the keyboard rests on another.
+    v.legend_hover = Some(LegendKey::Tone(Tone::Database));
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Legend);
+    assert_eq!(hl.lit_nodes, set([ix(&v, "db")]));
+    // What the pointer is on beats them all.
+    v.hover = Some(part(&v, "web"));
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Hover);
+    assert_eq!(hl.lit_nodes, set([ix(&v, "web"), ix(&v, "api")]));
+    // A part that is not drawn here gives way to the next source.
+    v.hover = Some(ElementId::parse("ctr:svc/gone#gone").unwrap());
+    assert_eq!(highlight(&v, &l).source, HighlightSource::Legend);
+}
+
+#[test]
+fn labels_show_on_lit_links_or_everywhere_with_labels_on() {
+    let mut v = laid(mini(), Diagram::Containers);
+    let l = layout(&v);
+    v.hover = Some(part(&v, "worker"));
+    let hl = highlight(&v, &l);
+    let lit = link(&v, "worker", "db");
+    let other = link(&v, "web", "api");
+    assert!(label_shown(&v, &hl, lit));
+    assert!(!label_shown(&v, &hl, other));
+    assert!(!label_shown(&v, &Highlight::default(), lit));
+    v.labels_always = true;
+    assert!(label_shown(&v, &hl, other));
+    assert!(label_shown(&v, &Highlight::default(), lit));
+}
+
+#[test]
+fn the_constants_the_view_reads() {
+    assert!(close(NODE_STEPPED, 0.30));
+    assert!(close(EDGE_STEPPED, 0.14));
+    assert!(close(EDGE_WIDTH, 1.5));
+    assert!(close(EDGE_LIT_WIDTH, 2.2));
+}
+
+#[test]
+fn the_level_of_detail_follows_the_zoom() {
+    assert_eq!(level_of_detail(1.0), Lod::Full);
+    assert_eq!(level_of_detail(0.56), Lod::Full);
+    assert_eq!(level_of_detail(0.55), Lod::Names);
+    assert_eq!(level_of_detail(0.40), Lod::Names);
+    assert_eq!(level_of_detail(0.39), Lod::Marks);
+    // The zoom keys land on hundredths.
+    assert_eq!(
+        level_of_detail(((0.66 - 0.1) * 100.0_f64).round() / 100.0),
+        Lod::Full
+    );
+}
+
+proptest! {
+    #[test]
+    fn the_lit_set_is_drawn_and_is_the_neighbourhood_of_what_is_pointed_at(
+        diagram in 0usize..5,
+        pick in 0usize..200,
+        relation in any::<bool>(),
+    ) {
+        let d = [Diagram::Context, Diagram::Containers, Diagram::Components, Diagram::Data, Diagram::Pipelines][diagram];
+        let mut v = laid(demo_model(), d);
+        let l = layout(&v);
+        if relation && !l.edges.is_empty() {
+            let k = pick % l.edges.len();
+            v.hover.clone_from(&l.edges[k].relation);
+            let hl = highlight(&v, &l);
+            if let Some(r) = &l.edges[k].relation {
+                let k = l.edge_of(r).unwrap();
+                let e = &l.edges[k];
+                prop_assert_eq!(hl.lit_nodes, set([e.from, e.to]));
+                prop_assert_eq!(hl.lit_edges, set([k]));
+            }
+        } else if !l.nodes.is_empty() {
+            let i = pick % l.nodes.len();
+            v.hover.clone_from(&l.nodes[i].id);
+            let hl = highlight(&v, &l);
+            prop_assert!(hl.lit_nodes.iter().all(|n| *n < l.nodes.len()));
+            prop_assert!(hl.lit_edges.iter().all(|k| *k < l.edges.len()));
+            if l.nodes[i].id.is_some() {
+                let (nodes, edges) = brute(&l, i);
+                prop_assert_eq!(hl.lit_nodes, nodes);
+                prop_assert_eq!(hl.lit_edges, edges);
+            } else {
+                prop_assert_eq!(hl, Highlight::default());
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the fade
+
+const T: i64 = 1_000_000;
+
+/// Hovers `name` (or nothing) at `now` as the store's touch does.
+fn hover(v: &mut ArchView, name: Option<&str>, reduce: bool, now: i64) -> bool {
+    let id = name.map(|n| part(v, n));
+    touch(v, reduce, now, |v| {
+        if v.hover == id {
+            return false;
+        }
+        v.hover = id;
+        true
+    })
+}
+
+fn frame(v: &ArchView, now: i64) -> HighlightFrame {
+    let l = layout(v);
+    let hl = highlight(v, &l);
+    highlight_frame(v, &l, &hl, v.motion, now)
+}
+
+#[test]
+fn a_hover_fades_from_what_was_on_screen_over_140_ms() {
+    let mut v = laid(mini(), Diagram::Containers);
+    assert!(hover(&mut v, Some("web"), false, T));
+    assert_eq!(v.flow_since_ms, T);
+    let fade = v.fade.clone().expect("a fade");
+    assert_eq!(fade.started_ms, T);
+    // At the start the frame is what was on screen: everything at full strength.
+    let f = frame(&v, T);
+    assert!(!f.done);
+    assert!(f.nodes.iter().chain(&f.edges).all(|o| close(*o, 1.0)));
+    // Half-way.
+    let f = frame(&v, T + 70);
+    let e = ease_out_cubic(0.5);
+    assert!(!f.done);
+    assert!(close(f.nodes[ix(&v, "db")], 1.0 - (1.0 - NODE_STEPPED) * e));
+    assert!(close(f.nodes[ix(&v, "web")], 1.0));
+    assert!(close(
+        f.edges[link(&v, "api", "db")],
+        1.0 - (1.0 - EDGE_STEPPED) * e
+    ));
+    assert!(close(f.edges[link(&v, "web", "api")], 1.0));
+    // Over at 140 ms: the targets.
+    for now in [T + i64::from(HIGHLIGHT_MS), T + 5_000] {
+        let f = frame(&v, now);
+        assert!(f.done);
+        assert!(close(f.nodes[ix(&v, "db")], NODE_STEPPED));
+        assert!(close(f.nodes[ix(&v, "api")], 1.0));
+        assert!(close(f.edges[link(&v, "api", "db")], EDGE_STEPPED));
+    }
+}
+
+#[test]
+fn a_second_change_in_mid_fade_starts_where_the_first_had_got_to() {
+    let half = 1.0 - (1.0 - NODE_STEPPED) * ease_out_cubic(0.5);
+    let e = ease_out_cubic(0.5);
+
+    // The worker was on its way down; lit again, it rises from where it was.
+    let mut v = laid(mini(), Diagram::Containers);
+    hover(&mut v, Some("web"), false, T);
+    hover(&mut v, Some("db"), false, T + 70);
+    let fade = v.fade.clone().unwrap();
+    assert_eq!(fade.started_ms, T + 70);
+    assert!(close(fade.nodes[ix(&v, "worker")], half));
+    let f = frame(&v, T + 140);
+    assert!(close(f.nodes[ix(&v, "worker")], half + (1.0 - half) * e));
+
+    // Both step back: web was lit and admin half-way down, so they start apart.
+    let mut v = laid(mini(), Diagram::Containers);
+    hover(&mut v, Some("web"), false, T);
+    hover(&mut v, Some("worker"), false, T + 70);
+    let fade = v.fade.clone().unwrap();
+    let (web, admin) = (ix(&v, "web"), ix(&v, "admin"));
+    assert!(close(fade.nodes[web], 1.0));
+    assert!(close(fade.nodes[admin], half));
+    let f = frame(&v, T + 140);
+    assert!(close(f.nodes[web], 1.0 + (NODE_STEPPED - 1.0) * e));
+    assert!(close(f.nodes[admin], half + (NODE_STEPPED - half) * e));
+    assert!(!close(f.nodes[web], f.nodes[admin]));
+}
+
+#[test]
+fn a_touch_that_keeps_the_highlight_stores_no_fade() {
+    let mut v = laid(mini(), Diagram::Containers);
+    assert!(touch(&mut v, false, T, |v| {
+        v.zoom = 0.5;
+        true
+    }));
+    assert_eq!(v.fade, None);
+    assert_eq!(v.flow_since_ms, T);
+    // An edit that changes nothing is no touch at all.
+    assert!(!touch(&mut v, false, T + 10, |_| false));
+    assert_eq!(v.flow_since_ms, T);
+    // A fade in progress is kept by a touch that does not change the highlight.
+    hover(&mut v, Some("web"), false, T + 20);
+    let fade = v.fade.clone();
+    assert!(fade.is_some());
+    touch(&mut v, false, T + 40, |v| {
+        v.zoom = 0.6;
+        true
+    });
+    assert_eq!(v.fade, fade);
+}
+
+#[test]
+fn with_motion_off_no_fade_is_made_and_the_end_state_shows_at_once() {
+    for (switch, reduce) in [(false, false), (true, true)] {
+        let mut v = laid(mini(), Diagram::Containers);
+        v.motion = switch;
+        assert!(hover(&mut v, Some("web"), reduce, T));
+        assert_eq!(v.fade, None);
+        let l = layout(&v);
+        let hl = highlight(&v, &l);
+        let f = highlight_frame(&v, &l, &hl, switch && !reduce, T);
+        assert!(f.done);
+        assert!(close(f.nodes[ix(&v, "db")], NODE_STEPPED));
+        assert!(close(f.edges[link(&v, "api", "db")], EDGE_STEPPED));
+        hover(&mut v, Some("db"), reduce, T + 50);
+        assert_eq!(v.fade, None);
+    }
+    // Turning motion off clears a fade.
+    let mut v = laid(mini(), Diagram::Containers);
+    hover(&mut v, Some("web"), false, T);
+    assert!(v.fade.is_some());
+    touch(&mut v, false, T + 10, |v| {
+        v.motion = false;
+        true
+    });
+    assert_eq!(v.fade, None);
+    // A fade the view still holds is ignored while motion is off.
+    let mut v = laid(mini(), Diagram::Containers);
+    hover(&mut v, Some("web"), false, T);
+    let l = layout(&v);
+    let hl = highlight(&v, &l);
+    assert!(highlight_frame(&v, &l, &hl, false, T).done);
+}
+
+#[test]
+fn drawn_means_a_part_or_a_relation_of_the_layout() {
+    let v = laid(mini(), Diagram::Containers);
+    let l = layout(&v);
+    let api = part(&v, "api");
+    let r = l.edges[0].relation.clone().unwrap();
+    assert!(is_drawn(Some(&l), &api) && is_drawn_part(Some(&l), &api));
+    assert!(is_drawn(Some(&l), &r) && !is_drawn_part(Some(&l), &r));
+    assert!(!is_drawn(None, &api));
+    assert!(!is_drawn(
+        Some(&l),
+        &ElementId::parse("ctr:svc/gone#gone").unwrap()
+    ));
+}

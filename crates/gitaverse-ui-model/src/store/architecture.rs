@@ -12,20 +12,31 @@
 //! The layout is state: [`ArchView::layout`] is computed by [`AppStore::relayout`] (off the
 //! state lock) when the shown model, the diagram or an option that changes what is drawn
 //! changes, and at no other time; identical inputs keep the same `Arc`.
+//!
+//! What answers and what moves (ui-spec.md sections 15.6 to 15.8): hover, the keyboard's part,
+//! the canvas's focus, a legend entry, the labels, the legend and the Motion switch are state,
+//! and an action that changes nothing publishes nothing. Every action that changes what is
+//! highlighted or what is drawn is a touch ([`touch`]): it starts the fade of the highlight
+//! and notes the time, so the dots run again. A new layout of the same diagram moves to its
+//! place through a transition ([`ArchTransition`]) that a timer of the store's clock ends. With
+//! motion off (the switch, or the system's reduced motion) no fade and no transition is made.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
-use gitaverse_kernel::{CallOptions, CancellationToken};
+use gitaverse_kernel::{CallOptions, CancellationToken, Release};
 
 use super::AppStore;
+use crate::analysis::Move;
 use crate::architecture::{
-    ArchDiscovery, ArchExportRequest, ArchMenu, ArchModel, ArchPhase, ArchStatus, ArchView,
-    DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT, DEMO_KEY, DEMO_SAVE_TEXT, Diagram, ElementId,
-    ExcerptState, ExportChoice, ExportDialog, ExportPrefs, LayoutOptions, NEEDS_A_FOLDER,
-    SAVE_REFUSED_TEXT, SAVED_TEXT, SavedFile, arch_layout, demo_model, diagram_of, document_of,
-    evidence_copy_text, evidence_of, exported_text, failed_text, is_canvas, phase_text, ready_text,
-    shown_model,
+    ArchDiscovery, ArchExportRequest, ArchLayout, ArchMenu, ArchModel, ArchPhase, ArchStatus,
+    ArchTransition, ArchView, DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT, DEMO_KEY, DEMO_SAVE_TEXT,
+    Diagram, ElementId, ExcerptState, ExportChoice, ExportDialog, ExportPrefs, LayoutOptions,
+    LegendKey, NEEDS_A_FOLDER, SAVE_REFUSED_TEXT, SAVED_TEXT, SavedFile, TRANSITION_MS,
+    arch_layout, arch_move, demo_model, diagram_of, document_of, evidence_copy_text, evidence_of,
+    exported_text, failed_text, is_canvas, is_drawn, is_drawn_part, phase_text, ready_text,
+    shown_model, touch,
 };
 use crate::bridge::{BridgeResult, ChangedAreas};
 use crate::state::{Modal, TabKind, ToastAction, ToastOptions};
@@ -86,6 +97,13 @@ pub(super) struct ArchInner {
     refreshed_ms: HashMap<String, i64>,
     /// The tab keys with a refresh waiting for [`ARCH_REFRESH_MS`] to pass.
     refresh_armed: HashSet<String>,
+    /// The timer that ends each tab key's transition, with the transition's id (dropping it
+    /// cancels it).
+    transitions: HashMap<String, (u64, Release)>,
+    /// The diagram each tab key showed the last time its layout was considered with a model:
+    /// a new layout of the same diagram moves, a first model arrives, another diagram does
+    /// neither.
+    seen: HashMap<String, Diagram>,
 }
 
 impl ArchInner {
@@ -96,6 +114,40 @@ impl ArchInner {
         out.extend(self.excerpt.drain().map(|(_, t)| t));
         out
     }
+
+    /// Every transition timer, for `dispose` (dropped outside the lock).
+    pub(super) fn take_timers(&mut self) -> Vec<Release> {
+        self.transitions.drain().map(|(_, (_, t))| t).collect()
+    }
+}
+
+/// The first drawn part with an element (lanes in order), or the last with `last`: the
+/// keyboard's part is an element, so a group node or a trigger is passed over.
+fn cursor_end(layout: &ArchLayout, last: bool) -> Option<ElementId> {
+    let mut order = layout.lanes.iter().flat_map(|l| l.nodes.iter().copied());
+    let found = if last {
+        order.rev().find(|i| has_id(layout, *i))
+    } else {
+        order.find(|i| has_id(layout, *i))
+    };
+    found.and_then(|i| layout.nodes.get(i)?.id.clone())
+}
+
+fn has_id(layout: &ArchLayout, i: usize) -> bool {
+    layout.nodes.get(i).is_some_and(|n| n.id.is_some())
+}
+
+/// The nearest part with an element from `from` in the direction of `dir`, passing over group
+/// nodes and triggers on the way.
+fn cursor_step(layout: &ArchLayout, from: usize, dir: Move) -> Option<ElementId> {
+    let mut at = from;
+    for _ in 0..layout.nodes.len() {
+        at = arch_move(layout, at, dir)?;
+        if let Some(id) = layout.nodes.get(at).and_then(|n| n.id.clone()) {
+            return Some(id);
+        }
+    }
+    None
 }
 
 /// How a relayout went.
@@ -151,6 +203,22 @@ impl AppStore {
         self.edit_arch(&key, f).then_some(key)
     }
 
+    /// Edits the active tab's view as a touch of its diagram ([`touch`]): when `f` changed
+    /// something, the time is noted (the dots run again) and a change of highlight fades.
+    /// Returns the view's key when `f` changed something.
+    fn touch_active_arch(&self, f: impl FnOnce(&mut ArchView) -> bool) -> Option<String> {
+        let key = self.arch_key()?;
+        let now = self.now_ms();
+        self.update(|s| {
+            let reduce = s.reduce_motion;
+            s.architecture
+                .views
+                .get_mut(&key)
+                .is_some_and(|v| touch(v, reduce, now, f))
+        })
+        .then_some(key)
+    }
+
     /// How many layouts the store has computed (tests read it: a hover, a selection, the filter
     /// and the zoom never compute one).
     pub fn arch_layouts_built(&self) -> usize {
@@ -160,6 +228,13 @@ impl AppStore {
     /// Computes the layout of the view of `key` off the state lock when what it depends on (the
     /// shown model, the diagram, the options that change what is drawn) changed; identical
     /// inputs keep the same `Arc`.
+    ///
+    /// A new layout is a touch of its own kind: it notes the time (the dots run again), clears
+    /// the fade (its indexes are new), and lets go of a hover or a keyboard part it no longer
+    /// draws. When it replaces the layout of the diagram that stays shown (a different model, a
+    /// group opening or closing, an option) and motion is on, it moves there through a
+    /// transition, which a timer of the store's clock ends; the first model a shown diagram gets
+    /// arrives from an empty layout. A change of diagram moves nothing.
     fn relayout(&self, key: &str) {
         for _ in 0..3 {
             let s = self.state();
@@ -168,18 +243,28 @@ impl AppStore {
             };
             let inputs = LayoutInputs::of(view);
             let has_layout = view.layout.is_some();
+            let seen = view.model.is_some().then_some(view.diagram);
             drop(s);
-            let current = self.inner().arch.layouts.get(key).cloned();
-            if LayoutInputs::same(inputs.as_ref(), current.as_ref())
-                && has_layout == inputs.is_some()
             {
-                return;
+                let mut inner = self.inner();
+                let current = inner.arch.layouts.get(key);
+                if LayoutInputs::same(inputs.as_ref(), current) && has_layout == inputs.is_some() {
+                    if let Some(d) = seen {
+                        inner.arch.seen.insert(key.to_owned(), d);
+                    }
+                    return;
+                }
             }
             let layout = inputs
                 .as_ref()
                 .map(|i| Arc::new(arch_layout(&i.model, None, i.diagram, &i.options)));
+            let now = self.now_ms();
+            let id = self.next_seq();
             let mut relaid = Relaid::Retry;
+            let mut armed: Option<(u64, u32)> = None;
+            let mut released: Option<(u64, Release)> = None;
             self.update_with_inner(|s, inner| {
+                let reduce = s.reduce_motion;
                 let Some(view) = s.architecture.views.get_mut(key) else {
                     relaid = Relaid::Gone;
                     return false;
@@ -188,7 +273,52 @@ impl AppStore {
                     // The view changed while the layout was computed: compute again.
                     return false;
                 }
+                let previous = inner.arch.seen.get(key).copied();
+                if view.model.is_some() {
+                    inner.arch.seen.insert(key.to_owned(), view.diagram);
+                }
+                let old = view.layout.take();
+                let moving = view.shown && view.motion && !reduce;
+                let transition = layout
+                    .as_ref()
+                    .filter(|_| moving)
+                    .and_then(|new| {
+                        let from = match previous {
+                            None => Some(Arc::new(ArchLayout {
+                                diagram: new.diagram,
+                                ..ArchLayout::default()
+                            })),
+                            Some(d) if d == new.diagram => old.clone(),
+                            Some(_) => None,
+                        };
+                        from.filter(|f| **f != **new)
+                            .map(|from| (from, Arc::clone(new)))
+                    })
+                    .map(|(from, to)| {
+                        Arc::new(ArchTransition {
+                            id,
+                            started_ms: now,
+                            duration_ms: TRANSITION_MS,
+                            from,
+                            to,
+                            pulses: std::collections::BTreeSet::new(),
+                        })
+                    });
+                armed = transition.as_ref().map(|t| (t.id, t.lasts_ms()));
+                if transition.is_none() {
+                    released = inner.arch.transitions.remove(key);
+                }
+                view.transition = transition;
+                let lay = layout.as_deref();
+                if view.hover.as_ref().is_some_and(|h| !is_drawn(lay, h)) {
+                    view.hover = None;
+                }
+                if view.cursor.as_ref().is_some_and(|c| !is_drawn_part(lay, c)) {
+                    view.cursor = None;
+                }
                 view.layout = layout;
+                view.fade = None;
+                view.flow_since_ms = now;
                 match inputs {
                     Some(i) => {
                         inner.arch.layouts.insert(key.to_owned(), i);
@@ -201,10 +331,84 @@ impl AppStore {
                 relaid = Relaid::Stored;
                 true
             });
+            // Outside the lock: a timer's handle is dropped here.
+            drop(released);
+            if let Some((id, ms)) = armed {
+                self.arm_arch_transition(key, id, ms);
+            }
             if relaid != Relaid::Retry {
                 return;
             }
         }
+    }
+
+    /// The tab keys whose transition has a timer armed (tests: hiding, closing and motion off
+    /// drop it).
+    #[cfg(test)]
+    pub(super) fn arch_transition_timers(&self) -> Vec<String> {
+        let mut keys: Vec<String> = self.inner().arch.transitions.keys().cloned().collect();
+        keys.sort();
+        keys
+    }
+
+    /// Arms the timer that ends the transition `id` of `key` after `ms`, replacing (and so
+    /// cancelling) the timer of an earlier transition.
+    fn arm_arch_transition(&self, key: &str, id: u64, ms: u32) {
+        let me = self.me.clone();
+        let release = self.deps.clock.set_timeout(
+            Duration::from_millis(u64::from(ms)),
+            Box::new(move || {
+                if let Some(store) = me.upgrade() {
+                    store.finish_arch_transition(id);
+                }
+            }),
+        );
+        let replaced = {
+            let mut inner = self.inner();
+            if inner.disposed {
+                Some((id, release))
+            } else {
+                inner.arch.transitions.insert(key.to_owned(), (id, release))
+            }
+        };
+        // Outside the lock: dropping a handle cancels its timer.
+        drop(replaced);
+    }
+
+    /// Ends the transition `id`: the view draws its layout as it is. A transition that a newer
+    /// one replaced is left alone.
+    pub fn finish_arch_transition(&self, id: u64) {
+        let mut released = None;
+        self.update_with_inner(|s, inner| {
+            let Some((key, view)) = s
+                .architecture
+                .views
+                .iter_mut()
+                .find(|(_, v)| v.transition.as_ref().is_some_and(|t| t.id == id))
+            else {
+                return false;
+            };
+            view.transition = None;
+            if inner
+                .arch
+                .transitions
+                .get(key)
+                .is_some_and(|(t, _)| *t == id)
+            {
+                released = inner.arch.transitions.remove(key);
+            }
+            true
+        });
+        // Outside the lock: dropping a handle cancels its timer.
+        drop(released);
+    }
+
+    /// Ends the transition of `key` at once and drops its timer (Architecture hidden, motion
+    /// turned off).
+    fn end_arch_transition(&self, key: &str) {
+        let released = self.inner().arch.transitions.remove(key);
+        drop(released);
+        self.edit_arch(key, |v| v.transition.take().is_some());
     }
 
     // ------------------------------------------------------------------ showing
@@ -242,16 +446,23 @@ impl AppStore {
         }
     }
 
-    /// Goes back to the active tab's usual content.
+    /// Goes back to the active tab's usual content. Nothing of the hidden view moves: its
+    /// transition ends and its timer is dropped.
     pub fn hide_architecture(&self) {
-        self.edit_active_arch(|v| {
+        if let Some(key) = self.edit_active_arch(|v| {
             if !v.shown {
                 return false;
             }
             v.shown = false;
             v.menu = None;
+            v.hover = None;
+            v.canvas_focus = false;
+            v.legend_hover = None;
+            v.fade = None;
             true
-        });
+        }) {
+            self.end_arch_transition(&key);
+        }
     }
 
     // ------------------------------------------------------------------ discovery
@@ -580,17 +791,23 @@ impl AppStore {
 
     /// Forgets the view of `key` (its tab closed): its work is cancelled.
     pub(super) fn forget_architecture(&self, key: &str) {
-        let tokens = {
+        let (tokens, timer) = {
             let mut inner = self.inner();
             inner.arch.layouts.remove(key);
             inner.arch.refreshed_ms.remove(key);
             inner.arch.refresh_armed.remove(key);
-            [
-                inner.arch.discover.remove(key),
-                inner.arch.export.remove(key),
-                inner.arch.excerpt.remove(key),
-            ]
+            inner.arch.seen.remove(key);
+            (
+                [
+                    inner.arch.discover.remove(key),
+                    inner.arch.export.remove(key),
+                    inner.arch.excerpt.remove(key),
+                ],
+                inner.arch.transitions.remove(key),
+            )
         };
+        // Outside the lock: dropping a handle cancels its timer.
+        drop(timer);
         // Outside the lock: cancellation runs the tokens' callbacks synchronously.
         for token in tokens.into_iter().flatten() {
             token.cancel();
@@ -602,7 +819,7 @@ impl AppStore {
 
     /// Shows the diagram tab `diagram`.
     pub fn set_arch_diagram(&self, diagram: Diagram) {
-        let changed = self.edit_active_arch(|v| {
+        let changed = self.touch_active_arch(|v| {
             if v.diagram == diagram {
                 return false;
             }
@@ -617,7 +834,7 @@ impl AppStore {
 
     /// Selects the element `id` (a part or a relation), or nothing; its excerpts are dropped.
     pub fn select_arch_element(&self, id: Option<ElementId>) {
-        let changed = self.edit_active_arch(|v| {
+        let changed = self.touch_active_arch(|v| {
             if v.selection == id {
                 return false;
             }
@@ -641,7 +858,7 @@ impl AppStore {
         };
         let diagram = diagram_of(&model, &id);
         let mut new_selection = false;
-        let changed = self.edit_active_arch(|v| {
+        let changed = self.touch_active_arch(|v| {
             new_selection = v.selection.as_ref() != Some(&id);
             if !new_selection && v.diagram == diagram {
                 return false;
@@ -757,7 +974,7 @@ impl AppStore {
             return;
         }
         let zoom = zoom.clamp(ARCH_ZOOM_MIN, ARCH_ZOOM_MAX);
-        self.edit_active_arch(|v| {
+        self.touch_active_arch(|v| {
             if (v.zoom - zoom).abs() < 1e-9 {
                 return false;
             }
@@ -803,6 +1020,169 @@ impl AppStore {
     /// Closes the view's menu.
     pub fn close_arch_menu(&self) {
         self.edit_active_arch(|v| v.menu.take().is_some());
+    }
+
+    // ------------------------------------------------------------------ highlight and motion
+
+    /// What the pointer is on: a part (on the canvas or through its outline row) or a relation
+    /// (through a relation row of Details), or nothing. Only what the diagram draws is kept.
+    pub fn set_arch_hover(&self, id: Option<ElementId>) {
+        self.touch_active_arch(|v| {
+            let id = id.filter(|id| is_drawn(v.layout.as_deref(), id));
+            if v.hover == id {
+                return false;
+            }
+            v.hover = id;
+            true
+        });
+    }
+
+    /// The keyboard's part on the canvas, or none. Only a drawn part is kept.
+    pub fn set_arch_cursor(&self, id: Option<ElementId>) {
+        self.touch_active_arch(|v| {
+            let id = id.filter(|id| is_drawn_part(v.layout.as_deref(), id));
+            if v.cursor == id {
+                return false;
+            }
+            v.cursor = id;
+            true
+        });
+    }
+
+    /// Moves the keyboard's part to the nearest part in the direction of `dir` (within a lane,
+    /// then across lanes); from no part, to the first. Group nodes and triggers, which are not
+    /// elements, are passed over.
+    pub fn move_arch_cursor(&self, dir: Move) {
+        let next = {
+            let s = self.state();
+            let Some(v) = s.active_architecture() else {
+                return;
+            };
+            let Some(layout) = v.layout.as_deref() else {
+                return;
+            };
+            match v.cursor.as_ref().and_then(|c| layout.node_of(c)) {
+                Some(at) => cursor_step(layout, at, dir),
+                None => cursor_end(layout, false),
+            }
+        };
+        if next.is_some() {
+            self.set_arch_cursor(next);
+        }
+    }
+
+    /// Moves the keyboard's part to the first part (Home).
+    pub fn arch_cursor_first(&self) {
+        self.arch_cursor_end(false);
+    }
+
+    /// Moves the keyboard's part to the last part (End).
+    pub fn arch_cursor_last(&self) {
+        self.arch_cursor_end(true);
+    }
+
+    fn arch_cursor_end(&self, last: bool) {
+        let next = self
+            .state()
+            .active_architecture()
+            .and_then(|v| v.layout.as_deref().and_then(|l| cursor_end(l, last)));
+        if next.is_some() {
+            self.set_arch_cursor(next);
+        }
+    }
+
+    /// Whether the diagram's canvas has the keyboard focus (the view reports it).
+    pub fn set_arch_canvas_focus(&self, focused: bool) {
+        self.touch_active_arch(|v| {
+            if v.canvas_focus == focused {
+                return false;
+            }
+            v.canvas_focus = focused;
+            true
+        });
+    }
+
+    /// The legend entry under the pointer or focused, or none.
+    pub fn set_arch_legend_hover(&self, key: Option<LegendKey>) {
+        self.touch_active_arch(|v| {
+            if v.legend_hover == key {
+                return false;
+            }
+            v.legend_hover = key;
+            true
+        });
+    }
+
+    /// The **Labels** chip: every link's label, or only those of the highlighted part.
+    pub fn set_arch_labels_always(&self, on: bool) {
+        self.touch_active_arch(|v| {
+            if v.labels_always == on {
+                return false;
+            }
+            v.labels_always = on;
+            true
+        });
+    }
+
+    /// Opens or closes the legend (a closed legend has no entry under the pointer).
+    pub fn toggle_arch_legend(&self) {
+        self.touch_active_arch(|v| {
+            v.legend_open = !v.legend_open;
+            if !v.legend_open {
+                v.legend_hover = None;
+            }
+            true
+        });
+    }
+
+    /// The **Motion** chip. Turned off, a running transition ends at once and no fade is kept.
+    pub fn set_arch_motion(&self, on: bool) {
+        let changed = self.touch_active_arch(|v| {
+            if v.motion == on {
+                return false;
+            }
+            v.motion = on;
+            true
+        });
+        if let Some(key) = changed.filter(|_| !on) {
+            self.end_arch_transition(&key);
+        }
+    }
+
+    /// The window came to the front, or a pan ended: a touch of the diagram, so the dots run
+    /// again for [`FLOW_REST_MS`](crate::architecture::FLOW_REST_MS).
+    pub fn wake_arch_flow(&self) {
+        let now = self.now_ms();
+        self.edit_active_arch(|v| {
+            if v.flow_since_ms == now {
+                return false;
+            }
+            v.flow_since_ms = now;
+            true
+        });
+    }
+
+    /// Whether the system asks for reduced motion (the window reads it when it starts and when
+    /// it becomes active). Asked for, nothing in Architecture moves: every transition ends at
+    /// once and no fade is kept.
+    pub fn set_reduce_motion(&self, on: bool) {
+        let mut released = Vec::new();
+        self.update_with_inner(|s, inner| {
+            if s.reduce_motion == on {
+                return false;
+            }
+            s.reduce_motion = on;
+            if on {
+                for v in s.architecture.views.values_mut() {
+                    v.fade = None;
+                    v.transition = None;
+                }
+                released = inner.arch.take_timers();
+            }
+            true
+        });
+        // Outside the lock: dropping a handle cancels its timer.
+        drop(released);
     }
 
     // ------------------------------------------------------------------ evidence

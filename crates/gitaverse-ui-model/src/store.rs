@@ -536,6 +536,7 @@ impl AppStore {
                     inner.save_timer.take(),
                     inner.session_listener.take(),
                     inner.whats_new_listener.take(),
+                    inner.arch.take_timers(),
                 ),
                 tokens,
             )
@@ -1106,6 +1107,8 @@ fn file_name(p: &str) -> &str {
 mod tests;
 #[cfg(test)]
 mod tests_analysis;
+#[cfg(test)]
+mod tests_arch_motion;
 #[cfg(test)]
 mod tests_architecture;
 #[cfg(test)]

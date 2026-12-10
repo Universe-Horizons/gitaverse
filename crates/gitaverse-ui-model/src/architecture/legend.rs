@@ -25,8 +25,10 @@ pub enum LineSample {
     Solid,
     /// A dashed line: inferred.
     Dashed,
-    /// A moving dot: the way of the call.
+    /// A moving dot: the way of the call (Motion on).
     Dot,
+    /// An arrowhead: the way of the call (Motion off).
+    Arrow,
 }
 
 /// One entry of the legend.
@@ -70,13 +72,16 @@ pub struct ArchLegend {
 pub const LINE_SOLID: &str = "read from a file";
 /// The dashed sample's words.
 pub const LINE_DASHED: &str = "inferred (≈)";
-/// The moving dot's words.
+/// The moving dot's words (Motion on).
 pub const LINE_DOT: &str = "a moving dot runs the way of the call";
+/// The arrowhead's words (Motion off).
+pub const LINE_ARROW: &str = "the arrowhead points the way of the call";
 
 /// The legend of `layout` (a diagram of `model`): the kinds it draws in [`Tone::KINDS`] order
 /// with how many parts each (Components: its layers, top to bottom, "Other" last), then the
-/// three line samples.
-pub fn legend(model: &ArchModel, layout: &ArchLayout) -> ArchLegend {
+/// three line samples, the last of which says how the way of a call shows: a moving dot with
+/// `motion` on ([`motion_on`](super::motion_on)), the arrowhead without.
+pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegend {
     let _ = model;
     let mut groups = Vec::new();
     if layout.diagram == Diagram::Components {
@@ -127,7 +132,11 @@ pub fn legend(model: &ArchModel, layout: &ArchLayout) -> ArchLegend {
         entries: vec![
             line_entry(None, LineSample::Solid, LINE_SOLID),
             line_entry(Some(LegendKey::Inferred), LineSample::Dashed, LINE_DASHED),
-            line_entry(None, LineSample::Dot, LINE_DOT),
+            if motion {
+                line_entry(None, LineSample::Dot, LINE_DOT)
+            } else {
+                line_entry(None, LineSample::Arrow, LINE_ARROW)
+            },
         ],
     });
     ArchLegend { groups }

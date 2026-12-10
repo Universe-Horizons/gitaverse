@@ -25,7 +25,7 @@ fn id(text: &str) -> ElementId {
 fn the_legend_lists_the_kinds_drawn_in_palette_order_with_counts() {
     let m = demo_model();
     let l = arch_layout(&m, None, Diagram::Containers, &LayoutOptions::default());
-    let lg = legend(&m, &l);
+    let lg = legend(&m, &l, true);
     assert_eq!(lg.groups.len(), 2);
     let kinds = &lg.groups[0];
     assert_eq!(kinds.kind, LegendGroupKind::Kinds);
@@ -85,7 +85,7 @@ fn the_legend_lists_the_kinds_drawn_in_palette_order_with_counts() {
 fn the_components_legend_lists_layers_in_their_stacking_order() {
     let m = demo_model();
     let l = arch_layout(&m, None, Diagram::Components, &LayoutOptions::default());
-    let lg = legend(&m, &l);
+    let lg = legend(&m, &l, true);
     let layers = &lg.groups[0];
     assert_eq!(layers.kind, LegendGroupKind::Layers);
     assert_eq!(layers.title, "Layers");

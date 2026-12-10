@@ -664,6 +664,16 @@ pub const INVALID_TEXT: &str =
 /// The privacy line under the canvas.
 pub const PRIVACY_TEXT: &str = "Read from your files on this computer. Nothing is sent.";
 
+/// The Motion chip's tooltip.
+pub const MOTION_TOOLTIP: &str = "Dots run along the links in the direction of each call";
+
+/// The Motion chip's tooltip while the system asks for reduced motion (the chip is off and
+/// disabled).
+pub const MOTION_REDUCED_TOOLTIP: &str = "Your system asks for reduced motion";
+
+/// The Labels chip's tooltip.
+pub const LABELS_TOOLTIP: &str = "Show every link's label, not only those of the highlighted part";
+
 /// The hint of Details without a selection.
 pub const DETAILS_HINT: &str = "Select a part to see what proves it.";
 

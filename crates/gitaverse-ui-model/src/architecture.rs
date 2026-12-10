@@ -30,8 +30,10 @@ pub use gitaverse_arch_model::{
 
 mod demo;
 mod details;
+mod highlight;
 mod layout;
 mod legend;
+mod motion;
 mod outline;
 mod overview;
 mod routes;
@@ -44,6 +46,12 @@ pub use self::details::{
     EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text, evidence_of,
     evidence_place, flows_tab,
 };
+pub use self::highlight::{
+    ArchFade, EDGE_LIT_WIDTH, EDGE_STEPPED, EDGE_WIDTH, Highlight, HighlightFrame, HighlightSource,
+    LOD_FULL, LOD_NAMES, Lod, NODE_STEPPED, Strength, edge_strength, highlight, highlight_frame,
+    label_shown, level_of_detail, node_strength,
+};
+pub(crate) use self::highlight::{is_drawn, is_drawn_part, touch};
 pub use self::layout::{
     ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BAND_GAP, BAND_MAX, CARD_H, CARD_W,
     COMPONENT_H, COMPONENT_W, ENTITY_HEAD, ENTITY_LINE, GROUP_PAD, LANE_GAP, LANE_HEAD,
@@ -52,8 +60,16 @@ pub use self::layout::{
     diagram_of, group_key, is_canvas, left_out_text, placeholder_text,
 };
 pub use self::legend::{
-    ArchLegend, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup, LegendGroupKind,
-    LineSample, legend,
+    ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,
+    LegendGroupKind, LineSample, legend,
+};
+pub use self::motion::{
+    ARRIVE_RISE, ARRIVE_START, ArchFrame, ArchTransition, BADGE_MS, EdgeFrame, FLOW_APPROXIMATE,
+    FLOW_CALM_MS, FLOW_CALM_OPACITY, FLOW_CALM_RADIUS, FLOW_FADE, FLOW_FPS, FLOW_LIT_MS,
+    FLOW_LIT_RADIUS, FLOW_MAX_LINKS, FLOW_REST_FADE_MS, FLOW_REST_MS, FlowMark, FrameRef, GLIDE_MS,
+    HIGHLIGHT_MS, LEAVE_END, MOVE_END, MOVE_START, MotionChip, NodeFrame, PULSE_MS, PULSE_PEAK,
+    PULSE_RISE, TRANSITION_MS, Viewport, arch_frame, badge_fade, ease_in_out_cubic, ease_out_cubic,
+    flow_level, flow_marks, flow_running, glide_frame, motion_chip, motion_on, pulse_glow,
 };
 pub use self::outline::{
     FILTER_PLACEHOLDER, OutlineItem, OutlineRow, OutlineSection, SECTIONS, outline,
@@ -71,16 +87,17 @@ pub use self::texts::{
     AccessibleName, DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT, DEMO_SAVE_TEXT, DETAILS_HINT,
     EXPORT_COLOURS_TEXT, EXPORT_MARKERS_TEXT, EXPORT_NO_README_TEXT, EXPORT_NOTHING_TEXT,
     EXPORT_PREPARING, EXPORT_TITLE, FIRST_TIME_TEXT, ICON_KEY, ICON_NOTE, ICONS, INVALID_TEXT,
-    NEEDS_A_FOLDER, NEWER_TEXT, NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON,
-    REFRESH_TOOLTIP, SAVE_REFUSED_TEXT, SAVE_TOOLTIP, SAVED_TEXT, STALE_TEXT, SaveLabel, TABS_NAME,
-    TRY_AGAIN, and_list, canvas_name, category_words, confidence_chip, confidence_text,
-    confidence_word, container_words, count, cuts_text, drawn_in_text, element_confidence,
-    element_kind_line, element_name, element_path, entity_source_words, env_words,
-    evidence_confidence, export_choice_label, export_file_text, export_kinds,
-    export_no_markers_text, export_recommended_text, exported_text, failed_text, grouped,
-    job_words, kind_line, kind_word, nothing_found, part_description, part_name, part_tooltip,
-    phase_text, pipeline_system_words, plural, ready_text, relation_name, relation_text,
-    relation_verb, save_label, tone_and_icon, tone_icon, toolbar_tooltip, trigger_words,
+    LABELS_TOOLTIP, MOTION_REDUCED_TOOLTIP, MOTION_TOOLTIP, NEEDS_A_FOLDER, NEWER_TEXT,
+    NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON, REFRESH_TOOLTIP,
+    SAVE_REFUSED_TEXT, SAVE_TOOLTIP, SAVED_TEXT, STALE_TEXT, SaveLabel, TABS_NAME, TRY_AGAIN,
+    and_list, canvas_name, category_words, confidence_chip, confidence_text, confidence_word,
+    container_words, count, cuts_text, drawn_in_text, element_confidence, element_kind_line,
+    element_name, element_path, entity_source_words, env_words, evidence_confidence,
+    export_choice_label, export_file_text, export_kinds, export_no_markers_text,
+    export_recommended_text, exported_text, failed_text, grouped, job_words, kind_line, kind_word,
+    nothing_found, part_description, part_name, part_tooltip, phase_text, pipeline_system_words,
+    plural, ready_text, relation_name, relation_text, relation_verb, save_label, tone_and_icon,
+    tone_icon, toolbar_tooltip, trigger_words,
 };
 
 /// The key of the demo repository's tab in [`ArchitectureState::views`] (a real tab's key is its
@@ -415,6 +432,18 @@ pub struct ArchView {
     pub motion: bool,
     /// The legend is open.
     pub legend_open: bool,
+    /// The diagram's canvas has the keyboard focus (the view reports it as it reports the
+    /// hover; the focus handle stays in the view). The keyboard's part lights up only then.
+    pub canvas_focus: bool,
+    /// The fade of the last change of highlight: the opacities on screen when it changed
+    /// ([`highlight_frame`]). `None` with motion off and after a new layout.
+    pub fade: Option<Arc<ArchFade>>,
+    /// The transition from the previous layout to [`layout`](Self::layout) while it moves
+    /// ([`arch_frame`]); the store ends it with a timer of its clock. `None` with motion off.
+    pub transition: Option<Arc<ArchTransition>>,
+    /// The store's time at the last touch of the diagram: the dots run for
+    /// [`FLOW_REST_MS`] after it ([`flow_level`]).
+    pub flow_since_ms: i64,
     /// The open menu.
     pub menu: Option<ArchMenu>,
     /// The excerpts of the selected part's evidence, by evidence index.
@@ -459,6 +488,10 @@ impl Default for ArchView {
             labels_always: false,
             motion: true,
             legend_open: true,
+            canvas_focus: false,
+            fade: None,
+            transition: None,
+            flow_since_ms: 0,
             menu: None,
             excerpts: BTreeMap::new(),
             export: None,
