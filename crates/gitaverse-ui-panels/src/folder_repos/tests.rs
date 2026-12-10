@@ -99,33 +99,132 @@ fn row_inner() -> Pixels {
     sizes::FOLDER_HOME_WIDTH - px(2.0) - px(2.0) - space::PX10 * 2.0
 }
 
+fn rows(repos: Vec<FolderRepo>) -> Vec<FolderRepoRow> {
+    repos.into_iter().map(FolderRepoRow::new).collect()
+}
+
+fn with_kind(kind: FolderRepoKind) -> FolderRepo {
+    repo(kind, false)
+}
+
+fn linked() -> FolderRepo {
+    repo(FolderRepoKind::Repository, true)
+}
+
+fn plain() -> FolderRepo {
+    repo(FolderRepoKind::Repository, false)
+}
+
+fn worktree() -> FolderRepo {
+    with_kind(FolderRepoKind::LinkedWorktree {
+        main: Some("shop/api".to_owned()),
+    })
+}
+
 #[test]
 fn the_columns_are_steps_of_the_theme_spacing_and_leave_room_for_the_last_commit() {
     let step = f32::from(sizes::FOLDER_REPO_COLUMN_STEP);
     assert_eq!(step, f32::from(space::PX12));
-    for chips in [true, false] {
+    for chips in [4.0, 8.0, 10.0] {
         let c = Columns::new(chips);
-        for width in [
-            Some(c.path),
-            c.chips,
-            Some(c.branch),
-            Some(c.state),
-            Some(c.age),
-        ]
-        .into_iter()
-        .flatten()
-        {
+        for width in [c.path, c.chips, c.branch, c.state, c.age] {
             let steps = f32::from(width) / step;
             assert!((steps - steps.round()).abs() < f32::EPSILON, "{width:?}");
         }
         assert_eq!(c.gap, space::PX8);
     }
-    let with = Columns::new(true);
-    let without = Columns::new(false);
-    assert_eq!(with.chips, Some(px(84.0)));
-    assert_eq!(without.chips, None);
-    assert_eq!(with.last_commit(row_inner()), px(109.0));
-    assert_eq!(without.last_commit(row_inner()), px(201.0));
+    // `open` alone, with `bare` or `link`, with `worktree` or `submodule`.
+    assert_eq!(Columns::new(4.0).chips, px(48.0));
+    assert_eq!(Columns::new(4.0).last_commit(row_inner()), px(145.0));
+    assert_eq!(Columns::new(8.0).last_commit(row_inner()), px(97.0));
+    assert_eq!(Columns::new(10.0).last_commit(row_inner()), px(73.0));
+}
+
+#[test]
+fn the_chips_column_fits_open_and_the_widest_kind_chip_listed() {
+    // No row, or no row with a kind's chip: `open` alone, always there.
+    assert!((chips_steps(&[]) - 4.0).abs() < f32::EPSILON);
+    assert!((chips_steps(&rows(vec![plain(), plain()])) - 4.0).abs() < f32::EPSILON);
+    let open = chip_width(RowChip::Open);
+    assert!(Columns::new(chips_steps(&[])).chips >= open);
+    // The widest kind's chip of any row sets it, with `open` before it.
+    for (repo, steps) in [
+        (linked(), 8.0),
+        (with_kind(FolderRepoKind::Bare), 8.0),
+        (worktree(), 10.0),
+        (with_kind(FolderRepoKind::Submodule), 10.0),
+    ] {
+        let listed = rows(vec![plain(), repo.clone(), plain()]);
+        let got = chips_steps(&listed);
+        assert!((got - steps).abs() < f32::EPSILON, "{:?}: {got}", repo.kind);
+    }
+    let all = rows(vec![
+        linked(),
+        worktree(),
+        with_kind(FolderRepoKind::Bare),
+        with_kind(FolderRepoKind::Submodule),
+    ]);
+    assert!((chips_steps(&all) - 10.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn only_a_row_with_three_chips_lets_its_kind_chip_give_way() {
+    let kinds = [
+        RowChip::Worktree,
+        RowChip::Submodule,
+        RowChip::Bare,
+        RowChip::Link,
+    ];
+    for kind in kinds {
+        // A list whose widest kind's chip is `kind`: `open` and `kind` fit whole.
+        let mut r = plain();
+        match kind {
+            RowChip::Worktree => r = worktree(),
+            RowChip::Submodule => r.kind = FolderRepoKind::Submodule,
+            RowChip::Bare => r.kind = FolderRepoKind::Bare,
+            _ => r.via_symlink = true,
+        }
+        let column = Columns::new(chips_steps(&rows(vec![r]))).chips;
+        assert!(chips_width(&[RowChip::Open, kind]) <= column, "{kind:?}");
+        // A kind and `link`, without `open`, fit whole too.
+        if kind != RowChip::Link {
+            let mut both = worktree();
+            both.kind = match kind {
+                RowChip::Submodule => FolderRepoKind::Submodule,
+                RowChip::Bare => FolderRepoKind::Bare,
+                _ => both.kind,
+            };
+            both.via_symlink = true;
+            let column = Columns::new(chips_steps(&rows(vec![both.clone()]))).chips;
+            assert!(
+                chips_width(&kind_chips(&both)) <= column,
+                "{kind:?} and link"
+            );
+            // A bare repository never opens in a tab, so it never has three chips.
+            if kind == RowChip::Bare {
+                continue;
+            }
+            // With `open` too, three chips: the kind's gives way, `open` and `link` stay whole,
+            // and some of the kind's word still shows.
+            let three = chips_width(&[RowChip::Open, kind, RowChip::Link]);
+            assert!(three > column, "{kind:?}");
+            let left = column
+                - chip_width(RowChip::Open)
+                - chip_width(RowChip::Link)
+                - sizes::FOLDER_REPO_CHIP_GAP * 2.0;
+            assert!(left > px(20.0), "{kind:?}: {left:?}");
+        }
+    }
+}
+
+#[test]
+fn the_chips_column_does_not_depend_on_the_filter_or_the_tabs() {
+    // The column is sized from every row listed (filtered out or not) and never reads which
+    // rows a tab shows: the same rows always give the same column.
+    let listed = rows(vec![plain(), worktree()]);
+    let narrowed = rows(vec![plain()]);
+    assert!(chips_steps(&listed) > chips_steps(&narrowed));
+    assert!((chips_steps(&listed) - chips_steps(&listed.clone())).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -179,17 +278,55 @@ fn changed_files_never_look_like_the_accent_or_the_selected_tint() {
 }
 
 #[test]
-fn the_other_states_keep_their_colours() {
-    let t = Theme::HIGH_CONTRAST;
-    let error = RowText {
-        state_error: true,
-        ..RowText::default()
-    };
-    assert_eq!(state_look(&t, &error).words, t.del);
-    let faint = RowText {
-        state_faint: true,
-        ..RowText::default()
-    };
-    assert_eq!(state_look(&t, &faint).words, t.faint);
-    assert_eq!(state_look(&t, &RowText::default()).words, t.muted);
+fn every_state_has_a_dot_coloured_by_what_it_says() {
+    for t in THEMES {
+        let clean = RowText {
+            state: "clean".to_owned(),
+            state_clean: true,
+            ..RowText::default()
+        };
+        let look = state_look(&t, &clean);
+        assert_eq!(look.dot, t.add, "{:?}", t.kind);
+        assert_eq!(look.words, t.muted, "{:?}", t.kind);
+        let error = RowText {
+            state_error: true,
+            ..RowText::default()
+        };
+        let look = state_look(&t, &error);
+        assert_eq!((look.dot, look.words), (t.del, t.del), "{:?}", t.kind);
+        let faint = RowText {
+            state_faint: true,
+            ..RowText::default()
+        };
+        let look = state_look(&t, &faint);
+        assert_eq!((look.dot, look.words), (t.faint, t.faint), "{:?}", t.kind);
+    }
+    assert_eq!(STATE_DOT, "●");
+}
+
+#[test]
+fn a_check_box_that_cannot_be_ticked_has_the_faint_border() {
+    for t in THEMES {
+        assert_eq!(check_border(&t, true, true), t.accent);
+        assert_eq!(check_border(&t, true, false), t.line2);
+        assert_eq!(check_border(&t, false, false), t.line);
+        assert_ne!(t.line, t.line2, "{:?}", t.kind);
+    }
+}
+
+#[test]
+fn every_chip_is_a_pill_as_high_as_the_branch_and_open_stays_solid() {
+    // One pill size per row: the chips are drawn `BRANCH_PILL_HEIGHT` high in `font::PILL`
+    // (the view tests measure it); `open` is solid with its check, the kinds outlined and
+    // muted.
+    assert_eq!(sizes::BRANCH_PILL_HEIGHT, px(15.0));
+    for t in THEMES {
+        let open = chip_look(&t, true);
+        let kind = chip_look(&t, false);
+        assert!(open.check && open.bg == t.accent);
+        assert!(!kind.check && kind.text == t.muted && kind.bg == palette::TRANSPARENT);
+    }
+    for chip in RowChip::ALL {
+        assert!(chip_width(chip) >= px(28.0), "{chip:?}");
+    }
 }

@@ -13,7 +13,7 @@ use common::{Fixture, Panels, click, press, settle, shown, type_text};
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::folder_repos::{
     FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepoSummary, FolderRepos, FolderScan,
-    LastCommit, ScanStatus,
+    LastCommit, ScanStatus, SummaryState,
 };
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
 use gitaverse_ui_model::{FolderSummary, TabKind};
@@ -222,13 +222,13 @@ fn the_section_shows_each_repository_with_its_branch_changes_and_last_commit(
     }
     for text in [
         "folder-repo-branch:shop/api:main",
-        "folder-repo-state:shop/api:● 3 changed",
+        "folder-repo-state:shop/api:3 changed",
         "folder-repo-last:shop/api:fix login",
         "folder-repo-age:shop/api:2 days ago",
         "folder-repo-branch:shop/web:main",
         "folder-repo-state:shop/web:clean",
         "folder-repo-branch:shop/api-hotfix:hotfix/1.2",
-        "folder-repo-chip:shop/api-hotfix:worktree of shop/api",
+        "folder-repo-chip:shop/api-hotfix:worktree",
         "folder-repo-chip:archive/site.git:bare",
         "folder-repo-chip:notes:link",
         "folder-repo-sync:notes:↑2",
@@ -437,12 +437,23 @@ fn every_row_puts_its_columns_at_the_same_x(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn without_chips_the_column_is_left_out_on_every_row(cx: &mut TestAppContext) {
-    let (_f, _view, window) = folder(cx, vec![repo("a"), repo("bb/c")]);
-    assert!(!shown(window, "folder-repo-chips-col:a"));
-    let a = part(window, "folder-repo-branch-col:a").left();
-    let c = part(window, "folder-repo-branch-col:bb/c").left();
-    assert_eq!(a, c);
+fn without_kind_chips_the_column_is_as_wide_as_open_and_always_there(cx: &mut TestAppContext) {
+    let (f, _view, window) = folder(cx, vec![repo("a"), repo("bb/c")]);
+    let col = part(window, "folder-repo-chips-col:a");
+    assert_eq!(col.size.width, gpui::px(48.0));
+    let branch = part(window, "folder-repo-branch-col:a").left();
+    assert_eq!(part(window, "folder-repo-branch-col:bb/c").left(), branch);
+    // The first tab opens: the open chip fits the column, and nothing moves.
+    open_tab(&f, window, "a");
+    let open = part(window, "folder-repo-chip:a:open");
+    assert!(open.left() == col.left() && open.right() <= col.right());
+    let after = part(window, "folder-repo-chips-col:a");
+    assert_eq!(
+        (after.left(), after.size.width),
+        (col.left(), col.size.width)
+    );
+    assert_eq!(part(window, "folder-repo-branch-col:a").left(), branch);
+    assert_eq!(part(window, "folder-repo-branch-col:bb/c").left(), branch);
 }
 
 #[gpui::test]
@@ -477,44 +488,206 @@ fn open_tab(f: &Fixture, window: &mut VisualTestContext, rel: &str) {
 }
 
 #[gpui::test]
-fn an_open_worktree_keeps_its_open_chip_whole_and_its_kind_chip_gives_way(cx: &mut TestAppContext) {
+fn an_open_worktree_keeps_both_chips_whole_with_open_first(cx: &mut TestAppContext) {
     let (f, _view, window) = mixed(cx);
-    // Not open, the kind's chip has the whole column.
-    let whole = part(
-        window,
-        "folder-repo-chip:shop/api-hotfix:worktree of shop/api",
-    );
+    // Not open, the kind's chip starts the column.
+    let col = part(window, "folder-repo-chips-col:shop/api-hotfix");
+    let whole = part(window, "folder-repo-chip:shop/api-hotfix:worktree");
+    assert_eq!(whole.left(), col.left());
     open_tab(&f, window, "shop/api");
     open_tab(&f, window, "shop/api-hotfix");
-    // The open chip of the worktree is as wide as the one alone on shop/api.
+    // The column did not move or grow.
+    let after = part(window, "folder-repo-chips-col:shop/api-hotfix");
+    assert_eq!(
+        (after.left(), after.size.width),
+        (col.left(), col.size.width)
+    );
+    // `open` first, as wide as the one alone on shop/api; the kind's chip whole after it.
     let alone = part(window, "folder-repo-chip:shop/api:open");
     let open = part(window, "folder-repo-chip:shop/api-hotfix:open");
+    let kind = part(window, "folder-repo-chip:shop/api-hotfix:worktree");
     assert_eq!(open.size.width, alone.size.width);
-    assert!(open.size.width > Pixels::ZERO);
-    // It stays inside the column; the kind's chip takes what is left before it.
-    let col = part(window, "folder-repo-chips-col:shop/api-hotfix");
-    let kind = part(
-        window,
-        "folder-repo-chip:shop/api-hotfix:worktree of shop/api",
-    );
-    assert!(open.right() <= col.right(), "{open:?} past {col:?}");
-    assert!(kind.size.width > Pixels::ZERO);
-    assert!(kind.right() <= open.left());
-    assert!(kind.size.width < col.size.width - open.size.width);
-    assert!(whole.size.width > kind.size.width);
-    assert!(whole.right() <= col.right());
+    assert_eq!(open.left(), col.left());
+    assert!(open.right() <= kind.left());
+    assert_eq!(kind.size.width, whole.size.width);
+    assert!(kind.right() <= col.right(), "{kind:?} past {col:?}");
 }
 
 #[gpui::test]
 fn a_linked_open_row_keeps_both_chips_whole(cx: &mut TestAppContext) {
     let (f, _view, window) = mixed(cx);
+    let link_alone = part(window, "folder-repo-chip:tool-link:link");
     open_tab(&f, window, "shop/api");
     open_tab(&f, window, "tool-link");
     let alone = part(window, "folder-repo-chip:shop/api:open");
     let open = part(window, "folder-repo-chip:tool-link:open");
     let link = part(window, "folder-repo-chip:tool-link:link");
+    let col = part(window, "folder-repo-chips-col:tool-link");
     assert_eq!(open.size.width, alone.size.width);
-    assert!(link.size.width > Pixels::ZERO && link.right() <= open.left());
+    assert_eq!(link.size.width, link_alone.size.width);
+    assert!(open.right() <= link.left() && link.right() <= col.right());
+}
+
+/// Rows of every kind: a worktree that is also a link, a submodule, a bare repository, a link
+/// and two plain repositories, every one read.
+fn kinds(cx: &mut TestAppContext) -> (Fixture, Entity<Panels>, &mut VisualTestContext) {
+    let repos = vec![
+        FolderRepo {
+            kind: FolderRepoKind::LinkedWorktree {
+                main: Some("shop/api".to_owned()),
+            },
+            via_symlink: true,
+            ..repo("hotfix")
+        },
+        FolderRepo {
+            kind: FolderRepoKind::Submodule,
+            ..repo("vendor/lib")
+        },
+        FolderRepo {
+            kind: FolderRepoKind::Bare,
+            ..repo("site.git")
+        },
+        FolderRepo {
+            via_symlink: true,
+            ..repo("tool-link")
+        },
+        repo("shop/api"),
+        repo("shop/web"),
+    ];
+    let bridge = bridge_with(repos);
+    {
+        let mut b = bridge.lock();
+        for rel in ["hotfix", "vendor/lib", "tool-link", "shop/api", "shop/web"] {
+            b.folder_repos
+                .summaries
+                .insert(under(rel), Ok(read(rel, "main", 0, "Work")));
+        }
+    }
+    open_folder(cx, bridge)
+}
+
+/// The chips of each row, as `(rel, words)`.
+const CHIPS: [(&str, &[&str]); 5] = [
+    ("hotfix", &["worktree", "link"]),
+    ("vendor/lib", &["submodule"]),
+    ("site.git", &["bare"]),
+    ("tool-link", &["link"]),
+    ("shop/api", &[]),
+];
+
+#[gpui::test]
+fn no_chip_is_ever_cut_and_the_open_chips_line_up(cx: &mut TestAppContext) {
+    let (f, _view, window) = kinds(cx);
+    let col_of = |window: &mut VisualTestContext, rel: &str| {
+        part(window, &format!("folder-repo-chips-col:{rel}"))
+    };
+    let col = col_of(window, "shop/api");
+    let branch = part(window, "folder-repo-branch-col:shop/api").left();
+    // Every chip of a row without a tab is whole, one after the other, inside the column.
+    let mut natural = std::collections::HashMap::new();
+    for (rel, words) in CHIPS {
+        let mut x = col.left();
+        for word in words {
+            let chip = part(window, &format!("folder-repo-chip:{rel}:{word}"));
+            assert!(chip.left() >= x, "{rel}:{word}");
+            assert!(
+                chip.right() <= col_of(window, rel).right(),
+                "{rel}:{word} cut"
+            );
+            x = chip.right();
+            natural.insert((rel, *word), chip.size.width);
+        }
+    }
+    // Tabs open on every row that can have one, but the worktree that is also a link.
+    for rel in ["vendor/lib", "tool-link", "shop/api"] {
+        open_tab(&f, window, rel);
+    }
+    // The column never moved.
+    let after = col_of(window, "shop/api");
+    assert_eq!(
+        (after.left(), after.size.width),
+        (col.left(), col.size.width)
+    );
+    assert_eq!(
+        part(window, "folder-repo-branch-col:shop/api").left(),
+        branch
+    );
+    // `open` first on every open row, at the same x and the same width.
+    let opens: Vec<Bounds<Pixels>> = ["vendor/lib", "tool-link", "shop/api"]
+        .iter()
+        .map(|rel| part(window, &format!("folder-repo-chip:{rel}:open")))
+        .collect();
+    assert!(opens.iter().all(|b| b.left() == col.left()), "{opens:?}");
+    assert!(opens.windows(2).all(|w| w[0].size.width == w[1].size.width));
+    // Two chips: both whole, the kind's after `open`.
+    for (rel, word) in [("vendor/lib", "submodule"), ("tool-link", "link")] {
+        let chip = part(window, &format!("folder-repo-chip:{rel}:{word}"));
+        assert_eq!(chip.size.width, natural[&(rel, word)], "{rel}:{word}");
+        assert!(chip.right() <= col.right(), "{rel}:{word} cut");
+    }
+}
+
+#[gpui::test]
+fn only_a_row_with_three_chips_lets_its_kind_chip_give_way(cx: &mut TestAppContext) {
+    let (f, _view, window) = kinds(cx);
+    let whole = part(window, "folder-repo-chip:hotfix:worktree");
+    let link_whole = part(window, "folder-repo-chip:hotfix:link");
+    open_tab(&f, window, "hotfix");
+    let col = part(window, "folder-repo-chips-col:hotfix");
+    let open = part(window, "folder-repo-chip:hotfix:open");
+    let kind = part(window, "folder-repo-chip:hotfix:worktree");
+    let link = part(window, "folder-repo-chip:hotfix:link");
+    // `open` and `link` keep their width; the worktree chip takes what is left between them.
+    assert_eq!(open.left(), col.left());
+    assert_eq!(link.size.width, link_whole.size.width);
+    assert!(link.right() <= col.right(), "{link:?} past {col:?}");
+    assert!(open.right() <= kind.left() && kind.right() <= link.left());
+    assert!(kind.size.width > gpui::px(20.0) && kind.size.width < whole.size.width);
+}
+
+#[gpui::test]
+fn every_chip_is_a_pill_as_high_as_the_branch(cx: &mut TestAppContext) {
+    let (f, _view, window) = kinds(cx);
+    open_tab(&f, window, "shop/api");
+    let pill = part(window, "folder-repo-branch:shop/api:main").size.height;
+    assert_eq!(pill, gpui::px(15.0));
+    for sel in [
+        "folder-repo-chip:shop/api:open",
+        "folder-repo-chip:hotfix:worktree",
+        "folder-repo-chip:hotfix:link",
+        "folder-repo-chip:vendor/lib:submodule",
+        "folder-repo-chip:site.git:bare",
+    ] {
+        let chip = part(window, sel);
+        assert_eq!(chip.size.height, pill, "{sel}");
+        // Centred on the row like the branch pill.
+        let row = part(
+            window,
+            &format!("folder-repo:{}", sel.split(':').nth(1).unwrap()),
+        );
+        assert_eq!(chip.center().y, row.center().y, "{sel}");
+    }
+}
+
+#[gpui::test]
+fn the_rows_are_listed_in_the_order_of_their_paths(cx: &mut TestAppContext) {
+    // The scan finds them in another order.
+    let (_f, _view, window) = folder(
+        cx,
+        vec![
+            repo("tools/x"),
+            repo("shop-x"),
+            repo("shop/web"),
+            repo("a"),
+            repo("shop/api"),
+            repo("shop"),
+        ],
+    );
+    let tops: Vec<Pixels> = ["a", "shop", "shop/api", "shop/web", "shop-x", "tools/x"]
+        .iter()
+        .map(|rel| part(window, &format!("folder-repo:{rel}")).top())
+        .collect();
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
 }
 
 // ------------------------------------------------------------------ the tooltips
@@ -569,13 +742,10 @@ fn hover_off(window: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn the_chips_say_a_kind_cut_short_in_their_tooltip(cx: &mut TestAppContext) {
+fn the_chips_say_the_kind_in_full_in_their_tooltip(cx: &mut TestAppContext) {
     let (f, _view, window) = mixed(cx);
     open_tab(&f, window, "shop/api-hotfix");
-    hover(
-        window,
-        "folder-repo-chip:shop/api-hotfix:worktree of shop/api",
-    );
+    hover(window, "folder-repo-chip:shop/api-hotfix:worktree");
     assert!(shown(window, "tooltip"));
     hover_off(window);
     // A row with only `link` has none: the chip is never cut short.
@@ -609,7 +779,7 @@ fn a_state_cut_short_keeps_ahead_and_behind_and_says_it_all_in_its_tooltip(
     let col = part(window, "folder-repo-state-col:shop/api");
     let words = part(
         window,
-        "folder-repo-state:shop/api:● merge in progress · 1,234 changed",
+        "folder-repo-state:shop/api:merge in progress · 1,234 changed",
     );
     let sync = part(window, "folder-repo-sync:shop/api:↑12 ↓3");
     // Ahead and behind stay whole inside the column; the words give way before them.
@@ -654,6 +824,156 @@ fn no_tooltip_shows_while_an_overlay_is_open(cx: &mut TestAppContext) {
     settle(window, &f);
     hover(window, "folder-repo-last:shop/api:Add the orders endpoint");
     assert!(!shown(window, "tooltip"));
+}
+
+#[gpui::test]
+fn every_state_starts_with_a_dot_so_the_words_line_up(cx: &mut TestAppContext) {
+    let (f, _view, window) = folder(cx, vec![repo("a")]);
+    let row = |rel: &str, summary: SummaryState| FolderRepoRow {
+        repo: repo(rel),
+        summary,
+    };
+    set_repos(
+        &f,
+        window,
+        FolderRepos {
+            status: ScanStatus::Done,
+            rows: vec![
+                row(
+                    "changed",
+                    SummaryState::Ready(read("changed", "main", 3, "x")),
+                ),
+                row("clean", SummaryState::Ready(read("clean", "main", 0, "x"))),
+                row(
+                    "failed",
+                    SummaryState::Failed("Permission denied".to_owned()),
+                ),
+                row("reading", SummaryState::Loading),
+            ],
+            ..FolderRepos::default()
+        },
+    );
+    for (rel, state) in [
+        ("changed", "3 changed"),
+        ("clean", "clean"),
+        ("failed", "could not be read"),
+        ("reading", "reading…"),
+    ] {
+        assert!(
+            shown(window, &format!("folder-repo-state:{rel}:{state}")),
+            "{rel}"
+        );
+    }
+    let rels = ["changed", "clean", "failed", "reading"];
+    let dots: Vec<Pixels> = rels
+        .iter()
+        .map(|rel| part(window, &format!("folder-repo-dot:{rel}")).left())
+        .collect();
+    let words: Vec<Pixels> = rels
+        .iter()
+        .map(|rel| part(window, &format!("folder-repo-words:{rel}")).left())
+        .collect();
+    assert!(dots.windows(2).all(|w| w[0] == w[1]), "{dots:?}");
+    assert!(words.windows(2).all(|w| w[0] == w[1]), "{words:?}");
+    assert!(dots[0] < words[0]);
+}
+
+#[gpui::test]
+fn scan_deeper_and_try_again_are_link_buttons_in_the_header_line(cx: &mut TestAppContext) {
+    let (f, _view, window) = folder(cx, vec![repo("a"), repo("b")]);
+    set_repos(
+        &f,
+        window,
+        FolderRepos {
+            status: ScanStatus::Done,
+            rows: rows_of(vec![repo("a"), repo("b")]),
+            depth_limited: true,
+            ..FolderRepos::default()
+        },
+    );
+    let status = part(window, "folder-repos-header:2 found · searched 5 levels");
+    let deeper = part(window, "button-folder-repos-deeper");
+    let list = part(window, "folder-repos-list");
+    // Right after the text, on its line, above the list; nothing under the list.
+    assert!(deeper.left() >= status.right());
+    assert!(deeper.left() - status.right() <= gpui::px(12.0));
+    assert!(deeper.top() < status.center().y && status.center().y < deeper.bottom());
+    assert!(deeper.bottom() <= list.top());
+    let section = part(window, "folder-repos");
+    assert!(section.bottom() - list.bottom() <= gpui::px(2.0));
+
+    set_repos(
+        &f,
+        window,
+        FolderRepos {
+            status: ScanStatus::Failed("Permission denied".to_owned()),
+            ..FolderRepos::default()
+        },
+    );
+    let status = part(
+        window,
+        "folder-repos-header:Could not look for repositories: Permission denied",
+    );
+    let retry = part(window, "button-folder-repos-retry");
+    assert!(retry.left() >= status.right());
+    assert!(retry.top() < status.center().y && status.center().y < retry.bottom());
+}
+
+/// A list of `a`, the bare `b.git` and `c`, with a tab on `c`.
+fn tickable(cx: &mut TestAppContext) -> (Fixture, Entity<Panels>, &mut VisualTestContext) {
+    let bare = FolderRepo {
+        kind: FolderRepoKind::Bare,
+        ..repo("b.git")
+    };
+    let (f, view, window) = folder(cx, vec![repo("a"), bare, repo("c")]);
+    open_tab(&f, window, "c");
+    f.store.activate_tab(0);
+    settle(window, &f);
+    assert_eq!(f.state().active_folder(), Some(ART));
+    (f, view, window)
+}
+
+#[gpui::test]
+fn a_bare_or_open_rows_check_box_cannot_be_ticked(cx: &mut TestAppContext) {
+    let (f, _view, window) = tickable(cx);
+    let toasts = f.toasts().len();
+    for rel in ["b.git", "c"] {
+        click(window, &format!("folder-repo-check:{rel}"));
+        settle(window, &f);
+        assert!(repos(&f).selected.is_empty(), "{rel}");
+        // The click stops at the check box: the row does not open (nor says it cannot).
+        assert_eq!(f.state().active_folder(), Some(ART), "{rel}");
+        assert_eq!(f.toasts().len(), toasts, "{rel}");
+    }
+    assert!(shown(window, "folder-repos-open:Open all"));
+    // The one that can be ticked still is.
+    click(window, "folder-repo-check:a");
+    assert!(shown(window, "folder-repos-open:Open selected (1)"));
+}
+
+#[gpui::test]
+fn space_and_select_all_leave_out_the_rows_that_cannot_be_ticked(cx: &mut TestAppContext) {
+    let (f, view, window) = tickable(cx);
+    let list = section(&view, window);
+    focus_list(&list, window);
+    for rel in ["a", "b.git", "c"] {
+        press(window, "down");
+        assert_eq!(repos(&f).cursor, Some(under(rel)));
+        press(window, "space");
+    }
+    let selected: Vec<String> = repos(&f).selected.into_iter().collect();
+    assert_eq!(selected, vec![under("a")]);
+    press(window, "escape");
+    press(window, "secondary-a");
+    let selected: Vec<String> = repos(&f).selected.into_iter().collect();
+    assert_eq!(selected, vec![under("a")]);
+    // The count is what opens.
+    assert!(shown(window, "folder-repos-open:Open selected (1)"));
+    click(window, "button-folder-repos-open");
+    settle(window, &f);
+    let opened = f.bridge().lock().opened.clone();
+    assert!(opened.contains(&under("a")));
+    assert!(!opened.contains(&under("b.git")));
 }
 
 // ------------------------------------------------------------------ the header

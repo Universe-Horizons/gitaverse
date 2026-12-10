@@ -3,10 +3,11 @@
 //! last commit, opened one at a time or many at once.
 //!
 //! [`FolderRepoList`] lays out what `gitaverse_ui_model::folder_repos` writes: the header line
-//! (a live region) with Stop, the filter, "Scan again" and the open button; the list; the foot
-//! line with "Scan deeper" and "Try again". Every text that depends on the state comes from the
-//! view model; the fixed labels and names here ([`HEADING`], the row menu's entries, the names
-//! of a row's check box and menu button) are the view's own.
+//! (a live region) with the link buttons Stop, "Scan deeper" and "Try again" right after its
+//! text, then the filter, "Scan again" and the open button; and the list. Nothing is drawn under
+//! the list. Every text that depends on the state comes from the view model; the fixed labels
+//! and names here ([`HEADING`], the row menu's entries, the names of a row's check box and menu
+//! button) are the view's own.
 //!
 //! The list keeps a frame of rows (the visible rows and what each one shows), rebuilt only
 //! when the rows, the filter, the folder or the open tabs change: the selection, the cursor
@@ -17,16 +18,25 @@
 //!
 //! A row lays out in columns of fixed width (`sizes::FOLDER_REPO_*_STEPS`), so every row puts
 //! its path, chips, branch, state and age at the same x; the last commit takes what is left and
-//! ends with an ellipsis. In the chips' column the kind's chip (`worktree of shop/api`) gives way
-//! to `link` and `open`, which keep their width. GPUI draws a tooltip at the pointer, so each of
-//! a row's tooltips belongs to the part it explains, never the whole row: the last commit and its
-//! age (its full summary, author and date), the state (said in full whenever it is not `clean`,
-//! or why it could not be read) and the chips (the kind's in full, or why a bare repository has
-//! nothing to show). None shows while a menu or overlay is open.
+//! ends with an ellipsis. The chips' column is always there, sized for `open` and the widest
+//! kind's chip of any row listed ([`chips_steps`]), so it never moves when a tab opens; `open`
+//! comes first, so the open chips line up, and every chip is one word in a pill as high as the
+//! branch's. Only on a row with three chips (`open`, a kind, `link`) does the kind's chip give
+//! way. Every state starts with a dot, so the words line up. GPUI draws a tooltip at the
+//! pointer, so each of a row's tooltips belongs to the part it explains, never the whole row:
+//! the last commit and its age (its full summary, author and date), the state (said in full
+//! whenever it is not `clean`, or why it could not be read) and the chips (the kind in full, or
+//! why a bare repository has nothing to show). None shows while a menu or overlay is open.
+//!
+//! A tick means "Open selected will open this": the check box of a bare row and of a row a tab
+//! shows is drawn disabled (a faint border, no pointer, no click action, and its accessible
+//! description says why; GPUI 0.3.9 has no accessible disabled state), and Space and Ctrl+A
+//! leave those rows out.
 //!
 //! Keyboard: the list is one tab stop (`Role::List`); Up, Down, Home, End, Page Up and Page
 //! Down move the cursor (the active descendant, scrolled into view), Enter opens its
-//! repository, Space selects it, Ctrl+A (Cmd+A on macOS) selects every visible row, Escape
+//! repository, Space selects it, Ctrl+A (Cmd+A on macOS) selects every visible row that can be
+//! ticked, Escape
 //! selects none and Shift+F10 opens the cursor row's menu. A right click or the row's
 //! `MoreHoriz` button (shown on hover and on the cursor row) opens the same menu.
 
@@ -38,8 +48,9 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::folder_repos::{
     FILTER_PLACEHOLDER, FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepos, HeaderText,
-    ListMove, RowText, SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STOP, ScanStatus, TRY_AGAIN,
-    TooltipOn, header_text, list_name, open_button, row_aria, row_text, visible_rows,
+    ListMove, RowChip, RowText, SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STATE_DOT, STOP,
+    ScanStatus, TRY_AGAIN, TooltipOn, check_note, header_text, kind_chips, list_name, open_button,
+    row_aria, row_text, selectable, selected_paths, visible_rows,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, row, space};
@@ -167,8 +178,8 @@ struct Columns {
     lead: Pixels,
     /// The relative path.
     path: Pixels,
-    /// The chips; `None` when no row shown has one (the column is left out on every row).
-    chips: Option<Pixels>,
+    /// The chips ([`chips_steps`]).
+    chips: Pixels,
     /// The branch.
     branch: Pixels,
     /// The changes, then ahead and behind.
@@ -182,13 +193,13 @@ struct Columns {
 }
 
 impl Columns {
-    /// The columns of a list whose rows have chips (`chips`) or none.
-    fn new(chips: bool) -> Self {
+    /// The columns of a list whose chips' column is `chips_steps` steps wide ([`chips_steps`]).
+    fn new(chips_steps: f32) -> Self {
         let step = |n: f32| sizes::FOLDER_REPO_COLUMN_STEP * n;
         Self {
             lead: space::PX14 + space::PX8 + icon::SMALL,
             path: step(sizes::FOLDER_REPO_PATH_STEPS),
-            chips: chips.then(|| step(sizes::FOLDER_REPO_CHIPS_STEPS)),
+            chips: step(chips_steps),
             branch: step(sizes::FOLDER_REPO_BRANCH_STEPS),
             state: step(sizes::FOLDER_REPO_STATE_STEPS),
             age: step(sizes::FOLDER_REPO_AGE_STEPS),
@@ -201,20 +212,66 @@ impl Columns {
     #[cfg(test)]
     fn last_commit(&self, inner: Pixels) -> Pixels {
         let fixed = [
-            Some(self.lead),
-            Some(self.path),
+            self.lead,
+            self.path,
             self.chips,
-            Some(self.branch),
-            Some(self.state),
-            Some(self.age),
-            Some(self.more),
+            self.branch,
+            self.state,
+            self.age,
+            self.more,
         ];
-        let columns = fixed.iter().flatten().count() + 1;
-        let widths: Pixels = fixed.iter().flatten().copied().sum();
-        #[expect(clippy::cast_precision_loss, reason = "eight columns at most")]
-        let gaps = self.gap * (columns - 1) as f32;
-        inner - widths - gaps
+        let widths: Pixels = fixed.iter().copied().sum();
+        // Eight columns, seven gaps.
+        inner - widths - self.gap * 7.0
     }
+}
+
+/// How wide a chip draws (`sizes::FOLDER_REPO_CHIP_*`).
+fn chip_width(chip: RowChip) -> Pixels {
+    match chip {
+        RowChip::Open => sizes::FOLDER_REPO_CHIP_OPEN,
+        RowChip::Worktree => sizes::FOLDER_REPO_CHIP_WORKTREE,
+        RowChip::Submodule => sizes::FOLDER_REPO_CHIP_SUBMODULE,
+        RowChip::Bare => sizes::FOLDER_REPO_CHIP_BARE,
+        RowChip::Link => sizes::FOLDER_REPO_CHIP_LINK,
+    }
+}
+
+/// How wide `chips` draw side by side.
+fn chips_width(chips: &[RowChip]) -> Pixels {
+    let gaps = chips.len().saturating_sub(1);
+    chips.iter().map(|c| chip_width(*c)).sum::<Pixels>()
+        + sizes::FOLDER_REPO_CHIP_GAP * f32::from(u8::try_from(gaps).unwrap_or(u8::MAX))
+}
+
+/// The chips' column of `rows`, in steps: `open` and the widest kind's chip of any row listed,
+/// whether a tab shows that row now or not, so the column never moves when a tab opens (and
+/// is `open` alone when no row has a kind's chip). A row with a kind and `link` fits whole too;
+/// only one that also has `open` lets its kind's chip give way.
+fn chips_steps(rows: &[FolderRepoRow]) -> f32 {
+    let open = chip_width(RowChip::Open);
+    let need = rows
+        .iter()
+        .map(|row| {
+            let kinds = kind_chips(&row.repo);
+            let widest = kinds
+                .iter()
+                .map(|c| chip_width(*c))
+                .fold(Pixels::ZERO, |a, b| if b > a { b } else { a });
+            let with_open = if kinds.is_empty() {
+                open
+            } else {
+                open + sizes::FOLDER_REPO_CHIP_GAP + widest
+            };
+            let together = chips_width(&kinds);
+            if together > with_open {
+                together
+            } else {
+                with_open
+            }
+        })
+        .fold(open, |a, b| if b > a { b } else { a });
+    (need / sizes::FOLDER_REPO_COLUMN_STEP).ceil()
 }
 
 /// How a chip is drawn: `open` is filled in the accent with a check (a tab shows the
@@ -249,6 +306,18 @@ fn chip_look(t: &Theme, open: bool) -> ChipLook {
     }
 }
 
+/// The border of a row's check box: the accent when ticked, the faint line when it cannot be
+/// ticked (a bare row, or one a tab shows), else the stronger line.
+fn check_border(t: &Theme, can_tick: bool, ticked: bool) -> Rgba {
+    if ticked {
+        t.accent
+    } else if can_tick {
+        t.line2
+    } else {
+        t.line
+    }
+}
+
 /// The branch pill: the graph's ref pills, outlined in the accent, mono.
 fn branch_pill_look(t: &Theme) -> ChipLook {
     ChipLook {
@@ -268,9 +337,11 @@ struct StateLook {
     weight: FontWeight,
 }
 
-/// The state's look. "● 3 changed" is in the warning colour; where the theme's warning colour
-/// is its accent (high contrast: the selected row's tint, the branch pill and the open chip are
-/// that colour too), the dot keeps it and the words are in the text colour, semibold.
+/// The state's look; every state starts with a dot. "● 3 changed" is in the warning colour;
+/// where the theme's warning colour is its accent (high contrast: the selected row's tint, the
+/// branch pill and the open chip are that colour too), the dot keeps it and the words are in
+/// the text colour, semibold. "● clean" has its dot in the added colour and its word muted,
+/// "● could not be read" is in the error colour and "● reading…" is faint.
 fn state_look(t: &Theme, text: &RowText) -> StateLook {
     let plain = |c: Rgba| StateLook {
         dot: c,
@@ -292,7 +363,11 @@ fn state_look(t: &Theme, text: &RowText) -> StateLook {
     } else if text.state_faint {
         plain(t.faint)
     } else {
-        plain(t.muted)
+        StateLook {
+            dot: t.add,
+            words: t.muted,
+            weight: FontWeight::NORMAL,
+        }
     }
 }
 
@@ -333,8 +408,8 @@ struct Frame {
     key: Option<FrameKey>,
     rows: Vec<FrameRow>,
     sizes: Rc<Vec<Size<Pixels>>>,
-    /// A row shown has a chip: every row has the chips column.
-    chips: bool,
+    /// The chips' column, in steps ([`chips_steps`] of every row listed, filtered out or not).
+    chips_steps: f32,
 }
 
 impl Frame {
@@ -448,9 +523,8 @@ impl FolderRepoList {
             })
             .collect();
         let sizes = Rc::new(vec![size(px(0.0), row::FILE); rows.len()]);
-        let chips = rows.iter().any(|r| !r.text.chips.is_empty());
         self.frame = Rc::new(Frame {
-            chips,
+            chips_steps: chips_steps(&r.rows),
             key: Some(FrameKey {
                 folder: folder.to_owned(),
                 rows: r.rows.clone(),
@@ -706,7 +780,7 @@ impl FolderRepoList {
             keyboard: window.last_input_was_keyboard(),
             now,
             tips: self.menu.is_none() && !s.menu_or_overlay_open(),
-            columns: Columns::new(frame.chips),
+            columns: Columns::new(frame.chips_steps),
         };
         let rows: Vec<AnyElement> = range
             .filter_map(|ix| {
@@ -736,7 +810,9 @@ impl FolderRepoList {
         let path = row.repo.path.clone();
         let rel = row.repo.rel.clone();
         let text = &fr.text;
-        let selected = r.selected.contains(&path);
+        // A tick means "Open selected will open this": never on a bare row or an open one.
+        let can_tick = selectable(row, fr.open);
+        let selected = can_tick && r.selected.contains(&path);
         let active = look.focused && r.cursor.as_deref() == Some(path.as_str());
         let name = row_aria(row, fr.open, selected, look.now);
         let group = SharedString::from(format!("folder-repo-row-{path}"));
@@ -761,21 +837,30 @@ impl FolderRepoList {
                 .size(space::PX14)
                 .rounded(radius::HAIRLINE)
                 .border_1()
-                .border_color(if selected { t.accent } else { t.line2 })
+                .border_color(check_border(t, can_tick, selected))
                 .bg(if selected {
                     t.accent
                 } else {
                     palette::TRANSPARENT
                 })
-                .cursor_pointer()
                 .when(selected, |d| {
                     d.child(Icon::new(IconName::Check).size(space::PX12).color(t.ink))
                 })
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.focus.focus(window, cx);
-                    this.app_store(cx).toggle_folder_repo(&p);
-                }))
+                .map(|d| {
+                    if can_tick {
+                        d.cursor_pointer().on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.focus.focus(window, cx);
+                                this.app_store(cx).toggle_folder_repo(&p);
+                            },
+                        ))
+                    } else {
+                        // Disabled: no click action, and a click on it does not open the row.
+                        d.aria_description(check_note(row, fr.open).unwrap_or_default())
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    }
+                })
         };
         let cols = look.columns;
         let tip = |part: TooltipOn, d: gpui::Stateful<Div>| {
@@ -833,15 +918,15 @@ impl FolderRepoList {
                         .child(text.name.clone()),
                 )
         };
-        let last_chip = text.chips.len().saturating_sub(1);
-        let kind_chip = row.repo.kind != FolderRepoKind::Repository;
-        let chips = cols.chips.map(|width| {
+        let chips = {
+            // `open` first; only a row with three chips lets its kind's chip (the second) give
+            // way, its tooltip saying it in full.
+            let three = text.chips.len() == 3;
             let items = text.chips.iter().enumerate().map(|(i, chip)| {
-                let look = chip_look(t, fr.open && i == last_chip);
-                let debug = format!("folder-repo-chip:{rel}:{chip}");
-                // The kind's chip (`worktree of shop/api`) gives way, its tooltip saying it in
-                // full; `link` and `open` keep their width.
-                let gives_way = kind_chip && i == 0;
+                let look = chip_look(t, *chip == RowChip::Open);
+                let word = chip.word();
+                let debug = format!("folder-repo-chip:{rel}:{word}");
+                let gives_way = three && i == 1;
                 div()
                     .debug_selector(move || debug)
                     .flex()
@@ -854,32 +939,30 @@ impl FolderRepoList {
                     })
                     .items_center()
                     .gap(space::PX2)
+                    .h(sizes::BRANCH_PILL_HEIGHT)
                     .px(space::PX5)
                     .rounded(radius::XS)
                     .border_1()
                     .border_color(look.border)
                     .bg(look.bg)
                     .text_color(look.text)
-                    .text_size(font::CAPTION)
+                    .text_size(font::PILL)
                     .when(look.check, |d| {
-                        d.font_weight(font::SEMIBOLD).child(
-                            Icon::new(IconName::Check)
-                                .size(font::CAPTION)
-                                .color(look.text),
-                        )
+                        d.font_weight(font::SEMIBOLD)
+                            .child(Icon::new(IconName::Check).size(font::PILL).color(look.text))
                     })
-                    .child(div().min_w_0().truncate().child(chip.clone()))
+                    .child(div().min_w_0().truncate().child(word))
             });
             let debug = format!("folder-repo-chips-col:{rel}");
             tip(
                 TooltipOn::Kind,
-                column(width)
+                column(cols.chips)
                     .id(SharedString::from(format!("folder-repo-chips-{path}")))
                     .debug_selector(move || debug)
-                    .gap(space::PX4)
+                    .gap(sizes::FOLDER_REPO_CHIP_GAP)
                     .children(items),
             )
-        });
+        };
         let branch = {
             let debug = format!("folder-repo-branch-col:{rel}");
             let inner = (!text.branch.is_empty()).then(|| {
@@ -921,12 +1004,11 @@ impl FolderRepoList {
         let state = {
             let debug = format!("folder-repo-state-col:{rel}");
             let st = state_look(t, text);
+            // Every state starts with a dot, so the words of every row line up.
             let words = (!text.state.is_empty()).then(|| {
                 let debug = format!("folder-repo-state:{rel}:{}", text.state);
-                let (dot, rest) = match text.state.strip_prefix("● ") {
-                    Some(rest) => (true, rest.to_owned()),
-                    None => (false, text.state.clone()),
-                };
+                let dot = format!("folder-repo-dot:{rel}");
+                let said = format!("folder-repo-words:{rel}");
                 div()
                     .debug_selector(move || debug)
                     .flex()
@@ -934,16 +1016,21 @@ impl FolderRepoList {
                     .items_center()
                     .gap(space::PX4)
                     .text_size(font::SMALL)
-                    .when(dot, |d| {
-                        d.child(div().flex_none().text_color(st.dot).child("●"))
-                    })
                     .child(
                         div()
+                            .debug_selector(move || dot)
+                            .flex_none()
+                            .text_color(st.dot)
+                            .child(STATE_DOT),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(move || said)
                             .min_w_0()
                             .truncate()
                             .font_weight(st.weight)
                             .text_color(st.words)
-                            .child(rest),
+                            .child(text.state.clone()),
                     )
             });
             let sync = (!text.sync.is_empty()).then(|| {
@@ -1079,7 +1166,7 @@ impl FolderRepoList {
             })
             .child(lead)
             .child(rel_path)
-            .children(chips)
+            .child(chips)
             .child(branch)
             .child(state)
             .child(last)
@@ -1148,12 +1235,27 @@ impl FolderRepoList {
                 }),
             h.alert,
         );
+        // The link buttons right after the text: Stop, Scan deeper, Try again.
         let stop = h.scanning.then(|| {
             let store = Arc::clone(&store);
             Button::new("folder-repos-stop", STOP)
                 .link()
                 .small()
                 .on_click(move |_, _, _| store.stop_folder_scan())
+        });
+        let deeper = h.scan_deeper.then(|| {
+            let store = Arc::clone(&store);
+            Button::new("folder-repos-deeper", SCAN_DEEPER)
+                .link()
+                .small()
+                .on_click(move |_, _, _| store.scan_folder_deeper())
+        });
+        let retry = h.try_again.then(|| {
+            let store = Arc::clone(&store);
+            Button::new("folder-repos-retry", TRY_AGAIN)
+                .link()
+                .small()
+                .on_click(move |_, _, _| store.rescan_folder_repos())
         });
         let ask = h.ask.then(|| {
             let store = Arc::clone(&store);
@@ -1178,18 +1280,17 @@ impl FolderRepoList {
                     .on_click(move |_, _, _| store.rescan_folder_repos())
             });
         let open = (!r.rows.is_empty()).then(|| {
-            let (label, name) = open_button(r);
+            let tabs = self.store.read(cx).state().open_repo_paths();
+            // Primary when something ticked will open: the label then counts it.
+            let primary = !selected_paths(r, &tabs).is_empty();
+            let (label, name) = open_button(r, &tabs);
             let store = Arc::clone(&store);
             let debug = format!("folder-repos-open:{label}");
             let button = Button::new("folder-repos-open", label)
                 .small()
                 .aria_label(name)
                 .on_click(move |_, _, _| store.open_folder_repos());
-            let button = if r.selected.is_empty() {
-                button
-            } else {
-                button.primary()
-            };
+            let button = if primary { button.primary() } else { button };
             div()
                 .debug_selector(move || debug)
                 .flex_none()
@@ -1203,6 +1304,8 @@ impl FolderRepoList {
             .child(eyebrow_heading("folder-repos-heading", HEADING, &t).flex_none())
             .child(status)
             .children(stop)
+            .children(deeper)
+            .children(retry)
             .children(ask)
             .child(div().flex_1())
             .children(filter)
@@ -1342,28 +1445,6 @@ impl Render for FolderRepoList {
         let h = header_text(r, &folder);
         let header = self.header(r, &h, window, cx);
         let list = (!r.rows.is_empty()).then(|| self.list(&folder, window, cx));
-        let foot = (h.scan_deeper || h.try_again).then(|| {
-            let store = self.app_store(cx);
-            let (deeper, retry) = (Arc::clone(&store), store);
-            div()
-                .flex()
-                .items_center()
-                .gap(space::PX8)
-                .when(h.scan_deeper, |d| {
-                    d.child(
-                        Button::new("folder-repos-deeper", SCAN_DEEPER)
-                            .small()
-                            .on_click(move |_, _, _| deeper.scan_folder_deeper()),
-                    )
-                })
-                .when(h.try_again, |d| {
-                    d.child(
-                        Button::new("folder-repos-retry", TRY_AGAIN)
-                            .small()
-                            .on_click(move |_, _, _| retry.rescan_folder_repos()),
-                    )
-                })
-        });
         let menu = self.menu.as_ref().map(|m| self.menu_element(m, &t, cx));
         div()
             .id("folder-repos")
@@ -1375,7 +1456,6 @@ impl Render for FolderRepoList {
             .pt(space::PX10)
             .child(header)
             .children(list)
-            .children(foot)
             .children(menu)
             .into_any_element()
     }
