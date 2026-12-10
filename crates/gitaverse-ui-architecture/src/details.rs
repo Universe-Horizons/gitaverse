@@ -23,7 +23,7 @@ use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
     Button, FocusRing as _, eyebrow_heading, heading, labelled, pane_head, static_text,
 };
-use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, path_label, theme};
+use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription,
@@ -124,10 +124,27 @@ impl ArchDetails {
                     .debug_selector(move || format!("arch-evidence-{index}-place"))
                     .flex_1()
                     .min_w_0()
-                    .truncate()
+                    .flex()
                     .font_family(fonts::MONO)
                     .text_size(font::LABEL)
-                    .child(path_label(e.place.clone(), t)),
+                    // The folders give way with an ellipsis; the file and its lines stay whole.
+                    .child(
+                        div()
+                            .debug_selector(move || format!("arch-evidence-{index}-dir"))
+                            // Shrinks, never grows: the file name follows the folders.
+                            .flex_initial()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(t.faint)
+                            .child(e.place_dir.clone()),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(move || format!("arch-evidence-{index}-file"))
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .child(e.place_file.clone()),
+                    ),
             )
             .child(
                 div()
@@ -650,6 +667,10 @@ impl Render for ArchDetails {
         let selection = v.and_then(|v| v.selection.clone());
         if self.open_for != selection {
             self.open.clear();
+            // A new selection starts with its first evidence row open (the store reads it).
+            if selection.is_some() {
+                self.open.insert(0);
+            }
             self.open_for.clone_from(&selection);
         }
         let now = store.now_ms();

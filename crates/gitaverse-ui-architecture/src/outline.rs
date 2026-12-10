@@ -20,9 +20,9 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchAges, ArchModel, ArchView, ElementKind, FILTER_PLACEHOLDER, ICON_KEY, ModelDiff,
-    OutlineItem, OutlineRow, OutlineSection, Status, StatusChip, StatusFilter, arch_outline,
-    confidence_chip, drawn_in_text, status_chips,
+    ArchAges, ArchModel, ArchView, ElementKind, FILTER_PLACEHOLDER, ModelDiff, OutlineItem,
+    OutlineRow, OutlineSection, Status, StatusChip, StatusFilter, arch_outline, confidence_chip,
+    drawn_in_text, status_chips,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
@@ -40,9 +40,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{VirtualListScrollHandle, v_virtual_list};
 
 use crate::labels::{FILTER_NAME, NO_MATCH, OUTLINE, STATUS_CHIPS};
-use crate::paint::{
-    badge, chip, chip_shape, icon_of, outline_age_mark, status_color, status_glyph,
-};
+use crate::paint::{badge, chip, chip_shape, outline_age_mark, status_color, status_glyph};
 use crate::sizes::{
     OUTLINE_INDENT, OUTLINE_NAME_MIN, OUTLINE_ROW, OUTLINE_SECTION, SMALL_CHIP, SMALL_CHIP_ICON,
     STATUS_SQUARE,
@@ -483,6 +481,7 @@ fn item_row(
         .as_ref()
         .map(|a| format!("arch-outline-{}-age:{}", item.key, a.chip));
     let dot_debug = format!("arch-outline-{}-age-dot", item.key);
+    let detail_debug = format!("arch-outline-{}-detail", item.key);
     div()
         .id(SharedString::from(format!("arch-outline-{}", item.key)))
         .debug_selector(move || debug)
@@ -536,6 +535,7 @@ fn item_row(
         // The second text takes only the room left over: it gives way first.
         .child(
             div()
+                .debug_selector(move || detail_debug)
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -543,13 +543,6 @@ fn item_row(
                 .text_color(t.faint)
                 .child(item.detail.clone()),
         )
-        .when(item.secret, |d| {
-            d.child(
-                div()
-                    .flex_none()
-                    .child(Icon::new(icon_of(ICON_KEY)).size(icon::SMALL).color(t.warn)),
-            )
-        })
         .children(confidence_chip(item.confidence).map(|c| {
             div()
                 .flex_none()

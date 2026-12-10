@@ -573,6 +573,10 @@ fn inside(b: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
         && b.origin.y + b.size.height <= outer.origin.y + outer.size.height + tol
 }
 
+fn near_f(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.6
+}
+
 fn near(a: Pixels, b: f32) -> bool {
     (f32::from(a) - b).abs() < 0.6
 }
@@ -816,9 +820,15 @@ fn a_click_selects_a_part_and_details_show_its_evidence(cx: &mut TestAppContext)
     let d = gitaverse_ui_model::architecture::details(&model, None, &api_id).unwrap();
     assert!(!d.evidence.is_empty());
     assert!(w.has("arch-evidence-0"));
-    w.click("arch-evidence-0");
+    // The first row is open at once: its lines were asked for and are drawn.
     assert_eq!(w.bridge().lock().architecture.excerpts.len(), 1);
     assert!(w.has("arch-excerpt-lines-0"), "the excerpt shows its lines");
+    // A click closes it; a second click opens it again without a new read.
+    w.click("arch-evidence-0");
+    assert!(!w.has("arch-excerpt-lines-0"), "a click closes the row");
+    w.click("arch-evidence-0");
+    assert!(w.has("arch-excerpt-lines-0"));
+    assert_eq!(w.bridge().lock().architecture.excerpts.len(), 1);
     w.click("button-arch-copy-0");
     let want = gitaverse_ui_model::architecture::evidence_copy_text(
         &gitaverse_ui_model::architecture::evidence_of(&model, &api_id)[0],
@@ -843,7 +853,6 @@ fn the_demo_shows_the_cited_lines(cx: &mut TestAppContext) {
     let mut w = demo_on(cx, Diagram::Containers);
     let api = w.part("api");
     w.click(&format!("arch-card-{api}"));
-    w.click("arch-evidence-0");
     let model = w.v().model.unwrap();
     let first = &gitaverse_ui_model::architecture::evidence_of(&model, &w.id_of("api"))[0];
     let span = first.lines.expect("the first evidence cites lines");
@@ -2124,6 +2133,28 @@ fn the_flows_rows_carry_the_chips_of_their_parts(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_secret_named_config_row_has_one_key_on_its_chip(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let tail = |w: &mut Win<'_>, name: &str| {
+        let key = ElementId::config_key(name).to_string();
+        let row = w.bounds(&format!("arch-outline-{key}"));
+        let detail = w.bounds(&format!("arch-outline-{key}-detail"));
+        f32::from(row.origin.x + row.size.width - (detail.origin.x + detail.size.width))
+    };
+    w.store.set_arch_filter("SENDGRID");
+    w.settle();
+    let secret = tail(&mut w, "SENDGRID_API_KEY");
+    w.store.set_arch_filter("S3_BUCKET");
+    w.settle();
+    let plain = tail(&mut w, "S3_BUCKET");
+    assert!(
+        near_f(secret, plain),
+        "nothing follows a secret row's text but its right padding: {secret} against {plain}"
+    );
+    w.store.set_arch_filter("");
+}
+
+#[gpui::test]
 fn a_long_evidence_place_stays_in_a_narrow_panel(cx: &mut TestAppContext) {
     let mut m = demo_model();
     let api = m.containers.iter_mut().find(|c| &*c.name == "api").unwrap();
@@ -2135,6 +2166,8 @@ fn a_long_evidence_place_stays_in_a_narrow_panel(cx: &mut TestAppContext) {
     let panel = w.bounds("arch-details");
     let row = w.bounds("arch-evidence-0");
     let place = w.bounds("arch-evidence-0-place");
+    let dir = w.bounds("arch-evidence-0-dir");
+    let file = w.bounds("arch-evidence-0-file");
     let word = w.bounds("arch-evidence-0-confidence");
     let matched = w.bounds("arch-evidence-0-matched");
     assert!(inside(row, panel), "the row stays in the panel");
@@ -2144,6 +2177,20 @@ fn a_long_evidence_place_stays_in_a_narrow_panel(cx: &mut TestAppContext) {
         "the confidence word is still in the panel"
     );
     assert!(word.origin.x >= place.origin.x + place.size.width - px(0.6));
+    // The file name with its lines keeps its full width; the folders give way.
+    let chars = 12.0_f32; // "Cargo.toml:1"
+    let em = f32::from(gitaverse_ui_theme::metrics::font::LABEL);
+    assert!(inside(file, place), "the file name is inside the place");
+    assert!(
+        f32::from(file.size.width) >= chars * em * 0.55,
+        "the file name keeps its full width: {file:?}"
+    );
+    let folders = 39.0_f32; // "crates/example-adapter-hosting-service/"
+    assert!(
+        f32::from(dir.size.width) < folders * em * 0.55,
+        "the folders are cut: {dir:?}"
+    );
+    assert!(dir.origin.x + dir.size.width <= file.origin.x + px(0.6));
     assert!(inside(matched, row));
     assert!(matched.origin.y >= place.origin.y + place.size.height - px(0.6));
     let indent = f32::from(gitaverse_ui_theme::metrics::icon::SMALL)
