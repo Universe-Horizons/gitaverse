@@ -9,7 +9,7 @@ use gitaverse_ui_model::architecture::{
     ArchSource, ArchSummary, EXPORT_CHANGES_DISABLED, Excerpt, ExportChange, ExportChangesChoice,
     ExportChoice, ExportDialog, ExportFile, PinnedBaseline, SavedFile,
 };
-use gitaverse_ui_model::test_support::FakeBridge;
+use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
 use gitaverse_ui_model::{
     AppStore, FolderHome, FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepoSummary,
     FolderRepos, FolderSummary, LastCommit, Modal, ScanStatus, ServicesState, SummaryState, Tab,
@@ -231,7 +231,9 @@ pub(crate) fn show_export(store: &AppStore, case: ExportCase) {
     });
 }
 
-/// A fake bridge whose one repository, named gitaverse, discovers `document`'s model.
+/// A fake bridge whose one repository, named gitaverse, discovers `document`'s model. It answers
+/// an excerpt nobody gave it with an error, never with the fake's two default lines: a scene
+/// gives the lines of the row it opens (`excerpt_of`) before it selects.
 pub(crate) fn model_bridge(document: &ArchDocument) -> Arc<FakeBridge> {
     let bridge = FakeBridge::new();
     {
@@ -240,6 +242,10 @@ pub(crate) fn model_bridge(document: &ArchDocument) -> Arc<FakeBridge> {
         // The fake repository's tab carries this repository's name (its history stays the fake
         // bridge's few commits; only Architecture is looked at).
         "gitaverse".clone_into(&mut b.snap.name);
+        b.architecture.excerpt_result = Err(bridge_error(
+            "NotFound",
+            "the harness gave no lines for this row",
+        ));
         OWN_ROOT.clone_into(&mut b.snap.path);
         b.architecture.discoveries.insert(
             OWN_ROOT.to_owned(),

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-use gitaverse_ui_model::architecture::{Rect, label_text, name_zone};
+use gitaverse_ui_model::architecture::{ExcerptState, Rect, evidence_of, label_text, name_zone};
 use gitaverse_ui_theme::Theme;
 use gpui::{Bounds, Pixels, point, px, size};
 use image::RgbaImage;
@@ -37,6 +37,10 @@ pub(crate) const CHECKS: &[Check] = &[
     (
         "the layers of Gitaverse's Components share their left and right edges",
         layers_aligned,
+    ),
+    (
+        "an open evidence row shows its own file",
+        evidence_rows_own_file,
     ),
 ];
 
@@ -874,4 +878,116 @@ pub(crate) fn run_all(cfg: &Config, captures: &[Capture]) -> bool {
         }
     }
     ok
+}
+
+/// The states that select a part with evidence; the last two take `--model`.
+const EVIDENCE_STATES: [&str; 10] = [
+    "select-worker-dark",
+    "select-worker-evidence-dark",
+    "select-config-evidence-dark",
+    "since-select-new-worker-dark",
+    "since-select-changed-redis-dark",
+    "since-select-removed-mailgun-dark",
+    "since-select-removed-mailgun-evidence-dark",
+    "since-select-new-uncommitted-rabbitmq-dark",
+    "gitaverse-select-component-dark",
+    "gitaverse-select-desktop-evidence-dark",
+];
+
+/// In each state that selects a part with evidence, the store holds a ready excerpt of the
+/// selection's first evidence row, and that excerpt is of the row's file: its path is the row's
+/// and, where the row cites lines, its cited start and count are theirs. (An excerpt of
+/// another file, such as the fake bridge's default lines, would open the row on text that does
+/// not prove it.)
+fn evidence_rows_own_file(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    let taken: Vec<&'static str> = EVIDENCE_STATES
+        .iter()
+        .copied()
+        .filter(|name| captures.iter().any(|c| c.state.name == *name))
+        .collect();
+    if taken.is_empty() {
+        return Ok("no such state in this run".to_owned());
+    }
+    // One pass of each scene that takes some of them.
+    let mut scenes: Vec<(Scene, Vec<&'static str>)> = Vec::new();
+    for name in &taken {
+        let scene = crate::run::Run::state(name).scene;
+        match scenes.iter_mut().find(|(s, _)| *s == scene) {
+            Some((_, names)) => names.push(name),
+            None => scenes.push((scene, vec![name])),
+        }
+    }
+    let mut wrong = Vec::new();
+    for (_, names) in &scenes {
+        let seen: Rc<RefCell<Vec<Result<String, String>>>> = Rc::default();
+        let log = Rc::clone(&seen);
+        let found = measure::measure_all(cfg, names, move |s| {
+            log.borrow_mut().push(open_row_of(s));
+            Vec::new()
+        });
+        let seen = seen.borrow();
+        for ((name, _), verdict) in found.iter().zip(seen.iter()) {
+            if let Err(why) = verdict {
+                wrong.push(format!("{name}: {why}"));
+            }
+        }
+        if seen.len() != names.len() {
+            wrong.push(format!("{} states judged of {}", seen.len(), names.len()));
+        }
+    }
+    if wrong.is_empty() {
+        Ok(format!(
+            "{} states, each open on its own row's file",
+            taken.len()
+        ))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// Whether the store's excerpt of the selection's first evidence row is of that row's file and
+/// lines; what it saw when it is, why when it is not.
+fn open_row_of(s: &gitaverse_ui_model::AppState) -> Result<String, String> {
+    let view = s.active_architecture().ok_or("no architecture view")?;
+    let selection = view.selection.clone().ok_or("nothing is selected")?;
+    // A removed part is in the merged model only.
+    let mut rows = view
+        .model
+        .as_deref()
+        .map(|m| evidence_of(m, &selection))
+        .unwrap_or_default();
+    if rows.is_empty() {
+        rows = view
+            .merged
+            .as_deref()
+            .map(|m| evidence_of(m, &selection))
+            .unwrap_or_default();
+    }
+    let row = rows.first().ok_or("the selection has no evidence")?;
+    let at = format!("{}:{:?}", row.path, row.lines.map(|l| (l.start, l.lines)));
+    match view.excerpts.get(&0) {
+        Some(ExcerptState::Ready(x)) => {
+            let mut off = Vec::new();
+            if *x.path != *row.path {
+                off.push(format!("its path is {}", x.path));
+            }
+            if let Some(span) = row.lines
+                && (x.cited_start, x.cited_lines) != (span.start, span.lines)
+            {
+                off.push(format!("it cites {}+{}", x.cited_start, x.cited_lines));
+            }
+            if off.is_empty() {
+                Ok(at)
+            } else {
+                Err(format!(
+                    "the row {at} opens on another file or lines: {} (first line there: {:?})",
+                    off.join(", "),
+                    x.lines.first()
+                ))
+            }
+        }
+        Some(ExcerptState::Loading) => Err(format!("the row {at} is still loading")),
+        Some(ExcerptState::Failed(why)) => Err(format!("the row {at} failed: {why}")),
+        None => Err(format!("the row {at} has no excerpt")),
+    }
 }

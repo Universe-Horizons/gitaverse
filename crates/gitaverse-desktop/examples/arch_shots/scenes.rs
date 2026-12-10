@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use gitaverse_ui_model::ThemeKind;
 use gitaverse_ui_model::architecture::{
-    ArchMenu, Diagram, ElementId, FLOW_REST_MS, LegendKey, Since, Status, StatusFilter, Tone,
-    evidence_of,
+    ArchDocument, ArchMenu, Diagram, ElementId, FLOW_REST_MS, LegendKey, Since, Status,
+    StatusFilter, Tone, evidence_of,
 };
+use gitaverse_ui_model::test_support::FakeBridge;
 use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 
 use crate::driver::{Driver, Open, card_selector, titles};
@@ -439,6 +440,20 @@ fn large<D: Driver>(run: &Rc<Run>) {
     d.shot("legend-external-api-selected-dark-1728");
 }
 
+/// Gives the bridge the lines of `part`'s first evidence, read from the `--root` tree as the core
+/// reads them, for the row a selection of `part` opens by itself.
+fn give_first_lines(run: &Run, bridge: &FakeBridge, document: &ArchDocument, part: &ElementId) {
+    let first = evidence_of(&document.model, part)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| panic!("{part:?} has no evidence"));
+    bridge.lock().architecture.excerpt_result = Ok(fixtures::excerpt_of(
+        &run.cfg.root,
+        &first.path,
+        first.lines.map_or((1, 1), |l| (l.start, l.lines)),
+    ));
+}
+
 fn model<D: Driver>(run: &Rc<Run>, large: bool) {
     let document = run
         .cfg
@@ -489,6 +504,7 @@ fn model<D: Driver>(run: &Rc<Run>, large: bool) {
             l.nodes.get(*i)?.id.clone()
         })
         .unwrap_or_else(|| panic!("Components draws no part"));
+    give_first_lines(run, &bridge, &document, &first);
     d.store().select_arch_element(Some(first));
     d.rest();
     d.shot("gitaverse-select-component-dark");
@@ -498,15 +514,7 @@ fn model<D: Driver>(run: &Rc<Run>, large: bool) {
     // tree as the core reads them.
     d.diagram(Diagram::Containers);
     let desktop = d.part("gitaverse");
-    let first = evidence_of(&document.model, &desktop)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| panic!("the desktop has no evidence"));
-    bridge.lock().architecture.excerpt_result = Ok(fixtures::excerpt_of(
-        &run.cfg.root,
-        &first.path,
-        first.lines.map_or((1, 1), |l| (l.start, l.lines)),
-    ));
+    give_first_lines(run, &bridge, &document, &desktop);
     d.store().select_arch_element(Some(desktop));
     d.rest();
     d.shot("gitaverse-select-desktop-evidence-dark");
