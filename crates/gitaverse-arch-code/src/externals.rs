@@ -1,0 +1,592 @@
+//! What the code talks to: catalogue products found through manifest dependencies, SDK imports,
+//! URL hosts in string literals, connection-string schemes and programs run as commands; and
+//! unknown HTTP APIs by their host.
+//!
+//! `matched` is built from names only: a package name, a host, `scheme <name>://`, a program.
+//! Never a whole URL, which may carry credentials or a value.
+
+use std::sync::{Arc, OnceLock};
+
+use gitaverse_arch_model::{
+    Confidence, DepKind, Evidence, ExternalCategory, LineSpan, PackageFact, RelationKind, UseFact,
+    UseVia,
+};
+use regex::Regex;
+
+use crate::catalogue::{Catalogue, Record};
+use crate::lex::Lang;
+use crate::source::Source;
+use crate::text::{evidence, is_ident_byte};
+
+/// A use of the catalogue product `p`.
+pub(crate) fn use_fact(p: &Record, via: UseVia, evidence: Evidence) -> UseFact {
+    UseFact {
+        product: Some(p.id.clone()),
+        host: None,
+        name: p.name.clone(),
+        category: p.category,
+        via,
+        relation: p.relation,
+        label: p.label.clone(),
+        evidence,
+    }
+}
+
+/// Every dependency the program uses (not development or build ones, which say what the tests
+/// and the build talk to) against the catalogue.
+pub(crate) fn dependencies(packages: &[PackageFact], cat: &Catalogue, uses: &mut Vec<UseFact>) {
+    for pkg in packages {
+        for dep in pkg.deps.iter().filter(|d| d.kind == DepKind::Normal) {
+            if dep.member_root.is_some() {
+                continue;
+            }
+            if let Some(p) = cat.dependency(pkg.ecosystem, &dep.name) {
+                let mut ev = dep.evidence.clone();
+                ev.detector = Arc::from("externals.dependency");
+                ev.confidence = Confidence::Exact;
+                uses.push(use_fact(p, UseVia::Dependency, ev));
+            }
+        }
+    }
+}
+
+/// A module a source file imports.
+#[derive(Debug, Clone)]
+pub(crate) struct Import {
+    /// The byte offset of the module's name.
+    pub(crate) at: usize,
+    /// The package (`@sendgrid/mail`, `stripe`) or the crate (`keyring`).
+    pub(crate) package: String,
+}
+
+struct ImportPatterns {
+    js: [Regex; 4],
+    rust_path: Regex,
+    rust_extern: Regex,
+}
+
+fn import_patterns() -> Option<&'static ImportPatterns> {
+    static P: OnceLock<Option<ImportPatterns>> = OnceLock::new();
+    P.get_or_init(|| {
+        Some(ImportPatterns {
+            js: [
+                Regex::new(r#"\bfrom\s*['"]([^'"\n]+)['"]"#).ok()?,
+                Regex::new(r#"\bimport\s*['"]([^'"\n]+)['"]"#).ok()?,
+                Regex::new(r#"\bimport\s*\(\s*['"`]([^'"`\n$]+)['"`]\s*\)"#).ok()?,
+                Regex::new(r#"\brequire\s*\(\s*['"`]([^'"`\n$]+)['"`]\s*\)"#).ok()?,
+            ],
+            rust_path: Regex::new(r"(?:^|[^A-Za-z0-9_:$])([A-Za-z_][A-Za-z0-9_]*)\s*::").ok()?,
+            rust_extern: Regex::new(r"\b(?:extern\s+crate|use)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
+                .ok()?,
+        })
+    })
+    .as_ref()
+}
+
+/// The npm package of an import specifier: `@scope/name` or `name`; `None` for a relative or
+/// absolute path, a URL or a built-in module.
+fn npm_package(spec: &str) -> Option<String> {
+    if spec.starts_with(['.', '/', '#', '~']) || spec.contains(':') {
+        return None;
+    }
+    let mut parts = spec.split('/');
+    let first = parts.next()?;
+    let name = if first.starts_with('@') {
+        format!("{first}/{}", parts.next()?)
+    } else {
+        first.to_owned()
+    };
+    (!name.is_empty()).then_some(name)
+}
+
+/// The modules `src` imports, in order.
+pub(crate) fn imports(src: &Source<'_>) -> Vec<Import> {
+    let Some(p) = import_patterns() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    match src.lang {
+        Lang::Js => {
+            let text = src.lexed.no_comments.as_str();
+            for re in &p.js {
+                for c in re.captures_iter(text) {
+                    let (Some(all), Some(spec)) = (c.get(0), c.get(1)) else {
+                        continue;
+                    };
+                    if !src.lexed.is_code(all.start()) {
+                        continue;
+                    }
+                    if let Some(package) = npm_package(spec.as_str()) {
+                        out.push(Import {
+                            at: spec.start(),
+                            package,
+                        });
+                    }
+                }
+            }
+        }
+        Lang::Rust => {
+            let code = src.lexed.code.as_str();
+            for re in [&p.rust_path, &p.rust_extern] {
+                for c in re.captures_iter(code) {
+                    if let Some(name) = c.get(1) {
+                        out.push(Import {
+                            at: name.start(),
+                            package: name.as_str().to_owned(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.package.cmp(&b.package)));
+    out.dedup_by(|a, b| a.at == b.at && a.package == b.package);
+    out
+}
+
+/// The catalogue product of an import, if any.
+pub(crate) fn import_product<'c>(
+    src: &Source<'_>,
+    cat: &'c Catalogue,
+    import: &Import,
+) -> Option<&'c Record> {
+    match src.lang {
+        Lang::Js => cat.npm(&import.package),
+        Lang::Rust => cat.rust_path(&import.package),
+    }
+}
+
+/// The uses of catalogue products that `src`'s imports show: one per product and line.
+pub(crate) fn import_uses(
+    src: &Source<'_>,
+    imports: &[Import],
+    cat: &Catalogue,
+    uses: &mut Vec<UseFact>,
+) {
+    let mut seen: Vec<(Arc<str>, u32)> = Vec::new();
+    for import in imports {
+        let Some(p) = import_product(src, cat, import) else {
+            continue;
+        };
+        let line = src.lines.at(import.at);
+        if seen.iter().any(|(id, l)| *id == p.id && *l == line.start) {
+            continue;
+        }
+        seen.push((p.id.clone(), line.start));
+        let matched = match src.lang {
+            Lang::Js => format!("import {}", import.package),
+            Lang::Rust => format!("use {}", import.package),
+        };
+        uses.push(use_fact(
+            p,
+            UseVia::Import,
+            evidence(
+                src.path,
+                Some(line),
+                &matched,
+                "externals.import",
+                Confidence::Heuristic,
+            ),
+        ));
+    }
+}
+
+/// A URL-like text found in a string: `scheme://authority/path`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UrlHit<'t> {
+    /// The byte offset of the scheme in the scanned text.
+    pub(crate) at: usize,
+    /// The scheme, as written.
+    pub(crate) scheme: &'t str,
+    /// The host in lower case, without user information or port; empty when there is none.
+    pub(crate) host: String,
+    /// The path, up to the query or the end of the URL.
+    pub(crate) path: &'t str,
+}
+
+/// Every `scheme://…` of `text`.
+pub(crate) fn urls(text: &str) -> Vec<UrlHit<'_>> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(p) = text
+        .get(from..)
+        .and_then(|t| t.find("://"))
+        .map(|p| from + p)
+    {
+        from = p + 3;
+        // The scheme: letters, digits, `+`, `-` and `.` before `://`, starting with a letter.
+        let mut s = p;
+        while s > 0
+            && bytes
+                .get(s - 1)
+                .is_some_and(|&b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        {
+            s -= 1;
+        }
+        while s < p && !bytes.get(s).is_some_and(u8::is_ascii_alphabetic) {
+            s += 1;
+        }
+        if s == p || (s > 0 && bytes.get(s - 1).copied().is_some_and(is_ident_byte)) {
+            continue;
+        }
+        let Some(scheme) = text.get(s..p) else {
+            continue;
+        };
+        let rest = text.get(p + 3..).unwrap_or("");
+        let auth_end = rest
+            .find(|c: char| {
+                matches!(
+                    c,
+                    '/' | '?'
+                        | '#'
+                        | '"'
+                        | '\''
+                        | '`'
+                        | '\\'
+                        | '$'
+                        | '{'
+                        | '}'
+                        | '<'
+                        | '>'
+                        | ')'
+                        | '('
+                        | ','
+                        | ';'
+                ) || c.is_whitespace()
+            })
+            .unwrap_or(rest.len());
+        let authority = rest.get(..auth_end).unwrap_or("");
+        let after = rest.get(auth_end..).unwrap_or("");
+        let path_end = after
+            .find(|c: char| matches!(c, '?' | '#' | '"' | '\'' | '`' | '$') || c.is_whitespace())
+            .unwrap_or(after.len());
+        let path = if after.starts_with('/') {
+            after.get(..path_end).unwrap_or("")
+        } else {
+            ""
+        };
+        out.push(UrlHit {
+            at: s,
+            scheme,
+            host: host_of(authority),
+            path,
+        });
+    }
+    out
+}
+
+/// The host of a URL authority (`user:pw@Host.Example:443` gives `host.example`); empty when it
+/// is not a host name or an address.
+fn host_of(authority: &str) -> String {
+    let after_user = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = if after_user.starts_with('[') {
+        after_user
+            .find(']')
+            .and_then(|e| after_user.get(..=e))
+            .unwrap_or("")
+    } else {
+        after_user.split(':').next().unwrap_or("")
+    };
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    let valid = host.starts_with('[')
+        || (!host.is_empty()
+            && !host.starts_with(['.', '-'])
+            && host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-'));
+    if valid { host } else { String::new() }
+}
+
+/// Hosts that are never a system the code talks to: examples, loopback and literal addresses,
+/// standards and schema hosts, licences, documentation and package registries.
+const IGNORED_DOMAINS: [&str; 45] = [
+    "example.com",
+    "example.org",
+    "example.net",
+    "localhost",
+    "w3.org",
+    "schema.org",
+    "json-schema.org",
+    "schemastore.org",
+    "xmlsoap.org",
+    "purl.org",
+    "xmlns.com",
+    "ogp.me",
+    "opensource.org",
+    "apache.org",
+    "creativecommons.org",
+    "gnu.org",
+    "spdx.org",
+    "choosealicense.com",
+    "mozilla.org",
+    "readthedocs.io",
+    "readthedocs.org",
+    "docs.rs",
+    "rust-lang.org",
+    "stackoverflow.com",
+    "wikipedia.org",
+    "github.com",
+    "githubusercontent.com",
+    "npmjs.org",
+    "npmjs.com",
+    "yarnpkg.com",
+    "crates.io",
+    "pypi.org",
+    "pythonhosted.org",
+    "rubygems.org",
+    "maven.org",
+    "golang.org",
+    "go.dev",
+    "nuget.org",
+    "jsr.io",
+    "deno.land",
+    "unpkg.com",
+    "jsdelivr.net",
+    "cdnjs.cloudflare.com",
+    "packagist.org",
+    "ietf.org",
+];
+
+/// Top-level domains reserved for examples and local names.
+const IGNORED_TLDS: [&str; 6] = [
+    "example",
+    "test",
+    "invalid",
+    "localhost",
+    "local",
+    "internal",
+];
+
+/// The first labels of documentation and schema hosts.
+const DOC_LABELS: [&str; 8] = [
+    "docs",
+    "doc",
+    "developer",
+    "developers",
+    "learn",
+    "help",
+    "schemas",
+    "schema",
+];
+
+/// Whether an unknown host is never reported.
+pub(crate) fn ignored_host(host: &str) -> bool {
+    if host.is_empty() || host.starts_with('[') || !host.contains('.') {
+        return true;
+    }
+    if host.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        // A literal address: loopback, private or public, it names no system.
+        return true;
+    }
+    let tld = host.rsplit('.').next().unwrap_or("");
+    if IGNORED_TLDS.contains(&tld) || !tld.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return true;
+    }
+    let first = host.split('.').next().unwrap_or("");
+    if DOC_LABELS.contains(&first) {
+        return true;
+    }
+    IGNORED_DOMAINS
+        .iter()
+        .any(|d| host == *d || host.strip_suffix(d).is_some_and(|head| head.ends_with('.')))
+}
+
+/// Whether a URL to an unknown host looks like an API: its first label is `api`, or its path
+/// starts with `/api` or `/v1` to `/v9`.
+fn looks_like_api(host: &str, path: &str) -> bool {
+    if host.split('.').next() == Some("api") {
+        return true;
+    }
+    let segment = path
+        .trim_start_matches('/')
+        .split(['/', '.'])
+        .next()
+        .unwrap_or("");
+    segment == "api"
+        || (segment.len() == 2
+            && segment.starts_with('v')
+            && segment
+                .as_bytes()
+                .get(1)
+                .is_some_and(|b| (b'1'..=b'9').contains(b)))
+}
+
+/// The scheme text of `matched`: `scheme postgres://`.
+fn scheme_matched(scheme: &str) -> String {
+    format!("scheme {}://", scheme.to_ascii_lowercase())
+}
+
+/// URL hosts and connection-string schemes in the string literals of `src`.
+pub(crate) fn string_uses(src: &Source<'_>, cat: &Catalogue, uses: &mut Vec<UseFact>) {
+    let text = src.lexed.no_comments.as_str();
+    for &(a, b) in &src.lexed.strings {
+        let Some(content) = text.get(a..b) else {
+            continue;
+        };
+        if !content.contains("://") {
+            continue;
+        }
+        for hit in urls(content) {
+            let line = src.lines.at(a + hit.at);
+            url_use(src.path, line, &hit, cat, uses, true);
+        }
+    }
+}
+
+/// Connection-string schemes in a deployment definition (a compose file); comment lines are
+/// skipped.
+pub(crate) fn text_schemes(path: &str, text: &str, cat: &Catalogue, uses: &mut Vec<UseFact>) {
+    for (i, line) in text.split('\n').enumerate() {
+        if line.trim_start().starts_with('#') || !line.contains("://") {
+            continue;
+        }
+        let span = LineSpan {
+            start: u32::try_from(i + 1).unwrap_or(u32::MAX),
+            lines: 1,
+        };
+        for hit in urls(line) {
+            url_use(path, span, &hit, cat, uses, false);
+        }
+    }
+}
+
+fn url_use(
+    path: &str,
+    line: LineSpan,
+    hit: &UrlHit<'_>,
+    cat: &Catalogue,
+    uses: &mut Vec<UseFact>,
+    hosts: bool,
+) {
+    let scheme = hit.scheme.to_ascii_lowercase();
+    if scheme == "http" || scheme == "https" {
+        if !hosts || hit.host.is_empty() {
+            return;
+        }
+        if let Some(p) = cat.host(&hit.host) {
+            uses.push(use_fact(
+                p,
+                UseVia::Url,
+                evidence(
+                    path,
+                    Some(line),
+                    &hit.host,
+                    "externals.host",
+                    Confidence::Heuristic,
+                ),
+            ));
+        } else if !ignored_host(&hit.host) && looks_like_api(&hit.host, hit.path) {
+            uses.push(UseFact {
+                product: None,
+                host: Some(Arc::from(hit.host.as_str())),
+                name: Arc::from(hit.host.as_str()),
+                category: ExternalCategory::ThirdPartyApi,
+                via: UseVia::Url,
+                relation: RelationKind::Calls,
+                label: Arc::from(if scheme == "https" { "HTTPS" } else { "HTTP" }),
+                evidence: evidence(
+                    path,
+                    Some(line),
+                    &hit.host,
+                    "externals.host",
+                    Confidence::Guess,
+                ),
+            });
+        }
+        return;
+    }
+    if let Some(p) = cat.scheme(&scheme) {
+        uses.push(use_fact(
+            p,
+            UseVia::ConnectionScheme,
+            evidence(
+                path,
+                Some(line),
+                &scheme_matched(&scheme),
+                "externals.scheme",
+                Confidence::Heuristic,
+            ),
+        ));
+    }
+}
+
+struct CommandPatterns {
+    rust: Regex,
+    js: Regex,
+}
+
+fn command_patterns() -> Option<&'static CommandPatterns> {
+    static P: OnceLock<Option<CommandPatterns>> = OnceLock::new();
+    P.get_or_init(|| {
+        Some(CommandPatterns {
+            rust: Regex::new(r#"\bCommand\s*::\s*new\s*\(\s*"([^"\n]+)""#).ok()?,
+            js: Regex::new(
+                r#"\b(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|execa|execaSync|execaCommand)\s*\(\s*['"`]([^'"`\n$]+)['"`]"#,
+            )
+            .ok()?,
+        })
+    })
+    .as_ref()
+}
+
+/// The modules whose import makes `spawn` and `exec` in a JavaScript file run programs.
+const PROCESS_MODULES: [&str; 4] = [
+    "child_process",
+    "execa",
+    "cross-spawn",
+    "node:child_process",
+];
+
+/// Programs of the catalogue that `src` runs.
+pub(crate) fn commands(
+    src: &Source<'_>,
+    imports: &[Import],
+    cat: &Catalogue,
+    uses: &mut Vec<UseFact>,
+) {
+    let Some(p) = command_patterns() else {
+        return;
+    };
+    let re = match src.lang {
+        Lang::Rust => &p.rust,
+        Lang::Js => {
+            let spawns = imports
+                .iter()
+                .any(|i| PROCESS_MODULES.contains(&i.package.as_str()))
+                || src.lexed.no_comments.contains("node:child_process");
+            if !spawns {
+                return;
+            }
+            &p.js
+        }
+    };
+    let text = src.lexed.no_comments.as_str();
+    for c in re.captures_iter(text) {
+        let (Some(all), Some(arg)) = (c.get(0), c.get(1)) else {
+            continue;
+        };
+        if !src.lexed.is_code(all.start()) {
+            continue;
+        }
+        let first = arg.as_str().split_whitespace().next().unwrap_or("");
+        let program = first.rsplit(['/', '\\']).next().unwrap_or(first);
+        let program = program.strip_suffix(".exe").unwrap_or(program);
+        if let Some(prod) = cat.command(program) {
+            uses.push(use_fact(
+                prod,
+                UseVia::Command,
+                evidence(
+                    src.path,
+                    Some(src.lines.at(arg.start())),
+                    &format!("runs {program}"),
+                    "externals.command",
+                    Confidence::Heuristic,
+                ),
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

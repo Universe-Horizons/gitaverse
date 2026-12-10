@@ -1,0 +1,151 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "GITHUB_TOKEN",
+      "source": "code",
+      "evidence": {
+        "path": "src/lib.rs",
+        "lines": {
+          "start": 17,
+          "lines": 1
+        },
+        "matched": "env::var(\"GITHUB_TOKEN\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "uses": [
+    {
+      "product": "git",
+      "name": "git",
+      "category": "localProgram",
+      "via": "command",
+      "relation": "calls",
+      "label": "runs",
+      "evidence": {
+        "path": "src/git.rs",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "runs git",
+        "detector": "externals.command",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "github-api",
+      "name": "GitHub API",
+      "category": "sourceHosting",
+      "via": "url",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/lib.rs",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "api.github.com",
+        "detector": "externals.host",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "github-api",
+      "name": "GitHub API",
+      "category": "sourceHosting",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/lib.rs",
+        "lines": {
+          "start": 17,
+          "lines": 1
+        },
+        "matched": "env::var(\"GITHUB_TOKEN\")",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "os-keychain",
+      "name": "OS keychain",
+      "category": "osService",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "credentials",
+      "evidence": {
+        "path": "Cargo.toml",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "dependency keyring",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "os-keychain",
+      "name": "OS keychain",
+      "category": "osService",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "credentials",
+      "evidence": {
+        "path": "src/lib.rs",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "use keyring",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "os-keychain",
+      "name": "OS keychain",
+      "category": "osService",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "credentials",
+      "evidence": {
+        "path": "src/lib.rs",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "use keyring",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql"
+  ],
+  "notFound": [
+    "entrypoints",
+    "prisma",
+    "sql"
+  ]
+}

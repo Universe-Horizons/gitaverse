@@ -1,0 +1,395 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "APP_PORT",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "APP_PORT",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "APP_PORT",
+      "source": "envFile",
+      "variant": "staging",
+      "evidence": {
+        "path": ".env.staging.example",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "APP_PORT",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "APP_PORT",
+      "source": "code",
+      "evidence": {
+        "path": "src/config.ts",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "process.env.APP_PORT",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "APP_PORT",
+      "source": "code",
+      "evidence": {
+        "path": "src/main.rs",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "env::var(\"APP_PORT\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "BUILD_ID",
+      "source": "code",
+      "evidence": {
+        "path": "src/main.rs",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "option_env!(\"BUILD_ID\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "CARGO_PKG_VERSION",
+      "source": "code",
+      "evidence": {
+        "path": "src/main.rs",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "env!(\"CARGO_PKG_VERSION\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "DATABASE_URL",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "DATABASE_URL",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "DATABASE_URL",
+      "source": "code",
+      "evidence": {
+        "path": "src/config.ts",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "process.env.DATABASE_URL",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "OPENAI_API_KEY",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "OPENAI_API_KEY",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "REDIS_URL",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "REDIS_URL",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "REDIS_URL",
+      "source": "code",
+      "evidence": {
+        "path": "src/config.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.REDIS_URL",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "SENTRY_DSN",
+      "source": "envFile",
+      "variant": "staging",
+      "evidence": {
+        "path": ".env.staging.example",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "SENTRY_DSN",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "SENTRY_DSN",
+      "source": "code",
+      "evidence": {
+        "path": "src/main.rs",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "env::var(\"SENTRY_DSN\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "SIGNING_KEY",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "SIGNING_KEY",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 10,
+          "lines": 1
+        },
+        "matched": "STRIPE_SECRET_KEY",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "code",
+      "evidence": {
+        "path": "src/config.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.STRIPE_SECRET_KEY",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "VITE_MODE",
+      "source": "code",
+      "evidence": {
+        "path": "src/config.ts",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "import.meta.env.VITE_MODE",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "uses": [
+    {
+      "product": "openai-api",
+      "name": "OpenAI API",
+      "category": "ai",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "OPENAI_API_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "envName",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "REDIS_URL",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "envName",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "src/config.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.REDIS_URL",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "sentry",
+      "name": "Sentry",
+      "category": "monitoring",
+      "via": "envName",
+      "relation": "calls",
+      "label": "error reports",
+      "evidence": {
+        "path": ".env.staging.example",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "SENTRY_DSN",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "sentry",
+      "name": "Sentry",
+      "category": "monitoring",
+      "via": "envName",
+      "relation": "calls",
+      "label": "error reports",
+      "evidence": {
+        "path": "src/main.rs",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "env::var(\"SENTRY_DSN\")",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 10,
+          "lines": 1
+        },
+        "matched": "STRIPE_SECRET_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/config.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.STRIPE_SECRET_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql"
+  ],
+  "notFound": [
+    "entrypoints",
+    "prisma",
+    "sql"
+  ]
+}

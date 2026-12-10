@@ -1,0 +1,61 @@
+// The shop's data model.
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+/// A customer or an administrator.
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique @map("email_address")
+  name      String?
+  role      Role      @default(CUSTOMER)
+  tags      String[]
+  orders    Order[]
+  profile   Profile?
+
+  @@map("users")
+}
+
+model Profile {
+  userId Int    @id
+  bio    String @db.Text // free text
+  user   User   @relation(fields: [userId], references: [id])
+}
+
+model Product {
+  sku   String @id
+  title String
+  price Decimal @db.Decimal(10, 2)
+  lines OrderLine[]
+}
+
+model Order {
+  id        Int         @id @default(autoincrement())
+  userId    Int
+  createdAt DateTime    @default(now()) @map("created_at")
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lines     OrderLine[]
+
+  @@map("orders")
+}
+
+model OrderLine {
+  orderId  Int
+  sku      String
+  quantity Int
+  order    Order   @relation(fields: [orderId], references: [id])
+  product  Product @relation(fields: [sku], references: [sku])
+
+  @@id([orderId, sku])
+  @@map("order_lines")
+}

@@ -1,0 +1,418 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "DATABASE_URL",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "DATABASE_URL",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "DATABASE_URL",
+      "source": "code",
+      "evidence": {
+        "path": "prisma/schema.prisma",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "env(\"DATABASE_URL\")",
+        "detector": "env.prisma",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [
+    {
+      "schemaRoot": "prisma",
+      "source": "prisma",
+      "name": "Order",
+      "provider": "postgresql",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 43,
+              "lines": 1
+            },
+            "matched": "id Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "userId",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "User",
+            "id"
+          ],
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 44,
+              "lines": 1
+            },
+            "matched": "userId Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "createdAt",
+          "ty": "DateTime",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 45,
+              "lines": 1
+            },
+            "matched": "createdAt DateTime @map(\"created_at\")",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "prisma/schema.prisma",
+        "lines": {
+          "start": 42,
+          "lines": 9
+        },
+        "matched": "model Order @@map(\"orders\")",
+        "detector": "prisma.model",
+        "confidence": "exact"
+      }
+    },
+    {
+      "schemaRoot": "prisma",
+      "source": "prisma",
+      "name": "OrderLine",
+      "provider": "postgresql",
+      "fields": [
+        {
+          "name": "orderId",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "Order",
+            "id"
+          ],
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 53,
+              "lines": 1
+            },
+            "matched": "orderId Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "sku",
+          "ty": "String",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "Product",
+            "sku"
+          ],
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 54,
+              "lines": 1
+            },
+            "matched": "sku String",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "quantity",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 55,
+              "lines": 1
+            },
+            "matched": "quantity Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "prisma/schema.prisma",
+        "lines": {
+          "start": 52,
+          "lines": 10
+        },
+        "matched": "model OrderLine @@map(\"order_lines\")",
+        "detector": "prisma.model",
+        "confidence": "exact"
+      }
+    },
+    {
+      "schemaRoot": "prisma",
+      "source": "prisma",
+      "name": "Product",
+      "provider": "postgresql",
+      "fields": [
+        {
+          "name": "sku",
+          "ty": "String",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 36,
+              "lines": 1
+            },
+            "matched": "sku String",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "title",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 37,
+              "lines": 1
+            },
+            "matched": "title String",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "price",
+          "ty": "Decimal",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 38,
+              "lines": 1
+            },
+            "matched": "price Decimal",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "prisma/schema.prisma",
+        "lines": {
+          "start": 35,
+          "lines": 6
+        },
+        "matched": "model Product",
+        "detector": "prisma.model",
+        "confidence": "exact"
+      }
+    },
+    {
+      "schemaRoot": "prisma",
+      "source": "prisma",
+      "name": "Profile",
+      "provider": "postgresql",
+      "fields": [
+        {
+          "name": "userId",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "User",
+            "id"
+          ],
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 30,
+              "lines": 1
+            },
+            "matched": "userId Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "bio",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 31,
+              "lines": 1
+            },
+            "matched": "bio String",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "prisma/schema.prisma",
+        "lines": {
+          "start": 29,
+          "lines": 5
+        },
+        "matched": "model Profile",
+        "detector": "prisma.model",
+        "confidence": "exact"
+      }
+    },
+    {
+      "schemaRoot": "prisma",
+      "source": "prisma",
+      "name": "User",
+      "provider": "postgresql",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "id Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "email",
+          "ty": "String",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 19,
+              "lines": 1
+            },
+            "matched": "email String @map(\"email_address\")",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "name",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "name String?",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "role",
+          "ty": "Role",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "prisma/schema.prisma",
+            "lines": {
+              "start": 21,
+              "lines": 1
+            },
+            "matched": "role Role",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "prisma/schema.prisma",
+        "lines": {
+          "start": 17,
+          "lines": 11
+        },
+        "matched": "model User @@map(\"users\")",
+        "detector": "prisma.model",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql"
+  ],
+  "notFound": [
+    "entrypoints",
+    "externals",
+    "sql"
+  ]
+}

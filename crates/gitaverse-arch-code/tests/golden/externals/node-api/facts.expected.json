@@ -1,0 +1,355 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "DATABASE_URL",
+      "source": "code",
+      "evidence": {
+        "path": "src/db.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.DATABASE_URL",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "REDIS_URL",
+      "source": "code",
+      "evidence": {
+        "path": "src/cache.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.REDIS_URL",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "SENDGRID_API_KEY",
+      "source": "code",
+      "evidence": {
+        "path": "src/mail.ts",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "process.env.SENDGRID_API_KEY",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "code",
+      "evidence": {
+        "path": "src/payments.ts",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "process.env.STRIPE_SECRET_KEY",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "uses": [
+    {
+      "host": "api.parcel-partner.io",
+      "name": "api.parcel-partner.io",
+      "category": "thirdPartyApi",
+      "via": "url",
+      "relation": "calls",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "src/partner.ts",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "api.parcel-partner.io",
+        "detector": "externals.host",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 10,
+          "lines": 1
+        },
+        "matched": "dependency pg",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "src/db.ts",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "import pg",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "connectionScheme",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "docker-compose.yml",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "scheme postgres://",
+        "detector": "externals.scheme",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "dependency ioredis",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "src/cache.ts",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "import ioredis",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "envName",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "src/cache.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.REDIS_URL",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "connectionScheme",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "docker-compose.yml",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "scheme redis://",
+        "detector": "externals.scheme",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "connectionScheme",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "src/cache.ts",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "scheme redis://",
+        "detector": "externals.scheme",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "sendgrid",
+      "name": "SendGrid",
+      "category": "email",
+      "via": "dependency",
+      "relation": "sends",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 13,
+          "lines": 1
+        },
+        "matched": "dependency @sendgrid/mail",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "sendgrid",
+      "name": "SendGrid",
+      "category": "email",
+      "via": "import",
+      "relation": "sends",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/mail.ts",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "import @sendgrid/mail",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "sendgrid",
+      "name": "SendGrid",
+      "category": "email",
+      "via": "envName",
+      "relation": "sends",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/mail.ts",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "process.env.SENDGRID_API_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "dependency",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 12,
+          "lines": 1
+        },
+        "matched": "dependency stripe",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "import",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/payments.ts",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "import stripe",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/payments.ts",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "process.env.STRIPE_SECRET_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql"
+  ],
+  "notFound": [
+    "entrypoints",
+    "prisma",
+    "sql"
+  ]
+}

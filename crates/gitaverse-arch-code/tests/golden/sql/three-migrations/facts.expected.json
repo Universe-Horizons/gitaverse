@@ -1,0 +1,309 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [
+    {
+      "schemaRoot": "db/migrations",
+      "source": "sql",
+      "name": "Order",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "BIGSERIAL",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "id BIGSERIAL",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "customerId",
+          "ty": "BIGINT",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "customers",
+            "id"
+          ],
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "customerId BIGINT",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "total",
+          "ty": "NUMERIC(10, 2)",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "total NUMERIC(10, 2)",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "note",
+          "ty": "TEXT",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 14,
+              "lines": 1
+            },
+            "matched": "note TEXT",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "db/migrations/001_create_tables.sql",
+        "lines": {
+          "start": 10,
+          "lines": 7
+        },
+        "matched": "CREATE TABLE Order",
+        "detector": "sql.table",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "db/migrations",
+      "source": "sql",
+      "name": "customers",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "BIGSERIAL",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 4,
+              "lines": 1
+            },
+            "matched": "id BIGSERIAL",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "email",
+          "ty": "VARCHAR(255)",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "email VARCHAR(255)",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "name",
+          "ty": "TEXT",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 6,
+              "lines": 1
+            },
+            "matched": "name TEXT",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "created_at",
+          "ty": "TIMESTAMP WITH TIME ZONE",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/001_create_tables.sql",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "created_at TIMESTAMP WITH TIME ZONE",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "country",
+          "ty": "CHAR(2)",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/002_payments.sql",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "country CHAR(2)",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "db/migrations/001_create_tables.sql",
+        "lines": {
+          "start": 3,
+          "lines": 6
+        },
+        "matched": "CREATE TABLE customers",
+        "detector": "sql.table",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "db/migrations",
+      "source": "sql",
+      "name": "payments",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "SERIAL",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/002_payments.sql",
+            "lines": {
+              "start": 2,
+              "lines": 1
+            },
+            "matched": "id SERIAL",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "order_id",
+          "ty": "BIGINT",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "Order",
+            "id"
+          ],
+          "evidence": {
+            "path": "db/migrations/002_payments.sql",
+            "lines": {
+              "start": 3,
+              "lines": 1
+            },
+            "matched": "order_id BIGINT",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "gateway",
+          "ty": "TEXT",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "db/migrations/002_payments.sql",
+            "lines": {
+              "start": 4,
+              "lines": 1
+            },
+            "matched": "provider TEXT",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "reference",
+          "ty": "TEXT",
+          "primary": false,
+          "unique": true,
+          "nullable": true,
+          "evidence": {
+            "path": "db/migrations/002_payments.sql",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "reference TEXT",
+            "detector": "sql.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "db/migrations/002_payments.sql",
+        "lines": {
+          "start": 1,
+          "lines": 6
+        },
+        "matched": "CREATE TABLE payments",
+        "detector": "sql.table",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql"
+  ],
+  "notFound": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma"
+  ]
+}

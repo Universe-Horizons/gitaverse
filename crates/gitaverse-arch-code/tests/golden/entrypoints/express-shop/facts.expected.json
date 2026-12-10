@@ -1,0 +1,322 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "PORT",
+      "source": "code",
+      "evidence": {
+        "path": "src/server.ts",
+        "lines": {
+          "start": 13,
+          "lines": 1
+        },
+        "matched": "process.env.PORT",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "code",
+      "evidence": {
+        "path": "src/routes/webhooks.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.STRIPE_SECRET_KEY",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "uses": [
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "dependency bullmq",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "src/queue.ts",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "import bullmq",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "src/worker.ts",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "import bullmq",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "import",
+      "relation": "publishes",
+      "label": "queue \"emails\"",
+      "evidence": {
+        "path": "src/queue.ts",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "queue \"emails\"",
+        "detector": "externals.queue",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "import",
+      "relation": "consumes",
+      "label": "queue \"emails\"",
+      "evidence": {
+        "path": "src/worker.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "queue \"emails\"",
+        "detector": "externals.queue",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "dependency",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "dependency stripe",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "import",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/routes/webhooks.ts",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "import stripe",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "src/routes/webhooks.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "process.env.STRIPE_SECRET_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "entrypoints": [
+    {
+      "kind": "http",
+      "method": "DELETE",
+      "path": "/orders/:id",
+      "evidence": {
+        "path": "src/routes/orders.ts",
+        "lines": {
+          "start": 14,
+          "lines": 1
+        },
+        "matched": "DELETE /orders/:id",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/health",
+      "evidence": {
+        "path": "src/server.ts",
+        "lines": {
+          "start": 10,
+          "lines": 1
+        },
+        "matched": "GET /health",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/orders",
+      "evidence": {
+        "path": "src/routes/orders.ts",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "GET /orders",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/orders/:id",
+      "evidence": {
+        "path": "src/routes/orders.ts",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "GET /orders/:id",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/orders",
+      "evidence": {
+        "path": "src/routes/orders.ts",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "POST /orders",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "webhook",
+      "method": "POST",
+      "path": "/webhooks/github",
+      "vendor": "github-api",
+      "evidence": {
+        "path": "src/routes/webhooks.ts",
+        "lines": {
+          "start": 12,
+          "lines": 1
+        },
+        "matched": "POST /webhooks/github",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "webhook",
+      "method": "POST",
+      "path": "/webhooks/payments",
+      "vendor": "stripe",
+      "evidence": {
+        "path": "src/routes/webhooks.ts",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "POST /webhooks/payments",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "queueConsumer",
+      "path": "emails",
+      "evidence": {
+        "path": "src/worker.ts",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "worker \"emails\"",
+        "detector": "entrypoint.queue",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql"
+  ],
+  "notFound": [
+    "prisma",
+    "sql"
+  ]
+}
