@@ -233,7 +233,7 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
     assert!(t.branch_pill);
     assert_eq!(t.sync, "↑2 ↓1");
     assert_eq!(t.state, "● 3 changed");
-    assert!(t.state_warn && !t.state_error);
+    assert!(t.state_warn && !t.state_error && !t.state_faint);
     assert_eq!(t.last, "fix login · 2 days ago");
     assert_eq!(
         t.tooltip,
@@ -248,7 +248,7 @@ fn a_read_row_shows_its_branch_changes_and_last_commit() {
     assert_eq!(t.name, "notes");
     assert_eq!(t.sync, "↑2");
     assert_eq!(t.state, "clean");
-    assert!(!t.state_warn);
+    assert!(!t.state_warn && !t.state_faint);
     // Without an upstream there is no ahead and behind.
     let t = row_text(&ready("notes", summary("main", 0)), false, NOW);
     assert_eq!(t.sync, "");
@@ -297,13 +297,16 @@ fn rows_not_read_failed_or_bare_say_so() {
     assert_eq!(t.state, "reading…");
     assert_eq!(t.state, READING);
     assert!(!t.state_warn && !t.state_error);
+    assert!(t.state_faint);
     row.summary = SummaryState::Loading;
-    assert_eq!(row_text(&row, false, NOW).state, READING);
+    let t = row_text(&row, false, NOW);
+    assert_eq!(t.state, READING);
+    assert!(t.state_faint);
 
     row.summary = SummaryState::Failed("Permission denied".to_owned());
     let t = row_text(&row, false, NOW);
     assert_eq!(t.state, "could not be read");
-    assert!(t.state_error);
+    assert!(t.state_error && !t.state_faint);
     assert_eq!(t.tooltip, "Permission denied");
 
     let mut bare = FolderRepoRow::new(repo("archive/site.git"));
@@ -311,6 +314,7 @@ fn rows_not_read_failed_or_bare_say_so() {
     let t = row_text(&bare, false, NOW);
     assert_eq!(t.chips, vec!["bare".to_owned()]);
     assert_eq!(t.state, "");
+    assert!(!t.state_faint);
     assert_eq!(
         t.tooltip,
         "Bare repositories have no working folder, so there is nothing to show yet."

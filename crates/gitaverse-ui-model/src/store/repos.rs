@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
-use super::session::RESTORE_REPO;
 use super::slice::{Slice, demo_slice, demo_tab, empty_slice, start_tab};
 use super::{
     AppStore, CHURN_BUDGET, CHURN_CHUNK, ChurnLoad, Inner, LOAD_STEP, Load, PendingChange,
@@ -19,8 +18,8 @@ use crate::bridge::{
 use crate::graph::{fmt_thousands, next_col};
 use crate::shared::{Extras, Shared};
 use crate::state::{
-    AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, SelectedFile,
-    Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
+    AppState, DiffState, FileArea, FileSource, IMAGINATION_TITLE_SUFFIX, Operation, RESTORE_REPO,
+    SelectedFile, Selection, Tab, TabKind, ToastOptions, folder_name, imagination_tab_id,
 };
 use crate::types::{Commit, StageState};
 

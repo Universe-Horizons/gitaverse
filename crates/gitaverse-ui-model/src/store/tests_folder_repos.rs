@@ -22,8 +22,8 @@ use crate::folder_repos::{
 };
 use crate::init::FolderSummary;
 use crate::session::{SESSION_TABS_MAX, SessionLayout, SessionState, SessionTab, SessionTabKind};
-use crate::state::{AppState, TabKind, Toast};
-use crate::store::{AppStore, StoreDeps, ViewHooks};
+use crate::state::{AppState, Tab, TabKind, Toast};
+use crate::store::{AppStore, StoreDeps, ViewHooks, initial_state};
 use crate::test_support::{FakeBridge, FakeState, ManualExecutor, bridge_error, snapshot};
 
 const ART: &str = "/home/ana/art";
@@ -481,6 +481,56 @@ fn only_the_first_two_hundred_load_until_the_list_scrolls_and_bare_ones_never() 
 }
 
 #[test]
+fn a_filter_reads_the_rows_it_shows_beyond_the_first_two_hundred() {
+    let w = art(|b| script(b, &many(260)));
+    let asked: Vec<String> = w.summary_calls().concat();
+    assert_eq!(
+        asked,
+        (0..200)
+            .map(|i| under(&format!("r{i:03}")))
+            .collect::<Vec<_>>()
+    );
+    // "r25" shows r025 (read already) and r250 to r259: a short list that never scrolls.
+    w.store.set_folder_repo_filter("r25");
+    w.ex.settle();
+    let all: Vec<String> = w.summary_calls().concat();
+    let wanted: Vec<String> = (250..260).map(|i| under(&format!("r{i:03}"))).collect();
+    assert_eq!(all[200..].to_vec(), wanted);
+    for p in &wanted {
+        assert_eq!(all.iter().filter(|a| *a == p).count(), 1);
+    }
+    assert_eq!(all.iter().filter(|a| **a == under("r025")).count(), 1);
+    let r = w.repos();
+    for p in &wanted {
+        let row = r.row(p).expect("the row");
+        assert!(matches!(row.summary, SummaryState::Ready(_)), "{p}");
+    }
+}
+
+#[test]
+fn a_filter_typed_while_the_scan_runs_is_read_when_the_scan_ends() {
+    let w = art(|b| {
+        script(b, &many(260));
+        b.folder_repos.hold_scans = true;
+    });
+    assert!(w.repos().scanning());
+    w.store.set_folder_repo_filter("r25");
+    w.ex.settle();
+    assert!(w.summary_calls().is_empty());
+    w.bridge.release_scan(0);
+    w.ex.settle();
+    assert_eq!(w.repos().status, ScanStatus::Done);
+    let all: Vec<String> = w.summary_calls().concat();
+    let mut wanted: Vec<String> = (0..200).map(|i| under(&format!("r{i:03}"))).collect();
+    wanted.extend((250..260).map(|i| under(&format!("r{i:03}"))));
+    assert_eq!(all, wanted);
+    let r = w.repos();
+    for i in visible_rows(&r) {
+        assert!(matches!(r.rows[i].summary, SummaryState::Ready(_)));
+    }
+}
+
+#[test]
 fn a_failure_marks_only_its_row() {
     let w = art(|b| {
         script(b, &[repo("a"), repo("b"), repo("c")]);
@@ -577,6 +627,29 @@ fn a_failed_scan_says_why_and_try_again_scans_again() {
     assert_eq!(w.rels(), vec!["a"]);
 }
 
+#[test]
+fn a_scan_the_backend_cancels_ends_as_stopped_with_its_rows() {
+    // The backend answers Cancelled although the store never cancelled the scan.
+    let w = art(|b| {
+        b.folder_repos.scans.insert(
+            ART.to_owned(),
+            Err(bridge_error("Cancelled", "The operation was cancelled.")),
+        );
+        b.folder_repos.hold_scans = true;
+    });
+    let id = w.scan_id(ART);
+    w.bridge.emit_folder_scan_progress(&id, 12, vec![repo("x")]);
+    w.ex.settle();
+    w.bridge.release_scan(0);
+    w.ex.settle();
+    assert!(!w.bridge.lock().tokens_of("scan_folder_repos")[0].is_cancelled());
+    // Not left "Looking for repositories…" for ever: stopped, with the rows found.
+    assert_eq!(w.repos().status, ScanStatus::Stopped);
+    assert_eq!(w.rels(), vec!["x"]);
+    assert_eq!(w.header(), "1 found · scan stopped");
+    assert_eq!(w.summary_calls(), vec![vec![under("x")]]);
+}
+
 // ------------------------------------------------------------------ filter, cursor, selection
 
 #[test]
@@ -624,6 +697,35 @@ fn the_filter_cursor_and_selection_work_on_the_visible_rows() {
 }
 
 // ------------------------------------------------------------------ opening
+
+#[test]
+fn a_tab_shows_a_repository_when_it_is_a_repository_tab_or_a_placeholder_opening_one() {
+    let tab = |id: &str, kind: TabKind, path: &str| Tab {
+        id: id.to_owned(),
+        name: crate::state::folder_name(path).to_owned(),
+        kind,
+        path: Some(path.to_owned()),
+        repo_id: None,
+    };
+    let mut s = initial_state(true);
+    s.tabs = vec![
+        tab("repo:shop", TabKind::Repo, SHOP),
+        // A bulk open's (or the session restore's) placeholder.
+        tab("restore:repo:7", TabKind::Loading, &under("notes")),
+        // An Imagination tab being restored for a folder: it shows no repository.
+        tab("restore:imagination:8", TabKind::Loading, &under("sketch")),
+        tab("folder:/home/ana/art", TabKind::Folder, ART),
+    ];
+    let open = s.open_repo_paths();
+    assert_eq!(
+        open.into_iter().collect::<Vec<_>>(),
+        vec![under("notes"), SHOP.to_owned()]
+    );
+    assert!(s.repo_open(SHOP));
+    assert!(s.repo_open(&under("notes")));
+    assert!(!s.repo_open(&under("sketch")));
+    assert!(!s.repo_open(ART));
+}
 
 #[test]
 fn opening_one_repository_shows_it_in_a_new_tab() {

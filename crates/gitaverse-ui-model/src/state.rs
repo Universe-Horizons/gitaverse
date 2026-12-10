@@ -218,6 +218,10 @@ impl Selection {
     }
 }
 
+/// The id prefix of a placeholder tab whose repository or folder is being opened: the session
+/// restore's (of a repository or folder tab) and the bulk open's (Rust addition).
+pub(crate) const RESTORE_REPO: &str = "restore:repo:";
+
 /// A tab (TS `Tab`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Tab {
@@ -231,6 +235,16 @@ pub struct Tab {
     pub path: Option<String>,
     /// A real repository: the core's session id.
     pub repo_id: Option<String>,
+}
+
+impl Tab {
+    /// The tab shows a repository ([`TabKind::Repo`]) or is opening one: a placeholder of the
+    /// session restore or of the bulk open ([`TabKind::Loading`] with a [`RESTORE_REPO`] id).
+    /// An Imagination tab's restore placeholder does not count.
+    pub(crate) fn shows_repo(&self) -> bool {
+        self.kind == TabKind::Repo
+            || (self.kind == TabKind::Loading && self.id.starts_with(RESTORE_REPO))
+    }
 }
 
 /// Facts about a real repository that the view model does not carry (TS `RepoMeta`).
@@ -1227,12 +1241,24 @@ impl AppState {
         self.folder_repos.get(self.active_folder()?)
     }
 
-    /// Whether a repository tab shows the repository at `path` (a folder home's row is then
-    /// marked `open`, and opening it switches to that tab).
+    /// Whether a tab shows the repository at `path` or is opening it, by the rule of
+    /// [`open_repo_paths`](Self::open_repo_paths) (a folder home's row is then marked `open`).
     pub fn repo_open(&self, path: &str) -> bool {
         self.tabs
             .iter()
-            .any(|t| t.kind == TabKind::Repo && t.path.as_deref() == Some(path))
+            .any(|t| t.shows_repo() && t.path.as_deref() == Some(path))
+    }
+
+    /// The paths of the repositories a tab shows ([`TabKind::Repo`]) or is opening (the
+    /// placeholders of the session restore and of the bulk open). A folder tab and an
+    /// Imagination tab's restore placeholder do not count. A folder home marks these rows
+    /// `open`.
+    pub fn open_repo_paths(&self) -> std::collections::BTreeSet<String> {
+        self.tabs
+            .iter()
+            .filter(|t| t.shows_repo())
+            .filter_map(|t| t.path.clone())
+            .collect()
     }
 
     /// Whether the Imagination tab `tab` (or any tab of a folder) has a git history: a folder

@@ -25,13 +25,11 @@ use crate::session::{
     SessionOptions, SessionState, SessionTab, SessionTabKind, WindowGeometry,
 };
 use crate::state::{
-    AppState, FileSource, IMAGINATION_TITLE_SUFFIX, SelectedFile, Selection, Tab, TabKind,
-    ToastOptions, folder_name,
+    AppState, FileSource, IMAGINATION_TITLE_SUFFIX, RESTORE_REPO, SelectedFile, Selection, Tab,
+    TabKind, ToastOptions, folder_name,
 };
 use crate::types::FileStatus;
 
-/// The id prefix of a restore placeholder of a repository or folder tab.
-pub(super) const RESTORE_REPO: &str = "restore:repo:";
 /// The id prefix of a restore placeholder of an Imagination tab.
 const RESTORE_IMAGINATION: &str = "restore:imagination:";
 /// The demo tab's id.

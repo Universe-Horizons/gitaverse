@@ -7,11 +7,12 @@
 //!   cancellation token, so one folder's scan never cancels another's; a new scan of the same
 //!   folder, Stop and closing the tab cancel it. Rows appear as the bridge's
 //!   [`BridgeEvent::FolderScanProgress`](crate::BridgeEvent::FolderScanProgress) events of the
-//!   current scan arrive; the final, sorted list replaces them and keeps the summaries,
+//!   current scan arrive; the final list replaces them and keeps the summaries,
 //!   selection and cursor of the paths still there.
 //! - **Summaries.** After a scan the first [`SUMMARY_FIRST`] rows that are not bare are read in
 //!   batches of [`SUMMARY_BATCH`], one batch at a time; the list asks for more as it scrolls
-//!   ([`AppStore::note_folder_rows_shown`]). Showing the tab again reloads them when they are
+//!   ([`AppStore::note_folder_rows_shown`]), and the first [`SUMMARY_FIRST`] rows a filter
+//!   shows are read too ([`AppStore::set_folder_repo_filter`]). Showing the tab again reloads them when they are
 //!   older than [`SUMMARIES_STALE_MS`] and scans again when the scan is older than
 //!   [`SCAN_STALE_MS`] or the folder's top-level folder count changed. A change of a repository
 //!   open in a tab reloads its row.
@@ -27,7 +28,6 @@ use std::sync::Arc;
 use gitaverse_kernel::{BoxFuture, CallOptions, CancellationToken};
 
 use super::AppStore;
-use super::session::RESTORE_REPO;
 use super::slice::empty_slice;
 use crate::bridge::{BridgeResult, GitBridge, RepoSnapshot};
 use crate::folder_repos::{
@@ -37,7 +37,7 @@ use crate::folder_repos::{
     bulk_open_reason, moved_cursor, visible_rows,
 };
 use crate::session::SESSION_TABS_MAX;
-use crate::state::{AppState, Confirm, Tab, TabKind, ToastOptions, folder_name};
+use crate::state::{AppState, Confirm, RESTORE_REPO, Tab, TabKind, ToastOptions, folder_name};
 
 /// The summary loads of one folder: the paths waiting and whether a batch is being read.
 #[derive(Debug)]
@@ -65,14 +65,12 @@ pub(super) struct BulkOpen {
     running: bool,
 }
 
-/// Whether a tab shows (or is about to show) the folder `path`: a repository or folder tab, or
-/// a placeholder being opened (as [`AppStore::open_repository`] counts them).
+/// Whether a tab shows (or is about to show) the folder `path`: a tab that shows or opens a
+/// repository (the rule of [`AppState::open_repo_paths`]), or a folder tab of that path.
 fn has_tab(s: &AppState, path: &str) -> bool {
-    s.tabs.iter().any(|t| {
-        let placeholder = t.kind == TabKind::Loading && t.id.starts_with(RESTORE_REPO);
-        (matches!(t.kind, TabKind::Repo | TabKind::Folder) || placeholder)
-            && t.path.as_deref() == Some(path)
-    })
+    s.tabs
+        .iter()
+        .any(|t| (t.shows_repo() || t.kind == TabKind::Folder) && t.path.as_deref() == Some(path))
 }
 
 impl AppStore {
@@ -215,7 +213,25 @@ impl AppStore {
         }
         let scan = match result {
             Ok(scan) => scan,
-            Err(e) if e.code == "Cancelled" => return,
+            Err(e) if e.code == "Cancelled" => {
+                // Cancelled by the backend, not by this store (its token is not cancelled): the
+                // scan ends as if stopped, with the rows found so far, instead of running forever.
+                let stopped = self.update(|s| {
+                    let Some(r) = s
+                        .folder_repos
+                        .get_mut(path)
+                        .filter(|r| r.scan_id == scan_id && r.scanning())
+                    else {
+                        return false;
+                    };
+                    r.status = ScanStatus::Stopped;
+                    true
+                });
+                if stopped {
+                    self.load_first_folder_summaries(path);
+                }
+                return;
+            }
             Err(e) => {
                 tracing::debug!(code = %e.code, "ui.store.folderScanFailed");
                 self.update(|s| {
@@ -351,7 +367,9 @@ impl AppStore {
     // ------------------------------------------------------------------ summaries
 
     /// Reads (again) the summaries of the folder `path`'s first [`SUMMARY_FIRST`] rows that are
-    /// not bare, and of the rows further down that were read already.
+    /// not bare, of the rows further down that were read already, and of the first
+    /// [`SUMMARY_FIRST`] rows the filter shows that are not bare (a filter typed while the scan
+    /// ran is honoured when it ends). No path is asked twice.
     fn load_first_folder_summaries(&self, path: &str) {
         let now = self.now_ms();
         let mut paths = Vec::new();
@@ -367,6 +385,18 @@ impl AppStore {
                 .filter(|(k, row)| *k < SUMMARY_FIRST || row.summary != SummaryState::Pending)
                 .map(|(_, row)| row.repo.path.clone())
                 .collect();
+            let shown: Vec<String> = visible_rows(r)
+                .into_iter()
+                .filter_map(|i| r.rows.get(i))
+                .filter(|row| !row.is_bare())
+                .take(SUMMARY_FIRST)
+                .map(|row| row.repo.path.clone())
+                .collect();
+            for p in shown {
+                if !paths.contains(&p) {
+                    paths.push(p);
+                }
+            }
             r.summaries_at_ms = Some(now);
             true
         });
@@ -611,10 +641,14 @@ impl AppStore {
         });
     }
 
-    /// The filter typed: it matches the relative path and the branch, ignoring case.
+    /// The filter typed: it matches the relative path and the branch, ignoring case. When no
+    /// scan of the folder runs, the first [`SUMMARY_FIRST`] rows it shows that are not bare and
+    /// not read yet are read (rows beyond the first [`SUMMARY_FIRST`] may show in a short list
+    /// that never scrolls).
     pub fn set_folder_repo_filter(&self, text: impl Into<String>) {
         let text = text.into();
         self.edit_folder_repos(|r| r.filter = text);
+        self.note_folder_rows_shown(SUMMARY_FIRST - 1);
     }
 
     /// Up, Down, Home, End, Page Up or Page Down in the list, `page` rows to a page.

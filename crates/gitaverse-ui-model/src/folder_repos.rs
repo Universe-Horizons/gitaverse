@@ -125,7 +125,8 @@ pub enum ScanCut {
 pub struct FolderScan {
     /// The scanned folder.
     pub root: String,
-    /// The repositories, sorted by relative path.
+    /// The repositories in the scan's order: nearer folders first, names in order within a
+    /// folder (the same tree always gives the same list).
     pub repos: Vec<FolderRepo>,
     /// Why the scan stopped early, if it did.
     pub cut: Option<ScanCut>,
@@ -158,7 +159,7 @@ pub struct LastCommit {
     pub summary: String,
     /// Its author's name.
     pub author: String,
-    /// Its author date, in milliseconds since the Unix epoch.
+    /// Its committer date, in milliseconds since the Unix epoch.
     pub time_ms: i64,
 }
 
@@ -181,7 +182,7 @@ pub struct FolderRepoSummary {
     pub conflicted: u32,
     /// The working copy has uncommitted changes.
     pub dirty: bool,
-    /// The unfinished operation (`merge`, `rebase`, `cherryPick`, `revert`, `bisect`), if any.
+    /// The unfinished operation (`merge`, `rebase`, `cherry-pick`, `revert`, `bisect`), if any.
     pub operation: Option<String>,
     /// The status listing was cut: there are at least `changed` changed files.
     pub truncated: bool,
@@ -271,7 +272,7 @@ pub enum ScanStatus {
 pub struct FolderRepos {
     /// The scan.
     pub status: ScanStatus,
-    /// The repositories found, sorted by relative path once the scan ends.
+    /// The repositories found, in the scan's order once it ends ([`FolderScan::repos`]).
     pub rows: Vec<FolderRepoRow>,
     /// Why the last scan stopped early, if it did.
     pub cut: Option<ScanCut>,
@@ -359,6 +360,10 @@ pub struct HeaderText {
 
 /// What a row shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "how the branch and the state are drawn, one flag each"
+)]
 pub struct RowText {
     /// The parent folders, faint, with the trailing `/` (`shop/`); empty for a direct child.
     pub parent: String,
@@ -379,6 +384,8 @@ pub struct RowText {
     pub state_warn: bool,
     /// `state` is drawn in the error colour (the summary failed).
     pub state_error: bool,
+    /// `state` is drawn faint (the summary is being read: `reading…`).
+    pub state_faint: bool,
     /// The last commit (`fix login · 2 days ago`); empty without one.
     pub last: String,
     /// The tooltip: the last commit's full summary, author and date, why the row could not be
@@ -567,6 +574,7 @@ pub fn row_text(row: &FolderRepoRow, open: bool, now_ms: i64) -> RowText {
     let s = match &row.summary {
         SummaryState::Pending | SummaryState::Loading => {
             READING.clone_into(&mut t.state);
+            t.state_faint = true;
             return t;
         }
         SummaryState::Failed(reason) => {
