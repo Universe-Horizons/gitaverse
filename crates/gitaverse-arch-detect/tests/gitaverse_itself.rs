@@ -1,8 +1,9 @@
 //! Gitaverse discovers itself (I): the live working tree, two levels above this crate, walked
-//! with the walk of the `discover` example. Only invariants are asserted, so the test survives
-//! new crates, new workflows and new external systems: among them, that build scripts, benches
-//! and examples prove nothing, that git is found where Gitaverse really locates it, and that the
-//! programs are linked, as inferred, to what their libraries use.
+//! with the walk of the `discover` example. Invariants are asserted, so the test survives new
+//! crates and new workflows: among them, that build scripts, benches and examples prove nothing,
+//! that git is found where Gitaverse really locates it, and that the programs are linked, as
+//! inferred, to what their libraries use. The external systems alone are pinned: a new one is
+//! either a system Gitaverse starts to talk to or a false find, and both are to be looked at.
 
 #![allow(
     clippy::unwrap_used,
@@ -20,7 +21,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use gitaverse_arch_detect::{DiscoverOptions, discover, is_test_data};
-use gitaverse_arch_model::{ArchModel, Confidence, ContainerKind, Evidence, validate};
+use gitaverse_arch_model::{
+    ArchModel, Confidence, ContainerKind, Evidence, ExternalCategory, validate,
+};
 use gitaverse_change_map::{PathKind, path_kind};
 
 use support::walk;
@@ -157,6 +160,37 @@ fn gitaverse_discovers_itself() {
         "{:?}",
         anthropic.evidence
     );
+    // GitLab, proven by the adapter that keeps its host as a bare `gitlab.com`.
+    let gitlab = m
+        .externals
+        .iter()
+        .find(|e| e.id.as_str() == "ext:gitlab-api")
+        .expect("ext:gitlab-api");
+    assert_eq!(&*gitlab.name, "GitLab API");
+    assert_eq!(gitlab.category, ExternalCategory::SourceHosting);
+    assert!(
+        gitlab.evidence.iter().any(|e| &*e.path
+            == "crates/gitaverse-adapter-hosting-gitlab/src/lib.rs"
+            && &*e.matched == "gitlab.com"),
+        "{:?}",
+        gitlab.evidence
+    );
+
+    // The external systems Gitaverse talks to, and no other.
+    let externals: BTreeSet<&str> = m.externals.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(
+        externals,
+        BTreeSet::from([
+            "ext:anthropic-api",
+            "ext:azure-devops",
+            "ext:bitbucket-api",
+            "ext:git",
+            "ext:github-api",
+            "ext:gitlab-api",
+            "ext:os-keychain",
+        ])
+    );
+
     for absent in ["ext:postgresql", "ext:stripe", "ext:sendgrid"] {
         assert!(
             m.externals.iter().all(|e| e.id.as_str() != absent),
