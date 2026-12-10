@@ -6,7 +6,6 @@
     clippy::assert_is_empty,
     clippy::unwrap_used,
     clippy::expect_used,
-    clippy::panic,
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "real-git tests: assertions, and the tests change the fixture folder with std::fs"
@@ -14,7 +13,7 @@
 
 mod support;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 use futures_lite::future::zip;
@@ -32,10 +31,6 @@ fn o() -> CallOptions {
 
 fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
-}
-
-fn real(p: &str) -> PathBuf {
-    std::fs::canonicalize(p).unwrap()
 }
 
 /// A stack and a fixture folder built in its scratch directory.
@@ -92,13 +87,14 @@ fn the_default_scan_finds_the_expected_repositories_with_their_kinds() {
     assert_eq!(rels(&r), expected);
     assert_eq!(*kind(&r, "archive/site.git"), FolderRepoKind::Bare);
     assert_eq!(*kind(&r, "shop/api"), FolderRepoKind::Repository);
-    let FolderRepoKind::LinkedWorktree { main: Some(main) } = kind(&r, "shop/api-hotfix") else {
-        panic!(
-            "not a linked worktree with its main: {:?}",
-            kind(&r, "shop/api-hotfix")
-        );
-    };
-    assert_eq!(real(main), real(&text(&f.shop_api)));
+    // git names the main repository by its real path; the scan names it as it spells the root
+    // (on macOS the temporary folder is reached through a link).
+    assert_eq!(
+        *kind(&r, "shop/api-hotfix"),
+        FolderRepoKind::LinkedWorktree {
+            main: Some(text(&f.shop_api))
+        }
+    );
     assert!(r.depth_limited, "deep/a/b/c/d/e/far is 7 levels down");
     assert_eq!(r.cut, None);
     assert_eq!(r.unreadable, 0);

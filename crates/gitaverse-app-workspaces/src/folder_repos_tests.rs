@@ -157,6 +157,40 @@ mod scan_folder {
     }
 
     #[test]
+    fn names_a_main_repository_inside_the_folder_as_the_scan_spells_it() {
+        let fs = InMemoryFileSystem::new();
+        seed_repos(&fs, &["/w/main"]);
+        // git names the main repository by another spelling of the same folder.
+        fs.symlink("/alias", "/w");
+        fs.seed([("/w/wt/.git", "gitdir: /alias/main/.git/worktrees/wt\n")]);
+        let calls = Calls::default();
+        let r = scan_with(&fs, "/w", &FolderScanOptions::default(), &calls).unwrap();
+        let wt = r.repos.iter().find(|x| x.rel == "wt").unwrap();
+        let spelled = FolderRepoKind::LinkedWorktree {
+            main: Some("/w/main".to_owned()),
+        };
+        assert_eq!(wt.kind, spelled);
+        // The progress rows carry it too.
+        let passed: Vec<FolderRepo> = calls
+            .into_inner()
+            .unwrap()
+            .into_iter()
+            .flat_map(|(f, _)| f)
+            .collect();
+        assert_eq!(passed, r.repos);
+        // Scanned through the link, the rows and the main repository use the link's spelling.
+        let r = scan_default(&fs, "/alias");
+        let wt = r.repos.iter().find(|x| x.rel == "wt").unwrap();
+        assert_eq!(wt.path, "/alias/wt");
+        assert_eq!(
+            wt.kind,
+            FolderRepoKind::LinkedWorktree {
+                main: Some("/alias/main".to_owned())
+            }
+        );
+    }
+
+    #[test]
     fn lists_a_bare_repository_and_ignores_names_that_only_look_bare() {
         let fs = InMemoryFileSystem::new();
         bare(&fs, "/w/site.git");
@@ -302,12 +336,55 @@ mod scan_folder {
         let deep = scan(&fs, "/w", &with(|o| o.max_depth = 4)).unwrap();
         assert_eq!(rels(&deep), ["a/b/r2", "a/b/c/r3"]);
         assert!(!deep.depth_limited);
-        // Only the root is read at depth 0; its links are still listed.
+        // Only the root is read at depth 0, and its links are one level deeper: not listed.
         fs.symlink("/w/link", "/w/a/b/r2");
         let root_only = scan(&fs, "/w", &with(|o| o.max_depth = 0)).unwrap();
-        assert_eq!(rels(&root_only), ["link"]);
+        assert_eq!(rels(&root_only), Vec::<&str>::new());
         assert!(root_only.depth_limited);
         assert_eq!(root_only.directories, 1);
+    }
+
+    #[test]
+    fn a_link_below_the_depth_limit_is_not_listed_and_a_deeper_scan_lists_it() {
+        let fs = InMemoryFileSystem::new();
+        seed_repos(&fs, &["/outside/tool"]);
+        fs.symlink("/w/a/l", "/outside/tool");
+        // `a` is at the limit: its link would be at depth 2, deeper than any folder listed.
+        let calls = Calls::default();
+        let limited = scan_with(&fs, "/w", &with(|o| o.max_depth = 1), &calls).unwrap();
+        assert_eq!(rels(&limited), Vec::<&str>::new());
+        assert!(limited.depth_limited);
+        assert!(
+            calls
+                .into_inner()
+                .unwrap()
+                .iter()
+                .all(|(f, _)| f.is_empty())
+        );
+        let deeper = scan(&fs, "/w", &with(|o| o.max_depth = 2)).unwrap();
+        assert_eq!(rels(&deeper), ["a/l"]);
+        assert_eq!(deeper.repos[0].depth, 2);
+        assert!(deeper.repos[0].via_symlink);
+        assert!(!deeper.depth_limited);
+    }
+
+    #[test]
+    fn a_link_in_the_root_at_depth_zero_is_not_listed_and_says_a_deeper_scan_would() {
+        let fs = InMemoryFileSystem::new();
+        seed_repos(&fs, &["/outside/tool"]);
+        fs.symlink("/w/tool-link", "/outside/tool");
+        // A link to a folder that is no repository says nothing.
+        fs.seed_dir("/outside/plain");
+        fs.symlink("/w/plain-link", "/outside/plain");
+        let r = scan(&fs, "/w", &with(|o| o.max_depth = 0)).unwrap();
+        assert_eq!(rels(&r), Vec::<&str>::new());
+        assert!(r.depth_limited);
+        assert_eq!(r.directories, 1);
+        let fs = InMemoryFileSystem::new();
+        fs.seed_dir("/outside/plain");
+        fs.symlink("/w/plain-link", "/outside/plain");
+        let r = scan(&fs, "/w", &with(|o| o.max_depth = 0)).unwrap();
+        assert!(!r.depth_limited);
     }
 
     #[test]

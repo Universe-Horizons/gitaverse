@@ -26,8 +26,8 @@ use serde::{Deserialize, Serialize};
 use crate::call::call_of;
 use crate::errors::{fail, js_cmp, ws_message};
 use crate::paths::{
-    base_name, is_absolute_path, join_name, normalize_absolute, parent_of, path_key_of,
-    resolve_against,
+    base_name, is_absolute_path, is_windows_path, join_name, normalize_absolute, parent_of,
+    path_key_of, resolve_against,
 };
 use crate::pool::{MAX_CONCURRENCY, Slot, clamp_option, map_pool};
 use crate::repo_scan::{RepoKind, detect_repository};
@@ -39,8 +39,9 @@ use crate::wip_service::{StatusCounts, StatusReader, WipOperation, WipUpstream, 
 #[serde(rename_all = "camelCase")]
 pub struct FolderScanOptions {
     /// Directory levels below the root that are searched (the root is level 0): a directory at
-    /// this level is read, so a repository there is found, but nothing below it is (default 5,
-    /// 0 to 32).
+    /// this level is read, so a repository there is found, but nothing below it is, neither its
+    /// sub-directories nor its links (a link in it would be one level deeper) (default 5, 0 to
+    /// 32).
     pub max_depth: u32,
     /// Most repositories listed; one more found stops the scan with [`ScanCut::Repos`] (default
     /// 500, 1 to 10 000).
@@ -76,7 +77,10 @@ pub enum FolderRepoKind {
     /// A linked worktree (`.git` file: `gitdir: …/worktrees/<name>`).
     LinkedWorktree {
         /// The working tree of the main repository, when it can be derived from the `gitdir`
-        /// line (the folder that holds the `.git` directory with `worktrees/`).
+        /// line (the folder that holds the `.git` directory with `worktrees/`). When it lies
+        /// inside the scanned folder (compared by real path) it is spelled as the scan spells
+        /// its rows, `<root as scanned>/<path below it>`, though git names it by its real path;
+        /// otherwise it is the path the `.git` file names.
         main: Option<String>,
     },
     /// A submodule checkout found outside its superproject's search (`.git` file:
@@ -124,7 +128,8 @@ pub struct FolderScan {
     pub repos: Vec<FolderRepo>,
     /// Set when the scan stopped at a budget.
     pub cut: Option<ScanCut>,
-    /// Directories at `max_depth` had sub-directories that were not searched.
+    /// Directories at `max_depth` had sub-directories that were not searched, or links to a
+    /// repository that were not listed (a deeper scan finds them).
     pub depth_limited: bool,
     /// Directories (and links) that could not be read and were skipped.
     pub unreadable: u32,
@@ -400,13 +405,48 @@ async fn kind_of_link(
     }
 }
 
-/// The real path of `path` as a comparison key; `None` when it cannot be resolved.
-async fn real_key(fs: &dyn FileSystemPort, path: &str, o: &CallOptions) -> Result<Option<String>> {
+/// The real path of `path`; `None` when it cannot be resolved.
+async fn real_path(fs: &dyn FileSystemPort, path: &str, o: &CallOptions) -> Result<Option<String>> {
     match fs.realpath(Path::new(path), o).await {
-        Ok(real) => Ok(Some(path_key_of(&real.to_string_lossy()))),
+        Ok(real) => Ok(Some(real.to_string_lossy().into_owned())),
         Err(e) if is_cancel(e.code()) => Err(e),
         Err(_) => Ok(None),
     }
+}
+
+/// The real path of `path` as a comparison key; `None` when it cannot be resolved.
+async fn real_key(fs: &dyn FileSystemPort, path: &str, o: &CallOptions) -> Result<Option<String>> {
+    Ok(real_path(fs, path, o).await?.map(|real| path_key_of(&real)))
+}
+
+/// The names of the path `inner` below the folder `outer` (empty when they are the same
+/// folder), compared segment by segment (ignoring case on Windows); `None` when `inner` is not
+/// inside `outer`.
+fn names_below(outer: &str, inner: &str) -> Option<Vec<String>> {
+    let windows = is_windows_path(outer);
+    let names = |p: &str| -> Option<Vec<String>> {
+        let n = normalize_absolute(p)?.replace('\\', "/");
+        Some(
+            n.split('/')
+                .filter(|x| !x.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        )
+    };
+    let (outer, inner) = (names(outer)?, names(inner)?);
+    let same = |a: &String, b: &String| {
+        if windows {
+            a.to_lowercase() == b.to_lowercase()
+        } else {
+            a == b
+        }
+    };
+    let rest = inner.get(outer.len()..)?;
+    outer
+        .iter()
+        .zip(&inner)
+        .all(|(a, b)| same(a, b))
+        .then(|| rest.to_vec())
 }
 
 fn invalid_limit(key: &'static str, fallback: &'static str) -> AppError {
@@ -477,9 +517,53 @@ struct Scan<'a> {
     /// Found since the last progress report.
     fresh: Vec<FolderRepo>,
     out: FolderScan,
+    /// The root as scanned (normalised).
+    root: String,
+    /// The root's real path, once a linked worktree needed it (`None` until then, or when it
+    /// could not be resolved).
+    root_real: Option<String>,
+    /// The root's real path was asked for (once per scan).
+    root_resolved: bool,
+    /// Each main repository named by a `.git` file, in the scan's spelling.
+    mains: HashMap<String, String>,
 }
 
 impl Scan<'_> {
+    /// `kind` with a linked worktree's main repository in the scan's own spelling: when its
+    /// real path lies inside the root's real path, `<root as scanned>/<path below it>`;
+    /// otherwise as the `.git` file names it (also when a real path cannot be resolved). The
+    /// root and each main repository are resolved once per scan.
+    async fn in_scan_spelling(&mut self, kind: FolderRepoKind) -> Result<FolderRepoKind> {
+        let FolderRepoKind::LinkedWorktree { main: Some(main) } = kind else {
+            return Ok(kind);
+        };
+        if let Some(spelled) = self.mains.get(&main) {
+            return Ok(FolderRepoKind::LinkedWorktree {
+                main: Some(spelled.clone()),
+            });
+        }
+        if !self.root_resolved {
+            self.root_real = real_path(self.fs, &self.root, self.o).await?;
+            self.root_resolved = true;
+        }
+        let spelled = match self.root_real.clone() {
+            Some(root_real) => real_path(self.fs, &main, self.o)
+                .await?
+                .and_then(|main_real| names_below(&root_real, &main_real))
+                .map(|names| {
+                    names
+                        .iter()
+                        .fold(self.root.clone(), |path, name| join_name(&path, name))
+                }),
+            None => None,
+        }
+        .unwrap_or_else(|| main.clone());
+        self.mains.insert(main, spelled.clone());
+        Ok(FolderRepoKind::LinkedWorktree {
+            main: Some(spelled),
+        })
+    }
+
     /// Lists `repo` (found while reading `dir`). False when the list is full.
     async fn add(&mut self, repo: FolderRepo) -> Result<bool> {
         let real = real_key(self.fs, &repo.path, self.o).await?;
@@ -506,6 +590,31 @@ impl Scan<'_> {
         self.fresh.clear();
     }
 
+    /// Notes whether a link of `dir`, a directory at `max_depth`, leads to a repository: such a
+    /// link would be one level deeper than any folder listed, so it is not listed, but a deeper
+    /// scan would list it ([`FolderScan::depth_limited`]). Stops at the first one.
+    async fn links_past_the_limit(
+        &mut self,
+        dir: &Pending,
+        entries: &[(String, FileKind)],
+    ) -> Result<()> {
+        for (name, kind) in entries {
+            if self.out.depth_limited {
+                return Ok(());
+            }
+            if *kind != FileKind::Symlink || !self.rules.wanted(&dir.path, name) {
+                continue;
+            }
+            match kind_of_link(self.fs, &join_name(&dir.path, name), self.o).await {
+                Ok(Some(_)) => self.out.depth_limited = true,
+                Ok(None) => {}
+                Err(e) if is_cancel(e.code()) => return Err(e),
+                Err(_) => self.out.unreadable = self.out.unreadable.saturating_add(1),
+            }
+        }
+        Ok(())
+    }
+
     /// Lists the links of `dir` whose target is a repository. False when the list is full.
     async fn links(&mut self, dir: &Pending, entries: &[(String, FileKind)]) -> Result<bool> {
         for (name, kind) in entries {
@@ -522,6 +631,7 @@ impl Scan<'_> {
                     continue;
                 }
             };
+            let kind = self.in_scan_spelling(kind).await?;
             let rel = rel_join(&dir.rel, name);
             let repo = FolderRepo {
                 depth: depth_of(&rel),
@@ -537,8 +647,9 @@ impl Scan<'_> {
         Ok(true)
     }
 
-    /// Reads one directory and queues its sub-directories into `next` (unless it is at
-    /// `max_depth`). False when the scan must stop.
+    /// Reads one directory, lists its links to repositories and queues its sub-directories into
+    /// `next`; at `max_depth` (`at_limit`) it only notes whether anything was left below it.
+    /// False when the scan must stop.
     async fn visit(
         &mut self,
         dir: &Pending,
@@ -558,6 +669,7 @@ impl Scan<'_> {
         if !dir.rel.is_empty()
             && let Some(kind) = kind_of_listing(self.fs, &dir.path, &listing, self.o).await?
         {
+            let kind = self.in_scan_spelling(kind).await?;
             let repo = FolderRepo {
                 path: dir.path.clone(),
                 rel: dir.rel.clone(),
@@ -568,16 +680,21 @@ impl Scan<'_> {
             return self.add(repo).await;
         }
         let entries = sorted_by_name(&listing);
+        if at_limit {
+            // Nothing below this level is listed: a wanted sub-directory, or a link to a
+            // repository, only says that a deeper scan would find more.
+            self.out.depth_limited |= entries.iter().any(|(name, kind)| {
+                *kind == FileKind::Directory && self.rules.wanted(&dir.path, name)
+            });
+            self.links_past_the_limit(dir, &entries).await?;
+            return Ok(true);
+        }
         if !self.links(dir, &entries).await? {
             return Ok(false);
         }
         for (name, kind) in &entries {
             if *kind != FileKind::Directory || !self.rules.wanted(&dir.path, name) {
                 continue;
-            }
-            if at_limit {
-                self.out.depth_limited = true;
-                break;
             }
             next.push(Pending {
                 path: join_name(&dir.path, name),
@@ -622,11 +739,17 @@ impl Scan<'_> {
 ///   same tree always gives the same list. A directory with a `.git` entry, or a bare
 ///   repository, is listed and never searched further.
 /// - Symbolic links are never followed; a link whose target is a repository is listed with
-///   `via_symlink`. Two rows with the same real path are listed once: the real folder wins over
-///   a link to it (whatever the order they were found in), and of two links the first stays.
+///   `via_symlink`, within the levels searched: a link in a directory at `max_depth` is not
+///   listed and sets `depth_limited`. Two rows with the same real path are listed once: the
+///   real folder wins over a link to it (whatever the order they were found in), and of two
+///   links the first stays.
 /// - Generated folders (`node_modules`, `target`, …), macOS packages (`*.app`, …), hidden
 ///   directories (unless `include_hidden`) and `Library` directly under `home` are skipped.
 /// - A sub-directory that cannot be read is counted in `unreadable` and skipped.
+/// - A linked worktree's main repository is given in the scan's own spelling when it lies
+///   inside the root (compared by real path): git names it by its real path, which differs
+///   from the root as scanned when the root's path goes through a link (`/var` and
+///   `/private/var` on macOS). The root and each main repository are resolved once per scan.
 /// - `on_progress(found, directories)` receives the repositories found since its previous
 ///   call, after each directory that yields some and every 250 directories read even when
 ///   there are none. Every repository is passed once, in list order. A link passed there may
@@ -673,6 +796,10 @@ pub async fn scan_folder(
             unreadable: 0,
             directories: 0,
         },
+        root: root.clone(),
+        root_real: None,
+        root_resolved: false,
+        mains: HashMap::new(),
     };
     scan.run(root, options.max_depth, options.max_directories)
         .await?;
