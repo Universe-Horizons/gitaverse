@@ -1,0 +1,1212 @@
+//! The Architecture view on GPUI's headless test platform (ui-spec.md sections 2 to 7 and 15):
+//! the whole-view states, the tabs and the canvas at the layout's rectangles, selection and
+//! evidence, the highlight and its fade, the legend, the dots and their rest, what a tick
+//! redraws, the glide, a transition, the outline, the canvas keys, the Flows tab, the limits,
+//! Save and Export, and the three themes.
+//!
+//! The test platform has no text system and records no accessibility tree, so the tests find
+//! elements by their debug selectors (the cards carry markers of what they were painted with)
+//! and check the store's state; the texts come from `gitaverse_ui_model::architecture`.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![expect(
+    clippy::assert_is_empty,
+    reason = "tests: an empty or a non-empty list reads best as is_empty"
+)]
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use gitaverse_testing::FakeClock;
+use gitaverse_ui_architecture::{ArchitectureView, color_tag};
+use gitaverse_ui_model::architecture::{
+    ArchDiscovery, ArchLayout, ArchModel, ArchStatus, ArchView, Cut, Diagram, ElementId,
+    ElementKind, GLIDE_MS, HIGHLIGHT_MS, INVALID_TEXT, LegendKey, MAX_PARTS, NEWER_TEXT,
+    NODE_STEPPED, STALE_TEXT, SavedFile, Shape, TRANSITION_MS, Tone, cuts_text, demo_model,
+    is_canvas, left_out_text, placeholder_text,
+};
+use gitaverse_ui_model::demo::DEMO_NOW;
+use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
+use gitaverse_ui_model::{AppStore, GitBridge, StoreDeps, ThemeKind, ViewHooks};
+use gitaverse_ui_theme::{IconName, StoreHandle, Theme};
+use gpui::{
+    AppContext as _, Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollWheelEvent,
+    TestAppContext, TouchPhase, VisualTestContext, point, px, size,
+};
+
+const SHOP: &str = "/home/ana/code/shop";
+
+struct Win<'a> {
+    store: Arc<AppStore>,
+    clock: FakeClock,
+    view: Entity<ArchitectureView>,
+    bridge: Option<Arc<FakeBridge>>,
+    window: &'a mut VisualTestContext,
+}
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+/// A window with the Architecture view over a store on the test's executor, with a
+/// `FakeClock` at the demo's time.
+fn open(cx: &mut TestAppContext, bridge: Option<Arc<FakeBridge>>) -> Win<'_> {
+    let clock = FakeClock::starting_at(
+        Duration::from_millis(u64::try_from(DEMO_NOW).unwrap()),
+        Duration::ZERO,
+    );
+    let ex = cx.executor();
+    let store = AppStore::new(StoreDeps {
+        clock: Arc::new(clock.clone()),
+        bridge: bridge.clone().map(|b| b as Arc<dyn GitBridge>),
+        spawn: Arc::new(move |f| ex.spawn(f).detach()),
+    });
+    cx.update(|cx| gitaverse_ui_theme::init(cx, ThemeKind::Dark));
+    let handle = cx.new(|cx| StoreHandle::new(Arc::clone(&store), cx));
+    let (view, window) =
+        cx.add_window_view(move |window, cx| ArchitectureView::new(handle, window, cx));
+    window.simulate_resize(size(px(1440.0), px(900.0)));
+    // The window is in front: the dots run only then, and focus events are delivered only then.
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    Win {
+        store,
+        clock,
+        view,
+        bridge,
+        window,
+    }
+}
+
+/// The demo repository with its Architecture shown (the demo model, no bridge).
+fn demo(cx: &mut TestAppContext) -> Win<'_> {
+    let mut w = open(cx, None);
+    w.store.open_demo();
+    w.store.show_architecture();
+    w.settle();
+    assert_eq!(w.v().status, ArchStatus::Ready);
+    w
+}
+
+/// [`demo`] on `diagram`.
+fn demo_on(cx: &mut TestAppContext, diagram: Diagram) -> Win<'_> {
+    let mut w = demo(cx);
+    w.store.set_arch_diagram(diagram);
+    w.settle();
+    w
+}
+
+/// `/home/ana/code/shop` through the fake bridge, its discovery answering `discovery` (the
+/// demo model by default), with Architecture shown.
+fn shop(cx: &mut TestAppContext, discovery: Option<ArchDiscovery>) -> Win<'_> {
+    let bridge = FakeBridge::new();
+    if let Some(d) = discovery {
+        bridge
+            .lock()
+            .architecture
+            .discoveries
+            .insert(SHOP.to_owned(), Ok(d));
+    }
+    shop_with(cx, bridge)
+}
+
+fn shop_with(cx: &mut TestAppContext, bridge: Arc<FakeBridge>) -> Win<'_> {
+    let ex = cx.executor();
+    let mut w = open(cx, Some(bridge));
+    ex.spawn(w.store.open_repository(SHOP)).detach();
+    w.settle();
+    w.store.show_architecture();
+    w.settle();
+    w
+}
+
+fn found(model: ArchModel) -> ArchDiscovery {
+    ArchDiscovery {
+        model: Arc::new(model),
+        saved: SavedFile::Missing,
+        saved_document: None,
+    }
+}
+
+/// The demo model with `n` more components in its first component's layer and containers (so
+/// that the Components diagram folds most of them into a group node).
+fn with_components(n: usize) -> ArchModel {
+    let mut m = demo_model();
+    let template = m.components.first().cloned().expect("a component");
+    for i in 0..n {
+        let mut c = template.clone();
+        let dir = format!("packages/extra-{i:04}");
+        c.id = ElementId::component_package(&dir);
+        c.name = Arc::from(format!("extra-{i:04}"));
+        c.root = Arc::from(dir);
+        m.components.push(c);
+    }
+    m
+}
+
+/// The demo model with `n` more containers (clones of its first one).
+fn with_containers(n: usize) -> ArchModel {
+    let mut m = demo_model();
+    let template = m.containers.first().cloned().expect("a container");
+    for i in 0..n {
+        let mut c = template.clone();
+        let name = format!("svc-{i:04}");
+        c.id = ElementId::container(&format!("services/{name}"), &name);
+        c.name = Arc::from(name);
+        m.containers.push(c);
+    }
+    m
+}
+
+impl Win<'_> {
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.window.run_until_parked();
+        }
+    }
+
+    fn v(&self) -> ArchView {
+        self.store
+            .state()
+            .active_architecture()
+            .cloned()
+            .expect("a view")
+    }
+
+    fn layout(&self) -> Arc<ArchLayout> {
+        self.v().layout.expect("a layout")
+    }
+
+    fn bridge(&self) -> &Arc<FakeBridge> {
+        self.bridge.as_ref().expect("a bridge")
+    }
+
+    fn bounds(&mut self, selector: &str) -> Bounds<Pixels> {
+        self.window
+            .debug_bounds(leak(selector))
+            .unwrap_or_else(|| panic!("no element {selector}"))
+    }
+
+    fn has(&mut self, selector: &str) -> bool {
+        self.window.debug_bounds(leak(selector)).is_some()
+    }
+
+    fn click(&mut self, selector: &str) {
+        let b = self.bounds(selector);
+        self.window.simulate_click(b.center(), Modifiers::none());
+        self.settle();
+    }
+
+    /// Clicks `selector` near its left edge (a row whose middle holds another button).
+    fn click_start(&mut self, selector: &str) {
+        let b = self.bounds(selector);
+        let at = point(b.origin.x + px(6.0), b.center().y);
+        self.window.simulate_click(at, Modifiers::none());
+        self.settle();
+    }
+
+    fn hover(&mut self, selector: &str) {
+        let b = self.bounds(selector);
+        self.window
+            .simulate_mouse_move(b.center(), None, Modifiers::none());
+        self.settle();
+    }
+
+    /// Moves the pointer onto the privacy line, off every part and row.
+    fn leave(&mut self) {
+        self.hover("arch-privacy");
+    }
+
+    fn keys(&mut self, keystrokes: &str) {
+        self.window.simulate_keystrokes(keystrokes);
+        self.settle();
+    }
+
+    /// The key of the drawn part named `title`.
+    fn part(&self, title: &str) -> String {
+        self.layout()
+            .nodes
+            .iter()
+            .find(|n| n.title == title)
+            .map_or_else(|| panic!("no part {title}"), |n| n.key.clone())
+    }
+
+    fn id_of(&self, title: &str) -> ElementId {
+        self.layout()
+            .nodes
+            .iter()
+            .find(|n| n.title == title)
+            .and_then(|n| n.id.clone())
+            .unwrap_or_else(|| panic!("no part {title}"))
+    }
+
+    fn focus_canvas(&mut self) {
+        let view = self.view.clone();
+        self.window.update(|window, cx| {
+            let handle = view.read(cx).diagram().read(cx).focus_handle().clone();
+            window.focus(&handle, cx);
+        });
+        self.settle();
+    }
+
+    fn focus_outline(&mut self) {
+        let view = self.view.clone();
+        self.window.update(|window, cx| {
+            let handle = view.read(cx).outline().read(cx).focus_handle().clone();
+            window.focus(&handle, cx);
+        });
+        self.settle();
+    }
+
+    /// Advances the store's clock (firing its timers) by `ms`.
+    fn advance(&mut self, ms: u64) {
+        self.clock.advance_ms(ms);
+        self.settle();
+    }
+
+    /// Advances the store's clock and the test executor's clock (the views' timers) by `ms`.
+    fn advance_both(&mut self, ms: u64) {
+        self.clock.advance_ms(ms);
+        self.window
+            .executor()
+            .advance_clock(Duration::from_millis(ms));
+        self.settle();
+    }
+
+    /// Delivers the frame a view asked for and draws it.
+    fn next_frame(&mut self) {
+        self.window.update(|window, cx| {
+            window.simulate_next_frame(cx);
+        });
+        self.settle();
+    }
+
+    fn opacity(&mut self, key: &str) -> f32 {
+        let view = self.view.clone();
+        let key = key.to_owned();
+        self.window.update(|_, cx| {
+            view.read(cx)
+                .diagram()
+                .read(cx)
+                .card_opacity(&key)
+                .unwrap_or_else(|| panic!("no card {key}"))
+        })
+    }
+
+    fn drawn_zoom(&mut self) -> f64 {
+        let view = self.view.clone();
+        self.window
+            .update(|_, cx| view.read(cx).diagram().read(cx).drawn_zoom())
+    }
+
+    fn count(&mut self, f: impl Fn(&ArchitectureView, &gpui::App) -> usize) -> usize {
+        let view = self.view.clone();
+        self.window.update(|_, cx| f(view.read(cx), cx))
+    }
+
+    /// The dots the last paint drew (their centres) and whether the dots hold their timer.
+    fn dots(&mut self) -> (Vec<(f32, f32)>, bool) {
+        let view = self.view.clone();
+        self.window.update(|_, cx| {
+            let dots = view.read(cx).dots().read(cx);
+            (
+                dots.painted().iter().map(|d| (d.x, d.y)).collect(),
+                dots.holds_timer(),
+            )
+        })
+    }
+
+    /// Asserts that every card of the layout is drawn at its rectangle times `zoom`.
+    fn assert_cards_at(&mut self, zoom: f64) {
+        let layout = self.layout();
+        let canvas = self.bounds("arch-canvas");
+        let view = self.view.clone();
+        let (ox, oy) = self
+            .window
+            .update(|_, cx| view.read(cx).diagram().read(cx).drawn_offset());
+        for n in &layout.nodes {
+            let b = self.bounds(&format!("arch-card-{}", n.key));
+            #[expect(clippy::cast_possible_truncation, reason = "canvas coordinates")]
+            let want = (
+                f32::from(canvas.origin.x) + ox + (n.rect.x * zoom) as f32,
+                f32::from(canvas.origin.y) + oy + (n.rect.y * zoom) as f32,
+                (n.rect.w * zoom) as f32,
+                (n.rect.h * zoom) as f32,
+            );
+            let got = (
+                f32::from(b.origin.x),
+                f32::from(b.origin.y),
+                f32::from(b.size.width),
+                f32::from(b.size.height),
+            );
+            assert!(
+                (got.0 - want.0).abs() < 0.6
+                    && (got.1 - want.1).abs() < 0.6
+                    && (got.2 - want.2).abs() < 0.6
+                    && (got.3 - want.3).abs() < 0.6,
+                "card {} at {got:?}, want {want:?}",
+                n.key
+            );
+        }
+    }
+
+    /// The width a card of `key` is drawn at.
+    fn card_width(&mut self, key: &str) -> f32 {
+        f32::from(self.bounds(&format!("arch-card-{key}")).size.width)
+    }
+}
+
+// ------------------------------------------------------------------ whole-view states
+
+#[gpui::test]
+fn reading_shows_its_phase_and_stop_and_the_first_time_card_reads_again(cx: &mut TestAppContext) {
+    let bridge = FakeBridge::new();
+    bridge.lock().architecture.hold_discoveries = true;
+    let mut w = shop_with(cx, Arc::clone(&bridge));
+    assert!(matches!(w.v().status, ArchStatus::Loading { .. }));
+    assert!(w.has("arch-reading"));
+    assert!(w.has("arch-phase:Listing files…"));
+    w.click("button-arch-stop");
+    assert_eq!(w.v().status, ArchStatus::Idle);
+    assert!(w.has("arch-first"));
+    assert!(!w.has("arch-reading"));
+    let calls = bridge.lock().architecture.discover_calls.len();
+    w.click("button-arch-read");
+    assert_eq!(bridge.lock().architecture.discover_calls.len(), calls + 1);
+    assert!(w.has("arch-reading"));
+    bridge.release_discovery(1);
+    w.settle();
+    assert_eq!(w.v().status, ArchStatus::Ready);
+    assert!(w.has("tab-arch-tab-overview"));
+    assert!(w.has("arch-overview"));
+}
+
+#[gpui::test]
+fn a_failed_read_says_why_and_tries_again(cx: &mut TestAppContext) {
+    let bridge = FakeBridge::new();
+    bridge.lock().architecture.discoveries.insert(
+        SHOP.to_owned(),
+        Err(bridge_error("Io", "permission denied")),
+    );
+    let mut w = shop_with(cx, Arc::clone(&bridge));
+    assert!(matches!(w.v().status, ArchStatus::Failed(_)));
+    assert!(w.has("arch-failed-text:Could not read this folder: permission denied"));
+    let calls = bridge.lock().architecture.discover_calls.len();
+    bridge.lock().architecture.discoveries.remove(SHOP);
+    w.click("button-arch-retry");
+    assert_eq!(bridge.lock().architecture.discover_calls.len(), calls + 1);
+    assert_eq!(w.v().status, ArchStatus::Ready);
+    assert!(!w.has("arch-failed"));
+}
+
+#[gpui::test]
+fn a_folder_with_nothing_recognisable_says_so(cx: &mut TestAppContext) {
+    let mut m = demo_model();
+    m.actors.clear();
+    m.externals.clear();
+    m.containers.clear();
+    m.components.clear();
+    m.entities.clear();
+    m.relations.clear();
+    m.environments.clear();
+    m.pipelines.clear();
+    m.flows.clear();
+    m.config.clear();
+    m.notes.clear();
+    let mut w = shop(cx, Some(found(m)));
+    assert!(w.has("arch-nothing"));
+    assert!(!w.has("arch-head"));
+}
+
+#[gpui::test]
+fn the_lines_under_the_head_show_the_cuts_the_newer_file_and_stale(cx: &mut TestAppContext) {
+    let mut m = demo_model();
+    m.coverage.cuts = vec![Cut {
+        limit: Arc::from("files read"),
+        detail: Arc::from("5000 files is the limit (1240 were left out)"),
+    }];
+    let mut w = shop(
+        cx,
+        Some(ArchDiscovery {
+            saved: SavedFile::Newer,
+            ..found(m)
+        }),
+    );
+    let cuts = cuts_text(&w.v().model.unwrap()).unwrap();
+    assert!(w.has(&format!("arch-cuts:{cuts}")));
+    assert!(w.has(&format!("arch-newer:{NEWER_TEXT}")));
+    // Save is disabled while the saved file is from a newer Gitaverse.
+    let saves = w.bridge().lock().architecture.saves.len();
+    w.click("button-arch-save");
+    assert_eq!(w.bridge().lock().architecture.saves.len(), saves);
+    w.store.set_arch_diagram(Diagram::Containers);
+    w.settle();
+    w.click("button-arch-cuts-details");
+    assert_eq!(w.v().diagram, Diagram::Overview);
+    assert!(w.has("arch-overview-coverage"));
+    w.click("icon-button-arch-cuts-dismiss");
+    assert!(w.v().cuts_dismissed);
+    assert!(!w.has(&format!("arch-cuts:{cuts}")));
+    w.store.update(|s| {
+        if let Some(v) = s.architecture.views.get_mut(SHOP) {
+            v.stale = true;
+        }
+        true
+    });
+    w.settle();
+    assert!(w.has(&format!("arch-stale:{STALE_TEXT}")));
+    let calls = w.bridge().lock().architecture.discover_calls.len();
+    w.click("button-arch-stale-refresh");
+    assert_eq!(
+        w.bridge().lock().architecture.discover_calls.len(),
+        calls + 1
+    );
+}
+
+#[gpui::test]
+fn a_saved_file_that_cannot_be_read_says_saving_replaces_it(cx: &mut TestAppContext) {
+    let mut w = shop(
+        cx,
+        Some(ArchDiscovery {
+            saved: SavedFile::Invalid,
+            ..found(demo_model())
+        }),
+    );
+    assert!(w.has(&format!("arch-invalid:{INVALID_TEXT}")));
+    assert!(
+        w.has("arch-save-dot"),
+        "the model differs from the saved file"
+    );
+    let saves = w.bridge().lock().architecture.saves.len();
+    w.click("button-arch-save");
+    assert_eq!(
+        w.bridge().lock().architecture.saves.len(),
+        saves + 1,
+        "Save stays enabled"
+    );
+}
+
+#[gpui::test]
+fn save_and_export_call_their_actions(cx: &mut TestAppContext) {
+    let mut w = shop(cx, None);
+    w.click("button-arch-save");
+    assert_eq!(w.bridge().lock().architecture.saves.len(), 1);
+    assert_eq!(w.bridge().lock().architecture.saves[0].0, SHOP);
+    w.click("button-arch-export");
+    assert!(w.v().export.is_some(), "Export opens its dialog");
+    assert_eq!(w.bridge().lock().architecture.previews.len(), 1);
+}
+
+// ------------------------------------------------------------------ the tabs and the canvas
+
+#[gpui::test]
+fn the_tabs_switch_diagrams_and_draw_every_part_at_its_rectangle(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    assert!(w.has("arch-overview"));
+    let mut tones: BTreeSet<Tone> = BTreeSet::new();
+    for d in Diagram::ALL.into_iter().filter(|d| is_canvas(*d)) {
+        w.click(&format!("tab-arch-tab-{}", d.name()));
+        assert_eq!(w.v().diagram, d);
+        assert!(w.has(&format!("tab-selected-arch-tab-{}", d.name())));
+        assert!(w.has("arch-canvas"), "{d:?} draws a canvas");
+        let layout = w.layout();
+        assert!(!layout.nodes.is_empty(), "the demo draws {d:?}");
+        w.assert_cards_at(1.0);
+        for n in &layout.nodes {
+            assert!(
+                w.has(&format!("arch-card-{}-tone-{}", n.key, n.tone.name())),
+                "the card of {} carries its tone",
+                n.key
+            );
+            assert!(
+                IconName::from_name(n.icon).is_some(),
+                "the icon {} resolves",
+                n.icon
+            );
+            tones.insert(n.tone);
+        }
+        w.store.set_arch_zoom(0.8);
+        w.settle();
+        w.assert_cards_at(0.8);
+        w.store.set_arch_zoom(1.0);
+        w.settle();
+    }
+    for tone in Tone::KINDS {
+        assert!(tones.contains(&tone), "the demo shows {tone:?}");
+    }
+    for name in gitaverse_ui_model::architecture::ICONS {
+        assert!(
+            IconName::from_name(name).is_some(),
+            "the icon {name} resolves"
+        );
+    }
+    w.click("tab-arch-tab-flows");
+    assert!(w.has("arch-flows"));
+    w.click("tab-arch-tab-overview");
+    assert!(w.has("arch-overview"));
+}
+
+#[gpui::test]
+fn an_empty_diagram_shows_its_placeholder(cx: &mut TestAppContext) {
+    let mut m = demo_model();
+    m.entities.clear();
+    m.relations
+        .retain(|r| r.from.kind() != ElementKind::Entity && r.to.kind() != ElementKind::Entity);
+    let mut w = shop(cx, Some(found(m)));
+    w.click("tab-arch-tab-data");
+    let text = w
+        .v()
+        .layout
+        .and_then(|l| l.placeholder.clone())
+        .unwrap_or_else(|| placeholder_text(Diagram::Data).to_owned());
+    assert!(w.has(&format!("arch-placeholder:{text}")));
+    assert!(!w.has("arch-canvas"));
+}
+
+// ------------------------------------------------------------------ selection and evidence
+
+#[gpui::test]
+fn a_click_selects_a_part_and_details_show_its_evidence(cx: &mut TestAppContext) {
+    let mut w = shop(cx, None);
+    let copied = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = Arc::clone(&copied);
+    let _hooks = w.store.register_view(ViewHooks {
+        copy_text: Some(Arc::new(move |t: &str| {
+            sink.lock().unwrap().push(t.to_owned());
+        })),
+        ..ViewHooks::default()
+    });
+    w.click("tab-arch-tab-containers");
+    assert!(w.has("arch-details-hint"));
+    let api = w.part("api");
+    let api_id = w.id_of("api");
+    w.click(&format!("arch-card-{api}"));
+    assert_eq!(w.v().selection, Some(api_id.clone()));
+    assert!(w.has(&format!("arch-card-{api}-selected")));
+    assert!(w.has("arch-details-name:api"));
+    assert!(!w.has("arch-details-hint"));
+    let model = w.v().model.unwrap();
+    let d = gitaverse_ui_model::architecture::details(&model, None, &api_id).unwrap();
+    assert!(!d.evidence.is_empty());
+    assert!(w.has("arch-evidence-0"));
+    w.click("arch-evidence-0");
+    assert_eq!(w.bridge().lock().architecture.excerpts.len(), 1);
+    assert!(w.has("arch-excerpt-lines-0"), "the excerpt shows its lines");
+    w.click("button-arch-copy-0");
+    let want = gitaverse_ui_model::architecture::evidence_copy_text(
+        &gitaverse_ui_model::architecture::evidence_of(&model, &api_id)[0],
+    );
+    assert_eq!(*copied.lock().unwrap(), [want]);
+    // A relation row selects the other part; its label selects the relation.
+    let r = d.relations.first().cloned().expect("api has relations");
+    w.click_start(&format!("arch-relation-{}", r.id));
+    assert_eq!(w.v().selection, Some(r.other.clone()));
+    let back = gitaverse_ui_model::architecture::details(&model, None, &r.other)
+        .unwrap()
+        .relations
+        .into_iter()
+        .find(|x| x.other == api_id)
+        .expect("the relation back to api");
+    w.click(&format!("arch-relation-label-{}", back.id));
+    assert_eq!(w.v().selection, Some(back.id.clone()));
+}
+
+#[gpui::test]
+fn the_demo_says_it_has_no_files_to_read(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let api = w.part("api");
+    w.click(&format!("arch-card-{api}"));
+    w.click("arch-evidence-0");
+    let text = gitaverse_ui_model::architecture::DEMO_EXCERPT_TEXT;
+    assert!(w.has(&format!("arch-excerpt-failed-0:{text}")));
+    assert!(
+        !w.has("button-arch-open-0"),
+        "the demo has no folder to open a file in"
+    );
+}
+
+// ------------------------------------------------------------------ hover and its fade
+
+#[gpui::test]
+fn hovering_a_part_lights_its_neighbours_and_lays_nothing_out(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let layout = w.layout();
+    let api = w.part("api");
+    let i = layout.node_by_key(&api).unwrap();
+    w.hover(&format!("arch-card-{api}"));
+    assert_eq!(w.v().hover, Some(w.id_of("api")));
+    let mut stepped = 0;
+    for (j, n) in layout.nodes.iter().enumerate() {
+        let lit = j == i || layout.neighbours[i].contains(&j);
+        stepped += usize::from(!lit);
+        let word = if lit { "lit" } else { "stepped" };
+        assert!(
+            w.has(&format!("arch-card-{}-{word}", n.key)),
+            "{} is {word}",
+            n.key
+        );
+    }
+    assert!(stepped > 0, "some part steps back");
+    w.leave();
+    assert_eq!(w.v().hover, None);
+    for n in &layout.nodes {
+        assert!(w.has(&format!("arch-card-{}-normal", n.key)));
+    }
+    let layouts = w.store.arch_layouts_built();
+    let paths = w.count(ArchitectureView::paths_built);
+    for _ in 0..20 {
+        for n in &layout.nodes {
+            w.hover(&format!("arch-card-{}", n.key));
+        }
+        w.leave();
+    }
+    assert_eq!(w.store.arch_layouts_built(), layouts);
+    assert_eq!(w.count(ArchitectureView::paths_built), paths);
+}
+
+#[gpui::test]
+fn a_change_of_highlight_fades_on_the_same_card(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let layout = w.layout();
+    let api = w.part("api");
+    let i = layout.node_by_key(&api).unwrap();
+    let far = layout
+        .nodes
+        .iter()
+        .enumerate()
+        .find(|(j, _)| *j != i && !layout.neighbours[i].contains(j))
+        .map(|(_, n)| n.key.clone())
+        .expect("a part that steps back");
+    let card = format!("arch-card-{far}");
+    let before = w.bounds(&card);
+    w.hover(&format!("arch-card-{api}"));
+    assert!(
+        (w.opacity(&far) - 1.0).abs() < 1e-3,
+        "the fade starts from the screen"
+    );
+    w.advance(u64::from(HIGHLIGHT_MS / 2));
+    w.next_frame();
+    let mid = w.opacity(&far);
+    assert!(mid < 1.0 && mid > NODE_STEPPED, "half-way: {mid}");
+    assert_eq!(w.bounds(&card), before, "the same card, in the same place");
+    w.advance(u64::from(HIGHLIGHT_MS));
+    w.next_frame();
+    assert!((w.opacity(&far) - NODE_STEPPED).abs() < 1e-3);
+    assert!(w.has(&format!("{card}-opacity-{NODE_STEPPED:.2}")));
+    assert_eq!(w.bounds(&card), before);
+    // With the Motion chip off the end state is drawn in the same frame.
+    w.leave();
+    w.click("chip-arch-motion");
+    assert!(!w.v().motion);
+    assert!((w.opacity(&far) - 1.0).abs() < 1e-3);
+    w.hover(&format!("arch-card-{api}"));
+    assert!((w.opacity(&far) - NODE_STEPPED).abs() < 1e-3);
+}
+
+// ------------------------------------------------------------------ the legend
+
+#[gpui::test]
+fn the_legend_lists_the_kinds_and_lights_them_over_a_selection(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let layout = w.layout();
+    let present: BTreeSet<Tone> = layout.nodes.iter().map(|n| n.tone).collect();
+    for tone in Tone::KINDS {
+        assert_eq!(
+            w.has(&format!("arch-legend-{}", tone.name())),
+            present.contains(&tone),
+            "the legend lists {tone:?} only when drawn"
+        );
+    }
+    let api = w.part("api");
+    w.click(&format!("arch-card-{api}"));
+    assert!(w.v().selection.is_some());
+    w.hover("arch-legend-database");
+    assert_eq!(w.v().legend_hover, Some(LegendKey::Tone(Tone::Database)));
+    for n in &layout.nodes {
+        let word = if n.tone == Tone::Database {
+            "lit"
+        } else {
+            "stepped"
+        };
+        assert!(w.has(&format!("arch-card-{}-{word}", n.key)), "{}", n.key);
+    }
+    w.leave();
+    assert_eq!(w.v().legend_hover, None);
+    w.click("button-arch-legend-toggle");
+    assert!(!w.v().legend_open);
+    assert!(!w.has("arch-legend-database"));
+    w.click("button-arch-legend-toggle");
+    assert!(w.has("arch-legend-database"));
+}
+
+// ------------------------------------------------------------------ motion
+
+#[gpui::test]
+fn dots_run_along_the_links_while_motion_is_on(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let (dots, timer) = w.dots();
+    assert!(
+        !dots.is_empty(),
+        "dots run on the demo's Containers diagram"
+    );
+    assert!(timer, "the dots keep their timer");
+    assert!(w.has(&format!("arch-dots-count-{}", dots.len())));
+    w.advance_both(200);
+    let (later, _) = w.dots();
+    assert_ne!(dots, later, "a mark moved");
+    w.click("chip-arch-motion");
+    let (dots, timer) = w.dots();
+    assert!(dots.is_empty());
+    assert!(!timer);
+    assert!(w.has("arch-dots-count-0"));
+}
+
+#[gpui::test]
+fn reduced_motion_paints_no_dot_and_moves_nothing(cx: &mut TestAppContext) {
+    let mut w = shop(cx, Some(found(with_components(30))));
+    w.click("tab-arch-tab-components");
+    w.window.update(|_, cx| cx.set_reduce_motion(true));
+    w.store.set_reduce_motion(true);
+    w.settle();
+    let (dots, timer) = w.dots();
+    assert!(dots.is_empty());
+    assert!(!timer);
+    let group = w
+        .layout()
+        .nodes
+        .iter()
+        .find(|n| n.shape == Shape::Group)
+        .map(|n| n.key.clone())
+        .expect("a group node");
+    w.click(&format!("arch-card-{group}"));
+    assert!(w.v().expanded_groups.contains(&group));
+    assert!(w.v().transition.is_none(), "no transition");
+    w.assert_cards_at(w.v().zoom);
+}
+
+#[gpui::test]
+fn a_tick_renders_only_the_dots_and_an_idle_diagram_rests(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let outline = w.count(ArchitectureView::outline_renders);
+    let diagram = w.count(ArchitectureView::diagram_renders);
+    let details = w.count(ArchitectureView::details_renders);
+    let dots = w.count(ArchitectureView::dots_renders);
+    for _ in 0..10 {
+        w.window
+            .executor()
+            .advance_clock(Duration::from_millis(u64::from(1_000 / 30_u32) + 1));
+        w.settle();
+    }
+    assert!(w.count(ArchitectureView::dots_renders) >= dots + 10);
+    assert_eq!(w.count(ArchitectureView::outline_renders), outline);
+    assert_eq!(w.count(ArchitectureView::diagram_renders), diagram);
+    assert_eq!(w.count(ArchitectureView::details_renders), details);
+    w.advance_both(u64::from(gitaverse_ui_model::architecture::FLOW_REST_MS) + 100);
+    let (marks, timer) = w.dots();
+    assert!(marks.is_empty(), "the dots rest");
+    assert!(!timer, "no timer runs");
+    let api = w.part("api");
+    w.hover(&format!("arch-card-{api}"));
+    let (marks, timer) = w.dots();
+    assert!(!marks.is_empty(), "a touch brings them back");
+    assert!(timer);
+}
+
+// ------------------------------------------------------------------ the glide
+
+#[gpui::test]
+fn fit_and_the_zoom_keys_glide_and_a_wheel_zoom_ends_a_glide(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.focus_canvas();
+    let z0 = w.v().zoom;
+    w.keys("0");
+    let z1 = w.v().zoom;
+    assert!(
+        (z1 - z0).abs() > 1e-6,
+        "Fit puts its zoom into the state at once"
+    );
+    assert!(
+        (w.drawn_zoom() - z0).abs() < 1e-6,
+        "the glide starts where it was"
+    );
+    w.advance(u64::from(GLIDE_MS / 2));
+    w.next_frame();
+    let mid = w.drawn_zoom();
+    assert!(mid > z0.min(z1) && mid < z0.max(z1), "half-way: {mid}");
+    w.advance(u64::from(GLIDE_MS));
+    w.next_frame();
+    assert!((w.drawn_zoom() - z1).abs() < 1e-6);
+    let api = w.part("api");
+    #[expect(clippy::cast_possible_truncation, reason = "a card's width")]
+    let want = (gitaverse_ui_model::architecture::CARD_W * z1) as f32;
+    assert!((w.card_width(&api) - want).abs() < 0.6);
+    // `+` twice adds two steps to the state's zoom.
+    w.keys("+");
+    w.keys("+");
+    let step = gitaverse_ui_model::ARCH_ZOOM_STEP;
+    assert!((w.v().zoom - (z1 + 2.0 * step)).abs() < 1e-6);
+    // A wheel zoom during a glide ends it.
+    let view = w.view.clone();
+    assert!(
+        w.window
+            .update(|_, cx| view.read(cx).diagram().read(cx).gliding())
+    );
+    let centre = w.bounds("arch-canvas").center();
+    w.window.simulate_event(ScrollWheelEvent {
+        position: centre,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(10.0))),
+        modifiers: Modifiers::control(),
+        touch_phase: TouchPhase::Moved,
+    });
+    w.settle();
+    assert!(
+        !w.window
+            .update(|_, cx| view.read(cx).diagram().read(cx).gliding())
+    );
+    assert!((w.drawn_zoom() - w.v().zoom).abs() < 1e-6);
+    // With the Motion chip off the cards are at the new zoom in the same frame.
+    w.click("chip-arch-motion");
+    w.focus_canvas();
+    w.keys("1");
+    assert!((w.v().zoom - 1.0).abs() < 1e-6);
+    assert!((w.drawn_zoom() - 1.0).abs() < 1e-6);
+    w.assert_cards_at(1.0);
+}
+
+// ------------------------------------------------------------------ a transition
+
+#[gpui::test]
+fn opening_a_group_node_moves_the_cards_through_a_transition(cx: &mut TestAppContext) {
+    let mut w = shop(cx, Some(found(with_components(30))));
+    w.click("tab-arch-tab-components");
+    let layout = w.layout();
+    let group = layout
+        .nodes
+        .iter()
+        .find(|n| n.shape == Shape::Group)
+        .map(|n| n.key.clone())
+        .expect("a group node");
+    assert!(w.has(&format!("arch-layer-{}", layout.groups[0].key)));
+    w.click(&format!("arch-card-{group}"));
+    let t = w.v().transition.expect("a transition");
+    let frame = gitaverse_ui_model::architecture::arch_frame(&t, w.store.now_ms());
+    let canvas = w.bounds("arch-canvas");
+    let view = w.view.clone();
+    let (ox, oy) = w
+        .window
+        .update(|_, cx| view.read(cx).diagram().read(cx).drawn_offset());
+    let zoom = w.v().zoom;
+    for nf in &frame.nodes {
+        let key = match nf.node {
+            gitaverse_ui_model::architecture::FrameRef::To(j) => t.to.nodes[j].key.clone(),
+            gitaverse_ui_model::architecture::FrameRef::From(i) => t.from.nodes[i].key.clone(),
+        };
+        let b = w.bounds(&format!("arch-card-{key}"));
+        #[expect(clippy::cast_possible_truncation, reason = "canvas coordinates")]
+        let want = (
+            f32::from(canvas.origin.x) + ox + (nf.rect.x * zoom) as f32,
+            f32::from(canvas.origin.y) + oy + (nf.rect.y * zoom) as f32,
+        );
+        assert!(
+            (f32::from(b.origin.x) - want.0).abs() < 0.6
+                && (f32::from(b.origin.y) - want.1).abs() < 0.6,
+            "{key} at the frame's place"
+        );
+    }
+    w.advance(u64::from(TRANSITION_MS));
+    assert!(w.v().transition.is_none(), "the store's timer ended it");
+    w.next_frame();
+    w.assert_cards_at(zoom);
+}
+
+// ------------------------------------------------------------------ the outline
+
+#[gpui::test]
+fn the_outline_filters_selects_and_moves_with_its_keys(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let all = w.count(|v, cx| v.outline().read(cx).row_count());
+    assert!(all > 0);
+    let redis = w
+        .v()
+        .model
+        .unwrap()
+        .containers
+        .iter()
+        .find(|c| &*c.name == "Redis")
+        .map(|c| c.id.clone())
+        .expect("the demo's redis");
+    w.click("arch-outline-filter");
+    w.window.simulate_input("redis");
+    w.settle();
+    assert_eq!(w.v().filter, "redis");
+    let some = w.count(|v, cx| v.outline().read(cx).row_count());
+    assert!(some < all, "the filter narrows the rows");
+    w.click(&format!("arch-outline-{redis}"));
+    assert_eq!(w.v().selection, Some(redis.clone()));
+    w.store.set_arch_filter("");
+    w.settle();
+    w.focus_outline();
+    w.keys("home");
+    let first = w.count(|v, cx| usize::from(v.outline().read(cx).active().is_some()));
+    assert_eq!(first, 1);
+    let active = |w: &mut Win<'_>| {
+        let view = w.view.clone();
+        w.window
+            .update(|_, cx| view.read(cx).outline().read(cx).active().map(str::to_owned))
+    };
+    assert_eq!(active(&mut w).as_deref(), Some("section:Services"));
+    w.keys("down");
+    let item = active(&mut w).unwrap();
+    assert!(!item.starts_with("section:"));
+    assert_eq!(
+        w.v().hover.map(|h| h.to_string()),
+        Some(item.clone()),
+        "the outline's row lights its part while it has the focus"
+    );
+    w.keys("left");
+    assert_eq!(active(&mut w).as_deref(), Some("section:Services"));
+    w.keys("left");
+    assert!(w.v().collapsed.contains("Services"));
+    w.keys("right");
+    assert!(!w.v().collapsed.contains("Services"));
+    w.keys("end");
+    assert_ne!(active(&mut w).as_deref(), Some("section:Services"));
+}
+
+#[gpui::test]
+fn an_outline_row_of_another_diagram_names_it(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let model = w.v().model.unwrap();
+    let entity = model.entities.first().cloned().unwrap();
+    // Filtered to the entity, so that its row is on screen.
+    w.store.set_arch_filter(&entity.name);
+    w.settle();
+    let tip = gitaverse_ui_model::architecture::drawn_in_text(Diagram::Data);
+    assert!(w.has(&format!("arch-outline-tip-{}-{tip}", entity.id)));
+    let api = w.id_of("api");
+    w.store.set_arch_filter("");
+    w.settle();
+    assert!(
+        !w.has(&format!(
+            "arch-outline-tip-{api}-{}",
+            gitaverse_ui_model::architecture::drawn_in_text(Diagram::Containers)
+        )),
+        "a part the diagram draws has no such tooltip"
+    );
+}
+
+// ------------------------------------------------------------------ the canvas keys
+
+#[gpui::test]
+fn the_canvas_keys_move_select_clear_and_zoom(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let layout = w.layout();
+    // Nothing highlighted: no label. The Labels chip shows every link's label.
+    for e in layout.edges.iter().filter(|e| !e.label.is_empty()) {
+        assert!(!w.has(&format!("arch-label-{}", e.key)));
+    }
+    w.click("chip-arch-labels");
+    assert!(w.v().labels_always);
+    for e in layout.edges.iter().filter(|e| !e.label.is_empty()) {
+        assert!(w.has(&format!("arch-label-{}", e.key)), "{}", e.key);
+    }
+    w.click("chip-arch-labels");
+    assert!(!w.v().labels_always);
+    w.focus_canvas();
+    assert!(w.v().canvas_focus);
+    w.keys("down");
+    let first = w.v().cursor.expect("a keyboard part");
+    assert!(layout.node_of(&first).is_some());
+    for key in [
+        "right", "down", "down", "left", "up", "right", "right", "end", "home",
+    ] {
+        w.keys(key);
+        let c = w.v().cursor.expect("a keyboard part");
+        assert!(layout.node_of(&c).is_some(), "{key} lands on a drawn part");
+    }
+    let c = w.v().cursor.unwrap();
+    let key = layout.nodes[layout.node_of(&c).unwrap()].key.clone();
+    assert!(
+        w.has(&format!("arch-card-{key}-lit")),
+        "the keyboard's part lights up"
+    );
+    w.keys("enter");
+    assert_eq!(w.v().selection, Some(c));
+    w.keys("escape");
+    assert_eq!(w.v().selection, None);
+    // Zoom keys, without motion so that the state and the picture agree at once.
+    w.click("chip-arch-motion");
+    w.focus_canvas();
+    w.keys("+");
+    assert!((w.v().zoom - 1.1).abs() < 1e-6);
+    w.keys("-");
+    assert!((w.v().zoom - 1.0).abs() < 1e-6);
+    w.keys("0");
+    assert!((w.v().zoom - 1.0).abs() > 1e-6, "Fit");
+    assert!((w.drawn_zoom() - w.v().zoom).abs() < 1e-6);
+    w.keys("1");
+    assert!((w.v().zoom - 1.0).abs() < 1e-6);
+}
+
+#[gpui::test]
+fn the_of_menu_chooses_the_container_of_the_components(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Components);
+    w.click("button-arch-of");
+    assert_eq!(
+        w.v().menu,
+        Some(gitaverse_ui_model::architecture::ArchMenu::Of)
+    );
+    assert!(w.has("arch-of-menu"));
+    let model = w.v().model.unwrap();
+    let c = model
+        .containers
+        .iter()
+        .find(|c| {
+            model
+                .components
+                .iter()
+                .any(|m| m.containers.contains(&c.id))
+        })
+        .map(|c| c.id.clone())
+        .unwrap();
+    w.click(&format!("menu-item-arch-of-{c}"));
+    assert_eq!(w.v().focus_container, Some(c));
+    assert_eq!(w.v().menu, None);
+    w.click("chip-arch-tests-dev");
+    assert!(w.v().show_dev);
+}
+
+#[gpui::test]
+fn the_environment_segments_choose_an_environment(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let model = w.v().model.unwrap();
+    let env = model.environments.first().cloned().unwrap();
+    w.click(&format!("seg-arch-env-{}", env.name));
+    assert_eq!(w.v().environment, Some(env.id.clone()));
+    w.click("seg-arch-env-all");
+    assert_eq!(w.v().environment, None);
+}
+
+// ------------------------------------------------------------------ the Flows tab
+
+#[gpui::test]
+fn the_flows_tab_lists_the_deploy_steps_and_the_entry_points(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Flows);
+    let tab = gitaverse_ui_model::architecture::flows_tab(&w.v().model.unwrap());
+    assert!(!tab.deploy.is_empty());
+    let mut last_y = None;
+    for f in &tab.deploy {
+        for s in &f.steps {
+            let b = w.bounds(&format!("arch-flow-step-{}-{}", f.id, s.number));
+            if let Some(y) = last_y {
+                assert!(b.origin.y > y, "the steps are in order");
+            }
+            last_y = Some(b.origin.y);
+        }
+    }
+    assert!(!tab.groups.is_empty());
+    for g in &tab.groups {
+        for i in 0..g.rows.len() {
+            assert!(w.has(&format!("arch-entry-{}-{i}", g.title)));
+        }
+    }
+}
+
+// ------------------------------------------------------------------ limits
+
+#[gpui::test]
+fn a_large_model_draws_at_most_80_parts_and_says_what_is_left_out(cx: &mut TestAppContext) {
+    let mut w = shop(cx, Some(found(with_containers(500))));
+    w.click("tab-arch-tab-containers");
+    let layout = w.layout();
+    assert!(layout.nodes.len() <= MAX_PARTS);
+    let text = left_out_text(&layout).expect("parts are left out");
+    assert!(w.has(&format!("arch-left-out:{text}")));
+    let drawn = layout
+        .nodes
+        .iter()
+        .filter(|n| w.has(&format!("arch-card-{}", n.key)))
+        .count();
+    assert_eq!(drawn, layout.nodes.len());
+}
+
+#[gpui::test]
+fn a_long_outline_builds_only_the_rows_on_screen(cx: &mut TestAppContext) {
+    let mut w = shop(cx, Some(found(with_components(3_000))));
+    let rows = w.count(|v, cx| v.outline().read(cx).row_count());
+    assert!(rows > 3_000);
+    let built = w.count(|v, cx| v.outline().read(cx).rows_built());
+    assert!(built < 100, "built {built} rows");
+}
+
+// ------------------------------------------------------------------ themes
+
+#[gpui::test]
+fn the_light_and_high_contrast_themes_render(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let api = w.part("api");
+    let tone = w.layout().nodes[w.layout().node_by_key(&api).unwrap()].tone;
+    for kind in [ThemeKind::Light, ThemeKind::HighContrast, ThemeKind::Dark] {
+        // The store's theme (the window maps it onto the theme's global, as the desktop does).
+        w.store.cycle_theme();
+        assert_eq!(w.store.state().theme, kind);
+        w.window
+            .update(|_, cx| gitaverse_ui_theme::set_theme(cx, kind));
+        w.settle();
+        let t = Theme::for_kind(kind);
+        assert!(w.has(&format!("arch-card-{api}")));
+        assert!(
+            w.has(&format!(
+                "arch-card-{api}-chip-{}",
+                color_tag(t.arch_color(tone))
+            )),
+            "{kind:?}: the chip in the theme's colour"
+        );
+    }
+}
+
+// ------------------------------------------------------------------ the Tab order
+
+#[gpui::test]
+fn tab_goes_from_the_canvas_to_the_legend_the_corner_the_outline_and_details(
+    cx: &mut TestAppContext,
+) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let view = w.view.clone();
+    let focused = |w: &mut Win<'_>| {
+        w.window.update(|window, cx| {
+            let v = view.read(cx);
+            let canvas = v.diagram().read(cx).focus_handle().is_focused(window);
+            let outline = v.outline().read(cx).focus_handle().is_focused(window);
+            let details = v.details().read(cx).focus_handle().is_focused(window);
+            (canvas, outline, details)
+        })
+    };
+    w.focus_canvas();
+    assert_eq!(focused(&mut w), (true, false, false));
+    let next = |w: &mut Win<'_>| {
+        w.window.update(gpui::Window::focus_next);
+        w.settle();
+    };
+    let mut legend_seen = false;
+    let mut steps = 0;
+    while !focused(&mut w).1 {
+        next(&mut w);
+        steps += 1;
+        assert!(steps < 40, "Tab reaches the outline");
+        assert!(!focused(&mut w).0, "the canvas comes first");
+        legend_seen |= w.v().legend_hover.is_some();
+    }
+    assert!(legend_seen, "the legend's entries come before the outline");
+    assert!(
+        steps > 4,
+        "the legend and the corner controls are on the way"
+    );
+    let mut more = 0;
+    while !focused(&mut w).2 {
+        next(&mut w);
+        more += 1;
+        assert!(more < 10, "Tab reaches Details after the outline");
+    }
+}
