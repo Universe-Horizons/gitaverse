@@ -22,6 +22,18 @@ Release notes for people who use Gitaverse. The "What's new" dialog shows them a
 
 ## December 2026
 
+### Improved: Animations follow your reduced-motion setting
+<!-- id: reduced-motion; icon: tune -->
+When your system asks for reduced motion, Gitaverse now shows the end of its animations at once: the glow around a commit, tooltips, progress bars, the page turn in Imagination and everything that moves in Architecture. Change it in your system's accessibility settings.
+
+### New: See the architecture of a repository
+<!-- id: architecture-view; icon: account_tree -->
+Press **Architecture** in the toolbar, or **Ctrl+Shift+A**, to see what a repository or folder is made of: services, data stores and outside systems, coloured by kind, each with the file that proves it. Point at a part to light up what it talks to.
+
+### New: Architecture diagrams for your README
+<!-- id: architecture-export; icon: account_tree -->
+Press **Export** in the Architecture view to write six colour diagrams of your system into your README or a document of its own. Exporting again changes only the part Gitaverse wrote, and nothing is written until you press it.
+
 ### New: Repositories inside a folder
 <!-- id: folder-repositories; icon: folder_open -->
 A folder without git now lists the repositories inside it, with their branch, changes and last commit. Click one to open it, or tick several and press **Open selected**.
