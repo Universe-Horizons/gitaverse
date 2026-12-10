@@ -2385,6 +2385,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitaverse-api-architecture"
+version = "0.0.0"
+dependencies = [
+ "gitaverse-api",
+ "gitaverse-application",
+ "gitaverse-application-testing",
+ "gitaverse-domain",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-testing",
+ "serde",
+ "serde_json",
+ "smol",
+]
+
+[[package]]
 name = "gitaverse-api-hosting"
 version = "0.0.0"
 dependencies = [
@@ -2520,6 +2537,35 @@ dependencies = [
  "serde",
  "serde_json",
  "smol",
+ "tracing",
+]
+
+[[package]]
+name = "gitaverse-app-architecture"
+version = "0.0.0"
+dependencies = [
+ "async-lock",
+ "futures-lite",
+ "gitaverse-adapter-os",
+ "gitaverse-app-analysis",
+ "gitaverse-app-session",
+ "gitaverse-app-settings",
+ "gitaverse-application-testing",
+ "gitaverse-arch-detect",
+ "gitaverse-arch-export",
+ "gitaverse-arch-model",
+ "gitaverse-change-map",
+ "gitaverse-domain",
+ "gitaverse-git-engine",
+ "gitaverse-git-fixtures",
+ "gitaverse-kernel",
+ "gitaverse-ports",
+ "gitaverse-testing",
+ "proptest",
+ "serde",
+ "serde_json",
+ "smol",
+ "tempfile",
  "tracing",
 ]
 
@@ -2862,6 +2908,7 @@ version = "0.0.0"
 dependencies = [
  "gitaverse-app-analysis",
  "gitaverse-app-appstate",
+ "gitaverse-app-architecture",
  "gitaverse-app-commands",
  "gitaverse-app-files",
  "gitaverse-app-integrations",
@@ -3424,6 +3471,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitaverse-ui-architecture"
+version = "0.0.0"
+dependencies = [
+ "gitaverse-kernel",
+ "gitaverse-testing",
+ "gitaverse-ui-model",
+ "gitaverse-ui-theme",
+ "gpui-component",
+ "gpui-pre",
+ "tracing",
+]
+
+[[package]]
 name = "gitaverse-ui-diff"
 version = "0.0.0"
 dependencies = [
@@ -3486,6 +3546,7 @@ dependencies = [
 name = "gitaverse-ui-model"
 version = "0.0.0"
 dependencies = [
+ "gitaverse-arch-model",
  "gitaverse-change-map",
  "gitaverse-kernel",
  "gitaverse-testing",

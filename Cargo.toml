@@ -119,6 +119,8 @@ gitaverse-app-integrations = { path = "crates/gitaverse-app-integrations" }
 gitaverse-app-workspaces = { path = "crates/gitaverse-app-workspaces" }
 # "Analyse with Claude" (Rust addition, ADR-0007).
 gitaverse-app-analysis = { path = "crates/gitaverse-app-analysis" }
+# Architecture (Rust addition, ADR-0009): the application service over the pure arch-* crates.
+gitaverse-app-architecture = { path = "crates/gitaverse-app-architecture" }
 gitaverse-application = { path = "crates/gitaverse-application" }
 gitaverse-application-testing = { path = "crates/gitaverse-application-testing" }
 # Wave 5 crates (intra-workspace): the API boundary (`packages/api`), one crate per method group
@@ -131,6 +133,7 @@ gitaverse-api-rewrite = { path = "crates/gitaverse-api-rewrite" }
 gitaverse-api-hosting = { path = "crates/gitaverse-api-hosting" }
 gitaverse-api-productivity = { path = "crates/gitaverse-api-productivity" }
 gitaverse-api-analysis = { path = "crates/gitaverse-api-analysis" }
+gitaverse-api-architecture = { path = "crates/gitaverse-api-architecture" }
 gitaverse-host = { path = "crates/gitaverse-host" }
 # Wave 6 crates (intra-workspace): the desktop app (`apps/desktop`), split so that agents can port
 # the views in parallel (rust-port-plan.md §2, rust-coding-standards.md §15). `gitaverse-desktop`
@@ -143,6 +146,8 @@ gitaverse-ui-panels = { path = "crates/gitaverse-ui-panels" }
 gitaverse-ui-diff = { path = "crates/gitaverse-ui-diff" }
 gitaverse-ui-overlays = { path = "crates/gitaverse-ui-overlays" }
 gitaverse-ui-imagination = { path = "crates/gitaverse-ui-imagination" }
+# The Architecture view of a repository or folder tab (Rust addition, ADR-0009).
+gitaverse-ui-architecture = { path = "crates/gitaverse-ui-architecture" }
 # The AppKit pen monitor of Imagination on macOS, the one crate allowed unsafe code (ADR-0008).
 gitaverse-ui-macos-pen = { path = "crates/gitaverse-ui-macos-pen" }
 
@@ -274,7 +279,8 @@ image = { version = "=0.25.10", default-features = false, features = ["png"] }
 # The file chooser portal on Linux, asked directly by the desktop so the SSH key picker opens in
 # ~/.ssh (GPUI's `PathPromptOptions` has no start folder). MIT; already in the lock file through
 # gpui-pre's Linux platform (same version, a subset of its features).
-ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "file_chooser"] }
+# `settings`: the settings portal's `reduced-motion` (the Architecture view's motion, ADR-0009).
+ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "file_chooser", "settings"] }
 # Imagination (gitaverse-ui-imagination); all three are already in the lock file through GPUI.
 # Licences: tiny-skia BSD-3-Clause; x11rb MIT OR Apache-2.0; raw-window-handle MIT OR
 # Apache-2.0 OR Zlib.
@@ -291,7 +297,9 @@ raw-window-handle = "0.6.2"
 objc2 = "0.6.5"
 block2 = "0.6.2"
 # `objc2-core-graphics` gives `NSEvent` its `CGEvent` accessor.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
+# `NSWorkspace` and `NSAccessibility`: whether the system asks for reduced motion
+# (`accessibilityDisplayShouldReduceMotion`, read by gitaverse-desktop; ADR-0009).
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-core-graphics", "NSAccessibility", "NSEvent", "NSResponder", "NSView", "NSWindow", "NSWorkspace"] }
 # The tablet point's own 16-bit pressure, a field of the event's CGEvent (`CGEvent`: the field
 # accessors; `CGEventTypes`: the field numbers).
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["objc2", "CGEvent", "CGEventTypes"] }
