@@ -3,7 +3,9 @@
 //! from each commit is the golden model of the detectors' own tests; the ages pin each young
 //! part to the commit that added it; the diff of the models read from git is the diff of the two
 //! golden models; the baselines list the tags; an excerpt is read from a file deleted since; an
-//! export of what changed since `v1` marks the parts new, changed and removed.
+//! export of what changed since `v1` marks the parts new, changed and removed; and `ages` reads
+//! three models, then none, then two after one more commit; a model saved from a full read has
+//! no drift on a quick read.
 
 #![allow(
     clippy::unwrap_used,
@@ -21,10 +23,10 @@ use std::sync::Arc;
 
 use gitaverse_adapter_os::OsFileSystem;
 use gitaverse_app_analysis::{InlinePool, RepoResolver};
-use gitaverse_app_architecture::model::{ArchModel, ElementId, Status, diff};
+use gitaverse_app_architecture::model::{ArchDocument, ArchModel, ElementId, Status, diff};
 use gitaverse_app_architecture::{
-    ArchSettingsSource, ArchitectureDeps, ArchitectureService, ExportChange, ExportChanges,
-    ExportRequest, Progress,
+    ArchSettingsSource, ArchitectureDeps, ArchitectureService, Drift, ExportChange, ExportChanges,
+    ExportRequest, Progress, SummarySource,
 };
 use gitaverse_application_testing::{RealGitEngineOptions, real_git_engine_factory};
 use gitaverse_change_map::LayerMap;
@@ -230,6 +232,94 @@ fn ages_pin_each_young_part_to_the_commit_that_added_it() {
         let worker = &ages.parts[&id_of(&head, "container", "worker")];
         assert_eq!(worker.by.time, at2.time);
         assert_eq!(worker.by.summary, "Shop v2");
+        engines.dispose().await;
+    });
+}
+
+/// Runs git in the fixture's isolated environment, in the repository at `root`.
+fn git(r: &Rig, root: &Path, args: &[&str], date: Option<i64>) {
+    let mut cmd = r.env.command(root);
+    cmd.args(args);
+    if let Some(t) = date {
+        cmd.env("GIT_AUTHOR_DATE", format!("@{t} +0000"))
+            .env("GIT_COMMITTER_DATE", format!("@{t} +0000"));
+    }
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+/// The review's count of the models `ages` reads: three on the first call (HEAD, the root
+/// commit, and the middle one the bisection asks for), none on the second (the stored answer),
+/// and after one more commit two (the new HEAD, and the stored head's model from the cache),
+/// dating only the part that commit added.
+#[test]
+fn ages_read_three_models_then_none_then_two_after_one_more_commit() {
+    smol::block_on(async {
+        let (r, engines) = rig().await;
+        let first = r.service.ages(&r.id, &o()).await.unwrap();
+        assert_eq!(first.probes, 3);
+        let second = r.service.ages(&r.id, &o()).await.unwrap();
+        assert_eq!(second, first, "the stored answer");
+
+        let [_, _, c3] = &r.history.commits;
+        let t3 = r.service.discover_at(&r.id, c3, &o()).await.unwrap().time;
+        let root = r.env.root().join("shop");
+        let compose = root.join("docker-compose.yml");
+        let text = std::fs::read_to_string(&compose).unwrap();
+        let more = text.replacen(
+            "\nvolumes:\n",
+            "\n  search:\n    image: elasticsearch:8\nvolumes:\n",
+            1,
+        );
+        assert_ne!(more, text);
+        std::fs::write(&compose, more).unwrap();
+        git(&r, &root, &["add", "docker-compose.yml"], None);
+        git(
+            &r,
+            &root,
+            &["commit", "-q", "-m", "Search"],
+            Some(t3 + 3_600),
+        );
+
+        let next = r.service.ages(&r.id, &o()).await.unwrap();
+        assert_ne!(&next.head, c3);
+        assert_eq!(next.probes, 2);
+        let head = r.at("HEAD").await;
+        let search = id_of(&head, "container", "search");
+        let seen = &next.parts[&search];
+        assert_eq!(
+            (
+                seen.by.oid.as_str(),
+                seen.after.as_ref().map(|a| a.oid.as_str()),
+                seen.exact
+            ),
+            (next.head.as_str(), Some(c3.as_str()), true)
+        );
+        let mut rest = next.parts.clone();
+        rest.remove(&search);
+        assert_eq!(rest, first.parts);
+        engines.dispose().await;
+    });
+}
+
+/// The folder home's indicator is only as good as the quick read: a model saved from a full
+/// read of the shop, then summarised by a quick read of the same files, has drifted nowhere.
+#[test]
+fn a_model_saved_from_a_full_read_shows_no_drift_on_a_quick_read_of_the_same_folder() {
+    smol::block_on(async {
+        let (r, engines) = rig().await;
+        let root = r.env.root().join("shop");
+        let root = root.to_str().unwrap();
+        let found = r
+            .service
+            .discover(root, Some(&r.id), &|_: Progress| {}, &o())
+            .await
+            .unwrap();
+        let document = ArchDocument::new(found.model);
+        r.service.write_saved(root, &document, &o()).await.unwrap();
+        let out = r.service.summaries(&[root.to_owned()], &o()).await.unwrap();
+        assert_eq!(out[0].source, SummarySource::Saved);
+        assert_eq!(out[0].drift, Some(Drift::default()));
         engines.dispose().await;
     });
 }

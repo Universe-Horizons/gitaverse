@@ -1,7 +1,8 @@
 //! The model at a commit over the in-memory read model: listed, read and cached; a cache hit
 //! reads no blob; another detectors version is a miss; `.env` values never reach the model or
 //! the cache; binary and truncated blobs are skipped; unknown revisions, closed repositories and
-//! cancellation; excerpts read from a commit; emptying the cache.
+//! cancellation; the walk rules of the working folder; excerpts read from a commit; emptying the
+//! cache.
 
 use std::sync::Arc;
 
@@ -239,6 +240,44 @@ fn binary_and_truncated_blobs_are_skipped_and_counted() {
     for name in ["\"web\"", "\"jobs\"", "\"raw\""] {
         assert!(!json.contains(name), "{name} was read");
     }
+}
+
+#[test]
+fn a_commit_is_read_by_the_walk_rules_of_the_working_folder() {
+    let manifest = |name: &str| format!("{{ \"name\": \"{name}\", \"version\": \"1.0.0\" }}\n");
+    let b = ScenarioBuilder::new().commit(
+        "c1",
+        ScenarioCommit::new()
+            .file("docker-compose.yml", compose(&["db"]))
+            .file("services/web/package.json", manifest("web"))
+            // Folders the working folder's walk never enters, committed all the same.
+            .file("node_modules/left-pad/package.json", manifest("left-pad"))
+            .file(".yarn/sdks/typescript/package.json", manifest("typescript"))
+            .file("services/web/target/gen/package.json", manifest("generated"))
+            // A folder below the root that holds a cache tag.
+            .file("tools/cache/CACHEDIR.TAG", "Signature: placeholder-value\n")
+            .file("tools/cache/pkg/package.json", manifest("cached"))
+            // Hidden folders the walk does enter.
+            .file(".github/workflows/ci.yml", "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n")
+            // A cache tag at the root is not a reason to skip the repository.
+            .file("CACHEDIR.TAG", "Signature: placeholder-value\n"),
+    );
+    let r = rig(&b.build());
+    let found = smol::block_on(r.service.discover_at(&r.id, "HEAD", &o())).unwrap();
+    // The compose file, web's manifest, the workflow and the root's tag.
+    assert_eq!(found.model.coverage.files_listed, 4);
+    let json = serde_json::to_string(&found.model).unwrap();
+    for name in ["left-pad", "typescript", "generated", "cached"] {
+        assert!(
+            !json.contains(name),
+            "{name} was read from a folder the walk skips"
+        );
+    }
+    assert!(json.contains("services/web"), "web's manifest is read");
+    assert!(
+        !found.model.pipelines.is_empty(),
+        "the workflow under .github is read"
+    );
 }
 
 #[test]

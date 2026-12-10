@@ -3,11 +3,13 @@
 //! the model of a commit, cached by commit and detectors version; an excerpt read from a commit;
 //! and emptying the cache.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use gitaverse_app_analysis::repo_key;
-use gitaverse_arch_detect::{Budget, DETECTORS_VERSION, DiscoverOptions, ReadPlan, plan};
+use gitaverse_arch_detect::{
+    Budget, CACHE_TAG, DETECTORS_VERSION, DiscoverOptions, ReadPlan, plan, skip_dir,
+};
 use gitaverse_domain::{Oid, RepoId, RepoRelativePath, RepositoryInfo, Revspec, TreeEntryType};
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result};
 use gitaverse_ports::{BlobPort, BlobReadOptions, GitEngine};
@@ -33,9 +35,30 @@ pub(crate) struct Listed {
     pub(crate) cuts: Vec<Cut>,
 }
 
+/// Whether the working folder's walk would reach the file at `path`: no folder on its way is
+/// one [`skip_dir`] names, nor one below the root that holds a [`CACHE_TAG`] file (`tagged`).
+/// So a commit is read by the walk rules of the working folder, and a committed
+/// `node_modules/` or `.yarn/` never makes parts that the working folder's model lacks.
+fn walked(path: &str, tagged: &BTreeSet<&str>) -> bool {
+    let Some((dir, _)) = path.rsplit_once('/') else {
+        return true;
+    };
+    let mut end = 0;
+    for segment in dir.split('/') {
+        end += segment.len();
+        let folder = dir.get(..end).unwrap_or(dir);
+        if skip_dir(segment) || tagged.contains(folder) {
+            return false;
+        }
+        end += 1;
+    }
+    true
+}
+
 /// Lists the files of the commit `rev` with one recursive listing of at most [`MAX_FILES`]
 /// files plus one, so that a longer tree is told apart: it is cut at [`MAX_FILES`] (the first
-/// by path) with a [`Cut`].
+/// by path) with a [`Cut`]. A file the working folder's walk would not reach is left out
+/// ([`walked`]): one under a folder [`skip_dir`] names or under one that holds a [`CACHE_TAG`].
 ///
 /// # Errors
 ///
@@ -50,10 +73,21 @@ pub(crate) async fn list(
     let listing = blob
         .ls_tree_recursive(info, rev, Some(max.saturating_add(1)), opts)
         .await?;
-    let mut tree: Vec<TreeEntry> = listing
+    let files: Vec<_> = listing
         .entries
         .into_iter()
         .filter(|e| e.entry_type == TreeEntryType::Blob && e.mode != SYMLINK_MODE)
+        .collect();
+    // The folders below the root that hold a cache tag: the walk does not enter them.
+    let tagged: BTreeSet<&str> = files
+        .iter()
+        .filter_map(|e| e.path.as_str().rsplit_once('/'))
+        .filter(|(_, name)| *name == CACHE_TAG)
+        .map(|(dir, _)| dir)
+        .collect();
+    let mut tree: Vec<TreeEntry> = files
+        .iter()
+        .filter(|e| walked(e.path.as_str(), &tagged))
         .map(|e| TreeEntry {
             path: Arc::from(e.path.as_str()),
             size: e.size,
