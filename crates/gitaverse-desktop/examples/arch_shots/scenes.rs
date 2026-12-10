@@ -464,6 +464,24 @@ fn model<D: Driver>(run: &Rc<Run>, large: bool) {
         d.diagram(diagram);
         d.shot(name);
     }
+    // In Components, the first card of the first band selected: its card leaves out the prefix
+    // the crates share, Details gives its full name.
+    d.diagram(Diagram::Components);
+    let first = d
+        .store()
+        .state()
+        .active_architecture()
+        .and_then(|v| v.layout.as_deref())
+        .and_then(|l| {
+            let i = l.lanes.first()?.nodes.first()?;
+            l.nodes.get(*i)?.id.clone()
+        })
+        .unwrap_or_else(|| panic!("Components draws no part"));
+    d.store().select_arch_element(Some(first));
+    d.rest();
+    d.shot("gitaverse-select-component-dark");
+    d.store().select_arch_element(None);
+    d.rest();
     // The desktop selected, its first evidence row open on the cited lines, read from the source
     // tree as the core reads them.
     d.diagram(Diagram::Containers);

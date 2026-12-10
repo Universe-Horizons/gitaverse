@@ -812,6 +812,13 @@ pub(crate) const STATES: &[State] = &[
         "Gitaverse's CI/CD",
     ),
     s(
+        "gitaverse-select-component-dark",
+        G::Model,
+        S::Model,
+        "Gitaverse's Components, the first card of the first band selected: Details gives its \
+         full name",
+    ),
+    s(
         "gitaverse-select-desktop-evidence-dark",
         G::Model,
         S::Model,

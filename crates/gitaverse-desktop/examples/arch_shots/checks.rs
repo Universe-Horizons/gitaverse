@@ -32,6 +32,10 @@ pub(crate) const CHECKS: &[Check] = &[
         "a fitted picture keeps clear of the corner controls",
         fit_clear_of_corner,
     ),
+    (
+        "the layers of Gitaverse's Components share their left and right edges",
+        layers_aligned,
+    ),
 ];
 
 /// Every capture is the window's size times its scale factor, and not one flat colour; the file
@@ -643,6 +647,63 @@ fn fit_clear_of_corner(cfg: &Config, captures: &[Capture]) -> Result<String, Str
             } else {
                 larger.join(", ")
             }
+        ))
+    } else {
+        Err(wrong.join("; "))
+    }
+}
+
+/// How far apart two layers' edges may be drawn: half a point.
+const EDGE_TOLERANCE: f32 = 0.5;
+
+/// In Gitaverse's Components (`--model`), every layer's background (`arch-layer-*`) has the
+/// same left and right edges, within half a point (ui-spec.md section 5, the mock: the bands
+/// have the picture's width and their cards are centred in them).
+fn layers_aligned(cfg: &Config, captures: &[Capture]) -> Result<String, String> {
+    const STATE: &str = "gitaverse-components-dark";
+    if picture(captures, STATE)?.is_none() {
+        return Ok(format!("{STATE}: not in this run"));
+    }
+    let found = measure::measure(cfg, STATE, |s| {
+        s.active_architecture()
+            .and_then(|v| v.layout.as_deref())
+            .map(|l| {
+                l.groups
+                    .iter()
+                    .map(|g| format!("arch-layer-{}", g.key))
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    let mut edges = Vec::new();
+    let mut wrong = Vec::new();
+    for (sel, b) in found {
+        match b {
+            Some(b) => {
+                let left = f32::from(b.origin.x);
+                edges.push((sel, left, left + f32::from(b.size.width)));
+            }
+            None => wrong.push(format!("{sel} is not drawn")),
+        }
+    }
+    if edges.len() < 2 {
+        wrong.push(format!("{} layers drawn", edges.len()));
+    }
+    if let Some((_, left, right)) = edges.first().cloned() {
+        for (sel, l, r) in &edges {
+            if (l - left).abs() > EDGE_TOLERANCE || (r - right).abs() > EDGE_TOLERANCE {
+                wrong.push(format!(
+                    "{sel} spans {l:.1}..{r:.1}, the first layer {left:.1}..{right:.1}"
+                ));
+            }
+        }
+    }
+    if wrong.is_empty() {
+        Ok(format!(
+            "{STATE}: {} layers, all {:.1}..{:.1}",
+            edges.len(),
+            edges.first().map_or(0.0, |e| e.1),
+            edges.first().map_or(0.0, |e| e.2)
         ))
     } else {
         Err(wrong.join("; "))
