@@ -3,7 +3,7 @@
 //! and the real file system: blame, search, settings and profiles (persisted across a restart
 //! of the core), workspaces and WIP, working files inside the worktree (and refusal outside),
 //! the integrated terminal on a real pty (skipped when no pty can be opened here), maintenance
-//! and the diagnostics bundle.
+//! and the diagnostics bundle; and the repositories in a folder (F-195, Rust addition).
 
 #![allow(
     clippy::print_stderr,
@@ -25,13 +25,14 @@ use gitaverse_api::Spawner;
 use gitaverse_application::SearchKind;
 use gitaverse_git_fixtures::{
     BranchOptions, CommitOptions, Repo, RepoFixture, RepoFixtureBuilder, TagOptions,
+    workspace_folder,
 };
 use gitaverse_host::methods::{
-    BlameFile, DiagnosticsExport, FilesRead, FilesWrite, MaintenanceCapabilities, MaintenanceRun,
-    ProfilesCreate, ProfilesList, ProfilesSwitch, RefsList, ReposClose, SearchQuery, SearchRebuild,
-    SettingsGet, SettingsReset, SettingsSet, TerminalClose, TerminalList, TerminalOpen,
-    TerminalResize, TerminalWrite, UndoUndo, WipRepos, WorkspacesAddRepo, WorkspacesCreate,
-    WorkspacesGet, WorkspacesList,
+    BlameFile, DiagnosticsExport, FilesRead, FilesWrite, FoldersRepos, FoldersScan,
+    MaintenanceCapabilities, MaintenanceRun, ProfilesCreate, ProfilesList, ProfilesSwitch,
+    RefsList, ReposClose, SearchQuery, SearchRebuild, SettingsGet, SettingsReset, SettingsSet,
+    TerminalClose, TerminalList, TerminalOpen, TerminalResize, TerminalWrite, UndoUndo, WipRepos,
+    WorkspacesAddRepo, WorkspacesCreate, WorkspacesGet, WorkspacesList,
 };
 use gitaverse_host::test_support::temp_dir;
 use gitaverse_kernel::ErrorCode;
@@ -40,7 +41,7 @@ use serde_json::{Value, json};
 use support::features::{
     BootOptions, FeatureCore, TRANSPORT_KINDS, TransportKind, boot_feature_core,
 };
-use support::{call, code_of, eventually, eventually_within, ok, run};
+use support::{call, code_of, eventually, eventually_within, ok, payloads, run};
 
 const ADA: (&str, &str) = ("Ada Lovelace", "ada@example.com");
 const BOB: (&str, &str) = ("Bob Builder", "bob@example.com");
@@ -485,7 +486,7 @@ fn terminal(kind: TransportKind) {
         );
         assert_eq!(t["info"]["state"], "running");
         let output = || -> String {
-            support::payloads(&s.f.events, "terminal.data")
+            payloads(&s.f.events, "terminal.data")
                 .iter()
                 .map(data_text)
                 .collect()
@@ -521,6 +522,86 @@ fn terminal(kind: TransportKind) {
             json!([])
         );
         s.f.dispose().await;
+    });
+}
+
+fn folders(kind: TransportKind) {
+    run(|spawn| async move {
+        let iso = IsolatedGitEnv::new();
+        let f = boot_feature_core(
+            &iso,
+            kind,
+            &spawn,
+            BootOptions {
+                events: vec!["folders.scanProgress"],
+                ..BootOptions::default()
+            },
+            |_| {},
+        )
+        .await;
+        let folder = workspace_folder(&iso, &iso.root().join("folder")).unwrap();
+        let c = &f.client;
+        let root = folder.root.to_string_lossy().into_owned();
+        let scan = ok(call::<FoldersScan>(c, json!({ "path": root, "scanId": "e2e-1" })).await);
+        let repos = scan["repos"].as_array().unwrap();
+        let rels: Vec<&str> = repos.iter().map(|r| r["rel"].as_str().unwrap()).collect();
+        let mut expected = vec![
+            "archive/site.git",
+            "shop/api",
+            "shop/api-hotfix",
+            "shop/web",
+            "tools/scripts",
+        ];
+        if cfg!(unix) {
+            expected.insert(0, "tool-link");
+        }
+        assert_eq!(rels, expected);
+        assert_eq!(scan["depthLimited"], true);
+        let kind_of = |rel: &str| {
+            repos.iter().find(|r| r["rel"] == rel).unwrap()["kind"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        assert_eq!(kind_of("archive/site.git"), "bare");
+        assert_eq!(kind_of("shop/api-hotfix"), "linkedWorktree");
+        eventually(|| {
+            let found: usize = payloads(&f.events, "folders.scanProgress")
+                .iter()
+                .filter(|p| p["scanId"] == "e2e-1")
+                .map(|p| p["found"].as_array().unwrap().len())
+                .sum();
+            found == expected.len()
+        })
+        .await;
+
+        let paths: Vec<&str> = repos.iter().map(|r| r["path"].as_str().unwrap()).collect();
+        let summaries = ok(call::<FoldersRepos>(c, json!({ "paths": paths })).await);
+        let rows = summaries["repos"].as_array().unwrap();
+        let row = |rel: &str| {
+            let path = folder.root.join(rel).to_string_lossy().into_owned();
+            rows.iter()
+                .find(|r| r["path"] == json!(path))
+                .unwrap()
+                .clone()
+        };
+        let api = row("shop/api");
+        assert_eq!(api["branch"], "main");
+        assert_eq!(api["changed"], 3);
+        assert_eq!(api["dirty"], true);
+        assert_eq!(api["lastCommit"]["summary"], "Add the orders endpoint");
+        let web = row("shop/web");
+        assert_eq!(web["upstream"]["ahead"], 2);
+        assert_eq!(web["dirty"], false);
+        assert_eq!(row("tools/scripts")["head"], "detached");
+        let failures = summaries["failures"].as_array().unwrap();
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert_eq!(
+            failures[0]["path"],
+            json!(folder.archive_site.to_string_lossy())
+        );
+        assert_eq!(rows.len(), expected.len() - 1);
+        f.dispose().await;
     });
 }
 
@@ -638,5 +719,12 @@ fn productivity_terminal_open_a_real_pty_run_a_command_resize_close() {
 fn productivity_maintenance_runs_gc_and_commit_graph_diagnostics_export_a_redacted_bundle() {
     for kind in TRANSPORT_KINDS {
         maintenance_and_diagnostics(kind);
+    }
+}
+
+#[test]
+fn productivity_folders_scan_a_folder_and_summarise_the_repositories_found() {
+    for kind in TRANSPORT_KINDS {
+        folders(kind);
     }
 }

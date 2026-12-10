@@ -690,6 +690,7 @@ async fn build(
         status: None,
         pull_requests: Arc::clone(&integrations.pull_requests) as _,
         issues: Arc::clone(&integrations.issues) as _,
+        home: Some(d.env.home_dir().to_string_lossy().into_owned()),
     }));
     {
         let workspaces = Arc::clone(&workspaces);
@@ -896,6 +897,7 @@ async fn build(
                 files: Some(files as _),
                 terminal: Some(terminal),
                 notifications: Some(notifications),
+                folders: Some(Arc::clone(&workspaces) as _),
             },
             sessions: Arc::clone(&d.registry) as Arc<dyn ProductivitySessions>,
         }),
