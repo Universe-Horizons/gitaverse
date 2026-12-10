@@ -52,6 +52,7 @@ const DEFAULT_RULES: &[(&str, &[&str])] = &[
         "Tooling",
         &[
             "crates/*-{xtask,testing,test-support,application-testing,git-fixtures,desktop,host,cli}/**",
+            "crates/*-imagination-mcp/**",
             ".github/**",
             "xtask/**",
             "Cargo.toml",
@@ -229,6 +230,7 @@ mod tests {
         ("gitaverse-graph", "Core"),
         ("gitaverse-host", "Tooling"),
         ("gitaverse-hosting-common", "Adapters"),
+        ("gitaverse-imagination-mcp", "Tooling"),
         ("gitaverse-kernel", "Core"),
         ("gitaverse-patch", "Core"),
         ("gitaverse-ports", "API + ports"),

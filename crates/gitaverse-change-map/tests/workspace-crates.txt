@@ -53,6 +53,7 @@ gitaverse-git-write
 gitaverse-graph
 gitaverse-host
 gitaverse-hosting-common
+gitaverse-imagination-mcp
 gitaverse-kernel
 gitaverse-patch
 gitaverse-ports
