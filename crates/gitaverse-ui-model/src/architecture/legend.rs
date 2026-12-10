@@ -9,7 +9,9 @@ use super::ages::{AGES_CUT_TEXT, AgeStep};
 use super::layout::{ArchLayout, Shape};
 use super::since::{status_entry_name, status_icon, status_word};
 use super::texts::{count, to_u64, tone_icon};
-use super::{ArchModel, ArchView, Diagram, ElementKind, LegendKey, Status, Tone};
+use super::{
+    ArchModel, ArchView, BaselineState, Diagram, ElementKind, LegendKey, Since, Status, Tone,
+};
 
 /// What a legend group is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,6 +89,15 @@ pub struct ArchLegend {
     /// Its groups, in order.
     pub groups: Vec<LegendGroup>,
 }
+
+/// The note of the Status group while nothing is compared (Since is Nothing): the sentence of
+/// the approved mock's counts strip.
+pub const STATUS_HIDDEN_TEXT: &str =
+    "Changes are hidden. Choose a baseline in Since to see what is new, changed or removed.";
+/// The note of the Status group when the chosen baseline cannot be read.
+pub const STATUS_UNAVAILABLE_TEXT: &str = "This baseline is not available.";
+/// The note of the Status group while the default baseline is decided or the baseline is read.
+pub const STATUS_READING_TEXT: &str = "Reading the baseline…";
 
 /// The line sample's words.
 pub const LINE_SOLID: &str = "read from a file";
@@ -211,12 +222,27 @@ pub fn legend(model: &ArchModel, layout: &ArchLayout, motion: bool) -> ArchLegen
 }
 
 /// The legend of `layout` as `view` shows it: [`legend`], the status entry of the status filter
-/// pressed.
+/// pressed. A tab that can have a baseline (a repository, or a folder with a saved model) keeps
+/// its Status group while nothing is compared, so the legend is as high with a comparison as
+/// without one: the group then has no entries and says why ([`STATUS_HIDDEN_TEXT`] when Since
+/// is Nothing, [`STATUS_UNAVAILABLE_TEXT`] when the baseline cannot be read,
+/// [`STATUS_READING_TEXT`] while it is decided or read).
 pub fn arch_legend(view: &ArchView, layout: &ArchLayout, motion: bool) -> ArchLegend {
     let Some(model) = view.merged.as_deref().or(view.model.as_deref()) else {
         return ArchLegend::default();
     };
     let mut out = legend(model, layout, motion);
+    let has_status = out.groups.iter().any(|g| g.kind == LegendGroupKind::Status);
+    if !has_status && (view.repository || view.saved_document.is_some()) {
+        let at = out
+            .groups
+            .iter()
+            .position(|g| matches!(g.kind, LegendGroupKind::Kinds | LegendGroupKind::Layers))
+            .map_or(0, |i| i + 1);
+        let mut g = group(LegendGroupKind::Status, "Status", Vec::new());
+        g.note = Some(status_note(view));
+        out.groups.insert(at, g);
+    }
     let pressed = view.status_filter.status();
     for g in &mut out.groups {
         for e in &mut g.entries {
@@ -224,6 +250,17 @@ pub fn arch_legend(view: &ArchView, layout: &ArchLayout, motion: bool) -> ArchLe
         }
     }
     out
+}
+
+/// Why the Status group has no entries.
+fn status_note(view: &ArchView) -> &'static str {
+    if view.since == Since::Nothing {
+        STATUS_HIDDEN_TEXT
+    } else if matches!(view.baseline, BaselineState::Unavailable(_)) {
+        STATUS_UNAVAILABLE_TEXT
+    } else {
+        STATUS_READING_TEXT
+    }
 }
 
 fn group(kind: LegendGroupKind, title: &'static str, entries: Vec<LegendEntry>) -> LegendGroup {

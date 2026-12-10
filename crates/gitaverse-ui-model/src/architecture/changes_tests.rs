@@ -385,6 +385,88 @@ fn the_legend_counts_the_statuses_and_says_whether_removed_parts_show() {
     assert!(lg.groups.iter().all(|g| g.kind != LegendGroupKind::Status));
 }
 
+#[test]
+fn the_legend_keeps_its_status_group_while_nothing_is_compared() {
+    use crate::architecture::{
+        ArchDocument, STATUS_HIDDEN_TEXT, STATUS_READING_TEXT, STATUS_UNAVAILABLE_TEXT,
+    };
+    let status_of = |v: &ArchView| {
+        let (v, l) = laid(v.clone(), Diagram::Containers);
+        let lg = arch_legend(&v, &l, true);
+        let kinds: Vec<LegendGroupKind> = lg.groups.iter().map(|g| g.kind).collect();
+        let g = lg
+            .groups
+            .iter()
+            .find(|g| g.kind == LegendGroupKind::Status)
+            .cloned();
+        (kinds, g)
+    };
+    // Since nothing: the group stands after Kinds, with no entries and the mock's sentence.
+    let mut v = plain();
+    v.since = Since::Nothing;
+    let (kinds, g) = status_of(&v);
+    assert_eq!(
+        kinds,
+        [
+            LegendGroupKind::Kinds,
+            LegendGroupKind::Status,
+            LegendGroupKind::Age,
+            LegendGroupKind::Lines
+        ]
+    );
+    let g = g.unwrap();
+    assert_eq!((g.title, g.heading.as_str()), ("Status", "Status"));
+    assert_eq!(g.entries.len(), 0);
+    assert_eq!(g.removed_shown, None);
+    assert_eq!(g.note, Some(STATUS_HIDDEN_TEXT));
+    // The baseline cannot be read.
+    v.since = Since::DaysAgo(90);
+    v.baseline = BaselineState::Unavailable("no".to_owned());
+    assert_eq!(status_of(&v).1.unwrap().note, Some(STATUS_UNAVAILABLE_TEXT));
+    // The baseline is being read, and the default is not decided yet.
+    v.baseline = BaselineState::Loading;
+    assert_eq!(status_of(&v).1.unwrap().note, Some(STATUS_READING_TEXT));
+    v.since = Since::Auto;
+    v.baseline = BaselineState::None;
+    assert_eq!(status_of(&v).1.unwrap().note, Some(STATUS_READING_TEXT));
+    // In Components it stands after Layers.
+    let (v2, l) = laid(v.clone(), Diagram::Components);
+    let lg = arch_legend(&v2, &l, true);
+    if let Some(i) = lg
+        .groups
+        .iter()
+        .position(|g| g.kind == LegendGroupKind::Layers)
+    {
+        assert_eq!(lg.groups[i + 1].kind, LegendGroupKind::Status);
+    }
+    // A folder without a repository and without a saved model has no such group ...
+    let mut folder = plain();
+    folder.repository = false;
+    folder.since = Since::Nothing;
+    assert!(status_of(&folder).1.is_none());
+    // ... a folder with a saved model has it.
+    folder.saved_document = Some(Arc::new(ArchDocument::new(head())));
+    assert_eq!(status_of(&folder).1.unwrap().note, Some(STATUS_HIDDEN_TEXT));
+    // With a comparison the group is the one of [`legend`].
+    let (v, l) = laid(shop(), Diagram::Containers);
+    let m = v.merged.clone().unwrap();
+    let with = arch_legend(&v, &l, true);
+    let plain_legend = legend(&m, &l, true);
+    let shown = with
+        .groups
+        .iter()
+        .find(|g| g.kind == LegendGroupKind::Status)
+        .unwrap();
+    let made = plain_legend
+        .groups
+        .iter()
+        .find(|g| g.kind == LegendGroupKind::Status)
+        .unwrap();
+    assert_eq!(shown, made);
+    assert_eq!(shown.note, None);
+    assert_eq!(shown.entries.len(), 3);
+}
+
 // ------------------------------------------------------------------ the outline
 
 fn items(rows: &[OutlineRow]) -> Vec<&crate::architecture::OutlineItem> {

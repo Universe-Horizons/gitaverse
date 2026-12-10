@@ -299,6 +299,53 @@ fn the_button_says_the_choice_and_what_it_found() {
     assert_eq!(since_label(&shop()), "Since…");
 }
 
+/// Checks that the two parts of the label join into it and that the tail is what must stay.
+fn parts_of(v: &ArchView, head: &str, tail: &str) {
+    let (h, t) = since_parts(v);
+    assert_eq!((h.as_str(), t.as_str()), (head, tail));
+    assert_eq!(h + &t, since_label(v));
+}
+
+#[test]
+fn the_label_has_a_head_that_may_be_cut_and_a_tail_that_is_never_cut() {
+    let mut v = compared(shop(), "30 days ago");
+    parts_of(&v, "Since: 30 days ago", " · 3 changes");
+    v.baseline = BaselineState::Loading;
+    parts_of(&v, "Since: 30 days ago", "…");
+    v.baseline = BaselineState::Unavailable(NO_COMMIT_THAT_OLD.to_owned());
+    parts_of(&v, "Since: 30 days ago", " (not available)");
+    // A comparison where nothing changed, and one with a single change.
+    let mut same = shop();
+    let base = same.model.as_deref().unwrap().clone();
+    let (d, merged) = compare(&base, &BTreeMap::new(), &base);
+    same.diff = Some(Arc::new(d));
+    same.merged = Some(Arc::new(merged));
+    same.diff_label = Some("30 days ago".to_owned());
+    same.since = Since::DaysAgo(30);
+    same.baseline = BaselineState::Ready {
+        label: "30 days ago".to_owned(),
+        oid: None,
+        time_ms: None,
+    };
+    parts_of(&same, "Since: 30 days ago", " · no changes");
+    let one = model(|m| {
+        let mut api = ctr("api", ContainerKind::Api);
+        api.image = Some(Arc::from("api:1"));
+        m.containers = vec![api, ctr("worker", ContainerKind::Worker)];
+    });
+    let (d, _) = compare(&one, &BTreeMap::new(), same.model.as_deref().unwrap());
+    same.diff = Some(Arc::new(d));
+    parts_of(&same, "Since: 30 days ago", " · 1 change");
+    // A long tag: the whole name is in the head.
+    same.since = Since::Tag("v".repeat(80));
+    parts_of(&same, &format!("Since: {}", "v".repeat(80)), " · 1 change");
+    // Nothing, and the default not decided yet.
+    let mut v = shop();
+    v.since = Since::Nothing;
+    parts_of(&v, "Since: nothing", "");
+    parts_of(&shop(), "Since", "…");
+}
+
 #[test]
 fn the_corrections_apply_to_both_sides() {
     // The user renamed api; the baseline (read before) still has its old name.

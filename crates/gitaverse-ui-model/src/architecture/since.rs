@@ -366,15 +366,25 @@ pub(crate) fn compared_label(view: &ArchView) -> Option<&str> {
 /// The Since button: the choice and what it found ("Since: 30 days ago · 5 changes",
 /// "Since: 30 days ago · no changes"), "Since: 30 days ago…" while the baseline is read,
 /// "Since: 30 days ago (not available)" when it cannot be, "Since: nothing" with the changes
-/// hidden, and "Since…" while the default is being decided.
+/// hidden, and "Since…" while the default is being decided. It is the two parts of
+/// [`since_parts`] joined.
 pub fn since_label(view: &ArchView) -> String {
+    let (head, tail) = since_parts(view);
+    head + &tail
+}
+
+/// The Since button's label in two parts: the head, which names the choice and may be cut with
+/// an ellipsis when the button is narrow ("Since: 30 days ago", "Since: v1.4.0"), and the tail,
+/// which is never cut (" · 4 changes", " · no changes", "…", " (not available)", or nothing).
+/// Joined, they are [`since_label`].
+pub fn since_parts(view: &ArchView) -> (String, String) {
     if view.since == Since::Auto {
-        return format!("{SINCE_HEADING}…");
+        return (SINCE_HEADING.to_owned(), "…".to_owned());
     }
-    let text = since_text(&view.since);
-    match &view.baseline {
-        BaselineState::Loading => format!("{SINCE_HEADING}: {text}…"),
-        BaselineState::Unavailable(_) => format!("{SINCE_HEADING}: {text} (not available)"),
+    let head = format!("{SINCE_HEADING}: {}", since_text(&view.since));
+    let tail = match &view.baseline {
+        BaselineState::Loading => "…".to_owned(),
+        BaselineState::Unavailable(_) => " (not available)".to_owned(),
         BaselineState::Ready { .. } => {
             let n = view.diff.as_deref().map_or(0, |d| {
                 let c = part_counts(d);
@@ -385,10 +395,11 @@ pub fn since_label(view: &ArchView) -> String {
             } else {
                 count(n, "change", "changes")
             };
-            format!("{SINCE_HEADING}: {text} · {found}")
+            format!(" · {found}")
         }
-        BaselineState::None => format!("{SINCE_HEADING}: {text}"),
-    }
+        BaselineState::None => String::new(),
+    };
+    (head, tail)
 }
 
 /// The sentence the pane head's live region speaks after a change of Since: "Since 7 days ago:

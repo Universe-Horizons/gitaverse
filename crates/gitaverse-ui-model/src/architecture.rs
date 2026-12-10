@@ -74,7 +74,8 @@ pub use self::layout::{
 };
 pub use self::legend::{
     ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,
-    LegendGroupKind, LineSample, arch_legend, legend,
+    LegendGroupKind, LineSample, STATUS_HIDDEN_TEXT, STATUS_READING_TEXT, STATUS_UNAVAILABLE_TEXT,
+    arch_legend, legend,
 };
 pub use self::motion::{
     ARRIVE_RISE, ARRIVE_START, ArchFrame, ArchTransition, BADGE_MS, EdgeFrame, FLOW_APPROXIMATE,
@@ -107,8 +108,8 @@ pub use self::since::{
     LAST_COMMIT_DETAIL, NO_COMMIT_THAT_OLD, ONLY_SAVED_TEXT, REV_FIELD, SINCE_COMMITS, SINCE_DAYS,
     SINCE_HEADING, SINCE_TAGS, Since, SinceChoice, SinceMenuItem, StatusChip, StatusFilter,
     TAGS_HEADING, compare, counts_line, day_text, link_prefix, part_counts, resolve_auto,
-    short_oid, since_label, since_menu, since_sentence, since_text, status_chips, status_icon,
-    status_sentence, status_title, status_word,
+    short_oid, since_label, since_menu, since_parts, since_sentence, since_text, status_chips,
+    status_icon, status_sentence, status_title, status_word,
 };
 pub(crate) use self::since::{rev_of, shown_status};
 pub use self::texts::{
