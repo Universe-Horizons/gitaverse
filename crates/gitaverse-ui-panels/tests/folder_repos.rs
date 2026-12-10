@@ -283,6 +283,30 @@ fn a_row_shows_the_open_chip_when_a_tab_shows_its_repository(cx: &mut TestAppCon
     assert!(!shown(window, "folder-repo-chip:a:open"));
 }
 
+#[gpui::test]
+fn a_placeholder_opening_a_repository_shows_the_open_chip_and_an_imagination_one_does_not(
+    cx: &mut TestAppContext,
+) {
+    let (f, _view, window) = folder(cx, vec![repo("a"), repo("b")]);
+    let placeholder = |id: &str, path: String| gitaverse_ui_model::Tab {
+        id: id.to_owned(),
+        name: "placeholder".to_owned(),
+        kind: TabKind::Loading,
+        path: Some(path),
+        repo_id: None,
+    };
+    f.store.update(|s| {
+        // The bulk open's placeholder of b, and an Imagination tab of a being restored.
+        s.tabs.push(placeholder("restore:repo:41", under("b")));
+        s.tabs
+            .push(placeholder("restore:imagination:42", under("a")));
+        true
+    });
+    settle(window, &f);
+    assert!(shown(window, "folder-repo-chip:b:open"));
+    assert!(!shown(window, "folder-repo-chip:a:open"));
+}
+
 // ------------------------------------------------------------------ the header
 
 #[gpui::test]

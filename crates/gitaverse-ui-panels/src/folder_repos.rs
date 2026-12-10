@@ -28,11 +28,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::folder_repos::{
-    FILTER_PLACEHOLDER, FolderRepoKind, FolderRepoRow, FolderRepos, HeaderText, ListMove, READING,
-    RowText, SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STOP, ScanStatus, TRY_AGAIN,
-    header_text, list_name, open_button, row_aria, row_text, visible_rows,
+    FILTER_PLACEHOLDER, FolderRepoKind, FolderRepoRow, FolderRepos, HeaderText, ListMove, RowText,
+    SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STOP, ScanStatus, TRY_AGAIN, header_text,
+    list_name, open_button, row_aria, row_text, visible_rows,
 };
-use gitaverse_ui_model::{AppState, AppStore, TabKind};
+use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, row, space};
 use gitaverse_ui_theme::widgets::{
     Button, ContextMenu, FocusRing as _, IconButton, MenuItem, announced, bare_input,
@@ -133,16 +133,6 @@ pub fn menu_actions(bare: bool) -> Vec<RowAction> {
     }
     actions.extend([RowAction::Terminal, RowAction::Reveal, RowAction::CopyPath]);
     actions
-}
-
-/// The folders some tab shows as a repository (or is opening): their rows carry the `open`
-/// chip.
-fn open_paths(s: &AppState) -> BTreeSet<String> {
-    s.tabs
-        .iter()
-        .filter(|t| matches!(t.kind, TabKind::Repo | TabKind::Loading))
-        .filter_map(|t| t.path.clone())
-        .collect()
 }
 
 // ------------------------------------------------------------------ the frame
@@ -272,7 +262,7 @@ impl FolderRepoList {
 
     /// Lays out the rows again when what they are made from changed.
     fn build(&mut self, folder: &str, r: &FolderRepos, s: &AppState, now: i64) {
-        let open = open_paths(s);
+        let open = s.open_repo_paths();
         if self
             .frame
             .key
@@ -722,7 +712,7 @@ impl FolderRepoList {
                 t.del
             } else if text.state_warn {
                 t.warn
-            } else if text.state == READING {
+            } else if text.state_faint {
                 t.faint
             } else {
                 t.muted
