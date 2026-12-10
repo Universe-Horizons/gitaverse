@@ -1,0 +1,2031 @@
+{
+  "detectors": 1,
+  "system": {
+    "id": "sys:system",
+    "name": "shop",
+    "evidence": [
+      {
+        "path": "package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"shop\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    ]
+  },
+  "actors": [
+    {
+      "id": "act:developer",
+      "name": "Developer",
+      "kind": "developer",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "on.pull_request",
+          "detector": "github-actions.trigger",
+          "confidence": "exact"
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "on.push.branches",
+          "detector": "github-actions.trigger",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "act:user",
+      "name": "User",
+      "kind": "person",
+      "evidence": [],
+      "confidence": "guess",
+      "note": "A guess: a web app or an HTTP API suggests that people use it."
+    }
+  ],
+  "externals": [
+    {
+      "id": "ext:sendgrid",
+      "name": "SendGrid",
+      "category": "email",
+      "product": "sendgrid",
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "SENDGRID_API_KEY",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "services/worker/package.json",
+          "lines": {
+            "start": 11,
+            "lines": 1
+          },
+          "matched": "dependency @sendgrid/mail",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "import @sendgrid/mail",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "process.env.SENDGRID_API_KEY",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ext:smtp",
+      "name": "SMTP server",
+      "category": "email",
+      "product": "smtp",
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "SMTP_HOST",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "SMTP_USER",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "services/mailer/package.json",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "dependency nodemailer",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "import nodemailer",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          },
+          "matched": "process.env.SMTP_HOST",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "process.env.SMTP_USER",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "containers": [
+    {
+      "id": "ctr:compose#db",
+      "name": "db",
+      "kind": "database",
+      "technology": [],
+      "image": "postgres:15",
+      "product": "postgresql",
+      "ports": [],
+      "config": [
+        "POSTGRES_PASSWORD"
+      ],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 31,
+            "lines": 6
+          },
+          "matched": "services.db",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:compose#redis",
+      "name": "redis",
+      "kind": "cache",
+      "technology": [],
+      "image": "redis:7",
+      "product": "redis",
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 29,
+            "lines": 2
+          },
+          "matched": "services.redis",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:services/api#api",
+      "name": "api",
+      "kind": "api",
+      "root": "services/api",
+      "technology": [
+        "Express",
+        "Node.js",
+        "TypeScript"
+      ],
+      "ports": [
+        3000
+      ],
+      "command": "node dist/server.js",
+      "config": [
+        "DATABASE_URL",
+        "JWT_SECRET",
+        "PORT",
+        "REDIS_URL"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/orders",
+          "evidence": {
+            "path": "services/api/src/routes/orders.ts",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "GET /orders",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/auth/login",
+          "evidence": {
+            "path": "services/api/src/routes/auth.ts",
+            "lines": {
+              "start": 17,
+              "lines": 1
+            },
+            "matched": "POST /auth/login",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/auth/signup",
+          "evidence": {
+            "path": "services/api/src/routes/auth.ts",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "POST /auth/signup",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/orders",
+          "evidence": {
+            "path": "services/api/src/routes/orders.ts",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "POST /orders",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 11
+          },
+          "matched": "services.api",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/Dockerfile",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "FROM node:22-alpine",
+          "detector": "dockerfile.from",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/package.json",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "scripts.start",
+          "detector": "npm.start",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:services/mailer#mailer",
+      "name": "mailer",
+      "kind": "api",
+      "root": "services/mailer",
+      "technology": [
+        "Express",
+        "Node.js"
+      ],
+      "ports": [
+        3100
+      ],
+      "command": "node dist/index.js",
+      "config": [
+        "SMTP_HOST",
+        "SMTP_USER"
+      ],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "POST",
+          "path": "/send",
+          "evidence": {
+            "path": "services/mailer/src/index.ts",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "POST /send",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 13,
+            "lines": 7
+          },
+          "matched": "services.mailer",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/mailer/Dockerfile",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "FROM node:22-alpine",
+          "detector": "dockerfile.from",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/mailer/package.json",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "scripts.start",
+          "detector": "npm.start",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ctr:services/worker#worker",
+      "name": "worker",
+      "kind": "worker",
+      "root": "services/worker",
+      "technology": [
+        "BullMQ",
+        "Node.js"
+      ],
+      "ports": [],
+      "command": "node dist/index.js",
+      "config": [
+        "DATABASE_URL",
+        "REDIS_URL",
+        "SENDGRID_API_KEY"
+      ],
+      "entrypoints": [
+        {
+          "kind": "queueConsumer",
+          "path": "emails",
+          "evidence": {
+            "path": "services/worker/src/index.ts",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "worker \"emails\"",
+            "detector": "entrypoint.queue",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 20,
+            "lines": 9
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/worker/Dockerfile",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "FROM node:22-alpine",
+          "detector": "dockerfile.from",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/worker/package.json",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "scripts.start",
+          "detector": "npm.start",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:packages/shared",
+      "name": "shared",
+      "kind": "package",
+      "root": "packages/shared",
+      "containers": [
+        "ctr:services/api#api",
+        "ctr:services/worker#worker"
+      ],
+      "layer": "packages/",
+      "technology": [
+        "Node.js"
+      ],
+      "evidence": [
+        {
+          "path": "packages/shared/package.json",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"@shop/shared\"",
+          "detector": "npm.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:services/api",
+      "name": "api",
+      "kind": "package",
+      "root": "services/api",
+      "containers": [
+        "ctr:services/api#api"
+      ],
+      "layer": "services/",
+      "technology": [
+        "BullMQ",
+        "Express",
+        "Node.js",
+        "TypeScript"
+      ],
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"@shop/api\"",
+          "detector": "npm.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:services/mailer",
+      "name": "mailer",
+      "kind": "package",
+      "root": "services/mailer",
+      "containers": [
+        "ctr:services/mailer#mailer"
+      ],
+      "layer": "services/",
+      "technology": [
+        "Express",
+        "Node.js"
+      ],
+      "evidence": [
+        {
+          "path": "services/mailer/package.json",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"@shop/mailer\"",
+          "detector": "npm.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:services/worker",
+      "name": "worker",
+      "kind": "package",
+      "root": "services/worker",
+      "containers": [
+        "ctr:services/worker#worker"
+      ],
+      "layer": "services/",
+      "technology": [
+        "BullMQ",
+        "Node.js"
+      ],
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"@shop/worker\"",
+          "detector": "npm.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [
+    "packages/",
+    "services/"
+  ],
+  "entities": [
+    {
+      "id": "ent:services/api/prisma#order",
+      "name": "Order",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 25,
+              "lines": 1
+            },
+            "matched": "id Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "userId",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:services/api/prisma#user",
+            "field": "id"
+          },
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 26,
+              "lines": 1
+            },
+            "matched": "userId Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 24,
+            "lines": 6
+          },
+          "matched": "model Order",
+          "detector": "prisma.model",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ent:services/api/prisma#orderitem",
+      "name": "OrderItem",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 32,
+              "lines": 1
+            },
+            "matched": "id Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "orderId",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:services/api/prisma#order",
+            "field": "id"
+          },
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 33,
+              "lines": 1
+            },
+            "matched": "orderId Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "productId",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": {
+            "entity": "ent:services/api/prisma#product",
+            "field": "id"
+          },
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 34,
+              "lines": 1
+            },
+            "matched": "productId Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "quantity",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 35,
+              "lines": 1
+            },
+            "matched": "quantity Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 31,
+            "lines": 8
+          },
+          "matched": "model OrderItem",
+          "detector": "prisma.model",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ent:services/api/prisma#product",
+      "name": "Product",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "id Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "name",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 19,
+              "lines": 1
+            },
+            "matched": "name String",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "price",
+          "ty": "Int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "price Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 17,
+            "lines": 6
+          },
+          "matched": "model Product",
+          "detector": "prisma.model",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "ent:services/api/prisma#user",
+      "name": "User",
+      "source": "prisma",
+      "store": "ctr:compose#db",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "id Int",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "email",
+          "ty": "String",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "email String",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "passwordHash",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "services/api/prisma/schema.prisma",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "passwordHash String",
+            "detector": "prisma.field",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 10,
+            "lines": 6
+          },
+          "matched": "model User",
+          "detector": "prisma.model",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel:act:developer->pipe:.github/workflows/ci.yml#triggers",
+      "from": "act:developer",
+      "to": "pipe:.github/workflows/ci.yml",
+      "kind": "triggers",
+      "label": "pull request, push",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "on.pull_request",
+          "detector": "github-actions.trigger",
+          "confidence": "exact"
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "on.push.branches",
+          "detector": "github-actions.trigger",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:act:user->ctr:services/api#api#uses",
+      "from": "act:user",
+      "to": "ctr:services/api#api",
+      "kind": "uses",
+      "label": "HTTP",
+      "evidence": [
+        {
+          "path": "services/api/src/routes/auth.ts",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "POST /auth/signup",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/api/src/routes/auth.ts",
+          "lines": {
+            "start": 17,
+            "lines": 1
+          },
+          "matched": "POST /auth/login",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/api/src/routes/orders.ts",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "GET /orders",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/api/src/routes/orders.ts",
+          "lines": {
+            "start": 11,
+            "lines": 1
+          },
+          "matched": "POST /orders",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:act:user->ctr:services/mailer#mailer#uses",
+      "from": "act:user",
+      "to": "ctr:services/mailer#mailer",
+      "kind": "uses",
+      "label": "HTTP",
+      "evidence": [
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 13,
+            "lines": 1
+          },
+          "matched": "POST /send",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:cmp:services/api->cmp:packages/shared#dependsOn",
+      "from": "cmp:services/api",
+      "to": "cmp:packages/shared",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "lines": {
+            "start": 17,
+            "lines": 1
+          },
+          "matched": "dependency @shop/shared",
+          "detector": "npm.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:services/worker->cmp:packages/shared#dependsOn",
+      "from": "cmp:services/worker",
+      "to": "cmp:packages/shared",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "lines": {
+            "start": 13,
+            "lines": 1
+          },
+          "matched": "dependency @shop/shared",
+          "detector": "npm.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/api#api->ctr:compose#db#readsWrites",
+      "from": "ctr:services/api#api",
+      "to": "ctr:compose#db",
+      "kind": "readsWrites",
+      "label": "SQL",
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "lines": {
+            "start": 11,
+            "lines": 1
+          },
+          "matched": "dependency pg",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/api#api->ctr:compose#redis#publishes",
+      "from": "ctr:services/api#api",
+      "to": "ctr:compose#redis",
+      "kind": "publishes",
+      "label": "queue \"emails\"",
+      "evidence": [
+        {
+          "path": "services/api/src/queue.ts",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "queue \"emails\"",
+          "detector": "externals.queue",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "rel:ctr:services/api#api->ctr:compose#redis#readsWrites",
+      "from": "ctr:services/api#api",
+      "to": "ctr:compose#redis",
+      "kind": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": [
+        {
+          "path": "services/api/package.json",
+          "lines": {
+            "start": 15,
+            "lines": 1
+          },
+          "matched": "dependency ioredis",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/package.json",
+          "lines": {
+            "start": 16,
+            "lines": 1
+          },
+          "matched": "dependency bullmq",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/src/queue.ts",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "import bullmq",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/api/src/queue.ts",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "import ioredis",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/api/src/queue.ts",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "process.env.REDIS_URL",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/mailer#mailer->ext:smtp#sends",
+      "from": "ctr:services/mailer#mailer",
+      "to": "ext:smtp",
+      "kind": "sends",
+      "label": "SMTP",
+      "evidence": [
+        {
+          "path": "services/mailer/package.json",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "dependency nodemailer",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "import nodemailer",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          },
+          "matched": "process.env.SMTP_HOST",
+          "detector": "externals.env",
+          "confidence": "guess"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "process.env.SMTP_USER",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/worker#worker->ctr:compose#db#uses",
+      "from": "ctr:services/worker#worker",
+      "to": "ctr:compose#db",
+      "kind": "uses",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 20,
+            "lines": 9
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/worker#worker->ctr:compose#redis#consumes",
+      "from": "ctr:services/worker#worker",
+      "to": "ctr:compose#redis",
+      "kind": "consumes",
+      "label": "queue \"emails\"",
+      "evidence": [
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          },
+          "matched": "queue \"emails\"",
+          "detector": "externals.queue",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "heuristic"
+    },
+    {
+      "id": "rel:ctr:services/worker#worker->ctr:compose#redis#readsWrites",
+      "from": "ctr:services/worker#worker",
+      "to": "ctr:compose#redis",
+      "kind": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "lines": {
+            "start": 9,
+            "lines": 1
+          },
+          "matched": "dependency bullmq",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/worker/package.json",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "dependency ioredis",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "import bullmq",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "import ioredis",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "process.env.REDIS_URL",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ctr:services/worker#worker->ext:sendgrid#sends",
+      "from": "ctr:services/worker#worker",
+      "to": "ext:sendgrid",
+      "kind": "sends",
+      "label": "HTTPS/JSON",
+      "evidence": [
+        {
+          "path": "services/worker/package.json",
+          "lines": {
+            "start": 11,
+            "lines": 1
+          },
+          "matched": "dependency @sendgrid/mail",
+          "detector": "externals.dependency",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "import @sendgrid/mail",
+          "detector": "externals.import",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "process.env.SENDGRID_API_KEY",
+          "detector": "externals.env",
+          "confidence": "guess"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ent:services/api/prisma#order->ent:services/api/prisma#user#references#userId",
+      "from": "ent:services/api/prisma#order",
+      "to": "ent:services/api/prisma#user",
+      "kind": "references",
+      "label": "userId",
+      "cardinality": "n..1",
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 26,
+            "lines": 1
+          },
+          "matched": "userId Int",
+          "detector": "prisma.field",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ent:services/api/prisma#orderitem->ent:services/api/prisma#order#references#orderId",
+      "from": "ent:services/api/prisma#orderitem",
+      "to": "ent:services/api/prisma#order",
+      "kind": "references",
+      "label": "orderId",
+      "cardinality": "n..1",
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 33,
+            "lines": 1
+          },
+          "matched": "orderId Int",
+          "detector": "prisma.field",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:ent:services/api/prisma#orderitem->ent:services/api/prisma#product#references#productId",
+      "from": "ent:services/api/prisma#orderitem",
+      "to": "ent:services/api/prisma#product",
+      "kind": "references",
+      "label": "productId",
+      "cardinality": "n..1",
+      "evidence": [
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 34,
+            "lines": 1
+          },
+          "matched": "productId Int",
+          "detector": "prisma.field",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "environments": [
+    {
+      "id": "env:local",
+      "name": "local",
+      "kind": "local",
+      "deployments": [
+        {
+          "element": "ctr:compose#db",
+          "platform": "Docker Compose",
+          "detail": "postgres:15",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 31,
+                "lines": 6
+              },
+              "matched": "services.db",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:compose#redis",
+          "platform": "Docker Compose",
+          "detail": "redis:7",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 29,
+                "lines": 2
+              },
+              "matched": "services.redis",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:services/api#api",
+          "platform": "Docker Compose",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 2,
+                "lines": 11
+              },
+              "matched": "services.api",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:services/mailer#mailer",
+          "platform": "Docker Compose",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 13,
+                "lines": 7
+              },
+              "matched": "services.mailer",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        },
+        {
+          "element": "ctr:services/worker#worker",
+          "platform": "Docker Compose",
+          "evidence": [
+            {
+              "path": "docker-compose.yml",
+              "lines": {
+                "start": 20,
+                "lines": 9
+              },
+              "matched": "services.worker",
+              "detector": "compose.service",
+              "confidence": "exact"
+            }
+          ],
+          "confidence": "exact"
+        }
+      ],
+      "config": [
+        "DATABASE_URL",
+        "JWT_SECRET",
+        "POSTGRES_PASSWORD",
+        "REDIS_URL",
+        "SENDGRID_API_KEY",
+        "SMTP_HOST",
+        "SMTP_USER"
+      ],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 11
+          },
+          "matched": "services.api",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 13,
+            "lines": 7
+          },
+          "matched": "services.mailer",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 20,
+            "lines": 9
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 29,
+            "lines": 2
+          },
+          "matched": "services.redis",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 31,
+            "lines": 6
+          },
+          "matched": "services.db",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "pipelines": [
+    {
+      "id": "pipe:.github/workflows/ci.yml",
+      "name": "CI",
+      "system": "gitHubActions",
+      "path": ".github/workflows/ci.yml",
+      "triggers": [
+        {
+          "kind": "push",
+          "detail": "main",
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "on.push.branches",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        },
+        {
+          "kind": "pullRequest",
+          "evidence": {
+            "path": ".github/workflows/ci.yml",
+            "lines": {
+              "start": 3,
+              "lines": 1
+            },
+            "matched": "on.pull_request",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "id": "job:.github/workflows/ci.yml#build",
+          "name": "build",
+          "kind": "build",
+          "needs": [
+            "job:.github/workflows/ci.yml#test"
+          ],
+          "artifacts": [],
+          "steps": [
+            "npm run build"
+          ],
+          "evidence": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "lines": {
+                "start": 20,
+                "lines": 7
+              },
+              "matched": "jobs.build",
+              "detector": "github-actions.job",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "id": "job:.github/workflows/ci.yml#lint",
+          "name": "lint",
+          "kind": "check",
+          "needs": [],
+          "artifacts": [],
+          "steps": [
+            "npm run lint"
+          ],
+          "evidence": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "lines": {
+                "start": 7,
+                "lines": 6
+              },
+              "matched": "jobs.lint",
+              "detector": "github-actions.job",
+              "confidence": "exact"
+            }
+          ]
+        },
+        {
+          "id": "job:.github/workflows/ci.yml#test",
+          "name": "test",
+          "kind": "check",
+          "needs": [
+            "job:.github/workflows/ci.yml#lint"
+          ],
+          "artifacts": [],
+          "steps": [
+            "npm test"
+          ],
+          "evidence": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "lines": {
+                "start": 13,
+                "lines": 7
+              },
+              "matched": "jobs.test",
+              "detector": "github-actions.job",
+              "confidence": "exact"
+            }
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "workflow \"CI\"",
+          "detector": "github-actions.workflow",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "flows": [],
+  "config": [
+    {
+      "name": "DATABASE_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:services/api#api",
+        "ctr:services/worker#worker"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 1,
+            "lines": 1
+          },
+          "matched": "DATABASE_URL",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 11
+          },
+          "matched": "services.api",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 20,
+            "lines": 9
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/prisma/schema.prisma",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "env(\"DATABASE_URL\")",
+          "detector": "env.prisma",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "JWT_SECRET",
+      "secret": true,
+      "usedBy": [
+        "ctr:services/api#api"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "JWT_SECRET",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 11
+          },
+          "matched": "services.api",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/src/routes/auth.ts",
+          "lines": {
+            "start": 22,
+            "lines": 1
+          },
+          "matched": "process.env.JWT_SECRET",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    },
+    {
+      "name": "PORT",
+      "secret": false,
+      "usedBy": [
+        "ctr:services/api#api"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "PORT",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/src/server.ts",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "process.env.PORT",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    },
+    {
+      "name": "POSTGRES_PASSWORD",
+      "secret": true,
+      "usedBy": [
+        "ctr:compose#db"
+      ],
+      "hints": [],
+      "evidence": [
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 31,
+            "lines": 6
+          },
+          "matched": "services.db",
+          "detector": "compose.service",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "name": "REDIS_URL",
+      "secret": false,
+      "usedBy": [
+        "ctr:services/api#api",
+        "ctr:services/worker#worker"
+      ],
+      "hints": [
+        "ctr:compose#redis"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "REDIS_URL",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 2,
+            "lines": 11
+          },
+          "matched": "services.api",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 20,
+            "lines": 9
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/api/src/queue.ts",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "process.env.REDIS_URL",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "process.env.REDIS_URL",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    },
+    {
+      "name": "SENDGRID_API_KEY",
+      "secret": true,
+      "usedBy": [
+        "ctr:services/worker#worker"
+      ],
+      "hints": [
+        "ext:sendgrid"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "SENDGRID_API_KEY",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 20,
+            "lines": 9
+          },
+          "matched": "services.worker",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/worker/src/index.ts",
+          "lines": {
+            "start": 5,
+            "lines": 1
+          },
+          "matched": "process.env.SENDGRID_API_KEY",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    },
+    {
+      "name": "SMTP_HOST",
+      "secret": false,
+      "usedBy": [
+        "ctr:services/mailer#mailer"
+      ],
+      "hints": [
+        "ext:smtp"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "SMTP_HOST",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 13,
+            "lines": 7
+          },
+          "matched": "services.mailer",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          },
+          "matched": "process.env.SMTP_HOST",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    },
+    {
+      "name": "SMTP_USER",
+      "secret": false,
+      "usedBy": [
+        "ctr:services/mailer#mailer"
+      ],
+      "hints": [
+        "ext:smtp"
+      ],
+      "evidence": [
+        {
+          "path": ".env.example",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "SMTP_USER",
+          "detector": "env.file",
+          "confidence": "exact"
+        },
+        {
+          "path": "docker-compose.yml",
+          "lines": {
+            "start": 13,
+            "lines": 7
+          },
+          "matched": "services.mailer",
+          "detector": "compose.service",
+          "confidence": "exact"
+        },
+        {
+          "path": "services/mailer/src/index.ts",
+          "lines": {
+            "start": 10,
+            "lines": 1
+          },
+          "matched": "process.env.SMTP_USER",
+          "detector": "env.code",
+          "confidence": "heuristic"
+        }
+      ]
+    }
+  ],
+  "notes": [],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "compose",
+      "dockerfile",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "hosting",
+      "npm",
+      "prisma",
+      "procfile",
+      "sql"
+    ],
+    "filesListed": 22,
+    "filesRead": 20,
+    "bytesRead": 7294,
+    "cuts": [],
+    "notFound": [
+      "cargo",
+      "hosting",
+      "procfile",
+      "sql"
+    ]
+  }
+}

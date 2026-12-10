@@ -1,0 +1,784 @@
+//! Unit tests of assembly on hand-built facts.
+
+use std::sync::Arc;
+
+use gitaverse_arch_model::{
+    ActorKind, ArchModel, Confidence, ContainerKind, DepFact, DepKind, DeployableFact, Ecosystem,
+    ElementId, EntityFact, EntitySource, EntrypointFact, EntrypointKind, Evidence,
+    ExternalCategory, Facts, FieldFact, HostingFact, ImageFact, JobFact, JobKind, LineSpan,
+    PackageFact, PipelineFact, PipelineSystem, RelationKind, ServiceFact, StepFact, Trigger,
+    TriggerKind, UseFact, UseVia, validate,
+};
+use gitaverse_change_map::LayerMap;
+
+use super::{NOTE_ONLY_CONFIG, NOTE_WHERE_IT_RUNS, assemble};
+use crate::DiscoverOptions;
+
+fn ev(path: &str, line: u32) -> Evidence {
+    Evidence {
+        path: Arc::from(path),
+        lines: Some(LineSpan {
+            start: line,
+            lines: 1,
+        }),
+        matched: Arc::from(format!("line {line}")),
+        detector: Arc::from("test"),
+        confidence: Confidence::Exact,
+    }
+}
+
+fn package(root: &str, name: &str) -> PackageFact {
+    let manifest = if root.is_empty() {
+        "package.json".to_owned()
+    } else {
+        format!("{root}/package.json")
+    };
+    PackageFact {
+        ecosystem: Ecosystem::Npm,
+        name: Arc::from(name),
+        root: Arc::from(root),
+        manifest: Arc::from(manifest.as_str()),
+        workspace_root: false,
+        deps: Vec::new(),
+        technology: vec![Arc::from("Node.js")],
+        evidence: ev(&manifest, 2),
+    }
+}
+
+fn dep(name: &str, member_root: &str, path: &str) -> DepFact {
+    DepFact {
+        name: Arc::from(name),
+        kind: DepKind::Normal,
+        member_root: Some(Arc::from(member_root)),
+        evidence: ev(path, 9),
+    }
+}
+
+fn deployable(root: &str, name: &str, kind: ContainerKind) -> DeployableFact {
+    DeployableFact {
+        root: Arc::from(root),
+        name: Arc::from(name),
+        kind,
+        kind_confidence: Confidence::Heuristic,
+        technology: vec![Arc::from("Node.js")],
+        command: Some(Arc::from("node main.js")),
+        ports: Vec::new(),
+        evidence: ev(&format!("{root}/package.json"), 6),
+    }
+}
+
+fn service(file: &str, name: &str) -> ServiceFact {
+    ServiceFact {
+        definition: Arc::from("compose"),
+        file: Arc::from(file),
+        variant: None,
+        name: Arc::from(name),
+        build_context: None,
+        dockerfile: None,
+        image: None,
+        ports: Vec::new(),
+        depends_on: Vec::new(),
+        env_names: Vec::new(),
+        command: None,
+        replicas: None,
+        schedule: None,
+        evidence: ev(file, 2),
+    }
+}
+
+fn building(file: &str, name: &str, ctx: &str) -> ServiceFact {
+    ServiceFact {
+        build_context: Some(Arc::from(ctx)),
+        ..service(file, name)
+    }
+}
+
+fn running(file: &str, name: &str, image: &str) -> ServiceFact {
+    ServiceFact {
+        image: Some(Arc::from(image)),
+        ..service(file, name)
+    }
+}
+
+fn variant(mut s: ServiceFact, v: &str) -> ServiceFact {
+    s.variant = Some(Arc::from(v));
+    s.evidence = ev(&s.file, 7);
+    s
+}
+
+fn image(root: &str, ports: &[u16]) -> ImageFact {
+    ImageFact {
+        dockerfile: Arc::from(format!("{root}/Dockerfile")),
+        root: Arc::from(root),
+        base_images: vec![Arc::from("node:22")],
+        ports: ports.to_vec(),
+        command: Some(Arc::from("node dist/main.js")),
+        env_names: Vec::new(),
+        evidence: ev(&format!("{root}/Dockerfile"), 1),
+    }
+}
+
+fn use_of(product: &str, path: &str, via: UseVia, category: ExternalCategory) -> UseFact {
+    let mut evidence = ev(path, 3);
+    evidence.confidence = match via {
+        UseVia::EnvName => Confidence::Guess,
+        UseVia::Import => Confidence::Heuristic,
+        _ => Confidence::Exact,
+    };
+    UseFact {
+        product: Some(Arc::from(product)),
+        host: None,
+        name: Arc::from(product),
+        category,
+        via,
+        relation: RelationKind::Calls,
+        label: Arc::from("HTTPS"),
+        evidence,
+    }
+}
+
+fn build(facts: Facts) -> ArchModel {
+    let model = assemble(facts, &DiscoverOptions::default()).expect("a valid model");
+    validate(&model).expect("validates");
+    model
+}
+
+fn ids<T>(items: &[T], id: impl Fn(&T) -> &ElementId) -> Vec<String> {
+    items.iter().map(|x| id(x).to_string()).collect()
+}
+
+fn container_ids(m: &ArchModel) -> Vec<String> {
+    ids(&m.containers, |c| &c.id)
+}
+
+#[test]
+fn a_manifest_a_dockerfile_and_a_compose_service_in_one_directory_are_one_container() {
+    let facts = Facts {
+        packages: vec![package("services/api", "@shop/api")],
+        deployables: vec![deployable("services/api", "@shop/api", ContainerKind::Api)],
+        images: vec![image("services/api", &[3000])],
+        services: vec![ServiceFact {
+            ports: vec![3000],
+            ..building("docker-compose.yml", "backend", "services/api")
+        }],
+        ..Facts::default()
+    };
+    let m = build(facts);
+    assert_eq!(container_ids(&m), ["ctr:services/api#api"]);
+    let c = &m.containers[0];
+    assert_eq!(&*c.name, "api");
+    assert_eq!(c.kind, ContainerKind::Api);
+    assert_eq!(c.ports, [3000]);
+    assert_eq!(
+        c.evidence.len(),
+        3,
+        "the manifest, the Dockerfile and the service"
+    );
+    assert!(m.notes.is_empty(), "no conflict: {:?}", m.notes);
+}
+
+#[test]
+fn two_sources_with_different_ports_give_a_conflict_note() {
+    let m = build(Facts {
+        deployables: vec![deployable("services/api", "api", ContainerKind::Api)],
+        images: vec![image("services/api", &[3000])],
+        services: vec![ServiceFact {
+            ports: vec![8080],
+            ..building("docker-compose.yml", "api", "services/api")
+        }],
+        ..Facts::default()
+    });
+    assert_eq!(m.notes.len(), 1);
+    assert!(
+        m.notes[0].text.contains("different ports for api"),
+        "{:?}",
+        m.notes
+    );
+}
+
+#[test]
+fn a_directory_with_two_binaries_gives_two_containers() {
+    let facts = Facts {
+        deployables: vec![
+            deployable("crates/x", "x", ContainerKind::Cli),
+            deployable("crates/x", "x-helper", ContainerKind::Tool),
+        ],
+        ..Facts::default()
+    };
+    let m = build(facts);
+    assert_eq!(
+        container_ids(&m),
+        ["ctr:crates/x#x", "ctr:crates/x#x-helper"]
+    );
+}
+
+#[test]
+fn a_compose_service_named_after_none_of_the_deployables_is_a_container_of_its_own() {
+    let facts = Facts {
+        deployables: vec![
+            deployable("apps/x", "x", ContainerKind::Api),
+            deployable("apps/x", "y", ContainerKind::Worker),
+        ],
+        services: vec![
+            building("docker-compose.yml", "z", "apps/x"),
+            building("docker-compose.yml", "y", "apps/x"),
+        ],
+        ..Facts::default()
+    };
+    let m = build(facts);
+    assert_eq!(
+        container_ids(&m),
+        ["ctr:apps/x#x", "ctr:apps/x#y", "ctr:apps/x#z"]
+    );
+    let y = m.containers.iter().find(|c| &*c.name == "y").unwrap();
+    assert_eq!(
+        y.kind,
+        ContainerKind::Worker,
+        "y is the deployable, described"
+    );
+    assert_eq!(y.evidence.len(), 2);
+}
+
+#[test]
+fn a_variant_service_named_after_a_base_service_is_a_deployment_and_never_a_container() {
+    for overlay in [
+        running("docker-compose.prod.yml", "api", "ghcr.io/acme/api:1"),
+        building("docker-compose.prod.yml", "api", "services/api"),
+    ] {
+        let facts = Facts {
+            deployables: vec![deployable("services/api", "@shop/api", ContainerKind::Api)],
+            services: vec![
+                ServiceFact {
+                    ports: vec![3000],
+                    ..building("docker-compose.yml", "api", "services/api")
+                },
+                ServiceFact {
+                    ports: vec![8080],
+                    command: Some(Arc::from("node other.js")),
+                    ..variant(overlay.clone(), "production")
+                },
+            ],
+            ..Facts::default()
+        };
+        let m = build(facts);
+        assert_eq!(container_ids(&m), ["ctr:services/api#api"], "{overlay:?}");
+        let c = &m.containers[0];
+        assert_eq!(c.image, None, "the container keeps its own image");
+        assert_eq!(c.ports, [3000], "and its own ports");
+        assert_eq!(
+            c.command.as_deref(),
+            Some("node main.js"),
+            "and its command"
+        );
+        let prod = m
+            .environments
+            .iter()
+            .find(|e| e.id.as_str() == "env:production")
+            .expect("the variant's environment");
+        assert_eq!(prod.deployments.len(), 1);
+        let d = &prod.deployments[0];
+        assert_eq!(d.element.as_str(), "ctr:services/api#api");
+        assert_eq!(d.confidence, Confidence::Exact);
+        assert_eq!(d.detail, overlay.image);
+    }
+}
+
+#[test]
+fn an_image_only_variant_service_joins_the_one_container_of_its_name() {
+    let facts = Facts {
+        deployables: vec![deployable(
+            "services/worker",
+            "@shop/worker",
+            ContainerKind::Worker,
+        )],
+        services: vec![variant(
+            running("deploy/compose.prod.yml", "worker", "ghcr.io/acme/worker"),
+            "production",
+        )],
+        ..Facts::default()
+    };
+    let m = build(facts);
+    assert_eq!(container_ids(&m), ["ctr:services/worker#worker"]);
+    let d = &m.environments[0].deployments[0];
+    assert_eq!(d.element.as_str(), "ctr:services/worker#worker");
+    assert_eq!(d.confidence, Confidence::Heuristic, "a match by name alone");
+    assert_eq!(d.detail.as_deref(), Some("ghcr.io/acme/worker"));
+}
+
+#[test]
+fn an_image_only_variant_service_without_one_container_of_its_name_is_its_own() {
+    // No container of that name.
+    let m = build(Facts {
+        deployables: vec![deployable("services/api", "api", ContainerKind::Api)],
+        services: vec![variant(
+            running("docker-compose.prod.yml", "proxy", "nginx:1"),
+            "production",
+        )],
+        ..Facts::default()
+    });
+    assert_eq!(
+        container_ids(&m),
+        ["ctr:compose#proxy", "ctr:services/api#api"]
+    );
+    // Two containers of that name.
+    let m = build(Facts {
+        deployables: vec![
+            deployable("a/api", "api", ContainerKind::Api),
+            deployable("b/api", "api", ContainerKind::Api),
+        ],
+        services: vec![variant(
+            running("docker-compose.prod.yml", "api", "acme/api"),
+            "production",
+        )],
+        ..Facts::default()
+    });
+    assert_eq!(
+        container_ids(&m),
+        ["ctr:a/api#api", "ctr:b/api#api", "ctr:compose#api"]
+    );
+    let prod = &m.environments[0];
+    assert_eq!(prod.deployments[0].element.as_str(), "ctr:compose#api");
+}
+
+#[test]
+fn an_image_only_data_store_is_a_container_that_code_using_the_product_points_at() {
+    let pg = use_of(
+        "postgresql",
+        "services/api/package.json",
+        UseVia::Dependency,
+        ExternalCategory::Database,
+    );
+    let facts = Facts {
+        deployables: vec![deployable("services/api", "api", ContainerKind::Api)],
+        services: vec![running("docker-compose.yml", "db", "postgres:16")],
+        uses: vec![pg.clone()],
+        ..Facts::default()
+    };
+    let m = build(facts);
+    assert_eq!(
+        container_ids(&m),
+        ["ctr:compose#db", "ctr:services/api#api"]
+    );
+    let db = &m.containers[0];
+    assert_eq!(db.kind, ContainerKind::Database);
+    assert_eq!(db.product.as_deref(), Some("postgresql"));
+    assert_eq!(db.image.as_deref(), Some("postgres:16"));
+    assert_eq!(m.externals, []);
+    assert_eq!(
+        ids(&m.relations, |r| &r.id),
+        ["rel:ctr:services/api#api->ctr:compose#db#calls"]
+    );
+
+    // Without the service, the product is an external system.
+    let m = build(Facts {
+        deployables: vec![deployable("services/api", "api", ContainerKind::Api)],
+        uses: vec![pg],
+        ..Facts::default()
+    });
+    assert_eq!(ids(&m.externals, |e| &e.id), ["ext:postgresql"]);
+    assert_eq!(
+        ids(&m.relations, |r| &r.id),
+        ["rel:ctr:services/api#api->ext:postgresql#calls"]
+    );
+}
+
+#[test]
+fn an_external_known_only_by_configuration_names_is_a_guess_with_its_note() {
+    let facts = Facts {
+        deployables: vec![deployable("services/api", "api", ContainerKind::Api)],
+        uses: vec![
+            use_of(
+                "stripe",
+                "services/api/src/pay.ts",
+                UseVia::EnvName,
+                ExternalCategory::Payments,
+            ),
+            use_of(
+                "sendgrid",
+                "services/api/src/mail.ts",
+                UseVia::EnvName,
+                ExternalCategory::Email,
+            ),
+            use_of(
+                "sendgrid",
+                "services/api/src/mail.ts",
+                UseVia::Import,
+                ExternalCategory::Email,
+            ),
+        ],
+        ..Facts::default()
+    };
+    let m = build(facts);
+    let stripe = m.externals.iter().find(|e| &*e.name == "stripe").unwrap();
+    assert_eq!(stripe.confidence, Confidence::Guess);
+    assert_eq!(stripe.note.as_deref(), Some(NOTE_ONLY_CONFIG));
+    let sendgrid = m.externals.iter().find(|e| &*e.name == "sendgrid").unwrap();
+    assert_eq!(sendgrid.confidence, Confidence::Heuristic);
+    assert_eq!(sendgrid.note, None);
+}
+
+#[test]
+fn a_container_without_a_deployment_says_where_it_runs_is_not_stated() {
+    let m = build(Facts {
+        deployables: vec![deployable("crates/cli", "cli", ContainerKind::Cli)],
+        services: vec![running("docker-compose.yml", "redis", "redis:7")],
+        ..Facts::default()
+    });
+    let cli = m.containers.iter().find(|c| &*c.name == "cli").unwrap();
+    assert_eq!(cli.note.as_deref(), Some(NOTE_WHERE_IT_RUNS));
+    let redis = m.containers.iter().find(|c| &*c.name == "redis").unwrap();
+    assert_eq!(redis.note, None, "compose places it in local");
+    assert_eq!(redis.kind, ContainerKind::Cache);
+}
+
+fn trigger(kind: TriggerKind, line: u32) -> Trigger {
+    Trigger {
+        kind,
+        detail: None,
+        evidence: ev(".github/workflows/ci.yml", line),
+    }
+}
+
+fn job(key: &str, needs: &[&str], environment: Option<&str>, steps: Vec<StepFact>) -> JobFact {
+    JobFact {
+        key: Arc::from(key),
+        name: Arc::from(key),
+        needs: needs.iter().map(|n| Arc::from(*n)).collect(),
+        environment: environment.map(Arc::from),
+        manual: false,
+        steps,
+        evidence: ev(".github/workflows/ci.yml", 10),
+    }
+}
+
+fn pipeline(path: &str, triggers: Vec<Trigger>, jobs: Vec<JobFact>) -> PipelineFact {
+    PipelineFact {
+        system: PipelineSystem::GitHubActions,
+        path: Arc::from(path),
+        name: Arc::from("CI"),
+        triggers,
+        jobs,
+        evidence: ev(path, 1),
+    }
+}
+
+#[test]
+fn each_trigger_kind_brings_its_actor() {
+    let cases = [
+        (TriggerKind::Push, Some(ActorKind::Developer)),
+        (TriggerKind::PullRequest, Some(ActorKind::Developer)),
+        (TriggerKind::Tag, Some(ActorKind::Developer)),
+        (TriggerKind::Manual, Some(ActorKind::Operator)),
+        (TriggerKind::Schedule, Some(ActorKind::Scheduler)),
+        (TriggerKind::WorkflowCall, None),
+    ];
+    for (kind, actor) in cases {
+        let m = build(Facts {
+            pipelines: vec![pipeline(
+                ".github/workflows/ci.yml",
+                vec![trigger(kind, 3)],
+                vec![job("test", &[], None, Vec::new())],
+            )],
+            ..Facts::default()
+        });
+        let kinds: Vec<ActorKind> = m.actors.iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, actor.into_iter().collect::<Vec<_>>(), "{kind:?}");
+        if actor.is_some() {
+            assert_eq!(m.relations.len(), 1);
+            assert_eq!(m.relations[0].kind, RelationKind::Triggers);
+        }
+    }
+}
+
+#[test]
+fn a_web_app_or_an_http_api_brings_a_user_who_is_a_guess() {
+    let m = build(Facts {
+        deployables: vec![deployable("apps/web", "web", ContainerKind::WebApp)],
+        ..Facts::default()
+    });
+    assert_eq!(ids(&m.actors, |a| &a.id), ["act:user"]);
+    assert_eq!(m.actors[0].confidence, Confidence::Guess);
+    assert!(m.actors[0].note.is_some());
+    assert_eq!(m.relations[0].confidence, Confidence::Guess);
+    // An API without HTTP entry points brings none.
+    let m = build(Facts {
+        deployables: vec![deployable("apps/api", "api", ContainerKind::Api)],
+        ..Facts::default()
+    });
+    assert_eq!(m.actors, []);
+}
+
+#[test]
+fn a_pipeline_that_deploys_gives_the_deploy_flow() {
+    let publish = StepFact {
+        kind: JobKind::Publish,
+        text: Arc::from("docker/build-push-action"),
+        artifact: Some(Arc::from("ghcr.io/acme/api:1")),
+        evidence: ev(".github/workflows/deploy.yml", 12),
+    };
+    let m = build(Facts {
+        pipelines: vec![pipeline(
+            ".github/workflows/deploy.yml",
+            vec![trigger(TriggerKind::Push, 3)],
+            vec![
+                job("build", &[], None, vec![publish]),
+                job("prod", &["stage", "missing-job"], Some("prod"), Vec::new()),
+                job("stage", &["build"], Some("staging"), Vec::new()),
+            ],
+        )],
+        ..Facts::default()
+    });
+    assert_eq!(
+        ids(&m.environments, |e| &e.id),
+        ["env:production", "env:staging"]
+    );
+    let p = &m.pipelines[0];
+    let prod = p.jobs.iter().find(|j| &*j.name == "prod").unwrap();
+    assert_eq!(prod.kind, JobKind::Deploy);
+    assert_eq!(
+        ids(&prod.needs, |n| n),
+        ["job:.github/workflows/deploy.yml#stage"],
+        "a need that names no job is dropped"
+    );
+    assert_eq!(m.flows.len(), 1);
+    let f = &m.flows[0];
+    assert_eq!(f.id.as_str(), "flow:deploy/.github/workflows/deploy.yml");
+    let steps: Vec<(String, String)> = f
+        .steps
+        .iter()
+        .map(|s| (s.from.to_string(), s.to.to_string()))
+        .collect();
+    let expected = [
+        ("act:developer", "job:.github/workflows/deploy.yml#build"),
+        (
+            "job:.github/workflows/deploy.yml#build",
+            "job:.github/workflows/deploy.yml#stage",
+        ),
+        ("job:.github/workflows/deploy.yml#stage", "env:staging"),
+        (
+            "job:.github/workflows/deploy.yml#stage",
+            "job:.github/workflows/deploy.yml#prod",
+        ),
+        ("job:.github/workflows/deploy.yml#prod", "env:production"),
+    ]
+    .map(|(a, b)| (a.to_owned(), b.to_owned()));
+    assert_eq!(steps, expected);
+    // The published image's registry, with the job that pushes it.
+    assert_eq!(
+        ids(&m.externals, |e| &e.id),
+        ["ext:github-container-registry"]
+    );
+    assert!(m.relations.iter().any(|r| r.kind == RelationKind::Builds
+        && r.from.as_str() == "job:.github/workflows/deploy.yml#build"
+        && &*r.label == "pushes image"));
+}
+
+#[test]
+fn dangling_inputs_never_panic_and_still_validate() {
+    let mut api = package("services/api", "@shop/api");
+    api.deps = vec![
+        dep(
+            "@shop/missing",
+            "packages/missing",
+            "services/api/package.json",
+        ),
+        dep("@shop/api", "services/api", "services/api/package.json"),
+    ];
+    let facts = Facts {
+        packages: vec![api],
+        services: vec![ServiceFact {
+            depends_on: vec![Arc::from("nowhere"), Arc::from("api")],
+            ..building("docker-compose.yml", "api", "services/api")
+        }],
+        uses: vec![UseFact {
+            product: None,
+            host: None,
+            ..use_of("x", "outside/file.ts", UseVia::Url, ExternalCategory::Other)
+        }],
+        entities: vec![EntityFact {
+            schema_root: Arc::from("db"),
+            source: EntitySource::Sql,
+            name: Arc::from("Order"),
+            provider: Some(Arc::from("nothing-known")),
+            fields: vec![FieldFact {
+                name: Arc::from("userId"),
+                ty: Arc::from("INTEGER"),
+                primary: false,
+                unique: false,
+                nullable: false,
+                references: Some((Arc::from("User"), Arc::from("id"))),
+                evidence: ev("db/1.sql", 2),
+            }],
+            evidence: ev("db/1.sql", 1),
+        }],
+        entrypoints: vec![EntrypointFact {
+            kind: EntrypointKind::Webhook,
+            method: Some(Arc::from("POST")),
+            path: Arc::from("/hook"),
+            vendor: Some(Arc::from("unknown-vendor")),
+            evidence: ev("nowhere/hook.ts", 4),
+        }],
+        hosting: vec![HostingFact {
+            platform: Arc::from("Fly.io"),
+            region: None,
+            root: Arc::from("gone"),
+            environment: None,
+            evidence: ev("gone/fly.toml", 1),
+        }],
+        ..Facts::default()
+    };
+    let m = build(facts);
+    assert_eq!(m.entities[0].store, None);
+    assert_eq!(m.entities[0].fields[0].references, None);
+    assert!(m.relations.is_empty(), "{:?}", m.relations);
+}
+
+#[test]
+fn facts_in_any_order_give_the_same_model() {
+    let mut facts = Facts {
+        deployables: vec![
+            deployable("a", "a", ContainerKind::Api),
+            deployable("b", "b", ContainerKind::Worker),
+        ],
+        services: vec![
+            running("docker-compose.yml", "db", "postgres:16"),
+            building("docker-compose.yml", "a", "a"),
+        ],
+        uses: vec![
+            use_of(
+                "stripe",
+                "a/x.ts",
+                UseVia::Import,
+                ExternalCategory::Payments,
+            ),
+            use_of(
+                "stripe",
+                "b/x.ts",
+                UseVia::Import,
+                ExternalCategory::Payments,
+            ),
+        ],
+        ..Facts::default()
+    };
+    let one = build(facts.clone());
+    facts.deployables.reverse();
+    facts.services.reverse();
+    facts.uses.reverse();
+    assert_eq!(build(facts), one);
+}
+
+#[test]
+fn a_layer_map_places_the_packages_it_matches_and_no_others() {
+    let facts = Facts {
+        packages: vec![
+            package("apps/web", "web"),
+            package("apps/api", "api"),
+            package("libs/ui", "ui"),
+            package("tools/x", "x"),
+        ],
+        ..Facts::default()
+    };
+    let spec = vec![
+        ("Front".to_owned(), vec!["apps/web/**".to_owned()]),
+        ("Shared".to_owned(), vec!["libs/**".to_owned()]),
+        ("Unused".to_owned(), vec!["nothing/**".to_owned()]),
+    ];
+    let options = DiscoverOptions {
+        layers: Some(LayerMap::from_spec(&spec).unwrap()),
+        ..DiscoverOptions::default()
+    };
+    let m = assemble(facts.clone(), &options).unwrap();
+    let layer = |root: &str| {
+        m.components
+            .iter()
+            .find(|c| &*c.root == root)
+            .and_then(|c| c.layer.as_deref().map(str::to_owned))
+    };
+    assert_eq!(layer("apps/web").as_deref(), Some("Front"));
+    assert_eq!(layer("libs/ui").as_deref(), Some("Shared"));
+    assert_eq!(layer("apps/api"), None);
+    assert_eq!(layer("tools/x"), None);
+    assert_eq!(m.layers, [Arc::from("Front"), Arc::from("Shared")]);
+
+    // Without a map, the top directories, by name.
+    let m = build(facts);
+    assert_eq!(
+        m.layers,
+        [Arc::from("apps/"), Arc::from("libs/"), Arc::from("tools/")]
+    );
+}
+
+#[test]
+fn the_system_is_named_after_the_root_package_else_the_folder() {
+    let named = |packages: Vec<PackageFact>, root_name: Option<&str>| {
+        let options = DiscoverOptions {
+            root_name: root_name.map(str::to_owned),
+            ..DiscoverOptions::default()
+        };
+        assemble(
+            Facts {
+                packages,
+                ..Facts::default()
+            },
+            &options,
+        )
+        .unwrap()
+        .system
+        .name
+        .to_string()
+    };
+    assert_eq!(named(vec![package("", "shop")], Some("v3")), "shop");
+    assert_eq!(named(vec![package("a", "a")], Some("folder")), "folder");
+    assert_eq!(named(Vec::new(), None), "system");
+}
+
+#[test]
+fn a_low_element_limit_cuts_each_kind_and_keeps_the_model_valid() {
+    let facts = Facts {
+        deployables: vec![
+            deployable("a", "a", ContainerKind::Api),
+            deployable("b", "b", ContainerKind::Api),
+            deployable("c", "c", ContainerKind::Api),
+        ],
+        uses: vec![
+            use_of(
+                "stripe",
+                "c/x.ts",
+                UseVia::Import,
+                ExternalCategory::Payments,
+            ),
+            use_of(
+                "sendgrid",
+                "a/x.ts",
+                UseVia::Import,
+                ExternalCategory::Email,
+            ),
+        ],
+        ..Facts::default()
+    };
+    let options = DiscoverOptions {
+        max_elements: 1,
+        ..DiscoverOptions::default()
+    };
+    let m = assemble(facts, &options).unwrap();
+    validate(&m).unwrap();
+    assert_eq!(container_ids(&m), ["ctr:a#a"]);
+    assert_eq!(ids(&m.externals, |e| &e.id), ["ext:sendgrid"]);
+    assert_eq!(
+        ids(&m.relations, |r| &r.id),
+        ["rel:ctr:a#a->ext:sendgrid#calls"]
+    );
+    let details: Vec<&str> = m.coverage.cuts.iter().map(|c| &*c.detail).collect();
+    assert!(
+        details
+            .iter()
+            .any(|d| d.starts_with("containers: 1 is the limit (2 were")),
+        "{details:?}"
+    );
+    assert!(
+        details
+            .iter()
+            .any(|d| d.starts_with("external systems: 1 is the limit (1 was")),
+        "{details:?}"
+    );
+}

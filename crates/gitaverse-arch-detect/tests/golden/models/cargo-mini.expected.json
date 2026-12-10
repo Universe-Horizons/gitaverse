@@ -1,0 +1,273 @@
+{
+  "detectors": 1,
+  "system": {
+    "id": "sys:system",
+    "name": "cargo-mini",
+    "evidence": []
+  },
+  "actors": [],
+  "externals": [],
+  "containers": [
+    {
+      "id": "ctr:crates/app#mini-app",
+      "name": "mini-app",
+      "kind": "api",
+      "root": "crates/app",
+      "technology": [
+        "Rust",
+        "axum"
+      ],
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "bin \"mini-app\" (src/main.rs)",
+          "detector": "cargo.bin",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    },
+    {
+      "id": "ctr:crates/cli#mini-cli",
+      "name": "mini-cli",
+      "kind": "cli",
+      "root": "crates/cli",
+      "technology": [
+        "Rust"
+      ],
+      "ports": [],
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "bin \"mini-cli\" (src/main.rs)",
+          "detector": "cargo.bin",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:crates/app",
+      "name": "mini-app",
+      "kind": "package",
+      "root": "crates/app",
+      "containers": [
+        "ctr:crates/app#mini-app"
+      ],
+      "layer": "crates/",
+      "technology": [
+        "Rust",
+        "axum"
+      ],
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "lines": {
+            "start": 1,
+            "lines": 4
+          },
+          "matched": "package \"mini-app\"",
+          "detector": "cargo.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/cli",
+      "name": "mini-cli",
+      "kind": "package",
+      "root": "crates/cli",
+      "containers": [
+        "ctr:crates/cli#mini-cli"
+      ],
+      "layer": "crates/",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "lines": {
+            "start": 1,
+            "lines": 4
+          },
+          "matched": "package \"mini-cli\"",
+          "detector": "cargo.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/core",
+      "name": "mini-core",
+      "kind": "package",
+      "root": "crates/core",
+      "containers": [
+        "ctr:crates/app#mini-app",
+        "ctr:crates/cli#mini-cli"
+      ],
+      "layer": "crates/",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/core/Cargo.toml",
+          "lines": {
+            "start": 1,
+            "lines": 4
+          },
+          "matched": "package \"mini-core\"",
+          "detector": "cargo.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:crates/tools",
+      "name": "mini-tools",
+      "kind": "package",
+      "root": "crates/tools",
+      "containers": [],
+      "layer": "crates/",
+      "technology": [
+        "Rust"
+      ],
+      "evidence": [
+        {
+          "path": "crates/tools/Cargo.toml",
+          "lines": {
+            "start": 1,
+            "lines": 4
+          },
+          "matched": "package \"mini-tools\"",
+          "detector": "cargo.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [
+    "crates/"
+  ],
+  "entities": [],
+  "relations": [
+    {
+      "id": "rel:cmp:crates/app->cmp:crates/core#dependsOn",
+      "from": "cmp:crates/app",
+      "to": "cmp:crates/core",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/app/Cargo.toml",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          },
+          "matched": "dependency mini-core",
+          "detector": "cargo.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "rel:cmp:crates/cli->cmp:crates/core#dependsOn",
+      "from": "cmp:crates/cli",
+      "to": "cmp:crates/core",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "lines": {
+            "start": 8,
+            "lines": 1
+          },
+          "matched": "dependency mini-core",
+          "detector": "cargo.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "environments": [],
+  "pipelines": [],
+  "flows": [],
+  "config": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "1 test program is not a deployable: mini-tools",
+      "about": [],
+      "evidence": [
+        {
+          "path": "crates/tools/Cargo.toml",
+          "lines": {
+            "start": 9,
+            "lines": 4
+          },
+          "matched": "bin \"mini-tools\"",
+          "detector": "cargo.bin",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "compose",
+      "dockerfile",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "hosting",
+      "npm",
+      "prisma",
+      "procfile",
+      "sql"
+    ],
+    "filesListed": 10,
+    "filesRead": 9,
+    "bytesRead": 830,
+    "cuts": [],
+    "notFound": [
+      "compose",
+      "dockerfile",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "hosting",
+      "npm",
+      "prisma",
+      "procfile",
+      "sql"
+    ]
+  }
+}

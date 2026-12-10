@@ -25,3 +25,7 @@ gitaverse-arch-export.workspace = true
 gitaverse-test-support.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
+
+[[bench]]
+name = "discover"
+harness = false

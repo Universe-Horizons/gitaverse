@@ -1,0 +1,290 @@
+{
+  "detectors": 1,
+  "system": {
+    "id": "sys:system",
+    "name": "pnpm-mini",
+    "evidence": [
+      {
+        "path": "package.json",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"pnpm-mini\"",
+        "detector": "npm.package",
+        "confidence": "exact"
+      }
+    ]
+  },
+  "actors": [
+    {
+      "id": "act:user",
+      "name": "User",
+      "kind": "person",
+      "evidence": [],
+      "confidence": "guess",
+      "note": "A guess: a web app or an HTTP API suggests that people use it."
+    }
+  ],
+  "externals": [],
+  "containers": [
+    {
+      "id": "ctr:apps/api#api",
+      "name": "api",
+      "kind": "api",
+      "root": "apps/api",
+      "technology": [
+        "Fastify",
+        "Node.js"
+      ],
+      "ports": [],
+      "command": "node src/index.js",
+      "config": [],
+      "entrypoints": [
+        {
+          "kind": "http",
+          "method": "GET",
+          "path": "/health",
+          "evidence": {
+            "path": "apps/api/src/index.js",
+            "lines": {
+              "start": 3,
+              "lines": 1
+            },
+            "matched": "GET /health",
+            "detector": "entrypoint.http",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "path": "apps/api/package.json",
+          "lines": {
+            "start": 6,
+            "lines": 1
+          },
+          "matched": "scripts.start",
+          "detector": "npm.start",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    },
+    {
+      "id": "ctr:apps/web#web",
+      "name": "web",
+      "kind": "webApp",
+      "root": "apps/web",
+      "technology": [
+        "Next.js",
+        "Node.js"
+      ],
+      "ports": [],
+      "command": "next start",
+      "config": [],
+      "entrypoints": [],
+      "evidence": [
+        {
+          "path": "apps/web/package.json",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "scripts.start",
+          "detector": "npm.start",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact",
+      "note": "Where this runs is not stated in this repository"
+    }
+  ],
+  "components": [
+    {
+      "id": "cmp:apps/api",
+      "name": "api",
+      "kind": "package",
+      "root": "apps/api",
+      "containers": [
+        "ctr:apps/api#api"
+      ],
+      "layer": "apps/",
+      "technology": [
+        "Fastify",
+        "Node.js"
+      ],
+      "evidence": [
+        {
+          "path": "apps/api/package.json",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"@mini/api\"",
+          "detector": "npm.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:apps/web",
+      "name": "web",
+      "kind": "package",
+      "root": "apps/web",
+      "containers": [
+        "ctr:apps/web#web"
+      ],
+      "layer": "apps/",
+      "technology": [
+        "Next.js",
+        "Node.js"
+      ],
+      "evidence": [
+        {
+          "path": "apps/web/package.json",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"@mini/web\"",
+          "detector": "npm.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    },
+    {
+      "id": "cmp:libs/ui",
+      "name": "ui",
+      "kind": "package",
+      "root": "libs/ui",
+      "containers": [
+        "ctr:apps/web#web"
+      ],
+      "layer": "libs/",
+      "technology": [
+        "Node.js"
+      ],
+      "evidence": [
+        {
+          "path": "libs/ui/package.json",
+          "lines": {
+            "start": 2,
+            "lines": 1
+          },
+          "matched": "package \"@mini/ui\"",
+          "detector": "npm.package",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "layers": [
+    "apps/",
+    "libs/"
+  ],
+  "entities": [],
+  "relations": [
+    {
+      "id": "rel:act:user->ctr:apps/api#api#uses",
+      "from": "act:user",
+      "to": "ctr:apps/api#api",
+      "kind": "uses",
+      "label": "HTTP",
+      "evidence": [
+        {
+          "path": "apps/api/src/index.js",
+          "lines": {
+            "start": 3,
+            "lines": 1
+          },
+          "matched": "GET /health",
+          "detector": "entrypoint.http",
+          "confidence": "heuristic"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:act:user->ctr:apps/web#web#uses",
+      "from": "act:user",
+      "to": "ctr:apps/web#web",
+      "kind": "uses",
+      "label": "uses",
+      "evidence": [
+        {
+          "path": "apps/web/package.json",
+          "lines": {
+            "start": 7,
+            "lines": 1
+          },
+          "matched": "scripts.start",
+          "detector": "npm.start",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "guess"
+    },
+    {
+      "id": "rel:cmp:apps/web->cmp:libs/ui#dependsOn",
+      "from": "cmp:apps/web",
+      "to": "cmp:libs/ui",
+      "kind": "dependsOn",
+      "label": "depends on",
+      "evidence": [
+        {
+          "path": "apps/web/package.json",
+          "lines": {
+            "start": 12,
+            "lines": 1
+          },
+          "matched": "dependency @mini/ui",
+          "detector": "npm.dependency",
+          "confidence": "exact"
+        }
+      ],
+      "confidence": "exact"
+    }
+  ],
+  "environments": [],
+  "pipelines": [],
+  "flows": [],
+  "config": [],
+  "notes": [],
+  "coverage": {
+    "detectors": [
+      "cargo",
+      "compose",
+      "dockerfile",
+      "entrypoints",
+      "env",
+      "externals",
+      "github-actions",
+      "hosting",
+      "npm",
+      "prisma",
+      "procfile",
+      "sql"
+    ],
+    "filesListed": 8,
+    "filesRead": 7,
+    "bytesRead": 790,
+    "cuts": [],
+    "notFound": [
+      "cargo",
+      "compose",
+      "dockerfile",
+      "env",
+      "externals",
+      "github-actions",
+      "hosting",
+      "prisma",
+      "procfile",
+      "sql"
+    ]
+  }
+}

@@ -10,6 +10,11 @@
 //! A pure crate: no I/O, no clock, no environment (rust-coding-standards.md §3). A Rust
 //! addition: it ports no TypeScript module.
 
+mod assemble;
+mod discover;
+mod plan;
+mod walk;
+
 use gitaverse_arch_model::{ArchModel, Cut, Facts, SourceFile, TreeEntry, Wanted};
 use gitaverse_change_map::LayerMap;
 use gitaverse_kernel::Result;
@@ -22,18 +27,22 @@ pub const DETECTORS_VERSION: u32 = 1;
 /// The file whose presence marks a cache folder that a walk never enters.
 pub const CACHE_TAG: &str = "CACHEDIR.TAG";
 
-/// True for a folder that a walk never enters, by its name alone (`.git`, `node_modules`,
-/// `target`, hidden folders other than CI ones).
+/// True for a folder that a walk never enters, by its name alone: `.git`, `node_modules`,
+/// `target` and any name starting with `target.` (Cargo's build folder and relocated copies of
+/// it), `__pycache__`, `site-packages`, `venv`, `Pods`, `DerivedData`, `bower_components`, and
+/// every name starting with `.` except `.github`, `.gitlab`, `.circleci`, `.buildkite`,
+/// `.devcontainer` and `.docker`. A walk also never enters a folder that holds a file named
+/// [`CACHE_TAG`]; that rule needs the folder's listing, so the walk applies it.
 pub fn skip_dir(name: &str) -> bool {
-    let _ = name;
-    false
+    walk::skip_dir(name)
 }
 
-/// True for a repository-relative path under a test-data folder (`fixtures`, `testdata`,
-/// `golden`, `snapshots`…), which is never read.
+/// True for a repository-relative file path under a test-data folder: a folder named
+/// `fixtures`, `__fixtures__`, `testdata`, `test-data`, `test_data`, `golden`, `goldens`,
+/// `__snapshots__`, `snapshots` or `__mocks__`, at any depth. Such files are listed but never
+/// read: test data is not architecture.
 pub fn is_test_data(path: &str) -> bool {
-    let _ = path;
-    false
+    walk::is_test_data(path)
 }
 
 /// What [`plan`] may list and read.
@@ -77,9 +86,17 @@ pub struct ReadPlan {
 }
 
 /// The files of `tree` that the detectors want, within `budget`.
+///
+/// Files under test-data folders are left out and counted ([`ReadPlan::test_data_files`]);
+/// source files that `gitaverse_change_map::path_kind` calls tests are left out (manifests,
+/// deployment files, pipelines and schemas are read wherever they are). The rest are ordered by
+/// role (manifests, deployment files, pipelines, schemas, env names, source) then by path, so a
+/// cut costs the least certain evidence first. Each budget that is hit adds a [`Cut`] saying how
+/// many files it left out: the listing (the first files by path are kept), bytes per file (a file
+/// whose known size is over its role's limit), files read, and bytes in all (counted from the
+/// known sizes). The order of `tree` does not change the plan.
 pub fn plan(tree: &[TreeEntry], budget: &Budget) -> ReadPlan {
-    let _ = (tree, budget);
-    ReadPlan::default()
+    plan::plan(tree, budget)
 }
 
 /// How [`assemble`] and [`discover`] build a model.
@@ -109,19 +126,28 @@ impl Default for DiscoverOptions {
     }
 }
 
-/// Turns the detectors' facts into a canonical, validated model with stable ids.
+/// Turns the detectors' facts into a canonical, validated model with stable ids, by the eleven
+/// rules of the design (containers, components and layers, external systems, configuration
+/// names, environments, pipelines, actors, data, the deploy flows, notes and coverage, canonical
+/// form). The same facts in any order give the same model, byte for byte. The cuts of
+/// `options.cuts` are copied into the coverage; at most `options.max_elements` elements of each
+/// kind are kept (the first in id order), with a [`Cut`] for each kind that was cut.
 ///
 /// # Errors
 ///
 /// `ErrorCode::Internal` when the model it built breaks a rule of
 /// `gitaverse_arch_model::validate` (a defect of the assembler).
 pub fn assemble(facts: Facts, options: &DiscoverOptions) -> Result<ArchModel> {
-    let _ = (facts, options);
-    Ok(ArchModel::default())
+    assemble::assemble(facts, options)
 }
 
 /// Runs every detector over `files` (the texts of the files [`plan`] chose from `tree`) and
 /// assembles their facts.
+///
+/// Whatever the caller passes, files under test-data folders and source files that
+/// `gitaverse_change_map::path_kind` calls tests are left out first, and the coverage notes say
+/// how many of each the tree holds. The coverage counts the files listed and read and the bytes
+/// read; the model's `detectors` is [`DETECTORS_VERSION`].
 ///
 /// # Errors
 ///
@@ -131,6 +157,5 @@ pub fn discover(
     files: &[SourceFile],
     options: &DiscoverOptions,
 ) -> Result<ArchModel> {
-    let _ = (tree, files, options);
-    Ok(ArchModel::default())
+    discover::discover(tree, files, options)
 }

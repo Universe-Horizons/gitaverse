@@ -1,0 +1,219 @@
+//! Gitaverse discovers itself (I): the live working tree, two levels above this crate, walked
+//! with the walk of the `discover` example. Only invariants are asserted, so the test survives
+//! new crates, new workflows and new external systems.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the test reads the repository's own working tree"
+)]
+
+mod support;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use gitaverse_arch_detect::{DiscoverOptions, discover, is_test_data};
+use gitaverse_arch_model::{ArchModel, ContainerKind, Evidence, validate};
+use gitaverse_change_map::{PathKind, path_kind};
+
+use support::walk;
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap()
+        .to_path_buf()
+}
+
+fn model() -> ArchModel {
+    let root = repository();
+    let (tree, files, cuts) = walk::collect(&root);
+    let options = DiscoverOptions {
+        root_name: Some("gitaverse".to_owned()),
+        cuts,
+        ..DiscoverOptions::default()
+    };
+    discover(&tree, &files, &options).unwrap()
+}
+
+/// Every evidence of the model, with what it proves.
+fn evidence<'m>(m: &'m ArchModel) -> Vec<(String, &'m Evidence)> {
+    let mut out: Vec<(String, &'m Evidence)> = Vec::new();
+    let mut add = |id: String, es: &'m [Evidence]| {
+        out.extend(es.iter().map(|e| (id.clone(), e)));
+    };
+    add("system".to_owned(), &m.system.evidence);
+    for x in &m.actors {
+        add(x.id.to_string(), &x.evidence);
+    }
+    for x in &m.externals {
+        add(x.id.to_string(), &x.evidence);
+    }
+    for x in &m.containers {
+        add(x.id.to_string(), &x.evidence);
+    }
+    for x in &m.components {
+        add(x.id.to_string(), &x.evidence);
+    }
+    for x in &m.entities {
+        add(x.id.to_string(), &x.evidence);
+    }
+    for x in &m.relations {
+        add(x.id.to_string(), &x.evidence);
+    }
+    for x in &m.environments {
+        add(x.id.to_string(), &x.evidence);
+    }
+    for x in &m.pipelines {
+        add(x.id.to_string(), &x.evidence);
+        for j in &x.jobs {
+            add(j.id.to_string(), &j.evidence);
+        }
+    }
+    for x in &m.config {
+        add(x.id().to_string(), &x.evidence);
+    }
+    for x in &m.notes {
+        add(format!("note {}", x.text), &x.evidence);
+    }
+    out
+}
+
+#[test]
+fn gitaverse_discovers_itself() {
+    let root = repository();
+    let m = model();
+    validate(&m).unwrap();
+
+    // Every directory of crates/ with a manifest is a component.
+    let mut crates = Vec::new();
+    for entry in fs::read_dir(root.join("crates")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.join("Cargo.toml").is_file() {
+            crates.push(format!(
+                "crates/{}",
+                path.file_name().unwrap().to_string_lossy()
+            ));
+        }
+    }
+    assert!(crates.len() > 40, "{} crates", crates.len());
+    let components: BTreeSet<&str> = m.components.iter().map(|c| &*c.root).collect();
+    for c in &crates {
+        assert!(components.contains(c.as_str()), "{c} is a component");
+    }
+
+    // The programs, each once, and no test helper program.
+    for (name, kind, root) in [
+        (
+            "gitaverse",
+            ContainerKind::Desktop,
+            Some("crates/gitaverse-desktop"),
+        ),
+        (
+            "gitaverse-core",
+            ContainerKind::Cli,
+            Some("crates/gitaverse-cli"),
+        ),
+        (
+            "gitaverse-askpass",
+            ContainerKind::Cli,
+            Some("crates/gitaverse-git-remote"),
+        ),
+        ("gitaverse-imagination-mcp", ContainerKind::Cli, None),
+        ("gitaverse-xtask", ContainerKind::Tool, None),
+    ] {
+        let found: Vec<_> = m.containers.iter().filter(|c| &*c.name == name).collect();
+        assert_eq!(found.len(), 1, "{name}: {found:?}");
+        assert_eq!(found[0].kind, kind, "{name}");
+        if let Some(root) = root {
+            assert_eq!(found[0].root.as_deref(), Some(root), "{name}");
+        }
+    }
+    assert!(
+        m.containers.iter().all(|c| !c.name.contains("test")),
+        "no test helper program: {:?}",
+        m.containers.iter().map(|c| &c.name).collect::<Vec<_>>()
+    );
+
+    // The Anthropic API, proven by the adapter's constants.
+    let anthropic = m
+        .externals
+        .iter()
+        .find(|e| e.id.as_str() == "ext:anthropic-api")
+        .expect("ext:anthropic-api");
+    assert!(
+        anthropic
+            .evidence
+            .iter()
+            .any(|e| &*e.path == "crates/gitaverse-adapter-claude/src/constants.rs"),
+        "{:?}",
+        anthropic.evidence
+    );
+    for absent in ["ext:postgresql", "ext:stripe", "ext:sendgrid"] {
+        assert!(
+            m.externals.iter().all(|e| e.id.as_str() != absent),
+            "{absent} is a product only the tests name"
+        );
+    }
+
+    // One pipeline per workflow file.
+    let workflows: BTreeSet<String> = fs::read_dir(root.join(".github/workflows"))
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| {
+                    Path::new(n).extension().is_some_and(|e| {
+                        e.eq_ignore_ascii_case("yml") || e.eq_ignore_ascii_case("yaml")
+                    })
+                })
+                .map(|n| format!(".github/workflows/{n}"))
+                .collect()
+        })
+        .unwrap_or_default();
+    let pipelines: BTreeSet<String> = m.pipelines.iter().map(|p| p.path.to_string()).collect();
+    assert_eq!(pipelines, workflows);
+    if workflows.is_empty() {
+        assert!(
+            m.coverage
+                .not_found
+                .iter()
+                .any(|n| &**n == "github-actions")
+        );
+    }
+
+    // Evidence: never in test data, never test code for what the program talks to, always a
+    // file that exists with its lines inside it.
+    for (id, e) in evidence(&m) {
+        assert!(!is_test_data(&e.path), "{id}: {}", e.path);
+        let proves_use = id.starts_with("ext:")
+            || id.starts_with("cfg:")
+            || (id.starts_with("rel:") && id.contains("->ext:"));
+        if proves_use {
+            assert_ne!(path_kind(&e.path), PathKind::Test, "{id}: {}", e.path);
+        }
+        let file = root.join(&*e.path);
+        let text = fs::read_to_string(&file)
+            .unwrap_or_else(|err| panic!("{id}: {} cannot be read: {err}", e.path));
+        if let Some(lines) = e.lines {
+            let count = u32::try_from(text.lines().count()).unwrap();
+            assert!(lines.start >= 1, "{id}: {}", e.path);
+            assert!(
+                lines.start + lines.lines.saturating_sub(1) <= count.max(1),
+                "{id}: {}:{} past the end ({count} lines)",
+                e.path,
+                lines.start
+            );
+        }
+    }
+    for c in &m.containers {
+        for ep in &c.entrypoints {
+            assert_ne!(path_kind(&ep.evidence.path), PathKind::Test, "{}", c.id);
+        }
+    }
+}
