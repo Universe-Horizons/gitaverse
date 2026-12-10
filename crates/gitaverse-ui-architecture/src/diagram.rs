@@ -1019,6 +1019,7 @@ impl ArchDiagram {
                     SharedString::from(format!("arch-lane-{i}")),
                     l.label.to_uppercase(),
                 )
+                .debug_selector(move || format!("arch-lane-{i}"))
                 .absolute()
                 .left(px(x))
                 .top(px(y))

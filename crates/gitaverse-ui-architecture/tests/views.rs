@@ -2006,11 +2006,14 @@ mod change_over_time {
         w.click("chip-arch-show-removed");
         w.calm();
         assert!(w.has(&m));
-        // Without a baseline: no badge, no Status group.
+        // Without a baseline: no badge; the Status group stays, with no entries, and says why.
         w.since(Since::Nothing);
         w.calm();
         assert!(!w.has(&format!("arch-card-{worker}-badge-NEW-1.00")));
-        assert!(!w.has("arch-legend-group-Status"));
+        assert!(w.has("arch-legend-group-Status"));
+        assert!(w.has("arch-legend-Status-note"));
+        assert!(!w.has("arch-legend-status-new"));
+        assert!(!w.has("chip-arch-show-removed"));
         assert!(!w.has(&m), "nothing is removed without a baseline");
     }
 
@@ -2608,5 +2611,373 @@ mod change_over_time {
         assert!(w.has("arch-live:Changes hidden."));
         w.since(Since::DaysAgo(30));
         assert!(w.has("arch-live:Since 30 days ago: 2 new, 1 changed, 1 removed."));
+    }
+
+    // ------------------------------------------------------------------ the frame, rows, menu
+    // and badges (wave 4 fixes)
+
+    /// The window of the app's default size and of a window 1,728 x 1,117 px, as the view
+    /// gets them (the window less the title bar, the toolbar and the status bar).
+    const WIDE_VIEW: (f32, f32) = (1728.0, 1117.0 - (900.0 - 738.0));
+
+    /// The Since menu's width (`sizes::SINCE_MENU_WIDTH`).
+    const SINCE_MENU_WIDTH: f32 = 340.0;
+
+    /// A badge's height at 100 % (ui-spec.md section 15.3).
+    const BADGE_HEIGHT: f32 = 16.0;
+
+    /// A new part's border at 100 % (ui-spec.md section 15.3).
+    const NEW_BORDER: f32 = 1.5;
+
+    /// The least scale of a card's badge with its word (`sizes::BADGE_MIN_SCALE`).
+    const BADGE_MIN_SCALE: f64 = 0.85;
+
+    /// The least scale of a card's badge at the Marks level (`sizes::BADGE_MARK_MIN_SCALE`).
+    const BADGE_MARK_MIN_SCALE: f64 = 0.60;
+
+    /// The bounds of the four parts of the frame.
+    fn frame(w: &mut Win<'_>) -> [Bounds<Pixels>; 4] {
+        ["arch-head", "arch-bar", "arch-canvas", "arch-legend"].map(|s| w.bounds(s))
+    }
+
+    #[gpui::test]
+    fn the_frame_keeps_its_size_when_since_changes(cx: &mut TestAppContext) {
+        let bridge = FakeBridge::new();
+        history(&mut bridge.lock(), &demo_baselines(DEMO_NOW));
+        let mut w = shop_with(cx, bridge);
+        w.store.set_arch_diagram(Diagram::Containers);
+        w.settle();
+        w.calm();
+        for (width, height) in [DEFAULT_VIEW, WIDE_VIEW] {
+            w.resize(width, height);
+            w.since(Since::DaysAgo(30));
+            w.calm();
+            assert!(matches!(w.v().baseline, BaselineState::Ready { .. }));
+            let ready = frame(&mut w);
+            let check = |w: &mut Win<'_>, what: &str| {
+                let now = frame(w);
+                assert_eq!(now, ready, "{width} px, {what}: the frame moved");
+            };
+            w.since(Since::Nothing);
+            w.calm();
+            check(&mut w, "Since nothing");
+            w.bridge().lock().architecture.hold_at = true;
+            w.since(Since::DaysAgo(7));
+            assert_eq!(w.v().baseline, BaselineState::Loading);
+            check(&mut w, "a baseline being read");
+            let held = w.bridge().lock().architecture.at_held.len();
+            w.bridge().release_architecture_at(held - 1);
+            w.bridge().lock().architecture.hold_at = false;
+            w.settle();
+            w.calm();
+            check(&mut w, "a baseline ready");
+            w.since(Since::Tag("v1.2.0".to_owned()));
+            w.calm();
+            assert!(matches!(w.v().baseline, BaselineState::Ready { .. }));
+            check(&mut w, "a tag");
+            w.since(Since::DaysAgo(90));
+            w.calm();
+            assert!(matches!(w.v().baseline, BaselineState::Unavailable(_)));
+            check(&mut w, "a baseline that is not available");
+        }
+    }
+
+    #[gpui::test]
+    fn the_first_frame_after_a_change_of_since_leaves_the_cards_where_they_were(
+        cx: &mut TestAppContext,
+    ) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        assert!(w.v().motion);
+        w.resize(DEFAULT_VIEW.0, DEFAULT_VIEW.1);
+        w.since(Since::Nothing);
+        w.calm();
+        let api = w.part("api");
+        let before = w.bounds(&format!("arch-card-{api}"));
+        w.since(Since::DaysAgo(30));
+        assert!(w.v().transition.is_some(), "a transition runs");
+        let after = w.bounds(&format!("arch-card-{api}"));
+        assert_eq!(after, before, "the api's card jumped in the first frame");
+    }
+
+    #[gpui::test]
+    fn the_since_button_cuts_its_choice_and_never_its_count(cx: &mut TestAppContext) {
+        let long = format!("release-{}", "x".repeat(72));
+        assert_eq!(long.chars().count(), 80);
+        let mut baselines = demo_baselines(DEMO_NOW);
+        let commit = baselines.tags[0].commit.clone();
+        baselines.tags.insert(
+            0,
+            gitaverse_ui_model::architecture::ArchTag {
+                name: long.clone(),
+                commit,
+            },
+        );
+        let bridge = FakeBridge::new();
+        history(&mut bridge.lock(), &baselines);
+        let mut w = shop_with(cx, bridge);
+        w.store.set_arch_diagram(Diagram::Containers);
+        w.settle();
+        w.calm();
+        for (width, height) in [DEFAULT_VIEW, WIDE_VIEW, (1000.0, 738.0)] {
+            w.resize(width, height);
+            w.click("button-arch-since");
+            w.click(&format!("menu-item-arch-since-tag-{long}"));
+            assert_eq!(w.v().since, Since::Tag(long.clone()));
+            w.calm();
+            assert!(w.has(&format!("arch-since-label:{}", since_label(&w.v()))));
+            let head = w.bounds("arch-head");
+            let controls = w.bounds("arch-head-controls");
+            let tail = w.bounds("arch-since-tail");
+            let choice = w.bounds("arch-since-head");
+            let button = w.bounds("button-arch-since");
+            assert!(inside(controls, head), "{width}: the controls in the head");
+            assert!(inside(tail, controls), "{width}: the count whole");
+            assert!(inside(tail, button), "{width}: the count in its button");
+            assert!(
+                inside(choice, button),
+                "{width}: the choice is cut to its button"
+            );
+            for other in [
+                "icon-button-arch-refresh",
+                "button-arch-save",
+                "button-arch-export",
+            ] {
+                let b = w.bounds(other);
+                assert!(inside(b, controls), "{width}: {other} whole");
+                assert!(!b.intersects(&button), "{width}: {other} beside Since");
+            }
+            w.since(Since::DaysAgo(30));
+            w.calm();
+        }
+    }
+
+    #[gpui::test]
+    fn an_outline_row_never_draws_outside_itself(cx: &mut TestAppContext) {
+        let long = |head: &str| format!("{head}-{}", "q".repeat(79 - head.len()));
+        let mut model = demo_model();
+        let mut head = gitaverse_ui_model::architecture::demo_head_model();
+        for m in [&mut model, &mut head] {
+            for c in &mut m.containers {
+                if &*c.name == "worker" || &*c.name == "RabbitMQ" {
+                    c.name = Arc::from(long(&c.name));
+                }
+            }
+        }
+        let bridge = FakeBridge::new();
+        {
+            let mut b = bridge.lock();
+            history(&mut b, &demo_baselines(DEMO_NOW));
+            let a = &mut b.architecture;
+            a.discoveries.insert(SHOP.to_owned(), Ok(found(model)));
+            let at = demo_baselines(DEMO_NOW).head.unwrap();
+            a.at.insert(
+                (SHOP.to_owned(), "HEAD".to_owned()),
+                Ok(ArchBaseline {
+                    model: Arc::new(head),
+                    oid: at.oid,
+                    time_ms: at.time_ms,
+                }),
+            );
+        }
+        let mut w = shop_with(cx, bridge);
+        w.store.set_arch_diagram(Diagram::Containers);
+        w.settle();
+        w.calm();
+        let worker = w.id_of(&long("worker"));
+        let mq = w.id_of(&long("RabbitMQ"));
+        assert!(
+            w.node(&long("worker")).age.is_some(),
+            "the worker has an age"
+        );
+        let mq_age = w.node(&long("RabbitMQ")).age.expect("the queue's age");
+        assert_eq!(mq_age.chip, "not committed");
+        // Windows whose outline is 256 px wide (its widest) and 247 px wide.
+        for (width, height) in [DEFAULT_VIEW, WIDE_VIEW, (1300.0, 738.0)] {
+            w.resize(width, height);
+            let panel = w.bounds("split-start");
+            for id in [&worker, &mq] {
+                let row = w.bounds(&format!("arch-outline-{id}"));
+                assert!(inside(row, panel), "{width}: the row {row:?} in {panel:?}");
+                let badge = w.bounds(&format!("arch-outline-{id}-badge-NEW"));
+                assert!(
+                    inside(badge, row),
+                    "{width}: {id}'s badge {badge:?} in {row:?}"
+                );
+                let dot = w.bounds(&format!("arch-outline-{id}-age-dot"));
+                assert!(
+                    inside(dot, row),
+                    "{width}: {id}'s age dot {dot:?} in {row:?}"
+                );
+                assert!(dot.origin.x >= badge.origin.x + badge.size.width);
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_since_menu_is_wide_enough_and_an_unavailable_entry_is_inert(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        w.click("button-arch-since");
+        let menu = w.bounds("arch-since-menu");
+        assert!(near(menu.size.width, SINCE_MENU_WIDTH), "{menu:?}");
+        let before = (w.v().since, w.v().baseline, w.v().menu);
+        w.click("menu-item-arch-since-days-90");
+        assert_eq!((w.v().since, w.v().baseline, w.v().menu), before);
+        // Its neighbours still choose.
+        w.click("menu-item-arch-since-days-7");
+        assert_eq!(w.v().since, Since::DaysAgo(7));
+    }
+
+    #[gpui::test]
+    fn a_removed_part_has_a_thin_border(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        for (title, width) in [
+            ("Mailgun", "1.00"),
+            ("api", "1.00"),
+            ("worker", "1.50"),
+            ("Redis", "1.50"),
+        ] {
+            let key = w.part(title);
+            assert!(
+                w.has(&format!("arch-card-{key}-border-width-{width}")),
+                "{title}: {width}"
+            );
+        }
+        let mailgun = w.part("Mailgun");
+        w.click(&format!("arch-card-{mailgun}"));
+        w.calm();
+        assert!(w.has(&format!("arch-card-{mailgun}-border-width-2.00")));
+    }
+
+    #[gpui::test]
+    fn a_stepped_back_card_has_no_glow(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let layout = w.layout();
+        let young: Vec<(String, f32)> = layout
+            .nodes
+            .iter()
+            .filter_map(|n| Some((n.key.clone(), n.age.as_ref()?.step?.glow())))
+            .collect();
+        assert!(!young.is_empty());
+        for (key, glow) in &young {
+            assert!(w.has(&format!("arch-card-{key}-glow-{glow:.2}")), "{key}");
+        }
+        // Pointing at the web app steps back the parts it does not touch.
+        let web = w.part("web");
+        w.hover(&format!("arch-card-{web}"));
+        w.calm();
+        let mut stepped = 0;
+        for (key, glow) in &young {
+            if w.has(&format!("arch-card-{key}-stepped")) {
+                stepped += 1;
+                assert!(w.opacity(key) < 0.6, "{key} steps back");
+                assert!(
+                    !w.has(&format!("arch-card-{key}-glow-{glow:.2}")),
+                    "{key}: no glow while it steps back"
+                );
+            }
+        }
+        assert!(stepped > 0, "a fairly new card steps back");
+        w.leave();
+        w.calm();
+        for (key, glow) in &young {
+            assert!(w.has(&format!("arch-card-{key}-glow-{glow:.2}")), "{key}");
+        }
+    }
+
+    #[gpui::test]
+    fn a_badge_never_goes_under_its_least_size(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let fitted = w.drawn_zoom();
+        let worker = w.part("worker");
+        let badge = format!("arch-card-{worker}-badge-NEW-1.00");
+        for zoom in [1.0, 0.64, 0.5, 0.35] {
+            w.store.set_arch_zoom(zoom);
+            w.calm();
+            let drawn = w.drawn_zoom();
+            assert!((drawn - zoom).abs() < 1e-6, "{zoom}: drawn at {drawn}");
+            let least = if level_of_detail(zoom) == Lod::Marks {
+                BADGE_MARK_MIN_SCALE
+            } else {
+                BADGE_MIN_SCALE
+            };
+            let scale = zoom.max(least);
+            assert!(
+                w.has(&format!("arch-card-{worker}-badge-scale-{scale:.2}")),
+                "{zoom}: the badge at {scale}"
+            );
+            #[expect(clippy::cast_possible_truncation, reason = "a badge's height")]
+            let (high, inside_card, border) = (
+                BADGE_HEIGHT * scale as f32,
+                BADGE_HEIGHT * zoom as f32 / 2.0,
+                NEW_BORDER * zoom as f32,
+            );
+            let b = w.bounds(&badge);
+            let card = w.bounds(&format!("arch-card-{worker}"));
+            assert!(near(b.size.height, high), "{zoom}: {b:?}, want {high} high");
+            // An absolute child stands inside its parent's border.
+            let reach = f32::from(b.origin.y + b.size.height - card.origin.y) - border;
+            assert!(
+                (reach - inside_card).abs() < 0.6,
+                "{zoom}: reaches {reach} into the card, want {inside_card}"
+            );
+        }
+        // At the fitted zoom and at 40 %, no badge covers another card or a lane's heading.
+        for zoom in [fitted, 0.40] {
+            w.store.set_arch_zoom(zoom);
+            w.calm();
+            let layout = w.layout();
+            let cards: Vec<(String, Bounds<Pixels>)> = layout
+                .nodes
+                .iter()
+                .map(|n| (n.key.clone(), w.bounds(&format!("arch-card-{}", n.key))))
+                .collect();
+            let heads: Vec<Bounds<Pixels>> = (0..layout.lanes.len())
+                .filter_map(|i| w.window.debug_bounds(leak(&format!("arch-lane-{i}"))))
+                .collect();
+            assert!(!heads.is_empty(), "the lanes' headings");
+            for n in &layout.nodes {
+                let Some(s) = n.status else { continue };
+                let word = gitaverse_ui_model::architecture::status_word(s);
+                let b = w.bounds(&format!("arch-card-{}-badge-{word}-1.00", n.key));
+                for (key, c) in &cards {
+                    if *key != n.key {
+                        assert!(!b.intersects(c), "{zoom}: {}'s badge covers {key}", n.title);
+                    }
+                }
+                for h in &heads {
+                    assert!(
+                        !b.intersects(h),
+                        "{zoom}: {}'s badge covers a heading",
+                        n.title
+                    );
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_rows_of_the_list_of_changes_say_their_kind(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let list = gitaverse_ui_model::architecture::changes_list(&w.v(), w.store.now_ms())
+            .expect("a list of changes");
+        let rows: Vec<_> = list.groups.iter().flat_map(|g| g.rows.iter()).collect();
+        assert!(rows.len() >= 4);
+        for r in &rows {
+            assert!(!r.kind.is_empty(), "{}", r.name);
+            assert!(
+                w.has(&format!("arch-details-change-{}-kind:{}", r.id, r.kind)),
+                "{}: {}",
+                r.name,
+                r.kind
+            );
+        }
+        w.click("tab-arch-tab-overview");
+        for r in &rows {
+            assert!(
+                w.has(&format!("arch-overview-change-{}-kind:{}", r.id, r.kind)),
+                "{}",
+                r.name
+            );
+        }
     }
 }

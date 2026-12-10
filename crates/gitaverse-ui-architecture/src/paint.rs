@@ -12,13 +12,13 @@ use gitaverse_ui_model::graph::{PathCommand, Point as ModelPoint};
 use gitaverse_ui_theme::metrics::{font, radius};
 use gitaverse_ui_theme::{Icon, IconName, Theme};
 use gpui::{
-    Bounds, BoxShadow, Div, Hsla, ParentElement, PathBuilder, Pixels, Point, Rgba, Styled, Window,
-    div, point, prelude::FluentBuilder as _, px,
+    Bounds, BoxShadow, Div, Hsla, InteractiveElement as _, ParentElement, PathBuilder, Pixels,
+    Point, Rgba, Styled, Window, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::sizes::{
     AGE_DOT, AGE_GAP, BADGE_HEIGHT, BADGE_ICON, DASH, GLOW_BLUR, LAYER_TINT, MIN_LINK_WIDTH,
-    TINT_DARK, TINT_LIGHT, f32_of, zoomed,
+    OUTLINE_AGE_SHRINK, TINT_DARK, TINT_LIGHT, f32_of, zoomed,
 };
 
 /// `color` with its opacity multiplied by `strength`.
@@ -170,30 +170,58 @@ pub(crate) fn glow_shadow(t: &Theme, strength: f32, zoom: f64) -> BoxShadow {
     }
 }
 
-/// The age at the end of a row or of a card's last line (section 15.4): a 6 px dot in `add` at
-/// the step's dot opacity, then the short text in `muted`, mono; in the high-contrast theme the
-/// dot at full strength and the text in `text`. A bracket whose older end is unknown has no
-/// step: the text alone.
+/// The age at the end of a card's last line or of an Overview row (section 15.4): a 6 px dot in
+/// `add` at the step's dot opacity, then the short text in `muted`, mono; in the high-contrast
+/// theme the dot at full strength and the text in `text`. A bracket whose older end is unknown
+/// has no step: the text alone. It never shrinks.
 pub(crate) fn age_mark(age: &AgeView, zoom: f64, t: &Theme) -> Div {
-    let hc = no_blur(t);
-    let dot = age.step.map(|s| if hc { 1.0 } else { s.dot() });
-    div()
-        .flex()
-        .flex_none()
+    age_look(div().flex_none(), zoom, t)
+        .children(age_dot(age, zoom, t))
+        .child(age.chip.clone())
+}
+
+/// [`age_mark`] as an outline row draws it: when the row is too narrow its text is cut with an
+/// ellipsis (before the part's name is), its dot stays. `dot_selector` names the dot for the
+/// tests.
+pub(crate) fn outline_age_mark(age: &AgeView, dot_selector: String, t: &Theme) -> Div {
+    let mut mark = age_look(div(), 1.0, t)
+        .flex_initial()
+        .min_w(if age.step.is_some() { AGE_DOT } else { px(0.0) })
+        .overflow_hidden();
+    mark.style().flex_shrink = Some(OUTLINE_AGE_SHRINK);
+    mark.children(age_dot(age, 1.0, t).map(|d| d.debug_selector(move || dot_selector)))
+        .child(
+            div()
+                .flex_initial()
+                .min_w_0()
+                .truncate()
+                .child(age.chip.clone()),
+        )
+}
+
+/// The look an age mark's box gives its dot and text.
+fn age_look(d: Div, zoom: f64, t: &Theme) -> Div {
+    d.flex()
         .items_center()
         .gap(zoomed(AGE_GAP, zoom))
         .whitespace_nowrap()
         .font_family(gitaverse_ui_theme::fonts::MONO)
         .text_size(zoomed(font::CAPTION, zoom))
-        .text_color(if hc { t.text } else { t.muted })
-        .children(dot.map(|a| {
-            div()
-                .flex_none()
-                .size(zoomed(AGE_DOT, zoom))
-                .rounded_full()
-                .bg(alpha(t.add, a))
-        }))
-        .child(age.chip.clone())
+        .text_color(if no_blur(t) { t.text } else { t.muted })
+}
+
+/// An age's dot: `add` at its step's dot opacity (full strength in high contrast); none
+/// without a step.
+fn age_dot(age: &AgeView, zoom: f64, t: &Theme) -> Option<Div> {
+    let hc = no_blur(t);
+    age.step.map(|s| {
+        let a = if hc { 1.0 } else { s.dot() };
+        div()
+            .flex_none()
+            .size(zoomed(AGE_DOT, zoom))
+            .rounded_full()
+            .bg(alpha(t.add, a))
+    })
 }
 
 // ------------------------------------------------------------------ links

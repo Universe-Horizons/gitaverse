@@ -1,7 +1,8 @@
 //! The list of changes since the baseline (ui-spec.md sections 4, 7 and 8): the Overview's
 //! first card and Details without a selection share its rows. Each row is a button that
 //! selects its part: the status badge, the part's chip in its kind's colour (a removed part's
-//! in `faint`), its name and what changed. The rows and their words are
+//! in `faint`), its name, its kind in words (so two parts of one name read apart), a middle
+//! dot and what changed. The rows and their words are
 //! `gitaverse_ui_model::architecture::changes_list`.
 
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, prelude::FluentBuilder as _,
 };
 
+use crate::labels::MIDDLE_DOT;
 use crate::paint::{badge, chip, chip_shape};
 use crate::sizes::{SMALL_CHIP, SMALL_CHIP_ICON};
 
@@ -46,6 +48,7 @@ fn change_row(
     let store = Arc::clone(store);
     let debug = format!("{prefix}-{}", r.id);
     let word_debug = format!("{prefix}-{}-{}", r.id, r.word);
+    let kind_debug = format!("{prefix}-{}-kind:{}", r.id, r.kind);
     let round = r.id.kind() == ElementKind::Actor;
     let fill = if r.status == Status::Removed {
         t.faint
@@ -83,6 +86,21 @@ fn change_row(
                 .text_size(font::UI)
                 .font_weight(font::SEMIBOLD)
                 .child(r.name.clone()),
+        )
+        .child(
+            div()
+                .debug_selector(move || kind_debug)
+                .flex_none()
+                .text_size(font::SMALL)
+                .text_color(t.muted)
+                .child(r.kind.clone()),
+        )
+        .child(
+            div()
+                .flex_none()
+                .text_size(font::SMALL)
+                .text_color(t.muted)
+                .child(MIDDLE_DOT),
         )
         .child(
             div()

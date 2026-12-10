@@ -42,7 +42,8 @@ pub(crate) const SMALL_CHIP: Pixels = px(16.0);
 pub(crate) const SMALL_CHIP_ICON: Pixels = px(11.0);
 /// A card's border (section 5.1: 1 px `line2`).
 pub(crate) const BORDER: Pixels = px(1.0);
-/// A card's border with a status (section 15.3: 1.5 px in `add`, `warn` or `del`).
+/// A new or changed card's border (section 15.3: 1.5 px in `add` or `warn`; a removed part's is
+/// [`BORDER`] in `del`).
 pub(crate) const STATUS_BORDER: Pixels = px(1.5);
 /// The selected card's border (section 5.1: 2 px `accent`).
 pub(crate) const SELECTED_BORDER: Pixels = px(2.0);
@@ -58,6 +59,12 @@ pub(crate) const LAYER_TINT: f32 = 0.07;
 pub(crate) const BADGE_HEIGHT: Pixels = px(16.0);
 /// How far a card's badge sits from its right edge.
 pub(crate) const BADGE_INSET: Pixels = px(10.0);
+/// The least scale of a card's badge with its word (the Full and Names levels of detail): a
+/// card's badge is drawn at the larger of the zoom and this, so its word stays readable (8 px
+/// and more) at the zooms the app chooses, and a status is never colour alone.
+pub(crate) const BADGE_MIN_SCALE: f64 = 0.85;
+/// The least scale of a card's badge at the Marks level of detail, where it is its icon alone.
+pub(crate) const BADGE_MARK_MIN_SCALE: f64 = 0.60;
 /// The icon in a status badge.
 pub(crate) const BADGE_ICON: Pixels = px(10.0);
 /// The stripes of a removed card's hatch: their width and spacing (section 15.3).
@@ -66,6 +73,10 @@ pub(crate) const HATCH_WIDTH: f32 = 1.3;
 pub(crate) const HATCH_INTERVAL: f32 = 7.0;
 /// The blur of a fairly new part's glow: a drop shadow with no offset (section 15.4: 14 px).
 pub(crate) const GLOW_BLUR: Pixels = px(14.0);
+/// Under this opacity a card has no glow (the mock hides it under 0.6): GPUI applies an
+/// element's opacity to each of its layers by itself, so a glow under a stepped-back card
+/// would show through its fill.
+pub(crate) const GLOW_MIN_OPACITY: f32 = 0.6;
 /// The age dot before a card's age (section 15.4: 6 px in `add`).
 pub(crate) const AGE_DOT: Pixels = px(6.0);
 /// The gap between the age dot and the age's text (the mock's 7 px from the text's start).
@@ -119,6 +130,12 @@ pub(crate) const OUTLINE_SECTION: Pixels = px(28.0);
 pub(crate) const OUTLINE_ROW: Pixels = px(26.0);
 /// The indent of an outline item under its section.
 pub(crate) const OUTLINE_INDENT: Pixels = px(18.0);
+/// The narrowest an outline row cuts a part's name to (with an ellipsis), after its second
+/// text and its age's text gave way; a shorter name keeps its own width.
+pub(crate) const OUTLINE_NAME_MIN: Pixels = px(48.0);
+/// How much faster than the name an outline row's age text shrinks (a flex shrink factor): the
+/// age's text is cut before the name is, its dot stays.
+pub(crate) const OUTLINE_AGE_SHRINK: f32 = 1000.0;
 /// A legend line sample's length (the mock's `.lgi .ln`).
 pub(crate) const LINE_SAMPLE: Pixels = px(22.0);
 /// A legend dot sample (section 15.8: a dot 4 px across).
@@ -141,8 +158,16 @@ pub(crate) const BAR_HEIGHT: Pixels = px(36.0);
 pub(crate) const SAVE_DOT: Pixels = px(8.0);
 /// The small progress bar beside the Since button while the baseline is read (section 8).
 pub(crate) const SINCE_PROGRESS: Pixels = px(48.0);
-/// The Since menu's width.
-pub(crate) const SINCE_MENU_WIDTH: Pixels = px(280.0);
+/// The Since menu's width: "Last commit" and its hint "uncommitted changes only" both whole.
+pub(crate) const SINCE_MENU_WIDTH: Pixels = px(340.0);
+/// The width of the pane head's controls (Since, Refresh, the Save dot, Save and Export): room
+/// for "Since: 50 commits ago · 999 changes" beside the others, so the head has as many rows
+/// for every Since label and the frame keeps its size when Since changes. The Since button
+/// takes what the others leave and cuts its choice, never its count.
+pub(crate) const HEAD_CONTROLS: Pixels = px(430.0);
+/// The least height of the legend's Status group: its row of entries with Show removed, or the
+/// sentence that says why it has none, so the legend is as high with a baseline as without.
+pub(crate) const LEGEND_STATUS_ROW: Pixels = px(28.0);
 /// The square in its status colour on an outline status chip (section 6).
 pub(crate) const STATUS_SQUARE: Pixels = px(8.0);
 /// A glow swatch of the legend's "Fairly new" group (the mock's `.glowsw`: 14 px).

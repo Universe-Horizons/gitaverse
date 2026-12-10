@@ -1,9 +1,11 @@
 //! [`ArchitectureView`]: the view the window shows while a tab's Architecture is shown
 //! (ui-spec.md sections 2 to 8): the outline at `layout::LEFT_PANEL`, the diagram pane between,
 //! Details at `layout::RIGHT_PANEL`; the pane head with the seven tabs, the live region, Since
-//! with its menu, Refresh, Save and Export (wrapping onto a second row when they do not fit);
-//! the lines of the whole-view states; the thin bar of the diagram tabs; the legend under the
-//! canvas, with its Status and Fairly new groups; and the privacy line.
+//! with its menu, Refresh, Save and Export (a group of a fixed width, on a second row when it
+//! does not fit beside the tabs, so the head has as many rows for every Since label); the lines
+//! of the whole-view states; the thin bar of the diagram tabs; the legend under the canvas,
+//! with its Status group on a row of its own (also without a baseline) and its Fairly new
+//! group; and the privacy line.
 //!
 //! This is the shell: GPUI renders it again with every view under it that is notified (a tick
 //! of the dots), so it holds only these few elements and embeds the outline, the diagram and
@@ -19,14 +21,14 @@ use gitaverse_ui_model::architecture::{
     SAVE_TOOLTIP, SINCE_HEADING, STALE_TEXT, SavedFile, Since, SinceMenuItem, Status, StatusFilter,
     TABS_NAME, TRY_AGAIN, Tone, arch_legend, cuts_text, element_name, failed_text, is_canvas,
     left_out_text, motion_chip, motion_on, nothing_found, phase_text, save_label, saved_state,
-    since_label, since_menu, status_word,
+    since_label, since_menu, since_parts, status_word,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, frame, icon, layout, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, ChipButton, IconButton, MenuItem, Progress, SegButton, SplitPane, Tab, announced,
-    bare_input, card, empty_state, filter_box, labelled, menu, menu_separator, menu_title,
-    pane_head, static_text, tab_list,
+    Button, ButtonSize, ChipButton, FocusRing as _, IconButton, MenuItem, Progress, SegButton,
+    SplitPane, Tab, announced, bare_input, card, empty_state, filter_box, labelled, menu,
+    menu_separator, menu_title, pane_head, static_text, tab_list,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
 use gpui::{
@@ -47,9 +49,9 @@ use crate::labels::{
 use crate::outline::ArchOutline;
 use crate::paint::{alpha, badge, chip, chip_shape, no_blur};
 use crate::sizes::{
-    AGE_DOT, BAR_HEIGHT, DOT_SAMPLE, GLOW_SWATCH, GLOW_SWATCH_BLUR, LINE_SAMPLE, MENU_WIDTH,
-    SAVE_DOT, SINCE_MENU_WIDTH, SINCE_PROGRESS, SMALL_CHIP, SMALL_CHIP_ICON, STATE_CARD,
-    STATE_PROGRESS,
+    AGE_DOT, BAR_HEIGHT, DOT_SAMPLE, GLOW_SWATCH, GLOW_SWATCH_BLUR, HEAD_CONTROLS,
+    LEGEND_STATUS_ROW, LINE_SAMPLE, MENU_WIDTH, SAVE_DOT, SINCE_MENU_WIDTH, SINCE_PROGRESS,
+    SMALL_CHIP, SMALL_CHIP_ICON, STATE_CARD, STATE_PROGRESS,
 };
 
 /// The Architecture view of the active tab.
@@ -243,16 +245,19 @@ impl ArchitectureView {
                 .disabled(v.model.is_none())
                 .on_click(move |_, _, _| store.open_arch_export())
         };
-        // The controls stay together and whole: when they do not fit beside the tabs they wrap
-        // onto a second row, at its right end; the live region gives way first.
+        // The controls stay together at a fixed width, so the head has as many rows for every
+        // Since label: when they do not fit beside the tabs they go onto a second row, at its
+        // right end; the live region gives way first. Inside, the Since button takes the room
+        // the others leave.
         let controls = div()
             .id("arch-head-controls")
             .debug_selector(|| "arch-head-controls".to_owned())
             .flex()
-            .flex_wrap()
+            .flex_none()
             .justify_end()
             .items_center()
             .gap(space::PX8)
+            .w(HEAD_CONTROLS)
             .max_w_full()
             .ml_auto()
             .child(self.since_control(v, store, t, window, cx))
@@ -276,7 +281,9 @@ impl ArchitectureView {
     }
 
     /// The Since button (ui-spec.md section 8): its label says the choice and how much changed,
-    /// a small progress bar beside it while the baseline is read, and its menu.
+    /// a small progress bar beside it while the baseline is read, and its menu. It takes the
+    /// room the other controls leave: the choice ([`since_parts`]'s head) is cut with an
+    /// ellipsis when it must be, what it found (the tail) never is.
     fn since_control(
         &self,
         v: &ArchView,
@@ -286,19 +293,16 @@ impl ArchitectureView {
         cx: &App,
     ) -> AnyElement {
         let label = since_label(v);
+        let (head, tail) = since_parts(v);
         let open = v.menu == Some(ArchMenu::Since);
         let toggle = Arc::clone(store);
-        let button = Button::new("arch-since", label.clone())
-            .small()
-            .ghost()
-            .icon(IconName::History)
-            .on_click(move |_, _, _| {
-                if open {
-                    toggle.close_arch_menu();
-                } else {
-                    toggle.open_arch_menu(ArchMenu::Since);
-                }
-            });
+        let button = since_button(&label, head, tail, t).on_click(move |_, _, _| {
+            if open {
+                toggle.close_arch_menu();
+            } else {
+                toggle.open_arch_menu(ArchMenu::Since);
+            }
+        });
         let loading = (v.baseline == BaselineState::Loading).then(|| {
             div()
                 .debug_selector(|| "arch-since-progress".to_owned())
@@ -318,7 +322,9 @@ impl ArchitectureView {
         div()
             .relative()
             .flex()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
+            .justify_end()
             .items_center()
             .gap(space::PX6)
             .child(button)
@@ -361,7 +367,7 @@ impl ArchitectureView {
                             store.close_arch_menu();
                         });
                     } else {
-                        entry = entry.hint(NOT_AVAILABLE);
+                        entry = entry.hint(NOT_AVAILABLE).disabled(true);
                     }
                     entry.into_any_element()
                 }
@@ -745,6 +751,10 @@ impl ArchitectureView {
         };
         let heading = g.heading.clone();
         let debug = format!("arch-legend-group-{}", g.title);
+        // The Status group takes a whole row of the strip, as high with its entries as with
+        // the sentence that says why it has none: the legend keeps its height when Since
+        // changes.
+        let status_row = g.kind == LegendGroupKind::Status;
         div()
             .id(SharedString::from(format!("arch-legend-group-{}", g.title)))
             .debug_selector(move || debug)
@@ -754,6 +764,7 @@ impl ArchitectureView {
             .flex_wrap()
             .items_center()
             .gap(space::PX4)
+            .when(status_row, |d| d.w_full().min_h(LEGEND_STATUS_ROW))
             .child(
                 div()
                     .debug_selector({
@@ -768,10 +779,12 @@ impl ArchitectureView {
             )
             .children(entries)
             .children(g.note.map(|note| {
+                let debug = format!("arch-legend-{}-note", g.title);
                 static_text(
                     SharedString::from(format!("arch-legend-{}-note", g.title)),
                     note,
                 )
+                .debug_selector(move || debug)
                 .text_size(font::CAPTION)
                 .text_color(t.muted)
             }))
@@ -1010,6 +1023,59 @@ impl ArchitectureView {
 
 /// The live region of the pane head: the latest announcement (a `Status`, an `Alert` for an
 /// error).
+/// The Since button: a small Ghost button built here from the theme's tokens (the theme's
+/// `Button` holds one text, and this one holds two): the History icon, the choice cut with an
+/// ellipsis when the button is narrow, and what it found, never cut. Its accessible name is the
+/// whole `label`; its id, role, focus ring and click are a button's.
+fn since_button(label: &str, head: String, tail: String, t: &Theme) -> gpui::Stateful<gpui::Div> {
+    let (height, padding, corner, text_size) = ButtonSize::Small.metrics();
+    let line2 = t.line2;
+    let muted = t.muted;
+    div()
+        .id("arch-since")
+        .debug_selector(|| "button-arch-since".to_owned())
+        .role(Role::Button)
+        .aria_label(SharedString::from(label.to_owned()))
+        .flex()
+        .flex_initial()
+        .min_w_0()
+        .items_center()
+        .gap(control::BUTTON_GAP)
+        .h(height)
+        .px(padding)
+        .rounded(corner)
+        .border_1()
+        .border_color(line2)
+        .hover(move |s| s.border_color(muted))
+        .text_color(t.text)
+        .text_size(text_size)
+        .whitespace_nowrap()
+        .tab_index(0)
+        .focus_ring(t)
+        .cursor_pointer()
+        .child(
+            Icon::new(IconName::History)
+                .size(icon::BUTTON)
+                .color(t.text),
+        )
+        .child(
+            div()
+                .debug_selector(|| "arch-since-head".to_owned())
+                .flex_initial()
+                .min_w_0()
+                .truncate()
+                .child(head),
+        )
+        .when(!tail.is_empty(), |d| {
+            d.child(
+                div()
+                    .debug_selector(|| "arch-since-tail".to_owned())
+                    .flex_none()
+                    .child(tail),
+            )
+        })
+}
+
 fn live_region(v: &ArchView, t: &Theme) -> impl IntoElement {
     let text = v.announce.clone();
     let error = v.announce_error;

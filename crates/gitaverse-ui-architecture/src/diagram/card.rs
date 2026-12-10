@@ -30,8 +30,9 @@ use crate::paint::{
     age_mark, alpha, card_tint, chip, faded_badge, glow_shadow, mix, no_blur, status_color,
 };
 use crate::sizes::{
-    BADGE_HEIGHT, BADGE_INSET, BAND, BORDER, CHIP, HATCH_INTERVAL, HATCH_WIDTH, REMOVED_ALPHA,
-    SELECTED_BORDER, STATUS_BORDER, scaled, zoomed,
+    BADGE_HEIGHT, BADGE_INSET, BADGE_MARK_MIN_SCALE, BADGE_MIN_SCALE, BAND, BORDER, CHIP,
+    GLOW_MIN_OPACITY, HATCH_INTERVAL, HATCH_WIDTH, REMOVED_ALPHA, SELECTED_BORDER, STATUS_BORDER,
+    scaled, zoomed,
 };
 
 /// What a card is drawn with at one moment.
@@ -126,8 +127,18 @@ pub(super) fn card(
     let (border_rgba, border_width) = if spec.selected {
         (t.accent, SELECTED_BORDER)
     } else if let Some(c) = status {
-        let a = if removed { REMOVED_ALPHA } else { 1.0 };
-        (gpui::Rgba { a: c.a * a, ..c }, STATUS_BORDER)
+        // A removed part's border is 1 px in `del` at 75 %; a new or changed one's 1.5 px.
+        if removed {
+            (
+                gpui::Rgba {
+                    a: c.a * REMOVED_ALPHA,
+                    ..c
+                },
+                BORDER,
+            )
+        } else {
+            (c, STATUS_BORDER)
+        }
     } else {
         (t.line2, BORDER)
     };
@@ -149,8 +160,11 @@ pub(super) fn card(
     // A removed part is greyed, never made transparent: its text is `muted` at full strength
     // (section 15.3), so it keeps 4.5:1 on its card.
     let name_color = if removed { t.muted } else { t.text };
-    // The high-contrast theme blurs nothing: no glow, and nothing in its place.
-    let glow = (!no_blur(t) && spec.glow > 0.0).then_some(spec.glow);
+    // The high-contrast theme blurs nothing: no glow, and nothing in its place. A card that
+    // steps back has none either: GPUI applies its opacity to each layer by itself, so the glow
+    // would show through its fill.
+    let glow =
+        (!no_blur(t) && spec.glow > 0.0 && spec.opacity >= GLOW_MIN_OPACITY).then_some(spec.glow);
 
     let chip_el = chip(
         kind_color,
@@ -324,9 +338,18 @@ pub(super) fn card(
             ))
     });
     let word = spec.lod != Lod::Marks;
+    // A badge is never smaller than readable: it is drawn at the larger of the zoom and its
+    // least scale. What it gains goes above the card: the part inside the card stays half the
+    // zoomed badge, so it covers no more of the name row.
+    let badge_scale = z.max(if word {
+        BADGE_MIN_SCALE
+    } else {
+        BADGE_MARK_MIN_SCALE
+    });
+    let badge_top = zoomed(BADGE_HEIGHT, z) / 2.0 - zoomed(BADGE_HEIGHT, badge_scale);
     let badge_els = spec.badges.iter().filter_map(|&(status, strength)| {
         let key = key.clone();
-        faded_badge(status, z, word, strength, t).map(|b| {
+        faded_badge(status, badge_scale, word, strength, t).map(|b| {
             div()
                 .debug_selector(move || {
                     format!(
@@ -335,7 +358,7 @@ pub(super) fn card(
                     )
                 })
                 .absolute()
-                .top(-zoomed(BADGE_HEIGHT, z) / 2.0)
+                .top(badge_top)
                 .right(zoomed(BADGE_INSET, z))
                 .child(b)
         })
@@ -359,6 +382,10 @@ pub(super) fn card(
             border_rgba.a
         ),
         format!(
+            "arch-card-{key}-border-width-{:.2}",
+            f32::from(border_width)
+        ),
+        format!(
             "arch-card-{key}-text-{}-{:.2}",
             color_tag(name_color),
             name_color.a
@@ -367,6 +394,7 @@ pub(super) fn card(
     let extra = [
         n.status
             .map(|s| format!("arch-card-{key}-status-{}", status_word(s).to_lowercase())),
+        (!spec.badges.is_empty()).then(|| format!("arch-card-{key}-badge-scale-{badge_scale:.2}")),
         removed.then(|| format!("arch-card-{key}-hatch")),
         removed.then(|| format!("arch-card-{key}-struck")),
         glow.map(|g| format!("arch-card-{key}-glow-{g:.2}")),

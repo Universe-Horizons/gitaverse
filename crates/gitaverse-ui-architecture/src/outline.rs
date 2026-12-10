@@ -6,7 +6,10 @@
 //! comparison, history, filter and collapsed sections; only the rows on screen get elements.
 //! With a baseline the status chips (All, New, Changed, Removed with their counts) sit under the
 //! filter, and each row shows its status badge and its age; a removed part's row is muted with
-//! its name struck through. Each row spans the panel: its second text gives way first. Selecting a row selects the part
+//! its name struck through. Each row spans the panel and never draws outside itself: when it is
+//! too narrow its second text gives way first, then its age's text (the dot stays), then its
+//! name down to `OUTLINE_NAME_MIN`; the badge, the confidence chip and the key icon are never
+//! cut. Selecting a row selects the part
 //! everywhere (the diagram scrolls to it when it draws it); a row's tooltip names the diagram
 //! that draws a part the current one does not. Pointing at a row, or moving the keyboard's row
 //! while the outline has the focus, lights the part's neighbourhood in the diagram.
@@ -37,9 +40,12 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{VirtualListScrollHandle, v_virtual_list};
 
 use crate::labels::{FILTER_NAME, NO_MATCH, OUTLINE, STATUS_CHIPS};
-use crate::paint::{age_mark, badge, chip, chip_shape, icon_of, status_color, status_glyph};
+use crate::paint::{
+    badge, chip, chip_shape, icon_of, outline_age_mark, status_color, status_glyph,
+};
 use crate::sizes::{
-    OUTLINE_INDENT, OUTLINE_ROW, OUTLINE_SECTION, SMALL_CHIP, SMALL_CHIP_ICON, STATUS_SQUARE,
+    OUTLINE_INDENT, OUTLINE_NAME_MIN, OUTLINE_ROW, OUTLINE_SECTION, SMALL_CHIP, SMALL_CHIP_ICON,
+    STATUS_SQUARE,
 };
 
 /// The rows of one model, comparison, history, filter and set of collapsed sections, with their
@@ -345,7 +351,8 @@ impl ArchOutline {
                         section_row(sec, ix, total, active && focused, &store, &t, cx)
                     }
                     OutlineRow::Item(item) => {
-                        item_row(item, ix, total, active && focused, v, &store, &t, cx)
+                        let floor = name_floor(&item.name, window);
+                        item_row(item, ix, total, active && focused, floor, v, &store, &t, cx)
                     }
                 })
             })
@@ -417,6 +424,19 @@ fn section_row(
         .into_any_element()
 }
 
+/// The narrowest a row cuts the name `name` to: [`OUTLINE_NAME_MIN`], or the name's own width
+/// when it is narrower (a short name is never padded).
+fn name_floor(name: &str, window: &Window) -> Pixels {
+    let text = SharedString::from(name.replace('\n', " "));
+    let style = window.text_style();
+    let run = style.to_run(text.len());
+    let width = window
+        .text_system()
+        .shape_line(text, font::UI, &[run], None)
+        .width;
+    width.min(OUTLINE_NAME_MIN)
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "a row of the virtual list: the item, its place, its state, the store and the theme"
@@ -426,6 +446,7 @@ fn item_row(
     ix: usize,
     total: usize,
     ring: bool,
+    name_floor: Pixels,
     v: &ArchView,
     store: &Arc<AppStore>,
     t: &Theme,
@@ -461,6 +482,7 @@ fn item_row(
         .age
         .as_ref()
         .map(|a| format!("arch-outline-{}-age:{}", item.key, a.chip));
+    let dot_debug = format!("arch-outline-{}-age-dot", item.key);
     div()
         .id(SharedString::from(format!("arch-outline-{}", item.key)))
         .debug_selector(move || debug)
@@ -499,16 +521,19 @@ fn item_row(
             chip(fill, item.icon, SMALL_CHIP, SMALL_CHIP_ICON, round, t)
                 .debug_selector(move || debug)
         })
+        // The name keeps its width while the row has room; it is cut last, never under its
+        // floor.
         .child(
             div()
                 .debug_selector(move || name_debug)
-                .flex_none()
-                .max_w_3_4()
+                .flex_initial()
+                .min_w(name_floor)
                 .truncate()
                 .text_size(font::UI)
                 .when(removed, |d| d.text_color(t.muted).line_through())
                 .child(item.name.clone()),
         )
+        // The second text takes only the room left over: it gives way first.
         .child(
             div()
                 .flex_1()
@@ -519,7 +544,11 @@ fn item_row(
                 .child(item.detail.clone()),
         )
         .when(item.secret, |d| {
-            d.child(Icon::new(icon_of(ICON_KEY)).size(icon::SMALL).color(t.warn))
+            d.child(
+                div()
+                    .flex_none()
+                    .child(Icon::new(icon_of(ICON_KEY)).size(icon::SMALL).color(t.warn)),
+            )
         })
         .children(confidence_chip(item.confidence).map(|c| {
             div()
@@ -539,7 +568,9 @@ fn item_row(
             item.age
                 .as_ref()
                 .zip(age_debug)
-                .map(|(a, debug)| age_mark(a, 1.0, t).debug_selector(move || debug)),
+                .map(|(a, debug)| {
+                    outline_age_mark(a, dot_debug, t).debug_selector(move || debug)
+                }),
         )
         .when_some(hover_id, move |d, id| {
             d.on_hover(move |hovered: &bool, _, _| {

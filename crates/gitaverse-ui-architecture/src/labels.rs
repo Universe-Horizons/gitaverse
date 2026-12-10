@@ -44,6 +44,8 @@ pub(crate) const EVIDENCE: &str = "Evidence";
 pub(crate) const RELATIONS: &str = "Relations";
 /// Details and the Overview: the notes heading.
 pub(crate) const NOTES: &str = "Notes";
+/// The separator between a row of the list of changes' kind word and what changed.
+pub(crate) const MIDDLE_DOT: &str = "·";
 /// The Overview's coverage card.
 pub(crate) const COVERAGE: &str = "Coverage";
 /// An excerpt's button that opens the file in the system's default application (section 7).
