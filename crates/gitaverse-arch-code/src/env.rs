@@ -1,5 +1,8 @@
 //! Configuration names, never values: env files reduced to their names, and the names the code
-//! reads (`process.env.NAME`, `std::env::var("NAME")`).
+//! reads (`process.env.NAME`, `std::env::var("NAME")`, Python's `os.environ["NAME"]`,
+//! `os.environ.get("NAME")` and `os.getenv("NAME")`, Go's `os.Getenv("NAME")` and
+//! `os.LookupEnv("NAME")`, Java's and Kotlin's `System.getenv("NAME")`, and C#'s
+//! `Environment.GetEnvironmentVariable("NAME")`).
 
 use std::sync::{Arc, OnceLock};
 
@@ -143,6 +146,8 @@ enum Read {
     EnvVar,
     EnvMacro,
     OptionEnvMacro,
+    /// A call or an index of another language, with the text before and after the name.
+    Call(&'static str, &'static str),
 }
 
 impl Read {
@@ -153,6 +158,7 @@ impl Read {
             Self::EnvVar => format!("env::var(\"{name}\")"),
             Self::EnvMacro => format!("env!(\"{name}\")"),
             Self::OptionEnvMacro => format!("option_env!(\"{name}\")"),
+            Self::Call(before, after) => format!("{before}{name}{after}"),
         }
     }
 }
@@ -163,7 +169,62 @@ struct Patterns {
     js_destructure: Regex,
     rust_var: Regex,
     rust_macro: Regex,
+    /// Calls and indexes of Python, Go, Java, Kotlin and C#, by language.
+    calls: Vec<(Lang, Regex, Read)>,
 }
+
+/// The reads of other languages: the language, the text before the name's opening quote (a
+/// regular expression), and how `matched` shows the read.
+const CALLS: [(Lang, &str, &str, &str); 8] = [
+    (
+        Lang::Python,
+        r"\bos\s*\.\s*environ\s*\[\s*",
+        "os.environ[\"",
+        "\"]",
+    ),
+    (
+        Lang::Python,
+        r"\bos\s*\.\s*environ\s*\.\s*get\s*\(\s*",
+        "os.environ.get(\"",
+        "\")",
+    ),
+    (
+        Lang::Python,
+        r"\bos\s*\.\s*getenv\s*\(\s*",
+        "os.getenv(\"",
+        "\")",
+    ),
+    (
+        Lang::Go,
+        r"\bos\s*\.\s*Getenv\s*\(\s*",
+        "os.Getenv(\"",
+        "\")",
+    ),
+    (
+        Lang::Go,
+        r"\bos\s*\.\s*LookupEnv\s*\(\s*",
+        "os.LookupEnv(\"",
+        "\")",
+    ),
+    (
+        Lang::Java,
+        r"\bSystem\s*\.\s*getenv\s*\(\s*",
+        "System.getenv(\"",
+        "\")",
+    ),
+    (
+        Lang::Kotlin,
+        r"\bSystem\s*\.\s*getenv\s*\(\s*",
+        "System.getenv(\"",
+        "\")",
+    ),
+    (
+        Lang::CSharp,
+        r"\bEnvironment\s*\.\s*GetEnvironmentVariable\s*\(\s*",
+        "Environment.GetEnvironmentVariable(\"",
+        "\")",
+    ),
+];
 
 fn patterns() -> Option<&'static Patterns> {
     static P: OnceLock<Option<Patterns>> = OnceLock::new();
@@ -174,6 +235,15 @@ fn patterns() -> Option<&'static Patterns> {
             js_destructure: Regex::new(r"\{([^{}]*)\}\s*=\s*process\s*\.\s*env\b").ok()?,
             rust_var: Regex::new(r#"\benv\s*::\s*var(?:_os)?\s*\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*\)"#).ok()?,
             rust_macro: Regex::new(r#"\b(option_env|env)\s*!\s*\(\s*"([A-Za-z_][A-Za-z0-9_]*)""#).ok()?,
+            calls: CALLS
+                .iter()
+                .map(|&(lang, before, shown, after)| {
+                    // Python takes either quote; the others take `"` (Java's `'x'` is a character).
+                    let quote = if lang == Lang::Python { r#"['"]"# } else { "\"" };
+                    let re = format!("{before}{quote}([A-Za-z_][A-Za-z0-9_]*){quote}");
+                    Regex::new(&re).ok().map(|re| (lang, re, Read::Call(shown, after)))
+                })
+                .collect::<Option<Vec<_>>>()?,
         })
     })
     .as_ref()
@@ -243,6 +313,17 @@ pub(crate) fn code_facts(
                         Read::OptionEnvMacro
                     };
                     found.push((n.start(), n.as_str(), read));
+                }
+            }
+        }
+        Lang::Python | Lang::Go | Lang::Java | Lang::Kotlin | Lang::CSharp => {
+            for (_, re, read) in p.calls.iter().filter(|(lang, _, _)| *lang == src.lang) {
+                for c in re.captures_iter(text) {
+                    if let (Some(all), Some(n)) = (c.get(0), c.get(1))
+                        && src.lexed.is_code(all.start())
+                    {
+                        found.push((n.start(), n.as_str(), *read));
+                    }
                 }
             }
         }

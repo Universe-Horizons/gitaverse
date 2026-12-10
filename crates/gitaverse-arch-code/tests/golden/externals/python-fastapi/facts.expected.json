@@ -1,0 +1,415 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "CELERY_BROKER_URL",
+      "source": "code",
+      "evidence": {
+        "path": "app/tasks.py",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "os.environ.get(\"CELERY_BROKER_URL\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "DATABASE_URL",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "DATABASE_URL",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "DATABASE_URL",
+      "source": "code",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 19,
+          "lines": 1
+        },
+        "matched": "os.environ.get(\"DATABASE_URL\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "RECEIPTS_BUCKET",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 3,
+          "lines": 1
+        },
+        "matched": "RECEIPTS_BUCKET",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "RECEIPTS_BUCKET",
+      "source": "code",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 18,
+          "lines": 1
+        },
+        "matched": "os.getenv(\"RECEIPTS_BUCKET\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "STRIPE_SECRET_KEY",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "code",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 17,
+          "lines": 1
+        },
+        "matched": "os.environ[\"STRIPE_SECRET_KEY\"]",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "uses": [
+    {
+      "product": "aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 16,
+          "lines": 1
+        },
+        "matched": "boto3 client \"s3\"",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "requirements.txt",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "dependency psycopg2-binary",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "connectionScheme",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "app/tasks.py",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "scheme redis://",
+        "detector": "externals.scheme",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "sentry",
+      "name": "Sentry",
+      "category": "monitoring",
+      "via": "dependency",
+      "relation": "calls",
+      "label": "error reports",
+      "evidence": {
+        "path": "requirements.txt",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "dependency sentry-sdk",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "dependency",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "requirements.txt",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "dependency stripe",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "import",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "import stripe",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "STRIPE_SECRET_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 17,
+          "lines": 1
+        },
+        "matched": "os.environ[\"STRIPE_SECRET_KEY\"]",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "entrypoints": [
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/admin/ping",
+      "evidence": {
+        "path": "app/admin.py",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "GET /ping, mounted at /admin (app/admin.py:3)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/admin/reports",
+      "evidence": {
+        "path": "app/admin.py",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "GET /reports, mounted at /admin (app/admin.py:3)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/health",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 22,
+          "lines": 1
+        },
+        "matched": "GET /health",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/orders/{order_id}",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 27,
+          "lines": 1
+        },
+        "matched": "GET /{order_id}, mounted at /orders (app/main.py:14)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/admin/reports",
+      "evidence": {
+        "path": "app/admin.py",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "POST /reports, mounted at /admin (app/admin.py:3)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/orders",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 33,
+          "lines": 1
+        },
+        "matched": "POST /, mounted at /orders (app/main.py:14)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "webhook",
+      "method": "POST",
+      "path": "/webhooks/stripe",
+      "vendor": "stripe",
+      "evidence": {
+        "path": "app/main.py",
+        "lines": {
+          "start": 39,
+          "lines": 1
+        },
+        "matched": "POST /webhooks/stripe",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "queueConsumer",
+      "path": "nightly_report",
+      "evidence": {
+        "path": "app/tasks.py",
+        "lines": {
+          "start": 13,
+          "lines": 1
+        },
+        "matched": "task nightly_report",
+        "detector": "entrypoint.queue",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "queueConsumer",
+      "path": "orders.send_receipt",
+      "evidence": {
+        "path": "app/tasks.py",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "task orders.send_receipt",
+        "detector": "entrypoint.queue",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ],
+  "notFound": [
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ]
+}

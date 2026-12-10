@@ -1,5 +1,5 @@
-//! Comment and string masking for JavaScript, TypeScript and Rust, so a scanner never reads a
-//! comment as code and knows which text is inside a string literal.
+//! Comment and string masking for JavaScript, TypeScript, Rust, Python, Go, Java, Kotlin and C#,
+//! so a scanner never reads a comment as code and knows which text is inside a string literal.
 //!
 //! Masking replaces every byte of a comment (and, for [`Lexed::code`], of a string's contents)
 //! with a space and keeps line breaks, so a byte offset or a line number in a masked text is the
@@ -8,7 +8,13 @@
 //! JavaScript: line and block comments, `'` and `"` strings (which end at a line break), template
 //! literals with `${…}` expressions (the expressions stay code), and regular expression literals
 //! where an expression may start. Rust: line, block (nested) and doc comments; plain, raw (any
-//! number of `#`), byte and C strings; character literals (not lifetimes).
+//! number of `#`), byte and C strings; character literals (not lifetimes). Python: `#` comments,
+//! docstrings (a string that is a statement of its own is a comment), strings with any prefix
+//! (`r`, `b`, `f`, `u` and their pairs) and triple-quoted strings. Go: line and block comments,
+//! interpreted strings, raw strings in backticks and runes. Java and Kotlin: line and block
+//! comments (nested in Kotlin), strings, text blocks and raw strings (`"""`) and characters. C#:
+//! line and block comments, regular, interpolated (`$"…"`), verbatim (`@"…"`) and raw (`"""…"""`)
+//! strings and characters.
 
 use crate::text::{blank, into_text, is_ident_byte};
 
@@ -19,6 +25,16 @@ pub(crate) enum Lang {
     Js,
     /// Rust.
     Rust,
+    /// Python.
+    Python,
+    /// Go.
+    Go,
+    /// Java.
+    Java,
+    /// Kotlin.
+    Kotlin,
+    /// C#.
+    CSharp,
 }
 
 /// A source text, masked.
@@ -57,6 +73,11 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
     let spans = match lang {
         Lang::Js => scan_js(src),
         Lang::Rust => scan_rust(src),
+        Lang::Python => scan_python(src),
+        Lang::Go => scan_c_like(src, CLike::GO),
+        Lang::Java => scan_c_like(src, CLike::JAVA),
+        Lang::Kotlin => scan_c_like(src, CLike::KOTLIN),
+        Lang::CSharp => scan_c_like(src, CLike::CSHARP),
     };
     let mut no_comments = src.to_vec();
     for &(a, b) in &spans.comments {
@@ -404,6 +425,279 @@ fn scan_js(src: &[u8]) -> Spans {
             _ => {
                 i += 1;
                 prev = Prev::Punct(b);
+            }
+        }
+    }
+    s
+}
+
+/// What a C-like language has beside line and block comments and `"` strings.
+#[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent features of a language's literals, set in constants"
+)]
+struct CLike {
+    /// Block comments nest (Kotlin).
+    nested: bool,
+    /// Raw strings in backticks (Go).
+    backtick_raw: bool,
+    /// Strings of three or more quotes that may span lines (Java text blocks, Kotlin raw
+    /// strings, C# raw strings).
+    triple: bool,
+    /// A backslash escapes inside those long strings (Java text blocks).
+    long_escapes: bool,
+    /// Verbatim and interpolated prefixes `@` and `$` (C#).
+    prefixes: bool,
+}
+
+impl CLike {
+    const GO: Self = Self {
+        nested: false,
+        backtick_raw: true,
+        triple: false,
+        long_escapes: false,
+        prefixes: false,
+    };
+    const JAVA: Self = Self {
+        nested: false,
+        backtick_raw: false,
+        triple: true,
+        long_escapes: true,
+        prefixes: false,
+    };
+    const KOTLIN: Self = Self {
+        nested: true,
+        backtick_raw: false,
+        triple: true,
+        long_escapes: false,
+        prefixes: false,
+    };
+    const CSHARP: Self = Self {
+        nested: false,
+        backtick_raw: false,
+        triple: true,
+        long_escapes: false,
+        prefixes: true,
+    };
+}
+
+/// The number of `quote` bytes from `i` on.
+fn run_of(src: &[u8], i: usize, quote: u8) -> usize {
+    src.get(i..)
+        .map_or(0, |rest| rest.iter().take_while(|&&b| b == quote).count())
+}
+
+/// A string of `n` quotes (three or more) whose contents start at `from`: `(contents end, end)`;
+/// it ends at the first run of at least `n` quotes (the last `n` of a longer run close it). With
+/// `escapes`, a backslash escapes the next byte.
+fn long_string_end(src: &[u8], from: usize, quote: u8, n: usize, escapes: bool) -> (usize, usize) {
+    let mut i = from;
+    while let Some(&b) = src.get(i) {
+        if escapes && b == b'\\' {
+            i += 2;
+        } else if b == quote {
+            let run = run_of(src, i, quote);
+            if run >= n {
+                let close = i + run - n;
+                return (close, close + n);
+            }
+            i += run;
+        } else {
+            i += 1;
+        }
+    }
+    (src.len(), src.len())
+}
+
+/// A C# verbatim string whose contents start at `from` (a doubled quote is an escaped one):
+/// `(contents end, end)`.
+fn verbatim_end(src: &[u8], from: usize) -> (usize, usize) {
+    let mut i = from;
+    while let Some(&b) = src.get(i) {
+        if b == b'"' {
+            if src.get(i + 1) == Some(&b'"') {
+                i += 2;
+            } else {
+                return (i, i + 1);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    (src.len(), src.len())
+}
+
+fn scan_c_like(src: &[u8], cfg: CLike) -> Spans {
+    let mut s = Spans::default();
+    let mut i = 0;
+    while let Some(&b) = src.get(i) {
+        let next = src.get(i + 1).copied();
+        match b {
+            b'/' if next == Some(b'/') => {
+                let end = line_end(src, i);
+                s.comments.push((i, end));
+                i = end;
+            }
+            b'/' if next == Some(b'*') => {
+                let end = block_comment_end(src, i, cfg.nested);
+                s.comments.push((i, end));
+                i = end;
+            }
+            b'@' | b'$' if cfg.prefixes && ident_boundary(src, i) => {
+                // `@"…"`, `$"…"`, `$@"…"`, `@$"…"`, `$$"""…"""`.
+                let mut j = i;
+                let mut verbatim = false;
+                while let Some(&p) = src.get(j).filter(|&&p| p == b'@' || p == b'$') {
+                    verbatim |= p == b'@';
+                    j += 1;
+                }
+                if src.get(j) == Some(&b'"') {
+                    i = c_like_string(src, j, cfg, verbatim, &mut s);
+                } else {
+                    i = j.max(i + 1);
+                }
+            }
+            b'"' => i = c_like_string(src, i, cfg, false, &mut s),
+            b'`' if cfg.backtick_raw => {
+                let close = src
+                    .get(i + 1..)
+                    .and_then(|rest| rest.iter().position(|&c| c == b'`'))
+                    .map(|p| i + 1 + p);
+                let (content_end, end) = close.map_or((src.len(), src.len()), |c| (c, c + 1));
+                s.strings.push((i + 1, content_end));
+                i = end;
+            }
+            b'\'' => {
+                let (content_end, end) = quoted_end(src, i + 1, b'\'', true);
+                s.other.push((i + 1, content_end));
+                i = end.max(i + 1);
+            }
+            _ if is_ident_byte(b) => i = skip_ident(src, i),
+            _ => i += 1,
+        }
+    }
+    s
+}
+
+/// A string of a C-like language whose first quote is at `i`; returns where code resumes.
+fn c_like_string(src: &[u8], i: usize, cfg: CLike, verbatim: bool, s: &mut Spans) -> usize {
+    let run = run_of(src, i, b'"');
+    if cfg.triple && run >= 3 {
+        let (content_end, end) = long_string_end(src, i + run, b'"', run, cfg.long_escapes);
+        s.strings.push((i + run, content_end));
+        return end;
+    }
+    if run == 2 {
+        // An empty string.
+        s.strings.push((i + 1, i + 1));
+        return i + 2;
+    }
+    let (content_end, end) = if verbatim {
+        verbatim_end(src, i + 1)
+    } else {
+        quoted_end(src, i + 1, b'"', true)
+    };
+    s.strings.push((i + 1, content_end));
+    end.max(i + 1)
+}
+
+/// Whether the bytes at `i` start a Python string (an optional prefix of up to two letters among
+/// `r`, `b`, `u` and `f`, then a quote): the index of the quote.
+fn python_quote(src: &[u8], i: usize) -> Option<usize> {
+    let mut j = i;
+    while j < i + 2
+        && src
+            .get(j)
+            .is_some_and(|c| matches!(c.to_ascii_lowercase(), b'r' | b'b' | b'u' | b'f'))
+    {
+        j += 1;
+    }
+    matches!(src.get(j), Some(b'\'' | b'"')).then_some(j)
+}
+
+/// Whether only blanks, a comment or a `;` follow `from` on its line.
+fn rest_of_line_is_empty(src: &[u8], from: usize) -> bool {
+    let end = line_end(src, from);
+    src.get(from..end).is_none_or(|rest| {
+        let t = rest
+            .iter()
+            .position(|&c| !matches!(c, b' ' | b'\t' | b'\r'))
+            .and_then(|p| rest.get(p));
+        matches!(t, None | Some(b'#' | b';'))
+    })
+}
+
+fn scan_python(src: &[u8]) -> Spans {
+    let mut s = Spans::default();
+    let mut i = 0;
+    let mut depth = 0usize;
+    // Whether the next token starts a statement.
+    let mut stmt_start = true;
+    while let Some(&b) = src.get(i) {
+        match b {
+            b'#' => {
+                let end = line_end(src, i);
+                s.comments.push((i, end));
+                i = end;
+            }
+            b'\n' => {
+                if depth == 0 {
+                    stmt_start = true;
+                }
+                i += 1;
+            }
+            b' ' | b'\t' | b'\r' | b'\x0c' => i += 1,
+            b'\\' => {
+                // A line continuation: the statement goes on.
+                i += 2;
+            }
+            _ if (b == b'\'' || b == b'"' || is_ident_byte(b))
+                && ident_boundary(src, i)
+                && python_quote(src, i).is_some() =>
+            {
+                let q = python_quote(src, i).unwrap_or(i);
+                let quote = src.get(q).copied().unwrap_or(b'"');
+                let run = run_of(src, q, quote);
+                let (from, content_end, end) = if run >= 3 {
+                    let (ce, e) = long_string_end(src, q + 3, quote, 3, true);
+                    (q + 3, ce, e)
+                } else if run == 2 {
+                    (q + 1, q + 1, q + 2)
+                } else {
+                    let (ce, e) = quoted_end(src, q + 1, quote, true);
+                    (q + 1, ce, e.max(q + 1))
+                };
+                if stmt_start && depth == 0 && rest_of_line_is_empty(src, end) {
+                    // A docstring, or a string that is a statement of its own.
+                    s.comments.push((i, end));
+                } else {
+                    s.strings.push((from, content_end));
+                }
+                stmt_start = false;
+                i = end;
+            }
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                stmt_start = false;
+                i += 1;
+            }
+            b')' | b']' | b'}' => {
+                depth = depth.saturating_sub(1);
+                stmt_start = false;
+                i += 1;
+            }
+            b';' => {
+                stmt_start = depth == 0;
+                i += 1;
+            }
+            _ if is_ident_byte(b) => {
+                i = skip_ident(src, i);
+                stmt_start = false;
+            }
+            _ => {
+                stmt_start = false;
+                i += 1;
             }
         }
     }

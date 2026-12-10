@@ -15,7 +15,7 @@ pub(crate) const MAX_SCHEMA_BYTES: u64 = 1024 * 1024;
 pub(crate) const MAX_ENV_BYTES: u64 = 64 * 1024;
 
 /// Directories of generated, vendored or installed files.
-const SKIPPED_SEGMENTS: [&str; 9] = [
+const SKIPPED_SEGMENTS: [&str; 11] = [
     "node_modules",
     "dist",
     "build",
@@ -25,10 +25,19 @@ const SKIPPED_SEGMENTS: [&str; 9] = [
     ".next",
     "coverage",
     "__generated__",
+    "venv",
+    ".venv",
 ];
 
+/// The build folders of .NET, left out for C# files only (Rust keeps real sources under
+/// `src/bin`).
+const DOTNET_BUILD_SEGMENTS: [&str; 2] = ["bin", "obj"];
+
 /// Source extensions.
-const SOURCE_EXTENSIONS: [&str; 9] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "rs"];
+const SOURCE_EXTENSIONS: [&str; 15] = [
+    "ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "java", "kt", "kts",
+    "cs",
+];
 
 /// See [`crate::wanted`].
 pub(crate) fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
@@ -48,6 +57,13 @@ pub(crate) fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
         })
     };
     let ext = name.rsplit_once('.').map(|(_, e)| e);
+    if ext == Some("cs")
+        && dir_segments
+            .split('/')
+            .any(|s| DOTNET_BUILD_SEGMENTS.contains(&s))
+    {
+        return None;
+    }
     if ext == Some("prisma")
         || name == "schema.sql"
         || (ext == Some("sql") && migrations_dir(path).is_some())

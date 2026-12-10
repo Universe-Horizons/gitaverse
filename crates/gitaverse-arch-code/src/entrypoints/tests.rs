@@ -241,3 +241,123 @@ fn a_long_mounted_route_leaves_out_the_place_then_shortens_its_path() {
     assert_eq!(eps[0].path.as_ref(), format!("/webhooks{own}"));
     assert_eq!(eps[0].evidence.matched.as_ref(), short);
 }
+
+fn shown(eps: &[EntrypointFact]) -> Vec<String> {
+    let mut out: Vec<String> = eps
+        .iter()
+        .map(|e| {
+            format!(
+                "{:?} {} {}{}",
+                e.kind,
+                e.method.as_deref().unwrap_or("ALL"),
+                e.path,
+                e.vendor
+                    .as_deref()
+                    .map(|v| format!(" ({v})"))
+                    .unwrap_or_default()
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn flask_and_fastapi_decorators_are_routes() {
+    let py = "from fastapi import APIRouter\nimport stripe\nrouter = APIRouter(prefix=\"/orders/\")\napi_v2 = FastAPI()\n\n@router.get(\"/{id}\")\ndef one(id): ...\n\n@router.delete(\"\")\ndef gone(): ...\n\n@app.route(\"/legacy\", methods=[\"PUT\", 'patch'])\ndef legacy(): ...\n\n@app.route(\"/plain\")\ndef plain(): ...\n\n@api_v2.post(\"/webhooks/payments\")\ndef hook(): ...\n\n@cache.get(\"/not-a-route\")\ndef cached(): ...\n";
+    let (eps, _) = run(&[("app/main.py", py)]);
+    assert_eq!(
+        shown(&eps),
+        [
+            "Http DELETE /orders",
+            "Http GET /orders/{id}",
+            "Http GET /plain",
+            "Http PATCH /legacy",
+            "Http PUT /legacy",
+            "Webhook POST /webhooks/payments (stripe)",
+        ]
+    );
+}
+
+#[test]
+fn django_patterns_are_routes_only_in_urls_files() {
+    let urls = "urlpatterns = [\n    path(\"orders/<int:pk>/\", v.detail),\n    re_path(r\"^hooks/webhook/github/$\", v.hook),\n    path(\"api/\", include(\"api.urls\")),\n]\n";
+    let (eps, _) = run(&[("shop/urls.py", urls), ("shop/views.py", urls)]);
+    assert_eq!(
+        shown(&eps),
+        [
+            "Http ALL /orders/<int:pk>/",
+            "Webhook ALL /hooks/webhook/github/ (github-api)",
+        ]
+    );
+}
+
+#[test]
+fn celery_tasks_are_queue_consumers() {
+    let py = "@app.task\ndef a(): ...\n\n@celery.task(name=\"billing.charge\", retry=3)\nasync def b(): ...\n\n@shared_task(bind=True)\ndef c(self): ...\n\n# @shared_task\ndef d(): ...\n";
+    let (eps, uses) = run(&[("app/tasks.py", py)]);
+    assert_eq!(uses, []);
+    assert_eq!(
+        shown(&eps),
+        [
+            "QueueConsumer ALL a",
+            "QueueConsumer ALL billing.charge",
+            "QueueConsumer ALL c",
+        ]
+    );
+}
+
+#[test]
+fn go_handlers_and_router_groups_are_routes() {
+    let go = "func main() {\n\thttp.HandleFunc(\"/health\", h)\n\thttp.Handle(\"POST /items/{id}\", h)\n\tresp, _ := http.Get(\"/relative\")\n\tapi := e.Group(\"/api\")\n\tv2 := api.Group(\"/v2/\")\n\tv2.PUT(\"/orders/:id\", h)\n\tr.Get(\"/chi\", h)\n\tapp.All(\"/any\", h)\n\thttpClient.Get(\"/x\")\n}\n";
+    let (eps, _) = run(&[("main.go", go)]);
+    assert_eq!(
+        shown(&eps),
+        [
+            "Http ALL /any",
+            "Http ALL /health",
+            "Http GET /chi",
+            "Http POST /items/{id}",
+            "Http PUT /api/v2/orders/:id",
+        ]
+    );
+}
+
+#[test]
+fn spring_mappings_take_the_class_prefix() {
+    let java = "@RestController\n@RequestMapping(path = \"/api/orders/\")\npublic class OrderController {\n  @GetMapping\n  public List<Order> all() {}\n  @PostMapping({\"/a\", \"/b\"})\n  public void two() {}\n  @RequestMapping(value = \"/x\", method = {RequestMethod.GET, RequestMethod.HEAD})\n  public void x() {}\n  @DeleteMapping(\"/{id}\")\n  public void del() {}\n}\n@RestController\nclass Plain {\n  @GetMapping(\"/plain\")\n  void p() {}\n}\n";
+    let (eps, _) = run(&[("src/OrderController.java", java)]);
+    assert_eq!(
+        shown(&eps),
+        [
+            "Http DELETE /api/orders/{id}",
+            "Http GET /api/orders",
+            "Http GET /api/orders/x",
+            "Http GET /plain",
+            "Http HEAD /api/orders/x",
+            "Http POST /api/orders/a",
+            "Http POST /api/orders/b",
+        ]
+    );
+}
+
+#[test]
+fn aspnet_attributes_and_minimal_apis_are_routes() {
+    let controller = "[ApiController]\n[Route(\"api/[controller]\")]\npublic sealed class PaymentsController : ControllerBase\n{\n    [HttpGet(\"{id}\")]\n    public IActionResult One(int id) => Ok();\n    [HttpPost, Route(\"webhook/stripe\")]\n    public IActionResult Hook() => Ok();\n    [HttpDelete(\"/absolute/{id}\")]\n    public IActionResult Gone(int id) => Ok();\n    [Route(\"any\")]\n    public IActionResult Any() => Ok();\n}\n";
+    let program = "var app = WebApplication.Create();\nvar api = app.MapGroup(\"/api\");\nvar v1 = api.MapGroup(\"v1\");\nv1.MapPut(\"items/{id}\", h);\napp.MapDelete(\"/x\", h);\n// app.MapGet(\"/commented\", h);\n";
+    let (eps, _) = run(&[
+        ("Controllers/PaymentsController.cs", controller),
+        ("Program.cs", program),
+    ]);
+    assert_eq!(
+        shown(&eps),
+        [
+            "Http ALL /api/Payments/any",
+            "Http DELETE /absolute/{id}",
+            "Http DELETE /x",
+            "Http GET /api/Payments/{id}",
+            "Http PUT /api/v1/items/{id}",
+            "Webhook POST /api/Payments/webhook/stripe (stripe)",
+        ]
+    );
+}

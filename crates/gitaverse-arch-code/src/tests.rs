@@ -116,3 +116,42 @@ fn compose_files_are_recognised() {
     assert!(!is_compose("compose.json"));
     assert!(!is_compose("my-compose.yml"));
 }
+
+#[test]
+fn products_are_found_by_their_id() {
+    let dynamo = product_by_id("aws-dynamodb").expect("aws-dynamodb");
+    assert_eq!(
+        (dynamo.name.as_ref(), dynamo.category),
+        ("Amazon DynamoDB", ExternalCategory::Database)
+    );
+    assert_eq!(
+        id(product_by_id("postgresql")).as_deref(),
+        Some("postgresql")
+    );
+    assert_eq!(id(product_by_id("no-such-product")), None);
+    assert_eq!(
+        id(product_by_id("PostgreSQL")),
+        None,
+        "an id is compared as written"
+    );
+    assert_eq!(id(product_by_id("")), None);
+}
+
+#[test]
+fn every_orm_reader_is_a_detector_after_the_first_five() {
+    assert_eq!(
+        DETECTORS,
+        [
+            "entrypoints",
+            "env",
+            "externals",
+            "prisma",
+            "sql",
+            "typeorm",
+            "django",
+            "sqlalchemy",
+            "diesel",
+            "sea-orm"
+        ]
+    );
+}

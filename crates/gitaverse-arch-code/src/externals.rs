@@ -21,6 +21,12 @@
 //! resolved path. Both are approximate (`Heuristic`); the bare word `git`, `legit.exe` or
 //! `git.exec` is no use.
 //!
+//! Imports of Python (`import x`, `from x import y`), Go (`import "path"` and import blocks), Java
+//! and Kotlin (`import a.b.C`) and C# (`using X.Y;`) are looked up by their longest known prefix
+//! (module `catalogue`). The AWS SDK for Python is one package for every service, so a client it
+//! makes for a service of the catalogue (`boto3.client("s3")`, `session.resource("dynamodb")`) is
+//! a use of that service, in a file that imports `boto3` or `aioboto3`.
+//!
 //! `matched` is built from names only: a package name, a host, `scheme <name>://`, a program.
 //! Never a whole URL, which may carry credentials or a value.
 
@@ -76,7 +82,9 @@ pub(crate) fn dependencies(packages: &[PackageFact], cat: &Catalogue, uses: &mut
 pub(crate) struct Import {
     /// The byte offset of the module's name.
     pub(crate) at: usize,
-    /// The package (`@sendgrid/mail`, `stripe`) or the crate (`keyring`).
+    /// The package (`@sendgrid/mail`, `stripe`), the crate (`keyring`), the Python module
+    /// (`google.cloud.storage`), the Go import path, the Java or Kotlin name (`com.stripe.Stripe`)
+    /// or the C# namespace (`SendGrid.Helpers.Mail`).
     pub(crate) package: String,
 }
 
@@ -84,6 +92,12 @@ struct ImportPatterns {
     js: [Regex; 4],
     rust_path: Regex,
     rust_extern: Regex,
+    py_import: Regex,
+    py_from: Regex,
+    go_import: Regex,
+    java: Regex,
+    csharp: Regex,
+    aws_client: Regex,
 }
 
 fn import_patterns() -> Option<&'static ImportPatterns> {
@@ -99,6 +113,21 @@ fn import_patterns() -> Option<&'static ImportPatterns> {
             rust_path: Regex::new(r"(?:^|[^A-Za-z0-9_:$])([A-Za-z_][A-Za-z0-9_]*)\s*::").ok()?,
             rust_extern: Regex::new(r"\b(?:extern\s+crate|use)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
                 .ok()?,
+            py_import: Regex::new(r"(?m)^[ \t]*import[ \t]+([^\n#;]+)").ok()?,
+            py_from: Regex::new(r"(?m)^[ \t]*from[ \t]+([A-Za-z_][A-Za-z0-9_.]*)[ \t]+import\b").ok()?,
+            go_import: Regex::new(r"(?m)^[ \t]*import\b[ \t]*(\()?").ok()?,
+            java: Regex::new(
+                r"(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_*][A-Za-z0-9_]*)*)",
+            )
+            .ok()?,
+            csharp: Regex::new(
+                r"(?m)^[ \t]*(?:global[ \t]+)?using[ \t]+(?:static[ \t]+)?(?:[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*)?([A-Za-z_][A-Za-z0-9_]*(?:[ \t]*\.[ \t]*[A-Za-z_][A-Za-z0-9_]*)*)[ \t]*;",
+            )
+            .ok()?,
+            aws_client: Regex::new(
+                r#"\b[A-Za-z_][A-Za-z0-9_]*\s*\.\s*(client|resource)\s*\(\s*(?:service_name\s*=\s*)?['"]([a-z0-9-]+)['"]"#,
+            )
+            .ok()?,
         })
     })
     .as_ref()
@@ -159,10 +188,100 @@ pub(crate) fn imports(src: &Source<'_>) -> Vec<Import> {
                 }
             }
         }
+        Lang::Python => python_imports(src, p, &mut out),
+        Lang::Go => go_imports(src, p, &mut out),
+        Lang::Java | Lang::Kotlin | Lang::CSharp => {
+            let re = if src.lang == Lang::CSharp {
+                &p.csharp
+            } else {
+                &p.java
+            };
+            for c in re.captures_iter(&src.lexed.code) {
+                if let Some(name) = c.get(1) {
+                    let package: String = name
+                        .as_str()
+                        .chars()
+                        .filter(|c| !c.is_whitespace())
+                        .collect();
+                    out.push(Import {
+                        at: name.start(),
+                        package,
+                    });
+                }
+            }
+        }
     }
     out.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.package.cmp(&b.package)));
     out.dedup_by(|a, b| a.at == b.at && a.package == b.package);
     out
+}
+
+/// Python's `import a.b as c, d` and `from a.b import c` (not relative imports).
+fn python_imports(src: &Source<'_>, p: &ImportPatterns, out: &mut Vec<Import>) {
+    let code = src.lexed.code.as_str();
+    for c in p.py_import.captures_iter(code) {
+        let Some(list) = c.get(1) else { continue };
+        let mut offset = list.start();
+        for part in list.as_str().split(',') {
+            let lead = part.len() - part.trim_start().len();
+            let name = part.split_whitespace().next().unwrap_or("");
+            let name = name.trim_matches(['(', ')', '\\']);
+            if !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+                && !name.starts_with('.')
+            {
+                out.push(Import {
+                    at: offset + lead,
+                    package: name.to_owned(),
+                });
+            }
+            offset += part.len() + 1;
+        }
+    }
+    for c in p.py_from.captures_iter(code) {
+        if let Some(name) = c.get(1) {
+            out.push(Import {
+                at: name.start(),
+                package: name.as_str().to_owned(),
+            });
+        }
+    }
+}
+
+/// Go's `import "path"`, `import alias "path"` and import blocks.
+fn go_imports(src: &Source<'_>, p: &ImportPatterns, out: &mut Vec<Import>) {
+    let code = src.lexed.code.as_str();
+    let text = src.lexed.no_comments.as_str();
+    for c in p.go_import.captures_iter(code) {
+        let Some(all) = c.get(0) else { continue };
+        // The range the paths are in: the block, or the rest of the line.
+        let (from, stop) = if c.get(1).is_some() {
+            (all.end(), ')')
+        } else {
+            (all.end(), '\n')
+        };
+        let range = (
+            from,
+            code.get(from..)
+                .and_then(|rest| rest.find(stop))
+                .map_or(code.len(), |e| from + e),
+        );
+        for &(a, b) in src
+            .lexed
+            .strings
+            .iter()
+            .filter(|(a, _)| *a > range.0 && *a < range.1)
+        {
+            if let Some(path) = text.get(a..b).filter(|t| !t.is_empty()) {
+                out.push(Import {
+                    at: a,
+                    package: path.to_owned(),
+                });
+            }
+        }
+    }
 }
 
 /// The catalogue product of an import, if any.
@@ -174,6 +293,10 @@ pub(crate) fn import_product<'c>(
     match src.lang {
         Lang::Js => cat.npm(&import.package),
         Lang::Rust => cat.rust_path(&import.package),
+        Lang::Python => cat.python_module(&import.package),
+        Lang::Go => cat.go_import(&import.package),
+        Lang::Java | Lang::Kotlin => cat.java_import(&import.package),
+        Lang::CSharp => cat.dotnet_namespace(&import.package),
     }
 }
 
@@ -195,8 +318,11 @@ pub(crate) fn import_uses(
         }
         seen.push((p.id.clone(), line.start));
         let matched = match src.lang {
-            Lang::Js => format!("import {}", import.package),
+            Lang::Js | Lang::Python | Lang::Go | Lang::Java | Lang::Kotlin => {
+                format!("import {}", import.package)
+            }
             Lang::Rust => format!("use {}", import.package),
+            Lang::CSharp => format!("using {}", import.package),
         };
         uses.push(use_fact(
             p,
@@ -205,6 +331,72 @@ pub(crate) fn import_uses(
                 src.path,
                 Some(line),
                 &matched,
+                "externals.import",
+                Confidence::Heuristic,
+            ),
+        ));
+    }
+}
+
+/// The AWS services of the catalogue by the name the AWS SDK for Python gives them.
+const AWS_SERVICES: [(&str, &str); 7] = [
+    ("s3", "aws-s3"),
+    ("sqs", "aws-sqs"),
+    ("sns", "aws-sns"),
+    ("ses", "aws-ses"),
+    ("sesv2", "aws-ses"),
+    ("dynamodb", "aws-dynamodb"),
+    ("cognito-idp", "aws-cognito"),
+];
+
+/// The AWS services a Python file that imports `boto3` or `aioboto3` makes clients or resources
+/// for (`boto3.client("s3")`, `session.resource("dynamodb")`): one use per product and line.
+pub(crate) fn aws_clients(
+    src: &Source<'_>,
+    imports: &[Import],
+    cat: &Catalogue,
+    uses: &mut Vec<UseFact>,
+) {
+    let Some(p) = import_patterns() else {
+        return;
+    };
+    let sdk = imports.iter().any(|i| {
+        let top = i.package.split('.').next().unwrap_or("");
+        top == "boto3" || top == "aioboto3"
+    });
+    if src.lang != Lang::Python || !sdk {
+        return;
+    }
+    let mut seen: Vec<(Arc<str>, u32)> = Vec::new();
+    for c in p.aws_client.captures_iter(&src.lexed.no_comments) {
+        let (Some(all), Some(kind), Some(service)) = (c.get(0), c.get(1), c.get(2)) else {
+            continue;
+        };
+        if !src.lexed.is_code(all.start()) {
+            continue;
+        }
+        let Some(prod) = AWS_SERVICES
+            .iter()
+            .find(|(name, _)| *name == service.as_str())
+            .and_then(|(_, id)| cat.by_id(id))
+        else {
+            continue;
+        };
+        let line = src.lines.at(service.start());
+        if seen
+            .iter()
+            .any(|(id, l)| *id == prod.id && *l == line.start)
+        {
+            continue;
+        }
+        seen.push((prod.id.clone(), line.start));
+        uses.push(use_fact(
+            prod,
+            UseVia::Import,
+            evidence(
+                src.path,
+                Some(line),
+                &format!("boto3 {} \"{}\"", kind.as_str(), service.as_str()),
                 "externals.import",
                 Confidence::Heuristic,
             ),
@@ -627,6 +819,7 @@ fn command_calls(src: &Source<'_>, imports: &[Import], cat: &Catalogue, uses: &m
     };
     let re = match src.lang {
         Lang::Rust => &p.rust,
+        Lang::Python | Lang::Go | Lang::Java | Lang::Kotlin | Lang::CSharp => return,
         Lang::Js => {
             let spawns = imports
                 .iter()

@@ -63,3 +63,32 @@ fn generated_vendored_large_and_declaration_files_are_not() {
         Some(MAX_SOURCE_BYTES)
     );
 }
+
+#[test]
+fn sources_of_every_language_are_wanted() {
+    for p in [
+        "app/main.py",
+        "cmd/api/main.go",
+        "src/main/java/A.java",
+        "src/main/kotlin/A.kt",
+        "build.gradle.kts",
+        "Api/Program.cs",
+        "src/bin/tool.rs",
+        "cmd/bin/main.go",
+    ] {
+        assert_eq!(role(p, Some(10)), Some(FileRole::Source), "{p}");
+    }
+}
+
+#[test]
+fn virtual_environments_and_dotnet_build_folders_are_not() {
+    for p in [
+        "venv/lib/python3.12/site-packages/stripe/__init__.py",
+        "api/.venv/lib/x.py",
+        "Api/bin/Debug/net8.0/A.cs",
+        "Api/obj/Debug/net8.0/Api.AssemblyInfo.cs",
+    ] {
+        assert_eq!(role(p, Some(10)), None, "{p}");
+    }
+    assert_eq!(role("app/main.py", Some(MAX_SOURCE_BYTES + 1)), None);
+}

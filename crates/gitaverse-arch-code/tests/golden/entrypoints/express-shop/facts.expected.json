@@ -313,10 +313,20 @@
     "env",
     "externals",
     "prisma",
-    "sql"
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
   ],
   "notFound": [
     "prisma",
-    "sql"
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
   ]
 }

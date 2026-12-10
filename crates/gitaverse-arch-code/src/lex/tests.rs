@@ -83,3 +83,54 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn python_comments_and_docstrings_are_blanked() {
+    let text = "\"\"\"Module doc with 'quotes'.\"\"\"\nimport os  # import stripe\nx = f\"a{b}\" + rb'c' + '''multi\nline'''\ndef f():\n    'doc'\n    return \"s\"\n";
+    let l = lex(text, Lang::Python);
+    assert!(!l.no_comments.contains("Module doc"));
+    assert!(!l.no_comments.contains("import stripe"));
+    assert!(!l.no_comments.contains("'doc'"));
+    assert_eq!(
+        strings(text, Lang::Python),
+        ["a{b}", "c", "multi\nline", "s"]
+    );
+    // A string inside brackets or after code is no docstring.
+    assert_eq!(strings("call(\n    \"x\"\n)\n", Lang::Python), ["x"]);
+    assert_eq!(strings("y = \\\n    \"z\"\n", Lang::Python), ["z"]);
+}
+
+#[test]
+fn go_raw_strings_and_runes_are_masked() {
+    let text = "s := `raw \"q\" // no comment`\nr := '\"'\n/* block */ t := \"x\" // line\n";
+    let l = lex(text, Lang::Go);
+    assert_eq!(strings(text, Lang::Go), ["raw \"q\" // no comment", "x"]);
+    assert!(!l.no_comments.contains("block"));
+    assert!(!l.no_comments.contains("line\n") || !l.no_comments.contains("// line"));
+    assert!(l.code.contains("r := ' '"));
+}
+
+#[test]
+fn java_text_blocks_kotlin_raw_strings_and_nested_comments() {
+    let java = "String t = \"\"\"\n  a \\\"\"\" b\n  \"\"\";\nchar c = '\"';\n";
+    assert_eq!(strings(java, Lang::Java), ["\n  a \\\"\"\" b\n  "]);
+    let kotlin = "/* outer /* inner */ still */ val s = \"\"\"raw \"q\" \\\"\"\"\nval t = \"x\"\n";
+    let l = lex(kotlin, Lang::Kotlin);
+    assert!(!l.no_comments.contains("still"));
+    assert_eq!(strings(kotlin, Lang::Kotlin), ["raw \"q\" \\", "x"]);
+}
+
+#[test]
+fn csharp_verbatim_interpolated_and_raw_strings() {
+    let text = "var a = @\"C:\\dir\\\"\"q\"\"\";\nvar b = $\"{x} y\";\nvar c = $@\"{z}\";\nvar d = \"\"\"\n  raw \"\" text\n  \"\"\";\nvar e = \"\";\n";
+    assert_eq!(
+        strings(text, Lang::CSharp),
+        [
+            "C:\\dir\\\"\"q\"\"",
+            "{x} y",
+            "{z}",
+            "\n  raw \"\" text\n  ",
+            ""
+        ]
+    );
+}

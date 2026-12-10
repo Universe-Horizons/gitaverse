@@ -29,6 +29,11 @@ pub(crate) fn lang_of(path: &str) -> Option<Lang> {
     match ext {
         "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some(Lang::Js),
         "rs" => Some(Lang::Rust),
+        "py" => Some(Lang::Python),
+        "go" => Some(Lang::Go),
+        "java" => Some(Lang::Java),
+        "kt" | "kts" => Some(Lang::Kotlin),
+        "cs" => Some(Lang::CSharp),
         _ => None,
     }
 }

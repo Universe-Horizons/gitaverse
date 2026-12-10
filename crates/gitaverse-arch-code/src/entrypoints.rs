@@ -1,15 +1,24 @@
-//! Entry points in JavaScript and TypeScript: HTTP routes of Express, Fastify, Koa-router and
-//! Hono style (`app.get('/path', …)`, `ordersRouter.post('/', …)`), webhooks among them, and
-//! `BullMQ` or Bull queue workers and queues.
+//! Entry points: HTTP routes of Express, Fastify, Koa-router and Hono style in JavaScript and
+//! TypeScript (`app.get('/path', …)`, `ordersRouter.post('/', …)`), webhooks among them, and
+//! `BullMQ` or Bull queue workers and queues; in Python, Flask and `FastAPI` decorators
+//! (`@app.get("/x")`, `@router.post("/x")`, `@app.route("/x", methods=[…])`), Django's `path` and
+//! `re_path` in `urls.py`, and Celery tasks (`@app.task`, `@shared_task`) as queue consumers; in
+//! Go, `http.HandleFunc("/x", …)` and the gin, echo, chi and fiber routers (`r.GET("/x", …)`) with
+//! their groups; in Java and Kotlin, Spring's `@GetMapping`, `@PostMapping` and `@RequestMapping`
+//! under the class's `@RequestMapping`; in C#, ASP.NET's `[HttpGet("x")]` and `[Route("x")]` under
+//! the controller's `[Route]`, and minimal APIs (`app.MapGet("/x", …)`) with their `MapGroup`.
 //!
 //! A router mounted once under a prefix (`app.use('/webhooks', webhooksRouter)`) gives its routes
 //! that prefix: the route's `path` is the whole path (`/webhooks/stripe`), and its evidence says
 //! what the cited line holds and where the prefix comes from (`POST /stripe, mounted at /webhooks
 //! (src/server.ts:8)`), because the line of the route registers only its own part. When that
 //! text would be longer than a `matched` may be, the file and the line go first, then the path is
-//! shortened. A router mounted under two prefixes or none keeps the paths it registers. A route
-//! is a webhook when its path or its router's name says "webhook"; its vendor is the catalogue
-//! product a path segment names, or else the one webhook-sending product the file imports.
+//! shortened. A router mounted under two prefixes or none keeps the paths it registers; so do a
+//! Go group, a `FastAPI` router or Flask blueprint made with a prefix, a Spring controller's
+//! `@RequestMapping`, an ASP.NET controller's `[Route]` and a minimal API's `MapGroup`, each
+//! within its file. A route is a webhook when its path or its router's name says "webhook"; its
+//! vendor is the catalogue product a path segment names, or else the one webhook-sending product
+//! the file imports.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -134,7 +143,8 @@ fn last_argument(args: &str) -> &str {
     args.get(start..).unwrap_or("")
 }
 
-fn matching_paren(code: &[u8], open: usize) -> Option<usize> {
+/// The index of the `)` that closes the `(` at `open`.
+pub(crate) fn matching_paren(code: &[u8], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (k, &b) in code.iter().enumerate().skip(open) {
         match b {
@@ -153,7 +163,7 @@ fn matching_paren(code: &[u8], open: usize) -> Option<usize> {
 
 /// `prefix` and `path` joined (`/webhooks` and `/stripe` give `/webhooks/stripe`; `/orders` and
 /// `/` give `/orders`).
-fn join(prefix: &str, path: &str) -> String {
+pub(crate) fn join(prefix: &str, path: &str) -> String {
     let path = if path == "/" { "" } else { path };
     let joined = format!("{prefix}{path}");
     if joined.is_empty() {
@@ -213,7 +223,97 @@ fn vendor_of_segment(cat: &Catalogue, segment: &str) -> Option<Arc<str>> {
         .map(|p| p.id.clone())
 }
 
-/// The HTTP routes of `src`.
+/// The one webhook-sending product `src` imports, if there is exactly one.
+fn imported_vendor(src: &Source<'_>, imports: &[Import], cat: &Catalogue) -> Option<Arc<str>> {
+    let imported: BTreeSet<Arc<str>> = imports
+        .iter()
+        .filter_map(|i| import_product(src, cat, i))
+        .filter(|p| sends_webhooks(p.category))
+        .map(|p| p.id.clone())
+        .collect();
+    (imported.len() == 1)
+        .then(|| imported.first().cloned())
+        .flatten()
+}
+
+/// A route a scanner found: what its own line registers, and the prefix it is mounted under.
+#[derive(Debug, Clone)]
+pub(crate) struct RouteHit<'m> {
+    /// The HTTP method in upper case; `None` for every method.
+    pub(crate) method: Option<String>,
+    /// The path its line registers (`/stripe`; `""` for the prefix itself).
+    pub(crate) own: String,
+    /// The prefix and where it comes from, when the route is mounted under one.
+    pub(crate) mount: Option<(String, &'m Mount)>,
+    /// The byte offset of the path (or of the registration when it has none).
+    pub(crate) at: usize,
+    /// Whether the name of its router says "webhook".
+    pub(crate) webhook_name: bool,
+}
+
+/// `path` with a leading slash when it has a part (`orders/` gives `/orders/`), and without a
+/// final slash when it is a prefix.
+pub(crate) fn slashed(path: &str) -> String {
+    if path.is_empty() || path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    }
+}
+
+/// The route `hit` of `src` as an entry point: a webhook when its path or its router's name says
+/// so, with the vendor a path segment names or else `vendor`.
+pub(crate) fn push_route(
+    src: &Source<'_>,
+    cat: &Catalogue,
+    vendor: Option<&Arc<str>>,
+    hit: RouteHit<'_>,
+    out: &mut Vec<EntrypointFact>,
+) {
+    let own = slashed(&hit.own);
+    let full = match &hit.mount {
+        Some((prefix, _)) => join(prefix, &own),
+        None if own.is_empty() => "/".to_owned(),
+        None => own.clone(),
+    };
+    let shown = hit.method.as_deref().unwrap_or("ALL");
+    let webhook = full.to_ascii_lowercase().contains("webhook") || hit.webhook_name;
+    let vendor = if webhook {
+        full.split('/')
+            .find_map(|seg| vendor_of_segment(cat, seg))
+            .or_else(|| vendor.cloned())
+    } else {
+        None
+    };
+    let matched = match &hit.mount {
+        Some((prefix, at)) => {
+            let own = if own.is_empty() { "/" } else { own.as_str() };
+            mounted_matched(shown, own, prefix, at)
+        }
+        None => format!("{shown} {full}"),
+    };
+    out.push(EntrypointFact {
+        kind: if webhook {
+            EntrypointKind::Webhook
+        } else {
+            EntrypointKind::Http
+        },
+        method: hit.method.map(Arc::from),
+        path: Arc::from(full.as_str()),
+        vendor,
+        evidence: evidence(
+            src.path,
+            Some(src.lines.at(hit.at)),
+            &matched,
+            "entrypoint.http",
+            Confidence::Heuristic,
+        ),
+    });
+}
+
+/// The HTTP routes of `src`: Express style routers in JavaScript and TypeScript, Flask, `FastAPI`
+/// and Django in Python, `net/http` and the gin, echo, chi and fiber routers in Go, Spring in
+/// Java and Kotlin, ASP.NET in C#.
 pub(crate) fn routes(
     src: &Source<'_>,
     imports: &[Import],
@@ -221,22 +321,28 @@ pub(crate) fn routes(
     mounts: &Mounts,
     out: &mut Vec<EntrypointFact>,
 ) {
+    let vendor = imported_vendor(src, imports, cat);
+    match src.lang {
+        Lang::Js => js_routes(src, cat, vendor.as_ref(), mounts, out),
+        Lang::Rust => {}
+        Lang::Python => python::routes(src, cat, vendor.as_ref(), out),
+        Lang::Go => golang::routes(src, cat, vendor.as_ref(), out),
+        Lang::Java | Lang::Kotlin => spring::routes(src, cat, vendor.as_ref(), out),
+        Lang::CSharp => aspnet::routes(src, cat, vendor.as_ref(), out),
+    }
+}
+
+/// The routes of an Express, Fastify, Koa-router or Hono style router.
+fn js_routes(
+    src: &Source<'_>,
+    cat: &Catalogue,
+    vendor: Option<&Arc<str>>,
+    mounts: &Mounts,
+    out: &mut Vec<EntrypointFact>,
+) {
     let Some(p) = patterns() else {
         return;
     };
-    if src.lang != Lang::Js {
-        return;
-    }
-    // The one webhook-sending product the file imports, if there is exactly one.
-    let imported: BTreeSet<Arc<str>> = imports
-        .iter()
-        .filter_map(|i| import_product(src, cat, i))
-        .filter(|p| sends_webhooks(p.category))
-        .map(|p| p.id.clone())
-        .collect();
-    let imported_vendor = (imported.len() == 1)
-        .then(|| imported.first().cloned())
-        .flatten();
     for c in p.route.captures_iter(&src.lexed.no_comments) {
         let (Some(recv), Some(method), Some(path)) = (c.get(1), c.get(2), c.get(3)) else {
             continue;
@@ -247,52 +353,31 @@ pub(crate) fn routes(
         let mount = mounts
             .get(recv.as_str())
             .filter(|prefixes| prefixes.len() == 1)
-            .and_then(|prefixes| prefixes.first_key_value());
-        let full = match mount {
-            Some((prefix, _)) => join(prefix, path.as_str()),
-            None => path.as_str().to_owned(),
-        };
+            .and_then(|prefixes| prefixes.first_key_value())
+            .map(|(prefix, at)| (prefix.clone(), at));
         let method = match method.as_str() {
             "all" => None,
             "del" => Some("DELETE".to_owned()),
             m => Some(m.to_ascii_uppercase()),
         };
-        let shown = method.as_deref().unwrap_or("ALL");
-        let webhook = full.to_ascii_lowercase().contains("webhook")
-            || recv.as_str().to_ascii_lowercase().contains("webhook");
-        let vendor = if webhook {
-            full.split('/')
-                .find_map(|seg| vendor_of_segment(cat, seg))
-                .or_else(|| imported_vendor.clone())
-        } else {
-            None
-        };
-        let matched = match mount {
-            Some((prefix, at)) => mounted_matched(shown, path.as_str(), prefix, at),
-            None => format!("{shown} {full}"),
-        };
-        out.push(EntrypointFact {
-            kind: if webhook {
-                EntrypointKind::Webhook
-            } else {
-                EntrypointKind::Http
-            },
-            method: method.map(Arc::from),
-            path: Arc::from(full.as_str()),
+        push_route(
+            src,
+            cat,
             vendor,
-            evidence: evidence(
-                src.path,
-                Some(src.lines.at(path.start())),
-                &matched,
-                "entrypoint.http",
-                Confidence::Heuristic,
-            ),
-        });
+            RouteHit {
+                method,
+                own: path.as_str().to_owned(),
+                mount,
+                at: path.start(),
+                webhook_name: recv.as_str().to_ascii_lowercase().contains("webhook"),
+            },
+            out,
+        );
     }
 }
 
 /// `BullMQ` and Bull: `new Worker('name', …)` consumes a queue, `new Queue('name', …)` publishes
-/// to one; both on Redis.
+/// to one; both on Redis. Celery tasks in Python (`@app.task`, `@shared_task`) consume one too.
 pub(crate) fn queues(
     src: &Source<'_>,
     imports: &[Import],
@@ -303,6 +388,10 @@ pub(crate) fn queues(
     let Some(p) = patterns() else {
         return;
     };
+    if src.lang == Lang::Python {
+        python::tasks(src, entrypoints);
+        return;
+    }
     if src.lang != Lang::Js
         || !imports
             .iter()
@@ -358,6 +447,11 @@ pub(crate) fn queues(
         uses.push(fact);
     }
 }
+
+mod aspnet;
+mod golang;
+mod python;
+mod spring;
 
 #[cfg(test)]
 mod tests;

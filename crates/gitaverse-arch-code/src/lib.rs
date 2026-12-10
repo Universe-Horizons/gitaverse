@@ -4,7 +4,9 @@
 //! dependencies, images, SDK imports, URL hosts, connection schemes and configuration names,
 //! matched against a catalogue of known products), the names of configuration variables (never
 //! their values), entry points and data schemas. Each detector returns facts with evidence
-//! ([`gitaverse_arch_model::Facts`]).
+//! ([`gitaverse_arch_model::Facts`]). Source code is read in JavaScript, TypeScript, Rust,
+//! Python, Go, Java, Kotlin and C#; schemas from Prisma, SQL migrations, `TypeORM`, Django,
+//! `SQLAlchemy`, Diesel and `SeaORM`.
 //!
 //! A program of the catalogue is found where the code starts it by name (`Command::new("git")`),
 //! and also where a string literal names its executable's file name (`git.exe` in any letter
@@ -27,6 +29,7 @@ mod entrypoints;
 mod env;
 mod externals;
 mod lex;
+mod orm;
 mod paths;
 mod prisma;
 mod source;
@@ -73,25 +76,44 @@ pub struct Product {
 }
 
 /// The names of this crate's detectors, as [`Facts::detectors`] lists them.
-const DETECTORS: [&str; 5] = ["entrypoints", "env", "externals", "prisma", "sql"];
+const DETECTORS: [&str; 10] = [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    orm::typeorm::DETECTOR,
+    orm::django::DETECTOR,
+    orm::sqlalchemy::DETECTOR,
+    orm::diesel::DETECTOR,
+    orm::seaorm::DETECTOR,
+];
 
 /// Whether a detector of this crate wants to read the file at `path` (repository-relative), of
 /// `size` bytes when known, and why: `None` for a file none of them reads.
 ///
 /// Schemas: `*.prisma`, `.sql` files under a directory named `migrations` or `migrate`, and
 /// `schema.sql`. Env names: `.env` and `.env.*` (the application layer reduces them to names
-/// with [`env_names_only`] before anything else reads them). Source: JavaScript, TypeScript and
-/// Rust files up to 256 KiB. Nothing under `node_modules`, `dist`, `build`, `out`, `target`,
-/// `vendor`, `.next`, `coverage` or `__generated__`, and no minified bundle, type declaration
-/// or lock file.
+/// with [`env_names_only`] before anything else reads them). Source: JavaScript, TypeScript,
+/// Rust, Python (`.py`), Go, Java, Kotlin (`.kt`, `.kts`) and C# files up to 256 KiB (the ORM
+/// schemas of code are read from them). Nothing under `node_modules`, `dist`, `build`, `out`,
+/// `target`, `vendor`, `.next`, `coverage`, `__generated__`, `venv` or `.venv`, no C# file under
+/// the .NET build folders `bin` and `obj` (Rust keeps real sources under `src/bin`), and no
+/// minified bundle, type declaration or lock file.
 pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
     paths::wanted(path, size)
 }
 
 /// Runs every detector of this crate over `input`: external systems (programs among them, run by
 /// name or named by their executable's file name), configuration names, entry points (a mounted
-/// route cites its own line and the mount), Prisma schemas and SQL migrations. The same input in
-/// any order gives the same facts.
+/// route cites its own line and the mount), Prisma schemas, SQL migrations, and the ORM schemas
+/// of `TypeORM`, Django, `SQLAlchemy`, Diesel and `SeaORM`. The same input in any order gives
+/// the same facts.
+///
+/// An ORM entity is named by the table its source declares, else by its class, and its schema
+/// root is the root of the package its file belongs to (the longest root among
+/// `input.packages` that is the file's directory or an ancestor of it, `""` when none is). A
+/// table with an ORM source and SQL migrations gives one fact from each.
 ///
 /// Source files are those of role `Source`; compose files of role `Deployment` are read for
 /// connection-string schemes; `EnvNames` files give names only (they are reduced again here);
@@ -110,6 +132,7 @@ pub fn detect(input: &CodeInput<'_>) -> Facts {
         externals::import_uses(src, &imports, cat, &mut facts.uses);
         externals::string_uses(src, cat, &mut facts.uses);
         externals::commands(src, &imports, cat, &mut facts.uses);
+        externals::aws_clients(src, &imports, cat, &mut facts.uses);
         env::code_facts(src, cat, &mut facts.env_names, &mut facts.uses);
         entrypoints::routes(src, &imports, cat, &mounts, &mut facts.entrypoints);
         entrypoints::queues(src, &imports, cat, &mut facts.entrypoints, &mut facts.uses);
@@ -157,15 +180,27 @@ pub fn detect(input: &CodeInput<'_>) -> Facts {
     let mut sql_entities = Vec::new();
     sql::detect(&sql_files, &known, &mut sql_entities);
 
+    let orm = orm::detect(&sources, input.packages);
+
     let found = [
         ("entrypoints", !facts.entrypoints.is_empty()),
         ("env", !facts.env_names.is_empty()),
         ("externals", !facts.uses.is_empty()),
         ("prisma", !prisma_entities.is_empty()),
         ("sql", !sql_entities.is_empty()),
+        (orm::typeorm::DETECTOR, !orm.typeorm.is_empty()),
+        (orm::django::DETECTOR, !orm.django.is_empty()),
+        (orm::sqlalchemy::DETECTOR, !orm.sqlalchemy.is_empty()),
+        (orm::diesel::DETECTOR, !orm.diesel.is_empty()),
+        (orm::seaorm::DETECTOR, !orm.sea_orm.is_empty()),
     ];
     facts.entities.extend(prisma_entities);
     facts.entities.extend(sql_entities);
+    facts.entities.extend(orm.typeorm);
+    facts.entities.extend(orm.django);
+    facts.entities.extend(orm.sqlalchemy);
+    facts.entities.extend(orm.diesel);
+    facts.entities.extend(orm.sea_orm);
     facts.detectors = DETECTORS.iter().map(|d| Arc::from(*d)).collect();
     facts.not_found = found
         .iter()
@@ -239,6 +274,12 @@ pub fn product_of_image(image: &str) -> Option<Product> {
     catalogue()
         .image(&repository)
         .map(catalogue::Record::product)
+}
+
+/// The catalogue's product with the id `id` (`postgresql`, `aws-dynamodb`), if any. The id is
+/// compared as written.
+pub fn product_by_id(id: &str) -> Option<Product> {
+    catalogue().by_id(id).map(catalogue::Record::product)
 }
 
 /// The catalogue's product that the host `host` (`api.stripe.com`, `ghcr.io`) belongs to, if

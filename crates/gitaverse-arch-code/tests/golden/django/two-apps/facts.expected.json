@@ -1,0 +1,494 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "backend/requirements.txt",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "dependency psycopg2-binary",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "entrypoints": [
+    {
+      "kind": "http",
+      "path": "/",
+      "evidence": {
+        "path": "backend/shop/urls.py",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "ALL /",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "path": "/orders/<int:pk>/",
+      "evidence": {
+        "path": "backend/shop/urls.py",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "ALL /orders/<int:pk>/",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "webhook",
+      "path": "/webhooks/stripe/",
+      "vendor": "stripe",
+      "evidence": {
+        "path": "backend/shop/urls.py",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "ALL /webhooks/stripe/",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entities": [
+    {
+      "schemaRoot": "backend",
+      "source": "django",
+      "name": "InvoiceLine",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "AutoField",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 23,
+              "lines": 1
+            },
+            "matched": "id = AutoField (implicit)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "invoice_id",
+          "ty": "ForeignKey",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "shop_invoices",
+            "id"
+          ],
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 24,
+              "lines": 1
+            },
+            "matched": "invoice = ForeignKey(Invoice)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "amount",
+          "ty": "DecimalField",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 25,
+              "lines": 1
+            },
+            "matched": "amount = DecimalField",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "backend/orders/models.py",
+        "lines": {
+          "start": 23,
+          "lines": 3
+        },
+        "matched": "class InvoiceLine",
+        "detector": "django.model",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "backend",
+      "source": "django",
+      "name": "Order",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "AutoField",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "id = AutoField (implicit)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "created",
+          "ty": "DateTimeField",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/core/models.py",
+            "lines": {
+              "start": 5,
+              "lines": 1
+            },
+            "matched": "created = DateTimeField",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "number",
+          "ty": "CharField",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "number = CharField",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "backend/orders/models.py",
+        "lines": {
+          "start": 7,
+          "lines": 2
+        },
+        "matched": "class Order",
+        "detector": "django.model",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "backend",
+      "source": "django",
+      "name": "Tag",
+      "fields": [
+        {
+          "name": "label",
+          "ty": "SlugField",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/customers/models.py",
+            "lines": {
+              "start": 23,
+              "lines": 1
+            },
+            "matched": "label = SlugField",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "backend/customers/models.py",
+        "lines": {
+          "start": 22,
+          "lines": 2
+        },
+        "matched": "class Tag",
+        "detector": "django.model",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "backend",
+      "source": "django",
+      "name": "customers",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "AutoField",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/customers/models.py",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "id = AutoField (implicit)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "email",
+          "ty": "EmailField",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/customers/models.py",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "email = EmailField",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "name",
+          "ty": "CharField",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/customers/models.py",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "name = CharField",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "favourite_order_id",
+          "ty": "OneToOneField",
+          "primary": false,
+          "unique": true,
+          "nullable": true,
+          "references": [
+            "Order",
+            "id"
+          ],
+          "evidence": {
+            "path": "backend/customers/models.py",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "favourite_order = OneToOneField(Order)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "backend/customers/models.py",
+        "lines": {
+          "start": 8,
+          "lines": 12
+        },
+        "matched": "class Customer (table customers)",
+        "detector": "django.model",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "backend",
+      "source": "django",
+      "name": "shop_invoices",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "AutoField",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "id = AutoField (implicit)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "number",
+          "ty": "CharField",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "number = CharField",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "customer_id",
+          "ty": "ForeignKey",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "customers",
+            "id"
+          ],
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "customer = ForeignKey(Customer)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "parent_ref",
+          "ty": "ForeignKey",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "references": [
+            "shop_invoices",
+            "id"
+          ],
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 14,
+              "lines": 1
+            },
+            "matched": "parent = ForeignKey(Invoice)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "tags",
+          "ty": "ManyToManyField",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "references": [
+            "Tag",
+            "label"
+          ],
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "tags = ManyToManyField(Tag)",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "owner_id",
+          "ty": "ForeignKey",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "backend/orders/models.py",
+            "lines": {
+              "start": 16,
+              "lines": 1
+            },
+            "matched": "owner = ForeignKey",
+            "detector": "django.field",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "backend/orders/models.py",
+        "lines": {
+          "start": 11,
+          "lines": 10
+        },
+        "matched": "class Invoice (table shop_invoices)",
+        "detector": "django.model",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ],
+  "notFound": [
+    "env",
+    "prisma",
+    "sql",
+    "typeorm",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ]
+}

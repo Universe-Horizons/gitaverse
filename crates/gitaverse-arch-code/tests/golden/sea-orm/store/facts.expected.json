@@ -1,0 +1,285 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [
+    {
+      "schemaRoot": "",
+      "source": "seaOrm",
+      "name": "customers",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "i32",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/customer.rs",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "id: i32",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "email",
+          "ty": "String",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/customer.rs",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "email: String",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "nickname",
+          "ty": "Option<String>",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "src/entities/customer.rs",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "nickname: Option<String>",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "src/entities/customer.rs",
+        "lines": {
+          "start": 4,
+          "lines": 8
+        },
+        "matched": "struct Model (table customers)",
+        "detector": "sea-orm.entity",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "seaOrm",
+      "name": "order_items",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "i64",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/order_item.rs",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "id: i64",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "order_id",
+          "ty": "Uuid",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "orders",
+            "id"
+          ],
+          "evidence": {
+            "path": "src/entities/order_item.rs",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "order_id: Uuid",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "sku",
+          "ty": "String",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/order_item.rs",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "sku: String",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "quantity",
+          "ty": "i32",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/order_item.rs",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "quantity: i32",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "src/entities/order_item.rs",
+        "lines": {
+          "start": 4,
+          "lines": 8
+        },
+        "matched": "struct Model (table order_items)",
+        "detector": "sea-orm.entity",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "seaOrm",
+      "name": "orders",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Uuid",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/order.rs",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "id: Uuid",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "customer_id",
+          "ty": "i32",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "customers",
+            "id"
+          ],
+          "evidence": {
+            "path": "src/entities/order.rs",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "customer_id: i32",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "total",
+          "ty": "Decimal",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/order.rs",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "total: Decimal",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "placed_at",
+          "ty": "DateTimeWithTimeZone",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/order.rs",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "placed: DateTimeWithTimeZone",
+            "detector": "sea-orm.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "src/entities/order.rs",
+        "lines": {
+          "start": 4,
+          "lines": 10
+        },
+        "matched": "struct Model (table orders)",
+        "detector": "sea-orm.entity",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ],
+  "notFound": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel"
+  ]
+}

@@ -1,0 +1,341 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "requirements.txt",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "dependency psycopg",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [
+    {
+      "schemaRoot": "",
+      "source": "sqlAlchemy",
+      "name": "customers",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 27,
+              "lines": 1
+            },
+            "matched": "id: Mapped[int] = mapped_column(…)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "email",
+          "ty": "String(255)",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 28,
+              "lines": 1
+            },
+            "matched": "email: Mapped[str] = mapped_column(…)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "nickname",
+          "ty": "str",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 29,
+              "lines": 1
+            },
+            "matched": "nickname: Mapped[Optional[str]]",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "app/models.py",
+        "lines": {
+          "start": 24,
+          "lines": 7
+        },
+        "matched": "class Customer (table customers)",
+        "detector": "sqlalchemy.model",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "sqlAlchemy",
+      "name": "invoice_lines",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 46,
+              "lines": 1
+            },
+            "matched": "id: Mapped[int] = mapped_column(…)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "invoice_id",
+          "ty": "int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "invoices",
+            "id"
+          ],
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 47,
+              "lines": 1
+            },
+            "matched": "invoice_id: Mapped[int] = mapped_column(…)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "note",
+          "ty": "Text",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 48,
+              "lines": 1
+            },
+            "matched": "note: Mapped[str | None] = mapped_column(…)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "app/models.py",
+        "lines": {
+          "start": 43,
+          "lines": 6
+        },
+        "matched": "class InvoiceLine (table invoice_lines)",
+        "detector": "sqlalchemy.model",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "sqlAlchemy",
+      "name": "invoices",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "Integer",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 36,
+              "lines": 1
+            },
+            "matched": "id = Column(Integer)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "invoice_no",
+          "ty": "String(20)",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 37,
+              "lines": 1
+            },
+            "matched": "number = Column(String(20))",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "customer_id",
+          "ty": "Integer",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "customers",
+            "id"
+          ],
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 38,
+              "lines": 1
+            },
+            "matched": "customer_id = Column(Integer)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "tags",
+          "ty": "relationship",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "references": [
+            "tags",
+            "id"
+          ],
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 40,
+              "lines": 1
+            },
+            "matched": "tags = relationship(Tag)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "app/models.py",
+        "lines": {
+          "start": 33,
+          "lines": 8
+        },
+        "matched": "class Invoice (table invoices)",
+        "detector": "sqlalchemy.model",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "sqlAlchemy",
+      "name": "tags",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "int",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 54,
+              "lines": 1
+            },
+            "matched": "id: Mapped[int] = mapped_column(…)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "label",
+          "ty": "str",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "app/models.py",
+            "lines": {
+              "start": 55,
+              "lines": 1
+            },
+            "matched": "label: Mapped[str] = mapped_column(…)",
+            "detector": "sqlalchemy.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "app/models.py",
+        "lines": {
+          "start": 51,
+          "lines": 5
+        },
+        "matched": "class Tag (table tags)",
+        "detector": "sqlalchemy.model",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ],
+  "notFound": [
+    "entrypoints",
+    "env",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "diesel",
+    "sea-orm"
+  ]
+}

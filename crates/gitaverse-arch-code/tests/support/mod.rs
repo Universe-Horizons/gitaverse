@@ -4,8 +4,10 @@
 //!
 //! The case is read the way the pipeline reads a repository: every file is in the tree, the
 //! files `wanted` chooses are read (env files through `env_names_only`), compose files are read
-//! as deployment files, and the packages of `package.json` and `Cargo.toml` stand in for the
-//! manifest detectors.
+//! as deployment files, and the packages of `package.json`, `Cargo.toml`, `requirements*.txt`,
+//! `go.mod`, `pom.xml` and `*.csproj` stand in for the manifest detectors, with each dependency
+//! named in the form the manifest detectors write it (a Python distribution, a Go module path, a
+//! Maven `group:artifact`, a `NuGet` id).
 
 #![allow(
     clippy::unwrap_used,
@@ -35,7 +37,18 @@ pub const EXPECTED: &str = "facts.expected.json";
 pub const TRUTH: &str = "truth.txt";
 
 /// The areas of the golden corpus.
-pub const AREAS: [&str; 5] = ["entrypoints", "env", "externals", "prisma", "sql"];
+pub const AREAS: [&str; 10] = [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm",
+];
 
 /// One golden case, read.
 pub struct Case {
@@ -135,6 +148,18 @@ fn load(name: &str, dir: &Path) -> Case {
             packages.push(npm_package(&rel, &text));
         } else if file_name == "Cargo.toml" {
             packages.push(cargo_package(&rel, &text));
+        } else if file_name.starts_with("requirements")
+            && Path::new(file_name)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+        {
+            packages.push(python_package(&rel, &text));
+        } else if file_name == "go.mod" {
+            packages.push(go_package(&rel, &text));
+        } else if file_name == "pom.xml" {
+            packages.push(maven_package(&rel, &text));
+        } else if file_name.ends_with(".csproj") {
+            packages.push(dotnet_package(&rel, &text));
         }
         let role = if let Some(w) = wanted(&rel, Some(size)) {
             Some(w.role)
@@ -163,8 +188,24 @@ fn load(name: &str, dir: &Path) -> Case {
         dir: dir.to_path_buf(),
         tree,
         files,
-        packages,
+        packages: merged(packages),
     }
+}
+
+/// One package per ecosystem and root: the requirement files of a directory are one package.
+fn merged(packages: Vec<PackageFact>) -> Vec<PackageFact> {
+    let mut out: Vec<PackageFact> = Vec::new();
+    for p in packages {
+        if let Some(same) = out
+            .iter_mut()
+            .find(|o| o.ecosystem == p.ecosystem && o.root == p.root)
+        {
+            same.deps.extend(p.deps);
+        } else {
+            out.push(p);
+        }
+    }
+    out
 }
 
 fn dir_of(path: &str) -> &str {
@@ -283,4 +324,127 @@ fn cargo_package(manifest: &str, text: &str) -> PackageFact {
         }
     }
     package(Ecosystem::Cargo, manifest, &name, deps)
+}
+
+/// The packages of `requirements.txt` (normal) and `requirements-dev.txt` or
+/// `requirements-test.txt` (development): each requirement's distribution name, without extras,
+/// markers and versions.
+fn python_package(manifest: &str, text: &str) -> PackageFact {
+    let file = manifest.rsplit('/').next().unwrap();
+    let kind = if file.contains("dev") || file.contains("test") {
+        DepKind::Dev
+    } else {
+        DepKind::Normal
+    };
+    let mut deps = Vec::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap().trim();
+        if line.is_empty() || line.starts_with('-') {
+            continue;
+        }
+        let end = line
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+            .unwrap_or(line.len());
+        let name = &line[..end];
+        deps.push(dep(manifest, text, name, kind, "pip.dependency", line));
+    }
+    let root = dir_of(manifest);
+    let name = root
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or("app");
+    package(Ecosystem::Python, manifest, name, deps)
+}
+
+/// The package of a `go.mod`: its module path and every required module path (a version comment
+/// `// indirect` changes nothing).
+fn go_package(manifest: &str, text: &str) -> PackageFact {
+    let mut deps = Vec::new();
+    let mut name = String::new();
+    let mut block = false;
+    for line in text.lines() {
+        let line = line.split("//").next().unwrap().trim();
+        if let Some(m) = line.strip_prefix("module ") {
+            m.trim().clone_into(&mut name);
+        } else if line == "require (" {
+            block = true;
+        } else if block && line == ")" {
+            block = false;
+        } else if let Some(req) = line.strip_prefix("require ").or(block.then_some(line))
+            && let Some(path) = req.split_whitespace().next()
+        {
+            deps.push(dep(
+                manifest,
+                text,
+                path,
+                DepKind::Normal,
+                "go.dependency",
+                req,
+            ));
+        }
+    }
+    package(Ecosystem::Go, manifest, &name, deps)
+}
+
+/// The text of the first `<tag>…</tag>` of `xml`.
+fn xml_value<'t>(xml: &'t str, tag: &str) -> Option<&'t str> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)? + start;
+    Some(xml[start..end].trim())
+}
+
+/// The package of a `pom.xml`: `groupId:artifactId` of each dependency, `test` and `provided`
+/// scopes as development dependencies.
+fn maven_package(manifest: &str, text: &str) -> PackageFact {
+    let mut deps = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<dependency>") {
+        let end = rest[start..].find("</dependency>").unwrap() + start;
+        let block = &rest[start..end];
+        let group = xml_value(block, "groupId").unwrap();
+        let artifact = xml_value(block, "artifactId").unwrap();
+        let kind = match xml_value(block, "scope") {
+            Some("test" | "provided") => DepKind::Dev,
+            _ => DepKind::Normal,
+        };
+        let coordinate = format!("{group}:{artifact}");
+        let needle = format!("<artifactId>{artifact}</artifactId>");
+        deps.push(dep(
+            manifest,
+            text,
+            &coordinate,
+            kind,
+            "maven.dependency",
+            &needle,
+        ));
+        rest = &rest[end..];
+    }
+    let head = text.split("<dependencies>").next().unwrap();
+    let parentless = head.split("</parent>").last().unwrap();
+    let name = xml_value(parentless, "artifactId").unwrap_or("app");
+    package(Ecosystem::Maven, manifest, name, deps)
+}
+
+/// The package of a `*.csproj`: the id of each `PackageReference`.
+fn dotnet_package(manifest: &str, text: &str) -> PackageFact {
+    let mut deps = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.split("<PackageReference Include=\"").nth(1) {
+            let id = rest.split('"').next().unwrap();
+            deps.push(dep(
+                manifest,
+                text,
+                id,
+                DepKind::Normal,
+                "dotnet.dependency",
+                line.trim(),
+            ));
+        }
+    }
+    let file = manifest.rsplit('/').next().unwrap();
+    let name = file.strip_suffix(".csproj").unwrap();
+    package(Ecosystem::DotNet, manifest, name, deps)
 }

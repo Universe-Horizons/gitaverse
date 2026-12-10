@@ -1,0 +1,383 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [
+    {
+      "name": "DATABASE_URL",
+      "source": "code",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 29,
+          "lines": 1
+        },
+        "matched": "os.Getenv(\"DATABASE_URL\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "PORT",
+      "source": "code",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 49,
+          "lines": 1
+        },
+        "matched": "os.Getenv(\"PORT\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "REDIS_ADDR",
+      "source": "code",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 31,
+          "lines": 1
+        },
+        "matched": "os.Getenv(\"REDIS_ADDR\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "SHOP_DEBUG",
+      "source": "code",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 33,
+          "lines": 1
+        },
+        "matched": "os.LookupEnv(\"SHOP_DEBUG\")",
+        "detector": "env.code",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "name": "STRIPE_SECRET_KEY",
+      "source": "envFile",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "STRIPE_SECRET_KEY",
+        "detector": "env.file",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "uses": [
+    {
+      "host": "api.parcel-carrier.io",
+      "name": "api.parcel-carrier.io",
+      "category": "thirdPartyApi",
+      "via": "url",
+      "relation": "calls",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 36,
+          "lines": 1
+        },
+        "matched": "api.parcel-carrier.io",
+        "detector": "externals.host",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "aws-dynamodb",
+      "name": "Amazon DynamoDB",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "dependency github.com/aws/aws-sdk-go-v2/service/dynamodb",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "aws-dynamodb",
+      "name": "Amazon DynamoDB",
+      "category": "database",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 10,
+          "lines": 1
+        },
+        "matched": "import github.com/aws/aws-sdk-go-v2/service/dynamodb",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "dependency github.com/aws/aws-sdk-go-v2/service/s3",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "aws-s3",
+      "name": "Amazon S3",
+      "category": "objectStorage",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "HTTPS",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "import github.com/aws/aws-sdk-go-v2/service/s3",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 11,
+          "lines": 1
+        },
+        "matched": "dependency github.com/jackc/pgx/v4",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 13,
+          "lines": 1
+        },
+        "matched": "import github.com/jackc/pgx/v4/pgxpool",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "go.mod",
+        "lines": {
+          "start": 12,
+          "lines": 1
+        },
+        "matched": "dependency github.com/redis/go-redis/v9",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "import",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 14,
+          "lines": 1
+        },
+        "matched": "import github.com/redis/go-redis/v9",
+        "detector": "externals.import",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "product": "redis",
+      "name": "Redis",
+      "category": "cache",
+      "via": "envName",
+      "relation": "readsWrites",
+      "label": "Redis protocol",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 31,
+          "lines": 1
+        },
+        "matched": "os.Getenv(\"REDIS_ADDR\")",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    },
+    {
+      "product": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "via": "envName",
+      "relation": "calls",
+      "label": "HTTPS/JSON",
+      "evidence": {
+        "path": ".env.example",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "STRIPE_SECRET_KEY",
+        "detector": "externals.env",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "entrypoints": [
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/api/v1/orders/:id",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 42,
+          "lines": 1
+        },
+        "matched": "GET /orders/:id, mounted at /api/v1 (main.go:41)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/health",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 40,
+          "lines": 1
+        },
+        "matched": "GET /health",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "GET",
+      "path": "/metrics",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 48,
+          "lines": 1
+        },
+        "matched": "GET /metrics",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "http",
+      "method": "POST",
+      "path": "/api/v1/orders",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 43,
+          "lines": 1
+        },
+        "matched": "POST /orders, mounted at /api/v1 (main.go:41)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "kind": "webhook",
+      "method": "POST",
+      "path": "/api/v1/webhooks/stripe",
+      "vendor": "stripe",
+      "evidence": {
+        "path": "main.go",
+        "lines": {
+          "start": 45,
+          "lines": 1
+        },
+        "matched": "POST /stripe, mounted at /api/v1/webhooks (main.go:44)",
+        "detector": "entrypoint.http",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ],
+  "notFound": [
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ]
+}

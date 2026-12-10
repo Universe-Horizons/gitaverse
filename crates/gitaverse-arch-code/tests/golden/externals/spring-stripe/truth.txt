@@ -1,0 +1,6 @@
+# Products the case uses (one per line) and must not find (with a leading !).
+stripe
+postgresql
+rabbitmq
+!mysql
+!mongodb

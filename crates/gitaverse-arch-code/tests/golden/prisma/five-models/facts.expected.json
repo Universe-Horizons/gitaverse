@@ -408,11 +408,21 @@
     "env",
     "externals",
     "prisma",
-    "sql"
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
   ],
   "notFound": [
     "entrypoints",
     "externals",
-    "sql"
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
   ]
 }

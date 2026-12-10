@@ -1,0 +1,413 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [
+    {
+      "product": "postgresql",
+      "name": "PostgreSQL",
+      "category": "database",
+      "via": "dependency",
+      "relation": "readsWrites",
+      "label": "SQL",
+      "evidence": {
+        "path": "package.json",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "dependency pg",
+        "detector": "externals.dependency",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "entrypoints": [],
+  "entities": [
+    {
+      "schemaRoot": "",
+      "source": "typeOrm",
+      "name": "OrderLine",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "number",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/OrderLine.ts",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "@PrimaryGeneratedColumn id: number",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "orderId",
+          "ty": "string",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "orders",
+            "id"
+          ],
+          "evidence": {
+            "path": "src/entities/OrderLine.ts",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "@Column orderId: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "productId",
+          "ty": "Product",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "references": [
+            "products",
+            "id"
+          ],
+          "evidence": {
+            "path": "src/entities/OrderLine.ts",
+            "lines": {
+              "start": 17,
+              "lines": 1
+            },
+            "matched": "@ManyToOne product: Product",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "quantity",
+          "ty": "int",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/OrderLine.ts",
+            "lines": {
+              "start": 20,
+              "lines": 1
+            },
+            "matched": "@Column quantity: number",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "src/entities/OrderLine.ts",
+        "lines": {
+          "start": 5,
+          "lines": 17
+        },
+        "matched": "class OrderLine",
+        "detector": "typeorm.entity",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "typeOrm",
+      "name": "customers",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "string",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Customer.ts",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "@PrimaryColumn id: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "email_address",
+          "ty": "string",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Customer.ts",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "@Column email: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "phone",
+          "ty": "string",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "src/entities/Customer.ts",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "@Column phone: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "src/entities/Customer.ts",
+        "lines": {
+          "start": 4,
+          "lines": 14
+        },
+        "matched": "class Customer (table customers)",
+        "detector": "typeorm.entity",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "typeOrm",
+      "name": "orders",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "string",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Order.ts",
+            "lines": {
+              "start": 16,
+              "lines": 1
+            },
+            "matched": "@PrimaryGeneratedColumn id: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "number",
+          "ty": "string",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Order.ts",
+            "lines": {
+              "start": 19,
+              "lines": 1
+            },
+            "matched": "@Column number: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "total",
+          "ty": "decimal",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Order.ts",
+            "lines": {
+              "start": 22,
+              "lines": 1
+            },
+            "matched": "@Column total: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "note",
+          "ty": "text",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "evidence": {
+            "path": "src/entities/Order.ts",
+            "lines": {
+              "start": 25,
+              "lines": 1
+            },
+            "matched": "@Column note: string | null",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "createdAt",
+          "ty": "Date",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Order.ts",
+            "lines": {
+              "start": 28,
+              "lines": 1
+            },
+            "matched": "@CreateDateColumn createdAt: Date",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "customer_id",
+          "ty": "Customer",
+          "primary": false,
+          "unique": false,
+          "nullable": false,
+          "references": [
+            "customers",
+            "id"
+          ],
+          "evidence": {
+            "path": "src/entities/Order.ts",
+            "lines": {
+              "start": 33,
+              "lines": 1
+            },
+            "matched": "@ManyToOne customer: Customer",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "src/entities/Order.ts",
+        "lines": {
+          "start": 13,
+          "lines": 25
+        },
+        "matched": "class Order (table orders)",
+        "detector": "typeorm.entity",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "schemaRoot": "",
+      "source": "typeOrm",
+      "name": "products",
+      "fields": [
+        {
+          "name": "id",
+          "ty": "number",
+          "primary": true,
+          "unique": false,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Product.ts",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "@PrimaryGeneratedColumn id: number",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "sku",
+          "ty": "string",
+          "primary": false,
+          "unique": true,
+          "nullable": false,
+          "evidence": {
+            "path": "src/entities/Product.ts",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "@Column sku: string",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "watchers",
+          "ty": "Customer",
+          "primary": false,
+          "unique": false,
+          "nullable": true,
+          "references": [
+            "customers",
+            "id"
+          ],
+          "evidence": {
+            "path": "src/entities/Product.ts",
+            "lines": {
+              "start": 14,
+              "lines": 1
+            },
+            "matched": "@ManyToMany watchers: Customer[]",
+            "detector": "typeorm.column",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "evidence": {
+        "path": "src/entities/Product.ts",
+        "lines": {
+          "start": 4,
+          "lines": 12
+        },
+        "matched": "class Product (table products)",
+        "detector": "typeorm.entity",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "entrypoints",
+    "env",
+    "externals",
+    "prisma",
+    "sql",
+    "typeorm",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ],
+  "notFound": [
+    "entrypoints",
+    "env",
+    "prisma",
+    "sql",
+    "django",
+    "sqlalchemy",
+    "diesel",
+    "sea-orm"
+  ]
+}

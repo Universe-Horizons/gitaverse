@@ -8,6 +8,20 @@
 //! `stripe.com` and every subdomain of it); a configuration name matcher is exact, or a prefix
 //! when it ends with `_`; an npm matcher that ends with `/` is a whole scope (`@sentry/`). When
 //! several matchers fit, the longest wins.
+//!
+//! Dependencies are looked up in the form the manifest detectors write their names: a Python
+//! distribution name (case folded, `_` and `.` read as `-`), a Go module path (a final `/v2`,
+//! `/v76`… is dropped, so one matcher finds every major version), a Maven or Gradle
+//! `group:artifact` and a `NuGet` package id (both in lower case).
+//!
+//! Imports are looked up by their dotted or slashed prefixes, the longest first: a Python module
+//! against the import names of the pip matchers (`slack-sdk` is imported as `slack_sdk`) and the
+//! `python` matchers for the names that differ (`MySQLdb` of `mysqlclient`); a Go import path
+//! against the `go` matchers (`github.com/jackc/pgx/v5/pgxpool` continues `github.com/jackc/pgx`);
+//! a Java or Kotlin import against the `java` package prefixes (a Maven group is often shared by
+//! several products, so the packages are listed); a C# namespace against the `NuGet` ids (without
+//! a final `.net`: `Stripe.net` gives `Stripe`) and the `dotnet` matchers for the namespaces that
+//! differ (`Amazon.S3` of `AWSSDK.S3`).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -56,15 +70,25 @@ pub(crate) struct Matchers {
     /// Python distribution names.
     #[serde(default)]
     pub(crate) pip: Vec<String>,
-    /// Go module paths.
+    /// Python module names that are not a pip matcher's import name (`MySQLdb`,
+    /// `google.cloud.storage`).
+    #[serde(default)]
+    pub(crate) python: Vec<String>,
+    /// Go module paths, without a major-version suffix; also import path prefixes.
     #[serde(default)]
     pub(crate) go: Vec<String>,
     /// Maven coordinates (`group:artifact`).
     #[serde(default)]
     pub(crate) maven: Vec<String>,
+    /// Java and Kotlin package prefixes (`com.stripe`).
+    #[serde(default)]
+    pub(crate) java: Vec<String>,
     /// `NuGet` package ids.
     #[serde(default)]
     pub(crate) nuget: Vec<String>,
+    /// C# namespace prefixes that are not a `NuGet` id (`Amazon.S3`).
+    #[serde(default)]
+    pub(crate) dotnet: Vec<String>,
     /// Docker image names without registry or tag (`postgres`, `bitnami/redis`).
     #[serde(default)]
     pub(crate) images: Vec<String>,
@@ -85,14 +109,17 @@ pub(crate) struct Matchers {
 impl Matchers {
     /// Every matcher list with its name, for the catalogue lint.
     #[cfg(test)]
-    pub(crate) fn lists(&self) -> [(&'static str, &[String]); 11] {
+    pub(crate) fn lists(&self) -> [(&'static str, &[String]); 14] {
         [
             ("npm", &self.npm),
             ("cargo", &self.cargo),
             ("pip", &self.pip),
+            ("python", &self.python),
             ("go", &self.go),
             ("maven", &self.maven),
+            ("java", &self.java),
             ("nuget", &self.nuget),
+            ("dotnet", &self.dotnet),
             ("images", &self.images),
             ("hosts", &self.hosts),
             ("env", &self.env),
@@ -112,9 +139,12 @@ pub(crate) struct Catalogue {
     cargo: BTreeMap<String, usize>,
     rust_paths: BTreeMap<String, usize>,
     pip: BTreeMap<String, usize>,
+    python: BTreeMap<String, usize>,
     go: BTreeMap<String, usize>,
     maven: BTreeMap<String, usize>,
+    java: BTreeMap<String, usize>,
     nuget: BTreeMap<String, usize>,
+    dotnet: BTreeMap<String, usize>,
     images: BTreeMap<String, usize>,
     hosts_exact: BTreeMap<String, usize>,
     hosts_suffix: Vec<(String, usize)>,
@@ -145,8 +175,42 @@ pub(crate) fn cargo_key(name: &str) -> String {
 }
 
 /// A Python distribution name in its normalised form (PEP 503).
-fn pip_key(name: &str) -> String {
+pub(crate) fn pip_key(name: &str) -> String {
     name.to_ascii_lowercase().replace(['_', '.'], "-")
+}
+
+/// A Go module path without its major-version suffix (`/v5`), in lower case.
+pub(crate) fn go_key(path: &str) -> String {
+    let lower = path.to_ascii_lowercase();
+    match lower.rsplit_once('/') {
+        Some((head, last))
+            if last.len() > 1
+                && last.starts_with('v')
+                && last.bytes().skip(1).all(|b| b.is_ascii_digit()) =>
+        {
+            head.to_owned()
+        }
+        _ => lower,
+    }
+}
+
+/// The namespace a `NuGet` id names: the id in lower case without a final `.net`.
+fn dotnet_key(id: &str) -> String {
+    let lower = id.to_ascii_lowercase();
+    lower
+        .strip_suffix(".net")
+        .map_or_else(|| lower.clone(), str::to_owned)
+}
+
+/// The longest prefix of `name` (cut at a `sep`) that `table` holds.
+fn longest_prefix(table: &BTreeMap<String, usize>, name: &str, sep: char) -> Option<usize> {
+    let mut key = name;
+    loop {
+        if let Some(&i) = table.get(key) {
+            return Some(i);
+        }
+        key = key.rsplit_once(sep)?.0;
+    }
 }
 
 impl Catalogue {
@@ -174,14 +238,23 @@ impl Catalogue {
             for n in &m.pip {
                 c.pip.entry(pip_key(n)).or_insert(i);
             }
+            for n in &m.python {
+                c.python.entry(n.to_ascii_lowercase()).or_insert(i);
+            }
             for n in &m.go {
-                c.go.entry(n.to_ascii_lowercase()).or_insert(i);
+                c.go.entry(go_key(n)).or_insert(i);
             }
             for n in &m.maven {
                 c.maven.entry(n.to_ascii_lowercase()).or_insert(i);
             }
+            for n in &m.java {
+                c.java.entry(n.to_ascii_lowercase()).or_insert(i);
+            }
             for n in &m.nuget {
                 c.nuget.entry(n.to_ascii_lowercase()).or_insert(i);
+            }
+            for n in &m.dotnet {
+                c.dotnet.entry(n.to_ascii_lowercase()).or_insert(i);
             }
             for n in &m.images {
                 c.images.entry(n.to_ascii_lowercase()).or_insert(i);
@@ -206,6 +279,15 @@ impl Catalogue {
             }
             for s in &m.commands {
                 c.commands.entry(s.clone()).or_insert(i);
+            }
+        }
+        // Import names derived from the package names, after the listed ones.
+        for (i, p) in products.iter().enumerate() {
+            for n in &p.matchers.pip {
+                c.python.entry(pip_key(n).replace('-', "_")).or_insert(i);
+            }
+            for n in &p.matchers.nuget {
+                c.dotnet.entry(dotnet_key(n)).or_insert(i);
             }
         }
         // Longest first, so the first fit is the longest.
@@ -247,12 +329,36 @@ impl Catalogue {
             Ecosystem::Npm => return self.npm(name),
             Ecosystem::Cargo => self.cargo.get(&cargo_key(name)),
             Ecosystem::Python => self.pip.get(&pip_key(name)),
-            Ecosystem::Go => self.go.get(&name.to_ascii_lowercase()),
+            Ecosystem::Go => self.go.get(&go_key(name)),
             Ecosystem::Maven | Ecosystem::Gradle => self.maven.get(&name.to_ascii_lowercase()),
             Ecosystem::DotNet => self.nuget.get(&name.to_ascii_lowercase()),
             Ecosystem::Other => None,
         };
         hit.and_then(|&i| self.get(i))
+    }
+
+    /// The product of a Python module (`google.cloud.storage`, `stripe.checkout`), by its longest
+    /// dotted prefix that the catalogue knows.
+    pub(crate) fn python_module(&self, module: &str) -> Option<&Record> {
+        longest_prefix(&self.python, &module.to_ascii_lowercase(), '.').and_then(|i| self.get(i))
+    }
+
+    /// The product of a Go import path (`github.com/jackc/pgx/v5/pgxpool`), by its longest
+    /// prefix (cut at a `/`) that the catalogue knows.
+    pub(crate) fn go_import(&self, path: &str) -> Option<&Record> {
+        longest_prefix(&self.go, &path.to_ascii_lowercase(), '/').and_then(|i| self.get(i))
+    }
+
+    /// The product of a Java or Kotlin import (`com.stripe.model.Charge`), by its longest dotted
+    /// prefix that the catalogue knows.
+    pub(crate) fn java_import(&self, name: &str) -> Option<&Record> {
+        longest_prefix(&self.java, &name.to_ascii_lowercase(), '.').and_then(|i| self.get(i))
+    }
+
+    /// The product of a C# namespace (`SendGrid.Helpers.Mail`), by its longest dotted prefix
+    /// that the catalogue knows.
+    pub(crate) fn dotnet_namespace(&self, namespace: &str) -> Option<&Record> {
+        longest_prefix(&self.dotnet, &namespace.to_ascii_lowercase(), '.').and_then(|i| self.get(i))
     }
 
     /// The product whose crate a Rust path starts with (`keyring` in `keyring::Entry`).

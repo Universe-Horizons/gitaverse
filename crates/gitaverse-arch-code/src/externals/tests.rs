@@ -16,6 +16,7 @@ fn source_uses(path: &str, text: &str) -> Vec<UseFact> {
         import_uses(&src, &imports, cat, &mut uses);
         string_uses(&src, cat, &mut uses);
         commands(&src, &imports, cat, &mut uses);
+        aws_clients(&src, &imports, cat, &mut uses);
     }
     uses
 }
@@ -550,4 +551,182 @@ fn a_name_says_host_by_its_words() {
     ] {
         assert!(!names_a_host(no), "{no}");
     }
+}
+
+/// A package of `eco` whose manifest is `manifest`, with `deps` as `(name, kind, member root)`.
+fn package_of(
+    eco: gitaverse_arch_model::Ecosystem,
+    manifest: &str,
+    deps: &[(&str, DepKind, Option<&str>)],
+) -> PackageFact {
+    let ev = |n: &str| evidence(manifest, None, n, "test.dependency", Confidence::Exact);
+    PackageFact {
+        ecosystem: eco,
+        name: Arc::from("x"),
+        root: Arc::from(""),
+        manifest: Arc::from(manifest),
+        workspace_root: false,
+        deps: deps
+            .iter()
+            .map(|&(name, kind, member)| gitaverse_arch_model::DepFact {
+                name: Arc::from(name),
+                kind,
+                member_root: member.map(Arc::from),
+                evidence: ev(name),
+            })
+            .collect(),
+        technology: Vec::new(),
+        evidence: ev("x"),
+    }
+}
+
+fn dependency_uses(pkg: PackageFact) -> Vec<String> {
+    let mut uses = Vec::new();
+    dependencies(&[pkg], catalogue(), &mut uses);
+    products(&uses)
+}
+
+#[test]
+fn python_dependencies_match_by_their_distribution_name() {
+    use gitaverse_arch_model::Ecosystem;
+    let pkg = package_of(
+        Ecosystem::Python,
+        "requirements.txt",
+        &[
+            ("psycopg2-binary", DepKind::Normal, None),
+            ("Django", DepKind::Normal, None),
+            ("Sentry_SDK", DepKind::Normal, None),
+            ("pynamodb", DepKind::Normal, None),
+            ("mysqlclient", DepKind::Dev, None),
+            ("stripe", DepKind::Normal, Some("libs/stripe")),
+        ],
+    );
+    assert_eq!(
+        dependency_uses(pkg),
+        ["postgresql", "sentry", "aws-dynamodb"]
+    );
+}
+
+#[test]
+fn go_dependencies_match_whatever_their_major_version() {
+    use gitaverse_arch_model::Ecosystem;
+    let pkg = package_of(
+        Ecosystem::Go,
+        "go.mod",
+        &[
+            ("github.com/stripe/stripe-go/v76", DepKind::Normal, None),
+            ("github.com/stripe/stripe-go/v81", DepKind::Normal, None),
+            ("github.com/jackc/pgx/v4", DepKind::Normal, None),
+            ("github.com/redis/go-redis/v9", DepKind::Normal, None),
+            (
+                "github.com/aws/aws-sdk-go-v2/service/dynamodb",
+                DepKind::Normal,
+                None,
+            ),
+            ("github.com/aws/aws-sdk-go-v2", DepKind::Normal, None),
+            ("github.com/go-sql-driver/mysql", DepKind::Dev, None),
+            ("github.com/lib/pq", DepKind::Normal, Some("internal/pq")),
+        ],
+    );
+    assert_eq!(
+        dependency_uses(pkg),
+        ["stripe", "stripe", "postgresql", "redis", "aws-dynamodb"]
+    );
+}
+
+#[test]
+fn maven_and_gradle_dependencies_match_by_group_and_artifact() {
+    use gitaverse_arch_model::Ecosystem;
+    for eco in [Ecosystem::Maven, Ecosystem::Gradle] {
+        let pkg = package_of(
+            eco,
+            "pom.xml",
+            &[
+                ("com.stripe:stripe-java", DepKind::Normal, None),
+                (
+                    "org.springframework.boot:spring-boot-starter-amqp",
+                    DepKind::Normal,
+                    None,
+                ),
+                ("Software.Amazon.AWSSDK:DynamoDB", DepKind::Normal, None),
+                (
+                    "org.springframework.boot:spring-boot-starter-web",
+                    DepKind::Normal,
+                    None,
+                ),
+                ("com.mysql:mysql-connector-j", DepKind::Dev, None),
+                ("org.postgresql:postgresql", DepKind::Normal, Some("db")),
+            ],
+        );
+        assert_eq!(
+            dependency_uses(pkg),
+            ["stripe", "rabbitmq", "aws-dynamodb"],
+            "{eco:?}"
+        );
+    }
+}
+
+#[test]
+fn dotnet_dependencies_match_by_package_id() {
+    use gitaverse_arch_model::Ecosystem;
+    let pkg = package_of(
+        Ecosystem::DotNet,
+        "Api.csproj",
+        &[
+            ("SendGrid", DepKind::Normal, None),
+            ("stripe.net", DepKind::Normal, None),
+            ("AWSSDK.DynamoDBv2", DepKind::Normal, None),
+            ("Microsoft.AspNetCore.OpenApi", DepKind::Normal, None),
+            ("StackExchange.Redis", DepKind::Dev, None),
+            ("Npgsql", DepKind::Normal, Some("src/Data")),
+        ],
+    );
+    assert_eq!(dependency_uses(pkg), ["sendgrid", "stripe", "aws-dynamodb"]);
+}
+
+#[test]
+fn imports_of_python_go_java_kotlin_and_csharp() {
+    let py = "import os, stripe\nimport google.cloud.storage as gcs\nfrom MySQLdb import connect\nfrom slack_sdk.web import WebClient\nfrom . import models\nfrom .redis import cache\n# import twilio\ns = \"import pymongo\"\n";
+    assert_eq!(
+        products(&source_uses("app/a.py", py)),
+        ["stripe", "google-cloud-storage", "mysql", "slack-api"]
+    );
+    let go = "package main\n\nimport \"github.com/stripe/stripe-go/v81/checkout/session\"\n\nimport (\n\t\"fmt\"\n\tpg \"github.com/jackc/pgx/v5/pgxpool\"\n\t// \"github.com/lib/pq\"\n\t_ \"github.com/go-sql-driver/mysql\"\n)\n\nvar s = `import \"github.com/redis/go-redis/v9\"`\n";
+    assert_eq!(
+        products(&source_uses("main.go", go)),
+        ["stripe", "postgresql", "mysql"]
+    );
+    let java = "import com.stripe.model.Charge;\nimport static software.amazon.awssdk.services.s3.S3Client.create;\nimport org.springframework.data.redis.core.*;\n// import com.twilio.Twilio;\nimport java.util.List;\n";
+    assert_eq!(
+        products(&source_uses("src/A.java", java)),
+        ["stripe", "aws-s3", "redis"]
+    );
+    let kotlin = "import com.sendgrid.SendGrid as Mailer\nimport io.lettuce.core.RedisClient\n";
+    assert_eq!(
+        products(&source_uses("src/A.kt", kotlin)),
+        ["sendgrid", "redis"]
+    );
+    let cs = "using SendGrid.Helpers.Mail;\nusing Amazon.DynamoDBv2;\nglobal using Stripe;\nusing Pg = Npgsql;\nusing System.Text;\n// using Twilio;\nusing (var x = Open()) { }\n";
+    assert_eq!(
+        products(&source_uses("Program.cs", cs)),
+        ["sendgrid", "aws-dynamodb", "stripe", "postgresql"]
+    );
+    let shown: Vec<String> = source_uses("Program.cs", "using SendGrid;\n")
+        .iter()
+        .map(|u| u.evidence.matched.to_string())
+        .collect();
+    assert_eq!(shown, ["using SendGrid"]);
+}
+
+#[test]
+fn boto3_clients_name_their_aws_service() {
+    let py = "import boto3\n\ns3 = boto3.client(\"s3\")\ntable = boto3.resource('dynamodb').Table('t')\nq = session.client(service_name=\"sqs\")\n# boto3.client(\"sns\")\nlog = boto3.client(\"logs\")\n";
+    let uses = source_uses("app/aws.py", py);
+    assert_eq!(products(&uses), ["aws-s3", "aws-dynamodb", "aws-sqs"]);
+    assert_eq!(uses[0].evidence.matched.as_ref(), "boto3 client \"s3\"");
+    let no_sdk = "s3 = thing.client(\"s3\")\n";
+    assert!(
+        source_uses("app/other.py", no_sdk).is_empty(),
+        "without boto3, a client call names nothing"
+    );
 }

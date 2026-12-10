@@ -264,3 +264,136 @@ fn an_unreadable_catalogue_gives_empty_lookups() {
     assert!(c.host("api.stripe.com").is_none());
     assert!(serde_json::from_str::<CatalogueFile>("{\"products\": [{\"id\": \"x\"}]}").is_err());
 }
+
+#[test]
+fn imports_match_their_longest_known_prefix() {
+    let c = catalogue();
+    let id = |p: Option<&Record>| p.map(|p| p.id.to_string());
+    assert_eq!(
+        id(c.python_module("stripe.checkout")),
+        Some("stripe".to_owned())
+    );
+    assert_eq!(
+        id(c.python_module("slack_sdk")),
+        Some("slack-api".to_owned())
+    );
+    assert_eq!(id(c.python_module("MySQLdb")), Some("mysql".to_owned()));
+    assert_eq!(
+        id(c.python_module("google.cloud.storage.blob")),
+        Some("google-cloud-storage".to_owned())
+    );
+    assert_eq!(id(c.python_module("google.cloud.pubsub")), None);
+    assert_eq!(id(c.python_module("psycopg2_binary_x")), None);
+    assert_eq!(
+        id(c.go_import("github.com/jackc/pgx/v5/pgxpool")),
+        Some("postgresql".to_owned())
+    );
+    assert_eq!(
+        id(c.go_import("github.com/aws/aws-sdk-go-v2/service/s3/types")),
+        Some("aws-s3".to_owned())
+    );
+    assert_eq!(id(c.go_import("github.com/aws/aws-sdk-go-v2/config")), None);
+    assert_eq!(id(c.go_import("github.com/jackc/pgxx")), None);
+    assert_eq!(
+        id(c.java_import("software.amazon.awssdk.services.sesv2.SesV2Client")),
+        Some("aws-ses".to_owned())
+    );
+    assert_eq!(
+        id(c.java_import("software.amazon.awssdk.services.ses.SesClient")),
+        Some("aws-ses".to_owned())
+    );
+    assert_eq!(
+        id(c.java_import("software.amazon.awssdk.core.SdkBytes")),
+        None
+    );
+    assert_eq!(id(c.java_import("com.stripex.Thing")), None);
+    assert_eq!(
+        id(c.dotnet_namespace("Stripe.Checkout")),
+        Some("stripe".to_owned())
+    );
+    assert_eq!(
+        id(c.dotnet_namespace("Amazon.S3.Model")),
+        Some("aws-s3".to_owned())
+    );
+    assert_eq!(
+        id(c.dotnet_namespace("Discord.WebSocket")),
+        Some("discord-api".to_owned())
+    );
+    assert_eq!(id(c.dotnet_namespace("Amazon.Lambda")), None);
+}
+
+#[test]
+fn go_keys_drop_a_major_version_suffix_only() {
+    assert_eq!(
+        go_key("github.com/Stripe/stripe-go/v76"),
+        "github.com/stripe/stripe-go"
+    );
+    assert_eq!(go_key("github.com/jackc/pgx/v5"), "github.com/jackc/pgx");
+    assert_eq!(go_key("github.com/lib/pq"), "github.com/lib/pq");
+    assert_eq!(go_key("gopkg.in/gomail.v2"), "gopkg.in/gomail.v2");
+    assert_eq!(go_key("example.com/x/v"), "example.com/x/v");
+    assert_eq!(go_key("example.com/x/vx2"), "example.com/x/vx2");
+    for g in file().products.iter().flat_map(|p| p.matchers.go.iter()) {
+        assert_eq!(
+            go_key(g),
+            g.to_ascii_lowercase(),
+            "go matcher {g} carries a version"
+        );
+    }
+}
+
+#[test]
+fn the_products_and_images_other_crates_name_as_text_exist() {
+    let c = catalogue();
+    let dynamo = c.by_id("aws-dynamodb").expect("aws-dynamodb");
+    assert_eq!(dynamo.name.as_ref(), "Amazon DynamoDB");
+    assert_eq!(dynamo.category, ExternalCategory::Database);
+    assert_eq!(dynamo.relation, RelationKind::ReadsWrites);
+    assert_eq!(dynamo.label.as_ref(), "HTTPS/JSON");
+    for (eco, name) in [
+        (Ecosystem::Npm, "@aws-sdk/client-dynamodb"),
+        (Ecosystem::Cargo, "aws-sdk-dynamodb"),
+        (
+            Ecosystem::Go,
+            "github.com/aws/aws-sdk-go-v2/service/dynamodb",
+        ),
+        (Ecosystem::Maven, "software.amazon.awssdk:dynamodb"),
+        (Ecosystem::DotNet, "AWSSDK.DynamoDBv2"),
+    ] {
+        assert_eq!(
+            c.dependency(eco, name).map(|p| p.id.as_ref()),
+            Some("aws-dynamodb"),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        c.image("bitnami/opensearch").map(|p| p.id.as_ref()),
+        Some("opensearch")
+    );
+}
+
+#[test]
+fn import_matchers_have_the_documented_shapes() {
+    for p in &file().products {
+        for (kind, list) in [
+            ("python", &p.matchers.python),
+            ("java", &p.matchers.java),
+            ("dotnet", &p.matchers.dotnet),
+        ] {
+            for m in list {
+                assert!(
+                    !m.is_empty()
+                        && !m.starts_with('.')
+                        && !m.ends_with('.')
+                        && m.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_'),
+                    "{}: {kind} {m}",
+                    p.id
+                );
+            }
+        }
+        for m in &p.matchers.maven {
+            assert_eq!(m.matches(':').count(), 1, "{}: maven {m}", p.id);
+        }
+    }
+}
