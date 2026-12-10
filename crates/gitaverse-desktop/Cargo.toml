@@ -71,6 +71,13 @@ gitaverse-ui-model = { workspace = true, features = ["test-support"] }
 gitaverse-testing.workspace = true
 # Fake sysfs and icd.d directories of the GPU environment tests (gpu_env.rs).
 tempfile.workspace = true
+# The headless renderer (`current_headless_renderer`, Metal on macOS) of the capture harness
+# `examples/arch_shots`, which draws the window without a screen.
+gpui_platform = { workspace = true, features = ["test-support"] }
+
+# The capture harness's text system: Core Text, so its pictures measure and draw real glyphs.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+gpui_apple.workspace = true
 
 # Installers (ADR-0006 decision 3; docs/documentation/packaging.md): cargo-packager 0.11 is a
 # tool, not a dependency. `cargo packager --release -p gitaverse-desktop -f deb,appimage,pacman`
