@@ -1,0 +1,25 @@
+services:
+  api:
+    build: ./services/api
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: placeholder-value-database-url
+      JWT_SECRET: placeholder-value-jwt-secret
+  mailer:
+    build: ./services/mailer
+    ports:
+      - "3100:3100"
+    environment:
+      SMTP_HOST: placeholder-value-smtp-host
+      SMTP_USER: placeholder-value-smtp-user
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_PASSWORD: placeholder-value-db-password
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+volumes:
+  dbdata: {}

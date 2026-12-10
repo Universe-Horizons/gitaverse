@@ -1,0 +1,96 @@
+{
+  "fixture": "polyglot/v2",
+  "system": "shop",
+  "containers": [
+    {
+      "name": "api",
+      "kind": "service",
+      "root": "services/api"
+    },
+    {
+      "name": "worker",
+      "kind": "service",
+      "root": "services/worker"
+    },
+    {
+      "name": "mailer",
+      "kind": "service",
+      "root": "services/mailer"
+    }
+  ],
+  "dataStores": [
+    {
+      "name": "db",
+      "product": "postgresql",
+      "image": "postgres:15"
+    },
+    {
+      "name": "redis",
+      "product": "redis",
+      "image": "redis:7"
+    }
+  ],
+  "externals": [
+    {
+      "id": "smtp",
+      "viaContainer": "mailer"
+    },
+    {
+      "id": "sendgrid",
+      "viaContainer": "worker"
+    }
+  ],
+  "entities": [
+    "User",
+    "Product",
+    "Order",
+    "OrderItem"
+  ],
+  "environments": [
+    {
+      "name": "local",
+      "file": "docker-compose.yml"
+    }
+  ],
+  "pipelines": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        "lint",
+        "test",
+        "build"
+      ],
+      "needs": {
+        "test": [
+          "lint"
+        ],
+        "build": [
+          "test"
+        ]
+      }
+    }
+  ],
+  "configNames": [
+    "DATABASE_URL",
+    "JWT_SECRET",
+    "SMTP_HOST",
+    "SMTP_USER",
+    "PORT",
+    "REDIS_URL",
+    "SENDGRID_API_KEY"
+  ],
+  "mustNot": {
+    "containers": [
+      "packages/shared",
+      "root workspace package shop"
+    ],
+    "externals": [
+      "example.com",
+      "localhost"
+    ],
+    "configValues": [
+      "placeholder-value"
+    ]
+  },
+  "notes": "The api enqueues on the emails queue and the worker consumes it with retries (attempts 5, exponential backoff)."
+}

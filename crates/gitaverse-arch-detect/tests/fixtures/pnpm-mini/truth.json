@@ -1,0 +1,47 @@
+{
+  "fixture": "pnpm-mini",
+  "system": "pnpm-mini",
+  "containers": [
+    {
+      "name": "web",
+      "kind": "web",
+      "root": "apps/web",
+      "technology": [
+        "next"
+      ]
+    },
+    {
+      "name": "api",
+      "kind": "service",
+      "root": "apps/api",
+      "technology": [
+        "fastify"
+      ]
+    }
+  ],
+  "libraries": [
+    {
+      "name": "ui",
+      "root": "libs/ui"
+    }
+  ],
+  "dataStores": [],
+  "externals": [],
+  "entities": [],
+  "environments": [],
+  "pipelines": [],
+  "configNames": [],
+  "dependencyEdges": [
+    {
+      "from": "web",
+      "to": "ui"
+    }
+  ],
+  "mustNot": {
+    "containers": [
+      "ui",
+      "pnpm-mini"
+    ]
+  },
+  "notes": "Hand written. The root package is the system name, not a container."
+}

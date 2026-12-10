@@ -1,0 +1,137 @@
+{
+  "fixture": "polyglot/v3",
+  "system": "shop",
+  "containers": [
+    {
+      "name": "api",
+      "kind": "service",
+      "root": "services/api"
+    },
+    {
+      "name": "worker",
+      "kind": "service",
+      "root": "services/worker"
+    }
+  ],
+  "dataStores": [
+    {
+      "name": "db",
+      "product": "postgresql",
+      "image": "postgres:16"
+    },
+    {
+      "name": "redis",
+      "product": "redis",
+      "image": "redis:7"
+    }
+  ],
+  "externals": [
+    {
+      "id": "sendgrid",
+      "viaContainer": "worker"
+    },
+    {
+      "id": "stripe",
+      "viaContainer": "api"
+    },
+    {
+      "id": "github-container-registry",
+      "viaPipeline": ".github/workflows/deploy.yml"
+    }
+  ],
+  "entities": [
+    "User",
+    "Product",
+    "Order",
+    "OrderItem",
+    "Payment"
+  ],
+  "environments": [
+    {
+      "name": "local",
+      "file": "docker-compose.yml"
+    },
+    {
+      "name": "production",
+      "file": "docker-compose.prod.yml",
+      "platform": "fly-io",
+      "region": "mad"
+    },
+    {
+      "name": "staging",
+      "file": ".github/workflows/deploy.yml"
+    }
+  ],
+  "pipelines": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        "lint",
+        "test",
+        "build"
+      ],
+      "needs": {
+        "test": [
+          "lint"
+        ],
+        "build": [
+          "test"
+        ]
+      }
+    },
+    {
+      "path": ".github/workflows/deploy.yml",
+      "jobs": [
+        "build-image",
+        "deploy-staging",
+        "deploy-production"
+      ],
+      "needs": {
+        "deploy-staging": [
+          "build-image"
+        ],
+        "deploy-production": [
+          "deploy-staging"
+        ]
+      },
+      "environments": {
+        "deploy-staging": "staging",
+        "deploy-production": "production"
+      }
+    }
+  ],
+  "configNames": [
+    "DATABASE_URL",
+    "JWT_SECRET",
+    "PORT",
+    "REDIS_URL",
+    "SENDGRID_API_KEY",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET"
+  ],
+  "mustNot": {
+    "containers": [
+      "packages/shared",
+      "root workspace package shop",
+      "ctr:compose#api",
+      "ctr:compose#worker",
+      "mailer"
+    ],
+    "externals": [
+      "example.com",
+      "localhost",
+      "smtp",
+      "ghcr.io/example/shop-api as an external system"
+    ],
+    "configValues": [
+      "placeholder-value"
+    ],
+    "dataStores": [
+      "a second database or cache from docker-compose.prod.yml"
+    ],
+    "environments": [
+      "a second set of services for production"
+    ]
+  },
+  "notes": "fly-io is a hosting platform of the production environment, not an external system. docker-compose.prod.yml is an overlay: the api and the worker run in production there, it adds no container. Stripe webhook answers 400 on a bad signature; checkout answers 402 on a failed payment."
+}

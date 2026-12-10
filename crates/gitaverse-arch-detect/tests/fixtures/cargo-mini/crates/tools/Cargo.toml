@@ -1,0 +1,12 @@
+[package]
+name = "mini-tools"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+test-tools = []
+
+[[bin]]
+name = "mini-tools"
+path = "src/main.rs"
+required-features = ["test-tools"]

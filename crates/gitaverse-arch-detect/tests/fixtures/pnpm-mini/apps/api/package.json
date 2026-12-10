@@ -1,0 +1,11 @@
+{
+  "name": "@mini/api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "fastify": "^4.26.0"
+  }
+}

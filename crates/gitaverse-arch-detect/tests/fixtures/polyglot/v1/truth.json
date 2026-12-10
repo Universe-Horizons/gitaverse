@@ -1,0 +1,80 @@
+{
+  "fixture": "polyglot/v1",
+  "system": "shop",
+  "containers": [
+    {
+      "name": "api",
+      "kind": "service",
+      "root": "services/api"
+    },
+    {
+      "name": "mailer",
+      "kind": "service",
+      "root": "services/mailer"
+    }
+  ],
+  "dataStores": [
+    {
+      "name": "db",
+      "product": "postgresql",
+      "image": "postgres:15"
+    }
+  ],
+  "externals": [
+    {
+      "id": "smtp",
+      "viaContainer": "mailer"
+    }
+  ],
+  "entities": [
+    "User",
+    "Product",
+    "Order",
+    "OrderItem"
+  ],
+  "environments": [
+    {
+      "name": "local",
+      "file": "docker-compose.yml"
+    }
+  ],
+  "pipelines": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "jobs": [
+        "lint",
+        "test",
+        "build"
+      ],
+      "needs": {
+        "test": [
+          "lint"
+        ],
+        "build": [
+          "test"
+        ]
+      }
+    }
+  ],
+  "configNames": [
+    "DATABASE_URL",
+    "JWT_SECRET",
+    "SMTP_HOST",
+    "SMTP_USER",
+    "PORT"
+  ],
+  "mustNot": {
+    "containers": [
+      "packages/shared",
+      "root workspace package shop"
+    ],
+    "externals": [
+      "example.com",
+      "localhost"
+    ],
+    "configValues": [
+      "placeholder-value"
+    ]
+  },
+  "notes": "The mailer is the legacy service. The shared package is a library, not a container."
+}
