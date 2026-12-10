@@ -465,6 +465,24 @@ pub const RULES: &[Rule] = &[
         why: "the status bar's Initialize link is a named button",
     },
     Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::VirtualList("Repositories in sketches"),
+        why: "the repositories found below a folder are a list that reports its size and the position of each row",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(
+            &["ListItem"],
+            Name::Is("shop/api, branch main, 3 changed files, last commit fix login, 2 days ago"),
+        ),
+        why: "a repository's row says where it is, its branch, its changes and its last commit in its name",
+    },
+    Rule {
+        screens: Screens::Named("folder-home"),
+        expect: Expect::Node(&["Button"], Name::StartsWith("Open all ")),
+        why: "the header opens every repository listed with a named button",
+    },
+    Rule {
         screens: Screens::Named("dialog-init"),
         expect: Expect::Node(&["Dialog"], Name::Is("Initialize git repository")),
         why: "the init dialog is a dialog named by its title",

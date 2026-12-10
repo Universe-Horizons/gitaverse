@@ -353,8 +353,47 @@ fn folder_home() -> Value {
                 ),
             ),
             ("link", button("Initialize…")),
+            ("repos-header", button("Open all 2 repositories")),
+            (
+                "repos",
+                node(
+                    &json!({
+                        "role": "List",
+                        "label": "Repositories in sketches",
+                        "size_of_set": 3
+                    }),
+                    &["repo-0", "repo-1", "repo-2"],
+                ),
+            ),
+            (
+                "repo-0",
+                item(
+                    "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago",
+                    0,
+                    false,
+                ),
+            ),
+            (
+                "repo-1",
+                item(
+                    "shop/api-hotfix, branch hotfix/1.2, clean, worktree of shop/api",
+                    1,
+                    false,
+                ),
+            ),
+            ("repo-2", item("shop/site.git, bare repository", 2, false)),
         ],
-        &["init", "header", "open", "card", "reveal", "status", "link"],
+        &[
+            "init",
+            "header",
+            "open",
+            "card",
+            "reveal",
+            "status",
+            "link",
+            "repos-header",
+            "repos",
+        ],
         None,
     )
 }
@@ -1216,9 +1255,9 @@ fn a_dump_that_stopped_early_fails() {
     // opening, palette, dialogs, the seventeen of the profile editor, confirm, toast, the three
     // of merged-work, the two of merged-lanes, the four of Go to branch, the five of the
     // changed-files screens, the seventeen of the analysis screens, the thirty-four of
-    // Imagination's, the two of the diff pane's drawing, the seven of the folder home, the ten
+    // Imagination's, the two of the diff pane's drawing, the ten of the folder home, the ten
     // of the init dialog and the nine of "What's new".
-    assert_eq!(f.len(), 114, "{f:?}");
+    assert_eq!(f.len(), 117, "{f:?}");
     assert!(
         f.iter().all(|m| m.starts_with("dump: no screen for ")),
         "{f:?}"
@@ -1297,7 +1336,7 @@ fn the_command_checks_a_given_dump_and_reports_its_problems() {
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with(&format!(
-            "check-a11y: 39 screens, 254 nodes, {} rules, 0 problems, 0 known gaps",
+            "check-a11y: 39 screens, 259 nodes, {} rules, 0 problems, 0 known gaps",
             RULES.len()
         )),
         "{text}"
@@ -1532,6 +1571,54 @@ fn the_folder_home_needs_its_cards_header_and_status() {
             "{name}: {f:?}"
         );
     }
+}
+
+#[test]
+fn the_folder_home_needs_its_repositories_list_row_name_and_open_button() {
+    let bare = with_tree(passing(), "folder-home", start());
+    let f = messages(&findings(&bare));
+    for name in [
+        "no List named \"Repositories in sketches\"",
+        "last commit fix login, 2 days ago",
+        "Open all ",
+    ] {
+        assert!(
+            f.iter()
+                .any(|m| m.starts_with("folder-home:") && m.contains(name)),
+            "{name}: {f:?}"
+        );
+    }
+}
+
+#[test]
+fn the_repositories_list_needs_its_size_names_and_positions() {
+    // A list that reports no size, a row without a name and two rows at one position.
+    let mut tree = folder_home();
+    let nodes = tree["nodes"].as_object_mut().unwrap();
+    nodes["repos"]["aria"]
+        .as_object_mut()
+        .unwrap()
+        .remove("size_of_set");
+    nodes["repo-2"]["aria"]["label"] = json!("");
+    nodes["repo-1"]["aria"]["position_in_set"] = json!(0);
+    let f = messages(&findings(&with_tree(passing(), "folder-home", tree)));
+    let f: Vec<_> = f.iter().filter(|m| m.starts_with("folder-home:")).collect();
+    assert!(
+        f.iter().any(|m| m.contains("reports no size of set")),
+        "{f:?}"
+    );
+
+    let mut tree = folder_home();
+    let nodes = tree["nodes"].as_object_mut().unwrap();
+    nodes["repo-2"]["aria"]["label"] = json!("");
+    nodes["repo-1"]["aria"]["position_in_set"] = json!(0);
+    nodes["repo-0"]["aria"]["selected"] = json!(true);
+    nodes["repo-1"]["aria"]["selected"] = json!(true);
+    let f = messages(&findings(&with_tree(passing(), "folder-home", tree)));
+    let f: Vec<_> = f.iter().filter(|m| m.starts_with("folder-home:")).collect();
+    assert!(f.iter().any(|m| m.contains("unnamed")), "{f:?}");
+    assert!(f.iter().any(|m| m.contains("repeats position 0")), "{f:?}");
+    assert!(f.iter().any(|m| m.contains("selected")), "{f:?}");
 }
 
 #[test]
