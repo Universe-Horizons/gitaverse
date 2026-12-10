@@ -220,7 +220,7 @@ This file is for developers. Changes that people using the app can see also get 
 - Renamed to **Gitaverse** everywhere: the app title and text, docs, package scope (`@gitaverse/*`), environment variables (`GITAVERSE_*`), the undo refs (`refs/gitaverse/*`), the per-repository directory (`.git/gitaverse/`), the settings directory and the renderer bridge (`window.gitaverse`).
 
 ### Removed
-- The GitHub Actions workflows (`.github/workflows/check.yml`, `mutation.yml`), on 2026-10-28. Every check is a local command; the list and the full record of the removed jobs (git matrix, Windows and macOS, cross check, Wine, runner disk) are in `docs/infrastructure/ci-cd.md`. All nine jobs were green on `9175a80` (run 40712527963) before the removal.
+- The GitHub Actions workflows (`.github/workflows/check.yml`, `mutation.yml`), on 2026-10-28. Every check is a local command; the list and the full record of the removed jobs (git matrix, Windows and macOS, cross check, Wine, runner disk) are in `docs/infrastructure/ci-cd.md`. All nine jobs were green on `a71a6ea` (run 40712527963) before the removal.
 - The TypeScript implementation, retired after the Rust port reached parity (2026-10-27): the headless core in `packages/` (29 npm workspace packages), the Electron and React prototype in `apps/desktop`, and the Node tooling (`package.json`, `package-lock.json`, `tsconfig*.json`, Vitest, ESLint, Prettier, Stryker and dependency-cruiser configuration, `.nvmrc`, `node_modules/`, `coverage/`). The `check (node)` CI job is gone; golden corpora live in the crates (`crates/*/tests/golden/`). The TypeScript coding standards (`docs/documentation/coding-standards.md`) are retired with it.
 
 ### Fixed
