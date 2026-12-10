@@ -17,8 +17,8 @@ use gitaverse_ui_theme::metrics::{self, control, layout, overlay};
 use gitaverse_ui_theme::widgets::{
     Button, ChipButton, ContextMenu, DelayedShow, GRAPH_TIP_DELAY, IconButton, MenuItem, Progress,
     Seg, SegButton, SplitPane, Starfield, TOOLTIP_DELAY, Tab, ToastCard, ToastKindStyle,
-    ToastStack, bare_input, field, filter_box, focus_ring_shadows, menu_separator, scroll_area,
-    tab_list,
+    ToastStack, bare_input, field, filter_box, focus_ring_shadows, menu, menu_separator,
+    scroll_area, tab_list,
 };
 use gitaverse_ui_theme::{
     Avatar, Icon, IconName, StatusBadge, Theme, palette, path_label, set_theme, theme,
@@ -454,6 +454,44 @@ fn the_context_menu_opens_at_the_pointer_inside_the_window(cx: &mut TestAppConte
         bounds(window, "context-menu").origin,
         point(px(1280.0 - 260.0), px(800.0 - 420.0))
     );
+}
+
+#[gpui::test]
+fn a_disabled_menu_item_is_inert_and_not_a_tab_stop(cx: &mut TestAppContext) {
+    let picked = log();
+    let l = Rc::clone(&picked);
+    let window = open(cx, move |_, cx| {
+        let t = *theme(cx);
+        menu("m", "Since", &t)
+            .w(px(300.0))
+            .child(
+                MenuItem::new("first", "Last commit")
+                    .hint("uncommitted changes only")
+                    .on_click(record(&l, "first")),
+            )
+            .child(
+                MenuItem::new("off", "90 days ago")
+                    .hint("not available")
+                    .disabled(true)
+                    .on_click(record(&l, "off")),
+            )
+            .child(MenuItem::new("last", "Nothing").on_click(record(&l, "last")))
+            .into_any_element()
+    });
+    // It is drawn as a whole entry, as high as the others.
+    assert_eq!(
+        bounds(window, "menu-item-off").size.height,
+        bounds(window, "menu-item-first").size.height
+    );
+    // A click does nothing.
+    click(window, "menu-item-off");
+    assert!(picked.borrow().is_empty());
+    // Tab goes from the first entry to the last: the disabled one is not a stop.
+    tab(window);
+    press(window, "enter");
+    tab(window);
+    press(window, "enter");
+    assert_eq!(*picked.borrow(), ["first", "last"]);
 }
 
 #[gpui::test]
