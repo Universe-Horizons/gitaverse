@@ -839,13 +839,25 @@ fn a_click_selects_a_part_and_details_show_its_evidence(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn the_demo_says_it_has_no_files_to_read(cx: &mut TestAppContext) {
+fn the_demo_shows_the_cited_lines(cx: &mut TestAppContext) {
     let mut w = demo_on(cx, Diagram::Containers);
     let api = w.part("api");
     w.click(&format!("arch-card-{api}"));
     w.click("arch-evidence-0");
-    let text = gitaverse_ui_model::architecture::DEMO_EXCERPT_TEXT;
-    assert!(w.has(&format!("arch-excerpt-failed-0:{text}")));
+    let model = w.v().model.unwrap();
+    let first = &gitaverse_ui_model::architecture::evidence_of(&model, &w.id_of("api"))[0];
+    let span = first.lines.expect("the first evidence cites lines");
+    assert!(w.has("arch-excerpt-lines-0"), "the excerpt shows its lines");
+    for n in span.start..span.start + span.lines {
+        assert!(
+            w.has(&format!("arch-excerpt-line-0-{n}-cited")),
+            "line {n} is cited"
+        );
+    }
+    assert!(!w.has(&format!(
+        "arch-excerpt-failed-0:{}",
+        gitaverse_ui_model::architecture::DEMO_EXCERPT_TEXT
+    )));
     assert!(
         !w.has("button-arch-open-0"),
         "the demo has no folder to open a file in"
