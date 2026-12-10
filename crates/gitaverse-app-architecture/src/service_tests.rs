@@ -1,0 +1,747 @@
+//! The service over an in-memory file system, a resolver with no open repository, fixed layers
+//! and the inline pool.
+
+use std::sync::Mutex;
+
+use gitaverse_app_analysis::InlinePool;
+use gitaverse_arch_export::{END_MARKER, START_MARKER};
+use gitaverse_domain::RepositoryInfo;
+use gitaverse_kernel::CancellationToken;
+use gitaverse_ports::GitEngine;
+use gitaverse_testing::{FakeClock, InMemoryDocumentStore};
+
+use super::*;
+use crate::fs_tests::Probe;
+use crate::model::{Evidence, LineSpan, Override, REDACTED_MATCH};
+use crate::records::{ExportChange, ExportChoice};
+
+struct NoRepos;
+
+impl RepoResolver for NoRepos {
+    fn resolve(&self, _id: &RepoId) -> Option<(RepositoryInfo, GitEngine)> {
+        None
+    }
+}
+
+struct NoLayers;
+
+impl ArchSettingsSource for NoLayers {
+    fn layers(&self, _root: &str) -> Option<LayerMap> {
+        None
+    }
+}
+
+const VALUE: &str = "placeholder-value";
+
+fn o() -> CallOptions {
+    CallOptions::default()
+}
+
+fn quiet(_: Progress) {}
+
+/// A small shop: a package with a server, a compose file with a database, env files with
+/// values and a short README.
+fn shop() -> Arc<Probe> {
+    let fs = Probe::new();
+    fs.inner.seed([
+        (
+            "/repo/package.json",
+            "{\n  \"name\": \"demo\",\n  \"version\": \"1.0.0\",\n  \"scripts\": { \"start\": \"node src/server.js\" },\n  \"dependencies\": { \"express\": \"4.18.0\", \"stripe\": \"12.0.0\" }\n}\n",
+        ),
+        (
+            "/repo/src/server.js",
+            "const express = require('express');\nconst Stripe = require('stripe');\nconst stripe = new Stripe(process.env.STRIPE_SECRET_KEY);\nconst app = express();\napp.listen(process.env.PORT);\n",
+        ),
+        (
+            "/repo/docker-compose.yml",
+            "services:\n  api:\n    build: .\n    environment:\n      DATABASE_URL: ${DATABASE_URL}\n  db:\n    image: postgres:16\n",
+        ),
+        ("/repo/Dockerfile", "FROM node:20\nCMD [\"node\", \"src/server.js\"]\n"),
+        (
+            "/repo/.env",
+            "# local values\nSTRIPE_SECRET_KEY=placeholder-value-stripe\nexport PORT=placeholder-value-port\n",
+        ),
+        (
+            "/repo/.env.example",
+            "STRIPE_SECRET_KEY=placeholder-value\nDATABASE_URL=placeholder-value\n",
+        ),
+        ("/repo/README.md", "# Demo\n\nA demo shop.\n"),
+    ]);
+    fs
+}
+
+fn service(fs: &Arc<Probe>) -> ArchitectureService {
+    ArchitectureService::new(ArchitectureDeps {
+        fs: Arc::clone(fs) as Arc<dyn FileSystemPort>,
+        repos: Arc::new(NoRepos),
+        settings: Arc::new(NoLayers),
+        documents: Arc::new(InMemoryDocumentStore::new()),
+        clock: Arc::new(FakeClock::new()),
+        pool: Arc::new(InlinePool),
+    })
+}
+
+fn discover(s: &ArchitectureService) -> Discovered {
+    smol::block_on(s.discover("/repo", None, &quiet, &o())).unwrap()
+}
+
+fn export(
+    s: &ArchitectureService,
+    model: &ArchModel,
+    choice: Option<ExportChoice>,
+) -> Result<ExportPlan> {
+    let request = ExportRequest {
+        choice,
+        ..ExportRequest::default()
+    };
+    smol::block_on(s.export_preview("/repo", model, &request, &o()))
+}
+
+fn export_write(
+    s: &ArchitectureService,
+    model: &ArchModel,
+    choice: Option<ExportChoice>,
+) -> Result<Vec<String>> {
+    let request = ExportRequest {
+        choice,
+        ..ExportRequest::default()
+    };
+    smol::block_on(s.export_write("/repo", model, &request, &o()))
+}
+
+fn changes(plan: &ExportPlan) -> Vec<(&str, ExportChange)> {
+    plan.files
+        .iter()
+        .map(|f| (f.path.as_str(), f.change))
+        .collect()
+}
+
+// --------------------------------------------------------------------------------- discover
+
+#[test]
+fn discovery_reports_its_phases_and_returns_the_model_beside_a_missing_saved_file() {
+    let fs = shop();
+    let s = service(&fs);
+    let seen = Mutex::new(Vec::new());
+    let record = |p: Progress| seen.lock().unwrap().push(p.phase);
+    let d = smol::block_on(s.discover("/repo", None, &record, &o())).unwrap();
+    let mut phases = seen.into_inner().unwrap();
+    phases.dedup();
+    assert_eq!(phases, [Phase::Listing, Phase::Reading, Phase::Assembling]);
+    assert_eq!(d.saved, SavedFile::Missing);
+    assert_eq!(d.saved_document, None);
+    assert_eq!(&*d.model.system.name, "demo");
+    assert!(d.model.coverage.files_listed >= 7);
+    assert!(d.model.coverage.files_read >= 5);
+    assert!(
+        d.model.coverage.cuts.is_empty(),
+        "{:?}",
+        d.model.coverage.cuts
+    );
+    assert!(d.model.containers.iter().any(|c| c.kind.is_data_store()));
+    // Discovery writes nothing.
+    assert_eq!(fs.inner.writes(), Vec::<String>::new());
+}
+
+#[test]
+fn the_folder_name_is_the_system_name_when_no_manifest_names_it() {
+    let fs = Probe::new();
+    fs.inner
+        .seed([("/work/my-tool/Dockerfile", "FROM alpine\n")]);
+    let s = service(&fs);
+    let d = smol::block_on(s.discover("/work/my-tool", None, &quiet, &o())).unwrap();
+    assert_eq!(&*d.model.system.name, "my-tool");
+}
+
+#[test]
+fn env_values_never_reach_the_model_the_saved_file_the_export_or_an_excerpt() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let json = serde_json::to_string(&d.model).unwrap();
+    assert!(!json.contains(VALUE), "a value reached the model");
+    assert!(
+        d.model
+            .config
+            .iter()
+            .any(|k| &*k.name == "STRIPE_SECRET_KEY"),
+        "the names are kept"
+    );
+
+    smol::block_on(s.write_saved("/repo", &ArchDocument::new(d.model.clone()), &o())).unwrap();
+    let saved = fs
+        .inner
+        .peek_text("/repo/.gitaverse/architecture.json")
+        .unwrap();
+    assert!(saved.contains("STRIPE_SECRET_KEY"));
+    assert!(!saved.contains(VALUE));
+
+    let written = export_write(&s, &d.model, Some(ExportChoice::Docs)).unwrap();
+    for path in &written {
+        let text = fs.inner.peek_text(&format!("/repo/{path}")).unwrap();
+        assert!(!text.contains(VALUE), "a value reached {path}");
+    }
+    let plan = export(&s, &d.model, None).unwrap();
+    assert!(!plan.preview.contains(VALUE));
+
+    let e = smol::block_on(s.excerpt("/repo", ".env", 2, 2, &o())).unwrap();
+    assert!(e.masked);
+    assert_eq!(e.lines, ["", "STRIPE_SECRET_KEY=", "PORT="]);
+}
+
+#[test]
+fn ignore_rules_that_cannot_be_read_are_a_cut_and_the_walk_goes_on() {
+    let fs = shop();
+    let s = service(&fs);
+    let id = RepoId::parse("repo-1").unwrap();
+    let d = smol::block_on(s.discover("/repo", Some(&id), &quiet, &o())).unwrap();
+    let cut = d
+        .model
+        .coverage
+        .cuts
+        .iter()
+        .find(|c| &*c.limit == LIMIT_IGNORE_RULES)
+        .unwrap();
+    assert!(cut.detail.contains("could not be read"));
+    assert_eq!(&*d.model.system.name, "demo");
+}
+
+#[test]
+fn a_cancelled_discovery_answers_cancelled() {
+    let fs = shop();
+    let s = service(&fs);
+    let token = CancellationToken::new();
+    fs.cancel_on("/repo/src", token.clone());
+    let e = smol::block_on(s.discover("/repo", None, &quiet, &CallOptions::with_cancel(token)))
+        .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Cancelled);
+
+    let token = CancellationToken::new();
+    token.cancel();
+    let e = smol::block_on(s.discover("/repo", None, &quiet, &CallOptions::with_cancel(token)))
+        .unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Cancelled);
+}
+
+#[test]
+fn the_root_must_be_an_absolute_existing_folder() {
+    let fs = shop();
+    let s = service(&fs);
+    let code = |root: &str| {
+        smol::block_on(s.discover(root, None, &quiet, &o()))
+            .unwrap_err()
+            .code()
+    };
+    assert_eq!(code("repo"), ErrorCode::InvalidArgument);
+    assert_eq!(code("/nowhere"), ErrorCode::NotFound);
+    assert_eq!(code("/repo/README.md"), ErrorCode::InvalidArgument);
+}
+
+#[test]
+fn the_budgets_of_the_walk_reach_the_coverage() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = smol::block_on(s.discover_with(
+        "/repo",
+        None,
+        Limits {
+            max_dirs: 1,
+            max_files: 3,
+        },
+        &quiet,
+        &o(),
+    ))
+    .unwrap();
+    let limits: Vec<&str> = d
+        .model
+        .coverage
+        .cuts
+        .iter()
+        .map(|c| c.limit.as_ref())
+        .collect();
+    assert!(limits.contains(&"directories"), "{limits:?}");
+    assert!(limits.contains(&"files listed"), "{limits:?}");
+}
+
+#[test]
+fn an_unreadable_folder_reaches_the_coverage() {
+    let fs = shop();
+    fs.unreadable("/repo/src");
+    let d = discover(&service(&fs));
+    assert!(
+        d.model
+            .coverage
+            .cuts
+            .iter()
+            .any(|c| &*c.limit == "unreadable directories")
+    );
+}
+
+// ---------------------------------------------------------------------- the second barrier
+
+fn evidence(matched: &str) -> Evidence {
+    Evidence {
+        path: "src/server.js".into(),
+        lines: Some(LineSpan { start: 1, lines: 1 }),
+        matched: matched.into(),
+        detector: "npm.package".into(),
+        confidence: crate::model::Confidence::Exact,
+    }
+}
+
+#[test]
+fn the_second_barrier_redacts_a_matched_text_the_scanner_flags_and_names_only_the_rule() {
+    // Credential-shaped text is built at run time from split literals.
+    let token = format!("{}{}{}", "AK", "IA", "Q".repeat(16));
+    let mut model = ArchModel::default();
+    model.system.name = "demo".into();
+    model.system.evidence = vec![
+        evidence(&format!("uses {token}")),
+        evidence("package \"demo\""),
+    ];
+    let hits = redact_matched(&mut model);
+    assert_eq!(hits, 1);
+    let matched: Vec<&str> = model
+        .system
+        .evidence
+        .iter()
+        .map(|e| e.matched.as_ref())
+        .collect();
+    assert!(matched.contains(&REDACTED_MATCH));
+    assert!(matched.contains(&"package \"demo\""));
+    let json = serde_json::to_string(&model).unwrap();
+    assert!(!json.contains(&token));
+    let cuts: Vec<(&str, &str)> = model
+        .coverage
+        .cuts
+        .iter()
+        .map(|c| (c.limit.as_ref(), c.detail.as_ref()))
+        .collect();
+    assert_eq!(
+        cuts,
+        [(
+            "credentials",
+            "1 evidence text matched the credential rule aws-access-key and was redacted"
+        )]
+    );
+
+    let mut clean = ArchModel::default();
+    clean.system.evidence = vec![evidence("package \"demo\"")];
+    let before = clean.clone();
+    assert_eq!(redact_matched(&mut clean), 0);
+    assert_eq!(clean, before);
+}
+
+// ------------------------------------------------------------------------------- saved file
+
+fn newer_json(model: &ArchModel) -> String {
+    let mut value: serde_json::Value =
+        serde_json::from_str(&ArchDocument::new(model.clone()).to_json().unwrap()).unwrap();
+    value["version"] = serde_json::json!(99);
+    serde_json::to_string_pretty(&value).unwrap()
+}
+
+#[test]
+fn the_saved_document_round_trips_and_an_unchanged_one_is_not_written_again() {
+    let fs = shop();
+    let s = service(&fs);
+    assert_eq!(smol::block_on(s.read_saved("/repo", &o())).unwrap(), None);
+    let d = discover(&s);
+    let mut document = ArchDocument::new(d.model);
+    document.overrides.insert(
+        document.model.system.id.clone(),
+        Override {
+            name: Some("Renamed".into()),
+            ..Override::default()
+        },
+    );
+    smol::block_on(s.write_saved("/repo", &document, &o())).unwrap();
+    assert_eq!(fs.inner.writes().len(), 1);
+    let text = fs
+        .inner
+        .peek_text("/repo/.gitaverse/architecture.json")
+        .unwrap();
+    assert_eq!(text, document.to_json().unwrap());
+    let back = smol::block_on(s.read_saved("/repo", &o())).unwrap();
+    assert_eq!(back.as_ref(), Some(&document));
+    smol::block_on(s.write_saved("/repo", &document, &o())).unwrap();
+    assert_eq!(
+        fs.inner.writes().len(),
+        1,
+        "the same bytes are not written again"
+    );
+}
+
+#[test]
+fn a_newer_saved_file_is_refused_on_read_and_never_overwritten() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let newer = newer_json(&d.model);
+    fs.inner
+        .seed([("/repo/.gitaverse/architecture.json", newer.as_str())]);
+    let e = smol::block_on(s.read_saved("/repo", &o())).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported);
+    assert_eq!(e.message().key, "architecture.document.newer");
+    let e = smol::block_on(s.write_saved("/repo", &ArchDocument::new(d.model), &o())).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::Unsupported);
+    assert_eq!(fs.inner.writes(), Vec::<String>::new());
+    assert_eq!(
+        fs.inner
+            .peek_text("/repo/.gitaverse/architecture.json")
+            .as_deref(),
+        Some(newer.as_str())
+    );
+}
+
+#[test]
+fn an_invalid_saved_file_is_a_parse_error_and_may_be_replaced() {
+    let fs = shop();
+    let s = service(&fs);
+    fs.inner
+        .seed([("/repo/.gitaverse/architecture.json", "not json")]);
+    let e = smol::block_on(s.read_saved("/repo", &o())).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::ParseError);
+    let d = discover(&s);
+    smol::block_on(s.write_saved("/repo", &ArchDocument::new(d.model), &o())).unwrap();
+    assert_eq!(fs.inner.writes().len(), 1);
+}
+
+#[test]
+fn discovery_reports_the_saved_file_in_its_four_states_and_returns_the_model_as_discovered() {
+    let fs = shop();
+    let s = service(&fs);
+    let first = discover(&s);
+    assert_eq!(first.saved, SavedFile::Missing);
+
+    let mut document = ArchDocument::new(first.model.clone());
+    document.overrides.insert(
+        first.model.system.id.clone(),
+        Override {
+            name: Some("Renamed".into()),
+            hidden: false,
+            ..Override::default()
+        },
+    );
+    smol::block_on(s.write_saved("/repo", &document, &o())).unwrap();
+    let present = discover(&s);
+    assert_eq!(present.saved, SavedFile::Present);
+    assert_eq!(present.saved_document.as_ref(), Some(&document));
+    assert_eq!(
+        &*present.model.system.name, "demo",
+        "overrides are not applied"
+    );
+    assert!(same_architecture(&present.model, &first.model));
+
+    fs.inner.seed([(
+        "/repo/.gitaverse/architecture.json",
+        newer_json(&first.model).as_str(),
+    )]);
+    let newer = discover(&s);
+    assert_eq!(
+        (newer.saved, newer.saved_document),
+        (SavedFile::Newer, None)
+    );
+
+    fs.inner
+        .seed([("/repo/.gitaverse/architecture.json", "{ broken")]);
+    let invalid = discover(&s);
+    assert_eq!(
+        (invalid.saved, invalid.saved_document),
+        (SavedFile::Invalid, None)
+    );
+}
+
+#[test]
+fn a_saved_file_behind_a_link_out_of_the_folder_is_refused() {
+    let fs = shop();
+    fs.inner.seed_dir("/outside/store");
+    fs.inner.symlink("/repo/.gitaverse", "/outside/store");
+    let s = service(&fs);
+    let d = discover(&s);
+    assert_eq!(d.saved, SavedFile::Invalid);
+    let e = smol::block_on(s.write_saved("/repo", &ArchDocument::new(d.model), &o())).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::InvalidArgument);
+    assert_eq!(e.message().key, "architecture.outsideFolder");
+    assert_eq!(fs.inner.writes(), Vec::<String>::new());
+    assert_eq!(fs.inner.peek("/outside/store/architecture.json"), None);
+}
+
+use crate::model::same_architecture;
+
+// ----------------------------------------------------------------------------------- export
+
+#[test]
+fn the_default_export_goes_into_a_short_readme_and_a_second_export_writes_nothing() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let plan = export(&s, &d.model, None).unwrap();
+    assert_eq!(plan.recommended, ExportChoice::Readme);
+    assert_eq!(plan.readme_lines, Some(3));
+    assert_eq!(changes(&plan), [("README.md", ExportChange::RegionAdded)]);
+    let file = plan.files.first().unwrap();
+    assert!(file.exists);
+    assert!(file.region_lines > 10);
+    assert!(file.lines > file.region_lines);
+    assert!(plan.preview.starts_with(START_MARKER));
+    assert!(plan.preview.trim_end().ends_with(END_MARKER));
+    assert!(fs.inner.writes().is_empty(), "a preview writes nothing");
+
+    let written = export_write(&s, &d.model, None).unwrap();
+    assert_eq!(written, ["README.md"]);
+    let readme = fs.inner.peek_text("/repo/README.md").unwrap();
+    assert!(readme.starts_with("# Demo\n\nA demo shop.\n"));
+    assert!(readme.contains(START_MARKER));
+
+    let again = export(&s, &d.model, None).unwrap();
+    assert_eq!(changes(&again), [("README.md", ExportChange::Unchanged)]);
+    let writes = fs.inner.writes().len();
+    assert_eq!(
+        export_write(&s, &d.model, None).unwrap(),
+        Vec::<String>::new()
+    );
+    assert_eq!(fs.inner.writes().len(), writes);
+}
+
+#[test]
+fn the_docs_choice_writes_the_document_and_a_link_line_in_the_readme() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let plan = export(&s, &d.model, Some(ExportChoice::Docs)).unwrap();
+    assert_eq!(
+        changes(&plan),
+        [
+            ("docs/architecture.md", ExportChange::NewFile),
+            ("README.md", ExportChange::LinkAdded)
+        ]
+    );
+    assert_eq!(plan.files.get(1).map(|f| f.region_lines), Some(1));
+    let written = export_write(&s, &d.model, Some(ExportChoice::Docs)).unwrap();
+    assert_eq!(written, ["docs/architecture.md", "README.md"]);
+    let doc = fs.inner.peek_text("/repo/docs/architecture.md").unwrap();
+    assert!(doc.starts_with("# Architecture\n"));
+    let readme = fs.inner.peek_text("/repo/README.md").unwrap();
+    assert!(readme.contains("docs/architecture.md"));
+    let again = export(&s, &d.model, Some(ExportChoice::Docs)).unwrap();
+    assert_eq!(
+        changes(&again),
+        [
+            ("docs/architecture.md", ExportChange::Unchanged),
+            ("README.md", ExportChange::Unchanged)
+        ]
+    );
+}
+
+#[test]
+fn without_a_readme_only_the_document_is_written() {
+    let fs = shop();
+    fs.inner
+        .remove(
+            Path::new("/repo/README.md"),
+            &gitaverse_ports::RemoveOptions::default(),
+            &o(),
+        )
+        .now_or_never_ok();
+    let s = service(&fs);
+    let d = discover(&s);
+    let plan = export(&s, &d.model, None).unwrap();
+    assert_eq!(plan.recommended, ExportChoice::Docs);
+    assert_eq!(plan.readme_lines, None);
+    assert_eq!(
+        changes(&plan),
+        [("docs/architecture.md", ExportChange::NewFile)]
+    );
+    assert_eq!(
+        export_write(&s, &d.model, None).unwrap(),
+        ["docs/architecture.md"]
+    );
+    assert_eq!(fs.inner.peek("/repo/README.md"), None);
+}
+
+#[test]
+fn a_custom_path_is_a_document_of_its_own_and_one_outside_the_folder_is_refused() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let custom = ExportChoice::Other("docs/system.md".to_owned());
+    let plan = export(&s, &d.model, Some(custom.clone())).unwrap();
+    assert_eq!(
+        changes(&plan),
+        [
+            ("docs/system.md", ExportChange::NewFile),
+            ("README.md", ExportChange::LinkAdded)
+        ]
+    );
+    assert_eq!(
+        export_write(&s, &d.model, Some(custom)).unwrap(),
+        ["docs/system.md", "README.md"]
+    );
+    for bad in ["../system.md", "/tmp/system.md", "docs/system.txt"] {
+        let e = export(&s, &d.model, Some(ExportChoice::Other(bad.to_owned()))).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::InvalidArgument, "{bad}");
+    }
+}
+
+#[test]
+fn the_saved_preferences_choose_the_recommended_target() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let mut document = ArchDocument::new(d.model.clone());
+    document.export.target = Some("docs/system.md".into());
+    smol::block_on(s.write_saved("/repo", &document, &o())).unwrap();
+    let plan = export(&s, &d.model, None).unwrap();
+    assert_eq!(
+        plan.recommended,
+        ExportChoice::Other("docs/system.md".to_owned())
+    );
+    assert_eq!(
+        plan.files.first().map(|f| f.path.as_str()),
+        Some("docs/system.md")
+    );
+}
+
+#[test]
+fn a_docs_folder_linked_out_of_the_folder_and_a_linked_readme_are_refused_and_nothing_is_written() {
+    let fs = shop();
+    fs.inner.seed_dir("/outside/docs");
+    fs.inner.symlink("/repo/docs", "/outside/docs");
+    let s = service(&fs);
+    let d = discover(&s);
+    for e in [
+        export(&s, &d.model, Some(ExportChoice::Docs)).unwrap_err(),
+        export_write(&s, &d.model, Some(ExportChoice::Docs)).unwrap_err(),
+    ] {
+        assert_eq!(e.code(), ErrorCode::InvalidArgument);
+        assert_eq!(e.message().key, "architecture.outsideFolder");
+    }
+    assert_eq!(fs.inner.writes(), Vec::<String>::new());
+    assert_eq!(fs.inner.peek("/outside/docs/architecture.md"), None);
+
+    let fs = shop();
+    fs.inner.seed([("/repo/notes/readme.md", "# Notes\n")]);
+    fs.inner
+        .remove(
+            Path::new("/repo/README.md"),
+            &gitaverse_ports::RemoveOptions::default(),
+            &o(),
+        )
+        .now_or_never_ok();
+    fs.inner.symlink("/repo/README.md", "/repo/notes/readme.md");
+    let s = service(&fs);
+    let e = export_write(&s, &d.model, None).unwrap_err();
+    assert_eq!(e.message().key, "architecture.outsideFolder");
+    assert_eq!(fs.inner.writes(), Vec::<String>::new());
+    assert_eq!(
+        fs.inner.peek_text("/repo/notes/readme.md").as_deref(),
+        Some("# Notes\n")
+    );
+}
+
+#[test]
+fn a_start_marker_without_its_end_is_the_planners_invalid_argument() {
+    let fs = shop();
+    fs.inner.seed([(
+        "/repo/README.md",
+        format!("# Demo\n\n{START_MARKER}\nhand-written\n").as_str(),
+    )]);
+    let s = service(&fs);
+    let d = discover(&s);
+    let e = export_write(&s, &d.model, None).unwrap_err();
+    assert_eq!(e.code(), ErrorCode::InvalidArgument);
+    assert_eq!(e.message().key, "architecture.export.markers");
+    assert_eq!(fs.inner.writes(), Vec::<String>::new());
+}
+
+// ---------------------------------------------------------------------------------- excerpt
+
+#[test]
+fn an_excerpt_has_context_and_is_refused_for_links_parents_binaries_and_large_files() {
+    let fs = shop();
+    let lines: String = (1..=30)
+        .map(|i| format!("// line {i}\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    fs.inner.seed([
+        ("/repo/src/long.ts", lines.as_str()),
+        ("/outside/secret.txt", "outside\n"),
+    ]);
+    fs.inner
+        .seed([("/repo/logo.png", b"\x89PNG\0\0".as_slice())]);
+    fs.inner
+        .seed([("/repo/huge.txt", vec![b'a'; 2 * 1024 * 1024 + 1].as_slice())]);
+    fs.inner.symlink("/repo/linked.txt", "/outside/secret.txt");
+    fs.inner.symlink("/repo/inside.ts", "/repo/src/long.ts");
+    let s = service(&fs);
+    let x = |path: &str, start: u32, lines: u32| {
+        smol::block_on(s.excerpt("/repo", path, start, lines, &o()))
+    };
+
+    let e = x("src/long.ts", 10, 2).unwrap();
+    assert_eq!((e.first_line, e.cited_start, e.cited_lines), (7, 10, 2));
+    assert_eq!(e.lines.len(), 8);
+    assert_eq!(e.lines.first().map(String::as_str), Some("// line 7"));
+    assert!(!e.masked);
+
+    let key = |r: Result<Excerpt>| r.unwrap_err().message().key;
+    assert_eq!(key(x("linked.txt", 1, 1)), "architecture.outsideFolder");
+    assert_eq!(key(x("inside.ts", 1, 1)), "architecture.outsideFolder");
+    assert_eq!(
+        key(x("../outside/secret.txt", 1, 1)),
+        "architecture.invalidPath"
+    );
+    assert_eq!(
+        key(x("/outside/secret.txt", 1, 1)),
+        "architecture.invalidPath"
+    );
+    assert_eq!(key(x("logo.png", 1, 1)), "architecture.excerpt.binary");
+    assert_eq!(key(x("huge.txt", 1, 1)), "architecture.excerpt.tooLarge");
+    assert_eq!(key(x("src", 1, 1)), "architecture.excerpt.notFile");
+    assert_eq!(x("gone.ts", 1, 1).unwrap_err().code(), ErrorCode::NotFound);
+    assert!(
+        !fs.reads().iter().any(|p| p.starts_with("/outside")),
+        "nothing outside the folder is read"
+    );
+}
+
+/// Runs a future of the in-memory file system, which is always ready, and drops its answer.
+trait NowOrNever {
+    fn now_or_never_ok(self);
+}
+
+impl<F: Future<Output = Result<()>>> NowOrNever for F {
+    fn now_or_never_ok(self) {
+        smol::block_on(self).unwrap();
+    }
+}
+
+// --------------------------------------------------------------------------------- settings
+
+#[test]
+fn the_settings_give_the_layers_of_a_folder_and_none_when_unset() {
+    use gitaverse_app_settings::{DiffLayer, SettingsServiceDeps, SettingsWriteOptions};
+    use gitaverse_ports::Platform;
+
+    let settings = SettingsService::new(SettingsServiceDeps {
+        store: Arc::new(InMemoryDocumentStore::new()),
+        clock: Arc::new(FakeClock::new()),
+        platform: Platform::Linux,
+        known_commands: None,
+    });
+    smol::block_on(settings.load(&o())).unwrap();
+    assert!(ArchSettingsSource::layers(&settings, "/repo").is_none());
+    let layers = vec![DiffLayer {
+        name: "Core".to_owned(),
+        patterns: vec!["src/**".to_owned()],
+    }];
+    smol::block_on(settings.set(
+        setting::UI_DIFF_LAYERS,
+        &layers,
+        &SettingsWriteOptions::repo("/repo"),
+    ))
+    .unwrap();
+    assert!(ArchSettingsSource::layers(&settings, "/repo").is_some());
+    assert!(ArchSettingsSource::layers(&settings, "/other").is_none());
+}

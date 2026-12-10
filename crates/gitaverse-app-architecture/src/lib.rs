@@ -16,8 +16,13 @@
 
 pub use gitaverse_arch_model as model;
 
+mod barrier;
+mod excerpt;
+mod export;
+mod paths;
 mod records;
 mod service;
+mod walk;
 
 pub use crate::records::{
     Discovered, Excerpt, ExportChange, ExportChoice, ExportFile, ExportPlan, ExportRequest, Phase,
@@ -25,5 +30,7 @@ pub use crate::records::{
 };
 pub use crate::service::{ArchSettingsSource, ArchitectureDeps, ArchitectureService, SAVED_PATH};
 
+#[cfg(test)]
+mod fs_tests;
 #[cfg(test)]
 mod tests;
