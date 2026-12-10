@@ -301,6 +301,12 @@ pub(crate) const STATES: &[State] = &[
         S::Pointing,
         "The worker selected, its first evidence row opened with a click",
     ),
+    s(
+        "select-config-evidence-dark",
+        G::Wave3,
+        S::Pointing,
+        "The config name STRIPE_SECRET_KEY selected, its evidence row open on the env file, names only",
+    ),
     mock(
         s(
             "legend-external-api-selected-dark",
@@ -478,6 +484,12 @@ pub(crate) const STATES: &[State] = &[
         G::Since,
         S::Since,
         "The removed Mailgun selected",
+    ),
+    s(
+        "since-select-removed-mailgun-evidence-dark",
+        G::Since,
+        S::Since,
+        "The removed Mailgun selected, its evidence row open on the baseline's file",
     ),
     s(
         "since-select-new-uncommitted-rabbitmq-dark",

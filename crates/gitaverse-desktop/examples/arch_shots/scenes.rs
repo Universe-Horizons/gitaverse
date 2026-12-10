@@ -6,7 +6,8 @@ use std::rc::Rc;
 
 use gitaverse_ui_model::ThemeKind;
 use gitaverse_ui_model::architecture::{
-    ArchMenu, Diagram, FLOW_REST_MS, LegendKey, Since, Status, StatusFilter, Tone, evidence_of,
+    ArchMenu, Diagram, ElementId, FLOW_REST_MS, LegendKey, Since, Status, StatusFilter, Tone,
+    evidence_of,
 };
 use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
 
@@ -119,6 +120,12 @@ fn pointing<D: Driver>(run: &Rc<Run>) {
     d.shot("select-worker-dark");
     d.open_first_evidence();
     d.shot("select-worker-evidence-dark");
+    // A config name selected, its evidence row open on the env file (names only).
+    d.store()
+        .select_arch_element(Some(ElementId::config_key("STRIPE_SECRET_KEY")));
+    d.rest();
+    d.open_first_evidence();
+    d.shot("select-config-evidence-dark");
     // The api selected and the legend's External API or SaaS pointed at; then Database.
     d.select(Some("api"));
     d.store()
@@ -239,6 +246,11 @@ fn since<D: Driver>(run: &Rc<Run>) {
         );
         d.select(Some(title));
         d.shot(name);
+        if title == "Mailgun" {
+            // Its evidence row open on the baseline's file.
+            d.open_first_evidence();
+            d.shot("since-select-removed-mailgun-evidence-dark");
+        }
     }
     d.select(Some("api"));
     d.store()
