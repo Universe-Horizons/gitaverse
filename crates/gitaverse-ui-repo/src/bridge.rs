@@ -17,6 +17,7 @@ use async_channel::{Receiver, Sender};
 use gitaverse_api::ApiClient;
 use gitaverse_api::events::{RepoChanged, RepoDegraded};
 use gitaverse_api_analysis::events::{AnalysisCacheOffer, AnalysisProgress};
+use gitaverse_api_architecture::events::ArchitectureProgress;
 use gitaverse_api_productivity::events::{FoldersScanProgress, ProfileChanged};
 use gitaverse_api_remote::NetworkProgressPayload;
 use gitaverse_api_remote::events::{CredentialRequested, NetworkProgress};
@@ -37,7 +38,13 @@ use gitaverse_ui_model::analysis::{
     CliStatus, KeyStatus, Mark,
 };
 
-use crate::service::{DEFAULT_LIMIT, RepoService, folder_repo, phase_of, repo_generations};
+use gitaverse_ui_model::architecture::{
+    ArchDiscovery, ArchDocument, ArchExportPlan, ArchExportRequest, ArchModel, Excerpt,
+};
+
+use crate::service::{
+    DEFAULT_LIMIT, RepoService, arch_phase_of, folder_repo, phase_of, repo_generations,
+};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -259,6 +266,16 @@ impl RepoBridge {
                     });
                 })
             };
+            let architecture = {
+                let emit = emit.clone();
+                client.on::<ArchitectureProgress>(move |p| {
+                    emit(BridgeEvent::ArchitectureProgress {
+                        root: p.root.clone(),
+                        phase: arch_phase_of(p.phase),
+                        files: p.files,
+                    });
+                })
+            };
             let profile = {
                 let emit = emit.clone();
                 client.on::<ProfileChanged>(move |_| emit(BridgeEvent::ProfileChanged))
@@ -284,6 +301,7 @@ impl RepoBridge {
                 credential,
                 analysis,
                 cache_offer,
+                architecture,
                 profile,
                 folder_scan,
                 progress,
@@ -892,6 +910,67 @@ impl GitBridge for RepoBridge {
         self.with_service(
             move |s| async move { s.analysis_marks(&repo_id, &result_key, &opts).await },
         )
+    }
+
+    fn architecture_discover(
+        &self,
+        root: String,
+        repo_id: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchDiscovery>> {
+        self.with_service(move |s| async move {
+            s.architecture_discover(&root, repo_id.as_deref(), &opts)
+                .await
+        })
+    }
+
+    fn architecture_save(
+        &self,
+        root: String,
+        document: ArchDocument,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        self.with_service(move |s| async move { s.architecture_save(&root, document, &opts).await })
+    }
+
+    fn architecture_export_preview(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchExportPlan>> {
+        self.with_service(move |s| async move {
+            s.architecture_export_preview(&root, &model, &request, &opts)
+                .await
+        })
+    }
+
+    fn architecture_export_write(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        self.with_service(move |s| async move {
+            s.architecture_export_write(&root, &model, &request, &opts)
+                .await
+        })
+    }
+
+    fn architecture_excerpt(
+        &self,
+        root: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        self.with_service(move |s| async move {
+            s.architecture_excerpt(&root, &path, start, lines, &opts)
+                .await
+        })
     }
 
     fn analysis_cache_count(&self, opts: CallOptions) -> BoxFuture<'static, BridgeResult<u64>> {
