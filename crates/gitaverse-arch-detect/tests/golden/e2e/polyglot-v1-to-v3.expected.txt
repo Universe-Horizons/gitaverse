@@ -15,6 +15,8 @@ flowchart LR
   g_legend_external["External API or SaaS"]
   g_legend_pipeline["CI pipeline"]
   g_legend_neutral["Other"]
+  g_legend_layer_0["Layer: packages/"]
+  g_legend_layer_1["Layer: services/"]
   g_legend_inferred["inferred (≈)"]
   g_legend_new["NEW"]
   g_legend_changed["CHANGED"]
@@ -30,6 +32,8 @@ flowchart LR
   classDef k_pipeline fill:#00729E,stroke:#0030DE,stroke-width:1.5px,color:#FFFFFF;
   classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
   classDef k_worker fill:#CB5A01,stroke:#8B3111,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
   classDef removed fill:#ECEEF2,stroke:#C13636,stroke-width:2px,stroke-dasharray:2 3,color:#566070;
   class g_legend_actor k_actor;
   class g_legend_service k_service;
@@ -39,6 +43,8 @@ flowchart LR
   class g_legend_external k_external;
   class g_legend_pipeline k_pipeline;
   class g_legend_neutral k_neutral;
+  class g_legend_layer_0 layer_0;
+  class g_legend_layer_1 layer_1;
   class g_legend_inferred k_neutral_approx;
   class g_legend_new k_neutral_new;
   class g_legend_changed k_neutral_changed;
@@ -49,6 +55,7 @@ flowchart LR
   g_legend_cache ~~~ g_legend_database
   g_legend_external ~~~ g_legend_pipeline
   g_legend_pipeline ~~~ g_legend_neutral
+  g_legend_layer_0 ~~~ g_legend_layer_1
   g_legend_inferred ~~~ g_legend_new
   g_legend_new ~~~ g_legend_changed
   g_legend_changed ~~~ g_legend_removed
@@ -146,7 +153,7 @@ flowchart LR
 | api (component) | CHANGED | Technology: Express, Node.js, TypeScript → BullMQ, Express, Node.js, TypeScript |
 | db (container) | CHANGED | Image: postgres:15 → postgres:16 |
 | api (container) | CHANGED | Config names: DATABASE_URL, JWT_SECRET, PORT → DATABASE_URL, JWT_SECRET, PORT, REDIS_URL, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET; Entry points: http: GET /orders, http: POST /auth/login, http: POST /auth/signup, http: POST /orders → http: GET /orders, http: POST /auth/login, http: POST /auth/signup, http: POST /checkout, http: POST /orders, webhook: POST /webhooks/stripe |
-| local (environment) | CHANGED | Deployments: ctr:compose#db on Docker Compose, ctr:services/api#api on Docker Compose, ctr:services/mailer#mailer on Docker Compose → ctr:compose#db on Docker Compose, ctr:compose#redis on Docker Compose, ctr:services/api#api on Docker Compose, ctr:services/worker#worker on Docker Compose |
+| local (environment) | CHANGED | Deployments: db on Docker Compose, api on Docker Compose, mailer on Docker Compose → db on Docker Compose, redis on Docker Compose, api on Docker Compose, worker on Docker Compose |
 | SMTP_HOST (configuration name) | REMOVED | — |
 | SMTP_USER (configuration name) | REMOVED | — |
 | mailer (component) | REMOVED | — |
@@ -212,9 +219,9 @@ flowchart LR
 |  | [.github/workflows/ci.yml:5](.github/workflows/ci.yml#L5) | on.push.branches | exact |
 | Developer → Deploy: tag | [.github/workflows/deploy.yml:4](.github/workflows/deploy.yml#L4) | on.push.tags | exact |
 | Operator → Deploy: runs by hand | [.github/workflows/deploy.yml:5](.github/workflows/deploy.yml#L5) | on.workflow_dispatch | exact |
-| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /auth/signup | approximate |
-|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /auth/login | approximate |
-|  | [services/api/src/routes/checkout.ts:10](services/api/src/routes/checkout.ts#L10) | POST /checkout | approximate |
+| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /signup, mounted at /auth (services/api/src/server.ts:10) | approximate |
+|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /login, mounted at /auth (services/api/src/server.ts:10) | approximate |
+|  | [services/api/src/routes/checkout.ts:10](services/api/src/routes/checkout.ts#L10) | POST /, mounted at /checkout (services/api/src/server.ts:12) | approximate |
 |  | and 2 more |  |  |
 | api → GitHub Container Registry: pulls image | [docker-compose.prod.yml:2-3](docker-compose.prod.yml#L2-L3) | services.api | exact |
 | api → Stripe: HTTPS/JSON | [services/api/package.json:17](services/api/package.json#L17) | dependency stripe | exact |
@@ -225,7 +232,7 @@ flowchart LR
 | worker → SendGrid: HTTPS/JSON | [services/worker/package.json:11](services/worker/package.json#L11) | dependency @sendgrid/mail | exact |
 |  | [services/worker/src/index.ts:3](services/worker/src/index.ts#L3) | import @sendgrid/mail | approximate |
 |  | [services/worker/src/index.ts:5](services/worker/src/index.ts#L5) | process.env.SENDGRID_API_KEY | guess |
-| Stripe → api: webhook POST /webhooks/stripe (approximate) | [services/api/src/routes/webhooks.ts:9](services/api/src/routes/webhooks.ts#L9) | POST /webhooks/stripe | approximate |
+| Stripe → api: webhook POST /webhooks/stripe (approximate) | [services/api/src/routes/webhooks.ts:9](services/api/src/routes/webhooks.ts#L9) | POST /stripe, mounted at /webhooks (services/api/src/server.ts:8) | approximate |
 | build-image → GitHub Container Registry: pushes image | [.github/workflows/deploy.yml:16-20](.github/workflows/deploy.yml#L16-L20) | jobs.build-image.steps\[2\] uses docker/build-push-action | exact |
 
 </details>
@@ -341,9 +348,9 @@ What differs between environments:
 | worker | [docker-compose.yml:15-23](docker-compose.yml#L15-L23) | services.worker | exact |
 |  | [services/worker/Dockerfile:1](services/worker/Dockerfile#L1) | FROM node:22-alpine | exact |
 |  | [services/worker/package.json:6](services/worker/package.json#L6) | scripts.start | exact |
-| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /auth/signup | approximate |
-|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /auth/login | approximate |
-|  | [services/api/src/routes/checkout.ts:10](services/api/src/routes/checkout.ts#L10) | POST /checkout | approximate |
+| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /signup, mounted at /auth (services/api/src/server.ts:10) | approximate |
+|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /login, mounted at /auth (services/api/src/server.ts:10) | approximate |
+|  | [services/api/src/routes/checkout.ts:10](services/api/src/routes/checkout.ts#L10) | POST /, mounted at /checkout (services/api/src/server.ts:12) | approximate |
 |  | and 2 more |  |  |
 | api → db: SQL | [services/api/package.json:11](services/api/package.json#L11) | dependency pg | exact |
 | api → redis: queue "emails" (approximate) | [services/api/src/queue.ts:6](services/api/src/queue.ts#L6) | queue "emails" | approximate |
@@ -366,7 +373,7 @@ What differs between environments:
 | worker → SendGrid: HTTPS/JSON | [services/worker/package.json:11](services/worker/package.json#L11) | dependency @sendgrid/mail | exact |
 |  | [services/worker/src/index.ts:3](services/worker/src/index.ts#L3) | import @sendgrid/mail | approximate |
 |  | [services/worker/src/index.ts:5](services/worker/src/index.ts#L5) | process.env.SENDGRID_API_KEY | guess |
-| Stripe → api: webhook POST /webhooks/stripe (approximate) | [services/api/src/routes/webhooks.ts:9](services/api/src/routes/webhooks.ts#L9) | POST /webhooks/stripe | approximate |
+| Stripe → api: webhook POST /webhooks/stripe (approximate) | [services/api/src/routes/webhooks.ts:9](services/api/src/routes/webhooks.ts#L9) | POST /stripe, mounted at /webhooks (services/api/src/server.ts:8) | approximate |
 | local | [docker-compose.yml:2-14](docker-compose.yml#L2-L14) | services.api | exact |
 |  | [docker-compose.yml:15-23](docker-compose.yml#L15-L23) | services.worker | exact |
 |  | [docker-compose.yml:24-25](docker-compose.yml#L24-L25) | services.redis | exact |
@@ -400,10 +407,10 @@ flowchart TB
   subgraph g_layer_1["services/"]
     cmp_services_api["api<br/>Package · BullMQ, Express, Node.js, TypeScript"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_packages_shared k_service;
-  class cmp_services_api k_cache;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_packages_shared layer_0;
+  class cmp_services_api layer_1;
   cmp_services_api --> cmp_packages_shared
 ```
 
@@ -417,10 +424,10 @@ flowchart TB
   subgraph g_layer_1["services/"]
     cmp_services_worker["worker<br/>Package · BullMQ, Node.js"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_packages_shared k_service;
-  class cmp_services_worker k_cache;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_packages_shared layer_0;
+  class cmp_services_worker layer_1;
   cmp_services_worker --> cmp_packages_shared
 ```
 
@@ -596,5 +603,10 @@ flowchart LR
 | deploy-staging | [.github/workflows/deploy.yml:21-27](.github/workflows/deploy.yml#L21-L27) | jobs.deploy-staging | exact |
 
 </details>
+
+### What was read
+
+- Looked for and not found: Cargo manifests, a Procfile, SQL migrations.
+- Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

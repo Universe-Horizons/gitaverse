@@ -1,8 +1,8 @@
 //! End to end with the export (E): each fixture discovered and rendered with
 //! `gitaverse_arch_export::render`, against `tests/golden/e2e/<fixture>.expected.txt` (`.txt` on
 //! purpose: `cargo xtask check-docs` reads every `.md`; `GOLDEN_RECORD=1` rewrites them), with
-//! no lint issue; the colours of the shop's parts; and the shop's third version with what
-//! changed since its first.
+//! no lint issue; the colours of the shop's parts; the shop's layers in the legend and what was
+//! read; and the shop's third version with what changed since its first, named without ids.
 
 #![allow(
     clippy::unwrap_used,
@@ -85,6 +85,70 @@ fn class_of(block: &str, node: &str) -> Option<String> {
     })
 }
 
+/// The text of the section `heading` (a `### ` line) up to the next `### ` heading.
+fn section<'a>(doc: &'a str, heading: &str) -> &'a str {
+    let start = doc
+        .find(&format!("\n### {heading}\n"))
+        .unwrap_or_else(|| panic!("the section {heading:?}"));
+    let body = &doc[start + 1..];
+    let end = body[4..].find("\n### ").map_or(body.len(), |i| i + 4);
+    &body[..end]
+}
+
+/// The cells of the rows of the Markdown tables of `text`, header and separator rows left out.
+fn table_cells(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| l.starts_with('|') && !l.starts_with("| ---") && !l.starts_with("| Part |"))
+        .flat_map(|l| {
+            l.trim_matches('|')
+                .split(" | ")
+                .map(|c| c.trim().to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Every element id of `model`, as text.
+fn ids_of(model: &gitaverse_arch_model::ArchModel) -> Vec<String> {
+    let mut ids = vec![model.system.id.as_str().to_owned()];
+    ids.extend(model.actors.iter().map(|x| x.id.as_str().to_owned()));
+    ids.extend(model.externals.iter().map(|x| x.id.as_str().to_owned()));
+    ids.extend(model.containers.iter().map(|x| x.id.as_str().to_owned()));
+    ids.extend(model.components.iter().map(|x| x.id.as_str().to_owned()));
+    ids.extend(model.entities.iter().map(|x| x.id.as_str().to_owned()));
+    ids.extend(model.relations.iter().map(|x| x.id.as_str().to_owned()));
+    ids.extend(model.environments.iter().map(|x| x.id.as_str().to_owned()));
+    for p in &model.pipelines {
+        ids.push(p.id.as_str().to_owned());
+        ids.extend(p.jobs.iter().map(|j| j.id.as_str().to_owned()));
+    }
+    ids.extend(model.flows.iter().map(|x| x.id.as_str().to_owned()));
+    ids.extend(model.config.iter().map(|c| c.id().as_str().to_owned()));
+    ids
+}
+
+/// Whether `text` holds what reads as an element id: a kind prefix (`ctr:`, `ext:`, …) at the
+/// start or after a character that is not a letter, followed by something other than a space.
+fn holds_id_shape(text: &str) -> bool {
+    const PREFIXES: [&str; 12] = [
+        "ctr", "ext", "env", "cmp", "job", "pipe", "ent", "act", "cfg", "flow", "rel", "sys",
+    ];
+    PREFIXES.iter().any(|p| {
+        let needle = format!("{p}:");
+        text.match_indices(&needle).any(|(at, _)| {
+            let before_ok = text[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_ascii_alphabetic());
+            let after_ok = text[at + needle.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c != ' ');
+            before_ok && after_ok
+        })
+    })
+}
+
 #[test]
 fn every_fixture_renders_as_its_golden_document_and_lints_clean() {
     for (name, dir) in FIXTURES {
@@ -137,6 +201,46 @@ fn the_shop_wears_the_colours_of_its_kinds() {
 }
 
 #[test]
+fn the_shop_names_its_layers_in_the_legend_and_says_what_was_read() {
+    let m = fixture_model("polyglot/v3");
+    let doc = render(&m, &ExportSections::default(), "", None);
+    let blocks = blocks(&doc);
+    let legend = blocks.first().expect("the legend");
+    // The class each layer's legend entry wears.
+    let layer_class = |layer: &str| {
+        let (node, _) = nodes(legend)
+            .into_iter()
+            .find(|(_, label)| *label == format!("Layer: {layer}"))
+            .unwrap_or_else(|| panic!("the legend holds Layer: {layer}"));
+        class_of(legend, &node).expect("the class of the legend entry")
+    };
+    let (services, packages) = (layer_class("services/"), layer_class("packages/"));
+    assert_ne!(services, packages);
+    for (class, layer) in [(&services, "services/"), (&packages, "packages/")] {
+        assert!(class.starts_with("layer_"), "{layer} wears {class}");
+    }
+    let id = |text: &str| mermaid_id(&gitaverse_arch_model::ElementId::parse(text).unwrap());
+    for (element, class) in [
+        ("cmp:services/api", &services),
+        ("cmp:packages/shared", &packages),
+    ] {
+        let node = id(element);
+        let worn: Vec<String> = blocks.iter().filter_map(|b| class_of(b, &node)).collect();
+        assert!(!worn.is_empty(), "{element} is drawn");
+        assert!(
+            worn.iter().all(|c| c == class),
+            "{element} wears {worn:?}, not {class}"
+        );
+    }
+    let read = section(&doc, "What was read");
+    assert!(
+        read.contains("- Looked for and not found: Cargo manifests, a Procfile, SQL migrations.\n"),
+        "{read}"
+    );
+    assert!(read.contains("- Left out on purpose: "), "{read}");
+}
+
+#[test]
 fn the_shop_since_v1_shows_what_is_new_changed_and_removed() {
     let (v1, v3) = (fixture_model("polyglot/v1"), fixture_model("polyglot/v3"));
     let d = diff(&v1, &v3);
@@ -174,5 +278,25 @@ fn the_shop_since_v1_shows_what_is_new_changed_and_removed() {
     assert!(
         wears("ctr:services/mailer#mailer", "removed"),
         "mailer removed"
+    );
+
+    // The table of what changed names parts, never by their element ids.
+    let cells = table_cells(section(&doc, "What changed since v1"));
+    assert!(cells.len() > 30, "{} cells", cells.len());
+    let ids: Vec<String> = ids_of(&v1).into_iter().chain(ids_of(&v3)).collect();
+    for c in &cells {
+        assert!(!holds_id_shape(c), "an element id in {c:?}");
+        for i in &ids {
+            assert!(!c.contains(i.as_str()), "{i} in {c:?}");
+        }
+    }
+    let local = cells
+        .iter()
+        .position(|c| c == "local (environment)")
+        .expect("the row of the environment local");
+    assert!(
+        cells[local + 2].starts_with("Deployments: db on Docker Compose, api on Docker Compose"),
+        "{}",
+        cells[local + 2]
     );
 }

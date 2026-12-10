@@ -10,25 +10,28 @@ flowchart LR
   g_legend_actor["Actor"]
   g_legend_frontend["Frontend"]
   g_legend_service["Service or API"]
-  g_legend_cache["Cache"]
   g_legend_neutral["Other"]
+  g_legend_layer_0["Layer: apps/"]
+  g_legend_layer_1["Layer: libs/"]
   g_legend_inferred["inferred (≈)"]
   classDef k_actor fill:#FFAE93,stroke:#C2736E,stroke-width:1.5px,color:#0D0F13;
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
   classDef k_frontend fill:#E679B4,stroke:#B43278,stroke-width:1.5px,color:#0D0F13;
   classDef k_neutral fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13;
   classDef k_neutral_approx fill:#D7DBE3,stroke:#566070,stroke-width:1.5px,color:#0D0F13,stroke-dasharray:4 3;
   classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
   class g_legend_actor k_actor;
   class g_legend_frontend k_frontend;
   class g_legend_service k_service;
-  class g_legend_cache k_cache;
   class g_legend_neutral k_neutral;
+  class g_legend_layer_0 layer_0;
+  class g_legend_layer_1 layer_1;
   class g_legend_inferred k_neutral_approx;
   g_legend_actor ~~~ g_legend_frontend
   g_legend_frontend ~~~ g_legend_service
-  g_legend_service ~~~ g_legend_cache
-  g_legend_cache ~~~ g_legend_neutral
+  g_legend_service ~~~ g_legend_neutral
+  g_legend_layer_0 ~~~ g_legend_layer_1
 ```
 
 ### System context
@@ -89,8 +92,7 @@ flowchart LR
 
 </details>
 
-- api: Where this runs is not stated in this repository
-- web: Where this runs is not stated in this repository
+- api, web: Where this runs is not stated in this repository
 
 ### Components
 
@@ -101,8 +103,8 @@ flowchart TB
   subgraph g_layer_0["apps/"]
     cmp_apps_api["api<br/>Package · Fastify, Node.js"]
   end
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_apps_api k_service;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  class cmp_apps_api layer_0;
 ```
 
 #### web
@@ -115,10 +117,10 @@ flowchart TB
   subgraph g_layer_1["libs/"]
     cmp_libs_ui["ui<br/>Package · Node.js"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_apps_web k_service;
-  class cmp_libs_ui k_cache;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_apps_web layer_0;
+  class cmp_libs_ui layer_1;
   cmp_apps_web --> cmp_libs_ui
 ```
 
@@ -145,5 +147,10 @@ No key flows were found in this repository.
 ### CI/CD
 
 No CI/CD workflows were found in this repository.
+
+### What was read
+
+- Looked for and not found: Cargo manifests, compose files, Dockerfiles, configuration names, external systems, GitHub Actions workflows, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), Prisma schemas, a Procfile, SQL migrations.
+- Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->

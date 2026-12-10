@@ -15,6 +15,8 @@ flowchart LR
   g_legend_external["External API or SaaS"]
   g_legend_pipeline["CI pipeline"]
   g_legend_neutral["Other"]
+  g_legend_layer_0["Layer: packages/"]
+  g_legend_layer_1["Layer: services/"]
   g_legend_inferred["inferred (≈)"]
   classDef k_actor fill:#FFAE93,stroke:#C2736E,stroke-width:1.5px,color:#0D0F13;
   classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
@@ -25,6 +27,8 @@ flowchart LR
   classDef k_pipeline fill:#00729E,stroke:#0030DE,stroke-width:1.5px,color:#FFFFFF;
   classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
   classDef k_worker fill:#CB5A01,stroke:#8B3111,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
   class g_legend_actor k_actor;
   class g_legend_service k_service;
   class g_legend_worker k_worker;
@@ -33,6 +37,8 @@ flowchart LR
   class g_legend_external k_external;
   class g_legend_pipeline k_pipeline;
   class g_legend_neutral k_neutral;
+  class g_legend_layer_0 layer_0;
+  class g_legend_layer_1 layer_1;
   class g_legend_inferred k_neutral_approx;
   g_legend_actor ~~~ g_legend_service
   g_legend_service ~~~ g_legend_worker
@@ -40,6 +46,7 @@ flowchart LR
   g_legend_cache ~~~ g_legend_database
   g_legend_external ~~~ g_legend_pipeline
   g_legend_pipeline ~~~ g_legend_neutral
+  g_legend_layer_0 ~~~ g_legend_layer_1
 ```
 
 ### System context
@@ -85,9 +92,9 @@ flowchart LR
 |  | and 3 more |  |  |
 | Developer → CI: pull request, push | [.github/workflows/ci.yml:3](.github/workflows/ci.yml#L3) | on.pull_request | exact |
 |  | [.github/workflows/ci.yml:5](.github/workflows/ci.yml#L5) | on.push.branches | exact |
-| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /auth/signup | approximate |
-|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /auth/login | approximate |
-|  | [services/api/src/routes/orders.ts:7](services/api/src/routes/orders.ts#L7) | GET /orders | approximate |
+| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /signup, mounted at /auth (services/api/src/server.ts:7) | approximate |
+|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /login, mounted at /auth (services/api/src/server.ts:7) | approximate |
+|  | [services/api/src/routes/orders.ts:7](services/api/src/routes/orders.ts#L7) | GET /, mounted at /orders (services/api/src/server.ts:8) | approximate |
 |  | and 1 more |  |  |
 | User → mailer: HTTP (guess) | [services/mailer/src/index.ts:13](services/mailer/src/index.ts#L13) | POST /send | approximate |
 | mailer → SMTP server: SMTP | [services/mailer/package.json:10](services/mailer/package.json#L10) | dependency nodemailer | exact |
@@ -186,9 +193,9 @@ flowchart LR
 | worker | [docker-compose.yml:20-28](docker-compose.yml#L20-L28) | services.worker | exact |
 |  | [services/worker/Dockerfile:1](services/worker/Dockerfile#L1) | FROM node:22-alpine | exact |
 |  | [services/worker/package.json:6](services/worker/package.json#L6) | scripts.start | exact |
-| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /auth/signup | approximate |
-|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /auth/login | approximate |
-|  | [services/api/src/routes/orders.ts:7](services/api/src/routes/orders.ts#L7) | GET /orders | approximate |
+| User → api: HTTP (guess) | [services/api/src/routes/auth.ts:10](services/api/src/routes/auth.ts#L10) | POST /signup, mounted at /auth (services/api/src/server.ts:7) | approximate |
+|  | [services/api/src/routes/auth.ts:17](services/api/src/routes/auth.ts#L17) | POST /login, mounted at /auth (services/api/src/server.ts:7) | approximate |
+|  | [services/api/src/routes/orders.ts:7](services/api/src/routes/orders.ts#L7) | GET /, mounted at /orders (services/api/src/server.ts:8) | approximate |
 |  | and 1 more |  |  |
 | User → mailer: HTTP (guess) | [services/mailer/src/index.ts:13](services/mailer/src/index.ts#L13) | POST /send | approximate |
 | api → db: SQL | [services/api/package.json:11](services/api/package.json#L11) | dependency pg | exact |
@@ -234,10 +241,10 @@ flowchart TB
   subgraph g_layer_1["services/"]
     cmp_services_api["api<br/>Package · BullMQ, Express, Node.js, TypeScript"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_packages_shared k_service;
-  class cmp_services_api k_cache;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_packages_shared layer_0;
+  class cmp_services_api layer_1;
   cmp_services_api --> cmp_packages_shared
 ```
 
@@ -248,8 +255,8 @@ flowchart TB
   subgraph g_layer_1["services/"]
     cmp_services_mailer["mailer<br/>Package · Express, Node.js"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  class cmp_services_mailer k_cache;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_services_mailer layer_1;
 ```
 
 #### worker
@@ -262,10 +269,10 @@ flowchart TB
   subgraph g_layer_1["services/"]
     cmp_services_worker["worker<br/>Package · BullMQ, Node.js"]
   end
-  classDef k_cache fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
-  classDef k_service fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
-  class cmp_packages_shared k_service;
-  class cmp_services_worker k_cache;
+  classDef layer_0 fill:#56B4E9,stroke:#0072B2,stroke-width:1.5px,color:#0D0F13;
+  classDef layer_1 fill:#C6A002,stroke:#757313,stroke-width:1.5px,color:#0D0F13;
+  class cmp_packages_shared layer_0;
+  class cmp_services_worker layer_1;
   cmp_services_worker --> cmp_packages_shared
 ```
 
@@ -370,5 +377,10 @@ flowchart LR
 | test | [.github/workflows/ci.yml:13-19](.github/workflows/ci.yml#L13-L19) | jobs.test | exact |
 
 </details>
+
+### What was read
+
+- Looked for and not found: Cargo manifests, hosting files (fly.toml, vercel.json, netlify.toml, render.yaml), a Procfile, SQL migrations.
+- Left out on purpose: test data folders (fixtures, testdata, golden, snapshots), test code, build scripts, benches and examples.
 
 <!-- gitaverse:architecture:end -->
