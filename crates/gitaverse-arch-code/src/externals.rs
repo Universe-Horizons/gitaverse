@@ -1,6 +1,13 @@
 //! What the code talks to: catalogue products found through manifest dependencies, SDK imports,
-//! URL hosts in string literals, connection-string schemes, programs run as commands and
-//! programs named by their executable's file name; and unknown HTTP APIs by their host.
+//! URL hosts in string literals, string literals that are a catalogue host on their own,
+//! connection-string schemes, programs run as commands and programs named by their executable's
+//! file name; and unknown HTTP APIs by their host.
+//!
+//! A string literal whose whole content is a host name (`"gitlab.com"`, `"gitlab.com:443"`)
+//! counts as a URL with that host when the catalogue knows the host: code that keeps a host
+//! apart from its URLs builds them from it. A bare host the catalogue does not know gives
+//! nothing, since no guess is made from a bare word; nor does a literal with anything beside the
+//! host (a path, a space, an at sign, a placeholder).
 //!
 //! A program is found two ways. `Command::new("git")` in Rust, or `spawn('kubectl', …)` in a
 //! JavaScript file that imports a process module, runs it (`runs git`). And a string literal
@@ -425,7 +432,43 @@ fn scheme_matched(scheme: &str) -> String {
     format!("scheme {}://", scheme.to_ascii_lowercase())
 }
 
-/// URL hosts and connection-string schemes in the string literals of `src`.
+/// The longest host name (RFC 1035), in bytes.
+const MAX_HOST_LEN: usize = 253;
+
+/// The host name that a literal holds and nothing else: its content trimmed, without one
+/// `:port` (digits) at the end and a trailing dot, in lower case. `None` unless it has at least
+/// two labels separated by dots, every label is letters, digits and hyphens and neither starts
+/// nor ends with a hyphen, and the whole is at most 253 bytes.
+pub(crate) fn bare_host(literal: &str) -> Option<String> {
+    let mut host = literal.trim();
+    if let Some((head, port)) = host.rsplit_once(':')
+        && !port.is_empty()
+        && port.bytes().all(|b| b.is_ascii_digit())
+    {
+        host = head;
+    }
+    let host = host.strip_suffix('.').unwrap_or(host);
+    if host.len() > MAX_HOST_LEN {
+        return None;
+    }
+    let mut labels = 0_usize;
+    for label in host.split('.') {
+        let fits = !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !fits {
+            return None;
+        }
+        labels += 1;
+    }
+    (labels >= 2).then(|| host.to_ascii_lowercase())
+}
+
+/// URL hosts, bare catalogue hosts and connection-string schemes in the string literals of
+/// `src`.
 pub(crate) fn string_uses(src: &Source<'_>, cat: &Catalogue, uses: &mut Vec<UseFact>) {
     let text = src.lexed.no_comments.as_str();
     for &(a, b) in &src.lexed.strings {
@@ -433,6 +476,12 @@ pub(crate) fn string_uses(src: &Source<'_>, cat: &Catalogue, uses: &mut Vec<UseF
             continue;
         };
         if !content.contains("://") {
+            if let Some(host) = bare_host(content)
+                && let Some(p) = cat.host(&host)
+            {
+                let lead = content.len() - content.trim_start().len();
+                uses.push(host_use(p, src.path, src.lines.at(a + lead), &host));
+            }
             continue;
         }
         for hit in urls(content) {
@@ -459,6 +508,21 @@ pub(crate) fn text_schemes(path: &str, text: &str, cat: &Catalogue, uses: &mut V
     }
 }
 
+/// A use of the catalogue product `p` through its host `host`, written at `line` of `path`.
+fn host_use(p: &Record, path: &str, line: LineSpan, host: &str) -> UseFact {
+    use_fact(
+        p,
+        UseVia::Url,
+        evidence(
+            path,
+            Some(line),
+            host,
+            "externals.host",
+            Confidence::Heuristic,
+        ),
+    )
+}
+
 fn url_use(
     path: &str,
     line: LineSpan,
@@ -473,17 +537,7 @@ fn url_use(
             return;
         }
         if let Some(p) = cat.host(&hit.host) {
-            uses.push(use_fact(
-                p,
-                UseVia::Url,
-                evidence(
-                    path,
-                    Some(line),
-                    &hit.host,
-                    "externals.host",
-                    Confidence::Heuristic,
-                ),
-            ));
+            uses.push(host_use(p, path, line, &hit.host));
         } else if !ignored_host(&hit.host) && looks_like_api(&hit.host, hit.path) {
             uses.push(UseFact {
                 product: None,

@@ -304,3 +304,108 @@ fn a_literal_in_a_comment_or_in_test_code_names_nothing() {
     let ts = "// const p = 'git.exe';\n/* 'docker.exe' */\nexport const x = 1;\n";
     assert_eq!(source_uses("src/a.ts", ts), []);
 }
+
+#[test]
+fn a_literal_that_is_a_catalogue_host_gives_its_product() {
+    let rs = "fn hosts() -> Vec<String> {\n    vec![\"gitlab.com\".to_owned()]\n}\nfn matches(h: &str) -> bool {\n    h == \"GitLab.com:443\"\n}\n";
+    let uses = source_uses("src/lib.rs", rs);
+    assert_eq!(products(&uses), ["gitlab-api", "gitlab-api"]);
+    assert_eq!(
+        matched(&uses),
+        [("gitlab.com".to_owned(), 2), ("gitlab.com".to_owned(), 5)]
+    );
+    for u in &uses {
+        assert_eq!(u.name.as_ref(), "GitLab API");
+        assert_eq!(u.category, ExternalCategory::SourceHosting);
+        assert_eq!(u.via, UseVia::Url);
+        assert_eq!(u.evidence.detector.as_ref(), "externals.host");
+        assert_eq!(u.evidence.confidence, Confidence::Heuristic);
+    }
+}
+
+#[test]
+fn a_bare_host_under_a_catalogue_suffix_gives_its_product() {
+    let ts = "export const HOOKS = 'hooks.slack.com';\nexport const ROOT = \"slack.com.\";\n";
+    let uses = source_uses("src/notify.ts", ts);
+    assert_eq!(products(&uses), ["slack-api", "slack-api"]);
+    assert_eq!(
+        matched(&uses),
+        [
+            ("hooks.slack.com".to_owned(), 1),
+            ("slack.com".to_owned(), 2)
+        ]
+    );
+}
+
+#[test]
+fn a_bare_host_gives_the_same_fact_as_a_url_with_it() {
+    let bare = source_uses("src/a.rs", "const H: &str = \"gitlab.com\";\n");
+    let url = source_uses(
+        "src/a.rs",
+        "const H: &str = \"https://gitlab.com/api/v4\";\n",
+    );
+    assert_eq!(bare, url);
+}
+
+#[test]
+fn only_a_whole_known_host_is_a_use() {
+    for literal in [
+        "docs.gitlab.com",
+        "notgitlab.com",
+        "gitlab.com/group/project",
+        "clone it from gitlab.com today",
+        "gitlab .com",
+        "git@gitlab.com",
+        "{host}",
+        "gitlab.com:",
+        "gitlab.com:https",
+        "-gitlab.com",
+        "gitlab-.com",
+        "gitlab..com",
+        "api.acme.io",
+        "gitlab",
+    ] {
+        let rs = format!("const X: &str = \"{literal}\";\n");
+        assert!(
+            source_uses("src/a.rs", &rs).is_empty(),
+            "{literal} is no use"
+        );
+    }
+    let ts = "const h = `${host}.gitlab.com`;\nconst t = `{host}`;\n";
+    assert_eq!(source_uses("src/a.ts", ts), []);
+}
+
+#[test]
+fn bare_host_reads_one_host_name_and_nothing_else() {
+    assert_eq!(bare_host(" GitLab.COM:443 ").as_deref(), Some("gitlab.com"));
+    assert_eq!(bare_host("gitlab.com.").as_deref(), Some("gitlab.com"));
+    assert_eq!(bare_host("a-b.c9").as_deref(), Some("a-b.c9"));
+    let longest = format!("{}.{}", "a".repeat(63), ["b"; 95].join("."));
+    assert_eq!(longest.len(), 253);
+    assert_eq!(bare_host(&longest).as_deref(), Some(longest.as_str()));
+    for no in [
+        "",
+        "gitlab",
+        "gitlab.com/x",
+        "gitlab.com:443:1",
+        "gitlab .com",
+        "user@gitlab.com",
+        "{host}",
+        "gitlab_x.com",
+        ".gitlab.com",
+        "gitlab.com..",
+        "-a.com",
+        "a-.com",
+        "a.b:",
+        "a.b:-1",
+    ] {
+        assert_eq!(bare_host(no), None, "{no}");
+    }
+    assert_eq!(bare_host(&format!("a{longest}")), None, "254 bytes");
+}
+
+#[test]
+fn a_bare_host_in_a_comment_or_in_test_code_names_nothing() {
+    let rs = "// let h = \"gitlab.com\";\n/// `\"gitlab.com\"`\nfn f() {}\n\n#[cfg(test)]\nmod tests {\n    const H: &str = \"gitlab.com\";\n}\n";
+    assert_eq!(source_uses("src/a.rs", rs), []);
+}
