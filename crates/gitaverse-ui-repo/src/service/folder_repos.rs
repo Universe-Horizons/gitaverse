@@ -91,11 +91,35 @@ impl RepoService {
     }
 }
 
-/// The view model's repository of a scan's.
+/// A linked worktree's main repository as the row names it: its path relative to the scanned
+/// folder, with `/` separators, when it lies inside that folder; otherwise the core's absolute
+/// path. The scanned folder, in the scan's spelling, is the row's `path` without its trailing
+/// `rel` (`path` is `<folder>/<rel>`). When `path` does not end in `rel`, or `main` does not
+/// lie below the folder, `main` is left as it is.
+fn main_as_named(r: &FolderRepoDto, main: &str) -> String {
+    let rel = r.rel.trim_matches('/');
+    let path = r.path.replace('\\', "/");
+    let below = (!rel.is_empty())
+        .then(|| path.strip_suffix(rel))
+        .flatten()
+        .filter(|folder| folder.ends_with('/'))
+        .and_then(|folder| {
+            main.replace('\\', "/")
+                .strip_prefix(folder)
+                .map(str::to_owned)
+        })
+        .map(|rest| rest.trim_end_matches('/').to_owned())
+        .filter(|rest| !rest.is_empty());
+    below.unwrap_or_else(|| main.to_owned())
+}
+
+/// The view model's repository of a scan's (also of a `folders.scanProgress` event's): a linked
+/// worktree's main repository inside the scanned folder is named relative to it
+/// ([`main_as_named`]).
 pub(crate) fn to_repo(r: &FolderRepoDto) -> FolderRepo {
     let kind = match r.kind.as_str() {
         "linkedWorktree" => FolderRepoKind::LinkedWorktree {
-            main: r.main.clone(),
+            main: r.main.as_deref().map(|main| main_as_named(r, main)),
         },
         "submodule" => FolderRepoKind::Submodule,
         "bare" => FolderRepoKind::Bare,

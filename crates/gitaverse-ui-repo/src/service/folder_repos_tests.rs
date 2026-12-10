@@ -53,15 +53,75 @@ fn a_repository_keeps_its_kind_and_its_main() {
         FolderRepoKind::Submodule
     );
     assert_eq!(to_repo(&repo("bare", None)).kind, FolderRepoKind::Bare);
-    let linked = to_repo(&repo("linkedWorktree", Some("shop/api")));
+    // The main repository lies outside the scanned folder `/w`: its absolute path stays.
+    let linked = to_repo(&repo("linkedWorktree", Some("/elsewhere/main")));
     assert_eq!(
         linked.kind,
         FolderRepoKind::LinkedWorktree {
-            main: Some("shop/api".to_owned())
+            main: Some("/elsewhere/main".to_owned())
         }
     );
     assert!(linked.via_symlink);
     assert_eq!((linked.depth, linked.rel.as_str()), (2, "shop/api"));
+}
+
+fn worktree(path: &str, rel: &str, main: Option<&str>) -> FolderRepoKind {
+    to_repo(&FolderRepoDto {
+        path: path.to_owned(),
+        rel: rel.to_owned(),
+        kind: "linkedWorktree".to_owned(),
+        main: main.map(str::to_owned),
+        via_symlink: false,
+        depth: 2,
+    })
+    .kind
+}
+
+fn main_of(main: &str) -> FolderRepoKind {
+    FolderRepoKind::LinkedWorktree {
+        main: Some(main.to_owned()),
+    }
+}
+
+#[test]
+fn a_main_repository_inside_the_folder_is_named_relative_to_it() {
+    let hotfix = |main: Option<&str>| worktree("/w/shop/api-hotfix", "shop/api-hotfix", main);
+    assert_eq!(hotfix(Some("/w/shop/api")), main_of("shop/api"));
+    assert_eq!(hotfix(Some("/w/shop/api/")), main_of("shop/api"));
+    // Elsewhere: the full path stays.
+    assert_eq!(hotfix(Some("/elsewhere/api")), main_of("/elsewhere/api"));
+    // A folder whose name only starts like the scanned folder's is not inside it.
+    assert_eq!(hotfix(Some("/www/api")), main_of("/www/api"));
+    // The scanned folder itself is no path below it.
+    assert_eq!(hotfix(Some("/w")), main_of("/w"));
+    // Without a main there is nothing to name.
+    assert_eq!(hotfix(None), FolderRepoKind::LinkedWorktree { main: None });
+    // A path that does not end in `rel` gives no folder: `main` stays.
+    assert_eq!(
+        worktree(
+            "/w/shop/api-hotfix",
+            "other/api-hotfix",
+            Some("/w/shop/api")
+        ),
+        main_of("/w/shop/api")
+    );
+    assert_eq!(
+        worktree("/wshop/api-hotfix", "shop/api-hotfix", Some("/wshop/api")),
+        main_of("/wshop/api")
+    );
+    // At a file-system root, and with Windows separators.
+    assert_eq!(
+        worktree("/shop/api-hotfix", "shop/api-hotfix", Some("/shop/api")),
+        main_of("shop/api")
+    );
+    assert_eq!(
+        worktree(
+            "C:\\w\\shop\\api-hotfix",
+            "shop/api-hotfix",
+            Some("C:\\w\\shop\\api")
+        ),
+        main_of("shop/api")
+    );
 }
 
 #[test]

@@ -61,13 +61,7 @@ fn a_scan_lists_the_repositories_with_their_kinds_and_reports_progress() {
             (
                 "shop/api-hotfix".to_owned(),
                 FolderRepoKind::LinkedWorktree {
-                    main: rows
-                        .iter()
-                        .find(|r| r.0 == "shop/api-hotfix")
-                        .and_then(|r| match &r.1 {
-                            FolderRepoKind::LinkedWorktree { main } => main.clone(),
-                            _ => None,
-                        }),
+                    main: Some("shop/api".to_owned()),
                 },
                 false,
             ),
