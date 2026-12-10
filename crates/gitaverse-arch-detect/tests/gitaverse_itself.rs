@@ -235,6 +235,16 @@ fn gitaverse_discovers_itself() {
         .unwrap_or_default();
     let pipelines: BTreeSet<String> = m.pipelines.iter().map(|p| p.path.to_string()).collect();
     assert_eq!(pipelines, workflows);
+    // A job named with `${{ }}` expressions (the Linux install and the git matrix) reads each
+    // as `per <path>`: no raw expression reaches a name the app or the document shows.
+    for j in m.pipelines.iter().flat_map(|p| &p.jobs) {
+        assert!(
+            !j.name.contains("${{") && !j.name.contains("}}"),
+            "{} is named {:?}",
+            j.id,
+            j.name
+        );
+    }
     if workflows.is_empty() {
         assert!(
             m.coverage
