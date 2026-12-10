@@ -201,7 +201,8 @@ impl RenderOnce for CheckBox {
 }
 
 /// A radio choice (`.choice`, `.choice.on`, `.choice.on.danger`): an outlined two-line option
-/// announced as a radio button (the reset modes).
+/// announced as a radio button (the reset modes, the Export dialog's targets). An empty
+/// explanation draws one line.
 #[derive(IntoElement)]
 pub struct Choice {
     id: ElementId,
@@ -259,7 +260,9 @@ impl RenderOnce for Choice {
             .debug_selector(move || debug)
             .role(Role::RadioButton)
             .aria_label(self.title.clone())
-            .aria_description(self.sub.clone())
+            .when(!self.sub.is_empty(), |d| {
+                d.aria_description(self.sub.clone())
+            })
             .aria_toggled(if self.on {
                 Toggled::True
             } else {
@@ -300,14 +303,16 @@ impl RenderOnce for Choice {
                             .font_weight(font::SEMIBOLD)
                             .child(self.title),
                     )
-                    .child(
-                        div()
-                            .text_size(font::CODE)
-                            .line_height(relative(line_height::TOAST))
-                            .text_color(t.muted)
-                            .whitespace_normal()
-                            .child(self.sub),
-                    ),
+                    .when(!self.sub.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_size(font::CODE)
+                                .line_height(relative(line_height::TOAST))
+                                .text_color(t.muted)
+                                .whitespace_normal()
+                                .child(self.sub),
+                        )
+                    }),
             )
             .when_some(self.on_pick, |d, handler| {
                 d.on_click(move |_, window, cx| handler(window, cx))

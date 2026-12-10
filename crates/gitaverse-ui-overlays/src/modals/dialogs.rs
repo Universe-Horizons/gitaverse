@@ -25,7 +25,8 @@ use crate::widgets::{Select, SelectMsg, modal_actions, modal_text, modal_title, 
 
 /// The keyboard shortcut sheet (TS `KEY_GROUPS`): groups of keys and what they do. The last
 /// group, Imagination's canvas keys, is a Rust addition read from the view model's map
-/// (`gitaverse_ui_model::keyboard::imagination::SHORTCUTS`).
+/// (`gitaverse_ui_model::keyboard::imagination::SHORTCUTS`); so is Architecture's key, with the
+/// side-panel keys (ui-spec.md section 2).
 pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
     (
         "Navigate",
@@ -74,6 +75,7 @@ pub const KEY_GROUPS: [(&str, &[(&str, &str)]); 6] = [
         &[
             ("Ctrl J", "Toggle left panel"),
             ("Ctrl K", "Toggle right panel"),
+            ("Ctrl Shift A", "Architecture"),
             ("Ctrl /", "This sheet"),
         ],
     ),
