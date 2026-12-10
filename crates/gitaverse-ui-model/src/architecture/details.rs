@@ -56,8 +56,12 @@ pub struct DetailEvidence {
     pub path: String,
     /// The lines, when it has a place in the file.
     pub lines: Option<LineSpan>,
-    /// "docker-compose.yml:14-22".
+    /// "docker-compose.yml:14-22" (the accessible name and Copy use it whole).
     pub place: String,
+    /// The folders of the place with their last slash ("services/api/"); empty at the root.
+    pub place_dir: String,
+    /// The file name with its lines ("Cargo.toml:20-22"), which the view never shortens.
+    pub place_file: String,
     /// What matched.
     pub matched: String,
     /// The detector's confidence.
@@ -133,6 +137,15 @@ pub fn evidence_place(e: &Evidence) -> String {
         Some(LineSpan { start, .. }) => format!("{}:{start}", e.path),
         None => e.path.to_string(),
     }
+}
+
+/// A place split in two pieces: the folders with their last slash, and the file name with its
+/// lines. The folders of a file at the root are empty.
+pub fn evidence_place_parts(e: &Evidence) -> (String, String) {
+    let place = evidence_place(e);
+    let cut = e.path.rfind('/').map_or(0, |i| i + 1);
+    let (dir, file) = place.split_at(cut);
+    (dir.to_owned(), file.to_owned())
 }
 
 /// "path:line" for the clipboard: the first cited line, or the path alone.
@@ -255,14 +268,19 @@ pub fn details(model: &ArchModel, diff: Option<&ModelDiff>, id: &ElementId) -> O
     let evidence = evidence_of(model, id)
         .iter()
         .enumerate()
-        .map(|(index, e)| DetailEvidence {
-            index,
-            path: e.path.to_string(),
-            lines: e.lines,
-            place: evidence_place(e),
-            matched: e.matched.to_string(),
-            confidence: e.confidence,
-            confidence_word: evidence_confidence(e.confidence),
+        .map(|(index, e)| {
+            let (place_dir, place_file) = evidence_place_parts(e);
+            DetailEvidence {
+                index,
+                path: e.path.to_string(),
+                lines: e.lines,
+                place: evidence_place(e),
+                place_dir,
+                place_file,
+                matched: e.matched.to_string(),
+                confidence: e.confidence,
+                confidence_word: evidence_confidence(e.confidence),
+            }
         })
         .collect();
     let mut relations: Vec<DetailRelation> = Vec::new();

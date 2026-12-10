@@ -509,7 +509,7 @@ fn excerpts_are_read_once_and_dropped_with_the_selection() {
     });
     w.store
         .select_arch_element(Some(id("ctr:services/worker#worker")));
-    w.store.load_arch_excerpt(0);
+    // The selection itself asked for the first row's lines.
     w.ex.settle();
     assert_eq!(
         w.bridge.lock().architecture.excerpts,
@@ -527,7 +527,7 @@ fn excerpts_are_read_once_and_dropped_with_the_selection() {
     assert_eq!(*copied.lock().unwrap(), "services/worker/package.json:11");
     w.store
         .select_arch_element(Some(id("ctr:services/api#api")));
-    assert!(w.view().excerpts.is_empty());
+    assert!(!w.view().excerpts.contains_key(&1));
     // A failure says why.
     w.bridge.lock().architecture.excerpt_result =
         Err(bridge_error("NotFound", "This file is no longer there."));
@@ -539,6 +539,76 @@ fn excerpts_are_read_once_and_dropped_with_the_selection() {
             "This file is no longer there.".to_owned()
         ))
     );
+}
+
+#[test]
+fn selecting_a_part_reads_its_first_evidence_row_once() {
+    let w = shop();
+    w.shown();
+    let worker = id("ctr:services/worker#worker");
+    w.store.select_arch_element(Some(worker.clone()));
+    w.ex.settle();
+    assert_eq!(w.bridge.lock().architecture.excerpts.len(), 1);
+    assert!(matches!(
+        w.view().excerpts.get(&0),
+        Some(ExcerptState::Ready(_))
+    ));
+    // The same element again asks for nothing.
+    w.store.select_arch_element(Some(worker.clone()));
+    w.store.open_arch_element(worker);
+    w.ex.settle();
+    assert_eq!(w.bridge.lock().architecture.excerpts.len(), 1);
+    // Another part: one more read; clearing the selection asks for nothing.
+    w.store
+        .select_arch_element(Some(id("ctr:services/api#api")));
+    w.ex.settle();
+    assert_eq!(w.bridge.lock().architecture.excerpts.len(), 2);
+    w.store.select_arch_element(None);
+    w.ex.settle();
+    assert_eq!(w.bridge.lock().architecture.excerpts.len(), 2);
+}
+
+#[test]
+fn opening_a_part_reads_its_first_evidence_row() {
+    let w = shop();
+    w.shown();
+    w.store.open_arch_element(id("ctr:services/worker#worker"));
+    w.ex.settle();
+    assert_eq!(w.bridge.lock().architecture.excerpts.len(), 1);
+}
+
+#[test]
+fn a_selection_without_evidence_asks_for_nothing() {
+    let w = shop();
+    w.shown();
+    w.store
+        .select_arch_element(Some(id("ctr:services/ghost#ghost")));
+    w.ex.settle();
+    assert!(w.bridge.lock().architecture.excerpts.is_empty());
+    assert!(w.view().excerpts.is_empty());
+}
+
+#[test]
+fn selecting_another_part_cancels_the_first_read() {
+    let w = shop();
+    w.shown();
+    w.store
+        .select_arch_element(Some(id("ctr:services/worker#worker")));
+    // The first read is still pending when the selection moves on.
+    w.store
+        .select_arch_element(Some(id("ctr:services/api#api")));
+    w.ex.settle();
+    let view = w.view();
+    assert_eq!(
+        view.selection,
+        Some(id("ctr:services/api#api")),
+        "the selection moved"
+    );
+    assert!(matches!(
+        view.excerpts.get(&0),
+        Some(ExcerptState::Ready(_))
+    ));
+    assert_eq!(view.excerpts.len(), 1);
 }
 
 #[test]
@@ -861,7 +931,7 @@ fn the_demo_shows_its_model_without_a_bridge_and_writes_nothing() {
     assert_eq!(store.state().modal, None);
     store.select_arch_element(Some(id("ctr:services/api#api")));
     store.select_arch_element(Some(id("ctr:services/worker#worker")));
-    store.load_arch_excerpt(0);
+    // The worker's excerpt 0 is ready right after the selection.
     let x = match store
         .state()
         .active_architecture()

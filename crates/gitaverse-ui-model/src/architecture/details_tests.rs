@@ -461,6 +461,8 @@ fn the_details_of_a_relation_name_its_ends_and_its_evidence() {
     );
     assert_eq!(d.evidence.len(), 1);
     assert_eq!(d.evidence[0].place, "services/api/package.json:12");
+    assert_eq!(d.evidence[0].place_dir, "services/api/");
+    assert_eq!(d.evidence[0].place_file, "package.json:12");
     assert!(details(&m, None, &id("ctr:services/gone#gone")).is_none());
 }
 
@@ -527,6 +529,35 @@ fn evidence_places_and_copy_texts() {
     e.lines = None;
     assert_eq!(evidence_place(&e), "a.yml");
     assert_eq!(evidence_copy_text(&e), "a.yml");
+}
+
+#[test]
+fn evidence_places_come_in_two_pieces() {
+    let mut e = crate::architecture::tests::ev("Cargo.toml");
+    e.lines = Some(LineSpan {
+        start: 20,
+        lines: 3,
+    });
+    assert_eq!(
+        evidence_place_parts(&e),
+        (String::new(), "Cargo.toml:20-22".to_owned())
+    );
+    e.path = "crates/gitaverse-desktop/Cargo.toml".into();
+    assert_eq!(
+        evidence_place_parts(&e),
+        (
+            "crates/gitaverse-desktop/".to_owned(),
+            "Cargo.toml:20-22".to_owned()
+        )
+    );
+    e.lines = None;
+    assert_eq!(
+        evidence_place_parts(&e),
+        (
+            "crates/gitaverse-desktop/".to_owned(),
+            "Cargo.toml".to_owned()
+        )
+    );
 }
 
 // ------------------------------------------------------------------ flows

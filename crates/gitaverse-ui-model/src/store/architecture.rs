@@ -922,7 +922,8 @@ impl AppStore {
         }
     }
 
-    /// Selects the element `id` (a part or a relation), or nothing; its excerpts are dropped.
+    /// Selects the element `id` (a part or a relation), or nothing; its excerpts are dropped and
+    /// the first evidence row's lines are read at once.
     pub fn select_arch_element(&self, id: Option<ElementId>) {
         let changed = self.touch_active_arch(|v| {
             if v.selection == id {
@@ -934,6 +935,7 @@ impl AppStore {
         });
         if let Some(key) = changed {
             self.cancel_arch_excerpts(&key);
+            self.load_arch_excerpt(0);
         }
     }
 
@@ -966,6 +968,7 @@ impl AppStore {
         if let Some(key) = changed {
             if new_selection {
                 self.cancel_arch_excerpts(&key);
+                self.load_arch_excerpt(0);
             }
             self.relayout(&key);
         }

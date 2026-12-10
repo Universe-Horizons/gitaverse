@@ -59,7 +59,7 @@ pub use self::demo_files::{DEMO_ENV_FILE, demo_excerpt, demo_file};
 pub use self::details::{
     DetailAttr, DetailChanges, DetailEvidence, DetailHeader, DetailRelation, Details, ENTRY_GROUPS,
     EntryGroup, EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text,
-    evidence_of, evidence_place, flows_tab,
+    evidence_of, evidence_place, evidence_place_parts, flows_tab,
 };
 pub use self::highlight::{
     ArchFade, EDGE_LIT_WIDTH, EDGE_STEPPED, EDGE_WIDTH, Highlight, HighlightFrame, HighlightSource,
