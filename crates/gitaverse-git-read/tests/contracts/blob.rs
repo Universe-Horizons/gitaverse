@@ -309,3 +309,102 @@ pub(crate) async fn an_aborted_signal_is_cancelled(make: &Make) {
         ErrorCode::Cancelled
     );
 }
+
+/// Every blob and submodule entry of `HEAD`, walking one directory per `ls_tree` call, sorted
+/// by path bytewise.
+async fn walk_with_ls_tree(s: &ReadSubject<dyn BlobPort>) -> Vec<gitaverse_domain::TreeEntry> {
+    let mut files = Vec::new();
+    let mut dirs: Vec<Option<RepoRelativePath>> = vec![None];
+    while let Some(dir) = dirs.pop() {
+        for e in ok(s
+            .port
+            .ls_tree(&s.info, &rev("HEAD"), dir.as_ref(), &o())
+            .await)
+        {
+            if e.entry_type == TreeEntryType::Tree {
+                dirs.push(Some(e.path));
+            } else {
+                files.push(e);
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
+}
+
+/// Rust addition (Architecture, ADR-0009): `ls_tree_recursive` equals the union of walking
+/// with `ls_tree`, sorted by path; a limit cuts it and says so; an unknown revision is
+/// `UnknownRevision` and a cancelled token `Cancelled`.
+pub(crate) async fn ls_tree_recursive_equals_walking_with_ls_tree(make: &Make) {
+    for scenario in [S::Basic, S::UnicodePaths, S::Submodules] {
+        let s = make.make(scenario).await;
+        let listing = ok(s
+            .port
+            .ls_tree_recursive(&s.info, &rev("HEAD"), None, &o())
+            .await);
+        assert!(!listing.truncated, "{scenario:?}");
+        assert_eq!(listing.entries, walk_with_ls_tree(&s).await, "{scenario:?}");
+        assert!(
+            listing
+                .entries
+                .windows(2)
+                .all(|w| w[0].path.as_str().as_bytes() < w[1].path.as_str().as_bytes()),
+            "{scenario:?}"
+        );
+        assert!(listing.entries.len() > 1, "{scenario:?}");
+        let cut = ok(s
+            .port
+            .ls_tree_recursive(&s.info, &rev("HEAD"), Some(1), &o())
+            .await);
+        assert_eq!(cut.entries.len(), 1, "{scenario:?}");
+        assert!(cut.truncated, "{scenario:?}");
+        assert!(listing.entries.contains(&cut.entries[0]), "{scenario:?}");
+        let exact = ok(s
+            .port
+            .ls_tree_recursive(&s.info, &rev("HEAD"), Some(listing.entries.len()), &o())
+            .await);
+        assert_eq!(exact, listing, "{scenario:?}");
+    }
+    let s = make.make(S::Submodules).await;
+    let lib = ok(s
+        .port
+        .ls_tree_recursive(&s.info, &rev("HEAD"), None, &o())
+        .await)
+    .entries
+    .into_iter()
+    .find(|e| e.path.as_str() == "vendor/lib")
+    .map(|e| (e.entry_type, e.mode));
+    assert_eq!(lib, Some((TreeEntryType::Commit, "160000".to_owned())));
+    let u = make.make(S::UnicodePaths).await;
+    let paths: Vec<String> = ok(u
+        .port
+        .ls_tree_recursive(&u.info, &rev("HEAD"), None, &o())
+        .await)
+    .entries
+    .into_iter()
+    .map(|e| e.path.as_str().to_owned())
+    .collect();
+    for p in [
+        "日本語/ファイル.md",
+        "with space/file name.txt",
+        "emoji-😀.txt",
+    ] {
+        assert!(paths.iter().any(|x| x == p), "{p}");
+    }
+    assert_eq!(
+        err_code(
+            s.port
+                .ls_tree_recursive(&s.info, &rev("no-such-rev"), None, &o())
+                .await
+        ),
+        ErrorCode::UnknownRevision
+    );
+    assert_eq!(
+        err_code(
+            s.port
+                .ls_tree_recursive(&s.info, &rev("HEAD"), None, &aborted())
+                .await
+        ),
+        ErrorCode::Cancelled
+    );
+}
