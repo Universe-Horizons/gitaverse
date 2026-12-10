@@ -568,16 +568,253 @@ fn the_overview_starts_with_the_changes_and_its_rows_carry_status_and_age() {
 
 #[test]
 fn a_changed_attribute_reads_before_and_after() {
-    let line = attr_line(&AttrChange {
-        key: Arc::from("image"),
-        before: Some(Arc::from("postgres:15")),
-        after: Some(Arc::from("postgres:16")),
-    });
+    let names = id_names(&head());
+    let line = attr_line(
+        &AttrChange {
+            key: Arc::from("image"),
+            before: Some(Arc::from("postgres:15")),
+            after: Some(Arc::from("postgres:16")),
+        },
+        &names,
+    );
     assert_eq!(line, "Image: postgres:15 → postgres:16");
-    let line = attr_line(&AttrChange {
-        key: Arc::from("entrypoints"),
-        before: None,
-        after: Some(Arc::from("GET /")),
-    });
+    let line = attr_line(
+        &AttrChange {
+            key: Arc::from("entrypoints"),
+            before: None,
+            after: Some(Arc::from("GET /")),
+        },
+        &names,
+    );
     assert_eq!(line, "Entry points: none → GET /");
+}
+
+// ------------------------------------------------------------------ names, not ids
+
+/// A container `name` at `svc/a` (so `api` and `api-admin` share a root and one id starts the
+/// other).
+fn at_a(name: &str, kind: ContainerKind) -> crate::architecture::Container {
+    let mut c = ctr(name, kind);
+    c.id = ElementId::container("svc/a", name);
+    c
+}
+
+fn on_compose(element: &ElementId) -> crate::architecture::Deployment {
+    crate::architecture::Deployment {
+        element: element.clone(),
+        platform: Some(Arc::from("Docker Compose")),
+        region: None,
+        detail: None,
+        evidence: vec![ev("compose.yml")],
+        confidence: Confidence::Exact,
+    }
+}
+
+fn local(deployed: &[&ElementId]) -> crate::architecture::Environment {
+    crate::architecture::Environment {
+        id: ElementId::environment("local"),
+        name: Arc::from("local"),
+        kind: crate::architecture::EnvKind::Local,
+        deployments: deployed.iter().map(|e| on_compose(e)).collect(),
+        config: Vec::new(),
+        evidence: vec![ev("compose.yml")],
+        confidence: Confidence::Exact,
+        note: None,
+    }
+}
+
+/// Compose before: db, api and a mailer on `local`. Now: the mailer is gone, `api-admin` and a
+/// worker came, all on `local`.
+fn compose_view() -> ArchView {
+    let db = at_a("db", ContainerKind::Database);
+    let api = at_a("api", ContainerKind::Api);
+    let mailer = at_a("mailer", ContainerKind::Worker);
+    let admin = at_a("api-admin", ContainerKind::WebApp);
+    let worker = at_a("worker", ContainerKind::Worker);
+    let base = model(|m| {
+        m.environments = vec![local(&[&db.id, &api.id, &mailer.id])];
+        m.containers = vec![db.clone(), api.clone(), mailer.clone()];
+    });
+    let now = model(|m| {
+        m.environments = vec![local(&[&db.id, &api.id, &admin.id, &worker.id])];
+        m.containers = vec![db, api, admin, worker];
+    });
+    let mut v = view_of(now);
+    let (d, merged) = compare(&base, &BTreeMap::new(), v.model.as_deref().unwrap());
+    v.since = Since::DaysAgo(7);
+    v.baseline = BaselineState::Ready {
+        label: "7 days ago".to_owned(),
+        oid: None,
+        time_ms: None,
+    };
+    v.baseline_model = Some(Arc::new(base));
+    v.diff = Some(Arc::new(d));
+    v.merged = Some(Arc::new(merged));
+    v.diff_label = Some("7 days ago".to_owned());
+    v
+}
+
+/// Whether `text` holds an element id.
+fn holds_an_id(text: &str) -> bool {
+    [
+        "ctr:", "cmp:", "ext:", "env:", "job:", "ent:", "pipe:", "flow:", "cfg:", "act:", "rel:",
+        "sys:",
+    ]
+    .iter()
+    .any(|p| text.contains(p))
+}
+
+#[test]
+fn a_changed_environment_names_the_containers_it_runs() {
+    let v = compose_view();
+    let c = changes_list(&v, NOW).unwrap();
+    let rows: Vec<&ChangeRow> = c.groups.iter().flat_map(|g| g.rows.iter()).collect();
+    for r in &rows {
+        assert!(!holds_an_id(&r.text) && !holds_an_id(&r.aria), "{r:?}");
+    }
+    let env = rows.iter().find(|r| r.name == "local").unwrap();
+    assert_eq!(env.status, Status::Changed);
+    assert_eq!(env.kind, "environment");
+    // `api-admin` is not read as `api`, and the removed mailer's name resolves.
+    assert_eq!(
+        env.text,
+        "Deployments: api on Docker Compose, db on Docker Compose, mailer on Docker Compose → \
+         api on Docker Compose, api-admin on Docker Compose, db on Docker Compose, worker on \
+         Docker Compose"
+    );
+    assert_eq!(
+        env.aria,
+        format!("local, environment, changed since 7 days ago, {}", env.text)
+    );
+    // Details of the environment say it the same way.
+    let d = arch_details(&v, &ElementId::environment("local"), NOW).unwrap();
+    let lines = d.changes.unwrap().lines;
+    assert_eq!(
+        lines,
+        ["Changed since 7 days ago.".to_owned(), env.text.clone()]
+    );
+}
+
+#[test]
+fn an_id_the_model_does_not_hold_stays_as_it_is() {
+    let v = compose_view();
+    let names = id_names(v.merged.as_deref().unwrap());
+    let line = attr_line(
+        &AttrChange {
+            key: Arc::from("deployments"),
+            before: Some(Arc::from("ctr:zz#queue on Docker Compose")),
+            after: Some(Arc::from(
+                "ctr:zz#queue on Docker Compose, ctr:svc/a#api-admin on Docker Compose",
+            )),
+        },
+        &names,
+    );
+    assert_eq!(
+        line,
+        "Deployments: ctr:zz#queue on Docker Compose → ctr:zz#queue on Docker Compose, \
+         api-admin on Docker Compose"
+    );
+    // The pairs come longest first, so an id that starts another is read last.
+    let at = |id: &str| names.iter().position(|(i, _)| i == id).unwrap();
+    assert!(at("ctr:svc/a#api-admin") < at("ctr:svc/a#api"));
+    assert!(names.contains(&("ctr:svc/a#mailer".to_owned(), "mailer".to_owned())));
+}
+
+#[test]
+fn two_parts_of_one_name_read_apart_by_their_kind() {
+    let base = model(|m| m.containers = vec![ctr("api", ContainerKind::Api)]);
+    let mut worker_component = cmp("libs/worker", None);
+    worker_component.name = Arc::from("worker");
+    let now = model(|m| {
+        m.containers = vec![
+            ctr("api", ContainerKind::Api),
+            ctr("worker", ContainerKind::Worker),
+        ];
+        m.components = vec![worker_component];
+    });
+    let mut v = view_of(now);
+    let (d, merged) = compare(&base, &BTreeMap::new(), v.model.as_deref().unwrap());
+    v.diff = Some(Arc::new(d));
+    v.merged = Some(Arc::new(merged));
+    v.diff_label = Some("7 days ago".to_owned());
+    v.baseline = BaselineState::Ready {
+        label: "7 days ago".to_owned(),
+        oid: None,
+        time_ms: None,
+    };
+    let c = changes_list(&v, NOW).unwrap();
+    let rows: Vec<&ChangeRow> = c
+        .groups
+        .iter()
+        .flat_map(|g| g.rows.iter())
+        .filter(|r| r.name == "worker")
+        .collect();
+    assert_eq!(rows.len(), 2);
+    let said: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|r| (r.kind.as_str(), r.aria.as_str()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("component", "worker, component, new since 7 days ago"),
+            ("worker", "worker, worker, new since 7 days ago"),
+        ]
+    );
+}
+
+#[test]
+fn a_row_s_accessible_name_says_name_kind_status_and_age_once() {
+    let v = shop();
+    let c = changes_list(&v, NOW).unwrap();
+    let rows: Vec<(&str, &str, &str)> = c
+        .groups
+        .iter()
+        .flat_map(|g| g.rows.iter())
+        .map(|r| (r.name.as_str(), r.kind.as_str(), r.aria.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                "Amazon S3",
+                "object storage",
+                "Amazon S3, object storage, external, new since 7 days ago, added 12 days ago"
+            ),
+            (
+                "worker",
+                "worker",
+                "worker, worker, new since 7 days ago, added 3 days ago, approximate"
+            ),
+            (
+                "Redis",
+                "cache",
+                "Redis, cache, changed since 7 days ago, Image: redis:7.2 → redis:7.4"
+            ),
+            (
+                "mailer",
+                "worker",
+                "mailer, worker, changed since 7 days ago, Moved: it was at svc/mailer."
+            ),
+            (
+                "SendGrid",
+                "external system",
+                "SendGrid, external system, removed since 7 days ago"
+            ),
+        ]
+    );
+    // A new part without an age says its status once.
+    let mut young = shop();
+    young.ages = None;
+    let c = changes_list(&young, NOW).unwrap();
+    let s3 = c.groups[0]
+        .rows
+        .iter()
+        .find(|r| r.name == "Amazon S3")
+        .unwrap();
+    assert_eq!(s3.text, "new since 7 days ago");
+    assert_eq!(
+        s3.aria,
+        "Amazon S3, object storage, external, new since 7 days ago"
+    );
 }

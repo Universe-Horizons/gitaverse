@@ -15,8 +15,11 @@ use super::since::{
     BASELINE_EVIDENCE_TEXT, baseline_place, compared_label, counts_line, is_part_kind, part_counts,
     shown_status, status_icon, status_sentence, status_word,
 };
-use super::texts::{element_path, part_name, tone_and_icon};
-use super::{ArchModel, ArchView, AttrChange, Change, ElementId, ElementKind, Status, Tone};
+use super::texts::{element_name, element_path, part_name, tone_and_icon};
+use super::{
+    ArchModel, ArchView, AttrChange, Change, ConfigKey, ElementId, ElementKind, Status, Tone,
+    with_names,
+};
 
 /// A row of the list of changes: a part and how it changed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -35,10 +38,16 @@ pub struct ChangeRow {
     pub kind_icon: &'static str,
     /// The part's name.
     pub name: String,
+    /// The part's kind in words, as its accessible name says it ("queue", "cache", "external
+    /// system", "component", "job"; a component's layer left out), so two parts of one name
+    /// read apart.
+    pub kind: String,
     /// What changed: "added 3 days ago" (or "new since 7 days ago"), "Image: redis:7.2 →
     /// redis:7.4", "removed since 7 days ago".
     pub text: String,
-    /// Its accessible name.
+    /// Its accessible name: the part's name, its kind, its status sentence and its age sentence
+    /// (ui-spec.md section 15.9), then for a changed part what changed ("Redis, cache, changed
+    /// since 30 days ago, Image: redis:7.2 → redis:7.4").
     pub aria: String,
 }
 
@@ -75,13 +84,14 @@ fn attr_label(key: &str) -> String {
 }
 
 /// A changed attribute as before → after: "Image: postgres:15 → postgres:16" ("none" for an
-/// empty side).
-pub fn attr_line(change: &AttrChange) -> String {
+/// empty side), each side with the names of `names` ([`id_names`]) in place of the element ids
+/// the diff writes in some values ("Deployments: db on Docker Compose → db on Docker Compose,
+/// redis on Docker Compose").
+pub fn attr_line(change: &AttrChange, names: &[(String, String)]) -> String {
     let side = |v: &Option<std::sync::Arc<str>>| {
         v.as_deref()
             .filter(|t| !t.is_empty())
-            .unwrap_or("none")
-            .to_owned()
+            .map_or_else(|| "none".to_owned(), |t| with_names(t, names))
     };
     format!(
         "{}: {} → {}",
@@ -89,6 +99,34 @@ pub fn attr_line(change: &AttrChange) -> String {
         side(&change.before),
         side(&change.after)
     )
+}
+
+/// Every element id of `model` with its name ([`element_name`]), the longest ids first (then
+/// in id order), for [`attr_line`]: the system, the actors, the external systems, the
+/// containers, the components, the entities, the relations, the environments, the pipelines
+/// and their jobs, the flows and the configuration names.
+pub fn id_names(model: &ArchModel) -> Vec<(String, String)> {
+    let mut ids: Vec<ElementId> = vec![model.system.id.clone()];
+    ids.extend(model.actors.iter().map(|x| x.id.clone()));
+    ids.extend(model.externals.iter().map(|x| x.id.clone()));
+    ids.extend(model.containers.iter().map(|x| x.id.clone()));
+    ids.extend(model.components.iter().map(|x| x.id.clone()));
+    ids.extend(model.entities.iter().map(|x| x.id.clone()));
+    ids.extend(model.relations.iter().map(|x| x.id.clone()));
+    ids.extend(model.environments.iter().map(|x| x.id.clone()));
+    for p in &model.pipelines {
+        ids.push(p.id.clone());
+        ids.extend(p.jobs.iter().map(|j| j.id.clone()));
+    }
+    ids.extend(model.flows.iter().map(|x| x.id.clone()));
+    ids.extend(model.config.iter().map(ConfigKey::id));
+    let mut out: Vec<(String, String)> = ids
+        .iter()
+        .map(|id| (id.as_str().to_owned(), element_name(model, id)))
+        .collect();
+    out.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+    out.dedup_by(|a, b| a.0 == b.0);
+    out
 }
 
 /// Where a moved element was: "Moved: it was at services/old." (its path in the baseline, or
@@ -125,13 +163,17 @@ pub fn changes_list(view: &ArchView, now_ms: i64) -> Option<ChangesList> {
     let diff = view.diff.as_deref()?;
     let label = compared_label(view)?;
     let model = drawn_model(view)?;
+    let names = id_names(model);
     let row = |id: &ElementId, c: &Change| {
         let (tone, kind_icon) = tone_and_icon(model, id);
+        let age = shown_age(view, id, now_ms);
         let text = match c.status {
-            Status::New => shown_age(view, id, now_ms)
-                .map_or_else(|| status_sentence(Status::New, label), |a| a.sentence),
+            Status::New => age.as_ref().map_or_else(
+                || status_sentence(Status::New, label),
+                |a| a.sentence.clone(),
+            ),
             Status::Changed => {
-                let mut parts: Vec<String> = c.attrs.iter().map(attr_line).collect();
+                let mut parts: Vec<String> = c.attrs.iter().map(|a| attr_line(a, &names)).collect();
                 if let Some(from) = &c.moved_from {
                     parts.push(moved_line(view, from));
                 }
@@ -139,6 +181,18 @@ pub fn changes_list(view: &ArchView, now_ms: i64) -> Option<ChangesList> {
             }
             _ => status_sentence(c.status, label),
         };
+        let mut said = part_name(model, id);
+        let kind = if id.kind() == ElementKind::Component {
+            "component".to_owned()
+        } else {
+            said.kind.clone()
+        };
+        said.status = Some(status_sentence(c.status, label));
+        said.age = age.map(|a| a.sentence);
+        let mut aria = said.text();
+        if c.status == Status::Changed && !text.is_empty() {
+            aria = format!("{aria}, {text}");
+        }
         ChangeRow {
             id: id.clone(),
             status: c.status,
@@ -147,7 +201,8 @@ pub fn changes_list(view: &ArchView, now_ms: i64) -> Option<ChangesList> {
             tone,
             kind_icon,
             name: c.name.to_string(),
-            aria: format!("{}, {}, {text}", c.name, status_sentence(c.status, label)),
+            kind,
+            aria,
             text,
         }
     };
@@ -243,8 +298,9 @@ pub fn arch_details(view: &ArchView, id: &ElementId, now_ms: i64) -> Option<Deta
             Status::New => vec![format!("New: not present in {place}.")],
             Status::Removed => vec![format!("Removed: last present in {place}.")],
             _ => {
+                let names = id_names(model);
                 let mut lines = vec![format!("{}.", capitalised(&status_sentence(status, label)))];
-                lines.extend(change.attrs.iter().map(attr_line));
+                lines.extend(change.attrs.iter().map(|a| attr_line(a, &names)));
                 if let Some(from) = &change.moved_from {
                     lines.push(moved_line(view, from));
                 }

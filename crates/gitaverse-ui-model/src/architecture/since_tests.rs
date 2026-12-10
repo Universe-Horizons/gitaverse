@@ -346,6 +346,29 @@ fn counts_and_chips_count_parts_not_links() {
 }
 
 #[test]
+fn a_typed_whole_commit_id_reads_as_seven_characters_and_is_read_whole() {
+    let sha1 = "9f1c2ab0123456789abcdef0123456789abcdef0";
+    let sha256 = format!("a1b2c3d{}", "0123456789abcdef".repeat(4).get(..57).unwrap());
+    assert_eq!((sha1.len(), sha256.len()), (40, 64));
+    assert_eq!(since_text(&Since::Rev(sha1.to_owned())), "9f1c2ab");
+    assert_eq!(since_text(&Since::Rev(sha256.clone())), "a1b2c3d");
+    // Typed with spaces around it, it is still a commit id.
+    assert_eq!(since_text(&Since::Rev(format!(" {sha1} "))), "9f1c2ab");
+    // Any other revision reads as typed.
+    assert_eq!(since_text(&Since::Rev("v2".to_owned())), "v2");
+    assert_eq!(since_text(&Since::Rev("main~3".to_owned())), "main~3");
+    // 39 hexadecimal characters are not a whole id.
+    let short = &sha1[..39];
+    assert_eq!(since_text(&Since::Rev(short.to_owned())), short);
+    // The revision read keeps the whole id.
+    assert_eq!(
+        rev_of(&Since::Rev(sha1.to_owned()), None),
+        Ok(Some(sha1.to_owned()))
+    );
+    assert_eq!(rev_of(&Since::Rev(sha256.clone()), None), Ok(Some(sha256)));
+}
+
+#[test]
 fn dates_and_commits_read_short() {
     assert_eq!(short_oid("9f1c2ab0123456789"), "9f1c2ab");
     assert_eq!(short_oid("abc"), "abc");

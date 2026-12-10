@@ -265,6 +265,10 @@ fn accessible_names_follow_the_table_of_section_15_9() {
     assert_eq!(name("ent:services/api/prisma#order"), "Order, entity");
     assert_eq!(name("env:staging"), "staging, environment");
     assert_eq!(name("sys:system"), "shop, system");
+    // A job has a word of its own, not its tone's ("pipeline").
+    let job = ElementId::job(".github/workflows/deploy.yml", "build-image");
+    assert_eq!(kind_word(&m, &job, super::super::tone_of(&m, &job)), "job");
+    assert!(part_name(&m, &job).text().starts_with("build-image, job"));
     // Wave 4 inserts the status and age sentences before the confidence word.
     let mut n = part_name(&m, &id("ctr:services/worker#worker"));
     n.status = Some("new since 7 days ago".to_owned());

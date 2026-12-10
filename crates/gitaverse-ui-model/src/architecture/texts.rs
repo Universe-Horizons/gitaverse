@@ -577,7 +577,7 @@ pub const fn confidence_text(c: Confidence) -> Option<&'static str> {
 }
 
 /// The kind of the element `id` in an accessible name ("service", "component, layer Core",
-/// "entity").
+/// "entity", "job").
 pub fn kind_word(model: &ArchModel, id: &ElementId, tone: Tone) -> String {
     match id.kind() {
         ElementKind::Component => {
@@ -592,6 +592,7 @@ pub fn kind_word(model: &ArchModel, id: &ElementId, tone: Tone) -> String {
             }
         }
         ElementKind::Entity => "entity".to_owned(),
+        ElementKind::Job => "job".to_owned(),
         ElementKind::System => "system".to_owned(),
         ElementKind::Environment => "environment".to_owned(),
         ElementKind::Flow => "flow".to_owned(),

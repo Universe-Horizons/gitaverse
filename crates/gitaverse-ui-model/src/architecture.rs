@@ -25,7 +25,7 @@ pub use gitaverse_arch_model::{
     ExternalCategory, Field, FieldRef, Flow, FlowBranch, FlowKind, FlowStep, Gate, Job, JobKind,
     LineSpan, ModelDiff, Note, NoteKind, Origin, Override, Pipeline, PipelineSystem, Relation,
     RelationKind, Status, StepKind, System, Tone, Trigger, TriggerKind, layer_tone, tone_of,
-    tone_of_container, tone_of_external,
+    tone_of_container, tone_of_external, with_names,
 };
 
 mod ages;
@@ -50,7 +50,7 @@ pub use self::ages::{
 };
 pub use self::changes::{
     ChangeGroup, ChangeRow, ChangesList, arch_details, arch_outline, arch_overview, attr_line,
-    changes_list,
+    changes_list, id_names,
 };
 pub use self::demo::{demo_ages, demo_baseline, demo_baselines, demo_head_model, demo_model};
 pub use self::details::{

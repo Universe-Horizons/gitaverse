@@ -245,6 +245,32 @@ fn the_demo_shows_statuses_and_ages_without_a_bridge() {
             (Status::Removed, "Mailgun"),
         ]
     );
+    // Each row says its kind: the queue, the worker, the cache and the external system.
+    let kinds: Vec<(&str, &str)> = list
+        .groups
+        .iter()
+        .flat_map(|g| g.rows.iter())
+        .map(|r| (r.name.as_str(), r.kind.as_str()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("RabbitMQ", "queue"),
+            ("worker", "worker"),
+            ("Redis", "cache"),
+            ("Mailgun", "external system"),
+        ]
+    );
+    let arias: Vec<&str> = list
+        .groups
+        .iter()
+        .flat_map(|g| g.rows.iter())
+        .map(|r| r.aria.as_str())
+        .collect();
+    assert!(arias.contains(&"RabbitMQ, queue, new since 30 days ago, not committed yet"));
+    assert!(
+        arias.contains(&"Redis, cache, changed since 30 days ago, Image: redis:7.2 → redis:7.4")
+    );
     // One part of each step, and the queue not committed yet.
     let mut steps = Vec::new();
     let mut chips = Vec::new();

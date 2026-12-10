@@ -248,7 +248,9 @@ pub struct ArchRootSummary {
 // ------------------------------------------------------------------ the words
 
 /// How the Since button names a choice: "30 days ago", "10 commits ago", "the saved model",
-/// "the last commit", "v1.4.0", "nothing".
+/// "the last commit", "v1.4.0", "nothing". A typed revision that is a whole commit id
+/// ([`is_commit_id`](super::is_commit_id)) reads as its first seven characters ("a1b2c3d");
+/// any other typed revision reads as typed. The revision read ([`rev_of`]) keeps the whole id.
 pub fn since_text(since: &Since) -> String {
     match since {
         Since::Auto => String::new(),
@@ -257,6 +259,7 @@ pub fn since_text(since: &Since) -> String {
         Since::LastCommit => "the last commit".to_owned(),
         Since::CommitsAgo(n) => format!("{n} {} ago", plural(u64::from(*n), "commit", "commits")),
         Since::DaysAgo(n) => format!("{n} {} ago", plural(u64::from(*n), "day", "days")),
+        Since::Rev(r) if super::is_commit_id(r.trim()) => short_oid(r.trim()).to_owned(),
         Since::Tag(t) | Since::Rev(t) => t.clone(),
     }
 }

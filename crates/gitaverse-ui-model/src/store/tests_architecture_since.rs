@@ -271,6 +271,42 @@ fn each_choice_asks_for_its_revision_or_none() {
 }
 
 #[test]
+fn a_typed_whole_commit_id_is_named_short_and_read_whole() {
+    let oid = "9f1c2ab0123456789abcdef0123456789abcdef0";
+    let w = world(|b| {
+        history(b, &demo_baselines(DEMO_NOW));
+        b.architecture.at.insert(
+            (SHOP.to_owned(), oid.to_owned()),
+            Ok(baseline(demo_baseline(), oid, DEMO_NOW - 3 * DAY_MS)),
+        );
+    });
+    w.store.show_architecture();
+    w.ex.settle();
+    w.since(Since::Rev(oid.to_owned()));
+    assert_eq!(w.at_calls().last().map(String::as_str), Some(oid));
+    let v = w.view();
+    assert_eq!(
+        v.baseline,
+        BaselineState::Ready {
+            label: "9f1c2ab".to_owned(),
+            oid: Some(oid.to_owned()),
+            time_ms: Some(DEMO_NOW - 3 * DAY_MS),
+        }
+    );
+    assert_eq!(v.diff_label.as_deref(), Some("9f1c2ab"));
+    assert!(crate::architecture::since_label(&v).starts_with("Since: 9f1c2ab · "));
+    let list = crate::architecture::changes_list(&v, DEMO_NOW).unwrap();
+    assert_eq!(list.heading, "Changes since 9f1c2ab");
+    assert!(
+        list.groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .all(|r| !r.aria.contains(oid) && !r.text.contains(oid)),
+        "{list:?}"
+    );
+}
+
+#[test]
 fn the_last_commit_asks_for_head_while_its_model_is_not_there() {
     let w = world(|b| {
         history(b, &demo_baselines(DEMO_NOW));
