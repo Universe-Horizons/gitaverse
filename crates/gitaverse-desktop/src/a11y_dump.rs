@@ -9,7 +9,9 @@
 //! an error on its SSH public key, and signing with a GPG key),
 //! a confirmation and the toast that confirming leaves, then the changed-files trees of a
 //! commit (one folder closed), of the working copy, and of the commit in the high-contrast
-//! theme, the analysis boards and dialogs, and Imagination's gallery, new-drawing dialog,
+//! theme, the analysis boards and dialogs, the demo's Architecture (its Overview, its
+//! Containers diagram with a part selected and the legend open, and its Export dialog), and
+//! Imagination's gallery, new-drawing dialog,
 //! editor, history, compare, fill, export, navigation tools, pen pressure settings, page
 //! overview and layer groups, then a folder without git in its folder tab and its "Initialize
 //! git repository" dialog, and the release notes dialog ("What's new in Gitaverse") over a
@@ -27,6 +29,10 @@ use gitaverse_ui_imagination::stack::StackItem;
 use gitaverse_ui_imagination::view::Popover;
 use gitaverse_ui_model::analysis::{
     AnalysisSettingChange, AnalysisTarget, Backend, CliLogin, CliStatus, Phase,
+};
+use gitaverse_ui_model::architecture::{
+    ArchExportPlan, ArchExportRequest, Diagram, ExportChange, ExportChoice, ExportDialog,
+    ExportFile,
 };
 use gitaverse_ui_model::demo::plan_for;
 use gitaverse_ui_model::file_tree::{BuildOptions, FileTree, RowKind, TreeSide, TreeUi};
@@ -58,7 +64,7 @@ pub(crate) struct Screen {
 
 /// The screens, in order. The credential dialog is left out: it only opens for a prompt from
 /// git, and closing it answers that prompt.
-pub(crate) const SCREENS: [Screen; 47] = [
+pub(crate) const SCREENS: [Screen; 50] = [
     Screen {
         name: "start",
         show: |_| {},
@@ -336,6 +342,23 @@ pub(crate) const SCREENS: [Screen; 47] = [
             });
         },
     },
+    // Architecture (Rust addition, F-197, F-198): the demo repository's, shown from its
+    // toolbar's action (the demo's model needs no core), on its Overview; then the Containers
+    // diagram with the API selected (its details and evidence rows) and the legend open; then
+    // the Export dialog in its Ready state over a fictional plan (the demo writes no files, so
+    // the state is set directly).
+    Screen {
+        name: "architecture",
+        show: show_dump_architecture,
+    },
+    Screen {
+        name: "architecture-containers",
+        show: show_dump_containers,
+    },
+    Screen {
+        name: "dialog-arch-export",
+        show: show_dump_arch_export,
+    },
     // A commit's changed drawing in the diff pane, as pictures (Rust addition): the demo's
     // newest version of "Lanes and stars" against the one before.
     Screen {
@@ -432,6 +455,86 @@ pub(crate) const SCREENS: [Screen; 47] = [
         show: show_dump_whats_new,
     },
 ];
+
+/// The demo's Architecture on its Overview (the analysis run of the screen before is gone).
+fn show_dump_architecture(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        s.analysis.status = AnalysisStatus::Idle;
+        s.analysis.board = Board::Diff;
+        true
+    });
+    store.show_architecture();
+    store.set_arch_diagram(Diagram::Overview);
+}
+
+/// The name of the part the Containers screen selects (the demo's API).
+const DUMP_PART: &str = "api";
+
+/// The Containers diagram with [`DUMP_PART`] selected and the legend open.
+fn show_dump_containers(store: &AppStore) {
+    store.set_arch_diagram(Diagram::Containers);
+    let s = store.state();
+    let view = s.active_architecture();
+    let part = view
+        .and_then(|v| v.model.as_ref())
+        .and_then(|m| m.containers.iter().find(|c| &*c.name == DUMP_PART))
+        .map(|c| c.id.clone());
+    let legend_open = view.is_some_and(|v| v.legend_open);
+    drop(s);
+    store.select_arch_element(part);
+    if !legend_open {
+        store.toggle_arch_legend();
+    }
+}
+
+/// The Export dialog's plan on the dump (fictional): `docs/architecture.md` as a new file, a
+/// link line added to the README, and the start of the generated text.
+fn dump_export_plan() -> ArchExportPlan {
+    ArchExportPlan {
+        files: vec![
+            ExportFile {
+                path: "docs/architecture.md".to_owned(),
+                exists: false,
+                change: ExportChange::NewFile,
+                lines: 214,
+                region_lines: 214,
+            },
+            ExportFile {
+                path: "README.md".to_owned(),
+                exists: true,
+                change: ExportChange::LinkAdded,
+                lines: 341,
+                region_lines: 1,
+            },
+        ],
+        preview: Arc::from(
+            "## Architecture\n\n```mermaid\nflowchart LR\n  web[\"web\"] --> api[\"api\"]\n  \
+             api --> db[(\"db\")]\n```\n",
+        ),
+        recommended: ExportChoice::Docs,
+        readme_lines: Some(340),
+    }
+}
+
+/// The Export dialog of the demo's Architecture, Ready with [`dump_export_plan`].
+fn show_dump_arch_export(store: &AppStore) {
+    store.close_all_overlays();
+    store.update(|s| {
+        let Some(key) = s.architecture_key() else {
+            return false;
+        };
+        let Some(v) = s.architecture.views.get_mut(&key) else {
+            return false;
+        };
+        v.export = Some((
+            ArchExportRequest::default(),
+            ExportDialog::Ready(Arc::new(dump_export_plan())),
+        ));
+        s.modal = Some(Modal::ArchExport);
+        true
+    });
+}
 
 /// The dump's release notes (fictional).
 const DUMP_NOTES: &str = "# What's new in Gitaverse
@@ -613,6 +716,8 @@ fn dump_profile() -> ProfileView {
 /// versions (the diff pane draws them).
 fn show_drawing_diff(store: &AppStore) {
     store.close_all_overlays();
+    // Back to the history from the Architecture screens.
+    store.hide_architecture();
     store.update(|s| {
         s.analysis.status = AnalysisStatus::Idle;
         s.analysis.board = Board::Diff;
@@ -938,7 +1043,51 @@ mod tests {
                         screen.name != "imagination-gallery"
                     );
                 }
+                "architecture" => {
+                    assert!(s.modal.is_none() && !s.palette);
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.model.is_some());
+                    assert_eq!(v.diagram, Diagram::Overview);
+                    assert!(matches!(s.analysis.status, AnalysisStatus::Idle));
+                }
+                "architecture-containers" => {
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown && v.legend_open);
+                    assert_eq!(v.diagram, Diagram::Containers);
+                    let model = v.model.as_deref().unwrap();
+                    let selected = v.selection.as_ref().unwrap();
+                    assert_eq!(
+                        gitaverse_ui_model::architecture::part_name(model, selected).text(),
+                        "api, service"
+                    );
+                    // The names the accessibility rules expect on this screen.
+                    let layout = v.layout.as_deref().unwrap();
+                    let legend = gitaverse_ui_model::architecture::legend(model, layout, true);
+                    assert!(
+                        legend
+                            .groups
+                            .iter()
+                            .flat_map(|g| &g.entries)
+                            .any(|e| e.name == "Service or API, 1 part, highlight"),
+                        "{legend:?}"
+                    );
+                    assert!(layout.nodes.iter().any(|n| n.name == "api, service"));
+                    assert!(
+                        layout
+                            .nodes
+                            .iter()
+                            .any(|n| n.name.ends_with(", approximate")),
+                        "an approximate part is drawn"
+                    );
+                }
+                "dialog-arch-export" => {
+                    assert_eq!(s.modal, Some(Modal::ArchExport));
+                    let v = s.active_architecture().unwrap();
+                    assert!(v.shown);
+                    assert!(matches!(v.export, Some((_, ExportDialog::Ready(_)))));
+                }
                 "diff-drawing" => {
+                    assert!(!s.architecture_shown());
                     let f = s.sel_file.as_ref().unwrap();
                     assert_eq!(f.p, gitaverse_ui_imagination::demo::LANES_PATH);
                     assert!(s.diff.as_ref().is_some_and(|d| d.versions.is_some()));

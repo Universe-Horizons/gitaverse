@@ -29,11 +29,28 @@ pub struct LaunchOptions {
     /// [`NO_RESTORE_ENV`] is set: start without the saved session and save none
     /// ([`with_session_env`](Self::with_session_env)).
     pub no_restore: bool,
+    /// [`REDUCE_MOTION_ENV`] decides whether to reduce motion instead of the system
+    /// ([`with_motion_env`](Self::with_motion_env)); `None` follows the system.
+    pub reduce_motion: Option<bool>,
 }
 
 /// `GITAVERSE_NO_RESTORE=1`: start without reopening the saved tabs, window and layout, and
 /// save none (F-020).
 pub const NO_RESTORE_ENV: &str = "GITAVERSE_NO_RESTORE";
+
+/// `GITAVERSE_REDUCE_MOTION=1` (or `0`): reduce motion (or not) whatever the system asks, which
+/// is then not asked (tests, demos and screenshots; ui-spec.md section 15.7).
+pub const REDUCE_MOTION_ENV: &str = "GITAVERSE_REDUCE_MOTION";
+
+/// Reads a [`REDUCE_MOTION_ENV`] value: `1` asks for reduced motion, `0` for motion; anything
+/// else (or nothing) leaves it to the system.
+pub fn reduce_motion_env(value: Option<&str>) -> Option<bool> {
+    match value.map(str::trim) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    }
+}
 
 /// `GITAVERSE_MEMORY_HISTORY_LIMIT`: commits loaded when a repository opens.
 pub const HISTORY_LIMIT_ENV: &str = "GITAVERSE_MEMORY_HISTORY_LIMIT";
@@ -111,6 +128,13 @@ impl LaunchOptions {
     #[must_use]
     pub fn with_session_env(mut self, env: &dyn Fn(&str) -> Option<String>) -> Self {
         self.no_restore = env(NO_RESTORE_ENV).is_some_and(|v| !v.is_empty() && v != "0");
+        self
+    }
+
+    /// Reads [`REDUCE_MOTION_ENV`] from `env` ([`reduce_motion_env`]).
+    #[must_use]
+    pub fn with_motion_env(mut self, env: &dyn Fn(&str) -> Option<String>) -> Self {
+        self.reduce_motion = reduce_motion_env(env(REDUCE_MOTION_ENV).as_deref());
         self
     }
 
@@ -311,6 +335,29 @@ mod tests {
             LaunchOptions::default()
                 .with_session_env(&zero)
                 .session_enabled()
+        );
+    }
+
+    #[test]
+    fn the_reduce_motion_switch_reads_one_and_zero_and_ignores_anything_else() {
+        assert_eq!(reduce_motion_env(Some("1")), Some(true));
+        assert_eq!(reduce_motion_env(Some("0")), Some(false));
+        assert_eq!(reduce_motion_env(Some(" 1\n")), Some(true));
+        for other in ["", "yes", "true", "2", "on", "01"] {
+            assert_eq!(reduce_motion_env(Some(other)), None, "{other:?}");
+        }
+        assert_eq!(reduce_motion_env(None), None);
+        let on = |key: &str| (key == REDUCE_MOTION_ENV).then(|| "1".to_owned());
+        assert_eq!(
+            LaunchOptions::default().with_motion_env(&on).reduce_motion,
+            Some(true)
+        );
+        let unset = |_: &str| None;
+        assert_eq!(
+            LaunchOptions::default()
+                .with_motion_env(&unset)
+                .reduce_motion,
+            None
         );
     }
 

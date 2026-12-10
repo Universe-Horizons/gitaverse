@@ -33,7 +33,8 @@ fn main() -> ExitCode {
             .map(|a| a.to_string_lossy().into_owned()),
     )
     .with_memory_env(&env)
-    .with_session_env(&env);
+    .with_session_env(&env)
+    .with_motion_env(&env);
     let outcome = gitaverse_desktop::run(&options);
     #[cfg(unix)]
     if outcome.window_failed {

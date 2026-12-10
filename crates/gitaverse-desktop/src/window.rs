@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
+use gitaverse_ui_architecture::ArchitectureView;
 use gitaverse_ui_diff::{AnalysisPane, DiffView, MergeTool};
 use gitaverse_ui_graph::Universe;
 use gitaverse_ui_imagination::ImaginationView;
@@ -30,8 +31,8 @@ use gitaverse_ui_theme::{StoreHandle, fonts, set_theme, theme};
 use gpui::{
     AnyView, App, AppContext as _, Bounds, Context, Entity, ExternalPaths, FocusHandle, Focusable,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render, Role,
-    StatefulInteractiveElement, Styled, Subscription, Window, WindowBounds, canvas, deferred, div,
-    prelude::FluentBuilder as _,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, WindowBounds, canvas, deferred,
+    div, prelude::FluentBuilder as _,
 };
 
 use crate::keys::FocusFilter;
@@ -58,6 +59,12 @@ const INPUT_CONTEXT: &str = "Input";
 /// menus on a click anywhere (TS `onClick={store.closeMenus}`), opens folders dropped on the
 /// window (TS `onDrop`), collapses the left panel on narrow windows and starts the store (TS
 /// `store.start()`: the recent list, then the folders named on the command line).
+///
+/// Rust additions: a repository or folder tab shows its Architecture (F-197) in place of the
+/// banner, the panels and the graph (or the folder home) while the state says so, with the
+/// toolbar and the status bar kept; and the window follows the system's reduced-motion setting
+/// (read when it is created and whenever it becomes active; [`crate::system_reduce_motion`]),
+/// which it gives to GPUI's own animations and to the store ([`Self::apply_reduce_motion`]).
 pub struct DesktopWindow {
     store: Entity<StoreHandle>,
     focus: FocusHandle,
@@ -74,6 +81,18 @@ pub struct DesktopWindow {
     status: Entity<StatusBar>,
     /// A folder tab's home (a folder without git), in place of the panels and the graph.
     folder_home: Entity<FolderHomeView>,
+    /// Architecture, in place of the panels and the graph (or the folder home) while the
+    /// active tab shows it (F-197).
+    architecture: Entity<ArchitectureView>,
+    /// The focus of the area that holds Architecture: it takes the focus when Architecture
+    /// appears, and Tab goes on into the view from there.
+    arch_focus: FocusHandle,
+    /// The tab whose Architecture was shown the last time the store changed.
+    arch_shown: Option<String>,
+    /// The last reduced-motion answer applied to GPUI and the store.
+    reduce_motion: Option<bool>,
+    /// Reads the reduced-motion setting (the window became active).
+    motion_read: Option<Task<()>>,
     overlays: Entity<Overlays>,
     /// The main column's height in the last frame (the graph's 62 % cap).
     main_height: Rc<Cell<Option<Pixels>>>,
@@ -103,7 +122,7 @@ pub struct DesktopWindow {
     /// tab when it becomes active).
     shown_tab: Option<String>,
     /// Seeds the demo's sketchbook.
-    demo_seed: Option<gpui::Task<()>>,
+    demo_seed: Option<Task<()>>,
     _focus_lost: Subscription,
     _activation: Subscription,
     _bounds: Subscription,
@@ -144,6 +163,8 @@ impl DesktopWindow {
             if theme(cx).kind != kind {
                 set_theme(cx, kind);
             }
+            // Architecture first: an Imagination tab that becomes active takes the focus after.
+            this.sync_architecture(window, cx);
             this.sync_imagination(window, cx);
             cx.notify();
         })
@@ -171,6 +192,10 @@ impl DesktopWindow {
             let active = window.is_window_active();
             let store = this.store(cx);
             store.set_window_active(active);
+            // The system's reduced motion may have changed while the window was behind.
+            if active {
+                this.read_reduce_motion(cx);
+            }
             // A folder tab reads its folder again: new drawings, or a `.git` made outside.
             if active && store.state().active_folder().is_some() {
                 store.spawn(store.refresh_folder_home());
@@ -211,6 +236,11 @@ impl DesktopWindow {
             merge: cx.new(|cx| MergeTool::new(store.clone(), cx)),
             status: cx.new(|cx| StatusBar::new(store.clone(), cx)),
             folder_home: cx.new(|cx| FolderHomeView::new(store.clone(), cx)),
+            architecture: cx.new(|cx| ArchitectureView::new(store.clone(), window, cx)),
+            arch_focus: cx.focus_handle(),
+            arch_shown: None,
+            reduce_motion: None,
+            motion_read: None,
             overlays: cx.new(|cx| Overlays::new(&store, window, cx)),
             store,
             focus,
@@ -238,8 +268,54 @@ impl DesktopWindow {
         app_store.set_window_active(window.is_window_active());
         let mut view = view;
         view.note_geometry(window, cx);
+        view.read_reduce_motion(cx);
+        view.sync_architecture(window, cx);
         view.sync_imagination(window, cx);
         view
+    }
+
+    /// Asks whether to reduce motion ([`crate::motion`]) and applies the answer when it comes.
+    fn read_reduce_motion(&mut self, cx: &mut Context<'_, Self>) {
+        let answer = crate::motion::reduce_motion_setting(cx);
+        self.motion_read = Some(cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |this, cx| this.apply_reduce_motion(answer, cx));
+        }));
+    }
+
+    /// Applies an answer to "reduce motion?": `Some(on)` that differs from the last one sets
+    /// GPUI's switch (its own animations then render their end state) and the store's
+    /// (Architecture's view model); the same answer again, or `None` (the system cannot tell),
+    /// changes nothing.
+    pub fn apply_reduce_motion(&mut self, answer: Option<bool>, cx: &mut Context<'_, Self>) {
+        let Some(on) = answer else {
+            return;
+        };
+        if self.reduce_motion == Some(on) {
+            return;
+        }
+        self.reduce_motion = Some(on);
+        cx.set_reduce_motion(on);
+        self.store(cx).set_reduce_motion(on);
+    }
+
+    /// Moves the focus into Architecture when the active tab starts showing it, and back to the
+    /// window when it stops.
+    fn sync_architecture(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let s = self.store.read(cx).state();
+        let shown = s
+            .architecture_shown()
+            .then(|| s.active_tab().map(|t| t.id.clone()))
+            .flatten();
+        if shown == self.arch_shown {
+            return;
+        }
+        let was = std::mem::replace(&mut self.arch_shown, shown);
+        if self.arch_shown.is_some() {
+            window.focus(&self.arch_focus, cx);
+        } else if was.is_some() {
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// Tells the store where the window is, for the saved session (F-020): its normal-window
@@ -537,6 +613,16 @@ impl DesktopWindow {
         &self.analysis
     }
 
+    /// The Architecture view (shown in place of a tab's usual content, F-197).
+    pub fn architecture_view(&self) -> &Entity<ArchitectureView> {
+        &self.architecture
+    }
+
+    /// Whether the area that holds Architecture has the focus (or something inside it).
+    pub fn architecture_focused(&self, window: &Window, cx: &App) -> bool {
+        self.arch_focus.contains_focused(window, cx)
+    }
+
     /// The overlays (screens, menus, palette, dialogs, toasts).
     pub fn overlays(&self) -> &Entity<Overlays> {
         &self.overlays
@@ -568,8 +654,13 @@ impl DesktopWindow {
     }
 
     /// Ctrl+Alt+F: the branch filter of the left panel, shown first if it was hidden (focus
-    /// set before the panel's next render is kept and lands once the field is drawn).
+    /// set before the panel's next render is kept and lands once the field is drawn). While
+    /// Architecture is shown it does nothing, like the other repository keys: the filter is
+    /// not drawn, and opening the left panel would open Architecture's outline.
     fn focus_filter(&mut self, _: &FocusFilter, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.store.read(cx).state().architecture_shown() {
+            return;
+        }
         self.store(cx)
             .update(|s| !std::mem::replace(&mut s.left_open, true));
         self.left
@@ -667,6 +758,8 @@ impl Render for DesktopWindow {
         let is_folder = s
             .active_tab()
             .is_some_and(|tab| tab.kind == TabKind::Folder);
+        // Architecture (F-197) in place of either, on a repository or folder tab.
+        let arch = !covered && !is_sketch && s.architecture_shown();
         let close_menus = Arc::clone(&store);
         // Folders dragged from the file manager (TS `onDragOver`/`onDrop` on the window). The
         // screens and dialogs block the pointer for what lies under them, so while something
@@ -715,7 +808,20 @@ impl Render for DesktopWindow {
             .when_some(sketch.filter(|_| !covered), |root, view| {
                 root.child(div().id("imagination-tab").flex_1().min_h_0().child(view))
             })
-            .when(is_folder, |root| {
+            .when(arch, |root| {
+                root.child(self.toolbar.clone())
+                    .child(
+                        div()
+                            .id("architecture-tab")
+                            .debug_selector(|| "architecture-tab".to_owned())
+                            .track_focus(&self.arch_focus)
+                            .flex_1()
+                            .min_h_0()
+                            .child(self.architecture.clone()),
+                    )
+                    .child(self.status.clone())
+            })
+            .when(is_folder && !arch, |root| {
                 root.child(self.toolbar.clone())
                     .child(
                         div()
@@ -726,7 +832,7 @@ impl Render for DesktopWindow {
                     )
                     .child(self.status.clone())
             })
-            .when(!covered && !is_sketch && !is_folder, |root| {
+            .when(!covered && !is_sketch && !is_folder && !arch, |root| {
                 root.child(self.toolbar.clone())
                     .child(self.banner.clone())
                     .child(div().flex_1().min_h_0().child(workspace))

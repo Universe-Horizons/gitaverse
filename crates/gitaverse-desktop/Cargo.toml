@@ -39,6 +39,8 @@ gitaverse-ui-diff.workspace = true
 gitaverse-ui-overlays.workspace = true
 # Imagination, the per-repository sketchbook shown in its own tab.
 gitaverse-ui-imagination.workspace = true
+# Architecture, a second view of a repository or folder tab (ADR-0009).
+gitaverse-ui-architecture.workspace = true
 gpui.workspace = true
 gpui_platform.workspace = true
 gpui-component.workspace = true
@@ -51,10 +53,17 @@ async-channel.workspace = true
 tracing.workspace = true
 
 # The file chooser portal, asked directly so the SSH key picker opens in ~/.ssh: GPUI's
-# `PathPromptOptions` has no start folder. The same version and a subset of the features
-# gpui-pre's Linux platform already builds, so nothing new is compiled.
+# `PathPromptOptions` has no start folder; and the settings portal, for the system's
+# reduced-motion setting. The same version and a subset of the features gpui-pre's Linux
+# platform already builds, so nothing new is compiled.
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd.workspace = true
+
+# Whether the system asks for reduced motion (`NSWorkspace`'s
+# `accessibilityDisplayShouldReduceMotion`); already in the lock file through GPUI's macOS
+# backend.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

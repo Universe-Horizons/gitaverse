@@ -15,6 +15,7 @@
 //! | `src/App.tsx` | [`DesktopWindow`] |
 //! | `src/state/keyboard.ts` dispatch (`window.addEventListener('keydown')`) | [`DesktopWindow`]'s key handler calling `gitaverse_ui_model::handle_key`; the window actions in [`keys`] |
 //! | the browser's local time zone (TS `Date`) | [`local_utc_offset_minutes`] |
+//! | (new) the system's reduced-motion setting (CSS `prefers-reduced-motion`) | [`system_reduce_motion`], [`REDUCE_MOTION_ENV`]; the window sets GPUI's and the store's switch |
 //! | (new) the release notes (`whats-new.md`, `include_str!`) and the commit (`build.rs`) built in for "What's new" (F-148) | [`build_info`] |
 //! | `electron/preload.ts`, `electron/build.mjs`, `shared/bridge.ts` channels, `index.html`, `vite.config.ts` | dropped (no renderer process, no IPC, no bundler) |
 //!
@@ -35,6 +36,7 @@ mod host;
 pub mod keys;
 mod launch;
 mod memory_script;
+mod motion;
 pub mod panic_hook;
 mod session_window;
 mod terminal;
@@ -46,9 +48,10 @@ pub use crate::host::{
     DesktopHost, HostRequest, NO_TERMINAL, PICK_FOLDER_TITLE, serve_host_requests,
 };
 pub use crate::launch::{
-    HISTORY_LIMIT_ENV, LaunchOptions, MemoryKnobs, MemoryScript, NO_RESTORE_ENV, SCRIPT_ENV,
-    SYNC_ENV,
+    HISTORY_LIMIT_ENV, LaunchOptions, MemoryKnobs, MemoryScript, NO_RESTORE_ENV, REDUCE_MOTION_ENV,
+    SCRIPT_ENV, SYNC_ENV, reduce_motion_env,
 };
+pub use crate::motion::system_reduce_motion;
 pub use crate::session_window::{DisplayInfo, restore_bounds};
 pub use crate::tz::local_utc_offset_minutes;
 pub use crate::window::{DesktopWindow, KEY_CONTEXT};
