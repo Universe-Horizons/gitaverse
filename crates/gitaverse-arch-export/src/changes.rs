@@ -3,7 +3,9 @@
 
 use std::fmt::Write as _;
 
-use gitaverse_arch_model::{ArchModel, AttrChange, Change, ElementId, ElementKind, Status};
+use gitaverse_arch_model::{
+    ArchModel, AttrChange, Change, ElementId, ElementKind, Status, with_names,
+};
 
 use crate::Changes;
 use crate::color::Style;
@@ -142,34 +144,6 @@ pub(crate) fn id_names(model: &ArchModel) -> Vec<(String, String)> {
         .collect();
     out.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
     out.dedup_by(|a, b| a.0 == b.0);
-    out
-}
-
-/// `value` (an attribute value of the diff, which writes some values with element ids in them:
-/// an environment's deployments, a pipeline's jobs, a job's needs and environment, the
-/// reference of an entity's field, a flow's steps) with each id of `names` replaced by its
-/// name. An id is read only where it starts the value or follows a character that no id holds
-/// (white space, a comma, a semicolon, a parenthesis); `names` comes longest first, so
-/// `ctr:a#api-admin` is not read as `ctr:a#api`. An id `names` does not hold stays as it is.
-pub(crate) fn with_names(value: &str, names: &[(String, String)]) -> String {
-    let mut out = String::with_capacity(value.len());
-    let mut at_boundary = true;
-    let mut rest = value;
-    while let Some(c) = rest.chars().next() {
-        if at_boundary
-            && let Some((id, name)) = names
-                .iter()
-                .find(|(id, _)| !id.is_empty() && rest.starts_with(id.as_str()))
-        {
-            out.push_str(name);
-            rest = rest.get(id.len()..).unwrap_or("");
-            at_boundary = false;
-            continue;
-        }
-        out.push(c);
-        rest = rest.get(c.len_utf8()..).unwrap_or("");
-        at_boundary = c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')');
-    }
     out
 }
 
