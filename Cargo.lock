@@ -3340,6 +3340,7 @@ dependencies = [
  "gitaverse-adapter-pty",
  "gitaverse-api",
  "gitaverse-api-analysis",
+ "gitaverse-api-architecture",
  "gitaverse-api-hosting",
  "gitaverse-api-local",
  "gitaverse-api-productivity",
