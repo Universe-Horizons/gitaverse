@@ -34,10 +34,11 @@ use gitaverse_ui_model::graph::lane_commits;
 use gitaverse_ui_model::types::FileChange;
 use gitaverse_ui_model::whats_new::{new_since, note_content, note_id, record};
 use gitaverse_ui_model::{
-    AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderSummary, GitIdentity,
-    InitForm, InitTemplates, Modal, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
-    SigningChoice, SshKeyChoice, SshKeyDraft, Tab, TabKind, ThemeKind, folder_tab_id,
-    parse_release_notes,
+    AnalysisStatus, AppStore, Board, BuildInfo, FileArea, FolderHome, FolderRepo, FolderRepoKind,
+    FolderRepoRow, FolderRepoSummary, FolderRepos, FolderSummary, GitIdentity, InitForm,
+    InitTemplates, LastCommit, Modal, ProfileField, ProfileSaveError, ProfileSshState, ProfileView,
+    ScanStatus, SigningChoice, SshKeyChoice, SshKeyDraft, SummaryState, Tab, TabKind, ThemeKind,
+    folder_tab_id, parse_release_notes,
 };
 use gpui::{Context, Window};
 
@@ -475,7 +476,60 @@ fn show_dump_whats_new(store: &AppStore) {
 /// The dump's folder without git (fictional).
 const DUMP_FOLDER: &str = "/home/alex/art/sketches";
 
-/// Shows [`DUMP_FOLDER`] in a folder tab with its home: three drawings, twelve files.
+/// One day, in milliseconds.
+const DUMP_DAY_MS: i64 = 86_400_000;
+
+/// The repositories the dump's folder home lists after a finished scan (F-195): a repository
+/// whose summary is read (branch `main`, 3 changed files, a last commit two days before `now`:
+/// `relative_date` rounds to whole days, so its name ends in "2 days ago" whenever the dump
+/// runs), a linked worktree and a bare repository. None is selected.
+fn dump_folder_repos(now: i64) -> FolderRepos {
+    let repo = |rel: &str, kind: FolderRepoKind| FolderRepo {
+        path: format!("{DUMP_FOLDER}/{rel}"),
+        rel: rel.to_owned(),
+        kind,
+        via_symlink: false,
+        depth: 2,
+    };
+    let ready = FolderRepoRow {
+        repo: repo("shop/api", FolderRepoKind::Repository),
+        summary: SummaryState::Ready(FolderRepoSummary {
+            path: format!("{DUMP_FOLDER}/shop/api"),
+            branch: Some("main".to_owned()),
+            changed: 3,
+            dirty: true,
+            last_commit: Some(LastCommit {
+                oid: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678".to_owned(),
+                summary: "fix login".to_owned(),
+                author: "Alex Example".to_owned(),
+                time_ms: now - 2 * DUMP_DAY_MS,
+            }),
+            ..FolderRepoSummary::default()
+        }),
+    };
+    let worktree = FolderRepoRow {
+        repo: repo(
+            "shop/api-hotfix",
+            FolderRepoKind::LinkedWorktree {
+                main: Some("shop/api".to_owned()),
+            },
+        ),
+        summary: SummaryState::Ready(FolderRepoSummary {
+            path: format!("{DUMP_FOLDER}/shop/api-hotfix"),
+            branch: Some("hotfix/1.2".to_owned()),
+            ..FolderRepoSummary::default()
+        }),
+    };
+    let bare = FolderRepoRow::new(repo("shop/site.git", FolderRepoKind::Bare));
+    FolderRepos {
+        status: ScanStatus::Done,
+        rows: vec![ready, worktree, bare],
+        ..FolderRepos::default()
+    }
+}
+
+/// Shows [`DUMP_FOLDER`] in a folder tab with its home: three drawings, twelve files, and three
+/// repositories below it.
 fn show_dump_folder(store: &AppStore) {
     store.close_all_overlays();
     let now = store.now_ms();
@@ -502,6 +556,8 @@ fn show_dump_folder(store: &AppStore) {
                 error: None,
             },
         );
+        s.folder_repos
+            .insert(DUMP_FOLDER.to_owned(), dump_folder_repos(now));
         true
     });
 }
@@ -763,6 +819,24 @@ mod tests {
     }
 
     #[test]
+    fn the_dump_folder_lists_three_repositories_whose_first_name_ends_two_days_ago() {
+        let rows = dump_folder_repos(1_700_000_000_000);
+        let kinds: Vec<_> = rows.rows.iter().map(|r| r.repo.kind.clone()).collect();
+        assert_eq!(kinds.len(), 3);
+        assert!(matches!(kinds[1], FolderRepoKind::LinkedWorktree { .. }));
+        assert_eq!(kinds[2], FolderRepoKind::Bare);
+        // Any `now` within half a day of the one the commit was dated from still says 2 days.
+        for skew in [0, 3_600_000, 43_000_000] {
+            let name =
+                gitaverse_ui_model::row_aria(&rows.rows[0], false, false, 1_700_000_000_000 + skew);
+            assert_eq!(
+                name,
+                "shop/api, branch main, 3 changed files, last commit fix login, 2 days ago"
+            );
+        }
+    }
+
+    #[test]
     fn screen_names_are_unique_identifiers() {
         let mut seen = HashSet::new();
         for screen in &SCREENS {
@@ -894,6 +968,10 @@ mod tests {
                     assert!(s.modal.is_none() && !s.palette);
                     assert_eq!(s.active_folder(), Some(DUMP_FOLDER));
                     assert!(s.folder_homes.contains_key(DUMP_FOLDER));
+                    let r = s.folder_repos.get(DUMP_FOLDER).unwrap();
+                    assert_eq!(r.status, ScanStatus::Done);
+                    assert_eq!(r.rows.len(), 3);
+                    assert!(r.selected.is_empty());
                 }
                 "confirm" => {
                     assert!(s.modal.is_none() && !s.palette);
