@@ -38,7 +38,7 @@ const COMPOSE_YML: &str = r#"services:
   redis:
     image: redis:7.4
   mq:
-    image: rabbitmq:3.13
+    image: rabbitmq:4
 volumes:
   dbdata:
 "#;

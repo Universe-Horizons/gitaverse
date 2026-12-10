@@ -247,3 +247,27 @@ fn no_demo_file_holds_a_value_after_a_secret_named_key() {
         }
     }
 }
+
+#[test]
+fn a_stores_image_stands_in_the_lines_its_evidence_cites() {
+    let m = demo_model();
+    let mut seen = 0;
+    for c in &m.containers {
+        let Some(image) = &c.image else { continue };
+        let e = c
+            .evidence
+            .first()
+            .expect("a container with an image cites a place");
+        let span = e.lines.expect("the evidence cites lines");
+        let x = demo_excerpt(&e.path, span.start, span.lines, false)
+            .unwrap_or_else(|| panic!("{}: no excerpt", e.path));
+        let all = cited(&x).join("\n");
+        assert!(
+            all.contains(image.as_ref() as &str),
+            "{}: the cited lines lack the image {image:?}:\n{all}",
+            e.path
+        );
+        seen += 1;
+    }
+    assert!(seen >= 3, "the demo has stores with an image");
+}
