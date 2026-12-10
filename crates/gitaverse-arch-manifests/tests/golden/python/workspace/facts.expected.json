@@ -1,0 +1,429 @@
+{
+  "packages": [
+    {
+      "ecosystem": "python",
+      "name": "shop",
+      "root": "",
+      "manifest": "pyproject.toml",
+      "workspaceRoot": true,
+      "deps": [],
+      "technology": [
+        "Python"
+      ],
+      "evidence": {
+        "path": "pyproject.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"shop\"",
+        "detector": "python.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "python",
+      "name": "shop-core",
+      "root": "libs/core",
+      "manifest": "libs/core/pyproject.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "pydantic",
+          "kind": "normal",
+          "evidence": {
+            "path": "libs/core/pyproject.toml",
+            "lines": {
+              "start": 4,
+              "lines": 1
+            },
+            "matched": "dependency pydantic",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "ruff",
+          "kind": "dev",
+          "evidence": {
+            "path": "libs/core/pyproject.toml",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency ruff (group lint)",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Python"
+      ],
+      "evidence": {
+        "path": "libs/core/pyproject.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"shop-core\"",
+        "detector": "python.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "python",
+      "name": "admin",
+      "root": "services/admin",
+      "manifest": "services/admin/requirements.txt",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "Django",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/admin/requirements.txt",
+            "lines": {
+              "start": 2,
+              "lines": 1
+            },
+            "matched": "requirement Django",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "django-environ",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/admin/requirements.txt",
+            "lines": {
+              "start": 3,
+              "lines": 1
+            },
+            "matched": "requirement django-environ",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "sendgrid",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/admin/requirements.txt",
+            "lines": {
+              "start": 5,
+              "lines": 2
+            },
+            "matched": "requirement sendgrid",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "shop-core",
+          "kind": "normal",
+          "memberRoot": "libs/core",
+          "evidence": {
+            "path": "services/admin/requirements.txt",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "dependency shop-core",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "pytest-django",
+          "kind": "dev",
+          "evidence": {
+            "path": "services/admin/requirements-dev.txt",
+            "lines": {
+              "start": 1,
+              "lines": 1
+            },
+            "matched": "dev requirement pytest-django",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "ruff",
+          "kind": "dev",
+          "evidence": {
+            "path": "services/admin/requirements-dev.txt",
+            "lines": {
+              "start": 2,
+              "lines": 1
+            },
+            "matched": "dev requirement ruff",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Python",
+        "Django"
+      ],
+      "evidence": {
+        "path": "services/admin/requirements.txt",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"admin\" (named after its folder)",
+        "detector": "python.package",
+        "confidence": "guess"
+      }
+    },
+    {
+      "ecosystem": "python",
+      "name": "shop-api",
+      "root": "services/api",
+      "manifest": "services/api/pyproject.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "hatchling",
+          "kind": "build",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 2,
+              "lines": 1
+            },
+            "matched": "build requirement hatchling",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "fastapi",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency fastapi",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "celery",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "dependency celery",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "psycopg2-binary",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "dependency psycopg2-binary",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "stripe",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "dependency stripe",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "shop_core",
+          "kind": "normal",
+          "memberRoot": "libs/core",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 13,
+              "lines": 1
+            },
+            "matched": "dependency shop_core",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "boto3",
+          "kind": "normal",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 17,
+              "lines": 1
+            },
+            "matched": "dependency boto3 (extra s3)",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "pytest",
+          "kind": "dev",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "dependency pytest (extra test)",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "httpx",
+          "kind": "dev",
+          "evidence": {
+            "path": "services/api/pyproject.toml",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "dependency httpx (extra test)",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Python",
+        "FastAPI",
+        "Celery"
+      ],
+      "evidence": {
+        "path": "services/api/pyproject.toml",
+        "lines": {
+          "start": 6,
+          "lines": 1
+        },
+        "matched": "package \"shop-api\"",
+        "detector": "python.package",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "services/admin",
+      "name": "admin",
+      "kind": "webApp",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "Django"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "services/admin/requirements.txt",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "dependency Django (manage.py)",
+        "detector": "python.framework",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "root": "services/api",
+      "name": "web",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "FastAPI"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "services/api/pyproject.toml",
+        "lines": {
+          "start": 9,
+          "lines": 1
+        },
+        "matched": "dependency fastapi",
+        "detector": "python.framework",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "root": "services/api",
+      "name": "worker",
+      "kind": "worker",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "Celery"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "services/api/pyproject.toml",
+        "lines": {
+          "start": 10,
+          "lines": 1
+        },
+        "matched": "dependency celery",
+        "detector": "python.framework",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

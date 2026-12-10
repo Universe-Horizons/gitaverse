@@ -12,6 +12,10 @@ pub(crate) const MAX_BYTES: u64 = 1024 * 1024;
 /// Directories never read: dependencies, build output and git's own folder.
 const SKIPPED_DIRS: [&str; 6] = ["node_modules", "target", "dist", "build", "vendor", ".git"];
 
+/// Directories whose manifests of the later ecosystems are never read: Python environments and
+/// installed packages.
+const SKIPPED_ENV_DIRS: [&str; 3] = ["venv", ".venv", "site-packages"];
+
 /// A file a detector reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileKind {
@@ -37,12 +41,29 @@ pub(crate) enum FileKind {
     RenderYaml,
     /// `.github/workflows/*.yml`.
     Workflow,
+    /// `pyproject.toml`.
+    PyProject,
+    /// `requirements*.txt`, `*requirements.txt`.
+    Requirements,
+    /// `Pipfile`.
+    Pipfile,
+    /// `setup.cfg`.
+    SetupCfg,
+    /// `setup.py`.
+    SetupPy,
 }
 
 impl FileKind {
     fn role(self) -> FileRole {
         match self {
-            Self::CargoToml | Self::PackageJson | Self::PnpmWorkspace => FileRole::Manifest,
+            Self::CargoToml
+            | Self::PackageJson
+            | Self::PnpmWorkspace
+            | Self::PyProject
+            | Self::Requirements
+            | Self::Pipfile
+            | Self::SetupCfg
+            | Self::SetupPy => FileRole::Manifest,
             Self::Workflow => FileRole::Pipeline,
             Self::Dockerfile
             | Self::Compose
@@ -86,6 +107,29 @@ pub(crate) fn classify(path: &str) -> Option<FileKind> {
             FileKind::Compose
         }
         _ if yaml && dir == ".github/workflows" => FileKind::Workflow,
+        _ => return later_ecosystem(dir, name),
+    };
+    Some(kind)
+}
+
+/// The manifests of the ecosystems added after the first detectors, never under a Python
+/// environment or its installed packages.
+fn later_ecosystem(dir: &str, name: &str) -> Option<FileKind> {
+    if dir
+        .split('/')
+        .any(|segment| SKIPPED_ENV_DIRS.contains(&segment))
+    {
+        return None;
+    }
+    let stem = name.strip_suffix(".txt").unwrap_or("");
+    let kind = match name {
+        "pyproject.toml" => FileKind::PyProject,
+        "Pipfile" => FileKind::Pipfile,
+        "setup.cfg" => FileKind::SetupCfg,
+        "setup.py" => FileKind::SetupPy,
+        _ if stem.starts_with("requirements") || stem.ends_with("requirements") => {
+            FileKind::Requirements
+        }
         _ => return None,
     };
     Some(kind)

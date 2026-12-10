@@ -1,0 +1,286 @@
+{
+  "packages": [
+    {
+      "ecosystem": "python",
+      "name": "chat-bot",
+      "root": "bot",
+      "manifest": "bot/pyproject.toml",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "typer",
+          "kind": "normal",
+          "evidence": {
+            "path": "bot/pyproject.toml",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency typer",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "openai",
+          "kind": "normal",
+          "evidence": {
+            "path": "bot/pyproject.toml",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency openai",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "redis",
+          "kind": "normal",
+          "evidence": {
+            "path": "bot/pyproject.toml",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "dependency redis (group main)",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "pytest",
+          "kind": "dev",
+          "evidence": {
+            "path": "bot/pyproject.toml",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "dependency pytest (group test)",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "mypy",
+          "kind": "dev",
+          "evidence": {
+            "path": "bot/pyproject.toml",
+            "lines": {
+              "start": 18,
+              "lines": 1
+            },
+            "matched": "dependency mypy (group dev)",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "poetry-core",
+          "kind": "build",
+          "evidence": {
+            "path": "bot/pyproject.toml",
+            "lines": {
+              "start": 24,
+              "lines": 1
+            },
+            "matched": "build requirement poetry-core",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Python",
+        "Typer"
+      ],
+      "evidence": {
+        "path": "bot/pyproject.toml",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"chat-bot\"",
+        "detector": "python.package",
+        "confidence": "exact"
+      }
+    },
+    {
+      "ecosystem": "python",
+      "name": "legacy",
+      "root": "legacy",
+      "manifest": "legacy/Pipfile",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "flask",
+          "kind": "normal",
+          "evidence": {
+            "path": "legacy/Pipfile",
+            "lines": {
+              "start": 7,
+              "lines": 1
+            },
+            "matched": "package flask",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "rq",
+          "kind": "normal",
+          "evidence": {
+            "path": "legacy/Pipfile",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "package rq",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "twilio",
+          "kind": "normal",
+          "evidence": {
+            "path": "legacy/Pipfile",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "package twilio",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        },
+        {
+          "name": "pytest",
+          "kind": "dev",
+          "evidence": {
+            "path": "legacy/Pipfile",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "dev-package pytest",
+            "detector": "python.dependency",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "technology": [
+        "Python",
+        "Flask",
+        "RQ"
+      ],
+      "evidence": {
+        "path": "legacy/Pipfile",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "package \"legacy\" (named after its folder)",
+        "detector": "python.package",
+        "confidence": "guess"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "bot",
+      "name": "chat-bot",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "Typer"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "bot/pyproject.toml",
+        "lines": {
+          "start": 21,
+          "lines": 1
+        },
+        "matched": "script \"chat-bot\"",
+        "detector": "python.script",
+        "confidence": "exact"
+      }
+    },
+    {
+      "root": "legacy",
+      "name": "web",
+      "kind": "api",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "Flask"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "legacy/Pipfile",
+        "lines": {
+          "start": 7,
+          "lines": 1
+        },
+        "matched": "dependency flask",
+        "detector": "python.framework",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "root": "legacy",
+      "name": "worker",
+      "kind": "worker",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "RQ"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "legacy/Pipfile",
+        "lines": {
+          "start": 8,
+          "lines": 1
+        },
+        "matched": "dependency rq",
+        "detector": "python.framework",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

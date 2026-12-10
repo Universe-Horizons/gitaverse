@@ -62,7 +62,8 @@
     "compose",
     "procfile",
     "hosting",
-    "github-actions"
+    "github-actions",
+    "python"
   ],
   "notFound": [
     "npm",
@@ -70,6 +71,7 @@
     "compose",
     "procfile",
     "hosting",
-    "github-actions"
+    "github-actions",
+    "python"
   ]
 }

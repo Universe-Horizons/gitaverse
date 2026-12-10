@@ -1,8 +1,8 @@
 //! Gitaverse architecture detectors for manifests, deployment files and CI workflows.
 //!
 //! Reads the structure and deployment of a repository from its files' texts: packages and
-//! workspaces (Cargo, npm, pnpm), deployables, Dockerfiles, compose files, Procfiles, hosting
-//! files and GitHub Actions workflows. Each detector returns facts with evidence
+//! workspaces (Cargo, npm, pnpm, Python), deployables, Dockerfiles, compose files, Procfiles,
+//! hosting files and GitHub Actions workflows. Each detector returns facts with evidence
 //! ([`gitaverse_arch_model::Facts`]); `gitaverse-arch-detect` assembles them into a model.
 //!
 //! Every fact points at the file and the lines that prove it, and its `matched` text is built
@@ -23,6 +23,8 @@ mod lines;
 mod npm;
 mod paths;
 mod procfile;
+mod python;
+mod scan;
 mod toml_doc;
 mod yaml;
 
@@ -43,10 +45,12 @@ type Detector = (
 /// Whether a detector of this crate wants to read the file at `path` (repository-relative), of
 /// `size` bytes when known, and why: `None` for a file none of them reads.
 ///
-/// Manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`), deployment files
-/// (Dockerfiles, compose files, `Procfile`, `fly.toml`, `vercel.json`, `netlify.toml`,
-/// `render.yaml`) and workflows (`.github/workflows/*.yml`), never under `node_modules`,
-/// `target`, `dist`, `build`, `vendor` or `.git`; at most 1 MiB of each. The size does not
+/// Manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`; `pyproject.toml`,
+/// `requirements*.txt`, `Pipfile`, `setup.cfg`, `setup.py`), deployment files (Dockerfiles,
+/// compose files, `Procfile`, `fly.toml`, `vercel.json`, `netlify.toml`, `render.yaml`) and
+/// workflows (`.github/workflows/*.yml`), never under `node_modules`, `target`, `dist`, `build`,
+/// `vendor` or `.git`, and the Python manifests never under `venv`, `.venv` or `site-packages`;
+/// at most 1 MiB of each. The size does not
 /// change the answer: the plan applies the budgets and reports what they cut.
 pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
     let _ = size;
@@ -56,14 +60,14 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 /// Runs every detector of this crate over `files` (the texts of files [`wanted`] chose), with
 /// `tree` (every file of the repository) for what a detector infers from paths alone.
 ///
-/// The detectors are `cargo`, `npm`, `dockerfile`, `compose`, `procfile`, `hosting` and
-/// `github-actions`: each adds its name to [`Facts::detectors`], and to [`Facts::not_found`] when
+/// The detectors are `cargo`, `npm`, `dockerfile`, `compose`, `procfile`, `hosting`,
+/// `github-actions` and `python`: each adds its name to [`Facts::detectors`], and to [`Facts::not_found`] when
 /// neither the tree nor the files hold one of its files. A file that does not parse adds a note
 /// and nothing else. The order of `tree` and `files` does not change the result.
 pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
     let input = Input::new(tree, files);
     let mut facts = Facts::default();
-    let detectors: [Detector; 7] = [
+    let detectors: [Detector; 8] = [
         (cargo::NAME, &[FileKind::CargoToml], cargo::detect),
         (
             npm::NAME,
@@ -83,6 +87,7 @@ pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
             &[FileKind::Workflow],
             github_actions::detect,
         ),
+        (python::NAME, &python::KINDS, python::detect),
     ];
     for (name, kinds, run) in detectors {
         facts.detectors.push(Arc::from(name));

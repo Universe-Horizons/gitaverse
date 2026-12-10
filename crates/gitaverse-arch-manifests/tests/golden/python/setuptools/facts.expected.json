@@ -1,0 +1,255 @@
+{
+  "packages": [
+    {
+      "ecosystem": "python",
+      "name": "report-tool",
+      "root": "",
+      "manifest": "setup.py",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "click",
+          "kind": "normal",
+          "evidence": {
+            "path": "setup.py",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency click (install_requires)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "sqlalchemy",
+          "kind": "normal",
+          "evidence": {
+            "path": "setup.py",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency sqlalchemy (install_requires)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "google-cloud-storage",
+          "kind": "normal",
+          "evidence": {
+            "path": "setup.py",
+            "lines": {
+              "start": 10,
+              "lines": 1
+            },
+            "matched": "dependency google-cloud-storage (install_requires)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "pytest",
+          "kind": "dev",
+          "evidence": {
+            "path": "setup.py",
+            "lines": {
+              "start": 12,
+              "lines": 1
+            },
+            "matched": "dependency pytest (tests_require)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "technology": [
+        "Python",
+        "Click"
+      ],
+      "evidence": {
+        "path": "setup.py",
+        "lines": {
+          "start": 4,
+          "lines": 1
+        },
+        "matched": "package \"report-tool\"",
+        "detector": "python.package",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "ecosystem": "python",
+      "name": "sync-tool",
+      "root": "tools/sync",
+      "manifest": "tools/sync/setup.cfg",
+      "workspaceRoot": false,
+      "deps": [
+        {
+          "name": "requests",
+          "kind": "normal",
+          "evidence": {
+            "path": "tools/sync/setup.cfg",
+            "lines": {
+              "start": 8,
+              "lines": 1
+            },
+            "matched": "dependency requests (install_requires)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "paramiko",
+          "kind": "normal",
+          "evidence": {
+            "path": "tools/sync/setup.cfg",
+            "lines": {
+              "start": 9,
+              "lines": 1
+            },
+            "matched": "dependency paramiko (install_requires)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "setuptools-scm",
+          "kind": "build",
+          "evidence": {
+            "path": "tools/sync/setup.cfg",
+            "lines": {
+              "start": 11,
+              "lines": 1
+            },
+            "matched": "dependency setuptools-scm (setup_requires)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        },
+        {
+          "name": "sphinx",
+          "kind": "dev",
+          "evidence": {
+            "path": "tools/sync/setup.cfg",
+            "lines": {
+              "start": 15,
+              "lines": 1
+            },
+            "matched": "dependency sphinx (docs)",
+            "detector": "python.dependency",
+            "confidence": "heuristic"
+          }
+        }
+      ],
+      "technology": [
+        "Python"
+      ],
+      "evidence": {
+        "path": "tools/sync/setup.cfg",
+        "lines": {
+          "start": 2,
+          "lines": 1
+        },
+        "matched": "package \"sync-tool\"",
+        "detector": "python.package",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "deployables": [
+    {
+      "root": "",
+      "name": "report",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "Click"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "setup.py",
+        "lines": {
+          "start": 15,
+          "lines": 1
+        },
+        "matched": "script \"report\"",
+        "detector": "python.script",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "root": "",
+      "name": "report-admin",
+      "kind": "cli",
+      "kindConfidence": "heuristic",
+      "technology": [
+        "Python",
+        "Click"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "setup.py",
+        "lines": {
+          "start": 16,
+          "lines": 1
+        },
+        "matched": "script \"report-admin\"",
+        "detector": "python.script",
+        "confidence": "heuristic"
+      }
+    },
+    {
+      "root": "tools/sync",
+      "name": "sync",
+      "kind": "cli",
+      "kindConfidence": "guess",
+      "technology": [
+        "Python"
+      ],
+      "ports": [],
+      "evidence": {
+        "path": "tools/sync/setup.cfg",
+        "lines": {
+          "start": 19,
+          "lines": 1
+        },
+        "matched": "script \"sync\"",
+        "detector": "python.script",
+        "confidence": "heuristic"
+      }
+    }
+  ],
+  "services": [],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions"
+  ]
+}

@@ -11,6 +11,13 @@ fn manifests_deployment_files_and_workflows_are_wanted() {
         "crates/a/Cargo.toml",
         "package.json",
         "pnpm-workspace.yaml",
+        "pyproject.toml",
+        "services/api/requirements.txt",
+        "requirements-dev.txt",
+        "dev-requirements.txt",
+        "Pipfile",
+        "setup.cfg",
+        "setup.py",
     ] {
         assert_eq!(role(path), Some(FileRole::Manifest), "{path}");
     }
@@ -56,6 +63,11 @@ fn other_files_and_skipped_directories_are_not() {
         "build/package.json",
         "vendor/a/Cargo.toml",
         ".git/Procfile",
+        "requirements.in",
+        "docs/requirements.md",
+        "venv/lib/pyproject.toml",
+        ".venv/lib/python3.12/site-packages/x/setup.py",
+        "lib/site-packages/x/requirements.txt",
     ] {
         assert_eq!(wanted(path), None, "{path}");
     }

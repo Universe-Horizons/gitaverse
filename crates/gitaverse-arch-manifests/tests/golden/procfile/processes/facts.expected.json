@@ -84,7 +84,8 @@
     "compose",
     "procfile",
     "hosting",
-    "github-actions"
+    "github-actions",
+    "python"
   ],
   "notFound": [
     "cargo",
@@ -92,6 +93,7 @@
     "dockerfile",
     "compose",
     "hosting",
-    "github-actions"
+    "github-actions",
+    "python"
   ]
 }

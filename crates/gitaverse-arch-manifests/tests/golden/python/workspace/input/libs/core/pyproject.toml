@@ -1,0 +1,7 @@
+[project]
+name = "shop-core"
+version = "0.1.0"
+dependencies = ["pydantic>=2"]
+
+[dependency-groups]
+lint = ["ruff"]
