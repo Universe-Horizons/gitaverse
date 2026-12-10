@@ -3071,6 +3071,7 @@ dependencies = [
  "gitaverse-host",
  "gitaverse-kernel",
  "gitaverse-testing",
+ "gitaverse-ui-architecture",
  "gitaverse-ui-diff",
  "gitaverse-ui-graph",
  "gitaverse-ui-imagination",
@@ -3084,6 +3085,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "image",
+ "objc2-app-kit 0.3.2",
  "tempfile",
  "tracing",
 ]
