@@ -1,6 +1,7 @@
 //! The architecture over time through the real core: baselines, the model at a commit, the ages
 //! of the young parts, the excerpt of a removed part and the folder summaries, over the polyglot
-//! shop as a real repository with three commits (v1, v2 and v3; tags `v1` and `v2`).
+//! shop as a real repository with three commits (v1, v2 and v3; tags `v1` and `v2`); and the
+//! export of what changed since "30 days ago", pinned to its commit, by a store over the bridge.
 
 #![allow(
     clippy::unwrap_used,
@@ -13,18 +14,23 @@ mod support;
 
 use std::sync::Arc;
 
-use gitaverse_adapter_os::OsFileSystem;
+use gitaverse_adapter_os::{OsFileSystem, SystemClock};
 use gitaverse_api::ReposOpenParams;
 use gitaverse_api::methods::ReposOpen;
 use gitaverse_api_architecture::ArchitectureDiscoverAtParams;
 use gitaverse_api_architecture::methods::ArchitectureDiscoverAt;
 use gitaverse_application::architecture::model::{Status, diff, summary};
 use gitaverse_git_fixtures::IsolatedGitEnv;
-use gitaverse_git_fixtures::arch::{ArchHistory, polyglot_history, polyglot_repo};
-use gitaverse_ui_model::GitBridge;
-use gitaverse_ui_model::architecture::{ArchDocument, ArchSource};
+use gitaverse_git_fixtures::arch::{
+    ArchHistory, polyglot_history, polyglot_history_at, polyglot_repo,
+};
+use gitaverse_ui_model::architecture::{
+    ArchDocument, ArchExportPlan, ArchSource, ArchView, BaselineState, ExportChange,
+    ExportChangesChoice, ExportDialog, Since, day_text,
+};
+use gitaverse_ui_model::{AppStore, GitBridge, StoreDeps};
 use gitaverse_ui_repo::{NoWindow, RepoBridge};
-use support::{o, ok, parts, run};
+use support::{eventually, o, ok, parts, run};
 
 fn bridge_over(rc: &gitaverse_host::test_support::RealCore, iso: &IsolatedGitEnv) -> RepoBridge {
     let bridge = RepoBridge::for_core(&rc.core, Arc::new(NoWindow));
@@ -274,5 +280,122 @@ fn clearing_the_analysis_cache_empties_the_architecture_cache_too() {
         ok(bridge.analysis_clear_cache(o()).await);
         assert!(!ask().await, "the architecture cache was emptied");
         rc.core.dispose().await;
+    });
+}
+
+/// The view of the store's active tab.
+fn view_of(store: &AppStore) -> ArchView {
+    store
+        .state()
+        .active_architecture()
+        .cloned()
+        .expect("a view")
+}
+
+/// Waits until the Export dialog of `store` holds a plan and answers it with the choice of
+/// "What changed".
+async fn ready_plan(store: &AppStore) -> (Arc<ArchExportPlan>, ExportChangesChoice) {
+    eventually(|| {
+        let ready = matches!(view_of(store).export, Some((_, ExportDialog::Ready(_))));
+        async move { ready }
+    })
+    .await;
+    let v = view_of(store);
+    let Some((_, ExportDialog::Ready(plan))) = v.export else {
+        unreachable!("waited for it")
+    };
+    (plan, v.export_changes.expect("the dialog's choice"))
+}
+
+#[test]
+fn what_changed_since_30_days_ago_is_exported_pinned_and_written_again_unchanged() {
+    const DAY_S: i64 = 86_400;
+    // 10 Dec 2026, noon UTC; the commits 40, 10 and 2 days before.
+    let moment: i64 = 1_796_904_000;
+    let iso = IsolatedGitEnv::new();
+    let root = iso.root().join("shop");
+    let dates = [moment - 40 * DAY_S, moment - 10 * DAY_S, moment - 2 * DAY_S];
+    let commits = polyglot_history_at(&iso, &root, dates).unwrap();
+    let text = root.to_string_lossy().into_owned();
+    let v1 = commits.commits[0].clone();
+    let label = format!("{}, {}", &v1[..7], day_text(dates[0] * 1000));
+    run(|spawn| async move {
+        let rc =
+            gitaverse_host::test_support::boot_real_core(parts(&iso), Arc::clone(&spawn), |_| {})
+                .await;
+        let bridge = bridge_over(&rc, &iso);
+        let store = AppStore::new(StoreDeps {
+            clock: Arc::new(SystemClock::new()),
+            bridge: Some(Arc::new(bridge.clone()) as Arc<dyn GitBridge>),
+            spawn: Arc::clone(&spawn),
+        });
+        store.start().await;
+        assert!(store.open_repository(text.clone()).await);
+        store.show_architecture();
+        eventually(|| {
+            let v = view_of(&store);
+            let ready = v.since == Since::DaysAgo(30)
+                && matches!(&v.baseline, BaselineState::Ready { oid: Some(o), .. } if *o == v1);
+            async move { ready }
+        })
+        .await;
+
+        // Open the dialog, turn the section on, export.
+        store.open_arch_export();
+        let (_, choice) = ready_plan(&store).await;
+        assert_eq!(
+            choice.pinned.as_ref().map(|p| p.label.as_str()),
+            Some(label.as_str())
+        );
+        assert!(!choice.on);
+        store.toggle_arch_export_changes(true);
+        let (plan, choice) = ready_plan(&store).await;
+        assert!(choice.on);
+        assert!(
+            plan.preview
+                .contains(&format!("### What changed since {label}\n")),
+            "{}",
+            plan.preview
+        );
+        store.confirm_arch_export();
+        eventually(|| {
+            let done = view_of(&store).export.is_none();
+            async move { done }
+        })
+        .await;
+        let v = view_of(&store);
+        assert_eq!(v.export_prefs.changes_since.as_deref(), Some(v1.as_str()));
+        assert!(
+            std::fs::read_to_string(root.join("README.md"))
+                .unwrap()
+                .contains(&format!("### What changed since {label}\n"))
+        );
+
+        // Opened again as things are, and after Since was set to Nothing (the base is then
+        // read for the dialog alone): on, the same label, and nothing to write.
+        for since in [None, Some(Since::Nothing)] {
+            if let Some(since) = since {
+                store.set_arch_since(since);
+            }
+            store.open_arch_export();
+            let (plan, choice) = ready_plan(&store).await;
+            assert!(choice.on);
+            assert_eq!(
+                choice.pinned.as_ref().map(|p| p.label.as_str()),
+                Some(label.as_str())
+            );
+            assert!(
+                plan.files
+                    .iter()
+                    .all(|f| f.change == ExportChange::Unchanged),
+                "{:?}",
+                plan.files
+            );
+            store.cancel_arch_export();
+        }
+        assert_eq!(view_of(&store).since, Since::Nothing);
+        store.dispose();
+        rc.core.dispose().await;
+        let _ = std::fs::remove_dir_all(&rc.app_data_dir);
     });
 }

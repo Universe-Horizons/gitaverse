@@ -1,13 +1,16 @@
 //! The mapping of the core's architecture records to the view model's.
 
 use gitaverse_application::architecture as core;
+use std::sync::Arc;
+
 use gitaverse_ui_model::architecture::{
-    ArchModel, ArchPhase, ExportChange, ExportChoice, SavedFile,
+    ArchExportChanges, ArchExportRequest, ArchModel, ArchPhase, ExportChange, ExportChoice,
+    ExportSections, SavedFile,
 };
 
 use super::architecture::{
     ages_of, baselines_of, change_of, choice_of, choice_to_core, commit_of, discovery_of,
-    excerpt_of, export_file_of, ms_of, phase_of, plan_of, saved_file_of, summary_of,
+    excerpt_of, export_file_of, export_params, ms_of, phase_of, plan_of, saved_file_of, summary_of,
 };
 
 #[test]
@@ -41,6 +44,41 @@ fn every_export_change_maps_to_its_own() {
     for (from, to) in pairs {
         assert_eq!(change_of(from), to);
     }
+}
+
+#[test]
+fn an_export_request_keeps_its_section_of_what_changed() {
+    let mut model = ArchModel::default();
+    model.system.name = "shop".into();
+    let mut base = model.clone();
+    base.system.name = "old shop".into();
+    let request = ArchExportRequest {
+        choice: Some(ExportChoice::Docs),
+        sections: ExportSections {
+            flows: false,
+            ..ExportSections::default()
+        },
+        changes: Some(ArchExportChanges {
+            since: "a1b2c3d, 9 Nov 2026".to_owned(),
+            base: Arc::new(base.clone()),
+        }),
+    };
+    let p = export_params("/repo".to_owned(), &model, &request);
+    assert_eq!(p.root, "/repo");
+    assert_eq!(p.model, model);
+    assert_eq!(p.choice, Some(core::ExportChoice::Docs));
+    assert_eq!(p.sections, request.sections);
+    let changes = p.changes.unwrap();
+    assert_eq!(changes.since, "a1b2c3d, 9 Nov 2026");
+    assert_eq!(changes.base, base);
+    let without = ArchExportRequest {
+        changes: None,
+        ..request
+    };
+    assert_eq!(
+        export_params("/repo".to_owned(), &model, &without).changes,
+        None
+    );
 }
 
 #[test]

@@ -15,9 +15,9 @@ use gitaverse_api_architecture::methods::{
 };
 use gitaverse_api_architecture::{
     ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
-    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureRepoParams, ArchitectureSavedWriteParams, ArchitectureSummaryParams,
-    MAX_SUMMARY_ROOTS,
+    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportChanges,
+    ArchitectureExportParams, ArchitectureRepoParams, ArchitectureSavedWriteParams,
+    ArchitectureSummaryParams, MAX_SUMMARY_ROOTS,
 };
 use gitaverse_application::architecture as core;
 use gitaverse_kernel::CallOptions;
@@ -217,8 +217,9 @@ pub(super) fn summary_of(s: core::RootSummary) -> ArchRootSummary {
     }
 }
 
-/// The API's export parameters of the view's request.
-fn export_params(
+/// The API's export parameters of the view's request; the section "What changed since …"
+/// passes its label and its base model on as they are.
+pub(super) fn export_params(
     root: String,
     model: &ArchModel,
     request: &ArchExportRequest,
@@ -228,6 +229,10 @@ fn export_params(
         model: model.clone(),
         choice: request.choice.as_ref().map(choice_to_core),
         sections: request.sections,
+        changes: request.changes.as_ref().map(|c| ArchitectureExportChanges {
+            since: c.since.clone(),
+            base: ArchModel::clone(&c.base),
+        }),
     }
 }
 
