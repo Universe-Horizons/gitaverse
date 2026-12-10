@@ -1206,6 +1206,16 @@ impl AppStore {
         };
         // A folder tab's repositories go with it (their scan and loads are cancelled).
         let folder = tab.path.clone().filter(|_| tab.kind == TabKind::Folder);
+        // So does its Architecture (its discovery, export and excerpts are cancelled).
+        let arch = match tab.kind {
+            TabKind::Repo => Some(
+                tab.path
+                    .clone()
+                    .unwrap_or_else(|| crate::architecture::DEMO_KEY.to_owned()),
+            ),
+            TabKind::Folder => tab.path.clone(),
+            TabKind::Loading | TabKind::Start | TabKind::Imagination => None,
+        };
         if s.tabs.len() == 1 {
             let Some(bridge) = self.deps.bridge.clone() else {
                 return;
@@ -1223,6 +1233,9 @@ impl AppStore {
             });
             if let Some(folder) = &folder {
                 self.forget_folder_repos(folder);
+            }
+            if let Some(key) = &arch {
+                self.forget_architecture(key);
             }
             self.prune_authors();
             return;
@@ -1256,6 +1269,9 @@ impl AppStore {
         });
         if let Some(folder) = &folder {
             self.forget_folder_repos(folder);
+        }
+        if let Some(key) = &arch {
+            self.forget_architecture(key);
         }
         // A restored repository tab that becomes active loads its diff and line counts.
         if let Some(shown) = shown {

@@ -37,6 +37,8 @@ impl AppStore {
         drop(old);
         if active {
             self.check_live();
+            // A shown Architecture whose files changed reads them again.
+            self.arch_auto_refresh();
         }
     }
 

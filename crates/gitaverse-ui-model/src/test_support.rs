@@ -22,6 +22,9 @@ use crate::analysis::{
     ExcludedFile, KeyBackend, KeySource, KeyStatus, Mark, Phase, PlannedFile,
 };
 
+use crate::architecture::{
+    ArchDiscovery, ArchDocument, ArchExportPlan, ArchExportRequest, ArchModel, ArchPhase, Excerpt,
+};
 use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CommitDetail,
     CredentialAnswer, CredentialPrompt, DiffTarget, FileDiff, FilePickRequest, GitBridge,
@@ -318,6 +321,115 @@ pub struct FakeState {
     pub whats_new_seen: BridgeResult<Option<crate::whats_new::SeenNotes>>,
     /// The records written by `record_whats_new` (each also becomes `whats_new_seen`).
     pub whats_new_records: Vec<crate::whats_new::SeenNotes>,
+    /// Architecture (F-197, F-198): its answers and calls.
+    pub architecture: FakeArchitecture,
+}
+
+/// The Architecture half of a [`FakeBridge`]: what its five methods answer and the calls they
+/// received.
+#[derive(Debug, Clone)]
+pub struct FakeArchitecture {
+    /// What `architecture_discover` answers, by root (default: [`fake_discovery`]).
+    pub discoveries: BTreeMap<String, BridgeResult<ArchDiscovery>>,
+    /// `architecture_discover` calls: root and repository id.
+    pub discover_calls: Vec<(String, Option<String>)>,
+    /// While true, `architecture_discover` answers only once its gate in `discover_held` is
+    /// opened ([`FakeBridge::release_discovery`]).
+    pub hold_discoveries: bool,
+    /// The gates of the held discoveries, in call order.
+    pub discover_held: Vec<Gate>,
+    /// What `architecture_save` answers (default: success).
+    pub save_result: BridgeResult<()>,
+    /// `architecture_save` calls: root and document.
+    pub saves: Vec<(String, ArchDocument)>,
+    /// What `architecture_export_preview` answers (default: [`fake_export_plan`]).
+    pub preview_result: BridgeResult<ArchExportPlan>,
+    /// `architecture_export_preview` calls: root and request.
+    pub previews: Vec<(String, ArchExportRequest)>,
+    /// While true, `architecture_export_preview` answers only once its gate in
+    /// `preview_held` is opened ([`FakeBridge::release_preview`]).
+    pub hold_previews: bool,
+    /// The gates of the held previews, in call order.
+    pub preview_held: Vec<Gate>,
+    /// What `architecture_export_write` answers (default: the paths of the plan).
+    pub write_result: BridgeResult<Vec<String>>,
+    /// `architecture_export_write` calls: root and request.
+    pub writes: Vec<(String, ArchExportRequest)>,
+    /// What `architecture_excerpt` answers (default: two lines of the cited file).
+    pub excerpt_result: BridgeResult<Excerpt>,
+    /// `architecture_excerpt` calls: root, path, first line and lines.
+    pub excerpts: Vec<(String, String, u32, u32)>,
+}
+
+/// What a [`FakeBridge`] discovers in a folder without a scripted answer: the demo model,
+/// with nothing saved.
+pub fn fake_discovery() -> ArchDiscovery {
+    ArchDiscovery {
+        model: Arc::new(crate::architecture::demo_model()),
+        saved: crate::architecture::SavedFile::Missing,
+        saved_document: None,
+    }
+}
+
+/// The plan a [`FakeBridge`] previews: `docs/architecture.md` as a new file of 214 lines and
+/// one link line added to `README.md`.
+pub fn fake_export_plan() -> ArchExportPlan {
+    use crate::architecture::{ExportChange, ExportChoice, ExportFile};
+    ArchExportPlan {
+        files: vec![
+            ExportFile {
+                path: "docs/architecture.md".to_owned(),
+                exists: false,
+                change: ExportChange::NewFile,
+                lines: 214,
+                region_lines: 214,
+            },
+            ExportFile {
+                path: "README.md".to_owned(),
+                exists: true,
+                change: ExportChange::LinkAdded,
+                lines: 341,
+                region_lines: 1,
+            },
+        ],
+        preview: Arc::from("## Architecture\n"),
+        recommended: ExportChoice::Docs,
+        readme_lines: Some(340),
+    }
+}
+
+impl Default for FakeArchitecture {
+    fn default() -> Self {
+        Self {
+            discoveries: BTreeMap::new(),
+            discover_calls: Vec::new(),
+            hold_discoveries: false,
+            discover_held: Vec::new(),
+            save_result: Ok(()),
+            saves: Vec::new(),
+            preview_result: Ok(fake_export_plan()),
+            previews: Vec::new(),
+            hold_previews: false,
+            preview_held: Vec::new(),
+            write_result: Ok(vec![
+                "docs/architecture.md".to_owned(),
+                "README.md".to_owned(),
+            ]),
+            writes: Vec::new(),
+            excerpt_result: Ok(Excerpt {
+                path: "docker-compose.yml".to_owned(),
+                first_line: 13,
+                lines: vec![
+                    "  worker:".to_owned(),
+                    "    build: ./services/worker".to_owned(),
+                ],
+                cited_start: 13,
+                cited_lines: 2,
+                masked: false,
+            }),
+            excerpts: Vec::new(),
+        }
+    }
 }
 
 /// The folder and init half of a [`FakeBridge`] (F-028): what it answers and the calls it
@@ -848,6 +960,7 @@ impl FakeBridge {
                 open_by_path: BTreeMap::new(),
                 whats_new_seen: Ok(None),
                 whats_new_records: Vec::new(),
+                architecture: FakeArchitecture::default(),
             }),
             events: EventBus::new(),
         })
@@ -983,6 +1096,31 @@ impl FakeBridge {
             .rev()
             .find(|(p, _, _)| p == path)
             .map(|(_, id, _)| id.clone())
+    }
+
+    /// A running discovery of `root` got further (the core's `architecture.progress`).
+    pub fn emit_architecture_progress(&self, root: &str, phase: ArchPhase, files: u32) {
+        self.events.emit(&BridgeEvent::ArchitectureProgress {
+            root: root.to_owned(),
+            phase,
+            files,
+        });
+    }
+
+    /// Lets the `i`-th held discovery answer.
+    pub fn release_discovery(&self, i: usize) {
+        let gate = self.lock().architecture.discover_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held export preview answer.
+    pub fn release_preview(&self, i: usize) {
+        let gate = self.lock().architecture.preview_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
     }
 
     /// Progress of the running network operation (TS `emitProgress`).
@@ -1808,6 +1946,80 @@ impl GitBridge for FakeBridge {
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>> {
         self.lock().terminals.push(path);
         ready(Ok(()))
+    }
+
+    fn architecture_discover(
+        &self,
+        root: String,
+        repo_id: Option<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchDiscovery>> {
+        let mut s = self.lock();
+        s.token("architecture_discover", &opts);
+        let a = &mut s.architecture;
+        a.discover_calls.push((root.clone(), repo_id));
+        let result = a
+            .discoveries
+            .get(&root)
+            .cloned()
+            .unwrap_or_else(|| Ok(fake_discovery()));
+        answer(a.hold_discoveries, &mut a.discover_held, result)
+    }
+
+    fn architecture_save(
+        &self,
+        root: String,
+        document: ArchDocument,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<()>> {
+        let mut s = self.lock();
+        s.token("architecture_save", &opts);
+        s.architecture.saves.push((root, document));
+        ready(s.architecture.save_result.clone())
+    }
+
+    fn architecture_export_preview(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<ArchExportPlan>> {
+        let _ = model;
+        let mut s = self.lock();
+        s.token("architecture_export_preview", &opts);
+        let a = &mut s.architecture;
+        a.previews.push((root, request));
+        let result = a.preview_result.clone();
+        answer(a.hold_previews, &mut a.preview_held, result)
+    }
+
+    fn architecture_export_write(
+        &self,
+        root: String,
+        model: Arc<ArchModel>,
+        request: ArchExportRequest,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Vec<String>>> {
+        let _ = model;
+        let mut s = self.lock();
+        s.token("architecture_export_write", &opts);
+        s.architecture.writes.push((root, request));
+        ready(s.architecture.write_result.clone())
+    }
+
+    fn architecture_excerpt(
+        &self,
+        root: String,
+        path: String,
+        start: u32,
+        lines: u32,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<Excerpt>> {
+        let mut s = self.lock();
+        s.token("architecture_excerpt", &opts);
+        s.architecture.excerpts.push((root, path, start, lines));
+        ready(s.architecture.excerpt_result.clone())
     }
 
     fn subscribe(&self, listener: BridgeListener) -> Release {

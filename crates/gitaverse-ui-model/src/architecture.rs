@@ -28,6 +28,61 @@ pub use gitaverse_arch_model::{
     tone_of_container, tone_of_external,
 };
 
+mod demo;
+mod details;
+mod layout;
+mod legend;
+mod outline;
+mod overview;
+mod routes;
+mod saved;
+mod texts;
+
+pub use self::demo::demo_model;
+pub use self::details::{
+    DetailAttr, DetailEvidence, DetailHeader, DetailRelation, Details, ENTRY_GROUPS, EntryGroup,
+    EntryRow, FlowRows, FlowStepRow, FlowsTab, details, evidence_copy_text, evidence_of,
+    evidence_place, flows_tab,
+};
+pub use self::layout::{
+    ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BAND_GAP, BAND_MAX, CARD_H, CARD_W,
+    COMPONENT_H, COMPONENT_W, ENTITY_HEAD, ENTITY_LINE, GROUP_PAD, LANE_GAP, LANE_HEAD,
+    LayoutOptions, MARGIN, MAX_FIELDS, MAX_LINKS, MAX_PARTS, MAX_PER_LAYER, MAX_SERVICES,
+    Orientation, ROW_GAP, Rect, SLOT_GAP, Shape, arch_first, arch_last, arch_layout, arch_move,
+    diagram_of, group_key, is_canvas, left_out_text, placeholder_text,
+};
+pub use self::legend::{
+    ArchLegend, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup, LegendGroupKind,
+    LineSample, legend,
+};
+pub use self::outline::{
+    FILTER_PLACEHOLDER, OutlineItem, OutlineRow, OutlineSection, SECTIONS, outline,
+};
+pub use self::overview::{
+    HeadCount, Overview, OverviewCard, OverviewRow, coverage_lines, overview, size_text,
+};
+pub use self::routes::{
+    ARROW_LEN, ARROW_WIDTH, BULGE, EDGE_GAP, LANE_CLEAR, LaneCards, Route, SAMPLES_PER_CURVE,
+    SIDE_OFFSET, point_at, route,
+};
+pub(crate) use self::saved::saved_choices;
+pub use self::saved::{carried_model, document_of, saved_state, shown_model};
+pub use self::texts::{
+    AccessibleName, DEMO_EXCERPT_TEXT, DEMO_EXPORT_TEXT, DEMO_SAVE_TEXT, DETAILS_HINT,
+    EXPORT_COLOURS_TEXT, EXPORT_MARKERS_TEXT, EXPORT_NO_README_TEXT, EXPORT_NOTHING_TEXT,
+    EXPORT_PREPARING, EXPORT_TITLE, FIRST_TIME_TEXT, ICON_KEY, ICON_NOTE, ICONS, INVALID_TEXT,
+    NEEDS_A_FOLDER, NEWER_TEXT, NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON,
+    REFRESH_TOOLTIP, SAVE_REFUSED_TEXT, SAVE_TOOLTIP, SAVED_TEXT, STALE_TEXT, SaveLabel, TABS_NAME,
+    TRY_AGAIN, and_list, canvas_name, category_words, confidence_chip, confidence_text,
+    confidence_word, container_words, count, cuts_text, drawn_in_text, element_confidence,
+    element_kind_line, element_name, element_path, entity_source_words, env_words,
+    evidence_confidence, export_choice_label, export_file_text, export_kinds,
+    export_no_markers_text, export_recommended_text, exported_text, failed_text, grouped,
+    job_words, kind_line, kind_word, nothing_found, part_description, part_name, part_tooltip,
+    phase_text, pipeline_system_words, plural, ready_text, relation_name, relation_text,
+    relation_verb, save_label, tone_and_icon, tone_icon, toolbar_tooltip, trigger_words,
+};
+
 /// The key of the demo repository's tab in [`ArchitectureState::views`] (a real tab's key is its
 /// folder path).
 pub const DEMO_KEY: &str = "demo";
@@ -328,6 +383,10 @@ pub struct ArchView {
     pub stale: bool,
     /// The diagram tab.
     pub diagram: Diagram,
+    /// The layout of the shown diagram (`None` for the Overview and Flows, and before a model
+    /// was read). The store computes it when the model, the diagram or an option that changes
+    /// what is drawn changes, and at no other time.
+    pub layout: Option<Arc<ArchLayout>>,
     /// The selected part.
     pub selection: Option<ElementId>,
     /// The container whose components are shown.
@@ -385,6 +444,7 @@ impl Default for ArchView {
             saved_document: None,
             stale: false,
             diagram: Diagram::Overview,
+            layout: None,
             selection: None,
             focus_container: None,
             environment: None,
@@ -417,4 +477,4 @@ pub struct ArchitectureState {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

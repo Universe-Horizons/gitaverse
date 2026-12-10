@@ -699,3 +699,91 @@ fn enter_on_a_control_is_left_to_it() {
     k.press("Enter");
     assert!(k.st().hook.is_some() || k.st().toasts.len() > toasts);
 }
+
+// ---------------------------------------------------------------- Architecture (Rust addition)
+
+#[test]
+fn ctrl_shift_a_toggles_architecture_on_a_repository_tab() {
+    let k = keys();
+    assert!(k.key(&KeyInput::new("A").ctrl().shift()).prevent_default);
+    assert!(k.st().architecture_shown());
+    // The demo's model is there at once.
+    assert!(k.st().active_architecture().unwrap().model.is_some());
+    k.key(&KeyInput::new("a").ctrl().shift());
+    assert!(!k.st().architecture_shown());
+}
+
+#[test]
+fn while_architecture_is_shown_no_repository_key_acts() {
+    let k = keys();
+    k.store.select("c17");
+    k.set(|s| {
+        "msg".clone_into(&mut s.summary);
+        s.skip_hooks = true;
+        s.bottom = BottomPane::Merge;
+    });
+    k.store.toggle_architecture();
+    let s = k.st();
+    let (sel, wip, commits, hist) = (s.sel.clone(), s.wip.clone(), s.commits.len(), s.hist.len());
+    for e in [
+        KeyInput::new("g").ctrl(),
+        KeyInput::new("f").ctrl(),
+        KeyInput::new("b").ctrl(),
+        KeyInput::new("Enter").ctrl(),
+        KeyInput::new("Enter").ctrl().shift(),
+        KeyInput::new("z").ctrl(),
+        KeyInput::new("j"),
+        KeyInput::new("l"),
+        KeyInput::new("s"),
+    ] {
+        assert!(!k.key(&e).prevent_default, "{e:?}");
+    }
+    let s = k.st();
+    assert_eq!(s.sel, sel);
+    assert_eq!(s.wip, wip, "nothing was staged");
+    assert_eq!(s.commits.len(), commits, "nothing was committed");
+    assert_eq!(s.hist.len(), hist);
+    assert!(s.modal.is_none() && !s.palette && s.confirm.is_none());
+    // Escape leaves the merge tool where it is.
+    k.press("Escape");
+    assert_eq!(k.st().bottom, BottomPane::Merge);
+    // The window keys still work: the palette, the sheet and switching tabs.
+    k.key(&KeyInput::new("p").ctrl());
+    assert!(k.st().palette);
+    k.press("Escape");
+    k.key(&KeyInput::new("/").ctrl());
+    assert_eq!(k.st().modal, Some(Modal::Keys));
+    k.press("Escape");
+    k.key(&KeyInput::new("1").ctrl());
+    assert_eq!(k.st().active, 0);
+    // Hidden again, Ctrl+B and Ctrl+Enter act.
+    k.key(&KeyInput::new("a").ctrl().shift());
+    k.key(&KeyInput::new("b").ctrl());
+    assert_eq!(k.st().modal, Some(Modal::Branch));
+    k.press("Escape");
+    k.key(&KeyInput::new("Enter").ctrl().shift());
+    assert_eq!(k.st().commits.len(), commits + 1);
+}
+
+#[test]
+fn ctrl_j_and_ctrl_k_hide_the_outline_and_the_details_while_architecture_is_shown() {
+    let k = keys();
+    k.store.toggle_architecture();
+    k.key(&KeyInput::new("j").ctrl());
+    assert!(!k.st().left_open);
+    k.key(&KeyInput::new("k").ctrl());
+    assert!(!k.st().right_open);
+    k.key(&KeyInput::new("j").ctrl());
+    assert!(k.st().left_open);
+}
+
+#[test]
+fn escape_closes_an_architecture_menu_first() {
+    let k = keys();
+    k.store.toggle_architecture();
+    k.store.open_arch_menu(crate::architecture::ArchMenu::More);
+    k.press("Escape");
+    let s = k.st();
+    assert_eq!(s.active_architecture().unwrap().menu, None);
+    assert!(s.architecture_shown(), "Escape does not leave Architecture");
+}

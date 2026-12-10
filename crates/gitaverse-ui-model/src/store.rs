@@ -49,6 +49,7 @@
 
 mod actions;
 mod analysis;
+mod architecture;
 mod branches;
 mod changes;
 mod folder_repos;
@@ -78,6 +79,7 @@ use crate::bridge::{
 use crate::state::{AppState, Callback, Operation, Tab, Toast, ToastKind, ToastOptions};
 
 pub use self::analysis::{WIP_LOOKUP_MS, analysis_target, wip_probe};
+pub use self::architecture::{ARCH_REFRESH_MS, ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, ARCH_ZOOM_STEP};
 pub use self::branches::{CheckoutMode, SequencerStep};
 pub use self::layout::PaletteItem;
 pub use self::live::{LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS};
@@ -284,6 +286,7 @@ struct Inner {
     /// The bulk open running ("Open all" in a folder home): its own queue and failures, apart
     /// from a session restore.
     bulk_open: folder_repos::BulkOpen,
+    arch: architecture::ArchInner,
 }
 
 impl Inner {
@@ -522,6 +525,7 @@ impl AppStore {
             tokens.extend(inner.wip_stats_token.take());
             tokens.extend(inner.churn_loads.drain().map(|(_, l)| l.token));
             tokens.extend(Self::take_folder_tokens(&mut inner));
+            tokens.extend(inner.arch.take_tokens());
             (
                 (
                     inner.op_timer.take(),
@@ -929,6 +933,7 @@ impl AppStore {
             } => {
                 self.repo_changed(repo_id, *generations, *areas);
                 self.folder_repo_changed(repo_id);
+                self.architecture_repo_changed(repo_id, *areas);
             }
             BridgeEvent::Degraded { repo_id, reason } => self.repo_degraded(repo_id, reason),
             BridgeEvent::Credential(prompt) => {
@@ -950,8 +955,9 @@ impl AppStore {
                 directories,
                 found,
             } => self.folder_scan_progress(scan_id, *directories, found),
-            // The Architecture view's progress is not shown yet.
-            BridgeEvent::ArchitectureProgress { .. } => {}
+            BridgeEvent::ArchitectureProgress { root, phase, files } => {
+                self.architecture_progress(root, *phase, *files);
+            }
             BridgeEvent::Progress {
                 repo_id,
                 label,
@@ -1100,6 +1106,8 @@ fn file_name(p: &str) -> &str {
 mod tests;
 #[cfg(test)]
 mod tests_analysis;
+#[cfg(test)]
+mod tests_architecture;
 #[cfg(test)]
 mod tests_changes;
 #[cfg(test)]

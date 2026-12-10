@@ -25,6 +25,15 @@ pub struct PaletteItem {
     pub run: Callback,
 }
 
+/// Closes the active tab's Architecture menu, if one is open.
+fn close_arch_menu(s: &mut crate::state::AppState) {
+    if let Some(key) = s.architecture_key()
+        && let Some(v) = s.architecture.views.get_mut(&key)
+    {
+        v.menu = None;
+    }
+}
+
 impl AppStore {
     /// Opens a confirmation dialog (TS `confirm`).
     pub fn confirm(&self, c: Confirm) {
@@ -65,6 +74,9 @@ impl AppStore {
         if self.state().modal == Some(Modal::AnalysisConsent) {
             self.cancel_consent();
         }
+        if self.state().modal == Some(Modal::ArchExport) {
+            self.cancel_arch_export();
+        }
         self.set(|s| {
             if s.modal == Some(Modal::Profile) {
                 s.profile.error = None;
@@ -80,15 +92,17 @@ impl AppStore {
         });
     }
 
-    /// Closes the context, pull and drop menus (TS `closeMenus`).
+    /// Closes the context, pull and drop menus (TS `closeMenus`), and Architecture's menu.
     pub fn close_menus(&self) {
         self.update(|s| {
-            if s.ctx.is_none() && !s.pull_menu && s.drop.is_none() {
+            let arch_menu = s.active_architecture().is_some_and(|v| v.menu.is_some());
+            if s.ctx.is_none() && !s.pull_menu && s.drop.is_none() && !arch_menu {
                 return false;
             }
             s.ctx = None;
             s.pull_menu = false;
             s.drop = None;
+            close_arch_menu(s);
             true
         });
     }
@@ -102,7 +116,8 @@ impl AppStore {
             || s.confirm.is_some()
             || s.ctx.is_some()
             || s.drop.is_some()
-            || s.pull_menu;
+            || s.pull_menu
+            || s.active_architecture().is_some_and(|v| v.menu.is_some());
         if !open {
             return false;
         }
@@ -111,6 +126,9 @@ impl AppStore {
         }
         if s.modal == Some(Modal::AnalysisConsent) {
             self.cancel_consent();
+        }
+        if s.modal == Some(Modal::ArchExport) {
+            self.cancel_arch_export();
         }
         if s.modal == Some(Modal::WhatsNew) {
             // Escape records "What's new" as Close does.
@@ -134,6 +152,7 @@ impl AppStore {
             s.ctx = None;
             s.drop = None;
             s.pull_menu = false;
+            close_arch_menu(s);
         });
         true
     }
@@ -380,6 +399,53 @@ impl AppStore {
                 "",
                 self.callback(AppStore::init_active),
             ));
+        }
+        // Architecture (F-197, F-198), on a repository or folder tab and the demo's.
+        if let Some(key) = s.architecture_key() {
+            let view = s.architecture.views.get(&key);
+            let shown = view.is_some_and(|v| v.shown);
+            let folder = s.active_tab().is_some_and(|t| t.kind == TabKind::Folder);
+            let label = match (shown, folder) {
+                (false, _) => "Show architecture",
+                (true, false) => "Show history",
+                (true, true) => "Show folder",
+            };
+            items.push(item(
+                "Commands",
+                label,
+                "Ctrl Shift A",
+                self.callback(AppStore::toggle_architecture),
+            ));
+            let model = view.is_some_and(|v| v.model.is_some());
+            if view.is_some_and(|v| v.shown) {
+                items.push(item(
+                    "Commands",
+                    "Refresh architecture",
+                    "",
+                    self.callback(AppStore::refresh_architecture),
+                ));
+            }
+            let saveable = view.is_some_and(|v| {
+                v.model.is_some()
+                    && v.saved_file != crate::architecture::SavedFile::Newer
+                    && crate::architecture::saved_state(v) != crate::architecture::SavedState::Same
+            });
+            if saveable {
+                items.push(item(
+                    "Commands",
+                    "Save architecture to repository",
+                    "",
+                    self.callback(AppStore::save_architecture),
+                ));
+            }
+            if model {
+                items.push(item(
+                    "Commands",
+                    "Export architecture diagrams…",
+                    "",
+                    self.callback(AppStore::open_arch_export),
+                ));
+            }
         }
         // The repositories below a folder tab's folder (F-195).
         if s.active_tab().is_some_and(|t| t.kind == TabKind::Folder) {

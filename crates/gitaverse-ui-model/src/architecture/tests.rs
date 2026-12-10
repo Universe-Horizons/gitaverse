@@ -118,3 +118,109 @@ fn the_active_view_is_shown_only_when_its_tab_shows_it() {
 fn reduced_motion_is_off_until_the_window_says_otherwise() {
     assert!(!AppState::start_screen().reduce_motion);
 }
+
+// ------------------------------------------------------------------ fixtures for the module's tests
+
+/// Evidence at `path`, line 1, exact.
+pub(crate) fn ev(path: &str) -> Evidence {
+    Evidence {
+        path: Arc::from(path),
+        lines: Some(LineSpan { start: 1, lines: 1 }),
+        matched: Arc::from("fixture"),
+        detector: Arc::from("fixture"),
+        confidence: Confidence::Exact,
+    }
+}
+
+/// A container `name` of `kind` at `svc/<name>`.
+pub(crate) fn ctr(name: &str, kind: ContainerKind) -> Container {
+    Container {
+        id: ElementId::container(&format!("svc/{name}"), name),
+        name: Arc::from(name),
+        kind,
+        root: Some(Arc::from(format!("svc/{name}").as_str())),
+        technology: Vec::new(),
+        image: None,
+        product: None,
+        ports: Vec::new(),
+        command: None,
+        config: Vec::new(),
+        entrypoints: Vec::new(),
+        evidence: vec![ev("compose.yml")],
+        confidence: Confidence::Exact,
+        note: None,
+    }
+}
+
+/// An external system `key` named `name`.
+pub(crate) fn ext(key: &str, name: &str, category: ExternalCategory) -> External {
+    External {
+        id: ElementId::external_product(key),
+        name: Arc::from(name),
+        category,
+        product: Some(Arc::from(key)),
+        evidence: vec![ev("package.json")],
+        confidence: Confidence::Exact,
+        note: None,
+    }
+}
+
+/// A package component at `dir` in `layer`.
+pub(crate) fn cmp(dir: &str, layer: Option<&str>) -> Component {
+    Component {
+        id: ElementId::component_package(dir),
+        name: Arc::from(dir.rsplit('/').next().unwrap_or(dir)),
+        kind: ComponentKind::Package,
+        root: Arc::from(dir),
+        containers: Vec::new(),
+        layer: layer.map(Arc::from),
+        technology: Vec::new(),
+        evidence: vec![ev(&format!("{dir}/Cargo.toml"))],
+        confidence: Confidence::Exact,
+    }
+}
+
+/// A relation of `kind` from `from` to `to`.
+pub(crate) fn rel(from: &ElementId, to: &ElementId, kind: RelationKind, label: &str) -> Relation {
+    Relation {
+        id: ElementId::relation(from, to, kind, None),
+        from: from.clone(),
+        to: to.clone(),
+        kind,
+        label: Arc::from(label),
+        protocol: None,
+        cardinality: None,
+        evidence: vec![ev("compose.yml")],
+        confidence: Confidence::Exact,
+    }
+}
+
+/// A model built by `f`, canonical.
+pub(crate) fn model(f: impl FnOnce(&mut ArchModel)) -> ArchModel {
+    let mut m = ArchModel {
+        system: System {
+            name: Arc::from("mini"),
+            ..System::default()
+        },
+        ..ArchModel::default()
+    };
+    f(&mut m);
+    gitaverse_arch_model::canonicalize(&mut m);
+    m
+}
+
+/// A view of `model` as discovered, with nothing saved.
+pub(crate) fn view_of(model: ArchModel) -> ArchView {
+    let model = Arc::new(model);
+    ArchView {
+        raw: Some(Arc::clone(&model)),
+        model: Some(model),
+        status: ArchStatus::Ready,
+        ..ArchView::default()
+    }
+}
+
+#[test]
+fn a_new_view_has_no_layout() {
+    assert!(ArchView::default().layout.is_none());
+}

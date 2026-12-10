@@ -65,8 +65,9 @@ pub mod whats_new;
 pub mod test_support;
 
 pub use crate::architecture::{
-    ArchDiscovery, ArchExportPlan, ArchExportRequest, ArchMenu, ArchPhase, ArchStatus, ArchView,
-    ArchitectureState, Diagram, ExcerptState, ExportDialog, LegendKey, SavedState,
+    ArchDiscovery, ArchEdge, ArchExportPlan, ArchExportRequest, ArchLayout, ArchLegend, ArchMenu,
+    ArchNode, ArchPhase, ArchStatus, ArchView, ArchitectureState, Diagram, ExcerptState,
+    ExportDialog, LayoutOptions, LegendKey, SavedState,
 };
 pub use crate::bridge::{
     BridgeError, BridgeEvent, BridgeListener, BridgeResult, ChangedAreas, CheckoutPolicy,
@@ -110,9 +111,10 @@ pub use crate::state::{
     imagination_tab_id,
 };
 pub use crate::store::{
-    AppStore, CheckoutMode, LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS, PaletteItem, RealRepo,
-    SequencerStep, Spawner, StoreChanged, StoreDeps, ViewHooks, WIP_LOOKUP_MS, analysis_target,
-    initial_state, restore_snapshot, snapshot_of, wip_probe,
+    ARCH_REFRESH_MS, ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, ARCH_ZOOM_STEP, AppStore, CheckoutMode,
+    LIVE_POLL_DEGRADED_MS, LIVE_POLL_MS, PaletteItem, RealRepo, SequencerStep, Spawner,
+    StoreChanged, StoreDeps, ViewHooks, WIP_LOOKUP_MS, analysis_target, initial_state,
+    restore_snapshot, snapshot_of, wip_probe,
 };
 pub use crate::types::{
     Author, Authors, BranchRef, Check, Churn, Commit, CommitExtra, ConflictId, DiffLine,

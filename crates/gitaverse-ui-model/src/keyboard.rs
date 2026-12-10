@@ -17,6 +17,10 @@
 //! sheet, tabs, opening and cloning); the repository's keys would act on a repository the tab
 //! does not show. A folder tab (a folder without git) is the same: it has no repository. The canvas keys are [`imagination`], handled by the Imagination view while
 //! it has focus.
+//!
+//! Rust addition (F-197): Ctrl+Shift+A shows and hides Architecture on a repository or folder
+//! tab. While it is shown no repository key acts, as on a folder tab, and Ctrl+J and Ctrl+K hide
+//! and show its outline and details, also on a folder tab.
 
 pub mod imagination;
 
@@ -156,9 +160,11 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
     let sketch = s
         .active_tab()
         .is_some_and(|t| matches!(t.kind, TabKind::Imagination | TabKind::Folder));
+    // Architecture shown: the repository is not on screen, so its keys do nothing.
+    let arch = s.architecture_shown();
 
     // Go to branch. On an Imagination tab Ctrl+G stays the canvas's "group layers".
-    if mods && kl == "g" && !e.shift_key && !sketch {
+    if mods && kl == "g" && !e.shift_key && !sketch && !arch {
         store.open_go_to_branch();
         return KeyOutcome::HANDLED;
     }
@@ -182,25 +188,29 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         store.open_imagination();
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "f" && !e.shift_key && !sketch {
+    if mods && e.shift_key && kl == "a" {
+        store.toggle_architecture();
+        return KeyOutcome::HANDLED;
+    }
+    if mods && kl == "f" && !e.shift_key && !sketch && !arch {
         store.focus_search();
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "j" && !sketch {
+    if mods && kl == "j" && (!sketch || arch) {
         store.update(|s| {
             s.left_open = !s.left_open;
             true
         });
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "k" && !sketch {
+    if mods && kl == "k" && (!sketch || arch) {
         store.update(|s| {
             s.right_open = !s.right_open;
             true
         });
         return KeyOutcome::HANDLED;
     }
-    if mods && kl == "b" && !sketch {
+    if mods && kl == "b" && !sketch && !arch {
         store.new_branch_here();
         return KeyOutcome::HANDLED;
     }
@@ -224,7 +234,7 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         }
         return KeyOutcome::IGNORED;
     }
-    if mods && k == "Enter" && !sketch {
+    if mods && k == "Enter" && !sketch && !arch {
         if e.shift_key {
             store.stage_all();
         }
@@ -241,7 +251,7 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
                 blur: true,
             };
         }
-        if s.bottom == crate::state::BottomPane::Merge {
+        if s.bottom == crate::state::BottomPane::Merge && !arch {
             store.update(|s| {
                 s.bottom = crate::state::BottomPane::Diff;
                 true
@@ -279,7 +289,7 @@ pub fn handle_key(store: &AppStore, e: &KeyInput) -> KeyOutcome {
         return KeyOutcome::IGNORED;
     }
 
-    if sketch {
+    if sketch || arch {
         return KeyOutcome::IGNORED;
     }
 
