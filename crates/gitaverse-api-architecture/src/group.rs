@@ -6,10 +6,10 @@ use std::sync::Arc;
 use gitaverse_api::{
     EmptyParams, EventScope, Method, MethodGroup, MethodGroupBuilder, NoParams, RequestContext,
 };
-use gitaverse_application::architecture::model::ArchDocument;
+use gitaverse_application::architecture::model::{ArchDocument, ArchModel};
 use gitaverse_application::architecture::{
-    Ages, ArchitectureService, Discovered, DiscoveredAt, Excerpt, ExportPlan, ExportRequest,
-    Progress,
+    Ages, ArchitectureService, Discovered, DiscoveredAt, Excerpt, ExportChanges, ExportPlan,
+    ExportRequest, Progress,
 };
 use gitaverse_domain::RepoId;
 use gitaverse_kernel::Result;
@@ -110,11 +110,16 @@ async fn saved_write(
         .map(|()| EmptyParams {})
 }
 
-fn request_of(p: &ArchitectureExportParams) -> ExportRequest {
-    ExportRequest {
-        choice: p.choice.clone(),
+fn request_of(p: ArchitectureExportParams) -> (String, ArchModel, ExportRequest) {
+    let request = ExportRequest {
+        choice: p.choice,
         sections: p.sections,
-    }
+        changes: p.changes.map(|c| ExportChanges {
+            since: c.since,
+            base: c.base,
+        }),
+    };
+    (p.root, p.model, request)
 }
 
 async fn export_preview(
@@ -122,7 +127,8 @@ async fn export_preview(
     ctx: RequestContext,
     p: ArchitectureExportParams,
 ) -> Result<ExportPlan> {
-    s.export_preview(&p.root, &p.model, &request_of(&p), ctx.options())
+    let (root, model, request) = request_of(p);
+    s.export_preview(&root, &model, &request, ctx.options())
         .await
 }
 
@@ -131,8 +137,9 @@ async fn export_write(
     ctx: RequestContext,
     p: ArchitectureExportParams,
 ) -> Result<ArchitectureExportWritten> {
+    let (root, model, request) = request_of(p);
     let written = s
-        .export_write(&p.root, &p.model, &request_of(&p), ctx.options())
+        .export_write(&root, &model, &request, ctx.options())
         .await?;
     Ok(ArchitectureExportWritten { written })
 }

@@ -6,7 +6,9 @@
 
 use gitaverse_api::{Issues, Validate, check};
 use gitaverse_application::architecture::model::{ArchDocument, ArchModel, ExportSections};
-use gitaverse_application::architecture::{Baselines, ExportChoice, Phase, RevInfo, RootSummary};
+use gitaverse_application::architecture::{
+    Baselines, ExportChoice, MAX_SINCE_CHARS, Phase, RevInfo, RootSummary,
+};
 use serde::{Deserialize, Serialize};
 
 /// The most folders of one `architecture.summary`.
@@ -75,6 +77,21 @@ pub struct ArchitectureExportParams {
     pub choice: Option<ExportChoice>,
     /// The sections.
     pub sections: ExportSections,
+    /// The first section "What changed since …"; absent: no such section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<ArchitectureExportChanges>,
+}
+
+/// The section "What changed since …" of an export (`changes` of
+/// [`ArchitectureExportParams`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArchitectureExportChanges {
+    /// The baseline's label as the heading prints it (a tag, or a commit id with its date): one
+    /// line of 1 to 80 characters.
+    pub since: String,
+    /// The baseline's model, with the same corrections applied as the exported model.
+    pub base: ArchModel,
 }
 
 impl Validate for ArchitectureExportParams {
@@ -85,7 +102,27 @@ impl Validate for ArchitectureExportParams {
                 check::repo_relative_path(i, path);
             }
         });
+        check::optional(issues, "changes", self.changes.as_ref(), |i, c| {
+            i.field("since", |i| since(i, &c.since));
+        });
     }
+}
+
+/// The label of an export's baseline: one line (no control character, no line or paragraph
+/// separator) of 1 to [`MAX_SINCE_CHARS`] characters.
+fn since(issues: &mut Issues, s: &str) {
+    let len = s.chars().count();
+    check::refine(
+        issues,
+        (1..=MAX_SINCE_CHARS).contains(&len),
+        "must be 1 to 80 characters",
+    );
+    check::refine(
+        issues,
+        !s.chars()
+            .any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}'),
+        "must be one line",
+    );
 }
 
 /// `architecture.export.write` result: the paths written.

@@ -7,8 +7,8 @@ Rust-only (no TypeScript package): the `architecture` method group over `Archite
 | `architecture.discover` | `{root, repoId?}` | `Discovered` (`{model, saved: missing \| present \| newer \| invalid, savedDocument}`) |
 | `architecture.saved.read` | `{root}` | `ArchDocument \| null` |
 | `architecture.saved.write` | `{root, document}` | `{}` |
-| `architecture.export.preview` | `{root, model, choice?, sections}` | `ExportPlan` (`{files, preview, recommended, readmeLines}`) |
-| `architecture.export.write` | `{root, model, choice?, sections}` | `{written}` |
+| `architecture.export.preview` | `{root, model, choice?, sections, changes?}` | `ExportPlan` (`{files, preview, recommended, readmeLines}`) |
+| `architecture.export.write` | `{root, model, choice?, sections, changes?}` | `{written}` |
 | `architecture.excerpt` | `{root, path, start, lines}` | `Excerpt` |
 | `architecture.discoverAt` | `{repoId, rev}` | `DiscoveredAt` (`{model, oid, time, cached}`) |
 | `architecture.baselines` | `{repoId}` | `{head: {oid, time, summary} \| null, commitsAgo: [{commits, oid, time, summary}], daysAgo: [{days, oid, time, summary}], tags: [{name, oid, time, summary}]}` |
@@ -18,6 +18,6 @@ Rust-only (no TypeScript package): the `architecture` method group over `Archite
 | `architecture.cache.clear` | `{}` | `{}` |
 | `architecture.progress` (event, every connection) | | `{root, phase: listing \| reading \| assembling, files}` |
 
-An export `choice` is `{kind: readme}`, `{kind: docs}` or `{kind: other, path}`.
+An export `choice` is `{kind: readme}`, `{kind: docs}` or `{kind: other, path}`. An export's `changes` is `{since, base}`: the label of a pinned baseline (one line of 1 to 80 characters) and its model; the document then starts with the section "What changed since `since`".
 
 Tests: `tests/architecture.rs` (registration, non-objects and unknown keys, each validation rule, the JSON round trips and wire names, progress events, the saved document, the service's error codes, and the methods of a repository's history over the in-memory read model). Every time is a commit's author time, in Unix seconds.

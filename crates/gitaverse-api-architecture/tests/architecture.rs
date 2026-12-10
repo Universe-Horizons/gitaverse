@@ -17,10 +17,10 @@ use gitaverse_api::{
 use gitaverse_api_architecture::{
     ARCHITECTURE_EVENT_NAMES, ARCHITECTURE_METHOD_NAMES, ArchitectureApiDeps,
     ArchitectureBaselineRevisions, ArchitectureDiscoverAtParams, ArchitectureDiscoverParams,
-    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportParams,
-    ArchitectureExportWritten, ArchitectureProgressPayload, ArchitectureRepoParams,
-    ArchitectureSavedWriteParams, ArchitectureSummaries, ArchitectureSummaryParams,
-    architecture_methods,
+    ArchitectureExcerptAtParams, ArchitectureExcerptParams, ArchitectureExportChanges,
+    ArchitectureExportParams, ArchitectureExportWritten, ArchitectureProgressPayload,
+    ArchitectureRepoParams, ArchitectureSavedWriteParams, ArchitectureSummaries,
+    ArchitectureSummaryParams, architecture_methods,
 };
 use gitaverse_application::analysis::{InlinePool, RepoResolver};
 use gitaverse_application::architecture::model::{
@@ -271,6 +271,35 @@ fn validates_each_rule() {
         "architecture.export.write",
         json!({ "root": "/repo", "model": model() })
     ));
+    // What changed: an optional `{since, base}`, `since` one line of 1 to 80 characters.
+    let with_changes = |changes: Value| {
+        let mut p = export_params(None);
+        p["changes"] = changes;
+        p
+    };
+    for name in ["architecture.export.preview", "architecture.export.write"] {
+        for since in ["v1", "a1b2c3d, 9 Nov 2026", &"é".repeat(80)] {
+            assert!(
+                r.valid(
+                    name,
+                    with_changes(json!({ "since": since, "base": model() }))
+                ),
+                "{since}"
+            );
+        }
+        for bad in [
+            json!({ "since": "", "base": model() }),
+            json!({ "since": "v1\nv2", "base": model() }),
+            json!({ "since": "v1\r", "base": model() }),
+            json!({ "since": "a".repeat(81), "base": model() }),
+            json!({ "since": "v1" }),
+            json!({ "base": model() }),
+            json!({ "since": "v1", "base": model(), "label": "v1" }),
+            json!("v1"),
+        ] {
+            assert!(!r.valid(name, with_changes(bad.clone())), "{bad}");
+        }
+    }
     // An excerpt: a relative path, a first line of 1 or more, 1 to 400 lines.
     let excerpt = |path: &str, start: u32, lines: u32| {
         r.valid(
@@ -353,12 +382,30 @@ fn parameter_and_result_types_survive_a_json_round_trip() {
         model: model(),
         choice: Some(ExportChoice::Other("docs/x.md".into())),
         sections: ExportSections::default(),
+        changes: None,
     };
     let json = round_trip(&export);
     assert_eq!(
         json["choice"],
         json!({ "kind": "other", "path": "docs/x.md" })
     );
+    assert!(json.get("changes").is_none(), "absent when there is none");
+    let mut base = model();
+    base.system.name = "old shop".into();
+    let with_changes = ArchitectureExportParams {
+        changes: Some(ArchitectureExportChanges {
+            since: "a1b2c3d, 9 Nov 2026".into(),
+            base: base.clone(),
+        }),
+        ..export
+    };
+    let json = round_trip(&with_changes);
+    assert_eq!(json["changes"]["since"], json!("a1b2c3d, 9 Nov 2026"));
+    assert_eq!(
+        json["changes"]["base"],
+        serde_json::to_value(&base).unwrap()
+    );
+    assert_eq!(keys(&json["changes"]), ["since", "base"]);
     let excerpt = ArchitectureExcerptParams {
         root: "/repo".into(),
         path: "a.rs".into(),
@@ -600,6 +647,28 @@ fn an_export_plan_and_an_excerpt_have_the_names_and_words_of_the_wire() {
         assert_eq!(docs["files"][0]["exists"], false);
         assert_eq!(docs["files"][1]["path"], "README.md");
         assert_eq!(docs["files"][1]["change"], "linkAdded");
+        // With `changes`, the document starts with what changed since the baseline.
+        let mut base: ArchModel = serde_json::from_value(m.clone()).unwrap();
+        base.containers.clear();
+        let mut with_changes = params(None);
+        with_changes["changes"] = json!({ "since": "v1", "base": base });
+        let plan = r
+            .call("architecture.export.preview", with_changes)
+            .await
+            .unwrap();
+        let preview = plan["preview"].as_str().unwrap();
+        assert!(preview.contains("### What changed since v1\n"), "{preview}");
+        assert!(preview.contains("| NEW |"));
+        let without = r
+            .call("architecture.export.preview", params(None))
+            .await
+            .unwrap();
+        assert!(
+            !without["preview"]
+                .as_str()
+                .unwrap()
+                .contains("What changed")
+        );
 
         let written = r
             .call(
