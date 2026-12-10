@@ -16,6 +16,7 @@
 //! | `env.ts`, `dates.ts`, `git-runner.ts` | [`IsolatedGitEnv`] and the date format re-exported from `gitaverse-test-support`; [`FixtureEnv`], [`DateSequence`], [`run_git`] added here |
 //! | `git-cli-engine/src/{read,write}/__fixtures__/real-*.ts` | [`real_os`] |
 //! | (Rust addition, F-195) | [`workspace_folder`], [`WorkspaceFolder`]: a folder full of repositories of every kind, for the scan of repositories in a folder (`cargo run -p gitaverse-git-fixtures --example workspace_folder -- <dir>` builds one for a demo) |
+//! | (Rust addition, F-196, F-199) | [`arch`]: the architecture fixtures' shop as a real repository, one version or its history of three commits (`cargo run -p gitaverse-git-fixtures --example polyglot_history -- <dir>` builds one for a demo) |
 //!
 //! # Example
 //!
@@ -50,6 +51,7 @@
     clippy::missing_panics_doc
 )]
 
+pub mod arch;
 mod builder;
 mod bytes;
 mod dates;
