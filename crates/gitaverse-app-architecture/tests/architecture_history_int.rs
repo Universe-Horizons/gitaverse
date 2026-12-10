@@ -2,7 +2,8 @@
 //! architecture fixtures committed as v1, v2 and v3, with tags `v1` and `v2`. The model read
 //! from each commit is the golden model of the detectors' own tests; the ages pin each young
 //! part to the commit that added it; the diff of the models read from git is the diff of the two
-//! golden models; the baselines list the tags; an excerpt is read from a file deleted since.
+//! golden models; the baselines list the tags; an excerpt is read from a file deleted since; an
+//! export of what changed since `v1` marks the parts new, changed and removed.
 
 #![allow(
     clippy::unwrap_used,
@@ -21,7 +22,10 @@ use std::sync::Arc;
 use gitaverse_adapter_os::OsFileSystem;
 use gitaverse_app_analysis::{InlinePool, RepoResolver};
 use gitaverse_app_architecture::model::{ArchModel, ElementId, Status, diff};
-use gitaverse_app_architecture::{ArchSettingsSource, ArchitectureDeps, ArchitectureService};
+use gitaverse_app_architecture::{
+    ArchSettingsSource, ArchitectureDeps, ArchitectureService, ExportChange, ExportChanges,
+    ExportRequest, Progress,
+};
 use gitaverse_application_testing::{RealGitEngineOptions, real_git_engine_factory};
 use gitaverse_change_map::LayerMap;
 use gitaverse_domain::{RepoId, RepositoryInfo};
@@ -74,7 +78,7 @@ fn without_coverage(model: &ArchModel) -> Value {
 }
 
 struct Rig {
-    _env: IsolatedGitEnv,
+    env: IsolatedGitEnv,
     history: ArchHistory,
     service: ArchitectureService,
     id: RepoId,
@@ -100,7 +104,7 @@ async fn rig() -> (Rig, gitaverse_application_testing::RealGitEngineFactory) {
     });
     (
         Rig {
-            _env: env,
+            env,
             history,
             service,
             id,
@@ -323,6 +327,69 @@ fn baselines_list_the_tags_and_an_excerpt_reads_a_file_deleted_since() {
             .await
             .unwrap_err();
         assert_eq!(gone.code(), gitaverse_kernel::ErrorCode::NotFound);
+        engines.dispose().await;
+    });
+}
+
+#[test]
+fn an_export_of_what_changed_since_v1_marks_the_worker_new_db_changed_and_the_mailer_removed() {
+    smol::block_on(async {
+        let (r, engines) = rig().await;
+        let base = r.at("v1").await;
+        let root = r.env.root().join("shop");
+        let root = root.to_str().unwrap();
+        let quiet = |_: Progress| {};
+        let model = r
+            .service
+            .discover(root, Some(&r.id), &quiet, &o())
+            .await
+            .unwrap()
+            .model;
+        let request = ExportRequest {
+            changes: Some(ExportChanges {
+                since: "v1".to_owned(),
+                base,
+            }),
+            ..ExportRequest::default()
+        };
+        let plan = r
+            .service
+            .export_preview(root, &model, &request, &o())
+            .await
+            .unwrap();
+        let doc = &plan.preview;
+        let start = doc.find("### What changed since v1\n").unwrap();
+        let end = doc.find("### System context").unwrap();
+        assert!(start < end);
+        let section = doc.get(start..end).unwrap();
+        for wanted in [
+            "worker<br/>NEW · ",
+            "db<br/>CHANGED · ",
+            "mailer<br/>REMOVED · ",
+            "| worker (container) | NEW |",
+            "| db (container) | CHANGED |",
+            "| mailer (container) | REMOVED |",
+        ] {
+            assert!(section.contains(wanted), "{wanted} missing from\n{section}");
+        }
+        assert_eq!(gitaverse_arch_export::lint(doc), Vec::new());
+        let written = r
+            .service
+            .export_write(root, &model, &request, &o())
+            .await
+            .unwrap();
+        assert_ne!(written, Vec::<String>::new());
+        let again = r
+            .service
+            .export_preview(root, &model, &request, &o())
+            .await
+            .unwrap();
+        assert!(
+            again
+                .files
+                .iter()
+                .all(|f| f.change == ExportChange::Unchanged)
+        );
         engines.dispose().await;
     });
 }

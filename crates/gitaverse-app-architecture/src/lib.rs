@@ -35,9 +35,9 @@ mod summary;
 mod walk;
 
 pub use crate::records::{
-    Ages, Baselines, Discovered, DiscoveredAt, Drift, Excerpt, ExportChange, ExportChoice,
-    ExportFile, ExportPlan, ExportRequest, FirstSeen, Phase, Progress, RevInfo, RootSummary,
-    SavedFile, SummarySource,
+    Ages, Baselines, Discovered, DiscoveredAt, Drift, Excerpt, ExportChange, ExportChanges,
+    ExportChoice, ExportFile, ExportPlan, ExportRequest, FirstSeen, MAX_SINCE_CHARS, Phase,
+    Progress, RevInfo, RootSummary, SavedFile, SummarySource,
 };
 pub use crate::service::{ArchSettingsSource, ArchitectureDeps, ArchitectureService, SAVED_PATH};
 

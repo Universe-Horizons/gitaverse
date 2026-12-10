@@ -8,7 +8,7 @@ use gitaverse_kernel::{AppError, ErrorCode, Message, Result};
 
 use crate::model::ExportPrefs;
 use crate::paths::check_document_path;
-use crate::records::{ExportChange, ExportChoice, ExportFile};
+use crate::records::{ExportChange, ExportChoice, ExportFile, MAX_SINCE_CHARS};
 
 /// The README's path.
 pub(crate) const README: &str = "README.md";
@@ -102,6 +102,30 @@ pub(crate) fn document_of(target: &ExportTarget) -> (&str, &str) {
             (path.as_str(), path.rsplit_once('/').map_or("", |(d, _)| d))
         }
     }
+}
+
+/// Checks the label of an export's baseline: one line of 1 to [`MAX_SINCE_CHARS`] characters.
+///
+/// # Errors
+///
+/// `InvalidArgument` (`architecture.export.since`) for an empty label, a label with a line break
+/// or another control character, and a longer one.
+pub(crate) fn check_since(since: &str) -> Result<()> {
+    let one_line = !since
+        .chars()
+        .any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}');
+    let len = since.chars().count();
+    if one_line && (1..=MAX_SINCE_CHARS).contains(&len) {
+        return Ok(());
+    }
+    Err(AppError::new(
+        ErrorCode::InvalidArgument,
+        Message::new(
+            "architecture.export.since",
+            "The baseline of \"What changed\" must be one line of 1 to {max} characters.",
+        )
+        .with_param("max", MAX_SINCE_CHARS.to_string()),
+    ))
 }
 
 /// The generated region of `text`, from the start marker to the end marker; `None` when it has

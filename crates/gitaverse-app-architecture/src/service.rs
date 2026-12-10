@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use gitaverse_app_analysis::{BlockingPool, RepoResolver};
 use gitaverse_app_settings::{SettingsReadOptions, SettingsService, setting};
 use gitaverse_arch_detect::{Budget, DiscoverOptions, plan};
-use gitaverse_arch_export::{FileChange, FileWrite, plan_export, render};
+use gitaverse_arch_export::{Changes, FileChange, FileWrite, plan_export, render};
 use gitaverse_change_map::LayerMap;
 use gitaverse_domain::{RepoId, RepositoryInfo};
 use gitaverse_kernel::{AppError, CallOptions, ErrorCode, Message, Result};
@@ -18,9 +18,12 @@ use crate::barrier::redact_matched;
 use crate::cache::ModelCache;
 use crate::excerpt::{MAX_EXCERPT_BYTES, excerpt_of};
 use crate::export::{
-    README, check_documents, document_of, file_of, line_count, recommended, sane_prefs, target_of,
+    README, check_documents, check_since, document_of, file_of, line_count, recommended,
+    sane_prefs, target_of,
 };
-use crate::model::{ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry};
+use crate::model::{
+    ArchDocument, ArchModel, Cut, ExportPrefs, SourceFile, TreeEntry, diff, with_removed,
+};
 use crate::paths::{Root, check_relative, check_root, ensure_inside, invalid, is_binary};
 use crate::records::{Discovered, Excerpt, ExportPlan, ExportRequest, Phase, Progress, SavedFile};
 use crate::summary::QUICK_LIMITS;
@@ -434,14 +437,17 @@ impl ArchitectureService {
     /// Nothing is written.
     ///
     /// `recommended` is the target the README's size (or the saved document's preferences, when
-    /// the saved file is readable) recommends; `request.choice` `None` takes it.
+    /// the saved file is readable) recommends; `request.choice` `None` takes it. With
+    /// `request.changes` the document starts with the section "What changed since …": the
+    /// baseline is compared with `model` (`diff`, and `with_removed` to draw what was removed).
     ///
     /// # Errors
     ///
     /// `InvalidArgument` for a target outside the folder or behind a symbolic link
     /// (`architecture.outsideFolder`), a custom path that is not a Markdown path inside the
-    /// folder, a file whose markers are unbalanced, a diagram the export's lint refuses, and a
-    /// folder path that is not absolute or not a folder; `NotFound` for a folder that does not
+    /// folder, a file whose markers are unbalanced, a diagram the export's lint refuses, the
+    /// label of a baseline that is not one line of 1 to 80 characters
+    /// (`architecture.export.since`), and a folder path that is not absolute or not a folder; `NotFound` for a folder that does not
     /// exist; `Cancelled`; the file system's errors.
     pub async fn export_preview(
         &self,
@@ -461,6 +467,9 @@ impl ArchitectureService {
         request: &ExportRequest,
         opts: &CallOptions,
     ) -> Result<Planned> {
+        if let Some(changes) = &request.changes {
+            check_since(&changes.since)?;
+        }
         let prefs = match self.read_saved_at(root, opts).await {
             Ok(Some(document)) => sane_prefs(&document.export),
             Err(e) if e.code() == ErrorCode::Cancelled => return Err(e),
@@ -481,8 +490,24 @@ impl ArchitectureService {
         }
         existing.insert(README.to_owned(), readme.clone());
         opts.cancel.check()?;
-        let writes = plan_export(model, &request.sections, &target, &existing, None)?;
-        let preview = render(model, &request.sections, doc_dir, None);
+        let compared = request.changes.as_ref().map(|c| {
+            let d = diff(&c.base, model);
+            let merged = with_removed(&c.base, model, &d);
+            (c.since.as_str(), d, merged)
+        });
+        let changes = compared.as_ref().map(|(since, diff, merged)| Changes {
+            since,
+            diff,
+            merged,
+        });
+        let writes = plan_export(
+            model,
+            &request.sections,
+            &target,
+            &existing,
+            changes.as_ref(),
+        )?;
+        let preview = render(model, &request.sections, doc_dir, changes.as_ref());
         let plan = ExportPlan {
             files: writes.iter().map(file_of).collect(),
             preview,

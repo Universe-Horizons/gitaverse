@@ -81,7 +81,25 @@ pub struct ExportRequest {
     pub choice: Option<ExportChoice>,
     /// The sections.
     pub sections: ExportSections,
+    /// The first section "What changed since …"; `None`: no such section.
+    pub changes: Option<ExportChanges>,
 }
+
+/// The section "What changed since …" of an export: the baseline it compares the exported model
+/// with, and how the document names it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct ExportChanges {
+    /// The baseline's label as the heading prints it: a tag, or a commit id with its date
+    /// ("a1b2c3d, 9 Nov 2026"); one line of at most [`MAX_SINCE_CHARS`] characters, never a
+    /// relative baseline such as "30 days ago", so that the committed document does not change
+    /// by itself.
+    pub since: String,
+    /// The baseline's model, with the same corrections applied as the exported model.
+    pub base: ArchModel,
+}
+
+/// The longest label of an export's baseline ([`ExportChanges::since`]), in characters.
+pub const MAX_SINCE_CHARS: usize = 80;
 
 /// What an export does to a file (the export crate's own kinds, variant for variant).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -13,7 +13,7 @@ use gitaverse_testing::{FakeClock, InMemoryDocumentStore};
 use super::*;
 use crate::fs_tests::Probe;
 use crate::model::{Evidence, LineSpan, Override, REDACTED_MATCH};
-use crate::records::{ExportChange, ExportChoice};
+use crate::records::{ExportChange, ExportChanges, ExportChoice, MAX_SINCE_CHARS};
 
 struct NoRepos;
 
@@ -653,6 +653,119 @@ fn a_start_marker_without_its_end_is_the_planners_invalid_argument() {
     let e = export_write(&s, &d.model, None).unwrap_err();
     assert_eq!(e.code(), ErrorCode::InvalidArgument);
     assert_eq!(e.message().key, "architecture.export.markers");
+    assert_eq!(fs.inner.writes(), Vec::<String>::new());
+}
+
+// ---------------------------------------------------------------------------- what changed
+
+/// The shop's model as it was "before": its db on an older image, a legacy container since
+/// removed, and Stripe not used yet.
+fn before(head: &ArchModel) -> ArchModel {
+    let mut base = head.clone();
+    let stripe = crate::model::ElementId::external_product("stripe");
+    base.externals.retain(|e| e.id != stripe);
+    base.relations
+        .retain(|r| r.from != stripe && r.to != stripe);
+    let db = base
+        .containers
+        .iter_mut()
+        .find(|c| &*c.name == "db")
+        .unwrap();
+    db.image = Some(Arc::from("postgres:15"));
+    let mut legacy = db.clone();
+    legacy.id = crate::model::ElementId::container("compose", "legacy");
+    legacy.name = Arc::from("legacy");
+    base.containers.push(legacy);
+    base
+}
+
+fn with_changes(base: &ArchModel, since: &str) -> ExportRequest {
+    ExportRequest {
+        changes: Some(ExportChanges {
+            since: since.to_owned(),
+            base: base.clone(),
+        }),
+        ..ExportRequest::default()
+    }
+}
+
+#[test]
+fn an_export_with_changes_starts_with_the_section_and_a_second_one_is_unchanged() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let request = with_changes(&before(&d.model), "v1");
+    let plan = smol::block_on(s.export_preview("/repo", &d.model, &request, &o())).unwrap();
+    let doc = &plan.preview;
+    let section = doc.find("### What changed since v1\n").unwrap();
+    let legend = doc.find("### Legend").unwrap();
+    let context = doc.find("### System context").unwrap();
+    assert!(legend < section && section < context, "the first section");
+    let part = doc.get(section..context).unwrap();
+    for wanted in [
+        "_new fill:",
+        "_changed fill:",
+        "classDef removed ",
+        "NEW · ",
+        "CHANGED · ",
+        "REMOVED · ",
+        "| Part | Status | What changed |",
+        "| db (container) | CHANGED | Image: postgres:15 → postgres:16 |",
+        "| legacy (container) | REMOVED |",
+        "| Stripe (external system) | NEW |",
+    ] {
+        assert!(part.contains(wanted), "{wanted} missing from\n{part}");
+    }
+    assert_eq!(gitaverse_arch_export::lint(doc), Vec::new());
+
+    let written = smol::block_on(s.export_write("/repo", &d.model, &request, &o())).unwrap();
+    assert_eq!(written, ["README.md"]);
+    let readme = fs.inner.peek_text("/repo/README.md").unwrap();
+    assert!(readme.contains("### What changed since v1\n"));
+    let again = smol::block_on(s.export_preview("/repo", &d.model, &request, &o())).unwrap();
+    assert_eq!(changes(&again), [("README.md", ExportChange::Unchanged)]);
+    let writes = fs.inner.writes().len();
+    let none = smol::block_on(s.export_write("/repo", &d.model, &request, &o())).unwrap();
+    assert_eq!(none, Vec::<String>::new());
+    assert_eq!(fs.inner.writes().len(), writes);
+}
+
+#[test]
+fn without_changes_the_document_is_the_one_of_wave_3() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let plan = export(&s, &d.model, None).unwrap();
+    let request = ExportRequest::default();
+    assert_eq!(request.changes, None);
+    assert_eq!(plan.preview, render(&d.model, &request.sections, "", None));
+    assert!(!plan.preview.contains("What changed"));
+}
+
+#[test]
+fn the_label_of_a_baseline_is_one_line_of_at_most_80_characters() {
+    let fs = shop();
+    let s = service(&fs);
+    let d = discover(&s);
+    let base = before(&d.model);
+    let longest = "a".repeat(MAX_SINCE_CHARS);
+    let wide = "é".repeat(MAX_SINCE_CHARS);
+    for ok in ["v1", "a1b2c3d, 9 Nov 2026", longest.as_str(), wide.as_str()] {
+        let request = with_changes(&base, ok);
+        assert!(
+            smol::block_on(s.export_preview("/repo", &d.model, &request, &o())).is_ok(),
+            "{ok}"
+        );
+    }
+    let too_long = "a".repeat(MAX_SINCE_CHARS + 1);
+    for bad in ["v1\nv2", "v1\r", "", "v1\u{2028}v2", too_long.as_str()] {
+        let request = with_changes(&base, bad);
+        let e = smol::block_on(s.export_preview("/repo", &d.model, &request, &o())).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::InvalidArgument, "{bad:?}");
+        assert_eq!(e.message().key, "architecture.export.since");
+        let e = smol::block_on(s.export_write("/repo", &d.model, &request, &o())).unwrap_err();
+        assert_eq!(e.code(), ErrorCode::InvalidArgument, "{bad:?}");
+    }
     assert_eq!(fs.inner.writes(), Vec::<String>::new());
 }
 
