@@ -15,6 +15,12 @@
 //! (GPUI Kit's `v_virtual_list`) and tells the store how far it shows, so the summaries further
 //! down load as it scrolls.
 //!
+//! A row lays out in columns of fixed width (`sizes::FOLDER_REPO_*_STEPS`), so every row puts
+//! its path, chips, branch, state and age at the same x; the last commit takes what is left and
+//! ends with an ellipsis. GPUI draws a tooltip at the pointer, so a row's tooltip belongs to the
+//! part it explains (the last commit and its age, the state that could not be read, a bare
+//! repository's chip), never the whole row, and none shows while a menu or overlay is open.
+//!
 //! Keyboard: the list is one tab stop (`Role::List`); Up, Down, Home, End, Page Up and Page
 //! Down move the cursor (the active descendant, scrolled into view), Enter opens its
 //! repository, Space selects it, Ctrl+A (Cmd+A on macOS) selects every visible row, Escape
@@ -28,9 +34,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gitaverse_ui_model::folder_repos::{
-    FILTER_PLACEHOLDER, FolderRepoKind, FolderRepoRow, FolderRepos, HeaderText, ListMove, RowText,
-    SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STOP, ScanStatus, TRY_AGAIN, header_text,
-    list_name, open_button, row_aria, row_text, visible_rows,
+    FILTER_PLACEHOLDER, FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepos, HeaderText,
+    ListMove, RowText, SCAN_AGAIN, SCAN_DEEPER, SCAN_FOR_REPOSITORIES, STOP, ScanStatus, TRY_AGAIN,
+    TooltipOn, header_text, list_name, open_button, row_aria, row_text, visible_rows,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, icon, radius, row, space};
@@ -40,11 +46,11 @@ use gitaverse_ui_theme::widgets::{
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, palette, theme};
 use gpui::{
-    AnyElement, AppContext as _, ClickEvent, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement as _, Pixels, Point,
-    Render, Role, ScrollHandle, ScrollStrategy, SharedString, Size,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Toggled, Window, div, point,
-    prelude::FluentBuilder as _, px, relative, size,
+    AnyElement, AppContext as _, ClickEvent, Context, Div, Entity, FocusHandle, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    ParentElement as _, Pixels, Point, Render, Rgba, Role, ScrollHandle, ScrollStrategy,
+    SharedString, Size, StatefulInteractiveElement as _, Styled as _, Subscription, Toggled,
+    Window, div, point, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{VirtualListScrollHandle, v_virtual_list};
@@ -135,6 +141,158 @@ pub fn menu_actions(bare: bool) -> Vec<RowAction> {
     actions
 }
 
+/// The glyph before a row's path (ui-spec §0): `ForkRight` for a linked worktree,
+/// `OpenInNew` for a repository reached through a symbolic link, else `Folder`.
+pub fn kind_icon(repo: &FolderRepo) -> IconName {
+    if matches!(repo.kind, FolderRepoKind::LinkedWorktree { .. }) {
+        IconName::ForkRight
+    } else if repo.via_symlink {
+        IconName::OpenInNew
+    } else {
+        IconName::Folder
+    }
+}
+
+// ------------------------------------------------------------------ the columns
+
+/// The widths of a row's columns, the same on every row so each column starts at the same x
+/// (`sizes::FOLDER_REPO_*_STEPS`). The last commit takes what is left between the state and
+/// the age.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Columns {
+    /// The check box and the kind's glyph.
+    lead: Pixels,
+    /// The relative path.
+    path: Pixels,
+    /// The chips; `None` when no row shown has one (the column is left out on every row).
+    chips: Option<Pixels>,
+    /// The branch.
+    branch: Pixels,
+    /// The changes, then ahead and behind.
+    state: Pixels,
+    /// The last commit's age, right-aligned.
+    age: Pixels,
+    /// The menu button at the end.
+    more: Pixels,
+    /// Between two columns.
+    gap: Pixels,
+}
+
+impl Columns {
+    /// The columns of a list whose rows have chips (`chips`) or none.
+    fn new(chips: bool) -> Self {
+        let step = |n: f32| sizes::FOLDER_REPO_COLUMN_STEP * n;
+        Self {
+            lead: space::PX14 + space::PX8 + icon::SMALL,
+            path: step(sizes::FOLDER_REPO_PATH_STEPS),
+            chips: chips.then(|| step(sizes::FOLDER_REPO_CHIPS_STEPS)),
+            branch: step(sizes::FOLDER_REPO_BRANCH_STEPS),
+            state: step(sizes::FOLDER_REPO_STATE_STEPS),
+            age: step(sizes::FOLDER_REPO_AGE_STEPS),
+            more: icon::BUTTON + control::ICON_BUTTON_PADDING * 2.0,
+            gap: space::PX8,
+        }
+    }
+
+    /// What the last commit gets in a row `inner` wide (inside its padding and border).
+    #[cfg(test)]
+    fn last_commit(&self, inner: Pixels) -> Pixels {
+        let fixed = [
+            Some(self.lead),
+            Some(self.path),
+            self.chips,
+            Some(self.branch),
+            Some(self.state),
+            Some(self.age),
+            Some(self.more),
+        ];
+        let columns = fixed.iter().flatten().count() + 1;
+        let widths: Pixels = fixed.iter().flatten().copied().sum();
+        #[expect(clippy::cast_precision_loss, reason = "eight columns at most")]
+        let gaps = self.gap * (columns - 1) as f32;
+        inner - widths - gaps
+    }
+}
+
+/// How a chip is drawn: `open` is filled in the accent with a check (a tab shows the
+/// repository), the others are outlined; the branch pill ([`branch_pill_look`]) is outlined
+/// and mono, so the two never look alike, in any theme.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ChipLook {
+    border: Rgba,
+    bg: Rgba,
+    text: Rgba,
+    check: bool,
+    mono: bool,
+}
+
+fn chip_look(t: &Theme, open: bool) -> ChipLook {
+    if open {
+        ChipLook {
+            border: t.accent,
+            bg: t.accent,
+            text: t.ink,
+            check: true,
+            mono: false,
+        }
+    } else {
+        ChipLook {
+            border: t.line2,
+            bg: palette::TRANSPARENT,
+            text: t.muted,
+            check: false,
+            mono: false,
+        }
+    }
+}
+
+/// The branch pill: the graph's ref pills, outlined in the accent, mono.
+fn branch_pill_look(t: &Theme) -> ChipLook {
+    ChipLook {
+        border: t.accent,
+        bg: t.accent_soft,
+        text: t.text,
+        check: false,
+        mono: true,
+    }
+}
+
+/// How the state is drawn: the dot's colour, the words' colour and weight.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct StateLook {
+    dot: Rgba,
+    words: Rgba,
+    weight: FontWeight,
+}
+
+/// The state's look. "● 3 changed" is in the warning colour; where the theme's warning colour
+/// is its accent (high contrast: the selected row's tint, the branch pill and the open chip are
+/// that colour too), the dot keeps it and the words are in the text colour, semibold.
+fn state_look(t: &Theme, text: &RowText) -> StateLook {
+    let plain = |c: Rgba| StateLook {
+        dot: c,
+        words: c,
+        weight: FontWeight::NORMAL,
+    };
+    if text.state_error {
+        plain(t.del)
+    } else if text.state_warn {
+        if t.warn == t.accent {
+            StateLook {
+                dot: t.warn,
+                words: t.text,
+                weight: font::SEMIBOLD,
+            }
+        } else {
+            plain(t.warn)
+        }
+    } else if text.state_faint {
+        plain(t.faint)
+    } else {
+        plain(t.muted)
+    }
+}
+
 // ------------------------------------------------------------------ the frame
 
 /// What the rows are laid out from (never the selection or the cursor).
@@ -172,6 +330,8 @@ struct Frame {
     key: Option<FrameKey>,
     rows: Vec<FrameRow>,
     sizes: Rc<Vec<Size<Pixels>>>,
+    /// A row shown has a chip: every row has the chips column.
+    chips: bool,
 }
 
 impl Frame {
@@ -285,7 +445,9 @@ impl FolderRepoList {
             })
             .collect();
         let sizes = Rc::new(vec![size(px(0.0), row::FILE); rows.len()]);
+        let chips = rows.iter().any(|r| !r.text.chips.is_empty());
         self.frame = Rc::new(Frame {
+            chips,
             key: Some(FrameKey {
                 folder: folder.to_owned(),
                 rows: r.rows.clone(),
@@ -540,6 +702,8 @@ impl FolderRepoList {
             focused: self.focus.contains_focused(window, cx),
             keyboard: window.last_input_was_keyboard(),
             now,
+            tips: self.menu.is_none() && !s.menu_or_overlay_open(),
+            columns: Columns::new(frame.chips),
         };
         let rows: Vec<AnyElement> = range
             .filter_map(|ix| {
@@ -610,131 +774,214 @@ impl FolderRepoList {
                     this.app_store(cx).toggle_folder_repo(&p);
                 }))
         };
-        let kind = Icon::new(
-            if matches!(row.repo.kind, FolderRepoKind::LinkedWorktree { .. }) {
-                IconName::ForkRight
+        let cols = look.columns;
+        let tip = |part: TooltipOn, d: gpui::Stateful<Div>| {
+            if look.tips && text.tooltip_on == part && !text.tooltip.is_empty() {
+                d.tooltip(tooltip(text.tooltip.clone()))
             } else {
-                IconName::Folder
-            },
-        )
-        .size(icon::SMALL)
-        .color(t.muted);
-        let rel_path = div()
-            .flex()
-            .min_w_0()
-            .max_w(relative(sizes::FOLDER_REPO_PATH_SHARE))
-            .overflow_hidden()
-            .text_size(font::UI)
-            .when(!text.parent.is_empty(), |d| {
-                d.child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(t.faint)
-                        .child(text.parent.clone()),
-                )
-            })
-            .child(
-                div()
-                    .flex_none()
-                    .font_weight(font::SEMIBOLD)
-                    .text_color(t.text)
-                    .child(text.name.clone()),
-            );
-        let last_chip = text.chips.len().saturating_sub(1);
-        let chips = text.chips.iter().enumerate().map(|(i, chip)| {
-            let is_open = fr.open && i == last_chip;
-            let debug = format!("folder-repo-chip:{rel}:{chip}");
+                d
+            }
+        };
+        // A column: fixed width, its content clipped.
+        let column = |width: Pixels| {
             div()
-                .debug_selector(move || debug)
+                .flex()
                 .flex_none()
-                .px(space::PX5)
-                .rounded(radius::XS)
-                .border_1()
-                .text_size(font::CAPTION)
-                .whitespace_nowrap()
-                .map(|d| {
-                    if is_open {
-                        d.border_color(t.accent)
-                            .bg(t.accent_soft)
-                            .text_color(t.text)
-                    } else {
-                        d.border_color(t.line2).text_color(t.muted)
-                    }
+                .items_center()
+                .w(width)
+                .min_w_0()
+                .overflow_hidden()
+        };
+        let lead = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(space::PX8)
+            .w(cols.lead)
+            .child(check)
+            .child(
+                Icon::new(kind_icon(&row.repo))
+                    .size(icon::SMALL)
+                    .color(t.muted),
+            );
+        let rel_path = {
+            let debug = format!("folder-repo-path:{rel}");
+            column(cols.path)
+                .debug_selector(move || debug)
+                .text_size(font::UI)
+                .when(!text.parent.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(t.faint)
+                            .child(text.parent.clone()),
+                    )
                 })
-                .child(chip.clone())
-        });
-        let branch = (!text.branch.is_empty()).then(|| {
-            let debug = format!("folder-repo-branch:{rel}:{}", text.branch);
-            if text.branch_pill {
-                // The graph's ref pills (`.ref-pill`): 15 px high, mono 9.5 px, 4 px corners.
+                .child(
+                    // The name shrinks only once its parent folders are gone.
+                    div()
+                        .flex_none()
+                        .max_w_full()
+                        .truncate()
+                        .font_weight(font::SEMIBOLD)
+                        .text_color(t.text)
+                        .child(text.name.clone()),
+                )
+        };
+        let last_chip = text.chips.len().saturating_sub(1);
+        let chips = cols.chips.map(|width| {
+            let items = text.chips.iter().enumerate().map(|(i, chip)| {
+                let look = chip_look(t, fr.open && i == last_chip);
+                let debug = format!("folder-repo-chip:{rel}:{chip}");
                 div()
                     .debug_selector(move || debug)
                     .flex()
-                    .flex_none()
+                    .min_w_0()
                     .items_center()
-                    .max_w(sizes::FOLDER_REPO_BRANCH_MAX)
-                    .h(sizes::BRANCH_PILL_HEIGHT)
+                    .gap(space::PX2)
                     .px(space::PX5)
                     .rounded(radius::XS)
                     .border_1()
-                    .border_color(t.accent)
-                    .bg(t.accent_soft)
-                    .text_color(t.text)
-                    .font_family(fonts::MONO)
-                    .font_weight(font::MEDIUM)
-                    .text_size(font::PILL)
-                    .child(div().min_w_0().truncate().child(text.branch.clone()))
-            } else {
+                    .border_color(look.border)
+                    .bg(look.bg)
+                    .text_color(look.text)
+                    .text_size(font::CAPTION)
+                    .when(look.check, |d| {
+                        d.font_weight(font::SEMIBOLD).child(
+                            Icon::new(IconName::Check)
+                                .size(font::CAPTION)
+                                .color(look.text),
+                        )
+                    })
+                    .child(div().min_w_0().truncate().child(chip.clone()))
+            });
+            let debug = format!("folder-repo-chips-col:{rel}");
+            tip(
+                TooltipOn::Kind,
+                column(width)
+                    .id(SharedString::from(format!("folder-repo-chips-{path}")))
+                    .debug_selector(move || debug)
+                    .gap(space::PX4)
+                    .children(items),
+            )
+        });
+        let branch = {
+            let debug = format!("folder-repo-branch-col:{rel}");
+            let inner = (!text.branch.is_empty()).then(|| {
+                let debug = format!("folder-repo-branch:{rel}:{}", text.branch);
+                if text.branch_pill {
+                    // The graph's ref pills (`.ref-pill`): 15 px high, mono 9.5 px, 4 px corners,
+                    // outlined.
+                    let look = branch_pill_look(t);
+                    div()
+                        .debug_selector(move || debug)
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .h(sizes::BRANCH_PILL_HEIGHT)
+                        .px(space::PX5)
+                        .rounded(radius::XS)
+                        .border_1()
+                        .border_color(look.border)
+                        .bg(look.bg)
+                        .text_color(look.text)
+                        .font_family(fonts::MONO)
+                        .font_weight(font::MEDIUM)
+                        .text_size(font::PILL)
+                        .child(div().min_w_0().truncate().child(text.branch.clone()))
+                } else {
+                    div()
+                        .debug_selector(move || debug)
+                        .min_w_0()
+                        .truncate()
+                        .text_size(font::SMALL)
+                        .text_color(t.muted)
+                        .child(text.branch.clone())
+                }
+            });
+            column(cols.branch)
+                .debug_selector(move || debug)
+                .children(inner)
+        };
+        let state = {
+            let debug = format!("folder-repo-state-col:{rel}");
+            let st = state_look(t, text);
+            let words = (!text.state.is_empty()).then(|| {
+                let debug = format!("folder-repo-state:{rel}:{}", text.state);
+                let (dot, rest) = match text.state.strip_prefix("● ") {
+                    Some(rest) => (true, rest.to_owned()),
+                    None => (false, text.state.clone()),
+                };
+                div()
+                    .debug_selector(move || debug)
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .gap(space::PX4)
+                    .text_size(font::SMALL)
+                    .when(dot, |d| {
+                        d.child(div().flex_none().text_color(st.dot).child("●"))
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(st.weight)
+                            .text_color(st.words)
+                            .child(rest),
+                    )
+            });
+            let sync = (!text.sync.is_empty()).then(|| {
+                let debug = format!("folder-repo-sync:{rel}:{}", text.sync);
                 div()
                     .debug_selector(move || debug)
                     .flex_none()
-                    .max_w(sizes::FOLDER_REPO_BRANCH_MAX)
+                    .font_family(fonts::MONO)
+                    .text_size(font::LABEL)
+                    .text_color(t.muted)
+                    .child(text.sync.clone())
+            });
+            tip(
+                TooltipOn::State,
+                column(cols.state)
+                    .id(SharedString::from(format!("folder-repo-state-{path}")))
+                    .debug_selector(move || debug)
+                    .gap(space::PX5)
+                    .children(words)
+                    .children(sync),
+            )
+        };
+        let last = {
+            let debug = format!("folder-repo-last:{rel}:{}", text.last);
+            tip(
+                TooltipOn::LastCommit,
+                div()
+                    .id(SharedString::from(format!("folder-repo-last-{path}")))
+                    .debug_selector(move || debug)
+                    .flex_1()
+                    .min_w_0()
                     .truncate()
                     .text_size(font::SMALL)
                     .text_color(t.muted)
-                    .child(text.branch.clone())
-            }
-        });
-        let sync = (!text.sync.is_empty()).then(|| {
-            let debug = format!("folder-repo-sync:{rel}:{}", text.sync);
-            div()
-                .debug_selector(move || debug)
-                .flex_none()
-                .font_family(fonts::MONO)
-                .text_size(font::LABEL)
-                .text_color(t.muted)
-                .child(text.sync.clone())
-        });
-        let state = (!text.state.is_empty()).then(|| {
-            let debug = format!("folder-repo-state:{rel}:{}", text.state);
-            let color = if text.state_error {
-                t.del
-            } else if text.state_warn {
-                t.warn
-            } else if text.state_faint {
-                t.faint
-            } else {
-                t.muted
-            };
-            div()
-                .debug_selector(move || debug)
-                .flex_none()
-                .whitespace_nowrap()
-                .text_size(font::SMALL)
-                .text_color(color)
-                .child(text.state.clone())
-        });
-        let last = {
-            let debug = format!("folder-repo-last:{rel}:{}", text.last);
-            div()
-                .debug_selector(move || debug)
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .text_size(font::SMALL)
-                .text_color(t.muted)
-                .child(text.last.clone())
+                    .child(text.last.clone()),
+            )
+        };
+        let age = {
+            let debug = format!("folder-repo-age:{rel}:{}", text.age);
+            tip(
+                TooltipOn::LastCommit,
+                div()
+                    .id(SharedString::from(format!("folder-repo-age-{path}")))
+                    .debug_selector(move || debug)
+                    .flex_none()
+                    .w(cols.age)
+                    .truncate()
+                    .text_right()
+                    .text_size(font::SMALL)
+                    .text_color(t.muted)
+                    .child(text.age.clone()),
+            )
         };
         let more = {
             let p = path.clone();
@@ -795,7 +1042,7 @@ impl FolderRepoList {
             .flex()
             .flex_none()
             .items_center()
-            .gap(space::PX8)
+            .gap(look.columns.gap)
             .w_full()
             .h(row::FILE)
             .px(space::PX10)
@@ -816,17 +1063,13 @@ impl FolderRepoList {
                     d.hover(|st| st.bg(t.surface))
                 }
             })
-            .when(!text.tooltip.is_empty(), |d| {
-                d.tooltip(tooltip(text.tooltip.clone()))
-            })
-            .child(check)
-            .child(kind)
+            .child(lead)
             .child(rel_path)
             .children(chips)
-            .children(branch)
-            .children(sync)
-            .children(state)
+            .child(branch)
+            .child(state)
             .child(last)
+            .child(age)
             .child(more)
             .on_click(open)
             .on_mouse_down(MouseButton::Right, right)
@@ -1058,6 +1301,10 @@ struct RowLook {
     keyboard: bool,
     /// Now, for the relative dates of the accessible names.
     now: i64,
+    /// Tooltips may show: no menu or overlay is open (one would draw over it).
+    tips: bool,
+    /// The columns' widths.
+    columns: Columns,
 }
 
 impl Render for FolderRepoList {

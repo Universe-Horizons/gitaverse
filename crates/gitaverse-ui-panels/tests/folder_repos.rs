@@ -18,7 +18,8 @@ use gitaverse_ui_model::folder_repos::{
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
 use gitaverse_ui_model::{FolderSummary, TabKind};
 use gitaverse_ui_panels::FolderRepoList;
-use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use gitaverse_ui_theme::widgets::TOOLTIP_DELAY;
+use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext};
 
 const ART: &str = "/home/ana/art";
 const DAY: i64 = 86_400_000;
@@ -222,7 +223,8 @@ fn the_section_shows_each_repository_with_its_branch_changes_and_last_commit(
     for text in [
         "folder-repo-branch:shop/api:main",
         "folder-repo-state:shop/api:● 3 changed",
-        "folder-repo-last:shop/api:fix login · 2 days ago",
+        "folder-repo-last:shop/api:fix login",
+        "folder-repo-age:shop/api:2 days ago",
         "folder-repo-branch:shop/web:main",
         "folder-repo-state:shop/web:clean",
         "folder-repo-branch:shop/api-hotfix:hotfix/1.2",
@@ -305,6 +307,231 @@ fn a_placeholder_opening_a_repository_shows_the_open_chip_and_an_imagination_one
     settle(window, &f);
     assert!(shown(window, "folder-repo-chip:b:open"));
     assert!(!shown(window, "folder-repo-chip:a:open"));
+}
+
+// ------------------------------------------------------------------ the columns
+
+/// A read summary on `branch` with `changed` files and a last commit two days old.
+fn read(rel: &str, branch: &str, changed: u32, summary: &str) -> FolderRepoSummary {
+    FolderRepoSummary {
+        path: under(rel),
+        branch: Some(branch.to_owned()),
+        changed,
+        dirty: changed > 0,
+        last_commit: Some(LastCommit {
+            oid: "a1b2c3d4e5".to_owned(),
+            summary: summary.to_owned(),
+            author: "Ana".to_owned(),
+            time_ms: DEMO_NOW - 2 * DAY,
+        }),
+        ..FolderRepoSummary::default()
+    }
+}
+
+/// Rows of different paths, kinds, branches and states, every one read.
+fn mixed(cx: &mut TestAppContext) -> (Fixture, Entity<Panels>, &mut VisualTestContext) {
+    let rows = [
+        ("tool-link", "main", 0, "A linked tool"),
+        ("shop/api", "main", 3, "Add the orders endpoint"),
+        (
+            "shop/api-hotfix",
+            "hotfix/1.2",
+            0,
+            "Add the orders endpoint",
+        ),
+        (
+            "deep/a/b/c/d/e/far",
+            "feature/a-much-longer-branch-name",
+            12,
+            "Far away",
+        ),
+    ];
+    let linked = FolderRepo {
+        via_symlink: true,
+        ..repo("tool-link")
+    };
+    let worktree = FolderRepo {
+        kind: FolderRepoKind::LinkedWorktree {
+            main: Some("shop/api".to_owned()),
+        },
+        ..repo("shop/api-hotfix")
+    };
+    let bridge = bridge_with(vec![
+        linked,
+        repo("shop/api"),
+        worktree,
+        repo("deep/a/b/c/d/e/far"),
+    ]);
+    {
+        let mut b = bridge.lock();
+        for (rel, branch, changed, summary) in rows {
+            b.folder_repos
+                .summaries
+                .insert(under(rel), Ok(read(rel, branch, changed, summary)));
+        }
+    }
+    open_folder(cx, bridge)
+}
+
+/// The bounds of the one element whose selector starts with `prefix`.
+fn part(window: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+    common::bounds(window, selector).unwrap_or_else(|| panic!("no element {selector}"))
+}
+
+#[gpui::test]
+fn every_row_puts_its_columns_at_the_same_x(cx: &mut TestAppContext) {
+    let (_f, _view, window) = mixed(cx);
+    let rels = [
+        "tool-link",
+        "shop/api",
+        "shop/api-hotfix",
+        "deep/a/b/c/d/e/far",
+    ];
+    let lefts = |window: &mut VisualTestContext, col: &str| -> Vec<Pixels> {
+        rels.iter()
+            .map(|rel| part(window, &format!("folder-repo-{col}:{rel}")).left())
+            .collect()
+    };
+    for col in ["path", "chips-col", "branch-col", "state-col"] {
+        let xs = lefts(window, col);
+        assert!(xs.windows(2).all(|w| w[0] == w[1]), "{col}: {xs:?}");
+    }
+    // The order: path, chips, branch, state, then the last commit and its age.
+    let x = |window: &mut VisualTestContext, sel: &str| part(window, sel).left();
+    let path = x(window, "folder-repo-path:shop/api");
+    let chips = x(window, "folder-repo-chips-col:shop/api");
+    let branch = x(window, "folder-repo-branch-col:shop/api");
+    let state = x(window, "folder-repo-state-col:shop/api");
+    let last = x(window, "folder-repo-last:shop/api:Add the orders endpoint");
+    let age = x(window, "folder-repo-age:shop/api:2 days ago");
+    assert!(path < chips && chips < branch && branch < state && state < last && last < age);
+    // The last commit starts at the same x on every row and takes what is left; the age is
+    // right-aligned in a column of its own.
+    let commits = [
+        ("tool-link", "A linked tool"),
+        ("shop/api", "Add the orders endpoint"),
+        ("shop/api-hotfix", "Add the orders endpoint"),
+        ("deep/a/b/c/d/e/far", "Far away"),
+    ];
+    let mut last_bounds = Vec::new();
+    let mut age_bounds = Vec::new();
+    for (rel, summary) in commits {
+        last_bounds.push(part(window, &format!("folder-repo-last:{rel}:{summary}")));
+        age_bounds.push(part(window, &format!("folder-repo-age:{rel}:2 days ago")));
+    }
+    assert!(last_bounds.windows(2).all(|w| w[0].left() == w[1].left()));
+    assert!(
+        last_bounds
+            .windows(2)
+            .all(|w| w[0].size.width == w[1].size.width)
+    );
+    assert!(last_bounds[0].size.width > Pixels::ZERO);
+    assert!(age_bounds.windows(2).all(|w| w[0].right() == w[1].right()));
+    assert!(last_bounds[0].right() <= age_bounds[0].left());
+    // Nothing spills past its row.
+    for (rel, _) in commits {
+        let row = part(window, &format!("folder-repo:{rel}"));
+        let age = part(window, &format!("folder-repo-age:{rel}:2 days ago"));
+        assert!(age.right() <= row.right(), "{rel}");
+    }
+}
+
+#[gpui::test]
+fn without_chips_the_column_is_left_out_on_every_row(cx: &mut TestAppContext) {
+    let (_f, _view, window) = folder(cx, vec![repo("a"), repo("bb/c")]);
+    assert!(!shown(window, "folder-repo-chips-col:a"));
+    let a = part(window, "folder-repo-branch-col:a").left();
+    let c = part(window, "folder-repo-branch-col:bb/c").left();
+    assert_eq!(a, c);
+}
+
+#[gpui::test]
+fn a_long_list_keeps_its_columns_aligned(cx: &mut TestAppContext) {
+    // Sixty rows: virtualised, a screenful built, every built row on the same columns.
+    let mut repos = many(60);
+    repos[1].via_symlink = true;
+    let (_f, view, window) = folder(cx, repos);
+    let list = section(&view, window);
+    let drawn = list.read_with(window, |l, _| l.rows_drawn());
+    assert!((1..=20).contains(&drawn), "{drawn} rows drawn");
+    assert!(!shown(window, "folder-repo:r059"));
+    let xs: Vec<Pixels> = (0..drawn.min(10))
+        .map(|i| part(window, &format!("folder-repo-state-col:r{i:03}")).left())
+        .collect();
+    assert!(xs.windows(2).all(|w| w[0] == w[1]), "{xs:?}");
+}
+
+// ------------------------------------------------------------------ the tooltips
+
+fn hover(window: &mut VisualTestContext, selector: &str) {
+    let at = part(window, selector).center();
+    window.simulate_mouse_move(at, None, Modifiers::none());
+    window.run_until_parked();
+    window.executor().advance_clock(TOOLTIP_DELAY);
+    window.run_until_parked();
+}
+
+#[gpui::test]
+fn the_last_commit_alone_shows_the_tooltip(cx: &mut TestAppContext) {
+    let (_f, _view, window) = mixed(cx);
+    hover(window, "folder-repo-last:shop/api:Add the orders endpoint");
+    assert!(shown(window, "tooltip"));
+    // It opens under the pointer: the next row's check box stays clear.
+    let tip = part(window, "tooltip");
+    let next_check = part(window, "folder-repo-check:shop/api-hotfix");
+    assert!(tip.left() > next_check.right());
+    hover(window, "folder-repo-age:shop/api:2 days ago");
+    assert!(shown(window, "tooltip"));
+
+    // The check box, the path and the branch of a row have none.
+    for sel in [
+        "folder-repo-check:shop/api",
+        "folder-repo-path:shop/api",
+        "folder-repo-branch-col:shop/api",
+    ] {
+        window.simulate_mouse_move(
+            gpui::point(gpui::px(1.0), gpui::px(1.0)),
+            None,
+            Modifiers::none(),
+        );
+        window.executor().advance_clock(TOOLTIP_DELAY);
+        window.run_until_parked();
+        hover(window, sel);
+        assert!(!shown(window, "tooltip"), "{sel}");
+    }
+}
+
+#[gpui::test]
+fn no_tooltip_shows_while_the_row_menu_is_open(cx: &mut TestAppContext) {
+    let (_f, view, window) = mixed(cx);
+    let list = section(&view, window);
+    right_click(window, "folder-repo-last:shop/api:Add the orders endpoint");
+    assert!(list.read_with(window, |l, _| l.menu_path().is_some()));
+    hover(window, "folder-repo-last:shop/api:Add the orders endpoint");
+    assert!(!shown(window, "tooltip"));
+    // Closed, the tooltip comes back.
+    press(window, "escape");
+    assert!(list.read_with(window, |l, _| l.menu_path().is_none()));
+    window.simulate_mouse_move(
+        gpui::point(gpui::px(1.0), gpui::px(1.0)),
+        None,
+        Modifiers::none(),
+    );
+    window.run_until_parked();
+    hover(window, "folder-repo-last:shop/api:Add the orders endpoint");
+    assert!(shown(window, "tooltip"));
+}
+
+#[gpui::test]
+fn no_tooltip_shows_while_an_overlay_is_open(cx: &mut TestAppContext) {
+    let (f, _view, window) = mixed(cx);
+    f.store.update(|s| {
+        s.palette = true;
+        true
+    });
+    settle(window, &f);
+    hover(window, "folder-repo-last:shop/api:Add the orders endpoint");
+    assert!(!shown(window, "tooltip"));
 }
 
 // ------------------------------------------------------------------ the header
@@ -455,6 +682,38 @@ fn the_check_box_and_space_select_and_the_open_button_follows(cx: &mut TestAppCo
     assert!(!opened.contains(&under("b")));
     // The folder tab stays in front.
     assert_eq!(f.state().active_folder(), Some(ART));
+    // The row opened is unticked and the button reads "Open all" again.
+    assert!(repos(&f).selected.is_empty());
+    assert!(shown(window, "folder-repos-open:Open all"));
+    assert!(shown(window, "folder-repo-chip:a:open"));
+}
+
+#[gpui::test]
+fn a_row_that_failed_to_open_stays_ticked(cx: &mut TestAppContext) {
+    let (f, _view, window) = folder(cx, vec![repo("a"), repo("b"), repo("c")]);
+    {
+        let mut b = f.bridge().lock();
+        for rel in ["a", "c"] {
+            let snap = gitaverse_ui_model::RepoSnapshot {
+                path: under(rel),
+                repo_id: format!("rid-{rel}"),
+                name: rel.to_owned(),
+                ..gitaverse_ui_model::test_support::snapshot()
+            };
+            b.open_by_path.insert(under(rel), Ok(snap));
+        }
+        b.open_by_path
+            .insert(under("b"), Err(bridge_error("Io", "Permission denied")));
+    }
+    for rel in ["a", "b", "c"] {
+        click(window, &format!("folder-repo-check:{rel}"));
+    }
+    assert!(shown(window, "folder-repos-open:Open selected (3)"));
+    click(window, "button-folder-repos-open");
+    settle(window, &f);
+    let selected: Vec<String> = repos(&f).selected.into_iter().collect();
+    assert_eq!(selected, vec![under("b")]);
+    assert!(shown(window, "folder-repos-open:Open selected (1)"));
 }
 
 #[gpui::test]

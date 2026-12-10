@@ -89,10 +89,23 @@ pub(crate) const FOLDER_CARD_ICON: Pixels = px(22.0);
 /// `metrics::pill::HEIGHT` of `gitaverse-ui-graph` (`.ref-pill { height: 15px }`), which this
 /// crate may not depend on.
 pub(crate) const BRANCH_PILL_HEIGHT: Pixels = px(15.0);
-/// The widest a repository row's branch grows before it ends with an ellipsis (Rust addition).
-pub(crate) const FOLDER_REPO_BRANCH_MAX: Pixels = px(180.0);
-/// The share of a repository row its relative path takes at most (Rust addition).
-pub(crate) const FOLDER_REPO_PATH_SHARE: f32 = 0.4;
+/// The columns of a repository row (Rust addition, ui-spec §1), in steps of the theme's
+/// `space::PX12` ([`FOLDER_REPO_COLUMN_STEP`]): every row puts its path, chips, branch, state
+/// and age at the same x, and the last commit takes what is left. In the 760 px column
+/// ([`FOLDER_HOME_WIDTH`]) that leaves the last commit 109 px with the chips column and 201 px
+/// without it.
+pub(crate) const FOLDER_REPO_COLUMN_STEP: Pixels = gitaverse_ui_theme::metrics::space::PX12;
+/// The relative path's column, in [`FOLDER_REPO_COLUMN_STEP`]s (144 px).
+pub(crate) const FOLDER_REPO_PATH_STEPS: f32 = 12.0;
+/// The chips' column (`link`, `bare`, `open`...), in steps (84 px); only drawn when a row
+/// shown has a chip.
+pub(crate) const FOLDER_REPO_CHIPS_STEPS: f32 = 7.0;
+/// The branch's column, in steps (108 px: `(detached a1b2c3d)` fits).
+pub(crate) const FOLDER_REPO_BRANCH_STEPS: f32 = 9.0;
+/// The state's column (`● 3 changed ↑2`), in steps (108 px).
+pub(crate) const FOLDER_REPO_STATE_STEPS: f32 = 9.0;
+/// The last commit's age, right-aligned, in steps (72 px: `11 months ago` fits).
+pub(crate) const FOLDER_REPO_AGE_STEPS: f32 = 6.0;
 /// The folder home's repository filter (Rust addition).
 pub(crate) const FOLDER_REPOS_FILTER_WIDTH: Pixels = px(200.0);
 /// The rows the folder home's repository list shows before it scrolls (Rust addition).
