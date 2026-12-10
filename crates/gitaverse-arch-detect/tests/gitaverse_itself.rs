@@ -175,6 +175,27 @@ fn gitaverse_discovers_itself() {
         "{:?}",
         gitlab.evidence
     );
+    // User-facing text is no use: the clone dialog's hint `("GitLab", "gitlab.com")` names the
+    // host, and the UI crates talk to no external system.
+    for e in &m.externals {
+        assert!(
+            e.evidence
+                .iter()
+                .all(|ev| !ev.path.starts_with("crates/gitaverse-ui-")),
+            "{}: {:?}",
+            e.id.as_str(),
+            e.evidence
+        );
+    }
+    for r in &m.relations {
+        assert!(
+            !(r.from.as_str().starts_with("cmp:crates/gitaverse-ui-")
+                && r.to.as_str().starts_with("ext:")),
+            "{} -> {}",
+            r.from.as_str(),
+            r.to.as_str()
+        );
+    }
 
     // The external systems Gitaverse talks to, and no other.
     let externals: BTreeSet<&str> = m.externals.iter().map(|e| e.id.as_str()).collect();
