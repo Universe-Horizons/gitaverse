@@ -1,7 +1,8 @@
 //! Architecture, a second view of a repository or folder tab (Rust addition, F-197, F-198;
 //! ADR-0009): showing and hiding it, discovery through the bridge with its progress and
 //! cancellation per tab, the diagram, the selection and the options, the layout of the shown
-//! diagram, zoom and menus, the evidence's excerpts, Save and Export.
+//! diagram, zoom and menus, the evidence's excerpts, Save and Export (its section "What changed
+//! since …" is in `architecture_export`).
 //!
 //! Each tab's view is kept under the tab's folder path ([`AppState::architecture_key`]); the
 //! demo repository's tab under [`DEMO_KEY`], whose model is [`demo_model`] and which writes
@@ -35,9 +36,9 @@ use crate::architecture::{
     DEMO_KEY, DEMO_SAVE_TEXT, Diagram, ElementId, ExcerptState, ExportChoice, ExportDialog,
     ExportPrefs, LayoutOptions, LegendKey, ModelDiff, NEEDS_A_FOLDER, ONLY_SAVED_TEXT,
     SAVE_REFUSED_TEXT, SAVED_TEXT, SavedFile, Status, TRANSITION_MS, arch_layout_of, arch_move,
-    demo_model, diagram_of, document_of, evidence_copy_text, evidence_of, exported_text,
-    failed_text, is_canvas, is_drawn, is_drawn_part, phase_text, ready_text, shown_model,
-    shown_status, touch,
+    demo_model, diagram_of, document_of, evidence_copy_text, evidence_of, export_changes_choice,
+    exported_text, failed_text, is_canvas, is_drawn, is_drawn_part, phase_text, ready_text,
+    shown_model, shown_status, touch,
 };
 use crate::bridge::{BridgeResult, ChangedAreas};
 use crate::state::{Modal, TabKind, ToastAction, ToastOptions};
@@ -227,6 +228,7 @@ fn request_of(prefs: &ExportPrefs) -> ArchExportRequest {
             other => ExportChoice::Other(other.to_owned()),
         }),
         sections: prefs.sections,
+        changes: None,
     }
 }
 
@@ -1485,7 +1487,8 @@ impl AppStore {
 
     // ------------------------------------------------------------------ export
 
-    /// Opens the Export dialog on the remembered target and sections, and asks for its plan.
+    /// Opens the Export dialog on the remembered target, sections and pinned baseline of "What
+    /// changed since …" ([`export_changes_choice`]), and asks for its plan.
     pub fn open_arch_export(&self) {
         let s = self.state();
         let Some(key) = s.architecture_key() else {
@@ -1503,41 +1506,46 @@ impl AppStore {
             return;
         }
         let request = request_of(&view.export_prefs);
+        let choice = export_changes_choice(view);
         drop(s);
-        let dialog = request.clone();
         self.update(|s| {
             let Some(v) = s.architecture.views.get_mut(&key) else {
                 return false;
             };
-            v.export = Some((dialog, ExportDialog::Preparing));
+            v.export = Some((request, ExportDialog::Preparing));
+            v.export_changes = Some(choice);
             v.menu = None;
             s.modal = Some(Modal::ArchExport);
             true
         });
-        self.preview_arch_export(&key, request);
+        self.arch_export_refresh(&key);
     }
 
     /// Changes the Export dialog's target or sections and asks for the plan again, cancelling
-    /// the earlier one.
+    /// the earlier one. The section "What changed since …" stays as the dialog's choice says,
+    /// whatever `request.changes` holds.
     pub fn set_arch_export(&self, request: ArchExportRequest) {
         let Some(key) = self.arch_key() else {
             return;
         };
-        let dialog = request.clone();
         let open = self.edit_arch(&key, |v| {
-            if v.export.is_none() {
+            let Some((current, _)) = &v.export else {
                 return false;
-            }
-            v.export = Some((dialog, ExportDialog::Preparing));
+            };
+            let request = ArchExportRequest {
+                changes: current.changes.clone(),
+                ..request
+            };
+            v.export = Some((request, ExportDialog::Preparing));
             true
         });
         if open {
-            self.preview_arch_export(&key, request);
+            self.arch_export_refresh(&key);
         }
     }
 
     /// A new token for the export of `key`, the earlier one cancelled.
-    fn arch_export_token(&self, key: &str) -> CancellationToken {
+    pub(super) fn arch_export_token(&self, key: &str) -> CancellationToken {
         let token = CancellationToken::new();
         let (previous, disposed) = {
             let mut inner = self.inner();
@@ -1560,7 +1568,9 @@ impl AppStore {
         token
     }
 
-    fn preview_arch_export(&self, key: &str, request: ArchExportRequest) {
+    /// Asks for the plan of `request`, which the dialog of `key` holds; its answer is shown
+    /// while the dialog still holds that request and is preparing.
+    pub(super) fn preview_arch_export(&self, key: &str, request: ArchExportRequest) {
         let Some(bridge) = self.deps.bridge.clone() else {
             return;
         };
@@ -1603,8 +1613,9 @@ impl AppStore {
     }
 
     /// Writes the planned export: the dialog closes, a toast names the files written (with
-    /// "Show changes" on a repository tab) and the target and sections are remembered for the
-    /// next Save. A failure stays in the dialog.
+    /// "Show changes" on a repository tab) and the target, the sections and the pinned baseline
+    /// of "What changed since …" (its `rev`, or `None` when the section is off) are remembered
+    /// for the next Save. A failure stays in the dialog.
     pub fn confirm_arch_export(&self) {
         let s = self.state();
         let Some(key) = s.architecture_key() else {
@@ -1620,6 +1631,12 @@ impl AppStore {
         let Some(model) = view.model.clone() else {
             return;
         };
+        let changes_since = view
+            .export_changes
+            .as_ref()
+            .filter(|c| c.on && request.changes.is_some())
+            .and_then(|c| c.pinned.as_ref())
+            .map(|p| Arc::<str>::from(p.rev.as_str()));
         drop(s);
         let Some(bridge) = self.deps.bridge.clone() else {
             return;
@@ -1655,8 +1672,10 @@ impl AppStore {
                             return false;
                         };
                         v.export = None;
+                        v.export_changes = None;
                         v.export_prefs.target = Some(Arc::from(target.as_str()));
                         v.export_prefs.sections = request.sections;
+                        v.export_prefs.changes_since = changes_since;
                         v.announce = announce;
                         v.announce_error = false;
                         if s.modal == Some(Modal::ArchExport) {
@@ -1698,10 +1717,9 @@ impl AppStore {
         }
         self.update(|s| {
             let mut changed = false;
-            if let Some(v) = key.as_ref().and_then(|k| s.architecture.views.get_mut(k))
-                && v.export.take().is_some()
-            {
-                changed = true;
+            if let Some(v) = key.as_ref().and_then(|k| s.architecture.views.get_mut(k)) {
+                changed |= v.export.take().is_some();
+                changed |= v.export_changes.take().is_some();
             }
             if s.modal == Some(Modal::ArchExport) {
                 s.modal = None;

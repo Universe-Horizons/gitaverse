@@ -38,6 +38,7 @@ mod legend;
 mod motion;
 mod outline;
 mod overview;
+mod pins;
 mod routes;
 mod saved;
 mod since;
@@ -88,6 +89,11 @@ pub use self::outline::{
 };
 pub use self::overview::{
     HeadCount, Overview, OverviewCard, OverviewRow, coverage_lines, overview, size_text,
+};
+pub(crate) use self::pins::view_base;
+pub use self::pins::{
+    EXPORT_CHANGES_DISABLED, export_changes_choice, export_changes_text, export_view_choice_text,
+    is_commit_id, pin_label, pinned_baseline,
 };
 pub use self::routes::{
     ARROW_LEN, ARROW_WIDTH, BULGE, EDGE_GAP, LANE_CLEAR, LaneCards, Route, SAMPLES_PER_CURVE,
@@ -271,16 +277,56 @@ pub struct ArchExportRequest {
     pub choice: Option<ExportChoice>,
     /// The sections.
     pub sections: ExportSections,
+    /// The first section "What changed since …"; `None`: no such section. The store decides
+    /// it from the dialog's choice ([`ArchView::export_changes`]), whatever a view hands it.
+    pub changes: Option<ArchExportChanges>,
 }
 
 impl Default for ArchExportRequest {
-    /// The README's size decides, and every section is on.
+    /// The README's size decides, every section is on, and nothing says what changed.
     fn default() -> Self {
         Self {
             choice: None,
             sections: ExportSections::default(),
+            changes: None,
         }
     }
+}
+
+/// The section "What changed since …" of an export: the pinned baseline's label as the
+/// document prints it, and its model with the view's corrections applied (as the comparison on
+/// screen applies them).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ArchExportChanges {
+    /// The label ([`pin_label`]): a tag, or a commit id with its date ("a1b2c3d, 9 Nov 2026");
+    /// never a relative baseline such as "30 days ago".
+    pub since: String,
+    /// The baseline's model, corrections applied.
+    pub base: Arc<ArchModel>,
+}
+
+/// A baseline pinned for the export: a tag or a commit, never "30 days ago", so that exporting
+/// again writes the same text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PinnedBaseline {
+    /// What is remembered (`ExportPrefs::changes_since`) and read: a tag, a commit id, or the
+    /// revision the user typed.
+    pub rev: String,
+    /// How the dialog and the document name it ([`pin_label`]).
+    pub label: String,
+}
+
+/// The Export dialog's check box "What changed since …" and its link button.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct ExportChangesChoice {
+    /// The baseline the section compares with; `None`: nothing to pin.
+    pub pinned: Option<PinnedBaseline>,
+    /// The check box is on.
+    pub on: bool,
+    /// The view's own baseline when it differs from `pinned` (the link "Use the view's: …").
+    pub view_choice: Option<PinnedBaseline>,
+    /// Why the check box is disabled ([`EXPORT_CHANGES_DISABLED`]); `None`: it is enabled.
+    pub disabled: Option<String>,
 }
 
 /// What an export does to a file.
@@ -477,6 +523,9 @@ pub struct ArchView {
     pub excerpts: BTreeMap<usize, ExcerptState>,
     /// The Export dialog: its request and its state.
     pub export: Option<(ArchExportRequest, ExportDialog)>,
+    /// The Export dialog's choice of "What changed since …": set when the dialog opens, `None`
+    /// while it is closed.
+    pub export_changes: Option<ExportChangesChoice>,
     /// The "what was not read" note was dismissed.
     pub cuts_dismissed: bool,
     /// The last announcement for screen readers.
@@ -551,6 +600,7 @@ impl Default for ArchView {
             menu: None,
             excerpts: BTreeMap::new(),
             export: None,
+            export_changes: None,
             cuts_dismissed: false,
             announce: String::new(),
             announce_error: false,
