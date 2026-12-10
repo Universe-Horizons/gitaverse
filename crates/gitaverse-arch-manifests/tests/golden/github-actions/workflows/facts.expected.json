@@ -397,6 +397,102 @@
     },
     {
       "system": "gitHubActions",
+      "path": ".github/workflows/matrix.yml",
+      "name": "Matrix",
+      "triggers": [
+        {
+          "kind": "pullRequest",
+          "evidence": {
+            "path": ".github/workflows/matrix.yml",
+            "lines": {
+              "start": 2,
+              "lines": 1
+            },
+            "matched": "on.pull_request",
+            "detector": "github-actions.trigger",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "jobs": [
+        {
+          "key": "linux-install",
+          "name": "Linux install (per matrix.image)",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "build",
+              "text": "cargo build",
+              "evidence": {
+                "path": ".github/workflows/matrix.yml",
+                "lines": {
+                  "start": 12,
+                  "lines": 1
+                },
+                "matched": "jobs.linux-install.steps[0] runs cargo build",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/matrix.yml",
+            "lines": {
+              "start": 5,
+              "lines": 8
+            },
+            "matched": "jobs.linux-install",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        },
+        {
+          "key": "git-matrix",
+          "name": "Tests on git per matrix.git",
+          "needs": [],
+          "manual": false,
+          "steps": [
+            {
+              "kind": "check",
+              "text": "cargo test",
+              "evidence": {
+                "path": ".github/workflows/matrix.yml",
+                "lines": {
+                  "start": 20,
+                  "lines": 1
+                },
+                "matched": "jobs.git-matrix.steps[0] runs cargo test",
+                "detector": "github-actions.step",
+                "confidence": "exact"
+              }
+            }
+          ],
+          "evidence": {
+            "path": ".github/workflows/matrix.yml",
+            "lines": {
+              "start": 13,
+              "lines": 8
+            },
+            "matched": "jobs.git-matrix",
+            "detector": "github-actions.job",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "evidence": {
+        "path": ".github/workflows/matrix.yml",
+        "lines": {
+          "start": 1,
+          "lines": 1
+        },
+        "matched": "workflow \"Matrix\"",
+        "detector": "github-actions.workflow",
+        "confidence": "exact"
+      }
+    },
+    {
+      "system": "gitHubActions",
       "path": ".github/workflows/nightly.yaml",
       "name": "Nightly",
       "triggers": [

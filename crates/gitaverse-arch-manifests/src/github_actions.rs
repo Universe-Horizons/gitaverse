@@ -73,6 +73,14 @@ static COMMAND_PATTERNS: LazyLock<Vec<(JobKind, Regex)>> = LazyLock::new(|| {
 
 static EXPRESSION: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\$\{\{(.*?)\}\}").ok());
 
+/// The first context path of an expression (`matrix.os`, `inputs.target`, `github.ref_name`).
+static CONTEXT_PATH: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"\b(?:github|env|vars|job|jobs|steps|runner|secrets|strategy|matrix|needs|inputs)(?:\.[A-Za-z_][A-Za-z0-9_-]*)+",
+    )
+    .ok()
+});
+
 static SECRET: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)").ok());
 
@@ -167,7 +175,7 @@ fn workflow(path: &str, text: &str, root: &Node, facts: &mut Facts) {
         };
         jobs.push(JobFact {
             key: Arc::from(key),
-            name: Arc::from(job.get_str("name").unwrap_or(key)),
+            name: Arc::from(readable_name(job.get_str("name").unwrap_or(key)).as_str()),
             needs,
             environment,
             manual,
@@ -215,6 +223,22 @@ fn workflow(path: &str, text: &str, root: &Node, facts: &mut Facts) {
         jobs,
         evidence: proof,
     });
+}
+
+/// A job's name as people read it: every `${{ expression }}` becomes `per <path>`, the first
+/// context path the expression reads (`per expression` when it reads none), so
+/// `Linux install (${{ matrix.image }})` is `Linux install (per matrix.image)`. Runs of spaces
+/// become one; an unclosed `${{` stays as written.
+pub(crate) fn readable_name(name: &str) -> String {
+    let (Some(expression), Some(context)) = (EXPRESSION.as_ref(), CONTEXT_PATH.as_ref()) else {
+        return name.to_owned();
+    };
+    let replaced = expression.replace_all(name, |c: &regex::Captures<'_>| {
+        let inner = c.get(1).map_or("", |m| m.as_str());
+        let path = context.find(inner).map_or("expression", |m| m.as_str());
+        format!("per {path}")
+    });
+    replaced.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The triggers of `on`: a string, a list of events, or a map of events with filters.

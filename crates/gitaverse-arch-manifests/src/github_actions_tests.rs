@@ -74,3 +74,40 @@ fn run_scripts_are_recognised_by_their_most_telling_command() {
     assert_eq!(kind("# cargo test\necho hi"), None);
     assert_eq!(kind("echo deploying"), None);
 }
+
+#[test]
+fn a_job_name_reads_each_expression_as_per_its_context_path() {
+    assert_eq!(
+        readable_name("Linux install (${{ matrix.image }})"),
+        "Linux install (per matrix.image)"
+    );
+    assert_eq!(
+        readable_name("Tests on git ${{ matrix.git }}"),
+        "Tests on git per matrix.git"
+    );
+    assert_eq!(
+        readable_name("Build ${{matrix.os}} ${{ matrix.target.triple }}"),
+        "Build per matrix.os per matrix.target.triple"
+    );
+    assert_eq!(
+        readable_name("Deploy (${{ inputs.environment || 'staging' }})"),
+        "Deploy (per inputs.environment)"
+    );
+    assert_eq!(
+        readable_name("${{ format('{0} on {1}', matrix.rust, matrix.os) }}"),
+        "per matrix.rust"
+    );
+    assert_eq!(
+        readable_name("Release ${{ needs.plan.outputs.tag }}"),
+        "Release per needs.plan.outputs.tag"
+    );
+    assert_eq!(readable_name("Lint ${{ 'all' }}"), "Lint per expression");
+}
+
+#[test]
+fn a_job_name_without_a_whole_expression_stays_as_written() {
+    assert_eq!(readable_name("Release build"), "Release build");
+    assert_eq!(readable_name("Costs $5 {{ not }}"), "Costs $5 {{ not }}");
+    assert_eq!(readable_name("Open ${{ matrix.os"), "Open ${{ matrix.os");
+    assert_eq!(readable_name("  Spaced   out  "), "Spaced out");
+}
