@@ -1205,6 +1205,8 @@ impl AppStore {
         let Some(tab) = s.tabs.get(i).cloned() else {
             return;
         };
+        // A folder tab's repositories go with it (their scan and loads are cancelled).
+        let folder = tab.path.clone().filter(|_| tab.kind == TabKind::Folder);
         if s.tabs.len() == 1 {
             let Some(bridge) = self.deps.bridge.clone() else {
                 return;
@@ -1220,6 +1222,9 @@ impl AppStore {
                 empty_slice().put(s);
                 true
             });
+            if let Some(folder) = &folder {
+                self.forget_folder_repos(folder);
+            }
             self.prune_authors();
             return;
         }
@@ -1250,6 +1255,9 @@ impl AppStore {
             }
             true
         });
+        if let Some(folder) = &folder {
+            self.forget_folder_repos(folder);
+        }
         // A restored repository tab that becomes active loads its diff and line counts.
         if let Some(shown) = shown {
             self.first_show(&shown);
@@ -1296,7 +1304,11 @@ impl AppStore {
     }
 
     /// Opens a terminal in `path` and says so.
-    fn open_terminal_at(&self, path: String, bridge: &Arc<dyn crate::bridge::GitBridge>) {
+    pub(super) fn open_terminal_at(
+        &self,
+        path: String,
+        bridge: &Arc<dyn crate::bridge::GitBridge>,
+    ) {
         let pending = bridge.open_terminal(path.clone());
         let me = self.me.clone();
         self.spawn(async move {

@@ -29,6 +29,7 @@ use crate::bridge::{
     RepoGenerations, RepoOp, RepoOperation, RepoSnapshot, StatusSnapshot,
 };
 use crate::demo::utc_millis;
+use crate::folder_repos::{FolderRepo, FolderRepoSummaries, FolderRepoSummary, FolderScan};
 use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
 use crate::profile::{
     GitIdentity, ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, SshKeyChoice,
@@ -300,6 +301,8 @@ pub struct FakeState {
     pub profile: FakeProfile,
     /// Folders without git and `init.create`: answers and calls.
     pub init: FakeInit,
+    /// The repositories below a folder (F-195): answers and calls.
+    pub folder_repos: FakeFolderRepos,
     /// What `load_session` answers (Rust addition, F-020).
     pub session: Option<crate::session::SessionState>,
     /// When set, `load_session` fails with it.
@@ -352,6 +355,44 @@ impl Default for FakeInit {
             summary_calls: Vec::new(),
             remembered: Vec::new(),
         }
+    }
+}
+
+/// The folder-scan half of a [`FakeBridge`] (F-195): what `scan_folder_repos` and
+/// `folder_repo_summaries` answer and the calls they received.
+#[derive(Debug, Clone, Default)]
+pub struct FakeFolderRepos {
+    /// What `scan_folder_repos` answers, by folder (default: an empty scan of that folder, so a
+    /// folder home lists nothing).
+    pub scans: BTreeMap<String, BridgeResult<FolderScan>>,
+    /// `scan_folder_repos` calls: folder, scan id and `deeper`.
+    pub scan_calls: Vec<(String, String, u8)>,
+    /// While true, `scan_folder_repos` answers (with what it would answer when called) only
+    /// once its gate in `scan_held` is opened ([`FakeBridge::release_scan`]).
+    pub hold_scans: bool,
+    /// The gates of the held scans, in call order.
+    pub scan_held: Vec<Gate>,
+    /// What `folder_repo_summaries` answers per repository: its summary, or why it could not
+    /// be read (default: on branch `main`, clean, no commit).
+    pub summaries: BTreeMap<String, Result<FolderRepoSummary, String>>,
+    /// When set, every `folder_repo_summaries` call fails with it.
+    pub summaries_error: Option<BridgeError>,
+    /// `folder_repo_summaries` calls: the paths of each batch.
+    pub summary_calls: Vec<Vec<String>>,
+    /// While true, `folder_repo_summaries` answers only once its gate in `summary_held` is
+    /// opened ([`FakeBridge::release_summaries`]).
+    pub hold_summaries: bool,
+    /// The gates of the held summary calls, in call order.
+    pub summary_held: Vec<Gate>,
+}
+
+/// The summary a [`FakeBridge`] answers for a repository without a scripted one: on branch
+/// `main`, clean, without commits.
+pub fn fake_folder_repo_summary(path: &str) -> FolderRepoSummary {
+    FolderRepoSummary {
+        path: path.to_owned(),
+        branch: Some("main".to_owned()),
+        ..FolderRepoSummary::default()
     }
 }
 
@@ -800,6 +841,7 @@ impl FakeBridge {
                 versions_calls: Vec::new(),
                 profile: FakeProfile::default(),
                 init: FakeInit::default(),
+                folder_repos: FakeFolderRepos::default(),
                 session: None,
                 session_load_error: None,
                 session_saves: Vec::new(),
@@ -899,6 +941,48 @@ impl FakeBridge {
         if let Some(gate) = gate {
             gate.open();
         }
+    }
+
+    /// A running scan `scan_id` read `directories` folders and found `found` since its last
+    /// event (the core's `folders.scanProgress`).
+    pub fn emit_folder_scan_progress(
+        &self,
+        scan_id: &str,
+        directories: u32,
+        found: Vec<FolderRepo>,
+    ) {
+        self.events.emit(&BridgeEvent::FolderScanProgress {
+            scan_id: scan_id.to_owned(),
+            directories,
+            found,
+        });
+    }
+
+    /// Lets the `i`-th held scan answer.
+    pub fn release_scan(&self, i: usize) {
+        let gate = self.lock().folder_repos.scan_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// Lets the `i`-th held summary call answer.
+    pub fn release_summaries(&self, i: usize) {
+        let gate = self.lock().folder_repos.summary_held.get(i).cloned();
+        if let Some(gate) = gate {
+            gate.open();
+        }
+    }
+
+    /// The scan id of the latest `scan_folder_repos` call of `path`.
+    pub fn scan_id_of(&self, path: &str) -> Option<String> {
+        self.lock()
+            .folder_repos
+            .scan_calls
+            .iter()
+            .rev()
+            .find(|(p, _, _)| p == path)
+            .map(|(_, id, _)| id.clone())
     }
 
     /// Progress of the running network operation (TS `emitProgress`).
@@ -1023,6 +1107,51 @@ impl GitBridge for FakeBridge {
                 .cloned()
                 .unwrap_or_else(|| Ok(FolderSummary::default())),
         )
+    }
+
+    fn scan_folder_repos(
+        &self,
+        path: String,
+        scan_id: String,
+        deeper: u8,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderScan>> {
+        let mut s = self.lock();
+        s.token("scan_folder_repos", &opts);
+        let f = &mut s.folder_repos;
+        f.scan_calls.push((path.clone(), scan_id, deeper));
+        let result = f.scans.get(&path).cloned().unwrap_or_else(|| {
+            Ok(FolderScan {
+                root: path,
+                ..FolderScan::default()
+            })
+        });
+        answer(f.hold_scans, &mut f.scan_held, result)
+    }
+
+    fn folder_repo_summaries(
+        &self,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderRepoSummaries>> {
+        let mut s = self.lock();
+        s.token("folder_repo_summaries", &opts);
+        let f = &mut s.folder_repos;
+        f.summary_calls.push(paths.clone());
+        let result = if let Some(e) = f.summaries_error.clone() {
+            Err(e)
+        } else {
+            let mut reply = FolderRepoSummaries::default();
+            for p in paths {
+                match f.summaries.get(&p).cloned() {
+                    Some(Ok(summary)) => reply.repos.push(summary),
+                    Some(Err(why)) => reply.failures.push((p, why)),
+                    None => reply.repos.push(fake_folder_repo_summary(&p)),
+                }
+            }
+            Ok(reply)
+        };
+        answer(f.hold_summaries, &mut f.summary_held, result)
     }
 
     fn remember_folder(&self, path: String, opts: CallOptions) -> BoxFuture<'static, ()> {

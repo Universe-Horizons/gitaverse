@@ -21,6 +21,7 @@ use crate::analysis::{
     CliStatus, KeyStatus, Mark, Phase,
 };
 use crate::fold::Fold;
+use crate::folder_repos::{FolderRepo, FolderRepoSummaries, FolderScan};
 use crate::init::{FolderSummary, InitDone, InitError, InitRequest, InitTemplates};
 use crate::profile::{
     ProfileEdit, ProfileSaveError, ProfileView, RepoIdentityOverride, SshKeyChoice, SshKeyFiles,
@@ -710,6 +711,16 @@ pub enum BridgeEvent {
     /// A profile changed, here or in another process: the store reloads the active profile
     /// (Rust addition, F-141).
     ProfileChanged,
+    /// A running scan of a folder for repositories read more folders (Rust addition, F-195):
+    /// the core's `folders.scanProgress`.
+    FolderScanProgress {
+        /// The scan, as [`GitBridge::scan_folder_repos`] was given it.
+        scan_id: String,
+        /// Folders read so far.
+        directories: u32,
+        /// The repositories found since the previous event of this scan (may be empty).
+        found: Vec<FolderRepo>,
+    },
 }
 
 /// A commit that changed a file, from the file's history (Rust addition: Imagination's history
@@ -797,6 +808,14 @@ fn init_unsupported() -> BridgeError {
     BridgeError {
         code: "Unsupported".to_owned(),
         message: "Initializing repositories needs the desktop app.".to_owned(),
+    }
+}
+
+/// The error of the folder-scan methods a backend does not implement (Rust addition, F-195).
+fn folder_repos_unsupported() -> BridgeError {
+    BridgeError {
+        code: "Unsupported".to_owned(),
+        message: "Looking for repositories in a folder needs the desktop app.".to_owned(),
     }
 }
 
@@ -1233,6 +1252,33 @@ pub trait GitBridge: Send + Sync {
     fn remember_folder(&self, path: String, opts: CallOptions) -> BoxFuture<'static, ()> {
         let _ = (path, opts);
         Box::pin(std::future::ready(()))
+    }
+    /// Looks for the git repositories below the folder at `path` (`folders.scan`; Rust
+    /// addition, F-195). `scan_id` names the scan in its [`BridgeEvent::FolderScanProgress`]
+    /// events. `deeper` is how many times "Scan deeper" was pressed: the backend searches
+    /// [`scan_depth`](crate::folder_repos::scan_depth) levels and reads at most
+    /// [`scan_directories`](crate::folder_repos::scan_directories) folders. Cancelling `opts`
+    /// stops the scan (it fails with `Cancelled`). The default answers `Unsupported`.
+    fn scan_folder_repos(
+        &self,
+        path: String,
+        scan_id: String,
+        deeper: u8,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderScan>> {
+        let _ = (path, scan_id, deeper, opts);
+        Box::pin(std::future::ready(Err(folder_repos_unsupported())))
+    }
+    /// The branch, uncommitted changes and last commit of each repository of `paths`
+    /// (`folders.repos`; Rust addition, F-195); a repository that cannot be read is one of the
+    /// answer's failures. The default answers `Unsupported`.
+    fn folder_repo_summaries(
+        &self,
+        paths: Vec<String>,
+        opts: CallOptions,
+    ) -> BoxFuture<'static, BridgeResult<FolderRepoSummaries>> {
+        let _ = (paths, opts);
+        Box::pin(std::future::ready(Err(folder_repos_unsupported())))
     }
     /// Opens the platform terminal in a folder.
     fn open_terminal(&self, path: String) -> BoxFuture<'static, BridgeResult<()>>;

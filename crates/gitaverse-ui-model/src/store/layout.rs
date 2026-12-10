@@ -381,6 +381,21 @@ impl AppStore {
                 self.callback(AppStore::init_active),
             ));
         }
+        // The repositories below a folder tab's folder (F-195).
+        if s.active_tab().is_some_and(|t| t.kind == TabKind::Folder) {
+            items.push(item(
+                "Commands",
+                "Scan for repositories",
+                "",
+                self.callback(AppStore::rescan_folder_repos),
+            ));
+            items.push(item(
+                "Commands",
+                "Open all repositories in this folder",
+                "",
+                self.callback(AppStore::open_all_folder_repos),
+            ));
+        }
         if real {
             for b in s.repo.iter().flat_map(|r| r.branches.iter()) {
                 let name = b.name.clone();

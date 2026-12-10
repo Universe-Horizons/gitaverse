@@ -31,6 +31,7 @@
 //! | (new) "Analyse with Claude": boards B, C and D, consent and settings (ADR-0007) | [`analysis`], the store's analysis actions |
 //! | (new) the active profile and its git identity (F-141): the title bar's profile button and the profile editor | [`profile`], [`ProfileState`], [`AppStore::open_profile_editor`] |
 //! | (new) folders without git: the folder tab, its home and "Initialize git repository" (F-028) | [`init`], [`AppStore::open_init`] |
+//! | (new) the repositories below a folder tab's folder: the scan, each one's branch, changes and last commit, opening one or many (F-195) | [`folder_repos`], [`AppStore::scan_folder_repos`], [`AppStore::open_folder_repos`] |
 //! | (new) Imagination, a sketchbook per repository: its tab, its keyboard map and its file access | [`imagination`], [`keyboard::imagination`], [`AppStore::open_imagination`] |
 //! | (new) reopening where you left off (F-020): the saved tabs, views, layout and window | [`session`], [`AppStore::start`], [`AppStore::flush_session`] |
 //! | (new) "What's new in Gitaverse" after an update (F-148): the release notes built in, in plain language, read and compared with what was seen, with "Show me" | [`whats_new`], [`AppStore::set_release_notes`], [`AppStore::open_whats_new`], [`AppStore::whats_new_show_me`] |
@@ -42,6 +43,7 @@ pub mod demo;
 pub mod diff;
 pub mod file_tree;
 pub mod fold;
+pub mod folder_repos;
 pub mod fuzzy;
 pub mod graph;
 pub mod imagination;
@@ -69,6 +71,12 @@ pub use crate::bridge::{
     RepoOperation, RepoSnapshot, ResetMode, SetUpstream, StatusSnapshot,
 };
 pub use crate::fold::Fold;
+pub use crate::folder_repos::{
+    FolderRepo, FolderRepoKind, FolderRepoRow, FolderRepoSummaries, FolderRepoSummary, FolderRepos,
+    FolderScan, HeaderText, LastCommit, ListMove, RepoHead, RowText, ScanCut, ScanStatus,
+    SummaryState, header_text, list_name, moved_cursor, open_button, row_aria, row_text,
+    scan_depth, scan_directories, status_bar_suffix, visible_rows,
+};
 pub use crate::imagination::ImaginationGitState;
 pub use crate::init::{
     FolderHome, FolderSummary, InitDone, InitError, InitField, InitForm, InitRequest,

@@ -17,7 +17,9 @@ use gitaverse_kernel::{BoxFuture, CallOptions};
 use super::slice::{Slice, demo_slice, demo_tab, empty_slice, reselect, start_tab};
 use super::{AppStore, Inner, ready};
 use crate::bridge::{BridgeResult, RepoSnapshot};
-use crate::init::{FolderHome, FolderSummary, folder_tab_id};
+use crate::init::{
+    FOLDER_TAB_PREFIX, FolderHome, FolderSummary, folder_tab_id, is_filesystem_root,
+};
 use crate::session::{
     ImaginationTabState, RepoTabState, SESSION_SAVE_DELAY_MS, SESSION_TABS_MAX, SessionLayout,
     SessionOptions, SessionState, SessionTab, SessionTabKind, WindowGeometry,
@@ -711,6 +713,7 @@ impl AppStore {
             s.no_git.remove(path);
             s.folder_homes.remove(path);
         });
+        self.forget_folder_repos(path);
         let already = self
             .state()
             .tabs
@@ -723,16 +726,32 @@ impl AppStore {
         for (extra, _) in placeholders {
             self.remove_restored_tab(&extra);
         }
-        let Some((placeholder, saved)) = first else {
-            self.fill_imaginations(path, Some(&snap.name), Some(true));
-            return;
-        };
+        if let Some((placeholder, saved)) = first {
+            self.fill_repo_placeholder(&placeholder, saved.repo.as_ref(), snap, asked);
+        }
+        self.fill_imaginations(path, Some(&snap.name), Some(true));
+    }
+
+    /// Puts the repository of `snap`, read from a request made at sequence `asked`, in the
+    /// place of the placeholder tab `placeholder` with the saved view `view`, without changing
+    /// which tab is active. A background tab loads its diff and line counts when first shown.
+    /// Returns false when the placeholder is gone (closed meanwhile): the repository's session
+    /// is closed. Also used by the bulk open of a folder home's repositories.
+    pub(super) fn fill_repo_placeholder(
+        &self,
+        placeholder: &str,
+        view: Option<&RepoTabState>,
+        snap: &RepoSnapshot,
+        asked: u64,
+    ) -> bool {
+        let repo_id = snap.repo_id.clone();
+        let id = format!("repo:{repo_id}");
         let authors = snap.authors.clone();
         self.set(|s| s.authors.extend(authors));
         let mut slice = empty_slice();
         slice.apply_snapshot(snap);
         "not yet".clone_into(&mut slice.last_fetch);
-        if let Some(view) = &saved.repo {
+        if let Some(view) = view {
             apply_repo_view(&mut slice, view);
         }
         let tab = Tab {
@@ -742,30 +761,27 @@ impl AppStore {
             path: Some(snap.path.clone()),
             repo_id: Some(repo_id.clone()),
         };
-        match self.fill_restored_tab(&placeholder, tab, slice) {
-            None => {
-                // Closed while it opened: its late result is dropped.
-                if let Some(bridge) = self.deps.bridge.clone() {
-                    self.spawn(bridge.close(repo_id, self.call_options()));
-                }
+        let Some(active) = self.fill_restored_tab(placeholder, tab, slice) else {
+            // Closed while it opened: its late result is dropped.
+            if let Some(bridge) = self.deps.bridge.clone() {
+                self.spawn(bridge.close(repo_id, self.call_options()));
             }
-            Some(active) => {
-                if active {
-                    let remote = snap
-                        .remotes
-                        .first()
-                        .map_or_else(|| "origin".to_owned(), |r| r.remote.clone());
-                    self.set(|s| s.push_remote = remote);
-                } else {
-                    self.inner().restored_unshown.insert(id);
-                }
-                self.after_repo_shown(&repo_id, asked, snap.generations, active, false);
-                if active {
-                    self.restored_view_loads();
-                }
-            }
+            return false;
+        };
+        if active {
+            let remote = snap
+                .remotes
+                .first()
+                .map_or_else(|| "origin".to_owned(), |r| r.remote.clone());
+            self.set(|s| s.push_remote = remote);
+        } else {
+            self.inner().restored_unshown.insert(id);
         }
-        self.fill_imaginations(path, Some(&snap.name), Some(true));
+        self.after_repo_shown(&repo_id, asked, snap.generations, active, false);
+        if active {
+            self.restored_view_loads();
+        }
+        true
     }
 
     /// The folder at `path` has no git (a saved folder, or a repository that lost its `.git`):
@@ -773,6 +789,7 @@ impl AppStore {
     fn restored_folder(&self, path: &str, summary: Option<FolderSummary>) {
         let placeholders = self.take_placeholders(path, Self::repo_kind);
         let id = folder_tab_id(path);
+        let ask = summary.as_ref().is_some_and(|s| s.home) || is_filesystem_root(path);
         let error = summary
             .is_none()
             .then(|| "Could not read this folder.".to_owned());
@@ -787,6 +804,9 @@ impl AppStore {
         for (extra, _) in placeholders {
             self.remove_restored_tab(&extra);
         }
+        if already || first.is_some() {
+            self.ensure_folder_repos(path, ask);
+        }
         if let Some((placeholder, _)) = first {
             let tab = Tab {
                 id,
@@ -795,7 +815,10 @@ impl AppStore {
                 path: Some(path.to_owned()),
                 repo_id: None,
             };
-            self.fill_restored_tab(&placeholder, tab, empty_slice());
+            // The active tab is scanned now; a background one when it is first shown.
+            if self.fill_restored_tab(&placeholder, tab, empty_slice()) == Some(true) {
+                self.scan_folder_repos_if_idle(path);
+            }
         }
         self.fill_imaginations(path, None, Some(false));
     }
@@ -915,10 +938,13 @@ impl AppStore {
     }
 
     /// A restored repository tab shown for the first time loads its diff, line counts and
-    /// commit details.
+    /// commit details; a folder tab whose folder was never scanned (a restored one) is scanned.
     pub(super) fn first_show(&self, tab_id: &str) {
         if self.inner().restored_unshown.remove(tab_id) {
             self.restored_view_loads();
+        }
+        if let Some(path) = tab_id.strip_prefix(FOLDER_TAB_PREFIX) {
+            self.scan_folder_repos_if_idle(path);
         }
     }
 

@@ -1028,6 +1028,9 @@ pub struct AppState {
     pub init: InitForm,
     /// What the folder tabs' homes show, by folder path (Rust addition).
     pub folder_homes: BTreeMap<String, FolderHome>,
+    /// The repositories found below each folder tab's folder, by folder path like
+    /// [`folder_homes`](Self::folder_homes) (Rust addition, F-195).
+    pub folder_repos: BTreeMap<String, crate::folder_repos::FolderRepos>,
     /// The folders opened in a folder tab that are not git repositories (yet), by path (Rust
     /// addition): their Imagination tabs have no history ([`AppState::imagination_git`]). A
     /// folder leaves it when it is initialised or found to have become a repository.
@@ -1190,6 +1193,7 @@ impl AppState {
             profile: ProfileState::default(),
             init: InitForm::default(),
             folder_homes: BTreeMap::new(),
+            folder_repos: BTreeMap::new(),
             no_git: std::collections::BTreeSet::new(),
             whats_new: WhatsNewState::default(),
         }
@@ -1216,6 +1220,19 @@ impl AppState {
         self.active_tab()
             .filter(|t| t.kind == TabKind::Folder)
             .and_then(|t| t.path.as_deref())
+    }
+
+    /// The repositories of the active folder tab's home, when the active tab is a folder tab.
+    pub fn active_folder_repos(&self) -> Option<&crate::folder_repos::FolderRepos> {
+        self.folder_repos.get(self.active_folder()?)
+    }
+
+    /// Whether a repository tab shows the repository at `path` (a folder home's row is then
+    /// marked `open`, and opening it switches to that tab).
+    pub fn repo_open(&self, path: &str) -> bool {
+        self.tabs
+            .iter()
+            .any(|t| t.kind == TabKind::Repo && t.path.as_deref() == Some(path))
     }
 
     /// Whether the Imagination tab `tab` (or any tab of a folder) has a git history: a folder
