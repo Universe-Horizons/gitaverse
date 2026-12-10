@@ -13,8 +13,9 @@ use crate::analysis::Move;
 use crate::graph::Point;
 
 use super::ages::{AgeView, age_of, age_view};
+use super::labels::place_all;
 use super::routes::{LaneCards, Route, route};
-use super::since::{compared_label, shown_status, status_sentence, without_removed};
+use super::since::{compared_label, link_prefix, shown_status, status_sentence, without_removed};
 use super::texts::{
     AccessibleName, element_confidence, element_kind_line, element_name, element_path, kind_line,
     part_description, part_name, part_tooltip, tone_and_icon, tone_icon, trigger_words,
@@ -71,6 +72,70 @@ pub const MAX_FIELDS: usize = 6;
 pub const MAX_SERVICES: usize = 6;
 /// The padding of a layer's background around its bands (Components).
 pub const GROUP_PAD: f64 = 12.0;
+/// A link label's pill height at 100 %.
+pub const LABEL_H: f64 = 18.0;
+/// What a label's pill adds to its text's width at 100 %: its padding (6 px) and its border
+/// (1 px) on both sides.
+pub const LABEL_PAD: f64 = 14.0;
+/// The mean advance of a character of a label's font (`font::CAPTION`) at 100 %, measured on
+/// the demo's thirteen labels with the real fonts (the capture harness's check): with it
+/// [`ArchEdge::label_w`] is at most 1 px short of a drawn pill ("HTTPS/JSON", all capitals) and
+/// at most 28 px long ("≈ webhook POST /webhooks/stripe"). It also covers the 0.6 em advance of
+/// GPUI's test platform, so that the view tests see the labels apart as the app draws them.
+pub const LABEL_CHAR: f64 = 6.4;
+/// The font size of a label's text at 100 % (the theme's `font::CAPTION`; a view test checks
+/// that they agree).
+pub const LABEL_FONT: f64 = 10.5;
+/// The smallest a label's text is drawn: it is the one place that says what a link does, so it
+/// stays readable at the zooms a fit chooses ([`label_scale`]).
+pub const LABEL_MIN_FONT: f64 = 9.0;
+/// How much larger than at 100 % a label is drawn at the default window's fit of 64 %
+/// (`label_scale(0.64)` is 1.34): the room [`place`](super::labels::place) keeps around a label.
+pub const LABEL_ROOM: f64 = 1.35;
+/// How far a new, changed or removed card's status badge rises above the card, in pixels at
+/// 100 %: half of its 16 px height, drawn at 85 % of its size when the zoom is less (ui-spec.md
+/// section 15.3), which at the default window's fit of 64 % is 10.6. A label keeps off it as it
+/// keeps off the card ([`place`](super::labels::place)).
+pub const BADGE_RISE: f64 = 11.0;
+/// The room a link's round status mark takes when the link has no label: its width (11 px) and
+/// a hair, so that two marks never cover each other.
+pub const MARK_ROOM: f64 = 13.0;
+
+/// How much larger than the zoom `zoom` a label is drawn, so that its text is never under
+/// [`LABEL_MIN_FONT`]: `max(1, LABEL_MIN_FONT / (LABEL_FONT × zoom))`. 1.0 from 86 % up.
+pub fn label_scale(zoom: f64) -> f64 {
+    let z = if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        1.0
+    };
+    (LABEL_MIN_FONT / (LABEL_FONT * z)).max(1.0)
+}
+
+/// The width of a label's pill at 100 % for `text`: [`LABEL_PAD`] plus [`LABEL_CHAR`] per
+/// character; 0.0 for no text.
+pub fn label_width(text: &str) -> f64 {
+    let n = text.chars().count();
+    if n == 0 {
+        return 0.0;
+    }
+    LABEL_PAD + LABEL_CHAR * f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// What a link's label draws: the status's sign for a new, changed or removed link ("+ ",
+/// "~ ", "− "), else "≈ " for an approximate one, then its label; empty for a link without a
+/// label.
+pub fn label_text(edge: &ArchEdge) -> String {
+    if edge.label.is_empty() {
+        return String::new();
+    }
+    let prefix = match edge.status {
+        Some(s) if s != Status::Unchanged => link_prefix(s),
+        _ if edge.approximate => "≈ ",
+        _ => "",
+    };
+    format!("{prefix}{}", edge.label)
+}
 
 /// A rectangle in pixels at 100 % zoom.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -280,12 +345,29 @@ pub struct ArchEdge {
     pub label: String,
     /// Inferred: drawn dashed.
     pub approximate: bool,
-    /// Its status against the baseline (`None` in this wave).
+    /// Its status against the baseline: new, changed or removed; `None` without a baseline and
+    /// for an unchanged link.
     pub status: Option<Status>,
     /// The relation it draws (the first, when it stands for several).
     pub relation: Option<ElementId>,
     /// Its route.
     pub route: Route,
+    /// The width of its label's pill at 100 % ([`label_width`] of [`label_text`], its prefix
+    /// included); 0.0 for a link without a label.
+    pub label_w: f64,
+}
+
+/// Where the links' labels and status marks stand: for each link, the fraction of its route's
+/// length ([`point_at`](super::point_at)), decided once per layout
+/// ([`place`](super::labels::place)).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct LabelPlaces {
+    /// Every link that has a label or a status placed together: where its label stands with
+    /// **Labels** on, and where its status mark stands (0.5 for a link with neither).
+    pub all: Vec<f64>,
+    /// For each part `i`, its links (`edges_of[i]`, in that order) placed without the others:
+    /// where their labels stand while that part is highlighted, when only they show.
+    pub of_part: Vec<Vec<f64>>,
 }
 
 /// A lane: a column, or a band of Components.
@@ -352,6 +434,8 @@ pub struct ArchLayout {
     pub hidden_removed: usize,
     /// The ages were read from the last 512 commits only, and a part has an age.
     pub ages_cut: bool,
+    /// Where the links' labels and status marks stand.
+    pub labels: LabelPlaces,
     /// How many node visits the layout took (a bound the tests check).
     pub(crate) visits: usize,
 }
@@ -641,6 +725,13 @@ pub fn arch_layout(
                 .and_then(|r| shown_status(Some(d), r));
         }
     }
+    // The places of the labels, once the statuses are set: a prefix changes a width.
+    for e in &mut layout.edges {
+        e.label_w = label_width(&label_text(e));
+    }
+    let mut visits = 0usize;
+    layout.labels = place_all(&layout, &mut visits);
+    layout.visits += visits;
     layout
 }
 
@@ -1361,6 +1452,7 @@ fn finish(mut layout: ArchLayout, edges: Vec<CandEdge>, visits: &mut usize) -> A
             status: None,
             relation: e.relation,
             route,
+            label_w: 0.0,
         });
     }
     let n = layout.nodes.len();

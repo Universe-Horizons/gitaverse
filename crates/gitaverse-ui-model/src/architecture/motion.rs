@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crate::graph::Point;
 use crate::state::AppState;
 
-use super::highlight::{Highlight, Strength, edge_strength};
+use super::highlight::{Highlight, LinkMark, Strength, draws_label, edge_strength, label_frac};
 use super::layout::{ArchLayout, Orientation, Rect};
 use super::routes::{LaneCards, Route, point_at, route};
 use super::texts::{MOTION_REDUCED_TOOLTIP, MOTION_TOOLTIP};
@@ -343,6 +343,70 @@ pub fn arch_frame(t: &ArchTransition, now_ms: i64) -> ArchFrame {
     }
 }
 
+/// The fraction of a frame's link's route where its label or its status mark stands, so that
+/// nothing jumps when the transition ends: a link of the target layout ([`FrameRef::To`]) stands
+/// where [`label_frac`] puts it in that layout for the highlight `hl` of `view`; a link that
+/// leaves where the layout it comes from put its mark ([`LabelPlaces::all`]). Nothing is placed
+/// per frame.
+///
+/// [`LabelPlaces::all`]: super::LabelPlaces::all
+pub fn frame_label_frac(
+    view: &ArchView,
+    t: &ArchTransition,
+    hl: &Highlight,
+    edge: FrameRef,
+) -> f64 {
+    match edge {
+        FrameRef::To(k) => label_frac(view, &t.to, hl, k),
+        FrameRef::From(k) => t.from.labels.all.get(k).copied().unwrap_or(0.5),
+    }
+}
+
+/// The point of the frame's link `ef` where its label stands: [`point_at`] of that frame's route
+/// at [`frame_label_frac`].
+pub fn frame_label_point(
+    view: &ArchView,
+    t: &ArchTransition,
+    hl: &Highlight,
+    ef: &EdgeFrame,
+) -> Point {
+    point_at(&ef.route, frame_label_frac(view, t, hl, ef.edge))
+}
+
+/// The status marks of a frame of `t` (as [`link_marks`](super::link_marks) gives them for a
+/// layout): one for every new, changed or removed link of `frame` whose label does not show
+/// (a link that leaves shows none), each at its mark's fraction of that frame's route. A mark's
+/// `edge` is an index of `frame.edges`.
+pub fn frame_link_marks(
+    view: &ArchView,
+    t: &ArchTransition,
+    frame: &ArchFrame,
+    hl: &Highlight,
+) -> Vec<LinkMark> {
+    frame
+        .edges
+        .iter()
+        .enumerate()
+        .filter_map(|(p, ef)| {
+            let (layout, k, shows) = match ef.edge {
+                FrameRef::To(k) => (&*t.to, k, draws_label(view, &t.to, hl, k)),
+                FrameRef::From(k) => (&*t.from, k, false),
+            };
+            let status = layout
+                .edges
+                .get(k)?
+                .status
+                .filter(|s| !shows && *s != Status::Unchanged)?;
+            let f = layout.labels.all.get(k).copied().unwrap_or(0.5);
+            Some(LinkMark {
+                edge: p,
+                at: point_at(&ef.route, f),
+                status,
+            })
+        })
+        .collect()
+}
+
 /// `layout` as it is, every part and link at full strength.
 fn still(layout: &ArchLayout, side: fn(usize) -> FrameRef, progress: f32, done: bool) -> ArchFrame {
     ArchFrame {
@@ -608,6 +672,15 @@ pub fn flow_marks(layout: &ArchLayout, hl: &Highlight, level: f32, now_ms: i64) 
         }
     }
     out
+}
+
+/// `marks` without the dots whose centre lies in one of `boxes` (the shown labels' boxes,
+/// [`shown_label_boxes`](super::shown_label_boxes)): the dots pass under the labels.
+pub fn outside_labels(marks: Vec<FlowMark>, boxes: &[Rect]) -> Vec<FlowMark> {
+    marks
+        .into_iter()
+        .filter(|m| !boxes.iter().any(|b| b.contains(m.at)))
+        .collect()
 }
 
 /// Whether any dot runs in `layout` for `hl` at `level`: the view keeps its timer only then.

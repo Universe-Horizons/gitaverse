@@ -52,7 +52,8 @@ pub struct Route {
     pub path: Vec<PathCommand>,
     /// The arrowhead: its tip (on the target's edge), then the two corners of its base.
     pub arrow: [Point; 3],
-    /// The point at half the length: where the label and the status mark go.
+    /// The point at half the length (a label and a status mark stand where the layout places
+    /// them: `LabelPlaces`).
     pub mid: Point,
     /// The length of the path.
     pub length: f64,

@@ -145,6 +145,7 @@ fn without_cache() -> ArchModel {
 fn a_hover_publishes_once_and_computes_no_layout() {
     let w = containers();
     let built = w.store.arch_layouts_built();
+    let before = w.view().layout.unwrap();
     let api = w.part("api");
     let (n, _guard) = w.publishes();
     for _ in 0..5 {
@@ -152,6 +153,14 @@ fn a_hover_publishes_once_and_computes_no_layout() {
     }
     assert_eq!(n.load(Ordering::SeqCst), 1);
     assert_eq!(w.view().hover, Some(api));
+    // The labels of the hovered part are read from the places the layout holds: the same
+    // layout, placed once.
+    let v = w.view();
+    let after = v.layout.clone().unwrap();
+    assert!(Arc::ptr_eq(&before, &after));
+    let hl = crate::architecture::highlight(&v, &after);
+    assert!(hl.centre.is_some());
+    assert!(!crate::architecture::shown_label_boxes(&v, &after, &hl, 0.64).is_empty());
     w.store
         .set_arch_legend_hover(Some(LegendKey::Tone(Tone::Cache)));
     w.store

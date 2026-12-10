@@ -14,9 +14,12 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::layout::ArchLayout;
+use crate::graph::Point;
+
+use super::layout::{ArchLayout, LABEL_H, Rect, label_scale};
 use super::motion::{HIGHLIGHT_MS, ease_out_cubic, unit};
-use super::{ArchView, Confidence, ElementId, LegendKey};
+use super::routes::point_at;
+use super::{ArchView, Confidence, ElementId, LegendKey, Status};
 
 /// The opacity of a part that steps back.
 pub const NODE_STEPPED: f32 = 0.30;
@@ -60,6 +63,12 @@ pub struct Highlight {
     pub lit_nodes: BTreeSet<usize>,
     /// The lit links.
     pub lit_edges: BTreeSet<usize>,
+    /// The part whose neighbourhood is lit (a part under the pointer, the keyboard's part, a
+    /// selected part): its links' labels stand where [`LabelPlaces::of_part`] puts them. `None`
+    /// for a relation, a legend entry and the status filter.
+    ///
+    /// [`LabelPlaces::of_part`]: super::LabelPlaces::of_part
+    pub centre: Option<usize>,
 }
 
 /// How strongly a part or a link is drawn.
@@ -152,6 +161,7 @@ fn of_element(layout: &ArchLayout, id: &ElementId, source: HighlightSource) -> O
             source,
             lit_nodes,
             lit_edges,
+            centre: Some(i),
         });
     }
     let k = layout.edge_of(id)?;
@@ -160,6 +170,7 @@ fn of_element(layout: &ArchLayout, id: &ElementId, source: HighlightSource) -> O
         source,
         lit_nodes: [e.from, e.to].into_iter().collect(),
         lit_edges: [k].into_iter().collect(),
+        centre: None,
     })
 }
 
@@ -182,6 +193,7 @@ fn of_legend(layout: &ArchLayout, key: LegendKey) -> Option<Highlight> {
         source: HighlightSource::Legend,
         lit_nodes,
         lit_edges: BTreeSet::new(),
+        centre: None,
     })
 }
 
@@ -203,6 +215,7 @@ fn of_filter(view: &ArchView, layout: &ArchLayout) -> Option<Highlight> {
         source: HighlightSource::Filter,
         lit_nodes,
         lit_edges: BTreeSet::new(),
+        centre: None,
     })
 }
 
@@ -242,6 +255,101 @@ pub fn edge_strength(hl: &Highlight, layout: &ArchLayout, i: usize) -> Strength 
 /// Whether the link `i` shows its label: every link with **Labels** on, else only a lit one.
 pub fn label_shown(view: &ArchView, hl: &Highlight, i: usize) -> bool {
     view.labels_always || hl.lit_edges.contains(&i)
+}
+
+/// The fraction of the link `k`'s route where its label stands: with **Labels** on, where all
+/// the links placed together put it ([`LabelPlaces::all`]); else, with a part at the centre of
+/// the highlight, where that part's links placed alone put it ([`LabelPlaces::of_part`]); else
+/// [`LabelPlaces::all`] again. 0.5 for a link the layout did not place.
+///
+/// [`LabelPlaces::all`]: super::LabelPlaces::all
+/// [`LabelPlaces::of_part`]: super::LabelPlaces::of_part
+pub fn label_frac(view: &ArchView, layout: &ArchLayout, hl: &Highlight, k: usize) -> f64 {
+    let all = || layout.labels.all.get(k).copied().unwrap_or(0.5);
+    if view.labels_always {
+        return all();
+    }
+    hl.centre
+        .and_then(|c| {
+            let at = layout.edges_of.get(c)?.iter().position(|e| *e == k)?;
+            layout.labels.of_part.get(c)?.get(at).copied()
+        })
+        .unwrap_or_else(all)
+}
+
+/// The point where the link `k`'s label stands: [`point_at`] of its route at [`label_frac`].
+pub fn label_point(view: &ArchView, layout: &ArchLayout, hl: &Highlight, k: usize) -> Point {
+    layout.edges.get(k).map_or(Point { x: 0.0, y: 0.0 }, |e| {
+        point_at(&e.route, label_frac(view, layout, hl, k))
+    })
+}
+
+/// Whether the link `k` of `layout` draws its label: it has one, and [`label_shown`] says so.
+pub fn draws_label(view: &ArchView, layout: &ArchLayout, hl: &Highlight, k: usize) -> bool {
+    layout.edges.get(k).is_some_and(|e| !e.label.is_empty()) && label_shown(view, hl, k)
+}
+
+/// A link's round status mark (ui-spec.md section 5.2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LinkMark {
+    /// The link: an index of the layout's links (of a frame's links for
+    /// [`frame_link_marks`](super::frame_link_marks)).
+    pub edge: usize,
+    /// Where it stands, on its link's route.
+    pub at: Point,
+    /// The link's status: new, changed or removed.
+    pub status: Status,
+}
+
+/// The status marks of `layout` for the highlight `hl`: one for every new, changed or removed
+/// link whose label does not show (a shown label carries the status itself), at
+/// [`LabelPlaces::all`] of its own route, where the layout kept the marks apart.
+///
+/// [`LabelPlaces::all`]: super::LabelPlaces::all
+pub fn link_marks(view: &ArchView, layout: &ArchLayout, hl: &Highlight) -> Vec<LinkMark> {
+    layout
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| !draws_label(view, layout, hl, *k))
+        .filter_map(|(k, e)| {
+            let status = e.status.filter(|s| *s != Status::Unchanged)?;
+            let f = layout.labels.all.get(k).copied().unwrap_or(0.5);
+            Some(LinkMark {
+                edge: k,
+                at: point_at(&e.route, f),
+                status,
+            })
+        })
+        .collect()
+}
+
+/// The boxes of the labels `layout` draws for `hl` at the zoom `zoom`, in the picture's own
+/// units (pixels at 100 %): [`label_w`](super::ArchEdge::label_w) by [`LABEL_H`], both times
+/// [`label_scale`], centred on [`label_point`]. The dots leave them free.
+pub fn shown_label_boxes(
+    view: &ArchView,
+    layout: &ArchLayout,
+    hl: &Highlight,
+    zoom: f64,
+) -> Vec<Rect> {
+    let s = label_scale(zoom);
+    layout
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(k, _)| draws_label(view, layout, hl, *k))
+        .map(|(k, e)| {
+            let p = label_point(view, layout, hl, k);
+            let (w, h) = (e.label_w * s, LABEL_H * s);
+            Rect {
+                x: p.x - w / 2.0,
+                y: p.y - h / 2.0,
+                w,
+                h,
+            }
+        })
+        .collect()
 }
 
 /// How much of a card the zoom `zoom` shows: [`Lod::Full`] from [`LOD_FULL`], [`Lod::Names`]

@@ -124,6 +124,7 @@ fn lay(nodes: &[(&str, usize, f64)], edges: &[(&str, &str, &str)]) -> ArchLayout
             status: None,
             relation: None,
             route: r,
+            label_w: 0.0,
         });
     }
     layout
@@ -732,4 +733,94 @@ fn the_numbers_of_the_spec() {
     }
     assert!(near(ARRIVE_RISE, 10.0));
     assert_eq!(FLOW_MAX_LINKS, 40);
+}
+
+// ------------------------------------------------------------------ labels in a transition
+
+/// The demo's Containers moving from Since at Nothing to its baseline (`forward`), or back.
+fn since_move(forward: bool) -> (ArchView, ArchTransition) {
+    let shown = demo_model();
+    let (d, merged) = crate::architecture::compare(
+        &crate::architecture::demo_baseline(),
+        &std::collections::BTreeMap::new(),
+        &shown,
+    );
+    let plain = Arc::new(containers());
+    let since = Arc::new(arch_layout(
+        &merged,
+        Some(&d),
+        Diagram::Containers,
+        &LayoutOptions::default(),
+    ));
+    let (from, to) = if forward {
+        (plain, since)
+    } else {
+        (since, plain)
+    };
+    let mut v = view_of(shown);
+    v.diagram = Diagram::Containers;
+    v.layout = Some(Arc::clone(&to));
+    let t = ArchTransition {
+        id: 1,
+        started_ms: T,
+        duration_ms: 1_000,
+        from,
+        to,
+        pulses: BTreeSet::new(),
+    };
+    (v, t)
+}
+
+#[test]
+fn during_a_transition_a_label_and_a_mark_stand_on_that_frames_route_at_their_fraction() {
+    for forward in [true, false] {
+        let (mut v, tr) = since_move(forward);
+        let t = &tr;
+        let api = t.to.nodes.iter().position(|n| n.title == "api").unwrap();
+        v.hover.clone_from(&t.to.nodes[api].id);
+        let hl = highlight(&v, &t.to);
+        let mut labels = 0;
+        let mut marks = 0;
+        for ms in [0, 150, 300, 500, 820, 999] {
+            let frame = arch_frame(t, T + ms);
+            for ef in &frame.edges {
+                let FrameRef::To(k) = ef.edge else { continue };
+                if !draws_label(&v, &t.to, &hl, k) {
+                    continue;
+                }
+                let p = frame_label_point(&v, t, &hl, ef);
+                assert!(on_route(&ef.route, p), "{ms}: {k}");
+                let frac = label_frac(&v, &t.to, &hl, k);
+                assert_eq!(p, point_at(&ef.route, frac));
+                labels += 1;
+            }
+            for m in frame_link_marks(&v, t, &frame, &hl) {
+                let ef = &frame.edges[m.edge];
+                assert!(on_route(&ef.route, m.at), "{ms}: mark {}", m.edge);
+                marks += 1;
+            }
+        }
+        assert!(
+            labels > 0 && marks > 0,
+            "{forward}: {labels} labels, {marks} marks"
+        );
+        // At its end a frame's places are the layout's: nothing jumps.
+        let end = arch_frame(t, T + 1_000);
+        for ef in &end.edges {
+            let FrameRef::To(k) = ef.edge else { continue };
+            assert_eq!(
+                frame_label_point(&v, t, &hl, ef),
+                crate::architecture::label_point(&v, &t.to, &hl, k)
+            );
+        }
+        let at_end: Vec<(Point, Status)> = frame_link_marks(&v, t, &end, &hl)
+            .iter()
+            .map(|m| (m.at, m.status))
+            .collect();
+        let still: Vec<(Point, Status)> = crate::architecture::link_marks(&v, &t.to, &hl)
+            .iter()
+            .map(|m| (m.at, m.status))
+            .collect();
+        assert_eq!(at_end, still);
+    }
 }

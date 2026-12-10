@@ -272,6 +272,91 @@ fn what_is_pointed_at_wins_then_the_legend_then_the_focused_cursor_then_the_sele
 }
 
 #[test]
+fn the_centre_is_the_hovered_the_keyboards_or_the_selected_part_and_none_otherwise() {
+    let mut v = laid(mini(), Diagram::Containers);
+    let l = layout(&v);
+    assert_eq!(highlight(&v, &l).centre, None);
+    v.selection = Some(part(&v, "worker"));
+    assert_eq!(highlight(&v, &l).centre, Some(ix(&v, "worker")));
+    v.cursor = Some(part(&v, "admin"));
+    v.canvas_focus = true;
+    assert_eq!(highlight(&v, &l).centre, Some(ix(&v, "admin")));
+    v.hover = Some(part(&v, "web"));
+    assert_eq!(highlight(&v, &l).centre, Some(ix(&v, "web")));
+    // A relation, a legend entry and the status filter have no centre.
+    v.hover.clone_from(&l.edges[link(&v, "api", "db")].relation);
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Hover);
+    assert_eq!(hl.centre, None);
+    v.hover = None;
+    v.legend_hover = Some(LegendKey::Tone(Tone::Database));
+    let hl = highlight(&v, &l);
+    assert_eq!(hl.source, HighlightSource::Legend);
+    assert_eq!(hl.centre, None);
+    let (filtered, fl) = filtered_view();
+    let hl = highlight(&filtered, &fl);
+    assert_eq!(hl.source, HighlightSource::Filter);
+    assert_eq!(hl.centre, None);
+}
+
+/// The demo's Containers with its baseline and the New chip pressed.
+fn filtered_view() -> (ArchView, Arc<ArchLayout>) {
+    let shown = demo_model();
+    let (d, merged) = crate::architecture::compare(
+        &crate::architecture::demo_baseline(),
+        &std::collections::BTreeMap::new(),
+        &shown,
+    );
+    let l = Arc::new(arch_layout(
+        &merged,
+        Some(&d),
+        Diagram::Containers,
+        &LayoutOptions::default(),
+    ));
+    let mut v = view_of(shown);
+    v.diff = Some(Arc::new(d));
+    v.merged = Some(Arc::new(merged));
+    v.diagram = Diagram::Containers;
+    v.layout = Some(Arc::clone(&l));
+    v.status_filter = crate::architecture::StatusFilter::New;
+    (v, l)
+}
+
+#[test]
+fn a_label_stands_at_its_parts_place_while_the_part_is_lit_and_at_the_common_one_else() {
+    let mut v = view_of(demo_model());
+    let l = arch_layout(
+        &demo_model(),
+        None,
+        Diagram::Containers,
+        &LayoutOptions::default(),
+    );
+    v.diagram = Diagram::Containers;
+    v.layout = Some(Arc::new(l.clone()));
+    let api = l.nodes.iter().position(|n| n.title == "api").unwrap();
+    v.hover.clone_from(&l.nodes[api].id);
+    let hl = highlight(&v, &l);
+    for (j, k) in l.edges_of[api].iter().enumerate() {
+        let f = l.labels.of_part[api][j];
+        assert!((label_frac(&v, &l, &hl, *k) - f).abs() < 1e-12);
+        assert_eq!(
+            label_point(&v, &l, &hl, *k),
+            point_at(&l.edges[*k].route, f)
+        );
+    }
+    // With Labels on every label stands at the common place.
+    v.labels_always = true;
+    for k in 0..l.edges.len() {
+        assert!((label_frac(&v, &l, &hl, k) - l.labels.all[k]).abs() < 1e-12);
+    }
+    // Without a centre too.
+    v.labels_always = false;
+    for k in 0..l.edges.len() {
+        assert!((label_frac(&v, &l, &Highlight::default(), k) - l.labels.all[k]).abs() < 1e-12);
+    }
+}
+
+#[test]
 fn labels_show_on_lit_links_or_everywhere_with_labels_on() {
     let mut v = laid(mini(), Diagram::Containers);
     let l = layout(&v);

@@ -33,6 +33,7 @@ mod changes;
 mod demo;
 mod details;
 mod highlight;
+mod labels;
 mod layout;
 mod legend;
 mod motion;
@@ -60,17 +61,20 @@ pub use self::details::{
 };
 pub use self::highlight::{
     ArchFade, EDGE_LIT_WIDTH, EDGE_STEPPED, EDGE_WIDTH, Highlight, HighlightFrame, HighlightSource,
-    LOD_FULL, LOD_NAMES, Lod, NODE_STEPPED, Strength, edge_strength, highlight, highlight_frame,
-    label_shown, level_of_detail, node_strength,
+    LOD_FULL, LOD_NAMES, LinkMark, Lod, NODE_STEPPED, Strength, draws_label, edge_strength,
+    highlight, highlight_frame, label_frac, label_point, label_shown, level_of_detail, link_marks,
+    node_strength, shown_label_boxes,
 };
 pub(crate) use self::highlight::{is_drawn, is_drawn_part, touch};
+pub use self::labels::{FRACTIONS, OFF_MIDDLE_WEIGHT, OVERLAP_WEIGHT, REPASSES, place};
 pub use self::layout::{
-    ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BAND_GAP, BAND_MAX, CARD_CHROME, CARD_H,
-    CARD_LINE, CARD_NAME_ROW, CARD_W, COMPONENT_H, COMPONENT_W, ENTITY_HEAD, ENTITY_LINE,
-    GROUP_PAD, LANE_GAP, LANE_HEAD, LayoutOptions, MARGIN, MAX_FIELDS, MAX_LINKS, MAX_PARTS,
-    MAX_PER_LAYER, MAX_SERVICES, Orientation, ROW_GAP, Rect, SLOT_GAP, Shape, arch_first,
-    arch_last, arch_layout, arch_layout_of, arch_move, diagram_of, group_key, is_canvas,
-    left_out_text, placeholder_text,
+    ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BADGE_RISE, BAND_GAP, BAND_MAX,
+    CARD_CHROME, CARD_H, CARD_LINE, CARD_NAME_ROW, CARD_W, COMPONENT_H, COMPONENT_W, ENTITY_HEAD,
+    ENTITY_LINE, GROUP_PAD, LABEL_CHAR, LABEL_FONT, LABEL_H, LABEL_MIN_FONT, LABEL_PAD, LABEL_ROOM,
+    LANE_GAP, LANE_HEAD, LabelPlaces, LayoutOptions, MARGIN, MARK_ROOM, MAX_FIELDS, MAX_LINKS,
+    MAX_PARTS, MAX_PER_LAYER, MAX_SERVICES, Orientation, ROW_GAP, Rect, SLOT_GAP, Shape,
+    arch_first, arch_last, arch_layout, arch_layout_of, arch_move, diagram_of, group_key,
+    is_canvas, label_scale, label_text, label_width, left_out_text, placeholder_text,
 };
 pub use self::legend::{
     ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,
@@ -83,7 +87,8 @@ pub use self::motion::{
     FLOW_LIT_RADIUS, FLOW_MAX_LINKS, FLOW_REST_FADE_MS, FLOW_REST_MS, FlowMark, FrameRef, GLIDE_MS,
     HIGHLIGHT_MS, LEAVE_END, MOVE_END, MOVE_START, MotionChip, NodeFrame, PULSE_MS, PULSE_PEAK,
     PULSE_RISE, TRANSITION_MS, Viewport, arch_frame, badge_fade, ease_in_out_cubic, ease_out_cubic,
-    flow_level, flow_marks, flow_running, glide_frame, motion_chip, motion_on, pulse_glow,
+    flow_level, flow_marks, flow_running, frame_label_frac, frame_label_point, frame_link_marks,
+    glide_frame, motion_chip, motion_on, outside_labels, pulse_glow,
 };
 pub use self::outline::{
     FILTER_PLACEHOLDER, OutlineItem, OutlineRow, OutlineSection, SECTIONS, outline,
