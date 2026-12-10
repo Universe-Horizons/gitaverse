@@ -229,10 +229,16 @@ pub struct LaneVisibility<'a> {
     /// The solo lane.
     pub solo: Option<usize>,
     /// Focus HEAD: HEAD's lane and the trunk lane ([`trunk_lane`]).
-    pub smart: bool,
+    pub focus_head: bool,
     /// The checked-out lane.
     pub head: usize,
 }
+
+/// The graph header's Focus HEAD button: its text, which is also its accessible name.
+pub const FOCUS_HEAD_LABEL: &str = "Focus HEAD";
+
+/// The tooltip of the Focus HEAD button.
+pub const FOCUS_HEAD_TITLE: &str = "Show only HEAD, its target and upstream";
 
 /// The names of a project's main line, tried in this order by [`trunk_lane`].
 const PRIMARY_BRANCHES: [&str; 5] = ["main", "master", "trunk", "develop", "dev"];
@@ -267,7 +273,7 @@ pub fn trunk_lane(lanes: &[Lane], head: usize) -> Option<usize> {
 /// [`trunk_lane`] instead of TS's lane 1).
 pub fn visible_lanes(opts: LaneVisibility<'_>) -> Vec<usize> {
     let all = 0..opts.lanes.len();
-    if opts.smart {
+    if opts.focus_head {
         let trunk = trunk_lane(opts.lanes, opts.head);
         return all
             .filter(|i| *i == opts.head || Some(*i) == trunk)

@@ -530,7 +530,7 @@ fn graph_open_validates_filters_with_field_paths_and_applies_options() {
                         hide_stashes: Some(true),
                         hide_tags: Some(true),
                         hide_remotes: Some(true),
-                        smart: Some(false),
+                        focus_head: Some(false),
                         authors: Some(vec!["Bob".into()]),
                         first_parent: Some(true),
                         hidden: None,

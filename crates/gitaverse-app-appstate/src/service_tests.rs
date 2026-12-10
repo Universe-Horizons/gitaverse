@@ -401,6 +401,26 @@ mod repo_ui {
     use super::*;
 
     #[test]
+    fn loads_focus_head_saved_under_its_old_name_smart_and_saves_it_as_focus_head() {
+        // A repo-ui document as earlier builds wrote it: the Focus HEAD filter was `smart`.
+        let h = harness();
+        h.store.seed_raw(
+            REPO_UI,
+            r#"{"schemaVersion":1,"repos":[{"key":"/r","state":{"filters":{"hidden":[],"soloed":[],"smart":true}}}]}"#,
+            1,
+        );
+        block_on(h.service.load(&o())).unwrap();
+        assert!(h.service.repo_ui().get("/r").filters.focus_head);
+
+        block_on(h.service.repo_ui().update("/r", &patch_limit(900), &o())).unwrap();
+        let doc = stored(&h.store, REPO_UI).unwrap();
+        let filters = &doc["repos"][0]["state"]["filters"];
+        assert_eq!(filters["focusHead"], json!(true));
+        assert!(filters.get("smart").is_none());
+        assert!(h.service.repo_ui().get("/r").filters.focus_head);
+    }
+
+    #[test]
     fn returns_defaults_for_an_unknown_repository() {
         let h = harness();
         let s = h.service.repo_ui().get("/unknown");

@@ -46,7 +46,13 @@ fn filters_arb() -> impl Strategy<Value = GraphFilters> {
             |(
                 hidden,
                 soloed,
-                [hide_remotes, hide_tags, hide_stashes, smart, first_parent],
+                [
+                    hide_remotes,
+                    hide_tags,
+                    hide_stashes,
+                    focus_head,
+                    first_parent,
+                ],
                 authors,
             )| {
                 GraphFilters {
@@ -55,7 +61,7 @@ fn filters_arb() -> impl Strategy<Value = GraphFilters> {
                     hide_remotes,
                     hide_tags,
                     hide_stashes,
-                    smart,
+                    focus_head,
                     authors,
                     first_parent,
                 }

@@ -884,7 +884,7 @@ pub struct AppState {
     /// Solo lane.
     pub solo: Option<usize>,
     /// Focus HEAD.
-    pub smart: bool,
+    pub focus_head: bool,
     /// Selected file.
     pub sel_file: Option<SelectedFile>,
     /// Diff layout.
@@ -1101,7 +1101,7 @@ impl AppState {
             hover_node: None,
             hidden: BTreeMap::new(),
             solo: None,
-            smart: false,
+            focus_head: false,
             sel_file: None,
             diff_mode: DiffMode::Unified,
             ws: false,
@@ -1253,7 +1253,7 @@ impl AppState {
             lanes: &self.lanes,
             hidden: &self.hidden,
             solo: self.solo,
-            smart: self.smart,
+            focus_head: self.focus_head,
             head: self.head,
         })
     }

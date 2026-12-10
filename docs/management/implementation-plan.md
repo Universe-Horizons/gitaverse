@@ -260,7 +260,7 @@ export class LaneLayout implements GraphLayoutPort { constructor(store: GraphSto
 export class RefDecorator { constructor(providers: readonly DecorationProvider[]); decorate(refs: readonly Ref[], head: HeadState, hidden: RefVisibility): Map<Oid, readonly RowLabel[]> }
 export interface DecorationProvider { decorationsFor(ref: Ref): readonly Decoration[] }
 export class SyntheticRows { static wip(worktrees: readonly { worktree: Worktree; status?: WorkingTreeStatus }[]): readonly SyntheticRow[]; static stashes(stashes: readonly StashRef[]): readonly SyntheticRow[] }
-export interface GraphFilters { readonly hidden: readonly RefName[]; readonly soloed: readonly RefName[]; readonly hideRemotes?: boolean; readonly hideTags?: boolean; readonly hideStashes?: boolean; readonly smart?: boolean; readonly authors?: readonly string[]; readonly firstParent?: boolean }
+export interface GraphFilters { readonly hidden: readonly RefName[]; readonly soloed: readonly RefName[]; readonly hideRemotes?: boolean; readonly hideTags?: boolean; readonly hideStashes?: boolean; readonly focusHead?: boolean; readonly authors?: readonly string[]; readonly firstParent?: boolean }
 export function resolveGraphQuery(filters: GraphFilters, refs: readonly Ref[], head: HeadState, order: 'topo' | 'date', limit?: number): GraphQuery;
 export class NearestBranchResolver { constructor(store: GraphStoreView, tips: ReadonlyMap<number, readonly RefName[]>); nearest(row: number): RefName | undefined }
 export function renderAscii(store: GraphStoreView, rows: LaneRows, labels?: Map<Oid, readonly RowLabel[]>): string;   // for golden tests
@@ -587,7 +587,7 @@ Test layer abbreviations as above. "UI-only" features need no core module beyond
 | F-009, F-026, F-031, F-038, F-083, F-094, F-101, F-140 | various | UI-only | — | |
 | F-010 | 0.1 | M-04 (`combinedSummary`), M-13, M-17 (`includeWip`) | C, I | |
 | F-011 | 0.2 | M-06 (`SyntheticRows.stashes`), M-13 | U, C | |
-| F-012 | 0.6 | M-06 (`smart`), M-17 | U | |
+| F-012 | 0.6 | M-06 (`focusHead`), M-17 | U | |
 | F-013 | 0.6 | M-17 (author data), M-42 | U, B | |
 | F-014, F-016 | 0.6 | M-06 (`LaneLayoutOptions`) | U, P | |
 | F-015 | 0.6 | M-06 (`NearestBranchResolver`), M-04 (`containingRefs`) | U, C | |

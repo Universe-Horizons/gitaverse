@@ -440,7 +440,7 @@ fn resolve_graph_query_tips_walk_exactly_the_commits_git_shows_for_the_same_refs
         ),
         (
             GraphFilters {
-                smart: true,
+                focus_head: true,
                 ..GraphFilters::default()
             },
             vec!["main"],

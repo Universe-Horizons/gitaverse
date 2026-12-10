@@ -159,7 +159,7 @@ impl AppStore {
         self.set(|s| {
             let hidden = s.hidden.get(&li).copied().unwrap_or(false);
             s.hidden.insert(li, !hidden);
-            s.smart = false;
+            s.focus_head = false;
         });
     }
 
@@ -167,7 +167,7 @@ impl AppStore {
     pub fn toggle_solo(&self, li: usize) {
         self.set(|s| {
             s.solo = if s.solo == Some(li) { None } else { Some(li) };
-            s.smart = false;
+            s.focus_head = false;
         });
     }
 
@@ -621,7 +621,7 @@ impl AppStore {
             return;
         }
         self.set(|s| {
-            s.smart = false;
+            s.focus_head = false;
             s.solo = None;
             s.hidden.remove(&li);
         });

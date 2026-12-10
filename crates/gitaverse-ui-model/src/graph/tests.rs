@@ -138,7 +138,7 @@ fn chooses_visible_lanes() {
         lanes: &lanes,
         hidden: &none,
         solo: None,
-        smart: false,
+        focus_head: false,
         head: 2,
     };
     assert_eq!(visible_lanes(base), [0, 1, 2, 3, 4, 5]);
@@ -160,7 +160,7 @@ fn chooses_visible_lanes() {
     // Focus HEAD: HEAD's lane and the trunk lane (main, lane 0 in a real repository).
     assert_eq!(
         visible_lanes(LaneVisibility {
-            smart: true,
+            focus_head: true,
             solo: Some(4),
             ..base
         }),
@@ -171,7 +171,7 @@ fn chooses_visible_lanes() {
     assert_eq!(
         visible_lanes(LaneVisibility {
             lanes: &demo_lanes,
-            smart: true,
+            focus_head: true,
             head: 0,
             ..base
         }),

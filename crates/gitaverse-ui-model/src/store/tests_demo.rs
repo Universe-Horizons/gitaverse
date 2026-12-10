@@ -956,10 +956,10 @@ fn loads_older_commits_up_to_the_total() {
 #[test]
 fn hides_and_solos_lanes() {
     let d = demo();
-    d.set(|s| s.smart = true);
+    d.set(|s| s.focus_head = true);
     d.store.toggle_hidden(1);
     assert_eq!(d.st().hidden.get(&1), Some(&true));
-    assert!(!d.st().smart);
+    assert!(!d.st().focus_head);
     d.store.toggle_solo(2);
     assert_eq!(d.st().solo, Some(2));
     d.store.toggle_solo(2);

@@ -391,7 +391,7 @@ fn the_palette_opens_imagination() {
 fn j_and_k_only_visit_lanes_the_graph_shows() {
     let k = keys();
     // Focus HEAD: develop (HEAD) and main (the trunk).
-    k.set(|s| s.smart = true);
+    k.set(|s| s.focus_head = true);
     k.store.select("c17");
     k.press("k");
     assert_eq!(k.sel_lane(), Some(lane::MAIN));
@@ -411,7 +411,7 @@ fn j_and_k_only_visit_lanes_the_graph_shows() {
     );
     // Solo: J does nothing.
     k.set(|s| {
-        s.smart = false;
+        s.focus_head = false;
         s.solo = Some(lane::DEVELOP);
     });
     k.press("j");
@@ -430,7 +430,7 @@ fn j_from_a_hidden_lane_goes_to_the_first_shown() {
     let k = keys();
     k.store.select("c23");
     assert_eq!(k.sel_lane(), Some(lane::MINIMAP));
-    k.set(|s| s.smart = true);
+    k.set(|s| s.focus_head = true);
     k.press("j");
     assert_eq!(k.sel_lane(), Some(lane::MAIN));
     k.store.select("c23");
@@ -523,23 +523,23 @@ fn going_to_a_hidden_branch_shows_it_and_selects_its_tip() {
     k.store.go_to_lane(lane::MINIMAP);
     assert_eq!(k.st().solo, None);
     assert_eq!(k.st().sel, Selection::Commit(tip(lane::MINIMAP)));
-    k.set(|s| s.smart = true);
+    k.set(|s| s.focus_head = true);
     k.store.go_to_lane(lane::RELEASE);
-    assert!(!k.st().smart);
+    assert!(!k.st().focus_head);
     assert_eq!(k.sel_lane(), Some(lane::RELEASE));
     // A lane already shown leaves the settings alone.
-    k.set(|s| s.smart = true);
+    k.set(|s| s.focus_head = true);
     k.store.go_to_lane(lane::MAIN);
-    assert!(k.st().smart);
+    assert!(k.st().focus_head);
 }
 
 #[test]
 fn going_to_a_pill_selects_the_commit_it_points_at() {
     let k = keys();
-    k.set(|s| s.smart = true);
+    k.set(|s| s.focus_head = true);
     k.store.go_to_commit("c23");
     assert_eq!(k.st().sel, Selection::Commit("c23".to_owned()));
-    assert!(!k.st().smart);
+    assert!(!k.st().focus_head);
     k.store.go_to_commit("missing");
     assert_eq!(k.st().sel, Selection::Commit("c23".to_owned()));
 }

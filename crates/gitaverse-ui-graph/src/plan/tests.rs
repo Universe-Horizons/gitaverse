@@ -496,7 +496,7 @@ fn hidden_and_solo_lanes_leave_the_plan() {
     assert_eq!(p.metrics.vis, vec![2]);
     assert!(p.stars.iter().all(|st| s.commit(&st.id).unwrap().lane == 2));
     s.solo = None;
-    s.smart = true;
+    s.focus_head = true;
     let vis = plan(&s, None, None).metrics.vis;
     assert!(!vis.is_empty() && vis.iter().all(|&l| l == 1 || l == s.head));
 }

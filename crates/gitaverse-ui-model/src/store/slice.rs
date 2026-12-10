@@ -51,7 +51,7 @@ pub(super) struct Slice {
     pub(super) amend: bool,
     pub(super) hidden: BTreeMap<usize, bool>,
     pub(super) solo: Option<usize>,
-    pub(super) smart: bool,
+    pub(super) focus_head: bool,
     pub(super) search: String,
     pub(super) loaded: usize,
     pub(super) repo: Option<RepoMeta>,
@@ -127,7 +127,7 @@ impl Slice {
             amend: s.amend,
             hidden: s.hidden.clone(),
             solo: s.solo,
-            smart: s.smart,
+            focus_head: s.focus_head,
             search: s.search.clone(),
             loaded: s.loaded,
             repo: s.repo.clone(),
@@ -172,7 +172,7 @@ impl Slice {
             amend: s.amend,
             hidden: take(&mut s.hidden),
             solo: s.solo,
-            smart: s.smart,
+            focus_head: s.focus_head,
             search: take(&mut s.search),
             loaded: s.loaded,
             repo: take(&mut s.repo),
@@ -219,7 +219,7 @@ impl Slice {
         s.amend = self.amend;
         s.hidden = self.hidden;
         s.solo = self.solo;
-        s.smart = self.smart;
+        s.focus_head = self.focus_head;
         s.search = self.search;
         s.loaded = self.loaded;
         s.repo = self.repo;
@@ -412,7 +412,7 @@ pub(super) fn demo_slice() -> Slice {
         amend: false,
         hidden: BTreeMap::new(),
         solo: None,
-        smart: false,
+        focus_head: false,
         search: String::new(),
         loaded: 2000,
         repo: None,

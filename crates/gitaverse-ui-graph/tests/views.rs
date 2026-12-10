@@ -519,7 +519,7 @@ fn the_selected_lane_is_marked_in_the_bar_and_the_graph(cx: &mut TestAppContext)
 fn going_to_a_hidden_lane_shows_its_row_again(cx: &mut TestAppContext) {
     let mut ui = open(cx);
     ui.store.update(|s| {
-        s.smart = true;
+        s.focus_head = true;
         true
     });
     ui.settle();
@@ -527,7 +527,7 @@ fn going_to_a_hidden_lane_shows_its_row_again(cx: &mut TestAppContext) {
     assert!(ui.bounds(&format!("lane-row-{minimap}")).is_none());
     ui.store.go_to_lane(minimap);
     ui.settle();
-    assert!(!ui.st().smart);
+    assert!(!ui.st().focus_head);
     assert!(ui.bounds(&format!("lane-row-{minimap}")).is_some());
 }
 
@@ -535,7 +535,7 @@ fn going_to_a_hidden_lane_shows_its_row_again(cx: &mut TestAppContext) {
 fn the_wheel_scrolls_through_time_and_ctrl_wheel_zooms_on_the_pointer(cx: &mut TestAppContext) {
     // Focus HEAD: the two lanes shown fit, so the plain wheel moves through time.
     let mut state = initial_state(false);
-    state.smart = true;
+    state.focus_head = true;
     let mut ui = open_with(cx, state);
     // Starts scrolled to the newest commits.
     assert_eq!(ui.scroll_x(), None);
@@ -565,9 +565,9 @@ fn the_wheel_scrolls_through_time_and_ctrl_wheel_zooms_on_the_pointer(cx: &mut T
 fn header_toggles_focus_head_star_size_and_loads_older_commits(cx: &mut TestAppContext) {
     let mut ui = open(cx);
     ui.click("chip-focus-head");
-    assert!(ui.st().smart);
+    assert!(ui.st().focus_head);
     ui.click("chip-focus-head");
-    assert!(!ui.st().smart);
+    assert!(!ui.st().focus_head);
     ui.click("seg-size-files");
     assert_eq!(ui.st().size_by, gitaverse_ui_model::SizeBy::Files);
     ui.click("seg-size-uniform");

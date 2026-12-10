@@ -215,7 +215,7 @@ fn solo_shows_only_the_soloed_refs_overriding_hide_rules() {
     // solo wins over Focus HEAD
     assert_eq!(
         tips(&GraphFilters {
-            smart: true,
+            focus_head: true,
             ..filters(&[], &["refs/heads/old"])
         }),
         o(&["O"])
@@ -229,27 +229,27 @@ fn solo_shows_only_the_soloed_refs_overriding_hide_rules() {
 
 #[test]
 fn focus_head_keeps_head_the_target_branch_and_their_upstreams() {
-    let smart = GraphFilters {
-        smart: true,
+    let focus_head = GraphFilters {
+        focus_head: true,
         ..GraphFilters::default()
     };
-    assert_eq!(tips(&smart), o(&["F", "M", "OM", "OF"]));
+    assert_eq!(tips(&focus_head), o(&["F", "M", "OM", "OF"]));
     // hide still applies inside the Focus HEAD set
     assert_eq!(
         tips(&GraphFilters {
-            smart: true,
+            focus_head: true,
             ..filters(&["refs/remotes/origin/main"], &[])
         }),
         o(&["F", "M", "OF"])
     );
     // detached HEAD: only the target branch and its upstream, plus the HEAD commit
-    assert_eq!(tips_with(&smart, &detached("D")), o(&["D", "M", "OM"]));
+    assert_eq!(tips_with(&focus_head, &detached("D")), o(&["D", "M", "OM"]));
     // no conventional target branch: only the HEAD side
     let no_main: Vec<Ref> = refs()
         .into_iter()
         .filter(|x| x.name != "refs/heads/main")
         .collect();
-    let q = resolve_graph_query(&smart, &no_main, &head(), GraphOrder::Topo, None);
+    let q = resolve_graph_query(&focus_head, &no_main, &head(), GraphOrder::Topo, None);
     let include: Vec<String> = q.include.iter().map(ToString::to_string).collect();
     assert_eq!(include, o(&["F", "OF"]));
     assert_eq!(
@@ -274,7 +274,7 @@ fn falls_back_to_master_when_there_is_no_main() {
     ];
     let q = resolve_graph_query(
         &GraphFilters {
-            smart: true,
+            focus_head: true,
             ..GraphFilters::default()
         },
         &repo_refs,
@@ -288,8 +288,8 @@ fn falls_back_to_master_when_there_is_no_main() {
 
 #[test]
 fn uses_the_is_head_flag_when_the_head_state_has_no_ref() {
-    let smart = GraphFilters {
-        smart: true,
+    let focus_head = GraphFilters {
+        focus_head: true,
         ..GraphFilters::default()
     };
     let no_ref = HeadState {
@@ -297,7 +297,7 @@ fn uses_the_is_head_flag_when_the_head_state_has_no_ref() {
         ref_name: None,
         oid: Some(oid_for("F")),
     };
-    let q = resolve_graph_query(&smart, &refs(), &no_ref, GraphOrder::Topo, None);
+    let q = resolve_graph_query(&focus_head, &refs(), &no_ref, GraphOrder::Topo, None);
     let include: Vec<String> = q.include.iter().map(ToString::to_string).collect();
     assert_eq!(include, o(&["F", "M", "OM", "OF"]));
     let without_head: Vec<Ref> = refs().into_iter().filter(|x| !x.is_head).collect();
@@ -306,7 +306,7 @@ fn uses_the_is_head_flag_when_the_head_state_has_no_ref() {
         ref_name: None,
         oid: None,
     };
-    let none = resolve_graph_query(&smart, &without_head, &bare, GraphOrder::Topo, None);
+    let none = resolve_graph_query(&focus_head, &without_head, &bare, GraphOrder::Topo, None);
     let include: Vec<String> = none.include.iter().map(ToString::to_string).collect();
     assert_eq!(include, o(&["M", "OM"]));
 }
@@ -389,6 +389,19 @@ fn graph_filters_serialise_to_the_ts_shape() {
         "hidden": [], "soloed": [], "hideRemotes": true, "authors": ["x"], "firstParent": true
     }))
     .unwrap();
-    assert!(back.hide_remotes && back.first_parent && !back.smart);
+    assert!(back.hide_remotes && back.first_parent && !back.focus_head);
     assert_eq!(back.authors, ["x"]);
+}
+
+#[test]
+fn graph_filters_read_the_old_smart_key_and_write_focus_head() {
+    let old: GraphFilters = serde_json::from_value(serde_json::json!({
+        "hidden": [], "soloed": [], "smart": true
+    }))
+    .unwrap();
+    assert!(old.focus_head);
+    assert_eq!(
+        serde_json::to_value(&old).unwrap(),
+        serde_json::json!({ "hidden": [], "soloed": [], "focusHead": true })
+    );
 }

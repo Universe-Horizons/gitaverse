@@ -65,7 +65,7 @@ pub struct GraphFiltersParam {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "crate::wire::present"
     )]
-    pub smart: Option<bool>,
+    pub focus_head: Option<bool>,
     /// Author filters (1 to 512 characters each, at most 1000).
     #[serde(
         default,

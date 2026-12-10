@@ -2,7 +2,7 @@
 //! commit search with its match count, Focus HEAD, star size, zoom, and the loaded count with
 //! "Load older".
 
-use gitaverse_ui_model::graph::fmt_thousands;
+use gitaverse_ui_model::graph::{FOCUS_HEAD_LABEL, FOCUS_HEAD_TITLE, fmt_thousands};
 use gitaverse_ui_model::store::TOTAL_COMMITS;
 use gitaverse_ui_model::{AppState, SizeBy};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
@@ -157,15 +157,15 @@ pub(crate) fn header(
                 .child(count.to_owned()),
         );
 
-    let smart = s.smart;
+    let focused = s.focus_head;
     let focus_app = app.clone();
-    let focus_head = ChipButton::new("focus-head", "Focus HEAD")
+    let focus_head = ChipButton::new("focus-head", FOCUS_HEAD_LABEL)
         .icon(IconName::FilterCenterFocus)
-        .on(smart)
-        .title("Show only HEAD, its target and upstream")
+        .on(focused)
+        .title(FOCUS_HEAD_TITLE)
         .on_click(move |_, _, _| {
             focus_app.update(|s| {
-                s.smart = !smart;
+                s.focus_head = !focused;
                 s.solo = None;
                 true
             });

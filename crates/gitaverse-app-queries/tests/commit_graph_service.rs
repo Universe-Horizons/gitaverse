@@ -616,7 +616,7 @@ fn solo_shows_only_the_soloed_ref_head_excluded_unless_soloed() {
 #[test]
 fn focus_head_keeps_head_its_target_and_upstreams() {
     run(async {
-        let q = query_for(filters(|f| f.smart = true)).await;
+        let q = query_for(filters(|f| f.focus_head = true)).await;
         let got: HashSet<String> = q.include.iter().cloned().collect();
         let want: HashSet<String> = [q.b.oid("m"), q.b.oid("b")]
             .iter()
@@ -632,7 +632,7 @@ fn solo_wins_over_hide_and_focus_head_tags_and_remotes_can_be_hidden() {
         let solo = query_for(filters(|f| {
             f.hidden = vec![rn("refs/heads/topic")];
             f.soloed = vec![rn("refs/heads/topic")];
-            f.smart = true;
+            f.focus_head = true;
         }))
         .await;
         assert_eq!(solo.include, [solo.b.oid("t1").as_str()]);

@@ -137,7 +137,7 @@ pub struct GraphFiltersDto {
     pub hide_stashes: Option<bool>,
     /// Focus HEAD.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub smart: Option<bool>,
+    pub focus_head: Option<bool>,
     /// Author filters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authors: Option<Vec<String>>,
@@ -176,7 +176,7 @@ impl From<&PerRepoUiState> for PerRepoUiStateDto {
                 hide_remotes: flag(f.hide_remotes),
                 hide_tags: flag(f.hide_tags),
                 hide_stashes: flag(f.hide_stashes),
-                smart: flag(f.smart),
+                focus_head: flag(f.focus_head),
                 authors: (!f.authors.is_empty()).then(|| f.authors.clone()),
                 first_parent: flag(f.first_parent),
             },

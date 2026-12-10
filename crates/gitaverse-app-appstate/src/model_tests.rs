@@ -104,7 +104,7 @@ mod schemas {
             "hideRemotes": true,
             "hideTags": false,
             "hideStashes": true,
-            "smart": false,
+            "focusHead": false,
             "authors": ["Ana"],
             "firstParent": true,
         }))

@@ -47,7 +47,7 @@ pub(crate) fn to_filters(p: Option<&GraphFiltersParam>) -> Result<GraphFilters> 
         hide_remotes: p.hide_remotes.unwrap_or(false),
         hide_tags: p.hide_tags.unwrap_or(false),
         hide_stashes: p.hide_stashes.unwrap_or(false),
-        smart: p.smart.unwrap_or(false),
+        focus_head: p.focus_head.unwrap_or(false),
         authors: p.authors.clone().unwrap_or_default(),
         first_parent: p.first_parent.unwrap_or(false),
     })

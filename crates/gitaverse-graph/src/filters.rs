@@ -31,9 +31,10 @@ pub struct GraphFilters {
     /// Hide stash rows (applies to synthetic rows; stashes are never walked as tips).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hide_stashes: bool,
-    /// Focus HEAD: HEAD, its target branch and their upstreams only.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub smart: bool,
+    /// Focus HEAD: HEAD, its target branch and their upstreams only. Saved as `focusHead`;
+    /// files written before it was renamed say `smart`, which is still read.
+    #[serde(default, alias = "smart", skip_serializing_if = "std::ops::Not::not")]
+    pub focus_head: bool,
     /// Only commits by these authors (patterns passed to the source as `--author`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub authors: Vec<String>,
@@ -72,7 +73,7 @@ fn is_remote_head(r: &Ref) -> bool {
 ///    such as `refs/gitaverse/*` never do; `remotes/<x>/HEAD` symbolic refs are skipped).
 /// 2. A soloed ref is always visible (an explicit solo overrides every hiding rule).
 /// 3. With a non-empty solo list, nothing else is visible.
-/// 4. With `smart`, only the Focus HEAD set is visible: the HEAD branch, the first existing
+/// 4. With `focus_head`, only the Focus HEAD set is visible: the HEAD branch, the first existing
 ///    [`TARGET_BRANCH_CANDIDATES`] branch, and the upstreams of both.
 /// 5. Explicitly hidden refs, remote branches under `hide_remotes` and tags under `hide_tags`
 ///    are not visible.
@@ -80,7 +81,7 @@ fn is_remote_head(r: &Ref) -> bool {
 pub struct RefVisibility {
     soloed: HashSet<RefName>,
     hidden: HashSet<RefName>,
-    smart: Option<HashSet<RefName>>,
+    focus_head: Option<HashSet<RefName>>,
     hide_remotes: bool,
     hide_tags: bool,
     include_head: bool,
@@ -101,7 +102,8 @@ impl RefVisibility {
     pub fn from_filters(filters: &GraphFilters, refs: &[Ref], head: &HeadState) -> Self {
         let soloed: HashSet<RefName> = filters.soloed.iter().cloned().collect();
         let hidden: HashSet<RefName> = filters.hidden.iter().cloned().collect();
-        let smart = (soloed.is_empty() && filters.smart).then(|| focus_head_set(refs, head));
+        let focus_head =
+            (soloed.is_empty() && filters.focus_head).then(|| focus_head_set(refs, head));
         let head_branch = match head.kind {
             HeadKind::Branch => head.ref_name.as_ref(),
             HeadKind::Detached | HeadKind::Unborn => None,
@@ -110,7 +112,7 @@ impl RefVisibility {
         Self {
             soloed,
             hidden,
-            smart,
+            focus_head,
             hide_remotes: filters.hide_remotes,
             hide_tags: filters.hide_tags,
             include_head,
@@ -133,7 +135,11 @@ impl RefVisibility {
         if !self.soloed.is_empty() {
             return false;
         }
-        if self.smart.as_ref().is_some_and(|s| !s.contains(&r.name)) {
+        if self
+            .focus_head
+            .as_ref()
+            .is_some_and(|s| !s.contains(&r.name))
+        {
             return false;
         }
         if self.hidden.contains(&r.name) {
