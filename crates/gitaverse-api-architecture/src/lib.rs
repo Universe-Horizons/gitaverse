@@ -20,3 +20,4 @@ mod schemas;
 pub use group::{
     ARCHITECTURE_EVENT_NAMES, ARCHITECTURE_METHOD_NAMES, ArchitectureApiDeps, architecture_methods,
 };
+pub use schemas::*;
