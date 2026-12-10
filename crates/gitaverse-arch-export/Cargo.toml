@@ -1,0 +1,22 @@
+[package]
+name = "gitaverse-arch-export"
+description = "Gitaverse architecture export: the six Mermaid diagrams in colour with a legend, the optional What changed section, the Markdown document with its evidence, the README splice and a lint of the Mermaid blocks. No I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gitaverse-kernel.workspace = true
+gitaverse-arch-model.workspace = true
+
+[dev-dependencies]
+gitaverse-test-support.workspace = true
+proptest.workspace = true
+serde_json.workspace = true
