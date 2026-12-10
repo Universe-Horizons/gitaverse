@@ -61,6 +61,14 @@ gitaverse-change-map = { path = "crates/gitaverse-change-map" }
 # The code-evidence extractor (Rust addition, pure): changed symbols, links between them and
 # dependent queries of a diff, the deterministic evidence that "Analyse with Claude" cites.
 gitaverse-code-evidence = { path = "crates/gitaverse-code-evidence" }
+# Repository architecture (Rust additions, pure, ADR-0009): the typed model and its diff, the
+# manifest and deployment detectors, the source-code detectors, the discovery pipeline and the
+# Mermaid export.
+gitaverse-arch-model = { path = "crates/gitaverse-arch-model" }
+gitaverse-arch-manifests = { path = "crates/gitaverse-arch-manifests" }
+gitaverse-arch-code = { path = "crates/gitaverse-arch-code" }
+gitaverse-arch-detect = { path = "crates/gitaverse-arch-detect" }
+gitaverse-arch-export = { path = "crates/gitaverse-arch-export" }
 gitaverse-ports = { path = "crates/gitaverse-ports" }
 gitaverse-git-parsers = { path = "crates/gitaverse-git-parsers" }
 gitaverse-git-exec = { path = "crates/gitaverse-git-exec" }
@@ -166,6 +174,16 @@ unicode-properties = { version = "0.1.4", default-features = false, features = [
 # proc-macro crates build their own host copy, so it does not rebuild them.
 syn = { version = "2.0.119", default-features = false, features = ["full", "parsing", "printing", "visit"] }
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
+
+# Manifest readers of the architecture detectors (gitaverse-arch-manifests, ADR-0009). Licences:
+# toml, yaml-rust2, arraydeque and hashlink MIT OR Apache-2.0.
+# Cargo.toml, pyproject.toml, fly.toml and netlify.toml with byte spans (the evidence's lines).
+# Already in the lock file through GPUI; no default features: `parse` gives `de::DeTable` with
+# its spans, and serde is not needed for that.
+toml = { version = "1.1.8", default-features = false, features = ["std", "parse"] }
+# Compose files, GitHub Actions workflows and pnpm workspaces: the event parser gives a line for
+# every node. No default features (no `encoding`, which pulls encoding_rs).
+yaml-rust2 = { version = "0.13.2", default-features = false }
 
 # Runtime-agnostic async (smol family; no tokio in the core, see ADR-0004).
 futures-lite = "2.6.1"
