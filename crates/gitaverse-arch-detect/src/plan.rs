@@ -105,7 +105,11 @@ pub(crate) fn plan(tree: &[TreeEntry], budget: &Budget) -> ReadPlan {
         let Some(w) = wanted_by_detectors(&entry.path, entry.size) else {
             continue;
         };
-        if is_test_source(&w.path, w.role) || is_build_bench_or_example(&w.path, w.role, &cargo) {
+        // A budget without source files leaves them out by design: no cut.
+        if (!budget.source_files && w.role == FileRole::Source)
+            || is_test_source(&w.path, w.role)
+            || is_build_bench_or_example(&w.path, w.role, &cargo)
+        {
             continue;
         }
         wanted.push((w, entry.size));

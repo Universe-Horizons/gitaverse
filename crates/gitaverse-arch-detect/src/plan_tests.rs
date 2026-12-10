@@ -220,3 +220,66 @@ fn a_file_left_out_by_two_rules_counts_once_as_a_test() {
         }
     );
 }
+
+#[test]
+fn the_quick_budget_lists_two_thousand_files_reads_three_hundred_and_four_mebibytes() {
+    let q = Budget::quick();
+    assert_eq!(q.max_files_listed, 2_000);
+    assert_eq!(q.max_files_read, 300);
+    assert_eq!(q.max_total_bytes, 4 * 1024 * 1024);
+    assert_eq!(q.max_manifest_bytes, Budget::default().max_manifest_bytes);
+    assert!(!q.source_files);
+    assert!(Budget::default().source_files);
+}
+
+#[test]
+fn a_budget_without_source_files_leaves_them_out_with_no_cut() {
+    let p = plan(
+        &shop(),
+        &Budget {
+            source_files: false,
+            ..Budget::default()
+        },
+    );
+    let wanted: Vec<(&str, FileRole)> = p.wanted.iter().map(|w| (&*w.path, w.role)).collect();
+    assert_eq!(
+        wanted,
+        [
+            ("crates/x/tests/package.json", FileRole::Manifest),
+            ("services/api/package.json", FileRole::Manifest),
+            ("docker-compose.yml", FileRole::Deployment),
+            (".github/workflows/ci.yml", FileRole::Pipeline),
+            ("services/api/prisma/schema.prisma", FileRole::Schema),
+            (".env.example", FileRole::EnvNames),
+        ]
+    );
+    assert_eq!(p.cuts, []);
+    assert_eq!(p.test_data_files, 1);
+    // The quick budget plans the same files for this small tree.
+    assert_eq!(plan(&shop(), &Budget::quick()), p);
+}
+
+#[test]
+fn a_source_file_left_out_by_design_does_not_count_against_files_read() {
+    let p = plan(
+        &shop(),
+        &Budget {
+            source_files: false,
+            max_files_read: 6,
+            ..Budget::default()
+        },
+    );
+    assert_eq!(p.wanted.len(), 6);
+    assert_eq!(p.cuts, []);
+}
+
+#[test]
+fn the_catalogue_names_the_product_an_image_runs_through_this_crate() {
+    let product = crate::product_of_image("postgres:16").unwrap();
+    assert_eq!(&*product.name, "PostgreSQL");
+    let _: &crate::Product = &product;
+    assert_eq!(
+        crate::product_of_image("example.invalid/our-own-thing:1"),
+        None
+    );
+}

@@ -19,7 +19,7 @@ use gitaverse_arch_model::{ArchModel, Cut, Facts, SourceFile, TreeEntry, Wanted}
 use gitaverse_change_map::LayerMap;
 use gitaverse_kernel::Result;
 
-pub use gitaverse_arch_code::env_names_only;
+pub use gitaverse_arch_code::{Product, env_names_only, product_of_image};
 
 /// The version of the detectors: models are cached by it, and a model records it.
 pub const DETECTORS_VERSION: u32 = 1;
@@ -58,11 +58,16 @@ pub struct Budget {
     pub max_source_bytes: u64,
     /// The most bytes read in all.
     pub max_total_bytes: u64,
+    /// Source files are read. When `false`, [`plan`] leaves every file of the role
+    /// [`FileRole::Source`](gitaverse_arch_model::FileRole::Source) out by design and adds no
+    /// [`Cut`] for them: the manifests, deployment files, pipelines, schemas and env names are
+    /// read as usual.
+    pub source_files: bool,
 }
 
 impl Default for Budget {
     /// 200,000 files listed, 5,000 files read, 1 MiB per manifest, 256 KiB per source file,
-    /// 32 MiB in all.
+    /// 32 MiB in all, source files read.
     fn default() -> Self {
         Self {
             max_files_listed: 200_000,
@@ -70,6 +75,23 @@ impl Default for Budget {
             max_manifest_bytes: 1024 * 1024,
             max_source_bytes: 256 * 1024,
             max_total_bytes: 32 * 1024 * 1024,
+            source_files: true,
+        }
+    }
+}
+
+impl Budget {
+    /// The budget of a quick read (the summaries of a folder home): 2,000 files listed, 300 files
+    /// read, 1 MiB per manifest, 4 MiB in all, and no source files (a read of the manifests,
+    /// deployment files, pipelines, schemas and env names only).
+    pub const fn quick() -> Self {
+        Self {
+            max_files_listed: 2_000,
+            max_files_read: 300,
+            max_manifest_bytes: 1024 * 1024,
+            max_source_bytes: 256 * 1024,
+            max_total_bytes: 4 * 1024 * 1024,
+            source_files: false,
         }
     }
 }
@@ -88,7 +110,8 @@ pub struct ReadPlan {
 /// The files of `tree` that the detectors want, within `budget`.
 ///
 /// Files under test-data folders are left out and counted ([`ReadPlan::test_data_files`]).
-/// Source files that are not what the program does are left out: those that
+/// Every source file is left out, with no [`Cut`], when the budget reads none
+/// ([`Budget::source_files`] is `false`). Source files that are not what the program does are left out: those that
 /// `gitaverse_change_map::path_kind` calls tests, those under a folder named `examples` or
 /// `benches`, and Cargo build scripts (a `build.rs` beside a `Cargo.toml` of `tree`; any other
 /// `build.rs` is ordinary code). Manifests, deployment files, pipelines, schemas and env files
