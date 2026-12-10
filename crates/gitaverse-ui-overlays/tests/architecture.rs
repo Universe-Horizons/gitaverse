@@ -1,8 +1,9 @@
 //! "Export architecture diagrams" (Rust addition, F-198; ui-spec.md section 9), with a real
 //! repository behind the fake bridge: the plan's files and preview, a chip for every kind of
 //! the model, choosing another target or section (which previews again), another file with its
-//! path, nothing to write, a failure that keeps the dialog open, writing, Export, Escape, and
-//! Tab kept inside the dialog.
+//! path, nothing to write, a failure that keeps the dialog open, writing, Export, Escape, Tab
+//! kept inside the dialog, and "What changed since …": disabled with its tooltip, turned on
+//! (kept by the other choices) and the link to the view's baseline.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -10,11 +11,13 @@ mod support;
 
 use gitaverse_ui_model::Modal;
 use gitaverse_ui_model::architecture::{
-    ExportChange, ExportChoice, ExportDialog, export_file_text, export_kinds,
+    ArchBaseline, ArchBaselines, ArchCommit, ArchTag, EXPORT_CHANGES_DISABLED, ExportChange,
+    ExportChangesChoice, ExportChoice, ExportDialog, Since, demo_baseline, export_changes_text,
+    export_file_text, export_kinds, export_view_choice_text,
 };
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error, fake_export_plan};
 use gitaverse_ui_overlays::dialog_title;
-use gitaverse_ui_overlays::modals::{OTHER_FILE_DEFAULT, tone_key};
+use gitaverse_ui_overlays::modals::{CHANGES_ID, OTHER_FILE_DEFAULT, VIEW_CHOICE_ID, tone_key};
 use gpui::TestAppContext;
 
 use support::{Win, open};
@@ -261,4 +264,146 @@ fn tab_and_shift_tab_stay_inside_the_dialog(cx: &mut TestAppContext) {
             assert!(!outside && inside, "{key} #{} left the dialog", i + 1);
         }
     }
+}
+
+// ------------------------------------------------------------------ what changed
+
+/// A whole commit id of the fake history.
+fn oid(n: u8) -> String {
+    format!("{n:02x}").repeat(20)
+}
+
+/// A bridge whose repository has the tags `v2` (newest) and `v1`, each readable by its name
+/// and its commit.
+fn tagged() -> std::sync::Arc<FakeBridge> {
+    let bridge = FakeBridge::new();
+    {
+        let mut b = bridge.lock();
+        let a = &mut b.architecture;
+        let mut tags = Vec::new();
+        for (n, name) in [(2, "v2"), (1, "v1")] {
+            let commit = ArchCommit {
+                oid: oid(n),
+                time_ms: 1_000_000 * i64::from(n),
+                summary: format!("Release {name}"),
+            };
+            for rev in [name.to_owned(), commit.oid.clone()] {
+                a.at.insert(
+                    (SHOP.to_owned(), rev),
+                    Ok(ArchBaseline {
+                        model: std::sync::Arc::new(demo_baseline()),
+                        oid: commit.oid.clone(),
+                        time_ms: commit.time_ms,
+                    }),
+                );
+            }
+            tags.push(ArchTag {
+                name: name.to_owned(),
+                commit,
+            });
+        }
+        a.baselines.insert(
+            SHOP.to_owned(),
+            Ok(ArchBaselines {
+                tags,
+                ..ArchBaselines::default()
+            }),
+        );
+    }
+    bridge
+}
+
+/// The dialog's choice of "What changed".
+fn changes_choice(w: &Win<'_>) -> ExportChangesChoice {
+    w.st()
+        .active_architecture()
+        .and_then(|v| v.export_changes.clone())
+        .expect("the dialog's choice")
+}
+
+#[gpui::test]
+fn what_changed_is_disabled_with_its_tooltip_when_nothing_can_be_pinned(cx: &mut TestAppContext) {
+    let mut w = export(cx);
+    let check = format!("check-{CHANGES_ID}");
+    assert!(w.has(&check));
+    assert!(w.has(&format!("arch-changes-disabled:{EXPORT_CHANGES_DISABLED}")));
+    assert!(!w.has(&format!("button-{VIEW_CHOICE_ID}")));
+    // Hovering it shows the tooltip after its delay.
+    assert!(!w.has("tooltip"));
+    let center = w.bounds(&check).center();
+    w.window
+        .simulate_mouse_move(center, None, gpui::Modifiers::none());
+    w.window
+        .executor()
+        .advance_clock(gitaverse_ui_theme::widgets::TOOLTIP_DELAY);
+    w.settle();
+    assert!(w.has("tooltip"));
+    w.click(&check);
+    assert!(!changes_choice(&w).on);
+    assert_eq!(
+        previews(&w).len(),
+        1,
+        "a disabled check box asks for nothing"
+    );
+}
+
+#[gpui::test]
+fn what_changed_turns_on_with_the_newest_tag_and_choosing_a_section_keeps_it(
+    cx: &mut TestAppContext,
+) {
+    let mut w = export_with(cx, tagged());
+    let check = format!("check-{CHANGES_ID}");
+    assert!(w.has(&check));
+    assert!(!w.has(&format!("arch-changes-disabled:{EXPORT_CHANGES_DISABLED}")));
+    assert_eq!(
+        export_changes_text(&changes_choice(&w)),
+        "What changed since v2"
+    );
+    assert_eq!(previews(&w).last().unwrap().changes, None);
+    w.click(&check);
+    assert!(changes_choice(&w).on);
+    let on = previews(&w).last().unwrap().clone();
+    assert_eq!(on.changes.as_ref().unwrap().since, "v2");
+    assert!(matches!(dialog_state(&w), Some(ExportDialog::Ready(_))));
+    // A target and a section keep the section of what changed.
+    w.click("choice-arch-target-readme");
+    w.click("check-arch-section-evidence");
+    let last = previews(&w).last().unwrap().clone();
+    assert_eq!(last.choice, Some(ExportChoice::Readme));
+    assert!(!last.sections.evidence);
+    assert_eq!(last.changes, on.changes);
+    // Off again.
+    w.click(&check);
+    assert!(!changes_choice(&w).on);
+    assert_eq!(previews(&w).last().unwrap().changes, None);
+}
+
+#[gpui::test]
+fn the_link_uses_the_views_baseline_once_since_has_moved_on(cx: &mut TestAppContext) {
+    let mut w = export_with(cx, tagged());
+    w.click(&format!("check-{CHANGES_ID}"));
+    w.click("button-arch-export-confirm");
+    assert_eq!(w.st().modal, None);
+    w.store.set_arch_since(Since::Tag("v1".to_owned()));
+    w.settle();
+    w.store.open_arch_export();
+    w.settle();
+    let c = changes_choice(&w);
+    assert!(c.on);
+    assert_eq!(export_changes_text(&c), "What changed since v2");
+    let link = format!("button-{VIEW_CHOICE_ID}");
+    assert!(w.has(&link));
+    assert_eq!(
+        export_view_choice_text(c.view_choice.as_ref().unwrap()),
+        "Use the view's: v1"
+    );
+    w.click(&link);
+    let c = changes_choice(&w);
+    assert_eq!(export_changes_text(&c), "What changed since v1");
+    assert_eq!(c.view_choice, None);
+    assert!(!w.has(&link));
+    assert_eq!(
+        previews(&w).last().unwrap().changes.as_ref().unwrap().since,
+        "v1"
+    );
 }

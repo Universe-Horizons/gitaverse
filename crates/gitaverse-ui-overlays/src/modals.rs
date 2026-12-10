@@ -40,8 +40,9 @@ use gpui_component::input::{InputEvent, InputState, TextareaState};
 
 pub use self::analysis::{CONSENT_TITLE, SETTINGS_TITLE, bytes_text, consent_facts};
 pub use self::architecture::{
-    EXPORT_SECTIONS, EXPORT_WRITING_TEXT, FILES_HEADING, OTHER_FILE_DEFAULT, OTHER_FILE_LABEL,
-    chosen_target, section_on, target_name, tone_key, with_section, writes_nothing,
+    CHANGES_ID, EXPORT_SECTIONS, EXPORT_WRITING_TEXT, FILES_HEADING, OTHER_FILE_DEFAULT,
+    OTHER_FILE_LABEL, VIEW_CHOICE_ID, chosen_target, section_on, target_name, tone_key,
+    with_section, writes_nothing,
 };
 pub use self::clone::{CLONE_OPTIONS, CLONE_PROVIDERS, CLONE_URL_HINT, clone_progress};
 pub use self::credential::{CredentialFields, credential_answer, credential_fields};

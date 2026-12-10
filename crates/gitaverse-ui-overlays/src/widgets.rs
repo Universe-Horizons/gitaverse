@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use gitaverse_ui_theme::metrics::{control, font, line_height, radius, space};
-use gitaverse_ui_theme::widgets::{FocusRing as _, labelled};
+use gitaverse_ui_theme::widgets::{FocusRing as _, labelled, tooltip};
 use gitaverse_ui_theme::{Icon, IconName, Theme, fonts, palette, theme};
 use gpui::{
     AnyElement, App, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
@@ -76,6 +76,7 @@ pub struct CheckBox {
     muted: bool,
     focus: Option<FocusHandle>,
     on_toggle: Option<Handler>,
+    disabled: Option<SharedString>,
 }
 
 impl CheckBox {
@@ -90,7 +91,17 @@ impl CheckBox {
             muted: false,
             focus: None,
             on_toggle: None,
+            disabled: None,
         }
+    }
+
+    /// Disabled, for `reason`: faint, not toggled by click, Enter or Space, with `reason` as its
+    /// hover tooltip and after its label in the accessible name (GPUI 0.3.9 has no accessible
+    /// disabled state). It stays a tab stop, so the keyboard reaches the reason.
+    #[must_use]
+    pub fn disabled_because(mut self, reason: impl Into<SharedString>) -> Self {
+        self.disabled = Some(reason.into());
+        self
     }
 
     /// Uses `handle` as its focus handle instead of an anonymous tab stop, so the owner can tell
@@ -136,6 +147,11 @@ impl RenderOnce for CheckBox {
         let t = *theme(cx);
         let debug = format!("check-{}", self.id);
         let has_sub = self.sub.is_some();
+        let off = self.disabled.is_some();
+        let name = match &self.disabled {
+            Some(reason) => SharedString::from(format!("{}. {reason}", self.label)),
+            None => self.label.clone(),
+        };
         let mark = div()
             .flex()
             .flex_none()
@@ -145,14 +161,22 @@ impl RenderOnce for CheckBox {
             .mt(if has_sub { space::PX2 } else { Pixels::ZERO })
             .rounded(radius::HAIRLINE)
             .border_1()
-            .border_color(if self.checked { t.accent } else { t.line2 })
-            .bg(if self.checked {
+            .border_color(match (self.checked, off) {
+                (_, true) => t.line,
+                (true, false) => t.accent,
+                (false, false) => t.line2,
+            })
+            .bg(if self.checked && !off {
                 t.accent
             } else {
                 palette::TRANSPARENT
             })
             .when(self.checked, |d| {
-                d.child(Icon::new(IconName::Check).size(space::PX12).color(t.ink))
+                d.child(Icon::new(IconName::Check).size(space::PX12).color(if off {
+                    t.faint
+                } else {
+                    t.ink
+                }))
             });
         let text = match self.sub {
             Some(sub) => div()
@@ -167,7 +191,7 @@ impl RenderOnce for CheckBox {
             .id(self.id)
             .debug_selector(move || debug)
             .role(Role::CheckBox)
-            .aria_label(self.label)
+            .aria_label(name)
             .aria_toggled(if self.checked {
                 Toggled::True
             } else {
@@ -185,8 +209,13 @@ impl RenderOnce for CheckBox {
                     .border_color(t.line)
             })
             .when(!self.boxed, |d| d.gap(space::PX6))
-            .text_color(if self.muted { t.muted } else { t.text })
-            .cursor_pointer()
+            .text_color(match (off, self.muted) {
+                (true, _) => t.faint,
+                (false, true) => t.muted,
+                (false, false) => t.text,
+            })
+            .when(!off, Styled::cursor_pointer)
+            .when_some(self.disabled, |d, reason| d.tooltip(tooltip(reason)))
             .map(|d| match &self.focus {
                 Some(handle) => d.track_focus(handle),
                 None => d.tab_index(0),
@@ -194,7 +223,7 @@ impl RenderOnce for CheckBox {
             .focus_ring(&t)
             .child(mark)
             .child(text)
-            .when_some(self.on_toggle, |d, handler| {
+            .when_some(self.on_toggle.filter(|_| !off), |d, handler| {
                 d.on_click(move |_, window, cx| handler(window, cx))
             })
     }

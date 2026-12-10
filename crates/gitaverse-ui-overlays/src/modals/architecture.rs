@@ -4,7 +4,11 @@
 //! - **Write to**: three radio choices, `docs/architecture.md` linked from the README, the
 //!   README as a section, or another file (with its path field; Enter in it previews again).
 //!   The README's size recommends one, and the recommended choice says why.
-//! - **Include**: a check box per section.
+//! - **Include**: a check box per section and, under them, "What changed since …" (disabled,
+//!   with its tooltip, when there is nothing to pin) with the link "Use the view's: …" when the
+//!   view's baseline differs from the pinned one. The store decides the request's section of
+//!   what changed (`toggle_arch_export_changes`, `use_view_baseline_for_export`); every other
+//!   choice passes the open request's `changes` on as it is.
 //! - **Colours**: one static chip per kind of part the model holds, in the colour the exported
 //!   diagram gives it, with the kind's icon and words, and the sentence that says the file is
 //!   written in colour. It has no control: it tells the person exporting that the file will
@@ -28,8 +32,9 @@ use std::sync::Arc;
 use gitaverse_ui_model::architecture::{
     ArchExportPlan, ArchExportRequest, EXPORT_COLOURS_TEXT, EXPORT_MARKERS_TEXT,
     EXPORT_NO_README_TEXT, EXPORT_NOTHING_TEXT, EXPORT_PREPARING, EXPORT_TITLE, ExportChange,
-    ExportChoice, ExportDialog, ExportSections, Tone, export_choice_label, export_file_text,
-    export_kinds, export_no_markers_text, export_recommended_text, tone_icon,
+    ExportChangesChoice, ExportChoice, ExportDialog, ExportSections, Tone, export_changes_text,
+    export_choice_label, export_file_text, export_kinds, export_no_markers_text,
+    export_recommended_text, export_view_choice_text, tone_icon,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{font, radius, space};
@@ -56,6 +61,11 @@ const PREVIEW_ROW: Pixels = px(18.0);
 const PREVIEW_HEIGHT: Pixels = px(200.0);
 /// The width of the labels in the first column ("Write to", "Include", "Colours").
 const LABEL_WIDTH: Pixels = px(72.0);
+
+/// The id of the check box "What changed since …" (its test selector is `check-` and this).
+pub const CHANGES_ID: &str = "arch-section-changes";
+/// The id of the link "Use the view's: …" (its test selector is `button-` and this).
+pub const VIEW_CHOICE_ID: &str = "arch-changes-view";
 
 /// The path "Another file…" starts with.
 pub const OTHER_FILE_DEFAULT: &str = "docs/architecture.md";
@@ -276,6 +286,7 @@ impl Modals {
                 .unwrap_or_default();
             let pick = Arc::clone(store);
             let sections = request.sections;
+            let changes = request.changes.clone();
             let current = request.choice.clone();
             let label = export_choice_label(&choice);
             let choice = Some(choice);
@@ -290,6 +301,7 @@ impl Modals {
                     pick.set_arch_export(ArchExportRequest {
                         choice: choice.clone(),
                         sections,
+                        changes: changes.clone(),
                     });
                 }
             })
@@ -319,6 +331,41 @@ impl Modals {
             )
     }
 
+    /// The check box "What changed since …" under the sections (disabled with its tooltip
+    /// when there is nothing to pin), and the link "Use the view's: …" when the view's own
+    /// baseline differs from the pinned one.
+    fn arch_changes(choice: &ExportChangesChoice, store: &Arc<AppStore>) -> Div {
+        let check = CheckBox::new(CHANGES_ID, export_changes_text(choice), choice.on);
+        let check = if let Some(reason) = &choice.disabled {
+            let debug = format!("arch-changes-disabled:{reason}");
+            div()
+                .debug_selector(move || debug)
+                .child(check.disabled_because(reason.clone()))
+                .into_any_element()
+        } else {
+            let toggle = Arc::clone(store);
+            let on = choice.on;
+            check
+                .on_toggle(move |_, _| toggle.toggle_arch_export_changes(!on))
+                .into_any_element()
+        };
+        let link = choice.view_choice.as_ref().map(|pin| {
+            let switch = Arc::clone(store);
+            Button::new(VIEW_CHOICE_ID, export_view_choice_text(pin))
+                .small()
+                .link()
+                .on_click(move |_, _, _| switch.use_view_baseline_for_export())
+        });
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_x(space::PX12)
+            .gap_y(space::PX4)
+            .child(check)
+            .children(link)
+    }
+
     /// The check boxes of "Include".
     fn arch_sections(request: &ArchExportRequest, store: &Arc<AppStore>, t: &Theme) -> Div {
         let boxes = EXPORT_SECTIONS.map(|(id, label)| {
@@ -330,6 +377,7 @@ impl Modals {
                     toggle.set_arch_export(ArchExportRequest {
                         choice: request.choice.clone(),
                         sections: with_section(request.sections, id, !on),
+                        changes: request.changes.clone(),
                     });
                 },
             )
@@ -350,6 +398,28 @@ impl Modals {
                     .text_size(font::UI)
                     .children(boxes),
             )
+    }
+
+    /// "Include": the section check boxes and, under them, "What changed since …".
+    fn arch_include(
+        request: &ArchExportRequest,
+        changes: Option<&ExportChangesChoice>,
+        store: &Arc<AppStore>,
+        t: &Theme,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(space::PX6)
+            .child(Self::arch_sections(request, store, t))
+            .children(changes.map(|c| {
+                div()
+                    .flex()
+                    .gap(space::PX8)
+                    .text_size(font::UI)
+                    .child(div().w(LABEL_WIDTH).flex_none())
+                    .child(Self::arch_changes(c, store))
+            }))
     }
 
     /// "Colours": a static chip per kind of the model, in the kind's colour with its icon and
@@ -546,6 +616,9 @@ impl Modals {
         let Some((request, state)) = open_export(s) else {
             return div().into_any_element();
         };
+        let changes = s
+            .active_architecture()
+            .and_then(|v| v.export_changes.clone());
         let kinds = s
             .active_architecture()
             .and_then(|v| v.model.as_deref())
@@ -602,7 +675,7 @@ impl Modals {
         modal_body(WIDTH)
             .child(modal_title(EXPORT_TITLE))
             .child(self.arch_targets(&request, plan.as_deref(), store, &t, cx))
-            .child(Self::arch_sections(&request, store, &t))
+            .child(Self::arch_include(&request, changes.as_ref(), store, &t))
             .child(Self::arch_colours(&kinds, &t))
             .children(body)
             .children(error)
@@ -625,5 +698,6 @@ fn preview_other(store: &AppStore, path: String) {
     store.set_arch_export(ArchExportRequest {
         choice: Some(ExportChoice::Other(path)),
         sections: request.sections,
+        changes: request.changes,
     });
 }
