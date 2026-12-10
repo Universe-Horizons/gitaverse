@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchModel, ArchView, OverviewRow, confidence_chip, overview,
+    ArchModel, ArchView, ElementKind, OverviewRow, Tone, confidence_chip, overview,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{FocusRing as _, card, eyebrow_heading, heading, labelled};
@@ -18,7 +18,7 @@ use gpui::{
 };
 
 use crate::labels::{COVERAGE, NOTES};
-use crate::paint::{badge, chip};
+use crate::paint::{badge, chip, chip_shape};
 use crate::sizes::{OVERVIEW_CARD, SMALL_CHIP, SMALL_CHIP_ICON};
 
 fn row(
@@ -56,14 +56,19 @@ fn row(
         .cursor_pointer()
         .when(selected, |d| d.bg(t.accent_soft))
         .when(!selected, |d| d.hover(|s| s.bg(t.surface)))
-        .child(chip(
-            t.arch_color(r.tone),
-            r.icon,
-            SMALL_CHIP,
-            SMALL_CHIP_ICON,
-            false,
-            t,
-        ))
+        .child({
+            let round = r.id.kind() == ElementKind::Actor;
+            let debug = format!("arch-overview-row-{}-chip-{}", r.id, chip_shape(round));
+            chip(
+                t.arch_color(r.tone),
+                r.icon,
+                SMALL_CHIP,
+                SMALL_CHIP_ICON,
+                round,
+                t,
+            )
+            .debug_selector(move || debug)
+        })
         .child(
             div()
                 .flex_none()
@@ -131,7 +136,7 @@ pub(super) fn overview_tab(
                 h.icon,
                 SMALL_CHIP,
                 SMALL_CHIP_ICON,
-                false,
+                h.tone == Tone::Actor,
                 t,
             ))
             .child(h.text.clone())

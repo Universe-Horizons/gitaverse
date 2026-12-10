@@ -20,22 +20,37 @@ use std::time::Duration;
 
 use gitaverse_testing::FakeClock;
 use gitaverse_ui_architecture::{ArchitectureView, color_tag};
+use gitaverse_ui_model::analysis::Move;
 use gitaverse_ui_model::architecture::{
-    ArchDiscovery, ArchLayout, ArchModel, ArchStatus, ArchView, Cut, Diagram, ElementId,
-    ElementKind, GLIDE_MS, HIGHLIGHT_MS, INVALID_TEXT, LegendKey, MAX_PARTS, NEWER_TEXT,
-    NODE_STEPPED, STALE_TEXT, SavedFile, Shape, TRANSITION_MS, Tone, cuts_text, demo_model,
-    is_canvas, left_out_text, placeholder_text,
+    ArchDiscovery, ArchLayout, ArchModel, ArchStatus, ArchView, CARD_LINE, CARD_NAME_ROW, Cut,
+    Diagram, ElementId, ElementKind, GLIDE_MS, HIGHLIGHT_MS, INVALID_TEXT, LegendKey, Lod,
+    MAX_PARTS, NEWER_TEXT, NODE_STEPPED, STALE_TEXT, SavedFile, Shape, TRANSITION_MS, Tone,
+    arch_move, cuts_text, demo_model, is_canvas, left_out_text, level_of_detail, placeholder_text,
+    tone_and_icon,
 };
 use gitaverse_ui_model::demo::DEMO_NOW;
 use gitaverse_ui_model::test_support::{FakeBridge, bridge_error};
 use gitaverse_ui_model::{AppStore, GitBridge, StoreDeps, ThemeKind, ViewHooks};
 use gitaverse_ui_theme::{IconName, StoreHandle, Theme};
 use gpui::{
-    AppContext as _, Bounds, Entity, Modifiers, Pixels, ScrollDelta, ScrollWheelEvent,
-    TestAppContext, TouchPhase, VisualTestContext, point, px, size,
+    AppContext as _, Bounds, Entity, Modifiers, MouseButton, Pixels, Point, ScrollDelta,
+    ScrollWheelEvent, TestAppContext, TouchPhase, VisualTestContext, point, px, size,
 };
 
 const SHOP: &str = "/home/ana/code/shop";
+/// The band along a card's left edge (ui-spec.md section 5.1: 5 px).
+const BAND: f32 = 5.0;
+/// A card's plain border (ui-spec.md section 5.1: 1 px).
+const BORDER: f32 = 1.0;
+/// Where a picture larger than the canvas starts (the mock's `fitView`).
+const FIT_EDGE: f32 = 8.0;
+/// The floor of the automatic fit (the mock's).
+const AUTO_FIT_MIN: f64 = 0.5;
+/// The largest zoom a fit chooses (the mock's).
+const FIT_MAX: f64 = 1.25;
+/// The view's window at the app's default size (the window's height less the title bar, the
+/// toolbar and the status bar).
+const DEFAULT_VIEW: (f32, f32) = (1440.0, 738.0);
 
 struct Win<'a> {
     store: Arc<AppStore>,
@@ -351,10 +366,119 @@ impl Win<'_> {
         }
     }
 
+    fn drawn_offset(&mut self) -> (f32, f32) {
+        let view = self.view.clone();
+        self.window
+            .update(|_, cx| view.read(cx).diagram().read(cx).drawn_offset())
+    }
+
+    fn first_drawn(&mut self) -> Option<(f64, (f32, f32))> {
+        let view = self.view.clone();
+        self.window
+            .update(|_, cx| view.read(cx).diagram().read(cx).first_drawn())
+    }
+
+    fn canvas_size(&mut self) -> (f32, f32) {
+        let c = self.bounds("arch-canvas");
+        (f32::from(c.size.width), f32::from(c.size.height))
+    }
+
+    /// The zoom and the offset the mock's `fitView` gives the shown layout on the canvas, with
+    /// the zoom's floor `floor`.
+    fn fit_of(&mut self, floor: f64) -> (f64, (f32, f32)) {
+        let layout = self.layout();
+        let (w, h) = self.canvas_size();
+        let zoom = (f64::from(w) / layout.width)
+            .min(f64::from(h) / layout.height)
+            .clamp(floor, FIT_MAX);
+        let zoom = ((zoom * 100.0 + 1e-9).floor() / 100.0).max(floor);
+        (zoom, place_of(&layout, zoom, (w, h)))
+    }
+
+    /// Asserts that the picture is drawn at `zoom` and `offset`.
+    fn assert_drawn(&mut self, (zoom, offset): (f64, (f32, f32)), what: &str) {
+        let got = (self.drawn_zoom(), self.drawn_offset());
+        assert!(
+            (got.0 - zoom).abs() < 1e-6
+                && (got.1.0 - offset.0).abs() < 0.01
+                && (got.1.1 - offset.1).abs() < 0.01,
+            "{what}: drawn at {got:?}, want {:?}",
+            (zoom, offset)
+        );
+    }
+
+    /// Asserts that every card of the layout lies inside the canvas.
+    fn assert_cards_inside(&mut self, what: &str) {
+        let canvas = self.bounds("arch-canvas");
+        for n in &self.layout().nodes {
+            let b = self.bounds(&format!("arch-card-{}", n.key));
+            assert!(
+                inside(b, canvas),
+                "{what}: {} at {b:?} is not inside the canvas {canvas:?}",
+                n.title
+            );
+        }
+    }
+
+    fn user_moved(&mut self) -> bool {
+        let view = self.view.clone();
+        self.window
+            .update(|_, cx| view.read(cx).diagram().read(cx).user_moved())
+    }
+
+    fn resize(&mut self, w: f32, h: f32) {
+        self.window.simulate_resize(size(px(w), px(h)));
+        self.settle();
+    }
+
+    /// A point of the canvas no card or label covers: its top left corner.
+    fn empty_spot(&mut self) -> Point<Pixels> {
+        let c = self.bounds("arch-canvas");
+        point(c.origin.x + px(3.0), c.origin.y + px(3.0))
+    }
+
+    /// A drag with the left button from `from` by `by`, released at `to` (where the pointer
+    /// ends up, or a card that moved under it).
+    fn drag(&mut self, from: Point<Pixels>, by: (f32, f32), release: Option<Point<Pixels>>) {
+        let m = Modifiers::none();
+        self.window.simulate_mouse_down(from, MouseButton::Left, m);
+        let at = point(from.x + px(by.0), from.y + px(by.1));
+        self.window
+            .simulate_mouse_move(at, Some(MouseButton::Left), m);
+        self.settle();
+        let up = release.unwrap_or(at);
+        self.window.simulate_mouse_up(up, MouseButton::Left, m);
+        self.settle();
+    }
+
     /// The width a card of `key` is drawn at.
     fn card_width(&mut self, key: &str) -> f32 {
         f32::from(self.bounds(&format!("arch-card-{key}")).size.width)
     }
+}
+
+/// Where a picture of `layout` at `zoom` stands on a canvas of `size` (the mock's `fitView`):
+/// centred on each axis, or 8 px from the edge where it is larger than the canvas.
+fn place_of(layout: &ArchLayout, zoom: f64, (w, h): (f32, f32)) -> (f32, f32) {
+    #[expect(clippy::cast_possible_truncation, reason = "a picture's size")]
+    let (pw, ph) = ((layout.width * zoom) as f32, (layout.height * zoom) as f32);
+    (
+        if pw > w { FIT_EDGE } else { (w - pw) / 2.0 },
+        if ph > h { FIT_EDGE } else { (h - ph) / 2.0 },
+    )
+}
+
+/// `b` lies inside `outer` (within 0.6 px).
+fn inside(b: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    let tol = px(0.6);
+    b.origin.x >= outer.origin.x - tol
+        && b.origin.y >= outer.origin.y - tol
+        && b.origin.x + b.size.width <= outer.origin.x + outer.size.width + tol
+        && b.origin.y + b.size.height <= outer.origin.y + outer.size.height + tol
+}
+
+fn near(a: Pixels, b: f32) -> bool {
+    (f32::from(a) - b).abs() < 0.6
 }
 
 // ------------------------------------------------------------------ whole-view states
@@ -512,7 +636,13 @@ fn the_tabs_switch_diagrams_and_draw_every_part_at_its_rectangle(cx: &mut TestAp
         assert!(w.has("arch-canvas"), "{d:?} draws a canvas");
         let layout = w.layout();
         assert!(!layout.nodes.is_empty(), "the demo draws {d:?}");
-        w.assert_cards_at(1.0);
+        // The diagram opens fitted: drawn at the state's zoom, whatever it is.
+        let z = w.drawn_zoom();
+        assert!(
+            (z - w.v().zoom).abs() < 1e-9,
+            "{d:?}: the state has the drawn zoom"
+        );
+        w.assert_cards_at(z);
         for n in &layout.nodes {
             assert!(
                 w.has(&format!("arch-card-{}-tone-{}", n.key, n.tone.name())),
@@ -825,6 +955,9 @@ fn a_tick_renders_only_the_dots_and_an_idle_diagram_rests(cx: &mut TestAppContex
 #[gpui::test]
 fn fit_and_the_zoom_keys_glide_and_a_wheel_zoom_ends_a_glide(cx: &mut TestAppContext) {
     let mut w = demo_on(cx, Diagram::Containers);
+    // The diagram opened fitted; at 100 % Fit has somewhere to go.
+    w.store.set_arch_zoom(1.0);
+    w.settle();
     w.focus_canvas();
     let z0 = w.v().zoom;
     w.keys("0");
@@ -1045,6 +1178,9 @@ fn the_canvas_keys_move_select_clear_and_zoom(cx: &mut TestAppContext) {
     // Zoom keys, without motion so that the state and the picture agree at once.
     w.click("chip-arch-motion");
     w.focus_canvas();
+    // The diagram opened fitted: `1` is 100 %, and the steps go from there.
+    w.keys("1");
+    assert!((w.v().zoom - 1.0).abs() < 1e-6);
     w.keys("+");
     assert!((w.v().zoom - 1.1).abs() < 1e-6);
     w.keys("-");
@@ -1216,4 +1352,521 @@ fn tab_goes_from_the_canvas_to_the_legend_the_corner_the_outline_and_details(
         more += 1;
         assert!(more < 10, "Tab reaches Details after the outline");
     }
+}
+
+// ------------------------------------------------------------------ a card's rows and band
+
+/// Asserts that every row of every card lies inside its card and is as high as its measure
+/// times the drawn zoom, that the kind line starts at the name's x and the further lines at the
+/// chip's, and that an entity's and a component's card have no path row.
+fn assert_rows(w: &mut Win<'_>, what: &str) {
+    let z = w.drawn_zoom();
+    assert_eq!(
+        level_of_detail(z),
+        Lod::Full,
+        "{what}: the whole card at {z}"
+    );
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a card's measures at a zoom"
+    )]
+    let (row, line) = ((CARD_NAME_ROW * z) as f32, (CARD_LINE * z) as f32);
+    for n in &w.layout().nodes {
+        let key = &n.key;
+        let card = w.bounds(&format!("arch-card-{key}"));
+        let name = w.bounds(&format!("arch-card-{key}-name"));
+        assert!(inside(name, card), "{what}: {key}'s name row is inside");
+        assert!(
+            near(name.size.height, row),
+            "{what}: {key}'s name row {name:?}"
+        );
+        let kind = w.bounds(&format!("arch-card-{key}-kind"));
+        assert!(inside(kind, card), "{what}: {key}'s kind line is inside");
+        assert!(
+            near(kind.size.height, line),
+            "{what}: {key}'s kind line {kind:?}"
+        );
+        assert!(kind.origin.y >= name.origin.y + name.size.height - px(0.6));
+        let title = w.bounds(&format!("arch-card-{key}-title"));
+        let kind_text = w.bounds(&format!("arch-card-{key}-kind-text"));
+        assert!(
+            near(kind_text.origin.x, f32::from(title.origin.x)),
+            "{what}: {key}'s kind line starts under the name"
+        );
+        let lines = n.card_lines();
+        let mut last = kind;
+        for i in 0..lines.len() {
+            let b = w.bounds(&format!("arch-card-{key}-line-{i}"));
+            assert!(
+                inside(b, card),
+                "{what}: {key}'s line {i} {b:?} in {card:?}"
+            );
+            assert!(near(b.size.height, line), "{what}: {key}'s line {i} {b:?}");
+            assert!(
+                near(b.origin.x, f32::from(name.origin.x)),
+                "flush with the chip"
+            );
+            assert!(b.origin.y >= last.origin.y + last.size.height - px(0.6));
+            last = b;
+        }
+        assert!(!w.has(&format!("arch-card-{key}-line-{}", lines.len())));
+        if n.shape == Shape::Entity || n.kind == Some(ElementKind::Component) {
+            assert_eq!(lines.len(), n.extra.len(), "{what}: {key} has no path row");
+        }
+    }
+}
+
+#[gpui::test]
+fn every_row_of_a_card_fits_its_card_at_the_fitted_zoom_and_at_100(cx: &mut TestAppContext) {
+    let mut w = demo(cx);
+    // Without motion a new layout is drawn in the same frame.
+    w.store.set_arch_motion(false);
+    w.settle();
+    let env = w.v().model.unwrap().environments[0].id.clone();
+    for (d, with_env) in [
+        (Diagram::Context, false),
+        (Diagram::Containers, false),
+        (Diagram::Containers, true),
+        (Diagram::Components, false),
+        (Diagram::Data, false),
+        (Diagram::Pipelines, false),
+    ] {
+        // Each diagram comes on screen afresh, without a zoom the user chose.
+        w.store.set_arch_diagram(Diagram::Overview);
+        w.store.set_arch_environment(with_env.then(|| env.clone()));
+        w.settle();
+        w.store.set_arch_diagram(d);
+        w.settle();
+        let what = format!("{d:?}{}", if with_env { " in an environment" } else { "" });
+        let fit = w.fit_of(AUTO_FIT_MIN);
+        w.assert_drawn(fit, &what);
+        assert_rows(&mut w, &format!("{what}, fitted"));
+        w.store.set_arch_zoom(1.0);
+        w.settle();
+        assert_rows(&mut w, &format!("{what}, at 100 %"));
+        w.store.fit_arch_zoom(1.0);
+    }
+    // The entity's and the component's cards were among them.
+    w.store.set_arch_diagram(Diagram::Data);
+    w.settle();
+    assert!(w.layout().nodes.iter().all(|n| n.shape == Shape::Entity));
+}
+
+#[gpui::test]
+fn the_band_is_the_left_edge_of_the_cards_own_outline(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    for zoom in [None, Some(1.0)] {
+        if let Some(z) = zoom {
+            w.store.set_arch_zoom(z);
+            w.settle();
+        }
+        #[expect(clippy::cast_possible_truncation, reason = "a zoom")]
+        let z = w.drawn_zoom() as f32;
+        let layout = w.layout();
+        let part = layout
+            .nodes
+            .iter()
+            .find(|n| n.shape == Shape::Part)
+            .unwrap();
+        let external = layout
+            .nodes
+            .iter()
+            .find(|n| n.shape == Shape::External)
+            .unwrap();
+        for n in [part, external] {
+            let card = w.bounds(&format!("arch-card-{}", n.key));
+            let band = w.bounds(&format!("arch-card-{}-band", n.key));
+            let fill = w.bounds(&format!("arch-card-{}-fill", n.key));
+            // The band's layer covers the whole inside of the card.
+            assert!(near(band.origin.x, f32::from(card.origin.x) + BORDER * z));
+            assert!(near(band.origin.y, f32::from(card.origin.y) + BORDER * z));
+            assert!(near(
+                band.size.width,
+                f32::from(card.size.width) - 2.0 * BORDER * z
+            ));
+            assert!(near(
+                band.size.height,
+                f32::from(card.size.height) - 2.0 * BORDER * z
+            ));
+            // The fill's layer starts a band's width further right and covers the rest.
+            assert!(
+                near(fill.origin.x, f32::from(band.origin.x) + BAND * z),
+                "{}",
+                n.key
+            );
+            assert!(near(
+                fill.origin.x + fill.size.width,
+                f32::from(band.origin.x + band.size.width)
+            ));
+            assert!(near(fill.origin.y, f32::from(band.origin.y)));
+            assert!(near(fill.size.height, f32::from(band.size.height)));
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the fit
+
+#[gpui::test]
+fn a_diagram_opens_fitted_in_its_first_frame_with_cards(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let fit = w.fit_of(AUTO_FIT_MIN);
+    assert!(
+        fit.0 < 1.0,
+        "the demo's Containers is wider than the canvas"
+    );
+    let first = w.first_drawn().expect("cards were drawn");
+    assert!(
+        (first.0 - fit.0).abs() < 1e-6
+            && (first.1.0 - fit.1.0).abs() < 0.01
+            && (first.1.1 - fit.1.1).abs() < 0.01,
+        "the first frame with cards is the fitted one: {first:?}, want {fit:?}"
+    );
+    w.assert_drawn(fit, "Containers");
+    assert!(
+        (w.v().zoom - fit.0).abs() < 1e-9,
+        "the state has the fitted zoom"
+    );
+    assert!(
+        w.v().user_zoom.is_empty(),
+        "a fit is not a zoom the user chose"
+    );
+    w.assert_cards_inside("Containers");
+    // A change of diagram fits the new one.
+    w.click("tab-arch-tab-data");
+    let fit = w.fit_of(AUTO_FIT_MIN);
+    w.assert_drawn(fit, "Data");
+    let first = w.first_drawn().unwrap();
+    assert!(
+        (first.0 - fit.0).abs() < 1e-6,
+        "Data's first frame is fitted"
+    );
+    w.assert_cards_inside("Data");
+}
+
+#[gpui::test]
+fn every_diagram_of_the_demo_opens_inside_the_canvas_at_the_default_window(
+    cx: &mut TestAppContext,
+) {
+    let mut w = demo(cx);
+    w.resize(DEFAULT_VIEW.0, DEFAULT_VIEW.1);
+    for d in Diagram::ALL.into_iter().filter(|d| is_canvas(*d)) {
+        w.click(&format!("tab-arch-tab-{}", d.name()));
+        let fit = w.fit_of(AUTO_FIT_MIN);
+        w.assert_drawn(fit, &format!("{d:?}"));
+        w.assert_cards_inside(&format!("{d:?}"));
+    }
+}
+
+#[gpui::test]
+fn a_picture_larger_than_the_canvas_opens_at_half_from_the_edge(cx: &mut TestAppContext) {
+    let mut w = shop(cx, Some(found(with_containers(30))));
+    w.click("tab-arch-tab-containers");
+    let layout = w.layout();
+    let (cw, ch) = w.canvas_size();
+    #[expect(clippy::cast_possible_truncation, reason = "a picture's size")]
+    let (pw, ph) = ((layout.width * 0.5) as f32, (layout.height * 0.5) as f32);
+    assert!(ph > ch && pw < cw, "taller than the canvas even at 50 %");
+    w.assert_drawn((0.5, ((cw - pw) / 2.0, FIT_EDGE)), "a tall picture");
+}
+
+#[gpui::test]
+fn a_resize_fits_again_until_the_user_moves_the_view(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_motion(false);
+    w.settle();
+    let layouts = w.store.arch_layouts_built();
+    let paths = w.count(ArchitectureView::paths_built);
+    w.resize(1200.0, 760.0);
+    let fit = w.fit_of(AUTO_FIT_MIN);
+    w.assert_drawn(fit, "after a resize");
+    assert!(!w.user_moved());
+    // A drag: the view is the user's, and a resize leaves it.
+    let from = w.empty_spot();
+    w.drag(from, (60.0, 40.0), None);
+    assert!(w.user_moved());
+    let kept = (w.drawn_zoom(), w.drawn_offset());
+    w.resize(1440.0, 900.0);
+    w.assert_drawn(kept, "a resize after a drag");
+    // Fit gives the view back to the fit, exactly; a resize fits again.
+    w.click("button-arch-fit");
+    assert!(!w.user_moved());
+    assert!(w.v().user_zoom.is_empty());
+    w.resize(1100.0, 700.0);
+    let exact = w.fit_of(gitaverse_ui_model::ARCH_ZOOM_MIN);
+    w.assert_drawn(exact, "a resize after Fit");
+    // A wheel zoom: the view is the user's.
+    let centre = w.bounds("arch-canvas").center();
+    w.window.simulate_event(ScrollWheelEvent {
+        position: centre,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(10.0))),
+        modifiers: Modifiers::control(),
+        touch_phase: TouchPhase::Moved,
+    });
+    w.settle();
+    assert!(w.user_moved());
+    assert!(w.v().user_zoom.contains_key(&Diagram::Containers));
+    let kept = (w.drawn_zoom(), w.drawn_offset());
+    w.resize(1300.0, 820.0);
+    w.assert_drawn(kept, "a resize after a wheel zoom");
+    // `0` fits; `+` makes the view the user's again.
+    w.focus_canvas();
+    w.keys("0");
+    assert!(!w.user_moved());
+    w.keys("+");
+    assert!(w.user_moved());
+    let kept = (w.drawn_zoom(), w.drawn_offset());
+    w.resize(1440.0, 900.0);
+    w.assert_drawn(kept, "a resize after +");
+    // None of it laid anything out or built a path.
+    assert_eq!(w.store.arch_layouts_built(), layouts);
+    assert_eq!(w.count(ArchitectureView::paths_built), paths);
+}
+
+#[gpui::test]
+fn a_diagram_the_user_zoomed_comes_back_at_that_zoom(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_motion(false);
+    w.focus_canvas();
+    w.keys("+");
+    let chosen = w.v().zoom;
+    assert_eq!(w.v().user_zoom.get(&Diagram::Containers), Some(&chosen));
+    w.click("tab-arch-tab-data");
+    let fit = w.fit_of(AUTO_FIT_MIN);
+    w.assert_drawn(fit, "Data, fitted");
+    assert!(!w.v().user_zoom.contains_key(&Diagram::Data));
+    w.click("tab-arch-tab-containers");
+    let layout = w.layout();
+    let place = place_of(&layout, chosen, w.canvas_size());
+    w.assert_drawn((chosen, place), "Containers at the zoom the user chose");
+    assert!(w.user_moved());
+    // `0` fits it, lets the zoom go, and a resize fits again.
+    w.focus_canvas();
+    w.keys("0");
+    assert!(w.v().user_zoom.is_empty());
+    w.resize(1200.0, 800.0);
+    let exact = w.fit_of(gitaverse_ui_model::ARCH_ZOOM_MIN);
+    w.assert_drawn(exact, "a resize after 0");
+}
+
+// ------------------------------------------------------------------ the pointer
+
+#[gpui::test]
+fn a_click_makes_the_part_the_keyboards_and_the_empty_canvas_clears(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_motion(false);
+    w.settle();
+    let layout = w.layout();
+    let layouts = w.store.arch_layouts_built();
+    let paths = w.count(ArchitectureView::paths_built);
+    let api = w.part("api");
+    let api_id = w.id_of("api");
+    w.click(&format!("arch-card-{api}"));
+    assert_eq!(w.v().selection, Some(api_id.clone()));
+    assert_eq!(w.v().cursor, Some(api_id.clone()));
+    // A pointer click leaves no focus frame and no ring.
+    assert!(!w.has("arch-canvas-focus-frame"));
+    assert!(!w.has(&format!("arch-card-{api}-ring")));
+    // The arrow keys go on from the clicked part.
+    let i = layout.node_by_key(&api).unwrap();
+    let (dir, key) = [
+        (Move::Down, "down"),
+        (Move::Up, "up"),
+        (Move::Right, "right"),
+    ]
+    .into_iter()
+    .find(|(m, _)| arch_move(&layout, i, *m).is_some())
+    .expect("a part next to api");
+    let want = layout.nodes[arch_move(&layout, i, dir).unwrap()].clone();
+    w.keys(key);
+    assert_eq!(w.v().cursor, want.id.clone(), "{key} from api");
+    // After a key the focus marks are drawn.
+    assert!(w.has("arch-canvas-focus-frame"));
+    assert!(w.has(&format!("arch-card-{}-ring", want.key)));
+    // A click on the empty canvas clears the selection and the keyboard's part.
+    let spot = w.empty_spot();
+    w.window.simulate_click(spot, Modifiers::none());
+    w.settle();
+    assert_eq!(w.v().selection, None);
+    assert_eq!(w.v().cursor, None);
+    assert!(!w.has("arch-canvas-focus-frame"));
+    // A selection lays nothing out and builds no path.
+    assert_eq!(w.store.arch_layouts_built(), layouts);
+    assert_eq!(w.count(ArchitectureView::paths_built), paths);
+}
+
+#[gpui::test]
+fn the_end_of_a_drag_neither_selects_nor_clears(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    w.store.set_arch_motion(false);
+    w.settle();
+    let api = w.part("api");
+    let api_id = w.id_of("api");
+    w.click(&format!("arch-card-{api}"));
+    assert_eq!(w.v().selection, Some(api_id.clone()));
+    // A drag that ends on the empty canvas.
+    let from = w.empty_spot();
+    w.drag(from, (50.0, 30.0), None);
+    assert_eq!(w.v().selection, Some(api_id.clone()));
+    assert_eq!(w.v().cursor, Some(api_id.clone()));
+    // A drag that ends on a card.
+    let web = w.part("web");
+    let from = w.empty_spot();
+    let m = Modifiers::none();
+    w.window.simulate_mouse_down(from, MouseButton::Left, m);
+    let at = point(from.x + px(30.0), from.y + px(30.0));
+    w.window.simulate_mouse_move(at, Some(MouseButton::Left), m);
+    w.settle();
+    let card = w.bounds(&format!("arch-card-{web}")).center();
+    w.window
+        .simulate_mouse_move(card, Some(MouseButton::Left), m);
+    w.settle();
+    let card = w.bounds(&format!("arch-card-{web}")).center();
+    w.window.simulate_mouse_up(card, MouseButton::Left, m);
+    w.settle();
+    assert_eq!(
+        w.v().selection,
+        Some(api_id.clone()),
+        "the drag selected nothing"
+    );
+    assert_eq!(w.v().cursor, Some(api_id));
+}
+
+// ------------------------------------------------------------------ chips, Flows, Details
+
+#[gpui::test]
+fn an_actors_chip_is_round_wherever_it_is_drawn(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Context);
+    let model = w.v().model.unwrap();
+    let actor = model.actors.first().cloned().expect("the demo's actor");
+    // The legend's entry of the kind Actor.
+    assert!(w.has(&format!("arch-legend-{}-chip-round", Tone::Actor.name())));
+    for tone in Tone::KINDS.into_iter().filter(|t| *t != Tone::Actor) {
+        assert!(!w.has(&format!("arch-legend-{}-chip-round", tone.name())));
+    }
+    // The outline's row (filtered to it, so that it is on screen).
+    w.store.set_arch_filter(&actor.name);
+    w.settle();
+    assert!(w.has(&format!("arch-outline-{}-chip-round", actor.id)));
+    w.store.set_arch_filter("");
+    w.settle();
+    // A relation row of Details whose other end is the actor.
+    let part = model
+        .relations
+        .iter()
+        .find(|r| r.from.kind() == ElementKind::Actor)
+        .map(|r| r.to.clone())
+        .expect("the actor uses a part");
+    let rel = gitaverse_ui_model::architecture::details(&model, None, &part)
+        .unwrap()
+        .relations
+        .into_iter()
+        .find(|r| r.other.kind() == ElementKind::Actor)
+        .expect("a relation with the actor");
+    w.store.select_arch_element(Some(part));
+    w.settle();
+    assert!(w.has(&format!("arch-relation-{}-chip-round", rel.id)));
+    // In Components the same colour is a layer: square.
+    w.click("tab-arch-tab-components");
+    for g in &w.layout().groups {
+        assert!(!w.has(&format!("arch-legend-{}-chip-round", g.tone.name())));
+    }
+    // The Overview's rows of the demo are not actors: square.
+    w.click("tab-arch-tab-overview");
+    let api = model.containers.iter().find(|c| &*c.name == "api").unwrap();
+    assert!(w.has(&format!("arch-overview-row-{}-chip-square", api.id)));
+}
+
+#[gpui::test]
+fn the_flows_rows_carry_the_chips_of_their_parts(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Flows);
+    let model = w.v().model.unwrap();
+    let tab = gitaverse_ui_model::architecture::flows_tab(&model);
+    let shape = |id: &ElementId| {
+        if id.kind() == ElementKind::Actor {
+            "round"
+        } else {
+            "square"
+        }
+    };
+    for f in &tab.deploy {
+        for s in &f.steps {
+            let row = format!("arch-flow-step-{}-{}", f.id, s.number);
+            for (end, id) in [("from", &s.from), ("to", &s.to)] {
+                let tone = tone_and_icon(&model, id).0;
+                let marker = format!("{row}-{end}-tone-{}-{}", tone.name(), shape(id));
+                assert!(w.has(&marker), "{marker}");
+                assert!(inside(w.bounds(&marker), w.bounds(&row)));
+            }
+        }
+    }
+    for g in &tab.groups {
+        for (i, r) in g.rows.iter().enumerate() {
+            let tone = tone_and_icon(&model, &r.container).0;
+            let marker = format!(
+                "arch-entry-{}-{i}-chip-tone-{}-{}",
+                g.title,
+                tone.name(),
+                shape(&r.container)
+            );
+            assert!(w.has(&marker), "{marker}");
+        }
+    }
+}
+
+#[gpui::test]
+fn a_long_evidence_place_stays_in_a_narrow_panel(cx: &mut TestAppContext) {
+    let mut m = demo_model();
+    let api = m.containers.iter_mut().find(|c| &*c.name == "api").unwrap();
+    api.evidence[0].path = Arc::from("crates/example-adapter-hosting-service/Cargo.toml");
+    let mut w = shop(cx, Some(found(m)));
+    w.click("tab-arch-tab-containers");
+    let api = w.part("api");
+    w.click(&format!("arch-card-{api}"));
+    let panel = w.bounds("arch-details");
+    let row = w.bounds("arch-evidence-0");
+    let place = w.bounds("arch-evidence-0-place");
+    let word = w.bounds("arch-evidence-0-confidence");
+    let matched = w.bounds("arch-evidence-0-matched");
+    assert!(inside(row, panel), "the row stays in the panel");
+    assert!(inside(place, row), "the place's box ends inside the row");
+    assert!(
+        inside(word, panel),
+        "the confidence word is still in the panel"
+    );
+    assert!(word.origin.x >= place.origin.x + place.size.width - px(0.6));
+    assert!(inside(matched, row));
+    assert!(matched.origin.y >= place.origin.y + place.size.height - px(0.6));
+    let indent = f32::from(gitaverse_ui_theme::metrics::icon::SMALL)
+        + f32::from(gitaverse_ui_theme::metrics::space::PX6);
+    assert!(
+        near(matched.origin.x + px(indent), f32::from(place.origin.x)),
+        "what matched is indented under the place"
+    );
+}
+
+#[gpui::test]
+fn the_outline_and_details_have_heads_level_with_the_pane_head(cx: &mut TestAppContext) {
+    let mut w = demo_on(cx, Diagram::Containers);
+    let pane = w.bounds("arch-head");
+    let height = f32::from(gitaverse_ui_theme::metrics::frame::PANE_HEAD);
+    for head in ["arch-outline-head", "arch-details-head"] {
+        let b = w.bounds(head);
+        assert!(near(b.size.height, height), "{head} {b:?}");
+        assert!(
+            near(b.origin.y, f32::from(pane.origin.y)),
+            "{head} is level"
+        );
+    }
+    assert!(
+        w.bounds("arch-outline-filter").origin.y
+            >= w.bounds("arch-outline-head").origin.y + px(height)
+    );
+    let api = w.part("api");
+    w.click(&format!("arch-card-{api}"));
+    let head = w.bounds("arch-details-head");
+    let content = w.bounds("arch-details-content");
+    assert!(
+        content.origin.y >= head.origin.y + head.size.height - px(0.6),
+        "the content scrolls under the head"
+    );
 }

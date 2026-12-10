@@ -18,9 +18,9 @@ use gitaverse_ui_model::architecture::{
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    Button, FocusRing as _, eyebrow_heading, heading, labelled, static_text,
+    Button, FocusRing as _, eyebrow_heading, heading, labelled, pane_head, static_text,
 };
-use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, theme};
+use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, fonts, path_label, theme};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription,
@@ -31,7 +31,7 @@ use crate::labels::{
     ATTRIBUTES, COPY_PATH_LINE, DETAILS, EVIDENCE, NAMES_ONLY, NOTES, OPEN_FILE, READING_EXCERPT,
     RELATIONS,
 };
-use crate::paint::{badge, chip, icon_of};
+use crate::paint::{badge, chip, chip_shape, icon_of};
 use crate::sizes::{CHIP, DETAILS_KEY, EXCERPT_GUTTER, SMALL_CHIP, SMALL_CHIP_ICON};
 
 /// The details of the active tab's selection.
@@ -94,22 +94,13 @@ impl ArchDetails {
         let open = self.open.contains(&index);
         let debug = format!("arch-evidence-{index}");
         let name = format!("{}, {}, {}", e.place, e.matched, e.confidence_word);
-        let row = div()
-            .id(SharedString::from(format!("arch-evidence-{index}")))
-            .debug_selector(move || debug)
-            .role(Role::Button)
-            .aria_label(name)
-            .aria_expanded(open)
-            .tab_index(0)
-            .focus_ring(t)
+        // Two lines, so that a long place stays in a narrow panel: the place (folders faint) and
+        // the confidence word, then what matched under the place.
+        let first = div()
             .flex()
             .items_center()
             .gap(space::PX6)
-            .px(space::PX6)
-            .py(space::PX4)
-            .rounded(radius::ROW)
-            .cursor_pointer()
-            .hover(|s| s.bg(t.surface))
+            .min_w_0()
             .child(
                 Icon::new(if open {
                     IconName::ExpandMore
@@ -121,27 +112,49 @@ impl ArchDetails {
             )
             .child(
                 div()
-                    .flex_none()
-                    .font_family(fonts::MONO)
-                    .text_size(font::LABEL)
-                    .child(e.place.clone()),
-            )
-            .child(
-                div()
+                    .debug_selector(move || format!("arch-evidence-{index}-place"))
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_size(font::SMALL)
-                    .text_color(t.muted)
-                    .child(e.matched.clone()),
+                    .font_family(fonts::MONO)
+                    .text_size(font::LABEL)
+                    .child(path_label(e.place.clone(), t)),
             )
             .child(
                 div()
+                    .debug_selector(move || format!("arch-evidence-{index}-confidence"))
                     .flex_none()
                     .text_size(font::CAPTION)
                     .text_color(t.faint)
                     .child(e.confidence_word),
-            )
+            );
+        let matched = div()
+            .debug_selector(move || format!("arch-evidence-{index}-matched"))
+            .min_w_0()
+            .pl(icon::SMALL + space::PX6)
+            .truncate()
+            .text_size(font::SMALL)
+            .text_color(t.muted)
+            .child(e.matched.clone());
+        let row = div()
+            .id(SharedString::from(format!("arch-evidence-{index}")))
+            .debug_selector(move || debug)
+            .role(Role::Button)
+            .aria_label(name)
+            .aria_expanded(open)
+            .tab_index(0)
+            .focus_ring(t)
+            .flex()
+            .flex_col()
+            .gap(space::PX2)
+            .min_w_0()
+            .px(space::PX6)
+            .py(space::PX4)
+            .rounded(radius::ROW)
+            .cursor_pointer()
+            .hover(|s| s.bg(t.surface))
+            .child(first)
+            .child(matched)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.toggle_evidence(index, cx);
             }));
@@ -301,14 +314,19 @@ fn relation_row(r: &DetailRelation, store: &Arc<AppStore>, t: &Theme) -> AnyElem
                 .text_color(t.muted)
                 .child(if r.outgoing { "→" } else { "←" }),
         )
-        .child(chip(
-            t.arch_color(r.other_tone),
-            r.other_icon,
-            SMALL_CHIP,
-            SMALL_CHIP_ICON,
-            false,
-            t,
-        ))
+        .child({
+            let round = r.other.kind() == ElementKind::Actor;
+            let debug = format!("arch-relation-{}-chip-{}", r.id, chip_shape(round));
+            chip(
+                t.arch_color(r.other_tone),
+                r.other_icon,
+                SMALL_CHIP,
+                SMALL_CHIP_ICON,
+                round,
+                t,
+            )
+            .debug_selector(move || debug)
+        })
         .child(
             div()
                 .flex_none()
@@ -554,6 +572,10 @@ impl Render for ArchDetails {
                     .into_any_element(),
             ],
         };
+        // The head stays in place while the content scrolls under it.
+        let head = pane_head(&t)
+            .debug_selector(|| "arch-details-head".to_owned())
+            .child(eyebrow_heading("arch-details-heading", DETAILS, &t));
         div()
             .id("arch-details")
             .debug_selector(|| "arch-details".to_owned())
@@ -565,8 +587,18 @@ impl Render for ArchDetails {
             .flex_col()
             .size_full()
             .min_h_0()
-            .p(space::PX12)
-            .overflow_y_scroll()
-            .children(content)
+            .child(head)
+            .child(
+                div()
+                    .id("arch-details-content")
+                    .debug_selector(|| "arch-details-content".to_owned())
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .p(space::PX12)
+                    .overflow_y_scroll()
+                    .children(content),
+            )
     }
 }

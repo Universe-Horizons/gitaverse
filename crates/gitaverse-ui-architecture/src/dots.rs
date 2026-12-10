@@ -137,9 +137,10 @@ impl Render for ArchDots {
         let t = *theme(cx);
         let now = self.app_store(cx).now_ms();
         let reduce = cx.reduce_motion();
+        let drawn = self.diagram.read(cx).showing();
         let shown = s
             .active_architecture()
-            .filter(|v| v.shown && is_canvas(v.diagram) && !reduce);
+            .filter(|v| v.shown && is_canvas(v.diagram) && !reduce && drawn);
         let (marks, running, vp) = match shown.and_then(|v| v.layout.clone().map(|l| (v, l))) {
             Some((v, layout)) => {
                 let hl = highlight(v, &layout);

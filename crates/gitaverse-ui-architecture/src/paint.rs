@@ -107,6 +107,12 @@ pub(crate) fn chip(
         .child(Icon::new(icon_of(icon)).size(icon_size).color(t.ink))
 }
 
+/// The word a chip's test marker carries for its shape: an actor's chip is round wherever it
+/// is drawn (ui-spec.md section 5.1).
+pub(crate) const fn chip_shape(round: bool) -> &'static str {
+    if round { "round" } else { "square" }
+}
+
 /// A solid status badge (section 15.3): the status colour, its icon and its word in `ink`,
 /// `font::BADGE` semibold, 16 px high at 100 %; with `word` false only the icon (a card below
 /// 40 % zoom). `None` for an unchanged part.

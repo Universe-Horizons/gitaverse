@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchNode, Confidence, Lod, Shape, Status, Strength, confidence_chip,
+    ArchNode, CARD_LINE, CARD_NAME_ROW, Confidence, Lod, Shape, Status, Strength, confidence_chip,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{TOOLTIP_DELAY, focus_ring_shadows, tooltip};
@@ -26,7 +26,7 @@ use crate::labels::color_tag;
 use crate::paint::{alpha, badge, card_tint, chip, mix, status_color};
 use crate::sizes::{
     BADGE_HEIGHT, BADGE_INSET, BAND, BORDER, CHIP, HATCH_INTERVAL, HATCH_WIDTH, REMOVED_ALPHA,
-    SELECTED_BORDER, STATUS_BORDER, zoomed,
+    SELECTED_BORDER, STATUS_BORDER, scaled, zoomed,
 };
 
 /// What a card is drawn with at one moment.
@@ -51,6 +51,8 @@ pub(super) struct CardSpec<'a> {
     pub(super) selected: bool,
     /// It is the keyboard's part while the canvas has the focus: the active descendant.
     pub(super) active: bool,
+    /// Its focus ring is drawn: it is the active part and the last input was the keyboard.
+    pub(super) ring: bool,
     /// How much of it the zoom shows.
     pub(super) lod: Lod,
 }
@@ -146,31 +148,59 @@ pub(super) fn card(
         Lod::Names => font::TITLE,
         Lod::Full | Lod::Marks => font::UI,
     };
+    // The rows stand on the view model's measures times the zoom: the name row as high as the
+    // chip, every further line one line high, none of them shrinking, the block centred.
+    let name_row = scaled(CARD_NAME_ROW, z);
+    let line = scaled(CARD_LINE, z);
     let name = div()
+        .debug_selector({
+            let key = key.clone();
+            move || format!("arch-card-{key}-title")
+        })
         .flex_1()
         .min_w_0()
         .truncate()
         .text_size(zoomed(name_size, z))
+        .line_height(name_row)
         .font_weight(font::SEMIBOLD)
         .text_color(if removed { t.muted } else { t.text })
         .when(removed, Styled::line_through)
         .child(n.title.clone());
     let head = div()
+        .debug_selector({
+            let key = key.clone();
+            move || format!("arch-card-{key}-name")
+        })
         .flex()
+        .flex_none()
         .items_center()
         .gap(zoomed(space::PX6, z))
+        .h(name_row)
         .min_w_0()
         .child(chip_el)
         .when(spec.lod != Lod::Marks, |d| d.child(name));
+    // The kind line starts under the name, not under the chip.
     let kind_line = div()
+        .debug_selector({
+            let key = key.clone();
+            move || format!("arch-card-{key}-kind")
+        })
         .flex()
+        .flex_none()
         .items_center()
         .gap(zoomed(space::PX6, z))
+        .h(line)
         .min_w_0()
+        .pl(zoomed(CHIP + space::PX6, z))
         .text_size(zoomed(font::CAPTION, z))
+        .line_height(line)
         .text_color(t.muted)
         .child(
             div()
+                .debug_selector({
+                    let key = key.clone();
+                    move || format!("arch-card-{key}-kind-text")
+                })
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -186,50 +216,74 @@ pub(super) fn card(
             )
         });
     let lines = n
-        .path
-        .iter()
-        .chain(n.extra.iter())
-        .map(|line| {
+        .card_lines()
+        .into_iter()
+        .enumerate()
+        .map(|(i, text)| {
+            let key = key.clone();
             div()
+                .debug_selector(move || format!("arch-card-{key}-line-{i}"))
+                .flex_none()
+                .h(line)
                 .min_w_0()
                 .truncate()
                 .font_family(fonts::MONO)
                 .text_size(zoomed(font::CAPTION, z))
+                .line_height(line)
                 .text_color(t.muted)
-                .child(line.clone())
+                .child(text.to_owned())
         })
         .collect::<Vec<_>>();
     let body = div()
         .flex()
         .flex_col()
         .justify_center()
-        .gap(zoomed(space::PX2, z))
         .size_full()
         .min_w_0()
         .pl(zoomed(BAND + space::PX8, z))
         .pr(zoomed(space::PX8, z))
-        .py(zoomed(space::PX6, z))
         .when(spec.lod == Lod::Marks, |d| d.items_center().px_0())
         .child(head)
         .when(spec.lod == Lod::Full, |d| {
             d.child(kind_line).children(lines)
         });
+    // The band: GPUI clips nothing to a rounded outline and caps a corner at half an element's
+    // shorter side, so a narrow band with rounded corners would stick out of the card's
+    // corners. Instead a layer in the kind's colour fills the whole inside of the card with
+    // its inner radius, and a layer in the card's fill covers it from the band's width on: the
+    // band's outer edge is the card's own outline.
+    let inner = zoomed(corner - border_width, z).max(px(0.0));
     let band = div()
+        .debug_selector({
+            let key = key.clone();
+            move || format!("arch-card-{key}-band")
+        })
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .rounded(inner)
+        .bg(kind_color);
+    let cover = div()
+        .debug_selector({
+            let key = key.clone();
+            move || format!("arch-card-{key}-fill")
+        })
         .absolute()
         .top_0()
         .bottom_0()
-        .left_0()
-        .w(zoomed(BAND, z))
-        .rounded_tl(zoomed(corner, z))
-        .rounded_bl(zoomed(corner, z))
-        .bg(kind_color);
+        .right_0()
+        .left(zoomed(BAND, z))
+        .rounded_tr(inner)
+        .rounded_br(inner)
+        .bg(fill);
     let hatch = removed.then(|| {
         div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .rounded(zoomed(corner, z))
+            .rounded(inner)
             .bg(pattern_slash(
                 t.arch_removed_hatch(),
                 HATCH_WIDTH * crate::sizes::f32_of(z),
@@ -275,10 +329,14 @@ pub(super) fn card(
         .when(plain_border, |d| {
             d.hover(move |s| s.border_color(muted_color))
         })
-        .when(spec.active, |d| d.shadow(focus_ring_shadows(t)))
+        .when(spec.ring, |d| {
+            d.shadow(focus_ring_shadows(t))
+                .child(marker(format!("arch-card-{}-ring", n.key)))
+        })
         .cursor_pointer()
-        .children(hatch)
         .child(band)
+        .child(cover)
+        .children(hatch)
         .child(body)
         .children(badge_el)
         .children(markers.into_iter().map(marker))

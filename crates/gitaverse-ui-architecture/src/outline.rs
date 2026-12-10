@@ -14,12 +14,13 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::AppStore;
 use gitaverse_ui_model::architecture::{
-    ArchModel, ArchView, FILTER_PLACEHOLDER, ICON_KEY, OutlineItem, OutlineRow, OutlineSection,
-    confidence_chip, drawn_in_text, outline,
+    ArchModel, ArchView, ElementKind, FILTER_PLACEHOLDER, ICON_KEY, OutlineItem, OutlineRow,
+    OutlineSection, confidence_chip, drawn_in_text, outline,
 };
 use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{
-    FocusRing as _, TOOLTIP_DELAY, bare_input, filter_box, focus_ring_shadows, static_text, tooltip,
+    FocusRing as _, TOOLTIP_DELAY, bare_input, eyebrow_heading, filter_box, focus_ring_shadows,
+    pane_head, static_text, tooltip,
 };
 use gitaverse_ui_theme::{Icon, IconName, StoreHandle, Theme, theme};
 use gpui::{
@@ -32,7 +33,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{VirtualListScrollHandle, v_virtual_list};
 
 use crate::labels::{FILTER_NAME, NO_MATCH, OUTLINE};
-use crate::paint::{badge, chip, icon_of};
+use crate::paint::{badge, chip, chip_shape, icon_of};
 use crate::sizes::{OUTLINE_INDENT, OUTLINE_ROW, OUTLINE_SECTION, SMALL_CHIP, SMALL_CHIP_ICON};
 
 /// The rows of one model, filter and set of collapsed sections, with their heights.
@@ -438,14 +439,22 @@ fn item_row(
         .when(selected, |d| d.bg(t.accent_soft))
         .when(!selected, |d| d.hover(|s| s.bg(t.surface)))
         .when(ring, |d| d.shadow(focus_ring_shadows(t)))
-        .child(chip(
-            t.arch_color(item.tone),
-            item.icon,
-            SMALL_CHIP,
-            SMALL_CHIP_ICON,
-            false,
-            t,
-        ))
+        .child({
+            let round = item
+                .id
+                .as_ref()
+                .is_some_and(|id| id.kind() == ElementKind::Actor);
+            let debug = format!("arch-outline-{}-chip-{}", item.key, chip_shape(round));
+            chip(
+                t.arch_color(item.tone),
+                item.icon,
+                SMALL_CHIP,
+                SMALL_CHIP_ICON,
+                round,
+                t,
+            )
+            .debug_selector(move || debug)
+        })
         .child(
             div()
                 .flex_none()
@@ -585,6 +594,11 @@ impl Render for ArchOutline {
             .flex_col()
             .size_full()
             .min_h_0()
+            .child(
+                pane_head(&t)
+                    .debug_selector(|| "arch-outline-head".to_owned())
+                    .child(eyebrow_heading("arch-outline-heading", OUTLINE, &t)),
+            )
             .child(filter)
             .child(tree)
             .into_any_element()

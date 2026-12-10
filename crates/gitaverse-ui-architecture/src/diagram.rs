@@ -6,9 +6,19 @@
 //! `arch_frame` gives for the store's time. Every part is a card element at its rectangle
 //! times the zoom being drawn (GPUI has no scale transform), with its opacity from
 //! `highlight_frame`; the links are painted on one canvas under the cards from paths built once
-//! per layout. The zoom is the state's; the pan offset is this view's. Fit, the zoom buttons
-//! and keys and scrolling to a part glide (`glide_frame`); wheel zoom and dragging follow the
-//! hand. While a fade, a transition or a glide runs, each render asks for the next frame.
+//! per layout. The zoom is the state's; the pan offset is this view's.
+//!
+//! A diagram opens fitted to its canvas (the mock's `fitView`): the first time a tab's diagram
+//! is drawn, whenever the shown tab or diagram changes, whenever the canvas's size changes and
+//! when the shown diagram's layout is replaced, for as long as the user has not moved its view.
+//! Dragging, the wheel, a zoom and scrolling to a part move it; from then on the view is the
+//! user's until Fit or `0`. A diagram the user zoomed comes back at that zoom
+//! (`ArchView::user_zoom`). Until the canvas knows its size nothing is drawn on it, so the
+//! first frame with cards is the fitted one; the fitted zoom is drawn at once and handed to the
+//! store in a deferred update. Fit, the zoom buttons and keys and scrolling to a part glide
+//! (`glide_frame`), and so does a fit that follows a new layout of the same diagram; wheel zoom
+//! and dragging follow the hand. While a fade, a transition or a glide runs, each render asks
+//! for the next frame.
 //!
 //! This view is embedded cached: the dots' timer never renders it.
 
@@ -25,8 +35,8 @@ use gitaverse_ui_model::analysis::Move;
 use gitaverse_ui_model::architecture::{
     ArchEdge, ArchLayout, ArchModel, ArchNode, ArchView, Diagram, EDGE_LIT_WIDTH, EDGE_WIDTH,
     ElementId, FrameRef, LABELS_TOOLTIP, NODE_STEPPED, Rect, Shape, Status, Strength, Viewport,
-    arch_frame, canvas_name, edge_strength, glide_frame, highlight, highlight_frame, label_shown,
-    level_of_detail, motion_on, node_strength, placeholder_text,
+    arch_frame, canvas_name, edge_strength, glide_frame, highlight, highlight_frame, is_canvas,
+    label_shown, level_of_detail, motion_on, node_strength, placeholder_text,
 };
 use gitaverse_ui_model::{ARCH_ZOOM_MAX, ARCH_ZOOM_MIN, AppState, AppStore};
 use gitaverse_ui_theme::metrics::{control, font, radius, space};
@@ -57,15 +67,52 @@ const FIT_MAX: f64 = 1.25;
 const REVEAL_MARGIN: f32 = 12.0;
 /// Where a picture larger than the canvas starts after Fit (the mock's `fitView`).
 const FIT_EDGE: f32 = 8.0;
+/// The smallest zoom the automatic fit chooses (the mock's floor), so that names still read;
+/// Fit and `0` go down to the real fit.
+const AUTO_FIT_MIN: f64 = 0.50;
 
-/// A glide of the picture (ui-spec.md section 15.7): from where it was on screen to the state's
-/// zoom and the offset `(to_x, to_y)`.
+/// A glide of the picture (ui-spec.md section 15.7): from where it was on screen to the zoom
+/// `to_zoom` and the offset `(to_x, to_y)`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Glide {
     from: Viewport,
+    to_zoom: f64,
     to_x: f32,
     to_y: f32,
     started_ms: i64,
+}
+
+impl Glide {
+    fn to(self) -> Viewport {
+        Viewport {
+            zoom: self.to_zoom,
+            x: self.to_x,
+            y: self.to_y,
+        }
+    }
+}
+
+/// Who places a diagram's view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// The view fits it by itself, with the mock's floor.
+    Fit,
+    /// The view fits it by itself exactly, as Fit did last (no floor): a resize does not jump
+    /// to 50 %.
+    ExactFit,
+    /// The user moved it (a drag, the wheel, a zoom, a scroll to a part): it stays where they
+    /// left it until Fit.
+    User,
+}
+
+/// What the picture was last placed for: the tab (its key), the diagram, the layout and the
+/// canvas's size.
+#[derive(Debug, Clone)]
+struct Placed {
+    tab: Option<String>,
+    diagram: Diagram,
+    layout: Arc<ArchLayout>,
+    size: (f32, f32),
 }
 
 /// A drag of the picture.
@@ -82,6 +129,8 @@ struct Drawn {
     zoom: f64,
     offset: (f32, f32),
     opacity: HashMap<String, f32>,
+    /// The zoom and the offset of the first frame with cards since the diagram was shown.
+    first: Option<(f64, (f32, f32))>,
 }
 
 /// A part to draw at one moment.
@@ -111,6 +160,17 @@ pub struct ArchDiagram {
     pan: Option<Pan>,
     suppress_click: bool,
     bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// The tab and diagram the canvas's size was last measured for: a diagram that comes on
+    /// screen measures its canvas before it draws anything.
+    measured_for: Option<(Option<String>, Diagram)>,
+    placed: Option<Placed>,
+    /// Who places the shown diagram's view.
+    hold: Hold,
+    /// A zoom this view chose and handed to the store in a deferred update: drawn until the
+    /// state agrees.
+    pending_zoom: Option<f64>,
+    /// The last render drew the picture (the canvas knew its size): the dots draw only then.
+    showing: bool,
     paths: Option<(Arc<ArchLayout>, Rc<Vec<EdgePath>>)>,
     paths_built: usize,
     renders: usize,
@@ -147,6 +207,11 @@ impl ArchDiagram {
             pan: None,
             suppress_click: false,
             bounds: Rc::new(Cell::new(None)),
+            measured_for: None,
+            placed: None,
+            hold: Hold::Fit,
+            pending_zoom: None,
+            showing: false,
             paths: None,
             paths_built: 0,
             renders: 0,
@@ -182,6 +247,17 @@ impl ArchDiagram {
         self.drawn.offset
     }
 
+    /// The zoom and the pan offset of the first frame that drew cards since the shown diagram
+    /// came on screen; `None` before.
+    pub fn first_drawn(&self) -> Option<(f64, (f32, f32))> {
+        self.drawn.first
+    }
+
+    /// Whether the user moved the shown diagram's view (it is no longer fitted by itself).
+    pub fn user_moved(&self) -> bool {
+        self.hold == Hold::User
+    }
+
     /// The opacity the last render painted the card of `key` with; `None` when it drew no such
     /// card.
     pub fn card_opacity(&self, key: &str) -> Option<f32> {
@@ -198,25 +274,25 @@ impl ArchDiagram {
     /// pan and a glide in the same frame as the cards.
     pub fn viewport(&self, zoom: f64, now_ms: i64) -> Viewport {
         match self.glide {
-            Some(g) => {
-                glide_frame(
-                    g.from,
-                    Viewport {
-                        zoom,
-                        x: g.to_x,
-                        y: g.to_y,
-                    },
-                    g.started_ms,
-                    now_ms,
-                )
-                .0
-            }
+            Some(g) => glide_frame(g.from, g.to(), g.started_ms, now_ms).0,
             None => Viewport {
-                zoom,
+                zoom: self.pending_zoom.unwrap_or(zoom),
                 x: self.offset.0,
                 y: self.offset.1,
             },
         }
+    }
+
+    /// Whether the last render drew the picture: before the canvas knows its size it draws
+    /// nothing, and neither do the dots.
+    pub fn showing(&self) -> bool {
+        self.showing
+    }
+
+    /// The user moved the view: it is theirs until Fit.
+    fn moved_by_user(&mut self) {
+        self.hold = Hold::User;
+        self.pending_zoom = None;
     }
 
     fn app_store(&self, cx: &App) -> Arc<AppStore> {
@@ -285,6 +361,7 @@ impl ArchDiagram {
         if motion {
             self.glide = Some(Glide {
                 from,
+                to_zoom: zoom,
                 to_x: x,
                 to_y: y,
                 started_ms: now,
@@ -298,6 +375,7 @@ impl ArchDiagram {
 
     /// A zoom step around the canvas's centre (the buttons, `+` and `-`).
     fn zoom_step(&mut self, zoom_in: bool, cx: &mut Context<'_, Self>) {
+        self.moved_by_user();
         let (w, h) = self.size().unwrap_or((0.0, 0.0));
         self.glide_to(
             |s| {
@@ -314,6 +392,7 @@ impl ArchDiagram {
 
     /// 100 % around the canvas's centre (`1`).
     fn zoom_reset(&mut self, cx: &mut Context<'_, Self>) {
+        self.moved_by_user();
         let (w, h) = self.size().unwrap_or((0.0, 0.0));
         self.glide_to(
             AppStore::reset_arch_zoom,
@@ -322,8 +401,9 @@ impl ArchDiagram {
         );
     }
 
-    /// Fit (the corner button and `0`): the zoom at which the whole picture fits the canvas,
-    /// and the picture centred.
+    /// Fit (the corner button and `0`): the zoom at which the whole picture fits the canvas
+    /// (down to [`ARCH_ZOOM_MIN`]), and the picture centred; the view is fitted by itself again
+    /// from then on, exactly.
     fn fit(&mut self, cx: &mut Context<'_, Self>) {
         let Some((w, h)) = self.size() else {
             return;
@@ -337,21 +417,99 @@ impl ArchDiagram {
         else {
             return;
         };
-        let (lw, lh) = (layout.width.max(1.0), layout.height.max(1.0));
-        let fit = (f64::from(w) / lw)
-            .min(f64::from(h) / lh)
-            .clamp(ARCH_ZOOM_MIN, FIT_MAX.min(ARCH_ZOOM_MAX));
-        let fit = (fit * 100.0).floor() / 100.0;
+        let fit = fit_zoom(&layout, (w, h), ARCH_ZOOM_MIN);
+        self.hold = Hold::ExactFit;
+        self.pending_zoom = None;
         self.glide_to(
-            move |s| s.set_arch_zoom(fit),
-            move |zoom, _| {
-                let (pw, ph) = (f32_of(lw * zoom), f32_of(lh * zoom));
-                let x = if pw > w { FIT_EDGE } else { (w - pw) / 2.0 };
-                let y = if ph > h { FIT_EDGE } else { (h - ph) / 2.0 };
-                (x, y)
-            },
+            move |s| s.fit_arch_zoom(fit),
+            move |zoom, _| fit_offset(&layout, zoom, (w, h)),
             cx,
         );
+    }
+
+    /// Where the shown diagram goes when it comes on screen, when the canvas's size changes and
+    /// when its layout is replaced: fitted, unless the user moved its view; a diagram with a
+    /// zoom the user chose comes at that zoom, placed as a fit places it. The zoom it chooses is
+    /// drawn at once and handed to the store after this render.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the view's state, the tab, its view, the layout, the size, motion and the time"
+    )]
+    fn place(
+        &mut self,
+        tab: Option<String>,
+        v: &ArchView,
+        layout: &Arc<ArchLayout>,
+        size: (f32, f32),
+        motion: bool,
+        now: i64,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let previous = self.placed.take();
+        let same = previous
+            .as_ref()
+            .is_some_and(|p| p.tab == tab && p.diagram == v.diagram);
+        let chosen = v.user_zoom.contains_key(&v.diagram);
+        let mut fit_to: Option<(f64, bool)> = None;
+        if !same {
+            // A diagram comes on screen: at the zoom the user chose for it, or fitted.
+            self.glide = None;
+            self.pending_zoom = None;
+            self.hold = if chosen { Hold::User } else { Hold::Fit };
+            self.drawn.first = None;
+            if chosen {
+                self.offset = fit_offset(layout, v.zoom, size);
+            } else {
+                fit_to = Some((self.fit_floor(), false));
+            }
+        } else if let Some(p) = previous.as_ref() {
+            if self.hold != Hold::User && chosen {
+                // The zoom was chosen elsewhere (a store action): the view is the user's.
+                self.moved_by_user();
+            }
+            let relaid = !Arc::ptr_eq(&p.layout, layout);
+            if self.hold != Hold::User && (relaid || p.size != size) {
+                fit_to = Some((self.fit_floor(), relaid && motion));
+            }
+        }
+        if let Some((floor, glide)) = fit_to {
+            let zoom = fit_zoom(layout, size, floor);
+            let to = fit_offset(layout, zoom, size);
+            if glide {
+                let from = self.viewport(v.zoom, now);
+                self.glide = Some(Glide {
+                    from,
+                    to_zoom: zoom,
+                    to_x: to.0,
+                    to_y: to.1,
+                    started_ms: now,
+                });
+            } else {
+                self.glide = None;
+                self.offset = to;
+            }
+            if (zoom - v.zoom).abs() < 1e-9 {
+                self.pending_zoom = None;
+            } else {
+                self.pending_zoom = Some(zoom);
+                let store = self.app_store(cx);
+                cx.defer(move |_| store.fit_arch_zoom(zoom));
+            }
+        }
+        self.placed = Some(Placed {
+            tab,
+            diagram: v.diagram,
+            layout: Arc::clone(layout),
+            size,
+        });
+    }
+
+    /// The floor of the automatic fit: the mock's, or none after Fit.
+    fn fit_floor(&self) -> f64 {
+        match self.hold {
+            Hold::ExactFit => ARCH_ZOOM_MIN,
+            Hold::Fit | Hold::User => AUTO_FIT_MIN,
+        }
     }
 
     /// Scrolls the picture so that `rect` is on the canvas (the keyboard's part, a part chosen
@@ -361,7 +519,7 @@ impl ArchDiagram {
             return;
         };
         let from = self.viewport(view.zoom, now);
-        let zoom = view.zoom;
+        let zoom = from.zoom;
         let (left, top) = (
             from.x + f32_of(rect.x * zoom),
             from.y + f32_of(rect.y * zoom),
@@ -381,9 +539,11 @@ impl ArchDiagram {
         if (to.0 - from.x).abs() < f32::EPSILON && (to.1 - from.y).abs() < f32::EPSILON {
             return;
         }
+        self.moved_by_user();
         if motion {
             self.glide = Some(Glide {
                 from,
+                to_zoom: from.zoom,
                 to_x: to.0,
                 to_y: to.1,
                 started_ms: now,
@@ -470,6 +630,7 @@ impl ArchDiagram {
             } else {
                 1.0 / WHEEL_ZOOM
             };
+            self.moved_by_user();
             store.set_arch_zoom(((z0 * factor) * 100.0).round() / 100.0);
             let z1 = store.state().active_architecture().map_or(z0, |v| v.zoom);
             if let Some(b) = self.bounds.get() {
@@ -484,6 +645,7 @@ impl ArchDiagram {
                 );
             }
         } else {
+            self.moved_by_user();
             self.offset = (self.offset.0 + dx, self.offset.1 + dy);
         }
         cx.stop_propagation();
@@ -515,8 +677,9 @@ impl ArchDiagram {
         }
         let dx = f32::from(ev.position.x - pan.start.x);
         let dy = f32::from(ev.position.y - pan.start.y);
-        if dx.abs() > PAN_THRESHOLD || dy.abs() > PAN_THRESHOLD {
+        if !pan.moved && (dx.abs() > PAN_THRESHOLD || dy.abs() > PAN_THRESHOLD) {
             pan.moved = true;
+            self.moved_by_user();
         }
         if pan.moved {
             self.offset = (pan.offset.0 + dx, pan.offset.1 + dy);
@@ -536,19 +699,42 @@ impl ArchDiagram {
         }
     }
 
-    /// A click on a part: selects it, or opens or closes a group node; nothing at the end of a
-    /// drag.
+    /// Whether a click is the end of a drag (which neither selects nor clears): the click can
+    /// arrive before the pan's mouse-up handler, so a pan that moved counts as well.
+    fn end_of_drag(&mut self) -> bool {
+        let dragged = self.suppress_click || self.pan.is_some_and(|p| p.moved);
+        self.suppress_click = false;
+        dragged
+    }
+
+    /// A click on a part: selects it and makes it the keyboard's part (the arrow keys go on
+    /// from it), or opens or closes a group node; nothing at the end of a drag. The click stops
+    /// here, or the canvas would clear what it just selected.
     fn click_part(&mut self, node: &ArchNode, cx: &mut Context<'_, Self>) {
-        if self.suppress_click {
-            self.suppress_click = false;
+        cx.stop_propagation();
+        if self.end_of_drag() {
             return;
         }
         let store = self.app_store(cx);
         match (&node.id, node.shape) {
             (_, Shape::Group) => store.toggle_arch_group(&node.key),
-            (Some(id), _) => store.select_arch_element(Some(id.clone())),
+            (Some(id), _) => {
+                store.select_arch_element(Some(id.clone()));
+                store.set_arch_cursor(Some(id.clone()));
+            }
             (None, _) => {}
         }
+    }
+
+    /// A click on the empty canvas clears the selection and the keyboard's part (the mock's
+    /// `select(null)`); nothing at the end of a drag.
+    fn click_canvas(&mut self, cx: &mut Context<'_, Self>) {
+        if self.end_of_drag() {
+            return;
+        }
+        let store = self.app_store(cx);
+        store.select_arch_element(None);
+        store.set_arch_cursor(None);
     }
 
     // ------------------------------------------------------------------ render
@@ -576,6 +762,27 @@ impl ArchDiagram {
         if !motion {
             self.drop_glide();
         }
+        if self.pending_zoom.is_some_and(|z| (z - v.zoom).abs() < 1e-9) {
+            self.pending_zoom = None;
+        }
+        // A diagram that comes on screen measures its canvas first: until the canvas knows its
+        // size nothing is drawn on it, so the first frame with cards is the fitted one.
+        let tab = s.architecture_key();
+        let here = (tab.clone(), v.diagram);
+        let arriving = self
+            .placed
+            .as_ref()
+            .is_none_or(|p| p.tab != here.0 || p.diagram != here.1);
+        if arriving && self.measured_for.as_ref() != Some(&here) {
+            self.bounds.set(None);
+            self.measured_for = Some(here);
+        }
+        let Some(size) = self.size() else {
+            self.showing = false;
+            return self.unmeasured(v, layout, cx);
+        };
+        self.showing = true;
+        self.place(tab, v, layout, size, motion, now, cx);
         // Scroll to a part the keyboard or the outline chose.
         let target = (v.selection.clone(), v.cursor.clone());
         if target != self.revealed {
@@ -596,16 +803,7 @@ impl ArchDiagram {
         }
         let vp = match self.glide {
             Some(g) => {
-                let (vp, done) = glide_frame(
-                    g.from,
-                    Viewport {
-                        zoom: v.zoom,
-                        x: g.to_x,
-                        y: g.to_y,
-                    },
-                    g.started_ms,
-                    now,
-                );
+                let (vp, done) = glide_frame(g.from, g.to(), g.started_ms, now);
                 if done {
                     self.glide = None;
                     self.offset = (g.to_x, g.to_y);
@@ -614,11 +812,7 @@ impl ArchDiagram {
                 }
                 vp
             }
-            None => Viewport {
-                zoom: v.zoom,
-                x: self.offset.0,
-                y: self.offset.1,
-            },
+            None => self.viewport(v.zoom, now),
         };
         let zoom = vp.zoom;
         let hl = highlight(v, layout);
@@ -637,6 +831,8 @@ impl ArchDiagram {
         }
         let lod = level_of_detail(zoom);
         let focused = self.focus.is_focused(window);
+        // The focus marks follow the keyboard, as the theme's focus ring does.
+        let focus_visible = focused && window.last_input_was_keyboard();
         let node_op = |i: Option<usize>| i.and_then(|i| hf.nodes.get(i).copied()).unwrap_or(1.0);
         let edge_op = |i: Option<usize>| i.and_then(|i| hf.edges.get(i).copied()).unwrap_or(1.0);
 
@@ -734,22 +930,12 @@ impl ArchDiagram {
                 )
             })
             .collect();
-        let bounds_cell = Rc::clone(&self.bounds);
         let view: WeakEntity<Self> = cx.weak_entity();
         let panning = self.pan.is_some();
-        let measured = view.clone();
         let painted_paths = Rc::clone(&paths);
+        let measure = self.measure(cx);
         let links = canvas(
-            move |bounds, _window, cx| {
-                if bounds_cell.get() != Some(bounds) {
-                    bounds_cell.set(Some(bounds));
-                    // Fit and the centre of a zoom need the canvas's size: the first frame
-                    // asks for the next one once it knows it.
-                    cx.defer(move |cx| {
-                        let _ = measured.update(cx, |_, cx| cx.notify());
-                    });
-                }
-            },
+            move |bounds, window, cx| measure(bounds, window, cx),
             move |bounds, (), window, _cx| {
                 let map = Mapping::new(bounds, vp.x, vp.y, zoom);
                 for (p, stroke) in &strokes {
@@ -837,6 +1023,7 @@ impl ArchDiagram {
             zoom,
             offset: (vp.x, vp.y),
             opacity: HashMap::new(),
+            first: self.drawn.first.or(Some((zoom, (vp.x, vp.y)))),
         };
         let mut cards = Vec::with_capacity(nodes.len());
         for d in &nodes {
@@ -846,6 +1033,7 @@ impl ArchDiagram {
             self.drawn.opacity.insert(d.node.key.clone(), opacity);
             let selected = d.node.id.is_some() && d.node.id == v.selection;
             let active = focused && d.node.id.is_some() && d.node.id == v.cursor;
+            let ring = active && focus_visible;
             let strength = d.index.map_or(Strength::Normal, |i| node_strength(&hl, i));
             let spec = CardSpec {
                 node: d.node,
@@ -858,6 +1046,7 @@ impl ArchDiagram {
                 strength,
                 selected,
                 active,
+                ring,
                 lod,
             };
             let node = d.node.clone();
@@ -948,15 +1137,17 @@ impl ArchDiagram {
             .when(!grabbing, Styled::cursor_grab)
             .on_scroll_wheel(cx.listener(Self::on_wheel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_pan_start))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.click_canvas(cx)))
             .on_key_down(cx.listener(Self::on_key))
             .children(layers)
             .children(heads)
             .child(links)
             .children(cards)
             .children(labels)
-            .when(focused, |d| {
+            .when(focus_visible, |d| {
                 d.child(
                     div()
+                        .debug_selector(|| "arch-canvas-focus-frame".to_owned())
                         .absolute()
                         .top_0()
                         .left_0()
@@ -974,15 +1165,80 @@ impl ArchDiagram {
                     .absolute()
                     .right(CORNER_INSET)
                     .bottom(CORNER_INSET)
-                    .child(Self::corner(v, &store, &t, cx)),
+                    .child(Self::corner(
+                        v,
+                        self.pending_zoom.unwrap_or(v.zoom),
+                        &store,
+                        &t,
+                        cx,
+                    )),
+            )
+            .into_any_element()
+    }
+
+    /// The prepaint of the element that measures the canvas: a new size is kept, and the view
+    /// renders again with it (fitting and the centre of a zoom need it).
+    fn measure(
+        &self,
+        cx: &mut Context<'_, Self>,
+    ) -> impl Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static {
+        let cell = Rc::clone(&self.bounds);
+        let view: WeakEntity<Self> = cx.weak_entity();
+        move |bounds, _window, cx| {
+            if cell.get() != Some(bounds) {
+                cell.set(Some(bounds));
+                let view = view.clone();
+                cx.defer(move |cx| {
+                    let _ = view.update(cx, |_, cx| cx.notify());
+                });
+            }
+        }
+    }
+
+    /// The canvas before it knows its size: the element that measures it, no card and no link.
+    fn unmeasured(
+        &mut self,
+        v: &ArchView,
+        layout: &Arc<ArchLayout>,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let measure = self.measure(cx);
+        let name = canvas_name(v.diagram, layout.nodes.len(), layout.edges.len());
+        div()
+            .relative()
+            .size_full()
+            .child(
+                tab_group(1).size_full().child(
+                    div()
+                        .id("arch-canvas")
+                        .debug_selector(|| "arch-canvas".to_owned())
+                        .track_focus(&self.focus)
+                        .role(Role::Group)
+                        .aria_label(name)
+                        .relative()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(
+                            canvas(
+                                move |bounds, window, cx| measure(bounds, window, cx),
+                                |_, (), _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        ),
+                ),
             )
             .into_any_element()
     }
 
     /// The four controls in the canvas's bottom right corner: Labels, zoom out, the zoom in
-    /// percent, zoom in and Fit.
+    /// percent (`zoom`: the state's, or the fit this view chose before the state has it), zoom
+    /// in and Fit.
     fn corner(
         v: &ArchView,
+        zoom: f64,
         store: &Arc<AppStore>,
         t: &Theme,
         cx: &mut Context<'_, Self>,
@@ -995,7 +1251,7 @@ impl ArchDiagram {
                 .title(LABELS_TOOLTIP)
                 .on_click(move |_, _, _| store.set_arch_labels_always(!on))
         };
-        let percent = format!("{:.0}%", v.zoom * 100.0);
+        let percent = format!("{:.0}%", zoom * 100.0);
         div()
             .id("arch-zoom")
             .debug_selector(|| "arch-zoom".to_owned())
@@ -1019,13 +1275,16 @@ impl ArchDiagram {
             )
             .child(
                 div()
-                    .debug_selector(move || format!("arch-zoom-percent-{percent}"))
+                    .debug_selector({
+                        let selector = format!("arch-zoom-percent-{percent}");
+                        move || selector
+                    })
                     .w(ZOOM_TEXT)
                     .text_center()
                     .font_family(fonts::MONO)
                     .text_size(font::CAPTION)
                     .text_color(t.muted)
-                    .child(format!("{:.0}%", v.zoom * 100.0)),
+                    .child(percent),
             )
             .child(
                 IconButton::new("arch-zoom-in", IconName::Add, ZOOM_IN)
@@ -1046,6 +1305,26 @@ impl ArchDiagram {
 /// legend, the corner controls, the outline, Details): its own place, not a stop itself.
 pub(crate) fn tab_group(index: isize) -> gpui::Div {
     div().tab_index(index).tab_group().tab_stop(false)
+}
+
+/// The zoom at which `layout` fits a canvas of `size` (the mock's `fitView`): the smaller of
+/// the two ratios, clamped to `floor`..=[`FIT_MAX`] and cut down to a whole per cent.
+fn fit_zoom(layout: &ArchLayout, (w, h): (f32, f32), floor: f64) -> f64 {
+    let (lw, lh) = (layout.width.max(1.0), layout.height.max(1.0));
+    let fit = (f64::from(w) / lw)
+        .min(f64::from(h) / lh)
+        .clamp(floor, FIT_MAX.min(ARCH_ZOOM_MAX));
+    // A hair of tolerance, so that a ratio of exactly 0.57 is not cut down to 0.56.
+    ((fit * 100.0 + 1e-9).floor() / 100.0).max(floor)
+}
+
+/// Where `layout` drawn at `zoom` stands on a canvas of `size`: centred on each axis, or
+/// [`FIT_EDGE`] from the edge on an axis where it is larger than the canvas.
+fn fit_offset(layout: &ArchLayout, zoom: f64, (w, h): (f32, f32)) -> (f32, f32) {
+    let (pw, ph) = (f32_of(layout.width * zoom), f32_of(layout.height * zoom));
+    let x = if pw > w { FIT_EDGE } else { (w - pw) / 2.0 };
+    let y = if ph > h { FIT_EDGE } else { (h - ph) / 2.0 };
+    (x, y)
 }
 
 /// The offset that keeps the point `(cx, cy)` of the canvas still while the zoom goes from
@@ -1076,6 +1355,12 @@ impl Render for ArchDiagram {
         // (ui-spec.md section 15.9); the canvas places its own groups.
         let first =
             |content: AnyElement| tab_group(1).size_full().child(content).into_any_element();
+        if !is_canvas(v.diagram) || v.layout.as_ref().is_none_or(|l| l.nodes.is_empty()) {
+            // No picture: the next one that comes on screen is placed afresh.
+            self.placed = None;
+            self.measured_for = None;
+            self.showing = false;
+        }
         let body = match v.diagram {
             Diagram::Overview => first(overview::overview_tab(&model, v, &store, &t)),
             Diagram::Flows => first(flows::flows(&model, &t)),

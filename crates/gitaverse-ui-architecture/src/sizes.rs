@@ -24,6 +24,12 @@ pub(crate) fn zoomed(size: Pixels, zoom: f64) -> Pixels {
     px(f32::from(size) * f32_of(zoom))
 }
 
+/// A measure of the view model (pixels at 100 %, an `f64` such as `CARD_LINE`) at the zoom
+/// `zoom`.
+pub(crate) fn scaled(size: f64, zoom: f64) -> Pixels {
+    px(f32_of(size * zoom))
+}
+
 // ------------------------------------------------------------------ a part's card (5.1)
 
 /// The band along a card's left edge, in its kind's colour (section 5.1: 5 px).

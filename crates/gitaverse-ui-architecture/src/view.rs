@@ -13,10 +13,11 @@ use std::sync::Arc;
 
 use gitaverse_ui_model::architecture::{
     ArchMenu, ArchModel, ArchStatus, ArchView, Diagram, FIRST_TIME_TEXT, INVALID_TEXT, LegendEntry,
-    LegendGroup, LegendKey, LineSample, NEWER_TEXT, NOTHING_FOUND_TEXT, PRIVACY_TEXT, READ_BUTTON,
-    REFRESH_BUTTON, REFRESH_TOOLTIP, SAVE_TOOLTIP, STALE_TEXT, SavedFile, TABS_NAME, TRY_AGAIN,
-    Tone, cuts_text, element_name, failed_text, is_canvas, left_out_text, legend, motion_chip,
-    motion_on, nothing_found, phase_text, save_label, saved_state,
+    LegendGroup, LegendGroupKind, LegendKey, LineSample, NEWER_TEXT, NOTHING_FOUND_TEXT,
+    PRIVACY_TEXT, READ_BUTTON, REFRESH_BUTTON, REFRESH_TOOLTIP, SAVE_TOOLTIP, STALE_TEXT,
+    SavedFile, TABS_NAME, TRY_AGAIN, Tone, cuts_text, element_name, failed_text, is_canvas,
+    left_out_text, legend, motion_chip, motion_on, nothing_found, phase_text, save_label,
+    saved_state,
 };
 use gitaverse_ui_model::{AppState, AppStore};
 use gitaverse_ui_theme::metrics::{font, icon, layout, radius, space};
@@ -39,7 +40,7 @@ use crate::labels::{
     ALL, CUTS_DETAILS, DISMISS, ENVIRONMENT, EXPORT, LEGEND, MOTION, OF, STOP, TESTS_AND_DEV,
 };
 use crate::outline::ArchOutline;
-use crate::paint::chip;
+use crate::paint::{chip, chip_shape};
 use crate::sizes::{
     BAR_HEIGHT, DOT_SAMPLE, LINE_SAMPLE, MENU_WIDTH, SAVE_DOT, SMALL_CHIP, SMALL_CHIP_ICON,
     STATE_CARD, STATE_PROGRESS,
@@ -542,7 +543,11 @@ impl ArchitectureView {
             )
             .children(g.entries.iter().enumerate().map(|(i, e)| {
                 match (e.tone, e.sample) {
-                    (Some(tone), _) => self.legend_kind(e, tone, v, store, t),
+                    (Some(tone), _) => {
+                        // An actor's chip is round; in Components the same colour is a layer.
+                        let round = g.kind == LegendGroupKind::Kinds && tone == Tone::Actor;
+                        self.legend_kind(e, tone, round, v, store, t)
+                    }
                     (None, Some(sample)) => legend_line(g.title, i, e, sample, t),
                     (None, None) => static_text(
                         SharedString::from(format!("arch-legend-{}-{i}", g.title)),
@@ -559,6 +564,7 @@ impl ArchitectureView {
         &self,
         e: &LegendEntry,
         tone: Tone,
+        round: bool,
         v: &ArchView,
         store: &Arc<AppStore>,
         t: &Theme,
@@ -594,14 +600,18 @@ impl ArchitectureView {
             .when(pressed, |d| d.bg(t.surface))
             .hover(|s| s.bg(t.surface))
             .focus_visible(|s| s.shadow(gitaverse_ui_theme::widgets::focus_ring_shadows(t)))
-            .child(chip(
-                t.arch_color(tone),
-                e.icon.unwrap_or("widgets"),
-                SMALL_CHIP,
-                SMALL_CHIP_ICON,
-                false,
-                t,
-            ))
+            .child({
+                let debug = format!("arch-legend-{}-chip-{}", tone.name(), chip_shape(round));
+                chip(
+                    t.arch_color(tone),
+                    e.icon.unwrap_or("widgets"),
+                    SMALL_CHIP,
+                    SMALL_CHIP_ICON,
+                    round,
+                    t,
+                )
+                .debug_selector(move || debug)
+            })
             .child(div().text_size(font::LABEL).child(e.label.clone()))
             .children(e.count.map(|n| {
                 div()
