@@ -732,9 +732,13 @@ fn while_architecture_is_shown_no_repository_key_acts() {
         KeyInput::new("Enter").ctrl(),
         KeyInput::new("Enter").ctrl().shift(),
         KeyInput::new("z").ctrl(),
+        KeyInput::new("z").ctrl().shift(),
         KeyInput::new("j"),
+        KeyInput::new("k"),
+        KeyInput::new("h"),
         KeyInput::new("l"),
         KeyInput::new("s"),
+        KeyInput::new("u"),
     ] {
         assert!(!k.key(&e).prevent_default, "{e:?}");
     }
