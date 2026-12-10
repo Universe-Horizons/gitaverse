@@ -1,7 +1,9 @@
 //! Where a link's label and its status mark stand: a part's own labels lie apart, the links that
-//! share a run through a lane fan out, every place is one of the nine fractions, the same input
-//! gives the same places, a label's width counts its prefix, the marks keep clear, and the dots
-//! pass under the shown labels.
+//! share a run through a lane fan out, every place is one of the fractions, the same input gives
+//! the same places, a label's width counts its prefix and each character by its kind, the queue's
+//! labels keep off cards, badges and each other, no part's own label lies on its name, a badge
+//! costs only over its card's right end, the cheaper of the two orders is kept, the marks keep
+//! clear, and the dots pass under the shown labels.
 
 #![expect(
     clippy::assert_is_empty,
@@ -14,12 +16,14 @@ use std::sync::Arc;
 use super::*;
 use crate::architecture::tests::{ctr, model, rel, view_of};
 use crate::architecture::{
-    ArchModel, ArchView, ContainerKind, Diagram, FlowMark, Highlight, LABEL_CHAR, LABEL_FONT,
-    LABEL_MIN_FONT, LABEL_PAD, LayoutOptions, RelationKind, Route, arch_layout, compare,
+    ArchEdge, ArchModel, ArchNode, ArchView, BADGE_REACH, CARD_H, CARD_NAME_ROW, CARD_W,
+    COMPONENT_H, COMPONENT_W, Confidence, ContainerKind, Diagram, ElementId, FlowMark, Highlight,
+    LABEL_CHAR, LABEL_CHAR_NARROW, LABEL_CHAR_WIDE, LABEL_FONT, LABEL_MIN_FONT, LABEL_PAD,
+    LayoutOptions, NAME_EDGE, Origin, RelationKind, Route, Shape, Tone, arch_layout, compare,
     demo_baseline, demo_model, flow_marks, highlight, label_point, label_scale, label_text,
-    label_width, link_marks, outside_labels, shown_label_boxes,
+    label_width, link_marks, name_zone, outside_labels, shown_label_boxes,
 };
-use crate::graph::Point;
+use crate::graph::{PathCommand, Point};
 
 /// The demo's Containers compared with its baseline (Since as the view opens).
 fn since_containers() -> (ArchView, ArchLayout) {
@@ -213,8 +217,18 @@ fn a_labels_width_counts_its_prefix() {
     let text = label_text(new);
     assert_eq!(text, format!("+ {}", new.label));
     assert!((new.label_w - label_width(&text)).abs() < 1e-9);
-    let n = f64::from(u32::try_from(text.chars().count()).unwrap());
-    assert!((new.label_w - (LABEL_PAD + LABEL_CHAR * n)).abs() < 1e-9);
+    // Each character by its kind: the prefix's "+" is wide and its space narrow.
+    let by_kind: f64 = text
+        .chars()
+        .map(|c| match c {
+            '+' | '≈' | '−' | '~' | 'm' | 'w' | '@' | '%' | '&' | '→' => LABEL_CHAR_WIDE,
+            c if c.is_ascii_digit() || (c.is_ascii_uppercase() && c != 'I') => LABEL_CHAR_WIDE,
+            'i' | 'j' | 'l' | 't' | 'f' | 'r' | 'I' | ' ' | '.' | ',' | ':' | ';' | '\'' | '!'
+            | '|' | '/' | '(' | ')' | '[' | ']' | '-' => LABEL_CHAR_NARROW,
+            _ => LABEL_CHAR,
+        })
+        .sum();
+    assert!((new.label_w - (LABEL_PAD + by_kind)).abs() < 1e-9);
     assert!(new.label_w > label_width(&new.label));
     let approx = l
         .edges
@@ -318,4 +332,317 @@ fn a_label_is_drawn_larger_than_the_zoom_only_below_86_percent() {
     assert!((LABEL_FONT * 0.64 * s - LABEL_MIN_FONT).abs() < 1e-9);
     assert!((s - LABEL_ROOM).abs() < 0.02, "{s}");
     assert!(label_scale(0.0).is_finite());
+}
+
+/// How far two rectangles reach into each other: the width and the height they share (0.0 for
+/// a direction they do not share).
+fn reach(a: &Rect, b: &Rect) -> (f64, f64) {
+    let w = a.right().min(b.right()) - a.x.max(b.x);
+    let h = a.bottom().min(b.bottom()) - a.y.max(b.y);
+    (w.max(0.0), h.max(0.0))
+}
+
+/// The boxes [`place`] gives part `i`'s labelled links at its own places: `label_w` by
+/// `LABEL_H`, both times `LABEL_ROOM`, centred on the point.
+fn room_boxes(l: &ArchLayout, i: usize) -> Vec<(String, Rect)> {
+    part_boxes_at(l, i, LABEL_ROOM)
+}
+
+#[test]
+fn the_queues_two_labels_lie_off_every_card_every_badge_and_each_other() {
+    let (_, l) = since_containers();
+    let queue = l.nodes.iter().position(|n| n.title == "RabbitMQ").unwrap();
+    let boxes = room_boxes(&l, queue);
+    assert_eq!(boxes.len(), 2, "the queue's two labelled links");
+    let field = Field::of(&l);
+    for (text, b) in &boxes {
+        for (n, c) in l.nodes.iter().zip(&field.cards) {
+            assert!(
+                shared(b, c) < 1e-9,
+                "\"{text}\" {b:?} lies on {} {c:?}",
+                n.title
+            );
+        }
+        for s in &field.badges {
+            assert!(
+                shared(b, s) < 1e-9,
+                "\"{text}\" {b:?} lies on a badge {s:?}"
+            );
+        }
+    }
+    assert!(shared(&boxes[0].1, &boxes[1].1) < 1e-9, "{boxes:?}");
+}
+
+#[test]
+fn no_part_of_the_demo_has_a_label_of_its_own_on_its_name() {
+    let (_, l) = since_containers();
+    for (i, n) in l.nodes.iter().enumerate() {
+        let Some(zone) = name_zone(&n.rect) else {
+            continue;
+        };
+        for (text, b) in room_boxes(&l, i) {
+            let (w, h) = reach(&b, &zone);
+            assert!(
+                w <= 1.0 || h <= 1.0,
+                "{}: \"{text}\" {b:?} reaches {w:.1} by {h:.1} into its name {zone:?}",
+                n.title
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cards_name_zone_leaves_its_sides_and_its_bottom_rows() {
+    let near = |a: Rect, b: Rect| {
+        (a.x - b.x).abs() < 1e-9
+            && (a.y - b.y).abs() < 1e-9
+            && (a.w - b.w).abs() < 1e-9
+            && (a.h - b.h).abs() < 1e-9
+    };
+    let card = Rect {
+        x: 100.0,
+        y: 40.0,
+        w: CARD_W,
+        h: CARD_H,
+    };
+    let zone = name_zone(&card).expect("a card has a name");
+    assert!(near(
+        zone,
+        Rect {
+            x: 100.0 + NAME_EDGE,
+            y: 40.0,
+            w: CARD_W - 2.0 * NAME_EDGE,
+            h: CARD_H / 2.0 + CARD_NAME_ROW / 2.0,
+        }
+    ));
+    assert!((zone.bottom() - 83.0).abs() < 1e-9, "{zone:?}");
+    let component = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: COMPONENT_W,
+        h: COMPONENT_H,
+    };
+    let zone = name_zone(&component).expect("a component has a name");
+    assert!(near(
+        zone,
+        Rect {
+            x: 32.0,
+            y: 0.0,
+            w: 140.0,
+            h: 35.0,
+        }
+    ));
+    let narrow = Rect {
+        w: 60.0,
+        ..component
+    };
+    assert_eq!(name_zone(&narrow), None);
+}
+
+/// A part drawn at `rect`, with `status`.
+fn card(key: &str, rect: Rect, status: Option<Status>) -> ArchNode {
+    ArchNode {
+        id: ElementId::parse(&format!("ctr:svc/{key}#{key}")),
+        key: key.to_owned(),
+        kind: None,
+        tone: Tone::Service,
+        icon: "widgets",
+        shape: Shape::Part,
+        title: key.to_owned(),
+        card_title: key.to_owned(),
+        kind_line: String::new(),
+        path: None,
+        extra: Vec::new(),
+        status,
+        age: None,
+        confidence: Confidence::Exact,
+        origin: Origin::Detected,
+        dimmed: false,
+        holds: 0,
+        lane: 0,
+        rect,
+        name: key.to_owned(),
+        description: String::new(),
+    }
+}
+
+#[test]
+fn a_badge_costs_only_over_the_right_end_of_its_card() {
+    let rect = Rect {
+        x: 0.0,
+        y: 100.0,
+        w: CARD_W,
+        h: CARD_H,
+    };
+    let layout = ArchLayout {
+        nodes: vec![card("redis", rect, Some(Status::Changed))],
+        ..ArchLayout::default()
+    };
+    let field = Field::of(&layout);
+    // Above the card's left part, out of the badge's reach: nothing.
+    let left = Rect {
+        x: 0.0,
+        y: rect.y - BADGE_RISE,
+        w: CARD_W - BADGE_REACH,
+        h: BADGE_RISE,
+    };
+    assert!(field.cost(&left).abs() < 1e-9, "{}", field.cost(&left));
+    // Above its right end: NAME_WEIGHT times the strip it covers.
+    let right = Rect {
+        x: rect.right() - 60.0,
+        y: rect.y - BADGE_RISE - 10.0,
+        w: 50.0,
+        h: 16.0,
+    };
+    let want = NAME_WEIGHT * 50.0 * 6.0;
+    assert!(
+        (field.cost(&right) - want).abs() < 1e-9,
+        "{}",
+        field.cost(&right)
+    );
+    // An unchanged card has no badge.
+    let plain = Field::of(&ArchLayout {
+        nodes: vec![card("redis", rect, None)],
+        ..ArchLayout::default()
+    });
+    assert!(plain.cost(&right).abs() < 1e-9);
+    // A card narrower than BADGE_REACH counts its whole width.
+    let narrow = Rect { w: 80.0, ..rect };
+    assert!((badge_strip(&narrow).x - narrow.x).abs() < 1e-9);
+}
+
+/// A straight route from `a` to `b`.
+fn line(a: Point, b: Point) -> Route {
+    let length = (b.x - a.x).hypot(b.y - a.y);
+    Route {
+        path: vec![PathCommand::MoveTo(a), PathCommand::LineTo(b)],
+        arrow: [b, b, b],
+        mid: Point {
+            x: f64::midpoint(a.x, b.x),
+            y: f64::midpoint(a.y, b.y),
+        },
+        length,
+        table: vec![(0.0, a), (length, b)],
+    }
+}
+
+/// A link along `route` whose box is `box_w` wide (its `label_w` times `LABEL_ROOM`).
+fn link(key: &str, route: Route, box_w: f64) -> ArchEdge {
+    ArchEdge {
+        from: 0,
+        to: 0,
+        key: key.to_owned(),
+        label: key.to_owned(),
+        approximate: false,
+        status: None,
+        relation: None,
+        route,
+        label_w: box_w / LABEL_ROOM,
+    }
+}
+
+#[test]
+fn the_cheaper_of_the_two_orders_is_kept() {
+    let p = |x: f64, y: f64| Point { x, y };
+    let card_at = |left: f64| Rect {
+        x: left,
+        y: 80.0,
+        w: CARD_W,
+        h: CARD_H,
+    };
+    // Two cards 90 apart. The wide link runs down through the gap, 1000 long: free wherever it
+    // stands. The narrow one runs across the gap, 210 long: free only at its middle, where the
+    // wide one's middle is too.
+    let layout = ArchLayout {
+        nodes: vec![
+            card("left", card_at(55.0 - CARD_W), None),
+            card("right", card_at(145.0), None),
+        ],
+        edges: vec![
+            link("wide", line(p(100.0, -400.0), p(100.0, 600.0)), 86.4),
+            link("narrow", line(p(-5.0, 100.0), p(205.0, 100.0)), 81.0),
+        ],
+        ..ArchLayout::default()
+    };
+    let field = Field::of(&layout);
+    let links = [0, 1];
+    let box_of = |k: usize, frac: f64| {
+        let edge = &layout.edges[k];
+        let at = point_at(&edge.route, frac);
+        scaled_box(edge.label_w, at, LABEL_ROOM)
+    };
+    let item = |j: usize| Item {
+        j,
+        w: layout.edges[j].label_w * LABEL_ROOM,
+        h: LABEL_H * LABEL_ROOM,
+        room: layout.edges[j].route.length - layout.edges[j].label_w * LABEL_ROOM,
+    };
+    let mut visits = 0;
+    // Widest first: the wide label takes the middle and the narrow one is left with a card.
+    let (widest, widest_cost) = placed(&layout, &field, &links, &[item(0), item(1)], &mut visits);
+    assert!((widest[0] - 0.5).abs() < 1e-12, "{widest:?}");
+    assert!(field.cost(&box_of(1, widest[1])) > 0.0, "{widest:?}");
+    // Least room first: both free.
+    let (tightest, tightest_cost) =
+        placed(&layout, &field, &links, &[item(1), item(0)], &mut visits);
+    assert!((tightest[1] - 0.5).abs() < 1e-12, "{tightest:?}");
+    for (k, f) in tightest.iter().enumerate() {
+        assert!(field.cost(&box_of(k, *f)).abs() < 1e-9, "{k} at {f}");
+    }
+    assert!(!box_of(0, tightest[0]).overlaps(&box_of(1, tightest[1])));
+    assert!(tightest_cost < widest_cost);
+    assert_eq!(place(&layout, &links), tightest, "the cheaper places");
+    // Each order counts one visit per candidate.
+    let mut counted = 0;
+    let _ = place_in(&layout, &field, &links, &mut counted);
+    assert!(counted >= 2 * 2 * FRACTIONS.len(), "{counted}");
+}
+
+#[test]
+fn on_a_tie_the_places_of_widest_first_are_kept() {
+    let p = |x: f64, y: f64| Point { x, y };
+    // Two labels as wide as each other cross at their middles; the vertical route is shorter,
+    // so least room first takes it first. Either way one label moves off the middle by as much:
+    // the same cost, and widest first (here the order of `links`) wins.
+    let layout = ArchLayout {
+        edges: vec![
+            link("across", line(p(0.0, 0.0), p(1000.0, 0.0)), 81.0),
+            link("down", line(p(500.0, -150.0), p(500.0, 150.0)), 81.0),
+        ],
+        ..ArchLayout::default()
+    };
+    let field = Field::of(&layout);
+    let item = |j: usize| Item {
+        j,
+        w: 81.0,
+        h: LABEL_H * LABEL_ROOM,
+        room: layout.edges[j].route.length - 81.0,
+    };
+    let mut visits = 0;
+    let (widest, a) = placed(&layout, &field, &[0, 1], &[item(0), item(1)], &mut visits);
+    let (tightest, b) = placed(&layout, &field, &[0, 1], &[item(1), item(0)], &mut visits);
+    assert_ne!(widest, tightest, "the two orders place them differently");
+    assert!((a - b).abs() < 1e-12, "{a} and {b}");
+    assert_eq!(place(&layout, &[0, 1]), widest);
+    assert!((widest[0] - 0.5).abs() < 1e-12);
+}
+
+#[test]
+fn a_label_counts_wide_narrow_and_other_characters_each_by_its_own_measure() {
+    let one = |s: &str| label_width(s) - LABEL_PAD;
+    assert!((one("W") - LABEL_CHAR_WIDE).abs() < 1e-9);
+    assert!((one("7") - LABEL_CHAR_WIDE).abs() < 1e-9);
+    assert!((one("≈") - LABEL_CHAR_WIDE).abs() < 1e-9);
+    assert!((one("i") - LABEL_CHAR_NARROW).abs() < 1e-9);
+    assert!((one("I") - LABEL_CHAR_NARROW).abs() < 1e-9);
+    assert!((one(" ") - LABEL_CHAR_NARROW).abs() < 1e-9);
+    assert!((one("e") - LABEL_CHAR).abs() < 1e-9);
+    // "+ " and "≈ " count: a wide sign and a narrow space.
+    let w = label_width("uploads");
+    assert!((label_width("+ uploads") - w - LABEL_CHAR_WIDE - LABEL_CHAR_NARROW).abs() < 1e-9);
+    assert!(
+        (label_width("Wi e") - LABEL_PAD - LABEL_CHAR_WIDE - 2.0 * LABEL_CHAR_NARROW - LABEL_CHAR)
+            .abs()
+            < 1e-9
+    );
 }

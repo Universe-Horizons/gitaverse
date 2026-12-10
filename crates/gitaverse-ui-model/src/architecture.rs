@@ -68,16 +68,19 @@ pub use self::highlight::{
     node_strength, shown_label_boxes,
 };
 pub(crate) use self::highlight::{is_drawn, is_drawn_part, touch};
-pub use self::labels::{FRACTIONS, OFF_MIDDLE_WEIGHT, OVERLAP_WEIGHT, REPASSES, place};
+pub use self::labels::{
+    FRACTIONS, NAME_WEIGHT, OFF_MIDDLE_WEIGHT, OVERLAP_WEIGHT, REPASSES, place,
+};
 pub use self::layout::{
-    ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BADGE_RISE, BAND_GAP, BAND_MAX,
-    CARD_CHROME, CARD_H, CARD_LINE, CARD_NAME_ROW, CARD_W, COMPONENT_H, COMPONENT_W, ENTITY_HEAD,
-    ENTITY_LINE, GROUP_PAD, LABEL_CHAR, LABEL_FONT, LABEL_H, LABEL_MIN_FONT, LABEL_PAD, LABEL_ROOM,
-    LANE_GAP, LANE_HEAD, LabelPlaces, LayoutOptions, MARGIN, MARK_ROOM, MAX_FIELDS, MAX_LINKS,
-    MAX_PARTS, MAX_PER_LAYER, MAX_SERVICES, Orientation, PREFIX_SEPARATORS, ROW_GAP, Rect,
+    ArchEdge, ArchGroup, ArchLane, ArchLayout, ArchNode, BADGE_REACH, BADGE_RISE, BAND_GAP,
+    BAND_MAX, CARD_CHROME, CARD_H, CARD_LINE, CARD_NAME_ROW, CARD_W, COMPONENT_H, COMPONENT_W,
+    ENTITY_HEAD, ENTITY_LINE, GROUP_PAD, LABEL_CHAR, LABEL_CHAR_NARROW, LABEL_CHAR_WIDE,
+    LABEL_FONT, LABEL_H, LABEL_MIN_FONT, LABEL_PAD, LABEL_ROOM, LANE_GAP, LANE_HEAD, LabelPlaces,
+    LayoutOptions, MARGIN, MARK_ROOM, MAX_FIELDS, MAX_LINKS, MAX_PARTS, MAX_PER_LAYER,
+    MAX_SERVICES, NAME_EDGE, Orientation, PREFIX_SEPARATORS, ROW_GAP, Rect,
     SHARED_PREFIX_MIN_CHARS, SHARED_PREFIX_MIN_PARTS, SLOT_GAP, Shape, arch_first, arch_last,
     arch_layout, arch_layout_of, arch_move, diagram_of, group_key, is_canvas, label_scale,
-    label_text, label_width, left_out_text, placeholder_text, shared_prefix,
+    label_text, label_width, left_out_text, name_zone, placeholder_text, shared_prefix,
 };
 pub use self::legend::{
     ArchLegend, LINE_ARROW, LINE_DASHED, LINE_DOT, LINE_SOLID, LegendEntry, LegendGroup,

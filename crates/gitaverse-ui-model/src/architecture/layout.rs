@@ -87,12 +87,18 @@ pub const LABEL_H: f64 = 18.0;
 /// What a label's pill adds to its text's width at 100 %: its padding (6 px) and its border
 /// (1 px) on both sides.
 pub const LABEL_PAD: f64 = 14.0;
-/// The mean advance of a character of a label's font (`font::CAPTION`) at 100 %, measured on
-/// the demo's thirteen labels with the real fonts (the capture harness's check): with it
-/// [`ArchEdge::label_w`] is at most 1 px short of a drawn pill ("HTTPS/JSON", all capitals) and
-/// at most 28 px long ("≈ webhook POST /webhooks/stripe"). It also covers the 0.6 em advance of
-/// GPUI's test platform, so that the view tests see the labels apart as the app draws them.
-pub const LABEL_CHAR: f64 = 6.4;
+/// The advance of a character of a label's font (`font::CAPTION`) at 100 % that is neither
+/// wide ([`LABEL_CHAR_WIDE`]) nor narrow ([`LABEL_CHAR_NARROW`]): most lower-case letters.
+/// The three are measured on the demo's thirteen labels with the real fonts (the capture
+/// harness's check): with them [`ArchEdge::label_w`] is never more than 2 px short of a drawn
+/// pill and never more than 15 % of its width long.
+pub const LABEL_CHAR: f64 = 6.1;
+/// The advance of a wide character of a label at 100 % ([`label_width`]): the capital letters,
+/// the digits and `m w @ % & + ~ ≈ − →`.
+pub const LABEL_CHAR_WIDE: f64 = 7.0;
+/// The advance of a narrow character of a label at 100 % ([`label_width`]): `i j l t f r I`, the
+/// space and `. , : ; ' ! | / ( ) [ ] -`.
+pub const LABEL_CHAR_NARROW: f64 = 3.0;
 /// The font size of a label's text at 100 % (the theme's `font::CAPTION`; a view test checks
 /// that they agree).
 pub const LABEL_FONT: f64 = 10.5;
@@ -104,9 +110,19 @@ pub const LABEL_MIN_FONT: f64 = 9.0;
 pub const LABEL_ROOM: f64 = 1.35;
 /// How far a new, changed or removed card's status badge rises above the card, in pixels at
 /// 100 %: half of its 16 px height, drawn at 85 % of its size when the zoom is less (ui-spec.md
-/// section 15.3), which at the default window's fit of 64 % is 10.6. A label keeps off it as it
-/// keeps off the card ([`place`](super::labels::place)).
+/// section 15.3), which at the default window's fit of 64 % is 10.6. A label keeps off it, over
+/// the last [`BADGE_REACH`] of the card's width, as it keeps off the card's name
+/// ([`place`](super::labels::place)).
 pub const BADGE_RISE: f64 = 11.0;
+/// How far a label may reach onto a card from its left or right side before it reaches the
+/// text of the card's name: the band, the padding and the icon chip ([`name_zone`]). "HTTPS/JSON"
+/// between the web app and the api lies about 18 px on each card, as in the mock.
+pub const NAME_EDGE: f64 = 32.0;
+/// How far from its right end a status badge stands on a card's top edge, at the most: the
+/// CHANGED and REMOVED badges are about 96 px wide at the default window's fit and stand 8 px
+/// in from the right. A label keeps off this strip, [`BADGE_RISE`] high, above the card
+/// ([`place`](super::labels::place)); over the rest of the card's top it may lie.
+pub const BADGE_REACH: f64 = 110.0;
 /// The room a link's round status mark takes when the link has no label: its width (11 px) and
 /// a hair, so that two marks never cover each other.
 pub const MARK_ROOM: f64 = 13.0;
@@ -122,14 +138,66 @@ pub fn label_scale(zoom: f64) -> f64 {
     (LABEL_MIN_FONT / (LABEL_FONT * z)).max(1.0)
 }
 
-/// The width of a label's pill at 100 % for `text`: [`LABEL_PAD`] plus [`LABEL_CHAR`] per
-/// character; 0.0 for no text.
+/// The width of a label's pill at 100 % for `text`: [`LABEL_PAD`] plus, per character,
+/// [`LABEL_CHAR_WIDE`] for a wide one, [`LABEL_CHAR_NARROW`] for a narrow one and
+/// [`LABEL_CHAR`] for any other; 0.0 for no text.
 pub fn label_width(text: &str) -> f64 {
-    let n = text.chars().count();
-    if n == 0 {
+    if text.is_empty() {
         return 0.0;
     }
-    LABEL_PAD + LABEL_CHAR * f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+    LABEL_PAD + text.chars().map(char_width).sum::<f64>()
+}
+
+/// The advance of `c` in a label at 100 % ([`label_width`]).
+fn char_width(c: char) -> f64 {
+    if c.is_ascii_uppercase() && c != 'I'
+        || c.is_ascii_digit()
+        || matches!(c, 'm' | 'w' | '@' | '%' | '&' | '+' | '~' | '≈' | '−' | '→')
+    {
+        LABEL_CHAR_WIDE
+    } else if matches!(
+        c,
+        'i' | 'j'
+            | 'l'
+            | 't'
+            | 'f'
+            | 'r'
+            | 'I'
+            | ' '
+            | '.'
+            | ','
+            | ':'
+            | ';'
+            | '\''
+            | '!'
+            | '|'
+            | '/'
+            | '('
+            | ')'
+            | '['
+            | ']'
+            | '-'
+    ) {
+        LABEL_CHAR_NARROW
+    } else {
+        LABEL_CHAR
+    }
+}
+
+/// The part of a card where the text of its name stands at every level of detail: from
+/// [`NAME_EDGE`] in from its left side to [`NAME_EDGE`] in from its right, and from its top to
+/// [`CARD_NAME_ROW`] / 2 below its middle (at full detail the name is the first row; below
+/// `LOD_FULL` the card shows its name alone, centred). `None` for a card narrower than twice
+/// [`NAME_EDGE`]. A label keeps off it more than off the rest of the card
+/// ([`place`](super::labels::place)).
+pub fn name_zone(rect: &Rect) -> Option<Rect> {
+    let w = rect.w - 2.0 * NAME_EDGE;
+    (w > 0.0).then(|| Rect {
+        x: rect.x + NAME_EDGE,
+        y: rect.y,
+        w,
+        h: rect.h / 2.0 + CARD_NAME_ROW / 2.0,
+    })
 }
 
 /// What a link's label draws: the status's sign for a new, changed or removed link ("+ ",
