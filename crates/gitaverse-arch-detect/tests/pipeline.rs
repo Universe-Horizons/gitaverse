@@ -1,6 +1,7 @@
 //! The pure pipeline end to end on the fixtures: budgets and their cuts, the element limit,
-//! test data and test code left out, the secret marker, and the same bytes for any order of the
-//! input (property).
+//! test data, test code, build scripts, benches and examples left out, programs linked to what
+//! their packages use, the secret marker, and the same bytes for any order of the input
+//! (property).
 
 #![allow(
     clippy::unwrap_used,
@@ -19,7 +20,7 @@ use std::sync::Arc;
 use gitaverse_arch_detect::{Budget, DiscoverOptions, discover, plan};
 use gitaverse_arch_export::render;
 use gitaverse_arch_model::{
-    ArchModel, Cut, ExportSections, FileRole, NoteKind, SourceFile, TreeEntry, validate,
+    ArchModel, Cut, ExportSections, FileRole, NoteKind, SourceFile, TreeEntry, mermaid_id, validate,
 };
 use proptest::prelude::*;
 
@@ -256,6 +257,115 @@ fn test_code_gives_no_external_system_and_is_counted() {
         assert_eq!(
             coverage_notes(&m),
             ["3 test source files (tests folders, tests.rs, *.test.*) were not read."]
+        );
+    }
+}
+
+#[test]
+fn build_scripts_benches_and_examples_give_no_external_system_and_are_counted() {
+    let (tree, files) = files_of(&[
+        (
+            "package.json",
+            r#"{"name": "app", "scripts": {"start": "node src/app.js"}}"#,
+        ),
+        ("src/app.ts", "import Stripe from 'stripe';\n"),
+        (
+            "examples/demo.ts",
+            "import sendgrid from '@sendgrid/mail';\n",
+        ),
+        ("benches/load.ts", "import twilio from 'twilio';\n"),
+        (
+            "tools/gen/Cargo.toml",
+            "[package]\nname = \"gen\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "tools/gen/build.rs",
+            "use std::process::Command;\n\nfn main() {\n    let _ = Command::new(\"docker\").status();\n}\n",
+        ),
+    ]);
+    let planned = plan(&tree, &Budget::default());
+    let chosen: Vec<&str> = planned.wanted.iter().map(|w| &*w.path).collect();
+    assert_eq!(
+        chosen,
+        ["package.json", "tools/gen/Cargo.toml", "src/app.ts"]
+    );
+    let by_plan: Vec<SourceFile> = files
+        .iter()
+        .filter(|f| chosen.contains(&&*f.path))
+        .cloned()
+        .collect();
+    for given in [by_plan, files] {
+        let m = discover(&tree, &given, &DiscoverOptions::default()).unwrap();
+        let ext: Vec<String> = m.externals.iter().map(|e| e.id.to_string()).collect();
+        assert_eq!(ext, ["ext:stripe"]);
+        assert_eq!(
+            coverage_notes(&m),
+            [
+                "3 build, bench and example source files (build.rs, benches, examples) were not read."
+            ]
+        );
+        assert!(
+            m.notes
+                .iter()
+                .filter(|n| n.kind == NoteKind::Coverage)
+                .all(|n| n.about.is_empty() && n.evidence.is_empty()),
+            "a count names nothing and cites nothing"
+        );
+    }
+}
+
+#[test]
+fn a_program_is_linked_as_inferred_to_what_its_packages_use() {
+    let (tree, files) = files_of(&[
+        (
+            "packages/pay/package.json",
+            r#"{"name": "@shop/pay", "version": "1.0.0"}"#,
+        ),
+        (
+            "packages/pay/src/index.ts",
+            "import Stripe from 'stripe';\nexport const stripe = (key: string) => new Stripe(key);\n",
+        ),
+        (
+            "services/api/package.json",
+            r#"{"name": "@shop/api", "scripts": {"start": "node dist/main.js"}, "dependencies": {"@shop/pay": "1.0.0"}}"#,
+        ),
+        (
+            "services/api/src/main.ts",
+            "import { stripe } from '@shop/pay';\n",
+        ),
+    ]);
+    let m = discover(&tree, &files, &DiscoverOptions::default()).unwrap();
+    let froms: Vec<String> = m
+        .relations
+        .iter()
+        .filter(|r| r.to.as_str() == "ext:stripe")
+        .map(|r| format!("{} {:?}", r.from, r.confidence))
+        .collect();
+    assert_eq!(
+        froms,
+        [
+            "cmp:packages/pay Heuristic",
+            "ctr:services/api#api Heuristic"
+        ]
+    );
+    let service = m
+        .relations
+        .iter()
+        .find(|r| r.from.as_str() == "ctr:services/api#api" && r.to.as_str() == "ext:stripe")
+        .unwrap();
+    let from = mermaid_id(&service.from);
+    let to = mermaid_id(&service.to);
+    let doc = render(&m, &ExportSections::default(), "", None);
+    let links: Vec<&str> = doc
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with(&format!("{from} ")) && l.ends_with(&format!(" {to}")))
+        .collect();
+    assert!(!links.is_empty(), "the service's link is drawn:\n{doc}");
+    for l in links {
+        assert!(
+            l.starts_with(&format!("{from} -.->")),
+            "the inferred link is dotted: {l}"
         );
     }
 }

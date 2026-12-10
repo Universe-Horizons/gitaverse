@@ -782,3 +782,197 @@ fn a_low_element_limit_cuts_each_kind_and_keeps_the_model_valid() {
         "{details:?}"
     );
 }
+
+/// A shop whose library `packages/lib` the API uses through `packages/core` and the worker
+/// directly, and an orphan library nothing depends on.
+fn programs_and_libraries(uses: Vec<UseFact>) -> Facts {
+    let mut api = package("services/api", "@shop/api");
+    api.deps = vec![dep(
+        "@shop/core",
+        "packages/core",
+        "services/api/package.json",
+    )];
+    let mut core = package("packages/core", "@shop/core");
+    core.deps = vec![dep(
+        "@shop/lib",
+        "packages/lib",
+        "packages/core/package.json",
+    )];
+    let mut worker = package("services/worker", "@shop/worker");
+    worker.deps = vec![dep(
+        "@shop/lib",
+        "packages/lib",
+        "services/worker/package.json",
+    )];
+    Facts {
+        packages: vec![
+            api,
+            core,
+            worker,
+            package("packages/lib", "@shop/lib"),
+            package("packages/orphan", "@shop/orphan"),
+        ],
+        deployables: vec![
+            deployable("services/api", "@shop/api", ContainerKind::Api),
+            deployable("services/worker", "@shop/worker", ContainerKind::Worker),
+        ],
+        uses,
+        ..Facts::default()
+    }
+}
+
+/// The relation from `from` to `to`, if any.
+fn relation<'m>(
+    m: &'m ArchModel,
+    from: &str,
+    to: &str,
+) -> Option<&'m gitaverse_arch_model::Relation> {
+    m.relations
+        .iter()
+        .find(|r| r.from.as_str() == from && r.to.as_str() == to)
+}
+
+#[test]
+fn a_programs_relation_to_what_its_packages_use_is_inferred() {
+    let lib_use = use_of(
+        "stripe",
+        "packages/lib/src/pay.ts",
+        UseVia::Dependency,
+        ExternalCategory::Payments,
+    );
+    let m = build(programs_and_libraries(vec![lib_use.clone()]));
+    let own = relation(&m, "cmp:packages/lib", "ext:stripe").expect("the component's own relation");
+    assert_eq!(own.confidence, Confidence::Exact);
+    assert_eq!(own.evidence, std::slice::from_ref(&lib_use.evidence));
+    for program in ["ctr:services/api#api", "ctr:services/worker#worker"] {
+        let r = relation(&m, program, "ext:stripe").expect(program);
+        assert_eq!(r.kind, RelationKind::Calls, "{program}");
+        assert_eq!(&*r.label, "HTTPS", "{program}");
+        assert_eq!(r.evidence, own.evidence, "{program}: the same evidence");
+        assert_eq!(
+            r.confidence,
+            Confidence::Heuristic,
+            "{program}: Exact gives Heuristic"
+        );
+    }
+    // The package in between uses nothing itself.
+    assert!(relation(&m, "cmp:packages/core", "ext:stripe").is_none());
+}
+
+#[test]
+fn guess_evidence_lifted_to_a_program_stays_a_guess() {
+    let m = build(programs_and_libraries(vec![use_of(
+        "stripe",
+        "packages/lib/src/env.ts",
+        UseVia::EnvName,
+        ExternalCategory::Payments,
+    )]));
+    for from in [
+        "cmp:packages/lib",
+        "ctr:services/api#api",
+        "ctr:services/worker#worker",
+    ] {
+        let r = relation(&m, from, "ext:stripe").expect(from);
+        assert_eq!(r.confidence, Confidence::Guess, "{from}");
+    }
+}
+
+#[test]
+fn a_program_that_also_uses_the_system_itself_keeps_the_confidence_of_its_own_evidence() {
+    let lib_use = use_of(
+        "stripe",
+        "packages/lib/src/pay.ts",
+        UseVia::Dependency,
+        ExternalCategory::Payments,
+    );
+    let api_use = use_of(
+        "stripe",
+        "services/api/src/checkout.ts",
+        UseVia::Dependency,
+        ExternalCategory::Payments,
+    );
+    let m = build(programs_and_libraries(vec![
+        lib_use.clone(),
+        api_use.clone(),
+    ]));
+    let api = relation(&m, "ctr:services/api#api", "ext:stripe").expect("the API's relation");
+    let mut both = vec![lib_use.evidence.clone(), api_use.evidence.clone()];
+    both.sort();
+    let mut got = api.evidence.clone();
+    got.sort();
+    assert_eq!(got, both);
+    assert_eq!(
+        api.confidence,
+        Confidence::Exact,
+        "its own evidence is Exact"
+    );
+    let worker = relation(&m, "ctr:services/worker#worker", "ext:stripe").expect("the worker's");
+    assert_eq!(worker.evidence, [lib_use.evidence]);
+    assert_eq!(worker.confidence, Confidence::Heuristic);
+}
+
+#[test]
+fn a_library_no_program_depends_on_gives_no_program_a_relation() {
+    let m = build(programs_and_libraries(vec![use_of(
+        "sendgrid",
+        "packages/orphan/src/mail.ts",
+        UseVia::Import,
+        ExternalCategory::Email,
+    )]));
+    let to: Vec<&str> = m
+        .relations
+        .iter()
+        .filter(|r| r.to.as_str() == "ext:sendgrid")
+        .map(|r| r.from.as_str())
+        .collect();
+    assert_eq!(to, ["cmp:packages/orphan"]);
+}
+
+#[test]
+fn lifted_relations_never_run_from_an_element_to_itself_and_ignore_the_order_of_the_facts() {
+    let mut facts = programs_and_libraries(vec![
+        use_of(
+            "stripe",
+            "packages/lib/src/pay.ts",
+            UseVia::Dependency,
+            ExternalCategory::Payments,
+        ),
+        use_of(
+            "stripe",
+            "services/api/src/checkout.ts",
+            UseVia::Import,
+            ExternalCategory::Payments,
+        ),
+        use_of(
+            "postgresql",
+            "packages/lib/src/db.ts",
+            UseVia::Import,
+            ExternalCategory::Database,
+        ),
+        use_of(
+            "postgresql",
+            "packages/core/src/db.ts",
+            UseVia::EnvName,
+            ExternalCategory::Database,
+        ),
+    ]);
+    facts.services = vec![running("docker-compose.yml", "db", "postgres:16")];
+    let one = build(facts.clone());
+    assert!(
+        one.relations.iter().all(|r| r.from != r.to),
+        "{:?}",
+        one.relations
+    );
+    // The data store container is the target of the lifted use, from both programs.
+    for program in ["ctr:services/api#api", "ctr:services/worker#worker"] {
+        let r = relation(&one, program, "ctr:compose#db").expect(program);
+        assert_eq!(r.confidence, Confidence::Heuristic, "{program}");
+    }
+    facts.packages.reverse();
+    facts.deployables.reverse();
+    facts.uses.reverse();
+    for p in &mut facts.packages {
+        p.deps.reverse();
+    }
+    assert_eq!(build(facts), one);
+}

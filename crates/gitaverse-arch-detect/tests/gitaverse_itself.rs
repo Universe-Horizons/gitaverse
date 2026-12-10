@@ -1,6 +1,8 @@
 //! Gitaverse discovers itself (I): the live working tree, two levels above this crate, walked
 //! with the walk of the `discover` example. Only invariants are asserted, so the test survives
-//! new crates, new workflows and new external systems.
+//! new crates, new workflows and new external systems: among them, that build scripts, benches
+//! and examples prove nothing, that git is found where Gitaverse really locates it, and that the
+//! programs are linked, as inferred, to what their libraries use.
 
 #![allow(
     clippy::unwrap_used,
@@ -18,7 +20,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use gitaverse_arch_detect::{DiscoverOptions, discover, is_test_data};
-use gitaverse_arch_model::{ArchModel, ContainerKind, Evidence, validate};
+use gitaverse_arch_model::{ArchModel, Confidence, ContainerKind, Evidence, validate};
 use gitaverse_change_map::{PathKind, path_kind};
 
 use support::walk;
@@ -214,6 +216,59 @@ fn gitaverse_discovers_itself() {
     for c in &m.containers {
         for ep in &c.entrypoints {
             assert_ne!(path_kind(&ep.evidence.path), PathKind::Test, "{}", c.id);
+        }
+    }
+
+    // Build scripts, benches and examples are not the program: they prove no external system,
+    // relation, configuration name or entry point.
+    let not_the_program = |path: &str| {
+        let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+        dir.split('/').any(|s| s == "examples" || s == "benches")
+            || (name == "build.rs" && root.join(dir).join("Cargo.toml").is_file())
+    };
+    for (id, e) in evidence(&m) {
+        let proves = id.starts_with("ext:") || id.starts_with("rel:") || id.starts_with("cfg:");
+        if proves {
+            assert!(!not_the_program(&e.path), "{id}: {}", e.path);
+        }
+    }
+    for c in &m.containers {
+        for ep in &c.entrypoints {
+            assert!(
+                !not_the_program(&ep.evidence.path),
+                "{}: {}",
+                c.id,
+                ep.evidence.path
+            );
+        }
+    }
+
+    // git, found where Gitaverse locates it.
+    let git = m
+        .externals
+        .iter()
+        .find(|e| e.id.as_str() == "ext:git")
+        .expect("ext:git");
+    assert!(
+        git.evidence
+            .iter()
+            .any(|e| e.path.starts_with("crates/gitaverse-git-exec/src/")),
+        "{:?}",
+        git.evidence
+    );
+
+    // The programs do what their libraries do: inferred links, never exact ones.
+    for program in [
+        "ctr:crates/gitaverse-cli#gitaverse-core",
+        "ctr:crates/gitaverse-desktop#gitaverse",
+    ] {
+        for system in ["ext:anthropic-api", "ext:git"] {
+            let r = m
+                .relations
+                .iter()
+                .find(|r| r.from.as_str() == program && r.to.as_str() == system)
+                .unwrap_or_else(|| panic!("{program} -> {system}"));
+            assert_ne!(r.confidence, Confidence::Exact, "{}", r.id);
         }
     }
 }

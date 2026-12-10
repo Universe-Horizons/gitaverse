@@ -51,26 +51,28 @@ impl Places {
             .unwrap_or_default()
     }
 
-    /// The elements `path` belongs to: the containers of the nearest root that has containers or
-    /// a component; the component when that root has no container; nothing outside every root.
+    /// The root `path` belongs to: the nearest ancestor of `path` that is the root of containers
+    /// or of a component; `None` outside every root.
+    pub(crate) fn owner_root(&self, path: &str) -> Option<&str> {
+        self.containers
+            .keys()
+            .chain(self.components.keys())
+            .filter(|root| contains(root, path))
+            .max_by_key(|root| root.len())
+            .map(AsRef::as_ref)
+    }
+
+    /// The elements `path` belongs to: the containers of its [`Places::owner_root`]; the
+    /// component of that root when it has no container; nothing outside every root.
     pub(crate) fn owners_of(&self, path: &str) -> Vec<ElementId> {
-        let container_root = self
-            .containers
-            .keys()
-            .filter(|root| contains(root, path))
-            .max_by_key(|root| root.len());
-        let component_root = self
-            .components
-            .keys()
-            .filter(|root| contains(root, path))
-            .max_by_key(|root| root.len());
-        match (container_root, component_root) {
-            (Some(c), Some(p)) if p.len() > c.len() => {
-                self.components.get(p).cloned().into_iter().collect()
-            }
-            (Some(c), _) => self.containers_at(c),
-            (None, Some(p)) => self.components.get(p).cloned().into_iter().collect(),
-            (None, None) => Vec::new(),
+        let Some(root) = self.owner_root(path) else {
+            return Vec::new();
+        };
+        let containers = self.containers_at(root);
+        if containers.is_empty() {
+            self.components.get(root).cloned().into_iter().collect()
+        } else {
+            containers
         }
     }
 }

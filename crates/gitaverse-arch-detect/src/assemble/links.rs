@@ -46,6 +46,13 @@ fn add_external(
 /// Rule 3: a use of a product a container runs links to that container; any other use makes or
 /// joins its external system. The link starts at the container (else the component) the file
 /// belongs to; a system that nothing is found to use gets a note instead.
+///
+/// A program does what the packages it is built from do: when the file belongs to the root of a
+/// component, every container of that component (a program whose package depends on it,
+/// directly or through other packages) that is not already a source of the use, and is not its
+/// target, gets the same link, with the same kind, label and evidence. That evidence counts as
+/// `Heuristic` at best for the container (see `Builder::lifted`), so the link is drawn as
+/// inferred unless the container's own files prove it. The component keeps its own link.
 pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
     // The data store containers, by product (the first in id order).
     let mut stores: BTreeMap<Arc<str>, ElementId> = BTreeMap::new();
@@ -79,10 +86,11 @@ pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
                 .insert(Arc::clone(&u.evidence.path));
             continue;
         }
-        for from in owners {
-            if from != target {
+        let built_from = programs_built_from(b, &u.evidence.path);
+        for from in &owners {
+            if *from != target {
                 b.relate(
-                    &from,
+                    from,
                     &target,
                     u.relation,
                     None,
@@ -91,6 +99,21 @@ pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
                     u.evidence.clone(),
                 );
             }
+        }
+        for from in built_from
+            .iter()
+            .filter(|c| **c != target && !owners.contains(c))
+        {
+            let id = b.relate(
+                from,
+                &target,
+                u.relation,
+                None,
+                &u.label,
+                None,
+                u.evidence.clone(),
+            );
+            b.lifted.entry(id).or_default().insert(u.evidence.clone());
         }
     }
     for (id, only) in only_config {
@@ -124,6 +147,18 @@ pub(crate) fn uses(b: &mut Builder, facts: &Facts) {
         ));
     }
     b.notes.extend(notes);
+}
+
+/// The containers of the component whose root is the one `path` belongs to
+/// ([`super::places::Places::owner_root`]): the programs built from that package. Empty when that
+/// root is no component's.
+fn programs_built_from(b: &Builder, path: &str) -> Vec<ElementId> {
+    b.places
+        .owner_root(path)
+        .and_then(|root| b.places.components.get(root))
+        .and_then(|id| b.components.get(id))
+        .map(|c| c.containers.clone())
+        .unwrap_or_default()
 }
 
 /// Entry points belong to the container of their file; a webhook of a known system is a link

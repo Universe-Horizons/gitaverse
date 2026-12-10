@@ -31,6 +31,37 @@ pub(crate) fn is_test_source(path: &str, role: FileRole) -> bool {
     role == FileRole::Source && path_kind(path) == PathKind::Test
 }
 
+/// The directories of `tree` that hold a `Cargo.toml` (`""` for the root).
+pub(crate) fn cargo_dirs(tree: &[TreeEntry]) -> BTreeSet<&str> {
+    tree.iter()
+        .filter_map(|t| match t.path.rsplit_once('/') {
+            Some((dir, "Cargo.toml")) => Some(dir),
+            None if t.path.as_ref() == "Cargo.toml" => Some(""),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A source file that is not the program although it is built with it: a file under a folder
+/// named `examples` or `benches` (example programs and benchmarks), or a `build.rs` beside a
+/// `Cargo.toml` (a Cargo build script; `cargo` lists the directories of `tree` that hold one).
+/// A `build.rs` anywhere else is ordinary code.
+pub(crate) fn is_build_bench_or_example(
+    path: &str,
+    role: FileRole,
+    cargo: &BTreeSet<&str>,
+) -> bool {
+    if role != FileRole::Source {
+        return false;
+    }
+    let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let in_folder = !dir.is_empty()
+        && dir
+            .split('/')
+            .any(|segment| segment == "examples" || segment == "benches");
+    in_folder || (name == "build.rs" && cargo.contains(dir))
+}
+
 /// A cut of `left_out` files by `limit`, whose value was `max`.
 fn cut(limit: &str, max: impl std::fmt::Display, unit: &str, left_out: u64) -> Cut {
     let were = if left_out == 1 { "was" } else { "were" };
@@ -62,7 +93,9 @@ pub(crate) fn plan(tree: &[TreeEntry], budget: &Budget) -> ReadPlan {
         ));
     }
 
-    // What the detectors want, test data and test code left out.
+    // What the detectors want, test data, test code, build scripts, benches and examples left
+    // out.
+    let cargo = cargo_dirs(tree);
     let mut wanted: Vec<(Wanted, Option<u64>)> = Vec::new();
     for entry in listed {
         if is_test_data(&entry.path) {
@@ -72,7 +105,7 @@ pub(crate) fn plan(tree: &[TreeEntry], budget: &Budget) -> ReadPlan {
         let Some(w) = wanted_by_detectors(&entry.path, entry.size) else {
             continue;
         };
-        if is_test_source(&w.path, w.role) {
+        if is_test_source(&w.path, w.role) || is_build_bench_or_example(&w.path, w.role, &cargo) {
             continue;
         }
         wanted.push((w, entry.size));
@@ -145,24 +178,42 @@ pub(crate) fn plan(tree: &[TreeEntry], budget: &Budget) -> ReadPlan {
     out
 }
 
-/// How many files of `tree` are test data, and how many are source files a detector wants that
-/// the repository's rule calls tests (test data not counted twice).
-pub(crate) fn left_out_counts(tree: &[TreeEntry]) -> (u64, u64) {
+/// How many files of a tree each rule leaves out, every file counted once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LeftOut {
+    /// Files under test-data folders.
+    pub(crate) test_data: u64,
+    /// Source files a detector wants that the repository's rule calls tests.
+    pub(crate) test_code: u64,
+    /// Source files a detector wants that are build scripts, benches or examples (and not tests).
+    pub(crate) not_the_program: u64,
+}
+
+/// How many files of `tree` are test data, how many are source files a detector wants that the
+/// repository's rule calls tests, and how many of the others are build scripts, benches or
+/// examples. A file counts once: test data first, then test code.
+pub(crate) fn left_out_counts(tree: &[TreeEntry]) -> LeftOut {
+    let cargo = cargo_dirs(tree);
     let mut seen: BTreeSet<&str> = BTreeSet::new();
-    let (mut data, mut code) = (0_u64, 0_u64);
+    let mut out = LeftOut::default();
     for entry in tree {
         if !seen.insert(&entry.path) {
             continue;
         }
         if is_test_data(&entry.path) {
-            data += 1;
-        } else if wanted_by_detectors(&entry.path, entry.size)
-            .is_some_and(|w| is_test_source(&w.path, w.role))
-        {
-            code += 1;
+            out.test_data += 1;
+            continue;
+        }
+        let Some(w) = wanted_by_detectors(&entry.path, entry.size) else {
+            continue;
+        };
+        if is_test_source(&w.path, w.role) {
+            out.test_code += 1;
+        } else if is_build_bench_or_example(&w.path, w.role, &cargo) {
+            out.not_the_program += 1;
         }
     }
-    (data, code)
+    out
 }
 
 #[cfg(test)]

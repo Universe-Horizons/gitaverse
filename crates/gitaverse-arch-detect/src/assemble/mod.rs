@@ -49,6 +49,9 @@ pub(crate) struct Builder {
     pub(crate) notes: Vec<Note>,
     /// Elements whose confidence is set, not taken from their evidence.
     pub(crate) fixed_confidence: BTreeMap<ElementId, Confidence>,
+    /// The evidence each relation holds only because it was lifted from a package to a program
+    /// built from it (rule 3): it counts as `Heuristic` at best for that relation.
+    pub(crate) lifted: BTreeMap<ElementId, BTreeSet<Evidence>>,
     /// Where things are: the roots of containers and components.
     pub(crate) places: places::Places,
 }
@@ -148,6 +151,25 @@ pub(crate) fn best(evidence: &[Evidence]) -> Confidence {
     evidence
         .iter()
         .map(|e| e.confidence)
+        .min()
+        .unwrap_or(Confidence::Guess)
+}
+
+/// The best confidence of `evidence`, where the records of `lifted` count as `Heuristic` at best
+/// (`Exact` gives `Heuristic`, `Guess` stays `Guess`); `Guess` when there is none.
+pub(crate) fn best_with_lifted(
+    evidence: &[Evidence],
+    lifted: Option<&BTreeSet<Evidence>>,
+) -> Confidence {
+    evidence
+        .iter()
+        .map(|e| {
+            if lifted.is_some_and(|l| l.contains(e)) {
+                e.confidence.max(Confidence::Heuristic)
+            } else {
+                e.confidence
+            }
+        })
         .min()
         .unwrap_or(Confidence::Guess)
 }
@@ -299,8 +321,12 @@ impl Builder {
         for e in self.entities.values_mut() {
             e.confidence = pick(&e.id, &e.evidence);
         }
+        let lifted = std::mem::take(&mut self.lifted);
         for r in self.relations.values_mut() {
-            r.confidence = pick(&r.id, &r.evidence);
+            r.confidence = fixed
+                .get(&r.id)
+                .copied()
+                .unwrap_or_else(|| best_with_lifted(&r.evidence, lifted.get(&r.id)));
         }
         for e in self.environments.values_mut() {
             e.confidence = pick(&e.id, &e.evidence);

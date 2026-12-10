@@ -256,7 +256,7 @@
               "start": 7,
               "lines": 1
             },
-            "matched": "GET /orders",
+            "matched": "GET /, mounted at /orders (services/api/src/server.ts:8)",
             "detector": "entrypoint.http",
             "confidence": "heuristic"
           }
@@ -271,7 +271,7 @@
               "start": 17,
               "lines": 1
             },
-            "matched": "POST /auth/login",
+            "matched": "POST /login, mounted at /auth (services/api/src/server.ts:7)",
             "detector": "entrypoint.http",
             "confidence": "heuristic"
           }
@@ -286,7 +286,7 @@
               "start": 10,
               "lines": 1
             },
-            "matched": "POST /auth/signup",
+            "matched": "POST /signup, mounted at /auth (services/api/src/server.ts:7)",
             "detector": "entrypoint.http",
             "confidence": "heuristic"
           }
@@ -301,7 +301,7 @@
               "start": 11,
               "lines": 1
             },
-            "matched": "POST /orders",
+            "matched": "POST /, mounted at /orders (services/api/src/server.ts:8)",
             "detector": "entrypoint.http",
             "confidence": "heuristic"
           }
@@ -938,7 +938,7 @@
             "start": 10,
             "lines": 1
           },
-          "matched": "POST /auth/signup",
+          "matched": "POST /signup, mounted at /auth (services/api/src/server.ts:7)",
           "detector": "entrypoint.http",
           "confidence": "heuristic"
         },
@@ -948,7 +948,7 @@
             "start": 17,
             "lines": 1
           },
-          "matched": "POST /auth/login",
+          "matched": "POST /login, mounted at /auth (services/api/src/server.ts:7)",
           "detector": "entrypoint.http",
           "confidence": "heuristic"
         },
@@ -958,7 +958,7 @@
             "start": 7,
             "lines": 1
           },
-          "matched": "GET /orders",
+          "matched": "GET /, mounted at /orders (services/api/src/server.ts:8)",
           "detector": "entrypoint.http",
           "confidence": "heuristic"
         },
@@ -968,7 +968,7 @@
             "start": 11,
             "lines": 1
           },
-          "matched": "POST /orders",
+          "matched": "POST /, mounted at /orders (services/api/src/server.ts:8)",
           "detector": "entrypoint.http",
           "confidence": "heuristic"
         }

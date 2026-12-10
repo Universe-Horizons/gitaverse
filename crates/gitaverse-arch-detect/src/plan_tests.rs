@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 use gitaverse_arch_model::{FileRole, TreeEntry};
 
-use super::{LIMIT_FILE_BYTES, LIMIT_FILES_LISTED, LIMIT_FILES_READ, LIMIT_TOTAL_BYTES, plan};
+use super::{
+    LIMIT_FILE_BYTES, LIMIT_FILES_LISTED, LIMIT_FILES_READ, LIMIT_TOTAL_BYTES, LeftOut,
+    left_out_counts, plan,
+};
 use crate::Budget;
 
 fn tree(paths: &[(&str, u64)]) -> Vec<TreeEntry> {
@@ -127,4 +130,93 @@ fn a_file_is_read_up_to_its_roles_limit() {
         .find(|w| w.role == FileRole::Source)
         .unwrap();
     assert_eq!(source.max_bytes, 1000);
+}
+
+fn chosen(paths: &[&str]) -> Vec<(String, FileRole)> {
+    let t: Vec<(&str, u64)> = paths.iter().map(|p| (*p, 10)).collect();
+    plan(&tree(&t), &Budget::default())
+        .wanted
+        .iter()
+        .map(|w| (w.path.to_string(), w.role))
+        .collect()
+}
+
+#[test]
+fn build_scripts_benches_and_examples_are_left_out() {
+    let wanted = chosen(&[
+        "crates/x/Cargo.toml",
+        "crates/x/build.rs",
+        "crates/x/benches/scan.rs",
+        "crates/x/examples/demo/main.rs",
+        "examples/smoke.ts",
+        "packages/a/benches/load.ts",
+        "crates/x/src/lib.rs",
+    ]);
+    assert_eq!(
+        wanted,
+        [
+            ("crates/x/Cargo.toml".to_owned(), FileRole::Manifest),
+            ("crates/x/src/lib.rs".to_owned(), FileRole::Source),
+        ]
+    );
+    // A build script at the root, beside the root manifest.
+    assert_eq!(
+        chosen(&["Cargo.toml", "build.rs"]),
+        [("Cargo.toml".to_owned(), FileRole::Manifest)]
+    );
+}
+
+#[test]
+fn near_misses_of_build_scripts_benches_and_examples_are_kept() {
+    let paths = [
+        "crates/x/Cargo.toml",
+        "crates/x/src/build.rs",
+        "tools/build.rs",
+        "crates/x/src/examples.rs",
+        "my-examples/a.rs",
+        "benchmarks/a.rs",
+        "build.rs",
+    ];
+    let wanted: Vec<String> = chosen(&paths).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(
+        wanted,
+        [
+            "crates/x/Cargo.toml",
+            "benchmarks/a.rs",
+            "build.rs",
+            "crates/x/src/build.rs",
+            "crates/x/src/examples.rs",
+            "my-examples/a.rs",
+            "tools/build.rs",
+        ]
+    );
+}
+
+#[test]
+fn manifests_under_examples_are_still_read() {
+    assert_eq!(
+        chosen(&["examples/demo/package.json", "examples/demo/index.ts"]),
+        [("examples/demo/package.json".to_owned(), FileRole::Manifest)]
+    );
+}
+
+#[test]
+fn a_file_left_out_by_two_rules_counts_once_as_a_test() {
+    let t = tree(&[
+        ("crates/x/Cargo.toml", 10),
+        ("crates/x/build.rs", 10),
+        ("crates/x/examples/tests/a.rs", 10),
+        ("crates/x/benches/a.test.ts", 10),
+        ("crates/x/examples/demo.rs", 10),
+        ("crates/x/tests/fixtures/examples/a.rs", 10),
+        ("crates/x/examples/README.md", 10),
+    ]);
+    assert_eq!(
+        left_out_counts(&t),
+        LeftOut {
+            test_data: 1,
+            test_code: 2,
+            not_the_program: 2,
+        }
+    );
 }

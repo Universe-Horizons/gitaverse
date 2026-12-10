@@ -1,9 +1,10 @@
 //! Discovers the architecture of a folder and prints a summary:
-//! `cargo run -p gitaverse-arch-detect --example discover -- <folder> [--out <dir>]
-//! [--baseline <folder>]`.
+//! `cargo run -p gitaverse-arch-detect --example discover -- <folder> [--name <name>]
+//! [--out <dir>] [--baseline <folder>]`.
 //!
 //! The folder is walked with `std::fs` (the walk rules of `walk.rs`), planned, read and
-//! discovered with the folder's name as the fallback name of the system. With `--out`, the
+//! discovered with `--name`, else the folder's name, as the fallback name of the system (a
+//! worktree's folder is often not called after the repository). With `--out`, the
 //! example writes `architecture.json` (the saved document) and `architecture.md` (the legend and
 //! the six diagrams in colour). With `--baseline`, it discovers that folder the same way and
 //! `architecture.md` starts with what changed since it, in its status styles.
@@ -27,6 +28,7 @@ use gitaverse_arch_model::{ArchDocument, ArchModel, ExportSections, diff, summar
 
 struct Args {
     folder: PathBuf,
+    name: Option<String>,
     out: Option<PathBuf>,
     baseline: Option<PathBuf>,
 }
@@ -34,9 +36,10 @@ struct Args {
 fn args() -> Option<Args> {
     let mut it = std::env::args_os().skip(1);
     let mut folder = None;
-    let (mut out, mut baseline) = (None, None);
+    let (mut name, mut out, mut baseline) = (None, None, None);
     while let Some(a) = it.next() {
         match a.to_str() {
+            Some("--name") => name = Some(it.next()?.into_string().ok()?),
             Some("--out") => out = Some(PathBuf::from(it.next()?)),
             Some("--baseline") => baseline = Some(PathBuf::from(it.next()?)),
             _ if folder.is_none() => folder = Some(PathBuf::from(a)),
@@ -45,6 +48,7 @@ fn args() -> Option<Args> {
     }
     Some(Args {
         folder: folder?,
+        name,
         out,
         baseline,
     })
@@ -58,10 +62,11 @@ fn folder_name(folder: &Path) -> String {
         .unwrap_or_else(|| "system".to_owned())
 }
 
-fn discover_folder(folder: &Path) -> Result<ArchModel, String> {
+/// Discovers `folder`, with `name` (else the folder's name) as the fallback name of the system.
+fn discover_folder(folder: &Path, name: Option<&str>) -> Result<ArchModel, String> {
     let (tree, files, cuts) = walk::collect(folder);
     let options = DiscoverOptions {
-        root_name: Some(folder_name(folder)),
+        root_name: Some(name.map_or_else(|| folder_name(folder), str::to_owned)),
         cuts,
         ..DiscoverOptions::default()
     };
@@ -149,10 +154,10 @@ fn print_summary(label: &str, model: &ArchModel) {
 
 fn main() -> ExitCode {
     let Some(args) = args() else {
-        eprintln!("usage: discover <folder> [--out <dir>] [--baseline <folder>]");
+        eprintln!("usage: discover <folder> [--name <name>] [--out <dir>] [--baseline <folder>]");
         return ExitCode::from(2);
     };
-    let model = match discover_folder(&args.folder) {
+    let model = match discover_folder(&args.folder, args.name.as_deref()) {
         Ok(m) => m,
         Err(e) => {
             eprintln!("discovery failed: {e}");
@@ -162,7 +167,7 @@ fn main() -> ExitCode {
     print_summary("system", &model);
 
     let baseline = match &args.baseline {
-        Some(b) => match discover_folder(b) {
+        Some(b) => match discover_folder(b, None) {
             Ok(m) => {
                 print_summary("baseline", &m);
                 Some((folder_name(b), m))

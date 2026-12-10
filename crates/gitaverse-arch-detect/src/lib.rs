@@ -87,9 +87,12 @@ pub struct ReadPlan {
 
 /// The files of `tree` that the detectors want, within `budget`.
 ///
-/// Files under test-data folders are left out and counted ([`ReadPlan::test_data_files`]);
-/// source files that `gitaverse_change_map::path_kind` calls tests are left out (manifests,
-/// deployment files, pipelines and schemas are read wherever they are). The rest are ordered by
+/// Files under test-data folders are left out and counted ([`ReadPlan::test_data_files`]).
+/// Source files that are not what the program does are left out: those that
+/// `gitaverse_change_map::path_kind` calls tests, those under a folder named `examples` or
+/// `benches`, and Cargo build scripts (a `build.rs` beside a `Cargo.toml` of `tree`; any other
+/// `build.rs` is ordinary code). Manifests, deployment files, pipelines, schemas and env files
+/// are read wherever they are. The rest are ordered by
 /// role (manifests, deployment files, pipelines, schemas, env names, source) then by path, so a
 /// cut costs the least certain evidence first. Each budget that is hit adds a [`Cut`] saying how
 /// many files it left out: the listing (the first files by path are kept), bytes per file (a file
@@ -129,7 +132,9 @@ impl Default for DiscoverOptions {
 /// Turns the detectors' facts into a canonical, validated model with stable ids, by the eleven
 /// rules of the design (containers, components and layers, external systems, configuration
 /// names, environments, pipelines, actors, data, the deploy flows, notes and coverage, canonical
-/// form). The same facts in any order give the same model, byte for byte. The cuts of
+/// form). Rule 3 also gives every program the uses of the packages it is built from, with their
+/// evidence counted as `Heuristic` at best, so those links read as inferred; the package keeps its
+/// own. The same facts in any order give the same model, byte for byte. The cuts of
 /// `options.cuts` are copied into the coverage; at most `options.max_elements` elements of each
 /// kind are kept (the first in id order), with a [`Cut`] for each kind that was cut.
 ///
@@ -144,10 +149,15 @@ pub fn assemble(facts: Facts, options: &DiscoverOptions) -> Result<ArchModel> {
 /// Runs every detector over `files` (the texts of the files [`plan`] chose from `tree`) and
 /// assembles their facts.
 ///
-/// Whatever the caller passes, files under test-data folders and source files that
-/// `gitaverse_change_map::path_kind` calls tests are left out first, and the coverage notes say
-/// how many of each the tree holds. The coverage counts the files listed and read and the bytes
-/// read; the model's `detectors` is [`DETECTORS_VERSION`].
+/// Whatever the caller passes, files under test-data folders, source files that
+/// `gitaverse_change_map::path_kind` calls tests, and build, bench and example source files (as
+/// [`plan`] leaves them out) are left out first, and up to three coverage notes say how many of
+/// each the tree holds (a file both a test and an example counts once, as a test). Those notes
+/// name and cite nothing, so the export leaves them out. The coverage counts the files listed and
+/// read and the bytes read; the model's `detectors` is [`DETECTORS_VERSION`].
+///
+/// A use found in a library package is also stated, as inferred (`Heuristic` at best), for every
+/// program built from that package ([`assemble`], rule 3).
 ///
 /// # Errors
 ///
