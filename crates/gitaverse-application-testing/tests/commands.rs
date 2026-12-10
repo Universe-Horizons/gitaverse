@@ -33,3 +33,54 @@ fn command_spec_serialises_its_type_as_the_ts_key() {
         json!({ "type": "branch.create", "params": { "name": "x" } })
     );
 }
+
+/// Rust addition (Architecture, ADR-0009): the fake answers the recursive tree listing from
+/// its own objects, in path order, with the limit, and names the call.
+#[test]
+fn the_fake_lists_a_commit_tree_recursively_and_names_the_call() {
+    use gitaverse_application_testing::commands::FakeGit;
+    use gitaverse_domain::{Revspec, TreeEntryType};
+
+    let git = FakeGit::new();
+    git.commit_files(
+        &[
+            ("src/main.rs", "fn main() {}\n"),
+            ("README.md", "hi\n"),
+            ("a/b/c.txt", "c\n"),
+        ],
+        "first",
+    );
+    let engine = git.engine();
+    let head = Revspec::parse("HEAD").unwrap();
+    let o = CallOptions::default();
+    let listing =
+        smol::block_on(engine.blob.ls_tree_recursive(git.info(), &head, None, &o)).unwrap();
+    let rows: Vec<_> = listing
+        .entries
+        .iter()
+        .map(|e| (e.path.as_str(), e.entry_type, e.size))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("README.md", TreeEntryType::Blob, Some(3)),
+            ("a/b/c.txt", TreeEntryType::Blob, Some(2)),
+            ("src/main.rs", TreeEntryType::Blob, Some(13)),
+        ]
+    );
+    assert!(!listing.truncated);
+    let cut = smol::block_on(
+        engine
+            .blob
+            .ls_tree_recursive(git.info(), &head, Some(2), &o),
+    )
+    .unwrap();
+    assert_eq!((cut.entries.len(), cut.truncated), (2, true));
+    let gone = Revspec::parse("nope").unwrap();
+    let unknown = smol::block_on(engine.blob.ls_tree_recursive(git.info(), &gone, None, &o));
+    assert_eq!(unknown.unwrap_err().code(), ErrorCode::UnknownRevision);
+    git.fail_next("blob.lsTreeRecursive", ErrorCode::Io);
+    let failed = smol::block_on(engine.blob.ls_tree_recursive(git.info(), &head, None, &o));
+    assert_eq!(failed.unwrap_err().code(), ErrorCode::Io);
+    assert_eq!(git.count_calls("blob.lsTreeRecursive"), 4);
+}

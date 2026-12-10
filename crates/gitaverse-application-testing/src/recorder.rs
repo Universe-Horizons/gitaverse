@@ -44,7 +44,7 @@ use gitaverse_ports::{
     RefEnrichField, RefListOptions, RefUpdatePort, RefsPort, RepositoryDiscoveryPort, ResetOptions,
     ResetPort, RevertOptions, RevertPort, StashApplyOptions, StashApplyPathsOptions, StashPort,
     StashPushOptions, StatusOptions, StatusPort, SubmoduleAddOptions, SubmoduleDeinitOptions,
-    SubmodulePort, SubmoduleUpdateOptions, TagCreateOptions, TagPort, UpdatableRef,
+    SubmodulePort, SubmoduleUpdateOptions, TagCreateOptions, TagPort, TreeListing, UpdatableRef,
     UpstreamOptions, WorkingTreePort, WorktreeAddOptions, WorktreePort, WorktreeRemoveOptions,
     WriteTreeOptions,
 };
@@ -797,6 +797,24 @@ impl BlobPort for Rec<dyn BlobPort> {
             self.rec
                 .intercept(call, move || self.inner.ls_tree(repo, rev, path, opts)),
         )
+    }
+
+    fn ls_tree_recursive<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        rev: &'a Revspec,
+        limit: Option<usize>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<TreeListing>> {
+        let call = self.rec.record(
+            "blob",
+            "lsTreeRecursive",
+            vec![json(rev), json(&limit)],
+            opts,
+        );
+        Box::pin(self.rec.intercept(call, move || {
+            self.inner.ls_tree_recursive(repo, rev, limit, opts)
+        }))
     }
 }
 

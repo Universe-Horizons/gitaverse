@@ -64,3 +64,5 @@ Rust tests: 95 by default (`cargo test -p gitaverse-application-testing -- --inc
 ## Rust addition
 
 The recorder records `StatusPort::ignored_paths` (`status.ignoredPaths`, with the paths) and forwards it.
+
+The recorder records `BlobPort::ls_tree_recursive` (`blob.lsTreeRecursive`, with the revision and the limit) and forwards it; the `FakeGit` engine answers it from its own objects (`flatten` of the commit's tree, in path order, with the limit) and names the call `blob.lsTreeRecursive`, so `fail_next` can fail it (Architecture, ADR-0009). Tests: `the_recursive_tree_listing_is_recorded_and_forwarded` (`tests/recorder_ports.rs`), `the_fake_lists_a_commit_tree_recursively_and_names_the_call` (`tests/commands.rs`).
