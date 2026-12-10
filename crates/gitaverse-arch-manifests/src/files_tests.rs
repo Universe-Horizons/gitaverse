@@ -89,3 +89,96 @@ fn other_files_and_skipped_directories_are_not() {
         assert_eq!(wanted(path), None, "{path}");
     }
 }
+
+#[test]
+fn files_the_earlier_detectors_read_stay_theirs() {
+    assert_eq!(
+        classify(".github/workflows/deployment.yml"),
+        Some(FileKind::Workflow)
+    );
+    assert_eq!(
+        classify("deploy/docker-compose.yml"),
+        Some(FileKind::Compose)
+    );
+    assert_eq!(classify("k8s/render.yaml"), Some(FileKind::RenderYaml));
+    assert_eq!(classify("deploy/package.json"), Some(FileKind::PackageJson));
+    assert_eq!(classify("cfn/package.json"), Some(FileKind::PackageJson));
+}
+
+#[test]
+fn values_files_are_never_wanted_in_any_folder() {
+    for path in [
+        "prod.tfvars",
+        "terraform.tfvars",
+        "infra/staging.auto.tfvars",
+        "infra/envs/prod/prod.tfvars.json",
+        "k8s/x.tfvars",
+        "cfn/a.tfvars.json",
+        "Pulumi.dev.yaml",
+        "infra/Pulumi.prod.yaml",
+        "k8s/Pulumi.staging.yaml",
+        "deploy/Pulumi.dev.yml",
+        "cloudformation/Pulumi.dev.yaml",
+    ] {
+        assert_eq!(wanted(path), None, "{path}");
+    }
+}
+
+#[test]
+fn infrastructure_and_ci_files_are_wanted_by_name_then_by_folder() {
+    let cases = [
+        (".gitlab-ci.yml", FileKind::GitLabCi),
+        ("Chart.yaml", FileKind::HelmChart),
+        ("k8s/charts/web/Chart.yaml", FileKind::HelmChart),
+        ("charts/web/values.yaml", FileKind::HelmValues),
+        ("k8s/values-prod.yaml", FileKind::HelmValues),
+        ("charts/web/values.staging.yaml", FileKind::HelmValues),
+        ("Pulumi.yaml", FileKind::PulumiProject),
+        ("deploy/Pulumi.yaml", FileKind::PulumiProject),
+        ("k8s/base/kustomization.yaml", FileKind::Kustomization),
+        ("kustomization.yml", FileKind::Kustomization),
+        ("main.tf", FileKind::Terraform),
+        ("infra/environments/prod/main.tf", FileKind::Terraform),
+        ("k8s/api.yaml", FileKind::Resources),
+        ("kubernetes/x/y.yml", FileKind::Resources),
+        ("manifests/config.yaml", FileKind::Resources),
+        ("deploy/template.yaml", FileKind::Resources),
+        ("deployment/a.yaml", FileKind::Resources),
+        ("ops/base/api.yaml", FileKind::Resources),
+        ("ops/overlays/prod/patch.yaml", FileKind::Resources),
+        ("api-deployment.yaml", FileKind::Resources),
+        ("svc/web-Service.yml", FileKind::Resources),
+        ("cron/backup-cronjob.yaml", FileKind::Resources),
+        ("ingress.yaml", FileKind::Resources),
+        ("db-statefulset.yml", FileKind::Resources),
+        ("template.yaml", FileKind::Resources),
+        ("template.yml", FileKind::Resources),
+        ("template.json", FileKind::Resources),
+        ("infra/api.template.json", FileKind::Resources),
+        ("stack.template.yaml", FileKind::Resources),
+        ("cloudformation/network.json", FileKind::Resources),
+        ("infra/cfn/queue.yml", FileKind::Resources),
+    ];
+    for (path, kind) in cases {
+        assert_eq!(classify(path), Some(kind), "{path}");
+    }
+    assert_eq!(role(".gitlab-ci.yml"), Some(FileRole::Pipeline));
+    for path in ["main.tf", "Chart.yaml", "template.json", "k8s/api.yaml"] {
+        assert_eq!(role(path), Some(FileRole::Deployment), "{path}");
+    }
+    for path in [
+        "ci/.gitlab-ci.yml",
+        "config/settings.yaml",
+        "k8s/api.json",
+        "templates.yaml",
+        "my-template.json",
+        "values.yml",
+        "values-.yaml",
+        "Chart.yml",
+        "main.tf.json",
+        "build/k8s/api.yaml",
+        "venv/k8s/api.yaml",
+    ] {
+        assert_eq!(wanted(path), None, "{path}");
+    }
+}

@@ -54,11 +54,15 @@ type Detector = (
 /// Manifests (`Cargo.toml`, `package.json`, `pnpm-workspace.yaml`; `pyproject.toml`,
 /// `requirements*.txt`, `Pipfile`, `setup.cfg`, `setup.py`; `go.mod`; `pom.xml`, `build.gradle`, `build.gradle.kts`, `settings.gradle`,
 /// `settings.gradle.kts`; `*.sln`, `*.csproj`, `*.fsproj`), deployment files (Dockerfiles,
-/// compose files, `Procfile`, `fly.toml`, `vercel.json`, `netlify.toml`, `render.yaml`) and
-/// workflows (`.github/workflows/*.yml`), never under `node_modules`, `target`, `dist`, `build`,
-/// `vendor` or `.git`, and the Python manifests never under `venv`, `.venv` or `site-packages`;
-/// at most 1 MiB of each. The size does not
-/// change the answer: the plan applies the budgets and reports what they cut.
+/// compose files, `Procfile`, `fly.toml`, `vercel.json`, `netlify.toml`, `render.yaml`), workflows
+/// (`.github/workflows/*.yml`), then infrastructure and CI files: `.gitlab-ci.yml` at the root,
+/// `Chart.yaml` and Helm values files, `Pulumi.yaml`, kustomization files, `*.tf`, and YAML or
+/// JSON files that may be Kubernetes manifests or `CloudFormation` templates (by their name or
+/// folder: their content decides). `*.tfvars`, `*.tfvars.json` and `Pulumi.<stack>.yaml` hold
+/// values and are never read. Nothing under `node_modules`, `target`, `dist`, `build`, `vendor`
+/// or `.git`, and from the Python manifests on nothing under `venv`, `.venv` or `site-packages`;
+/// at most 1 MiB of each. The size does not change the answer: the plan applies the budgets and
+/// reports what they cut.
 pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
     let _ = size;
     files::wanted(path)
