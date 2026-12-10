@@ -9,12 +9,13 @@
 //! `GitFailed` for unclassified git errors, `ParseError` for unexpected output, `Cancelled` /
 //! `Timeout` from `opts`.
 
+use std::collections::VecDeque;
 use std::path::Path;
 
 use gitaverse_domain::{
     Blob, BlobInfo, Commit, CommitSummary, ConfigEntry, Diff, DiffOptions, FileDiff,
     FileHistoryEntry, HeadState, ObjectFormat, Oid, Ref, RefName, RepoRelativePath, RepositoryInfo,
-    RepositoryOperationState, Revspec, StashRef, TreeEntry, WorkingTreeStatus,
+    RepositoryOperationState, Revspec, StashRef, TreeEntry, TreeEntryType, WorkingTreeStatus,
 };
 use gitaverse_kernel::{
     AppError, BoxFuture, CallOptions, ErrorCode, Message, Result, ResultStream,
@@ -373,6 +374,27 @@ pub struct BlobReadOptions {
     pub max_bytes: Option<u64>,
 }
 
+/// Every file of a tree, from [`BlobPort::ls_tree_recursive`].
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TreeListing {
+    /// Blob and submodule entries (never trees) with repository paths, sorted by path
+    /// bytewise.
+    pub entries: Vec<TreeEntry>,
+    /// The tree held more entries than the limit; which ones were kept is not specified.
+    pub truncated: bool,
+}
+
+impl TreeListing {
+    /// A listing of `entries`, sorted by path bytewise (git's own order and a breadth-first
+    /// walk's differ, so every implementation sorts through here before it returns).
+    #[must_use]
+    pub fn sorted(mut entries: Vec<TreeEntry>, truncated: bool) -> Self {
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+        Self { entries, truncated }
+    }
+}
+
 /// File content at a revision.
 pub trait BlobPort: Send + Sync {
     /// The content of `path` at `rev`.
@@ -414,6 +436,44 @@ pub trait BlobPort: Send + Sync {
         path: Option<&'a RepoRelativePath>,
         opts: &'a CallOptions,
     ) -> BoxFuture<'a, Result<Vec<TreeEntry>>>;
+
+    /// Every blob and submodule entry of the tree at `rev` (no tree entries), with repository
+    /// paths, sorted by path bytewise. At most `limit` entries: when the tree holds more,
+    /// `truncated` is set and which entries are returned is not specified. Rust addition for
+    /// the architecture of a commit (Architecture, ADR-0009): the git engine answers it with
+    /// one process instead of one per directory.
+    ///
+    /// The default walks the tree breadth first with [`ls_tree`](Self::ls_tree), checking
+    /// `opts.cancel` before each directory, so fakes and other engines answer it unchanged.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownRevision` for `rev`; `Cancelled` (or `Timeout`) from `opts`.
+    fn ls_tree_recursive<'a>(
+        &'a self,
+        repo: &'a RepositoryInfo,
+        rev: &'a Revspec,
+        limit: Option<usize>,
+        opts: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<TreeListing>> {
+        Box::pin(async move {
+            let mut entries = Vec::new();
+            let mut dirs: VecDeque<Option<RepoRelativePath>> = VecDeque::from([None]);
+            while let Some(dir) = dirs.pop_front() {
+                opts.cancel.check()?;
+                for entry in self.ls_tree(repo, rev, dir.as_ref(), opts).await? {
+                    if entry.entry_type == TreeEntryType::Tree {
+                        dirs.push_back(Some(entry.path));
+                    } else if limit.is_some_and(|n| entries.len() >= n) {
+                        return Ok(TreeListing::sorted(entries, true));
+                    } else {
+                        entries.push(entry);
+                    }
+                }
+            }
+            Ok(TreeListing::sorted(entries, false))
+        })
+    }
 }
 
 /// Commits that touched one file, following renames on request.

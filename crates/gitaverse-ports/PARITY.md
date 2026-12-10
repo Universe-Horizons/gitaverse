@@ -73,3 +73,7 @@ Deviations of the consolidated ports:
 - **`StatusPort::ignored_paths`** (defaulted, `Unsupported`): which paths the ignore rules match, tracked or not; forwarded by the composite engine and the recorder.
 - **`DocumentStorePort::remove`** (defaulted, `Unsupported`): deletes a document (bounded caches).
 - **`FileSystemPort::write_file_atomic_private`** (defaulted to `write_file_atomic`): a `0600` file on Unix, used by the document store.
+
+## Rust additions for the architecture of a repository (ADR-0009)
+
+- **`BlobPort::ls_tree_recursive`** with **`TreeListing`** (`entries`, `truncated`; `TreeListing::sorted` sorts by path bytewise): every blob and submodule entry of the tree at a revision, at most `limit` of them. The default walks breadth first with `ls_tree` and checks cancellation before each directory; the git engine overrides it with one `git ls-tree -r -z --long`. Forwarded by the composite engine and the recorder. Tests: 5 in `src/tree_listing_tests.rs` (nested directories and order, the limit and `truncated`, cancellation, an unknown revision, the serialised keys).

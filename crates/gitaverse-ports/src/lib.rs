@@ -60,6 +60,8 @@ mod os;
 mod compile_checks;
 #[cfg(test)]
 mod consolidated_tests;
+#[cfg(test)]
+mod tree_listing_tests;
 
 pub use git::blame::{BlameHunk, BlameOptions, BlamePort, BlamePrevious};
 pub use git::engine::{
@@ -78,7 +80,7 @@ pub use git::queries::{
 pub use git::read_ports::{
     BlobPort, BlobReadOptions, CommitLogPort, ConfigPort, ConfigScope, ContainingRefKind, DiffPort,
     FileHistoryPort, InitOptions, RefEnrichField, RefListOptions, RefsPort,
-    RepositoryDiscoveryPort, StatusPort,
+    RepositoryDiscoveryPort, StatusPort, TreeListing,
 };
 pub use git::remote::{
     AskpassHandler, AskpassKind, AskpassRequest, AskpassSession, AskpassStarterPort, CloneFilter,
