@@ -3591,6 +3591,7 @@ dependencies = [
  "gitaverse-adapter-os",
  "gitaverse-api",
  "gitaverse-api-analysis",
+ "gitaverse-api-architecture",
  "gitaverse-api-local",
  "gitaverse-api-productivity",
  "gitaverse-api-remote",
