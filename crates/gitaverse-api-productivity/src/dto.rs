@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 
 use gitaverse_api::{JsonValue, MessageDto};
 use gitaverse_application::{
-    AuthorGroup, BulkProgress, BulkResult, CommandResult, DeliveredNotification, InboxDetail,
-    InboxItem, InboxResult, KeybindingConflictKind, KeybindingResolution, KeybindingSource,
-    Profile, RecordedMessage, ResolvedKeybinding, ResolvedTheme, SearchHit, SyncResult,
-    TerminalInfo, WarningDetail, WipRepo, WipReport, WorkingFile, Workspace, WorkspaceRepo,
-    WrittenFile,
+    AuthorGroup, BulkProgress, BulkResult, CommandResult, DeliveredNotification, FolderRepo,
+    FolderRepoKind, FolderRepoSummaries, FolderRepoSummary, FolderScan, InboxDetail, InboxItem,
+    InboxResult, KeybindingConflictKind, KeybindingResolution, KeybindingSource, Profile,
+    RecordedMessage, ResolvedKeybinding, ResolvedTheme, SearchHit, SyncResult, TerminalInfo,
+    WarningDetail, WipRepo, WipReport, WorkingFile, Workspace, WorkspaceRepo, WrittenFile,
 };
 use gitaverse_domain::Signature;
 use gitaverse_kernel::{AppError, DetailValue, Message, MessageParam, redact};
@@ -24,14 +24,16 @@ use serde_json::Value;
 
 use crate::schemas::{
     AuthorGroupDto, BlameHunkDto, BlamePreviousDto, BulkItemDto, BulkResultDto, BulkSummaryDto,
-    DeliveredNotificationDto, FileVersionDto, IdentityDto, InboxCountsDto, InboxDetailDto,
-    InboxFailureDto, InboxIssueDto, InboxItemBaseDto, InboxItemDto, InboxPullRequestDto,
-    InboxResultDto, InboxSkippedDto, InboxWipDto, ItemErrorDto, KeybindingConflictDto,
-    KeybindingConflictKindDto, KeybindingDto, KeybindingIssueDto, KeybindingResolutionDto,
-    KeybindingSourceDto, ProfileDto, SearchHitDto, SignatureDto, SyncResultDto, SyncSkippedDto,
-    TerminalExitDto, TerminalInfoDto, ThemeDto, UpstreamDto, WarningDto, WipFailureDto, WipRepoDto,
-    WipReportDto, WipSkippedDto, WorkingFileDto, WorkspaceDto, WorkspaceRepoDto,
-    WorkspacesBulkProgressPayload, WrittenFileDto, WrittenValueDto,
+    DeliveredNotificationDto, FileVersionDto, FolderRepoDto, FolderRepoFailureDto,
+    FolderRepoSummariesDto, FolderRepoSummaryDto, FolderScanDto, IdentityDto, InboxCountsDto,
+    InboxDetailDto, InboxFailureDto, InboxIssueDto, InboxItemBaseDto, InboxItemDto,
+    InboxPullRequestDto, InboxResultDto, InboxSkippedDto, InboxWipDto, ItemErrorDto,
+    KeybindingConflictDto, KeybindingConflictKindDto, KeybindingDto, KeybindingIssueDto,
+    KeybindingResolutionDto, KeybindingSourceDto, LastCommitDto, ProfileDto, SearchHitDto,
+    SignatureDto, SyncResultDto, SyncSkippedDto, TerminalExitDto, TerminalInfoDto, ThemeDto,
+    UpstreamDto, WarningDto, WipFailureDto, WipRepoDto, WipReportDto, WipSkippedDto,
+    WorkingFileDto, WorkspaceDto, WorkspaceRepoDto, WorkspacesBulkProgressPayload, WrittenFileDto,
+    WrittenValueDto,
 };
 
 /// Redacts a string (registered secrets, URL credentials, authorization headers; TS
@@ -583,5 +585,77 @@ pub fn delivered(n: &DeliveredNotification) -> DeliveredNotificationDto {
                 .map(|(k, v)| (k.clone(), detail_value(v)))
                 .collect::<BTreeMap<_, _>>()
         }),
+    }
+}
+
+/// A repository found below a folder (Rust addition, F-195).
+pub fn folder_repo(r: &FolderRepo) -> FolderRepoDto {
+    let (kind, main) = match &r.kind {
+        FolderRepoKind::Repository => ("repository", None),
+        FolderRepoKind::LinkedWorktree { main } => ("linkedWorktree", main.clone()),
+        FolderRepoKind::Submodule => ("submodule", None),
+        FolderRepoKind::Bare => ("bare", None),
+    };
+    FolderRepoDto {
+        path: r.path.clone(),
+        rel: r.rel.clone(),
+        kind: kind.to_owned(),
+        main,
+        via_symlink: r.via_symlink,
+        depth: r.depth,
+    }
+}
+
+/// The result of a folder scan (Rust addition, F-195).
+pub fn folder_scan(s: &FolderScan) -> FolderScanDto {
+    FolderScanDto {
+        root: s.root.clone(),
+        repos: s.repos.iter().map(folder_repo).collect(),
+        cut: s.cut.as_ref().map(wire_name),
+        depth_limited: s.depth_limited,
+        unreadable: s.unreadable,
+        directories: s.directories,
+    }
+}
+
+fn folder_repo_summary(r: &FolderRepoSummary) -> FolderRepoSummaryDto {
+    FolderRepoSummaryDto {
+        path: r.path.clone(),
+        head: r.head,
+        branch: r.branch.clone(),
+        upstream: r.upstream.map(|u| UpstreamDto {
+            ahead: u.ahead,
+            behind: u.behind,
+        }),
+        staged: u64_of(r.counts.staged),
+        unstaged: u64_of(r.counts.unstaged),
+        untracked: u64_of(r.counts.untracked),
+        conflicted: u64_of(r.counts.conflicted),
+        changed: u64_of(r.counts.changed),
+        dirty: r.dirty,
+        operation: r.operation,
+        truncated: r.truncated,
+        last_commit: r.last_commit.as_ref().map(|c| LastCommitDto {
+            oid: c.oid.clone(),
+            summary: c.summary.clone(),
+            author: c.author.clone(),
+            time: c.time,
+        }),
+    }
+}
+
+/// The summaries of repositories in a folder; failures carry the redacted error (Rust
+/// addition, F-195).
+pub fn folder_summaries(r: &FolderRepoSummaries) -> FolderRepoSummariesDto {
+    FolderRepoSummariesDto {
+        repos: r.repos.iter().map(folder_repo_summary).collect(),
+        failures: r
+            .failures
+            .iter()
+            .map(|f| FolderRepoFailureDto {
+                path: f.path.clone(),
+                error: gitaverse_api::ErrorDto::from_app_error(&f.error),
+            })
+            .collect(),
     }
 }

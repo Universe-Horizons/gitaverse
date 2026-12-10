@@ -224,6 +224,7 @@ pub(crate) async fn boot_productivity(
         status: None,
         pull_requests: Arc::new(NoHosting),
         issues: Arc::new(NoHosting),
+        home: None,
     }));
     let o = CallOptions::default();
     workspaces.load(&o).await.expect("workspaces");
@@ -292,6 +293,7 @@ pub(crate) async fn boot_productivity(
         files: Some(files as _),
         terminal: Some(Arc::clone(&terminal)),
         notifications: Some(notifications),
+        folders: Some(Arc::clone(&workspaces) as _),
     };
 
     let server = ApiServer::new(ApiServerDeps {

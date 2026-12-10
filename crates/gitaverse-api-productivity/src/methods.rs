@@ -7,7 +7,8 @@ use gitaverse_api::{EmptyParams, NoParams, api_method};
 use crate::schemas::{
     AuthorsListParams, AuthorsListResult, BlameFileParams, BlameResultDto, BulkResultDto,
     FilesChangedSinceParams, FilesChangedSinceResult, FilesReadParams, FilesVersionParams,
-    FilesVersionResult, FilesWriteParams, InboxItemsParams, InboxResultDto,
+    FilesVersionResult, FilesWriteParams, FolderRepoSummariesDto, FolderScanDto,
+    FoldersReposParams, FoldersScanParams, InboxItemsParams, InboxResultDto,
     KeybindingResolutionDto, KeybindingsExportResult, KeybindingsImportParams,
     KeybindingsSetUserParams, NotificationsNotifyParams, NotificationsNotifyResult, ProfileDto,
     ProfilesCreateParams, ProfilesGetParams, ProfilesListResult, ProfilesRemoveParams,
@@ -148,4 +149,11 @@ api_method! {
     pub NotificationsNotify = "notifications.notify" (NotificationsNotifyParams) -> NotificationsNotifyResult;
     /// `notifications.reset`: forgets duplicates.
     pub NotificationsReset = "notifications.reset" (NoParams) -> EmptyParams;
+
+    // --- repositories in a folder (F-195, Rust addition) -------------------------------------
+    /// `folders.scan`: the repositories below a folder (progress as `folders.scanProgress`
+    /// when the request carries a `scanId`).
+    pub FoldersScan = "folders.scan" (FoldersScanParams) -> FolderScanDto;
+    /// `folders.repos`: branch, changes and last commit of up to 64 repositories.
+    pub FoldersRepos = "folders.repos" (FoldersReposParams) -> FolderRepoSummariesDto;
 }

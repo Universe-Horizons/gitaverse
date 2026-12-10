@@ -1,13 +1,14 @@
 //! The event markers of the productivity group (rust-coding-standards.md §14.2). Settings,
-//! profile, workspace and notification events go to every connection; terminal events go to
-//! the connections watching the terminal's repository.
+//! profile, workspace, folder scan and notification events go to every connection; terminal
+//! events go to the connections watching the terminal's repository.
 
 use gitaverse_api::api_event;
 
 use crate::schemas::{
-    DeliveredNotificationDto, ProfileChangedPayload, SettingsChangedPayload, TerminalClosedPayload,
-    TerminalCwdPayload, TerminalDataPayload, TerminalExitedPayload, TerminalOpenedPayload,
-    TerminalResizedPayload, WorkspacesBulkProgressPayload, WorkspacesChangedPayload,
+    DeliveredNotificationDto, FoldersScanProgressPayload, ProfileChangedPayload,
+    SettingsChangedPayload, TerminalClosedPayload, TerminalCwdPayload, TerminalDataPayload,
+    TerminalExitedPayload, TerminalOpenedPayload, TerminalResizedPayload,
+    WorkspacesBulkProgressPayload, WorkspacesChangedPayload,
 };
 
 api_event! {
@@ -33,4 +34,7 @@ api_event! {
     pub TerminalExited = "terminal.exited" (TerminalExitedPayload);
     /// `terminal.closed`.
     pub TerminalClosed = "terminal.closed" (TerminalClosedPayload);
+    /// `folders.scanProgress` (Rust addition, F-195): a running `folders.scan` that carries a
+    /// `scanId`; sent to every connection.
+    pub FoldersScanProgress = "folders.scanProgress" (FoldersScanProgressPayload);
 }

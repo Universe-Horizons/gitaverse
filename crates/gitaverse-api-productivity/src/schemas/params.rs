@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use super::{
     MAX_BLAME_LINES, MAX_FILE_TEXT_CHARS, MAX_JSONC_TEXT, MAX_KEYBINDING_ENTRIES,
-    MAX_PROFILE_INTEGRATIONS, MAX_TERMINAL_WRITE_BYTES, all_ascii, fs_path_text, hex_color,
-    id_list, id_text, max_text, name_text, opt_between, optional_nullable, path_text,
+    MAX_PROFILE_INTEGRATIONS, MAX_TERMINAL_WRITE_BYTES, all_ascii, bounded_text, fs_path_text,
+    hex_color, id_list, id_text, max_text, name_text, opt_between, optional_nullable, path_text,
     repo_id_param, required_nullable, rev_text, setting_key_text, utf16_len,
 };
 use crate::schemas::FileVersionDto;
@@ -1128,6 +1128,92 @@ impl Validate for WipReposParams {
         check::optional(issues, "repoIds", self.repo_ids.as_ref(), |i, ids| {
             id_list(i, ids);
         });
+    }
+}
+
+// --- repositories in a folder (F-195, Rust addition) -------------------------------------------
+
+/// `folders.scan`: the repositories below a folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FoldersScanParams {
+    /// The folder to scan (absolute; the service checks it).
+    pub path: String,
+    /// When set, `folders.scanProgress` events carrying this id report the scan as it runs.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub scan_id: Option<String>,
+    /// Directory levels searched (0 to 32; default 5).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub max_depth: Option<u32>,
+    /// Most repositories listed (1 to 10 000; default 500).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub max_repos: Option<u32>,
+    /// Most directories read (1 to 200 000; default 20 000).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub max_directories: Option<u32>,
+    /// Also search hidden directories.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub include_hidden: Option<bool>,
+}
+
+impl Validate for FoldersScanParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("path", |i| fs_path_text(i, &self.path));
+        check::optional(issues, "scanId", self.scan_id.as_ref(), |i, s| {
+            bounded_text(i, s, 1, 64, "control character in id");
+        });
+        opt_between(issues, "maxDepth", self.max_depth, 0, 32);
+        opt_between(issues, "maxRepos", self.max_repos, 1, 10_000);
+        opt_between(issues, "maxDirectories", self.max_directories, 1, 200_000);
+    }
+}
+
+/// Most paths of one `folders.repos` call.
+pub const MAX_FOLDER_REPO_PATHS: usize = 64;
+
+/// `folders.repos`: branch, changes and last commit of repositories found by `folders.scan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FoldersReposParams {
+    /// The repositories (1 to 64; a path that is not absolute is that path's failure).
+    pub paths: Vec<String>,
+    /// Repositories read at the same time (1 to 16; default 4).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "gitaverse_api::wire::present"
+    )]
+    pub concurrency: Option<u32>,
+}
+
+impl Validate for FoldersReposParams {
+    fn validate(&self, issues: &mut Issues) {
+        issues.field("paths", |i| {
+            check::min_items(i, self.paths.len(), 1);
+            check::max_items(i, self.paths.len(), MAX_FOLDER_REPO_PATHS);
+            check::each(i, &self.paths, |i, p| fs_path_text(i, p));
+        });
+        opt_between(issues, "concurrency", self.concurrency, 1, 16);
     }
 }
 

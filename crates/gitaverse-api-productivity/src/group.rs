@@ -1,7 +1,8 @@
 //! The productivity method group (Registry of methods over Facade services; port of
 //! `methods.ts`): `blame.*`, `search.*`, `authors.*`, `settings.*`, `keybindings.*`,
-//! `themes.*`, `profiles.*`, `workspaces.*`, `inbox.*`, `wip.*`, `files.*`, `terminal.*`
-//! and `notifications.*`, and the events that bridge the services' observers to connections.
+//! `themes.*`, `profiles.*`, `workspaces.*`, `inbox.*`, `wip.*`, `files.*`, `terminal.*`,
+//! `notifications.*` and `folders.*` (Rust addition, F-195), and the events that bridge the
+//! services' observers to connections.
 //!
 //! Handlers only resolve the repository session, convert wire values to service requests and
 //! map the results to DTOs; every mutation of a repository (`files.write`) runs through the
@@ -21,14 +22,16 @@ use gitaverse_api::{
 };
 use gitaverse_application::{
     AuthorIndex, BulkOptions, CommandResult, ExpectedVersion, ExternalChange, FetchRequest,
-    FileVersion, InboxFilters, InboxOptions, InboxResult, InboxService, ListOptions, NewProfile,
-    Notification, NotificationEvent, NotificationService, OpenTerminalOptions, ProfileEvent,
-    ProfilePatch, ProfileService, PullRequest, ReadFileOptions, RepoSummary, RepositoryRegistry,
-    RepositorySession, RunOptions, SETTING_KEYS, ScanOptions, SearchIndex, SearchQueryOptions,
-    SessionCore, SettingKey, SettingsEvent, SettingsReadOptions, SettingsService,
-    SettingsWriteOptions, TerminalEvent, TerminalFilter, TerminalId, TerminalService, WipOptions,
-    WipReport, WipService, WorkingFile, WorkingFileService, WorkspaceEvent, WorkspacePatch,
-    WorkspaceService, WorkspaceServices, WorkspaceSpec, WriteFileOptions, WrittenFile, path_key,
+    FileVersion, FolderRepo, FolderRepoSummaries, FolderReposService, FolderScan,
+    FolderScanOptions, InboxFilters, InboxOptions, InboxResult, InboxService, ListOptions,
+    NewProfile, Notification, NotificationEvent, NotificationService, OpenTerminalOptions,
+    ProfileEvent, ProfilePatch, ProfileService, PullRequest, ReadFileOptions, RepoSummary,
+    RepositoryRegistry, RepositorySession, RunOptions, SETTING_KEYS, ScanOptions, SearchIndex,
+    SearchQueryOptions, SessionCore, SettingKey, SettingsEvent, SettingsReadOptions,
+    SettingsService, SettingsWriteOptions, TerminalEvent, TerminalFilter, TerminalId,
+    TerminalService, WipOptions, WipReport, WipService, WorkingFile, WorkingFileService,
+    WorkspaceEvent, WorkspacePatch, WorkspaceService, WorkspaceServices, WorkspaceSpec,
+    WriteFileOptions, WrittenFile, path_key,
 };
 use gitaverse_domain::{RepoId, RepoRelativePath, Revspec};
 use gitaverse_kernel::{
@@ -40,16 +43,16 @@ use serde_json::{Map, Value};
 
 use crate::dto;
 use crate::events::{
-    NotificationDelivered, ProfileChanged, SettingsChanged, TerminalClosed, TerminalCwd,
-    TerminalData, TerminalExited, TerminalOpened, TerminalResized, WorkspacesBulkProgress,
-    WorkspacesChanged,
+    FoldersScanProgress, NotificationDelivered, ProfileChanged, SettingsChanged, TerminalClosed,
+    TerminalCwd, TerminalData, TerminalExited, TerminalOpened, TerminalResized,
+    WorkspacesBulkProgress, WorkspacesChanged,
 };
 use crate::intern;
 use crate::methods::{
-    AuthorsList, BlameFile, FilesChangedSince, FilesRead, FilesVersion, FilesWrite, InboxItems,
-    KeybindingsExport, KeybindingsImport, KeybindingsResolve, KeybindingsSetUser,
-    NotificationsNotify, NotificationsReset, ProfilesCreate, ProfilesGet, ProfilesList,
-    ProfilesRemove, ProfilesSwitch, ProfilesUpdate, SearchQuery, SearchRebuild,
+    AuthorsList, BlameFile, FilesChangedSince, FilesRead, FilesVersion, FilesWrite, FoldersRepos,
+    FoldersScan, InboxItems, KeybindingsExport, KeybindingsImport, KeybindingsResolve,
+    KeybindingsSetUser, NotificationsNotify, NotificationsReset, ProfilesCreate, ProfilesGet,
+    ProfilesList, ProfilesRemove, ProfilesSwitch, ProfilesUpdate, SearchQuery, SearchRebuild,
     SettingsDefinitions, SettingsGet, SettingsGetAll, SettingsReset, SettingsSet, TerminalClose,
     TerminalList, TerminalOpen, TerminalReplay, TerminalResize, TerminalWrite, ThemesActive,
     ThemesGet, ThemesList, WipRepos, WorkspacesAddRepo, WorkspacesBulk, WorkspacesCreate,
@@ -61,27 +64,29 @@ use crate::methods::{
 use crate::schemas::{
     AuthorsListParams, AuthorsListResult, BlameFileParams, BlameResultDto, BulkRemotes,
     BulkResultDto, DEFAULT_BLAME_LINES, FilesChangedSinceParams, FilesChangedSinceResult,
-    FilesReadParams, FilesVersionParams, FilesVersionResult, FilesWriteParams, InboxItemsParams,
-    InboxResultDto, JsonScalar, KeybindingResolutionDto, KeybindingsExportResult,
-    KeybindingsImportParams, KeybindingsSetUserParams, MessageParamValue, MissingRepoDto,
-    NotificationsNotifyParams, NotificationsNotifyResult, ProfileChangedPayload, ProfileDto,
-    ProfilesCreateParams, ProfilesGetParams, ProfilesListResult, ProfilesRemoveParams,
-    ProfilesSwitchParams, ProfilesUpdateParams, ProviderFailureDto, RequestMessage,
-    SearchQueryParams, SearchQueryResult, SearchRebuildParams, SearchRebuildResult,
-    SettingDefinitionDto, SettingEntryDto, SettingsChangedPayload, SettingsDefinitionsResult,
-    SettingsGetAllParams, SettingsGetAllResult, SettingsGetParams, SettingsSetParams,
-    SyncResultDto, TerminalCloseParams, TerminalClosedPayload, TerminalCwdPayload,
-    TerminalDataPayload, TerminalExitDto, TerminalExitedPayload, TerminalInput, TerminalListParams,
-    TerminalListResult, TerminalOpenParams, TerminalOpenResult, TerminalOpenedPayload,
-    TerminalReplayParams, TerminalReplayResult, TerminalResizeParams, TerminalResizedPayload,
-    TerminalWriteParams, ThemeDto, ThemeSummaryDto, ThemesActiveParams, ThemesGetParams,
-    ThemesListResult, WipReportDto, WipReposParams, WorkingFileDto, WorkspaceDto, WorkspaceRepoDto,
-    WorkspacesAddRepoParams, WorkspacesBulkParams, WorkspacesChangedPayload,
-    WorkspacesCreateParams, WorkspacesGetParams, WorkspacesImportCodeWorkspaceParams,
-    WorkspacesListParams, WorkspacesListResult, WorkspacesMissingResult, WorkspacesRefreshParams,
-    WorkspacesRelocateParams, WorkspacesRemoveParams, WorkspacesRemoveRepoParams,
-    WorkspacesReorderParams, WorkspacesSetAliasParams, WorkspacesSetFavouriteParams,
-    WorkspacesSyncFolderParams, WorkspacesUpdateParams, WrittenFileDto,
+    FilesReadParams, FilesVersionParams, FilesVersionResult, FilesWriteParams,
+    FolderRepoSummariesDto, FolderScanDto, FoldersReposParams, FoldersScanParams,
+    FoldersScanProgressPayload, InboxItemsParams, InboxResultDto, JsonScalar,
+    KeybindingResolutionDto, KeybindingsExportResult, KeybindingsImportParams,
+    KeybindingsSetUserParams, MessageParamValue, MissingRepoDto, NotificationsNotifyParams,
+    NotificationsNotifyResult, ProfileChangedPayload, ProfileDto, ProfilesCreateParams,
+    ProfilesGetParams, ProfilesListResult, ProfilesRemoveParams, ProfilesSwitchParams,
+    ProfilesUpdateParams, ProviderFailureDto, RequestMessage, SearchQueryParams, SearchQueryResult,
+    SearchRebuildParams, SearchRebuildResult, SettingDefinitionDto, SettingEntryDto,
+    SettingsChangedPayload, SettingsDefinitionsResult, SettingsGetAllParams, SettingsGetAllResult,
+    SettingsGetParams, SettingsSetParams, SyncResultDto, TerminalCloseParams,
+    TerminalClosedPayload, TerminalCwdPayload, TerminalDataPayload, TerminalExitDto,
+    TerminalExitedPayload, TerminalInput, TerminalListParams, TerminalListResult,
+    TerminalOpenParams, TerminalOpenResult, TerminalOpenedPayload, TerminalReplayParams,
+    TerminalReplayResult, TerminalResizeParams, TerminalResizedPayload, TerminalWriteParams,
+    ThemeDto, ThemeSummaryDto, ThemesActiveParams, ThemesGetParams, ThemesListResult, WipReportDto,
+    WipReposParams, WorkingFileDto, WorkspaceDto, WorkspaceRepoDto, WorkspacesAddRepoParams,
+    WorkspacesBulkParams, WorkspacesChangedPayload, WorkspacesCreateParams, WorkspacesGetParams,
+    WorkspacesImportCodeWorkspaceParams, WorkspacesListParams, WorkspacesListResult,
+    WorkspacesMissingResult, WorkspacesRefreshParams, WorkspacesRelocateParams,
+    WorkspacesRemoveParams, WorkspacesRemoveRepoParams, WorkspacesReorderParams,
+    WorkspacesSetAliasParams, WorkspacesSetFavouriteParams, WorkspacesSyncFolderParams,
+    WorkspacesUpdateParams, WrittenFileDto,
 };
 use crate::utf8::Utf8Decoder;
 
@@ -89,7 +94,8 @@ use crate::utf8::Utf8Decoder;
 /// engine's `BlamePort`): in Rust the port itself.
 pub use gitaverse_ports::BlamePort as BlameApiPort;
 
-/// Names of the group's methods, in TS order (TS `productivityMethodNames`).
+/// Names of the group's methods, in TS order (TS `productivityMethodNames`), then the Rust
+/// additions (`folders.*`, F-195).
 pub const PRODUCTIVITY_METHOD_NAMES: &[&str] = &[
     "blame.file",
     "search.query",
@@ -144,9 +150,12 @@ pub const PRODUCTIVITY_METHOD_NAMES: &[&str] = &[
     "terminal.replay",
     "notifications.notify",
     "notifications.reset",
+    "folders.scan",
+    "folders.repos",
 ];
 
-/// Names of the group's events, in TS order (TS `productivityEventNames`).
+/// Names of the group's events, in TS order (TS `productivityEventNames`), then the Rust
+/// additions (`folders.scanProgress`, F-195).
 pub const PRODUCTIVITY_EVENT_NAMES: &[&str] = &[
     "settings.changed",
     "profile.changed",
@@ -159,6 +168,7 @@ pub const PRODUCTIVITY_EVENT_NAMES: &[&str] = &[
     "terminal.resized",
     "terminal.exited",
     "terminal.closed",
+    "folders.scanProgress",
 ];
 
 // --- collaborators ----------------------------------------------------------------------------
@@ -358,6 +368,83 @@ impl ProductivityWip for WipService {
     }
 }
 
+/// Repositories in a folder, for `folders.scan` and `folders.repos` (Rust addition, F-195);
+/// implemented by `FolderReposService` (and by `WorkspaceServices`, which owns one).
+pub trait ProductivityFolders: Send + Sync {
+    /// Scans `root` for the repositories below it, reporting progress to `on_progress`.
+    ///
+    /// # Errors
+    ///
+    /// See `FolderReposService::scan`: `InvalidArgument`, `NotFound`, `Io`, `Cancelled`.
+    fn scan<'a>(
+        &'a self,
+        root: &'a str,
+        options: &'a FolderScanOptions,
+        on_progress: &'a (dyn Fn(&[FolderRepo], u32) + Send + Sync),
+        o: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<FolderScan>>;
+
+    /// Branch, uncommitted changes and last commit of each of `paths`.
+    ///
+    /// # Errors
+    ///
+    /// See `FolderReposService::summaries`: `Cancelled`.
+    fn summaries<'a>(
+        &'a self,
+        paths: &'a [String],
+        concurrency: Option<u32>,
+        o: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<FolderRepoSummaries>>;
+}
+
+impl ProductivityFolders for FolderReposService {
+    fn scan<'a>(
+        &'a self,
+        root: &'a str,
+        options: &'a FolderScanOptions,
+        on_progress: &'a (dyn Fn(&[FolderRepo], u32) + Send + Sync),
+        o: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<FolderScan>> {
+        Box::pin(FolderReposService::scan(
+            self,
+            root,
+            options,
+            on_progress,
+            o,
+        ))
+    }
+
+    fn summaries<'a>(
+        &'a self,
+        paths: &'a [String],
+        concurrency: Option<u32>,
+        o: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<FolderRepoSummaries>> {
+        Box::pin(FolderReposService::summaries(self, paths, concurrency, o))
+    }
+}
+
+impl ProductivityFolders for WorkspaceServices {
+    fn scan<'a>(
+        &'a self,
+        root: &'a str,
+        options: &'a FolderScanOptions,
+        on_progress: &'a (dyn Fn(&[FolderRepo], u32) + Send + Sync),
+        o: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<FolderScan>> {
+        Box::pin(self.folders.scan(root, options, on_progress, o))
+    }
+
+    fn summaries<'a>(
+        &'a self,
+        paths: &'a [String],
+        concurrency: Option<u32>,
+        o: &'a CallOptions,
+    ) -> BoxFuture<'a, Result<FolderRepoSummaries>> {
+        Box::pin(self.folders.summaries(paths, concurrency, o))
+    }
+}
+
 /// The services the group serves (TS `ProductivityServices`); every member is optional. A
 /// missing member makes its methods answer `Unsupported` (and its events silent).
 #[derive(Clone, Default)]
@@ -384,6 +471,8 @@ pub struct ProductivityServices {
     pub terminal: Option<Arc<TerminalService>>,
     /// Notifications.
     pub notifications: Option<Arc<NotificationService>>,
+    /// Repositories in a folder (`folders.*`, Rust addition, F-195).
+    pub folders: Option<Arc<dyn ProductivityFolders>>,
 }
 
 impl std::fmt::Debug for ProductivityServices {
@@ -400,6 +489,7 @@ impl std::fmt::Debug for ProductivityServices {
             .field("files", &self.files.is_some())
             .field("terminal", &self.terminal.is_some())
             .field("notifications", &self.notifications.is_some())
+            .field("folders", &self.folders.is_some())
             .finish()
     }
 }
@@ -619,6 +709,8 @@ pub fn productivity_methods(deps: ProductivityDeps) -> MethodGroup {
     let b = on::<TerminalReplay, _, _>(b, &g, terminal_replay);
     let b = on::<NotificationsNotify, _, _>(b, &g, notifications_notify);
     let b = on::<NotificationsReset, _, _>(b, &g, notifications_reset);
+    let b = on::<FoldersScan, _, _>(b, &g, folders_scan);
+    let b = on::<FoldersRepos, _, _>(b, &g, folders_repos);
     let b = b
         .event::<SettingsChanged>()
         .event::<ProfileChanged>()
@@ -630,7 +722,8 @@ pub fn productivity_methods(deps: ProductivityDeps) -> MethodGroup {
         .event::<TerminalCwd>()
         .event::<TerminalResized>()
         .event::<TerminalExited>()
-        .event::<TerminalClosed>();
+        .event::<TerminalClosed>()
+        .event::<FoldersScanProgress>();
     let started = Arc::clone(&g);
     b.on_start(move |sink| bridge(&started, &sink)).build()
 }
@@ -1289,6 +1382,59 @@ async fn wip_repos(g: Arc<Group>, ctx: RequestContext, p: WipReposParams) -> Res
     };
     let r = wip.repos(&p.workspace_id, &w, ctx.options()).await?;
     Ok(dto::wip_report(&r))
+}
+
+// --- repositories in a folder (F-195, Rust addition) ----------------------------------------------
+
+fn folders_of(g: &Group) -> Result<Arc<dyn ProductivityFolders>> {
+    need(g.services.folders.as_ref(), "Repositories in a folder")
+}
+
+async fn folders_scan(
+    g: Arc<Group>,
+    ctx: RequestContext,
+    p: FoldersScanParams,
+) -> Result<FolderScanDto> {
+    let folders = folders_of(&g)?;
+    let defaults = FolderScanOptions::default();
+    let options = FolderScanOptions {
+        max_depth: p.max_depth.unwrap_or(defaults.max_depth),
+        max_repos: p.max_repos.unwrap_or(defaults.max_repos),
+        max_directories: p.max_directories.unwrap_or(defaults.max_directories),
+        include_hidden: p.include_hidden == Some(true),
+        home: None,
+    };
+    let emitter = ctx.clone();
+    let (scan_id, root) = (p.scan_id.clone(), p.path.clone());
+    let progress = move |found: &[FolderRepo], directories: u32| {
+        if let Some(scan_id) = &scan_id {
+            emitter.emit::<FoldersScanProgress>(
+                FoldersScanProgressPayload {
+                    scan_id: scan_id.clone(),
+                    root: root.clone(),
+                    directories,
+                    found: found.iter().map(dto::folder_repo).collect(),
+                },
+                EventScope::all(),
+            );
+        }
+    };
+    let scan = folders
+        .scan(&p.path, &options, &progress, ctx.options())
+        .await?;
+    Ok(dto::folder_scan(&scan))
+}
+
+async fn folders_repos(
+    g: Arc<Group>,
+    ctx: RequestContext,
+    p: FoldersReposParams,
+) -> Result<FolderRepoSummariesDto> {
+    let folders = folders_of(&g)?;
+    let r = folders
+        .summaries(&p.paths, p.concurrency, ctx.options())
+        .await?;
+    Ok(dto::folder_summaries(&r))
 }
 
 // --- working files (F-144) ------------------------------------------------------------------------

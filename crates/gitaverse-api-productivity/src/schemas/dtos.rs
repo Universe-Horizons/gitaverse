@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use gitaverse_api::{JsonValue, MessageDto, wire};
+use gitaverse_api::{ErrorDto, JsonValue, MessageDto, wire};
 use gitaverse_application::{
     BulkAction, BulkItemStatus, BulkProgressState, DeliveryRoute, ExternalChange, InboxSource,
     NotificationPosition, NotificationSeverity, ProfileAvatar, ProfileChangeKind, ProfileIdentity,
@@ -771,6 +771,110 @@ pub struct WipReportDto {
     pub examined: u64,
 }
 
+// --- repositories in a folder (F-195, Rust addition) -------------------------------------------
+
+/// One repository found below a folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderRepoDto {
+    /// The repository's path (a link stays a link).
+    pub path: String,
+    /// The path relative to the scanned folder, with `/` separators.
+    pub rel: String,
+    /// `repository`, `linkedWorktree`, `submodule` or `bare`.
+    pub kind: String,
+    /// For a linked worktree: the working tree of its main repository, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main: Option<String>,
+    /// Found through a symbolic link.
+    pub via_symlink: bool,
+    /// Levels below the scanned folder (a child is 1).
+    pub depth: u32,
+}
+
+/// The result of `folders.scan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderScanDto {
+    /// The scanned folder (normalised).
+    pub root: String,
+    /// Breadth first, in name order.
+    pub repos: Vec<FolderRepoDto>,
+    /// `repos` or `directories` when the scan stopped at that budget; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<String>,
+    /// Folders at the depth limit had sub-folders that were not searched.
+    pub depth_limited: bool,
+    /// Folders that could not be read.
+    pub unreadable: u32,
+    /// Folders read.
+    pub directories: u32,
+}
+
+/// HEAD's commit of a repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastCommitDto {
+    /// The commit id.
+    pub oid: String,
+    /// The first line of its message.
+    pub summary: String,
+    /// The author's name.
+    pub author: String,
+    /// The committer date, in Unix seconds.
+    pub time: i64,
+}
+
+/// Branch, uncommitted changes and last commit of one repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderRepoSummaryDto {
+    /// The path as asked for.
+    pub path: String,
+    /// `branch`, `detached` or `unborn`.
+    pub head: HeadKind,
+    /// Short branch name (`null` when detached).
+    pub branch: Option<String>,
+    /// Ahead/behind counts when the branch has an upstream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upstream: Option<UpstreamDto>,
+    /// Paths with staged changes.
+    pub staged: u64,
+    /// Paths with unstaged changes.
+    pub unstaged: u64,
+    /// Untracked paths.
+    pub untracked: u64,
+    /// Conflicted paths.
+    pub conflicted: u64,
+    /// Changed paths in total.
+    pub changed: u64,
+    /// Uncommitted changes or an unfinished operation.
+    pub dirty: bool,
+    /// An operation in progress.
+    pub operation: WipOperation,
+    /// The listing was cut at the engine's limit.
+    pub truncated: bool,
+    /// HEAD's commit (`null` for an unborn HEAD).
+    pub last_commit: Option<LastCommitDto>,
+}
+
+/// A repository whose summary could not be read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FolderRepoFailureDto {
+    /// The path as asked for.
+    pub path: String,
+    /// The redacted error.
+    pub error: ErrorDto,
+}
+
+/// The result of `folders.repos`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FolderRepoSummariesDto {
+    /// In the order asked for, without the failures.
+    pub repos: Vec<FolderRepoSummaryDto>,
+    /// The paths that failed.
+    pub failures: Vec<FolderRepoFailureDto>,
+}
+
 // --- working files ----------------------------------------------------------------------------
 
 /// The state of a file for stale-write detection (TS `FileVersionDto`).
@@ -1055,6 +1159,21 @@ pub struct WorkspacesBulkProgressPayload {
     pub done: u64,
     /// Repositories selected.
     pub total: u64,
+}
+
+/// `folders.scanProgress` (Rust addition, F-195): the repositories a running `folders.scan`
+/// found since its previous event (possibly none) and the folders read so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoldersScanProgressPayload {
+    /// The `scanId` of the request.
+    pub scan_id: String,
+    /// The folder being scanned, as requested.
+    pub root: String,
+    /// Folders read so far.
+    pub directories: u32,
+    /// Repositories found since the previous event.
+    pub found: Vec<FolderRepoDto>,
 }
 
 /// `terminal.opened`.

@@ -16,9 +16,10 @@ use gitaverse_api_productivity::{
     productivity_methods,
 };
 use gitaverse_application::{
-    AuthorIndex, ListEntries, ListProviderOptions, NotificationService, OpenTab, ProfileService,
-    ProfileServiceDeps, SearchEntry, SearchIndex, SearchIndexOptions, SearchKind, SettingsService,
-    SettingsServiceDeps, TabsStore, TerminalService, TerminalServiceDeps, WorkspaceService,
+    AuthorIndex, FolderReposDeps, FolderReposService, ListEntries, ListProviderOptions,
+    NotificationService, OpenTab, ProfileService, ProfileServiceDeps, SearchEntry, SearchIndex,
+    SearchIndexOptions, SearchKind, SettingsService, SettingsServiceDeps, StatusReader,
+    StatusService, TabsStore, TerminalService, TerminalServiceDeps, WorkspaceService,
     WorkspaceServiceDeps, WorkspaceSessions, list_provider,
 };
 use gitaverse_application_testing::{TestSession, TestSessionOptions, create_test_session};
@@ -62,6 +63,7 @@ pub(crate) enum Omit {
     Files,
     Terminal,
     Notifications,
+    Folders,
 }
 
 /// Options of [`boot_unit`] (TS `UnitOptions`).
@@ -100,6 +102,8 @@ pub(crate) struct UnitRig {
     pub(crate) wip: Arc<FakeWip>,
     pub(crate) pty: Arc<FakePtyPort>,
     pub(crate) workspace_sessions: Arc<FakeSessions>,
+    /// Repositories in a folder, over `fs` and `workspace_sessions`.
+    pub(crate) folders: Arc<FolderReposService>,
     pub(crate) fetch: Arc<FakeFetch>,
     /// Events the first client received, in order.
     pub(crate) events: Received,
@@ -263,6 +267,13 @@ pub(crate) async fn boot_unit(spawn: &Spawner, options: UnitOptions) -> UnitRig 
     let files = Arc::new(FakeFiles::default());
     let inbox = Arc::new(FakeInbox::default());
     let wip = Arc::new(FakeWip::default());
+    let folders = Arc::new(FolderReposService::new(FolderReposDeps {
+        fs: Arc::clone(&fs) as Arc<dyn FileSystemPort>,
+        sessions: WorkspaceSessions::new(Arc::clone(&workspace_sessions) as _),
+        status: Arc::new(StatusService::default()) as Arc<dyn StatusReader>,
+        home: None,
+        concurrency: None,
+    }));
 
     settings.load(&o).await.expect("settings");
     profiles.load(&o).await.expect("profiles");
@@ -291,6 +302,7 @@ pub(crate) async fn boot_unit(spawn: &Spawner, options: UnitOptions) -> UnitRig 
         files: keep(Omit::Files).then(|| Arc::clone(&files) as _),
         terminal: keep(Omit::Terminal).then(|| Arc::clone(&terminal)),
         notifications: keep(Omit::Notifications).then(|| Arc::clone(&notifications)),
+        folders: keep(Omit::Folders).then(|| Arc::clone(&folders) as _),
     };
     let deps = ProductivityDeps {
         services,
@@ -345,6 +357,7 @@ pub(crate) async fn boot_unit(spawn: &Spawner, options: UnitOptions) -> UnitRig 
         wip,
         pty,
         workspace_sessions,
+        folders,
         fetch,
         deps,
         spawn: Arc::clone(spawn),
