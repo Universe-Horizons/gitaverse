@@ -1454,6 +1454,8 @@ fn every_row_of_a_card_fits_its_card_at_the_fitted_zoom_and_at_100(cx: &mut Test
 
 #[gpui::test]
 fn the_band_is_the_left_edge_of_the_cards_own_outline(cx: &mut TestAppContext) {
+    use gitaverse_ui_model::architecture::Status;
+
     let mut w = demo_on(cx, Diagram::Containers);
     for zoom in [None, Some(1.0)] {
         if let Some(z) = zoom {
@@ -1474,32 +1476,39 @@ fn the_band_is_the_left_edge_of_the_cards_own_outline(cx: &mut TestAppContext) {
             .find(|n| n.shape == Shape::External)
             .unwrap();
         for n in [part, external] {
-            let card = w.bounds(&format!("arch-card-{}", n.key));
-            let band = w.bounds(&format!("arch-card-{}-band", n.key));
-            let fill = w.bounds(&format!("arch-card-{}-fill", n.key));
-            // The band's layer covers the whole inside of the card.
-            assert!(near(band.origin.x, f32::from(card.origin.x) + BORDER * z));
-            assert!(near(band.origin.y, f32::from(card.origin.y) + BORDER * z));
-            assert!(near(
-                band.size.width,
-                f32::from(card.size.width) - 2.0 * BORDER * z
-            ));
+            let key = &n.key;
+            // The border keeps its width below 100 %: 1 px, or 1.5 px for a new or changed part.
+            let nominal = match n.status {
+                Some(Status::New | Status::Changed) => 1.5,
+                _ => BORDER,
+            };
+            let painted = nominal * z.max(1.0);
+            assert!(
+                w.has(&format!("arch-card-{key}-border-painted-{painted:.2}")),
+                "{key}: {painted}"
+            );
+            let card = w.bounds(&format!("arch-card-{key}"));
+            let face = w.bounds(&format!("arch-card-{key}-face"));
+            let band = w.bounds(&format!("arch-card-{key}-band"));
+            // The face is the frame's whole size.
+            assert!(near(face.origin.x, f32::from(card.origin.x)), "{key}");
+            assert!(near(face.origin.y, f32::from(card.origin.y)), "{key}");
+            assert!(near(face.size.width, f32::from(card.size.width)), "{key}");
+            assert!(near(face.size.height, f32::from(card.size.height)), "{key}");
+            // The band starts at the face's inner left and top, a band wide and as high as the
+            // face's inside.
+            assert!(
+                near(band.origin.x, f32::from(face.origin.x) + painted),
+                "{key}: {band:?} in {face:?}"
+            );
+            assert!(near(band.origin.y, f32::from(face.origin.y) + painted));
+            assert!(near(band.size.width, BAND * z), "{key}: {band:?}");
             assert!(near(
                 band.size.height,
-                f32::from(card.size.height) - 2.0 * BORDER * z
+                f32::from(face.size.height) - 2.0 * painted
             ));
-            // The fill's layer starts a band's width further right and covers the rest.
-            assert!(
-                near(fill.origin.x, f32::from(band.origin.x) + BAND * z),
-                "{}",
-                n.key
-            );
-            assert!(near(
-                fill.origin.x + fill.size.width,
-                f32::from(band.origin.x + band.size.width)
-            ));
-            assert!(near(fill.origin.y, f32::from(band.origin.y)));
-            assert!(near(fill.size.height, f32::from(band.size.height)));
+            // One fill: no layer of it over the band.
+            assert!(!w.has(&format!("arch-card-{key}-fill")), "{key}");
         }
     }
 }
@@ -2626,9 +2635,6 @@ mod change_over_time {
     /// A badge's height at 100 % (ui-spec.md section 15.3).
     const BADGE_HEIGHT: f32 = 16.0;
 
-    /// A new part's border at 100 % (ui-spec.md section 15.3).
-    const NEW_BORDER: f32 = 1.5;
-
     /// The least scale of a card's badge with its word (`sizes::BADGE_MIN_SCALE`).
     const BADGE_MIN_SCALE: f64 = 0.85;
 
@@ -2849,6 +2855,105 @@ mod change_over_time {
     }
 
     #[gpui::test]
+    fn a_border_keeps_its_width_below_100_percent(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        assert!(w.drawn_zoom() < 1.0, "the fitted zoom is under 100 %");
+        for (title, painted) in [
+            ("api", "1.00"),
+            ("Mailgun", "1.00"),
+            ("worker", "1.50"),
+            ("Redis", "1.50"),
+        ] {
+            let key = w.part(title);
+            assert!(
+                w.has(&format!("arch-card-{key}-border-painted-{painted}")),
+                "{title}: {painted}"
+            );
+        }
+        let api = w.part("api");
+        w.click(&format!("arch-card-{api}"));
+        w.calm();
+        assert!(w.drawn_zoom() < 1.0);
+        assert!(w.has(&format!("arch-card-{api}-selected")));
+        assert!(w.has(&format!("arch-card-{api}-border-painted-2.00")));
+        w.store.select_arch_element(None);
+        w.store.set_arch_zoom(1.5);
+        w.calm();
+        assert!((w.drawn_zoom() - 1.5).abs() < 1e-6);
+        assert!(w.has(&format!("arch-card-{api}-border-painted-1.50")));
+        assert!(w.has(&format!("arch-card-{api}-border-width-1.00")));
+    }
+
+    #[gpui::test]
+    fn an_inferred_part_is_outlined_with_the_links_dashes(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let worker = w.part("worker");
+        let api = w.part("api");
+        assert!(
+            w.has(&format!("arch-card-{worker}-outline-dashed")),
+            "approximate"
+        );
+        assert!(!w.has(&format!("arch-card-{api}-outline-dashed")), "exact");
+        w.store.set_arch_diagram(Diagram::Context);
+        w.calm();
+        let customer = w.part("Customer");
+        assert!(
+            w.has(&format!("arch-card-{customer}-outline-dashed")),
+            "a guess"
+        );
+        // The outlines are built at paint, never as the links' paths: a hover that repaints
+        // them builds no path.
+        let paths = w.count(ArchitectureView::paths_built);
+        w.store.set_arch_hover(Some(w.id_of("Customer")));
+        w.settle();
+        w.store.set_arch_hover(None);
+        w.settle();
+        assert_eq!(w.count(ArchitectureView::paths_built), paths);
+    }
+
+    #[gpui::test]
+    fn a_hovered_card_takes_the_muted_border_from_the_state(cx: &mut TestAppContext) {
+        let mut w = calm_demo(cx, Diagram::Containers);
+        let t = theme_now(&mut w);
+        let muted = format!("{}-{:.2}", tag(t.muted), t.muted.a);
+        let line2 = format!("{}-{:.2}", tag(t.line2), t.line2.a);
+        let api = w.part("api");
+        assert!(w.has(&format!("arch-card-{api}-border-{line2}")));
+        // A hover that comes through the store, not the pointer.
+        w.store.set_arch_hover(Some(w.id_of("api")));
+        w.settle();
+        assert!(w.has(&format!("arch-card-{api}-border-{muted}")));
+        w.store.set_arch_hover(None);
+        w.settle();
+        assert!(w.has(&format!("arch-card-{api}-border-{line2}")));
+        // The keyboard's part while the canvas has the focus.
+        let postgres = w.part("PostgreSQL");
+        w.focus_canvas();
+        w.store.set_arch_cursor(Some(w.id_of("PostgreSQL")));
+        w.settle();
+        assert!(w.v().canvas_focus);
+        assert!(w.has(&format!("arch-card-{postgres}-border-{muted}")));
+        assert!(w.has(&format!("arch-card-{api}-border-{line2}")));
+        // A new, a selected and a removed card keep their colour while hovered.
+        let worker = w.part("worker");
+        w.store.set_arch_hover(Some(w.id_of("worker")));
+        w.settle();
+        assert!(w.has(&format!("arch-card-{worker}-border-{}-1.00", tag(t.add))));
+        let mailgun = w.part("Mailgun");
+        w.store.set_arch_hover(Some(w.id_of("Mailgun")));
+        w.settle();
+        assert!(w.has(&format!("arch-card-{mailgun}-border-{}-0.75", tag(t.del))));
+        w.store.select_arch_element(Some(w.id_of("api")));
+        w.store.set_arch_hover(Some(w.id_of("api")));
+        w.settle();
+        assert!(w.has(&format!(
+            "arch-card-{api}-border-{}-{:.2}",
+            tag(t.accent),
+            t.accent.a
+        )));
+    }
+
+    #[gpui::test]
     fn a_stepped_back_card_has_no_glow(cx: &mut TestAppContext) {
         let mut w = calm_demo(cx, Diagram::Containers);
         let layout = w.layout();
@@ -2906,16 +3011,16 @@ mod change_over_time {
                 "{zoom}: the badge at {scale}"
             );
             #[expect(clippy::cast_possible_truncation, reason = "a badge's height")]
-            let (high, inside_card, border) = (
+            let (high, inside_card) = (
                 BADGE_HEIGHT * scale as f32,
                 BADGE_HEIGHT * zoom as f32 / 2.0,
-                NEW_BORDER * zoom as f32,
             );
             let b = w.bounds(&badge);
             let card = w.bounds(&format!("arch-card-{worker}"));
             assert!(near(b.size.height, high), "{zoom}: {b:?}, want {high} high");
-            // An absolute child stands inside its parent's border.
-            let reach = f32::from(b.origin.y + b.size.height - card.origin.y) - border;
+            // The badge is a child of the frame, which has no border: its reach into the card is
+            // measured from the card's outer top edge.
+            let reach = f32::from(b.origin.y + b.size.height - card.origin.y);
             assert!(
                 (reach - inside_card).abs() < 0.6,
                 "{zoom}: reaches {reach} into the card, want {inside_card}"

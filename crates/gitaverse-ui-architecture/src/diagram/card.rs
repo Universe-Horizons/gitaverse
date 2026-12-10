@@ -1,6 +1,6 @@
 //! A part's card on the canvas (ui-spec.md sections 5.1, 15.3 and 15.6): the `raised` fill
 //! tinted with its kind, the band and the icon chip in its kind's colour, the name, the kind
-//! line, the path and the confidence chip; a solid border for exact, a dashed one for inferred;
+//! line, the path and the confidence chip; a solid border for exact, a dashed outline for inferred;
 //! the status badge on the top edge and the border in the status colour; a removed part
 //! greyed and hatched; the glow and the age of a fairly new part; the selected style; what the
 //! zoom shows.
@@ -8,6 +8,13 @@
 //! The card is one element whose id is derived from the part's key and from nothing else, in
 //! every state: hover, a fade, a transition or a glide only change its place, its sizes and its
 //! opacity. It is never wrapped in a toolkit animation (section 15.12).
+//!
+//! The card is a frame with a face. GPUI multiplies an element's opacity into each quad and
+//! path by itself instead of blending the element as one picture, so a card that steps back
+//! must have no layer under its fill that would show through it: the face carries one fill,
+//! its border and its shadows, and the band is the left edge of a shape with the card's own
+//! corners, clipped to the band's width. GPUI paints an element's border after its children,
+//! so the badges are children of the frame, not of the bordered face: they lie on the border.
 
 use std::sync::Arc;
 
@@ -20,9 +27,9 @@ use gitaverse_ui_theme::metrics::{font, icon, radius, space};
 use gitaverse_ui_theme::widgets::{TOOLTIP_DELAY, focus_ring_shadows, tooltip};
 use gitaverse_ui_theme::{Theme, fonts};
 use gpui::{
-    AnyElement, App, ClickEvent, Div, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, pattern_slash,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, ClickEvent, Div, Hsla, InteractiveElement, IntoElement, ParentElement,
+    PathBuilder, Pixels, Role, SharedString, StatefulInteractiveElement, Styled, Window, canvas,
+    div, pattern_slash, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::labels::color_tag;
@@ -30,12 +37,17 @@ use crate::paint::{
     age_mark, alpha, card_tint, chip, faded_badge, glow_shadow, mix, no_blur, status_color,
 };
 use crate::sizes::{
-    BADGE_HEIGHT, BADGE_INSET, BADGE_MARK_MIN_SCALE, BADGE_MIN_SCALE, BAND, BORDER, CHIP,
-    GLOW_MIN_OPACITY, HATCH_INTERVAL, HATCH_WIDTH, REMOVED_ALPHA, SELECTED_BORDER, STATUS_BORDER,
-    scaled, zoomed,
+    BADGE_HEIGHT, BADGE_INSET, BADGE_MARK_MIN_SCALE, BADGE_MIN_SCALE, BAND, BORDER, CHIP, DASH,
+    DASH_MIN_ZOOM, GLOW_MIN_OPACITY, HATCH_INTERVAL, HATCH_WIDTH, REMOVED_ALPHA, SELECTED_BORDER,
+    STATUS_BORDER, border_at, f32_of, scaled, zoomed,
 };
 
 /// What a card is drawn with at one moment.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "selected, active, hovered and ring are independent facts of one moment, each \
+              read where the card is painted"
+)]
 pub(super) struct CardSpec<'a> {
     /// The part.
     pub(super) node: &'a ArchNode,
@@ -57,6 +69,9 @@ pub(super) struct CardSpec<'a> {
     pub(super) selected: bool,
     /// It is the keyboard's part while the canvas has the focus: the active descendant.
     pub(super) active: bool,
+    /// It is the part under the pointer (`ArchView::hover`), however the hover came: the
+    /// pointer on the card, an outline row or the store.
+    pub(super) hovered: bool,
     /// Its focus ring is drawn: it is the active part and the last input was the keyboard.
     pub(super) ring: bool,
     /// How much of it the zoom shows.
@@ -139,10 +154,16 @@ pub(super) fn card(
         } else {
             (c, STATUS_BORDER)
         }
+    } else if spec.hovered || spec.active {
+        // Hover or keyboard focus turns a plain border `muted` (section 5.1), from the state, so
+        // a hover that comes through the store shows as one under the pointer does.
+        (t.muted, BORDER)
     } else {
         (t.line2, BORDER)
     };
     let border_color = alpha(border_rgba, 1.0);
+    // A border keeps its width below 100 %: it is never thinner than a device pixel's worth.
+    let painted = border_at(border_width, z);
     let corner = match n.shape {
         Shape::External => radius::DIALOG,
         _ => radius::FIELD,
@@ -155,8 +176,6 @@ pub(super) fn card(
     let hover_id = n.id.clone();
     let hover_store = Arc::clone(store);
     let tip = n.tooltip();
-    let plain_border = status.is_none() && !spec.selected;
-    let muted_color = t.muted;
     // A removed part is greyed, never made transparent: its text is `muted` at full strength
     // (section 15.3), so it keeps 4.5:1 on its card.
     let name_color = if removed { t.muted } else { t.text };
@@ -294,12 +313,15 @@ pub(super) fn card(
         .when(spec.lod == Lod::Full, |d| {
             d.child(kind_line).children(lines)
         });
-    // The band: GPUI clips nothing to a rounded outline and caps a corner at half an element's
-    // shorter side, so a narrow band with rounded corners would stick out of the card's
-    // corners. Instead a layer in the kind's colour fills the whole inside of the card with
-    // its inner radius, and a layer in the card's fill covers it from the band's width on: the
-    // band's outer edge is the card's own outline.
-    let inner = zoomed(corner - border_width, z).max(px(0.0));
+    // The band: the first BAND points of a shape with the face's inner corners in the kind's
+    // colour, clipped by a box of the band's width. GPUI clips a child to its parent's rectangle
+    // and caps a corner at half an element's shorter side, so a narrow band with rounded
+    // corners would stick out of the card's corners; a clipped shape of the card's own size
+    // follows its outline at any radius, and nothing in the kind's colour lies under the fill.
+    let corner_z = zoomed(corner, z);
+    let inner = (corner_z - painted).max(px(0.0));
+    let inner_w = (px(spec.w) - painted * 2.0).max(px(0.0));
+    let inner_h = (px(spec.h) - painted * 2.0).max(px(0.0));
     let band = div()
         .debug_selector({
             let key = key.clone();
@@ -307,23 +329,20 @@ pub(super) fn card(
         })
         .absolute()
         .top_0()
-        .left_0()
-        .size_full()
-        .rounded(inner)
-        .bg(kind_color);
-    let cover = div()
-        .debug_selector({
-            let key = key.clone();
-            move || format!("arch-card-{key}-fill")
-        })
-        .absolute()
-        .top_0()
         .bottom_0()
-        .right_0()
-        .left(zoomed(BAND, z))
-        .rounded_tr(inner)
-        .rounded_br(inner)
-        .bg(fill);
+        .left_0()
+        .w(zoomed(BAND, z))
+        .overflow_hidden()
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(inner_w)
+                .h(inner_h)
+                .rounded(inner)
+                .bg(kind_color),
+        );
     let hatch = removed.then(|| {
         div()
             .absolute()
@@ -333,8 +352,8 @@ pub(super) fn card(
             .rounded(inner)
             .bg(pattern_slash(
                 t.arch_removed_hatch(),
-                HATCH_WIDTH * crate::sizes::f32_of(z),
-                HATCH_INTERVAL * crate::sizes::f32_of(z),
+                HATCH_WIDTH * f32_of(z),
+                HATCH_INTERVAL * f32_of(z),
             ))
     });
     let word = spec.lod != Lod::Marks;
@@ -346,6 +365,8 @@ pub(super) fn card(
     } else {
         BADGE_MARK_MIN_SCALE
     });
+    // The badges are the frame's children, which has no border: the top is measured from the
+    // card's outer top edge.
     let badge_top = zoomed(BADGE_HEIGHT, z) / 2.0 - zoomed(BADGE_HEIGHT, badge_scale);
     let badge_els = spec.badges.iter().filter_map(|&(status, strength)| {
         let key = key.clone();
@@ -385,6 +406,7 @@ pub(super) fn card(
             "arch-card-{key}-border-width-{:.2}",
             f32::from(border_width)
         ),
+        format!("arch-card-{key}-border-painted-{:.2}", f32::from(painted)),
         format!(
             "arch-card-{key}-text-{}-{:.2}",
             color_tag(name_color),
@@ -396,6 +418,7 @@ pub(super) fn card(
             .map(|s| format!("arch-card-{key}-status-{}", status_word(s).to_lowercase())),
         (!spec.badges.is_empty()).then(|| format!("arch-card-{key}-badge-scale-{badge_scale:.2}")),
         removed.then(|| format!("arch-card-{key}-hatch")),
+        inferred.then(|| format!("arch-card-{key}-outline-dashed")),
         removed.then(|| format!("arch-card-{key}-struck")),
         glow.map(|g| format!("arch-card-{key}-glow-{g:.2}")),
         n.age
@@ -414,6 +437,32 @@ pub(super) fn card(
             format!("arch-card-{key}-age-text-{}", color_tag(c))
         }),
     ];
+    // The face: the card's whole size with its corners, its one fill, its border and its
+    // shadows (the glow and the focus ring are both box shadows: one list, or one replaces the
+    // other). An inferred part's border is transparent there (its width stays, so nothing
+    // moves) and its dashed outline is painted over the face.
+    let face = div()
+        .debug_selector({
+            let key = key.clone();
+            move || format!("arch-card-{key}-face")
+        })
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .rounded(corner_z)
+        .bg(fill)
+        .border(painted)
+        .border_color(if inferred {
+            Hsla::transparent_black()
+        } else {
+            border_color
+        })
+        .when(!shadows.is_empty(), |d| d.shadow(shadows))
+        .child(band)
+        .children(hatch)
+        .child(body);
+    let outline = inferred.then(|| dashed_outline(corner_z, painted, z, border_color));
     div()
         .id(id)
         .debug_selector(move || debug)
@@ -431,25 +480,13 @@ pub(super) fn card(
         .w(px(spec.w))
         .h(px(spec.h))
         .opacity(spec.opacity)
-        .rounded(zoomed(corner, z))
-        .bg(fill)
-        .border(zoomed(border_width, z))
-        .border_color(border_color)
-        .when(inferred, Styled::border_dashed)
-        .when(plain_border, |d| {
-            d.hover(move |s| s.border_color(muted_color))
-        })
-        // The glow and the focus ring are both box shadows: one list, or one replaces the other.
-        .when(!shadows.is_empty(), |d| d.shadow(shadows))
+        .cursor_pointer()
+        .child(face)
+        .children(outline)
+        .children(badge_els)
         .when(spec.ring, |d| {
             d.child(marker(format!("arch-card-{}-ring", n.key)))
         })
-        .cursor_pointer()
-        .child(band)
-        .child(cover)
-        .children(hatch)
-        .child(body)
-        .children(badge_els)
         .children(markers.into_iter().map(marker))
         .children(extra.into_iter().flatten().map(marker))
         .when(spec.selected, |d| {
@@ -474,4 +511,48 @@ pub(super) fn card(
         .tooltip_show_delay(TOOLTIP_DELAY)
         .on_click(on_click)
         .into_any_element()
+}
+
+/// An inferred part's outline (section 5.1), dashed as an approximate link is (the mock's
+/// `stroke-dasharray: 4 3`): GPUI's dashed border has a pattern of about twice its width, which
+/// reads as dots at a small zoom. One closed rounded rectangle on the border's centre line,
+/// stroked `painted` wide in `color`; it is built at paint and fills the frame's box, so the
+/// frame's opacity applies to it by itself.
+fn dashed_outline(corner: Pixels, painted: Pixels, zoom: f64, color: Hsla) -> impl IntoElement {
+    let dash = f32_of(zoom.max(DASH_MIN_ZOOM));
+    canvas(
+        |_, _, _| {},
+        move |bounds: Bounds<Pixels>, (), window, _cx| {
+            let half = painted / 2.0;
+            let (x0, y0) = (bounds.origin.x + half, bounds.origin.y + half);
+            let (x1, y1) = (
+                bounds.origin.x + bounds.size.width - half,
+                bounds.origin.y + bounds.size.height - half,
+            );
+            let r = (corner - half)
+                .max(px(0.0))
+                .min((x1 - x0) / 2.0)
+                .min((y1 - y0) / 2.0);
+            let radii = point(r, r);
+            let mut b =
+                PathBuilder::stroke(painted).dash_array(&[px(DASH.0 * dash), px(DASH.1 * dash)]);
+            b.move_to(point(x0 + r, y0));
+            b.line_to(point(x1 - r, y0));
+            b.arc_to(radii, px(0.0), false, true, point(x1, y0 + r));
+            b.line_to(point(x1, y1 - r));
+            b.arc_to(radii, px(0.0), false, true, point(x1 - r, y1));
+            b.line_to(point(x0 + r, y1));
+            b.arc_to(radii, px(0.0), false, true, point(x0, y1 - r));
+            b.line_to(point(x0, y0 + r));
+            b.arc_to(radii, px(0.0), false, true, point(x0 + r, y0));
+            b.close();
+            if let Ok(p) = b.build() {
+                window.paint_path(p, color);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }

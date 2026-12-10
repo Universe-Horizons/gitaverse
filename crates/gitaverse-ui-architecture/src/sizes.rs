@@ -24,6 +24,15 @@ pub(crate) fn zoomed(size: Pixels, zoom: f64) -> Pixels {
     px(f32::from(size) * f32_of(zoom))
 }
 
+/// A border of `width` at the zoom `zoom`: the zoom's width above 100 %, never thinner below
+/// it. GPUI snaps a border to device pixels, so a zoomed 1 px border would be one device pixel
+/// at the fitted zoom and a status or selection border would thin out the same way; a card's
+/// border keeps its width at every zoom up to 100 % (1 px plain or removed, 1.5 px new or
+/// changed, 2 px selected).
+pub(crate) fn border_at(width: Pixels, zoom: f64) -> Pixels {
+    px(f32::from(width) * f32_of(zoom.max(1.0)))
+}
+
 /// A measure of the view model (pixels at 100 %, an `f64` such as `CARD_LINE`) at the zoom
 /// `zoom`.
 pub(crate) fn scaled(size: f64, zoom: f64) -> Pixels {
@@ -94,6 +103,9 @@ pub(crate) const STATUS_LINK_WIDTH: f32 = 2.0;
 pub(crate) const REMOVED_LINK_WIDTH: f32 = 1.0;
 /// The dash and the gap of an approximate link (the mock's `stroke-dasharray: 4 3`).
 pub(crate) const DASH: (f32, f32) = (4.0, 3.0);
+/// The least zoom an inferred card's dashes are scaled by: [`DASH`] times the larger of the
+/// zoom and this, so that at a small zoom the outline still reads as dashes, not dots.
+pub(crate) const DASH_MIN_ZOOM: f64 = 0.75;
 /// The thinnest a link is drawn at a small zoom, so that it never vanishes.
 pub(crate) const MIN_LINK_WIDTH: f32 = 0.75;
 /// The box a link's label is centred in (GPUI cannot translate an element by half its size).

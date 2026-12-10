@@ -1059,6 +1059,7 @@ impl ArchDiagram {
             self.drawn.opacity.insert(d.node.key.clone(), opacity);
             let selected = d.node.id.is_some() && d.node.id == v.selection;
             let active = focused && d.node.id.is_some() && d.node.id == v.cursor;
+            let hovered = d.node.id.is_some() && d.node.id == v.hover;
             let ring = active && focus_visible;
             let strength = d.index.map_or(Strength::Normal, |i| node_strength(&hl, i));
             let rest = d
@@ -1091,6 +1092,7 @@ impl ArchDiagram {
                 strength,
                 selected,
                 active,
+                hovered,
                 ring,
                 lod,
                 glow,
