@@ -1,0 +1,129 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "k8s",
+      "file": "k8s/base/deployment.yaml",
+      "name": "api",
+      "image": "ghcr.io/shop/api:1.0",
+      "ports": [
+        8080,
+        9102,
+        8081
+      ],
+      "dependsOn": [],
+      "envNames": [
+        "DATABASE_URL",
+        "LOG_LEVEL",
+        "api-secrets"
+      ],
+      "replicas": 1,
+      "evidence": {
+        "path": "k8s/base/deployment.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 37
+        },
+        "matched": "Deployment api",
+        "detector": "kubernetes.workload",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "k8s",
+      "file": "k8s/overlays/production/kustomization.yaml",
+      "variant": "production",
+      "name": "api",
+      "image": "ghcr.io/shop/api:1.0",
+      "ports": [
+        8080,
+        9102,
+        8081
+      ],
+      "dependsOn": [],
+      "envNames": [
+        "DATABASE_URL",
+        "LOG_LEVEL",
+        "api-secrets"
+      ],
+      "replicas": 3,
+      "evidence": {
+        "path": "k8s/overlays/production/kustomization.yaml",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "overlay production builds on ../../base: Deployment api",
+        "detector": "kubernetes.kustomization",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "k8s",
+      "file": "k8s/overlays/staging/kustomization.yaml",
+      "variant": "staging",
+      "name": "api",
+      "image": "ghcr.io/shop/api:1.1",
+      "ports": [
+        8080,
+        9102,
+        8081
+      ],
+      "dependsOn": [],
+      "envNames": [
+        "DATABASE_URL",
+        "LOG_LEVEL",
+        "api-secrets"
+      ],
+      "replicas": 1,
+      "evidence": {
+        "path": "k8s/overlays/staging/kustomization.yaml",
+        "lines": {
+          "start": 5,
+          "lines": 1
+        },
+        "matched": "overlay staging builds on ../../base: Deployment api",
+        "detector": "kubernetes.kustomization",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet"
+  ]
+}

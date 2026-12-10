@@ -97,7 +97,8 @@
     "python",
     "go",
     "jvm",
-    "dotnet"
+    "dotnet",
+    "kubernetes"
   ],
   "notFound": [
     "cargo",
@@ -109,6 +110,7 @@
     "python",
     "go",
     "jvm",
-    "dotnet"
+    "dotnet",
+    "kubernetes"
   ]
 }

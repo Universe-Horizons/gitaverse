@@ -52,6 +52,11 @@ impl<'a> Input<'a> {
     pub(crate) fn has_path(&self, path: &str) -> bool {
         self.paths.contains(path)
     }
+
+    /// Whether the file at `path` was read.
+    pub(crate) fn was_read(&self, path: &str) -> bool {
+        self.files.binary_search_by(|f| (*f.path).cmp(path)).is_ok()
+    }
 }
 
 /// Evidence in `path` at lines `first..=last` (none when `first` is 0); `matched` goes through

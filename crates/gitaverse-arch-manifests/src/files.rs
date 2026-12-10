@@ -69,8 +69,8 @@ pub(crate) enum FileKind {
     HelmValues,
     /// `kustomization.yaml`, `kustomization.yml`.
     Kustomization,
-    /// A YAML or JSON file that may be a Kubernetes manifest or a `CloudFormation` template: its
-    /// content decides.
+    /// A YAML or JSON file that may be a Kubernetes manifest or a `CloudFormation` template (see
+    /// [`kubernetes_named`]): its content decides.
     Resources,
     /// `*.tf`.
     Terraform,
@@ -283,6 +283,16 @@ fn cloudformation_rule(dir: &str, name: &str) -> bool {
         .get(..lower.len().saturating_sub(extension.len() + 1))
         .unwrap_or("");
     stem == "template" || stem.ends_with(".template") || in_dir_named(dir, &CLOUDFORMATION_DIRS)
+}
+
+/// Whether the Kubernetes detector's rules name `path` (a kustomization file, or a file of kind
+/// [`FileKind::Resources`] that a Kubernetes rule names).
+pub(crate) fn kubernetes_named(path: &str) -> bool {
+    match classify(path) {
+        Some(FileKind::Kustomization) => true,
+        Some(FileKind::Resources) => kubernetes_rule(dir_of(path), file_name(path)),
+        _ => false,
+    }
 }
 
 /// See [`crate::wanted`].

@@ -430,7 +430,8 @@
     "python",
     "go",
     "jvm",
-    "dotnet"
+    "dotnet",
+    "kubernetes"
   ],
   "notFound": [
     "npm",
@@ -442,6 +443,7 @@
     "python",
     "go",
     "jvm",
-    "dotnet"
+    "dotnet",
+    "kubernetes"
   ]
 }

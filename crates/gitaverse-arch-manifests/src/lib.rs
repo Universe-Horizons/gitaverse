@@ -23,6 +23,7 @@ mod gradle;
 mod hosting;
 mod json_doc;
 mod jvm;
+mod kubernetes;
 mod lines;
 mod maven;
 mod npm;
@@ -41,10 +42,12 @@ use gitaverse_arch_model::{Facts, SourceFile, TreeEntry, Wanted};
 use crate::common::Input;
 use crate::files::FileKind;
 
-/// A detector: its name, the files it reads, and how it runs.
+/// A detector: its name, the files whose presence in the tree means it found something (`None`
+/// for a detector whose content decides, which adds itself to [`Facts::not_found`]), and how it
+/// runs.
 type Detector = (
     &'static str,
-    &'static [FileKind],
+    Option<&'static [FileKind]>,
     fn(&Input<'_>, &mut Facts),
 );
 
@@ -72,40 +75,47 @@ pub fn wanted(path: &str, size: Option<u64>) -> Option<Wanted> {
 /// `tree` (every file of the repository) for what a detector infers from paths alone.
 ///
 /// The detectors are `cargo`, `npm`, `dockerfile`, `compose`, `procfile`, `hosting`,
-/// `github-actions`, `python`, `go`, `jvm` and `dotnet`: each adds its name to [`Facts::detectors`], and to [`Facts::not_found`] when
-/// neither the tree nor the files hold one of its files. A file that does not parse adds a note
+/// `github-actions`, `python`, `go`, `jvm`, `dotnet` and `kubernetes`: each adds its name to
+/// [`Facts::detectors`], and to [`Facts::not_found`] when neither the tree nor the files hold one
+/// of its files (for `kubernetes`, when no file read held a manifest and none its rules name was
+/// left unread). A file that does not parse adds a note
 /// and nothing else. The order of `tree` and `files` does not change the result.
 pub fn detect(tree: &[TreeEntry], files: &[SourceFile]) -> Facts {
     let input = Input::new(tree, files);
     let mut facts = Facts::default();
-    let detectors: [Detector; 11] = [
-        (cargo::NAME, &[FileKind::CargoToml], cargo::detect),
+    let detectors: [Detector; 12] = [
+        (cargo::NAME, Some(&[FileKind::CargoToml]), cargo::detect),
         (
             npm::NAME,
-            &[FileKind::PackageJson, FileKind::PnpmWorkspace],
+            Some(&[FileKind::PackageJson, FileKind::PnpmWorkspace]),
             npm::detect,
         ),
         (
             dockerfile::NAME,
-            &[FileKind::Dockerfile],
+            Some(&[FileKind::Dockerfile]),
             dockerfile::detect,
         ),
-        (compose::NAME, &[FileKind::Compose], compose::detect),
-        (procfile::NAME, &[FileKind::Procfile], procfile::detect),
-        (hosting::NAME, &hosting::KINDS, hosting::detect),
+        (compose::NAME, Some(&[FileKind::Compose]), compose::detect),
+        (
+            procfile::NAME,
+            Some(&[FileKind::Procfile]),
+            procfile::detect,
+        ),
+        (hosting::NAME, Some(&hosting::KINDS), hosting::detect),
         (
             github_actions::NAME,
-            &[FileKind::Workflow],
+            Some(&[FileKind::Workflow]),
             github_actions::detect,
         ),
-        (python::NAME, &python::KINDS, python::detect),
-        (go::NAME, &go::KINDS, go::detect),
-        (jvm::NAME, &jvm::KINDS, jvm::detect),
-        (dotnet::NAME, &dotnet::KINDS, dotnet::detect),
+        (python::NAME, Some(&python::KINDS), python::detect),
+        (go::NAME, Some(&go::KINDS), go::detect),
+        (jvm::NAME, Some(&jvm::KINDS), jvm::detect),
+        (dotnet::NAME, Some(&dotnet::KINDS), dotnet::detect),
+        (kubernetes::NAME, None, kubernetes::detect),
     ];
     for (name, kinds, run) in detectors {
         facts.detectors.push(Arc::from(name));
-        if !input.has_any(kinds) {
+        if kinds.is_some_and(|k| !input.has_any(k)) {
             facts.not_found.push(Arc::from(name));
         }
         run(&input, &mut facts);

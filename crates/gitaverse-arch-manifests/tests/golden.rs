@@ -181,6 +181,7 @@ fn all_evidence(facts: &Facts) -> Vec<&Evidence> {
         }
     }
     out.extend(facts.env_names.iter().map(|e| &e.evidence));
+    out.extend(facts.uses.iter().map(|u| &u.evidence));
     out.extend(facts.notes.iter().flat_map(|n| &n.evidence));
     out
 }
@@ -231,7 +232,8 @@ fn every_detector_runs_and_says_what_it_did_not_find() {
             "python",
             "go",
             "jvm",
-            "dotnet"
+            "dotnet",
+            "kubernetes"
         ]
     );
     assert_eq!(facts.not_found, facts.detectors);
@@ -242,4 +244,49 @@ fn every_detector_runs_and_says_what_it_did_not_find() {
     let facts = detect(&tree, &[]);
     assert!(!facts.not_found.iter().any(|n| &**n == "dockerfile"));
     assert!(facts.images.is_empty(), "a file not read adds no fact");
+}
+
+fn tree_of(paths: &[&str]) -> Vec<TreeEntry> {
+    paths
+        .iter()
+        .map(|p| TreeEntry {
+            path: Arc::from(*p),
+            size: None,
+        })
+        .collect()
+}
+
+fn read(path: &str, text: &str) -> SourceFile {
+    SourceFile {
+        path: Arc::from(path),
+        role: wanted(path, None).unwrap().role,
+        text: Arc::from(text),
+    }
+}
+
+fn not_found(facts: &Facts, name: &str) -> bool {
+    facts.not_found.iter().any(|n| &**n == name)
+}
+
+#[test]
+fn kubernetes_and_cloudformation_are_found_by_what_their_files_hold() {
+    // A file their rules name that was left unread counts as found.
+    let facts = detect(&tree_of(&["k8s/api.yaml"]), &[]);
+    assert!(!not_found(&facts, "kubernetes"));
+    // A file read that holds no manifest does not.
+    let files = [read("k8s/settings.yaml", "theme: dark\n")];
+    let facts = detect(&tree_of(&["k8s/settings.yaml"]), &files);
+    assert!(not_found(&facts, "kubernetes"));
+    assert!(facts.notes.is_empty() && facts.services.is_empty());
+    // One that holds a manifest of any kind does.
+    let files = [read(
+        "k8s/config.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n",
+    )];
+    let facts = detect(&tree_of(&["k8s/config.yaml"]), &files);
+    assert!(!not_found(&facts, "kubernetes"));
+    // A Helm template left unread is not a manifest.
+    let tree = tree_of(&["chart/Chart.yaml", "chart/templates/deployment.yaml"]);
+    let facts = detect(&tree, &[]);
+    assert!(not_found(&facts, "kubernetes"));
 }

@@ -168,7 +168,8 @@
     "python",
     "go",
     "jvm",
-    "dotnet"
+    "dotnet",
+    "kubernetes"
   ],
   "notFound": [
     "cargo",
@@ -180,6 +181,7 @@
     "github-actions",
     "python",
     "go",
-    "dotnet"
+    "dotnet",
+    "kubernetes"
   ]
 }

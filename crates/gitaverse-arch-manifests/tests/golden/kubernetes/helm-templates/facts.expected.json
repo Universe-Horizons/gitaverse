@@ -1,0 +1,62 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "k8s",
+      "file": "deploy/worker-deployment.yaml",
+      "name": "worker",
+      "image": "ghcr.io/shop/worker:1.0",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "deploy/worker-deployment.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 10
+        },
+        "matched": "Deployment worker",
+        "detector": "kubernetes.workload",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet"
+  ]
+}

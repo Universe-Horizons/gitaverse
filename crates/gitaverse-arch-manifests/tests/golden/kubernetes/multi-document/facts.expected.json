@@ -1,0 +1,143 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "k8s",
+      "file": "deploy/app.yaml",
+      "name": "web",
+      "image": "ghcr.io/shop/web:2.3",
+      "ports": [
+        3000
+      ],
+      "dependsOn": [],
+      "envNames": [
+        "API_URL"
+      ],
+      "replicas": 2,
+      "evidence": {
+        "path": "deploy/app.yaml",
+        "lines": {
+          "start": 2,
+          "lines": 19
+        },
+        "matched": "Deployment web",
+        "detector": "kubernetes.workload",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "k8s",
+      "file": "deploy/app.yaml",
+      "name": "db",
+      "image": "postgres:16",
+      "ports": [
+        5432
+      ],
+      "dependsOn": [],
+      "envNames": [],
+      "replicas": 1,
+      "evidence": {
+        "path": "deploy/app.yaml",
+        "lines": {
+          "start": 70,
+          "lines": 16
+        },
+        "matched": "StatefulSet db",
+        "detector": "kubernetes.workload",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "k8s",
+      "file": "deploy/app.yaml",
+      "name": "log-agent",
+      "image": "fluent/fluent-bit:3.0",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "deploy/app.yaml",
+        "lines": {
+          "start": 87,
+          "lines": 10
+        },
+        "matched": "DaemonSet log-agent",
+        "detector": "kubernetes.workload",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [
+    {
+      "kind": "coverage",
+      "text": "deploy/broken.yaml is not valid YAML (line 4), so nothing was read from it",
+      "about": [],
+      "evidence": [
+        {
+          "path": "deploy/broken.yaml",
+          "lines": {
+            "start": 4,
+            "lines": 1
+          },
+          "matched": "invalid YAML",
+          "detector": "kubernetes.manifest",
+          "confidence": "exact"
+        }
+      ]
+    },
+    {
+      "kind": "coverage",
+      "text": "The ingress web in deploy/app.yaml serves the host names shop.example.com, admin.shop.example.com.",
+      "about": [],
+      "evidence": [
+        {
+          "path": "deploy/app.yaml",
+          "lines": {
+            "start": 42,
+            "lines": 20
+          },
+          "matched": "Ingress web hosts",
+          "detector": "kubernetes.ingress",
+          "confidence": "exact"
+        }
+      ]
+    }
+  ],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet"
+  ]
+}

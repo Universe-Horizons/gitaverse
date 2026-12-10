@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-backup
+  namespace: production
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: ghcr.io/shop/backup:1.4
+              env:
+                - name: BUCKET
+                  value: placeholder-value
+              envFrom:
+                - configMapRef:
+                    name: backup-config
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: production
+spec:
+  template:
+    spec:
+      containers:
+        - name: migrate
+          image: ghcr.io/shop/api:1.0

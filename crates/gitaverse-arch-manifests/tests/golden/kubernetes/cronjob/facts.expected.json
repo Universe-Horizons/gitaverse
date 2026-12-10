@@ -1,0 +1,87 @@
+{
+  "packages": [],
+  "deployables": [],
+  "services": [
+    {
+      "definition": "k8s",
+      "file": "k8s/backup-cronjob.yaml",
+      "variant": "production",
+      "name": "nightly-backup",
+      "image": "ghcr.io/shop/backup:1.4",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [
+        "BUCKET",
+        "backup-config"
+      ],
+      "schedule": "0 3 * * *",
+      "evidence": {
+        "path": "k8s/backup-cronjob.yaml",
+        "lines": {
+          "start": 1,
+          "lines": 21
+        },
+        "matched": "CronJob nightly-backup",
+        "detector": "kubernetes.workload",
+        "confidence": "exact"
+      }
+    },
+    {
+      "definition": "k8s",
+      "file": "k8s/backup-cronjob.yaml",
+      "variant": "production",
+      "name": "migrate",
+      "image": "ghcr.io/shop/api:1.0",
+      "ports": [],
+      "dependsOn": [],
+      "envNames": [],
+      "evidence": {
+        "path": "k8s/backup-cronjob.yaml",
+        "lines": {
+          "start": 23,
+          "lines": 11
+        },
+        "matched": "Job migrate",
+        "detector": "kubernetes.workload",
+        "confidence": "exact"
+      }
+    }
+  ],
+  "images": [],
+  "processes": [],
+  "hosting": [],
+  "pipelines": [],
+  "envNames": [],
+  "uses": [],
+  "entrypoints": [],
+  "entities": [],
+  "notes": [],
+  "cuts": [],
+  "detectors": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet",
+    "kubernetes"
+  ],
+  "notFound": [
+    "cargo",
+    "npm",
+    "dockerfile",
+    "compose",
+    "procfile",
+    "hosting",
+    "github-actions",
+    "python",
+    "go",
+    "jvm",
+    "dotnet"
+  ]
+}
